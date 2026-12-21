@@ -634,18 +634,27 @@ export function SidePanel({
           className="inset-0 hidden max-[1100px]:block"
         />
       )}
-      {isModalOverlay ? (
-        <div
-          ref={setRef}
-          role="dialog"
-          aria-modal="true"
-          aria-label={label}
-          tabIndex={-1}
-          data-testid={testId}
-          data-phone-tab={phoneTab || undefined}
-          data-maximized="true"
-          className="side-panel sheet @container/side-panel absolute inset-0 z-(--z-panel-max) flex min-h-0 min-w-0 flex-col outline-none"
-        >
+      <aside
+        ref={setRef}
+        {...(isModalOverlay
+          ? { role: 'dialog' as const, 'aria-modal': 'true' as const, tabIndex: -1 }
+          : {})}
+        aria-label={label}
+        data-testid={testId}
+        data-phone-tab={phoneTab || undefined}
+        data-maximized={maximized ? 'true' : undefined}
+        hidden={hidden}
+        style={expanded ? undefined : ({ '--side-panel-w': `${width}px` } as CSSProperties)}
+        className={cn(
+          'side-panel sheet @container/side-panel flex min-h-0 min-w-0 flex-col',
+          expanded
+            ? 'absolute inset-0 z-(--z-panel-max)'
+            : 'relative w-(--side-panel-w) flex-none min-[1101px]:ml-(--sheet-gap) min-[1101px]:w-[calc(var(--side-panel-w)-var(--sheet-gap))] max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:shadow-(--popover-edge) max-[1100px]:after:hidden max-[640px]:w-full max-[640px]:shadow-none',
+          isModalOverlay && 'outline-none',
+          hidden && 'hidden',
+        )}
+      >
+        {isModalOverlay ? (
           <button
             type="button"
             data-focus-guard="start"
@@ -657,7 +666,12 @@ export function SidePanel({
               (items[items.length - 1] ?? panel).focus({ preventScroll: true });
             }}
           />
-          {children}
+        ) : null}
+        {!expanded ? (
+          <ResizeHandle width={width} panelRef={asideRef} sizing={drawerSizing(onResizeWidth)} />
+        ) : null}
+        {children}
+        {isModalOverlay ? (
           <button
             type="button"
             data-focus-guard="end"
@@ -668,30 +682,8 @@ export function SidePanel({
               (getTabbableElements(panel)[0] ?? panel).focus({ preventScroll: true });
             }}
           />
-        </div>
-      ) : (
-        <aside
-          ref={setRef}
-          aria-label={label}
-          data-testid={testId}
-          data-phone-tab={phoneTab || undefined}
-          data-maximized={maximized ? 'true' : undefined}
-          hidden={hidden}
-          style={expanded ? undefined : ({ '--side-panel-w': `${width}px` } as CSSProperties)}
-          className={cn(
-            'side-panel sheet @container/side-panel flex min-h-0 min-w-0 flex-col',
-            expanded
-              ? 'absolute inset-0 z-(--z-panel-max)'
-              : 'relative w-(--side-panel-w) flex-none min-[1101px]:ml-(--sheet-gap) min-[1101px]:w-[calc(var(--side-panel-w)-var(--sheet-gap))] max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:shadow-(--popover-edge) max-[1100px]:after:hidden max-[640px]:w-full max-[640px]:shadow-none',
-            hidden && 'hidden',
-          )}
-        >
-          {!expanded && (
-            <ResizeHandle width={width} panelRef={asideRef} sizing={drawerSizing(onResizeWidth)} />
-          )}
-          {children}
-        </aside>
-      )}
+        ) : null}
+      </aside>
     </>
   );
 }
