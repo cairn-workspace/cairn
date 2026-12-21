@@ -514,11 +514,13 @@
   }
 
   :root
-    [data-slot="composer-glass"]:has(
+    :is([data-slot="composer-glass"], [data-slot="memory-edit-composer"]):has(
       [data-compose-target]:not([aria-readonly="true"], [readonly]):focus
     ),
   html:not([data-pointer-focus])
-    [data-slot="composer-glass"]:has([data-compose-target]:focus-visible) {
+    :is([data-slot="composer-glass"], [data-slot="memory-edit-composer"]):has(
+      [data-compose-target]:focus-visible
+    ) {
     box-shadow: var(--focus-glow-composer);
   }
 
@@ -2373,7 +2375,8 @@ html.light [data-slot="composer-glass-core"] {
 }
 
 @media (hover: hover) {
-  [data-slot="composer-glass"]:hover [data-slot="composer-glass-specular"]::after {
+  :is([data-slot="composer-glass"], [data-slot="memory-edit-composer"]):hover
+    [data-slot="composer-glass-specular"]::after {
     opacity: 1;
   }
 }

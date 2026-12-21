@@ -22,9 +22,9 @@ describe('fresh-user packaged browser journey contracts (s164)', () => {
     }
   });
 
-  it('saves ProjectInstructionsField via blur auto-save rather than a removed button', () => {
+  it('saves ProjectInstructionsField via the explicit confirm save button', () => {
     const src = readJourney('projects-and-settings.mjs');
-    expect(src).not.toContain('保存项目说明|Save instructions');
-    expect(src).toContain('instructionsInput.blur()');
+    expect(src).not.toContain('instructionsInput.blur()');
+    expect(src).toContain("window.getByTestId('project-instructions-save').click()");
   });
 });

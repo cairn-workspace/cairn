@@ -25,13 +25,13 @@ function renderMarkdown(text: string): string {
 describe('Batch 3 chat, mobile chrome, BrowserPane, TokenGate, Cmd+K, typography, and P2-01 fixes', () => {
   test('P0-04: composer Stop and unified circular ArrowUp Send surfaces', () => {
     const composer = readSrc('src/coordinator/composer-surface.tsx');
-    expect(composer).toContain('data-testid="chief-composer-stop"');
+    expect(composer).toMatch(/data-testid="chief-composer-stop"|stop\?\.testId \?\? 'chief-composer-stop'/);
     expect(composer).toContain('ArrowUp');
     expect(composer).not.toContain('CornerDownLeft');
 
     const memEdit = readSrc('src/coordinator/memory-edit-composer.tsx');
-    expect(memEdit).toContain('data-testid="memory-edit-stop"');
-    expect(memEdit).toContain('ArrowUp');
+    expect(memEdit).toContain('<ComposerSurface');
+    expect(memEdit).toContain("testId: 'memory-edit-stop'");
 
     const selReply = readSrc('src/coordinator/selection-reply.tsx');
     expect(selReply).toContain('ArrowUp');
