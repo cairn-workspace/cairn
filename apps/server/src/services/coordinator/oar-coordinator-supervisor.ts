@@ -2625,6 +2625,12 @@ export class OarCoordinatorSupervisor {
                     .set({ memoryFlushedAt: ts, updatedAt: ts })
                     .where(eq(chiefThread.id, managed.threadId))
                     .run();
+                  if (
+                    flushSessionRef.current.harness.compaction.route === 'native' &&
+                    flushSessionRef.current.compact
+                  ) {
+                    await flushSessionRef.current.compact().catch(() => {});
+                  }
                   return 'done';
                 }
                 return 'failed';
