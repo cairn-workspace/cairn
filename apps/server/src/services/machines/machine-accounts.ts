@@ -434,17 +434,11 @@ export async function switchOarSessionAccount(
   }
 
   if (!(ACTIVE_WORKER_STATUSES as readonly string[]).includes(row.status)) {
-    dispatchDeps.store.writeSessionMetadata(row.id, {
-      ...(priorMeta ?? {}),
-      accountId: targetAccountId,
-    });
     if (row.status === 'rate_limited') {
-      try {
-        await handoffOarSession(oarHandoffDepsOf(ctx), { sessionId: row.id });
-      } catch (error) {
-        dispatchDeps.store.writeSessionMetadata(row.id, priorMeta ?? {});
-        throw error;
-      }
+      await handoffOarSession(oarHandoffDepsOf(ctx), {
+        sessionId: row.id,
+        accountId: targetAccountId,
+      });
       const resumed = ctx.db.select().from(session).where(eq(session.id, row.id)).get() ?? row;
       return {
         ok: true as const,
@@ -452,6 +446,10 @@ export async function switchOarSessionAccount(
         session: withOarSessionAccount(dispatchDeps.store, resumed),
       };
     }
+    dispatchDeps.store.writeSessionMetadata(row.id, {
+      ...(priorMeta ?? {}),
+      accountId: targetAccountId,
+    });
     return {
       ok: true as const,
       restarted: false,

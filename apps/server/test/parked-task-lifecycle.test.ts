@@ -8,6 +8,8 @@ import {
   moveMachineVendorSessions,
   switchOarSessionAccount,
 } from '../src/services/machines/machine-accounts.js';
+import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
+import { oarHandoffDepsOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
 import { applyOarQuotaWait, quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import { repairStrandedWorkerTodos } from '../src/services/tasks/stranded-todo-repair.js';
@@ -282,5 +284,47 @@ describe('switching the account of a parked task', () => {
     expect(result.skipped).toEqual([alreadyOnTarget.workerSessionId, superseded.workerSessionId]);
     expect(store.readSessionMetadata(superseded.workerSessionId)?.accountId).toBe('acct-1');
     expect(store.readSessionMetadata(movable.workerSessionId)?.accountId).toBe('acct-2');
+  });
+
+  test('does not roll back concurrently resumed session metadata when rate_limited handoff loses CAS (#5994)', async () => {
+    const w = world();
+    const task = await w.dispatch('parked task concurrent cas');
+    const store = oarWorkerDispatchOf(w.s.ctx).store;
+    w.s.db
+      .update(session)
+      .set({ status: 'active' })
+      .where(eq(session.id, task.workerSessionId))
+      .run();
+    applyOarQuotaWait(w.s.svc, {
+      sessionId: task.workerSessionId,
+      teamId: w.s.team.id,
+      block: QUOTA,
+    });
+    const initialMeta = store.readSessionMetadata(task.workerSessionId) ?? {};
+    store.writeSessionMetadata(task.workerSessionId, {
+      ...initialMeta,
+      accountId: 'acct-a',
+    });
+    const before = w.sessionOf(task.workerSessionId);
+    w.events.length = 0;
+
+    const [handoffResult, switchResult] = await Promise.allSettled([
+      handoffOarSession(oarHandoffDepsOf(w.s.ctx), {
+        sessionId: task.workerSessionId,
+        accountId: 'acct-c',
+      }),
+      switchOarSessionAccount(w.s.ctx, {
+        teamId: w.s.team.id,
+        sessionId: task.workerSessionId,
+        accountId: 'acct-b',
+      }),
+    ]);
+
+    expect(handoffResult.status).toBe('fulfilled');
+    expect(switchResult.status).toBe('rejected');
+    const after = w.sessionOf(task.workerSessionId);
+    expect(after.status).toBe('opening');
+    expect(after.runEpoch).toBe(before.runEpoch + 1);
+    expect(store.readSessionMetadata(task.workerSessionId)?.accountId).toBe('acct-c');
   });
 });
