@@ -45,7 +45,9 @@ test('manual-shell-gateway enforces same-origin when Origin is present and singl
     .run();
   const disconnect = s.machineHub.subscribeMachine(s.team.id, 'ms-machine-1', () => {});
   const server = createServer();
-  s.ctx.manualShells.attach(server);
+  const manualShells = s.ctx.manualShells;
+  expect(manualShells).toBeDefined();
+  manualShells?.attach(server);
   const closeUnclaimed = closeUnclaimedUpgrades(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const port = (server.address() as AddressInfo).port;
