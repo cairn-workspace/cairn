@@ -125,6 +125,16 @@ import {
 import { assertCoordinatorStablePrefix, PromptReanchorTracker } from './prompt-split.js';
 import { restrictedTurnKind } from './report-turn.js';
 import {
+  abortShadowCompactionSlot,
+  DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS,
+  formatShadowIncrementalTurns,
+  runWithShadowTimeout,
+  type ShadowCompactionInspection,
+  type ShadowCompactionSlot,
+  type ShadowIncrementalTurn,
+  shadowCompactionThreshold,
+} from './shadow-compaction.js';
+import {
   classifyTtftBucket,
   createTtftMetricsTracker,
   summarizeChiefTurnUsageTtft,
@@ -210,6 +220,7 @@ export interface OarCoordinatorSupervisorDeps {
   readonly env?: Record<string, string | undefined>;
   readonly preTtlIdleLeadMs?: number;
   readonly preTtlIdleDelayOverrideMs?: number;
+  readonly shadowCompactionTimeoutMs?: number;
   readonly askUserParkMs?: number;
   readonly spuriousInterruptAbortRetryDelayMs?: number;
   readonly logger?: Pick<Logger, 'warn'> & Partial<Pick<Logger, 'info'>>;
@@ -257,7 +268,8 @@ interface ManagedThreadSession {
   model: string | undefined;
   effort: string | undefined;
   readonly cwd: string;
-  readonly sessionId: string;
+  sessionId: string;
+  shadowEpochSeq: number;
   readonly runtime: CoordinatorHarnessRuntime;
   credentialFingerprint: string;
   toolsFingerprint: string;
@@ -289,6 +301,9 @@ interface ManagedThreadSession {
   pendingToolsChangedNotice: string | null;
   currentToolSnapshot: readonly string[];
   compactDue: boolean;
+  shadowCompactDue: boolean;
+  shadowCompaction: ShadowCompactionSlot<LiveCoordinatorSession> | null;
+  pendingShadowIncrementalTurns: readonly ShadowIncrementalTurn[];
   readonly compactions: CoordinatorCompactionRecord[];
   mcpMount: CoordinatorMcpMount;
   readonly rawEventListeners: Set<(record: RawEvent) => void>;
@@ -1162,6 +1177,7 @@ export class OarCoordinatorSupervisor {
         effort: input.effort,
         cwd,
         sessionId,
+        shadowEpochSeq: 0,
         runtime,
         credentialFingerprint,
         toolsFingerprint,
@@ -1183,6 +1199,9 @@ export class OarCoordinatorSupervisor {
         pendingToolsChangedNotice,
         currentToolSnapshot,
         compactDue: false,
+        shadowCompactDue: false,
+        shadowCompaction: null,
+        pendingShadowIncrementalTurns: [],
         compactions: [],
         mcpMount,
         rawEventListeners: threadRawListeners,
@@ -1290,7 +1309,19 @@ export class OarCoordinatorSupervisor {
           ...(openingState.reason !== undefined ? { error: openingState.reason } : {}),
         };
       }
-      if (managed.compactDue && managed.inFlight === null && !managed.processingQueue) {
+      if (managed.inFlight === null && !managed.processingQueue) {
+        this.applyReadyShadowSwap(managed);
+      }
+      if (managed.shadowCompactDue && managed.shadowCompaction === null) {
+        this.clearBackgroundCompactionTimer(managed);
+        managed.shadowCompactDue = false;
+        this.startShadowCompaction(managed, 'context_threshold');
+      } else if (
+        managed.compactDue &&
+        managed.shadowCompaction === null &&
+        managed.inFlight === null &&
+        !managed.processingQueue
+      ) {
         this.clearBackgroundCompactionTimer(managed);
         managed.compactDue = false;
         await this.compactThread(input.threadId, 'context_threshold').catch((error: unknown) => {
@@ -1394,10 +1425,14 @@ export class OarCoordinatorSupervisor {
     let body = promptText;
     if (opts.isHandoff) {
       this.reanchorTracker.reset(managed.threadId);
-      body = withHandoff(
-        buildColdStartHandoff(this.deps.db, managed.teamId, managed.threadId),
-        promptText,
-      );
+      const baseHandoff = buildColdStartHandoff(this.deps.db, managed.teamId, managed.threadId);
+      const incrementalBlock = formatShadowIncrementalTurns(managed.pendingShadowIncrementalTurns);
+      managed.pendingShadowIncrementalTurns = [];
+      const combinedHandoff =
+        baseHandoff !== null && incrementalBlock !== null
+          ? `${baseHandoff}\n\n${incrementalBlock}`
+          : (baseHandoff ?? incrementalBlock);
+      body = withHandoff(combinedHandoff, promptText);
     }
     const turnBefore = this.reanchorTracker.peekTurn(managed.threadId);
     const turnContextPrefix = this.reanchorTracker.next(managed.threadId, managed.live.runEpoch);
@@ -2246,6 +2281,17 @@ export class OarCoordinatorSupervisor {
           );
         } catch {}
       }
+      if (
+        finalStatus === 'completed' &&
+        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT &&
+        managed.shadowCompaction !== null
+      ) {
+        managed.shadowCompaction.incrementalTurns.push({
+          prompt: promptText,
+          assistantText: finalAssistantText,
+          completedAt: nowMs(),
+        });
+      }
       return {
         sessionId: managed.sessionId,
         runtimeSessionId: managed.live.runtimeSessionId,
@@ -2274,7 +2320,15 @@ export class OarCoordinatorSupervisor {
       managed.rawEventListeners.delete(onRaw);
       managed.providerFailureListeners.delete(onFailure);
       managed.inFlight = null;
-      if (
+      if (managed.shadowCompaction?.state === 'ready' && !managed.processingQueue) {
+        this.applyReadyShadowSwap(managed);
+      } else if (
+        managed.shadowCompactDue &&
+        managed.shadowCompaction === null &&
+        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT
+      ) {
+        this.scheduleBackgroundCompaction(managed);
+      } else if (
         managed.queue.length === 0 &&
         !managed.processingQueue &&
         input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT
@@ -2309,20 +2363,14 @@ export class OarCoordinatorSupervisor {
       managed.backgroundCompactTimer = null;
       if (
         this.threads.get(managed.threadId) !== managed ||
-        !managed.compactDue ||
-        managed.inFlight !== null ||
-        managed.processingQueue ||
-        managed.queue.length > 0
+        (!managed.shadowCompactDue && !managed.compactDue) ||
+        managed.shadowCompaction !== null
       ) {
         return;
       }
+      managed.shadowCompactDue = false;
       managed.compactDue = false;
-      void this.compactThread(managed.threadId, 'context_threshold').catch((error: unknown) => {
-        this.deps.logger?.warn(
-          { event: 'oar_coordinator_compaction_failed', threadId: managed.threadId, error },
-          'background context-threshold compaction failed; continuing on the current session',
-        );
-      });
+      this.startShadowCompaction(managed, 'context_threshold');
     }, 0);
     timer.unref?.();
     managed.backgroundCompactTimer = timer;
@@ -2457,9 +2505,290 @@ export class OarCoordinatorSupervisor {
     managed.compactDue = false;
   }
 
+  shadowCompactionState(threadId: string): ShadowCompactionInspection | null {
+    const managed = this.threads.get(threadId);
+    if (!managed) return null;
+    const slot = managed.shadowCompaction;
+    return {
+      state: slot === null ? 'idle' : slot.state,
+      incrementalTurns: slot === null ? 0 : slot.incrementalTurns.length,
+      processingQueue: managed.processingQueue,
+    };
+  }
+
+  private applyReadyShadowSwap(managed: ManagedThreadSession): boolean {
+    const slot = managed.shadowCompaction;
+    if (slot === null || slot.state !== 'ready' || slot.prepared === null) {
+      return false;
+    }
+    if (this.threads.get(managed.threadId) !== managed || managed.inFlight !== null) {
+      return false;
+    }
+    const prepared = slot.prepared;
+    const oldLive = managed.live;
+    managed.live = prepared.live;
+    managed.sessionId = prepared.live.sessionId;
+    managed.pendingSystemPreamble = prepared.pendingSystemPreamble;
+    managed.credentialFingerprint = prepared.credentialFingerprint;
+    if (prepared.accountId !== undefined) managed.accountId = prepared.accountId;
+    if (prepared.accountEnv !== undefined) managed.accountEnv = prepared.accountEnv;
+    if (prepared.env !== undefined) managed.env = prepared.env;
+    managed.compactDue = false;
+    managed.shadowCompactDue = false;
+    managed.lastContextTokens = undefined;
+    managed.lastTurnCacheRead = 0;
+    managed.lastTurnCacheWrite = 0;
+    managed.lastTurnCacheWrite1h = 0;
+    managed.pendingHandoff = true;
+    managed.pendingShadowIncrementalTurns = [...slot.incrementalTurns];
+    managed.shadowCompaction = null;
+    const ts = nowMs();
+    this.deps.db
+      .update(chiefThread)
+      .set({ sessionId: managed.sessionId, sessionOpenedAt: ts, updatedAt: ts })
+      .where(eq(chiefThread.id, managed.threadId))
+      .run();
+    this.recordCompactionAndSchedule(managed, slot.trigger);
+    this.noteCompaction(managed, {
+      route: prepared.route,
+      trigger: slot.trigger,
+      flush: prepared.flush,
+    });
+    void oldLive.dispose().catch((error: unknown) => {
+      this.deps.logger?.warn?.(
+        { event: 'oar_coordinator_shadow_dispose_old_failed', threadId: managed.threadId, error },
+        'Failed to dispose previous coordinator session after shadow compaction swap',
+      );
+    });
+    return true;
+  }
+
+  private startShadowCompaction(
+    managed: ManagedThreadSession,
+    trigger: 'context_threshold' | 'idle_pre_ttl',
+  ): void {
+    if (this.threads.get(managed.threadId) !== managed) return;
+    if (managed.shadowCompaction !== null) return;
+    const abortController = new AbortController();
+    const timeoutMs = this.deps.shadowCompactionTimeoutMs ?? DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS;
+    const slot: ShadowCompactionSlot<LiveCoordinatorSession> = {
+      state: 'preparing',
+      trigger,
+      startedAt: nowMs(),
+      incrementalTurns: [],
+      abortController,
+      promise: Promise.resolve(),
+      prepared: null,
+    };
+    managed.shadowCompaction = slot;
+
+    const run = async (): Promise<void> => {
+      const flushSessionRef: { current: LiveCoordinatorSession | null } = { current: null };
+      const prewarmedLiveRef: { current: LiveCoordinatorSession | null } = { current: null };
+      try {
+        const prepared = await runWithShadowTimeout(
+          (async () => {
+            const flushResult = await (async (): Promise<'done' | 'failed'> => {
+              try {
+                const flushCreated = await this.deps.store.createSessionIfAbsent({
+                  teamId: managed.teamId,
+                  kind: 'coordinator',
+                  runtime: managed.runtime,
+                  parentChiefThreadId: managed.threadId,
+                  dispatchClientMessageId: `${managed.threadId}:shadow-flush:${nowMs()}`,
+                });
+                flushSessionRef.current = await openCoordinatorOarSession({
+                  sessionId: flushCreated.session.id,
+                  runtime: managed.runtime,
+                  registry: this.registry,
+                  store: this.deps.store,
+                  lifecycleStore: this.lifecycleStore,
+                  cwd: managed.cwd,
+                  ...(managed.model !== undefined ? { model: managed.model } : {}),
+                  ...(managed.effort !== undefined ? { effort: managed.effort } : {}),
+                  ...(managed.env !== undefined ? { env: managed.env } : {}),
+                  ...(managed.accountEnv !== undefined ? { accountEnv: managed.accountEnv } : {}),
+                  mcpServers: managed.mcpMount.mcpServers,
+                  forceFreshNativeSession: true,
+                });
+                const handoff = buildColdStartHandoff(
+                  this.deps.db,
+                  managed.teamId,
+                  managed.threadId,
+                );
+                const flushPrompt = withHandoff(handoff, COORDINATOR_MEMORY_FLUSH_PROMPT);
+                const outcome = await flushSessionRef.current.prompt(flushPrompt);
+                if (outcome.kind !== 'rejected') {
+                  const ts = nowMs();
+                  this.deps.db
+                    .update(chiefThread)
+                    .set({ memoryFlushedAt: ts, updatedAt: ts })
+                    .where(eq(chiefThread.id, managed.threadId))
+                    .run();
+                  return 'done';
+                }
+                return 'failed';
+              } catch (error) {
+                if (abortController.signal.aborted) throw error;
+                this.deps.logger?.warn(
+                  {
+                    event: 'oar_coordinator_shadow_memory_flush_failed',
+                    threadId: managed.threadId,
+                    error,
+                  },
+                  'shadow MEMORY.md flush failed; continuing shadow session prewarm',
+                );
+                return 'failed';
+              } finally {
+                if (flushSessionRef.current !== null) {
+                  const toClose = flushSessionRef.current;
+                  flushSessionRef.current = null;
+                  await toClose.dispose().catch(() => {});
+                }
+              }
+            })();
+
+            if (abortController.signal.aborted || this.threads.get(managed.threadId) !== managed) {
+              throw new Error('shadow compaction aborted');
+            }
+
+            clearSessionMemoryPrefix(managed.threadId, this.deps.db);
+            this.freezeMemoryPrefix(managed.threadId, managed.teamId, managed.projectId);
+            const appendSystemPrompt = await this.loadAppendSystemPrompt({
+              teamId: managed.teamId,
+              threadId: managed.threadId,
+              projectId: managed.projectId,
+              runtime: managed.runtime,
+              cwd: managed.cwd,
+            });
+            let nextEnv = managed.env;
+            if (managed.runtime === 'pi') {
+              nextEnv = {
+                ...syncCoordinatorPiAgentDir({
+                  db: this.deps.db,
+                  box: this.deps.box,
+                  ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
+                  teamId: managed.teamId,
+                  allowedProviderIds: coordinatorPiProviderIds(
+                    this.deps.db,
+                    managed.teamId,
+                    providerIdOfModel(managed.model),
+                  ),
+                }),
+                ...(managed.turnLockFile !== undefined
+                  ? { [CAIRN_TURN_LOCK_ENV]: managed.turnLockFile }
+                  : {}),
+              };
+            }
+            let account: ReturnType<OarCoordinatorSupervisor['selectAccount']> | undefined;
+            let nextAccountId = managed.accountId;
+            let nextAccountEnv = managed.accountEnv;
+            if (managed.runtime !== 'pi') {
+              account = this.selectAccount(managed.teamId, managed.runtime, managed.model);
+              if (account.kind === 'selected') {
+                nextAccountId = account.account.id;
+                nextAccountEnv = account.env;
+                this.recordSessionAccount(managed.sessionId, account.account.id);
+              }
+            }
+            const nextCredentialFingerprint = this.sessionFingerprints(
+              managed.teamId,
+              account,
+            ).credentialFingerprint;
+
+            managed.shadowEpochSeq += 1;
+            const shadowCreated = await this.deps.store.createSessionIfAbsent({
+              teamId: managed.teamId,
+              kind: 'coordinator',
+              runtime: managed.runtime,
+              parentChiefThreadId: managed.threadId,
+              dispatchClientMessageId: `${managed.threadId}:shadow:${managed.shadowEpochSeq}:${nowMs()}`,
+            });
+            prewarmedLiveRef.current = await openCoordinatorOarSession({
+              sessionId: shadowCreated.session.id,
+              runtime: managed.runtime,
+              registry: this.registry,
+              store: this.deps.store,
+              lifecycleStore: this.lifecycleStore,
+              cwd: managed.cwd,
+              ...(managed.model !== undefined ? { model: managed.model } : {}),
+              ...(managed.effort !== undefined ? { effort: managed.effort } : {}),
+              ...(nextEnv !== undefined ? { env: nextEnv } : {}),
+              ...(nextAccountEnv !== undefined ? { accountEnv: nextAccountEnv } : {}),
+              ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
+              mcpServers: managed.mcpMount.mcpServers,
+              ...(this.deps.keepaliveTtlMs !== undefined
+                ? { keepaliveTtlMs: this.deps.keepaliveTtlMs }
+                : {}),
+              forceFreshNativeSession: true,
+              onRawEvent: (record) => {
+                for (const fn of managed.rawEventListeners) fn(record);
+              },
+              onProviderFailure: (evidence) => {
+                for (const fn of managed.providerFailureListeners) fn(evidence);
+              },
+            });
+
+            return {
+              live: prewarmedLiveRef.current,
+              pendingSystemPreamble: systemPreambleOf(prewarmedLiveRef.current, appendSystemPrompt),
+              credentialFingerprint: nextCredentialFingerprint,
+              ...(nextAccountId !== undefined ? { accountId: nextAccountId } : {}),
+              ...(nextAccountEnv !== undefined ? { accountEnv: nextAccountEnv } : {}),
+              ...(nextEnv !== undefined ? { env: nextEnv } : {}),
+              flush: flushResult,
+              route: 'handoff' as const,
+            };
+          })(),
+          timeoutMs,
+          abortController.signal,
+        );
+
+        if (
+          abortController.signal.aborted ||
+          this.threads.get(managed.threadId) !== managed ||
+          managed.shadowCompaction !== slot
+        ) {
+          await prepared.live.dispose().catch(() => {});
+          return;
+        }
+
+        prewarmedLiveRef.current = null;
+        slot.prepared = prepared;
+        slot.state = 'ready';
+        if (managed.inFlight === null && !managed.processingQueue) {
+          this.applyReadyShadowSwap(managed);
+        }
+      } catch (error) {
+        if (flushSessionRef.current !== null) {
+          await flushSessionRef.current.dispose().catch(() => {});
+        }
+        if (prewarmedLiveRef.current !== null) {
+          await prewarmedLiveRef.current.dispose().catch(() => {});
+        }
+        if (managed.shadowCompaction === slot) {
+          managed.shadowCompaction = null;
+        }
+        this.deps.logger?.warn(
+          {
+            event: 'oar_coordinator_shadow_compaction_aborted',
+            threadId: managed.threadId,
+            trigger,
+            error,
+          },
+          'shadow compaction aborted; main session continues unaffected',
+        );
+      }
+    };
+
+    slot.promise = run();
+  }
+
   private async compactAfterOverflow(
     managed: ManagedThreadSession,
   ): Promise<CoordinatorCompactionRecord['route']> {
+    abortShadowCompactionSlot(managed.shadowCompaction, (live) => live.dispose());
+    managed.shadowCompaction = null;
     if (managed.live.harness.compaction.route === 'native' && managed.live.compact) {
       const outcome = await managed.live.compact().catch((error: unknown) => ({
         kind: 'failed',
@@ -2742,6 +3071,7 @@ export class OarCoordinatorSupervisor {
         managed.queue.length > 0 &&
         managed.inFlight === null
       ) {
+        this.applyReadyShadowSwap(managed);
         const next = managed.queue.shift();
         if (!next) break;
         drained = true;
@@ -3057,6 +3387,8 @@ export class OarCoordinatorSupervisor {
 
   private disposeManagedSession(threadId: string, managed: ManagedThreadSession): Promise<void> {
     managed.inFlight?.abort('Session disposed');
+    abortShadowCompactionSlot(managed.shadowCompaction, (live) => live.dispose());
+    managed.shadowCompaction = null;
     this.clearIdleCompactionTimer(managed);
     this.clearBackgroundCompactionTimer(managed);
     this.reanchorTracker.reset(threadId);
@@ -3171,8 +3503,14 @@ export class OarCoordinatorSupervisor {
     }
     const compactAt =
       ctxWindow !== null && ctxWindow > 0 ? compactionWindow(ctxWindow, model).backgroundAt : null;
+    const shadowAt =
+      ctxWindow !== null && ctxWindow > 0 && compactAt !== null
+        ? shadowCompactionThreshold(ctxWindow, compactAt)
+        : compactAt;
     if (ctxTokens !== undefined && compactAt !== null && ctxTokens >= compactAt) {
       managed.compactDue = true;
+    } else if (ctxTokens !== undefined && shadowAt !== null && ctxTokens >= shadowAt) {
+      managed.shadowCompactDue = true;
     }
     const stepId = input.messageId ?? `${managed.sessionId}:${managed.live.runEpoch}`;
     const hasTokenDelta = deltaIn !== 0 || deltaOut !== 0 || deltaCr !== 0 || deltaCw !== 0;
