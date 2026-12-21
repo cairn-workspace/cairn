@@ -21,6 +21,7 @@ import {
   and,
   desc,
   eq,
+  inArray,
   isNotNull,
   isNull,
   like,
@@ -187,72 +188,73 @@ export function computeNextRunAt(
   return next.getTime();
 }
 
-export function toScheduleRecord(deps: ScheduleDeps, row: ScheduleRow): ScheduleRecord | null {
-  if (row.todoId !== null) {
-    const todoRow = deps.db
-      .select()
-      .from(todo)
-      .where(and(eq(todo.id, row.todoId), eq(todo.teamId, row.teamId)))
-      .get();
-    if (!todoRow) return null;
-    const projectRow = projectOfTodo(deps.db, todoRow);
-    return {
-      id: row.id,
-      teamId: row.teamId,
-      projectId: row.projectId,
-      todoId: row.todoId,
-      chiefThreadId: null,
-      kind: row.kind,
-      cron: row.cron,
-      prompt: row.prompt,
-      enabled: row.enabled,
-      at: row.at,
-      tz: row.tz,
-      nextRunAt: row.nextRunAt,
-      lastRunAt: row.lastRunAt,
-      lastRunStatus: row.lastRunStatus,
-      lastRunError: row.lastRunError,
-      pausedReason: row.pausedReason,
-      precheckCommand: row.precheckCommand,
-      precheckTimeoutMs: row.precheckTimeoutMs,
-      skipIfRunning: row.skipIfRunning,
-      consecutiveFailures: row.consecutiveFailures,
-      retryCount: row.retryCount,
-      lastTriggerKey: row.lastTriggerKey,
-      lastPrecheckAt: row.lastPrecheckAt,
-      lastPrecheckExitCode: row.lastPrecheckExitCode,
-      lastPrecheckError: row.lastPrecheckError,
-      triggerSpec: row.triggerSpec,
-      webhookMasked: row.webhookMasked,
-      webhookLastUsedAt: row.webhookLastUsedAt,
-      missedRunWindowMs: row.missedRunWindowMs,
-      createdAt: row.createdAt,
-      createdBy: row.createdBy,
-      todo: {
-        seqNum: todoRow.seqNum,
-        title: todoRow.title,
-        phase: todoRow.phase,
-        projectName: projectRow?.name ?? '',
-        ownerId: todoRow.ownerId ?? todoRow.createdBy ?? '',
-      },
-      thread: null,
-    };
+const SQLITE_IN_CHUNK_SIZE = 500;
+
+function chunkIds(ids: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += SQLITE_IN_CHUNK_SIZE) {
+    chunks.push(ids.slice(i, i + SQLITE_IN_CHUNK_SIZE));
   }
-  if (row.chiefThreadId === null) return null;
-  const threadRow = deps.db
-    .select()
-    .from(chiefThread)
-    .where(and(eq(chiefThread.id, row.chiefThreadId), eq(chiefThread.teamId, row.teamId)))
-    .get();
-  if (!threadRow) return null;
-  const projectRow =
-    threadRow.projectId !== null
-      ? deps.db
-          .select()
-          .from(project)
-          .where(and(eq(project.id, threadRow.projectId), eq(project.teamId, row.teamId)))
-          .get()
-      : undefined;
+  return chunks;
+}
+
+type TodoRow = typeof todo.$inferSelect;
+type ChiefThreadRow = typeof chiefThread.$inferSelect;
+type ProjectRow = typeof project.$inferSelect;
+
+function buildTodoScheduleRecord(
+  row: ScheduleRow,
+  todoRow: TodoRow,
+  projectRow: ProjectRow | undefined,
+): ScheduleRecord {
+  return {
+    id: row.id,
+    teamId: row.teamId,
+    projectId: row.projectId,
+    todoId: row.todoId,
+    chiefThreadId: null,
+    kind: row.kind,
+    cron: row.cron,
+    prompt: row.prompt,
+    enabled: row.enabled,
+    at: row.at,
+    tz: row.tz,
+    nextRunAt: row.nextRunAt,
+    lastRunAt: row.lastRunAt,
+    lastRunStatus: row.lastRunStatus,
+    lastRunError: row.lastRunError,
+    pausedReason: row.pausedReason,
+    precheckCommand: row.precheckCommand,
+    precheckTimeoutMs: row.precheckTimeoutMs,
+    skipIfRunning: row.skipIfRunning,
+    consecutiveFailures: row.consecutiveFailures,
+    retryCount: row.retryCount,
+    lastTriggerKey: row.lastTriggerKey,
+    lastPrecheckAt: row.lastPrecheckAt,
+    lastPrecheckExitCode: row.lastPrecheckExitCode,
+    lastPrecheckError: row.lastPrecheckError,
+    triggerSpec: row.triggerSpec,
+    webhookMasked: row.webhookMasked,
+    webhookLastUsedAt: row.webhookLastUsedAt,
+    missedRunWindowMs: row.missedRunWindowMs,
+    createdAt: row.createdAt,
+    createdBy: row.createdBy,
+    todo: {
+      seqNum: todoRow.seqNum,
+      title: todoRow.title,
+      phase: todoRow.phase,
+      projectName: projectRow?.name ?? '',
+      ownerId: todoRow.ownerId ?? todoRow.createdBy ?? '',
+    },
+    thread: null,
+  };
+}
+
+function buildThreadScheduleRecord(
+  row: ScheduleRow,
+  threadRow: ChiefThreadRow,
+  projectRow: ProjectRow | undefined,
+): ScheduleRecord {
   return {
     id: row.id,
     teamId: row.teamId,
@@ -294,14 +296,109 @@ export function toScheduleRecord(deps: ScheduleDeps, row: ScheduleRow): Schedule
   };
 }
 
+export function toScheduleRecord(deps: ScheduleDeps, row: ScheduleRow): ScheduleRecord | null {
+  if (row.todoId !== null) {
+    const todoRow = deps.db
+      .select()
+      .from(todo)
+      .where(and(eq(todo.id, row.todoId), eq(todo.teamId, row.teamId)))
+      .get();
+    if (!todoRow) return null;
+    const projectRow = projectOfTodo(deps.db, todoRow);
+    return buildTodoScheduleRecord(row, todoRow, projectRow);
+  }
+  if (row.chiefThreadId === null) return null;
+  const threadRow = deps.db
+    .select()
+    .from(chiefThread)
+    .where(and(eq(chiefThread.id, row.chiefThreadId), eq(chiefThread.teamId, row.teamId)))
+    .get();
+  if (!threadRow) return null;
+  const projectRow =
+    threadRow.projectId !== null
+      ? deps.db
+          .select()
+          .from(project)
+          .where(and(eq(project.id, threadRow.projectId), eq(project.teamId, row.teamId)))
+          .get()
+      : undefined;
+  return buildThreadScheduleRecord(row, threadRow, projectRow);
+}
+
 export function listSchedules(deps: ScheduleDeps, teamId: string): ScheduleRecord[] {
-  return deps.db
+  const rows = deps.db
     .select()
     .from(schedule)
     .where(and(eq(schedule.teamId, teamId), outsideArchivedProject(deps.db, schedule.projectId)))
-    .all()
-    .map((row) => toScheduleRecord(deps, row))
-    .filter((r): r is ScheduleRecord => r !== null);
+    .all();
+  if (rows.length === 0) return [];
+
+  const todoIds = new Set<string>();
+  const threadIds = new Set<string>();
+  for (const row of rows) {
+    if (row.todoId !== null) {
+      todoIds.add(row.todoId);
+    } else if (row.chiefThreadId !== null) {
+      threadIds.add(row.chiefThreadId);
+    }
+  }
+
+  const todosById = new Map<string, TodoRow>();
+  for (const chunk of chunkIds(Array.from(todoIds))) {
+    const matched = deps.db
+      .select()
+      .from(todo)
+      .where(and(eq(todo.teamId, teamId), inArray(todo.id, chunk)))
+      .all();
+    for (const item of matched) todosById.set(item.id, item);
+  }
+
+  const threadsById = new Map<string, ChiefThreadRow>();
+  for (const chunk of chunkIds(Array.from(threadIds))) {
+    const matched = deps.db
+      .select()
+      .from(chiefThread)
+      .where(and(eq(chiefThread.teamId, teamId), inArray(chiefThread.id, chunk)))
+      .all();
+    for (const item of matched) threadsById.set(item.id, item);
+  }
+
+  const projectIds = new Set<string>();
+  for (const item of todosById.values()) {
+    if (item.projectId !== null) projectIds.add(item.projectId);
+  }
+  for (const item of threadsById.values()) {
+    if (item.projectId !== null) projectIds.add(item.projectId);
+  }
+
+  const projectsById = new Map<string, ProjectRow>();
+  for (const chunk of chunkIds(Array.from(projectIds))) {
+    const matched = deps.db
+      .select()
+      .from(project)
+      .where(and(eq(project.teamId, teamId), inArray(project.id, chunk)))
+      .all();
+    for (const item of matched) projectsById.set(item.id, item);
+  }
+
+  const records: ScheduleRecord[] = [];
+  for (const row of rows) {
+    if (row.todoId !== null) {
+      const todoRow = todosById.get(row.todoId);
+      if (!todoRow) continue;
+      const projectRow =
+        todoRow.projectId !== null ? projectsById.get(todoRow.projectId) : undefined;
+      records.push(buildTodoScheduleRecord(row, todoRow, projectRow));
+      continue;
+    }
+    if (row.chiefThreadId === null) continue;
+    const threadRow = threadsById.get(row.chiefThreadId);
+    if (!threadRow) continue;
+    const projectRow =
+      threadRow.projectId !== null ? projectsById.get(threadRow.projectId) : undefined;
+    records.push(buildThreadScheduleRecord(row, threadRow, projectRow));
+  }
+  return records;
 }
 
 function scheduleProjectId(
