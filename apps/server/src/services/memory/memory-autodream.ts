@@ -19,6 +19,27 @@ import { session } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import {
+  type AutoDreamConsolidationRunner,
+  type AutoDreamFileSnapshot,
+  type AutoDreamModelHint,
+  type AutoDreamOrientation,
+  type AutoDreamPhaseTrace,
+  type AutoDreamRunnerContext,
+  type AutoDreamRunnerOutput,
+  type AutoDreamSemanticUpdate,
+  type AutoDreamSignal,
+  type AutoDreamSnapshotRecord,
+  type AutoDreamUndoResult,
+  createDefaultFileChecker,
+  extractFileReferences,
+  formatIsoDateUtc,
+  listAutoDreamSnapshots,
+  normalizeRelativeDates,
+  preserveProtectedLines,
+  recordAutoDreamSnapshot,
+  undoAutoDreamSnapshot,
+} from './memory-autodream-semantic.js';
+import {
   listMemoryScope,
   listMemoryScopes,
   type MemoryDiskFile,
@@ -35,6 +56,25 @@ import {
   purgeExpiredRemovedMemorySync,
   writeMemoryDocumentAtomic,
 } from './memory-files.js';
+import { MEMORY_TOPIC_MAX_BYTES, splitOversizedMemoryTopic } from './memory-topic-split.js';
+
+export {
+  type AutoDreamConsolidationRunner,
+  type AutoDreamFileSnapshot,
+  type AutoDreamModelHint,
+  type AutoDreamOrientation,
+  type AutoDreamPhaseTrace,
+  type AutoDreamRunnerContext,
+  type AutoDreamRunnerOutput,
+  type AutoDreamSemanticUpdate,
+  type AutoDreamSignal,
+  type AutoDreamSnapshotRecord,
+  type AutoDreamUndoResult,
+  extractFileReferences,
+  listAutoDreamSnapshots,
+  normalizeRelativeDates,
+  undoAutoDreamSnapshot,
+};
 
 export const AUTODREAM_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const AUTODREAM_MIN_NEW_SESSIONS = 5;
@@ -575,4 +615,607 @@ export function maybeRunAutoDreamForTeam(options: {
       },
     ),
   );
+}
+
+export interface AutoDreamAsyncResult extends AutoDreamResult {
+  readonly mode: 'semantic' | 'deterministic-fallback' | 'deterministic';
+  readonly modelUsed?: string;
+  readonly fallbackUsed: boolean;
+  readonly fallbackReason?: string;
+  readonly datesNormalized: number;
+  readonly deadRefsPruned: number;
+  readonly oversizedTopicsSplit: string[];
+  readonly snapshotId: string | null;
+  readonly phases: AutoDreamPhaseTrace[];
+}
+
+export interface AutoDreamAsyncOptions {
+  readonly scope: MemoryScope;
+  readonly now?: number;
+  readonly minIntervalMs?: number;
+  readonly minNewSessions?: number;
+  readonly maxIndexLines?: number;
+  readonly maxIndexBytes?: number;
+  readonly maxTopicBytes?: number;
+  readonly model?: AutoDreamModelHint;
+  readonly workspaceRoot?: string;
+  readonly fileExists?: (refPath: string) => boolean;
+  readonly consolidationRunner?: AutoDreamConsolidationRunner;
+}
+
+async function tryWithAutoDreamLockAsync<T>(
+  scopeRoot: string,
+  fn: () => Promise<T>,
+): Promise<{ acquired: true; value: T } | { acquired: false }> {
+  mkdirSync(scopeRoot, { recursive: true, mode: 0o700 });
+  const lockPath = join(scopeRoot, AUTODREAM_LOCK_FILE);
+  let fd: number | null = null;
+  try {
+    fd = openSync(lockPath, 'wx', 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    try {
+      const st = lstatSync(lockPath);
+      if (Date.now() - st.mtimeMs > AUTODREAM_LOCK_STALE_MS) {
+        unlinkSync(lockPath);
+        fd = openSync(lockPath, 'wx', 0o600);
+      } else {
+        return { acquired: false };
+      }
+    } catch {
+      return { acquired: false };
+    }
+  }
+  try {
+    return { acquired: true, value: await fn() };
+  } finally {
+    try {
+      closeSync(fd);
+    } finally {
+      try {
+        unlinkSync(lockPath);
+      } catch {
+        void 0;
+      }
+    }
+  }
+}
+
+function queryNewSessionsDetailed(
+  db: Db,
+  scope: MemoryScope,
+  afterCreatedAt: number,
+): { count: number; earliestAt: number | null; latestAt: number | null; recentIds: string[] } {
+  const conditions = [eq(session.teamId, scope.teamId), gt(session.createdAt, afterCreatedAt)];
+  if (scope.projectId !== undefined && scope.projectId !== null) {
+    conditions.push(eq(session.projectId, scope.projectId));
+  }
+  const rows = db
+    .select({ id: session.id, createdAt: session.createdAt })
+    .from(session)
+    .where(and(...conditions))
+    .orderBy(asc(session.createdAt))
+    .all();
+  if (rows.length === 0) return { count: 0, earliestAt: null, latestAt: null, recentIds: [] };
+  return {
+    count: rows.length,
+    earliestAt: rows[0]?.createdAt ?? null,
+    latestAt: rows[rows.length - 1]?.createdAt ?? null,
+    recentIds: rows.slice(-20).map((r) => r.id),
+  };
+}
+
+function consolidateDocumentSemanticDeterministic(
+  doc: MemoryDiskFile,
+  protectedHashes: ReadonlySet<string>,
+  now: number,
+  maxLines: number,
+  maxBytes: number,
+  fileExists: ((refPath: string) => boolean) | null,
+): ConsolidatedDocument & { datesNormalized: number; deadRefsPruned: number } {
+  const rawLines = splitMemoryLines(doc.content);
+  if (rawLines.length > 0 && rawLines[rawLines.length - 1] === '') rawLines.pop();
+
+  let datesNormalized = 0;
+  let deadRefsPruned = 0;
+  const prunedDead: string[] = [];
+  const preprocessed: string[] = [];
+
+  for (const line of rawLines) {
+    const structural = isStructuralLine(line);
+    const isProtected = !structural && protectedHashes.has(lineHash(line));
+    if (!structural && !isProtected && fileExists !== null) {
+      const refs = extractFileReferences(line);
+      if (refs.some((refPath) => !fileExists(refPath))) {
+        deadRefsPruned += 1;
+        prunedDead.push(line);
+        continue;
+      }
+    }
+    if (!structural && !isProtected) {
+      const normalized = normalizeRelativeDates(line, now);
+      datesNormalized += normalized.count;
+      preprocessed.push(normalized.line);
+    } else {
+      preprocessed.push(line);
+    }
+  }
+
+  const preContent = preprocessed.length === 0 ? '' : `${preprocessed.join('\n')}\n`;
+  const base = consolidateDocumentContent(
+    { ...doc, content: preContent },
+    protectedHashes,
+    now,
+    maxLines,
+    maxBytes,
+  );
+  return {
+    ...base,
+    prunedLines: [...prunedDead, ...base.prunedLines],
+    datesNormalized,
+    deadRefsPruned,
+  };
+}
+
+function emptySkippedAsyncResult(
+  scope: MemoryScope,
+  skippedReason: AutoDreamSkippedReason,
+  newSessionCount: number,
+): AutoDreamAsyncResult {
+  return {
+    scope,
+    consolidated: false,
+    skippedReason,
+    newSessionCount,
+    duplicatesMerged: 0,
+    contradictionsPruned: 0,
+    stalePruned: 0,
+    indexTrimmedLines: 0,
+    filesTouched: [],
+    conflictsSkipped: 0,
+    mode: 'deterministic',
+    fallbackUsed: false,
+    datesNormalized: 0,
+    deadRefsPruned: 0,
+    oversizedTopicsSplit: [],
+    snapshotId: null,
+    phases: [],
+  };
+}
+
+export async function maybeRunAutoDreamAsync(
+  deps: MemoryFileDeps,
+  options: AutoDreamAsyncOptions,
+): Promise<AutoDreamAsyncResult> {
+  const now = options.now ?? nowMs();
+  const minIntervalMs = options.minIntervalMs ?? AUTODREAM_MIN_INTERVAL_MS;
+  const minNewSessions = options.minNewSessions ?? AUTODREAM_MIN_NEW_SESSIONS;
+  const maxIndexLines = options.maxIndexLines ?? AUTODREAM_MAX_INDEX_LINES;
+  const maxIndexBytes = options.maxIndexBytes ?? AUTODREAM_MAX_INDEX_BYTES;
+  const maxTopicBytes = options.maxTopicBytes ?? MEMORY_TOPIC_MAX_BYTES;
+  const scopeRoot = memoryScopeRoot(deps.dataDir, options.scope);
+
+  const locked = await tryWithAutoDreamLockAsync(scopeRoot, async () => {
+    const state = readAutoDreamState(scopeRoot);
+    if (state.lastConsolidatedAt > 0 && now - state.lastConsolidatedAt < minIntervalMs) {
+      return emptySkippedAsyncResult(options.scope, 'interval_not_elapsed', 0);
+    }
+
+    const sessions = queryNewSessionsDetailed(deps.db, options.scope, state.lastSessionCreatedAt);
+    if (sessions.count < minNewSessions) {
+      return emptySkippedAsyncResult(options.scope, 'insufficient_sessions', sessions.count);
+    }
+
+    const referenceTime =
+      state.lastConsolidatedAt > 0 ? state.lastConsolidatedAt : (sessions.earliestAt ?? now);
+    if (now - referenceTime < minIntervalMs) {
+      return emptySkippedAsyncResult(options.scope, 'interval_not_elapsed', sessions.count);
+    }
+
+    const phases: AutoDreamPhaseTrace[] = [];
+
+    const p1Start = Date.now();
+    const files = listMemoryScope(deps.dataDir, options.scope).filter(
+      (file) => file.relPath === 'MEMORY.md' || file.relPath.startsWith('memory/'),
+    );
+    if (files.length === 0) {
+      writeAutoDreamState(scopeRoot, {
+        version: 1,
+        lastConsolidatedAt: now,
+        lastSessionCreatedAt: sessions.latestAt ?? state.lastSessionCreatedAt,
+        totalRuns: state.totalRuns + 1,
+      });
+      return emptySkippedAsyncResult(options.scope, 'no_memory_files', sessions.count);
+    }
+
+    const protectedByPath = new Map<string, { hashes: ReadonlySet<string>; lines: string[] }>();
+    const orientationFiles = files.map((file) => {
+      const hashes = protectedMemoryLineHashes(scopeRoot, file.relPath);
+      const rawLines = splitMemoryLines(file.content);
+      if (rawLines.length > 0 && rawLines[rawLines.length - 1] === '') rawLines.pop();
+      const protectedLines = rawLines.filter(
+        (line) => !isStructuralLine(line) && hashes.has(lineHash(line)),
+      );
+      protectedByPath.set(file.relPath, { hashes, lines: protectedLines });
+      return {
+        relPath: file.relPath,
+        bytes: Buffer.byteLength(file.content, 'utf8'),
+        lines: rawLines.length,
+        sha256: file.sha256,
+        protectedLines,
+      };
+    });
+    const referenceDateIso = formatIsoDateUtc(now);
+    const orientation: AutoDreamOrientation = {
+      scope: options.scope,
+      now,
+      referenceDateIso,
+      files: orientationFiles,
+    };
+    phases.push({
+      phase: 'orientation',
+      durationMs: Date.now() - p1Start,
+      summary: `inspected ${files.length} memory file(s)`,
+    });
+
+    const p2Start = Date.now();
+    const fileExists = createDefaultFileChecker(files, options.workspaceRoot, options.fileExists);
+    const relativeDateHits: Array<{ relPath: string; line: string }> = [];
+    const deadFileRefs: Array<{ relPath: string; refPath: string; line: string }> = [];
+    const oversizedTopics: Array<{ relPath: string; bytes: number }> = [];
+
+    for (const file of files) {
+      const bytes = Buffer.byteLength(file.content, 'utf8');
+      if (file.relPath !== 'MEMORY.md' && bytes > maxTopicBytes) {
+        oversizedTopics.push({ relPath: file.relPath, bytes });
+      }
+      const rawLines = splitMemoryLines(file.content);
+      for (const line of rawLines) {
+        if (isStructuralLine(line)) continue;
+        if (normalizeRelativeDates(line, now).count > 0) {
+          relativeDateHits.push({ relPath: file.relPath, line });
+        }
+        if (fileExists !== null) {
+          for (const refPath of extractFileReferences(line)) {
+            if (!fileExists(refPath)) {
+              deadFileRefs.push({ relPath: file.relPath, refPath, line });
+            }
+          }
+        }
+      }
+    }
+    const signal: AutoDreamSignal = {
+      newSessionCount: sessions.count,
+      recentSessionIds: sessions.recentIds,
+      relativeDateHits,
+      deadFileRefs,
+      oversizedTopics,
+    };
+    phases.push({
+      phase: 'gather_signal',
+      durationMs: Date.now() - p2Start,
+      summary: `${sessions.count} sessions, ${relativeDateHits.length} relative date(s), ${deadFileRefs.length} dead ref(s), ${oversizedTopics.length} oversized topic(s)`,
+    });
+
+    const p3Start = Date.now();
+    let mode: AutoDreamAsyncResult['mode'] = 'deterministic';
+    let modelUsed: string | undefined;
+    let fallbackUsed = false;
+    let fallbackReason: string | undefined;
+    const candidateByPath = new Map<
+      string,
+      {
+        content: string;
+        prunedLines: string[];
+        duplicatesMerged: number;
+        contradictionsPruned: number;
+        stalePruned: number;
+        datesNormalized: number;
+        deadRefsPruned: number;
+      }
+    >();
+
+    if (options.consolidationRunner !== undefined) {
+      const runnerCtx: AutoDreamRunnerContext = {
+        scope: options.scope,
+        now,
+        referenceDateIso,
+        ...(options.model !== undefined ? { model: options.model } : {}),
+        orientation,
+        signal,
+        files: files.map((f) => ({
+          relPath: f.relPath,
+          content: f.content,
+          sha256: f.sha256,
+          protectedLines: protectedByPath.get(f.relPath)?.lines ?? [],
+        })),
+        maxIndexLines,
+        maxIndexBytes,
+        maxTopicBytes,
+      };
+      try {
+        const output = await options.consolidationRunner(runnerCtx);
+        if (output !== null && typeof output === 'object' && Array.isArray(output.updates)) {
+          mode = 'semantic';
+          modelUsed = output.modelUsed ?? options.model?.model;
+          const byPath = new Map(files.map((f) => [f.relPath, f]));
+          for (const update of output.updates) {
+            const orig = byPath.get(update.relPath);
+            if (orig === undefined || typeof update.content !== 'string') continue;
+            const protectedInfo = protectedByPath.get(orig.relPath);
+            const guardedContent = preserveProtectedLines(
+              update.content,
+              protectedInfo?.lines ?? [],
+            );
+            candidateByPath.set(orig.relPath, {
+              content: guardedContent,
+              prunedLines: [...(update.removedLines ?? [])],
+              duplicatesMerged: 0,
+              contradictionsPruned: update.conflictsResolved ?? 0,
+              stalePruned: 0,
+              datesNormalized: update.normalizedDates ?? 0,
+              deadRefsPruned: update.deadRefsPruned ?? 0,
+            });
+          }
+        } else {
+          fallbackUsed = true;
+          mode = 'deterministic-fallback';
+          fallbackReason = 'invalid_runner_output';
+        }
+      } catch (error) {
+        fallbackUsed = true;
+        mode = 'deterministic-fallback';
+        fallbackReason = error instanceof Error ? error.name : 'runner_error';
+      }
+    }
+
+    if (mode !== 'semantic') {
+      for (const file of files) {
+        const protectedHashes = protectedByPath.get(file.relPath)?.hashes ?? new Set<string>();
+        const det = consolidateDocumentSemanticDeterministic(
+          file,
+          protectedHashes,
+          now,
+          maxIndexLines,
+          maxIndexBytes,
+          fileExists,
+        );
+        candidateByPath.set(file.relPath, {
+          content: det.content,
+          prunedLines: det.prunedLines,
+          duplicatesMerged: det.duplicatesMerged,
+          contradictionsPruned: det.contradictionsPruned,
+          stalePruned: det.stalePruned,
+          datesNormalized: det.datesNormalized,
+          deadRefsPruned: det.deadRefsPruned,
+        });
+      }
+    }
+    phases.push({
+      phase: 'consolidation',
+      durationMs: Date.now() - p3Start,
+      summary: `mode=${mode}, candidates=${candidateByPath.size}`,
+    });
+
+    const p4Start = Date.now();
+    let duplicatesMerged = 0;
+    let contradictionsPruned = 0;
+    let stalePruned = 0;
+    let indexTrimmedLines = 0;
+    let datesNormalized = 0;
+    let deadRefsPruned = 0;
+    let conflictsSkipped = 0;
+    const filesTouched: string[] = [];
+    const oversizedTopicsSplit: string[] = [];
+    const snapshotFiles: AutoDreamFileSnapshot[] = [];
+
+    for (const file of files) {
+      const candidate = candidateByPath.get(file.relPath);
+      const protectedHashes = protectedByPath.get(file.relPath)?.hashes ?? new Set<string>();
+      const workingContent = candidate?.content ?? file.content;
+      const postConsolidated = consolidateDocumentContent(
+        { ...file, content: workingContent },
+        protectedHashes,
+        now,
+        maxIndexLines,
+        maxIndexBytes,
+      );
+      const finalContent = postConsolidated.content;
+      const combinedPruned = [...(candidate?.prunedLines ?? []), ...postConsolidated.prunedLines];
+
+      if (file.relPath !== 'MEMORY.md' && Buffer.byteLength(finalContent, 'utf8') > maxTopicBytes) {
+        try {
+          const splitResult = splitOversizedMemoryTopic(deps, {
+            scope: options.scope,
+            relPath: file.relPath,
+            content: finalContent,
+            maxBytes: maxTopicBytes,
+            now,
+            actor: 'coordinator',
+            expectedBaseVersion: file.sha256,
+          });
+          if (splitResult.split) {
+            oversizedTopicsSplit.push(file.relPath);
+            filesTouched.push(file.relPath, ...splitResult.archivePaths);
+            snapshotFiles.push({
+              relPath: file.relPath,
+              beforeSha256: file.sha256,
+              afterSha256: splitResult.activeVersion,
+            });
+            for (const arch of splitResult.archiveVersions) {
+              snapshotFiles.push({
+                relPath: arch.relPath,
+                beforeSha256: null,
+                afterSha256: arch.sha256,
+              });
+            }
+          }
+          if (combinedPruned.length > 0) {
+            appendMemoryRemovedEntries(
+              deps,
+              options.scope,
+              file.relPath,
+              combinedPruned.join('\n'),
+              now,
+            );
+          }
+          duplicatesMerged +=
+            (candidate?.duplicatesMerged ?? 0) + postConsolidated.duplicatesMerged;
+          contradictionsPruned +=
+            (candidate?.contradictionsPruned ?? 0) + postConsolidated.contradictionsPruned;
+          stalePruned += (candidate?.stalePruned ?? 0) + postConsolidated.stalePruned;
+          datesNormalized += candidate?.datesNormalized ?? 0;
+          deadRefsPruned += candidate?.deadRefsPruned ?? 0;
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 409) {
+            conflictsSkipped += 1;
+            continue;
+          }
+          throw error;
+        }
+        continue;
+      }
+
+      if (finalContent === file.content) continue;
+      try {
+        const written = writeMemoryDocumentAtomic(deps, {
+          scope: options.scope,
+          relPath: file.relPath,
+          content: finalContent,
+          expectedBaseVersion: file.sha256,
+          actor: 'coordinator',
+        });
+        if (combinedPruned.length > 0) {
+          appendMemoryRemovedEntries(
+            deps,
+            options.scope,
+            file.relPath,
+            combinedPruned.join('\n'),
+            now,
+          );
+        }
+        snapshotFiles.push({
+          relPath: file.relPath,
+          beforeSha256: file.sha256,
+          afterSha256: written.document.sha256,
+        });
+        duplicatesMerged += (candidate?.duplicatesMerged ?? 0) + postConsolidated.duplicatesMerged;
+        contradictionsPruned +=
+          (candidate?.contradictionsPruned ?? 0) + postConsolidated.contradictionsPruned;
+        stalePruned += (candidate?.stalePruned ?? 0) + postConsolidated.stalePruned;
+        indexTrimmedLines += postConsolidated.indexTrimmedLines;
+        datesNormalized += candidate?.datesNormalized ?? 0;
+        deadRefsPruned += candidate?.deadRefsPruned ?? 0;
+        filesTouched.push(file.relPath);
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 409) {
+          conflictsSkipped += 1;
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    const snapshotRecord =
+      snapshotFiles.length > 0
+        ? recordAutoDreamSnapshot(scopeRoot, {
+            createdAt: now,
+            mode,
+            ...(modelUsed !== undefined ? { modelUsed } : {}),
+            files: snapshotFiles,
+          })
+        : null;
+
+    purgeExpiredRemovedMemorySync(deps, { scope: options.scope, now });
+    writeAutoDreamState(scopeRoot, {
+      version: 1,
+      lastConsolidatedAt: now,
+      lastSessionCreatedAt: sessions.latestAt ?? state.lastSessionCreatedAt,
+      totalRuns: state.totalRuns + 1,
+    });
+    phases.push({
+      phase: 'prune_and_index',
+      durationMs: Date.now() - p4Start,
+      summary: `touched=${filesTouched.length}, trimmed=${indexTrimmedLines}, split=${oversizedTopicsSplit.length}`,
+    });
+
+    return {
+      scope: options.scope,
+      consolidated: true,
+      newSessionCount: sessions.count,
+      duplicatesMerged,
+      contradictionsPruned,
+      stalePruned,
+      indexTrimmedLines,
+      filesTouched,
+      conflictsSkipped,
+      mode,
+      ...(modelUsed !== undefined ? { modelUsed } : {}),
+      fallbackUsed,
+      ...(fallbackReason !== undefined ? { fallbackReason } : {}),
+      datesNormalized,
+      deadRefsPruned,
+      oversizedTopicsSplit,
+      snapshotId: snapshotRecord?.id ?? null,
+      phases,
+    };
+  });
+
+  if (!locked.acquired) {
+    return emptySkippedAsyncResult(options.scope, 'locked', 0);
+  }
+  return locked.value;
+}
+
+export async function maybeRunAutoDreamForTeamAsync(options: {
+  readonly db: Db;
+  readonly dataDir: string;
+  readonly teamId: string;
+  readonly now?: number;
+  readonly minIntervalMs?: number;
+  readonly minNewSessions?: number;
+  readonly model?: AutoDreamModelHint;
+  readonly workspaceRoot?: string;
+  readonly fileExists?: (refPath: string) => boolean;
+  readonly consolidationRunner?: AutoDreamConsolidationRunner;
+}): Promise<AutoDreamAsyncResult[]> {
+  const scopes = listMemoryScopes(options.dataDir, options.teamId);
+  const normalizedScopes: MemoryScope[] = scopes.map((entry) => ({
+    teamId: entry.teamId,
+    projectId: entry.projectId ?? null,
+    ...(entry.agentId !== undefined && entry.agentId !== null ? { agentId: entry.agentId } : {}),
+  }));
+  const hasTeamScope = normalizedScopes.some(
+    (entry) =>
+      entry.teamId === options.teamId &&
+      (entry.projectId ?? null) === null &&
+      (entry.agentId ?? null) === null,
+  );
+  const targets: MemoryScope[] = hasTeamScope
+    ? normalizedScopes
+    : [{ teamId: options.teamId, projectId: null }, ...normalizedScopes];
+
+  const results: AutoDreamAsyncResult[] = [];
+  for (const scope of targets) {
+    results.push(
+      await maybeRunAutoDreamAsync(
+        { db: options.db, dataDir: options.dataDir },
+        {
+          scope,
+          ...(options.now !== undefined ? { now: options.now } : {}),
+          ...(options.minIntervalMs !== undefined ? { minIntervalMs: options.minIntervalMs } : {}),
+          ...(options.minNewSessions !== undefined
+            ? { minNewSessions: options.minNewSessions }
+            : {}),
+          ...(options.model !== undefined ? { model: options.model } : {}),
+          ...(options.workspaceRoot !== undefined ? { workspaceRoot: options.workspaceRoot } : {}),
+          ...(options.fileExists !== undefined ? { fileExists: options.fileExists } : {}),
+          ...(options.consolidationRunner !== undefined
+            ? { consolidationRunner: options.consolidationRunner }
+            : {}),
+        },
+      ),
+    );
+  }
+  return results;
 }
