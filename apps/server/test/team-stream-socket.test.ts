@@ -354,6 +354,18 @@ test('malformed, foreign-team, origin-less and non-GET upgrades are refused with
     }),
   ).toBe(403);
 
+  const nativeTicket = (await ticketOf(s, 'secret-token')).ticket;
+  const native = await connect(port, s.team.id, nativeTicket, {});
+  sockets.push(native.socket);
+  expect(native.socket.readyState).toBe(WebSocket.OPEN);
+  expect(
+    await upgradeStatus(port, {
+      path: `/api/teams/${s.team.id}/stream?ticket=${encodeURIComponent(nativeTicket)}`,
+      method: 'GET',
+      headers: { ...base, ...key },
+    }),
+  ).toBe(401);
+
   const { socket } = await connect(port, s.team.id, (await ticketOf(s, 'secret-token')).ticket);
   sockets.push(socket);
   expect(socket.readyState).toBe(WebSocket.OPEN);

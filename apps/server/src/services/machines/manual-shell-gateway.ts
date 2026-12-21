@@ -333,7 +333,9 @@ export class ManualShellGateway {
 
       const channel = this.channels.get(parsedPath.channelId);
       if (parsedPath.side === 'viewer') {
-        if (!isSameOriginRequest(request, this.deps.trustedProxies)) {
+        const hasOrigin =
+          typeof request.headers.origin === 'string' && request.headers.origin !== '';
+        if (hasOrigin && !isSameOriginRequest(request, this.deps.trustedProxies)) {
           socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
           return;
         }
@@ -349,6 +351,10 @@ export class ManualShellGateway {
             : caps.length === 0
               ? queryToken
               : null;
+        if (!hasOrigin && !candidateToken) {
+          socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+          return;
+        }
         const ok =
           channel !== undefined &&
           !channel.revoked &&

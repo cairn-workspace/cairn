@@ -7,8 +7,8 @@ export function localDay(ms: number, tz: string): string {
 }
 
 export const dailyUsageQuerySchema = z.object({
-  days: z.coerce.number().int().min(1).max(DAILY_USAGE_MAX_DAYS),
-  tz: z.string().min(1),
+  days: z.coerce.number().int().min(1).max(DAILY_USAGE_MAX_DAYS).default(14),
+  tz: z.string().min(1).default('UTC'),
 });
 
 const tokens = z.number().int().nonnegative();
