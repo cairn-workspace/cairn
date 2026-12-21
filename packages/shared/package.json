@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./desktop-shell": "./src/desktop-shell.ts",
+    "./client-host/sidecar": "./src/node/client-host/sidecar.ts",
     "./machine-display-name": "./src/machine-display-name.ts",
     "./temp-environment": "./src/node/temp-environment.ts",
     "./node-exec-path": "./src/node/node-exec-path.ts",
