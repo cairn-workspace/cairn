@@ -133,6 +133,7 @@ import {
 import type { MachineWakePort } from './coordinator-turns.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 import { addChiefWatch, safeTaskLink } from './service.js';
+import { findThread, readThread } from './thread-search-index.js';
 import { restoreChiefWatchForWorkerSession } from './wakes.js';
 
 // A release has no workspace packages on disk: build.mjs bundles the bridge next to dist/index.mjs. From source it is the
@@ -257,6 +258,8 @@ export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'inspect_task',
   'list_tasks',
   'search_history',
+  'find_thread',
+  'read_thread',
   'memory_search',
   'memory_write',
   'automations',
@@ -1243,6 +1246,82 @@ function searchHistoryTool(deps: CoordinatorMcpDeps): HostToolDefinition {
         threadId: deps.threadId ?? null,
         query: str(args, 'query') ?? '',
         ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
+      }),
+  };
+}
+
+function findThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
+  return {
+    name: 'find_thread',
+    alwaysLoad: true,
+    description:
+      'Search historical threads across this team using SQLite FTS5 full-text search and a touched-file inverted index. Pass query (English or CJK keywords), file (workspace file path or basename), and/or projectId. Returns lightweight Top-N thread metadata (threadId, title, projectId, timestamp, snippet, files, messageCount). Follow up with read_thread to inspect specific messages.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description:
+            'Optional search keywords (English or CJK) matched against thread titles and messages.',
+        },
+        file: {
+          type: 'string',
+          description:
+            'Optional workspace file path or basename to find threads that touched or referenced that file.',
+        },
+        projectId: {
+          type: 'string',
+          description: 'Optional project id to narrow results within the current team.',
+        },
+        limit: {
+          type: 'number',
+          description: 'Maximum matching threads to return, 1 to 25. Default 10.',
+        },
+      },
+    },
+    invoke: async (args) =>
+      findThread(deps.db, {
+        teamId: deps.teamId,
+        scopedProjectId: deps.projectId ?? null,
+        ...(str(args, 'query') !== undefined ? { query: str(args, 'query') } : {}),
+        ...(str(args, 'file') !== undefined ? { file: str(args, 'file') } : {}),
+        ...(str(args, 'projectId') !== undefined ? { projectId: str(args, 'projectId') } : {}),
+        ...(num(args, 'limit') !== undefined ? { limit: num(args, 'limit') } : {}),
+      }),
+  };
+}
+
+function readThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
+  return {
+    name: 'read_thread',
+    alwaysLoad: true,
+    description:
+      'Read paginated messages from a specific historical thread returned by find_thread. Enforces team and project access control. Pass threadId with optional offset (0-based message index, default 0) and limit (1 to 50, default 20).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        threadId: {
+          type: 'string',
+          description: 'Target thread id returned by find_thread.',
+        },
+        offset: {
+          type: 'number',
+          description: 'Optional 0-based message index offset. Default 0.',
+        },
+        limit: {
+          type: 'number',
+          description: 'Optional number of messages per page, 1 to 50. Default 20.',
+        },
+      },
+      required: ['threadId'],
+    },
+    invoke: async (args) =>
+      readThread(deps.db, {
+        teamId: deps.teamId,
+        scopedProjectId: deps.projectId ?? null,
+        threadId: str(args, 'threadId') ?? '',
+        ...(num(args, 'offset') !== undefined ? { offset: num(args, 'offset') } : {}),
+        ...(num(args, 'limit') !== undefined ? { limit: num(args, 'limit') } : {}),
       }),
   };
 }
@@ -2702,6 +2781,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...tieredCore,
     ...coordinatorActionTools(deps),
     searchHistoryTool(deps),
+    findThreadTool(deps),
+    readThreadTool(deps),
     ...connectorTools,
   ]
     .map((tool) =>
