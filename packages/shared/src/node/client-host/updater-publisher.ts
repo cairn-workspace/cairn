@@ -126,8 +126,16 @@ export interface BuildNshUpdaterManifestInput {
   platforms: Partial<Record<NshUpdaterPlatform, BuildNshPlatformInput>>;
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 export function buildNshUpdaterManifest(input: BuildNshUpdaterManifestInput): NshUpdaterManifest {
-  const baseUrl = input.baseUrl.replace(/\/+$/, '');
+  const baseUrl = stripTrailingSlashes(input.baseUrl);
   const platforms: Partial<Record<NshUpdaterPlatform, NshUpdaterPlatformEntry>> = {};
   for (const platform of NSH_UPDATER_PLATFORMS) {
     const pIn = input.platforms[platform];
