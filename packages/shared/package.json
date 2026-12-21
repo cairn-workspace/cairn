@@ -50,7 +50,9 @@
     "./trash": "./src/node/trash.ts",
     "./posix-fs": "./src/node/posix-fs.ts",
     "./git": "./src/node/git.ts",
-    "./client-host": "./src/node/client-host/index.ts"
+    "./client-host": "./src/node/client-host/index.ts",
+    "./client-host/host-switch-schema": "./src/client-host/host-switch-schema.ts",
+    "./client-host/host-switch": "./src/node/client-host/host-switch.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
