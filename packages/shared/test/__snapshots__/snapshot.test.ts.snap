@@ -14920,6 +14920,11 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/teams/{id}/chief/threads/{tid}/compactions/{cid}",
   },
   {
+    "method": "POST",
+    "note": "archive a Coordinator thread, generate a structured handoff memo, and start a clean continuation thread preserving pending todo links",
+    "path": "/api/teams/{id}/chief/threads/{tid}/handoff",
+  },
+  {
     "method": "GET",
     "note": "{usage|null}: the newest chief step carrying a memoryTrace, with stepId, threadId, createdAt and the injected/recalled id lists",
     "path": "/api/teams/{id}/chief/memory-usage",
