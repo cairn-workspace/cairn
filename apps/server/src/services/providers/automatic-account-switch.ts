@@ -14,7 +14,7 @@ import {
   redactSecrets,
   type StreamRecord,
 } from '@cairn/shared';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import type { AppContext } from '../../context.js';
 import { machine, session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
@@ -749,7 +749,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   const restartSessionOnNewAccount = async (
     targetRow: SessionRow,
     settledEpoch: number,
-  ): Promise<SessionRow> => {
+  ): Promise<SessionRow | null> => {
     const priorMeta = input.store.readSessionMetadata(targetRow.id);
     const priorRecords = input.store.readAll(targetRow.id);
     const projectId = sessionProjectId(ctx, targetRow, priorMeta);
@@ -768,16 +768,18 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     const updatedAt = nowMs();
     const committed = ctx.db.transaction(
       () => {
-        ctx.db
+        const claimed = ctx.db
           .update(session)
-          .set({
-            status: 'opening',
-            runEpoch: nextEpoch,
-            closedAt: null,
-            updatedAt,
-          })
-          .where(eq(session.id, targetRow.id))
+          .set({ status: 'opening', runEpoch: nextEpoch, closedAt: null, updatedAt })
+          .where(
+            and(
+              eq(session.id, targetRow.id),
+              eq(session.runEpoch, settledEpoch),
+              notInArray(session.status, ['disposed', 'stopping']),
+            ),
+          )
           .run();
+        if (claimed.changes !== 1) return null;
         const epochRestart = resolveFollowupEpochRestartInTransaction(input.dispatchDeps, {
           sessionId: targetRow.id,
           fromEpoch: settledEpoch,
@@ -800,6 +802,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       },
       { behavior: 'immediate' },
     );
+    if (committed === null) return null;
     emitFollowupEpochRestartUserEcho(input.dispatchDeps, {
       sessionId: targetRow.id,
       runEpoch: settledEpoch,
@@ -830,6 +833,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   };
 
   const restartedPrimary = await restartSessionOnNewAccount(currentRow, input.runEpoch);
+  if (restartedPrimary === null) return null;
   const movedSessionIds: string[] = [restartedPrimary.id];
 
   // Also restart-and-resume other settled (`warm_idle` / `rate_limited`) sessions on this runner+vendor+fromAccountId.
@@ -874,7 +878,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       } catch {}
     }
     const movedSibling = await restartSessionOnNewAccount(sibling, sibling.runEpoch);
-    movedSessionIds.push(movedSibling.id);
+    if (movedSibling !== null) movedSessionIds.push(movedSibling.id);
   }
 
   const fromLabel =
