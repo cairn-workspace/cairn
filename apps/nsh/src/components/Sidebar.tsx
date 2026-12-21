@@ -45,15 +45,14 @@ import {
 } from "../ui/icons";
 import {
   BranchLineRow,
-  GLASS_POPUP_MACOS,
-  ZoomPopover,
+  NativePopover,
   GlassCircleButton,
+  TOOLBAR_ICON_SIZE,
+  TOOLBAR_ICON_STROKE,
   GlassIconButton,
   GlassPillGroup,
   HintTooltip,
-  glassPopoverStyle,
   MacButton,
-  POPOVER_ANIM,
   StatusBadge,
   StatusDot,
 } from "../ui/primitives";
@@ -169,7 +168,7 @@ export function TopActionsCapsule() {
   return (
     <View class={`flex-row items-center gap-1.5 ${sidebarOpen() ? "flex-1" : "shrink-0"}`}>
       <GlassCircleButton
-        size={32}
+        size={36}
         testID={sidebarOpen() ? "sidebar-collapse-btn" : "sidebar-expand-btn"}
         icon="sidebar-left"
         accessibilityLabel={sidebarOpen() ? "收起侧边栏" : "展开侧边栏"}
@@ -178,34 +177,32 @@ export function TopActionsCapsule() {
       <If when={sidebarOpen()}>
         <View class="flex-1" />
       </If>
-      <GlassPillGroup class="shrink-0 h-8">
-      <ZoomPopover
+      <GlassPillGroup class="shrink-0">
+      <NativePopover
         zoom={appZoom()}
         open={open()}
-        onOpenChange={(e) => {
-          open.set(e.open);
-          if (!e.open) drillMachineId.set(null);
+        onOpenChange={(next) => {
+          open.set(next);
+          if (!next) drillMachineId.set(null);
         }}
+        width={332}
         placement="bottom"
         align="start"
         offset={8}
-        {...POPOVER_ANIM}
-        popupMacos={GLASS_POPUP_MACOS}
-        popupStyle={glassPopoverStyle}
-        popupClass="w-[332px] rounded-2xl border border-glass-border bg-popover/85 p-1.5 overflow-hidden"
-        trigger={(measure) => (
+        trigger={({ measure, toggle }) => (
           <Button
             testID="place-menu-trigger"
+            onPress={toggle}
             accessibilityLabel="切换执行机"
-            class="h-7 w-7 rounded-full items-center justify-center shrink-0 hover:bg-sidebar-accent/55 active:bg-foreground/15"
+            class="h-8 w-8 rounded-full items-center justify-center shrink-0 hover:bg-sidebar-accent/55 active:bg-foreground/15"
           >
             {measure}
             <View class="relative items-center justify-center">
               <Icon
                 name={machineIconName(active())}
-                size={16}
+                size={TOOLBAR_ICON_SIZE}
+                strokeWidth={TOOLBAR_ICON_STROKE}
                 tone={active()?.online ? "fg" : "muted"}
-               
               />
               <If when={anyAttention()}>
                 <View
@@ -217,6 +214,7 @@ export function TopActionsCapsule() {
           </Button>
         )}
       >
+        <View class="p-1.5">
         <If when={drilledMachine() === null}>
           <View testID="place-popover-list" class="gap-1">
             <View class="flex-row items-center justify-between px-3 py-2">
@@ -457,7 +455,8 @@ export function TopActionsCapsule() {
             </View>
           )}
         </If>
-      </ZoomPopover>
+        </View>
+      </NativePopover>
 
         <If when={sidebarOpen()}>
           <GlassIconButton
@@ -584,20 +583,19 @@ function CreateProjectPopover() {
   };
 
   return (
-    <ZoomPopover
+    <NativePopover
       zoom={appZoom()}
       open={createProjectOpen()}
-      onOpenChange={(e) => createProjectOpen.set(e.open)}
+      onOpenChange={(next) => createProjectOpen.set(next)}
+      holdOpen={picking()}
+      width={332}
       placement="bottom"
       align="start"
       offset={6}
-      {...POPOVER_ANIM}
-      popupMacos={GLASS_POPUP_MACOS}
-      popupStyle={glassPopoverStyle}
-      popupClass="w-[332px] rounded-2xl border border-glass-border bg-popover/85 p-3.5"
-      trigger={(measure) => (
+      trigger={({ measure, toggle }) => (
         <Button
           testID="new-project-btn"
+          onPress={toggle}
           accessibilityLabel="新建项目"
           class="h-5 w-5 rounded-md items-center justify-center hover:bg-sidebar-accent/65 transition-colors"
         >
@@ -606,7 +604,7 @@ function CreateProjectPopover() {
         </Button>
       )}
     >
-      <View testID="create-project-popover" class="gap-3">
+      <View testID="create-project-popover" class="gap-3 p-3.5">
         <View class="flex-row items-center justify-between">
           <Text class="text-[14px] font-semibold text-foreground">新建项目</Text>
           <Button
@@ -770,7 +768,7 @@ function CreateProjectPopover() {
           />
         </View>
       </View>
-    </ZoomPopover>
+    </NativePopover>
   );
 }
 
@@ -1057,7 +1055,9 @@ export function Sidebar() {
       }}
       class={`flex-1 border-r border-sidebar-border ${platform.os === "macos" ? "bg-transparent" : "bg-sidebar-tint"}`}
     >
-      <TitleBar class="h-[52px] w-full" />
+      <TitleBar class="h-[52px] w-full flex-row items-center pl-[80px] pr-2">
+        <TopActionsCapsule />
+      </TitleBar>
 
       <Scroll class="flex-1" contentClass="px-2 pt-1 pb-3 gap-2">
         <Button

@@ -153,6 +153,7 @@ const QUOTA_WAIT_A = JSON.stringify({
 
 test("full backend contract wiring: chief messages, OAR worker records, context ring, native model menu, daily usage, WebView lifecycle", async () => {
   const app = await open("./App.tsx", {
+    platform: "macos",
     width: 1280,
     height: 820,
     network: {
@@ -287,18 +288,19 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(joined).not.toContain("Running on");
 
   await app.press("place-menu-trigger");
-  expect(app.texts().join(" ")).toContain("1 / 1 在线");
+  await app.waitFor("place-popover-list");
+  expect(app.shows("1 / 1 在线")).toBe(true);
   expect(app.texts().join(" ")).toContain("Antigravity 剩 60%");
   expect(app.texts().join(" ")).toContain("Studio Mac mini");
   await app.press("查看执行机账号");
   expect(app.texts().join(" ")).toContain("每周");
   expect(app.texts().join(" ")).toContain("剩 78%");
-  await app.back();
+  await app.keyboard.press("escape");
 
   await app.press("new-project-btn");
   expect(app.shows("new-project-kind-local")).toBe(true);
   expect(app.shows("new-project-kind-github")).toBe(true);
-  await app.back();
+  await app.keyboard.press("escape");
 
 
 
@@ -391,6 +393,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
 
 test("narrow dark window: offline machine, exhausted account and unavailable route", async () => {
   const app = await open("./App.tsx", {
+    platform: "macos",
     width: 960,
     height: 680,
     network: {
@@ -431,10 +434,11 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.setColorScheme("dark");
   await app.waitFor("place-menu-trigger");
   await app.press("place-menu-trigger");
-  expect(app.texts().join(" ")).toContain("1 / 2 在线");
+  await app.waitFor("place-popover-list");
+  expect(app.shows("1 / 2 在线")).toBe(true);
   expect(app.texts().join(" ")).toContain("离线");
   expect(app.texts().join(" ")).toContain("额度用完");
-  await app.back();
+  await app.keyboard.press("escape");
   await app.press("展开右侧面板");
   await app.keyboard.press("alt+shift+mod+o");
   await app.waitFor("加载失败，请刷新重试");
@@ -543,6 +547,7 @@ test("a reply that lands while the owner reads earlier history leaves the readin
   }));
   let loads = 0;
   const app = await open("./App.tsx", {
+    platform: "macos",
     width: 1280,
     height: 600,
     network: {
@@ -998,6 +1003,7 @@ test("the model picker lists only usable providers, puts recently used models on
 
 test("the composer opens on the model the conversation runs, not the first favorite", async () => {
   const app = await open("./App.tsx", {
+    platform: "macos",
     width: 1280,
     height: 820,
     network: {

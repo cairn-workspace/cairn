@@ -1,9 +1,8 @@
 import type { ContextMenuEvent, JSX, ViewStyle } from "nsh";
-import { effect, Image, Overlay, platform, signal, Text, token, View } from "nsh";
-import type { Bounds } from "nsh";
+import { effect, Image, platform, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
-import { Menu, type MenuItem } from "nsh/desktop";
-import { Button, Popover, type PopoverProps, Tooltip } from "nsh/base";
+import { currentWindow, Menu, type MenuItem, Window, type WindowRef } from "nsh/desktop";
+import { Button, Tooltip } from "nsh/base";
 import type { CairnContextUsage } from "../api/types";
 import { formatCompactTokens, type SystemEventView } from "../lib/format";
 import { EngineMark, hasEngineMark, Icon } from "./icons";
@@ -39,39 +38,11 @@ export const glassCardStyle: ViewStyle = isMac
       borderRadius: 18,
     };
 
-const menuShadow: ViewStyle["boxShadow"] = [
-  { x: 0, y: 1, blur: 1, spread: -1, color: "#0000000d" },
-  { x: 0, y: 4, blur: 2, spread: -3, color: "#0000000d" },
-  { x: 0, y: 8, blur: 4, spread: -6, color: "#0000000d" },
-  { x: 0, y: 12, blur: 40, spread: -12, color: "#0000001a" },
-  { x: 0, y: 24, blur: 64, spread: -24, color: "#00000033" },
-];
-
-export const glassPopoverStyle: ViewStyle = isMac
-  ? {
-      borderRadius: 16,
-      boxShadow: menuShadow,
-      transitionTimingFunction: "spring(380, 28)",
-    }
-  : {
-      borderRadius: 16,
-      boxShadow: menuShadow,
-    };
+const nativePanelStyle: ViewStyle = isMac
+  ? { glassEffect: "regular", borderRadius: 16 }
+  : { borderRadius: 16, backdropFilter: "blur(24px)" };
 
 export const glassPanelStyle: ViewStyle = isMac ? { glassEffect: "regular", borderRadius: 16 } : { borderRadius: 16 };
-
-export const GLASS_POPUP_MACOS = {
-  backdrop: {
-    material: "menu",
-    blending: "behindWindow",
-    state: "active",
-  },
-} as const;
-
-export const POPOVER_ANIM = {
-  popupStartingClass: "opacity-0 scale-[0.97] translate-y-1",
-  popupEndingClass: "opacity-0 scale-[0.97] translate-y-1",
-} as const;
 
 export function KeyCap(props: { label: string }) {
   return (
@@ -177,6 +148,9 @@ const glassSurfaceClass = isMac
   ? "bg-transparent hover:bg-sidebar-accent/40 active:bg-foreground/15"
   : "border border-glass-border bg-glass-surface hover:bg-sidebar-accent/70 active:bg-foreground/15";
 
+export const TOOLBAR_ICON_SIZE = 18;
+export const TOOLBAR_ICON_STROKE = 2.25;
+
 export function GlassCircleButton(props: {
   icon: string;
   accessibilityLabel: string;
@@ -196,7 +170,7 @@ export function GlassCircleButton(props: {
         props.active ? "bg-sidebar-accent/65" : glassSurfaceClass
       }`}
     >
-      <Icon name={props.icon} size={16} tone={props.active ? "fg" : "fg"} />
+      <Icon name={props.icon} size={TOOLBAR_ICON_SIZE} strokeWidth={TOOLBAR_ICON_STROKE} tone="fg" />
     </Button>
   );
 }
@@ -213,11 +187,11 @@ export function GlassIconButton(props: {
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
-      class={`h-7 w-7 rounded-full items-center justify-center active:bg-foreground/15 transition-colors duration-100 shrink-0 ${
+      class={`h-8 w-8 rounded-full items-center justify-center active:bg-foreground/15 transition-colors duration-100 shrink-0 ${
         props.active ? "bg-sidebar-accent/80" : "hover:bg-sidebar-accent/55"
       }`}
     >
-      <Icon name={props.icon} size={16} tone={props.active ? "fg" : "fg"} />
+      <Icon name={props.icon} size={TOOLBAR_ICON_SIZE} strokeWidth={TOOLBAR_ICON_STROKE} tone="fg" />
     </Button>
   );
 }
@@ -555,58 +529,133 @@ export function HintTooltip(props: { text: string; keys?: string[] }) {
   );
 }
 
-export function ZoomPopover(
-  props: Omit<PopoverProps, "trigger"> & {
-    zoom: number;
-    placeAgainst?: () => ViewRef | undefined;
-    trigger: (measure: JSX.Element) => JSX.Element;
-  },
-) {
+let popoverSerial = 0;
+const REOPEN_GUARD_MS = 300;
+
+export type PopoverTrigger = { measure: JSX.Element; toggle: () => void };
+
+export function NativePopover(props: {
+  testID?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  zoom: number;
+  width: number;
+  placement: "top" | "bottom";
+  align: "start" | "end";
+  offset: number;
+  placeAgainst?: () => ViewRef | undefined;
+  holdOpen?: boolean;
+  trigger: (t: PopoverTrigger) => JSX.Element;
+  children: JSX.Element;
+}) {
+  const host = currentWindow();
+  const id = `popover-${++popoverSerial}`;
   let triggerBox: ViewRef | undefined;
-  const box = signal<Bounds | null>(null);
-  const anchorView = signal<ViewRef | null>(null);
-  const remeasure = async () => {
-    const z = props.zoom;
-    const m = await (props.placeAgainst?.() ?? triggerBox)?.measure();
-    if (!m || z === 1) {
-      box.set(null);
+  let popup: WindowRef | undefined;
+  let closedAt = 0;
+  const contentHeight = signal(0);
+  const placed = signal(false);
+
+  const close = () => {
+    if (!props.open) return;
+    closedAt = Date.now();
+    props.onOpenChange(false);
+  };
+  const toggle = () => {
+    if (props.open) close();
+    else if (Date.now() - closedAt > REOPEN_GUARD_MS) props.onOpenChange(true);
+  };
+
+  const place = async () => {
+    const target = props.placeAgainst?.() ?? triggerBox;
+    const m = await target?.measure();
+    const content = host.state()?.contentBounds;
+    const height = contentHeight();
+    if (!content) {
+      placed.set(true);
       return;
     }
-    box.set({
-      origin: { x: m.pagePosition.x * z, y: m.pagePosition.y * z },
-      size: { width: m.bounds.size.width * z, height: m.bounds.size.height * z },
-    });
+    if (!m || !popup || height === 0) return;
+    const z = props.zoom;
+    const w = props.width * z;
+    const h = height * z;
+    const left = content.origin.x + m.pagePosition.x * z;
+    const top = content.origin.y + m.pagePosition.y * z;
+    const x = props.align === "start" ? left : left + m.bounds.size.width * z - w;
+    const y = props.placement === "top" ? top - props.offset * z - h : top + (m.bounds.size.height + props.offset) * z;
+    popup.setBounds({ origin: { x, y } });
+    placed.set(true);
   };
+
   effect(() => {
-    void props.zoom;
-    void remeasure();
+    if (!props.open) placed.set(false);
   });
+
   const measure = (
     <View
       ref={(r) => {
         triggerBox = r;
       }}
-      onLayout={() => void remeasure()}
       style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
     />
   );
+
   return (
     <>
-      <If when={props.open ? box() : null}>
-        {(b: () => Bounds) => (
-          <Overlay anchor={b().origin} placement="bottom" align="start">
+      {props.trigger({ measure, toggle })}
+      <If when={props.open}>
+        <Window
+          id={id}
+          kind="popup"
+          parent={host}
+          frame="none"
+          transparent
+          shadow
+          backdrop="none"
+          focusable
+          activate
+          closeOnEscape
+          closeOnBlur={false}
+          taskbar={false}
+          sizeToContent
+          ref={(w) => {
+            popup = w;
+            void place();
+          }}
+          onFocusChange={(e) => {
+            if (!e.focused && !props.holdOpen) close();
+          }}
+          onOpenChange={(e) => {
+            if (!e.open) close();
+          }}
+        >
+          <View
+            style={{
+              width: props.width * props.zoom,
+              height: contentHeight() * props.zoom,
+              opacity: placed() ? 1 : 0,
+              transitionProperty: "opacity",
+              transitionDuration: "120ms",
+            }}
+          >
             <View
-              ref={(r) => anchorView.set(r)}
-              style={{ width: b().size.width, height: b().size.height, pointerEvents: "none" }}
-            />
-          </Overlay>
-        )}
+              testID={props.testID}
+              onLayout={(e) => {
+                contentHeight.set(e.bounds.size.height);
+                void place();
+              }}
+              class={`border-[0.5px] border-glass-border overflow-hidden ${isMac ? "" : "bg-popover/90"}`}
+              style={{
+                ...nativePanelStyle,
+                width: props.width,
+                ...(props.zoom === 1 ? {} : { transform: `scale(${props.zoom})`, transformOrigin: "top left" }),
+              }}
+            >
+              {props.children}
+            </View>
+          </View>
+        </Window>
       </If>
-      <Popover
-        {...props}
-        trigger={props.trigger(measure)}
-        anchor={props.open && box() ? anchorView() : (props.placeAgainst?.() ?? props.anchor)}
-      />
     </>
   );
 }

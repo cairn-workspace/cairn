@@ -97,14 +97,11 @@ import {
   ContextRing,
   composerSurfaceClass,
   composerSurfaceStyle,
-  GLASS_POPUP_MACOS,
-  ZoomPopover,
+  NativePopover,
   HintTooltip,
   NativeMenuButton,
   glassCapsuleStyle,
-  glassPopoverStyle,
   glassTrackStyle,
-  POPOVER_ANIM,
   StatusBadge,
 } from "../ui/primitives";
 
@@ -593,23 +590,21 @@ function ModelPickerPopover(props: { compact: boolean }) {
 
 
   return (
-    <ZoomPopover
+    <NativePopover
       zoom={appZoom()}
       open={modelPickerOpen()}
-      onOpenChange={(e) => {
-        modelPickerOpen.set(e.open);
-        if (!e.open) query.set("");
+      onOpenChange={(open) => {
+        modelPickerOpen.set(open);
+        if (!open) query.set("");
       }}
+      width={320}
       placement="top"
       align="end"
       offset={16}
-      {...POPOVER_ANIM}
-      popupMacos={GLASS_POPUP_MACOS}
-      popupStyle={glassPopoverStyle}
-      popupClass="w-[320px] rounded-[18px] border border-glass-border bg-popover/85 overflow-hidden"
-      trigger={(measure) => (
+      trigger={({ measure, toggle }) => (
         <Button
           testID="model-picker-trigger"
+          onPress={toggle}
           accessibilityLabel={`切换模型，${selectedModelLabel()}`}
           tooltip={<HintTooltip text="切换模型" keys={["⇧", "⌘", "M"]} />}
           class={`h-[30px] rounded-full px-2.5 flex-row items-center gap-1.5 shrink-0 ${
@@ -698,7 +693,7 @@ function ModelPickerPopover(props: { compact: boolean }) {
           />
         </View>
       </View>
-    </ZoomPopover>
+    </NativePopover>
   );
 }
 
@@ -779,6 +774,11 @@ const COMPOSER_ACTION_TILES: Record<string, string> = {
   mcp: "#64748b",
 };
 
+function ArrowKeys(props: { onMove: (by: number) => void }) {
+  cleanup(keymap.bind({ up: () => props.onMove(-1), down: () => props.onMove(1) }, { when: "always" }));
+  return null;
+}
+
 function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef | undefined }) {
   const open = signal(false);
   const query = signal("");
@@ -787,14 +787,10 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
     void query();
     highlighted.set(0);
   });
-  effect(() => {
-    if (!open()) return;
-    const move = (by: number) => {
-      const count = actions().length;
-      if (count > 0) highlighted.set((untracked(highlighted) + by + count) % count);
-    };
-    cleanup(keymap.bind({ up: () => move(-1), down: () => move(1) }, { when: "always" }));
-  });
+  const move = (by: number) => {
+    const count = actions().length;
+    if (count > 0) highlighted.set((untracked(highlighted) + by + count) % count);
+  };
 
   const mcpCount = () => {
     const raw = settingsCache().apps?.data;
@@ -827,24 +823,22 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
   };
 
   return (
-    <ZoomPopover
+    <NativePopover
       zoom={appZoom()}
       placeAgainst={props.composer}
       open={open()}
-      onOpenChange={(e) => {
-        open.set(e.open);
-        if (!e.open) query.set("");
+      onOpenChange={(next) => {
+        open.set(next);
+        if (!next) query.set("");
       }}
+      width={props.popupWidth}
       placement="top"
       align="start"
       offset={10}
-      {...POPOVER_ANIM}
-      popupMacos={GLASS_POPUP_MACOS}
-      popupStyle={{ ...glassPopoverStyle, width: props.popupWidth * appZoom() }}
-      popupClass="rounded-[18px] border border-glass-border bg-popover/85 overflow-hidden"
-      trigger={(measure) => (
+      trigger={({ measure, toggle }) => (
         <Button
           testID="composer-plus-btn"
+          onPress={toggle}
           accessibilityLabel={open() ? "关闭操作菜单" : "添加附件或上下文"}
           tooltip={<HintTooltip text="添加" />}
           class={`h-[30px] w-[30px] rounded-full items-center justify-center shrink-0 ${
@@ -862,6 +856,7 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
       )}
     >
       <View testID="composer-plus-popover" class="w-full">
+        <ArrowKeys onMove={move} />
         <View class="p-1.5">
           <If when={actions().length === 0}>
             <Text class="px-3 py-4 text-[13.5px] text-muted-foreground">没有匹配的操作</Text>
@@ -872,7 +867,7 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
                 testID={`composer-action-${a().id}`}
                 selected={highlighted() === index()}
                 onPress={() => run(a())}
-                onMouseEnter={() => highlighted.set(index())}
+                onMouseMove={() => highlighted.set(index())}
                 class={`h-10 flex-row items-center gap-3 rounded-[10px] px-2.5 active:bg-foreground/[0.1] ${
                   highlighted() === index() ? "bg-foreground/[0.07]" : ""
                 }`}
@@ -907,7 +902,7 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
           />
         </View>
       </View>
-    </ZoomPopover>
+    </NativePopover>
   );
 }
 

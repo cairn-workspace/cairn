@@ -170,12 +170,14 @@ function Workspace() {
             <RightPanel onWidth={(width) => railWidth.set(width)} />
           </ResizablePanel>
         </ResizablePanelGroup>
-        <TitleBar
-          class="h-[52px] flex-row items-center pl-[80px] pr-2"
-          style={{ position: "absolute", top: 0, left: 0, width: sidebarOpen() ? sidebarWidth() : undefined }}
-        >
-          <TopActionsCapsule />
-        </TitleBar>
+        <If when={!sidebarOpen()}>
+          <TitleBar
+            class="h-[52px] flex-row items-center pl-[80px] pr-2"
+            style={{ position: "absolute", top: 0, left: 0 }}
+          >
+            <TopActionsCapsule />
+          </TitleBar>
+        </If>
         <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? 232 : 0)} />
       </If>
 

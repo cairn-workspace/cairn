@@ -75,13 +75,10 @@ import {
   BranchLineRow,
   NativeMenuButton,
   popupMenuAt,
-  GLASS_POPUP_MACOS,
   GlassCircleButton,
-  glassPopoverStyle,
   glassTrackStyle,
   GlassIconButton,
   KeyCap,
-  POPOVER_ANIM,
   MacButton,
   StatusDot,
 } from "../ui/primitives";

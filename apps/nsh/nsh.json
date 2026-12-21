@@ -16,12 +16,13 @@
   "capabilities": {
     "windows": {
       "kinds": [
-        "normal"
+        "normal",
+        "popup"
       ],
       "levels": [
         "normal"
       ],
-      "max": 2
+      "max": 4
     },
     "network": {
       "hosts": [
