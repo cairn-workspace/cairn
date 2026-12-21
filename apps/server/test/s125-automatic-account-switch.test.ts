@@ -8,6 +8,7 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { createSecret } from '../src/services/integrations/secrets.js';
+import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
 import {
   isRunnerVendorAccountSwitchDestination,
   resolveNextRunnerVendorAccount,
@@ -1048,4 +1049,122 @@ describe('s125 automatic account switching (Orca model)', () => {
       }),
     ).toEqual({ ok: false, reason: 'non-subscription' });
   });
+
+  for (const mode of ['set_active', 'delete'] as const) {
+    test(`aborts automatic switch while manual ${mode} awaits runner confirmation (#5835)`, async () => {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      disposables.push(() => s.dispose());
+      await s.app.request(`/api/teams/${s.team.id}`, {
+        method: 'PATCH',
+        headers: ownerHeaders(),
+        body: JSON.stringify({ automaticAccountSwitching: true }),
+      });
+      const machineId = insertMachine(s, { name: `tw-dev-inflight-${mode}` });
+      const token = machineToken(s, machineId);
+      s.db
+        .update(machineTable)
+        .set({
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+            accounts: {
+              opencode: {
+                activeAccountId: 'acct-1',
+                accounts: [
+                  { id: 'acct-1', label: 'OpenCode 1', state: 'signed-in', paused: false },
+                  { id: 'acct-2', label: 'OpenCode 2', state: 'signed-in', paused: false },
+                  { id: 'acct-3', label: 'OpenCode 3', state: 'signed-in', paused: false },
+                ],
+              },
+            },
+          },
+        })
+        .where(eq(machineTable.id, machineId))
+        .run();
+
+      let manualRequestId: string | null = null;
+      const sentFrames: Array<Record<string, unknown>> = [];
+      const targetType = `machine.account.${mode}`;
+      const release = s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
+        const rec = frame as unknown as Record<string, unknown>;
+        sentFrames.push(rec);
+        if (typeof rec.requestId !== 'string' || typeof rec.type !== 'string') return;
+        if (!rec.type.startsWith('machine.account.')) return;
+        if (rec.type === targetType && rec.accountId === 'acct-3' && manualRequestId === null) {
+          manualRequestId = rec.requestId;
+          return;
+        }
+        const rid = rec.requestId;
+        queueMicrotask(() => {
+          acceptRunnerAccountChange(s.machineHub, machineId, rid, {
+            connectionId: s.machineHub.connectionId(machineId) ?? '',
+            result: { status: 'done' },
+          });
+        });
+      });
+      disposables.push(release);
+
+      const dispatchRes = await s.app.request('/api/oar/worker-sessions', {
+        method: 'POST',
+        headers: ownerHeaders(),
+        body: JSON.stringify({
+          machineId,
+          runtime: 'opencode',
+          prompt: `Task racing with in-flight ${mode}`,
+          cwd: `/tmp/s125-inflight-${mode}`,
+          clientMessageId: `s125-inflight-${mode}-1`,
+        }),
+      });
+      const { workerSessionId: sessionId } = (await dispatchRes.json()) as {
+        workerSessionId: string;
+      };
+      await reportStatus(s, token, sessionId, 1, 'active', `ses_inflight_${mode}`);
+      await appendRecords(s, token, sessionId, 1, [
+        {
+          oarSeq: 0,
+          at: Date.now(),
+          kind: 'error',
+          payload: { failure: 'quota', status: 429, reason: '429 usage limit reached' },
+        },
+      ]);
+
+      const manualPromise =
+        mode === 'set_active'
+          ? s.app.request(
+              `/api/teams/${s.team.id}/machines/${machineId}/accounts/opencode/active`,
+              {
+                method: 'PUT',
+                headers: ownerHeaders(),
+                body: JSON.stringify({ accountId: 'acct-3' }),
+              },
+            )
+          : s.app.request(
+              `/api/teams/${s.team.id}/machines/${machineId}/accounts/opencode/acct-3`,
+              {
+                method: 'DELETE',
+                headers: ownerHeaders(),
+              },
+            );
+      await new Promise((r) => setTimeout(r, 20));
+      expect(manualRequestId).not.toBeNull();
+
+      const stRes = await reportStatus(s, token, sessionId, 1, 'failed', `ses_inflight_${mode}`);
+      expect(stRes.status).toBe(200);
+      const stBody = (await stRes.json()) as { session: { status: string; runEpoch: number } };
+      expect(stBody.session.status).toBe('rate_limited');
+      expect(stBody.session.runEpoch).toBe(1);
+      expect(
+        sentFrames.filter(
+          (f) => f.type === 'machine.account.set_active' && f.accountId === 'acct-2',
+        ),
+      ).toHaveLength(0);
+
+      acceptRunnerAccountChange(s.machineHub, machineId, manualRequestId!, {
+        connectionId: s.machineHub.connectionId(machineId) ?? '',
+        result: { status: 'done' },
+      });
+      expect((await manualPromise).status).toBe(200);
+    });
+  }
 });
