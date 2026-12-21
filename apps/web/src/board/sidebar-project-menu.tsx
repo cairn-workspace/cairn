@@ -10,7 +10,7 @@ import {
   Pencil,
   Settings2,
 } from 'lucide-react';
-import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import { type FormEvent, type ReactNode, type RefObject, useId, useRef, useState } from 'react';
 import {
   KeyedMenuContent,
   KeyedMenuItem,
@@ -44,6 +44,7 @@ function NameDialog({
   label,
   confirmLabel,
   initial,
+  returnFocusTo,
   onClose,
   onSubmit,
 }: {
@@ -52,6 +53,7 @@ function NameDialog({
   label: string;
   confirmLabel: string;
   initial: string;
+  returnFocusTo?: HTMLElement;
   onClose: () => void;
   onSubmit: (name: string) => Promise<void> | void;
 }) {
@@ -84,6 +86,7 @@ function NameDialog({
       open={open}
       onClose={close}
       busy={pending}
+      returnFocusTo={returnFocusTo}
       size="s"
       footer={
         <>
@@ -120,7 +123,15 @@ function NameDialog({
   );
 }
 
-function RowMenuTrigger({ label, testId }: { label: string; testId?: string }) {
+function RowMenuTrigger({
+  label,
+  testId,
+  triggerRef,
+}: {
+  label: string;
+  testId?: string;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+}) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -128,6 +139,7 @@ function RowMenuTrigger({ label, testId }: { label: string; testId?: string }) {
           <DropdownMenuTrigger
             render={
               <Button
+                ref={triggerRef}
                 variant="ghost"
                 data-testid={testId}
                 className={SIDEBAR_ROW_ACTION}
@@ -200,10 +212,15 @@ export function SidebarProjectMenu({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [newGroupOpen, setNewGroupOpen] = useNewGroupDialog(conversationKey);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   return (
     <>
       <DropdownMenu open={open} onOpenChange={setOpen}>
-        <RowMenuTrigger label={t('{name} 的菜单', { name })} testId="sidebar-project-menu" />
+        <RowMenuTrigger
+          label={t('{name} 的菜单', { name })}
+          testId="sidebar-project-menu"
+          triggerRef={triggerRef}
+        />
         <RowMenuContent>
           <KeyedMenuItem shortcut="R" className={SIDEBAR_MENU_ITEM_CLS} onClick={onRename}>
             <Pencil />
@@ -297,6 +314,7 @@ export function SidebarProjectMenu({
           label={t('分组名称')}
           confirmLabel={t('保存')}
           initial=""
+          returnFocusTo={triggerRef.current ?? undefined}
           onClose={() => setNewGroupOpen(false)}
           onSubmit={(next) => {
             onMove(next);
