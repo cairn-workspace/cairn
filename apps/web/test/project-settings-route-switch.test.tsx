@@ -167,7 +167,7 @@ describe('ProjectSettingsPage route :id switch resets local state (#5742)', () =
       go = (to: string) => navigate(to);
       return null;
     }
-    const root = createRoot(host as unknown as HTMLElement);
+    const root = createRoot(host);
     activeRoot = root;
     act(() =>
       root.render(
@@ -226,7 +226,7 @@ describe('ProjectSettingsPage route :id switch resets local state (#5742)', () =
       go = (to: string) => navigate(to);
       return null;
     }
-    const root = createRoot(host as unknown as HTMLElement);
+    const root = createRoot(host);
     activeRoot = root;
     act(() =>
       root.render(
