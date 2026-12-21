@@ -6,13 +6,10 @@ import {
   useKeyCommand,
   type ZToken,
 } from '../keymap/keymap.js';
-import { useBackgroundInert } from './background-inert.js';
 
 export const SEARCH_PANEL_Z: ZToken = '--z-modal';
 
 export function useSearchState(initialOpen: boolean, initialQuery: string, keys = true) {
-  const blocked = useBackgroundInert();
-  const keysEnabled = keys && !blocked;
   const [open, setOpen] = useState(initialOpen);
   const [query, setQuery] = useState(initialQuery);
   useKeyCommand(
@@ -26,7 +23,7 @@ export function useSearchState(initialOpen: boolean, initialQuery: string, keys 
       setOpen(true);
       return undefined;
     },
-    keysEnabled,
+    keys,
   );
   useKeyCommand(
     'search.open',
@@ -36,19 +33,15 @@ export function useSearchState(initialOpen: boolean, initialQuery: string, keys 
       setOpen(true);
       return undefined;
     },
-    keysEnabled,
+    keys,
   );
   useEffect(() => {
-    if (blocked) setOpen(false);
-  }, [blocked]);
-  useEffect(() => {
-    if (keysEnabled && consumeBootSearchShortcut()) {
+    if (keys && consumeBootSearchShortcut()) {
       setOpen((value) => (value ? false : !hasBlockingLayer(SEARCH_PANEL_Z)));
     }
-  }, [keysEnabled]);
-  const visible = blocked ? false : open;
+  }, [keys]);
   useEffect(() => {
-    if (visible) setDrawerOpen(false);
-  }, [visible]);
-  return { open: visible, setOpen, query, setQuery };
+    if (open) setDrawerOpen(false);
+  }, [open]);
+  return { open, setOpen, query, setQuery };
 }

@@ -68,9 +68,9 @@ jobs:
               needs_perf=true
             fi
             e2e_changed=$(printf '%s\n' "$changed" | grep -vE '(\.test\.[cm]?[jt]sx?$|/__snapshots__/|^(apps|packages)/[^/]+/test/)' || true)
-            if printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/(package\.json|index\.html|vite\.config|playwright\.config)|apps/web/src/(components/|styles/|main\.tsx$|App\.tsx$)|packages/shared/|package\.json$|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$|\.github/actions/playwright-chromium/)'; then
+            if printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/(package\.json|index\.html|vite\.config|playwright\.config|src/)|packages/shared/|package\.json$|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$|\.github/actions/playwright-chromium/)'; then
               e2e_tier=full
-            elif printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/src/|apps/web/e2e/|apps/server/(src/|drizzle/|package\.json$))'; then
+            elif printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/e2e/|apps/server/(src/|drizzle/|package\.json$))'; then
               e2e_tier=affected
             fi
           fi

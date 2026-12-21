@@ -177,6 +177,10 @@ test('merge invariant: a non-draft pull request gets verify-core and vitest-ligh
     /if \[ "\$EVENT_NAME" != "pull_request" \] && \[ "\$has_code" = "true" \]; then\n\s+heavy=true\n\s+e2e_tier=full/,
   );
   assert.match(ci, /\\\.github\/workflows\/ci\\\.yml\$/);
+  assert.match(
+    ci,
+    /apps\/web\/\(package\\\.json\|index\\\.html\|vite\\\.config\|playwright\\\.config\|src\/\)/,
+  );
   for (const job of ['ops-tests', 'vitest-integration', 'browser-tests', 'pack-smoke']) {
     const block = ci.split(`\n  ${job}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
     assert.match(block, /if: needs\.changes\.outputs\.(heavy == 'true'|ops-tests == 'true')/, job);
