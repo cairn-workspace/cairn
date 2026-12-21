@@ -80,7 +80,6 @@ describe('SidePanel fullscreen dialog semantics (#5932)', () => {
 
       expect(getTabbableElements(root as unknown as HTMLElement)).toEqual([first, last]);
 
-      // Tab forward from last wraps to first
       fakeDoc.activeElement = last;
       const forward = { key: 'Tab', shiftKey: false, target: last, preventDefault: vi.fn() };
       trapDialogTab(root as unknown as HTMLElement, forward as unknown as KeyboardEvent, () => false);
@@ -88,14 +87,12 @@ describe('SidePanel fullscreen dialog semantics (#5932)', () => {
       expect(first.focus).toHaveBeenCalledOnce();
       expect(fakeDoc.activeElement).toBe(first);
 
-      // Shift+Tab backward from first wraps to last
       const backward = { key: 'Tab', shiftKey: true, target: first, preventDefault: vi.fn() };
       trapDialogTab(root as unknown as HTMLElement, backward as unknown as KeyboardEvent, () => false);
       expect(backward.preventDefault).toHaveBeenCalledOnce();
       expect(last.focus).toHaveBeenCalledOnce();
       expect(fakeDoc.activeElement).toBe(last);
 
-      // Tab from outside element is pulled into first when captureOutside=true
       fakeDoc.activeElement = outside;
       const fromOutside = { key: 'Tab', shiftKey: false, target: outside, preventDefault: vi.fn() };
       trapDialogTab(
@@ -107,7 +104,6 @@ describe('SidePanel fullscreen dialog semantics (#5932)', () => {
       expect(fromOutside.preventDefault).toHaveBeenCalledOnce();
       expect(fakeDoc.activeElement).toBe(first);
 
-      // Yields when a higher layer is open above the dialog
       fakeDoc.activeElement = last;
       const yielded = { key: 'Tab', shiftKey: false, target: last, preventDefault: vi.fn() };
       trapDialogTab(root as unknown as HTMLElement, yielded as unknown as KeyboardEvent, () => true);
