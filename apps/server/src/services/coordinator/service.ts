@@ -54,6 +54,13 @@ export {
   wakeProvenance,
 } from './steps.js';
 export {
+  buildThreadHandoffMemo,
+  type ChiefHandoffInput,
+  type ChiefHandoffPayload,
+  type ChiefHandoffResult,
+  handoffChiefThread,
+} from './thread-handoff.js';
+export {
   addChiefWatch,
   clearChiefWake,
   creatingThreadIdOf,

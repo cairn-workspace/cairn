@@ -38,6 +38,7 @@ export * from './devin-local.js';
 export * from './devin-subscription.js';
 export * from './external-url.js';
 export * from './git-ops.js';
+export * from './handoff-memo.js';
 export * from './harness-desired-state.js';
 export * from './i18n/approval-choice.js';
 export * from './i18n/server-notice.js';
