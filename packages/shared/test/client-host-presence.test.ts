@@ -142,7 +142,9 @@ describe('client-host presence reporter', () => {
   });
 
   test('fetch transport targets /api/teams/:id/presence with POST and DELETE', async () => {
-    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    );
     const transport = createFetchPresenceTransport({
       baseUrl: 'http://127.0.0.1:8787/',
       getAuthHeaders: () => ({ authorization: 'Bearer test-token' }),
