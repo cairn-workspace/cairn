@@ -395,4 +395,51 @@ describe('the REST write surface (POST /api/skills + PUT teams/{id}/skills/{sid}
       s.dispose();
     }
   });
+
+  test('D1: POST and PUT reject skill descriptions exceeding 1024 characters with 400 and accept the exact 1024-char boundary', async () => {
+    const skillsDir = makeRoot();
+    const s = bootServer({ skillsDir });
+    try {
+      const exactDesc = 'a'.repeat(1024);
+      const tooLongDesc = 'a'.repeat(1025);
+
+      const postTooLong = await req(
+        s.app,
+        'POST',
+        '/api/skills',
+        createBody('desc-limit-post', tooLongDesc),
+      );
+      expect(postTooLong.status).toBe(400);
+
+      const postExact = await req(
+        s.app,
+        'POST',
+        '/api/skills',
+        createBody('desc-limit-post', exactDesc),
+      );
+      expect(postExact.status).toBe(201);
+      expect(skillRecordSchema.parse(await postExact.json())).toMatchObject({
+        id: 'desc-limit-post',
+        description: exactDesc,
+      });
+
+      const putTooLong = await req(
+        s.app,
+        'PUT',
+        `/api/teams/${s.team.id}/skills/desc-limit-post`,
+        createBody('desc-limit-post', tooLongDesc),
+      );
+      expect(putTooLong.status).toBe(400);
+
+      const putExact = await req(
+        s.app,
+        'PUT',
+        `/api/teams/${s.team.id}/skills/desc-limit-post`,
+        createBody('desc-limit-post', exactDesc),
+      );
+      expect(putExact.status).toBe(200);
+    } finally {
+      s.dispose();
+    }
+  });
 });
