@@ -1,0 +1,105 @@
+import { expect, test } from "nsh/test";
+import {
+  activityLabel,
+  childrenOf,
+  extractMessageWorkSteps,
+  groupOarRecords,
+} from "./src/lib/work-trace";
+
+test("coordinator keeps each parallel result on its own call", () => {
+  const steps = extractMessageWorkSteps({
+    id: "m",
+    role: "assistant",
+    content: [
+      { type: "toolCall", id: "a", name: "grep", input: { pattern: "one" } },
+      { type: "toolCall", id: "b", name: "grep", input: { pattern: "two" } },
+      { type: "toolResult", toolCallId: "b", content: "B" },
+      { type: "toolResult", toolCallId: "a", content: "A" },
+    ],
+  });
+  expect(steps.map((s) => s.detail).join(",")).toBe("A,B");
+});
+
+test("helper identity is independent of todos and native agents", () => {
+  const s = { id: "h", kind: "helper", runtime: "pi", status: "active", parentSessionId: "a" };
+  expect(
+    childrenOf("a", [
+      s,
+      { ...s, id: "h2", parentSessionId: "b" },
+      { ...s, id: "w", kind: "worker" },
+    ]).map((x) => x.id),
+  ).toEqual(["h"]);
+});
+test("status stays separate from failure output and model activity", () => {
+  expect(activityLabel({ phase: "tool", tool: "dispatch_task" })).toBe("正在派发任务");
+  expect(activityLabel({ phase: "retrying", attempt: 2 })).toBe("正在重试 · 2");
+  const r = {
+    sessionId: "s",
+    runEpoch: 1,
+    oarSeq: 1,
+    globalSeq: 1,
+    at: 1,
+    kind: "tool" as const,
+    payload: { callId: "1", stage: "started", tool: "bash" },
+  };
+  const steps = groupOarRecords([
+    r,
+    { ...r, globalSeq: 2, payload: { callId: "1", stage: "ended", result: "failed", exitCode: 1 } },
+    { ...r, globalSeq: 3, payload: { ...r.payload, agentPath: ["agent"] } },
+    { ...r, globalSeq: 4, runEpoch: 2 },
+  ]);
+  expect(steps[0].steps?.length).toBe(2);
+  expect(steps[0].steps?.[0].detail).toBe("Exit code: 1");
+  expect(steps.length).toBe(2);
+});
+test("a thought chunk after a reply cannot absorb the final answer or reopen a settled trace", () => {
+  const base = { sessionId: "w", runEpoch: 1, oarSeq: 1, globalSeq: 1, at: 1 };
+  const rows = groupOarRecords(
+    [
+      {
+        ...base,
+        kind: "tool",
+        payload: { tool: "bash", stage: "ended", callId: "a", result: "ok" },
+      },
+      { ...base, globalSeq: 2, kind: "assistant", payload: { text: "完成" } },
+      { ...base, globalSeq: 3, kind: "thinking", payload: { content: "unused" } },
+      { ...base, globalSeq: 4, kind: "lifecycle", payload: { event: "turn_ended" } },
+    ],
+    true,
+  );
+  expect(rows.map((x) => x.kind).join(",")).toBe("work,assistant");
+});
+test("three overlapping calls produce three named rows with matched inputs and outputs", () => {
+  const phases = ["started", "input", "ended"];
+  const records = Array.from({ length: 9 }, (_, i) => {
+    const stage = phases[Math.floor(i / 3)];
+    const id = i % 3;
+    const payload =
+      stage === "started"
+        ? { tool: "grep", input: "{}" }
+        : stage === "input"
+          ? {
+              input: JSON.stringify({
+                pattern: "briefing",
+                path: ["apps/server/src", "packages/shared/src", "AGENTS.md"][id],
+              }),
+            }
+          : { result: "ok", content: "Found " + [8, 7, 1][id] + " matches" };
+    return {
+      sessionId: "sample",
+      runEpoch: 1,
+      oarSeq: i + 1,
+      globalSeq: i + 69,
+      at: 100 + i,
+      kind: "tool" as const,
+      payload: { ...payload, stage, callId: "call" + id },
+    };
+  });
+  const result = groupOarRecords(records, true);
+  expect(result.length).toBe(1);
+  expect(result[0].steps?.map((s) => [s.title, s.command, s.detail, s.status])).toEqual([
+    ["Search", "apps/server/src", "Found 8 matches", "done"],
+    ["Search", "packages/shared/src", "Found 7 matches", "done"],
+    ["Search", "AGENTS.md", "Found 1 matches", "done"],
+  ]);
+});

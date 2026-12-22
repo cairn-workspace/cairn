@@ -1,3 +1,4 @@
+import { activityLabel, childrenOf, type ChildSession } from "../lib/work-trace";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../packages/shared/src/sidebar-project-order";
 import { providerName } from "../lib/format";
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
@@ -93,12 +94,55 @@ export const messagesError = signal<string | null>(null);
 export const sendingMessage = signal(false);
 export const activeRun = signal<unknown>(null);
 
+export const helperSessions = signal<ChildSession[]>([]);
+export const nativeAgents = signal<string[][]>([]);
+export const helperView = signal<{
+  session: ChildSession;
+  records: OarStreamRecord[];
+  loading: boolean;
+  error?: string;
+} | null>(null);
+export const liveActivity = signal("");
+let recordRequest = 0;
+export async function inspectHelper(session: ChildSession) {
+  const host = hostConfig();
+  if (
+    !host ||
+    session.kind !== "helper" ||
+    !session.parentSessionId ||
+    session.parentSessionId !== currentTodo()?.oarSessionId
+  )
+    return;
+  const view = { session, records: [], loading: true };
+  helperView.set(view);
+  try {
+    const data = await fetchOarRecords(host, session.id, 200);
+    if (helperView() === view) helperView.set({ session, loading: false, records: data.records });
+  } catch {
+    if (helperView() === view)
+      helperView.set({ session, loading: false, records: [], error: "读取助手会话失败" });
+  }
+}
+async function loadChildren(host: HostConfig, parent: string, request: number) {
+  try {
+    const { sessions } = await cairnFetch<{ sessions: ChildSession[] }>(
+      host,
+      "/api/oar/sessions?kind=helper&limit=1000",
+    );
+    if (recordRequest === request && currentTodo()?.oarSessionId === parent && Array.isArray(sessions))
+      helperSessions.set(childrenOf(parent, sessions));
+  } catch {
+    if (recordRequest === request && currentTodo()?.oarSessionId === parent)
+      showToast("读取助手列表失败");
+  }
+}
+
 export const oarRecords = signal<OarStreamRecord[]>([]);
 export const oarLoading = signal(false);
 export const oarError = signal<string | null>(null);
 
 export const liveStreamText = signal("");
-export const liveStreamThinking = signal("");
+export const liveStreamThinking = signal(false);
 export const streamConnected = signal(false);
 
 export const sidebarOpen = signal(true);
@@ -937,7 +981,8 @@ export async function stopActiveRun() {
       await stopChiefThread(host, teamId, tid);
       activeRun.set(null);
       liveStreamText.set("");
-      liveStreamThinking.set("");
+      liveStreamThinking.set(false);
+      liveActivity.set("");
       showToast("已停止当前回复");
     }
   } catch (err) {
@@ -1252,10 +1297,19 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     onConversationEvent: (conversationId, ev) => {
       if (conversationId !== currentConversationId()) return;
       const type = ev.type;
-      if (type === "text_delta" && typeof ev.text === "string") {
+      if (type === "activity") {
+        const activity = ev.activity as { resetLive?: boolean } | undefined;
+        if (activity?.resetLive) {
+          liveStreamText.set("");
+          liveStreamThinking.set(false);
+        }
+        liveActivity.set(activityLabel(activity));
+      } else if (type === "text_delta" && typeof ev.text === "string") {
+        liveActivity.set("");
+        liveStreamThinking.set(false);
         liveStreamText.update((prev) => prev + ev.text);
       } else if (type === "thinking_delta" && typeof ev.text === "string") {
-        liveStreamThinking.update((prev) => prev + ev.text);
+        liveStreamThinking.set(true);
       } else if (type === "message" && ev.message && typeof ev.message === "object") {
         const incoming = ev.message as CairnMessage;
         const incomingText = extractMessageText(incoming.content);
@@ -1274,6 +1328,8 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
           return [...withoutDup, incoming];
         });
         if (incoming.role === "assistant" && incomingText.trim().length > 0) {
+          liveActivity.set("");
+          liveStreamThinking.set(false);
           liveStreamText.set("");
         }
       } else if (type === "step") {
@@ -1281,7 +1337,8 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
         if (step?.status === "done" || step?.status === "failed" || step?.status === "stopped") {
           activeRun.set(null);
           liveStreamText.set("");
-          liveStreamThinking.set("");
+          liveStreamThinking.set(false);
+          liveActivity.set("");
           void loadCurrentMessages();
           scheduleBootstrapRefresh();
         }
@@ -1386,6 +1443,10 @@ export async function loadZoom() {
 function showView(view: ActiveView) {
   batch(() => {
     activeView.set(view);
+    recordRequest++;
+    helperView.set(null);
+    helperSessions.set([]);
+    nativeAgents.set([]);
     artifactRequest++;
     artifacts.set([]);
     artifactStatus.set("ready");
@@ -1393,7 +1454,8 @@ function showView(view: ActiveView) {
     oarError.set(null);
     oarRecords.set([]);
     liveStreamText.set("");
-    liveStreamThinking.set("");
+    liveStreamThinking.set(false);
+    liveActivity.set("");
     activeRun.set(null);
     selectionQuote.set(null);
   });
@@ -1584,16 +1646,22 @@ export async function loadCurrentMessages() {
     if (todo?.oarSessionId) {
       messages.set([]);
       messagesLoading.set(false);
+      const request = ++recordRequest;
+      const id = todo.oarSessionId;
+      void loadChildren(host, id, request);
       oarLoading.set(true);
       oarError.set(null);
       try {
-        const res = await fetchOarRecords(host, todo.oarSessionId, 120);
+        const res = await fetchOarRecords(host, id, 200);
+        if (request !== recordRequest || currentTodo()?.oarSessionId !== id) return;
+        nativeAgents.set(res.nativeAgents);
         oarRecords.set(res.records);
       } catch (err) {
+        if (request !== recordRequest) return;
         oarRecords.set([]);
         oarError.set(err instanceof Error ? err.message : String(err));
       } finally {
-        oarLoading.set(false);
+        if (request === recordRequest) oarLoading.set(false);
       }
       return;
     }

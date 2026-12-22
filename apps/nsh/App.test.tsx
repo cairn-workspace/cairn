@@ -151,6 +151,96 @@ const QUOTA_WAIT_A = JSON.stringify({
   quota: { providerId: "opencode", reason: "Free usage limit reached." },
 });
 
+test("coordinator and a worker’s own helper share disclosure controls and keep the helper read-only", async () => {
+  const helper = {
+    id: "agent-123456",
+    parentSessionId: "oar-1",
+    kind: "helper",
+    runtime: "pi",
+    status: "completed",
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: {
+          messages: [
+            {
+              id: "m",
+              role: "assistant",
+              content: [
+                { type: "text", text: "先查项目目录" },
+                { type: "toolCall", id: "a", name: "bash", input: { command: "pwd" }, startedAt: 1000 },
+                { type: "toolResult", toolCallId: "a", content: "/project", endedAt: 3000 },
+                { type: "text", text: "已核对目录" },
+              ],
+            },
+          ],
+        },
+      },
+      "GET *api/oar/sessions?kind=helper*": {
+        status: 200,
+        body: { sessions: [helper, { ...helper, id: "wrong", parentSessionId: "oar-2" }] },
+      },
+      "GET *api/oar/sessions/oar-1/records*": {
+        status: 200,
+        body: { records: [], summary: { subagentPaths: [["Explore"]] } },
+      },
+      "GET *api/oar/sessions/agent-123456/records*": {
+        status: 200,
+        body: {
+          records: [
+            {
+              sessionId: helper.id,
+              runEpoch: 1,
+              globalSeq: 1,
+              oarSeq: 1,
+              at: 1000,
+              kind: "tool",
+              payload: { tool: "bash", callId: "b", command: "pwd", stage: "ended", content: "/helper" },
+            },
+            {
+              sessionId: helper.id,
+              runEpoch: 1,
+              globalSeq: 2,
+              oarSeq: 2,
+              at: 2000,
+              kind: "assistant",
+              payload: { text: "已核对助手目录" },
+            },
+          ],
+        },
+      },
+    },
+  });
+  await app.waitFor("已核对目录");
+  expect(app.shows("先查项目目录")).toBe(false);
+  await app.press("Worked for 2s");
+  await app.waitFor("先查项目目录");
+  await app.press("trace-group");
+  await app.press("work-tool-row");
+  await app.waitFor("/project");
+  await app.press("worker-row-t1");
+  await app.waitFor("助手 1 · 内置 1");
+  await app.press("show-helpers");
+  await app.waitUntil(() => app.menu() !== null);
+  expect(app.menu()?.map((m) => m.label)).toEqual(["pi · completed · 123456", "内置 · Explore"]);
+  await app.chooseMenuItem("pi · completed · 123456");
+  await app.waitFor("已核对助手目录");
+  expect(app.shows("composer-input")).toBe(false);
+  await app.press("Worked for 1s");
+  await app.press("trace-group");
+  await app.press("work-tool-row");
+  await app.waitFor("/helper");
+  await app.press("close-helper");
+  await app.waitFor("composer-input");
+  expect(app.shows("helper-inspector")).toBe(false);
+});
+
 test("full backend contract wiring: chief messages, OAR worker records, context ring, native model menu, daily usage, WebView lifecycle", async () => {
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -310,14 +400,24 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.shows("user-bubble")).toBe(true);
   expect(app.shows("assistant-bubble")).toBe(true);
   const oarText = app.texts().join(" ");
-  expect(oarText).toContain("Completed 1 step");
+  expect(oarText).toContain("Worked for 1s");
   expect(oarText).toContain("OAR 真实任务回复已渲染");
   expect(oarText).not.toContain("助手 0");
 
-  await app.press("Completed 1 step");
+  await app.press("Worked for 1s");
   expect(app.texts().join(" ")).toContain("Git receipt");
+  await app.press("trace-group");
   await app.press("work-tool-row");
-  expect(app.shows("work-tool-card")).toBe(true);
+  await app.waitFor("work-tool-card");
+  for (const trigger of ["trace-group", "trace-turn", "work-tool-row"]) {
+    await app.press(trigger);
+    await app.waitUntil(() => !app.shows("work-tool-card"));
+    await app.press(trigger);
+    await app.waitFor("work-tool-card");
+  }
+  await app.press("trace-turn");
+  await app.press("trace-turn");
+  await app.waitFor("work-tool-card");
 
   await app.press("展开右侧面板");
   expect(app.shows("right-pill-tasks")).toBe(true);
