@@ -467,11 +467,12 @@ describe('Gate 2 — extreme resilience', () => {
   }, 25_000);
 
   test('unconfirmed input is resent on hello after delivery timeout (s43)', async () => {
-    const {
-      relayOarWorkerInput,
-      resendUnconfirmedOarWorkerInputsForMachine,
-      setOarInputDeliveryTimeoutMsForTest,
-    } = await import('../src/services/oar/oar-worker-dispatch.js');
+    const { relayOarWorkerInput, resendUnconfirmedOarWorkerInputsForMachine } = await import(
+      '../src/services/oar/oar-worker-dispatch.js'
+    );
+    const { setOarInputDeliveryTimeoutMsForTest } = await import(
+      '../src/services/oar/worker-dispatch-followup-store.js'
+    );
 
     const home = tempHome('s43-input-');
     const dbPath = join(home, 'server.db');

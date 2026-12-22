@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine as machineTable } from '../src/db/schema.js';
 import { coordinatorRoute } from '../src/services/coordinator/coordinator-route.js';
-import { resolveWorkerRouteCandidates } from '../src/services/oar/oar-worker-dispatch.js';
+import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
 import { upsertRoutingRule } from '../src/services/providers/routing-rules.js';
 import {
   listLiveModelCatalog,

@@ -7,8 +7,8 @@ import {
   buildOarWorkerEventPlan,
   dispatchOarWorker,
   resolveWorkerRoute,
-  resolveWorkerRouteCandidates,
 } from '../src/services/oar/oar-worker-dispatch.js';
+import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
 import { upsertRoutingRule } from '../src/services/providers/routing-rules.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';

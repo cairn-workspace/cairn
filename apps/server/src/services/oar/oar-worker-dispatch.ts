@@ -9,15 +9,12 @@ export {
   type WorkerModelFallback,
 } from './worker-dispatch-core.js';
 export {
-  buildLazySkillsIndexBlock,
   buildOarWorkerEvent,
   buildOarWorkerEventPlan,
   grantWorkerAttachments,
   type OarWorkerPlacement,
-  resolveOarWorkerPlacement,
   runnerRef,
   sessionWorkspaceOnRunner,
-  workspaceOnRunner,
 } from './worker-dispatch-event-plan.js';
 export {
   appendFollowupToParkedOfflineSession,
@@ -29,7 +26,6 @@ export {
   markOarFollowupInputRejected,
   noteOarFollowupUserEchoFromRecord,
   relayOarWorkerInput,
-  relayOarWorkerInputSync,
   reopenTodoForFollowup,
   resendUnconfirmedOarWorkerInputsForMachine,
   resumeRelayedFollowupsOnTerminalStatus,
@@ -44,14 +40,9 @@ export {
   isLiveOarInputStatus,
   LIVE_OAR_INPUT_STATUSES,
   type LiveOarInputStatus,
-  listUnconfirmedOarWorkerInputsForMachine,
-  markFollowupEpochRestarted,
   markOarFollowupsDeliveredForEpoch,
   type OarFollowupEpochRestart,
   resolveFollowupEpochRestartInTransaction,
-  retargetFollowupsForEpochRestart,
-  setOarInputDeliveryTimeoutMsForTest,
-  trackPendingOarWorkerInput,
 } from './worker-dispatch-followup-store.js';
 export {
   type PresenceReconcileResult,
@@ -72,24 +63,18 @@ export {
   resolveHarnessEffort,
   resolveMeteredFallback,
   resolveWorkerRoute,
-  resolveWorkerRouteCandidates,
   type TaskModelChoice,
   taskDefaultModel,
   type WorkerRouteCandidate,
   type WorkerRunModel,
   workerDispatchEnv,
-  workerDispatchSecretNames,
   workerRunModel,
 } from './worker-dispatch-routing.js';
 export {
-  DEFAULT_QUOTA_COOLDOWN_MS,
   disposeWarmWorkersWithoutRunner,
   isRunnerEligibleForDispatch,
   type OarWorkerDispatchInput,
-  providerQuotaCooldownUntil,
   resolveOarWorkerRunner,
-  runnersInProtocolWindow,
-  teamWideProviderQuotaCooldownUntil,
   type WorkerRunnerSelectionOptions,
   workerAccountOnRunner,
 } from './worker-dispatch-runner-selection.js';
