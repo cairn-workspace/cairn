@@ -594,6 +594,10 @@ const watch = new IntersectionObserver(
   { threshold: [0, 0.3] },
 );
 for (const el of [artView, ensemble, sky]) watch.observe(el);
+const stories = new IntersectionObserver((entries) => {
+  for (const entry of entries) entry.target.classList.toggle('playing', entry.isIntersecting);
+});
+each('.story', (story) => stories.observe(story));
 document.addEventListener('visibilitychange', schedule);
 addEventListener('resize', scrollEffects);
 let staticView = reduced.matches;
@@ -645,7 +649,7 @@ if (local) {
     { rootMargin: '0px 0px -3% 0px' },
   );
   each(
-    '.chapter .copy,.chapter .guideTop,.chapter.center h2,.guides section',
+    '.chapter .guideTop,.chapter.center h2,.guides section',
     (n) => reveal.observe(n),
   );
 }
