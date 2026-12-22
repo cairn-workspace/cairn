@@ -27,9 +27,11 @@ import {
   bootstrapData,
   checkAppUpdate,
   colorSchemeId,
-  connectAndBootstrap,
+  connectionError,
   getAppVersionInfo,
   hostConfig,
+  pairingBusy,
+  tokenAndConnect,
   loadDailyUsage,
   loadSchedules,
   loadServerAccounts,
@@ -81,12 +83,12 @@ import type { BadgeGlyph } from "../ui/badge-glyphs";
 import { HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { AccountLoginSheet } from "./AccountLoginSheet";
-import { MachinesSection } from "./MachinesSection";
+import { MachinesPageActions, MachinesSection } from "./MachinesSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
 import { ShortcutsSheet } from "./ShortcutsSheet";
 import { AppsPageActions, AppsSection } from "./AppsSection";
-import { GitSection } from "./GitSection";
+import { GitPageActions, GitSection } from "./GitSection";
 import { AutomationsSection, newAutomationMenu } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
@@ -230,9 +232,17 @@ function ThemeCards() {
 function GeneralSection() {
   const user = () => bootstrapData()?.user;
   const name = () => user()?.displayName ?? user()?.name ?? "Cairn";
-  const manualUrl = signal(hostConfig()?.url ?? "");
+  const manualUrl = signal("");
   const manualToken = signal("");
   const switchOpen = signal(false);
+  const switchError = signal<string | null>(null);
+  const switchServer = async () => {
+    switchError.set(null);
+    const token = manualToken();
+    manualToken.set("");
+    if (await tokenAndConnect(manualUrl(), token)) switchOpen.set(false);
+    else switchError.set(connectionError());
+  };
   const scalePercent = () => `${Math.round(appZoom() * 100)}%`;
 
   return (
@@ -252,14 +262,17 @@ function GeneralSection() {
               </Text>
             </View>
             <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {user()?.email ?? hostConfig()?.url ?? "未连接服务端"}
+              {user()?.email ?? hostConfig()?.url ?? "未连接服务器"}
             </Text>
           </View>
           <View class="flex-row items-center gap-2 shrink-0">
             <NativePopover
               testID="switch-server-popover"
               open={switchOpen()}
-              onOpenChange={(next) => switchOpen.set(next)}
+              onOpenChange={(next) => {
+                switchError.set(null);
+                switchOpen.set(next);
+              }}
               zoom={1}
               width={340}
               estimatedHeight={220}
@@ -281,36 +294,36 @@ function GeneralSection() {
                 <View class="gap-0.5">
                   <Text class="text-[13px] font-semibold text-foreground">连接其他服务器</Text>
                   <Text class="text-[12px] text-muted-foreground">
-                    输入服务端地址与可选设备令牌，切换后立即刷新。
+                    输入服务器地址和设备令牌，切换后立即刷新。
                   </Text>
                 </View>
                 <View class="gap-2">
                   <Input
+                    testID="switch-server-url"
                     value={manualUrl()}
                     onChange={(e) => manualUrl.set(e.value)}
-                    placeholder="https://your-cairn-server"
+                    placeholder="cairn.example.com"
                     class={SHEET_INPUT}
                   />
                   <Input
+                    testID="switch-server-token"
                     value={manualToken()}
                     onChange={(e) => manualToken.set(e.value)}
                     masked
-                    placeholder="Device Token（可选，不写入日志）"
+                    placeholder="设备令牌"
                     class={SHEET_INPUT}
                   />
                 </View>
+                <If when={switchError()}>
+                  {(message) => <InlineError testID="switch-server-error" message={message()} />}
+                </If>
                 <MacButton
+                  testID="switch-server-connect"
                   variant="primary"
                   label="连接"
-                  onPress={() => {
-                    if (!manualUrl().trim() || !manualToken().trim()) {
-                      void connectAndBootstrap();
-                    } else {
-                      void connectAndBootstrap({ url: manualUrl(), token: manualToken() });
-                      manualToken.set("");
-                    }
-                    switchOpen.set(false);
-                  }}
+                  busy={pairingBusy()}
+                  disabled={!manualUrl().trim() || !manualToken().trim()}
+                  onPress={() => void switchServer()}
                 />
               </View>
             </NativePopover>
@@ -378,16 +391,16 @@ function GeneralSection() {
       </SettingsGroup>
 
       <SettingsGroup title="应用">
-        <SettingsRow label="当前版本" description={`Runtime ${getAppVersionInfo().nshVersion}`}>
+        <SettingsRow label="当前版本">
           <View class="flex-row items-center gap-2">
-            <Text class="text-[13px] text-muted-foreground">{getAppVersionInfo().version ?? "0.1.0"}</Text>
+            <Text class="text-[13px] text-muted-foreground">{getAppVersionInfo().version ?? "开发版本"}</Text>
             <MacButton testID="check-update-btn" label="检查更新…" onPress={() => void checkAppUpdate(false)} />
           </View>
         </SettingsRow>
         <SettingsRow label="引导流程" description="重新查看首次启动的模型、工具与权限引导。">
           <MacButton testID="reopen-onboarding-btn" label="重新体验" onPress={() => openOnboarding()} />
         </SettingsRow>
-        <SettingsRow label="键盘快捷键" description="查看所有导航、面板与模型切换快捷键（⌘/）。">
+        <SettingsRow label="键盘快捷键" description="查看所有快捷键，也可以按 ⌘/ 打开。">
           <MacButton testID="open-shortcuts-btn" label="查看…" onPress={() => shortcutsOpen.set(true)} />
         </SettingsRow>
       </SettingsGroup>
@@ -465,7 +478,7 @@ function ImSection() {
 
       <SettingsGroup title="聊天通道">
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows label="正在读取聊天应用" count={2} />
+          <SkeletonRows inGroup label="正在读取聊天应用" count={2} />
         </If>
         <Each of={entry()?.data ? channels() : []} key={(ch) => ch.key}>
           {(ch) => {
@@ -583,7 +596,7 @@ function RemoteSection() {
         }
       }
     }
-    if (list.length === 0 && hostConfig()?.url) list.push({ label: "当前服务端", url: hostConfig()!.url });
+    if (list.length === 0 && hostConfig()?.url) list.push({ label: "当前服务器", url: hostConfig()!.url });
     return list;
   };
 
@@ -615,7 +628,7 @@ function RemoteSection() {
 
       <SettingsGroup title="访问地址">
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows label="正在读取地址" count={1} icon={false} />
+          <SkeletonRows inGroup label="正在读取地址" count={1} icon={false} />
         </If>
         <If when={Boolean(entry()?.data) && routes().length === 0}>
           <SettingsRow label="暂未检测到远程地址" description="连接局域网或开启 Tailscale 后自动显示" />
@@ -629,9 +642,9 @@ function RemoteSection() {
         </Each>
       </SettingsGroup>
 
-      <SettingsGroup title={`已配对设备 · ${presented().devices.length}`}>
+      <SettingsGroup title={entry()?.data ? `已配对设备 · ${presented().devices.length}` : "已配对设备"}>
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows label="正在读取设备" count={2} />
+          <SkeletonRows inGroup label="正在读取设备" count={2} />
         </If>
         <If when={Boolean(entry()?.data) && presented().devices.length === 0}>
           <SettingsRow label="暂无其他设备" description="点右上角的加号，添加另一台 Mac 或手机" />
@@ -741,7 +754,7 @@ function SecretsSection() {
           <View class="w-5" />
         </View>
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows label="正在读取密钥" icon={false} />
+          <SkeletonRows inGroup label="正在读取密钥" icon={false} />
         </If>
         <If when={Boolean(entry()?.error)}>
           <InlineError
@@ -754,7 +767,7 @@ function SecretsSection() {
           <View class="py-10 items-center gap-1.5">
             <Icon name="key" size={18} tone="muted" />
             <Text class="text-[13px] text-foreground">暂无密钥</Text>
-            <Text class="text-[12px] text-muted-foreground">仅保存于服务端加密存储，客户端不回显明文</Text>
+            <Text class="text-[12px] text-muted-foreground">仅保存于服务器加密存储，客户端不回显明文</Text>
           </View>
         </If>
         <Each of={rows()} key={(r) => r.id}>
@@ -859,6 +872,12 @@ function PageActions(props: { section: SettingsSectionId }) {
       </If>
       <If when={props.section === "apps"}>
         <AppsPageActions />
+      </If>
+      <If when={props.section === "machines"}>
+        <MachinesPageActions />
+      </If>
+      <If when={props.section === "git"}>
+        <GitPageActions />
       </If>
       <If when={props.section === "automations"}>
         <GlassCircleButton testID="automation-new" icon="plus" accessibilityLabel="新建自动化" menu={newAutomationMenu} />

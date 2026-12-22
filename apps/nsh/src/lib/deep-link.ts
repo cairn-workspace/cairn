@@ -6,6 +6,7 @@ export type DeepLinkAuthErrorReason = "denied" | "state" | "exchange" | "conflic
 export type DeepLinkRoute =
   | { kind: "todo"; todoId: string }
   | { kind: "chief"; chiefId: string | null }
+  | { kind: "machine-authorize"; enrollId: string }
   | { kind: "auth-done"; authKind: DeepLinkAuthKind; connectorId: string | null }
   | {
       kind: "auth-error";
@@ -28,6 +29,7 @@ export type DeepLinkParseResult =
 export interface DeepLinkHandlers {
   onTodo: (todoId: string) => void | Promise<void>;
   onChief: (chiefId: string | null) => void | Promise<void>;
+  onMachineAuthorize: (enrollId: string) => void | Promise<void>;
   onAuthDone: (authKind: DeepLinkAuthKind, connectorId: string | null) => void | Promise<void>;
   onAuthError: (
     authKind: DeepLinkAuthKind,
@@ -84,12 +86,12 @@ function sanitizeDetail(raw: string | null): string | null {
 
 export function authKindLabel(kind: DeepLinkAuthKind): string {
   if (kind === "github-connection") return "GitHub";
-  if (kind === "mcp-connector") return "MCP server";
-  return "Provider";
+  if (kind === "mcp-connector") return "MCP 服务";
+  return "模型服务商";
 }
 
 export function formatAuthDoneMessage(kind: DeepLinkAuthKind): string {
-  return `${authKindLabel(kind)} connected`;
+  return `${authKindLabel(kind)} 已连接`;
 }
 
 export function formatAuthErrorMessage(
@@ -101,24 +103,24 @@ export function formatAuthErrorMessage(
   let explanation: string;
   switch (reason) {
     case "denied":
-      explanation = "Authorization was cancelled or denied.";
+      explanation = "授权被取消或拒绝";
       break;
     case "state":
-      explanation = "Authorization session is invalid or expired. Please try again.";
+      explanation = "授权已过期，请重试";
       break;
     case "conflict":
-      explanation = "Connection conflicts with an existing configuration.";
+      explanation = "与已有的连接冲突";
       break;
     case "exchange":
-      explanation = "Token exchange failed. Please try again.";
+      explanation = "没有换到访问令牌，请重试";
       break;
     default:
-      explanation = "Authorization could not be completed.";
+      explanation = "授权没有完成，请重试";
       break;
   }
   return detail
-    ? `${label} authorization failed: ${explanation} (${detail})`
-    : `${label} authorization failed: ${explanation}`;
+    ? `${label} 没有连接成功：${explanation}（${detail}）`
+    : `${label} 没有连接成功：${explanation}`;
 }
 
 function parseRawSegments(pathname: string): string[] | null {
@@ -185,6 +187,15 @@ export function parseDeepLink(rawUrl: string): DeepLinkParseResult {
     const chiefId = validateId(candidate);
     if (!chiefId) return { ok: false, code: "invalid-id" };
     return { ok: true, route: { kind: "chief", chiefId } };
+  }
+
+  if (host === "machines") {
+    if (segments.length !== 1 || segments[0].toLowerCase() !== "authorize") {
+      return { ok: false, code: "unsupported-route" };
+    }
+    const enrollId = validateId(parsed.searchParams.get("enroll"));
+    if (!enrollId) return { ok: false, code: "invalid-id" };
+    return { ok: true, route: { kind: "machine-authorize", enrollId } };
   }
 
   if (host === "oauth" || host === "auth") {
@@ -295,6 +306,9 @@ export async function routeDeepLink(
       return true;
     case "chief":
       await handlers.onChief(route.chiefId);
+      return true;
+    case "machine-authorize":
+      await handlers.onMachineAuthorize(route.enrollId);
       return true;
     case "auth-done":
       await handlers.onAuthDone(route.authKind, route.connectorId);

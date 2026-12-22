@@ -69,6 +69,7 @@ test("preserves every public runtime export on cairn-client.ts", () => {
     "uploadAttachment",
     "pairWithCode",
     "signInWithPassword",
+    "signInWithToken",
     "signOutDevice",
     "fetchPendingMachineEnrollments",
     "confirmMachineEnrollment",

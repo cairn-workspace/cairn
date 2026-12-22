@@ -5,6 +5,11 @@
   "build": 1,
   "rust": "native",
   "theme": "tokens.json",
+  "resolve": {
+    "alias": {
+      "pele": "../web/node_modules/pele/dist/pele.js"
+    }
+  },
   "icon": {
     "macos": "assets/icon.png",
     "windows": "assets/icon.png"

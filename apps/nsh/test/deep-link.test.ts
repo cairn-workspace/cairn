@@ -96,8 +96,8 @@ test("parses valid OAuth error deep links and surfaces reason", () => {
   expect(stateErr.ok).toBe(true);
   if (stateErr.ok && stateErr.route.kind === "auth-error") {
     expect(stateErr.route.reason).toBe("state");
-    expect(stateErr.route.message).toContain("MCP server");
-    expect(stateErr.route.message).toContain("expired");
+    expect(stateErr.route.message).toContain("MCP 服务");
+    expect(stateErr.route.message).toContain("过期");
   }
 
   const exchangeErr = parseDeepLink(
@@ -108,6 +108,17 @@ test("parses valid OAuth error deep links and surfaces reason", () => {
     expect(exchangeErr.route.reason).toBe("exchange");
     expect(exchangeErr.route.message).toContain("invalid_grant");
   }
+});
+
+test("parses valid machine enrollment authorization deep links", () => {
+  expect(parseDeepLink("cairn://machines/authorize?enroll=enr-42")).toEqual({
+    ok: true,
+    route: { kind: "machine-authorize", enrollId: "enr-42" },
+  });
+  expect(parseDeepLink("CAIRN://machines/authorize?enroll=enr_9.abc")).toEqual({
+    ok: true,
+    route: { kind: "machine-authorize", enrollId: "enr_9.abc" },
+  });
 });
 
 test("rejects invalid, unexpected-scheme, and malicious URLs safely", () => {
@@ -131,6 +142,12 @@ test("rejects invalid, unexpected-scheme, and malicious URLs safely", () => {
     "cairn://user:pass@todo/t1",
     "cairn://todo:8080/t1",
     "cairn://chief/a/b",
+    "cairn://machines",
+    "cairn://machines/other?enroll=enr-1",
+    "cairn://machines/authorize",
+    "cairn://machines/authorize?enroll=",
+    "cairn://machines/authorize?enroll=../evil",
+    "cairn://machines/authorize/extra?enroll=enr-1",
     "cairn://oauth/complete?status=unknown&kind=providers",
     "cairn://oauth/complete?status=connected&kind=bogus",
     "cairn://oauth/complete?status=connected&kind=mcp-connector&connector=../evil",
@@ -154,6 +171,9 @@ test("routes valid deep links to matching handlers and ignores invalid URLs", as
     onChief: (chiefId) => {
       calls.push(`chief:${chiefId ?? "default"}`);
     },
+    onMachineAuthorize: (enrollId) => {
+      calls.push(`machine-authorize:${enrollId}`);
+    },
     onAuthDone: (authKind, connectorId) => {
       calls.push(`auth-done:${authKind}:${connectorId ?? "none"}`);
     },
@@ -167,6 +187,7 @@ test("routes valid deep links to matching handlers and ignores invalid URLs", as
 
   expect(await routeDeepLink("cairn://todo/t1", handlers)).toBe(true);
   expect(await routeDeepLink("cairn://chief/coord-1", handlers)).toBe(true);
+  expect(await routeDeepLink("cairn://machines/authorize?enroll=enr-7", handlers)).toBe(true);
   expect(
     await routeDeepLink(
       "cairn://oauth/complete?status=connected&kind=mcp-connector&connector=c9",
@@ -184,6 +205,7 @@ test("routes valid deep links to matching handlers and ignores invalid URLs", as
   expect(calls).toEqual([
     "todo:t1",
     "chief:coord-1",
+    "machine-authorize:enr-7",
     "auth-done:mcp-connector:c9",
     "auth-error:providers:conflict:true",
     "rejected:invalid-scheme",
@@ -216,7 +238,7 @@ test("parses realtime oauth_callback events into auth-done and auth-error routes
     authKind: "github-connection",
     reason: "denied",
     message:
-      "GitHub authorization failed: Authorization was cancelled or denied. (access_denied: User cancelled)",
+      "GitHub 没有连接成功：授权被取消或拒绝（access_denied: User cancelled）",
   });
 
   expect(parseOAuthCallbackEvent({ type: "other", status: "connected" })).toBeNull();

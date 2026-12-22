@@ -1,4 +1,4 @@
-import { openUrl, signal, Text, View } from "nsh";
+import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import {
   confirmMachineEnrollment,
@@ -33,7 +33,7 @@ import {
 import { CopyButton } from "../ui/copy-button";
 import { Icon, MachineMark, SourceMark } from "../ui/icons";
 import { SegmentButton } from "../ui/option-row";
-import { MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
+import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
 import { SHEET_INPUT } from "../ui/fields";
@@ -77,14 +77,39 @@ async function confirmRemoveMachine(machine: CairnMachine, onDone: () => void) {
   }
 }
 
+const addOpen = signal(false);
+const refreshing = signal(false);
+
+const refreshAll = async () => {
+  refreshing.set(true);
+  try {
+    await connectAndBootstrap();
+  } finally {
+    refreshing.set(false);
+  }
+};
+
+export function MachinesPageActions() {
+  return (
+    <GlassPillGroup>
+      <GlassIconButton
+        testID="machines-refresh"
+        icon="refresh"
+        accessibilityLabel="刷新执行机"
+        loading={refreshing()}
+        onPress={() => void refreshAll()}
+      />
+      <GlassIconButton testID="machines-add-btn" icon="plus" accessibilityLabel="添加执行机" onPress={() => addOpen.set(true)} />
+    </GlassPillGroup>
+  );
+}
+
 export function MachinesSection(props: { onManageAccounts: () => void }) {
   const list = () => bootstrapData()?.machines ?? [];
   const selectedId = signal("");
-  const refreshing = signal(false);
   const checkingUpdates = signal(false);
   const updatingRuntime = signal("");
   const updatingAll = signal(false);
-  const addOpen = signal(false);
   const addTab = signal<"desktop" | "tailnet" | "cli">("desktop");
   const resolvingRoute = signal(false);
   const candidates = signal<RunnerInstallCandidate[]>([]);
@@ -115,14 +140,13 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
       .finally(() => tailnetLoading.set(false));
   };
 
-  const openAddMachine = () => {
+  const prepareAdd = () => {
     const initial = collectRunnerInstallOrigins({ hostUrl: hostConfig()?.url });
     candidates.set(initial);
     pickedOrigin.set(initial[0]?.origin ?? "");
     addTab.set("desktop");
     approveCode.set("");
     lanHosts.set([]);
-    addOpen.set(true);
     const host = hostConfig();
     if (!host) return;
     resolvingRoute.set(true);
@@ -194,14 +218,10 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
 
   const selected = () => list().find((m) => m.id === selectedId()) ?? null;
 
-  const refreshAll = async () => {
-    refreshing.set(true);
-    try {
-      await connectAndBootstrap();
-    } finally {
-      refreshing.set(false);
-    }
-  };
+  effect(() => {
+    if (addOpen()) untracked(prepareAdd);
+  });
+  cleanup(() => addOpen.set(false));
 
   const runCheckUpdates = async (machineId: string) => {
     checkingUpdates.set(true);
@@ -245,25 +265,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   return (
     <View testID="settings-machines-section" class="gap-4">
       <If when={!selected()}>
-        <View class="flex-row items-center justify-between">
-          <Text class="text-[12px] text-muted-foreground">
-            {`${list().filter((m) => m.online).length}/${list().length} 台在线`}
-          </Text>
-          <View class="flex-row items-center gap-2">
-            <MacButton
-              testID="machines-add-btn"
-              label="添加执行机…"
-              onPress={openAddMachine}
-            />
-            <RefreshButton
-              testID="machines-refresh"
-              accessibilityLabel="刷新执行机"
-              loading={refreshing()}
-              onPress={() => void refreshAll()}
-            />
-          </View>
-        </View>
-
         <If when={!list().length}>
           <SettingsGroup>
             <View class="py-8 items-center gap-2.5">
@@ -274,14 +275,14 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 testID="machines-empty-add-btn"
                 label="添加执行机…"
                 variant="primary"
-                onPress={openAddMachine}
+                onPress={() => addOpen.set(true)}
               />
             </View>
           </SettingsGroup>
         </If>
 
         <If when={list().length > 0}>
-          <SettingsGroup>
+          <SettingsGroup title={`${list().filter((m) => m.online).length}/${list().length} 台在线`}>
             <Each of={list()} key={(m) => m.id}>
               {(m, index) => {
                 const spec = () => machineSpecLine(m());
@@ -348,13 +349,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
             <View testID={`machine-detail-${machine().id}`} class="gap-4">
               <View class="flex-row items-center gap-2.5">
                 <BackButton testID="machine-detail-back" label="执行机" onPress={() => selectedId.set("")} />
-                <View class="flex-1" />
-                <RefreshButton
-                  testID="machine-detail-refresh"
-                  accessibilityLabel="刷新执行机详情"
-                  loading={refreshing()}
-                  onPress={() => void refreshAll()}
-                />
               </View>
 
               <SettingsGroup>
@@ -598,7 +592,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <View class="flex-1 gap-1">
                     <Text class="text-[13px] font-medium text-foreground">未检测到可用的远程地址</Text>
                     <Text class="text-[12px] text-muted-foreground">
-                      当前服务端仅绑定在本机回环地址，其他设备无法访问，已隐藏无效命令。请在「远程访问」中开启 Tailscale 或局域网地址后再添加执行机。
+                      当前服务器仅绑定在本机回环地址，其他设备无法访问，已隐藏无效命令。请在「远程访问」中开启 Tailscale 或局域网地址后再添加执行机。
                     </Text>
                   </View>
                 </View>
@@ -650,7 +644,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 </View>
                 <View class="gap-1.5 px-3.5 py-2.5">
                   <View class="flex-row items-center justify-between">
-                    <Text class="text-[12.5px] font-medium text-foreground">2. 复制主机地址并登录</Text>
+                    <Text class="text-[12.5px] font-medium text-foreground">2. 复制服务器地址并登录</Text>
                     <Text class="text-[11px] text-muted-foreground">{activeCandidate()?.label ?? ""}</Text>
                   </View>
                   <View class="flex-row items-center gap-2">
@@ -664,19 +658,19 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     <CopyButton
                       testID="copy-desktop-url"
                       text={activeOrigin}
-                      label="复制主机地址"
-                      copiedLabel="已复制主机地址"
+                      label="复制服务器地址"
+                      copiedLabel="已复制服务器地址"
                     />
                   </View>
                   <Text class="text-[11.5px] text-muted-foreground">
-                    在目标桌面端选择「连接已有 Cairn 主机」粘贴该地址并登录，它会自动作为执行机上线。
+                    在那台电脑的 Cairn 登录页填入这个地址并登录，它会自动作为执行机上线。
                   </Text>
                 </View>
               </SheetCard>
               <If when={lanHosts().length > 0}>
                 <SheetCard>
                   <View class="px-3.5 py-2 border-b-[0.5px] border-hairline/70">
-                    <Text class="text-[11.5px] font-medium text-muted-foreground">局域网发现的 Cairn 主机</Text>
+                    <Text class="text-[11.5px] font-medium text-muted-foreground">局域网发现的 Cairn 服务器</Text>
                   </View>
                   <Each of={lanHosts()} key={(h) => h.instanceId}>
                     {(h) => (
@@ -836,7 +830,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 </View>
               </SheetCard>
               <Text class="px-1 text-[12px] text-muted-foreground">
-                脚本由当前 Cairn 服务端实时下发并指向同一地址，确保 Runner 版本与服务端协议完全匹配。
+                脚本由当前 Cairn 服务器实时下发并指向同一地址，确保 Runner 版本与服务器协议完全匹配。
               </Text>
             </View>
           </If>

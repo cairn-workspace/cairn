@@ -81,7 +81,7 @@ jobs:
             runner: macos-15-intel
             nsh_arch: x86_64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -166,7 +166,7 @@ jobs:
     if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
     environment: desktop-release
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -220,7 +220,7 @@ jobs:
           PKG_OUT="dist/nsh-release/pkg"
           rm -rf dist/nsh-release
           mkdir -p "$PKG_OUT"
-          nsh package apps/nsh --target windows --arch x86_64 --out "$PKG_OUT"
+          nsh package apps/nsh --target windows --out "$PKG_OUT"
           UPDATE_ARCHIVE=$(find "$PKG_OUT" -maxdepth 1 -name "Cairn-${BUILD_VERSION}-windows-*.zip" | head -n 1)
           test -n "$UPDATE_ARCHIVE"
           cp "$UPDATE_ARCHIVE" "dist/nsh-release/$(basename "$UPDATE_ARCHIVE")"

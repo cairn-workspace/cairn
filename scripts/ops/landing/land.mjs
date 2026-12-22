@@ -17,7 +17,7 @@ import { scanBranch } from '../security/secret-scan.mjs';
 
 export const DEFAULT_POLL_SECONDS = 15;
 const TRANSIENT_NET_ERROR_RE =
-  /SSL_ERROR_SYSCALL|LibreSSL|Could not resolve host|Connection reset|unexpected EOF|ETIMEDOUT|ECONNRESET|EAI_AGAIN|HTTP (?:403|429|500|502|503|504)|Failed to connect to github\.com|Transferred a partial file|expected flush after ref listing|cannot lock ref 'refs\/remotes\/[^']+': (?:is at [0-9a-f]+ but expected [0-9a-f]+|Unable to create '[^']+\.lock': File exists)/i;
+  /SSL_ERROR_SYSCALL|LibreSSL|Could not resolve host|Connection reset|unexpected EOF|": EOF|ETIMEDOUT|ECONNRESET|EAI_AGAIN|HTTP (?:403|429|500|502|503|504)|Failed to connect to github\.com|Transferred a partial file|expected flush after ref listing|cannot lock ref 'refs\/remotes\/[^']+': (?:is at [0-9a-f]+ but expected [0-9a-f]+|Unable to create '[^']+\.lock': File exists)/i;
 
 export function isTransientGitNetworkError(error) {
   const message = `${error?.stderr ?? ''}\n${error?.message ?? error ?? ''}`;
@@ -230,11 +230,23 @@ export function landThroughMergeQueue({
     );
     if (number === null) throw new Error('gh pr create did not print the pull request URL');
   }
-  ghText(['pr', 'merge', String(number), '--repo', repo, '--auto', '--squash']);
+  const untilReachable = (request) => {
+    for (;;) {
+      try {
+        return request();
+      } catch (error) {
+        if (!isTransientGitNetworkError(error) || now() > deadline) throw error;
+        sleep(pollSeconds);
+      }
+    }
+  };
+  untilReachable(() =>
+    ghText(['pr', 'merge', String(number), '--repo', repo, '--auto', '--squash']),
+  );
   log(`[land] pull request #${number} is queued for main; waiting for the merge queue`);
   let idle = 0;
   for (;;) {
-    const pr = readPullRequest({ repo, number, ghJson });
+    const pr = untilReachable(() => readPullRequest({ repo, number, ghJson }));
     if (pr.state === 'MERGED') return { landed: true, number, branch, mainSha: pr.mergeCommit };
     if (pr.state === 'CLOSED')
       return { landed: false, number, branch, reason: 'closed', url: pr.url };

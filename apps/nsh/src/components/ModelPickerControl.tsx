@@ -118,6 +118,7 @@ export function ModelPickerControl(props: {
   selectedProvider?: string | null;
   selectedModelId?: string | null;
   selectedLabel: string;
+  unset?: boolean;
   selectedEffort: string | null;
   thinkingLevels?: readonly string[];
   placement?: "top" | "bottom";
@@ -259,9 +260,9 @@ export function ModelPickerControl(props: {
             >
               {props.selectedLabel}
             </Text>
-            <Text class="shrink-0 text-[13.5px] text-muted-foreground">
-              {effortDisplayLabel(props.selectedEffort)}
-            </Text>
+            <If when={!props.unset}>
+              <Text class="shrink-0 text-[13.5px] text-muted-foreground">{effortDisplayLabel(props.selectedEffort)}</Text>
+            </If>
           </NativePressButton>
         </NativeTooltip>
       )}

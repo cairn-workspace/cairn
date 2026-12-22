@@ -38,11 +38,16 @@ import type { TeamStreamHub } from '../system/events.js';
 import { localeOfUser } from '../system/user-locale.js';
 import { evaluatePresenceRouting } from '../tasks/thread-presence.js';
 import { toNotificationRecord } from './notification-record.js';
-import { type PushMessage, sendPushToUser, type VapidKeys } from './push.js';
+import {
+  CAIRN_DEEP_LINK_SCHEME,
+  type PushMessage,
+  sendPushToUser,
+  type VapidKeys,
+} from './push.js';
+
+export { CAIRN_DEEP_LINK_SCHEME };
 
 export type NotificationLinkTarget = 'web' | 'native';
-
-export const CAIRN_DEEP_LINK_SCHEME = 'cairn://';
 
 export interface NotificationRoutingDeps extends CommitEffects {
   db: Db;
@@ -98,7 +103,10 @@ export function notificationDeepLink(entityId: string): string {
     : `${CAIRN_DEEP_LINK_SCHEME}todo/${encoded}`;
 }
 
-export function notificationHref(entityId: string, target: NotificationLinkTarget = 'web'): string {
+export function notificationHref(
+  entityId: string,
+  target: NotificationLinkTarget = 'native',
+): string {
   if (target === 'native') return notificationDeepLink(entityId);
   return isChiefConversationId(entityId)
     ? `/app?chief=${encodeURIComponent(entityId)}`
@@ -124,7 +132,7 @@ export function notificationDisplayText(
   href: string;
   deepLink: string;
 } {
-  const target = options?.target ?? 'web';
+  const target = options?.target ?? 'native';
   const href = notificationHref(record.entityId, target);
   const deepLink = notificationDeepLink(record.entityId);
   const taskTitle =
@@ -366,7 +374,7 @@ function dispatchAwayInsideTx(
   if (!canDeliverNotification(deps.db, record.id)) return null;
   const locale = deps.user.locale ?? 'zh';
   const { href } = notificationDisplayText(record, locale, {
-    target: deps.linkTarget ?? 'web',
+    target: deps.linkTarget ?? 'native',
   });
   const subject = awaySubject(record);
   const imResult = imSendAwayNotice(

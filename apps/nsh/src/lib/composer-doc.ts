@@ -1,7 +1,19 @@
 import type { RichNodeJSON } from "nsh/base";
+import { type Mention, mentionPieces, mentionToken } from "./mentions";
+
+const mentionOf = (attrs: RichNodeJSON["attrs"]): Mention => ({
+  kind: String(attrs?.kind) as Mention["kind"],
+  id: String(attrs?.id),
+  label: String(attrs?.label),
+});
+
+const nodeText = (node: RichNodeJSON) => {
+  if (node.type === "hardBreak") return "\n";
+  return node.type === "mention" ? mentionToken(mentionOf(node.attrs)) : (node.text ?? "");
+};
 
 function inlineText(node: RichNodeJSON): string {
-  return (node.content ?? []).map((child) => (child.type === "hardBreak" ? "\n" : (child.text ?? ""))).join("");
+  return (node.content ?? []).map(nodeText).join("");
 }
 
 function listLines(list: RichNodeJSON): string[] {
@@ -31,9 +43,14 @@ export function composerDocText(doc: RichNodeJSON): string {
   return text;
 }
 
+const lineContent = (line: string): RichNodeJSON[] =>
+  mentionPieces(line).map((piece) =>
+    "text" in piece ? { type: "text", text: piece.text } : { type: "mention", attrs: { ...piece.mention } },
+  );
+
 export function composerTextDoc(text: string): RichNodeJSON {
   return {
     type: "doc",
-    content: text.split("\n").map((line) => (line ? { type: "paragraph", content: [{ type: "text", text: line }] } : { type: "paragraph" })),
+    content: text.split("\n").map((line) => (line ? { type: "paragraph", content: lineContent(line) } : { type: "paragraph" })),
   };
 }

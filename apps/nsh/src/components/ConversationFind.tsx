@@ -1,0 +1,218 @@
+import { cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { Button, Input, TextView, type TextViewDocument, type TextViewProps, type TextViewRef } from "nsh/base";
+import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
+import { Icon } from "../ui/icons";
+import { ELEVATION, FILL, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
+import { TOP_BAR_HEIGHT } from "../ui/top-bar";
+
+const open = signal(false);
+const query = signal("");
+const index = signal(0);
+const blocksOf = signal<() => FindBlock[]>(() => []);
+const searched = signal(false);
+const MATCH_STYLES = {
+  searchMatch: { backgroundColor: "#ffb34059" },
+  currentSearchMatch: { backgroundColor: "#ff9f0a" },
+};
+const BAR_PX = 36;
+const BAR_GAP_PX = 8;
+const views = new Map<string, TextViewRef>();
+let field: { focus(): void; selectAll(): void } | undefined;
+
+const hits = computed(() => (open() ? hitsIn(blocksOf()(), query()) : []));
+const current = () => hits()[Math.min(index(), hits().length - 1)] ?? null;
+
+export const findBarRoom = () => (searched() ? BAR_PX + BAR_GAP_PX : 0);
+
+const revealCurrent = () => {
+  const hit = current();
+  if (!hit) return;
+  searched.set(true);
+  setTimeout(() => views.get(hit.key)?.revealRange(hit), 0);
+};
+
+export function openFind() {
+  if (open()) {
+    field?.focus();
+    field?.selectAll();
+    return;
+  }
+  open.set(true);
+}
+
+export function closeFind() {
+  open.set(false);
+  query.set("");
+  index.set(0);
+}
+
+export function stepFind(by: number) {
+  if (!open()) {
+    openFind();
+    return;
+  }
+  index.set(stepHit(Math.min(index(), Math.max(0, hits().length - 1)), by, hits().length));
+  revealCurrent();
+}
+
+const search = (value: string) => {
+  query.set(value);
+  index.set(0);
+  revealCurrent();
+};
+
+export function markdownText(markdown: string): string {
+  return TextView.plainText(TextView.parse(markdown));
+}
+
+function documentOf(text: string): TextViewDocument {
+  const content = text.split("\n").flatMap((line, i) => [
+    ...(i > 0 ? [{ type: "break" as const }] : []),
+    { type: "text" as const, text: line },
+  ]);
+  return { blocks: [{ type: "paragraph", content }] };
+}
+
+export function plainFindText(text: string): string {
+  return TextView.plainText(documentOf(text));
+}
+
+export function FindableText(props: { findKey?: string; markdown?: string; plain?: string; class: string } & Omit<TextViewProps, "markdown" | "document" | "class">) {
+  const own = () => hits().filter((hit) => hit.key === props.findKey);
+  const at = () => {
+    const hit = current();
+    return hit?.key === props.findKey ? own().indexOf(hit) : null;
+  };
+  cleanup(() => {
+    if (props.findKey) views.delete(props.findKey);
+  });
+  return (
+    <View>
+      <If when={props.plain !== undefined && own().length === 0}>
+        <Text class={props.class}>{props.plain}</Text>
+      </If>
+      <If when={props.plain === undefined || own().length > 0}>
+        <TextView
+          ref={(view) => {
+            if (props.findKey) views.set(props.findKey, view);
+          }}
+          markdown={props.markdown}
+          document={props.plain === undefined ? undefined : documentOf(props.plain)}
+          links={props.links}
+          selectable={props.selectable}
+          contextMenu={props.contextMenu}
+          onContextMenuSelect={props.onContextMenuSelect}
+          searchMatches={own()}
+          currentSearchMatch={at()}
+          styles={MATCH_STYLES}
+          class={props.class}
+        />
+      </If>
+    </View>
+  );
+}
+
+function FindButton(props: { testID: string; label: string; icon: string; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityLabel={props.label}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      class={`h-6 w-6 items-center justify-center rounded-full ${props.disabled ? "opacity-40" : `${FILL.idle} active:bg-foreground/[0.14]`}`}
+    >
+      <Icon name={props.icon} size={props.icon === "close" ? 12 : 16} tone="muted" />
+    </Button>
+  );
+}
+
+function FindBar(props: { onClose: () => void }) {
+  const close = () => {
+    closeFind();
+    props.onClose();
+  };
+  cleanup(
+    keymap.bind(
+      {
+        escape: close,
+        "shift+enter": () => stepFind(-1),
+        "mod+g": () => stepFind(1),
+        "mod+shift+g": () => stepFind(-1),
+      },
+      { when: "always", overFocused: true },
+    ),
+  );
+  const count = () => {
+    if (query().trim().length === 0) return "";
+    return hits().length === 0 ? "无结果" : `${Math.min(index(), hits().length - 1) + 1}/${hits().length}`;
+  };
+  return (
+    <View
+      testID="find-bar"
+      role="search"
+      style={{ ...SURFACE_PRESETS.capsule, position: "absolute", top: TOP_BAR_HEIGHT + BAR_GAP_PX, height: BAR_PX, right: 12, zIndex: 2 }}
+      class={`w-[280px] flex-row items-center gap-2 pl-3.5 pr-1.5 ${surfaceShellClass("capsule")}`}
+    >
+      <Input
+        testID="find-input"
+        ref={(ref) => {
+          field = ref;
+        }}
+        autoFocus
+        value={query()}
+        placeholder="在对话中查找"
+        accessibilityLabel="在对话中查找"
+        onChange={(e) => search(e.value)}
+        onSubmit={() => stepFind(1)}
+        submitBehavior="submit"
+        class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
+      />
+      <Text testID="find-count" class="shrink-0 text-[12px] text-muted-foreground tabular-nums">{count()}</Text>
+      <View class="shrink-0 flex-row items-center">
+        <FindButton testID="find-previous" label="上一个" icon="chevron-up" disabled={hits().length === 0} onPress={() => stepFind(-1)} />
+        <FindButton testID="find-next" label="下一个" icon="chevron-down" disabled={hits().length === 0} onPress={() => stepFind(1)} />
+        <View class="mx-1 h-3.5 w-px bg-hairline" />
+        <FindButton testID="find-close" label="关闭查找" icon="close" onPress={close} />
+      </View>
+    </View>
+  );
+}
+
+export function ConversationFind(props: { conversation: string; blocks: () => FindBlock[]; onClose: () => void }) {
+  blocksOf.set(props.blocks);
+  effect(() => {
+    void props.conversation;
+    untracked(closeFind);
+    searched.set(false);
+  });
+  cleanup(closeFind);
+  return (
+    <If when={open()}>
+      <FindBar onClose={props.onClose} />
+    </If>
+  );
+}
+
+export function LatestButton(props: { shown: boolean; bottom: number; onPress: () => void }) {
+  return (
+    <View
+      style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }}
+      class="items-center"
+    >
+      <If when={props.shown}>
+        <Button
+          testID="scroll-to-latest"
+          accessibilityLabel="回到最新消息"
+          onPress={props.onPress}
+          class={`group h-[34px] w-[34px] items-center justify-center rounded-full border-[0.5px] border-glass-border bg-background ${ELEVATION.floating}`}
+        >
+          <View class="h-[26px] w-[26px] items-center justify-center rounded-full group-hover:bg-foreground/[0.055] group-active:bg-foreground/[0.14]">
+            <View style={{ transform: [{ rotate: "180deg" }] }}>
+              <Icon name="arrow-up" size={16} tone="fg" />
+            </View>
+          </View>
+        </Button>
+      </If>
+    </View>
+  );
+}

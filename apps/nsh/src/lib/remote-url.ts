@@ -56,7 +56,7 @@ export function collectRunnerInstallOrigins(input: {
     out.push({ origin, source, label });
   };
 
-  push(input.hostUrl, "host", "当前服务端地址（直连/公网）");
+  push(input.hostUrl, "host", "当前服务器地址（直连/公网）");
 
   if (input.tailscale?.state === "ready") {
     push(input.tailscale.url, "tailscale", "Tailscale 远程地址");

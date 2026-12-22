@@ -13,6 +13,7 @@ import {
   shouldMovePopup,
 } from "./floating-primitives";
 import { FIELD_SHELL } from "./fields";
+import { dimmedBehind } from "./app-focus";
 import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
 import { Spinner } from "./loading";
 import { SegmentButton } from "./option-row";
@@ -214,7 +215,9 @@ export function GlassCircleButton(props: {
         }`}
         style={{ width: dim() - 8, height: dim() - 8 }}
       >
-        <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
+        <View class={dimmedBehind()}>
+          <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
+        </View>
       </View>
     </Button>
   );
@@ -224,6 +227,7 @@ export function GlassIconButton(props: {
   icon: string;
   accessibilityLabel: string;
   active?: boolean;
+  loading?: boolean;
   testID?: string;
   onPress?: () => void;
   menu?: () => MenuItems;
@@ -233,13 +237,21 @@ export function GlassIconButton(props: {
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
+      disabled={props.loading}
       ref={(r: ViewRef) => {
         view = r;
       }}
       onPress={() => pressOrMenu(props, view)}
       class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center active:bg-foreground/[0.14] shrink-0 ${props.active ? FILL.selected : FILL.idle}`}
     >
-      <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
+      <If when={props.loading}>
+        <Spinner size={14} />
+      </If>
+      <If when={!props.loading}>
+        <View class={dimmedBehind()}>
+          <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
+        </View>
+      </If>
     </Button>
   );
 }
@@ -247,7 +259,7 @@ export function GlassIconButton(props: {
 export function PanelToggleGlyph(props: { side: "left" | "right"; shown: AnimatedValue }) {
   const bar = () => (props.side === "left" ? { left: 6.5 } : { right: 6.5 });
   return (
-    <View style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center" }}>
+    <View class={dimmedBehind()} style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center" }}>
       <View class="border-[1.5px] border-foreground" style={{ width: 16, height: 16, borderRadius: 4, borderCurve: "continuous" }} />
       <View
         class="bg-foreground"

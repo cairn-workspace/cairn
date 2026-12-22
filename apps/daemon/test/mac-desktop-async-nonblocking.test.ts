@@ -5,11 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import {
-  connectDesktopScreen,
-  createDesktopController,
-  type MacDesktopPermissions,
-} from '../src/desktop/desktop-stream.js';
+import { createDesktopController } from '../src/desktop/desktop-stream.js';
+import { connectDesktopScreen } from '../src/desktop/desktop-stream-transport.js';
+import type { MacDesktopPermissions } from '../src/desktop/desktop-stream-types.js';
 import {
   type MacLockscreenState,
   probeMacLockscreen,

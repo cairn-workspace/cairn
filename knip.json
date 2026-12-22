@@ -92,6 +92,9 @@
     "apps/daemon/src/backend/repo-cache-backfill.ts": [
       "files"
     ],
+    "apps/daemon/src/git.ts": [
+      "exports"
+    ],
     "apps/daemon/src/local-merge.ts": [
       "files"
     ],
@@ -141,6 +144,15 @@
       "exports"
     ],
     "apps/server/src/lib/github.ts": [
+      "exports"
+    ],
+    "apps/server/src/lib/github/gate-raw.ts": [
+      "exports"
+    ],
+    "apps/server/src/lib/github/pulls.ts": [
+      "exports"
+    ],
+    "apps/server/src/lib/github/repos-and-lists.ts": [
       "exports"
     ],
     "apps/server/src/lib/keys.ts": [
