@@ -49,7 +49,21 @@ function reasonMessage(reason: OAuthCallbackReason | undefined): string {
   }
 }
 
-function buildDeepLink(input: OAuthCallbackPageInput, resolvedKind: OAuthCallbackKind): string {
+export function formatOAuthProviderDetail(
+  providerError: string | undefined,
+  providerErrorDescription: string | undefined,
+): string | null {
+  const parts = [normalizeDetail(providerError), normalizeDetail(providerErrorDescription)].filter(
+    (part): part is string => part !== null,
+  );
+  return parts.length > 0 ? parts.join(': ') : null;
+}
+
+function buildDeepLink(
+  input: OAuthCallbackPageInput,
+  resolvedKind: OAuthCallbackKind,
+  detailText: string | null,
+): string {
   const params = new URLSearchParams();
   params.set('status', input.status);
   params.set('kind', resolvedKind);
@@ -58,6 +72,9 @@ function buildDeepLink(input: OAuthCallbackPageInput, resolvedKind: OAuthCallbac
   }
   if (input.status === 'error' && input.reason !== undefined) {
     params.set('reason', input.reason);
+  }
+  if (input.status === 'error' && detailText !== null) {
+    params.set('detail', detailText);
   }
   return `cairn://oauth/complete?${params.toString()}`;
 }
@@ -90,12 +107,10 @@ export function renderOAuthCallbackHtml(input: OAuthCallbackPageInput): string {
   const summary = connected
     ? 'You can close this window and return to Cairn. The app will refresh automatically.'
     : reasonMessage(input.reason);
-  const rawDetails = [
-    normalizeDetail(input.providerError),
-    normalizeDetail(input.providerErrorDescription),
-  ].filter((part): part is string => part !== null);
-  const detailText = !connected && rawDetails.length > 0 ? rawDetails.join(': ') : null;
-  const deepLink = buildDeepLink(input, resolvedKind);
+  const detailText = connected
+    ? null
+    : formatOAuthProviderDetail(input.providerError, input.providerErrorDescription);
+  const deepLink = buildDeepLink(input, resolvedKind, detailText);
   const reasonAttr =
     !connected && input.reason !== undefined
       ? ` data-oauth-reason="${escapeHtml(input.reason)}"`

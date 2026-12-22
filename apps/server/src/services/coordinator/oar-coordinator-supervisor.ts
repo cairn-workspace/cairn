@@ -57,6 +57,7 @@ import {
 } from '../conversations/compaction-window.js';
 import { connectorToolDefsForTeam } from '../integrations/connector-broker.js';
 import { scanLocalSkills } from '../integrations/skills.js';
+import { formatMachinesRoutingPromptSection } from '../machines/machine-health.js';
 import { activeServerPiProviders } from '../machines/server-host-accounts.js';
 import { memoryScopeRoot, readMemoryDocument } from '../memory/memory-files.js';
 import {
@@ -637,7 +638,10 @@ export function defaultAppendSystemPromptLoader(
     const skillsCatalog = formatTeamSkillsCatalog(skillsDir);
     const projDbFp = projectRowFingerprint(db, projectId);
     const shipRules = buildCoordinatorShipPromptSection(db, teamId, projectId);
-    const topModelsSection = formatTopModelsPromptSection(db, teamId);
+    const topModelsSection = formatTopModelsPromptSection(db, teamId, {
+      includeRoleMetadata: true,
+    });
+    const machinesSection = formatMachinesRoutingPromptSection(db, teamId);
     const fingerprint = [
       teamMemFp,
       projMemFp,
@@ -645,6 +649,7 @@ export function defaultAppendSystemPromptLoader(
       projDbFp,
       shipRules,
       topModelsSection,
+      machinesSection,
     ].join('\0');
     const cached = promptCache.get(cacheKey);
     if (cached !== undefined && cached.fingerprint === fingerprint) {
@@ -686,6 +691,9 @@ export function defaultAppendSystemPromptLoader(
     }
     if (topModelsSection !== '') {
       sections.push(topModelsSection);
+    }
+    if (machinesSection !== '') {
+      sections.push(machinesSection);
     }
     const prompt = sections.join('\n\n');
     promptCache.set(cacheKey, { fingerprint, prompt });

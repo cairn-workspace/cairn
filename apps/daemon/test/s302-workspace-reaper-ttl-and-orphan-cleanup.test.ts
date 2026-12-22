@@ -128,7 +128,10 @@ describe('s302: workspace reaper TTL, patch-equivalence, orphan cleanup, and log
 
   test('sweeps an expired checkout whose worktree admin entry is gone instead of failing git status on it every pass', async () => {
     const prepared = await ws.prepare(prepareInput(SESSION_A));
-    const adminDir = join(root, PROJECT_ID, 'repo', '.git', 'worktrees', SESSION_A);
+    const legacyAdminDir = join(root, PROJECT_ID, 'repo', '.git', 'worktrees', SESSION_A);
+    const adminDir = existsSync(legacyAdminDir)
+      ? legacyAdminDir
+      : join(root, PROJECT_ID, 'repo', 'worktrees', SESSION_A);
     expect(existsSync(adminDir)).toBe(true);
     rmSync(adminDir, { recursive: true, force: true });
     const now = Date.now();

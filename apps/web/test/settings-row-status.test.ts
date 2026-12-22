@@ -99,7 +99,10 @@ function scan() {
 }
 
 test('C47: a settings row carries no helper or description line', () => {
-  expect(scan().helpers, 'C47: helper lines under settings rows are not allowed').toEqual([]);
+  expect(
+    scan().helpers,
+    'C47: helper lines under settings rows are not allowed; move explanations to InfoTip (info prop)',
+  ).toEqual([]);
 });
 
 test('C47: every status line under a settings row is a known state line', () => {

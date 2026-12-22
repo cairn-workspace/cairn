@@ -1,4 +1,5 @@
-import { activityLabel, resolveTraceLocale } from "../lib/trace-text";
+import type { QuestionAnswer } from "../lib/pending-question";
+import { activityLabel, latestStep, resolveTraceLocale } from "../lib/trace-text";
 import { showToast, toastMessage } from "../lib/toast";
 export { showToast, toastMessage };
 import { childrenOf, type ChildSession } from "../lib/work-trace";
@@ -9,6 +10,7 @@ import {
   type DeepLinkRoute,
   formatAuthDoneMessage,
   parseDeepLink,
+  parseOAuthCallbackEvent,
 } from "../lib/deep-link";
 import { formatHandoffError, normalizeHandoffTargets } from "../lib/machine-handoff";
 import { toggleFavoriteModelList } from "../lib/model-settings";
@@ -23,11 +25,12 @@ import { spawn } from "process";
 import { collectOutputs, type OutputType, replyTexts } from "../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../lib/message-attachments";
 import { isAvailable, Menu, Window, type MenuItem } from "nsh/desktop";
-import { promptForUpdate, shellInfo } from "nsh/updater";
+import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
+import { createAppUpdateController, IDLE_APP_UPDATE, type AppUpdateState } from "../lib/app-update";
 import {
   acquireComputerControl,
   connectApp,
-  createCronSchedule,
+  createSchedule,
   deleteConnector,
   deleteSchedule,
   deleteSkill,
@@ -53,8 +56,9 @@ import {
   saveComposioKey,
   setScheduleEnabled,
   setSkillEnabled,
-  updateCronSchedule,
+  updateSchedule,
   answerChiefQuestion,
+  cancelChiefQuestion,
   archiveTodo,
   checkMacPermissions,
   connectTeamStream,
@@ -358,6 +362,50 @@ async function loadWorkerRecords(host: HostConfig, id: string) {
     if (request === recordRequest) oarError.set(err instanceof Error ? err.message : String(err));
   } finally {
     if (request === recordRequest) oarLoading.set(false);
+  }
+}
+
+export const taskSteps = signal<Record<string, string>>({});
+const taskStreams = new Map<string, () => void>();
+const TASK_STEP_RECORDS = 60;
+
+export function followTaskSteps(sessionIds: string[]) {
+  const host = hostConfig();
+  const wanted = new Set(host ? sessionIds : []);
+  for (const [id, close] of taskStreams) {
+    if (wanted.has(id)) continue;
+    close();
+    taskStreams.delete(id);
+  }
+  if (!host) return;
+  for (const id of wanted) if (!taskStreams.has(id)) void followTaskStep(host, id);
+}
+
+async function followTaskStep(host: HostConfig, id: string) {
+  let records: OarStreamRecord[] = [];
+  let closed = false;
+  let stream: { close: () => void } | null = null;
+  const close = () => {
+    closed = true;
+    stream?.close();
+  };
+  const receive = (fresh: OarStreamRecord[]) => {
+    records = mergeRecords(records, fresh).slice(-TASK_STEP_RECORDS);
+    const step = latestStep(records, traceLocale());
+    if (step && taskSteps()[id] !== step) taskSteps.update((all) => ({ ...all, [id]: step }));
+  };
+  taskStreams.set(id, close);
+  try {
+    const page = await fetchOarRecords(host, id, TASK_STEP_RECORDS);
+    if (closed) return;
+    receive(page.records);
+    stream = openRecordStream(host, id, newestSeq(page), {
+      onRecords: receive,
+      onReconnecting: () => {},
+      onExpired: () => void followTaskStep(host, id),
+    });
+  } catch {
+    if (taskStreams.get(id) === close) taskStreams.delete(id);
   }
 }
 
@@ -1569,7 +1617,6 @@ export function foldAllProjects(folded: boolean) {
 }
 
 export function toggleSidebar() {
-  animateLayout();
   sidebarOpen.update((v) => !v);
 }
 
@@ -2006,17 +2053,19 @@ export async function retryActiveChief() {
   }
 }
 
-export async function answerQuestion(requestId: string, answers: Record<string, unknown>) {
-  const host = hostConfig();
-  const teamId = bootstrapData()?.teamId;
-  const tid = currentConversationId();
-  if (!host || !teamId || !tid) return;
-  try {
-    await answerChiefQuestion(host, teamId, tid, requestId, answers);
-    void loadCurrentMessages();
-  } catch (err) {
-    showToast(`提交失败：${err instanceof Error ? err.message : String(err)}`);
-  }
+async function settleQuestion(failure: string, send: (host: HostConfig, teamId: string, threadId: string) => Promise<unknown>) {
+  const threadId = currentConversationId();
+  if (!threadId) return;
+  await withHost(failure, (host, teamId) => send(host, teamId, threadId));
+  await loadCurrentMessages();
+}
+
+export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[]) {
+  return settleQuestion("提交失败", (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
+}
+
+export function dismissQuestion(requestId: string) {
+  return settleQuestion("没能跳过这个问题", (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
 }
 
 export const RIGHT_TAB_LABELS: Record<RightTabId, string> = {
@@ -2048,7 +2097,7 @@ function hydrateRightTabData(tab: RightTabId) {
 export function activateRightTab(tabId: string) {
   const hit = rightTabs().find((t) => t.id === tabId);
   if (!hit) return;
-  animateLayout();
+  if (rightOpen()) animateLayout();
   batch(() => {
     rightOpen.set(true);
     activeRightTabId.set(tabId);
@@ -2059,7 +2108,7 @@ export function activateRightTab(tabId: string) {
 }
 
 export function addRightTab(tab: RightTabId, machine?: { id: string; name: string }) {
-  animateLayout();
+  if (rightOpen()) animateLayout();
   const tabs = rightTabs();
   const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
   const existing = tabs.find((t) => t.kind === tab && t.machineId === machine?.id);
@@ -2102,7 +2151,7 @@ export function setRightTab(tab: RightTabId) {
 
 
 function insertRightTab(tab: RightPanelTab, index = rightTabs().length) {
-  animateLayout();
+  if (rightOpen()) animateLayout();
   batch(() => {
     rightTabs.update((tabs) => [...tabs.slice(0, index), tab, ...tabs.slice(index)]);
     activeRightTabId.set(tab.id);
@@ -2148,7 +2197,7 @@ export function closeRightTab(tabId: string) {
   }
   if (recentlyClosed.length > 25) recentlyClosed.shift();
   const nextList = list.filter((t) => t.id !== tabId);
-  animateLayout();
+  if (nextList.length > 0) animateLayout();
   batch(() => {
     if (closing.kind === "computer-live" && closing.computerId) {
       const cid = closing.computerId;
@@ -2181,7 +2230,6 @@ export function closeRightTab(tabId: string) {
 
 export function toggleRightPanel() {
   if (!rightOpen() && !rightTabs().length) return addRightTab("tasks");
-  animateLayout();
   batch(() => {
     const next = !rightOpen();
     rightOpen.set(next);
@@ -2518,12 +2566,23 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
     return;
   }
   if (route.kind === "chief") {
-    const projectId = route.chiefId
-      ? bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId)?.projectId
-      : null;
+    let thread = route.chiefId
+      ? bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId)
+      : undefined;
+    if (route.chiefId && !thread) {
+      await refreshBootstrapQuiet();
+      thread = bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId);
+    }
+    const projectId = thread?.projectId ?? null;
     selectView(projectId ? { kind: "project", projectId } : { kind: "coordinator" });
     return;
   }
+  await applyAuthOutcomeRoute(route);
+}
+
+async function applyAuthOutcomeRoute(
+  route: Extract<DeepLinkRoute, { kind: "auth-done" | "auth-error" }>,
+): Promise<void> {
   if (route.kind === "auth-done") {
     await refreshAuthTarget(route.authKind);
     showToast(formatAuthDoneMessage(route.authKind));
@@ -2645,6 +2704,11 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     onTeamEvent: (event) => {
       if (event.type === "session.updated") scheduleChildrenRefresh(host);
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
+      const oauthOutcome = parseOAuthCallbackEvent(event);
+      if (oauthOutcome) {
+        void applyAuthOutcomeRoute(oauthOutcome);
+        return;
+      }
       scheduleBootstrapRefresh();
     },
   });
@@ -2964,14 +3028,44 @@ export function getAppVersionInfo() {
   }
 }
 
-export async function checkAppUpdate(quiet = false) {
-  try {
-    await promptForUpdate({ quiet });
-  } catch (err) {
-    if (!quiet) {
-      showToast(`检查更新失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+const appUpdateState = signal<AppUpdateState>(IDLE_APP_UPDATE);
+const appUpdate = createAppUpdateController(
+  {
+    check: () => checkForUpdate(),
+    download: (onProgress, signal) => downloadUpdate(onProgress, { signal }),
+    installAndRestart: () => installAndRestart(),
+    installOnQuit: () => installOnQuit(),
+  },
+  (next) => appUpdateState.set(next),
+);
+
+export const appUpdatePhase = () => appUpdateState().phase;
+export const appUpdateVersion = () => appUpdateState().version;
+export const appUpdateNotes = () => appUpdateState().notes;
+export const appUpdateProgress = () => appUpdateState().progress;
+export const appUpdateError = () => appUpdateState().error;
+export const appUpdateQuitArmed = () => appUpdateState().quitArmed;
+
+export async function checkAppUpdate(manual = false) {
+  await appUpdate.check();
+  if (!manual) return;
+  const state = appUpdateState();
+  if (state.phase === "failed") showToast("检查更新失败：" + state.error);
+  else if (state.phase === "idle") showToast("已是最新版本");
+}
+
+export const relaunchIntoUpdate = () => appUpdate.relaunch();
+export const armUpdateOnQuit = () => appUpdate.armQuit();
+export const cancelAppUpdateDownload = () => appUpdate.cancel();
+
+const APP_UPDATE_FIRST_CHECK_MS = 5000;
+const APP_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let appUpdateTimer: ReturnType<typeof setInterval> | null = null;
+
+export function startAppUpdateChecks() {
+  if (appUpdateTimer) return;
+  setTimeout(() => void checkAppUpdate(false), APP_UPDATE_FIRST_CHECK_MS);
+  appUpdateTimer = setInterval(() => void checkAppUpdate(false), APP_UPDATE_CHECK_INTERVAL_MS);
 }
 
 export async function connectAndBootstrap(manual?: { url: string; token: string; cfg?: HostConfig }) {
@@ -3495,29 +3589,37 @@ export interface AutomationDraft {
   todoId?: string | null;
   projectId: string | null;
   prompt: string;
-  cron: string;
+  cron?: string;
+  at?: number;
 }
 
 export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
   const saved = await withHost("保存自动化失败", async (host, teamId) => {
     const base = {
-      kind: "cron" as const,
-      cron: draft.cron,
+      ...(draft.at === undefined ? { kind: "cron" as const, cron: draft.cron } : { kind: "once" as const, at: draft.at }),
       projectId: draft.projectId,
       tz: new Intl.DateTimeFormat().resolvedOptions().timeZone,
       prompt: draft.prompt.trim(),
     };
-    if (draft.id && draft.todoId) return updateCronSchedule(host, draft.id, { ...base, todoId: draft.todoId });
+    if (draft.id && draft.todoId) return updateSchedule(host, draft.id, { ...base, todoId: draft.todoId });
     const thread = draft.projectId
       ? await ensureProjectChannel(host, teamId, draft.projectId).then((ch) => ch.threadId ?? ch.id)
       : bootstrapData()?.coordinatorChief?.threadId;
     if (!thread) throw new Error("没有找到要运行的对话");
     return draft.id
-      ? updateCronSchedule(host, draft.id, { ...base, chiefThreadId: thread })
-      : createCronSchedule(host, { ...base, chiefThreadId: thread });
+      ? updateSchedule(host, draft.id, { ...base, chiefThreadId: thread })
+      : createSchedule(host, { ...base, chiefThreadId: thread });
   });
   if (saved) await loadSchedules();
   return saved;
+}
+
+export const coordinatorDraft = signal<string | null>(null);
+
+export function startCoordinatorDraft(text: string) {
+  settingsOpen.set(false);
+  selectView({ kind: "coordinator" });
+  coordinatorDraft.set(text);
 }
 
 export async function toggleAutomation(id: string, enabled: boolean) {

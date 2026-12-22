@@ -330,12 +330,12 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
           <Button
             testID="attachment-stack-toggle"
             onPress={toggle}
-            class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.06] active:bg-foreground/[0.1]"
+            class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
           >
             <Text class="text-[12.5px] text-muted-foreground">
               {spread() ? "收起" : `显示全部 ${props.items.length} 个`}
             </Text>
-            <Icon name={spread() ? "layers" : "grid"} size={13} tone="muted" />
+            <Icon name={spread() ? "layers" : "grid"} size={16} tone="muted" />
           </Button>
         </View>
       </View>
@@ -423,7 +423,7 @@ function PendingTile(props: { file: PendingAttachment }) {
         accessibilityLabel={`查看 ${props.file.fileName}`}
         onPress={open}
         style={{ height: TILE, borderRadius: 12, borderCurve: "continuous" }}
-        class="overflow-hidden bg-foreground/[0.07] hover:bg-foreground/[0.1]"
+        class="overflow-hidden bg-foreground/[0.07] hover:bg-foreground/[0.12]"
       >
         <If when={image()}>{(value) => <LoadedImage outlined image={value()} radius={12} box={() => ({ width: TILE, height: TILE })} />}</If>
         <If when={!image()}>
@@ -454,7 +454,7 @@ function PendingTile(props: { file: PendingAttachment }) {
         style={{ position: "absolute", top: 3, right: 3 }}
         class="h-[18px] w-[18px] items-center justify-center rounded-full bg-background opacity-0 group-hover:opacity-100 focus-visible:opacity-100 active:bg-muted"
       >
-        <Icon name="close" size={11} tone="fg" />
+        <Icon name="close" size={12} tone="fg" />
       </Button>
     </View>
   );
@@ -490,7 +490,7 @@ function FileMark(props: { ext: string; busy: boolean }) {
         <Spinner size={16} />
       </If>
       <If when={!props.busy}>
-        <Icon name={isVideoFile(props.ext) ? "play" : isPageFile(props.ext) ? "globe" : "file"} size={17} tone="fg" />
+        <Icon name={isVideoFile(props.ext) ? "play" : isPageFile(props.ext) ? "globe" : "file"} size={16} tone="fg" />
       </If>
     </View>
   );
@@ -516,7 +516,7 @@ export function FileCard(props: {
       testID={props.testID}
       onPress={() => void open()}
       style={{ borderCurve: "continuous" }}
-      class={`max-w-[420px] ${props.align === "end" ? "self-end" : "self-start"} flex-row items-center gap-2.5 rounded-[14px] p-1.5 pr-4 bg-foreground/[0.04] hover:bg-foreground/[0.075] active:bg-foreground/[0.12]`}
+      class={`max-w-[420px] ${props.align === "end" ? "self-end" : "self-start"} flex-row items-center gap-2.5 rounded-[14px] p-1.5 pr-4 bg-foreground/[0.04] hover:bg-foreground/[0.055] active:bg-foreground/[0.14]`}
     >
       <FileMark ext={props.ext} busy={opening()} />
       <View class="min-w-0 shrink">
@@ -650,7 +650,7 @@ export function MediaViewer(props: { width: number; height: number }) {
       style={{ position: "absolute", top: props.height / 2 - 20, ...(side === "left" ? { left: 20 } : { right: 20 }) }}
       class="h-10 w-10 items-center justify-center rounded-full bg-white/[0.12] hover:bg-white/[0.2] active:bg-white/[0.28]"
     >
-      <Icon name={`chevron-${side}`} size={18} tone="viewer" />
+      <Icon name={`chevron-${side}`} size={16} tone="viewer" />
     </Button>
   );
   return (
@@ -700,7 +700,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               onPress={close}
               class="h-8 w-8 items-center justify-center rounded-full bg-white/[0.12] hover:bg-white/[0.2] active:bg-white/[0.28]"
             >
-              <Icon name="close" size={15} tone="viewer" />
+              <Icon name="close" size={16} tone="viewer" />
             </Button>
           </View>
         </View>

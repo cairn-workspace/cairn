@@ -91,7 +91,7 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
               >
                 {busyId() ? "切换中…" : st().currentAccountLabel}
               </Text>
-              <Icon name="chevron-down" size={11} tone="muted" />
+              <Icon name="chevron-down" size={16} tone="muted" />
             </NativePressButton>
           </NativeTooltip>
         )}
@@ -149,7 +149,7 @@ export function TaskAccountPopover(props: { state: () => TaskAccountState }) {
                             <OptionDetail text={acc().identity ?? ""} />
                           </If>
                           <If when={isCurrent()}>
-                            <Icon name="check" size={13} tone="fg" />
+                            <Icon name="check" size={16} tone="fg" />
                           </If>
                         </View>
                       }

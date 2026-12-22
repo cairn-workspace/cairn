@@ -381,7 +381,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.native-client == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
@@ -393,6 +393,12 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install nsh (sha256-verified)
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            apps/nsh/native
+            apps/nsh/.nsh/rust
       - name: Type check
         run: nsh check
         working-directory: apps/nsh

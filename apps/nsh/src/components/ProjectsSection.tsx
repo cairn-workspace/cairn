@@ -60,7 +60,7 @@ export function ProjectsSection() {
                   <View class="h-7 w-7 items-center justify-center rounded-[8px] bg-foreground/[0.06] shrink-0">
                     <Icon
                       name={projectIconName(p().icon, p().name)}
-                      size={15}
+                      size={16}
                       tone="fg"
                       color={projectColorValue(p().color, dark())}
                     />
@@ -74,12 +74,12 @@ export function ProjectsSection() {
                     </Text>
                   </View>
                   <View class="shrink-0 flex-row items-center gap-1.5">
-                    <Icon name="git-branch" size={12.5} tone="muted" />
+                    <Icon name="git-branch" size={12} tone="muted" />
                     <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                       {formatBaseBranchTriggerLabel(p().baseBranch)}
                     </Text>
                   </View>
-                  <Icon name="chevron-right" size={14} tone="muted" strokeWidth={1.9} />
+                  <Icon name="chevron-right" size={16} tone="muted" />
                 </SettingsPressRow>
               )}
             </Each>

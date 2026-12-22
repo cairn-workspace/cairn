@@ -1,5 +1,5 @@
-import type { ContextMenuEvent, JSX, ViewStyle } from "nsh";
-import { colorScheme, effect, Image, platform, signal, Text, token, View } from "nsh";
+import type { AnimatedValue, ContextMenuEvent, JSX, LayoutAnimationAnimation, ViewStyle } from "nsh";
+import { effect, Image, platform, reduceMotion, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
 import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 import { Button } from "nsh/base";
@@ -12,10 +12,12 @@ import {
   NativePressButton,
   shouldMovePopup,
 } from "./floating-primitives";
-import { EngineMark, hasEngineMark, Icon } from "./icons";
+import { FIELD_SHELL } from "./fields";
+import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
 import { Spinner } from "./loading";
 import { SegmentButton } from "./option-row";
-import { FILL, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
+import { type BadgeGlyph, badgeUri } from "./badge-glyphs";
+import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 export { NativePressButton };
 
@@ -31,14 +33,24 @@ export const glassPanelStyle: ViewStyle = SURFACE_PRESETS.popover;
 
 export function KeyCap(props: { label: string }) {
   return (
-    <View class="h-[18px] min-w-[18px] rounded-[5px] border border-hairline bg-glass-pill px-1 items-center justify-center shrink-0">
+    <View
+      style={{ borderCurve: "continuous" }}
+      class="h-5 min-w-5 shrink-0 items-center justify-center rounded-[6px] border border-foreground/20 px-1"
+    >
       <Text class="text-[11px] font-medium text-muted-foreground">{props.label}</Text>
     </View>
   );
 }
 
-export const CONTROL_FILL = "bg-foreground/[0.08] hover:bg-foreground/[0.12] active:bg-foreground/[0.18]";
+export const CONTROL_FILL = `${HOVER_FADE} bg-foreground/[0.08] hover:bg-foreground/[0.12] active:bg-foreground/[0.18]`;
 const CONTROL_SHAPE = "h-[26px] flex-row items-center justify-center rounded-[7px]";
+
+type MenuItems = readonly (MenuItem | null | undefined | false)[];
+
+function pressOrMenu(props: { onPress?: () => void; menu?: () => MenuItems }, view: ViewRef | undefined) {
+  if (props.menu) void popupMenuAt(view, props.menu(), { zoom: 1 });
+  else props.onPress?.();
+}
 
 export function MacButton(props: {
   label: string;
@@ -48,12 +60,14 @@ export function MacButton(props: {
   testID?: string;
   accessibilityLabel?: string;
   class?: string;
-  onPress: () => void;
+  onPress?: () => void;
+  menu?: () => MenuItems;
 }) {
+  let view: ViewRef | undefined;
   const off = () => props.disabled || props.busy;
   const primary = () => props.variant === "primary" && !props.disabled;
   const skin = () => {
-    if (primary()) return props.busy ? "bg-primary" : "bg-primary hover:bg-primary/90 active:bg-primary/75";
+    if (primary()) return props.busy ? "bg-primary" : `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`;
     return off() ? "bg-foreground/[0.05]" : CONTROL_FILL;
   };
   const tone = () => {
@@ -65,7 +79,10 @@ export function MacButton(props: {
       testID={props.testID}
       disabled={off()}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      onPress={props.onPress}
+      ref={(r: ViewRef) => {
+        view = r;
+      }}
+      onPress={() => pressOrMenu(props, view)}
       style={{ borderCurve: "continuous" }}
       class={`relative ${CONTROL_SHAPE} px-3 ${skin()} ${props.class ?? ""}`}
     >
@@ -87,9 +104,15 @@ export function PopUpButton(props: {
   value: string;
   icon?: JSX.Element;
   disabled?: boolean;
-  width?: number;
+  look?: "button" | "field" | "plain";
   items: () => readonly (MenuItem | null | undefined | false)[];
 }) {
+  const look = () => props.look ?? "button";
+  const shell = () => {
+    if (look() === "field") return `flex-row items-center pl-3 pr-2 ${FIELD_SHELL} ${props.disabled ? "" : FILL.idle}`;
+    if (look() === "plain") return `h-[30px] flex-row items-center rounded-[9px] pl-2.5 pr-2 active:bg-foreground/[0.14] ${props.disabled ? "" : FILL.idle}`;
+    return `${CONTROL_SHAPE} pl-2.5 pr-1.5 ${props.disabled ? "bg-foreground/[0.05]" : CONTROL_FILL}`;
+  };
   return (
     <NativeMenuButton
       testID={props.testID}
@@ -97,8 +120,8 @@ export function PopUpButton(props: {
       disabled={props.disabled}
       zoom={1}
       items={props.items}
-      style={{ borderCurve: "continuous", maxWidth: 260, ...(props.width ? { width: props.width, justifyContent: "space-between" } : {}) }}
-      class={`shrink-0 ${CONTROL_SHAPE} gap-1.5 pl-2.5 pr-1.5 ${props.disabled ? "bg-foreground/[0.05]" : CONTROL_FILL}`}
+      style={{ borderCurve: "continuous", maxWidth: 260 }}
+      class={`shrink-0 gap-2 ${shell()}`}
     >
       <If when={props.icon}>{props.icon}</If>
       <Text
@@ -107,7 +130,7 @@ export function PopUpButton(props: {
       >
         {props.value}
       </Text>
-      <Icon name="chevrons-up-down" size={13} tone="muted" strokeWidth={2.2} />
+      <Icon name={look() === "button" ? "chevrons-up-down" : "chevron-down"} size={16} tone="muted" />
     </NativeMenuButton>
   );
 }
@@ -159,7 +182,9 @@ export function StatusBadge(props: { label: string; tone?: Tone }) {
 }
 
 export const TOOLBAR_ICON_SIZE = 18;
-export const TOOLBAR_ICON_STROKE = 2.25;
+const TOOLBAR_PLUS_SIZE = 20;
+export const TOOLBAR_BUTTON = "h-7 w-7";
+const toolbarGlyph = (icon: string) => ({ size: icon === "plus" ? TOOLBAR_PLUS_SIZE : TOOLBAR_ICON_SIZE }) as const;
 
 export function GlassCircleButton(props: {
   icon: string;
@@ -167,24 +192,29 @@ export function GlassCircleButton(props: {
   size?: number;
   active?: boolean;
   testID?: string;
-  onPress: () => void;
+  onPress?: () => void;
+  menu?: () => MenuItems;
 }) {
+  let view: ViewRef | undefined;
   const dim = () => props.size ?? 36;
   return (
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
-      onPress={props.onPress}
+      ref={(r: ViewRef) => {
+        view = r;
+      }}
+      onPress={() => pressOrMenu(props, view)}
       style={{ ...glassCapsuleStyle, width: dim(), height: dim() }}
       class={`group items-center justify-center shrink-0 ${surfaceShellClass("capsule")}`}
     >
       <View
-        class={`items-center justify-center rounded-full group-active:bg-foreground/15 ${
+        class={`items-center justify-center rounded-full group-active:bg-foreground/[0.14] ${
           props.active ? FILL.selected : "group-hover:bg-foreground/[0.055]"
         }`}
-        style={{ width: dim() - 6, height: dim() - 6 }}
+        style={{ width: dim() - 8, height: dim() - 8 }}
       >
-        <Icon name={props.icon} size={TOOLBAR_ICON_SIZE} strokeWidth={TOOLBAR_ICON_STROKE} tone="fg" />
+        <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
       </View>
     </Button>
   );
@@ -195,6 +225,54 @@ export function GlassIconButton(props: {
   accessibilityLabel: string;
   active?: boolean;
   testID?: string;
+  onPress?: () => void;
+  menu?: () => MenuItems;
+}) {
+  let view: ViewRef | undefined;
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      ref={(r: ViewRef) => {
+        view = r;
+      }}
+      onPress={() => pressOrMenu(props, view)}
+      class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center active:bg-foreground/[0.14] shrink-0 ${props.active ? FILL.selected : FILL.idle}`}
+    >
+      <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
+    </Button>
+  );
+}
+
+export function PanelToggleGlyph(props: { side: "left" | "right"; shown: AnimatedValue }) {
+  const bar = () => (props.side === "left" ? { left: 6.5 } : { right: 6.5 });
+  return (
+    <View style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center" }}>
+      <View class="border-[1.5px] border-foreground" style={{ width: 16, height: 16, borderRadius: 4, borderCurve: "continuous" }} />
+      <View
+        class="bg-foreground"
+        style={{
+          position: "absolute",
+          top: 3,
+          width: 1.5,
+          height: 14,
+          borderRadius: 0.75,
+          ...bar(),
+          transform: [
+            { translateX: props.shown.interpolate({ inputRange: [0, 1], outputRange: [props.side === "left" ? -1 : 1, 0] }) },
+            { scaleY: props.shown.interpolate({ inputRange: [0, 1], outputRange: [0.43, 1] }) },
+          ],
+        }}
+      />
+    </View>
+  );
+}
+
+export function PanelToggleButton(props: {
+  side: "left" | "right";
+  shown: AnimatedValue;
+  accessibilityLabel: string;
+  testID: string;
   onPress: () => void;
 }) {
   return (
@@ -202,9 +280,9 @@ export function GlassIconButton(props: {
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
-      class={`h-8 w-8 rounded-full items-center justify-center active:bg-foreground/15 shrink-0 ${props.active ? FILL.selected : FILL.idle}`}
+      class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center active:bg-foreground/[0.14] shrink-0 ${FILL.idle}`}
     >
-      <Icon name={props.icon} size={TOOLBAR_ICON_SIZE} strokeWidth={TOOLBAR_ICON_STROKE} tone="fg" />
+      <PanelToggleGlyph side={props.side} shown={props.shown} />
     </Button>
   );
 }
@@ -213,60 +291,16 @@ export function GlassPillGroup(props: { children?: JSX.Element; class?: string }
   return (
     <View
       style={glassCapsuleStyle}
-      class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
+      class={`h-9 flex-row items-center px-1 ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >
       {props.children}
     </View>
   );
 }
 
-export type SettingsBadgeTone =
-  | "slate"
-  | "blue"
-  | "green"
-  | "amber"
-  | "purple"
-  | "indigo"
-  | "rose"
-  | "teal";
-
-const BADGE_BG: Record<SettingsBadgeTone, { light: string; dark: string }> = {
-  slate: { light: "#6e6e73", dark: "#636366" },
-  blue: { light: "#0a84ff", dark: "#0a84ff" },
-  green: { light: "#30b95a", dark: "#30d158" },
-  amber: { light: "#e58a00", dark: "#ff9f0a" },
-  purple: { light: "#9b51e0", dark: "#bf5af2" },
-  indigo: { light: "#5856d6", dark: "#5e5ce6" },
-  rose: { light: "#e0485e", dark: "#ff375f" },
-  teal: { light: "#15a3b0", dark: "#40cbe0" },
-};
-
-export function SettingsIconBadge(props: {
-  icon: string;
-  tone?: SettingsBadgeTone;
-  size?: number;
-}) {
-  const s = () => props.size ?? 24;
-  const radius = () => Math.round(s() * 0.28);
-  const iconSize = () => Math.round(s() * 0.58);
-  const bg = () => {
-    const t = BADGE_BG[props.tone ?? "slate"];
-    return colorScheme() === "dark" ? t.dark : t.light;
-  };
-  return (
-    <View
-      class="items-center justify-center shrink-0"
-      style={{
-        width: s(),
-        height: s(),
-        borderRadius: radius(),
-        borderCurve: "continuous",
-        backgroundColor: bg(),
-      }}
-    >
-      <Icon name={props.icon} size={iconSize()} color="#ffffff" strokeWidth={2.1} />
-    </View>
-  );
+export function SettingsIconBadge(props: { icon: BadgeGlyph; size?: number }) {
+  const side = () => props.size ?? 24;
+  return <Mark src={badgeUri(props.icon)} style={{ width: side(), height: side(), flexShrink: 0 }} />;
 }
 
 export function NavHistoryPill(props: {
@@ -279,18 +313,18 @@ export function NavHistoryPill(props: {
     <View
       testID="settings-history-pill"
       style={SURFACE_PRESETS.capsule}
-      class={`h-9 flex-row items-center px-0.5 ${surfaceShellClass("capsule")}`}
+      class={`h-9 flex-row items-center px-1 ${surfaceShellClass("capsule")}`}
     >
       <Button
         testID="settings-history-back"
         accessibilityLabel="后退"
         disabled={!props.canBack}
         onPressDown={props.onBack}
-        class={`h-8 w-8 rounded-full items-center justify-center ${
-          props.canBack ? "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]" : "opacity-35"
+        class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center ${
+          props.canBack ? "hover:bg-foreground/[0.055] active:bg-foreground/[0.14]" : "opacity-35"
         }`}
       >
-        <Icon name="chevron-left" size={16.5} tone="fg" strokeWidth={1.75} />
+        <Icon name="back" size={20} tone="fg" />
       </Button>
       <View class="h-3.5 w-[0.5px] bg-foreground/[0.12]" />
       <Button
@@ -298,11 +332,11 @@ export function NavHistoryPill(props: {
         accessibilityLabel="前进"
         disabled={!props.canForward}
         onPressDown={props.onForward}
-        class={`h-8 w-8 rounded-full items-center justify-center ${
-          props.canForward ? "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]" : "opacity-35"
+        class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center ${
+          props.canForward ? "hover:bg-foreground/[0.055] active:bg-foreground/[0.14]" : "opacity-35"
         }`}
       >
-        <Icon name="chevron-right" size={16.5} tone="fg" strokeWidth={1.75} />
+        <Icon name="forward" size={20} tone="fg" />
       </Button>
     </View>
   );
@@ -348,7 +382,7 @@ export function SettingsPressRow(props: {
     <Button
       testID={props.testID}
       onPress={props.onPress}
-      class="relative -mx-3.5 min-h-[46px] flex-row items-center gap-3 px-3.5 py-2.5 hover:bg-foreground/[0.045] active:bg-foreground/[0.08]"
+      class="relative -mx-3.5 min-h-[46px] flex-row items-center gap-3 px-3.5 py-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
     >
       {props.children}
       <If when={!props.last}>
@@ -377,12 +411,14 @@ export function SettingsRow(props: {
       <View class="shrink-0 max-w-[60%] flex-row items-center gap-1.5 justify-end">
         {props.children}
         <If when={props.disclosure}>
-          <Icon name="chevron-right" size={13} tone="muted" />
+          <Icon name="chevron-right" size={16} tone="muted" />
         </If>
       </View>
     </View>
   );
 }
+
+const SEGMENT_SLIDE: LayoutAnimationAnimation = { type: "bezier", duration: 300, bezier: [0.16, 1, 0.3, 1] };
 
 export function SegmentedControl(props: {
   value: string;
@@ -390,15 +426,37 @@ export function SegmentedControl(props: {
   testIDPrefix?: string;
   onChange: (id: string) => void;
 }) {
+  const spans = signal<Record<string, { left: number; width: number }>>({});
+  const chosen = () => spans()[props.value];
+  let fill: ViewRef | undefined;
+  const choose = (id: string) => {
+    if (id === props.value) return;
+    if (!reduceMotion()) fill?.animateLayout(SEGMENT_SLIDE);
+    props.onChange(id);
+  };
   return (
-    <View class="h-7 flex-row items-center gap-0.5">
+    <View class="relative h-8 flex-row items-center gap-0.5">
+      <If when={chosen()}>
+        {(span) => (
+          <View
+            ref={(ref) => {
+              fill = ref ?? undefined;
+            }}
+            testID={props.testIDPrefix ? `${props.testIDPrefix}-fill` : undefined}
+            style={{ position: "absolute", top: 0, left: span().left, width: span().width, borderCurve: "continuous" }}
+            class={`h-8 rounded-[10px] ${FILL.selected}`}
+          />
+        )}
+      </If>
       <Each of={props.options} key={(o) => o.id}>
         {(opt) => (
           <SegmentButton
             testID={props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined}
             label={opt().label}
             selected={props.value === opt().id}
-            onPressDown={() => props.onChange(opt().id)}
+            sharedFill
+            onLayout={(bounds) => spans.update((all) => ({ ...all, [opt().id]: { left: bounds.origin.x, width: bounds.size.width } }))}
+            onPressDown={() => choose(opt().id)}
           />
         )}
       </Each>

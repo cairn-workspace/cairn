@@ -56,7 +56,7 @@ function TraceDisclosure(props: {
               transitionTimingFunction: "ease-out",
             }}
           >
-            <Icon name="chevron-right" size={11} tone="muted" />
+            <Icon name="chevron-right" size={16} tone="muted" />
           </View>
         </Button>
       </If>
@@ -155,7 +155,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
             if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
             expanded.update((v) => !v);
           }}
-          class="items-center py-1 rounded-md hover:bg-foreground/[0.05] active:bg-foreground/[0.1]"
+          class="items-center py-1 rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
         >
           <Text class="text-[12px] text-muted-foreground">{expanded() ? traceText().collapse : traceText().expand}</Text>
         </Button>
@@ -175,7 +175,7 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; initial?: boolean
       toggle={() => open.update((v) => !v)}
       content={<StepCard step={s()} running={running()} />}
     >
-      <Icon name={s().icon} size={14} tone="muted" />
+      <Icon name={s().icon} size={16} tone="muted" />
       <Text class="shrink-0 text-[14px] text-muted-foreground">
         {running() && s().title === "Run Command"
           ? traceText().runningOne

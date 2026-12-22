@@ -1,0 +1,79 @@
+import { readFile } from "fs/promises";
+import { homedir } from "os";
+import type { CairnBootstrap, HostConfig } from "./types";
+
+interface RawHostFile {
+  hosts?: {
+    activeId?: string;
+    remotes?: { id?: string; name?: string; url?: string; environmentId?: string }[];
+    deviceTokens?: Record<string, string>;
+    envDeviceTokens?: Record<string, string>;
+  };
+}
+
+export async function loadLocalHostConfig(): Promise<HostConfig | null> {
+  try {
+    const home = homedir();
+    const cfgPath = `${home}/Library/Application Support/com.xiechimon.cairn/cairn-host.json`;
+    const raw = await readFile(cfgPath, "utf8");
+    const parsed = JSON.parse(raw) as RawHostFile;
+    const hosts = parsed.hosts;
+    const remotes = hosts?.remotes ?? [];
+    const active = remotes.find((r) => r.id === hosts?.activeId) ?? remotes[0];
+    if (!active?.url) return null;
+    const cleanUrl = active.url.replace(/\/+$/, "");
+    const token =
+      hosts?.deviceTokens?.[cleanUrl] ??
+      hosts?.deviceTokens?.[active.url] ??
+      (active.environmentId ? hosts?.envDeviceTokens?.[active.environmentId] : "") ??
+      "";
+    if (!token) return null;
+    return {
+      id: active.id ?? cleanUrl,
+      name: active.name ?? cleanUrl,
+      url: cleanUrl,
+      token,
+      source: "local-config",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function cairnFetch<T>(
+  host: HostConfig,
+  path: string,
+  init?: { method?: string; body?: unknown; headers?: Record<string, string> },
+): Promise<T> {
+  const url = `${host.url.replace(/\/+$/, "")}${path}`;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${host.token}`,
+    Accept: "application/json",
+    ...init?.headers,
+  };
+  const bodyStr = init?.body !== undefined ? JSON.stringify(init.body) : undefined;
+  if (bodyStr !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  const res = await fetch(url, {
+    method: init?.method ?? "GET",
+    headers,
+    body: bodyStr,
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    const summary = errText ? errText.slice(0, 180) : res.statusText;
+    throw new Error(`HTTP ${res.status}: ${summary}`);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+export function fetchBootstrap(host: HostConfig): Promise<CairnBootstrap> {
+  return cairnFetch<CairnBootstrap>(host, "/api/bootstrap");
+}
+
+export function newClientMessageId(): string {
+  return `nsh-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+

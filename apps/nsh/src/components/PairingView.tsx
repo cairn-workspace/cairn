@@ -11,7 +11,7 @@ import {
 import { InlineError } from "../ui/feedback";
 import { CairnMark, Icon } from "../ui/icons";
 import { MacButton, SectionCard } from "../ui/primitives";
-import { SHEET_INPUT } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
 
 type AuthMode = "password" | "code" | "token";
 
@@ -71,7 +71,7 @@ export function PairingView() {
                   testID={item().testID}
                   onPress={() => mode.set(item().id)}
                   class={`flex-1 h-8 rounded-lg items-center justify-center transition-colors ${
-                    mode() === item().id ? "bg-card" : "hover:bg-card/50"
+                    mode() === item().id ? "bg-card" : "hover:bg-foreground/[0.055]"
                   }`}
                 >
                   <Text

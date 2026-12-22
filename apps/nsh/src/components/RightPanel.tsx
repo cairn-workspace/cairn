@@ -1,7 +1,7 @@
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
-import { cleanup, Clipboard, openUrl, Scroll, signal, Text, View, WebView } from "nsh";
-import { AlertDialog, Button, Input, Terminal, type TerminalRef } from "nsh/base";
+import { cleanup, openUrl, signal, Text, View, WebView } from "nsh";
+import { Button, Input, Terminal, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { CairnMemory, RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
@@ -42,7 +42,6 @@ import {
   rightExpanded,
   rightOpen,
   rightTabs,
-  runTodoAction,
   saveMemoryEdit,
   selectView,
   setRightTab,
@@ -57,8 +56,8 @@ import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionDetail, OptionHeading, OptionRow } from "../ui/option-row";
 import {
+  PanelToggleButton,
   BranchLineRow,
-  GlassCircleButton,
   GlassIconButton,
   GlassPillGroup,
   KeyCap,
@@ -67,9 +66,12 @@ import {
   NativePressButton,
   StatusDot,
 } from "../ui/primitives";
+import { rightSlide } from "../ui/panel-slide";
 import { EmptyState, SearchField } from "../ui/search-field";
+import { openTaskMenu } from "../ui/task-menu";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
+import { AppScroll } from "../ui/app-scroll";
 
 const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
   { id: "tasks", label: RIGHT_TAB_LABELS.tasks, icon: "layers", keys: ["⌥", "⇧", "⌘", "T"] },
@@ -163,7 +165,7 @@ function NewTabMenu() {
           class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
         >
           {measure}
-          <Icon name="plus" size={15} tone="fg" strokeWidth={2.1} />
+          <Icon name="plus" size={16} tone="fg" />
         </NativePressButton>
       )}
     >
@@ -204,7 +206,7 @@ function TasksTab() {
                 }
                 class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
               >
-                <Icon name={isFolded() ? "chevron-right" : "chevron-down"} size={13} tone="muted" />
+                <Icon name={isFolded() ? "chevron-right" : "chevron-down"} size={16} tone="muted" />
                 <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
                 <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
                   <Text class="text-[11px] text-muted-foreground">{sec().items.length}</Text>
@@ -228,66 +230,7 @@ function TasksTab() {
                         onPress={() =>
                           selectView({ kind: "worker", todoId: t().id, projectId: t().projectId })
                         }
-                        onContextMenu={(e) =>
-                          openNativeMenu(
-                            [
-                              {
-                                label: "打开任务详情",
-                                symbol: "arrow.up.right.square",
-                                onSelect: () =>
-                                  selectView({
-                                    kind: "worker",
-                                    todoId: t().id,
-                                    projectId: t().projectId,
-                                  }),
-                              },
-                              {
-                                label: "停止并完成",
-                                symbol: "checkmark.circle",
-                                onSelect: () => void runTodoAction(t().id, "stop-and-done"),
-                              },
-                              {
-                                label: "归档任务",
-                                symbol: "archivebox",
-                                onSelect: () => void runTodoAction(t().id, "archive"),
-                              },
-                              { type: "separator" },
-                              {
-                                label: "复制任务标题",
-                                symbol: "doc.on.doc",
-                                onSelect: () => {
-                                  void Clipboard.writeText(t().title);
-                                },
-                              },
-                              {
-                                label: "复制任务 ID",
-                                symbol: "number",
-                                onSelect: () => {
-                                  void Clipboard.writeText(t().id);
-                                },
-                              },
-                              { type: "separator" },
-                              {
-                                label: "删除任务…",
-                                symbol: "trash",
-                                destructive: true,
-                                onSelect: () => {
-                                  void AlertDialog.show({
-                                    title: "删除任务",
-                                    description: `确定永久删除「${t().title}」吗？`,
-                                    actions: [
-                                      { id: "cancel", label: "取消", role: "cancel" },
-                                      { id: "delete", label: "删除", role: "destructive" },
-                                    ],
-                                  }).then((res) => {
-                                    if (res.action === "delete") void runTodoAction(t().id, "delete");
-                                  });
-                                },
-                              },
-                            ],
-                            e.pagePosition,
-                          )
-                        }
+                        onContextMenu={(e) => openTaskMenu(t(), e)}
                       />
                     )}
                   </Each>
@@ -335,7 +278,7 @@ function OutputsTab() {
           class={`h-7 flex-row items-center gap-1 self-start rounded-[8px] px-2 ${FILL.idle}`}
         >
           <Text class="text-[13px] text-muted-foreground">{label()}</Text>
-          <Icon name="chevron-down" size={12} tone="muted" />
+          <Icon name="chevron-down" size={16} tone="muted" />
         </NativePressButton>
       </If>
       <If when={artifactStatus() === "loading" && empty()}>
@@ -490,7 +433,7 @@ function ComputersTab() {
                         <Spinner size={14} />
                       </If>
                       <If when={!busy()}>
-                        <Icon name={surface().icon} size={15} tone="muted" />
+                        <Icon name={surface().icon} size={16} tone="muted" />
                       </If>
                     </View>
                     <Text class={`text-[13px] ${surface().available ? "text-foreground" : "text-muted-foreground"}`}>{surface().label}</Text>
@@ -667,7 +610,7 @@ function MemoryTab() {
       <View class="px-3 pb-2 pt-1">
         <SearchField testID="memory-search" value={query()} onChange={(v) => query.set(v)} placeholder="搜索记忆" />
       </View>
-      <Scroll class="flex-1" contentClass="px-3 pb-6 min-h-full">
+      <AppScroll class="flex-1" contentClass="px-3 pb-6 min-h-full">
         <If when={loadingFirst()}>
           <SkeletonRows label="正在加载记忆" icon={false} count={5} />
         </If>
@@ -721,14 +664,14 @@ function MemoryTab() {
             </View>
           )}
         </Each>
-      </Scroll>
+      </AppScroll>
     </View>
   );
 }
 
 const TAB_ICON_ONLY_PX = 32;
 const TAB_LABEL_MIN_PX = 88;
-const TOOLBAR_ACTIONS_PX = 78;
+const TOOLBAR_ACTIONS_PX = 70;
 const TRACK_CHROME_PX = 40;
 
 type TabDrag = { kind: "right-tab"; id: string };
@@ -758,7 +701,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       dragValue={{ kind: "right-tab", id: props.tab.id } satisfies TabDrag}
       dragPreview={
         <View class="h-7 flex-row items-center gap-1.5 rounded-full bg-toolbar-tab px-3">
-          <Icon name={tabIconName(props.tab.kind)} size={14} tone="fg" />
+          <Icon name={tabIconName(props.tab.kind)} size={16} tone="fg" />
           <Text class="text-[13px] font-medium text-foreground">{props.tab.title}</Text>
         </View>
       }
@@ -784,7 +727,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         onPress={() => activateRightTab(props.tab.id)}
         class="h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-6"
       >
-        <Icon name={tabIconName(props.tab.kind)} size={14} tone={props.active ? "fg" : "muted"} />
+        <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
         <If when={!props.iconOnly}>
           <Text
             class={`min-w-0 shrink text-[13px] font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
@@ -800,9 +743,9 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           accessibilityLabel={`关闭 ${props.tab.title}`}
           onPress={() => closeRightTab(props.tab.id)}
           style={{ position: "absolute", left: 5, top: 5 }}
-          class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-foreground/[0.1] active:bg-foreground/[0.16]"
+          class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
         >
-          <Icon name="close" size={10} tone="muted" strokeWidth={2.4} />
+          <Icon name="close" size={12} tone="muted" />
         </Button>
       </If>
       <If when={props.divider}>
@@ -841,16 +784,21 @@ export function RightToolbar(props: { width: number }) {
   };
 
   return (
-    <View
-      testID="right-toolbar"
-      style={{ position: "absolute", top: 8, right: 10, width: rightOpen() ? props.width - 20 : 36 }}
-      class="h-9 flex-row items-center justify-end gap-1.5"
-    >
-      <If when={rightOpen()}>
+    <>
+      <If when={rightSlide.mounted()}>
         <View
           testID="right-tab-track"
-          style={SURFACE_PRESETS.track}
-          class={`h-9 min-w-0 flex-1 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
+          style={{
+            pointerEvents: rightOpen() ? "auto" : "none",
+            ...SURFACE_PRESETS.track,
+            position: "absolute",
+            top: 8,
+            right: 10 + TOOLBAR_ACTIONS_PX,
+            width: props.width - 20 - TOOLBAR_ACTIONS_PX,
+            opacity: rightSlide.fade(),
+            ...rightSlide.panel(props.width),
+          }}
+          class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
         >
           <View class="min-w-0 flex-1 flex-row items-center gap-0.5">
             <Each of={visibleTabs()} key={(t) => t.id}>
@@ -884,53 +832,46 @@ export function RightToolbar(props: { width: number }) {
               }
               class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
             >
-              <Icon name="chevron-down" size={14} tone="fg" strokeWidth={2.1} />
+              <Icon name="chevron-down" size={16} tone="fg" />
             </NativePressButton>
           </If>
           <NewTabMenu />
         </View>
-        <GlassPillGroup class="shrink-0">
-          <GlassIconButton
-            testID="right-expand-btn"
-            icon={rightExpanded() ? "minimize" : "maximize"}
-            accessibilityLabel={rightExpanded() ? "还原右侧面板" : "放大右侧面板"}
-            onPress={() => toggleRightExpanded()}
-          />
-          <GlassIconButton
-            testID="right-close-btn"
-            icon="panel-right"
-            accessibilityLabel="收起右侧面板"
+      </If>
+      <View testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 }}>
+        <GlassPillGroup>
+          <If when={rightOpen()}>
+            <GlassIconButton
+              testID="right-expand-btn"
+              icon={rightExpanded() ? "minimize" : "maximize"}
+              accessibilityLabel={rightExpanded() ? "还原右侧面板" : "放大右侧面板"}
+              onPress={() => toggleRightExpanded()}
+            />
+          </If>
+          <PanelToggleButton
+            side="right"
+            shown={rightSlide.shown}
+            testID={rightOpen() ? "right-close-btn" : "right-toggle-btn"}
+            accessibilityLabel={rightOpen() ? "收起右侧面板" : "展开右侧面板"}
             onPress={toggleRightPanel}
           />
         </GlassPillGroup>
-      </If>
-      <If when={!rightOpen()}>
-        <GlassCircleButton
-          size={36}
-          testID="right-toggle-btn"
-          icon="panel-right"
-          accessibilityLabel="展开右侧面板"
-          onPress={toggleRightPanel}
-        />
-      </If>
-    </View>
+      </View>
+    </>
   );
 }
 
-export function RightPanel(props: { onWidth: (width: number) => void }) {
+export function RightPanel() {
   const activeTab = () => activeRightTabObj();
   const kindIs = (kind: RightPanelTabKind) => activeTab()?.kind === kind;
   const terminals = () => rightTabs().filter((t) => t.kind === "terminal");
   return (
     <View
       testID="right-panel"
-      class="flex-1 bg-panel border-l-[0.5px] border-border"
-      onLayout={(e) => {
-        if (e.bounds.size.width > 0) props.onWidth(e.bounds.size.width);
-      }}
+      class={`flex-1 border-l-[0.5px] border-border ${rightSlide.leaving() ? "" : "bg-panel"}`}
     >
       <TopBar />
-      <View class="flex-1">
+      <View class="flex-1" style={{ opacity: rightSlide.leaving() ? 0 : 1 }}>
         <If when={kindIs("new-tab")}>
           <NewTabPage />
         </If>

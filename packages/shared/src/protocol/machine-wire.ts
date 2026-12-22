@@ -254,6 +254,7 @@ export type MachineWorkspaceReclaimBody = z.infer<typeof machineWorkspaceReclaim
 
 export const machineWorkspaceReclaimResponseSchema = z.object({
   conversationIds: z.array(recordId),
+  archivedProjectIds: z.array(recordId).optional(),
 });
 export type MachineWorkspaceReclaimResponse = z.infer<typeof machineWorkspaceReclaimResponseSchema>;
 

@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { MODEL_LABEL_MAX_PX } from "../lib/composer-layout";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-settings";
 import { modelCatalog, pickableModelGroups, recentModels } from "../store/app-store";
@@ -8,6 +8,7 @@ import { OptionDetail, OptionHeading, OptionRow, SegmentButton } from "../ui/opt
 import { MacButton, NativePopover, NativePressButton } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
+import { AppScroll } from "../ui/app-scroll";
 
 export function effortDisplayLabel(level?: string | null): string {
   const v = (level ?? "").trim().toLowerCase();
@@ -36,7 +37,7 @@ function ModelRow(props: {
       onPress={props.onPress}
       trailing={
         <If when={props.checked}>
-          <Icon name="check" size={14} tone="fg" />
+          <Icon name="check" size={16} tone="fg" />
         </If>
       }
     />
@@ -282,7 +283,7 @@ export function ModelPickerControl(props: {
         </If>
         <View class="flex-row" style={{ height: listHeight() }}>
           <View class="border-r-[0.5px] border-foreground/[0.08] shrink-0" style={{ width: MODEL_PICKER.providerWidth }}>
-            <Scroll class="flex-1" contentClass="p-2">
+            <AppScroll class="flex-1" contentClass="p-2">
               <If when={favorites().length > 0}>
                 <OptionRow
                   testID="provider-tab-favorites"
@@ -324,9 +325,9 @@ export function ModelPickerControl(props: {
                   />
                 )}
               </Each>
-            </Scroll>
+            </AppScroll>
           </View>
-          <Scroll class="flex-1 min-w-0" contentClass="p-2 pt-1">
+          <AppScroll class="flex-1 min-w-0" contentClass="p-2 pt-1">
             <OptionHeading label={rightTitle()} />
             <If when={rightModels().length === 0}>
               <Text class="px-3 py-8 text-center text-[13px] text-muted-foreground">没有匹配的模型</Text>
@@ -343,7 +344,7 @@ export function ModelPickerControl(props: {
                 />
               )}
             </Each>
-          </Scroll>
+          </AppScroll>
         </View>
         <EffortRail
           levels={levels()}

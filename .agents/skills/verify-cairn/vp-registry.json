@@ -29,29 +29,13 @@
       "kind": "infra",
       "purpose": "Reads the worktree's ports.json, refuses a pinned or foreign stack before any request, verifies the live listener's stack id, and allocates free ports at launch."
     },
-    "setup-branch-sync-seed.mjs": {
-      "kind": "seed",
-      "purpose": "Creates the todo/build plus a dirty git origin/target in /tmp with the step checkpoint at C2; prints ids and apiKey JSON"
-    },
     "writer-generation.mjs": {
       "kind": "infra",
       "purpose": "Registers the step writer generation scalar on a probe's own SQLite handle when the migrated file carries the write fence, so seeds can still write step rows."
     },
-    "setup-review-700-seed.mjs": {
-      "kind": "seed",
-      "purpose": "Seeds a provider pointing at stub-review-700, an agent, a project, and two todos driven to confirm phase for the verdict extraction scenarios A and B; prints the IDs and token as JSON."
-    },
     "setup-review-seed.mjs": {
       "kind": "seed",
       "purpose": "Seeds provider/agent/project/todo and a machine driving plan to confirm phase; prints ids JSON."
-    },
-    "stub-llm-verify.mjs": {
-      "kind": "stub",
-      "purpose": "OpenAI-compatible SSE stub that delays a single turn so the stop path has a window; the delay is cleared when the client aborts."
-    },
-    "stub-review-700.mjs": {
-      "kind": "stub",
-      "purpose": "OpenAI-compatible SSE stub that replays the review verdict JSON together with a set_task_meta tool call, plus extract-fail and delayed-replan modes."
     },
     "vp.mjs": {
       "kind": "infra",
@@ -79,34 +63,6 @@
     }
   },
   "features": {
-    "agent-detail": {
-      "recipe": "features/agent-detail.md",
-      "cases": {
-        "edit-and-create": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-agent-detail.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "Edits an agent's overview, permission and secret toggles in the detail page, then creates an agent with a chosen model. Each change is checked against the server's saved values.",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR",
-          "note": "executed 2026-10-20 in #1402: the seeding POST /api/teams/:id/agents returns 400 \"invalid body at machineId\"; the probe predates the home-machine binding rule and sends no machineId"
-        },
-        "identity-chip-link": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-agent-identity.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "fresh-stack"
-          ],
-          "status": "stale",
-          "purpose": "The agent identity chip on the chief drawer's robot row and agent mention chips navigate to the agent settings page by click and by keyboard (Shift+Tab, Enter).",
-          "usage": "--expect=old optional; fresh DB required; env VERIFY_REPO_ROOT",
-          "note": "Creates its agent with POST /api/teams/:id/agents and no machineId (through a POST-by-default helper), which answers 400 since the home-machine binding rule made the home machine required (createAgentBodySchema). Found by pr-gate run 4 on #1411; unassigned-build and gate-actor failed that way live."
-        }
-      }
-    },
     "agent-passages": {
       "recipe": "features/agent-passages.md",
       "cases": {
@@ -194,36 +150,9 @@
         }
       }
     },
-    "avatars": {
-      "recipe": "features/avatars.md",
-      "cases": {
-        "dicebear-avatars": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-avatars.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "The sidebar, the user menu and agent create/cards build dicebear avatar URLs while avatarUrl stays null in the API and SQLite.",
-          "note": "static check by /code-review on #1411: reads .team-agent-avatar img, a class apps/web/src no longer has. It also imports apps/web/src/lib/spiral-avatar.ts, removed when the default avatar became a tinted initial (owner 2026-11-12)."
-        }
-      }
-    },
     "board-new-task": {
       "recipe": "features/board-new-task.md",
       "cases": {
-        "board": {
-          "script": ".claude/skills/verify-cairn/scripts/drive.mjs",
-          "args": [
-            "board"
-          ],
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "Workbench shell layout screenshot (four columns since #351).",
-          "note": "static check by /code-review on #1411: waits for .board-topbar-title, which #1375 (Paper board top bar) removed; the same wait fails glass-journeys/board live."
-        },
         "new-task": {
           "script": ".claude/skills/verify-cairn/scripts/drive.mjs",
           "args": [
@@ -267,37 +196,9 @@
         }
       }
     },
-    "chief-drawer": {
-      "recipe": null,
-      "cases": {
-        "drawer-model-select": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-chief-drawer.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "fresh-stack"
-          ],
-          "status": "stale",
-          "purpose": "Chief drawer model selection persists via PATCH, runtime mark icon, and no dead buttons (gear, copy).",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; fresh DB",
-          "note": "Note corrected in the 2026-12-06 sweep: the script no longer uses POST /api/teams/:id/agents. Its current rot is the pre-Paper/pre-surface chief UI contract (FAB/gear/drawer selectors and model-picker surface), not the machineId 400."
-        }
-      }
-    },
     "chief-segments": {
       "recipe": "features/chief-segments.md",
       "cases": {
-        "compress-model-select": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-chief-model-select.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "The chief settings compression-model picker options match the toModelOptions projection of GET model-sources, with custom providers excluded.",
-          "usage": "env VERIFY_REPO_ROOT (VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR optional)",
-          "note": "static spot-check by the #1402 inventory, not executed: #1259/#1260 removed the compression-model selector from the chief settings Agent tab (drive-1259 asserts it is absent); no button aria-label=\"压缩模型\" remains in apps/web/src."
-        },
         "segment-sealing": {
           "script": ".claude/skills/verify-cairn/scripts/drive-chief-segments.mjs",
           "args": [],
@@ -355,17 +256,6 @@
           "status": "current",
           "purpose": "After the detail.css removal, the live detail page keeps composer textarea styles, the disclosure button box, task-meta, the status chip tone, the stop button and readable contrast.",
           "usage": "[--skip-build]; env RUNNING_ID, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR"
-        },
-        "three-pane": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-detail-pane.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "Checks the detail page's 3-pane geometry in the fresh and thread states, and switching between the right pane's four views without any modal.",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR",
-          "note": "static spot-check by the #1402 inventory, not executed: Its branch-section check looks for the .dlg-machine-picker, .dlg-dir--input and .dlg-machine classes. These no longer exist in apps/web: branch-dialog.tsx only mentions .dlg-machine-dot in a comment as an old class name (#951)."
         }
       }
     },
@@ -397,20 +287,6 @@
           "status": "current",
           "purpose": "Sending from the composer in failed phase restarts the round: POST /api/todos/:id/messages 201 delivered=restart, new build prevPhase=failed, restart receipt in client_message, feedback reaches the new round terminal argv; superseded-build restart returns 409",
           "usage": "<todoId> <failedBuildId> (a failed todo from setup-failed-todo-seed.mjs, features/failed-send.md)"
-        },
-        "restart-combo": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-1279-restart-combo.mts",
-          "args": [
-            "--expect=new"
-          ],
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "A failed-restart round stores the feedback and the daemon combo as two user rows; after the task title drifts, the combo row stays out of the user bubbles and the feedback stays in (#1279).",
-          "runner": "tsx",
-          "cwd": "apps/server",
-          "note": "Not low-cost repaired in the 2026-12-06 rot lane: the harness still breaks at import because classifyUserText is no longer exported from packages/shared, and even after that its live seed depends on POST /api/projects/:id/builds producing a machine-claimable step, which hc dispatch no longer does. A real repair needs a direct SQLite end-state seed plus a rewrite of the classifier expectations."
         }
       }
     },
@@ -429,130 +305,9 @@
         }
       }
     },
-    "glass-journeys": {
-      "recipe": "features/glass-journeys.md",
-      "cases": {
-        "all": {
-          "script": ".cursor/skills/verify-cairn/scripts/glass.mjs",
-          "args": [],
-          "needs": [
-            "own-stack"
-          ],
-          "status": "stale",
-          "purpose": "All six Control Glass journeys in one run.",
-          "usage": "starts and stops its own stack on the free ports it allocates and records",
-          "note": "executed 2026-10-21 in #1402: runs the board journey, which waits for .board-topbar-title (removed by #1375), so the run ends FAIL although create-task, dispatch, view-diff, request-changes and merge pass. Run those five as separate cases.",
-          "evidence": {
-            "flag": "--out"
-          }
-        },
-        "board": {
-          "script": ".cursor/skills/verify-cairn/scripts/glass.mjs",
-          "args": [
-            "board"
-          ],
-          "needs": [
-            "own-stack"
-          ],
-          "status": "stale",
-          "purpose": "Control Glass journey \"board\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
-          "note": "executed 2026-10-21 in #1402: waits for .board-topbar-title, which #1375 (Paper board top bar) removed; the title is now an h1 inside header.board-topbar, so the journey times out after 30 s. The other five journeys pass in the same run.",
-          "evidence": {
-            "flag": "--out"
-          }
-        },
-        "create-task": {
-          "script": ".cursor/skills/verify-cairn/scripts/glass.mjs",
-          "args": [
-            "create-task"
-          ],
-          "needs": [
-            "own-stack"
-          ],
-          "status": "current",
-          "purpose": "Control Glass journey \"create-task\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
-          "evidence": {
-            "flag": "--out"
-          }
-        },
-        "dispatch": {
-          "script": ".cursor/skills/verify-cairn/scripts/glass.mjs",
-          "args": [
-            "dispatch"
-          ],
-          "needs": [
-            "own-stack"
-          ],
-          "status": "current",
-          "purpose": "Control Glass journey \"dispatch\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
-          "evidence": {
-            "flag": "--out"
-          }
-        },
-        "merge": {
-          "script": ".cursor/skills/verify-cairn/scripts/glass.mjs",
-          "args": [
-            "merge"
-          ],
-          "needs": [
-            "own-stack"
-          ],
-          "status": "current",
-          "purpose": "Control Glass journey \"merge\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
-          "evidence": {
-            "flag": "--out"
-          }
-        },
-        "request-changes": {
-          "script": ".cursor/skills/verify-cairn/scripts/glass.mjs",
-          "args": [
-            "request-changes"
-          ],
-          "needs": [
-            "own-stack"
-          ],
-          "status": "current",
-          "purpose": "Control Glass journey \"request-changes\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
-          "evidence": {
-            "flag": "--out"
-          }
-        },
-        "view-diff": {
-          "script": ".cursor/skills/verify-cairn/scripts/glass.mjs",
-          "args": [
-            "view-diff"
-          ],
-          "needs": [
-            "own-stack"
-          ],
-          "status": "current",
-          "purpose": "Control Glass journey \"view-diff\" (features/glass-journeys.md).",
-          "usage": "starts and stops its own stack on the free ports it allocates and records; run vp.mjs cleanup first if a vp stack is up",
-          "evidence": {
-            "flag": "--out"
-          }
-        }
-      }
-    },
     "hotkeys": {
       "recipe": "features/hotkeys.md",
       "cases": {
-        "chief-new-thread-key": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-chief-new-thread-key.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "The N key in the chief drawer returns to the new-thread view only while the drawer is open and the composer is not focused; also checks the KbdHint and aria-keyshortcuts.",
-          "usage": "env VERIFY_REPO_ROOT",
-          "note": "Note corrected in the 2026-12-06 sweep: the script already seeds through routing-rules/coordinator, not POST /api/teams/:id/agents. Its current rot is the old chief-drawer/textarea contract (drawer selectors and inputValue); the Coordinator is now the chief surface with a contenteditable composer."
-        },
         "hotkeys-chain": {
           "script": ".claude/skills/verify-cairn/scripts/drive-hotkeys.mjs",
           "args": [],
@@ -661,22 +416,6 @@
           "status": "current",
           "purpose": "The authorize URL minted by /api/machine/enroll/start serves the web app — on a split-origin stack it must point at the web origin (CAIRN_WEB_ORIGIN), not the API origin which 404s.",
           "usage": "env VERIFY_RUN_DIR or VERIFY_REPO_ROOT (reads ports.json); writes enroll-origin.json into VERIFY_EVIDENCE_DIR"
-        }
-      }
-    },
-    "mentions": {
-      "recipe": "features/mentions.md",
-      "cases": {
-        "mention-inline": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-mentions.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "Typing @ in the detail composer opens the inline completion and a picked row lands as @label in the draft.",
-          "usage": "<todoId> (required; needs a todo from setup-review-seed.mjs, which cannot reach confirm phase under hc dispatch since machine claim answers step:null); env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR",
-          "note": "The new-task path that ran without a seeded todo went away with the mention picker; the remaining detail-composer path needs setup-review-seed.mjs, which is dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
         }
       }
     },
@@ -847,25 +586,6 @@
         }
       }
     },
-    "review-700": {
-      "recipe": "features/review-700.md",
-      "cases": {
-        "verdict-extraction": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-review-700.mjs",
-          "args": [],
-          "needsArgs": true,
-          "needs": [
-            "stack",
-            "daemon",
-            "stub-llm"
-          ],
-          "status": "stale",
-          "purpose": "A failed verdict extraction shows as a danger tag; a verdict followed by set_task_meta in the same turn is still extracted and sends the task back to replanning.",
-          "usage": "<todoA> <todoB>; env VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR",
-          "note": "Needs a todo from setup-review-700-seed.mjs, which is dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
-        }
-      }
-    },
     "review-modal": {
       "recipe": "features/review-modal.md",
       "cases": {
@@ -880,29 +600,6 @@
           "status": "current",
           "purpose": "A review with an empty diff hides the merge row and can be completed without merge permission, while a review with file changes still requires it.",
           "usage": "--expect=before|after [--focus=hunkless]"
-        },
-        "failed-review-restore": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-failed-review-restore.mjs",
-          "args": [],
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "A todo that failed at AI review recovers two ways: 'complete' from the UI menu merges the branch into bare-repo main and reaches done, or rerunning only the review returns it to the review gate.",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR",
-          "note": "Note corrected in the 2026-12-06 sweep: the script already seeds the task model through the frequent-models list (top-models PUT) plus enrollVerifyMachine. The current blocker is the execution plane: POST /api/projects/:id/builds under hc dispatch does not produce the machine-claimable plan/build/review steps driveToDeadlock expects, so repair needs direct SQLite end-state construction or a new hc fake terminal harness."
-        },
-        "review-launch": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-review.mjs",
-          "args": [],
-          "needsArgs": true,
-          "needs": [
-            "stack"
-          ],
-          "status": "stale",
-          "purpose": "AI review modal launch from confirm phase enqueues review step, shows announcement, and simulated done closes loop.",
-          "usage": "<todoId> in confirm phase (from setup-review-seed.mjs); env REVIEW_MACHINE_TOKEN, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR",
-          "note": "Needs a todo from setup-review-seed.mjs (written for this probe, #312) or the same seed steps in features/review-modal.md, which are dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
         }
       }
     },
@@ -972,42 +669,6 @@
           ],
           "status": "current",
           "purpose": "Skill import via localPath and GitHub URL, refresh re-pull, machine manifest digest, audit rows, and SSRF/path/binary rejections"
-        }
-      }
-    },
-    "step-error-lifecycle": {
-      "recipe": null,
-      "cases": {
-        "error-lifecycle": {
-          "script": ".claude/skills/verify-cairn/scripts/probe-error-lifecycle.mjs",
-          "args": [],
-          "needs": [
-            "stack",
-            "daemon"
-          ],
-          "status": "stale",
-          "purpose": "A persistent 400 from a mock gateway fails the step in bounded time with the root cause shown and at most 8 requests. Patching provider compat then takes effect without a daemon restart, and removing it reverts the request fields.",
-          "usage": "env VERIFY_REPO_ROOT, MOCK_PORT (default 8799), VERIFY_EVIDENCE_DIR",
-          "note": "Note corrected in the 2026-12-06 sweep: the script already seeds the task model through the frequent-models list (top-models PUT), not POST /api/teams/:id/agents. The current blocker is that its mock-gateway execution still expects worker steps to become machine/daemon-claimable after build creation, which hc dispatch no longer does."
-        }
-      }
-    },
-    "stop-button": {
-      "recipe": "features/stop-button.md",
-      "cases": {
-        "stop-chain": {
-          "script": ".claude/skills/verify-cairn/scripts/drive-stop.mjs",
-          "args": [],
-          "needsArgs": true,
-          "needs": [
-            "stack",
-            "daemon",
-            "stub-llm"
-          ],
-          "status": "stale",
-          "purpose": "Full stop-button chain from the detail page: start, stop during streaming, confirm with discard, stopping transition, cancelled row, then the gate falls back to pending.",
-          "usage": "<todoId>; env VERIFY_REPO_ROOT, STOP_DAEMON_HOME, VERIFY_EVIDENCE_DIR",
-          "note": "static spot-check by the #1402 inventory, not executed: It starts the build with the UI Start button, which now calls POST /orchestrate (409 when no chief is bound, and the chief turn never dispatches through the stub). drive-951 and features/stop-button.md both record this UI start path as stale."
         }
       }
     },

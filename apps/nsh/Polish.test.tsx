@@ -197,13 +197,14 @@ test("files waiting to be sent sit inside the composer with their type, and each
   expect(app.texts().includes("演示.mp4")).toBe(true);
 });
 
-test("a task the Coordinator dispatched shows as a step in its conversation", async () => {
+test("a task the Coordinator dispatched shows as a row in its conversation", async () => {
   const call = { id: "dispatch-w1", name: "dispatch_task", arguments: { title: "修复登录" }, result: { id: "t1" }, startedAt: 1000, endedAt: 4000 };
   const app = await start({}, [
     { id: "u1", role: "user", content: "去修登录" },
     { id: "dispatch-call-w1", role: "assistant", content: { kind: "toolcall", call } },
   ]);
-  await app.waitFor("chief-work-group");
+  await app.waitFor("started-task-t1");
+  expect(app.shows("chief-work-group")).toBe(false);
   expect(app.count("assistant-bubble")).toBe(0);
 });
 

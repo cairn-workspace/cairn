@@ -8,7 +8,6 @@ export const GALLERY_NAV = [
       ['shape', 'Shape'],
       ['elevation', 'Elevation'],
       ['motion', 'Motion'],
-      ['doc-check', 'Doc check'],
     ],
   },
   {

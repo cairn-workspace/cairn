@@ -521,6 +521,7 @@ export const machineCapabilitiesSchema = z.object({
   runtimes: z.array(oarRuntimeInventoryEntrySchema).max(64).optional(),
   accounts: machineAccountsCapabilitiesSchema.optional(),
   probeSpawnsLastHour: z.number().int().nonnegative().max(1_000_000).optional(),
+  cachedProjectIds: z.array(z.string().min(1).max(64)).max(256).optional(),
 });
 export type MachineCapabilities = z.infer<typeof machineCapabilitiesSchema>;
 
@@ -568,6 +569,9 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const accounts = machineAccountsCapabilitiesSchema.safeParse(rec.accounts);
   const probeSpawnsLastHour = machineCapabilitiesSchema.shape.probeSpawnsLastHour.safeParse(
     rec.probeSpawnsLastHour,
+  );
+  const cachedProjectIds = machineCapabilitiesSchema.shape.cachedProjectIds.safeParse(
+    rec.cachedProjectIds,
   );
   return {
     ...base.data,
@@ -620,6 +624,9 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(accounts.success && accounts.data !== undefined ? { accounts: accounts.data } : {}),
     ...(probeSpawnsLastHour.success && probeSpawnsLastHour.data !== undefined
       ? { probeSpawnsLastHour: probeSpawnsLastHour.data }
+      : {}),
+    ...(cachedProjectIds.success && cachedProjectIds.data !== undefined
+      ? { cachedProjectIds: cachedProjectIds.data }
       : {}),
   };
 }

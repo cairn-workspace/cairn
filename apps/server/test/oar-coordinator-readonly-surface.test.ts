@@ -142,6 +142,7 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       'automations',
       'dispatch_task',
       'inspect_task',
+      'list_machines',
       'list_models',
       'list_tasks',
       'memory_search',
@@ -150,6 +151,7 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       'steer_task',
       'stop_task',
       'unarchive_todos',
+      'update_project',
     ]);
     expect([...COORDINATOR_ALWAYS_LOAD_TOOL_NAMES].sort()).toEqual([
       'ask_user',

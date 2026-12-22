@@ -33,10 +33,8 @@ import {
   ScheduledSection,
   TaskRowSection,
 } from './components-threads.js';
-import type { GalleryTheme } from './design-doc.js';
 import {
   ColorSection,
-  DocCheckSection,
   ElevationSection,
   FoundationsHero,
   MotionSection,
@@ -44,6 +42,7 @@ import {
   TypeSection,
 } from './foundations.js';
 import { GALLERY_NAV } from './gallery-nav.js';
+import type { GalleryTheme } from './gallery-params.js';
 import { ProvidersPattern } from './patterns.js';
 import { AccountsSection } from './product-accounts.js';
 import { ProductAddProviderSection } from './product-add-provider.js';
@@ -98,7 +97,6 @@ function GallerySections({ theme }: { theme: GalleryTheme }) {
         <ShapeSection />
         <ElevationSection />
         <MotionSection />
-        {only == null && <DocCheckSection theme={theme} />}
       </div>
       <GroupTitle
         id="components"

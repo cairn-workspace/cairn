@@ -137,6 +137,10 @@ export function clearClientPresence(
 }
 
 export function entityIdFromHref(href: string): string | null {
+  const nativePath = /^cairn:\/\/(?:todo|chief|coordinator)\/([^/?#]+)/i.exec(href);
+  if (nativePath?.[1] !== undefined) return safeDecodeURIComponent(nativePath[1]);
+  const nativeQuery = /^cairn:\/\/(?:todo|chief|coordinator)\?(?:.*&)?id=([^&#]+)/i.exec(href);
+  if (nativeQuery?.[1] !== undefined) return safeDecodeURIComponent(nativeQuery[1]);
   const todoPath = /^\/app\/todo\/([^/?#]+)/.exec(href);
   if (todoPath?.[1] !== undefined) return safeDecodeURIComponent(todoPath[1]);
   const threadQuery = /^\/app\?(?:.*&)?thread=([^&#]+)/.exec(href);

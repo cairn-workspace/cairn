@@ -8,7 +8,7 @@ Cairn is self-hosted and has no built-in product analytics, advertising trackers
   - `server.db`: SQLite database holding conversations, tasks, projects, schedules, memory documents, routing rules, and encrypted credentials.
   - `secretbox.key`: encryption key used to seal model API keys, subscription tokens, secrets & environment variables, and integration credentials stored in `server.db`.
   - `vapid.json`: Web Push key pair generated on first start.
-  - Hosted bare Git repositories, task attachments, step session records, and `feedback.jsonl` (if you submit an in-app feedback report).
+  - Hosted Git repositories, task attachments, session records, and `feedback.jsonl` (if you submit an in-app feedback report).
 - **Runner data directory** (`~/.cairn` for CLI Runners, or the desktop app's bundled runner folder):
   - `machine.json` (Runner enrollment credentials), `daemon.log`, and `workspaces/` (isolated git worktrees where tasks execute directly on the Runner host).
   - `browser-profiles/` on a Runner: cookies and logins made in the browser Cairn runs for the Coordinator, one profile per thread. It is separate from your own Chrome profile.
@@ -16,11 +16,11 @@ Cairn is self-hosted and has no built-in product analytics, advertising trackers
 
 ## Task session records
 
-When a task finishes a step, the Runner uploads that step's session record (the agent's messages, tool calls, and tool output) to your Cairn server (the `--server` you configured). This upload goes only to your own server, not to any third party. The server stores it under its attachments directory to support resuming sessions across machines and exporting trajectories.
+When a task run finishes, the Runner uploads that session's record (the agent's messages, tool calls, and tool output) to your Cairn server (the `--server` you configured). This upload goes only to your own server, not to any third party. The server stores it under its attachments directory to support resuming sessions across machines and exporting trajectories.
 
 Before uploading, the Runner replaces strings that look like secrets (GitHub and `sk-` style keys, bearer tokens, `token=` values) with `[REDACTED]`. If it cannot redact a record, it skips uploading it. Source code and file contents printed by the agent are uploaded as they appear, so treat the server's disk as holding anything an agent read.
 
-The server keeps a session record for as long as its step exists; it deletes the record of a removed step after a 7-day grace period.
+The server keeps a session record for as long as its session exists; it deletes the record of a removed session after a 7-day grace period.
 
 ## What leaves your machines when configured
 

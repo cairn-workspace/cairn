@@ -1,0 +1,47 @@
+import { createMotion, effect, type JSX, reduceMotion, signal, untracked, View, type ViewRef } from "nsh";
+
+export const REVEAL_MS = 200;
+const REVEAL_LAYOUT = { type: "easeOut", duration: REVEAL_MS } as const;
+
+export function Reveal(props: { open: boolean; testID?: string; onClosed?: () => void; children?: JSX.Element }) {
+  const natural = signal(0);
+  const moving = signal(true);
+  const motion = createMotion({ initial: { opacity: 0 } });
+  let frame: ViewRef | undefined;
+  const slide = () => {
+    if (!reduceMotion()) frame?.animateLayout(REVEAL_LAYOUT);
+  };
+  effect(() => {
+    const open = props.open;
+    untracked(() => {
+      moving.set(true);
+      slide();
+      void motion.play({ keyframes: { opacity: [open ? 1 : 0] }, duration: REVEAL_MS, easing: "easeOut" }).then(({ finished }) => {
+        if (!finished) return;
+        moving.set(!open);
+        if (!open) props.onClosed?.();
+      });
+    });
+  });
+  return (
+    <View
+      testID={props.testID}
+      ref={(ref) => {
+        frame = ref ?? undefined;
+      }}
+      style={{ height: props.open ? natural() : 0, opacity: motion.opacity }}
+      class={moving() ? "overflow-hidden" : ""}
+    >
+      <View
+        class="absolute left-0 right-0 top-0"
+        onLayout={(e) => {
+          if (e.bounds.size.height === natural()) return;
+          slide();
+          natural.set(e.bounds.size.height);
+        }}
+      >
+        {props.children}
+      </View>
+    </View>
+  );
+}

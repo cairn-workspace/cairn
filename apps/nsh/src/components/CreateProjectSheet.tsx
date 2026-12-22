@@ -1,4 +1,4 @@
-import { colorScheme, Scroll, signal, Text, View } from "nsh";
+import { colorScheme, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { PROJECT_ICONS, type ProjectIcon } from "../../../../packages/shared/src/records/project-icons";
 import { deviceName } from "../lib/format";
@@ -11,10 +11,12 @@ import {
   createProjectOpen,
 } from "../store/app-store";
 import { Icon } from "../ui/icons";
-import { MacButton, NativePopover, PopUpButton, SettingsIconBadge } from "../ui/primitives";
+import { NativePopover, PopUpButton, SettingsIconBadge } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
-import { FormSheet, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { FieldFrame, SHEET_INPUT } from "../ui/fields";
+import { FormSheet, SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
+import { AppScroll } from "../ui/app-scroll";
 
 type Source = "none" | "local" | "github";
 
@@ -53,7 +55,7 @@ function IconGrid(props: { icons: readonly ProjectIcon[]; selected: ProjectIcon;
             onPress={() => props.onPick(name())}
             class={`h-9 w-9 items-center justify-center rounded-[9px] ${props.selected === name() ? FILL.selected : FILL.idle}`}
           >
-            <Icon name={name()} size={17} tone="fg" color={props.tint} />
+            <Icon name={name()} size={16} tone="fg" color={props.tint} />
           </Button>
         )}
       </Each>
@@ -91,11 +93,11 @@ function IconPicker(props: {
           testID="project-icon-btn"
           accessibilityLabel="选择图标和颜色"
           onPress={toggle}
-          class="relative h-6 flex-row items-center gap-1 rounded-[6px] px-1.5 hover:bg-foreground/[0.07]"
+          class={`relative h-6 flex-row items-center gap-1 rounded-[6px] px-1.5 ${FILL.idle}`}
         >
           {measure}
-          <Icon name={props.icon} size={15} tone="fg" color={tint()} />
-          <Icon name="chevron-down" size={11} tone="muted" />
+          <Icon name={props.icon} size={16} tone="fg" color={tint()} />
+          <Icon name="chevron-down" size={16} tone="muted" />
         </Button>
       )}
     >
@@ -121,7 +123,7 @@ function IconPicker(props: {
             )}
           </Each>
         </View>
-        <Scroll class="flex-1" contentClass="gap-2 pb-1">
+        <AppScroll class="flex-1" contentClass="gap-2 pb-1">
           <If when={query().trim().length === 0}>
             <Text class="text-[12px] text-muted-foreground">推荐</Text>
             <IconGrid icons={SUGGESTED} selected={props.icon} tint={tint()} onPick={props.onIcon} />
@@ -131,7 +133,7 @@ function IconPicker(props: {
           <If when={matches().length === 0}>
             <Text class="py-6 text-center text-[12px] text-muted-foreground">没有匹配的图标</Text>
           </If>
-        </Scroll>
+        </AppScroll>
       </View>
     </NativePopover>
   );
@@ -208,7 +210,7 @@ export function CreateProjectSheet() {
     <FormSheet
       testID="create-project-sheet"
       open={createProjectOpen()}
-      icon={<SettingsIconBadge icon="folder" tone="blue" size={24} />}
+      icon={<SettingsIconBadge icon="folder" size={24} />}
       title="新建项目"
       confirm={saving() ? "创建中…" : "创建项目"}
       busy={saving()}
@@ -218,10 +220,7 @@ export function CreateProjectSheet() {
     >
       <SheetCard>
         <SheetRow label="名称与图标">
-          <View
-            style={{ width: 240 }}
-            class="h-7 flex-row items-center rounded-[8px] border border-field-border bg-field pl-2 pr-0.5"
-          >
+          <FieldFrame width={280} class="pr-1">
             <Input
               testID="project-name"
               autoFocus
@@ -229,17 +228,17 @@ export function CreateProjectSheet() {
               onChange={(e) => name.set(e.value)}
               onSubmit={() => void submit()}
               placeholder="项目名称"
-              class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
+              class="h-7 min-w-0 flex-1 text-[13px] text-foreground"
             />
             <View class="mx-1 h-3.5 w-px bg-hairline" />
             <IconPicker icon={icon()} color={color()} onIcon={(next) => icon.set(next)} onColor={(next) => color.set(next)} />
-          </View>
+          </FieldFrame>
         </SheetRow>
         <SheetRow label="代码位置">
           <PopUpButton
             testID="project-source"
             accessibilityLabel="代码位置"
-            width={240}
+            look="field"
             value={SOURCE_LABELS[source()]}
             items={() =>
               (["none", "local", "github"] as const).map((id) => ({
@@ -255,7 +254,7 @@ export function CreateProjectSheet() {
             <PopUpButton
               testID="project-machine"
               accessibilityLabel="电脑"
-              width={240}
+              look="field"
               value={deviceName(machine())}
               items={() =>
                 machines().map((m) => ({
@@ -269,7 +268,7 @@ export function CreateProjectSheet() {
         </If>
         <If when={source() === "local"}>
           <SheetRow label="文件夹">
-            <View style={{ width: 240 }} class="flex-row items-center gap-1.5">
+            <View style={{ width: 280 }} class="flex-row items-center gap-1.5">
               <Input
                 testID="project-path"
                 value={localPath()}
@@ -280,7 +279,7 @@ export function CreateProjectSheet() {
                 placeholder="/Users/you/Code/project"
                 class={`${SHEET_INPUT} min-w-0 flex-1`}
               />
-              <MacButton testID="project-browse" label="浏览" disabled={picking()} onPress={() => void browse()} />
+              <SheetButton testID="project-browse" label="选择…" disabled={picking()} onPress={() => void browse()} />
             </View>
           </SheetRow>
         </If>
@@ -295,7 +294,7 @@ export function CreateProjectSheet() {
               }}
               placeholder="owner/repo 或仓库链接"
               class={SHEET_INPUT}
-              style={{ width: 240 }}
+              style={{ width: 280 }}
             />
           </SheetRow>
         </If>
@@ -306,7 +305,7 @@ export function CreateProjectSheet() {
             onChange={(e) => description.set(e.value)}
             placeholder="这个项目要做什么"
             class={SHEET_INPUT}
-            style={{ width: 240 }}
+            style={{ width: 280 }}
           />
         </SheetRow>
       </SheetCard>

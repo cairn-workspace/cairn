@@ -6,8 +6,8 @@ import { describe, expect, test } from 'vitest';
 import { CHAT_BODY_CLS } from '../src/components/chat/chat-body.js';
 import { CODE_PILL_CLS } from '../src/components/code-pill.js';
 import { BadgeCount } from '../src/components/growth.js';
-import { parseFrontmatter } from '../design/gallery/design-doc.js';
 import { citationLabel, truncateMiddle } from '../src/lib/truncate-middle.js';
+import { readShadcnCss } from './read-shadcn-css.js';
 
 const WEB = join(import.meta.dirname, '..');
 const SRC = join(WEB, 'src');
@@ -75,11 +75,8 @@ describe('T9 inline code', () => {
 });
 
 describe('C54 chat line height', () => {
-  test('the chat body is 14px on a 22px line, as the frontmatter says', () => {
-    const doc = parseFrontmatter(readFileSync(join(WEB, 'DESIGN.md'), 'utf8'));
-    const chat = String(doc.typography?.chat);
-    expect(chat).toMatch(/fontSize: 14px/);
-    expect(chat).toMatch(/lineHeight: '22px'/);
+  test('the chat body uses the 14px ui text token on a 22px line', () => {
+    expect(readShadcnCss()).toContain('--type-ui: calc(0.875rem * var(--type-scale));');
     expect(CHAT_BODY_CLS.split(' ')).toEqual(['text-ui', 'leading-5.5']);
   });
 });
@@ -139,26 +136,33 @@ describe('C55 citation label', () => {
 
 describe('T5 copy register', () => {
   const context = readFileSync(join(WEB, '..', '..', 'CONTEXT.md'), 'utf8');
-  const avoid = context
+  const avoidEntries = context
     .split('\n')
     .filter((line) => line.startsWith('| ') && !line.startsWith('|---'))
     .flatMap((line) => {
       const cells = line.split('|').map((cell) => cell.trim());
       const last = cells.at(-2) ?? '';
-      return [...last.matchAll(/`([^`]+)`/g)].map((match) => match[1] ?? '');
+      const useCell = cells[1] ?? '';
+      const replacement = useCell.replace(/`/g, '').trim();
+      return [...last.matchAll(/`([^`]+)`/g)].map((match) => ({
+        term: match[1] ?? '',
+        replacement,
+      }));
     })
-    .filter((term) => /[\u4e00-\u9fff]/.test(term));
+    .filter(({ term }) => /[\u4e00-\u9fff]/.test(term));
   const pattern = (term: string) =>
     term.startsWith('/')
       ? new RegExp(term.slice(1, term.lastIndexOf('/')))
       : new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 
   test('no Chinese UI string uses a term the CONTEXT.md Avoid columns list', () => {
-    expect(avoid.length).toBeGreaterThan(20);
+    expect(avoidEntries.length).toBeGreaterThan(20);
     const hits = sources
       .filter(({ path }) => /\.tsx?$/.test(path) && !path.includes('/fixtures/'))
       .flatMap(({ path, text }) =>
-        avoid.filter((term) => pattern(term).test(text)).map((term) => `${path}: ${term}`),
+        avoidEntries
+          .filter(({ term }) => pattern(term).test(text))
+          .map(({ term, replacement }) => `${path}: "${term}" -> use ${replacement} (CONTEXT.md)`),
       );
     expect(hits).toEqual([]);
   });

@@ -1,8 +1,11 @@
 import { cleanup, type InputRef, type JSX, keymap, LayoutAnimation, signal, Text, View } from "nsh";
-import { Button, Dialog, Input, Switch } from "nsh/base";
+import { Button, Input, Switch } from "nsh/base";
 import { Icon } from "./icons";
-import { CONTROL_FILL, MacButton, TOOLBAR_ICON_SIZE, TOOLBAR_ICON_STROKE } from "./primitives";
-import { FILL, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
+import { Spinner } from "./loading";
+import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
+import { AppSheet } from "./app-sheet";
+import { hasNativeControls, NativeSwitch } from "./native-controls";
+import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 function EscapeKey(props: { onEscape: () => void }) {
   cleanup(keymap.bind({ escape: props.onEscape }, { when: "always" }));
@@ -51,8 +54,8 @@ export function HeaderSearch(props: {
       >
         <Icon
           name="search"
-          size={open() ? 15 : TOOLBAR_ICON_SIZE}
-          strokeWidth={TOOLBAR_ICON_STROKE}
+          size={open() ? 16 : TOOLBAR_ICON_SIZE}
+         
           tone={open() ? "muted" : "fg"}
         />
       </Button>
@@ -83,9 +86,9 @@ export function HeaderSearch(props: {
               props.onChange("");
               input?.focus();
             }}
-            class="mr-2.5 h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-muted-foreground hover:bg-foreground/80"
+            class="mr-2 h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-70 hover:opacity-100"
           >
-            <Icon name="close" size={8} tone="field" strokeWidth={3.2} />
+            <Icon name="clear" />
           </Button>
         </If>
       </If>
@@ -93,13 +96,15 @@ export function HeaderSearch(props: {
   );
 }
 
-export function ToggleSwitch(props: {
+interface ToggleProps {
   testID?: string;
   checked: boolean;
   accessibilityLabel: string;
   disabled?: boolean;
   onChange: (checked: boolean) => void;
-}) {
+}
+
+function DrawnSwitch(props: ToggleProps) {
   return (
     <Switch
       testID={props.testID}
@@ -124,6 +129,20 @@ export function ToggleSwitch(props: {
   );
 }
 
+export function ToggleSwitch(props: ToggleProps) {
+  if (!hasNativeControls) return <DrawnSwitch {...props} />;
+  return (
+    <NativeSwitch
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      class="h-4 w-9 shrink-0"
+      checked={props.checked}
+      disabled={props.disabled ?? false}
+      onChange={(e) => props.onChange(e.checked)}
+    />
+  );
+}
+
 export function RowMenuButton(props: { testID?: string; accessibilityLabel: string; onPress: () => void }) {
   return (
     <Button
@@ -132,26 +151,63 @@ export function RowMenuButton(props: { testID?: string; accessibilityLabel: stri
       onPress={props.onPress}
       class={`h-6 w-6 shrink-0 items-center justify-center rounded-[7px] ${FILL.idle} active:bg-foreground/[0.14]`}
     >
-      <Icon name="ellipsis-vertical" size={14} tone="muted" strokeWidth={2.4} />
+      <Icon name="ellipsis-vertical" size={16} tone="muted" />
     </Button>
   );
 }
 
-const SHEET_FRAME = {
-  width: 520,
-  borderRadius: 22,
-  borderCurve: "continuous",
-  boxShadow: "0 0 0 0.5px #0000001f, 0 24px 64px #00000038",
-} as const;
+export function SheetButton(props: {
+  testID: string;
+  label: string;
+  primary?: boolean;
+  busy?: boolean;
+  disabled?: boolean;
+  keys?: string;
+  onPress: () => void;
+}) {
+  const live = () => props.primary && (!props.disabled || props.busy);
+  return (
+    <Button
+      testID={props.testID}
+      disabled={props.disabled || props.busy}
+      accessibilityLabel={props.label}
+      onPress={props.onPress}
+      class={`h-[30px] flex-row items-center gap-2 rounded-full ${props.keys ? "pl-3.5 pr-1" : "px-3.5"} ${
+        live()
+          ? `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`
+          : props.disabled
+            ? "bg-foreground/[0.05]"
+            : CONTROL_FILL
+      }`}
+    >
+      <Text class={`text-[13px] font-medium ${live() ? "text-primary-foreground" : props.disabled ? "text-muted-foreground" : "text-foreground"}`}>
+        {props.label}
+      </Text>
+      <If when={props.keys}>
+        <View class={`h-[22px] min-w-[34px] items-center justify-center rounded-full px-2 ${live() ? "bg-white/20" : "border border-foreground/20"}`}>
+          <If when={props.busy}>
+            <Spinner size={12} tone="primary-foreground" />
+          </If>
+          <If when={!props.busy}>
+            <Text class={`text-[12px] ${live() ? "text-primary-foreground" : "text-muted-foreground"}`}>{props.keys}</Text>
+          </If>
+        </View>
+      </If>
+    </Button>
+  );
+}
 
-const SHEET_CLASS =
-  "self-center my-auto border-[0.5px] border-foreground/[0.08] bg-background p-5 dark:border-foreground/[0.16] dark:bg-popover";
+function ConfirmKey(props: { onConfirm: () => void }) {
+  cleanup(keymap.bind({ "mod+enter": props.onConfirm }, { when: "always" }));
+  return null;
+}
 
 export function FormSheet(props: {
   testID: string;
   open: boolean;
   icon?: JSX.Element;
   title: string;
+  named?: boolean;
   headerAccessory?: JSX.Element;
   width?: number;
   closeOnBackdropPress?: boolean;
@@ -162,55 +218,56 @@ export function FormSheet(props: {
   onConfirm?: () => void;
   onClose: () => void;
   footer?: JSX.Element;
+  actions?: JSX.Element;
   children?: JSX.Element;
 }) {
   return (
-    <Dialog
+    <AppSheet
       testID={props.testID}
       open={props.open}
-      animation="fade"
-      accessibilityLabel={props.title}
-      closeOnBackdropPress={props.closeOnBackdropPress ?? false}
-      onOpenChange={(e) => {
-        if (!e.open) props.onClose();
-      }}
-      backdropClass="bg-black/20"
-      style={props.width ? { ...SHEET_FRAME, width: props.width } : SHEET_FRAME}
-      class={SHEET_CLASS}
+      label={props.title}
+      width={props.width}
+      keepOnBackdropPress={!props.closeOnBackdropPress}
+      onClose={props.onClose}
     >
-      <View class="flex-row items-center justify-between gap-3 pb-4">
-        <View class="flex-row items-center gap-3">
-          <If when={props.icon}>{props.icon}</If>
-          <Text class="text-[15px] font-medium text-foreground">{props.title}</Text>
-        </View>
+      <ConfirmKey
+        onConfirm={() => {
+          if (!props.disabled && !props.busy) props.onConfirm?.();
+        }}
+      />
+      <View class="flex-row items-center gap-3 pb-4">
+        <If when={props.icon}>{props.icon}</If>
+        <Text class={`flex-1 text-[16px] ${props.named ? "text-foreground" : "text-muted-foreground"}`}>{props.title}</Text>
         <If when={props.headerAccessory}>{props.headerAccessory}</If>
       </View>
       {props.children}
-      <If when={props.footer !== undefined}>{props.footer}</If>
-      <If when={props.footer === undefined}>
-        <View class="flex-row items-center justify-end gap-2 pt-5">
-          <If when={!props.settled}>
-            <MacButton testID={`${props.testID}-cancel`} label="取消" onPress={props.onClose} />
-          </If>
-          <If when={Boolean(props.confirm)}>
-            <MacButton
-              testID={`${props.testID}-confirm`}
-              label={props.confirm ?? ""}
-              variant="primary"
-              busy={props.busy}
-              disabled={props.disabled && !props.busy}
-              onPress={() => props.onConfirm?.()}
-            />
-          </If>
-        </View>
-      </If>
-    </Dialog>
+      <View class="flex-row items-center justify-end gap-2 pt-5">
+        <If when={props.footer}>
+          <View class="min-w-0 flex-1 flex-row items-center">{props.footer}</View>
+        </If>
+        <If when={props.actions}>{props.actions}</If>
+        <If when={!props.actions && !props.settled}>
+          <SheetButton testID={`${props.testID}-cancel`} label="取消" onPress={props.onClose} />
+        </If>
+        <If when={!props.actions && props.confirm}>
+          <SheetButton
+            testID={`${props.testID}-confirm`}
+            label={props.confirm ?? ""}
+            primary
+            keys="⌘ ↩"
+            busy={props.busy}
+            disabled={props.disabled && !props.busy}
+            onPress={() => props.onConfirm?.()}
+          />
+        </If>
+      </View>
+    </AppSheet>
   );
 }
 
 export function SheetRow(props: { label: string; hint?: string; children?: JSX.Element }) {
   return (
-    <View class="min-h-[48px] flex-row items-center gap-4 border-b-[0.5px] border-hairline py-2 last:border-b-0">
+    <View class="min-h-[52px] flex-row items-center gap-4 border-b-[0.5px] border-hairline py-2 last:border-b-0">
       <View class="min-w-0 flex-1 gap-0.5">
         <Text class="text-[13px] text-foreground">{props.label}</Text>
         <If when={props.hint}>
@@ -222,15 +279,22 @@ export function SheetRow(props: { label: string; hint?: string; children?: JSX.E
   );
 }
 
-export function SheetCard(props: { children?: JSX.Element }) {
+export function SheetHeading(props: { label: string; children?: JSX.Element }) {
   return (
-    <View class="overflow-hidden rounded-[14px] bg-card px-3.5" style={{ borderCurve: "continuous" }}>
+    <View class="min-h-[30px] flex-row items-center justify-between px-3.5 pb-1.5 pt-4">
+      <Text class="text-[13px] text-foreground">{props.label}</Text>
       {props.children}
     </View>
   );
 }
 
-export const SHEET_INPUT = "h-7 rounded-[8px] border border-field-border bg-field px-2 text-[13px] text-foreground";
+export function SheetCard(props: { children?: JSX.Element }) {
+  return (
+    <View class="overflow-hidden rounded-[12px] bg-card px-3.5" style={{ borderCurve: "continuous" }}>
+      {props.children}
+    </View>
+  );
+}
 
 export function CardGrid(props: { children?: JSX.Element }) {
   return (
@@ -262,7 +326,7 @@ export function SectionHeader(props: { title: string; detail?: string; action?: 
             class={`-my-1 -mr-1.5 h-6 flex-row items-center gap-1 rounded-[7px] px-1.5 ${FILL.idle}`}
           >
             <Text class="text-[12px] text-foreground">{action().label}</Text>
-            <Icon name="chevron-right" size={12} tone="fg" />
+            <Icon name="chevron-right" size={16} tone="fg" />
           </Button>
         )}
       </If>

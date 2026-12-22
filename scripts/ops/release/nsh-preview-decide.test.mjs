@@ -19,6 +19,7 @@ test('nsh release tag and manifest asset names match updater-manifest convention
   assert.equal(nshManifestAssetName('preview', null), 'nsh-latest-preview.json');
   assert.ok(NSH_BUNDLE_PATHS.includes('apps/nsh/'));
   assert.ok(NSH_BUNDLE_PATHS.includes('scripts/release/nsh-updater-manifest.mjs'));
+  assert.ok(NSH_BUNDLE_PATHS.includes('scripts/testing/install-nsh.mjs'));
 });
 
 test('extractNshPublishedSha parses commit sha from manifest notes', () => {

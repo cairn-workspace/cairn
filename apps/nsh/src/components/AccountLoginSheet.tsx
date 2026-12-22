@@ -13,7 +13,8 @@ import {
 import { CopyButton } from "../ui/copy-button";
 import { EngineMark, Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
-import { FormSheet, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
 import { QuotaRow } from "./AccountParts";
 
 const WAITING = {
@@ -108,7 +109,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
               <Spinner size={14} />
             </If>
             <If when={outcome()}>
-              <Icon name={repeated() ? "info" : "check"} size={14} tone={repeated() ? "waiting" : "fg"} />
+              <Icon name={repeated() ? "info" : "check"} size={16} tone={repeated() ? "waiting" : "fg"} />
             </If>
             <Text
               testID="account-login-line"

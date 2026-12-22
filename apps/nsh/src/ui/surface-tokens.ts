@@ -4,16 +4,18 @@ const isMac = platform.os === "macos";
 
 export const OPTION_ROW = {
   heightPx: 36,
-  iconPx: 15,
+  iconPx: 16,
   shape: "h-9 flex-row items-center rounded-[10px] px-2",
   label: "text-[13.5px] font-normal text-foreground",
   detail: "text-[12px] text-muted-foreground",
   heading: "text-[11px] text-muted-foreground",
 } as const;
 
+export const HOVER_FADE = "transition-colors duration-150 ease-out hover:duration-0 active:duration-0";
+
 export const FILL = {
   selected: "bg-foreground/[0.1]",
-  idle: "hover:bg-foreground/[0.055]",
+  idle: `${HOVER_FADE} hover:bg-foreground/[0.055]`,
   pressed: "bg-foreground/[0.14]",
 } as const;
 
@@ -29,6 +31,7 @@ export type SurfacePreset =
   | "menu"
   | "bar"
   | "composer"
+  | "question"
   | "sheet"
   | "card"
   | "control"
@@ -38,7 +41,7 @@ export type SurfacePreset =
 
 const TOOLBAR_SHADOW = "0 3px 6px #00000005";
 const THUMB_SHADOW = "0 1px 4px #0000001a";
-const COMPOSER_SHADOW = "0 4px 12px #0000000d, 0 -8px 64px 8px #0000000d";
+const COMPOSER_GLOW = "0 -8px 64px 8px #0000000d";
 export const ATTACHMENT_CARD_SHADOW = "0 2px 6px #0f172a0a, 0 12px 26px #0f172a17";
 export const ATTACHMENT_CARD_HOVER_SHADOW = "0 4px 10px #0f172a0f, 0 18px 34px #0f172a1f";
 export const NOTICE_CARD_STYLE: ViewStyle = {
@@ -144,7 +147,10 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
     : { borderRadius: 14 },
   bar: isMac ? { glassEffect: "regular", borderRadius: 999 } : { borderRadius: 999 },
   composer: isMac
-    ? { glassEffect: "regular interactive", borderRadius: 22, borderCurve: "continuous", boxShadow: COMPOSER_SHADOW }
+    ? { glassEffect: "regular interactive", borderRadius: 22, borderCurve: "continuous", boxShadow: COMPOSER_GLOW }
+    : { borderRadius: 22 },
+  question: isMac
+    ? { glassEffect: "regular", borderRadius: 20, borderCurve: "continuous" }
     : { borderRadius: 22 },
   sheet: isMac
     ? { glassEffect: "regular", borderRadius: 22, borderCurve: "continuous" }
@@ -156,11 +162,11 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
     ? { borderRadius: 9, borderCurve: "continuous" }
     : { borderRadius: 9 },
   capsule: isMac
-    ? { glassEffect: "regular interactive", borderRadius: 999, boxShadow: TOOLBAR_SHADOW }
+    ? { glassEffect: "regular interactive", borderRadius: 999 }
     : { borderRadius: 999, boxShadow: TOOLBAR_SHADOW },
   track: { borderRadius: 999 },
   thumb: isMac
-    ? { glassEffect: "clear interactive", borderRadius: 999, boxShadow: THUMB_SHADOW }
+    ? { glassEffect: "clear interactive", borderRadius: 999 }
     : { borderRadius: 999, boxShadow: THUMB_SHADOW },
 };
 
@@ -175,6 +181,7 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "toast":
       return "overflow-hidden bg-[#fdfdfd]";
     case "composer":
+    case "question":
       return isMac ? "" : "shadow-lg border-[0.5px] border-glass-border bg-popover/95";
     case "bar":
       return `${ELEVATION.floating} ${isMac ? "" : "border-[0.5px] border-glass-border bg-popover/95"}`;

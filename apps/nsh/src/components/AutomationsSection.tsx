@@ -1,4 +1,5 @@
 import { signal, Text, View } from "nsh";
+import type { MenuItem } from "nsh/desktop";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSchedule } from "../api/types";
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from "../data/automation-templates";
@@ -6,13 +7,13 @@ import {
   automationTitle,
   type Cadence,
   cadenceCron,
-  clockLabel,
   DAY_LABELS,
   DEFAULT_CADENCE,
   describeCadence,
   describeSchedule,
-  EVERY_DAY,
   HOUR_STEPS,
+  momentLabel,
+  nextRun,
   parseCadence,
   WEEK_ORDER,
 } from "../lib/automation-cadence";
@@ -28,13 +29,16 @@ import {
   schedulesError,
   schedulesStatus,
   settingsQuery,
+  startCoordinatorDraft,
   toggleAutomation,
 } from "../store/app-store";
 import { InlineError } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
-import { MacButton, PopUpButton, SettingsGroup, SettingsRow, SettingsIconBadge } from "../ui/primitives";
-import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
+import { MomentField, nextFullHour } from "../ui/moment-field";
+import { FieldNote, FooterFact, NumberField, SHEET_TEXTAREA, ToggleChip } from "../ui/fields";
+import { MacButton, PopUpButton, SegmentedControl, SettingsGroup, SettingsRow, SettingsIconBadge } from "../ui/primitives";
+import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetHeading, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
 
 interface Draft {
@@ -48,12 +52,23 @@ interface Draft {
 const draft = signal<Draft | null>(null);
 const showAllTemplates = signal(false);
 
-export function newAutomation(template?: AutomationTemplate) {
+function newAutomation(template?: AutomationTemplate) {
   draft.set({
     projectId: null,
     prompt: template ? template.prompt : "",
     cadence: template?.cadence ?? DEFAULT_CADENCE,
   });
+}
+
+export function newAutomationMenu(): MenuItem[] {
+  return [
+    { label: "手动创建", symbol: "pencil", onSelect: () => newAutomation() },
+    {
+      label: "用 AI 创建",
+      symbol: "sparkles",
+      onSelect: () => startCoordinatorDraft("帮我创建一个自动化："),
+    },
+  ];
 }
 
 function editAutomation(schedule: CairnSchedule) {
@@ -62,8 +77,13 @@ function editAutomation(schedule: CairnSchedule) {
     todoId: schedule.todoId,
     projectId: schedule.projectId,
     prompt: schedule.prompt,
-    cadence: parseCadence(schedule.cron) ?? DEFAULT_CADENCE,
+    cadence: scheduleCadence(schedule) ?? DEFAULT_CADENCE,
   });
+}
+
+function scheduleCadence(schedule: CairnSchedule): Cadence | null {
+  if (schedule.kind === "once") return { ...DEFAULT_CADENCE, every: "once", at: schedule.at };
+  return schedule.kind === "cron" ? parseCadence(schedule.cron) : null;
 }
 
 function lastRunLabel(schedule: CairnSchedule): string {
@@ -74,7 +94,7 @@ function lastRunLabel(schedule: CairnSchedule): string {
 
 function AutomationRow(props: { schedule: CairnSchedule }) {
   const s = () => props.schedule;
-  const editable = () => s().kind === "cron" && parseCadence(s().cron) !== null;
+  const editable = () => scheduleCadence(s()) !== null;
   const where = () => s().todo?.title ?? s().thread?.projectName ?? "Coordinator";
   const confirmDelete = async () => {
     const answer = await AlertDialog.show({
@@ -97,7 +117,7 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
         onPress={() => editAutomation(s())}
         class={`min-w-0 flex-1 flex-row items-center gap-3 ${s().enabled ? "" : "opacity-60"}`}
       >
-        <SettingsIconBadge icon="clock" tone="purple" size={22} />
+        <SettingsIconBadge icon="clock" size={22} />
         <View class="min-w-0 flex-1 gap-0.5">
           <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
             {automationTitle(s().prompt) || where()}
@@ -144,7 +164,7 @@ function TemplateGrid(props: { templates: readonly AutomationTemplate[] }) {
             class={`group h-[54px] flex-row items-center gap-3 ${gridCellClass(index(), props.templates.length)}`}
           >
             <View class="h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-brand-linear/[0.14]">
-              <Icon name={t().icon} size={15} tone="brand-linear" />
+              <Icon name={t().icon} size={16} tone="brand-linear" />
             </View>
             <View class="min-w-0 flex-1 gap-0.5">
               <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
@@ -155,7 +175,7 @@ function TemplateGrid(props: { templates: readonly AutomationTemplate[] }) {
               </Text>
             </View>
             <View class="opacity-0 group-hover:opacity-100">
-              <Icon name="plus" size={14} tone="muted" />
+              <Icon name="plus" size={16} tone="muted" />
             </View>
           </Button>
         )}
@@ -183,120 +203,125 @@ function AutomationSheet() {
       todoId: current().todoId,
       projectId: current().projectId,
       prompt: current().prompt,
-      cron: cadenceCron(cadence()),
+      ...(cadence().every === "once" ? { at: cadence().at ?? undefined } : { cron: cadenceCron(cadence()) }),
     });
     saving.set(false);
     if (saved) draft.set(null);
   };
-  const hourItems = () =>
-    Array.from({ length: 24 }, (_, hour) => ({
-      label: clockLabel(hour, cadence().minute),
-      checked: hour === cadence().hour,
-      onSelect: () => patchCadence({ hour }),
-    }));
-  const minuteItems = () =>
-    [0, 10, 15, 20, 30, 40, 45, 50].map((minute) => ({
-      label: `${String(minute).padStart(2, "0")} 分`,
-      checked: minute === cadence().minute,
-      onSelect: () => patchCadence({ minute }),
-    }));
-  const stepItems = () =>
-    HOUR_STEPS.map((hours) => ({
-      label: hours === 1 ? "每小时" : `每 ${hours} 小时`,
-      checked: hours === cadence().hours,
-      onSelect: () => patchCadence({ hours }),
-    }));
+  const chooseEvery = (every: string) => {
+    if (every === "once") patchCadence({ every: "once", at: cadence().at ?? nextFullHour() });
+    if (every === "hours") patchCadence({ every: "hours", minute: 0 });
+    if (every === "time") patchCadence({ every: "time" });
+  };
+  const upcoming = () => nextRun(cadence());
 
   return (
     <FormSheet
       testID="automation-sheet"
       open={draft() !== null}
-      icon={<SettingsIconBadge icon="clock" tone="purple" size={24} />}
+      icon={<SettingsIconBadge icon="clock" size={24} />}
       title={current().id ? "编辑自动化" : "新建自动化"}
       confirm={saving() ? "保存中…" : current().id ? "保存" : "创建"}
       busy={saving()}
-      disabled={current().prompt.trim().length === 0}
+      disabled={current().prompt.trim().length === 0 || upcoming() === null}
+      footer={
+        <If when={cadence().every === "once" ? null : upcoming()}>
+          {(at) => <FooterFact testID="automation-next" icon="clock" label="下次运行" value={momentLabel(at())} />}
+        </If>
+      }
       onConfirm={() => void submit()}
       onClose={() => draft.set(null)}
     >
-      <View class="gap-3">
-        <View class="rounded-[14px] bg-card p-3" style={{ borderCurve: "continuous" }}>
-          <Input
-            testID="automation-prompt"
-            multiline
-            autoFocus
-            value={current().prompt}
-            onChange={(e) => patch({ prompt: e.value })}
-            placeholder="到时间后要做什么？"
-            class="min-h-[96px] max-h-[200px] text-[13px] leading-[19px] text-foreground"
+      <SheetCard>
+        <SheetRow label="在哪里运行">
+          <PopUpButton
+            testID="automation-project"
+            accessibilityLabel="在哪里运行"
+            look="plain"
+            icon={<Icon name={current().projectId === null ? "message" : "folder"} size={16} tone="fg" />}
+            value={projectName()}
+            disabled={Boolean(current().todoId)}
+            items={() => [
+              { label: "Coordinator", checked: current().projectId === null, onSelect: () => patch({ projectId: null }) },
+              ...projects().map((p) => ({
+                label: p.name,
+                checked: p.id === current().projectId,
+                onSelect: () => patch({ projectId: p.id }),
+              })),
+            ]}
           />
-        </View>
-        <SheetCard>
-          <SheetRow label="在哪里运行" hint="结果会发到这个对话">
-            <PopUpButton
-              testID="automation-project"
-              accessibilityLabel="在哪里运行"
-              value={projectName()}
-              disabled={Boolean(current().todoId)}
-              items={() => [
-                { label: "Coordinator", checked: current().projectId === null, onSelect: () => patch({ projectId: null }) },
-                ...projects().map((p) => ({
-                  label: p.name,
-                  checked: p.id === current().projectId,
-                  onSelect: () => patch({ projectId: p.id }),
-                })),
-              ]}
-            />
-          </SheetRow>
-          <SheetRow label="频率">
-            <View class="flex-row items-center gap-1.5">
-              <PopUpButton
-                testID="automation-every"
-                accessibilityLabel="频率"
-                value={cadence().every === "time" ? "固定时间" : "每隔几小时"}
-                items={() => [
-                  { label: "固定时间", checked: cadence().every === "time", onSelect: () => patchCadence({ every: "time" }) },
-                  { label: "每隔几小时", checked: cadence().every === "hours", onSelect: () => patchCadence({ every: "hours", minute: 0 }) },
-                ]}
-              />
-              <If when={cadence().every === "time"}>
-                <PopUpButton testID="automation-hour" accessibilityLabel="选择小时" value={String(cadence().hour).padStart(2, "0")} items={hourItems} />
-                <Text class="text-[13px] text-muted-foreground">:</Text>
-                <PopUpButton testID="automation-minute" accessibilityLabel="选择分钟" value={String(cadence().minute).padStart(2, "0")} items={minuteItems} />
-              </If>
-              <If when={cadence().every === "hours"}>
-                <PopUpButton testID="automation-step" accessibilityLabel="选择间隔" value={cadence().hours === 1 ? "每小时" : `每 ${cadence().hours} 小时`} items={stepItems} />
-              </If>
-            </View>
-          </SheetRow>
-          <SheetRow label="星期">
-            <View class="flex-row items-center gap-1">
+        </SheetRow>
+      </SheetCard>
+      <SheetHeading label="要做什么" />
+      <Input
+        testID="automation-prompt"
+        multiline
+        autoFocus
+        value={current().prompt}
+        onChange={(e) => patch({ prompt: e.value })}
+        placeholder="到时间后要做什么？"
+        style={{ borderCurve: "continuous" }}
+        class={`min-h-[88px] max-h-[200px] ${SHEET_TEXTAREA}`}
+      />
+      <SheetHeading label="什么时候">
+        <SegmentedControl
+          testIDPrefix="automation-every"
+          value={cadence().every}
+          options={[
+            { id: "once", label: "一次" },
+            { id: "hours", label: "每隔几小时" },
+            { id: "time", label: "每天" },
+          ]}
+          onChange={chooseEvery}
+        />
+      </SheetHeading>
+      <SheetCard>
+        <View class="h-[52px] flex-row items-center gap-3">
+          <If when={cadence().every === "once"}>
+            <Text class="flex-1 text-[13px] text-foreground">日期和时间</Text>
+            <MomentField testID="automation-at" value={cadence().at ?? nextFullHour()} withDate onChange={(at) => patchCadence({ at })} />
+          </If>
+          <If when={cadence().every !== "once"}>
+            <Text class="text-[13px] text-foreground">星期</Text>
+            <View class="flex-1 flex-row items-center gap-1">
               <Each of={[...WEEK_ORDER]} key={(d) => d}>
                 {(day) => (
-                  <Button
+                  <ToggleChip
                     testID={`automation-day-${day()}`}
                     accessibilityLabel={`星期${DAY_LABELS[day()]}`}
+                    label={DAY_LABELS[day()]!}
                     selected={cadence().days.includes(day())}
                     onPress={() => toggleDay(day())}
-                    class={`h-8 w-8 items-center justify-center rounded-[8px] border-[0.5px] border-field-border ${
-                      cadence().days.includes(day()) ? "bg-foreground/[0.1]" : FILL.idle
-                    }`}
-                  >
-                    <Text
-                      class={`text-[12px] ${cadence().days.includes(day()) ? "font-medium text-foreground" : "text-muted-foreground"}`}
-                    >
-                      {DAY_LABELS[day()]}
-                    </Text>
-                  </Button>
+                  />
                 )}
               </Each>
             </View>
-          </SheetRow>
-        </SheetCard>
-        <Text testID="automation-summary" class="px-1 text-[12px] text-muted-foreground">
-          {`${describeCadence(cadence())} 在 ${projectName()} 运行${cadence().days.length === EVERY_DAY.length ? "" : "，其他日子不运行"}`}
-        </Text>
-      </View>
+            <If when={cadence().every === "hours"}>
+              <FieldNote text="每隔" />
+              <NumberField
+                testID="automation-step"
+                accessibilityLabel="间隔几小时"
+                icon="hourglass"
+                value={cadence().hours}
+                steps={HOUR_STEPS}
+                onChange={(hours) => patchCadence({ hours })}
+              />
+              <FieldNote text="小时" />
+            </If>
+            <If when={cadence().every === "time"}>
+              <FieldNote text="时间" />
+              <MomentField
+                testID="automation-time"
+                value={new Date(2026, 0, 5, cadence().hour, cadence().minute).getTime()}
+                onChange={(at) => patchCadence({ hour: new Date(at).getHours(), minute: new Date(at).getMinutes() })}
+              />
+            </If>
+          </If>
+        </View>
+      </SheetCard>
+      <Text testID="automation-summary" class="px-3.5 pt-2.5 text-[12px] text-muted-foreground">
+        {upcoming() === null ? "选一个以后的时间" : `${describeCadence(cadence())}，在 ${projectName()} 运行`}
+      </Text>
     </FormSheet>
   );
 }

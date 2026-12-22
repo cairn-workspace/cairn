@@ -1,0 +1,140 @@
+import { expect, type OpenOptions, test } from "nsh/test";
+import { open } from "./test/open-app";
+
+const CHANNEL = {
+  header: "渠道",
+  question: "这次发布走哪个渠道？",
+  options: [{ label: "稳定版", recommended: true }, { label: "测试版", description: "先观察一天" }],
+};
+const PLATFORMS = {
+  header: "平台",
+  question: "要打哪些平台的安装包？",
+  multiSelect: true,
+  options: [{ label: "macOS" }, { label: "Windows" }, { label: "Linux" }],
+};
+
+const start = (questions: unknown[]) => {
+  let settled: Record<string, unknown> = { status: "pending", answers: null };
+  const card = () => ({ kind: "ask_user_question", requestId: "ask-1", questions, ...settled });
+  const network: OpenOptions["network"] = {
+    "GET *api/bootstrap": {
+      status: 200,
+      body: {
+        teamId: "team-demo",
+        user: { id: "u1", name: "Alex Chen" },
+        projects: [],
+        todos: [],
+        machines: [],
+        chiefThreads: [{ id: "chief-1", projectId: null }],
+        coordinatorChief: { threadId: "chief-1" },
+      },
+    },
+    "GET *conversations/chief-1/messages*": () => ({
+      status: 200,
+      body: { messages: [{ id: "ask-1", role: "assistant", content: JSON.stringify(card()), createdAt: 1 }] },
+    }),
+    "POST *questions/ask-1/answer": (request) => {
+      settled = { status: "answered", answers: JSON.parse(String(request.body)).answers };
+      return { status: 200, body: card() };
+    },
+    "POST *questions/ask-1/cancel": () => {
+      settled = { status: "cancelled", answers: null };
+      return { status: 200, body: { ok: true } };
+    },
+  };
+  return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { "cairn.onboarded.v1": "1" }, network });
+};
+
+const answers = (app: Awaited<ReturnType<typeof start>>) =>
+  app
+    .requests()
+    .filter((r) => r.method === "POST" && r.url.endsWith("/questions/ask-1/answer"))
+    .map((r) => JSON.parse(String(r.body)));
+
+test("a question from the Coordinator is shown above the composer and answered with one click", async () => {
+  const app = await start([CHANNEL]);
+  await app.waitFor("question-panel");
+  expect(app.texts().join(" ")).toContain("这次发布走哪个渠道？");
+  expect(app.texts().join(" ")).toContain("推荐");
+  await app.press("question-option-2");
+  await app.waitUntil(() => answers(app).length === 1);
+  expect(answers(app)[0]).toEqual({ answers: [{ header: "渠道", choices: ["测试版"] }] });
+  await app.waitUntil(() => !app.shows("question-panel"));
+  expect(app.shows("question-receipt-ask-1")).toBe(true);
+  expect(app.texts().join(" ")).toContain("测试版");
+});
+
+test("arrow keys and Return answer without the mouse", async () => {
+  const app = await start([CHANNEL]);
+  await app.waitFor("question-panel");
+  await app.keyboard.press("down");
+  await app.press("question-answer");
+  await app.waitUntil(() => answers(app).length === 1);
+  expect(answers(app)[0].answers[0].choices).toEqual(["测试版"]);
+});
+
+test("the composer takes an answer of one's own, and a number picks that option", async () => {
+  const app = await start([CHANNEL]);
+  await app.waitFor("question-panel");
+  await app.type("composer-input", "先只发给我");
+  await app.press("question-answer");
+  await app.waitUntil(() => answers(app).length === 1);
+  expect(answers(app)[0].answers[0].choices).toEqual(["先只发给我"]);
+  const other = await start([CHANNEL]);
+  await other.waitFor("question-panel");
+  await other.type("composer-input", "1");
+  await other.press("question-answer");
+  await other.waitUntil(() => answers(other).length === 1);
+  expect(answers(other)[0].answers[0].choices).toEqual(["稳定版"]);
+});
+
+test("several questions are sent together, with every box that was ticked", async () => {
+  const app = await start([CHANNEL, PLATFORMS]);
+  await app.waitFor("question-panel");
+  await app.press("question-option-1");
+  await app.waitFor("要打哪些平台的安装包？");
+  expect(answers(app).length).toBe(0);
+  await app.press("question-option-1");
+  await app.press("question-option-3");
+  await app.press("question-answer");
+  await app.waitUntil(() => answers(app).length === 1);
+  expect(answers(app)[0].answers).toEqual([
+    { header: "渠道", choices: ["稳定版"] },
+    { header: "平台", choices: ["macOS", "Linux"] },
+  ]);
+});
+
+test("Escape leaves the question unanswered and gives the composer back", async () => {
+  const app = await start([CHANNEL]);
+  await app.waitFor("question-panel");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/questions/ask-1/cancel")));
+  await app.waitUntil(() => !app.shows("question-panel"));
+  expect(app.texts().join(" ")).toContain("没有回答");
+  expect(app.shows("composer-send-btn")).toBe(true);
+});
+
+test("an approval only accepts one of its own choices", async () => {
+  const app = await start([
+    { header: "批准", question: "允许合并到 main 吗？", options: [{ label: "允许", decision: "allow" }, { label: "拒绝", decision: "refuse" }] },
+  ]);
+  await app.waitFor("question-panel");
+  await app.type("composer-input", "随便");
+  await app.press("question-answer");
+  expect(answers(app).length).toBe(0);
+  await app.clear("composer-input");
+  await app.press("question-option-1");
+  await app.waitUntil(() => answers(app).length === 1);
+  expect(answers(app)[0].answers[0].choices).toEqual(["允许"]);
+});
+
+test("folding the card leaves one line that still says what is asked", async () => {
+  const app = await start([CHANNEL]);
+  await app.waitFor("question-panel");
+  expect(app.texts()).toContain("需要你回答");
+  await app.press("question-collapse");
+  await app.waitUntil(() => !app.texts().includes("需要你回答"));
+  expect(app.texts()).toContain("这次发布走哪个渠道？");
+  await app.press("question-collapse");
+  await app.waitUntil(() => app.texts().includes("需要你回答"));
+});

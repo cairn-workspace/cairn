@@ -17,15 +17,19 @@ import {
   wechatLogin,
 } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
-import { AppBrandTile } from "../ui/icons";
+import { AppBrandTile, Icon } from "../ui/icons";
 import { PopUpButton, SettingsIconBadge } from "../ui/primitives";
-import { FormSheet, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
 
-const FIELD = { width: 250 };
+const FIELD = { width: 280 };
 const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
 type Delivery = "plaintext" | "http";
-const DELIVERY_LABELS: Record<Delivery, string> = { plaintext: "放进任务的环境变量", http: "只加到指定网站的请求里" };
+const DELIVERIES: Record<Delivery, { label: string; hint: string; icon: string }> = {
+  plaintext: { label: "环境变量", hint: "任务里的程序直接读取", icon: "terminal" },
+  http: { label: "HTTP 请求头", hint: "只加到指定网站的请求里", icon: "globe" },
+};
 
 function SecretSheet() {
   const name = signal("");
@@ -69,7 +73,7 @@ function SecretSheet() {
     <FormSheet
       testID="secret-sheet"
       open={secretFormOpen()}
-      icon={<SettingsIconBadge icon="key" tone="rose" size={24} />}
+      icon={<SettingsIconBadge icon="key" size={24} />}
       title="新增密钥"
       confirm={saving() ? "保存中…" : "保存"}
       busy={saving()}
@@ -77,6 +81,7 @@ function SecretSheet() {
       onConfirm={() => void submit()}
       onClose={close}
     >
+      <View class="gap-3">
       <SheetCard>
         <SheetRow label="名称" hint="大写字母、数字和下划线">
           <Input
@@ -92,15 +97,18 @@ function SecretSheet() {
         <SheetRow label="值" hint="加密保存在服务器，之后不再显示">
           <Input testID="secret-value" masked value={value()} onChange={(e) => value.set(e.value)} class={SHEET_INPUT} style={FIELD} />
         </SheetRow>
-        <SheetRow label="使用方式">
+      </SheetCard>
+      <SheetCard>
+        <SheetRow label="使用方式" hint={DELIVERIES[delivery()].hint}>
           <PopUpButton
             testID="secret-delivery"
             accessibilityLabel="使用方式"
-            width={FIELD.width}
-            value={DELIVERY_LABELS[delivery()]}
+            look="field"
+            icon={<Icon name={DELIVERIES[delivery()].icon} tone="fg" />}
+            value={DELIVERIES[delivery()].label}
             items={() =>
               (["plaintext", "http"] as const).map((id) => ({
-                label: DELIVERY_LABELS[id],
+                label: DELIVERIES[id].label,
                 checked: delivery() === id,
                 onSelect: () => delivery.set(id),
               }))
@@ -125,6 +133,8 @@ function SecretSheet() {
             <Input testID="secret-template" value={template()} onChange={(e) => template.set(e.value)} class={SHEET_INPUT} style={FIELD} />
           </SheetRow>
         </If>
+      </SheetCard>
+      <SheetCard>
         <SheetRow label="说明" hint="可选">
           <Input
             testID="secret-description"
@@ -136,6 +146,7 @@ function SecretSheet() {
           />
         </SheetRow>
       </SheetCard>
+      </View>
     </FormSheet>
   );
 }
@@ -159,7 +170,7 @@ function SecretValueSheet() {
     <FormSheet
       testID="secret-value-sheet"
       open={secretBeingChanged() !== null}
-      icon={<SettingsIconBadge icon="key" tone="rose" size={24} />}
+      icon={<SettingsIconBadge icon="key" size={24} />}
       title={`更换 ${secretBeingChanged()?.name ?? ""}`}
       confirm={saving() ? "保存中…" : "保存"}
       busy={saving()}
@@ -191,7 +202,7 @@ function PairingSheet() {
     <FormSheet
       testID="pairing-sheet"
       open={pairingCode() !== null}
-      icon={<SettingsIconBadge icon="globe" tone="amber" size={24} />}
+      icon={<SettingsIconBadge icon="globe" size={24} />}
       title="添加设备"
       confirm="换一个"
       onConfirm={() => void createPairingCode()}
@@ -317,7 +328,7 @@ function InstructionsSheet() {
       testID="instructions-sheet"
       open={globalInstructions() !== null}
       width={640}
-      icon={<SettingsIconBadge icon="file-text" tone="indigo" size={24} />}
+      icon={<SettingsIconBadge icon="file-text" size={24} />}
       title="全局指令"
       confirm={saving() ? "保存中…" : "保存"}
       busy={saving()}

@@ -1,4 +1,4 @@
-import { Clipboard, Scroll, signal, Text, View } from "nsh";
+import { Clipboard, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSkill } from "../api/types";
 import { groupSkillsBySource } from "../lib/settings-presenters";
@@ -14,7 +14,9 @@ import {
   toggleSkill,
 } from "../store/app-store";
 import { MacButton, SettingsGroup, SettingsIconBadge, SettingsRow } from "../ui/primitives";
-import { FormSheet, RowMenuButton, SectionHeader, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import { FormSheet, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../ui/settings-parts";
+import { AppScroll } from "../ui/app-scroll";
 
 export const importSkillOpen = signal(false);
 
@@ -103,7 +105,7 @@ function ImportSkillSheet() {
     <FormSheet
       testID="skill-sheet"
       open={importSkillOpen()}
-      icon={<SettingsIconBadge icon="layers" tone="indigo" size={24} />}
+      icon={<SettingsIconBadge icon="layers" size={24} />}
       title="导入技能"
       confirm={busy() ? "导入中…" : "导入"}
       busy={busy()}
@@ -183,17 +185,17 @@ export function SkillsSection() {
         testID="skill-reader"
         open={reading() !== null}
         width={600}
-        icon={<SettingsIconBadge icon="layers" tone="indigo" size={24} />}
+        icon={<SettingsIconBadge icon="layers" size={24} />}
         title={reading()?.name ?? ""}
         confirm="复制全文"
         onConfirm={() => void Clipboard.writeText(reading()?.text ?? "")}
         onClose={() => reading.set(null)}
       >
-        <Scroll class="h-[360px] rounded-[14px] bg-card" contentClass="p-3.5">
+        <AppScroll class="h-[360px] rounded-[14px] bg-card" contentClass="p-3.5">
           <Text class="font-mono text-[12px] leading-[18px] text-foreground" style={{ userSelect: "text" }}>
             {reading()?.text ?? ""}
           </Text>
-        </Scroll>
+        </AppScroll>
       </FormSheet>
     </View>
   );

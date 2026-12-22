@@ -1,0 +1,88 @@
+import type { DesktopController } from '../desktop/desktop-stream.js';
+import type { MachineClient } from '../machine-client.js';
+import type { MachineToolService } from '../machine-tools/service.js';
+import type { PtySessionManager } from '../pty/pty-session-manager.js';
+import type { OarWorkerMachineStreamHandle } from '../runtime/oar/worker-stream.js';
+import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
+import type { PresenceController } from './presence.js';
+import type { OarMachineRunnerHandle, OarRunnerSelfUpdateWiring } from './types.js';
+
+const OFFLINE_REPORT_TIMEOUT_MS = 2_000;
+
+export function createRunnerLifecycle(options: {
+  readonly machineId: string;
+  readonly client: MachineClient;
+  readonly stopAuthenticated: () => void;
+  readonly stream: OarWorkerMachineStreamHandle;
+  readonly presence: PresenceController;
+  readonly provisionAbort: AbortController;
+  readonly unwatchAccounts: () => void;
+  readonly portAllocator: WorkspacePortAllocator;
+  readonly keepAwakeStop: () => void;
+  readonly ptySessions: PtySessionManager;
+  readonly desktop: DesktopController;
+  readonly machineTools: MachineToolService;
+  readonly selfUpdate?: OarRunnerSelfUpdateWiring;
+  readonly isRelaysIdle: () => boolean;
+  readonly onDisposeStart: () => void;
+}): OarMachineRunnerHandle {
+  let selfUpdateExitCode: number | null = null;
+  if (options.selfUpdate !== undefined) {
+    options.selfUpdate.wireControls({
+      isIdle: () => options.stream.dispatcher.inFlightCount === 0 && options.isRelaysIdle(),
+      pauseClaims: () => options.stream.dispatcher.holdNewWork(),
+      resumeClaims: () => options.stream.dispatcher.releaseHeldWork(),
+      exitForSwap: (code) => {
+        selfUpdateExitCode = code;
+        void options.stream.dispose();
+      },
+      onStateChange: () => {
+        options.presence.triggerPresenceIfConnected();
+      },
+    });
+  }
+
+  let accessStopped = false;
+  const stopAccess = () => {
+    options.provisionAbort.abort();
+    options.presence.stopPresenceTimer();
+    if (accessStopped) return;
+    accessStopped = true;
+    options.stopAuthenticated();
+  };
+  const done = options.stream.done.finally(stopAccess);
+  let disposing: Promise<void> | undefined;
+
+  return {
+    machineId: options.machineId,
+    stream: options.stream,
+    done,
+    get selfUpdateExitCode() {
+      return selfUpdateExitCode;
+    },
+    dispose() {
+      disposing ??= (async () => {
+        options.onDisposeStart();
+        options.provisionAbort.abort();
+        const connectionId = options.presence.clearActiveConnectionId();
+        options.presence.stopPresenceTimer();
+        options.unwatchAccounts();
+        if (selfUpdateExitCode === null) options.selfUpdate?.updater.stop();
+        if (connectionId !== undefined) {
+          await options.client
+            .offline({ connectionId }, AbortSignal.timeout(OFFLINE_REPORT_TIMEOUT_MS))
+            .catch(() => {});
+        }
+        await options.stream.dispose();
+        options.portAllocator.releaseAll();
+        options.keepAwakeStop();
+        await options.ptySessions.disposeAll().catch(() => {});
+        await options.presence.closeLanDirect();
+        await options.desktop.close().catch(() => {});
+        await options.machineTools.close?.().catch(() => {});
+        stopAccess();
+      })();
+      return disposing;
+    },
+  };
+}
