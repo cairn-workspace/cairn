@@ -3,6 +3,10 @@ import { openUrl } from "nsh";
 import { homedir } from "os";
 import { run } from "process";
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
+import {
+  type ComposerDraftSnapshot,
+  parseComposerDraftSnapshot,
+} from "../lib/composer-drafts";
 import type {
   AccountLoginStatus,
   PendingMachineEnrollment,
@@ -1523,4 +1527,30 @@ export async function reconnectApp(host: HostConfig, teamId: string, connectorId
     { method: "POST", body: { kind: "reconnect", connectorId } },
   );
   return reply.authorizationUrl;
+}
+
+export async function fetchComposerDraft(
+  host: HostConfig,
+  teamId: string,
+  scope: string,
+): Promise<ComposerDraftSnapshot> {
+  const reply = await cairnFetch<unknown>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/drafts/${scope}`,
+  );
+  return parseComposerDraftSnapshot(reply);
+}
+
+export async function saveComposerDraft(
+  host: HostConfig,
+  teamId: string,
+  scope: string,
+  content: string,
+): Promise<ComposerDraftSnapshot> {
+  const reply = await cairnFetch<unknown>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/drafts/${scope}`,
+    { method: "PUT", body: { content } },
+  );
+  return parseComposerDraftSnapshot(reply);
 }

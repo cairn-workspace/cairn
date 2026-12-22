@@ -9,6 +9,7 @@ import {
   platform,
   Scroll,
   signal,
+  Storage,
   Text,
   View,
   keymap,
@@ -20,6 +21,8 @@ import {
   computed,
 } from "nsh";
 import { Button, Input, TextView, TitleBar } from "nsh/base";
+import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
+import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
 import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { LoadingLine, SkeletonMessages } from "../ui/loading";
 import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble } from "./MessageAttachments";
@@ -61,6 +64,7 @@ import {
   answerQuestion,
   artifacts,
   bootstrapData,
+  hostConfig,
   chooseConversationModel,
   chooseThinkingLevel,
   connectionError,
@@ -689,9 +693,39 @@ export function ConversationPane() {
   const paneWidth = signal(640);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
-  const composer = createComposerEditor(() => void sendDraft());
+  const currentDraftScope = () => draftScopeForView(activeView());
+  const draftManager = new ComposerDraftManager({
+    storage: Storage,
+    transport: () => {
+      const host = hostConfig();
+      const teamId = bootstrapData()?.teamId;
+      if (!host || !teamId) return null;
+      return {
+        load: (scope) => fetchComposerDraft(host, teamId, scope),
+        save: (scope, content) => saveComposerDraft(host, teamId, scope, content),
+      };
+    },
+    onDraft: (scope, content) => {
+      if (untracked(currentDraftScope) !== scope) return;
+      if (untracked(composer.text) === content) return;
+      composer.setText(content);
+    },
+  });
+  cleanup(() => draftManager.dispose());
+  const composer = createComposerEditor(
+    () => void sendDraft(),
+    (next) => draftManager.edit(untracked(currentDraftScope), next),
+  );
   composerSession = composer;
   const draft = composer.text;
+  effect(() => {
+    const scope = currentDraftScope();
+    const host = hostConfig();
+    const teamId = bootstrapData()?.teamId;
+    void host;
+    void teamId;
+    void draftManager.activate(scope);
+  });
   const composerWidth = signal(720);
   let composerBarRef: ViewRef | undefined;
   const switchMarksAfter = (visibleId: string | null) => {
@@ -846,12 +880,16 @@ export function ConversationPane() {
 
   const sendDraft = async () => {
     if (!canSend() || sendingMessage()) return;
+    const sentScope = currentDraftScope();
     const quote = quotedSnippet();
     const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${draft()}` : draft();
     pinned = true;
     const ok = await submitMessage(body);
     if (ok) {
-      composer.setText("");
+      if (currentDraftScope() === sentScope) {
+        composer.setText("");
+      }
+      void draftManager.clear(sentScope);
       quotedSnippet.set(null);
     }
   };
@@ -1025,7 +1063,11 @@ export function ConversationPane() {
                 <Each of={["梳理今日待办", "检查在线执行机状态", "总结最近任务进展"]}>
                   {(prompt) => (
                     <Button
-                      onPress={() => composer.setText(prompt())}
+                      onPress={() => {
+                        const next = prompt();
+                        composer.setText(next);
+                        draftManager.edit(currentDraftScope(), next);
+                      }}
                       class="h-8 rounded-lg border border-glass-border bg-glass-pill px-3 items-center justify-center hover:bg-sidebar-accent active:bg-foreground/[0.14]"
                     >
                       <Text class="text-[13.5px] text-foreground">{prompt()}</Text>
