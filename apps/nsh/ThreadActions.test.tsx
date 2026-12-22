@@ -95,3 +95,14 @@ test("a task without a log shows what was asked as a message, or one line when n
   await app.waitFor("还没有对话记录");
   expect(app.shows("user-bubble")).toBe(false);
 });
+
+test("a task and the open conversation copy an address that opens in the browser", async () => {
+  const app = await start();
+  await app.rightClick("修复登录");
+  await app.chooseMenuItem("复制链接");
+  await app.waitUntil(() => app.clipboard() === "https://cairn.test/app?thread=t1");
+  await app.waitFor("已复制链接");
+  await app.rightClick("project-row-p1");
+  await app.chooseMenuItem("复制链接");
+  await app.waitUntil(() => app.clipboard() === "https://cairn.test/app/project/p1");
+});
