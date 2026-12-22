@@ -728,6 +728,19 @@ export const machineOarHelperRegisterBodySchema = z.object({
 });
 export type MachineOarHelperRegisterBody = z.infer<typeof machineOarHelperRegisterBodySchema>;
 
+export const machineOarHelperWaitSlotRequestSchema = z.object({
+  timeoutMs: z.number().int().min(100).max(60_000).optional(),
+});
+export type MachineOarHelperWaitSlotRequest = z.infer<typeof machineOarHelperWaitSlotRequestSchema>;
+
+export const machineOarHelperWaitSlotResponseSchema = z.object({
+  status: z.enum(['admitted', 'queued', 'cancelled']),
+  sessionStatus: oarSessionStatusSchema.optional(),
+});
+export type MachineOarHelperWaitSlotResponse = z.infer<
+  typeof machineOarHelperWaitSlotResponseSchema
+>;
+
 export const browserActionSchema = z.object({
   action: z.enum(['open', 'back', 'forward', 'reload', 'tab_new', 'tab_select', 'tab_close']),
   url: z.string().max(4096).optional(),
@@ -1247,6 +1260,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
     method: 'POST',
     path: '/api/machine/oar/sessions/{id}/helpers',
     reason: '[design] OAR runner registration of a Helper session under its owned Worker session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/sessions/{id}/wait-slot',
+    reason:
+      '[design] OAR runner long-poll wait for a queued Helper session to acquire a concurrency slot',
   },
   {
     method: 'POST',

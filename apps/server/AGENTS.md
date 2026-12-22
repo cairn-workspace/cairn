@@ -41,7 +41,7 @@ When adding a stream event, define its ownership clearly:
 - runtime-owned output belongs in runtime/session records,
 - UI projection belongs in web selectors and must not become a third source of truth.
 
-Helper sessions are registered by the runner under their worker (`registerHelperSession`) and carry the worker's `runEpoch`: they end when that run ends and are parked while the runner is away (`reconcileHelperSessions`). They never touch tasks, notifications or follow-ups.
+Helper sessions are registered by the runner under their worker (`registerHelperSession`) and carry the worker's `runEpoch`: the server is the single authority for the per-runner concurrency cap (`DEFAULT_MAX_RUNNING_HELPERS = 4`), queueing excess helpers (`queuedAt != null`) and promoting them FIFO via `promoteNextQueuedHelper` / `/wait-slot` as slots free up; they end (including queued ones) when that run ends or stops and are parked while the runner is away (`reconcileHelperSessions`), and post-restart runner backfill (`backfill: true`) appends unacked records for the helper's `runEpoch` without reopening settled status. They never touch tasks, notifications or follow-ups.
 
 ## Attachments and deliverables
 

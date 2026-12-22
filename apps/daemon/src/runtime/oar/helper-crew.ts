@@ -25,7 +25,7 @@ import {
   verifierDisallowedToolsForRuntime,
 } from '@cairn/oar-runtime';
 import { type HarnessRuntime, SHARED_HELPER_CONSTRAINT_OPEN } from '@cairn/shared';
-import type { HelperUpload, UploadableSession } from './helper-upload.js';
+import type { HelperRegistrationResult, HelperUpload, UploadableSession } from './helper-upload.js';
 
 export const MAX_HELPER_DEPTH = 1;
 
@@ -261,6 +261,7 @@ export interface StartedHelper {
   readonly session: UploadableSession;
   readonly runtime: string;
   readonly workspaceMode: HelperWorkspaceMode;
+  readonly serverSessionId?: string | undefined;
   readonly stop: () => void;
 }
 
@@ -275,6 +276,14 @@ export interface HelperCrewManagerOptions {
   readonly helperOptions?: readonly HelperOptionItem[];
   readonly listOptions?: () => Promise<readonly HelperOptionItem[]> | readonly HelperOptionItem[];
   readonly admitHelper?: AdmitHelperFn;
+  readonly registerHelper?: (input: {
+    readonly runtime: string;
+    readonly workspaceMode: HelperWorkspaceMode;
+  }) => Promise<HelperRegistrationResult | undefined>;
+  readonly waitHelperSlot?: (
+    sessionId: string,
+    signal: AbortSignal,
+  ) => Promise<'admitted' | 'cancelled'>;
   readonly envForRuntime?: (runtime: string) => Readonly<Record<string, string>> | undefined;
   readonly uploadHelper?: (helper: StartedHelper) => HelperUpload;
   readonly onReport?: (report: HelperReportPayload) => Promise<void> | void;
@@ -286,24 +295,27 @@ export interface HelperCrewManagerOptions {
 
 interface TrackedHelper {
   readonly id: string;
+  agentId?: string;
   readonly name?: string;
   readonly runtime: string;
   sessionId: string;
+  serverSessionId?: string;
   state: string;
   turns: number;
   activeTurn: boolean;
   latestReport?: WaitHelperEntry;
   readonly workspaceMode: HelperWorkspaceMode;
-  readonly cwd: string;
-  readonly branch?: string;
-  readonly worktreePath?: string;
-  readonly baseHead?: string;
+  cwd: string;
+  branch?: string;
+  worktreePath?: string;
+  baseHead?: string;
   baselineSnapshot?: GitSnapshot;
   hasSharedBaselineRef: boolean;
   sharedWrite: boolean;
   pendingQuestion?: string;
   worktreeCleaned: boolean;
-  readonly upload?: HelperUpload;
+  upload?: HelperUpload;
+  queuedAbort?: AbortController;
 }
 
 const SHARED_READONLY_ENV_KEY = 'CAIRN_SHARED_READONLY_HELPER';
@@ -641,10 +653,14 @@ export class HelperCrewManager {
     | Promise<readonly HelperOptionItem[]>
     | readonly HelperOptionItem[];
   private readonly admitHelperCallback?: AdmitHelperFn;
+  private readonly registerHelperCallback?: HelperCrewManagerOptions['registerHelper'];
+  private readonly waitHelperSlotCallback?: HelperCrewManagerOptions['waitHelperSlot'];
   private readonly uploadHelperCallback?: HelperCrewManagerOptions['uploadHelper'];
   private readonly onReportCallback?: (report: HelperReportPayload) => Promise<void> | void;
   private readonly onErrorCallback?: (error: unknown) => void;
   private readonly helpers = new Map<string, TrackedHelper>();
+  private readonly agentIdToHelperId = new Map<string, string>();
+  private nextQueuedId = 1;
   private readonly earlyReports = new Map<string, HelperSubagentReport[]>();
   private readonly reportWaiters = new Set<() => void>();
   private readonly unsubscribeReport: () => void;
@@ -667,6 +683,8 @@ export class HelperCrewManager {
     if (options.helperOptions !== undefined) this.staticOptions = options.helperOptions;
     if (options.listOptions !== undefined) this.listOptionsCallback = options.listOptions;
     if (options.admitHelper !== undefined) this.admitHelperCallback = options.admitHelper;
+    if (options.registerHelper !== undefined) this.registerHelperCallback = options.registerHelper;
+    if (options.waitHelperSlot !== undefined) this.waitHelperSlotCallback = options.waitHelperSlot;
     if (options.uploadHelper !== undefined) this.uploadHelperCallback = options.uploadHelper;
     if (options.onReport !== undefined) this.onReportCallback = options.onReport;
     if (options.onError !== undefined) this.onErrorCallback = options.onError;
@@ -675,6 +693,7 @@ export class HelperCrewManager {
       ? options.createSubagents()
       : createSubagents({
           maxDepth: MAX_HELPER_DEPTH,
+          maxRunning: Number.MAX_SAFE_INTEGER,
           ...options.subagentsOptions,
           runtimes: wrapRuntimesForReadOnlyHelpers(
             options.subagentsOptions?.runtimes ?? createOarHarnessRegistry(),
@@ -798,6 +817,39 @@ export class HelperCrewManager {
     }
 
     const workspaceMode: HelperWorkspaceMode = input.workspaceMode ?? 'shared';
+    const registration = this.registerHelperCallback
+      ? await this.registerHelperCallback({ runtime: input.runtime, workspaceMode })
+      : undefined;
+    if (registration?.queued === true) {
+      const helperId = this.allocateHelperId(input.name, input.runtime);
+      const queuedAbort = new AbortController();
+      const queuedRecord: TrackedHelper = {
+        id: helperId,
+        runtime: input.runtime,
+        sessionId: registration.sessionId,
+        serverSessionId: registration.sessionId,
+        state: 'queued',
+        turns: 0,
+        activeTurn: true,
+        workspaceMode,
+        cwd: this.parentCwd,
+        hasSharedBaselineRef: false,
+        sharedWrite: false,
+        worktreeCleaned: false,
+        queuedAbort,
+        ...(input.name !== undefined ? { name: input.name } : {}),
+      };
+      this.helpers.set(helperId, queuedRecord);
+      void this.waitAndStartQueuedHelper(queuedRecord, input);
+      return {
+        ok: true,
+        helperId,
+        sessionId: registration.sessionId,
+        state: 'queued',
+        workspaceMode,
+      };
+    }
+    const serverSessionId = registration?.sessionId;
     let targetCwd = this.parentCwd;
     let branch: string | undefined;
     let worktreePath: string | undefined;
@@ -884,15 +936,19 @@ export class HelperCrewManager {
             session: agent.session,
             runtime: agent.runtime,
             workspaceMode,
+            ...(serverSessionId !== undefined ? { serverSessionId } : {}),
             stop: () => {
               void this.stopHelper(agent.id).catch((error) => this.onErrorCallback?.(error));
             },
           })
         : undefined;
 
+    this.agentIdToHelperId.set(agent.id, agent.id);
     this.helpers.set(agent.id, {
       id: agent.id,
+      agentId: agent.id,
       runtime: agent.runtime,
+      ...(serverSessionId !== undefined ? { serverSessionId } : {}),
       sessionId,
       state,
       turns: info.turns ?? 0,
@@ -928,12 +984,174 @@ export class HelperCrewManager {
     };
   }
 
+  private allocateHelperId(name: string | undefined, runtime: string): string {
+    const trimmed = name?.trim();
+    if (trimmed && !this.helpers.has(trimmed)) return trimmed;
+    const base = trimmed && trimmed.length > 0 ? trimmed : runtime;
+    let candidate = `${base}-${this.nextQueuedId++}`;
+    while (this.helpers.has(candidate)) {
+      candidate = `${base}-${this.nextQueuedId++}`;
+    }
+    return candidate;
+  }
+
+  private agentFor(helperId: string): HelperSubagent | undefined {
+    const record = this.helpers.get(helperId);
+    return this.subagents.get(record?.agentId ?? helperId);
+  }
+
+  private async waitAndStartQueuedHelper(
+    record: TrackedHelper,
+    input: CallHelperInput,
+  ): Promise<void> {
+    const controller = record.queuedAbort;
+    const serverSessionId = record.serverSessionId;
+    if (!controller || !serverSessionId) return;
+    let outcome: 'admitted' | 'cancelled' = 'admitted';
+    if (this.waitHelperSlotCallback) {
+      try {
+        outcome = await this.waitHelperSlotCallback(serverSessionId, controller.signal);
+      } catch (error) {
+        this.onErrorCallback?.(error);
+        outcome = 'cancelled';
+      }
+    }
+    delete record.queuedAbort;
+    if (
+      outcome !== 'admitted' ||
+      this.closed ||
+      controller.signal.aborted ||
+      record.state !== 'queued'
+    ) {
+      record.state = 'stopped';
+      record.activeTurn = false;
+      this.notifyReportWaiters();
+      return;
+    }
+    let targetCwd = this.parentCwd;
+    let branch: string | undefined;
+    let worktreePath: string | undefined;
+    let baseHead: string | undefined;
+    let baselineSnapshot: GitSnapshot | undefined;
+    if (record.workspaceMode === 'shared') {
+      baselineSnapshot = await this.acquireSharedBaseline();
+    } else {
+      const created = await this.createWorktree(input.name ?? record.id);
+      if (!created.ok) {
+        record.state = 'closed';
+        record.activeTurn = false;
+        this.notifyReportWaiters();
+        return;
+      }
+      targetCwd = created.worktreePath;
+      worktreePath = created.worktreePath;
+      branch = created.branch;
+      baseHead = created.baseHead;
+    }
+    if (this.closed || controller.signal.aborted || record.state !== 'queued') {
+      if (record.workspaceMode === 'shared') await this.releaseSharedBaseline(true);
+      if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
+      record.state = 'stopped';
+      record.activeTurn = false;
+      this.notifyReportWaiters();
+      return;
+    }
+    const disallowedPlan =
+      record.workspaceMode === 'shared'
+        ? verifierDisallowedToolsForRuntime(
+            input.runtime as HarnessRuntime,
+            VERIFIER_READONLY_TOOLS,
+            true,
+          )
+        : undefined;
+    const effectiveTask =
+      record.workspaceMode === 'shared'
+        ? `${SHARED_READONLY_HELPER_CONSTRAINT}\n\n${input.task}`
+        : input.task;
+    let spawnResult: HelperSpawnResult;
+    try {
+      spawnResult = await this.subagents.spawn({
+        runtime: input.runtime,
+        task: effectiveTask,
+        cwd: targetCwd,
+        env: {
+          CAIRN_HELPER_DEPTH: String(this.depth + 1),
+          CAIRN_PARENT_SESSION_ID: this.parentSessionId,
+          ...(record.workspaceMode === 'shared' ? { [SHARED_READONLY_ENV_KEY]: '1' } : {}),
+        },
+        ...(disallowedPlan?.disallowedTools !== undefined
+          ? { disallowedTools: disallowedPlan.disallowedTools }
+          : {}),
+        name: record.id,
+        ...(input.model !== undefined ? { model: input.model } : {}),
+        ...(input.effort !== undefined ? { effort: input.effort } : {}),
+      });
+    } catch (error) {
+      if (record.workspaceMode === 'shared') await this.releaseSharedBaseline(true);
+      if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
+      record.state = 'closed';
+      record.activeTurn = false;
+      this.onErrorCallback?.(error);
+      this.notifyReportWaiters();
+      return;
+    }
+    if (spawnResult.kind === 'refused') {
+      if (record.workspaceMode === 'shared') await this.releaseSharedBaseline(true);
+      if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
+      record.state = 'closed';
+      record.activeTurn = false;
+      this.notifyReportWaiters();
+      return;
+    }
+    const agent = spawnResult.agent;
+    if (this.closed || controller.signal.aborted || record.state !== 'queued') {
+      await agent.close().catch(() => {});
+      if (record.workspaceMode === 'shared') await this.releaseSharedBaseline(true);
+      if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
+      record.state = 'stopped';
+      record.activeTurn = false;
+      this.notifyReportWaiters();
+      return;
+    }
+    const info = agent.info();
+    this.agentIdToHelperId.set(agent.id, record.id);
+    record.agentId = agent.id;
+    record.sessionId = info.sessionId ?? agent.session?.id ?? record.sessionId;
+    record.state = info.state ?? 'running';
+    record.turns = info.turns ?? 0;
+    record.cwd = targetCwd;
+    record.hasSharedBaselineRef = record.workspaceMode === 'shared';
+    if (branch !== undefined) record.branch = branch;
+    if (worktreePath !== undefined) record.worktreePath = worktreePath;
+    if (baseHead !== undefined) record.baseHead = baseHead;
+    if (baselineSnapshot !== undefined) record.baselineSnapshot = baselineSnapshot;
+    if (agent.session !== undefined && this.uploadHelperCallback) {
+      record.upload = this.uploadHelperCallback({
+        session: agent.session,
+        runtime: agent.runtime,
+        workspaceMode: record.workspaceMode,
+        serverSessionId,
+        stop: () => {
+          void this.stopHelper(record.id).catch((error) => this.onErrorCallback?.(error));
+        },
+      });
+    }
+    const bufferedReports = this.earlyReports.get(agent.id);
+    if (bufferedReports && bufferedReports.length > 0) {
+      this.earlyReports.delete(agent.id);
+      for (const buffered of bufferedReports) {
+        this.enqueueReport(buffered);
+      }
+    }
+    this.notifyReportWaiters();
+  }
+
   async sendHelper(
     helperId: string,
     message: string,
     mode: HelperSendMode = 'followup',
   ): Promise<SendHelperResult> {
-    const agent = this.subagents.get(helperId);
+    const agent = this.agentFor(helperId);
     const record = this.helpers.get(helperId);
     if (!agent || !record) {
       return { ok: false, helperId, mode, error: `Unknown helper: ${helperId}` };
@@ -1060,7 +1278,7 @@ export class HelperCrewManager {
   private async settleClosedTargets(targets: readonly TrackedHelper[]): Promise<void> {
     for (const target of targets) {
       if (!target.activeTurn || target.state === 'stopped' || target.state === 'closed') continue;
-      const liveState = this.subagents.get(target.id)?.info().state;
+      const liveState = this.subagents.get(target.agentId ?? target.id)?.info().state;
       if (liveState === 'closed') {
         target.state = 'closed';
         target.activeTurn = false;
@@ -1242,7 +1460,9 @@ export class HelperCrewManager {
 
   async stopHelper(helperId: string, cleanupWorktree = false): Promise<StopHelperResult> {
     const record = this.helpers.get(helperId);
-    const agent = this.subagents.get(helperId);
+    const agent = this.agentFor(helperId);
+    record?.queuedAbort?.abort();
+    if (record) delete record.queuedAbort;
     if (!record && !agent) {
       return {
         ok: false,
@@ -1293,7 +1513,7 @@ export class HelperCrewManager {
 
     const result: HelperSummary[] = [];
     for (const record of this.helpers.values()) {
-      const live = liveById.get(record.id);
+      const live = liveById.get(record.agentId ?? record.id);
       const state = record.state === 'stopped' ? 'stopped' : (live?.state ?? record.state);
       result.push({
         id: record.id,
@@ -1318,6 +1538,10 @@ export class HelperCrewManager {
     this.closed = true;
     this.unsubscribeReport();
     this.notifyReportWaiters();
+    for (const record of this.helpers.values()) {
+      record.queuedAbort?.abort();
+      delete record.queuedAbort;
+    }
     await this.subagents.close();
     for (const record of this.helpers.values()) {
       record.upload?.end();
@@ -1342,7 +1566,8 @@ export class HelperCrewManager {
   }
 
   private async handleSubagentReport(report: HelperSubagentReport): Promise<void> {
-    const record = this.helpers.get(report.id);
+    const helperId = this.agentIdToHelperId.get(report.id) ?? report.id;
+    const record = this.helpers.get(helperId);
     if (!record) {
       const list = this.earlyReports.get(report.id) ?? [];
       list.push(report);

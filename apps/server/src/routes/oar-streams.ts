@@ -8,6 +8,8 @@ import {
   type MachineOarWorkerControlAction,
   type MachineOarWorkerControlResultBody,
   machineOarHelperRegisterBodySchema,
+  machineOarHelperWaitSlotRequestSchema,
+  machineOarHelperWaitSlotResponseSchema,
   machineOarSessionStatusBodySchema,
   machineOarWorkerControlEventSchema,
   machineOarWorkerControlResultBodySchema,
@@ -83,8 +85,11 @@ import { switchOarSessionAccount } from '../services/machines/machine-accounts.j
 import { publishLinkedTodo } from '../services/machines/runner-offline.js';
 import {
   cascadeStopHelpersForParent,
+  notifyHelperSlotChange,
+  promoteNextQueuedHelper,
   recordHelperReport,
   registerHelperSession,
+  waitForHelperSlotChange,
 } from '../services/oar/hierarchical-workers.js';
 import {
   closeOarWorkerCardsForSession,
@@ -750,9 +755,82 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       parentSessionId,
       teamId: runner.teamId,
       machineId: runner.id,
+      maxRunningHelpers: ctx.maxRunningHelpers,
     });
     if (registered.created) ctx.hub.publish(runner.teamId, () => ({ type: 'session.updated' }));
     return c.json(streamCreateSessionResponseSchema.parse({ session: registered.session }));
+  });
+
+  app.post('/api/machine/oar/sessions/:id/wait-slot', async (c) => {
+    const sessionId = c.req.param('id');
+    const body = parseWith(
+      machineOarHelperWaitSlotRequestSchema,
+      (await jsonBody(c)) ?? {},
+      'body',
+    );
+    const { row, runner } = machineSession(ctx, c, sessionId);
+    if (row.kind !== 'helper') throw new HttpError(400, 'session is not a helper');
+    const timeoutMs = body.timeoutMs ?? 20_000;
+    const deadline = Date.now() + timeoutMs;
+    const inspect = (current: typeof row) => {
+      if (
+        current.status === 'stopping' ||
+        current.status === 'completed' ||
+        current.status === 'failed' ||
+        current.status === 'interrupted' ||
+        current.status === 'disposed'
+      ) {
+        return machineOarHelperWaitSlotResponseSchema.parse({
+          status: 'cancelled',
+          sessionStatus: current.status,
+        });
+      }
+      if (current.queuedAt === null) {
+        return machineOarHelperWaitSlotResponseSchema.parse({
+          status: 'admitted',
+          sessionStatus: current.status,
+        });
+      }
+      return null;
+    };
+    const immediate = inspect(row);
+    if (immediate !== null) return c.json(immediate);
+    while (!c.req.raw.signal.aborted) {
+      const promoted = promoteNextQueuedHelper(ctx.db, {
+        teamId: runner.teamId,
+        machineId: runner.id,
+        ...(ctx.maxRunningHelpers !== undefined
+          ? { maxRunningHelpers: ctx.maxRunningHelpers }
+          : {}),
+      });
+      if (promoted.promotedHelperIds.length > 0 || promoted.cancelledHelperIds.length > 0) {
+        notifyHelperSlotChange(ctx.db, runner.id);
+        ctx.hub.publish(runner.teamId, () => ({ type: 'session.updated' }));
+      }
+      const fresh = sessionRow(ctx, sessionId);
+      if (!fresh) {
+        return c.json(machineOarHelperWaitSlotResponseSchema.parse({ status: 'cancelled' }));
+      }
+      const ready = inspect(fresh);
+      if (ready !== null) return c.json(ready);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        return c.json(
+          machineOarHelperWaitSlotResponseSchema.parse({
+            status: 'queued',
+            sessionStatus: fresh.status,
+          }),
+        );
+      }
+      await waitForHelperSlotChange(ctx.db, runner.id, remaining, c.req.raw.signal);
+    }
+    const last = sessionRow(ctx, sessionId);
+    return c.json(
+      machineOarHelperWaitSlotResponseSchema.parse({
+        status: last ? 'queued' : 'cancelled',
+        ...(last ? { sessionStatus: last.status } : {}),
+      }),
+    );
   });
 
   app.post('/api/machine/oar/sessions/:id/append', async (c) => {
@@ -1521,6 +1599,30 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         status: body.status,
         ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
       });
+      if (
+        helper.machineId !== null &&
+        [
+          'warm_idle',
+          'needs_attention',
+          'completed',
+          'failed',
+          'interrupted',
+          'disposed',
+          'rate_limited',
+          'parked_offline',
+        ].includes(helper.status)
+      ) {
+        const promoted = promoteNextQueuedHelper(ctx.db, {
+          teamId: helper.teamId,
+          machineId: helper.machineId,
+          ...(ctx.maxRunningHelpers !== undefined
+            ? { maxRunningHelpers: ctx.maxRunningHelpers }
+            : {}),
+        });
+        if (promoted.promotedHelperIds.length > 0 || promoted.cancelledHelperIds.length > 0) {
+          notifyHelperSlotChange(ctx.db, helper.machineId);
+        }
+      }
       ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
       return c.json(streamCreateSessionResponseSchema.parse({ session: helper }));
     }
@@ -1638,8 +1740,19 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       ['failed', 'disposed', 'interrupted'].includes(updated.status) &&
       cascadeStopHelpersForParent(ctx.db, updated.id).stoppedHelperIds.length > 0
     ) {
+      if (updated.machineId !== null) {
+        promoteNextQueuedHelper(ctx.db, {
+          teamId: updated.teamId,
+          machineId: updated.machineId,
+          ...(ctx.maxRunningHelpers !== undefined
+            ? { maxRunningHelpers: ctx.maxRunningHelpers }
+            : {}),
+        });
+        notifyHelperSlotChange(ctx.db, updated.machineId);
+      }
       ctx.hub.publish(updated.teamId, () => ({ type: 'session.updated' }));
     }
+
     if (
       updated.kind === 'worker' &&
       row.status !== updated.status &&
@@ -2445,6 +2558,15 @@ export async function stopOarSessionByOwner(
       summary: 'Helper stopped by owner.',
       now,
     });
+  }
+  if (row.machineId !== null && (row.kind === 'helper' || stoppedHelpers > 0)) {
+    promoteNextQueuedHelper(ctx.db, {
+      teamId: ctx.team.id,
+      machineId: row.machineId,
+      ...(ctx.maxRunningHelpers !== undefined ? { maxRunningHelpers: ctx.maxRunningHelpers } : {}),
+      now,
+    });
+    notifyHelperSlotChange(ctx.db, row.machineId);
   }
   if (row.kind === 'worker') {
     try {

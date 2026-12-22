@@ -87,7 +87,13 @@ import {
   HelperCrewManager,
   type HelperOptionItem,
 } from './runtime/oar/helper-crew.js';
-import { uploadHelperSession } from './runtime/oar/helper-upload.js';
+import {
+  backfillHelperSpools,
+  createHelperSpoolStore,
+  registerHelperWithServer,
+  uploadHelperSession,
+  waitForHelperSlotOnServer,
+} from './runtime/oar/helper-upload.js';
 import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
 import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
@@ -677,6 +683,16 @@ export function foregroundRunnerOptions(
         ...(probationMs !== undefined ? { probationMs } : {}),
       });
   const credentialTransport = workerToolTransport(input.config, input.paths, input.fetchImpl);
+  const helperSpool = createHelperSpoolStore(input.paths.home);
+  void backfillHelperSpools({
+    store: helperSpool,
+    transport: credentialTransport,
+    signal: input.signal,
+    onError: (error) =>
+      input.logger.machine(
+        `helper spool backfill: ${error instanceof Error ? error.message : String(error)}`,
+      ),
+  });
   const acpRuntime = createHomeAcpRuntime(input.paths.home);
   const accounts = new RunnerAccountsManager({
     home: input.paths.home,
@@ -785,6 +801,19 @@ export function foregroundRunnerOptions(
               cwd: worker.cwd,
               runtimes: runtimesRegistry,
             },
+            registerHelper: (helper) =>
+              registerHelperWithServer(credentialTransport, {
+                parentSessionId: worker.sessionId,
+                parentRunEpoch: live.runEpoch(),
+                helperKey: randomUUID(),
+                runtime: helper.runtime,
+                workspaceMode: helper.workspaceMode === 'worktree' ? 'own' : 'shared',
+                onError: reportHelperError,
+              }),
+            waitHelperSlot: (sessionId, signal) =>
+              waitForHelperSlotOnServer(credentialTransport, sessionId, signal, {
+                onError: reportHelperError,
+              }),
             uploadHelper: (helper) =>
               uploadHelperSession({
                 transport: credentialTransport,
@@ -794,6 +823,8 @@ export function foregroundRunnerOptions(
                 runtime: helper.runtime,
                 workspaceMode: helper.workspaceMode === 'worktree' ? 'own' : 'shared',
                 session: helper.session,
+                sessionId: helper.serverSessionId,
+                spool: helperSpool,
                 onClosedByServer: helper.stop,
                 onError: reportHelperError,
               }),

@@ -626,11 +626,13 @@ export function readOarStreamFileRecords(
 export function admitOarSessionWrite(
   row: Pick<SessionRow, 'kind' | 'status' | 'runEpoch'>,
   runEpoch: number,
-  options: { allowStopping?: boolean; reportedStatus?: OarSessionStatus } = {},
+  options: { allowStopping?: boolean; reportedStatus?: OarSessionStatus; backfill?: boolean } = {},
 ): void {
   const completedToWarmIdle = row.status === 'completed' && options.reportedStatus === 'warm_idle';
+  const helperBackfill = options.backfill === true && row.kind === 'helper';
   if (
     !completedToWarmIdle &&
+    !helperBackfill &&
     (row.status === 'completed' ||
       row.status === 'failed' ||
       row.status === 'disposed' ||
@@ -980,7 +982,10 @@ export class OarStreamStore implements RecordStream {
         );
       }
     } else {
-      admitOarSessionWrite(row, input.runEpoch, { allowStopping: true });
+      admitOarSessionWrite(row, input.runEpoch, {
+        allowStopping: true,
+        backfill: input.backfill === true,
+      });
     }
     const position = this.positionFor(row, options);
     const key = String(input.runEpoch);
@@ -1093,7 +1098,9 @@ export class OarStreamStore implements RecordStream {
           nextGlobalSeq: position.maxGlobalSeq + 1,
           epochCursors: { ...position.cursors },
           status:
-            !serverOwned && (row.status === 'opening' || row.status === 'parked_offline')
+            !serverOwned &&
+            input.backfill !== true &&
+            (row.status === 'opening' || row.status === 'parked_offline')
               ? 'active'
               : row.status,
           updatedAt: this.now(),
