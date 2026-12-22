@@ -1,0 +1,89 @@
+import type { CairnMessage } from "../api/types";
+
+export interface QuestionOption {
+  label: string;
+  description?: string;
+  recommended?: boolean;
+  decision?: string;
+}
+
+export interface QuestionPrompt {
+  header: string;
+  question: string;
+  options: QuestionOption[];
+  multiSelect: boolean;
+}
+
+export interface QuestionAnswer {
+  header: string;
+  choices?: string[];
+  text?: string;
+}
+
+export interface QuestionCard {
+  requestId: string;
+  status: "pending" | "answered" | "cancelled";
+  questions: QuestionPrompt[];
+  answers: QuestionAnswer[];
+}
+
+export function questionCardOf(content: unknown): QuestionCard | null {
+  let value = content;
+  if (typeof content === "string") {
+    if (!content.startsWith("{")) return null;
+    try {
+      value = JSON.parse(content);
+    } catch {
+      return null;
+    }
+  }
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  if (row.kind !== "ask_user_question" || typeof row.requestId !== "string" || !Array.isArray(row.questions)) return null;
+  if (row.status !== "pending" && row.status !== "answered" && row.status !== "cancelled") return null;
+  return {
+    requestId: row.requestId,
+    status: row.status,
+    questions: (row.questions as (QuestionPrompt & { multiSelect?: boolean })[]).map((q) => ({
+      header: q.header,
+      question: q.question,
+      options: q.options ?? [],
+      multiSelect: q.multiSelect === true,
+    })),
+    answers: Array.isArray(row.answers) ? (row.answers as QuestionAnswer[]) : [],
+  };
+}
+
+export function firstPendingQuestion(messages: readonly CairnMessage[]): QuestionCard | null {
+  for (const message of messages) {
+    const card = questionCardOf(message.content);
+    if (card?.status === "pending") return card;
+  }
+  return null;
+}
+
+export function needsListedChoice(prompt: QuestionPrompt): boolean {
+  return prompt.options.some((o) => o.decision !== undefined);
+}
+
+export function answerFor(prompt: QuestionPrompt, input: { typed: string; checked: readonly string[]; highlighted: number }): QuestionAnswer | null {
+  const typed = input.typed.trim();
+  const { header, options } = prompt;
+  if (options.length === 0) return typed ? { header, text: typed } : null;
+  const ordinal = /^\d{1,2}$/.test(typed) ? options[Number(typed) - 1] : undefined;
+  const named = ordinal ?? options.find((o) => o.label.trim().toLowerCase() === typed.toLowerCase());
+  const written = named?.label ?? typed;
+  if (typed && !named && needsListedChoice(prompt)) return null;
+  if (prompt.multiSelect) {
+    const choices = [...new Set([...input.checked, ...(written ? [written] : [])])];
+    if (choices.length > 0) return { header, choices };
+    const only = options[input.highlighted];
+    return only ? { header, choices: [only.label] } : null;
+  }
+  const choice = written || options[input.highlighted]?.label;
+  return choice ? { header, choices: [choice] } : null;
+}
+
+export function answerText(answer: QuestionAnswer | undefined): string {
+  return answer?.text ?? answer?.choices?.join("、") ?? "";
+}

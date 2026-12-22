@@ -1,4 +1,4 @@
-import { computed, Scroll, signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { ACCOUNT_VENDORS } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
@@ -42,10 +42,11 @@ import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { FormSheet, RowMenuButton, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
-import { ELEVATION } from "../ui/surface-tokens";
+import { FILL, ELEVATION } from "../ui/surface-tokens";
 import { accountHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { ModelPickerControl } from "./ModelPickerControl";
 import { AddProviderSheet } from "./ProviderChoices";
+import { AppScroll } from "../ui/app-scroll";
 
 interface Offer {
   key: string;
@@ -468,7 +469,7 @@ function SourceRow(props: {
         onPress={props.onPick}
         style={{ borderCurve: "continuous" }}
         class={`h-8 w-full flex-row items-center gap-2 rounded-[8px] px-2.5 ${
-          props.active ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.04]"
+          props.active ? FILL.selected : "hover:bg-foreground/[0.055]"
         }`}
       >
         <SourceMark provider={props.source.key} size={15} />
@@ -536,7 +537,7 @@ function ModelLine(props: {
           accessibilityLabel={favorited() ? `取消收藏 ${props.model.label}` : `收藏 ${props.model.label}`}
           disabled={togglingFavorite()}
           onPress={() => void onToggleFavorite()}
-          class={`h-6 w-6 shrink-0 items-center justify-center rounded-[6px] hover:bg-foreground/[0.1] ${
+          class={`h-6 w-6 shrink-0 items-center justify-center rounded-[6px] hover:bg-foreground/[0.12] ${
             favorited() ? "bg-foreground/[0.06]" : "opacity-0 group-hover:opacity-100"
           }`}
         >
@@ -668,7 +669,7 @@ export function ModelsSection() {
           style={{ height: 460, borderCurve: "continuous" }}
         >
           <View class="w-[188px] shrink-0 border-r-[0.5px] border-hairline p-2 gap-1.5">
-            <Scroll class="flex-1" contentClass="gap-0.5">
+            <AppScroll class="flex-1" contentClass="gap-0.5">
               <Each of={shown()} key={(s) => s.key}>
                 {(s) => (
                   <SourceRow
@@ -688,18 +689,18 @@ export function ModelsSection() {
                   />
                 )}
               </Each>
-            </Scroll>
+            </AppScroll>
             <Button
               testID="provider-add"
               onPress={() => adding.set(true)}
               style={{ borderCurve: "continuous" }}
-              class="h-8 shrink-0 flex-row items-center gap-2 rounded-[8px] border-t-[0.5px] border-hairline/70 px-2.5 pt-1 hover:bg-foreground/[0.04] active:bg-foreground/[0.08]"
+              class="h-8 shrink-0 flex-row items-center gap-2 rounded-[8px] border-t-[0.5px] border-hairline/70 px-2.5 pt-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
             >
               <Icon name="plus" size={15} tone="muted" />
               <Text class="text-[13px] text-foreground">添加服务商…</Text>
             </Button>
           </View>
-          <Scroll class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
+          <AppScroll class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
             <If when={!current()}>
               <Text class="py-8 text-center text-[13px] text-muted-foreground">
                 {filter() ? "没有匹配的模型或服务商" : "还没有服务商，先添加一个"}
@@ -718,7 +719,7 @@ export function ModelsSection() {
                 </>
               )}
             </If>
-          </Scroll>
+          </AppScroll>
         </View>
       </View>
       <AddProviderSheet open={adding()} onClose={() => adding.set(false)} />

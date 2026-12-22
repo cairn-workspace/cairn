@@ -1,4 +1,4 @@
-import { Clipboard, colorScheme, platform, Scroll, signal, Text, View } from "nsh";
+import { Clipboard, colorScheme, platform, signal, Text, View } from "nsh";
 import { AlertDialog, Button } from "nsh/base";
 import type {
   CairnMachine,
@@ -58,11 +58,12 @@ import {
   MacButton,
   StatusDot,
 } from "../ui/primitives";
-import { ELEVATION } from "../ui/surface-tokens";
+import { FILL, ELEVATION } from "../ui/surface-tokens";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { addAccount, QuotaRow } from "./AccountParts";
 import { NativeTooltip } from "../ui/native-tooltip";
+import { AppScroll } from "../ui/app-scroll";
 
 function activeAccountOf(slot?: MachineVendorAccounts): MachineAccountEntry | null {
   if (!slot || !slot.accounts || slot.accounts.length === 0) return null;
@@ -323,7 +324,7 @@ export function TopActionsCapsule() {
                         unmanagedOpen.set(false);
                       }}
                       style={{ borderCurve: "continuous" }}
-                      class="flex-1 min-w-0 flex-row items-center gap-1 rounded-[8px] px-1.5 h-7 hover:bg-foreground/[0.06]"
+                      class="flex-1 min-w-0 flex-row items-center gap-1 rounded-[8px] px-1.5 h-7 hover:bg-foreground/[0.055]"
                     >
                       <Icon name="chevron-left" size={14} tone="muted" />
                       <StatusDot tone={m().online ? "running" : "neutral"} size={6} />
@@ -351,7 +352,7 @@ export function TopActionsCapsule() {
                   <Text class="px-2 text-[12px] text-muted-foreground">{metaLine()}</Text>
                 </View>
 
-                <Scroll class="max-h-[380px]" contentClass="gap-2 py-0.5">
+                <AppScroll class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
                     <Text class="py-4 text-center text-[12px] text-muted-foreground">
                       这台执行机还没有账号
@@ -376,7 +377,7 @@ export function TopActionsCapsule() {
                                 testID={`account-add-${vendor()}`}
                                 accessibilityLabel={`再添加一个 ${providerName(vendor())} 账号`}
                                 onPress={() => signIn(m(), vendor())}
-                                class="h-5 w-5 items-center justify-center rounded-md hover:bg-foreground/[0.07]"
+                                class="h-5 w-5 items-center justify-center rounded-md hover:bg-foreground/[0.055]"
                               >
                                 <Icon name="plus" size={12.5} tone="muted" />
                               </Button>
@@ -399,7 +400,7 @@ export function TopActionsCapsule() {
                                     }}
                                     style={{ borderCurve: "continuous" }}
                                     class={`flex-row items-center gap-2 rounded-[8px] px-2 py-1.5 ${
-                                      isCurrent() ? "bg-foreground/[0.06]" : "hover:bg-foreground/[0.04]"
+                                      isCurrent() ? FILL.selected : "hover:bg-foreground/[0.055]"
                                     }`}
                                   >
                                     <View class="flex-1 min-w-0">
@@ -447,7 +448,7 @@ export function TopActionsCapsule() {
                         testID="place-unmanaged-toggle"
                         onPressDown={() => unmanagedOpen.update((v) => !v)}
                         style={{ borderCurve: "continuous" }}
-                        class="h-7 flex-row items-center gap-1.5 rounded-[8px] px-1.5 hover:bg-foreground/[0.04]"
+                        class="h-7 flex-row items-center gap-1.5 rounded-[8px] px-1.5 hover:bg-foreground/[0.055]"
                       >
                         <Icon
                           name={unmanagedOpen() ? "chevron-down" : "chevron-right"}
@@ -490,7 +491,7 @@ export function TopActionsCapsule() {
                       </If>
                     </View>
                   </If>
-                </Scroll>
+                </AppScroll>
 
                 <If when={m().online && signInOptions(m()).length > 0}>
                   <MenuActionRow
@@ -615,7 +616,7 @@ function ProjectRow(props: {
           moveSidebarProject(draggedId, { group: props.group, beforeId: edge === "before" ? props.projectId : props.nextId });
         }}
         class={`h-8 flex-row items-center rounded-[10px] px-1.5 gap-1 ${
-          isSelected() ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/55"
+          isSelected() ? FILL.selected : "hover:bg-foreground/[0.055]"
         }`}
       >
         <Button
@@ -769,7 +770,7 @@ function AccountMenu() {
           },
         ])
       }
-      class="shrink min-w-0 h-8 flex-row items-center gap-2 rounded-full pl-1 pr-3 hover:bg-sidebar-accent/55 active:bg-foreground/15"
+      class="shrink min-w-0 h-8 flex-row items-center gap-2 rounded-full pl-1 pr-3 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
     >
       <View class="h-6 w-6 rounded-full bg-muted items-center justify-center shrink-0">
         <Text class="text-[12px] font-semibold text-foreground">
@@ -826,7 +827,7 @@ export function Sidebar() {
           onPressDown={() => selectView({ kind: "coordinator" })}
           onPress={() => selectView({ kind: "coordinator" })}
           class={`h-8 flex-row items-center gap-2 rounded-[9px] px-2.5 ${
-            isCoord() ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.05]"
+            isCoord() ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.055]"
           }`}
         >
           <CairnMark size={16} tone="fg" />
@@ -868,7 +869,7 @@ export function Sidebar() {
                       testID="new-project-btn"
                       onPress={() => createProjectOpen.set(true)}
                       accessibilityLabel="新建项目"
-                      class="h-5 w-5 rounded-md items-center justify-center hover:bg-sidebar-accent/65"
+                      class="h-5 w-5 rounded-md items-center justify-center hover:bg-foreground/[0.055]"
                     >
                       <Icon name="plus" size={12.5} tone="muted" />
                     </Button>

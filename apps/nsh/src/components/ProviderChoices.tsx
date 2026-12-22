@@ -1,4 +1,4 @@
-import { type JSX, LayoutAnimation, Scroll, signal, Text, View } from "nsh";
+import { type JSX, LayoutAnimation, signal, Text, View } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import {
   PROVIDER_PRESET_GROUP,
@@ -24,9 +24,11 @@ import {
 import { BrandMark, Icon, SourceMark } from "../ui/icons";
 import { MacButton, SegmentedControl } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
-import { SHEET_CLASS, SHEET_FRAME, SHEET_INPUT, SheetCard } from "../ui/settings-parts";
+import { AppSheet } from "../ui/app-sheet";
+import { SHEET_INPUT, SheetButton, SheetCard } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
 import { signInItems } from "./AccountParts";
+import { AppScroll } from "../ui/app-scroll";
 
 interface ApiPresetOption {
   id: string;
@@ -129,7 +131,7 @@ function Choice(props: {
         testID={`provider-choice-${props.id}`}
         expanded={props.open}
         onPress={props.onToggle}
-        class="-mx-3.5 min-h-[56px] flex-row items-center gap-3 px-3.5 py-2 hover:bg-foreground/[0.045] active:bg-foreground/[0.08]"
+        class="-mx-3.5 min-h-[56px] flex-row items-center gap-3 px-3.5 py-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
       >
         <View class="h-8 w-8 shrink-0 items-center justify-center">{props.icon}</View>
         <View class="min-w-0 flex-1 gap-0.5">
@@ -164,7 +166,7 @@ function Subscriptions(props: { window: LoginSheetWindow; onStart: () => void })
                 style={{ borderCurve: "continuous" }}
                 class={`h-8 flex-row items-center gap-2 rounded-[8px] px-2.5 ${
                   ready()
-                    ? "bg-foreground/[0.06] hover:bg-foreground/[0.1] active:bg-foreground/[0.15]"
+                    ? "bg-foreground/[0.06] hover:bg-foreground/[0.12] active:bg-foreground/[0.15]"
                     : "bg-foreground/[0.03] opacity-45"
                 }`}
               >
@@ -251,7 +253,7 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: () => void }) {
         class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
         style={{ height: 156, borderCurve: "continuous" }}
       >
-        <Scroll class="flex-1" fadingEdgeLength={{ start: 0, end: 14 }} contentClass="p-1.5 flex-row flex-wrap gap-1">
+        <AppScroll class="flex-1" fadingEdgeLength={{ start: 0, end: 14 }} contentClass="p-1.5 flex-row flex-wrap gap-1">
           <Each of={filtered()} key={(p) => p.id}>
             {(p) => (
               <Button
@@ -273,7 +275,7 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: () => void }) {
               </Button>
             )}
           </Each>
-        </Scroll>
+        </AppScroll>
       </View>
       <If when={preset().id === "custom"}>
         <View class="gap-2">
@@ -449,23 +451,12 @@ export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () =
 
 export function AddProviderSheet(props: { open: boolean; onClose: () => void }) {
   return (
-    <Dialog
-      testID="provider-sheet"
-      open={props.open}
-      animation="fade"
-      accessibilityLabel="添加服务商"
-      onOpenChange={(e) => {
-        if (!e.open) props.onClose();
-      }}
-      backdropClass="bg-black/20"
-      style={{ ...SHEET_FRAME, width: 580 }}
-      class={SHEET_CLASS}
-    >
+    <AppSheet testID="provider-sheet" open={props.open} label="添加服务商" width={580} onClose={props.onClose}>
       <Text class="pb-4 text-[15px] font-medium text-foreground">添加服务商</Text>
       <ProviderChoices window="settings" onDone={props.onClose} />
       <View class="flex-row justify-end pt-5">
-        <MacButton testID="provider-sheet-close" label="取消" onPress={props.onClose} />
+        <SheetButton testID="provider-sheet-close" label="取消" onPress={props.onClose} />
       </View>
-    </Dialog>
+    </AppSheet>
   );
 }

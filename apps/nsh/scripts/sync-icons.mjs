@@ -35,6 +35,8 @@ const LUCIDE_MAP = {
   "terminal": "square-terminal",
   "plug": "plug",
   "message": "message-circle",
+  "help": "circle-question-mark",
+  "hourglass": "hourglass",
   "globe": "globe",
   "key": "key-round",
   "user": "user",

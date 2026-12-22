@@ -3,6 +3,7 @@
   "id": "dev.cairn.nsh",
   "version": "0.1.0",
   "build": 1,
+  "rust": "native",
   "theme": "tokens.json",
   "icon": {
     "macos": "assets/icon.png"
@@ -20,7 +21,8 @@
     "windows": {
       "kinds": [
         "normal",
-        "popup"
+        "popup",
+        "dialog"
       ],
       "levels": [
         "normal",

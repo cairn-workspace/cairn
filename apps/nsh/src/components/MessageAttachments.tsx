@@ -248,7 +248,7 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
   };
   return (
     <View testID="attachment-stack" class="items-end gap-2">
-      <Button testID="attachment-stack-toggle" onPress={toggle} class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.06] active:bg-foreground/[0.1]">
+      <Button testID="attachment-stack-toggle" onPress={toggle} class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]">
         <Text class="text-[12.5px] text-muted-foreground">{spread() ? "收起" : `显示全部 ${props.items.length} 个`}</Text>
         <Icon name={spread() ? "layers" : "grid"} size={13} tone="muted" />
       </Button>
@@ -299,7 +299,7 @@ function PendingTile(props: { file: PendingAttachment }) {
         accessibilityLabel={`查看 ${props.file.fileName}`}
         onPress={open}
         style={{ height: TILE, borderRadius: 12, borderCurve: "continuous" }}
-        class="overflow-hidden bg-foreground/[0.07] hover:bg-foreground/[0.1]"
+        class="overflow-hidden bg-foreground/[0.07] hover:bg-foreground/[0.12]"
       >
         <If when={image()}>{(value) => <LoadedImage outlined image={value()} radius={12} box={() => ({ width: TILE, height: TILE })} />}</If>
         <If when={!image()}>
@@ -392,7 +392,7 @@ export function FileCard(props: {
       testID={props.testID}
       onPress={() => void open()}
       style={{ borderCurve: "continuous" }}
-      class={`max-w-[420px] ${props.align === "end" ? "self-end" : "self-start"} flex-row items-center gap-2.5 rounded-[14px] p-1.5 pr-4 bg-foreground/[0.04] hover:bg-foreground/[0.075] active:bg-foreground/[0.12]`}
+      class={`max-w-[420px] ${props.align === "end" ? "self-end" : "self-start"} flex-row items-center gap-2.5 rounded-[14px] p-1.5 pr-4 bg-foreground/[0.04] hover:bg-foreground/[0.055] active:bg-foreground/[0.14]`}
     >
       <FileMark ext={props.ext} busy={opening()} />
       <View class="min-w-0 shrink">
