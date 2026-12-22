@@ -624,7 +624,7 @@ export function readOarStreamFileRecords(
  * that acknowledges the stop; `allowStopping` says which of the two a caller is.
  */
 export function admitOarSessionWrite(
-  row: Pick<SessionRow, 'status' | 'runEpoch'>,
+  row: Pick<SessionRow, 'kind' | 'status' | 'runEpoch'>,
   runEpoch: number,
   options: { allowStopping?: boolean; reportedStatus?: OarSessionStatus } = {},
 ): void {
@@ -634,6 +634,7 @@ export function admitOarSessionWrite(
     (row.status === 'completed' ||
       row.status === 'failed' ||
       row.status === 'disposed' ||
+      (row.kind === 'helper' && row.status === 'interrupted') ||
       (row.status === 'stopping' && options.allowStopping !== true))
   ) {
     throw new HttpError(409, `OAR session is ${row.status}`, undefined, {
@@ -903,7 +904,10 @@ export class OarStreamStore implements RecordStream {
     const nextStatus =
       row.status === 'rate_limited' && input.status === 'failed' ? 'rate_limited' : input.status;
     const terminal =
-      nextStatus === 'completed' || nextStatus === 'failed' || nextStatus === 'disposed';
+      nextStatus === 'completed' ||
+      nextStatus === 'failed' ||
+      nextStatus === 'disposed' ||
+      (row.kind === 'helper' && nextStatus === 'interrupted');
     const settledTurn = nextStatus === 'warm_idle' || nextStatus === 'completed';
     this.deps.db
       .update(session)

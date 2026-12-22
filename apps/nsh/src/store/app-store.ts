@@ -1763,7 +1763,8 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       showNotification(ev.notification as NotificationRecordLike | undefined);
       scheduleBootstrapRefresh();
     },
-    onTeamEvent: () => {
+    onTeamEvent: (event) => {
+      if (event.type === "session.updated") scheduleChildrenRefresh(host);
       scheduleBootstrapRefresh();
     },
   });

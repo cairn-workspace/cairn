@@ -249,8 +249,8 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
   await app.waitFor("助手 1 · 内置 1");
   await app.press("show-helpers");
   await app.waitUntil(() => app.menu() !== null);
-  expect(app.menu()?.map((m) => m.label)).toEqual(["pi · completed · 123456", "内置 · Explore"]);
-  await app.chooseMenuItem("pi · completed · 123456");
+  expect(app.menu()?.map((m) => m.label)).toEqual(["pi · Done · 123456", "内置 · Explore"]);
+  await app.chooseMenuItem("pi · Done · 123456");
   await app.waitFor("已核对助手目录");
   expect(app.shows("composer-input")).toBe(false);
   await app.press("Worked for 1s");

@@ -44,6 +44,8 @@ The control plane is the single source of truth for worker remote Git and `gh` c
 
 `packages/shared/src/node/shell-env.ts` tombstones all host `CAIRN_*` environment variables while explicitly allowing runner-owned file-backed Git credential (`CAIRN_GIT_CRED_FILE`, `CAIRN_GIT_CRED_PROTOCOL`, `CAIRN_GIT_CRED_HOST`, `CAIRN_GIT_CRED_USERNAME`), task title (`CAIRN_TASK_TITLE`), and helper lineage (`CAIRN_HELPER_DEPTH`, `CAIRN_PARENT_SESSION_ID`, `CAIRN_SHARED_READONLY_HELPER`) keys passed in `extraEnv` so OAR worker shells can run authenticated `git push` without exposing daemon secrets or plaintext password variables.
 
+A helper (`call_helper`) runs in its worker's process and is uploaded as a session of its own by `apps/daemon/src/runtime/oar/helper-upload.ts`, through the same append and status routes as a worker. `HelperCrewManager` alone decides whether a helper may start (depth and how many run at once); the server only records it. Upload trouble never stops a helper; the server closing its session does.
+
 ## Self-update and lifecycle
 
 Runner self-update must drain or preserve active sessions deliberately. A machine that is updating should report that state, avoid accepting incompatible new work, and restart through the platform service path (`runner-launch-agent`/service modules). While draining, new worker turns are held (`holdNewWork`, reported in presence `held`) so the in-flight count only falls; the server redispatches them to the new boot, and a drain deferral releases them. Process cleanup must use the process-tree helpers.

@@ -41,6 +41,8 @@ When adding a stream event, define its ownership clearly:
 - runtime-owned output belongs in runtime/session records,
 - UI projection belongs in web selectors and must not become a third source of truth.
 
+Helper sessions are registered by the runner under their worker (`registerHelperSession`) and carry the worker's `runEpoch`: they end when that run ends and are parked while the runner is away (`reconcileHelperSessions`). They never touch tasks, notifications or follow-ups.
+
 ## Attachments and deliverables
 
 User files, generated artifacts and task outputs are binary/data artifacts. Store them through the existing upload/deliverable paths, with size/type validation at the API boundary. A link in a transcript is a reference to stored content, not the content itself.

@@ -30,6 +30,7 @@ import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
 import {
   harnessRuntimeSchema,
   helperPolicySchema,
+  helperWorkspaceModeSchema,
   oarSessionStatusSchema,
   oarWorkerDispatchRequestSchema,
   oarWorkerInputRequestSchema,
@@ -717,6 +718,15 @@ export const machineOarSessionStatusBodySchema = z.object({
     .optional(),
 });
 export type MachineOarSessionStatusBody = z.infer<typeof machineOarSessionStatusBodySchema>;
+
+export const machineOarHelperRegisterBodySchema = z.object({
+  parentRunEpoch: z.number().int().positive(),
+  helperKey: z.string().min(1).max(200),
+  runtime: harnessRuntimeSchema,
+  runtimeSessionId: z.string().min(1).optional(),
+  workspaceMode: helperWorkspaceModeSchema,
+});
+export type MachineOarHelperRegisterBody = z.infer<typeof machineOarHelperRegisterBodySchema>;
 
 export const browserActionSchema = z.object({
   action: z.enum(['open', 'back', 'forward', 'reload', 'tab_new', 'tab_select', 'tab_close']),

@@ -25,6 +25,7 @@ import {
   verifierDisallowedToolsForRuntime,
 } from '@cairn/oar-runtime';
 import type { HarnessRuntime } from '@cairn/shared';
+import type { HelperUpload, UploadableSession } from './helper-upload.js';
 
 export const MAX_HELPER_DEPTH = 1;
 
@@ -94,7 +95,7 @@ export interface HelperSubagent {
   readonly id: string;
   readonly name?: string;
   readonly runtime: string;
-  readonly session?: { readonly id?: string };
+  readonly session?: UploadableSession;
   info(): HelperSubagentInfo;
   send(message: string, mode?: HelperSendMode): Promise<unknown>;
   interrupt(): Promise<unknown>;
@@ -256,6 +257,13 @@ export interface HelperSummary {
   readonly pendingQuestion?: string;
 }
 
+export interface StartedHelper {
+  readonly session: UploadableSession;
+  readonly runtime: string;
+  readonly workspaceMode: HelperWorkspaceMode;
+  readonly stop: () => void;
+}
+
 export interface HelperCrewManagerOptions {
   readonly parentSessionId: string;
   readonly parentCwd: string;
@@ -268,6 +276,7 @@ export interface HelperCrewManagerOptions {
   readonly listOptions?: () => Promise<readonly HelperOptionItem[]> | readonly HelperOptionItem[];
   readonly admitHelper?: AdmitHelperFn;
   readonly envForRuntime?: (runtime: string) => Readonly<Record<string, string>> | undefined;
+  readonly uploadHelper?: (helper: StartedHelper) => HelperUpload;
   readonly onReport?: (report: HelperReportPayload) => Promise<void> | void;
   readonly onError?: (error: unknown) => void;
   readonly subagentsOptions?: SubagentsOptions;
@@ -294,6 +303,7 @@ interface TrackedHelper {
   sharedWrite: boolean;
   pendingQuestion?: string;
   worktreeCleaned: boolean;
+  readonly upload?: HelperUpload;
 }
 
 const SHARED_READONLY_ENV_KEY = 'CAIRN_SHARED_READONLY_HELPER';
@@ -631,6 +641,7 @@ export class HelperCrewManager {
     | Promise<readonly HelperOptionItem[]>
     | readonly HelperOptionItem[];
   private readonly admitHelperCallback?: AdmitHelperFn;
+  private readonly uploadHelperCallback?: HelperCrewManagerOptions['uploadHelper'];
   private readonly onReportCallback?: (report: HelperReportPayload) => Promise<void> | void;
   private readonly onErrorCallback?: (error: unknown) => void;
   private readonly helpers = new Map<string, TrackedHelper>();
@@ -656,6 +667,7 @@ export class HelperCrewManager {
     if (options.helperOptions !== undefined) this.staticOptions = options.helperOptions;
     if (options.listOptions !== undefined) this.listOptionsCallback = options.listOptions;
     if (options.admitHelper !== undefined) this.admitHelperCallback = options.admitHelper;
+    if (options.uploadHelper !== undefined) this.uploadHelperCallback = options.uploadHelper;
     if (options.onReport !== undefined) this.onReportCallback = options.onReport;
     if (options.onError !== undefined) this.onErrorCallback = options.onError;
 
@@ -866,6 +878,18 @@ export class HelperCrewManager {
     const state = info.state ?? 'running';
     const name = input.name ?? agent.name ?? info.name;
 
+    const upload =
+      agent.session !== undefined
+        ? this.uploadHelperCallback?.({
+            session: agent.session,
+            runtime: agent.runtime,
+            workspaceMode,
+            stop: () => {
+              void this.stopHelper(agent.id).catch((error) => this.onErrorCallback?.(error));
+            },
+          })
+        : undefined;
+
     this.helpers.set(agent.id, {
       id: agent.id,
       runtime: agent.runtime,
@@ -883,6 +907,7 @@ export class HelperCrewManager {
       ...(worktreePath !== undefined ? { worktreePath } : {}),
       ...(baseHead !== undefined ? { baseHead } : {}),
       ...(baselineSnapshot !== undefined ? { baselineSnapshot } : {}),
+      ...(upload !== undefined ? { upload } : {}),
     });
 
     const bufferedReports = this.earlyReports.get(agent.id);
@@ -1237,6 +1262,7 @@ export class HelperCrewManager {
     }
     let cleanedUp = false;
     if (record) {
+      record.upload?.end();
       record.state = 'stopped';
       record.activeTurn = false;
       delete record.pendingQuestion;
@@ -1294,6 +1320,7 @@ export class HelperCrewManager {
     this.notifyReportWaiters();
     await this.subagents.close();
     for (const record of this.helpers.values()) {
+      record.upload?.end();
       record.state = 'stopped';
       record.activeTurn = false;
       if (record.workspaceMode === 'shared' && record.hasSharedBaselineRef) {
