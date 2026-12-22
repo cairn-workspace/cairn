@@ -332,3 +332,40 @@ test("long streamed output stays collapsible while records keep arriving", async
   expect(app.count("work-tool-row")).toBe(81);
   expect(app.count("trace-group")).toBe(1);
 });
+
+test("a stream that ends and is back at once does not tell the owner that updates stopped", async () => {
+  let opens = 0;
+  const app = await start({
+    "GET *api/oar/sessions/oar-1/records*": page(rec("oar-1", 1, "user", { text: "检查任务甲" })),
+    "GET *api/oar/sessions/oar-1/events*": () => {
+      opens += 1;
+      return opens === 1
+        ? sse([{ body: "data: \n\n", delay: 200 }], false)
+        : sse([{ body: frame(rec("oar-1", 2, "assistant", { text: "重新连上了" })), delay: 100 }]);
+    },
+  });
+  await app.press("worker-row-t1");
+  let warned = false;
+  await app.waitUntil(() => {
+    warned ||= app.texts().some((s) => s.includes("正在重连"));
+    return app.texts().includes("重新连上了");
+  });
+  expect(opens).toBe(2);
+  expect(warned).toBe(false);
+});
+
+test("an outage that lasts tells the owner, and the notice leaves once updates are back", async () => {
+  let opens = 0;
+  let down = true;
+  const app = await start({
+    "GET *api/oar/sessions/oar-1/records*": page(rec("oar-1", 1, "user", { text: "检查任务甲" })),
+    "GET *api/oar/sessions/oar-1/events*": () => {
+      opens += 1;
+      return down && opens > 1 ? { status: 503, body: {} } : sse([{ body: "data: \n\n", delay: 50 }], opens > 1);
+    },
+  });
+  await app.press("worker-row-t1");
+  await app.waitFor("trace-reconnecting", { timeout: 8000 });
+  down = false;
+  await app.waitUntil(() => !app.shows("trace-reconnecting"), { timeout: 12000 });
+});

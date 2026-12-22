@@ -35,6 +35,7 @@ export function phaseLabel(phase?: string | null): string {
   if (p.includes("wait") || p.includes("ask") || p.includes("need")) return "待确认";
   if (p.includes("review")) return "待验收";
   if (p.includes("fail") || p.includes("error")) return "异常";
+  if (p.includes("stop") || p.includes("cancel")) return "已停止";
   if (p.includes("done") || p.includes("complete") || p.includes("merged") || p.includes("landed"))
     return "已完成";
   return phase ?? "待命";

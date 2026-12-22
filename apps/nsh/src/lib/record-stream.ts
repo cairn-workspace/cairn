@@ -2,6 +2,7 @@ import type { HostConfig, OarStreamRecord } from "../api/types";
 import { openFastReconnectSse } from "../../../web/src/api/sse-reconnect";
 
 const SILENCE_LIMIT_MS = 30_000;
+const RECONNECT_NOTICE_AFTER_MS = 3_000;
 
 export function mergeRecords(existing: OarStreamRecord[], incoming: OarStreamRecord[]): OarStreamRecord[] {
   const last = existing.at(-1)?.globalSeq ?? 0;
@@ -40,11 +41,20 @@ export function openRecordStream(
   let closed = false;
   let cursor = afterSeq;
   let silence: ReturnType<typeof setTimeout> | undefined;
+  let notice: ReturnType<typeof setTimeout> | undefined;
+  const connected = () => {
+    clearTimeout(notice);
+    notice = undefined;
+    handlers.onReconnecting(false);
+  };
+  const interrupted = () => {
+    notice ??= setTimeout(() => handlers.onReconnecting(true), RECONNECT_NOTICE_AFTER_MS);
+  };
   const heard = () => {
     clearTimeout(silence);
     if (closed) return;
     silence = setTimeout(() => {
-      handlers.onReconnecting(true);
+      interrupted();
       stream.reconnectNow();
       heard();
     }, SILENCE_LIMIT_MS);
@@ -52,6 +62,7 @@ export function openRecordStream(
   const close = () => {
     closed = true;
     clearTimeout(silence);
+    clearTimeout(notice);
     stream.close();
   };
   const stream = openFastReconnectSse({
@@ -63,8 +74,8 @@ export function openRecordStream(
     documentTarget: null,
     onStateChange: (state) => {
       if (closed) return;
-      if (state === "open") handlers.onReconnecting(false);
-      if (state === "reconnecting") handlers.onReconnecting(true);
+      if (state === "open") connected();
+      if (state === "reconnecting") interrupted();
     },
     onEvent: ({ data }) => {
       if (closed) return;

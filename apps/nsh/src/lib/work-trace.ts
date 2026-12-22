@@ -1,3 +1,6 @@
+import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
+import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 
 type Data = Record<string, unknown>;
@@ -43,7 +46,8 @@ function decode(x: unknown): unknown {
     return x;
   }
 }
-function describe(name: string): [string, WorkStep["icon"]] {
+function describe(raw: string): [string, WorkStep["icon"]] {
+  const name = raw.replace(/^mcp__cairn__/, "");
   switch (name.toLowerCase()) {
     case "bash":
     case "shell":
@@ -70,6 +74,8 @@ function describe(name: string): [string, WorkStep["icon"]] {
       return ["Dispatch Worker", "git-branch"];
     case "call_helper":
       return ["Call Helper", "git-branch"];
+    case "wait_helpers":
+      return ["Wait for Helpers", "git-branch"];
     default:
       return [name || "Tool", name.startsWith("git") ? "git-branch" : "plug"];
   }
@@ -180,36 +186,51 @@ export function visibleReply(content: unknown) {
   );
   return last < 0 ? content : content.slice(last + 1);
 }
+const isRunning = (item: TraceItem) => item.steps?.some((s) => s.status === "running") ?? false;
+
+function workUnderway(items: TraceItem[]): TraceItem | undefined {
+  const last = items.at(-1);
+  if (last?.kind === "work") return last;
+  const work = items[items.reduce((n, item, i) => (item.kind === "user" ? n : i), -1)];
+  return work?.kind === "work" && isRunning(work) ? work : undefined;
+}
+
 export function groupOarRecords(records: OarStreamRecord[], active = false): TraceItem[] {
   const out: TraceItem[] = [];
   const calls = new Map<string, WorkStep>();
+  const repeatsShownInput = inputRepeatFilter();
   let epoch = "",
     turn = 0,
     settled = false;
   for (const rec of records) {
+    if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
+    if (rec.kind === "tool" && rec.payload?.type === GIT_RECEIPT_STREAM_TYPE) continue;
     const p = obj(rec.payload),
       at = rec.at,
       key = rec.sessionId + "-" + rec.runEpoch + "-" + rec.globalSeq;
     const boundary = JSON.stringify([rec.sessionId, rec.runEpoch]);
-    if (epoch !== boundary || rec.kind === "user") {
+    const underway = workUnderway(out);
+    const steering = !settled && underway !== undefined && isRunning(underway);
+    if (epoch !== boundary || (rec.kind === "user" && !steering)) {
       calls.clear();
       turn++;
       epoch = boundary;
       settled = false;
     }
     const prev = out.at(-1);
-    if (rec.kind === "lifecycle" && p.event === "turn_ended") settled = true;
-    if (rec.kind === "lifecycle" && p.event === "turn_started") {
+    if (rec.kind === "lifecycle" && ["turn_ended", "turn_aborted"].includes(str(p.event)))
+      settled = true;
+    if (rec.kind === "lifecycle" && ["turn_started", "turn_active"].includes(str(p.event))) {
       settled = false;
       calls.clear();
       turn++;
     }
     if (
       rec.kind === "lifecycle" &&
-      prev?.kind === "work" &&
-      ["abort_requested", "cancelled", "stopped"].includes(str(p.event))
+      underway &&
+      ["abort_requested", "turn_aborted", "cancelled", "stopped"].includes(str(p.event))
     )
-      prev.state = "stopped";
+      underway.state = "stopped";
     if (rec.kind === "tool" || rec.kind === "thinking") {
       const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
       const steps: WorkStep[] = [];
@@ -220,6 +241,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         prev.steps!.push(...steps);
         prev.durationMs = Math.max(0, at - (prev.at ?? at));
       } else if (steps.length) out.push({ key, at, kind: "work", text: "", steps });
+      else if (underway) underway.durationMs = Math.max(0, at - (underway.at ?? at));
       continue;
     }
     if (
@@ -242,17 +264,19 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "question" ||
       rec.kind === "approval"
     ) {
+      const text = str(p.text, p.message, p.question, p.input, p.reason, display(p));
       out.push({
         key,
         at,
         kind: rec.kind,
         title: str(p.title, rec.kind === "approval" ? "等待审批" : "等待答复"),
-        text: str(p.text, p.message, p.question, p.input, p.reason, display(p)),
+        text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
       });
     }
   }
+  const underway = workUnderway(out);
   const rows: TraceItem[] = [];
-  for (const [index, item] of out.entries()) {
+  for (const item of out) {
     if (item.kind !== "work") {
       rows.push(item);
       continue;
@@ -270,7 +294,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rows.pop();
     }
     const prior = rows.at(-1);
-    const live = active && !settled && index === out.length - 1 && !item.state;
+    const live = active && !settled && item === underway && !item.state;
     if (
       prior?.kind === "work" &&
       prior.steps &&
