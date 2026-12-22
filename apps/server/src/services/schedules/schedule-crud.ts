@@ -15,9 +15,7 @@ import { newWebhookToken, webhookSecretOf } from '../../lib/webhook-token.js';
 import { projectOfTodo } from '../projects/git.js';
 import { outsideArchivedProject } from '../projects/project-visibility.js';
 import { assertProjectWritable } from '../projects/project-writable.js';
-import { clearManualTriggerKeySql, MANUAL_TRIGGER_KEY_PREFIX } from './automation-pipeline.js';
-
-export { clearManualTriggerKeySql, MANUAL_TRIGGER_KEY_PREFIX };
+import { clearManualTriggerKeySql } from './automation-pipeline.js';
 
 import {
   assertValidTimezone,

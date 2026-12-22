@@ -8,9 +8,6 @@ import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import type { VapidKeys } from '../notifications/push.js';
 import type { TeamStreamHub } from '../system/events.js';
-import { clearManualTriggerKeySql, MANUAL_TRIGGER_KEY_PREFIX } from './automation-pipeline.js';
-
-export { clearManualTriggerKeySql, MANUAL_TRIGGER_KEY_PREFIX };
 
 export interface ScheduleDeps extends CommitEffects {
   db: Db;

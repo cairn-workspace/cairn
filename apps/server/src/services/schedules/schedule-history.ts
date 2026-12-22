@@ -20,13 +20,7 @@ import {
 } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { notifyScheduleRun } from '../notifications/notifications.js';
-import {
-  clearManualTriggerKeySql,
-  MANUAL_TRIGGER_KEY_PREFIX,
-  settleAutomationRun,
-} from './automation-pipeline.js';
-
-export { clearManualTriggerKeySql, MANUAL_TRIGGER_KEY_PREFIX };
+import { settleAutomationRun } from './automation-pipeline.js';
 
 import {
   isTriggerKind,

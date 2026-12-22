@@ -12,8 +12,6 @@ import {
   MANUAL_TRIGGER_KEY_PREFIX,
 } from './automation-pipeline.js';
 
-export { clearManualTriggerKeySql, MANUAL_TRIGGER_KEY_PREFIX };
-
 import {
   computeNextRunAt,
   isRecurring,
