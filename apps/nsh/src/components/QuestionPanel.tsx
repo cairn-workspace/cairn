@@ -16,7 +16,6 @@ export interface QuestionSession {
   highlighted: () => number;
   checked: () => readonly string[];
   goTo: (step: number) => void;
-  highlight: (index: number) => void;
   move: (by: number) => void;
   pick: (index: number) => void;
   submit: (typed: string) => boolean;
@@ -62,7 +61,6 @@ export function createQuestionSession(card: QuestionCard): QuestionSession {
     highlighted,
     checked,
     goTo,
-    highlight: (index) => highlighted.set(index),
     move: (by) => {
       const count = prompt().options.length;
       if (count > 0) highlighted.set((highlighted() + by + count) % count);
@@ -153,9 +151,8 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
               accessibilityLabel={option().label}
               selected={prompt().multiSelect ? props.session.checked().includes(option().label) : props.session.highlighted() === index()}
               onPress={() => props.session.pick(index())}
-              onMouseEnter={() => props.session.highlight(index())}
               style={{ borderCurve: "continuous" }}
-              class={`min-h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 active:bg-foreground/[0.14] ${props.session.highlighted() === index() ? FILL.selected : ""}`}
+              class={`min-h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 active:bg-foreground/[0.14] ${props.session.highlighted() === index() ? FILL.selected : FILL.idle}`}
             >
               <If when={prompt().multiSelect}>
                 <View

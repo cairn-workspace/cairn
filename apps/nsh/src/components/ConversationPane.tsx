@@ -437,7 +437,7 @@ function ArrowKeys(props: { onMove: (by: number) => void }) {
   return null;
 }
 
-function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef | undefined }) {
+function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; composer: () => ViewRef | undefined }) {
   const open = signal(false);
   const query = signal("");
   const highlighted = signal(0);
@@ -518,7 +518,7 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
               testID="composer-plus-glyph"
               style={{ transform: glyph.transform }}
             >
-              <Icon name="plus" size={20} tone="muted" />
+              <Icon name="plus-20" size={20} tone={props.quiet ? "muted" : "fg"} />
             </View>
           </NativePressButton>
         </NativeTooltip>
@@ -1399,7 +1399,7 @@ export function ConversationPane() {
               </View>
             </If>
             <If when={!composerExpanded()}>
-              <ComposerPlusMenu popupWidth={composerWidth()} composer={() => composerBarRef} />
+              <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
             </If>
             <ComposerEditor
               testID="composer-input"
@@ -1410,7 +1410,7 @@ export function ConversationPane() {
             />
             <View class={`flex-row items-center gap-0.5 ${composerExpanded() ? "" : "shrink-0"}`}>
               <If when={composerExpanded()}>
-                <ComposerPlusMenu popupWidth={composerWidth()} composer={() => composerBarRef} />
+                <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
                 <View class="flex-1" />
               </If>
               <If when={question()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>

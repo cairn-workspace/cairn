@@ -333,6 +333,9 @@ brandsOut.context7 = {
   dark: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 5 18 18" fill="#2DD4BF">${CONTEXT7_PATHS.map((d) => `<path d="${d}"/>`).join("")}</svg>`),
 };
 
+glyphs["plus-20"] =
+  '<path stroke="currentColor" stroke-linecap="round" stroke-width="1.2" d="M8 2.6v10.8M13.4 8H2.6"></path>';
+
 const glyphPath = fileURLToPath(new URL("../src/ui/glyph-registry.ts", import.meta.url));
 writeFileSync(
   glyphPath,
