@@ -73,13 +73,10 @@ async function listAllTools(
 
 interface HttpProbeOutcome {
   result: ProbeResult;
-  // Set when the failure is an HTTP status (401/403/other), for the paste route's wording.
   httpStatus?: number;
   message?: string;
 }
 
-// The one HTTP probe: initialize, then every tools/list page, one deadline, one error
-// classification. The add-path check and the paste probe both map its outcome.
 async function probeHttpMcp(
   fetchFn: typeof fetch,
   url: string,

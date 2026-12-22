@@ -104,7 +104,6 @@ export function assertAllowedMcpConnectorUrl(
   }
 }
 
-/** Every connector HTTP request passes this guard before it leaves the server. */
 export function brokerConnectorFetch(deps: McpConnectorDeps): typeof fetch {
   return createBrokerFetch({
     fetchImpl: deps.fetch,
