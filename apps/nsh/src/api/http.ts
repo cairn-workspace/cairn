@@ -1,5 +1,6 @@
 import { readFile } from "fs/promises";
 import { homedir } from "os";
+import { requestError, unreachableError } from "../lib/request-error";
 import type { CairnBootstrap, HostConfig } from "./types";
 
 interface RawHostFile {
@@ -59,12 +60,10 @@ export async function cairnFetch<T>(
     method: init?.method ?? "GET",
     headers,
     body: bodyStr,
+  }).catch(() => {
+    throw unreachableError(url);
   });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    const summary = errText ? errText.slice(0, 180) : res.statusText;
-    throw new Error(`HTTP ${res.status}: ${summary}`);
-  }
+  if (!res.ok) throw requestError(res.status, await res.text().catch(() => ""));
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
