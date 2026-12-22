@@ -12,19 +12,27 @@ const run = (...args) =>
   execFileSync('node', ['scripts/gates/design-rules-for.mjs', ...args], { encoding: 'utf8' });
 const ids = (blocks) => blocks.flatMap((block) => block.rows.map((row) => row.id));
 
-test('a Coordinator chat file gets the conversation, shared and process rows only', () => {
+test('a Coordinator chat file gets conversation, process, human-checked foundation rows, and T5 by default', () => {
   const blocks = selectBlocks(['apps/web/src/coordinator/chief-question.tsx']);
   const got = ids(blocks);
-  for (const id of ['P2', 'P7', 'V3', 'V33', 'T4', 'C14', 'C11', 'A3', 'P3', 'T1']) {
+  for (const id of ['P2', 'P7', 'V1', 'T4', 'T5', 'C14', 'C11']) {
     assert.ok(got.includes(id), `${id} should apply to apps/web/src/coordinator/`);
   }
-  for (const id of ['C20', 'C22', 'L2', 'L9', 'C9']) {
-    assert.ok(!got.includes(id), `${id} should not apply to apps/web/src/coordinator/`);
+  for (const id of ['V3', 'V33', 'A3', 'C20', 'C22', 'L2', 'L9', 'C9']) {
+    assert.ok(!got.includes(id), `${id} should not apply by default`);
+  }
+  const allGot = ids(
+    selectBlocks(['apps/web/src/coordinator/chief-question.tsx'], undefined, { all: true }),
+  );
+  for (const id of ['P2', 'P7', 'V3', 'V33', 'T4', 'C14', 'C11', 'A3', 'P3', 'T1']) {
+    assert.ok(allGot.includes(id), `${id} should apply with --all`);
   }
 });
 
 test('a settings file gets the settings rows and not the conversation ones', () => {
-  const got = ids(selectBlocks(['apps/web/src/resources/providers-page.tsx']));
+  const got = ids(
+    selectBlocks(['apps/web/src/resources/providers-page.tsx'], undefined, { all: true }),
+  );
   for (const id of ['C20', 'C22', 'V5', 'T4', 'P3', 'P7', 'V33']) {
     assert.ok(got.includes(id), `${id} missing`);
   }
@@ -34,16 +42,20 @@ test('a settings file gets the settings rows and not the conversation ones', () 
 });
 
 test('menu and overlay files get the shared rows and no surface rows', () => {
-  const got = ids(selectBlocks(['apps/web/src/components/menu-keys.tsx']));
+  const got = ids(
+    selectBlocks(['apps/web/src/components/menu-keys.tsx'], undefined, { all: true }),
+  );
   assert.ok(got.includes('V3') && got.includes('A3'));
   assert.ok(!got.includes('C14') && !got.includes('L2') && !got.includes('C20'));
 });
 
 test('a sidebar file gets the L rows; a settings file gets only the shared rows', () => {
-  const sidebar = ids(selectBlocks(['apps/web/src/board/sidebar.tsx']));
+  const sidebar = ids(selectBlocks(['apps/web/src/board/sidebar.tsx'], undefined, { all: true }));
   assert.ok(sidebar.includes('L2') && sidebar.includes('L9'));
   assert.ok(!sidebar.includes('C14'));
-  const settings = ids(selectBlocks(['apps/web/src/pages/project-settings-page.tsx']));
+  const settings = ids(
+    selectBlocks(['apps/web/src/pages/project-settings-page.tsx'], undefined, { all: true }),
+  );
   assert.ok(settings.includes('V3'));
   assert.ok(!settings.includes('L2') && !settings.includes('C14'));
 });
@@ -66,8 +78,11 @@ test('every Scope prefix is live and the CLI prints rows for a chief path', () =
   assert.deepEqual(deadScopePrefixes(), []);
   const out = run('apps/web/src/coordinator/chief-question.tsx');
   assert.match(out, /C14/);
-  assert.match(out, /V3/);
+  assert.match(out, /T5/);
+  assert.doesNotMatch(out, /\| V33 \|/);
   assert.doesNotMatch(out, /\| C20 \||\| C22 \||\| L2 \|/);
+  const fullOut = run('--all', 'apps/web/src/coordinator/chief-question.tsx');
+  assert.match(fullOut, /\| V33 \|/);
   const empty = run('apps/daemon/src/runner.ts');
   assert.match(empty, /No design rules scoped to/);
 });

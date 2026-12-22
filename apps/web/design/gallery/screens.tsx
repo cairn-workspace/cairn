@@ -1,6 +1,6 @@
 import { ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { GalleryTheme } from './design-doc.js';
+import type { GalleryTheme } from './gallery-params.js';
 import { Section, useOnlySpecimen } from './specimen.js';
 
 const FRAME_W = 1200;

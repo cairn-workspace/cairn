@@ -4,7 +4,7 @@ import { Button } from '../../src/components/ui/button.js';
 import { Popover, PopoverTrigger } from '../../src/components/ui/popover.js';
 import { DirBrowser } from '../../src/pages/dir-browser.js';
 import { ProjectBaseBranchSelect } from '../../src/pages/project-base-branch-select.js';
-import type { GalleryTheme } from './design-doc.js';
+import type { GalleryTheme } from './gallery-params.js';
 import { GALLERY_PROJECT, PROJECT, TEAM } from './product-fixtures.js';
 import { applyFrameTheme } from './screens.js';
 import { Cell, Section, Specimen } from './specimen.js';

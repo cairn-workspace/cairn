@@ -3,7 +3,6 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { loadBlocks } from '../../../scripts/gates/design-rules-for.mjs';
-import { parseFrontmatter } from '../design/gallery/design-doc.js';
 
 const WEB_ROOT = join(import.meta.dirname, '..');
 const REPO_ROOT = resolve(WEB_ROOT, '..', '..');
@@ -140,10 +139,9 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
     expect(repeated).toEqual([...DISTINCT_ROLES_SHARING_A_VALUE].sort());
   });
 
-  test('keeps the Rex light layers: window, a whiter sheet on it, cards and composers above the sheet', () => {
+  test('keeps the light layers: window, a whiter sheet on it, cards and composers above the sheet', () => {
     const shadcn = readShadcnCss();
     const lightBlock = /\.light\s*\{([\s\S]*?)\n\}/.exec(shadcn)?.[1] ?? '';
-    const designDoc = parseFrontmatter(readFileSync(join(WEB_ROOT, 'DESIGN.md'), 'utf8'));
 
     const canvas = cssVar(lightBlock, 'canvas');
     const bg = cssVar(lightBlock, 'background');
@@ -162,15 +160,7 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
     expect(border).toBe('rgb(0 0 0 / 0.12)');
     expect(borderSubtle).toBe('rgb(0 0 0 / 0.07)');
     expect(borderStrong).toBe('#8a8b8f');
-    expect(designDoc.colors?.canvas).toBe(canvas);
-    expect(designDoc.colors?.sheet).toBe(bg);
-    expect(designDoc.colors?.card).toBe(card);
-    expect(designDoc.colors?.line).toBe(border);
-    expect(designDoc.colors?.divider).toBe(borderSubtle);
-    expect(designDoc.colors?.field).toBe(borderStrong);
-    expect(designDoc.colors?.rule).toBeUndefined();
     expect(cssVar(lightBlock, 'group')).toBe('rgb(0 0 0 / 0.03)');
-    expect(designDoc.colors?.group).toBe(cssVar(lightBlock, 'group'));
   });
 
   test('uses lifted carrying surfaces on form controls and markdown code blocks', () => {
@@ -255,9 +245,6 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
   test('keeps D2-N1 pure neutral dark charcoal layers without cool blue cast (B - R <= 0)', () => {
     const shadcn = readShadcnCss();
     const darkBlock = shadcn.slice(shadcn.indexOf(':root {'), shadcn.indexOf('\n.light {'));
-    const designDoc = parseFrontmatter(readFileSync(join(WEB_ROOT, 'DESIGN.md'), 'utf8')) as {
-      'colors-dark'?: Record<string, string>;
-    };
 
     const canvas = cssVar(darkBlock, 'canvas')!;
     const bg = cssVar(darkBlock, 'background')!;
@@ -274,12 +261,6 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
     expect(relativeLuminance(card)).toBeGreaterThan(relativeLuminance(bg));
     expect(relativeLuminance(popover)).toBeGreaterThan(relativeLuminance(card));
     expect(relativeLuminance(selectFill)).toBeGreaterThan(relativeLuminance(popover));
-
-    const darkColors = designDoc['colors-dark'];
-    expect(darkColors?.canvas).toBe(canvas);
-    expect(darkColors?.sheet).toBe(bg);
-    expect(darkColors?.card).toBe(card);
-    expect(darkColors?.popover).toBe(popover);
 
     const neutralHexKeys = [
       'canvas',

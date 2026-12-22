@@ -1,6 +1,6 @@
 # AI review launch full chain (detail-page composer, #312)
 
-Users launch a round of AI review from a confirm- or review-gate todo's detail page: the composer shows an `AI 审核` button -> clicking opens the 560-wide modal (a search row + agent rows + an optional focus textarea + a `开始审核` primary button) -> pick an agent and launch -> the composer's placeholder is replaced with `AI 审核进行中…` and a launch row is inserted into the timeline. This is the second live surface of the detail page in the map. The launch + enqueue is provable through the API alone (drive-review.mjs, no daemon needed).
+Users launch a round of AI review from a confirm- or review-gate todo's detail page: the composer shows an `AI 审核` button -> clicking opens the 560-wide modal (a search row + agent rows + an optional focus textarea + a `开始审核` primary button) -> pick an agent and launch -> the composer's placeholder is replaced with `AI 审核进行中…` and a launch row is inserted into the timeline. This is the second live surface of the detail page in the map. The launch + enqueue is provable through the API alone (no daemon needed).
 
 ## Sub-features
 
@@ -17,7 +17,6 @@ Users launch a round of AI review from a confirm- or review-gate todo's detail p
 - The task detail page (`/app/todo/:id`) in the confirm or review phase -> the `AI 审核` button at the composer's bottom-right (the only entry; it does not render in other phases).
 - Driving (`vp.mjs list review-modal` lists all cases and usage):
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive review-modal empty-review`: the review and merge rows of an empty-change task (carries the post-fix switch `--expect=after` by default).
-  - Cases judged stale and refusing to run without `--force` (the refusal prints the reason): `vp.mjs drive review-modal failed-review-restore` (agent creation without machineId, 400 since the home-machine binding rule); `vp.mjs drive review-modal review-launch` (its dependency setup-review-seed.mjs creates the agent without machineId, 400 since the home-machine binding rule).
 
 ## Driving it with verify-cairn
 
@@ -35,7 +34,6 @@ Preconditions (simpler than stop-button, no daemon + gated stub needed):
    - `POST /api/machine/upload-urls/{stepId}` for the upload URL + PUT the plan.md content;
    - `POST /api/machine/done/{stepId}` to mark the plan succeeded -> the phase advances to confirm.
 
-- **Full chain.** Run `REVIEW_MACHINE_TOKEN=<the seed's machineToken> node <skill>/scripts/drive-review.mjs <todoId>` (run from the repo root so @playwright/test resolves). **The token is mandatory** — the last two machine-side checks (claim the review step + done) go through the real endpoints; without the token, `Authorization: Bearer undefined` claims no step and the two go red (stepped on in practice, do not misjudge it as a product defect). It walks the full chain: the detail page loads -> `.composer-ai-review` appears (screenshot 01) -> click to open the modal, asserting the 560 width + the title + the visible agent rows (screenshot 02) -> select the default agent (screenshot 03) -> click `开始审核` -> the modal closes, the composer placeholder is replaced with `AI 审核进行中…`, a REVIEW_ANNOUNCEMENT row appears at the top of the transcript (screenshot 04) -> three-surface truth: the API (`GET /api/builds/{id}/steps` contains the kind:'review' pending step + the phase is still confirm) + SQLite (the `step` table contains a kind='review' row + at least one REVIEW_ANNOUNCEMENT row) -> the API terminal state: simulate the machine claiming + done(success) -> the REVIEW_COMPLETE_PLACEHOLDER message lands + the phase is still confirm. Evidence `result.json` 12 checks.
 - **Close.** `cleanup.mjs` reaps the stack (there is no fourth process). The scratch home needs no manual cleanup.
 
 ## Gotchas
@@ -52,4 +50,4 @@ Preconditions (simpler than stop-button, no daemon + gated stub needed):
 ## Cross-reference
 
 - **A real daemon executing the review step** (not an API simulation): measured in this session on 2026-09-28 — a confirm-phase todo -> the UI launches the review -> the `review` step goes `claimed` -> `done` in the daemon -> the conversation lands a `{"kind":"review_verdict",...}` message. When the stub has no real findings, verdict = `审核未返回结论` with findings=[] and the phase stays confirm.
-- Selector note for the launch surface: the button's aria-label for `review-button-visible` = `AI 审核` (`button[aria-label="AI 审核"]`), not the `.composer-ai-review` class (drive-review.mjs locates it by aria-label).
+- Selector note for the launch surface: the button's aria-label for `review-button-visible` = `AI 审核` (`button[aria-label="AI 审核"]`), not the `.composer-ai-review` class.
