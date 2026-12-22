@@ -1,0 +1,428 @@
+import { signal, Text, View } from "nsh";
+import { AlertDialog, Button } from "nsh/base";
+import type { CairnMachine } from "../api/types";
+import { accountDisplay } from "../lib/accounts";
+import { deviceName, machineActivity, providerName } from "../lib/format";
+import { linuxDistroLabel } from "../lib/system-icons";
+import {
+  bootstrapData,
+  checkMachineRuntimeUpdates,
+  connectAndBootstrap,
+  dropMachineAccount,
+  openNativeMenu,
+  removeMachine,
+  renameMachineAccount,
+  updateMachineRuntime,
+} from "../store/app-store";
+import { Icon, MachineMark, SourceMark } from "../ui/icons";
+import { MacButton, PopoverDetailRow, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
+import { RefreshButton } from "../ui/refresh-button";
+import { FormSheet, RowMenuButton, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { Input } from "nsh/base";
+
+function machineSpecLine(machine: CairnMachine): string {
+  const cap = machine.capabilities;
+  const hardware = cap?.hardware;
+  const os =
+    cap?.osPlatform === "darwin"
+      ? "macOS"
+      : cap?.osPlatform === "linux"
+        ? linuxDistroLabel(cap?.osDistribution)
+        : cap?.osPlatform === "windows"
+          ? "Windows"
+          : cap?.osPlatform;
+  return [
+    os,
+    cap?.arch,
+    hardware?.cpuCores ? `${hardware.cpuCores} 核` : "",
+    hardware?.memoryTotalMb ? `${Math.max(1, Math.round(hardware.memoryTotalMb / 1024))} GB` : "",
+    hardware?.diskFreeMb !== undefined ? `余 ${Number((hardware.diskFreeMb / 1024).toFixed(0))} GB` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+async function confirmRemoveMachine(machine: CairnMachine, onDone: () => void) {
+  const name = deviceName(machine);
+  const answer = await AlertDialog.show({
+    title: `移除执行机「${name}」？`,
+    description: "移除后它不再接收任务，需要重新配对才能再连接。",
+    actions: [
+      { id: "cancel", label: "取消", role: "cancel" },
+      { id: "remove", label: "移除", role: "destructive" },
+    ],
+  });
+  if (answer.action === "remove") {
+    const ok = await removeMachine(machine.id, name);
+    if (ok) onDone();
+  }
+}
+
+export function MachinesSection(props: { onManageAccounts: () => void }) {
+  const list = () => bootstrapData()?.machines ?? [];
+  const selectedId = signal("");
+  const refreshing = signal(false);
+  const checkingUpdates = signal(false);
+  const updatingRuntime = signal("");
+  const renameAcc = signal<{ hostId: string; vendor: string; accountId: string; initial: string } | null>(null);
+  const renameValue = signal("");
+
+  const selected = () => list().find((m) => m.id === selectedId()) ?? null;
+
+  const refreshAll = async () => {
+    refreshing.set(true);
+    try {
+      await connectAndBootstrap();
+    } finally {
+      refreshing.set(false);
+    }
+  };
+
+  const runCheckUpdates = async (machineId: string) => {
+    checkingUpdates.set(true);
+    try {
+      await checkMachineRuntimeUpdates(machineId);
+    } finally {
+      checkingUpdates.set(false);
+    }
+  };
+
+  const runUpdateRuntime = async (machineId: string, runtime: string) => {
+    updatingRuntime.set(`${machineId}:${runtime}`);
+    try {
+      await updateMachineRuntime(machineId, runtime);
+    } finally {
+      updatingRuntime.set("");
+    }
+  };
+
+  const submitRename = async () => {
+    const target = renameAcc();
+    if (!target) return;
+    const next = (renameValue().trim() || target.initial).trim();
+    if (!next) return;
+    const ok = await renameMachineAccount(target.hostId, target.vendor, target.accountId, next);
+    if (ok) {
+      renameValue.set("");
+      renameAcc.set(null);
+    }
+  };
+
+  return (
+    <View testID="settings-machines-section" class="gap-4">
+      <If when={!selected()}>
+        <View class="flex-row items-center justify-between">
+          <Text class="text-[12px] text-muted-foreground">
+            {`${list().filter((m) => m.online).length}/${list().length} 台在线`}
+          </Text>
+          <RefreshButton
+            testID="machines-refresh"
+            accessibilityLabel="刷新执行机"
+            loading={refreshing()}
+            onPress={() => void refreshAll()}
+          />
+        </View>
+
+        <If when={!list().length}>
+          <SettingsGroup>
+            <View class="py-8 items-center gap-2">
+              <Icon name="monitor" size={22} tone="muted" />
+              <Text class="text-[13px] font-medium text-foreground">暂无执行机</Text>
+              <Text class="text-[12px] text-muted-foreground">在目标设备上运行 Runner 并完成配对后将显示在这里。</Text>
+            </View>
+          </SettingsGroup>
+        </If>
+
+        <If when={list().length > 0}>
+          <SettingsGroup>
+            <Each of={list()} key={(m) => m.id}>
+              {(m, index) => {
+                const spec = () => machineSpecLine(m());
+                return (
+                  <SettingsPressRow
+                    testID={`inspect-${m().id}`}
+                    last={index() === list().length - 1}
+                    onPress={() => selectedId.set(m().id)}
+                  >
+                    <MachineMark machine={m()} size={30} />
+                    <View class="flex-1 min-w-0 gap-0.5">
+                      <View class="flex-row items-center gap-2">
+                        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                          {deviceName(m())}
+                        </Text>
+                        <If when={m().acceptsAutoDispatch === false}>
+                          <Text class="text-[11px] text-status-waiting">已暂停派单</Text>
+                        </If>
+                      </View>
+                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {spec() || m().hostname || m().id}
+                      </Text>
+                    </View>
+                    <View class="shrink-0 flex-row items-center gap-1.5">
+                      <StatusDot tone={m().online ? "running" : m().starting ? "waiting" : "neutral"} size={7} />
+                      <Text class="text-[12px] text-muted-foreground">
+                        {m().online ? machineActivity(m()) : m().starting ? "启动中" : "离线"}
+                      </Text>
+                    </View>
+                    <RowMenuButton
+                      testID={`machine-menu-${m().id}`}
+                      accessibilityLabel={`${deviceName(m())} 的更多操作`}
+                      onPress={() =>
+                        openNativeMenu([
+                          { label: "查看详情", onSelect: () => selectedId.set(m().id) },
+                          { type: "separator" },
+                          {
+                            label: "移除执行机…",
+                            destructive: true,
+                            onSelect: () => void confirmRemoveMachine(m(), () => {}),
+                          },
+                        ])
+                      }
+                    />
+                    <Icon name="chevron-right" size={14} tone="muted" strokeWidth={1.9} />
+                  </SettingsPressRow>
+                );
+              }}
+            </Each>
+          </SettingsGroup>
+        </If>
+      </If>
+
+      <If when={selected()}>
+        {(machine) => {
+          const installed = () => (machine().capabilities?.runtimes ?? []).filter((r) => r.installState === "available");
+          const accounts = () =>
+            Object.entries(machine().capabilities?.accounts ?? {}).flatMap(([vendor, slot]) =>
+              (slot?.accounts ?? []).map((a) => ({ vendor, account: a })),
+            );
+          const spec = () => machineSpecLine(machine());
+          return (
+            <View testID={`machine-detail-${machine().id}`} class="gap-4">
+              <View class="flex-row items-center gap-2.5">
+                <Button
+                  testID="machine-detail-back"
+                  onPress={() => selectedId.set("")}
+                  style={{ borderCurve: "continuous" }}
+                  class="h-7 flex-row items-center gap-1 rounded-[8px] px-2 hover:bg-foreground/[0.06] active:bg-foreground/[0.11]"
+                >
+                  <Icon name="chevron-left" size={16} tone="fg" strokeWidth={1.75} />
+                  <Text class="text-[13px] text-foreground">执行机</Text>
+                </Button>
+                <View class="flex-1" />
+                <RefreshButton
+                  testID="machine-detail-refresh"
+                  accessibilityLabel="刷新执行机详情"
+                  loading={refreshing()}
+                  onPress={() => void refreshAll()}
+                />
+              </View>
+
+              <SettingsGroup>
+                <View class="py-3 flex-row items-center gap-3">
+                  <MachineMark machine={machine()} size={36} />
+                  <View class="flex-1 min-w-0 gap-0.5">
+                    <View class="flex-row items-center gap-2">
+                      <Text class="text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                        {deviceName(machine())}
+                      </Text>
+                      <StatusDot
+                        tone={machine().online ? "running" : machine().starting ? "waiting" : "neutral"}
+                        size={7}
+                      />
+                      <Text class="text-[12px] text-muted-foreground">
+                        {machine().online ? machineActivity(machine()) : machine().starting ? "启动中" : "离线"}
+                      </Text>
+                    </View>
+                    <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                      {spec() || machine().hostname || machine().id}
+                    </Text>
+                  </View>
+                </View>
+                <View class="pb-1 border-t-[0.5px] border-hairline">
+                  <PopoverDetailRow label="主机名" value={machine().hostname ?? machine().id} mono />
+                  <PopoverDetailRow label="CLI 版本" value={machine().latestCliVersion ?? "—"} mono />
+                  <If when={Boolean(spec())}>
+                    <PopoverDetailRow label="系统与配置" value={spec()} />
+                  </If>
+                  <If when={Boolean(machine().syncHealth)}>
+                    <PopoverDetailRow
+                      label="同步状态"
+                      value={`${machine().syncHealth?.syncedSkillsCount} 技能 · ${machine().syncHealth?.syncedMcpCount} MCP`}
+                    />
+                  </If>
+                </View>
+              </SettingsGroup>
+
+              <SettingsGroup title="运行环境">
+                <View class="py-2 flex-row items-center justify-between border-b-[0.5px] border-hairline">
+                  <Text class="text-[12px] text-muted-foreground">
+                    {installed().length > 0 ? `已检测到 ${installed().length} 个运行环境` : "暂未检测到可用运行环境"}
+                  </Text>
+                  <MacButton
+                    testID={`machine-check-updates-${machine().id}`}
+                    label="检查更新"
+                    busy={checkingUpdates()}
+                    disabled={!machine().online}
+                    onPress={() => void runCheckUpdates(machine().id)}
+                  />
+                </View>
+                <Each of={installed()} key={(r) => r.runtime}>
+                  {(r) => {
+                    const busy = () => updatingRuntime() === `${machine().id}:${r().runtime}`;
+                    return (
+                      <View class="min-h-[42px] flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
+                        <SourceMark provider={r().runtime} size={15} />
+                        <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                          {providerName(r().runtime)}
+                        </Text>
+                        <Text class="text-[11.5px] text-muted-foreground font-mono">{r().version ?? ""}</Text>
+                        <Text class="w-14 text-right text-[11.5px] text-muted-foreground">
+                          {r().authState === "logged_in"
+                            ? "已登录"
+                            : r().authState === "logged_out"
+                              ? "未登录"
+                              : r().authState === "unsupported"
+                                ? "无需登录"
+                                : "未知"}
+                        </Text>
+                        <MacButton
+                          testID={`machine-update-${r().runtime}`}
+                          label="更新"
+                          busy={busy()}
+                          disabled={!machine().online}
+                          onPress={() => void runUpdateRuntime(machine().id, r().runtime)}
+                        />
+                      </View>
+                    );
+                  }}
+                </Each>
+              </SettingsGroup>
+
+              <If when={accounts().length > 0}>
+                <SettingsGroup title="账号">
+                  <View class="py-2 flex-row items-center justify-between border-b-[0.5px] border-hairline">
+                    <Text class="text-[12px] text-muted-foreground">{`共 ${accounts().length} 个账号`}</Text>
+                    <MacButton
+                      testID={`machine-accounts-${machine().id}`}
+                      label="管理账号…"
+                      onPress={props.onManageAccounts}
+                    />
+                  </View>
+                  <Each of={accounts()} key={(a) => `${a.vendor}:${a.account.id}`}>
+                    {(a) => {
+                      const info = () => accountDisplay(a().account, a().vendor);
+                      return (
+                        <View class="min-h-[42px] flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
+                          <SourceMark provider={a().vendor} size={15} />
+                          <View class="flex-1 min-w-0 flex-row items-center gap-1.5">
+                            <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                              {info().primary}
+                            </Text>
+                            <If when={info().secondary}>
+                              {(sec) => (
+                                <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                                  {sec()}
+                                </Text>
+                              )}
+                            </If>
+                            <If when={a().account.plan}>
+                              {(plan) => (
+                                <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
+                                  {plan()}
+                                </Text>
+                              )}
+                            </If>
+                          </View>
+                          <RowMenuButton
+                            accessibilityLabel={`${info().primary} 的操作`}
+                            onPress={() =>
+                              openNativeMenu([
+                                {
+                                  label: "重命名…",
+                                  disabled: !machine().online,
+                                  onSelect: () => {
+                                    renameValue.set(info().primary);
+                                    renameAcc.set({
+                                      hostId: machine().id,
+                                      vendor: a().vendor,
+                                      accountId: a().account.id,
+                                      initial: info().primary,
+                                    });
+                                  },
+                                },
+                                { type: "separator" },
+                                {
+                                  label: "移除…",
+                                  destructive: true,
+                                  disabled: !machine().online,
+                                  onSelect: () =>
+                                    void AlertDialog.show({
+                                      title: `移除 ${info().primary}？`,
+                                      description: "移除后需要重新登录才能使用该账号。",
+                                      actions: [
+                                        { id: "cancel", label: "取消", role: "cancel" },
+                                        { id: "remove", label: "移除", role: "destructive" },
+                                      ],
+                                    }).then((ans) => {
+                                      if (ans.action === "remove") {
+                                        void dropMachineAccount(machine().id, a().vendor, a().account.id, info().primary);
+                                      }
+                                    }),
+                                },
+                              ])
+                            }
+                          />
+                        </View>
+                      );
+                    }}
+                  </Each>
+                </SettingsGroup>
+              </If>
+
+              <SettingsGroup title="危险操作">
+                <View class="min-h-[48px] flex-row items-center justify-between gap-3 py-2">
+                  <View class="flex-1 min-w-0 gap-0.5">
+                    <Text class="text-[13px] text-foreground">移除这台执行机</Text>
+                    <Text class="text-[12px] text-muted-foreground">从当前团队断开配对，不再接收任务</Text>
+                  </View>
+                  <MacButton
+                    testID={`machine-remove-${machine().id}`}
+                    label="移除…"
+                    onPress={() => void confirmRemoveMachine(machine(), () => selectedId.set(""))}
+                  />
+                </View>
+              </SettingsGroup>
+            </View>
+          );
+        }}
+      </If>
+
+      <FormSheet
+        testID="machine-account-rename-sheet"
+        open={renameAcc() !== null}
+        icon={<Icon name="user" size={18} tone="fg" />}
+        title="重命名账号"
+        confirm="保存"
+        disabled={!(renameValue().trim() || renameAcc()?.initial?.trim())}
+        onConfirm={() => void submitRename()}
+        onClose={() => {
+          renameValue.set("");
+          renameAcc.set(null);
+        }}
+      >
+        <SheetCard>
+          <SheetRow label="账号名称">
+            <Input
+              autoFocus
+              value={renameValue()}
+              onChange={(e) => renameValue.set(e.value)}
+              onSubmit={() => void submitRename()}
+              class={SHEET_INPUT}
+              style={{ width: 220 }}
+            />
+          </SheetRow>
+        </SheetCard>
+      </FormSheet>
+    </View>
+  );
+}

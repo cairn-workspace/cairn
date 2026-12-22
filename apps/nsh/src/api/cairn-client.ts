@@ -366,6 +366,34 @@ export function saveProviderOrder(
   });
 }
 
+export function deleteMachine(host: HostConfig, machineId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/machines/${encodeURIComponent(machineId)}`, { method: "DELETE" });
+}
+
+export function checkRuntimeUpdates(
+  host: HostConfig,
+  teamId: string,
+  options: { machineId?: string; runtime?: string } = {},
+): Promise<{ ok: boolean; machines: string[] }> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers/runtimes/check-updates`, {
+    method: "POST",
+    body: options,
+  });
+}
+
+export function triggerRuntimeUpdate(
+  host: HostConfig,
+  teamId: string,
+  runtime: string,
+  machineId?: string,
+): Promise<{ ok: boolean; machines: string[] }> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/providers/runtimes/${encodeURIComponent(runtime)}/update`,
+    { method: "POST", body: machineId ? { machineId } : {} },
+  );
+}
+
 export function deleteHostAccount(
   host: HostConfig,
   teamId: string,

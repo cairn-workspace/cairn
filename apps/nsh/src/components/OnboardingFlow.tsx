@@ -16,6 +16,7 @@ import {
 import { Button, Input, TitleBar } from "nsh/base";
 import previewMain from "../../assets/preview-main.png";
 import appIcon from "../../assets/icon.png";
+import cuaDriverIcon from "../../assets/cua-driver.png";
 import previewWork from "../../assets/preview-work.png";
 import { openMacPermissionPane } from "../api/cairn-client";
 import {
@@ -324,7 +325,7 @@ function PermissionsStep() {
         </View>
 
         <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
-          <Image src={appIcon} style={{ width: 36, height: 36 }} />
+          <Image src={cuaDriverIcon} style={{ width: 36, height: 36, borderRadius: 8 }} />
           <View class="flex-1 gap-0.5">
             <Text class="text-[14.5px] font-semibold text-foreground">Computer Use（内置 cua-driver）</Text>
             <Text class="text-[12.5px] text-muted-foreground">仅随 Cairn 宿主签名授权，无需单独给第三方脚本开权限</Text>

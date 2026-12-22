@@ -90,8 +90,11 @@ import {
   sendOarInput,
   sendTodoMessage,
   cancelAccountLogin,
+  checkRuntimeUpdates,
   deleteHostAccount,
+  deleteMachine,
   fetchHostAccounts,
+  triggerRuntimeUpdate,
   pollAccountLogin,
   renameHostAccount,
   reorderHostAccounts,
@@ -1388,6 +1391,35 @@ export async function switchMachineAccount(hostId: string, vendor: string, accou
   });
 }
 
+export const shortcutsOpen = signal(false);
+
+export async function removeMachine(machineId: string, name: string): Promise<boolean> {
+  return withHost("移除执行机失败", async (host) => {
+    await deleteMachine(host, machineId);
+    bootstrapData.update((boot) =>
+      boot ? { ...boot, machines: boot.machines.filter((m) => m.id !== machineId) } : boot,
+    );
+    showToast(`已移除 ${name}`);
+    await refreshBootstrapQuiet();
+  });
+}
+
+export async function checkMachineRuntimeUpdates(machineId?: string, runtime?: string): Promise<boolean> {
+  return withHost("检查运行环境更新失败", async (host, teamId) => {
+    await checkRuntimeUpdates(host, teamId, { machineId, runtime });
+    showToast("已开始检查运行环境更新");
+    await refreshBootstrapQuiet();
+  });
+}
+
+export async function updateMachineRuntime(machineId: string, runtime: string): Promise<boolean> {
+  return withHost(`更新 ${runtime} 失败`, async (host, teamId) => {
+    await triggerRuntimeUpdate(host, teamId, runtime, machineId);
+    showToast(`已向执行机发送 ${runtime} 更新指令`);
+    await refreshBootstrapQuiet();
+  });
+}
+
 export async function dropMachineAccount(hostId: string, vendor: string, accountId: string, label: string) {
   await withHost("移除账号失败", async (host, teamId) => {
     await deleteHostAccount(host, teamId, hostId, vendor, accountId);
@@ -1965,6 +1997,7 @@ export function openTrayPopover(
 ) {
   if (bounds !== undefined) trayPopoverAnchor.set(bounds);
   trayPopoverOpen.set(true);
+  void loadServerAccounts();
 }
 
 export function closeTrayPopover() {

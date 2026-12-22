@@ -30,8 +30,9 @@ import {
   showToast,
 } from "../store/app-store";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
-import { Skeleton, SkeletonRows, Spinner } from "../ui/loading";
+import { Skeleton, SkeletonRows } from "../ui/loading";
 import { MacButton, NativePopover, SegmentedControl } from "../ui/primitives";
+import { RefreshButton } from "../ui/refresh-button";
 import { EmptyState } from "../ui/search-field";
 import { FILL, HEATMAP_BG_CLASSES } from "../ui/surface-tokens";
 
@@ -372,20 +373,12 @@ export function UsageSection() {
           }}
         />
         <View class="flex-1" />
-        <Button
+        <RefreshButton
           testID="usage-refresh"
           accessibilityLabel="刷新用量"
-          disabled={dailyUsageLoading()}
+          loading={dailyUsageLoading()}
           onPress={() => void loadDailyUsage()}
-          class={`h-7 w-7 items-center justify-center rounded-full ${FILL.idle}`}
-        >
-          <If when={dailyUsageLoading()}>
-            <Spinner size={14} />
-          </If>
-          <If when={!dailyUsageLoading()}>
-            <Icon name="refresh" size={14} tone="fg" />
-          </If>
-        </Button>
+        />
         <NativePopover
           testID="usage-share-popover"
           open={shareOpen()}

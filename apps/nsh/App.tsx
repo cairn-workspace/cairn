@@ -12,9 +12,10 @@ import { AccountLoginSheet } from "./src/components/AccountLoginSheet";
 import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet";
 import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
+import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
-import { disposeKeepAwake } from "./src/lib/keep-awake";
+import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { TooltipZoom } from "./src/ui/native-tooltip";
 import { ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
@@ -35,6 +36,7 @@ import {
   loadLook,
   loadNotificationPrefs,
   loadRecentModels,
+  loadServerAccounts,
   loadZoom,
   loadProjectOrder,
   goBack,
@@ -44,6 +46,7 @@ import {
   refreshNotificationPermission,
   settingsOpen,
   settingsSection,
+  shortcutsOpen,
   resetZoom,
   stepZoom,
   needsPairing,
@@ -98,6 +101,7 @@ function Workspace() {
   void loadLook();
   void loadNotificationPrefs();
   void loadRecentModels();
+  void loadServerAccounts();
 
   const railWidth = signal(rightWidth());
   const rootSize = signal({ width: 1280, height: 820 });
@@ -122,6 +126,7 @@ function Workspace() {
 
   const unbindKeys = keymap.bind({
     "mod+,": () => openSettings(),
+    "mod+/": () => shortcutsOpen.update((v) => !v),
     "mod+plus": () => stepZoom(1),
     "mod+shift+plus": () => stepZoom(1),
     "mod+minus": () => stepZoom(-1),
@@ -227,6 +232,7 @@ function Workspace() {
       <CreateProjectSheet />
       <AccountLoginSheet window="main" />
       <MachineEnrollmentSheet />
+      <ShortcutsSheet open={shortcutsOpen() && !settingsOpen()} onClose={() => shortcutsOpen.set(false)} />
 
       <SettingsWindow />
     </View>
@@ -249,11 +255,18 @@ function showMainWindow() {
 function syncTray() {
   const sections = tasksBySection();
   const waiting = trayWaitingCount(sections);
+  const awake = keepAwakeEnabled();
   const boot = bootstrapData();
+  const titleRuns = [
+    ...(waiting > 0 ? [{ text: String(waiting) }] : []),
+    ...(awake ? [{ text: waiting > 0 ? " ☕" : "☕" }] : []),
+  ];
   Tray.set({
     icon: trayIcon,
-    tooltip: waiting > 0 ? `Cairn · ${waiting} 项待你回答` : "Cairn",
-    title: waiting > 0 ? [{ text: String(waiting) }] : undefined,
+    tooltip: [waiting > 0 ? `${waiting} 项待你回答` : "", awake ? "防休眠已开启" : ""]
+      .filter(Boolean)
+      .join(" · ") || "Cairn",
+    title: titleRuns.length > 0 ? titleRuns : undefined,
     onClick: (event) => toggleTrayPopover(event.bounds),
     menu: trayMenuItems(
       {
@@ -347,6 +360,12 @@ function App() {
         submenu: [{ role: "minimize" }, { role: "zoom" },
           { label: "关闭标签页或窗口", shortcut: "mod+w", onSelect: closeTabOrWindow },
           { role: "close", label: "关闭窗口", shortcut: "mod+shift+w" }],
+      },
+      {
+        label: "帮助",
+        submenu: [
+          { label: "键盘快捷键", shortcut: "mod+/", onSelect: () => shortcutsOpen.set(true) },
+        ],
       },
     ]);
     cleanup(

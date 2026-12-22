@@ -514,7 +514,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   for (const label of ["运行中 1", "10 核", "16 GB", "余 13 GB", "24 技能", "0.177.3"]) {
     expect(app.texts().join(" ")).toContain(label);
   }
-  await app.press("inspect-m1");
+  await app.press("machine-detail-back");
   expect(app.shows("machine-detail-m1")).toBe(false);
 });
 
@@ -1655,4 +1655,29 @@ test("menu bar popover shows providers, machines and accounts with Runner, awake
   await app.press("tray-awake-btn");
   await app.press("tray-settings-btn");
   await app.waitFor("settings-window");
+});
+
+test("settings search replaces local-pairing label, filters sections without touching main composer, and shortcuts sheet opens on ⌘/", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1120,
+    height: 760,
+    network: {
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [], records: [] } },
+      "GET *accounts*": { status: 200, body: { accounts: {} } },
+    },
+  });
+  await app.waitFor("Coordinator");
+  await app.keyboard.press("mod+/");
+  await app.waitFor("shortcuts-sheet");
+  await app.press("shortcuts-sheet-close");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-global-search");
+  expect(app.texts().join(" ")).not.toContain("本机配对");
+  await app.type("settings-global-search", "ubuntu");
+  expect(app.shows("settings-nav-machines")).toBe(true);
+  expect(app.shows("settings-nav-secrets")).toBe(false);
+  await app.press("settings-global-search-clear");
+  expect(app.shows("settings-nav-secrets")).toBe(true);
 });

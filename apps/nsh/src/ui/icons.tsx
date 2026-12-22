@@ -2,7 +2,7 @@ import type { CairnMachine } from "../api/types";
 import { colorScheme, Image, type ImageAsset, signal, Text, token, View } from "nsh";
 import doubaoMark from "../../assets/doubao.png";
 import { type BrandRef, engineBrand, modelBrand, sourceBrand } from "../lib/brand-identity";
-import { deviceKind, type DeviceKind, type SystemIconName, systemIcons } from "../lib/system-icons";
+import { deviceKind, type DeviceKind, type SystemIconName, systemIcons, type SystemSymbolName, systemSymbols } from "../lib/system-icons";
 import { BRAND_MARK_URIS } from "./brand-marks";
 import { BRAND_REGISTRY } from "./brand-registry";
 import { HARNESS_BRAND_URIS } from "./harness-icons";
@@ -260,6 +260,30 @@ export function SystemIcon(props: { name: SystemIconName; size: number; fallback
         <View class="items-center justify-center" style={{ width: props.size, height: props.size }}>
           <Icon name={props.fallback} size={Math.round(props.size * 0.75)} tone="muted" />
         </View>
+      </If>
+    </>
+  );
+}
+
+export function SfSymbol(props: {
+  name: SystemSymbolName;
+  size: number;
+  inverted?: boolean;
+  fallback: string;
+  color?: string;
+}) {
+  const uri = () => {
+    const pair = systemSymbols()[props.name];
+    if (!pair) return null;
+    const isDark = colorScheme() === "dark";
+    const useLightInk = props.inverted ? !isDark : isDark;
+    return useLightInk ? pair.dark : pair.light;
+  };
+  return (
+    <>
+      <If when={uri()}>{(src) => <Image src={src()} style={{ width: props.size, height: props.size }} />}</If>
+      <If when={!uri()}>
+        <Icon name={props.fallback} size={Math.round(props.size * 0.88)} color={props.color} tone="fg" />
       </If>
     </>
   );
