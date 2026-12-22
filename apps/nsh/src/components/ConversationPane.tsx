@@ -41,6 +41,7 @@ import {
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
 import { resolveTaskAccountState } from "../lib/task-account";
+import { MachineHandoffBanner } from "./MachineHandoffBanner";
 import { CopyButton } from "../ui/copy-button";
 
 import type { CairnArtifact, CairnMessage } from "../api/types";
@@ -978,6 +979,7 @@ export function ConversationPane() {
                 <TraceReconnecting />
               </If>
               <OutputsSummaryCard items={artifacts()} />
+              <MachineHandoffBanner />
             </If>
             <HelperTrace />
           </View>
