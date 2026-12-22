@@ -56,7 +56,10 @@ export const clerkAuthConfigResponseSchema = z.object({
 export type ClerkAuthConfigResponse = z.infer<typeof clerkAuthConfigResponseSchema>;
 
 export const ownerPasswordSignInBodySchema = z
-  .object({ password: z.string().min(1).max(OWNER_PASSWORD_MAX_CHARS) })
+  .object({
+    password: z.string().min(1).max(OWNER_PASSWORD_MAX_CHARS),
+    deviceName: z.string().trim().min(1).max(DEVICE_NAME_MAX_CHARS).optional(),
+  })
   .strict();
 export type OwnerPasswordSignInBody = z.infer<typeof ownerPasswordSignInBodySchema>;
 

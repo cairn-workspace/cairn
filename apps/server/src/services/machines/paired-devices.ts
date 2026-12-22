@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   DEVICE_TOKEN_PREFIX,
   maskDeviceToken,
@@ -238,13 +238,36 @@ export function pairFromGrant(
 }
 
 export function redeemPairingGrant(db: Db, code: string, now = nowMs()): boolean {
+  const providedHash = Buffer.from(hashCredential(code), 'hex');
+  const active = db
+    .select({ id: pairingGrant.id, codeHash: pairingGrant.codeHash })
+    .from(pairingGrant)
+    .where(
+      and(
+        isNull(pairingGrant.revokedAt),
+        isNull(pairingGrant.redeemedAt),
+        gt(pairingGrant.expiresAt, now),
+      ),
+    )
+    .all();
+  let matchedId: string | null = null;
+  for (const row of active) {
+    const candidateHash = Buffer.from(row.codeHash, 'hex');
+    if (
+      candidateHash.byteLength === providedHash.byteLength &&
+      timingSafeEqual(candidateHash, providedHash)
+    ) {
+      matchedId = row.id;
+    }
+  }
+  if (matchedId === null) return false;
   return (
     db
       .update(pairingGrant)
       .set({ redeemedAt: now })
       .where(
         and(
-          eq(pairingGrant.codeHash, hashCredential(code)),
+          eq(pairingGrant.id, matchedId),
           isNull(pairingGrant.revokedAt),
           isNull(pairingGrant.redeemedAt),
           gt(pairingGrant.expiresAt, now),
