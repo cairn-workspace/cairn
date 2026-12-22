@@ -717,7 +717,6 @@ function AccountMenu() {
           {
             label: "引导流程",
             symbol: "sparkles",
-            shortcut: "mod+shift+g",
             onSelect: () => openOnboarding(),
           },
           {

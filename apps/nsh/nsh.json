@@ -73,9 +73,7 @@
         "/usr/bin/qlmanage",
         "/usr/bin/caffeinate",
         "zsh",
-        "env",
-        "cua-driver",
-        "/Users/ian/.local/bin/cua-driver"
+        "env"
       ]
     },
     "openUrl": {
