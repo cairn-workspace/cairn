@@ -65,17 +65,15 @@ export function AppsPageActions() {
         icon="list-filter"
         accessibilityLabel="按分类筛选"
         active={appsCategory() !== "all"}
-        onPress={() =>
-          openNativeMenu([
-            { label: "全部分类", checked: appsCategory() === "all", onSelect: () => appsCategory.set("all") },
-            { type: "separator" },
-            ...CATEGORIES.map((c) => ({
-              label: CATEGORY_LABELS[c],
-              checked: appsCategory() === c,
-              onSelect: () => appsCategory.set(c),
-            })),
-          ])
-        }
+        menu={() => [
+          { label: "全部分类", checked: appsCategory() === "all", onSelect: () => appsCategory.set("all") },
+          { type: "separator" },
+          ...CATEGORIES.map((c) => ({
+            label: CATEGORY_LABELS[c],
+            checked: appsCategory() === c,
+            onSelect: () => appsCategory.set(c),
+          })),
+        ]}
       />
       <GlassIconButton
         testID="apps-custom"

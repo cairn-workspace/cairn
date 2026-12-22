@@ -383,7 +383,7 @@ function VendorAccounts(props: { vendor: string }) {
       <View class="h-7 flex-row items-center justify-between">
         <Text class="text-[12px] font-medium text-muted-foreground">账号</Text>
         <If when={offers().length > 0}>
-          <MacButton testID="account-add" label="添加账号…" onPress={() => openNativeMenu(offers())} />
+          <MacButton testID="account-add" label="添加账号…" menu={offers} />
         </If>
       </View>
       <If when={held().length === 0}>

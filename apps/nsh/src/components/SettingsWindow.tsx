@@ -86,7 +86,7 @@ import { ModelsSection } from "./ModelsSection";
 import { ShortcutsSheet } from "./ShortcutsSheet";
 import { AppsPageActions, AppsSection } from "./AppsSection";
 import { GitSection } from "./GitSection";
-import { AutomationsSection, openNewAutomationMenu } from "./AutomationsSection";
+import { AutomationsSection, newAutomationMenu } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
 import { ToastBanner } from "./ToastBanner";
@@ -860,7 +860,7 @@ function PageActions(props: { section: SettingsSectionId }) {
         <AppsPageActions />
       </If>
       <If when={props.section === "automations"}>
-        <GlassCircleButton testID="automation-new" icon="plus" accessibilityLabel="新建自动化" onPress={openNewAutomationMenu} />
+        <GlassCircleButton testID="automation-new" icon="plus" accessibilityLabel="新建自动化" menu={newAutomationMenu} />
       </If>
       <If when={props.section === "secrets"}>
         <GlassCircleButton testID="secret-new" icon="plus" accessibilityLabel="新增密钥" onPress={() => secretFormOpen.set(true)} />
