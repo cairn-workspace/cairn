@@ -57,7 +57,7 @@ import {
   secretFormOpen,
   slackFormOpen,
 } from "../store/app-store";
-import { AppBrandTile, Icon, machineIconName, ModelMark, SourceMark } from "../ui/icons";
+import { AppBrandTile, DeviceMark, Icon, MachineMark, SourceMark } from "../ui/icons";
 import { CopyButton } from "../ui/copy-button";
 import { SkeletonRows } from "../ui/loading";
 import { TooltipZoom } from "../ui/native-tooltip";
@@ -70,6 +70,7 @@ import {
   type SettingsBadgeTone,
   SettingsGroup,
   SettingsIconBadge,
+  SettingsPressRow,
   SettingsRow,
   StatusDot,
 } from "../ui/primitives";
@@ -403,7 +404,7 @@ function MachinesSection(props: { onManageAccounts: () => void }) {
       <If when={list().length > 0}>
         <SettingsGroup>
           <Each of={list()} key={(m) => m.id}>
-            {(m) => {
+            {(m, index) => {
               const cap = () => m().capabilities;
               const hardware = () => cap()?.hardware;
               const installed = () => (cap()?.runtimes ?? []).filter((r) => r.installState === "available");
@@ -437,19 +438,9 @@ function MachinesSection(props: { onManageAccounts: () => void }) {
                   align="end"
                   offset={6}
                   trigger={({ measure, toggle }) => (
-                    <Button
-                      testID={`inspect-${m().id}`}
-                      onPress={toggle}
-                      class="relative flex-row items-center gap-3 py-3 border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.045]"
-                    >
+                    <SettingsPressRow testID={`inspect-${m().id}`} last={index() === list().length - 1} onPress={toggle}>
                       {measure}
-                      <View class="relative items-center justify-center shrink-0" style={{ width: 20, height: 20 }}>
-                        <Icon name={machineIconName(m())} size={18} tone={m().online ? "fg" : "muted"} />
-                        <View
-                          class={`h-2 w-2 rounded-full border border-card ${m().online ? "bg-status-running" : m().starting ? "bg-status-waiting" : "bg-muted-foreground/45"}`}
-                          style={{ position: "absolute", right: -2, bottom: -1 }}
-                        />
-                      </View>
+                      <MachineMark machine={m()} size={30} />
                       <View class="flex-1 min-w-0 gap-0.5">
                         <View class="flex-row items-center gap-2">
                           <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
@@ -463,11 +454,14 @@ function MachinesSection(props: { onManageAccounts: () => void }) {
                           {specLine() || m().hostname || m().id}
                         </Text>
                       </View>
-                      <Text class="text-[12px] text-muted-foreground shrink-0">
-                        {m().online ? machineActivity(m()) : m().starting ? "启动中" : "离线"}
-                      </Text>
+                      <View class="shrink-0 flex-row items-center gap-1.5">
+                        <StatusDot tone={m().online ? "running" : m().starting ? "waiting" : "neutral"} size={7} />
+                        <Text class="text-[12px] text-muted-foreground">
+                          {m().online ? machineActivity(m()) : m().starting ? "启动中" : "离线"}
+                        </Text>
+                      </View>
                       <Icon name="chevron-right" size={13} tone="muted" />
-                    </Button>
+                    </SettingsPressRow>
                   )}
                 >
                   <View class="p-4 gap-3">
@@ -799,7 +793,7 @@ function RemoteSection() {
         <Each of={presented().devices} key={(d) => d.name}>
           {(d) => (
             <View class="min-h-[48px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0">
-              <Icon name={d().icon} size={16} tone={d().current ? "fg" : "muted"} />
+              <DeviceMark name={d().name} size={28} />
               <View class="flex-1 min-w-0 gap-0.5">
                 <Text class="text-[13px] font-normal text-foreground" style={{ numberOfLines: 1 }}>
                   {d().name}
@@ -917,7 +911,7 @@ function SecretsSection() {
           </View>
         </If>
         <Each of={rows()} key={(r) => r.id}>
-          {(r) => {
+          {(r, index) => {
             const isOpen = () => inspectedId() === r().id;
             return (
               <NativePopover
@@ -934,11 +928,7 @@ function SecretsSection() {
                 align="end"
                 offset={6}
                 trigger={({ measure, toggle }) => (
-                  <Button
-                    testID={`secret-row-${r().id}`}
-                    onPress={toggle}
-                    class="relative h-11 flex-row items-center border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.045]"
-                  >
+                  <SettingsPressRow testID={`secret-row-${r().id}`} last={index() === rows().length - 1} onPress={toggle}>
                     {measure}
                     <Text class="flex-1 text-[13px] font-mono text-foreground" style={{ numberOfLines: 1 }}>
                       {r().name}
@@ -952,7 +942,7 @@ function SecretsSection() {
                     <View class="w-5 items-end">
                       <Icon name="chevron-right" size={13} tone="muted" />
                     </View>
-                  </Button>
+                  </SettingsPressRow>
                 )}
               >
                 <View class="p-4 gap-2.5">

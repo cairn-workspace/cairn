@@ -29,11 +29,11 @@ import {
   loadDailyUsage,
   showToast,
 } from "../store/app-store";
-import { Icon, machineIconName, ModelMark, SourceMark } from "../ui/icons";
+import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { Skeleton, SkeletonRows, Spinner } from "../ui/loading";
 import { MacButton, NativePopover, SegmentedControl } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
-import { ELEVATION, FILL, HEATMAP_BG_CLASSES } from "../ui/surface-tokens";
+import { FILL, HEATMAP_BG_CLASSES } from "../ui/surface-tokens";
 
 const CELL = 9.5;
 const CELL_GAP = 2;
@@ -258,7 +258,7 @@ export function UsageSection() {
       case "providers":
         return s.providers.map((p) => ({ id: p.provider, label: p.label, tokens: p.tokens, mark: () => <SourceMark provider={p.provider} size={15} /> }));
       case "machines":
-        return s.machines.map((m) => ({ id: m.id, label: machineName(m.id), tokens: m.tokens, mark: () => <Icon name={machineIconName(machineOf(m.id))} size={15} tone="muted" /> }));
+        return s.machines.map((m) => ({ id: m.id, label: machineName(m.id), tokens: m.tokens, mark: () => <MachineMark machine={machineOf(m.id)} size={18} /> }));
       case "kinds":
         return [
           { id: "input", label: "输入", tokens: s.input },

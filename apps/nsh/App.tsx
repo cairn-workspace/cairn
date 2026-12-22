@@ -14,6 +14,7 @@ import { SettingsWindow } from "./src/components/SettingsWindow";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TooltipZoom } from "./src/ui/native-tooltip";
 import { ToastBanner } from "./src/components/ToastBanner";
+import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
 import {
@@ -85,6 +86,7 @@ function closeTabOrWindow() {
 
 function Workspace() {
   void turnOffAutomaticWindowAnimation();
+  void loadSystemIcons();
   void connectAndBootstrap();
   void loadOnboardingFlag();
   void loadProjectOrder();

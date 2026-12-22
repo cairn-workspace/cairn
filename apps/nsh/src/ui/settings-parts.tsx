@@ -137,6 +137,16 @@ export function RowMenuButton(props: { testID?: string; accessibilityLabel: stri
   );
 }
 
+export const SHEET_FRAME = {
+  width: 520,
+  borderRadius: 22,
+  borderCurve: "continuous",
+  boxShadow: "0 0 0 0.5px #0000001f, 0 24px 64px #00000038",
+} as const;
+
+export const SHEET_CLASS =
+  "self-center my-auto border-[0.5px] border-foreground/[0.08] bg-background p-5 dark:border-foreground/[0.16] dark:bg-popover";
+
 export function FormSheet(props: {
   testID: string;
   open: boolean;
@@ -162,13 +172,8 @@ export function FormSheet(props: {
         if (!e.open) props.onClose();
       }}
       backdropClass="bg-black/20"
-      style={{
-        width: props.width ?? 520,
-        borderRadius: 22,
-        borderCurve: "continuous",
-        boxShadow: "0 0 0 0.5px #0000001f, 0 24px 64px #00000038",
-      }}
-      class="self-center my-auto border-[0.5px] border-foreground/[0.08] bg-background p-5 dark:border-foreground/[0.16] dark:bg-popover"
+      style={props.width ? { ...SHEET_FRAME, width: props.width } : SHEET_FRAME}
+      class={SHEET_CLASS}
     >
       <View class="flex-row items-center gap-3 pb-4">
         {props.icon}

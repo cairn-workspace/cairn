@@ -28,7 +28,6 @@ import {
   selectedMachineId,
   moveSidebarProject,
   selectView,
-  showToast,
   refreshBootstrapQuiet,
   switchMachineAccount,
   tasksBySection,
@@ -43,6 +42,7 @@ import {
   EngineMark,
   Icon,
   machineIconName,
+  MachineMark,
   projectIconName,
 } from "../ui/icons";
 import {
@@ -238,15 +238,8 @@ export function TopActionsCapsule() {
                         : "hover:bg-foreground/[0.055] border-[0.5px] border-transparent"
                     }`}
                   >
-                    <View
-                      style={{ borderCurve: "continuous" }}
-                      class="relative h-8 w-8 rounded-[9px] bg-foreground/[0.055] border-[0.5px] border-foreground/[0.06] items-center justify-center shrink-0"
-                    >
-                      <Icon
-                        name={machineIconName(m())}
-                        size={16}
-                        tone={m().online ? "fg" : "muted"}
-                      />
+                    <View class="relative h-8 w-8 items-center justify-center shrink-0">
+                      <MachineMark machine={m()} size={30} />
                       <View
                         class={`h-[7px] w-[7px] rounded-full border border-background ${m().online ? "bg-status-running" : "bg-muted-foreground/45"}`}
                         style={{ position: "absolute", right: -1, bottom: -1 }}
@@ -351,7 +344,6 @@ export function TopActionsCapsule() {
                         label="设为默认"
                         onPress={() => {
                           selectedMachineId.set(m().id);
-                          showToast(`已将「${deviceName(m())}」设为默认执行机`);
                         }}
                       />
                     </If>
@@ -596,7 +588,6 @@ function ProjectRow(props: {
           symbol: "doc.on.doc",
           onSelect: () => {
             void Clipboard.writeText(props.projectId);
-            showToast("已复制项目 ID");
           },
         },
         {
@@ -604,7 +595,6 @@ function ProjectRow(props: {
           symbol: "arrow.clockwise",
           onSelect: () => {
             void connectAndBootstrap();
-            showToast("正在刷新数据…");
           },
         },
       ],
@@ -736,7 +726,6 @@ function ProjectRow(props: {
                           symbol: "doc.on.doc",
                           onSelect: () => {
                             void Clipboard.writeText(w().title);
-                            showToast("已复制任务标题");
                           },
                         },
                         {
@@ -744,7 +733,6 @@ function ProjectRow(props: {
                           symbol: "number",
                           onSelect: () => {
                             void Clipboard.writeText(w().id);
-                            showToast("已复制任务 ID");
                           },
                         },
                         { type: "separator" },
@@ -797,7 +785,6 @@ function AccountMenu() {
             symbol: "arrow.clockwise",
             onSelect: () => {
               void connectAndBootstrap();
-              showToast("正在刷新数据…");
             },
           },
         ])

@@ -1876,15 +1876,16 @@ export class RunnerAccountsManager {
           label?.trim() ||
           result.account?.email?.trim() ||
           (accountVendorSignsInOncePerRunner(vendor) ? ACCOUNT_VENDOR_NAMES[vendor] : undefined);
-        const twin = isFresh ? await this.twinOf(vendor, targetAccountId, result, inst) : null;
-        if (twin?.signedIn === true) {
+        const twinId = isFresh
+          ? await this.signedInTwinOf(vendor, targetAccountId, result, inst)
+          : null;
+        if (twinId !== null) {
           cleanupFreshDir();
-          await emit({ loginId, vendor, state: 'completed', accountId: twin.id });
+          await emit({ loginId, vendor, state: 'completed', accountId: twinId });
           return;
         }
         if (isFresh) {
           this.ensureAccount(vendor, targetAccountId, resolvedLabel);
-          if (twin !== null) this.supersedeAccount(vendor, twin.id, targetAccountId);
         } else {
           const cur = this.vendors[vendor];
           const existing = cur.accounts[targetAccountId];
@@ -1943,12 +1944,12 @@ export class RunnerAccountsManager {
     }
   }
 
-  private async twinOf(
+  private async signedInTwinOf(
     vendor: RunnerAccountVendor,
     freshId: string,
     result: LoginResult,
     installation: unknown,
-  ): Promise<{ id: string; signedIn: boolean } | null> {
+  ): Promise<string | null> {
     const probed = await this.probeHostLogin(vendor, installation, {
       env: this.accountCliEnv(vendor, freshId),
       scopeKey: `account:${freshId}`,
@@ -1959,28 +1960,14 @@ export class RunnerAccountsManager {
     const plan = signedIn?.plan?.trim() || probed.plan;
     for (const meta of this.listVendorAccounts(vendor)) {
       const entry = await this.probeAccount(vendor, meta, installation);
+      if (entry.state !== 'signed-in' && entry.state !== 'limited') continue;
       const held = entry.identity ?? meta.lastIdentity ?? meta.label;
       if (!sameIdentity(held, identity)) continue;
       const heldPlan = entry.plan ?? meta.lastPlan;
       if (plan !== undefined && heldPlan !== undefined && plan !== heldPlan) continue;
-      return { id: meta.id, signedIn: entry.state === 'signed-in' || entry.state === 'limited' };
+      return meta.id;
     }
     return null;
-  }
-
-  private supersedeAccount(vendor: RunnerAccountVendor, oldId: string, newId: string): void {
-    const cur = this.vendors[vendor];
-    const { [oldId]: _replaced, ...accounts } = cur.accounts;
-    this.vendors[vendor] = {
-      ...cur,
-      accounts,
-      activeAccountId: cur.activeAccountId === oldId ? newId : cur.activeAccountId,
-      order: cur.order.filter((id) => id !== newId).map((id) => (id === oldId ? newId : id)),
-    };
-    removeAccountDirInsideStore(this.home, vendor, oldId);
-    this.resetAccountProbeCache(vendor, oldId);
-    this.saveState();
-    this.notifyChange();
   }
 
   submitLoginCode(loginId: string, code: string): boolean {
@@ -2026,16 +2013,9 @@ export class RunnerAccountsManager {
     if (copies.length === 0) return;
     const host = await this.probeHostLogin(vendor, installation);
     if (!host.loggedIn) return;
-    let systemId = accounts.find((m) => m.system === true)?.id;
-    for (const meta of copies) {
-      if (!isHostLogin(vendor, host.identity, meta)) continue;
-      if (systemId !== undefined) {
-        this.supersedeAccount(vendor, meta.id, systemId);
-        continue;
-      }
-      this.adoptAccountAsSystemLogin(vendor, meta.id);
-      systemId = meta.id;
-    }
+    if (accounts.some((m) => m.system === true)) return;
+    const copy = copies.find((meta) => isHostLogin(vendor, host.identity, meta));
+    if (copy !== undefined) this.adoptAccountAsSystemLogin(vendor, copy.id);
   }
 
   private async probeHostLogin(

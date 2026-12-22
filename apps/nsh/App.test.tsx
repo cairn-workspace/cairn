@@ -489,15 +489,15 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.texts().join(" ")).toContain("Gemini Helium");
   expect(app.texts().join(" ")).not.toContain("gemini-helium");
   expect(app.shows("models-search-open")).toBe(true);
-  const below = app.layout("source-opencode-go")!.y;
+  const below = app.layout("source-opencode")!.y;
   await app.press("route-model");
   await app.chooseMenuItem("OpenCode Go > DeepSeek V4.1 Flash");
   await app.waitFor("DeepSeek V4.1 Flash");
   await app.press("route-effort");
   await app.chooseMenuItem("高");
   await app.waitUntil(() => app.requests().filter((r) => r.url.endsWith("/routing-rules/coordinator")).length === 2);
-  expect(app.layout("source-opencode-go")!.y).toBe(below);
-  await app.press("source-opencode-go");
+  expect(app.layout("source-opencode")!.y).toBe(below);
+  await app.press("source-opencode");
   expect(app.texts().join(" ")).toContain("DeepSeek V4.1 Flash");
   await app.press("models-search-open");
   await app.type("models-search-input", "DEEPSEEK");
@@ -809,7 +809,7 @@ test("dragging projects in the sidebar reorders them and moving one into another
   expect(y("p1") > y("p3")).toBe(true);
 });
 
-test("typing after selecting reply text writes into the floating glass comment above the selection, sent quoting it", async () => {
+test("typing after selecting reply text writes into a one-line composer above the selection, sent quoting it", async () => {
   const sent: { content: string }[] = [];
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -834,6 +834,8 @@ test("typing after selecting reply text writes into the floating glass comment a
   await app.keyboard.press("h");
   await app.keyboard.press("i");
   expect(app.value("selection-comment-input")).toBe("hi");
+  expect(app.shows("quote-block")).toBe(false);
+  expect(app.layout("selection-comment")!.height).toBe(app.layout("composer-bar")!.height);
   expect(app.value("composer-input")).toBe("");
   await app.press("selection-comment-send");
   await app.waitUntil(() => sent.length === 1);
@@ -1545,9 +1547,9 @@ test("macOS 27 settings overhaul: floating share popover, master-detail models, 
   await app.wait(160);
 
   await app.press("settings-nav-models");
-  await app.waitFor("source-opencode-go");
-  expect(app.layout("source-grok")!.y > app.layout("source-opencode-go")!.y).toBe(true);
-  await app.press("source-opencode-go");
+  await app.waitFor("source-opencode");
+  expect(app.shows("source-grok")).toBe(false);
+  await app.press("source-opencode");
   await app.waitFor("DeepSeek V4.1 Flash");
 
   await app.press("settings-nav-im");

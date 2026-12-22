@@ -2,13 +2,38 @@ import { Text, View } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry } from "../api/types";
-import { accountTitle, type QuotaLine } from "../lib/accounts";
+import { accountTitle, canSignIn, type QuotaLine } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
-import { beginAccountLogin, dropMachineAccount, SERVER_HOST_ID, type LoginSheetWindow } from "../store/app-store";
+import {
+  beginAccountLogin,
+  bootstrapData,
+  dropMachineAccount,
+  type LoginSheetWindow,
+  SERVER_HOST_ID,
+  serverAccountHost,
+} from "../store/app-store";
 
 const ONE_ACCOUNT_VENDORS: readonly string[] = ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER;
 
 export const hostTitle = (host: CairnMachine) => (host.id === SERVER_HOST_ID ? "Cairn 服务器" : deviceName(host));
+
+export function accountHosts(): CairnMachine[] {
+  const server = serverAccountHost();
+  return [...(bootstrapData()?.machines ?? []), ...(server ? [server] : [])];
+}
+
+export function signInItems(vendor: string, window: LoginSheetWindow, onStart?: () => void) {
+  return accountHosts()
+    .filter((host) => host.capabilities?.accounts?.[vendor])
+    .map((host) => ({
+      label: `${hostTitle(host)}${host.online ? "" : "（离线）"}`,
+      disabled: !canSignIn(host, vendor),
+      onSelect: () => {
+        onStart?.();
+        void addAccount(host, vendor, window);
+      },
+    }));
+}
 
 export async function addAccount(host: CairnMachine, vendor: string, window: LoginSheetWindow) {
   const slot = host.capabilities?.accounts?.[vendor];

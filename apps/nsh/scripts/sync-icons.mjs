@@ -228,6 +228,7 @@ const SIMPLE_MAP = {
   googlesheets: "siGooglesheets",
   tailscale: "siTailscale",
   ollama: "siOllama",
+  android: "siAndroid",
   mistral: "siMistralai",
   mcp: "siModelcontextprotocol",
 };
@@ -279,7 +280,8 @@ for (const [slug, exportName] of Object.entries(SIMPLE_MAP)) {
 }
 
 brandsOut.slack = { light: SLACK_MULTI, dark: SLACK_MULTI };
-brandsOut.openai = simpleIconEntry({ hex: "10A37F", path: OPENAI_PATH });
+brandsOut.openai = simpleIconEntry({ hex: "1D1D1F", path: OPENAI_PATH });
+brandsOut.linux = simpleIconEntry({ hex: "1D1D1F", path: SIMPLE_ICONS.siLinux.path });
 brandsOut.context7 = {
   light: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 5 18 18" fill="#0F766E">${CONTEXT7_PATHS.map((d) => `<path d="${d}"/>`).join("")}</svg>`),
   dark: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 5 18 18" fill="#2DD4BF">${CONTEXT7_PATHS.map((d) => `<path d="${d}"/>`).join("")}</svg>`),

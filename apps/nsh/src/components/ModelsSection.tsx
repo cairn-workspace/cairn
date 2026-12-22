@@ -7,7 +7,7 @@ import {
   accountTitle,
   accountTrouble,
   accountVendorOf,
-  canSignIn,
+  repeatsEarlierAccount,
   quotaLines,
   sourceOfVendor,
 } from "../lib/accounts";
@@ -21,49 +21,52 @@ import {
   refreshBootstrapQuiet,
   saveCoordinator,
   SERVER_HOST_ID,
-  serverAccountHost,
   settingsQuery,
   showToast,
   switchMachineAccount,
   testTeamProvider,
 } from "../store/app-store";
-import { ModelMark, SourceMark } from "../ui/icons";
-import { MacButton, PopUpButton, SettingsGroup, SettingsRow, StatusDot } from "../ui/primitives";
+import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
+import { MacButton, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { RowMenuButton } from "../ui/settings-parts";
-import { addAccount, hostTitle, QuotaRow, removeAccount } from "./AccountParts";
+import { accountHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { AddProviderSheet } from "./ProviderChoices";
 
-const POPUP_WIDTH = 230;
-
-interface Source {
+interface Offer {
   key: string;
   label: string;
-  vendor: string | null;
-  usable: boolean;
   models: ModelCatalogItem[];
 }
 
-const hosts = (): CairnMachine[] => {
-  const server = serverAccountHost();
-  return [...(bootstrapData()?.machines ?? []), ...(server ? [server] : [])];
-};
+interface Source extends Offer {
+  vendor: string | null;
+  offers: Offer[];
+}
+
+const SOLD_BY: Record<string, string> = { "opencode-go": "opencode" };
 
 const sources = computed<Source[]>(() => {
-  const groups = modelCatalog().filter((g) => g.key !== "favorites" && g.key !== "auto");
-  const listed: Source[] = groups.map((g) => {
-    const vendor = accountVendorOf(g.key);
-    return {
-      key: g.key,
-      label: providerName(g.key, g.label),
-      vendor,
-      models: g.models,
-      usable: (g.runnable !== false && g.models.length > 0) || (vendor !== null && accountsOnHosts(hosts(), vendor).length > 0),
-    };
-  });
-  const known = new Set(listed.map((s) => s.vendor));
-  for (const vendor of ACCOUNT_VENDORS) {
-    if (known.has(vendor) || accountsOnHosts(hosts(), vendor).length === 0) continue;
-    listed.push({ key: sourceOfVendor(vendor), label: providerName(vendor), vendor, models: [], usable: true });
+  const byKey = new Map<string, Source>();
+  const sourceOf = (key: string, label: string) => {
+    const vendor = accountVendorOf(key);
+    const made: Source = byKey.get(key) ?? { key, label, vendor, models: [], offers: [] };
+    byKey.set(key, made);
+    return made;
+  };
+  for (const group of modelCatalog()) {
+    if (group.key === "favorites" || group.key === "auto") continue;
+    if (group.runnable === false || group.models.length === 0) continue;
+    const label = providerName(group.key, group.label);
+    const key = SOLD_BY[group.key] ?? group.key;
+    const source = sourceOf(key, key === group.key ? label : providerName(key));
+    source.offers.push({ key: group.key, label, models: group.models });
+    source.models.push(...group.models);
   }
+  for (const vendor of ACCOUNT_VENDORS) {
+    if (accountsOnHosts(accountHosts(), vendor).length === 0) continue;
+    if (![...byKey.values()].some((s) => s.vendor === vendor)) sourceOf(sourceOfVendor(vendor), providerName(vendor));
+  }
+  const listed = [...byKey.values()];
   return [...listed.filter((s) => s.vendor), ...listed.filter((s) => !s.vendor)];
 });
 
@@ -129,7 +132,6 @@ function DefaultModel() {
         <PopUpButton
           testID="route-model"
           accessibilityLabel="默认模型"
-          width={POPUP_WIDTH}
           value={label()}
           icon={<ModelMark provider={route()?.provider} modelId={route()?.modelId ?? ""} size={15} />}
           items={modelItems}
@@ -139,7 +141,6 @@ function DefaultModel() {
         <PopUpButton
           testID="route-effort"
           accessibilityLabel="思考强度"
-          width={POPUP_WIDTH}
           disabled={levels().length === 0}
           value={levels().length === 0 ? "这个模型不能调" : effortName(route()?.level ?? null)}
           items={() =>
@@ -158,20 +159,17 @@ function DefaultModel() {
   );
 }
 
-function signInItems(vendor: string) {
-  const offered = hosts().filter((h) => h.capabilities?.accounts?.[vendor]);
-  return offered.map((host) => ({
-    label: `${hostTitle(host)}${host.online ? "" : "（离线）"}`,
-    disabled: !canSignIn(host, vendor),
-    onSelect: () => void addAccount(host, vendor, "settings"),
-  }));
-}
-
-function AccountRow(props: { host: CairnMachine; vendor: string; account: MachineAccountEntry; current: boolean }) {
+function AccountRow(props: {
+  host: CairnMachine;
+  vendor: string;
+  account: MachineAccountEntry;
+  current: boolean;
+  repeated: boolean;
+}) {
   const detail = () =>
     [
       accountTrouble(props.account) ?? props.account.plan,
-      props.account.hostLogin ? `跟随这台机器上 ${providerName(props.vendor)} 自己的登录` : null,
+      props.account.hostLogin ? "这台机器上原本就登录着的账号" : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -179,9 +177,16 @@ function AccountRow(props: { host: CairnMachine; vendor: string; account: Machin
     <View testID={`account-${props.host.id}-${props.account.id}`} class="gap-1 border-b-[0.5px] border-hairline py-2 last:border-b-0">
       <View class="min-h-[30px] flex-row items-center gap-2">
         <View class="min-w-0 flex-1">
-          <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-            {accountTitle(props.account)}
-          </Text>
+          <View class="flex-row items-center gap-1.5">
+            <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+              {accountTitle(props.account)}
+            </Text>
+            <If when={props.repeated}>
+              <Text testID={`account-repeated-${props.account.id}`} class="shrink-0 text-[11px] text-status-waiting">
+                重复登录，可以移除
+              </Text>
+            </If>
+          </View>
           <If when={detail()}>
             <Text class={`text-[11px] ${accountTrouble(props.account) ? "text-status-waiting" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
               {detail()}
@@ -234,8 +239,8 @@ function AccountRow(props: { host: CairnMachine; vendor: string; account: Machin
 }
 
 function VendorAccounts(props: { vendor: string }) {
-  const held = () => accountsOnHosts(hosts(), props.vendor);
-  const offers = () => signInItems(props.vendor);
+  const held = () => accountsOnHosts(accountHosts(), props.vendor);
+  const offers = () => signInItems(props.vendor, "settings");
   return (
     <View testID="vendor-accounts" class="gap-1">
       <View class="h-7 flex-row items-center justify-between">
@@ -251,19 +256,23 @@ function VendorAccounts(props: { vendor: string }) {
         {(h) => (
           <View class="pt-1">
             <View class="h-6 flex-row items-center gap-1.5">
-              <StatusDot tone={h().host.online ? "running" : "neutral"} size={6} />
+              <MachineMark machine={h().host} size={20} />
               <Text class="text-[12px] font-medium text-foreground">{hostTitle(h().host)}</Text>
+              <If when={!h().host.online}>
+                <Text class="text-[11px] text-muted-foreground">离线</Text>
+              </If>
               <If when={h().host.id === SERVER_HOST_ID}>
                 <Text class="text-[11px] text-muted-foreground">只给主对话用</Text>
               </If>
             </View>
-            <View class="pl-3">
+            <View class="pl-[26px]">
               <Each of={h().slot.accounts} key={(a) => a.id}>
                 {(a) => (
                   <AccountRow
                     host={h().host}
                     vendor={props.vendor}
                     account={a()}
+                    repeated={repeatsEarlierAccount(h().slot.accounts, a())}
                     current={h().slot.activeAccountId === a().id || h().slot.accounts.length === 1}
                   />
                 )}
@@ -305,7 +314,7 @@ function SourceRow(props: { source: Source; active: boolean; onPick: () => void 
     >
       <SourceMark provider={props.source.key} size={15} />
       <Text
-        class={`min-w-0 flex-1 text-[13px] ${props.source.usable ? "text-foreground" : "text-muted-foreground"}`}
+        class="min-w-0 flex-1 text-[13px] text-foreground"
         style={{ numberOfLines: 1 }}
       >
         {props.source.label}
@@ -328,22 +337,48 @@ function ModelLine(props: { model: ModelCatalogItem }) {
   );
 }
 
+function OfferModels(props: { offer: Offer; titled: boolean }) {
+  const endpoint = () =>
+    (bootstrapData()?.providers?.providers ?? []).find((p) => (p.providerId ?? p.id) === props.offer.key) ?? null;
+  return (
+    <View class="gap-0.5">
+      <View class="min-h-7 flex-row items-center gap-2">
+        <Text class="text-[12px] font-medium text-muted-foreground">
+          {props.titled ? props.offer.label : "模型"} · {props.offer.models.length}
+        </Text>
+        <If when={endpoint()}>
+          {(provider) => (
+            <>
+              <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {provider().baseUrl ?? ""}
+              </Text>
+              <MacButton
+                label="测试连接"
+                onPress={() => void testTeamProvider(provider().id!, props.offer.label)}
+              />
+            </>
+          )}
+        </If>
+      </View>
+      <Each of={props.offer.models} key={(m) => m.id}>
+        {(m) => <ModelLine model={m()} />}
+      </Each>
+    </View>
+  );
+}
+
 export function ModelsSection() {
   const picked = signal("");
+  const adding = signal(false);
   const filter = () => settingsQuery().trim().toLowerCase();
   const shown = computed(() =>
-    sources()
-      .map((s) => ({
-        ...s,
-        models: s.models.filter((m) => `${s.label} ${s.key} ${m.label} ${m.modelId}`.toLowerCase().includes(filter())),
-      }))
-      .filter((s) => !filter() || s.models.length > 0 || s.label.toLowerCase().includes(filter())),
+    sources().flatMap((s) => {
+      const matches = (m: ModelCatalogItem) => `${s.label} ${s.key} ${m.label} ${m.modelId}`.toLowerCase().includes(filter());
+      const offers = s.offers.map((o) => ({ ...o, models: o.models.filter(matches) })).filter((o) => o.models.length > 0);
+      return !filter() || offers.length > 0 || s.label.toLowerCase().includes(filter()) ? [{ ...s, offers }] : [];
+    }),
   );
-  const usable = () => shown().filter((s) => s.usable);
-  const rest = () => shown().filter((s) => !s.usable);
-  const current = () => shown().find((s) => s.key === picked()) ?? usable()[0] ?? rest()[0] ?? null;
-  const custom = () =>
-    (bootstrapData()?.providers?.providers ?? []).find((p) => (p.providerId ?? p.id) === current()?.key) ?? null;
+  const current = () => shown().find((s) => s.key === picked()) ?? shown()[0] ?? null;
 
   return (
     <View class="gap-5">
@@ -351,58 +386,45 @@ export function ModelsSection() {
       <View class="gap-1.5">
         <Text class="px-3.5 text-[13px] font-medium text-foreground">账号与模型</Text>
         <View class="min-h-[380px] flex-row overflow-hidden rounded-[16px] bg-card" style={{ borderCurve: "continuous" }}>
-          <View class="w-[184px] shrink-0 gap-0.5 border-r-[0.5px] border-hairline p-2">
-            <Each of={usable()} key={(s) => s.key}>
-              {(s) => <SourceRow source={s()} active={current()?.key === s().key} onPick={() => picked.set(s().key)} />}
-            </Each>
-            <If when={rest().length > 0}>
-              <Text class="px-2.5 pb-1 pt-3 text-[11px] text-muted-foreground">现在用不了</Text>
-              <Each of={rest()} key={(s) => s.key}>
+          <View class="w-[184px] shrink-0 justify-between gap-2 border-r-[0.5px] border-hairline p-2">
+            <View class="gap-0.5">
+              <Each of={shown()} key={(s) => s.key}>
                 {(s) => <SourceRow source={s()} active={current()?.key === s().key} onPick={() => picked.set(s().key)} />}
               </Each>
-            </If>
+            </View>
+            <Button
+              testID="provider-add"
+              onPress={() => adding.set(true)}
+              style={{ borderCurve: "continuous" }}
+              class="h-8 flex-row items-center gap-2 rounded-[8px] px-2.5 hover:bg-foreground/[0.04] active:bg-foreground/[0.08]"
+            >
+              <Icon name="plus" size={15} tone="muted" />
+              <Text class="text-[13px] text-foreground">添加服务商…</Text>
+            </Button>
           </View>
           <View class="min-w-0 flex-1 gap-3 p-3.5">
             <If when={!current()}>
-              <Text class="py-8 text-center text-[13px] text-muted-foreground">没有匹配的模型或服务商</Text>
+              <Text class="py-8 text-center text-[13px] text-muted-foreground">
+                {filter() ? "没有匹配的模型或服务商" : "还没有服务商，先添加一个"}
+              </Text>
             </If>
             <If when={current()?.vendor}>{(vendor) => <VendorAccounts vendor={vendor()} />}</If>
-            <If when={custom()}>
-              {(provider) => (
-                <View class="gap-1">
-                  <Text class="text-[12px] font-medium text-muted-foreground">接口</Text>
-                  <View class="min-h-[30px] flex-row items-center gap-2">
-                    <Text class="min-w-0 flex-1 font-mono text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
-                      {provider().baseUrl ?? ""}
-                    </Text>
-                    <MacButton
-                      label="测试连接"
-                      onPress={() =>
-                        void testTeamProvider(provider().id!, provider().label ?? provider().name ?? current()!.label)
-                      }
-                    />
-                  </View>
-                </View>
-              )}
-            </If>
             <If when={current()}>
               {(source) => (
-                <View class="gap-0.5">
-                  <Text class="h-6 text-[12px] font-medium text-muted-foreground">模型 · {source().models.length}</Text>
-                  <If when={source().models.length === 0}>
-                    <Text class="py-1 text-[12px] text-muted-foreground">
-                      还没有可用的模型
-                    </Text>
+                <>
+                  <If when={source().offers.length === 0}>
+                    <Text class="text-[12px] text-muted-foreground">还没有可用的模型</Text>
                   </If>
-                  <Each of={source().models} key={(m) => m.id}>
-                    {(m) => <ModelLine model={m()} />}
+                  <Each of={source().offers} key={(o) => o.key}>
+                    {(o) => <OfferModels offer={o()} titled={source().offers.length > 1} />}
                   </Each>
-                </View>
+                </>
               )}
             </If>
           </View>
         </View>
       </View>
+      <AddProviderSheet open={adding()} onClose={() => adding.set(false)} />
     </View>
   );
 }

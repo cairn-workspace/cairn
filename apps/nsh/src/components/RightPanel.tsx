@@ -1,6 +1,6 @@
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
-import { cleanup, Clipboard, openUrl, Scroll, signal, Text, View, WebView, type ViewRef } from "nsh";
+import { cleanup, Clipboard, openUrl, Scroll, signal, Text, View, WebView } from "nsh";
 import { AlertDialog, Button, Input, Terminal, TitleBar, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
@@ -53,7 +53,7 @@ import {
   toggleRightPanel,
 } from "../store/app-store";
 import { OutputCard } from "./MessageAttachments";
-import { Icon, machineIconName } from "../ui/icons";
+import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionDetail, OptionHeading, OptionRow } from "../ui/option-row";
 import {
@@ -256,7 +256,6 @@ function TasksTab() {
                                 symbol: "doc.on.doc",
                                 onSelect: () => {
                                   void Clipboard.writeText(t().title);
-                                  showToast("已复制任务标题");
                                 },
                               },
                               {
@@ -264,7 +263,6 @@ function TasksTab() {
                                 symbol: "number",
                                 onSelect: () => {
                                   void Clipboard.writeText(t().id);
-                                  showToast("已复制任务 ID");
                                 },
                               },
                               { type: "separator" },
@@ -457,7 +455,7 @@ function ComputersTab() {
         {(m) => (
           <View testID={`computer-machine-${m().id}`} class={`gap-0.5 ${m().online ? "" : "opacity-60"}`}>
             <View class="flex-row items-center gap-2.5 px-2 pb-1 pt-1.5">
-              <Icon name={machineIconName(m())} size={17} tone="fg" />
+              <MachineMark machine={m()} size={22} />
               <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                 {deviceName(m())}
               </Text>

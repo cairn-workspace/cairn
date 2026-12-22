@@ -1,11 +1,15 @@
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 
 const dirs: string[] = [];
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+});
 afterEach(() => {
+  vi.useRealTimers();
   while (dirs.length > 0) rmSync(dirs.pop() as string, { recursive: true, force: true });
 });
 
@@ -80,18 +84,21 @@ describe('signing in to an account the machine already holds', () => {
     expect(mgr.listVendorAccounts('claude')).toHaveLength(1);
   });
 
-  it('takes the place of one whose login ran out', async () => {
+  it('adds beside one whose login ran out and leaves that one alone', async () => {
     const { mgr, stores, signIn, folders } = runner(null);
     const first = await signIn({ email: 'ian@example.com' });
     await mgr.snapshot();
     for (const store of stores.keys()) stores.set(store, null);
+    vi.advanceTimersByTime(1_000);
 
     const second = await signIn({ email: 'ian@example.com' });
 
     expect(second?.accountId).not.toBe(first?.accountId);
-    expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual([second?.accountId]);
-    expect(mgr.activeAccountId('claude')).toBe(second?.accountId);
-    expect(folders()).toEqual([second?.accountId]);
+    expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual([
+      first?.accountId,
+      second?.accountId,
+    ]);
+    expect(folders()).toHaveLength(2);
   });
 
   it('adds another person, and the same person on another plan', async () => {
@@ -103,15 +110,14 @@ describe('signing in to an account the machine already holds', () => {
     expect(mgr.listVendorAccounts('claude')).toHaveLength(3);
   });
 
-  it('folds a pair left by an older runner into the host login on start', async () => {
+  it('leaves a pair from an older runner for the owner to sort out', async () => {
     const { mgr } = runner({ email: 'ian@example.com' });
     const system = await mgr.importHostLogin('claude');
     mgr.ensureAccount('claude', 'acct_copy', 'ian@example.com');
-    mgr.setActive('claude', 'acct_copy');
 
     await mgr.snapshot();
 
-    expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual([system]);
-    expect(mgr.activeAccountId('claude')).toBe(system);
+    expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual([system, 'acct_copy']);
+    expect(mgr.listVendorAccounts('claude').filter((a) => a.system)).toHaveLength(1);
   });
 });

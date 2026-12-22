@@ -142,8 +142,8 @@ export function turnFailureText(error: TurnErrorSource): { title: string; why: s
   const known = at !== null && !Number.isNaN(at.getTime());
   const day = known && at.toDateString() !== new Date().toDateString() ? `${at.getMonth() + 1}/${at.getDate()} ` : "";
   return {
-    title: fill(copy.title),
-    why: known ? `${day}${formatTimeShort(at.getTime())} 恢复。现在要用，可以换一个模型。` : fill(copy.why),
+    title: known ? `${fill(copy.title)}，${day}${formatTimeShort(at.getTime())} 恢复` : fill(copy.title),
+    why: known ? "" : fill(copy.why),
     swap: copy.actions.includes("swap") || copy.actions.includes("pick"),
   };
 }

@@ -27,7 +27,7 @@ const WAITING = {
 
 const OUTCOME = {
   added: "已添加",
-  "already-there": "这个账号原来就在这台机器上，没有重复添加。",
+  "already-there": "重复登录：这台机器上已经有这个账号，没有再加一份。要加别的账号，请先在网页里换一个账号登录。",
   "signed-in-again": "已重新登录",
 } as const;
 
@@ -45,6 +45,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const asksCode = () => state() === "enter-code";
   const failed = () => state() === "failed";
   const spins = () => !outcome() && !failed() && (checking() || state() === "starting" || state() === "open-url" || state() === "completed");
+  const repeated = () => outcome()?.kind === "already-there";
   const line = () => {
     const result = outcome();
     if (result) return OUTCOME[result.kind];
@@ -87,11 +88,13 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
               <Spinner size={14} />
             </If>
             <If when={outcome()}>
-              <Icon name="check" size={14} tone="fg" />
+              <Icon name={repeated() ? "info" : "check"} size={14} tone={repeated() ? "waiting" : "fg"} />
             </If>
             <Text
               testID="account-login-line"
-              class={`min-w-0 flex-1 text-[13px] leading-[19px] ${failed() ? "text-status-error" : "text-foreground"}`}
+              class={`min-w-0 flex-1 text-[13px] leading-[19px] ${
+                failed() ? "text-status-error" : repeated() ? "text-status-waiting" : "text-foreground"
+              }`}
             >
               {line()}
             </Text>

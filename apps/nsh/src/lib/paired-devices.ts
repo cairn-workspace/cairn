@@ -21,7 +21,6 @@ export interface PresentedDevice {
   lastSeenAt: number | null;
   current: boolean;
   activeRecently: boolean;
-  icon: "monitor" | "laptop" | "smartphone" | "globe";
 }
 
 export interface DesktopDevicesPresentation {
@@ -31,8 +30,6 @@ export interface DesktopDevicesPresentation {
 
 const ACTIVE_WINDOW_MS = 7 * 24 * 3600 * 1000;
 const WEB_SESSION_RE = /\b(browser|chrome|safari|firefox|edge|arc|brave|opera|chromium)\b|网页浏览器/i;
-const PHONE_RE = /\b(iphone|ipad|android|pixel|mobile|phone)\b/i;
-const LAPTOP_RE = /\b(macbook|laptop|air|notebook)\b/i;
 
 function isWebSessionName(raw: string): boolean {
   return WEB_SESSION_RE.test(raw.trim());
@@ -53,13 +50,6 @@ function cleanDesktopDeviceName(raw: string): string {
     .replace(/\s*·\s*/g, " ")
     .trim();
   return cleaned || "未命名设备";
-}
-
-function pickDeviceIcon(raw: string, isWeb: boolean): PresentedDevice["icon"] {
-  if (isWeb) return "globe";
-  if (PHONE_RE.test(raw)) return "smartphone";
-  if (LAPTOP_RE.test(raw)) return "laptop";
-  return "monitor";
 }
 
 export function groupPairedDevices(devices: readonly PairedDeviceRecord[], now: number): PairedDeviceGroup[] {
@@ -99,7 +89,6 @@ export function presentDesktopDevices(
       lastSeenAt: null,
       current: false,
       activeRecently: false,
-      icon: pickDeviceIcon(raw, isWeb),
     };
     existing.ids.push(rec.id);
     existing.pairings += 1;

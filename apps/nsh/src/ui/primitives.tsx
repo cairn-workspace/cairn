@@ -86,7 +86,6 @@ export function PopUpButton(props: {
   accessibilityLabel: string;
   value: string;
   icon?: JSX.Element;
-  width?: number;
   disabled?: boolean;
   items: () => readonly (MenuItem | null | undefined | false)[];
 }) {
@@ -97,12 +96,12 @@ export function PopUpButton(props: {
       disabled={props.disabled}
       zoom={1}
       items={props.items}
-      style={{ borderCurve: "continuous", width: props.width }}
-      class={`${CONTROL_SHAPE} gap-1.5 pl-2.5 pr-1.5 ${props.disabled ? "bg-foreground/[0.05]" : CONTROL_FILL}`}
+      style={{ borderCurve: "continuous", maxWidth: 260 }}
+      class={`shrink-0 ${CONTROL_SHAPE} gap-1.5 pl-2.5 pr-1.5 ${props.disabled ? "bg-foreground/[0.05]" : CONTROL_FILL}`}
     >
       <If when={props.icon}>{props.icon}</If>
       <Text
-        class={`min-w-0 flex-1 text-[13px] ${props.disabled ? "text-muted-foreground" : "text-foreground"}`}
+        class={`min-w-0 shrink text-[13px] ${props.disabled ? "text-muted-foreground" : "text-foreground"}`}
         style={{ numberOfLines: 1 }}
       >
         {props.value}
@@ -335,6 +334,26 @@ export function SettingsGroup(props: { title?: string; children?: JSX.Element })
         {props.children}
       </View>
     </View>
+  );
+}
+
+export function SettingsPressRow(props: {
+  testID: string;
+  last: boolean;
+  onPress: () => void;
+  children?: JSX.Element;
+}) {
+  return (
+    <Button
+      testID={props.testID}
+      onPress={props.onPress}
+      class="relative -mx-3.5 min-h-[46px] flex-row items-center gap-3 px-3.5 py-2.5 hover:bg-foreground/[0.045] active:bg-foreground/[0.08]"
+    >
+      {props.children}
+      <If when={!props.last}>
+        <View class="absolute bottom-0 left-3.5 right-3.5 h-[0.5px] bg-hairline" />
+      </If>
+    </Button>
   );
 }
 

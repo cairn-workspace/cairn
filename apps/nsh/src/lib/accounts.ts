@@ -1,4 +1,4 @@
-import { isAccountVendor } from "../../../../packages/shared/src/records/runner-accounts";
+import { accountIdentityKey, isAccountVendor } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow, MachineVendorAccounts } from "../api/types";
 import { formatTimeShort } from "./format";
 
@@ -37,6 +37,14 @@ export const canSignIn = (host: CairnMachine, vendor: string) => {
 };
 
 export const accountTitle = (account: MachineAccountEntry) => account.identity ?? account.label ?? account.id;
+
+const signInKey = (account: MachineAccountEntry) =>
+  `${accountIdentityKey({ id: account.id, identity: account.identity, label: account.label ?? "" })} ${account.plan ?? ""}`;
+
+export function repeatsEarlierAccount(accounts: readonly MachineAccountEntry[], account: MachineAccountEntry): boolean {
+  const first = accounts.find((a) => signInKey(a) === signInKey(account));
+  return first !== undefined && first.id !== account.id;
+}
 
 const STATE_TEXT: Record<string, string> = {
   limited: "额度用尽",

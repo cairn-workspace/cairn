@@ -599,7 +599,6 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput): Pr
   providerSaving.set(true);
   try {
     await createCairnProvider(host, teamId, input);
-    showToast(`已保存并接入 ${input.label}`);
     void connectAndBootstrap();
     return true;
   } catch (err) {
@@ -809,6 +808,16 @@ export async function saveCoordinator(
   );
 }
 
+function connectionSource(
+  conn: { id: string; vendor?: string | null },
+  providers: readonly { id?: string; providerId?: string }[],
+): string {
+  const separator = conn.id.indexOf(":");
+  if (separator > 0) return conn.id.slice(0, separator);
+  const provider = providers.find((p) => p.id === conn.id);
+  return (provider?.providerId ?? conn.vendor ?? conn.id).trim();
+}
+
 export function modelCatalog(): ProviderModelGroup[] {
   const boot = bootstrapData();
   const groups: ProviderModelGroup[] = [];
@@ -902,7 +911,7 @@ export function modelCatalog(): ProviderModelGroup[] {
   }
 
   for (const conn of boot?.modelRouting?.connections ?? []) {
-    const key = (conn.vendor || conn.id.split(":")[0] || conn.id).trim();
+    const key = connectionSource(conn, boot?.providers?.providers ?? []);
     const labelMap: Record<string, string> = {
       antigravity: "Antigravity",
       anthropic: "Anthropic",
@@ -1126,7 +1135,6 @@ export async function chooseConversationModel(
   const teamId = bootstrapData()?.teamId;
   const v = activeView();
   if (!host || !teamId || provider === "auto") {
-    showToast(`已选择模型：${label}`);
     return;
   }
   try {
@@ -1146,7 +1154,6 @@ export async function chooseConversationModel(
       if (modelChanged) markModelSwitch(provider, modelId, label);
       return;
     }
-    showToast(`已选择模型：${label}`);
   } catch (err) {
     if (sameView(activeView(), v)) showModelChoice(previous);
     showToast(`模型切换失败：${err instanceof Error ? err.message : String(err)}`);
@@ -1238,7 +1245,6 @@ export async function createNewProject(
         ...(req.description?.trim() ? { description: req.description.trim() } : {}),
       }).catch((err) => showToast(`项目已创建，但图标没有保存：${errorText(err)}`));
     }
-    showToast(`已创建项目：${clean}`);
     await refreshBootstrapQuiet();
     return true;
   } catch (err) {
@@ -1281,8 +1287,7 @@ export async function switchMachineAccount(hostId: string, vendor: string, accou
   return withHost("账号切换失败", async (host, teamId) => {
     const { runningSessions } = await setActiveMachineAccount(host, teamId, hostId, vendor, accountId);
     const busy = (runningSessions ?? []).filter((s) => s.busy).length;
-    const switched = `${providerName(vendor)} 已切换${label ? `到 ${label}` : ""}`;
-    showToast(busy > 0 ? `${switched}，正在工作的 ${busy} 个任务做完这一步前仍用原账号` : switched);
+    if (busy > 0) showToast(`正在运行的 ${busy} 个任务做完当前这一步后，会换到 ${label ?? "新账号"}`);
     await refreshAccounts(hostId);
   });
 }
@@ -1290,7 +1295,6 @@ export async function switchMachineAccount(hostId: string, vendor: string, accou
 export async function dropMachineAccount(hostId: string, vendor: string, accountId: string, label: string) {
   await withHost("移除账号失败", async (host, teamId) => {
     await deleteHostAccount(host, teamId, hostId, vendor, accountId);
-    showToast(`已移除 ${label}`);
     await refreshAccounts(hostId);
   });
 }
@@ -1429,13 +1433,10 @@ export async function runTodoAction(
   try {
     if (action === "archive") {
       await archiveTodo(host, todoId);
-      showToast("任务已归档");
     } else if (action === "stop-and-done") {
       await stopAndDoneTodo(host, todoId);
-      showToast("任务已停止并标记完成");
     } else if (action === "delete") {
       await deleteTodo(host, todoId);
-      showToast("任务已删除");
       const v = activeView();
       if (v.kind === "worker" && v.todoId === todoId) {
         selectView({ kind: "coordinator" });
@@ -1447,7 +1448,6 @@ export async function runTodoAction(
         return;
       }
       await shipOarSession(host, todo.oarSessionId);
-      showToast("已发起交付");
     }
     await refreshBootstrapQuiet();
   } catch (err) {
@@ -1465,7 +1465,6 @@ export async function stopActiveRun() {
       const sid = currentTodo()?.oarSessionId;
       if (sid) {
         await stopOarSession(host, sid);
-        showToast("已停止任务运行");
         await loadCurrentMessages();
         return;
       }
@@ -1477,7 +1476,6 @@ export async function stopActiveRun() {
       liveStreamText.set("");
       liveStreamThinking.set(false);
       liveActivity.set("");
-      showToast("已停止当前回复");
     }
   } catch (err) {
     showToast(`停止失败：${err instanceof Error ? err.message : String(err)}`);
@@ -1491,7 +1489,6 @@ export async function retryActiveChief() {
   if (!host || !teamId || !tid || activeView().kind === "worker") return;
   try {
     await retryChiefThread(host, teamId, tid);
-    showToast("已重试本轮对话");
   } catch (err) {
     showToast(`重试失败：${err instanceof Error ? err.message : String(err)}`);
   }
@@ -1504,7 +1501,6 @@ export async function answerQuestion(requestId: string, answers: Record<string, 
   if (!host || !teamId || !tid) return;
   try {
     await answerChiefQuestion(host, teamId, tid, requestId, answers);
-    showToast("已提交答复");
     void loadCurrentMessages();
   } catch (err) {
     showToast(`提交失败：${err instanceof Error ? err.message : String(err)}`);
@@ -2160,7 +2156,6 @@ export async function pairAndConnect(
     await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
     needsPairing.set(false);
     await connectAndBootstrap({ url: cfg.url, token: cfg.token, cfg });
-    showToast("设备配对成功");
     return true;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -2192,7 +2187,6 @@ export async function signOutHost() {
     needsPairing.set(true);
     settingsOpen.set(false);
   });
-  showToast("已退出当前服务器");
 }
 
 export function getAppVersionInfo() {
@@ -2458,12 +2452,10 @@ export async function submitMessage(raw: string): Promise<boolean> {
           throw err;
         }
         pendingAttachments.set([]);
-        showToast("已发送指令到任务");
         return true;
       }
       await sendTodoMessage(host, v.todoId, content);
       pendingAttachments.set([]);
-      showToast("已发送任务消息");
       setTimeout(() => void loadCurrentMessages(), 1200);
       return true;
     }
@@ -2525,7 +2517,6 @@ export async function saveMemoryEdit(
   if (!host || !teamId) return false;
   try {
     await patchMemory(host, teamId, memoryId, { title, content });
-    showToast("记忆已保存");
     await loadMemories();
     return true;
   } catch (err) {
@@ -2540,7 +2531,6 @@ export async function removeMemory(memoryId: string): Promise<boolean> {
   if (!host || !teamId) return false;
   try {
     await deleteMemory(host, teamId, memoryId);
-    showToast("记忆已删除");
     await loadMemories();
     return true;
   } catch (err) {
