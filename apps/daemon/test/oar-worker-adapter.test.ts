@@ -35,10 +35,8 @@ import type {
   WorkerLifecycleClock,
   WorkerPersistedState,
 } from '../src/runtime/oar/worker-lifecycle.js';
-import {
-  OarWorkerInputQueue,
-  OarWorkerSessionDispatcher,
-} from '../src/runtime/oar/worker-stream.js';
+import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream.js';
+import { OarWorkerInputQueue } from '../src/runtime/oar/worker-stream-dispatcher.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',
