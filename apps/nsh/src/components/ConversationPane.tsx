@@ -794,6 +794,7 @@ export function ConversationPane() {
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let lastScroll = { y: 0, height: 0 };
   let lastComposerHeight = 68;
+  let lastSpacerWidth = -1;
 
   const workerRunning = () =>
     activeView().kind === "worker" &&
@@ -1312,11 +1313,14 @@ export function ConversationPane() {
         </If>
 
         <View
-          onLayout={() => {
+          onLayout={(e) => {
             const ch = composerHeight();
+            const sw = e.bounds.size.width;
             const composerResized = ch !== lastComposerHeight;
+            const widthResized = lastSpacerWidth >= 0 && sw !== lastSpacerWidth;
             lastComposerHeight = ch;
-            if (pinned && (settling || isRunningNow() || composerResized)) {
+            lastSpacerWidth = sw;
+            if (pinned && (settling || isRunningNow() || composerResized || widthResized)) {
               scrollRef?.scrollToEnd({ animated: false });
             }
           }}
