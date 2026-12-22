@@ -57,10 +57,11 @@ test("buildTrayStatus merges opencode offers, reflects paused machines, and form
     hosts: machines,
     selfMachineId: "m-self",
   });
-  expect(status.providers.map((p) => p.key)).toEqual(["opencode", "codex", "antigravity", "grok"]);
+  expect(status.providers.map((p) => p.key)).toEqual(["opencode", "grok"]);
   expect(status.providers.find((p) => p.key === "opencode")?.modelCount).toBe(2);
-  expect(status.providers.find((p) => p.key === "antigravity")?.statusText).toBe("额度用完");
   expect(status.providers.find((p) => p.key === "grok")?.statusText).toBe("不可用");
+  const accountVendors = new Set(status.accounts.map((a) => a.vendor));
+  expect(status.providers.some((p) => p.vendor && accountVendors.has(p.vendor))).toBe(false);
   expect(status.selfMachine?.id).toBe("m-self");
   expect(status.machines.map((m) => [m.id, m.isSelf, m.statusText])).toEqual([
     ["m-self", true, "运行中 1"],

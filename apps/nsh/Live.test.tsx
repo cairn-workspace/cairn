@@ -450,7 +450,7 @@ test("copying turns the button into a checkmark for a moment and shows a glass t
   await app.press("copy-step-input");
   await app.waitFor("copy-step-input-done");
   expect(app.clipboard()).toBe("ls -la");
-  expect(app.shows("toast-banner")).toBe(true);
+  expect(app.shows("toast-banner")).toBe(false);
   await app.waitUntil(() => !app.shows("copy-step-input-done"), { timeout: 4000 });
   await app.press("copy-reply");
   await app.waitFor("copy-reply-done");

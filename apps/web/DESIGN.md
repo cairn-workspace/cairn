@@ -55,6 +55,7 @@ A row stays only while it changes output. Its check names the test that carries 
 | P3 | Acceptance covers every state a touched component can reach: empty, loading, failure, offline, rate-limited, long content, pending question, 800px and dark; seed what the stack cannot produce and label it fixture. Nothing scrolls sideways at 800px. | H |
 | P7 | Visual changes are accepted by real rendered pixels: before/after screenshots of the P3 states at 1440px and 800px in light and dark, never by computed styles or source reading alone. | H |
 | P8 | When a visual or motion effect is hard to optimize by words alone, parameterize its variables and expose an interactive GUI tuner in preview / `/design.html` (never shipping dev sliders in production UI) so the owner can dial parameters directly or describe exact knobs. | H |
+| P9 | Embedded dimension-switching panels (e.g. charts, usage views, provider/account details) keep a fixed container height with internal scrolling so switching dimensions never causes outer layout shift. | H |
 
 ## Which component to use
 

@@ -1,8 +1,10 @@
 import { signal, Text, View } from "nsh";
 import { AlertDialog, Button } from "nsh/base";
+import { fetchRunnerInstallRoutes } from "../api/cairn-client";
 import type { CairnMachine } from "../api/types";
 import { accountDisplay } from "../lib/accounts";
 import { deviceName, machineActivity, providerName } from "../lib/format";
+import { resolveRunnerInstallOrigin, type RunnerInstallOrigin } from "../lib/remote-url";
 import { linuxDistroLabel } from "../lib/system-icons";
 import { Input } from "nsh/base";
 import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/brand";
@@ -14,6 +16,7 @@ import {
   dropMachineAccount,
   hostConfig,
   openNativeMenu,
+  openSettings,
   removeMachine,
   renameMachineAccount,
   updateAllMachineRuntimes,
@@ -71,12 +74,58 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const updatingRuntime = signal("");
   const updatingAll = signal(false);
   const addOpen = signal(false);
+  const resolvingRoute = signal(false);
+  const resolvedOrigin = signal<RunnerInstallOrigin>({ origin: null, source: null, loopbackOnly: true });
   const renameAcc = signal<{ hostId: string; vendor: string; accountId: string; initial: string } | null>(null);
   const renameValue = signal("");
 
-  const serverUrl = () => (hostConfig()?.url || "https://your-cairn-server").replace(/\/+$/, "");
-  const installCmd = () => `curl -fsSL ${serverUrl()}/install-runner.sh | sh`;
-  const startCmd = () => `${PUBLISHED_PACKAGES.cli.command} start --server ${serverUrl()}`;
+  const openAddMachine = () => {
+    const initial = resolveRunnerInstallOrigin({ hostUrl: hostConfig()?.url });
+    resolvedOrigin.set(initial);
+    addOpen.set(true);
+    const host = hostConfig();
+    if (!host) return;
+    resolvingRoute.set(true);
+    void fetchRunnerInstallRoutes(host)
+      .then((res) => {
+        resolvedOrigin.set(
+          resolveRunnerInstallOrigin({
+            hostUrl: host.url,
+            tailscale: res.tailscale
+              ? {
+                  state: (res.tailscale.state ?? "off") as "ready" | "off",
+                  url: res.tailscale.url ?? null,
+                }
+              : null,
+            routes: res.routes,
+          }),
+        );
+      })
+      .finally(() => resolvingRoute.set(false));
+  };
+
+  const installOrigin = () => resolvedOrigin();
+  const installSourceLabel = () => {
+    switch (installOrigin().source) {
+      case "tailscale":
+      case "tailnet":
+        return "Tailscale 远程地址";
+      case "lan":
+        return "局域网地址";
+      case "host":
+        return "当前服务端地址";
+      default:
+        return "";
+    }
+  };
+  const installCmd = () => {
+    const origin = installOrigin().origin;
+    return origin ? `curl -fsSL ${origin}/install-runner.sh | sh` : "";
+  };
+  const startCmd = () => {
+    const origin = installOrigin().origin;
+    return origin ? `${PUBLISHED_PACKAGES.cli.command} start --server ${origin}` : "";
+  };
   const canUpdateRuntime = (runtime: string) =>
     (MANAGED_UPDATE_RUNTIMES as readonly string[]).includes(runtime);
 
@@ -141,7 +190,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
             <MacButton
               testID="machines-add-btn"
               label="添加执行机…"
-              onPress={() => addOpen.set(true)}
+              onPress={openAddMachine}
             />
             <RefreshButton
               testID="machines-refresh"
@@ -162,7 +211,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 testID="machines-empty-add-btn"
                 label="添加执行机…"
                 variant="primary"
-                onPress={() => addOpen.set(true)}
+                onPress={openAddMachine}
               />
             </View>
           </SettingsGroup>
@@ -457,47 +506,86 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         onClose={() => addOpen.set(false)}
       >
         <View class="gap-2.5">
-          <SheetCard>
-            <View class="gap-1.5 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
-              <Text class="text-[12px] font-medium text-muted-foreground">安装 CLI</Text>
-              <View class="flex-row items-center gap-2">
-                <Text
-                  testID="cli-install-cmd"
-                  class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
-                  style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
-                >
-                  {installCmd()}
-                </Text>
-                <CopyButton
-                  testID="copy-cli-install"
-                  text={installCmd}
-                  label="复制安装命令"
-                  copiedLabel="已复制安装命令"
-                />
+          <If when={resolvingRoute() && !installOrigin().origin}>
+            <SheetCard>
+              <View class="px-3.5 py-4">
+                <Text class="text-[12.5px] text-muted-foreground">正在检测可用的远程访问地址…</Text>
               </View>
-            </View>
-            <View class="gap-1.5 px-3.5 py-2.5">
-              <Text class="text-[12px] font-medium text-muted-foreground">启动连接</Text>
-              <View class="flex-row items-center gap-2">
-                <Text
-                  testID="cli-start-cmd"
-                  class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
-                  style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
-                >
-                  {startCmd()}
-                </Text>
-                <CopyButton
-                  testID="copy-cli-start"
-                  text={startCmd}
-                  label="复制启动命令"
-                  copiedLabel="已复制启动命令"
-                />
+            </SheetCard>
+          </If>
+          <If when={Boolean(installOrigin().origin)}>
+            <SheetCard>
+              <View class="gap-1.5 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
+                <View class="flex-row items-center justify-between">
+                  <Text class="text-[12px] font-medium text-muted-foreground">安装 CLI</Text>
+                  <Text testID="cli-install-source" class="text-[11px] text-muted-foreground">
+                    {installSourceLabel()}
+                  </Text>
+                </View>
+                <View class="flex-row items-center gap-2">
+                  <Text
+                    testID="cli-install-cmd"
+                    class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
+                    style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
+                  >
+                    {installCmd()}
+                  </Text>
+                  <CopyButton
+                    testID="copy-cli-install"
+                    text={installCmd}
+                    label="复制安装命令"
+                    copiedLabel="已复制安装命令"
+                  />
+                </View>
               </View>
-            </View>
-          </SheetCard>
-          <Text class="px-1 text-[12px] text-muted-foreground">
-            在目标 Mac 或 Linux 终端执行以上命令后，本窗口会自动弹出配对确认。
-          </Text>
+              <View class="gap-1.5 px-3.5 py-2.5">
+                <Text class="text-[12px] font-medium text-muted-foreground">启动连接</Text>
+                <View class="flex-row items-center gap-2">
+                  <Text
+                    testID="cli-start-cmd"
+                    class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
+                    style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
+                  >
+                    {startCmd()}
+                  </Text>
+                  <CopyButton
+                    testID="copy-cli-start"
+                    text={startCmd}
+                    label="复制启动命令"
+                    copiedLabel="已复制启动命令"
+                  />
+                </View>
+              </View>
+            </SheetCard>
+            <Text class="px-1 text-[12px] text-muted-foreground">
+              在目标 Mac 或 Linux 终端执行以上命令后，本窗口会自动弹出配对确认。
+            </Text>
+          </If>
+          <If when={!resolvingRoute() && !installOrigin().origin}>
+            <SheetCard>
+              <View testID="add-machine-loopback-warning" class="gap-2.5 px-3.5 py-3">
+                <View class="flex-row items-start gap-2">
+                  <Icon name="info" size={16} tone="waiting" />
+                  <View class="flex-1 gap-1">
+                    <Text class="text-[13px] font-medium text-foreground">未检测到可用的远程地址</Text>
+                    <Text class="text-[12px] text-muted-foreground">
+                      当前服务端仅绑定在本机回环地址（127.0.0.1），其他设备无法访问，已隐藏无效命令。请在「远程访问」中开启 Tailscale 或局域网地址后再添加执行机。
+                    </Text>
+                  </View>
+                </View>
+                <View class="flex-row justify-end">
+                  <MacButton
+                    testID="add-machine-open-remote"
+                    label="前往远程访问"
+                    onPress={() => {
+                      addOpen.set(false);
+                      openSettings("remote");
+                    }}
+                  />
+                </View>
+              </View>
+            </SheetCard>
+          </If>
         </View>
       </FormSheet>
 
