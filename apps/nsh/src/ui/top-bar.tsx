@@ -48,7 +48,7 @@ export function BackButton(props: { testID: string; label: string; onPress: () =
       style={{ borderCurve: "continuous" }}
       class={`h-7 flex-row items-center gap-1 rounded-[8px] px-2 active:bg-foreground/[0.14] ${FILL.idle}`}
     >
-      <Icon name="chevron-left" size={16} tone="fg" strokeWidth={1.75} />
+      <Icon name="back" size={16} tone="fg" />
       <Text class="text-[13px] text-foreground">{props.label}</Text>
     </Button>
   );
@@ -62,7 +62,7 @@ export function MenuActionRow(props: { testID: string; icon: string; label: stri
       style={{ borderCurve: "continuous" }}
       class={`h-8 flex-row items-center gap-2 rounded-[9px] px-2.5 active:bg-foreground/[0.14] ${FILL.idle} ${props.class ?? ""}`}
     >
-      <Icon name={props.icon} size={14} tone="muted" />
+      <Icon name={props.icon} size={16} tone="muted" />
       <Text class="text-[13px] text-foreground">{props.label}</Text>
     </Button>
   );

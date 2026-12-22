@@ -1,4 +1,4 @@
-import type { JSX } from "nsh";
+import type { Bounds, JSX } from "nsh";
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { FILL, OPTION_ROW } from "./surface-tokens";
@@ -62,6 +62,8 @@ export function SegmentButton(props: {
   testID?: string;
   label: string;
   selected: boolean;
+  sharedFill?: boolean;
+  onLayout?: (bounds: Bounds) => void;
   onPressDown: () => void;
   onDragOver?: () => void;
 }) {
@@ -69,12 +71,13 @@ export function SegmentButton(props: {
     <Button
       testID={props.testID}
       selected={props.selected}
+      onLayout={(e) => props.onLayout?.(e.bounds)}
       onPressDown={props.onPressDown}
       onMouseMove={(e) => {
         if (e.pressedButton) props.onDragOver?.();
       }}
       style={{ borderCurve: "continuous" }}
-      class={`h-6 px-2.5 rounded-[7px] items-center justify-center ${props.selected ? FILL.selected : FILL.idle}`}
+      class={`h-6 px-2.5 rounded-[7px] items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
     >
       <Text
         class={`text-[12px] ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}

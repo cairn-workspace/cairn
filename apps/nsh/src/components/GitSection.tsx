@@ -33,7 +33,7 @@ import {
   StatusBadge,
 } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
-import { SHEET_INPUT } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
 
 function AutoFixPrRow(props: { pr: CairnThreadPr; hasTask: boolean; onOpenTask: () => void }) {
   const status = () => presentAutoFixStatus(props.pr);

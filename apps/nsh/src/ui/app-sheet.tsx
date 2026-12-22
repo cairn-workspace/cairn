@@ -1,6 +1,7 @@
-import { type JSX, View } from "nsh";
+import { type JSX, signal, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { currentWindow, Window } from "nsh/desktop";
+import { type MarkGate, MarksShown } from "./icons";
 import { hasNativeControls, NativeSheet } from "./native-controls";
 
 const DRAWN_FRAME = {
@@ -8,6 +9,39 @@ const DRAWN_FRAME = {
   borderCurve: "continuous",
   boxShadow: "0 0 0 0.5px #0000001f, 0 24px 64px #00000038",
 } as const;
+
+function markGate(onSettled: () => void): MarkGate & { settle: () => void } {
+  let waiting = 0;
+  const settle = () => {
+    if (waiting === 0) onSettled();
+  };
+  return {
+    settle,
+    begin: () => {
+      waiting += 1;
+      let counted = true;
+      return () => {
+        if (!counted) return;
+        counted = false;
+        waiting -= 1;
+        settle();
+      };
+    },
+  };
+}
+
+function SheetBody(props: { testID: string; label: string; width: number; children?: JSX.Element }) {
+  const ready = signal(false);
+  const gate = markGate(() => ready.set(true));
+  return (
+    <MarksShown.Provider value={gate}>
+      <View testID={props.testID} role="dialog" accessibilityLabel={props.label} onLayout={() => requestAnimationFrame(gate.settle)} style={{ width: props.width }} class="p-5">
+        <NativeSheet ready={ready()} class="absolute left-0 top-0 h-px w-px" />
+        {props.children}
+      </View>
+    </MarksShown.Provider>
+  );
+}
 
 export function AppSheet(props: {
   testID: string;
@@ -39,10 +73,9 @@ export function AppSheet(props: {
             if (!e.open) props.onClose();
           }}
         >
-          <View testID={props.testID} role="dialog" accessibilityLabel={props.label} style={{ width: width() }} class="p-5">
-            <NativeSheet class="absolute left-0 top-0 h-px w-px" />
+          <SheetBody testID={props.testID} label={props.label} width={width()}>
             {props.children}
-          </View>
+          </SheetBody>
         </Window>
       </If>
     );

@@ -14,7 +14,8 @@ import {
   toggleSkill,
 } from "../store/app-store";
 import { MacButton, SettingsGroup, SettingsIconBadge, SettingsRow } from "../ui/primitives";
-import { FormSheet, RowMenuButton, SectionHeader, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import { FormSheet, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../ui/settings-parts";
 import { AppScroll } from "../ui/app-scroll";
 
 export const importSkillOpen = signal(false);

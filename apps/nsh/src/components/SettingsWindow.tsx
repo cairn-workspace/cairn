@@ -77,7 +77,9 @@ import {
   SettingsRow,
   StatusDot,
 } from "../ui/primitives";
-import { HeaderSearch, RowMenuButton, SHEET_INPUT, ToggleSwitch } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import type { BadgeGlyph } from "../ui/badge-glyphs";
+import { HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { AccountLoginSheet } from "./AccountLoginSheet";
 import { MachinesSection } from "./MachinesSection";
@@ -93,14 +95,14 @@ import { ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { FILL } from "../ui/surface-tokens";
 
-type NavItem = { id: SettingsSectionId; label: string; icon: string; tone: SettingsBadgeTone };
+type NavItem = { id: SettingsSectionId; label: string; icon: BadgeGlyph; tone: SettingsBadgeTone };
 
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: "常规",
     items: [
       { id: "general", label: "通用", icon: "settings", tone: "slate" },
-      { id: "projects", label: "项目", icon: "folder-git", tone: "blue" },
+      { id: "projects", label: "项目", icon: "folder", tone: "blue" },
       { id: "usage", label: "用量", icon: "bar-chart", tone: "blue" },
     ],
   },
@@ -683,7 +685,7 @@ function RemoteSection() {
             onPress={() => showWebSessions.update((v) => !v)}
             class="flex-row items-center gap-1.5 px-1.5 py-0.5 self-start"
           >
-            <Icon name={showWebSessions() ? "chevron-down" : "chevron-right"} size={12} tone="muted" />
+            <Icon name={showWebSessions() ? "chevron-down" : "chevron-right"} size={16} tone="muted" />
             <Text class="text-[12px] text-muted-foreground">
               其他网页会话 · {presented().webSessions.length}
             </Text>
@@ -786,7 +788,7 @@ function SecretsSection() {
                       {formatSecretKind(r().kind)}
                     </Text>
                     <View class="w-5 items-end">
-                      <Icon name="chevron-right" size={13} tone="muted" />
+                      <Icon name="chevron-right" size={16} tone="muted" />
                     </View>
                   </SettingsPressRow>
                 )}

@@ -23,6 +23,7 @@ import {
 import { Button, Input, TextView } from "nsh/base";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
+import { Reveal } from "../ui/reveal";
 import { createQuestionSession, QuestionActions, QuestionPanel, QuestionReceipt, type QuestionSession } from "./QuestionPanel";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
 import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
@@ -417,7 +418,7 @@ function SendButton(props: { testID: string; enabled: boolean; busy: boolean; on
         props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.11]"
       }`}
     >
-      <Icon name="arrow-up" size={21} tone={props.enabled ? "primary-fg" : "muted"} strokeWidth={1.75} />
+      <Icon name="arrow-up" size={20} tone={props.enabled ? "primary-fg" : "muted"} />
     </Button>
   );
 }
@@ -516,7 +517,7 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
               testID="composer-plus-glyph"
               style={{ transform: glyph.transform }}
             >
-              <Icon name="plus" size={22} tone="fg" strokeWidth={1.75} />
+              <Icon name="plus" size={20} tone="muted" />
             </View>
           </NativePressButton>
         </NativeTooltip>
@@ -605,7 +606,7 @@ function HelperTrace() {
           onPress={closeHelper}
           class="self-start flex-row gap-1 items-center"
         >
-          <Icon name="chevron-left" size={12} tone="muted" />
+          <Icon name="chevron-left" size={16} tone="muted" />
           <Text class="text-[14px] text-muted-foreground">
             {traceText().helperBack}　/　{traceText().helper} · {h()?.session.runtime} · {helperState(h()?.session.status)}
           </Text>
@@ -694,7 +695,7 @@ function ThreadTitleMenu(props: { title: string }) {
       <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
         {props.title}
       </Text>
-      <Icon name="chevron-down" size={11.5} tone="muted" />
+      <Icon name="chevron-down" size={16} tone="muted" />
     </Button>
   );
 }
@@ -912,6 +913,11 @@ export function ConversationPane() {
   const question = computed(() => {
     const card = pendingCard();
     return card ? createQuestionSession(card) : null;
+  });
+  const cardShown = signal<QuestionSession | null>(null);
+  effect(() => {
+    const session = question();
+    if (session) cardShown.set(session);
   });
   const answerWithDraft = (session: QuestionSession) => {
     if (session.submit(draft())) {
@@ -1338,11 +1344,13 @@ export function ConversationPane() {
           class="w-full max-w-[820px] self-center"
           onLayout={(e) => composerWidth.set(e.bounds.size.width)}
         >
-          <If when={question()}>
+          <If when={cardShown()}>
             {(session) => (
-              <View class="pb-2">
-                <QuestionPanel session={session()} typing={draft().trim().length > 0} />
-              </View>
+              <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
+                <View class="pb-2">
+                  <QuestionPanel session={session()} typing={draft().trim().length > 0} live={question() !== null} />
+                </View>
+              </Reveal>
             )}
           </If>
           <FloatingSurface
@@ -1361,7 +1369,7 @@ export function ConversationPane() {
                   style={{ borderCurve: "continuous" }}
                   class="self-start max-w-full flex-row items-center gap-1.5 rounded-[12px] bg-foreground/[0.06] py-1 pl-2.5 pr-1"
                 >
-                  <Icon name="quote" size={13} tone="muted" />
+                  <Icon name="quote" size={16} tone="muted" />
                   <Text class="min-w-0 shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {q().text}
                   </Text>

@@ -52,7 +52,6 @@ import {
   NativePressButton,
   GlassCircleButton,
   TOOLBAR_ICON_SIZE,
-  TOOLBAR_ICON_STROKE,
   GlassIconButton,
   GlassPillGroup,
   MacButton,
@@ -197,7 +196,7 @@ export function TopActionsCapsule() {
               <Icon
                 name={machineIconName(active())}
                 size={TOOLBAR_ICON_SIZE}
-                strokeWidth={TOOLBAR_ICON_STROKE}
+               
                 tone={active()?.online ? "fg" : "muted"}
               />
               <If when={anyAttention()}>
@@ -276,7 +275,7 @@ export function TopActionsCapsule() {
                         </Text>
                       </View>
                     </View>
-                    <Icon name="chevron-right" size={13} tone="muted" />
+                    <Icon name="chevron-right" size={16} tone="muted" />
                   </Button>
                 );
               }}
@@ -327,7 +326,7 @@ export function TopActionsCapsule() {
                       style={{ borderCurve: "continuous" }}
                       class="flex-1 min-w-0 flex-row items-center gap-1 rounded-[8px] px-1.5 h-7 hover:bg-foreground/[0.055]"
                     >
-                      <Icon name="chevron-left" size={14} tone="muted" />
+                      <Icon name="chevron-left" size={16} tone="muted" />
                       <StatusDot tone={m().online ? "running" : "neutral"} size={6} />
                       <Text
                         class="text-[13px] font-medium text-foreground flex-1"
@@ -378,7 +377,7 @@ export function TopActionsCapsule() {
                                 onPress={() => signIn(m(), vendor())}
                                 class="h-5 w-5 items-center justify-center rounded-md hover:bg-foreground/[0.055]"
                               >
-                                <Icon name="plus" size={12.5} tone="muted" />
+                                <Icon name="plus" size={12} tone="muted" />
                               </Button>
                             </If>
                           </View>
@@ -424,7 +423,7 @@ export function TopActionsCapsule() {
                                       </Text>
                                     </View>
                                     <If when={isCurrent()}>
-                                      <Icon name="check" size={13} tone="fg" />
+                                      <Icon name="check" size={16} tone="fg" />
                                     </If>
                                   </Button>
                                   <View class="px-2">
@@ -451,7 +450,7 @@ export function TopActionsCapsule() {
                       >
                         <Icon
                           name={unmanagedOpen() ? "chevron-down" : "chevron-right"}
-                          size={12.5}
+                          size={16}
                           tone="muted"
                         />
                         <Text class="text-[12px] text-muted-foreground">
@@ -607,7 +606,7 @@ function ProjectRow(props: {
         onContextMenu={(e) => openProjectContextMenu(e.pagePosition)}
         preview={
           <View class={`h-8 flex-row items-center gap-1.5 rounded-[10px] bg-sidebar-accent px-2.5 ${ELEVATION.floating}`}>
-            <Icon name={projectIconName(props.icon, props.name)} size={15.5} tone="fg" color={projectColorValue(props.color, colorScheme() === "dark")} />
+            <Icon name={projectIconName(props.icon, props.name)} size={16} tone="fg" color={projectColorValue(props.color, colorScheme() === "dark")} />
             <Text class="text-[13px] text-sidebar-accent-foreground">{props.name}</Text>
           </View>
         }
@@ -632,7 +631,7 @@ function ProjectRow(props: {
                   : "chevron-down"
                 : projectIconName(props.icon, props.name)
             }
-            size={15.5}
+            size={16}
             tone={isSelected() ? "fg" : "muted"}
             color={hovered() ? undefined : projectColorValue(props.color, colorScheme() === "dark")}
            
@@ -792,7 +791,7 @@ function UsageButton() {
         onPress={() => openSettings("usage")}
         class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
       >
-        <Icon name="bar-chart" size={17} tone="muted" />
+        <Icon name="bar-chart" size={16} tone="muted" />
       </NativePressButton>
     </NativeTooltip>
   );
@@ -861,7 +860,7 @@ export function Sidebar() {
                     class="flex-1 flex-row items-center gap-1"
                   >
                     <Text class="text-[12px] font-semibold text-muted-foreground">{group().name}</Text>
-                    <Icon name={gFolded() ? "chevron-right" : "chevron-down"} size={11.5} tone="muted" />
+                    <Icon name={gFolded() ? "chevron-right" : "chevron-down"} size={16} tone="muted" />
                   </Button>
                   <If when={group().name === "项目"}>
                     <Button
@@ -870,7 +869,7 @@ export function Sidebar() {
                       accessibilityLabel="新建项目"
                       class="h-5 w-5 rounded-md items-center justify-center hover:bg-foreground/[0.055]"
                     >
-                      <Icon name="plus" size={12.5} tone="muted" />
+                      <Icon name="plus" size={12} tone="muted" />
                     </Button>
                   </If>
                 </View>

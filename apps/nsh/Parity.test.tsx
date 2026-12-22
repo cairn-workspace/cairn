@@ -171,10 +171,16 @@ test("the add button offers a form or a conversation, and a one-time run keeps i
   await app.press("automation-new");
   await app.chooseMenuItem("手动创建");
   await app.type("automation-prompt", "提醒我开会");
+  expect(app.shows("automation-next")).toBe(true);
+  await app.press("automation-every-hours");
+  await app.press("automation-step-up");
+  await app.waitUntil(() => app.texts().join(" ").includes("每 2 小时"));
+  expect(app.texts().join(" ")).toContain("小时");
   await app.press("automation-every-once");
   const at = Date.now() + 3 * 3_600_000;
   await app.nativeEvent("automation-at", "change", { value: at });
-  expect(app.texts().join(" ")).toContain("下次运行");
+  expect(app.shows("automation-next")).toBe(false);
+  expect(app.texts().join(" ").includes("下次运行")).toBe(false);
   await app.press("automation-sheet-confirm");
   await app.waitUntil(() => sent(app, "POST", "/api/schedules").length === 1);
   const body = sent(app, "POST", "/api/schedules")[0];

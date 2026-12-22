@@ -19,7 +19,8 @@ import {
 import { CopyButton } from "../ui/copy-button";
 import { AppBrandTile } from "../ui/icons";
 import { PopUpButton, SettingsIconBadge } from "../ui/primitives";
-import { FormSheet, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
 
 const FIELD = { width: 280 };
 const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/;
@@ -96,7 +97,8 @@ function SecretSheet() {
           <PopUpButton
             testID="secret-delivery"
             accessibilityLabel="使用方式"
-            look="plain"
+            look="field"
+            width={FIELD.width}
             value={DELIVERY_LABELS[delivery()]}
             items={() =>
               (["plaintext", "http"] as const).map((id) => ({
