@@ -24,7 +24,8 @@ import { spawn } from "process";
 import { collectOutputs, type OutputType, replyTexts } from "../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../lib/message-attachments";
 import { isAvailable, Menu, Window, type MenuItem } from "nsh/desktop";
-import { promptForUpdate, shellInfo } from "nsh/updater";
+import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
+import { createAppUpdateController, IDLE_APP_UPDATE, type AppUpdateState } from "../lib/app-update";
 import {
   acquireComputerControl,
   connectApp,
@@ -2966,14 +2967,44 @@ export function getAppVersionInfo() {
   }
 }
 
-export async function checkAppUpdate(quiet = false) {
-  try {
-    await promptForUpdate({ quiet });
-  } catch (err) {
-    if (!quiet) {
-      showToast(`检查更新失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+const appUpdateState = signal<AppUpdateState>(IDLE_APP_UPDATE);
+const appUpdate = createAppUpdateController(
+  {
+    check: () => checkForUpdate(),
+    download: (onProgress, signal) => downloadUpdate(onProgress, { signal }),
+    installAndRestart: () => installAndRestart(),
+    installOnQuit: () => installOnQuit(),
+  },
+  (next) => appUpdateState.set(next),
+);
+
+export const appUpdatePhase = () => appUpdateState().phase;
+export const appUpdateVersion = () => appUpdateState().version;
+export const appUpdateNotes = () => appUpdateState().notes;
+export const appUpdateProgress = () => appUpdateState().progress;
+export const appUpdateError = () => appUpdateState().error;
+export const appUpdateQuitArmed = () => appUpdateState().quitArmed;
+
+export async function checkAppUpdate(manual = false) {
+  await appUpdate.check();
+  if (!manual) return;
+  const state = appUpdateState();
+  if (state.phase === "failed") showToast("检查更新失败：" + state.error);
+  else if (state.phase === "idle") showToast("已是最新版本");
+}
+
+export const relaunchIntoUpdate = () => appUpdate.relaunch();
+export const armUpdateOnQuit = () => appUpdate.armQuit();
+export const cancelAppUpdateDownload = () => appUpdate.cancel();
+
+const APP_UPDATE_FIRST_CHECK_MS = 5000;
+const APP_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let appUpdateTimer: ReturnType<typeof setInterval> | null = null;
+
+export function startAppUpdateChecks() {
+  if (appUpdateTimer) return;
+  setTimeout(() => void checkAppUpdate(false), APP_UPDATE_FIRST_CHECK_MS);
+  appUpdateTimer = setInterval(() => void checkAppUpdate(false), APP_UPDATE_CHECK_INTERVAL_MS);
 }
 
 export async function connectAndBootstrap(manual?: { url: string; token: string; cfg?: HostConfig }) {
