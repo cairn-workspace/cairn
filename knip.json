@@ -92,6 +92,9 @@
     "apps/daemon/src/backend/repo-cache-backfill.ts": [
       "files"
     ],
+    "apps/daemon/src/git.ts": [
+      "exports"
+    ],
     "apps/daemon/src/local-merge.ts": [
       "files"
     ],
