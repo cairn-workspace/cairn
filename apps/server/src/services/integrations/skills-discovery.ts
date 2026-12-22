@@ -478,10 +478,6 @@ export interface DiscoveredSkill extends LocalSkill {
   root: string;
 }
 
-/**
- * Discover skills in priority order: Cairn managed skillsDir, project `.agents/skills`,
- * and shared `~/.agents/skills` + `~/.claude/skills` compatibility roots.
- */
 export function discoverAgentSkills(opts: {
   skillsDir?: string;
   workspaceDir?: string;

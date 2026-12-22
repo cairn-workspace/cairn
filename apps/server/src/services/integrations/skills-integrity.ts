@@ -179,10 +179,6 @@ export interface SkillIntegrityResult {
   status: 'intact' | 'Left alone';
 }
 
-/**
- * Verify a skill directory against a recorded SHA-256 content hash.
- * User-edited skills (hash mismatch) are reported as "Left alone" so automated flows never overwrite them.
- */
 export function verifySkillIntegrity(
   skillDir: string,
   expectedSha256: string,
