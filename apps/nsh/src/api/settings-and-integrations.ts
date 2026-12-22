@@ -108,7 +108,7 @@ export async function connectApp(host: HostConfig, teamId: string, app: ConnectA
       await cairnFetch(host, `${base}/github/bind`, { method: "POST", body: {} });
       return { status: "connected" };
     }
-    if (!github.available) throw new Error("这台服务端还没有配置 GitHub App");
+    if (!github.available) throw new Error("这台服务器还没有配置 GitHub App");
     const device = await cairnFetch<{ attemptId: string; userCode: string; verificationUri: string }>(
       host,
       `${base}/github/device`,

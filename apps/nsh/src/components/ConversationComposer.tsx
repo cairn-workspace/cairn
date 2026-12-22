@@ -35,6 +35,7 @@ import { type ComposerEditorSession, createComposerEditor } from "../ui/composer
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
 import { FILL } from "../ui/surface-tokens";
+import { mentionIcon } from "./ComposerSuggestions";
 import { ModelPickerControl } from "./ModelPickerControl";
 
 export const modelPickerOpen = signal(false);
@@ -68,6 +69,7 @@ export function createManagedComposer(onSubmit: () => void) {
   const composer = createComposerEditor(
     onSubmit,
     (next) => draftManager.edit(untracked(currentDraftScope), next),
+    mentionIcon,
   );
   composerSession = composer;
   effect(() => {

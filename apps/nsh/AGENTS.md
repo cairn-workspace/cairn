@@ -31,7 +31,7 @@
 - On macOS a control is the system's own whenever AppKit has one that looks at least as good; how it looks decides, and packaging or CI cost never does. Switch, spinner, scroller, date field and sheet live in the app's crate (`native/src/macos.rs`), are declared in `src/ui/native-controls.tsx`, and are used through `ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField` and `AppSheet`, which also hold the drawn version. A sheet appears only when every `Mark` in it is drawn (`MarksShown` in `src/ui/app-sheet.tsx`) for other platforms.
 - The crate pins every NSH crate to the version of the `nsh` CLI in `scripts/testing/install-nsh.mjs`; raise both together.
 - Tests drive a native control with `app.nativeEvent(testID, "change", { … })`.
-- Forms are `FormSheet` with `SheetRow`, `SheetHeading`, the `SHEET_INPUT` skin and `SheetButton`, following Raycast Agents' New Automation, Create Project and New MCP Connector sheets. ⌘↩ confirms.
+- Forms are `FormSheet` with `SheetRow`, `SheetHeading`, the `SHEET_INPUT` skin and `SheetButton`, following Raycast Agents' New Automation, Create Project and New MCP Connector sheets. ⌘↩ confirms. Clear its state right at close.
 - A Coordinator question (`ask_user_question` message, `src/lib/pending-question.ts`) is answered in `QuestionPanel` above the composer; while one waits, the composer is its answer field.
 - Before building or changing a feature, form or card, use the same thing in a reference product by hand and put its picture beside ours in the report. Compare with both apps active and the crop enlarged to the control: macOS greys glass and shadows in inactive windows.
 
@@ -71,5 +71,6 @@
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.
 - CI runs `nsh check` and every `*.test.tsx` headless on Linux (job `native-client`, which also builds the Rust crate) with the nsh version and checksum pinned in `scripts/testing/install-nsh.mjs`; raise the pin in the change that adopts a new nsh.
+- Composer mentions are `[label](kind:id)` in text (`src/lib/mentions.ts`), as on the web; show owner text through `mentionsAsText`.
 - Find in conversation: draw a new kind of message text with `FindableText` and list it in `findBlocks` (`ConversationPane.tsx`) under the same key.
 - UI visual acceptance and HTML report workflow: `ui-acceptance-report` skill (`~/.gemini/skills/ui-acceptance-report/SKILL.md`) — put reference screenshots (Raycast Agents) on the LEFT, keep only 2 comparison images per item with labels outside image frames, embed real MP4 `<video>` instead of GIFs, and include right-side textarea-only annotations with Copy/Export All placed at the bottom.

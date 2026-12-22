@@ -145,7 +145,7 @@ export function formatSecretDelivery(raw?: string | null): string {
   if (clean === "env" || clean === "environment") return "环境变量";
   if (clean === "file" || clean === "mount") return "文件挂载";
   if (clean === "header" || clean === "http_header") return "请求头注入";
-  return "服务端注入";
+  return "服务器注入";
 }
 
 export function formatSecretKind(raw?: string | null): string {

@@ -30,7 +30,9 @@ import {
   sidebarOpen,
   sidebarWidth,
 } from "../store/app-store";
+import { dimmedBehind } from "../ui/app-focus";
 import { Icon } from "../ui/icons";
+import { renamingTask } from "../ui/task-menu";
 import { SkeletonMessages } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionRow } from "../ui/option-row";
@@ -257,7 +259,7 @@ export function HelperTrace() {
   );
 }
 
-export function ThreadTitleMenu(props: { title: string }) {
+export function ThreadTitleMenu(props: { title: string; onCopyConversation: () => void }) {
   return (
     <Button
       testID="thread-title-trigger"
@@ -295,10 +297,12 @@ export function ThreadTitleMenu(props: { title: string }) {
                 onSelect: () => void runTodoAction(todo.id, "archive"),
               }
             : false,
+          v.kind === "worker" && todo ? { label: "重命名任务…", symbol: "pencil", onSelect: () => renamingTask.set(todo) } : false,
+          { label: "复制整段对话", symbol: "doc.on.doc", onSelect: props.onCopyConversation },
           convId || todo?.oarSessionId
             ? {
                 label: "复制会话 ID",
-                symbol: "doc.on.doc",
+                symbol: "number",
                 onSelect: () => {
                   void Clipboard.writeText(todo?.oarSessionId ?? convId ?? "");
                 },
@@ -313,7 +317,7 @@ export function ThreadTitleMenu(props: { title: string }) {
             : false,
         ]);
       }}
-      class="h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100"
+      class={`h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100 ${dimmedBehind()}`}
     >
       <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
         {props.title}
@@ -323,7 +327,7 @@ export function ThreadTitleMenu(props: { title: string }) {
   );
 }
 
-export function ConversationTopBar(props: { title: () => string; taskAccount: () => TaskAccountState }) {
+export function ConversationTopBar(props: { title: () => string; taskAccount: () => TaskAccountState; onCopyConversation: () => void }) {
   return (
     <TopBar>
       <View class="flex-1 flex-row items-center justify-between gap-2 px-3">
@@ -334,7 +338,7 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
           <If when={!sidebarOpen()}>
             <View class="shrink-0" style={{ width: collapsedTitleRoom() }} />
           </If>
-          <ThreadTitleMenu title={props.title()} />
+          <ThreadTitleMenu title={props.title()} onCopyConversation={props.onCopyConversation} />
           <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
             <StatusBadge
               label={phaseLabel(currentTodo()?.phase)}

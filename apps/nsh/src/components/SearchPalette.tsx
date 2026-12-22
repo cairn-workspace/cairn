@@ -11,6 +11,8 @@ import {
 } from "../lib/search-items";
 import {
   activateRightTab,
+  activeView,
+  pickAndUploadFiles,
   activeProjects,
   activeTodos,
   appZoom,
@@ -23,8 +25,11 @@ import {
 } from "../store/app-store";
 import { FloatingSurface, FloatingWindow } from "../ui/floating-primitives";
 import { CairnMark, Icon } from "../ui/icons";
+import { renameCurrentTask } from "../ui/task-menu";
+import { openFind } from "./ConversationFind";
+import { copyConversation, copyLatestReply, modelPickerOpen } from "./ConversationPane";
 import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
-import { StatusDot } from "../ui/primitives";
+import { KeyCap, StatusDot } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
 
 const PANEL_WIDTH = 560;
@@ -32,6 +37,13 @@ const LIST_MAX_HEIGHT = 330;
 const TOP_RATIO = 0.16;
 
 const ACTIONS: Record<string, () => void> = {
+  "copy-reply": () => copyLatestReply(),
+  "copy-conversation": () => copyConversation(),
+  "add-files": () => void pickAndUploadFiles(),
+  rename: () => renameCurrentTask(),
+  model: () => modelPickerOpen.set(true),
+  find: () => openFind(),
+  usage: () => openSettings("usage"),
   terminal: () => setRightTab("terminal"),
   computers: () => setRightTab("computers"),
   memory: () => setRightTab("memory"),
@@ -39,6 +51,8 @@ const ACTIONS: Record<string, () => void> = {
   "git-settings": () => openSettings("git"),
   onboarding: () => openOnboarding(),
 };
+
+const keysOf = (label: string) => label.match(/[⌃⌥⇧⌘]|[^⌃⌥⇧⌘+]+/g) ?? [];
 
 function openTarget(target: SearchTarget, onNewConversation: () => void) {
   switch (target.kind) {
@@ -105,6 +119,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
           projects: activeProjects(),
           scope: scope(),
           searching: query().trim().length > 0,
+          inTask: activeView().kind === "worker",
         });
 
   const itemOf = (id: string) => items().find((i) => i.id === id);
@@ -137,7 +152,15 @@ function SearchPanel(props: { onNewConversation: () => void }) {
         <OptionContent
           icon={<SearchIcon item={itemOf(entry.id)} />}
           label={entry.label}
-          trailing={<OptionDetail text={entry.shortcutLabel || itemOf(entry.id)?.detail || ""} />}
+          trailing={
+            entry.shortcutLabel ? (
+              <View class="shrink-0 flex-row gap-1">
+                <Each of={keysOf(entry.shortcutLabel)} key={(k) => k}>{(k) => <KeyCap label={k()} />}</Each>
+              </View>
+            ) : (
+              <OptionDetail text={itemOf(entry.id)?.detail ?? ""} />
+            )
+          }
         />
       )}
       empty={<Text class="py-8 text-center text-[13px] text-muted-foreground">没有匹配的结果</Text>}

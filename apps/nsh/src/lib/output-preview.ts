@@ -9,6 +9,39 @@ export function outputPreviewDocument(html: string): string {
   return designSrcdoc(withPreviewCsp(html));
 }
 
+export const LIVE_PAGE_HEIGHT = { initial: 320, min: 80, max: 560 };
+
+export function livePageHeight(content: number): number {
+  return Math.min(LIVE_PAGE_HEIGHT.max, Math.max(LIVE_PAGE_HEIGHT.min, content));
+}
+
+const PAGE_HEIGHT_TYPE = "cairn:page-height";
+
+export const PAGE_HEIGHT_BRIDGE = `(function(){
+  var last = 0;
+  function measure(){
+    var body = document.body;
+    if (!body) return;
+    var height = Math.ceil(Math.max(body.getBoundingClientRect().bottom + window.scrollY + parseFloat(getComputedStyle(body).marginBottom || '0'), body.scrollHeight));
+    if (height === last) return;
+    last = height;
+    try { window.nsh.postMessage(JSON.stringify({ type: ${JSON.stringify(PAGE_HEIGHT_TYPE)}, height: height })); } catch (_) {}
+  }
+  measure();
+  new ResizeObserver(measure).observe(document.body);
+})();`;
+
+export function measuredPageHeight(data: string): number | null {
+  try {
+    const message: unknown = JSON.parse(data);
+    if (typeof message !== "object" || message === null) return null;
+    const { type, height } = message as Record<string, unknown>;
+    return type === PAGE_HEIGHT_TYPE && typeof height === "number" && Number.isFinite(height) && height > 0 ? height : null;
+  } catch {
+    return null;
+  }
+}
+
 export const PAGE_THUMBNAIL_WIDTH = 1000;
 
 export function pageThumbnailDocument(html: string, width: number): string {

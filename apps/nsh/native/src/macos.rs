@@ -8,16 +8,20 @@ use nsh_core::JsonValue;
 use nsh_platform_macos::{
     ComponentContext, Components, NativeComponent,
     objc2::{
-        DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
+        DefinedClass, MainThreadMarker, MainThreadOnly, Message, class, define_class,
+        msg_send, rc::{Allocated, Retained},
         runtime::{AnyObject, NSObjectProtocol},
         sel,
     },
 };
 use objc2_app_kit::{
-    NSBorderType, NSControl, NSControlSize, NSControlStateValueOff, NSControlStateValueOn,
+    NSBackingStoreType, NSBorderType, NSBox, NSBoxType, NSColor, NSControl, NSControlSize,
+    NSControlStateValueOff, NSControlStateValueOn,
     NSDatePicker, NSDatePickerElementFlags, NSDatePickerStyle, NSProgressIndicator,
     NSProgressIndicatorStyle, NSResponder, NSScrollView, NSScroller, NSScrollerStyle, NSSwitch,
     NSView, NSViewBoundsDidChangeNotification, NSWindow,
+    NSWindowAnimationBehavior, NSWindowButton,
+    NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_foundation::{
     NSDate, NSEdgeInsets, NSLocale, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize,
@@ -338,6 +342,16 @@ define_class!(
     unsafe impl NSObjectProtocol for SheetAnchor {}
 
     impl SheetAnchor {
+        #[unsafe(method(viewWillMoveToWindow:))]
+        fn leaving(&self, next: Option<&NSWindow>) {
+            if next.is_none()
+                && let Some(sheet) = self.window()
+                && let Some(parent) = self.ivars().parent.borrow_mut().take()
+            {
+                fade_away(&outermost(self), &sheet, &parent);
+            }
+        }
+
         #[unsafe(method(viewDidMoveToWindow))]
         fn moved(&self) {
             if let Some(window) = self.window().filter(|window| !window.isVisible()) {
@@ -395,13 +409,116 @@ impl NativeComponent for Sheet {
     }
 }
 
-impl Drop for Sheet {
-    fn drop(&mut self) {
-        if let Some(parent) = self.0.ivars().parent.borrow_mut().take()
-            && let Some(sheet) = parent.attachedSheet()
-        {
-            parent.endSheet(&sheet);
+const SHEET_LEAVES_S: f64 = 0.2;
+const SHEET_SHADE: f64 = 0.17;
+const PARENT_CORNER: f64 = 18.0;
+
+fn picture_of(view: &NSView) -> Option<Retained<NSView>> {
+    let bounds = view.bounds();
+    unsafe {
+        let pixels: Option<Retained<AnyObject>> = msg_send![view, bitmapImageRepForCachingDisplayInRect: bounds];
+        let pixels = pixels?;
+        let _: () = msg_send![view, cacheDisplayInRect: bounds, toBitmapImageRep: &*pixels];
+        let blank: Allocated<AnyObject> = msg_send![class!(NSImage), alloc];
+        let image: Retained<AnyObject> = msg_send![blank, initWithSize: bounds.size];
+        let _: () = msg_send![&image, addRepresentation: &*pixels];
+        msg_send![class!(NSImageView), imageViewWithImage: &*image]
+    }
+}
+
+fn outermost(view: &NSView) -> Retained<NSView> {
+    let mut top = view.retain();
+    while let Some(above) = unsafe { top.superview() } {
+        top = above;
+    }
+    top
+}
+
+fn stand_in(frame: NSRect, style: NSWindowStyleMask, content: &NSView) -> Retained<NSWindow> {
+    let window = unsafe {
+        NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(main_thread()),
+            frame,
+            style,
+            NSBackingStoreType::Buffered,
+            false,
+        )
+    };
+    unsafe { window.setReleasedWhenClosed(false) };
+    window.setTitlebarAppearsTransparent(true);
+    window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+    window.setIgnoresMouseEvents(true);
+    window.setAnimationBehavior(NSWindowAnimationBehavior::None);
+    window.setContentView(Some(content));
+    window.setFrame_display(frame, true);
+    window
+}
+
+fn shade_over(parent: &NSWindow) -> Retained<NSWindow> {
+    let shade = NSBox::new(main_thread());
+    shade.setBoxType(NSBoxType::Custom);
+    shade.setBorderWidth(0.0);
+    shade.setCornerRadius(PARENT_CORNER);
+    shade.setFillColor(&NSColor::colorWithWhite_alpha(0.0, SHEET_SHADE));
+    let window = stand_in(parent.frame(), NSWindowStyleMask::Borderless, &shade);
+    window.setOpaque(false);
+    window.setHasShadow(false);
+    window.setBackgroundColor(Some(&NSColor::clearColor()));
+    window
+}
+
+fn fade_away(content: &NSView, sheet: &NSWindow, parent: &NSWindow) {
+    let Some(picture) = picture_of(content) else { return };
+    let leaving = stand_in(sheet.frame(), sheet.styleMask(), &picture);
+    leaving.setOpaque(sheet.isOpaque());
+    leaving.setBackgroundColor(Some(&sheet.backgroundColor()));
+    for window in [shade_over(parent), leaving] {
+        unsafe {
+            parent.addChildWindow_ordered(&window, NSWindowOrderingMode::Above);
+            for kind in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+                if let Some(button) = window.standardWindowButton(kind) {
+                    button.setAlphaValue(0.0);
+                }
+            }
+            let animator: Retained<AnyObject> = msg_send![&window, animator];
+            let fade: Retained<Leaving> = Leaving::new(window, animator);
+            let _: () = msg_send![&fade, performSelector: sel!(start), withObject: None::<&AnyObject>, afterDelay: 0.0f64];
         }
+    }
+}
+
+struct LeavingIvars {
+    window: Retained<NSWindow>,
+    animator: Retained<AnyObject>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "CairnLeavingWindow"]
+    #[ivars = LeavingIvars]
+    struct Leaving;
+
+    impl Leaving {
+        #[unsafe(method(start))]
+        fn start(&self) {
+            let context = class!(NSAnimationContext);
+            unsafe {
+                let _: () = msg_send![context, beginGrouping];
+                let current: Retained<AnyObject> = msg_send![context, currentContext];
+                let _: () = msg_send![&current, setDuration: SHEET_LEAVES_S];
+                let _: () = msg_send![&self.ivars().animator, setAlphaValue: 0.0f64];
+                let _: () = msg_send![context, endGrouping];
+                let _: () = msg_send![&self.ivars().window, performSelector: sel!(close), withObject: None::<&AnyObject>, afterDelay: SHEET_LEAVES_S];
+            }
+        }
+    }
+);
+
+impl Leaving {
+    fn new(window: Retained<NSWindow>, animator: Retained<AnyObject>) -> Retained<Self> {
+        let this = Self::alloc(main_thread()).set_ivars(LeavingIvars { window, animator });
+        unsafe { msg_send![super(this), init] }
     }
 }
 

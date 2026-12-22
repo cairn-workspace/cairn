@@ -25,6 +25,7 @@ test('the nsh release publishes one signed updater manifest for macOS and Window
   assert.match(workflow, /nsh_arch: x86_64/);
   assert.match(workflow, /build-windows:/);
   assert.match(workflow, /--target windows/);
+  assert.doesNotMatch(workflow, /--target windows\s+--arch/);
   assert.match(workflow, /windows-x86_64/);
   assert.match(workflow, /nsh-stamp-release\.mjs/);
   assert.doesNotMatch(workflow, /nsh-updater-manifest\.mjs/);

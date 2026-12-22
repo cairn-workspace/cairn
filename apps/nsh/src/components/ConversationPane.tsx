@@ -22,7 +22,10 @@ import {
   isPureSystemNoise,
   phaseTone,
 } from "../lib/format";
+import { mentionsAsText } from "../lib/mentions";
+import { newestLivePage } from "../lib/message-attachments";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
+import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeStartedTasks } from "../lib/started-tasks";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { endInView } from "../lib/transcript-follow";
@@ -76,6 +79,7 @@ import {
   selectionQuote,
   sendingMessage,
   serverAccountHost,
+  showToast,
   stopActiveRun,
   submitMessage,
   uploadPastedFiles,
@@ -85,7 +89,9 @@ import { ComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { LoadingLine, SkeletonMessages } from "../ui/loading";
 import { sidebarSlide } from "../ui/panel-slide";
-import { ContextRing, MacButton, StatusDot } from "../ui/primitives";
+import { dimmedBehind } from "../ui/app-focus";
+import { EmptyLine } from "../ui/feedback";
+import { ContextRing, StatusDot } from "../ui/primitives";
 import { REVEAL_MS, Reveal } from "../ui/reveal";
 import { NOTICE_CARD_STYLE } from "../ui/surface-tokens";
 import { TopBarScroll } from "../ui/top-bar";
@@ -99,9 +105,11 @@ import {
   SendButton,
 } from "./ConversationComposer";
 import { ComposerPlusMenu, ConversationTopBar, HelperTrace } from "./ConversationMenus";
+import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSuggestions";
 import { ConversationFind, findBarRoom, LatestButton } from "./ConversationFind";
 import {
   AssistantReply,
+  livePageId,
   replyFindBlocks,
   userFindBlock,
   CoordinatorWork,
@@ -121,18 +129,41 @@ import {
   QuestionReceipt,
   type QuestionSession,
 } from "./QuestionPanel";
+import { createDockMove, StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { TaskGroup } from "./TaskGroup";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 export { focusComposer, modelPickerOpen } from "./ConversationComposer";
 
+let readLines: (() => ThreadLine[]) | undefined;
+
+function copyText(text: string, done: string) {
+  if (text) void Clipboard.writeText(text);
+  showToast(text ? done : "这个对话还没有内容");
+}
+
+export function copyConversation() {
+  copyText(threadTranscript(readLines?.() ?? [], "Cairn"), "已复制整段对话");
+}
+
+export function copyLatestReply() {
+  const reply = (readLines?.() ?? []).filter((line) => line.from === "agent" && line.text.trim()).at(-1);
+  copyText(reply?.text.trim() ?? "", "已复制最新回复");
+}
+
 export function ConversationPane() {
   const paneWidth = signal(640);
+  const paneHeight = signal(0);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
   const { composer, draftManager, currentDraftScope } = createManagedComposer(() => void sendDraft());
   const draft = composer.text;
+  const suggestions = createComposerSuggestions(composer.editor, {
+    running: () => isRunningNow(),
+    quiet: () => question() !== null,
+    pickModel: () => modelPickerOpen.set(true),
+  });
   const composerWidth = signal(720);
   let composerBarRef: ViewRef | undefined;
 
@@ -158,7 +189,7 @@ export function ConversationPane() {
 
   const composerExpanded = () =>
     composerNeedsTwoRows({
-      draft: draft(),
+      draft: mentionsAsText(draft()),
       placeholder: composerPlaceholder(),
       composerWidth: composerWidth(),
       controlsWidth:
@@ -308,7 +339,23 @@ export function ConversationPane() {
     });
   };
 
+  readLines = () =>
+    isOarView()
+      ? groupedOar().flatMap((item): ThreadLine[] => {
+          if (item.kind === "user") return [{ from: "owner", text: mentionsAsText(item.text) }];
+          return item.kind === "assistant" ? [{ from: "agent", text: item.text }] : [];
+        })
+      : visibleMessages().flatMap((m): ThreadLine[] => {
+          if (m.role === "user") return [{ from: "owner", text: mentionsAsText(extractMessageText(m.content)) }];
+          return questionCardOf(m.content) ? [] : [{ from: "agent", text: extractMessageText(visibleReply(m.content)) }];
+        });
+
+  const taskRequest = () => (currentTodo()?.request ?? currentTodo()?.spec ?? "").trim();
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
+
+  effect(() => {
+    livePageId.set(newestLivePage((readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : []))));
+  });
   const taskAccount = computed(() =>
     resolveTaskAccountState({
       session: currentOarSession(),
@@ -330,6 +377,10 @@ export function ConversationPane() {
     return card ? createQuestionSession(card) : null;
   });
   const cardShown = signal<QuestionSession | null>(null);
+  const starting = () =>
+    !messagesLoading() && !messagesError() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker";
+  const dockLift = () => (starting() ? startLift(paneHeight(), composerHeight()) : 0);
+  const dockMove = createDockMove({ view: () => viewKeyOf(activeView()), lift: dockLift });
   const follow = createMotion({ initial: { translateY: 0 } });
   const followDock = (height: number) => {
     const moved = height - composerHeight();
@@ -373,9 +424,12 @@ export function ConversationPane() {
     <View
       testID="conversation-pane"
       class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`}
-      onLayout={(e) => paneWidth.set(e.bounds.size.width)}
+      onLayout={(e) => {
+        paneWidth.set(e.bounds.size.width);
+        paneHeight.set(e.bounds.size.height);
+      }}
     >
-      <ConversationTopBar title={headerTitle} taskAccount={taskAccount} />
+      <ConversationTopBar title={headerTitle} taskAccount={taskAccount} onCopyConversation={copyConversation} />
 
       <TopBarScroll
         testID="conversation-scroll"
@@ -396,7 +450,7 @@ export function ConversationPane() {
             <View class="flex-row items-center gap-2">
               <StatusDot tone="error" size={7} />
               <Text class="text-[13.5px] font-semibold text-foreground">
-                {bootstrapData() ? "连不上服务端，正在显示上次同步的内容" : "连接失败"}
+                {bootstrapData() ? "连不上服务器，正在显示上次同步的内容" : "连接失败"}
               </Text>
             </View>
             <Text class="text-[13px] text-muted-foreground">{connectionError()}</Text>
@@ -473,11 +527,17 @@ export function ConversationPane() {
             currentTodo()
           }
         >
-          <View class="rounded-xl border border-hairline bg-card/80 p-4 gap-2">
-            <Text class="text-[14.5px] font-semibold text-foreground">{currentTodo()?.title}</Text>
-            <Text class="text-[13.5px] text-muted-foreground">
-              {currentTodo()?.request ?? currentTodo()?.spec ?? "此任务尚未生成会话日志。"}
-            </Text>
+          <View testID="task-before-log" class="w-full">
+            <If when={taskRequest()}>
+              {(request) => (
+                <View class="w-full items-end">
+                  <UserBubble text={request()} />
+                </View>
+              )}
+            </If>
+            <If when={!taskRequest()}>
+              <EmptyLine text="还没有对话记录" align="center" class="py-10" />
+            </If>
           </View>
         </If>
 
@@ -493,37 +553,6 @@ export function ConversationPane() {
             >
               <StatusDot tone="waiting" size={6} />
               <Text class="flex-1 text-[13px] text-foreground">消息加载失败：{messagesError()}</Text>
-            </View>
-          </If>
-
-          <If
-            when={
-              !messagesLoading() &&
-              visibleMessages().length === 0 &&
-              connectionState() === "connected" &&
-              activeView().kind !== "worker"
-            }
-          >
-            <View class="py-12 gap-3.5">
-              <Text class="text-[20px] font-semibold text-foreground">
-                {activeView().kind === "project"
-                  ? `准备处理 ${currentProject()?.name ?? "该项目"}`
-                  : "你好，今天想推进什么？"}
-              </Text>
-              <View class="flex-row flex-wrap gap-2">
-                <Each of={["梳理今日待办", "检查在线执行机状态", "总结最近任务进展"]}>
-                  {(prompt) => (
-                    <MacButton
-                      label={prompt()}
-                      onPress={() => {
-                        const next = prompt();
-                        composer.setText(next);
-                        draftManager.edit(currentDraftScope(), next);
-                      }}
-                    />
-                  )}
-                </Each>
-              </View>
             </View>
           </If>
 
@@ -591,7 +620,7 @@ export function ConversationPane() {
                       <If when={qBlock()}>{(card) => <QuestionReceipt card={card()} />}</If>
                       <If when={!isUser() && !qBlock() && text().length > 0}>
                         <View
-                          class="max-w-full"
+                          class="w-full"
                           onContextMenu={(e) =>
                             openNativeMenu(
                               [
@@ -678,6 +707,19 @@ export function ConversationPane() {
       <If when={!helperView()}>
         <SelectionCommentOverlay />
 
+        <If when={starting()}>
+          <StartPage
+            projectName={activeView().kind === "project" ? (currentProject()?.name ?? "该项目") : null}
+            lift={dockLift()}
+            dockHeight={composerHeight()}
+            onPrompt={(text) => {
+              composer.setText(text);
+              draftManager.edit(currentDraftScope(), text);
+              focusComposer();
+            }}
+          />
+        </If>
+        <ComposerSuggestionPanel suggestions={suggestions} bottom={dockLift() + composerHeight() + 2} room={paneHeight()} />
         <LatestButton
           shown={farFromLatest()}
           bottom={composerHeight() + 8}
@@ -688,7 +730,7 @@ export function ConversationPane() {
         />
         <View
           onLayout={(e) => followDock(e.bounds.size.height)}
-          style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
+          style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, pointerEvents: "box-none", transform: dockMove.transform }}
           class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
         >
           <View
@@ -720,16 +762,18 @@ export function ConversationPane() {
                 </View>
               </If>
               <If when={!composerExpanded()}>
-                <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
+                <View class={dimmedBehind()}>
+                  <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
+                </View>
               </If>
               <ComposerEditor
                 testID="composer-input"
                 session={composer}
                 placeholder={composerPlaceholder()}
                 onPasteFiles={(paste) => void uploadPastedFiles(paste)}
-                class={composerExpanded() ? "mx-2.5 mt-2" : "mx-1.5 min-w-0 flex-1"}
+                class={`${composerExpanded() ? "mx-2.5 mt-2" : "mx-1.5 min-w-0 flex-1"} ${dimmedBehind()}`}
               />
-              <View class={`flex-row items-center gap-0.5 ${composerExpanded() ? "" : "shrink-0"}`}>
+              <View class={`flex-row items-center gap-0.5 ${composerExpanded() ? "" : "shrink-0"} ${dimmedBehind()}`}>
                 <If when={composerExpanded()}>
                   <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
                   <View class="flex-1" />

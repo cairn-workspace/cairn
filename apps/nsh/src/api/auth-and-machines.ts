@@ -9,37 +9,33 @@ import type {
   HostConfig,
   PtyTokenResponse,
 } from "./types";
+import { hostLabel, normalizeServerUrl, signInFailure, unreachable, type SignInWay } from "../lib/sign-in";
 import { cairnFetch } from "./http";
 
-export async function pairWithCode(
+async function requestDevice(
+  way: SignInWay,
   serverUrl: string,
-  code: string,
-  deviceName = "Cairn macOS (Native)",
+  path: string,
+  body: unknown,
 ): Promise<HostConfig> {
-  const cleanUrl = serverUrl.trim().replace(/\/+$/, "");
-  if (!cleanUrl) throw new Error("请输入服务器地址");
-  const res = await fetch(`${cleanUrl}/api/remote/pair`, {
+  const url = normalizeServerUrl(serverUrl);
+  if (!url) throw new Error("请输入服务器地址");
+  const res = await fetch(`${url}${path}`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify({ code: code.trim(), name: deviceName }),
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error(unreachable(url));
   });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`配对失败 HTTP ${res.status}: ${errText.slice(0, 140)}`);
-  }
-  const data = (await res.json()) as {
-    token: string;
-    deviceId?: string;
-    environmentId?: string;
-  };
-  if (!data.token) throw new Error("服务端未返回设备令牌");
+  const data = (await res.json().catch(() => null)) as
+    | { token?: string; deviceId?: string; environmentId?: string; code?: string }
+    | null;
+  if (!res.ok) throw new Error(signInFailure(way, res.status, data?.code ?? null, url));
+  if (!data?.token) throw new Error(`${hostLabel(url)} 不是 Cairn 服务器，请检查地址。`);
   return {
-    id: data.deviceId ?? cleanUrl,
-    name: cleanUrl,
-    url: cleanUrl,
+    id: data.deviceId ?? url,
+    name: url,
+    url,
     token: data.token,
     source: "paired",
     deviceId: data.deviceId,
@@ -47,39 +43,25 @@ export async function pairWithCode(
   };
 }
 
-export async function signInWithPassword(
-  serverUrl: string,
-  password: string,
-  deviceName = "Cairn macOS",
-): Promise<HostConfig> {
-  const cleanUrl = serverUrl.trim().replace(/\/+$/, "");
-  if (!cleanUrl) throw new Error("Server URL is required");
-  if (!password) throw new Error("Password is required");
-  const res = await fetch(`${cleanUrl}/api/auth/password`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ password, deviceName: deviceName.trim() || "Cairn macOS" }),
+export function pairWithCode(serverUrl: string, code: string, deviceName: string): Promise<HostConfig> {
+  return requestDevice("code", serverUrl, "/api/remote/pair", { code: code.trim(), name: deviceName });
+}
+
+export function signInWithPassword(serverUrl: string, password: string, deviceName: string): Promise<HostConfig> {
+  return requestDevice("password", serverUrl, "/api/auth/password", { password, deviceName });
+}
+
+export async function signInWithToken(serverUrl: string, token: string): Promise<HostConfig> {
+  const url = normalizeServerUrl(serverUrl);
+  if (!url) throw new Error("请输入服务器地址");
+  const secret = token.trim();
+  const res = await fetch(`${url}/api/bootstrap`, {
+    headers: { Authorization: `Bearer ${secret}`, Accept: "application/json" },
+  }).catch(() => {
+    throw new Error(unreachable(url));
   });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    let detail = errText.slice(0, 140);
-    try {
-      const parsed = JSON.parse(errText) as { error?: string };
-      if (typeof parsed.error === "string" && parsed.error.length > 0) detail = parsed.error;
-    } catch {
-    }
-    throw new Error(`Sign-in failed HTTP ${res.status}: ${detail || res.statusText}`);
-  }
-  const data = (await res.json()) as { token?: string; deviceId?: string };
-  if (!data.token) throw new Error("Server did not return a device token");
-  return {
-    id: data.deviceId ?? cleanUrl,
-    name: cleanUrl,
-    url: cleanUrl,
-    token: data.token,
-    source: "paired",
-    deviceId: data.deviceId,
-  };
+  if (!res.ok) throw new Error(signInFailure("token", res.status, null, url));
+  return { id: "manual", name: url, url, token: secret, source: "manual" };
 }
 
 export async function signOutDevice(host: HostConfig): Promise<void> {

@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import type { CairnArtifact, CairnMessage } from "../api/types";
@@ -25,6 +25,7 @@ import { StatusDot } from "../ui/primitives";
 import { NOTICE_CARD_STYLE } from "../ui/surface-tokens";
 import type { FindBlock } from "../lib/conversation-find";
 import { FindableText, markdownText, plainFindText } from "./ConversationFind";
+import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
 import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 
@@ -86,15 +87,25 @@ function ReplyText(props: { text: string; msgId: string; findKey: string }) {
   );
 }
 
+export const livePageId = signal<string | null>(null);
+
 function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
   const text = () => (props.part.kind === "text" ? props.part.text : null);
   const image = () => (props.part.kind === "image" ? props.part : null);
-  const file = () => (props.part.kind === "file" ? props.part : null);
+  const file = () => (props.part.kind === "file" && props.part.attachmentId !== livePageId() ? props.part : null);
+  const page = () => (props.part.kind === "file" && props.part.attachmentId === livePageId() ? props.part : null);
+  const source = () => (props.part.kind === "diagram" ? props.part.source : null);
+  const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
     <View>
       <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
+      <If when={page()}>{(value) => <LivePage part={value()} />}</If>
+      <If when={drawing()}>{(value) => <DiagramBlock drawing={value()} source={source() ?? ""} />}</If>
+      <If when={source() !== null && !drawing()}>
+        <ReplyText text={`\`\`\`mermaid\n${source()}\n\`\`\``} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />
+      </If>
     </View>
   );
 }
@@ -112,7 +123,7 @@ export function CoordinatorWork(props: { work: PlacedWork }) {
 
 export function AssistantReply(props: { text: string; msgId: string; startsTasks?: boolean }) {
   return (
-    <View testID="assistant-bubble" class="group max-w-full pr-6 gap-3">
+    <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
       <Each of={splitReply(props.text)} key={(part) => part.key}>
         {(part) => <ReplyPartView part={part()} msgId={props.msgId} />}
       </Each>
@@ -279,7 +290,7 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
           ? "已触发待恢复任务的续连检查。"
           : n().lastSeenAt > 0
             ? `最后在线 ${formatRelativeAge(n().lastSeenAt)} · ${n().todos.filter((t) => t.state === "waiting").length} 个任务等待恢复`
-            : "尚未连接到服务端"}
+            : "尚未连接到服务器"}
       </Text>
     </View>
   );
