@@ -37,7 +37,7 @@ export function mergeStateOf(raw: string | null | undefined): PrMergeState {
   return MERGE_STATE_BY_GITHUB[raw.toLowerCase()] ?? 'unknown';
 }
 
-export function checkTallyOf(runs: readonly GithubCheckRun[]): CheckTally {
+export function latestCheckRunsByName(runs: readonly GithubCheckRun[]): GithubCheckRun[] {
   const byName = new Map<string, GithubCheckRun>();
   for (const run of runs) {
     const prev = byName.get(run.name);
@@ -54,11 +54,16 @@ export function checkTallyOf(runs: readonly GithubCheckRun[]): CheckTally {
       byName.set(run.name, run);
     }
   }
+  return [...byName.values()];
+}
+
+export function checkTallyOf(runs: readonly GithubCheckRun[]): CheckTally {
+  const latest = latestCheckRunsByName(runs);
   let passed = 0;
   let failed = 0;
   let running = 0;
   const failedNames: string[] = [];
-  for (const run of byName.values()) {
+  for (const run of latest) {
     if (run.status !== 'completed') {
       running += 1;
     } else if (PASSING_CONCLUSIONS.has((run.conclusion ?? '').toLowerCase())) {
@@ -73,7 +78,7 @@ export function checkTallyOf(runs: readonly GithubCheckRun[]): CheckTally {
     passed,
     failed,
     running,
-    total: byName.size,
+    total: latest.length,
     failedNames,
   };
 }

@@ -20,25 +20,32 @@ import type { BuildDeps } from './build-core.js';
 import { sendBuildSteer } from './build-steer.js';
 import { canTransitionPhase } from './phase.js';
 import { workerSessionById } from './queued-send.js';
-import { type CheckTally, checkTallyOf, FINISHED_PR_STATES, mergeStateOf } from './thread-pr.js';
+import {
+  type CheckTally,
+  checkTallyOf,
+  FINISHED_PR_STATES,
+  latestCheckRunsByName,
+  mergeStateOf,
+  updateThreadPrAutoFix,
+} from './thread-pr.js';
 import { setTodoPhase } from './todos.js';
 
 export const PR_WATCH_INTERVAL_MS = 60_000;
-export const PR_WATCH_SLOW_INTERVAL_MS = 300_000;
-export const PR_WATCH_STRETCH_BELOW = 0.2;
-export const PR_WATCH_ARMED_ONLY_BELOW = 0.05;
-export const CI_CLOSED_CONFIRM_MS = 50_000;
+const PR_WATCH_SLOW_INTERVAL_MS = 300_000;
+const PR_WATCH_STRETCH_BELOW = 0.2;
+const PR_WATCH_ARMED_ONLY_BELOW = 0.05;
+const CI_CLOSED_CONFIRM_MS = 50_000;
 export const MAX_AUTOFIX_WAKE_ROUNDS = 10;
-export const MAX_CI_WAKES_PER_HEAD = 2;
+const MAX_CI_WAKES_PER_HEAD = 2;
 
 const RATE_WINDOW_FALLBACK_MS = 3_600_000;
 const CHECK_SUMMARY_MAX_CHARS = 1_500;
 const MAX_FAILED_CHECKS_IN_PROMPT = 10;
 const FAILING_CONCLUSIONS: readonly string[] = ['failure', 'timed_out'];
 
-export type PrWatchPacing = 'normal' | 'stretched' | 'armed-only';
+type PrWatchPacing = 'normal' | 'stretched' | 'armed-only';
 
-export interface PrAutoFixSweepTally {
+interface PrAutoFixSweepTally {
   pacing: PrWatchPacing;
   watched: number;
   read: number;
@@ -53,7 +60,7 @@ export interface PrAutoFixSweepTally {
   capsReached: number;
 }
 
-export interface PrAutoFixWatcher {
+interface PrAutoFixWatcher {
   sweep(now?: number): Promise<PrAutoFixSweepTally>;
 }
 
@@ -113,24 +120,8 @@ function truncateText(text: string, maxChars: number): string {
   return `${trimmed.slice(0, maxChars).trimEnd()}… [truncated]`;
 }
 
-export function failedCheckRunsOf(runs: readonly GithubCheckRun[]): GithubCheckRun[] {
-  const byName = new Map<string, GithubCheckRun>();
-  for (const run of runs) {
-    const prev = byName.get(run.name);
-    if (prev === undefined) {
-      byName.set(run.name, run);
-      continue;
-    }
-    const prevCompleted = prev.completedAt ?? -1;
-    const nextCompleted = run.completedAt ?? -1;
-    if (
-      (run.status !== 'completed' && prev.status === 'completed') ||
-      nextCompleted >= prevCompleted
-    ) {
-      byName.set(run.name, run);
-    }
-  }
-  return [...byName.values()]
+function failedCheckRunsOf(runs: readonly GithubCheckRun[]): GithubCheckRun[] {
+  return latestCheckRunsByName(runs)
     .filter(
       (run) =>
         run.status === 'completed' &&
@@ -139,7 +130,7 @@ export function failedCheckRunsOf(runs: readonly GithubCheckRun[]): GithubCheckR
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function buildCiAutoFixPrompt(input: {
+function buildCiAutoFixPrompt(input: {
   prNumber: number;
   prUrl: string;
   headSha: string;
@@ -416,9 +407,15 @@ export function createPrAutoFixWatcher(
     const currentRounds = Math.max(prRow.wakeRounds, ledger.wakes);
     if (currentRounds >= MAX_AUTOFIX_WAKE_ROUNDS) {
       tally.capsReached += 1;
+      updateThreadPrAutoFix(deps.db, {
+        teamId: prRow.teamId,
+        buildId: prRow.buildId,
+        autoFix: false,
+        now,
+      });
       deps.db
         .update(threadPr)
-        .set({ autoFix: false, wakeRounds: currentRounds, updatedAt: now })
+        .set({ wakeRounds: currentRounds, updatedAt: now })
         .where(eq(threadPr.id, prRow.id))
         .run();
       if (!ledger.capNoticed) {
