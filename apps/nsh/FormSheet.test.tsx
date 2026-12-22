@@ -64,7 +64,7 @@ test("MachineEnrollmentSheet, ShortcutsSheet, and AddProviderSheet share the uni
 
   await app.waitFor("machine-enrollment-sheet");
   expect(app.shows("machine-enrollment-sheet")).toBe(true);
-  expect(app.shows("Authorize Executor Machine")).toBe(true);
+  expect(app.shows("允许这台电脑加入？")).toBe(true);
   expect(app.shows("K9P4-M2QX")).toBe(true);
   await app.press("machine-enrollment-later-btn");
   await app.waitUntil(() => !app.shows("machine-enrollment-sheet"));

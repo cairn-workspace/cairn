@@ -1,7 +1,8 @@
-import { type JSX, Scroll, type ScrollProps, Text, View, type ViewStyle } from "nsh";
+import { type JSX, type ScrollProps, Text, View, type ViewStyle } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { Icon } from "./icons";
 import { FILL } from "./surface-tokens";
+import { AppScroll } from "./app-scroll";
 
 export const TOP_BAR_HEIGHT = 52;
 const TOP_BAR_FADE = "linear-gradient(to bottom, transparent 30px, black 54px)";
@@ -24,7 +25,7 @@ export function TopBarScroll(props: {
   children?: JSX.Element;
 }) {
   return (
-    <Scroll
+    <AppScroll
       testID={props.testID}
       ref={props.ref}
       onScroll={props.onScroll}
@@ -35,7 +36,7 @@ export function TopBarScroll(props: {
     >
       <View class="w-full shrink-0" style={{ height: TOP_BAR_HEIGHT }} />
       <View class={props.contentClass}>{props.children}</View>
-    </Scroll>
+    </AppScroll>
   );
 }
 

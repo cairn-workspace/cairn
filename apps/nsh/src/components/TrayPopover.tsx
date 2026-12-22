@@ -1,4 +1,4 @@
-import { computed, Scroll, Text, token, View } from "nsh";
+import { computed, type JSX, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
 import { displays } from "nsh/desktop";
 import { keepAwakeEnabled, toggleKeepAwake } from "../lib/keep-awake";
@@ -21,6 +21,8 @@ import { EmptyLine } from "../ui/feedback";
 import { MachineMark, SfSymbol, SourceMark } from "../ui/icons";
 import { StatusDot } from "../ui/primitives";
 import { accountHosts } from "./AccountParts";
+import { FILL } from "../ui/surface-tokens";
+import { AppScroll } from "../ui/app-scroll";
 
 const POPOVER_WIDTH = 348;
 
@@ -41,6 +43,54 @@ function SectionHeading(props: { label: string; meta: string }) {
     <View class="flex-row items-center justify-between px-3 pt-2.5 pb-1">
       <Text class="text-[11px] font-medium text-muted-foreground">{props.label}</Text>
       <Text class="text-[11px] text-muted-foreground">{props.meta}</Text>
+    </View>
+  );
+}
+
+function TrayRow(props: { testID: string; mark: JSX.Element; title: string; detail?: string; own?: boolean; tone: TrayStatusTone; status: string; dot?: boolean; dotTestID?: string; onPress: () => void }) {
+  return (
+    <Button
+      testID={props.testID}
+      onPress={props.onPress}
+      style={{ borderCurve: "continuous" }}
+      class={`mx-1.5 min-h-8 flex-row items-center gap-2 rounded-[9px] px-2 active:bg-foreground/[0.14] ${props.detail ? "py-1.5" : ""} ${FILL.idle}`}
+    >
+      <View class="w-4 items-center">{props.mark}</View>
+      <View class="min-w-0 flex-1">
+        <View class="flex-row items-center gap-1.5">
+          <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+            {props.title}
+          </Text>
+          <If when={props.own}>
+            <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1 py-[1px] text-[10px] text-muted-foreground">本机</Text>
+          </If>
+        </View>
+        <If when={props.detail}>
+          <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {props.detail}
+          </Text>
+        </If>
+      </View>
+      <View class="shrink-0 flex-row items-center gap-1.5">
+        <If when={props.dot !== false}>
+          <StatusDot testID={props.dotTestID} tone={props.tone} size={6} />
+        </If>
+        <Text class={`text-[11.5px] ${toneColorClass(props.tone)}`} style={{ numberOfLines: 1 }}>
+          {props.status}
+        </Text>
+      </View>
+    </Button>
+  );
+}
+
+function TraySection(props: { testID: string; label: string; meta: string; last?: boolean; empty?: string; children?: JSX.Element }) {
+  return (
+    <View testID={props.testID} class={`pb-1.5 ${props.last ? "" : "border-b-[0.5px] border-hairline/70"}`}>
+      <SectionHeading label={props.label} meta={props.meta} />
+      <If when={props.empty}>
+        <Text class="px-3 py-1.5 text-[12px] text-muted-foreground">{props.empty}</Text>
+      </If>
+      {props.children}
     </View>
   );
 }
@@ -114,134 +164,67 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
           class="overflow-hidden rounded-[18px] border-[0.5px] border-hairline/70 bg-foreground/[0.045]"
           style={{ borderCurve: "continuous" }}
         >
-          <Scroll style={{ maxHeight: 520 }}>
-            <View testID="tray-section-machines" class="pb-1.5 border-b-[0.5px] border-hairline/70">
-              <SectionHeading
-                label="执行机"
-                meta={`${status().onlineMachineCount}/${status().machines.length} 在线`}
-              />
-              <If
-                when={status().machines.length > 0}
-                else={
-                  <EmptyLine testID="tray-empty-machines" text="暂无已连接执行机" class="px-3" />
-                }
-              >
-                <Each of={status().machines} key={(m) => m.id}>
-                  {(m) => (
-                    <Button
-                      testID={`tray-machine-${m().id}`}
-                      onPress={() => openTarget("machines")}
-                      style={{ borderCurve: "continuous" }}
-                      class="mx-1.5 flex-row items-center gap-2 rounded-[9px] px-2 py-1.5 hover:bg-foreground/[0.06] active:bg-foreground/[0.11]"
-                    >
-                      <MachineMark machine={m().machine} size={16} />
-                      <View class="flex-1 min-w-0">
-                        <View class="flex-row items-center gap-1.5">
-                          <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                            {m().name}
-                          </Text>
-                          <If when={m().isSelf}>
-                            <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1 py-[1px] text-[10px] text-muted-foreground">
-                              本机
-                            </Text>
-                          </If>
-                        </View>
-                        <If when={Boolean(m().specText)}>
-                          <Text class="text-[10.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                            {m().specText}
-                          </Text>
-                        </If>
-                      </View>
-                      <View class="shrink-0 flex-row items-center gap-1.5">
-                        <StatusDot tone={m().tone} size={6} />
-                        <Text
-                          class={`text-[11.5px] ${toneColorClass(m().tone)}`}
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {m().statusText}
-                        </Text>
-                      </View>
-                    </Button>
-                  )}
-                </Each>
-              </If>
-            </View>
-
-            <View
-              testID="tray-section-accounts"
-              class={`pb-2 ${status().providers.length > 0 ? "border-b-[0.5px] border-hairline/70" : ""}`}
+          <AppScroll style={{ maxHeight: 520 }}>
+            <TraySection
+              testID="tray-section-machines"
+              label="执行机"
+              meta={`${status().onlineMachineCount}/${status().machines.length} 在线`}
+              empty={status().machines.length === 0 ? "还没有连接执行机" : undefined}
             >
-              <SectionHeading label="订阅账号" meta={`${status().accounts.length}`} />
-              <If
-                when={status().accounts.length > 0}
-                else={
-                  <EmptyLine testID="tray-empty-accounts" text="暂无已登录账号" class="px-3" />
-                }
-              >
-                <Each of={status().accounts} key={(a) => a.key}>
-                  {(a) => (
-                    <Button
-                      testID={`tray-account-${a().key}`}
-                      onPress={() => openTarget("models")}
-                      style={{ borderCurve: "continuous" }}
-                      class="mx-1.5 flex-row items-center gap-2 rounded-[9px] px-2 py-1.5 hover:bg-foreground/[0.06] active:bg-foreground/[0.11]"
-                    >
-                      <SourceMark provider={a().vendor} size={14} />
-                      <View class="flex-1 min-w-0">
-                        <Text class="text-[12.5px] text-foreground" style={{ numberOfLines: 1 }}>
-                          {a().title}
-                        </Text>
-                        <Text class="text-[10.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                          {a().hostLabel}
-                        </Text>
-                      </View>
-                      <View class="shrink-0 flex-row items-center gap-1.5">
-                        <StatusDot tone={a().tone} size={6} />
-                        <Text
-                          class={`text-[11.5px] ${toneColorClass(a().tone)}`}
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {a().statusText}
-                        </Text>
-                      </View>
-                    </Button>
-                  )}
-                </Each>
-              </If>
-            </View>
-
+              <Each of={status().machines} key={(m) => m.id}>
+                {(m) => (
+                  <TrayRow
+                    testID={`tray-machine-${m().id}`}
+                    mark={<MachineMark machine={m().machine} size={16} />}
+                    title={m().name}
+                    own={m().isSelf}
+                    tone={m().tone}
+                    status={m().statusText}
+                    onPress={() => openTarget("machines")}
+                  />
+                )}
+              </Each>
+            </TraySection>
+            <TraySection
+              testID="tray-section-accounts"
+              label="订阅账号"
+              meta={`${status().accounts.length}`}
+              last={status().providers.length === 0}
+              empty={status().accounts.length === 0 ? "还没有登录账号" : undefined}
+            >
+              <Each of={status().accounts} key={(a) => a.key}>
+                {(a) => (
+                  <TrayRow
+                    testID={`tray-account-${a().key}`}
+                    mark={<SourceMark provider={a().vendor} size={15} />}
+                    title={a().title}
+                    detail={a().hostLabel}
+                    tone={a().tone}
+                    status={a().statusText}
+                    onPress={() => openTarget("models")}
+                  />
+                )}
+              </Each>
+            </TraySection>
             <If when={status().providers.length > 0}>
-              <View testID="tray-section-providers" class="pb-1.5">
-                <SectionHeading label="API 服务商" meta={`${status().providers.length}`} />
+              <TraySection testID="tray-section-providers" label="API 服务商" meta={`${status().providers.length}`} last>
                 <Each of={status().providers} key={(p) => p.key}>
                   {(p) => (
-                    <Button
+                    <TrayRow
                       testID={`tray-provider-${p().key}`}
+                      mark={<SourceMark provider={p().key} size={15} />}
+                      title={p().label}
+                      tone={p().tone}
+                      status={p().statusText}
+                      dot={p().tone !== "running"}
+                      dotTestID={`tray-provider-dot-${p().key}`}
                       onPress={() => openTarget("models")}
-                      style={{ borderCurve: "continuous" }}
-                      class="mx-1.5 h-8 flex-row items-center gap-2 rounded-[9px] px-2 hover:bg-foreground/[0.06] active:bg-foreground/[0.11]"
-                    >
-                      <SourceMark provider={p().key} size={15} />
-                      <Text class="flex-1 min-w-0 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                        {p().label}
-                      </Text>
-                      <View class="shrink-0 flex-row items-center gap-1.5">
-                        <If when={p().tone !== "running"}>
-                          <StatusDot testID={`tray-provider-dot-${p().key}`} tone={p().tone} size={6} />
-                        </If>
-                        <Text
-                          class={`text-[11.5px] ${toneColorClass(p().tone)}`}
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {p().statusText}
-                        </Text>
-                      </View>
-                    </Button>
+                    />
                   )}
                 </Each>
-              </View>
+              </TraySection>
             </If>
-          </Scroll>
+          </AppScroll>
         </View>
 
         <View testID="tray-bottom-bar" class="h-[54px] flex-row items-center gap-2.5">

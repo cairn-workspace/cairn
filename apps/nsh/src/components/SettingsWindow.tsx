@@ -86,11 +86,12 @@ import { ModelsSection } from "./ModelsSection";
 import { ShortcutsSheet } from "./ShortcutsSheet";
 import { AppsPageActions, AppsSection } from "./AppsSection";
 import { GitSection } from "./GitSection";
-import { AutomationsSection, newAutomation } from "./AutomationsSection";
+import { AutomationsSection, newAutomationMenu } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
 import { ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
+import { FILL } from "../ui/surface-tokens";
 
 type NavItem = { id: SettingsSectionId; label: string; icon: string; tone: SettingsBadgeTone };
 
@@ -859,7 +860,7 @@ function PageActions(props: { section: SettingsSectionId }) {
         <AppsPageActions />
       </If>
       <If when={props.section === "automations"}>
-        <GlassCircleButton testID="automation-new" icon="plus" accessibilityLabel="新建自动化" onPress={() => newAutomation()} />
+        <GlassCircleButton testID="automation-new" icon="plus" accessibilityLabel="新建自动化" menu={newAutomationMenu} />
       </If>
       <If when={props.section === "secrets"}>
         <GlassCircleButton testID="secret-new" icon="plus" accessibilityLabel="新增密钥" onPress={() => secretFormOpen.set(true)} />
@@ -988,7 +989,7 @@ export function SettingsWindow() {
                 onPressDown={() => navigateTo("general")}
                 onPress={() => navigateTo("general")}
                 style={{ borderCurve: "continuous" }}
-                class="flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 hover:bg-foreground/[0.04]"
+                class="flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 hover:bg-foreground/[0.055]"
               >
                 <View class="h-8 w-8 rounded-full bg-background border-[0.5px] border-hairline items-center justify-center shrink-0">
                   <Text class="text-[13px] font-semibold text-foreground">{userInitial(userName())}</Text>
@@ -1019,7 +1020,7 @@ export function SettingsWindow() {
                             onPress={() => navigateTo(sec().id)}
                             style={{ borderCurve: "continuous" }}
                             class={`h-8 flex-row items-center gap-2.5 rounded-[9px] px-2 ${
-                              active() ? "bg-foreground/[0.09]" : "hover:bg-foreground/[0.04]"
+                              active() ? FILL.selected : "hover:bg-foreground/[0.055]"
                             }`}
                           >
                             <SettingsIconBadge icon={sec().icon} tone={sec().tone} size={22} />

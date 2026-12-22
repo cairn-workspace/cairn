@@ -1,4 +1,5 @@
 import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/records/message";
+import { questionCardOf } from "./pending-question";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
 import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
 import type { CairnMachine, CairnMessage, CairnTodo } from "../api/types";
@@ -181,7 +182,7 @@ export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineConte
 }
 
 export function isPureSystemNoise(msg: CairnMessage): boolean {
-  if (turnFailureOf(msg.content)) return false;
+  if (turnFailureOf(msg.content) || questionCardOf(msg.content)) return false;
   if (extractRunnerOfflineNotice(msg.content)) return false;
   if (msg.role === "system") return true;
   if (extractSystemEvent(msg.content) !== null) return true;
@@ -228,42 +229,6 @@ export function extractMessageText(content: unknown): string {
       .join("\n");
   }
   return "";
-}
-
-export function extractQuestionBlock(
-  msg: CairnMessage,
-): {
-  question: string;
-  options: { label: string; description?: string; recommended?: boolean }[];
-} | null {
-  if (!msg.content || typeof msg.content !== "object" || Array.isArray(msg.content)) return null;
-  const obj = msg.content as Record<string, unknown>;
-  const qText =
-    typeof obj.question === "string"
-      ? obj.question
-      : typeof obj.prompt === "string" && Array.isArray(obj.options)
-        ? obj.prompt
-        : null;
-  if (!qText || !Array.isArray(obj.options)) return null;
-  const options: { label: string; description?: string; recommended?: boolean }[] = [];
-  for (const o of obj.options) {
-    if (typeof o === "string") {
-      options.push({ label: o });
-    } else if (o && typeof o === "object") {
-      const rec = o as Record<string, unknown>;
-      const label =
-        typeof rec.label === "string" ? rec.label : typeof rec.title === "string" ? rec.title : "";
-      if (label) {
-        options.push({
-          label,
-          description: typeof rec.description === "string" ? rec.description : undefined,
-          recommended: rec.recommended === true,
-        });
-      }
-    }
-  }
-  if (options.length === 0) return null;
-  return { question: qText, options };
 }
 
 export function todoSummarySubtitle(todo: CairnTodo): string {

@@ -155,7 +155,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
             if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
             expanded.update((v) => !v);
           }}
-          class="items-center py-1 rounded-md hover:bg-foreground/[0.05] active:bg-foreground/[0.1]"
+          class="items-center py-1 rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
         >
           <Text class="text-[12px] text-muted-foreground">{expanded() ? traceText().collapse : traceText().expand}</Text>
         </Button>

@@ -1,5 +1,6 @@
 export interface Cadence {
-  every: "hours" | "time";
+  every: "once" | "hours" | "time";
+  at: number | null;
   hours: number;
   hour: number;
   minute: number;
@@ -12,7 +13,7 @@ export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 export const WEEKDAYS = [1, 2, 3, 4, 5];
 
-export const DEFAULT_CADENCE: Cadence = { every: "time", hours: 1, hour: 9, minute: 0, days: WEEKDAYS };
+export const DEFAULT_CADENCE: Cadence = { every: "time", at: null, hours: 1, hour: 9, minute: 0, days: WEEKDAYS };
 
 function sortedDays(days: readonly number[]): number[] {
   return [...new Set(days)].sort((a, b) => a - b);
@@ -64,7 +65,39 @@ export function clockLabel(hour: number, minute: number): string {
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
+function dayLabel(at: Date, now: Date): string {
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const away = Math.round((midnight(at) - midnight(now)) / 86_400_000);
+  if (away === 0) return "今天";
+  if (away === 1) return "明天";
+  if (away === 2) return "后天";
+  const date = `${at.getMonth() + 1}月${at.getDate()}日`;
+  return at.getFullYear() === now.getFullYear() ? date : `${at.getFullYear()}年${date}`;
+}
+
+export function momentLabel(at: number, now = Date.now()): string {
+  const date = new Date(at);
+  return `${dayLabel(date, new Date(now))} ${clockLabel(date.getHours(), date.getMinutes())}`;
+}
+
+export function nextRun(cadence: Cadence, now = Date.now()): number | null {
+  if (cadence.every === "once") return cadence.at !== null && cadence.at > now ? cadence.at : null;
+  const start = new Date(now);
+  for (let ahead = 0; ahead <= 7; ahead++) {
+    const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + ahead);
+    if (!cadence.days.includes(day.getDay())) continue;
+    const hours =
+      cadence.every === "time" ? [cadence.hour] : Array.from({ length: 24 }, (_, h) => h).filter((h) => h % cadence.hours === 0);
+    for (const hour of hours) {
+      const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, cadence.minute).getTime();
+      if (at > now) return at;
+    }
+  }
+  return null;
+}
+
 export function describeCadence(cadence: Cadence): string {
+  if (cadence.every === "once") return cadence.at === null ? "一次" : `${momentLabel(cadence.at)}，一次`;
   const days = daysLabel(cadence.days);
   if (cadence.every === "time") return `${days} ${clockLabel(cadence.hour, cadence.minute)}`;
   const step = cadence.hours === 1 ? "每小时" : `每 ${cadence.hours} 小时`;

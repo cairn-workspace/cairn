@@ -1,0 +1,402 @@
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use nsh_core::JsonValue;
+use nsh_platform_macos::{
+    ComponentContext, Components, NativeComponent,
+    objc2::{
+        DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, rc::Retained,
+        runtime::{AnyObject, NSObjectProtocol},
+        sel,
+    },
+};
+use objc2_app_kit::{
+    NSBorderType, NSControl, NSControlSize, NSControlStateValueOff, NSControlStateValueOn,
+    NSDatePicker, NSDatePickerElementFlags, NSDatePickerStyle, NSProgressIndicator,
+    NSProgressIndicatorStyle, NSResponder, NSScrollView, NSScroller, NSScrollerStyle, NSSwitch,
+    NSView, NSViewBoundsDidChangeNotification, NSWindow,
+};
+use objc2_foundation::{
+    NSDate, NSEdgeInsets, NSLocale, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize,
+    ns_string,
+};
+use serde_json::json;
+
+struct ActionIvars {
+    run: RefCell<Box<dyn Fn()>>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "CairnAction"]
+    #[ivars = ActionIvars]
+    struct Action;
+
+    unsafe impl NSObjectProtocol for Action {}
+
+    impl Action {
+        #[unsafe(method(run:))]
+        fn run(&self, _sender: Option<&AnyObject>) {
+            (self.ivars().run.borrow())();
+        }
+    }
+);
+
+impl Action {
+    fn new(mtm: MainThreadMarker, run: impl Fn() + 'static) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(ActionIvars { run: RefCell::new(Box::new(run)) });
+        unsafe { msg_send![super(this), init] }
+    }
+
+    fn attach(&self, control: &NSControl) {
+        unsafe {
+            control.setTarget(Some(self));
+            control.setAction(Some(sel!(run:)));
+        }
+    }
+}
+
+fn main_thread() -> MainThreadMarker {
+    MainThreadMarker::new().expect("native controls are made on the main thread")
+}
+
+fn report_size(control: &NSView, context: &ComponentContext) {
+    let size = control.fittingSize();
+    context.set_size(size.width as f32, size.height as f32);
+}
+
+fn flag(value: Option<&JsonValue>) -> bool {
+    value.and_then(JsonValue::as_bool).unwrap_or(false)
+}
+
+fn number(value: Option<&JsonValue>) -> f64 {
+    value.and_then(JsonValue::as_f64).unwrap_or(0.0)
+}
+
+struct Toggle {
+    control: Retained<NSSwitch>,
+    _action: Retained<Action>,
+}
+
+impl Toggle {
+    fn new(context: ComponentContext) -> Self {
+        let mtm = main_thread();
+        let control = NSSwitch::new(mtm);
+        control.setControlSize(NSControlSize::Small);
+        report_size(&control, &context);
+        let action = {
+            let source = control.clone();
+            Action::new(mtm, move || {
+                context.emit("change", json!({ "checked": source.state() == NSControlStateValueOn }));
+            })
+        };
+        action.attach(&control);
+        Toggle { control, _action: action }
+    }
+}
+
+impl NativeComponent for Toggle {
+    fn view(&self) -> Retained<NSView> {
+        Retained::into_super(Retained::into_super(self.control.clone()))
+    }
+
+    fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        match name {
+            "checked" => self.control.setState(if flag(value) { NSControlStateValueOn } else { NSControlStateValueOff }),
+            "disabled" => self.control.setEnabled(!flag(value)),
+            _ => {}
+        }
+    }
+}
+
+struct Spinner(Retained<NSProgressIndicator>);
+
+impl NativeComponent for Spinner {
+    fn view(&self) -> Retained<NSView> {
+        Retained::into_super(self.0.clone())
+    }
+
+    fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        if name == "size" {
+            self.0.setControlSize(if number(value) >= 24.0 { NSControlSize::Regular } else { NSControlSize::Small });
+        }
+    }
+}
+
+fn spinner() -> Spinner {
+    let control = NSProgressIndicator::new(main_thread());
+    control.setStyle(NSProgressIndicatorStyle::Spinning);
+    control.setIndeterminate(true);
+    control.setControlSize(NSControlSize::Small);
+    unsafe { control.startAnimation(None) };
+    Spinner(control)
+}
+
+struct DateField {
+    control: Retained<NSDatePicker>,
+    context: ComponentContext,
+    _action: Retained<Action>,
+}
+
+impl DateField {
+    fn new(context: ComponentContext) -> Self {
+        let mtm = main_thread();
+        let control = NSDatePicker::new(mtm);
+        control.setDatePickerStyle(NSDatePickerStyle::TextField);
+        control.setControlSize(NSControlSize::Large);
+        control.setBezeled(false);
+        control.setBordered(false);
+        control.setDrawsBackground(false);
+        control.setLocale(Some(&NSLocale::localeWithLocaleIdentifier(ns_string!("zh_Hans_CN"))));
+        let action = {
+            let (source, context) = (control.clone(), context.clone());
+            Action::new(mtm, move || {
+                let ms = source.dateValue().timeIntervalSince1970() * 1000.0;
+                context.emit("change", json!({ "value": ms.round() }));
+            })
+        };
+        action.attach(&control);
+        DateField { control, context, _action: action }
+    }
+}
+
+impl NativeComponent for DateField {
+    fn view(&self) -> Retained<NSView> {
+        Retained::into_super(Retained::into_super(self.control.clone()))
+    }
+
+    fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        match name {
+            "value" => {
+                let date = NSDate::dateWithTimeIntervalSince1970(number(value) / 1000.0);
+                self.control.setDateValue(&date);
+            }
+            "withDate" => {
+                let mut parts = NSDatePickerElementFlags::HourMinute;
+                if flag(value) {
+                    parts |= NSDatePickerElementFlags::YearMonthDay;
+                }
+                self.control.setDatePickerElements(parts);
+                self.control.setPresentsCalendarOverlay(flag(value));
+                report_size(&self.control, &self.context);
+            }
+            _ => {}
+        }
+    }
+}
+
+const SCROLLER_LINGER: Duration = Duration::from_millis(1200);
+
+struct ScrollBarIvars {
+    shown: Cell<Option<Instant>>,
+}
+
+define_class!(
+    #[unsafe(super(NSScrollView, NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "CairnScrollBar"]
+    #[ivars = ScrollBarIvars]
+    struct ScrollBarView;
+
+    unsafe impl NSObjectProtocol for ScrollBarView {}
+
+    impl ScrollBarView {
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
+            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
+            let shown = &self.ivars().shown;
+            let live = shown.get().is_some_and(|at| at.elapsed() < SCROLLER_LINGER);
+            let hit = hit.filter(|view| live && view.downcast_ref::<NSScroller>().is_some());
+            if hit.is_some() {
+                shown.set(Some(Instant::now()));
+            }
+            hit
+        }
+    }
+);
+
+define_class!(
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "CairnScrollExtent"]
+    struct Extent;
+
+    unsafe impl NSObjectProtocol for Extent {}
+
+    impl Extent {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+    }
+);
+
+struct ScrollBar {
+    bar: Retained<ScrollBarView>,
+    extent: Retained<Extent>,
+    following: Rc<Cell<bool>>,
+    offset: f64,
+    moved: Retained<Action>,
+}
+
+impl ScrollBar {
+    fn new(context: ComponentContext) -> Self {
+        let mtm = main_thread();
+        let bar: Retained<ScrollBarView> = {
+            let this = ScrollBarView::alloc(mtm).set_ivars(ScrollBarIvars { shown: Cell::new(None) });
+            unsafe { msg_send![super(this), init] }
+        };
+        bar.setBorderType(NSBorderType::NoBorder);
+        bar.setDrawsBackground(false);
+        bar.setHasVerticalScroller(true);
+        bar.setScrollerStyle(NSScrollerStyle::Overlay);
+        bar.setAutohidesScrollers(true);
+        bar.setAutomaticallyAdjustsContentInsets(false);
+        let extent: Retained<Extent> = unsafe { msg_send![Extent::alloc(mtm), init] };
+        bar.setDocumentView(Some(&extent));
+        let clip = bar.contentView();
+        clip.setPostsBoundsChangedNotifications(true);
+        let following = Rc::new(Cell::new(false));
+        let moved = {
+            let (clip, following) = (clip.clone(), following.clone());
+            Action::new(mtm, move || {
+                if !following.get() {
+                    context.emit("drag", json!({ "offset": clip.bounds().origin.y }));
+                }
+            })
+        };
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                &moved,
+                sel!(run:),
+                Some(NSViewBoundsDidChangeNotification),
+                Some(&clip),
+            );
+        }
+        ScrollBar { bar, extent, following, offset: 0.0, moved }
+    }
+
+    fn follow(&self) {
+        let clip = self.bar.contentView();
+        if (clip.bounds().origin.y - self.offset).abs() < 0.5 {
+            return;
+        }
+        self.following.set(true);
+        clip.scrollToPoint(NSPoint::new(0.0, self.offset));
+        self.bar.reflectScrolledClipView(&clip);
+        self.bar.flashScrollers();
+        self.bar.ivars().shown.set(Some(Instant::now()));
+        self.following.set(false);
+    }
+}
+
+impl Drop for ScrollBar {
+    fn drop(&mut self) {
+        unsafe { NSNotificationCenter::defaultCenter().removeObserver(&self.moved) };
+    }
+}
+
+impl NativeComponent for ScrollBar {
+    fn view(&self) -> Retained<NSView> {
+        Retained::into_super(Retained::into_super(self.bar.clone()))
+    }
+
+    fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        match name {
+            "extent" => {
+                self.following.set(true);
+                self.extent.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, number(value))));
+                self.following.set(false);
+                self.follow();
+            }
+            "inset" => self.bar.setScrollerInsets(NSEdgeInsets { top: number(value), left: 0.0, bottom: 0.0, right: 0.0 }),
+            "offset" => {
+                self.offset = number(value);
+                self.follow();
+            }
+            _ => {}
+        }
+    }
+}
+
+struct SheetIvars {
+    parent: RefCell<Option<Retained<NSWindow>>>,
+}
+
+define_class!(
+    #[unsafe(super(NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "CairnSheetAnchor"]
+    #[ivars = SheetIvars]
+    struct SheetAnchor;
+
+    unsafe impl NSObjectProtocol for SheetAnchor {}
+
+    impl SheetAnchor {
+        #[unsafe(method(viewDidMoveToWindow))]
+        fn moved(&self) {
+            if let Some(window) = self.window().filter(|window| !window.isVisible()) {
+                window.setAlphaValue(0.0);
+            }
+            unsafe {
+                let _: () = msg_send![self, performSelector: sel!(present), withObject: None::<&AnyObject>, afterDelay: 0.0f64];
+            }
+        }
+
+        #[unsafe(method(present))]
+        fn present(&self) {
+            let Some(window) = self.window() else { return };
+            if self.ivars().parent.borrow().is_some() {
+                return;
+            }
+            let Some(parent) = window.parentWindow() else {
+                window.setAlphaValue(1.0);
+                return;
+            };
+            parent.removeChildWindow(&window);
+            window.orderOut(None);
+            window.setAlphaValue(1.0);
+            parent.beginSheet_completionHandler(&window, None);
+            *self.ivars().parent.borrow_mut() = Some(parent);
+        }
+    }
+);
+
+struct Sheet(Retained<SheetAnchor>);
+
+impl Sheet {
+    fn new() -> Self {
+        let this = SheetAnchor::alloc(main_thread()).set_ivars(SheetIvars { parent: RefCell::new(None) });
+        Sheet(unsafe { msg_send![super(this), init] })
+    }
+}
+
+impl NativeComponent for Sheet {
+    fn view(&self) -> Retained<NSView> {
+        Retained::into_super(self.0.clone())
+    }
+
+    fn set_prop(&mut self, _name: &str, _value: Option<&JsonValue>) {}
+}
+
+impl Drop for Sheet {
+    fn drop(&mut self) {
+        if let Some(parent) = self.0.ivars().parent.borrow_mut().take()
+            && let Some(sheet) = parent.attachedSheet()
+        {
+            parent.endSheet(&sheet);
+        }
+    }
+}
+
+pub fn register(components: &Components) {
+    components.register("cairn.switch", Rc::new(|context| Box::new(Toggle::new(context)) as Box<dyn NativeComponent>));
+    components.register("cairn.spinner", Rc::new(|_| Box::new(spinner()) as Box<dyn NativeComponent>));
+    components.register("cairn.date", Rc::new(|context| Box::new(DateField::new(context)) as Box<dyn NativeComponent>));
+    components.register("cairn.scrollbar", Rc::new(|context| Box::new(ScrollBar::new(context)) as Box<dyn NativeComponent>));
+    components.register("cairn.sheet", Rc::new(|_| Box::new(Sheet::new()) as Box<dyn NativeComponent>));
+}
