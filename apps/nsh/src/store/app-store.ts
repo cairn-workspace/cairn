@@ -1403,7 +1403,13 @@ export async function loadServerAccounts() {
   if (accounts) serverAccounts.set(accounts);
 }
 
-const refreshAccounts = (hostId: string) => (hostId === SERVER_HOST_ID ? loadServerAccounts() : refreshBootstrapQuiet());
+const refreshAccounts = async (hostId: string) => {
+  if (hostId === SERVER_HOST_ID) {
+    await Promise.all([loadServerAccounts(), refreshBootstrapQuiet()]);
+    return;
+  }
+  await refreshBootstrapQuiet();
+};
 
 export async function switchMachineAccount(hostId: string, vendor: string, accountId: string, label?: string): Promise<boolean> {
   return withHost("账号切换失败", async (host, teamId) => {
@@ -1564,13 +1570,21 @@ async function followAccountLogin(host: HostConfig, teamId: string, loginId: str
   let opened = "";
   while (accountLogin()?.loginId === loginId) {
     const { hostId, vendor } = accountLogin()!;
-    const status = await pollAccountLogin(host, teamId, hostId, loginId);
+    let status: Awaited<ReturnType<typeof pollAccountLogin>>;
+    try {
+      status = await pollAccountLogin(host, teamId, hostId, loginId);
+    } catch (err) {
+      accountLogin.update((prev) =>
+        prev?.loginId === loginId ? { ...prev, checkingCode: false, status: { state: "failed", error: errorText(err) } } : prev,
+      );
+      return;
+    }
     const current = accountLogin();
     if (current?.loginId !== loginId) return;
     accountLogin.set({ ...current, status, checkingCode: current.checkingCode && status.state === "enter-code" });
     if (status.url && status.url !== opened) {
       opened = status.url;
-      await openUrl(status.url);
+      await openUrl(status.url).catch(() => {});
     }
     if (status.state === "failed") return;
     if (status.state === "cancelled") {
