@@ -8,6 +8,8 @@ import type {
   MachineVendorAccounts,
   CairnArtifact,
   CairnBootstrap,
+  CairnContextUsage,
+  CairnConversationModel,
   CairnMemory,
   CairnMessage,
   CairnSchedule,
@@ -949,6 +951,21 @@ export async function followStreamConversations(
   } catch {
     return false;
   }
+}
+
+export function fetchThreadStatus(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+): Promise<{ conversationModel?: CairnConversationModel | null; context?: CairnContextUsage | null }> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief?threadId=${encodeURIComponent(threadId)}`,
+  );
+}
+
+export function fetchOarModel(host: HostConfig, sessionId: string): Promise<CairnConversationModel> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/model`);
 }
 
 export function setThreadModel(

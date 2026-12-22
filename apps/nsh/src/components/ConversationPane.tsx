@@ -97,6 +97,7 @@ import {
   retryActiveChief,
   rightOpen,
   runTodoAction,
+  conversationContext,
   selectedModelChoice,
   selectedModelLabel,
   selectedThinkingLevel,
@@ -1043,9 +1044,6 @@ export function ConversationPane() {
     return currentTodo()?.title ?? "Worker";
   };
 
-  const contextInfo = () =>
-    bootstrapData()?.coordinatorChief?.chief?.context ?? bootstrapData()?.chief?.context ?? null;
-
   const coordinatorRunning = () => isRunningNow() || liveActivity().length > 0;
   const coordinatorWork = computed(() =>
     placeCoordinatorWork(
@@ -1513,7 +1511,7 @@ export function ConversationPane() {
                 <View class="flex-1" />
               </If>
               <ModelPickerPopover />
-              <ContextRing context={contextInfo()} zoom={appZoom()} />
+              <If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If>
               <If when={isRunningNow() && !canSend()}>
                 <Button
                   testID="composer-stop-btn"

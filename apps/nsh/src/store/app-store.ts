@@ -90,6 +90,8 @@ import {
   submitAccountLoginCode,
   setOarModel,
   setThreadModel,
+  fetchOarModel,
+  fetchThreadStatus,
   shipOarSession,
   stopAndDoneTodo,
   stopChiefThread,
@@ -108,6 +110,8 @@ import type {
   ActiveView,
   CairnArtifact,
   CairnBootstrap,
+  CairnContextUsage,
+  CairnConversationModel,
   CairnMachine,
   CairnMemory,
   CairnMessage,
@@ -472,12 +476,13 @@ export const composioToolkits = signal<readonly RawComposioToolkit[] | null>(nul
 
 export const selectedMachineId = signal<string | null>(null);
 export const selectedModelLabel = signal<string>("自动路由");
-export const selectedModelChoice = signal<{
+interface ModelChoiceView {
   provider: string;
   modelId: string;
   label: string;
   thinkingLevel?: string | null;
-} | null>(null);
+}
+export const selectedModelChoice = signal<ModelChoiceView | null>(null);
 export const selectedThinkingLevel = signal<string | null>(null);
 export const computerSubTab = signal<"screen" | "browser" | "terminal">("screen");
 
@@ -934,8 +939,7 @@ export function modelCatalog(): ProviderModelGroup[] {
   return groups;
 }
 
-function initialModelChoice(data: CairnBootstrap) {
-  const thread = data.coordinatorChief?.chief?.conversationModel;
+function modelChoiceOf(data: CairnBootstrap, thread: CairnConversationModel | null | undefined): ModelChoiceView | null {
   const ref = thread?.choice ?? thread?.next ?? null;
   const top = data.topModels?.models?.[0];
   const provider = ref?.provider ?? top?.provider ?? "";
@@ -947,6 +951,54 @@ function initialModelChoice(data: CairnBootstrap) {
   const label = known?.label ?? (ref ? null : (top?.label ?? top?.name)) ?? catalogLabel(provider, modelId);
   const thinkingLevel = (ref ? thread?.choice?.thinkingLevel : top?.thinkingLevel) ?? null;
   return { provider, modelId, label, thinkingLevel };
+}
+
+export const coordinatorModelChoice = computed(() => {
+  const data = bootstrapData();
+  return data ? modelChoiceOf(data, data.coordinatorChief?.chief?.conversationModel) : null;
+});
+
+const viewFacts = signal<Record<string, { model: ModelChoiceView | null; context: CairnContextUsage | null }>>({});
+
+export const conversationContext = computed(() => {
+  const boot = bootstrapData();
+  if (activeView().kind !== "coordinator") return viewFacts()[viewKeyOf(activeView())]?.context ?? null;
+  return boot?.coordinatorChief?.chief?.context ?? boot?.chief?.context ?? null;
+});
+
+function showModelChoice(choice: ModelChoiceView | null) {
+  batch(() => {
+    selectedModelChoice.set(choice);
+    selectedModelLabel.set(choice?.label ?? "");
+    selectedThinkingLevel.set(choice?.thinkingLevel ?? null);
+  });
+}
+
+async function loadConversationModel(host: HostConfig, v: ActiveView) {
+  const data = bootstrapData();
+  if (!data) return;
+  if (v.kind === "coordinator") {
+    showModelChoice(coordinatorModelChoice());
+    return;
+  }
+  const key = viewKeyOf(v);
+  const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
+  showModelChoice(viewFacts()[key]?.model ?? (fallback ? modelChoiceOf(data, { next: fallback }) : null));
+  const session = v.kind === "worker" ? currentTodo()?.oarSessionId : null;
+  const threadId = v.kind === "project" ? currentConversationId() : null;
+  const pick = selectedModelChoice();
+  try {
+    const status = session
+      ? { conversationModel: await fetchOarModel(host, session), context: null }
+      : threadId
+        ? await fetchThreadStatus(host, data.teamId, threadId)
+        : null;
+    if (!status) return;
+    const model = modelChoiceOf(data, status.conversationModel);
+    viewFacts.update((all) => ({ ...all, [key]: { model, context: status.context ?? null } }));
+    if (sameView(activeView(), v) && selectedModelChoice() === pick) showModelChoice(model);
+  } catch {
+  }
 }
 
 export function currentModelMeta(): ModelCatalogItem | null {
@@ -1032,6 +1084,29 @@ function markModelSwitch(provider: string, modelId: string, label: string) {
   ]);
 }
 
+function rememberChoice(v: ActiveView, model: ModelChoiceView) {
+  if (sameView(activeView(), v)) showModelChoice(model);
+  if (v.kind === "coordinator") {
+    const data = bootstrapData();
+    if (!data?.coordinatorChief?.chief) return;
+    const { provider, modelId, thinkingLevel } = model;
+    const chief = data.coordinatorChief.chief;
+    bootstrapData.set({
+      ...data,
+      coordinatorChief: {
+        ...data.coordinatorChief,
+        chief: {
+          ...chief,
+          conversationModel: { ...chief.conversationModel, choice: { provider, modelId, thinkingLevel }, next: { provider, modelId } },
+        },
+      },
+    });
+    return;
+  }
+  const key = viewKeyOf(v);
+  viewFacts.update((all) => ({ ...all, [key]: { model, context: all[key]?.context ?? null } }));
+}
+
 export async function chooseConversationModel(
   provider: string,
   modelId: string,
@@ -1042,9 +1117,8 @@ export async function chooseConversationModel(
   const previous = selectedModelChoice();
   const modelChanged = !previous || previous.provider !== provider || previous.modelId !== modelId;
   if (modelChanged && provider !== "auto") rememberRecentModel({ provider, modelId, label });
-  selectedModelChoice.set({ provider, modelId, label, thinkingLevel: level });
-  selectedModelLabel.set(label);
-  selectedThinkingLevel.set(level);
+  const chosen = { provider, modelId, label, thinkingLevel: level };
+  showModelChoice(chosen);
 
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
@@ -1058,6 +1132,7 @@ export async function chooseConversationModel(
       const sid = currentTodo()?.oarSessionId;
       if (sid) {
         await setOarModel(host, sid, { provider, modelId, thinkingLevel: level });
+        rememberChoice(v, chosen);
         if (modelChanged) markModelSwitch(provider, modelId, label);
         return;
       }
@@ -1065,11 +1140,13 @@ export async function chooseConversationModel(
     const threadId = currentConversationId();
     if (threadId && v.kind !== "worker") {
       await setThreadModel(host, teamId, threadId, { provider, modelId, thinkingLevel: level });
+      rememberChoice(v, chosen);
       if (modelChanged) markModelSwitch(provider, modelId, label);
       return;
     }
     showToast(`已选择模型：${label}`);
   } catch (err) {
+    if (sameView(activeView(), v)) showModelChoice(previous);
     showToast(`模型切换失败：${err instanceof Error ? err.message : String(err)}`);
   }
 }
@@ -2122,14 +2199,6 @@ export async function connectAndBootstrap(manual?: { url: string; token: string;
         const firstOnline = data.machines.find((m) => m.online) ?? data.machines[0];
         if (firstOnline) selectedMachineId.set(firstOnline.id);
       }
-      if (selectedModelLabel() === "自动路由") {
-        const initial = initialModelChoice(data);
-        if (initial) {
-          selectedModelLabel.set(initial.label);
-          selectedModelChoice.set(initial);
-          selectedThinkingLevel.set(initial.thinkingLevel);
-        }
-      }
       if (Object.keys(foldedProjects()).length === 0) {
         const initial: Record<string, boolean> = {};
         data.projects.forEach((p, idx) => {
@@ -2151,6 +2220,7 @@ export async function loadCurrentMessages() {
   const teamId = bootstrapData()?.teamId;
   const v = activeView();
   if (!host) return;
+  void loadConversationModel(host, v);
 
   if (v.kind === "worker") {
     const todo = activeTodos().find((t) => t.id === v.todoId);

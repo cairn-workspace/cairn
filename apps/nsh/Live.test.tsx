@@ -566,3 +566,41 @@ test("a failed turn offers the model list", async () => {
   await app.press("turn-failure-swap");
   await app.waitFor("model-picker-search");
 });
+
+test("a project conversation shows its own model and context, not the Coordinator's", async () => {
+  const asked: string[] = [];
+  const app = await start({
+    "GET *api/bootstrap": {
+      status: 200,
+      body: {
+        ...BOOTSTRAP,
+        chiefThreads: [...BOOTSTRAP.chiefThreads, { id: "proj-1", title: "cairn", projectId: "p1" }],
+        coordinatorChief: {
+          threadId: "coord-1",
+          chief: {
+            context: { tokens: 40000, contextWindow: 1000000 },
+            conversationModel: { choice: { provider: "antigravity", modelId: "gemini-helium", thinkingLevel: null } },
+          },
+        },
+      },
+    },
+    "GET *api/teams/team-demo/chief?threadId=*": (req) => {
+      asked.push(req.url);
+      return {
+        status: 200,
+        body: {
+          context: { tokens: 64000, contextWindow: 128000 },
+          conversationModel: { choice: null, next: { provider: "acp:doubao", modelId: "deepseek-v4-1-flash" } },
+        },
+      };
+    },
+  });
+  const model = () => app.layout("model-picker-trigger") && app.texts().join("|");
+  await app.waitUntil(() => /helium/i.test(model() || ""));
+  await app.press("project-open-p1");
+  await app.waitUntil(() => /deepseek/i.test(model() || ""));
+  expect(/helium/i.test(model() || "")).toBe(false);
+  expect(asked.some((url) => url.includes("proj-1"))).toBe(true);
+  await app.press("nav-coordinator");
+  await app.waitUntil(() => /helium/i.test(model() || ""));
+});

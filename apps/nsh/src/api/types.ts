@@ -164,6 +164,12 @@ export interface CairnRoutingConnection {
   available?: boolean;
 }
 
+export interface CairnConversationModel {
+  choice?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+  next?: { provider: string; modelId: string } | null;
+  projectDefault?: { provider: string; modelId: string } | null;
+}
+
 export interface CairnContextUsage {
   tokens?: number;
   contextWindow?: number;
@@ -208,10 +214,7 @@ export interface CairnBootstrap {
     chief?: {
       context?: CairnContextUsage | null;
       chief?: { id?: string; tz?: string | null } | null;
-      conversationModel?: {
-        choice?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
-        next?: { provider: string; modelId: string } | null;
-      } | null;
+      conversationModel?: CairnConversationModel | null;
     } | null;
   } | null;
   chief?: {

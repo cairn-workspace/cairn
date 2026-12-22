@@ -42,8 +42,7 @@ import {
   modelCatalog,
   openOnboarding,
   saveCoordinator,
-  selectedModelChoice,
-  selectedModelLabel,
+  coordinatorModelChoice,
   settingsCache,
   settingsOpen,
   settingsSection,
@@ -588,11 +587,11 @@ function ModelsSection(props: { scrollToRoute: () => void }) {
           <View class="min-h-[44px] flex-row items-center gap-2.5 py-2">
             <Text class="flex-1 text-[13px] text-muted-foreground">当前主对话会话</Text>
             <ModelIcon
-              model={selectedModelChoice()?.modelId ?? ""}
-              provider={selectedModelChoice()?.provider ?? ""}
+              model={coordinatorModelChoice()?.modelId ?? ""}
+              provider={coordinatorModelChoice()?.provider ?? ""}
             />
             <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-              {selectedModelLabel()}
+              {coordinatorModelChoice()?.label ?? "自动路由"}
             </Text>
           </View>
         </If>
