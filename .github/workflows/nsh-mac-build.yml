@@ -79,7 +79,7 @@ jobs:
     needs: [decide]
     if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
     environment: desktop-release
-    runs-on: macos-latest
+    runs-on: ${{ inputs.arch == 'x64' && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 30
     permissions:
       contents: write
@@ -99,32 +99,56 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Build local desktop-host server and runner bundles
-        run: |
-          pnpm --filter @cairn/shared build
-          pnpm --filter @cairn/oar-runtime build
-          pnpm --filter @cairn/server build
-          pnpm --filter @cairn/daemon build
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            apps/nsh/native
+            apps/nsh/.nsh/rust-describe
 
       - name: Package macOS Cairn.app, ad-hoc sign, and build DMG + .nshpkg
         env:
-          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.0' }}
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
           NSH_PLATFORM: ${{ inputs.arch == 'x64' && 'darwin-x64' || 'darwin-arm64' }}
+          NSH_ARCH: ${{ inputs.arch == 'x64' && 'x86_64' || 'arm64' }}
         run: |
-          mkdir -p dist/nsh-release
-          nsh build apps/nsh --target macos --out dist/nsh-release
-          APP_BUNDLE=$(find dist/nsh-release -maxdepth 2 -name '*.app' | head -n 1)
+          set -euo pipefail
+          PKG_OUT="dist/nsh-release/pkg"
+          rm -rf dist/nsh-release
+          mkdir -p "$PKG_OUT"
+          BUILD_NUM="${BUILD_VERSION##*.}"
+          nsh package apps/nsh \
+            --target macos \
+            --arch "$NSH_ARCH" \
+            --app-version "$BUILD_VERSION" \
+            --build "$BUILD_NUM" \
+            --sign - \
+            --out "$PKG_OUT"
+          APP_BUNDLE=$(find "$PKG_OUT" -maxdepth 2 -name '*.app' | head -n 1)
           test -n "$APP_BUNDLE"
+          ACTUAL_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_BUNDLE/Contents/Info.plist")
+          test "$ACTUAL_VERSION" = "$BUILD_VERSION"
           codesign --force --deep --sign - "$APP_BUNDLE"
           codesign --verify --deep --strict "$APP_BUNDLE"
           PKG_FILE="dist/nsh-release/Cairn-${BUILD_VERSION}-${NSH_PLATFORM}.nshpkg"
           ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "$PKG_FILE"
+          DMG_STAGE="dist/nsh-release/dmg-stage"
+          rm -rf "$DMG_STAGE"
+          mkdir -p "$DMG_STAGE"
+          ditto "$APP_BUNDLE" "$DMG_STAGE/$(basename "$APP_BUNDLE")"
+          ln -s /Applications "$DMG_STAGE/Applications"
           DMG_FILE="dist/nsh-release/Cairn-${BUILD_VERSION}-${NSH_PLATFORM}.dmg"
-          hdiutil create -volname "Cairn" -srcfolder "$APP_BUNDLE" -ov -format UDZO "$DMG_FILE"
+          hdiutil create -volname "Cairn" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_FILE"
+          rm -rf "$DMG_STAGE"
+          (cd dist/nsh-release && shasum -a 256 "$(basename "$DMG_FILE")" "$(basename "$PKG_FILE")" > "SHA256SUMS-${NSH_PLATFORM}.txt")
 
       - name: Generate and verify Ed25519 updater manifests
         env:
-          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.0' }}
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
           BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
           NSH_CHANNEL: ${{ inputs.channel || 'preview' }}
           NSH_PLATFORM: ${{ inputs.arch == 'x64' && 'darwin-x64' || 'darwin-arm64' }}
@@ -133,6 +157,9 @@ jobs:
           CAIRN_NSH_UPDATER_PUBLIC_KEY: ${{ secrets.CAIRN_NSH_UPDATER_PUBLIC_KEY }}
           CAIRN_NSH_UPDATER_KEY_ID: ${{ secrets.CAIRN_NSH_UPDATER_KEY_ID || 'nsh-preview-ed25519' }}
         run: |
+          set -euo pipefail
+          test -n "$CAIRN_NSH_UPDATER_PRIVATE_KEY" || { echo "::error::missing secret CAIRN_NSH_UPDATER_PRIVATE_KEY"; exit 1; }
+          test -n "$CAIRN_NSH_UPDATER_PUBLIC_KEY" || { echo "::error::missing secret CAIRN_NSH_UPDATER_PUBLIC_KEY"; exit 1; }
           PKG_FILE="dist/nsh-release/Cairn-${BUILD_VERSION}-${NSH_PLATFORM}.nshpkg"
           BASE_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}"
           node scripts/release/nsh-updater-manifest.mjs generate \
@@ -144,33 +171,71 @@ jobs:
             --key-id "$CAIRN_NSH_UPDATER_KEY_ID" \
             --notes "Cairn nsh ${NSH_CHANNEL} build from main commit ${BUILD_SHA}" \
             --out-dir dist/nsh-release/manifests
-          printf '%s\n' "$CAIRN_NSH_UPDATER_PUBLIC_KEY" > /tmp/nsh-updater.pub.pem
+          PUB_KEY_FILE="$RUNNER_TEMP/nsh-updater.pub.pem"
+          trap 'rm -f "$PUB_KEY_FILE"' EXIT
+          printf '%s\n' "$CAIRN_NSH_UPDATER_PUBLIC_KEY" > "$PUB_KEY_FILE"
           node scripts/release/nsh-updater-manifest.mjs verify \
             --manifest "dist/nsh-release/manifests/nsh-latest-${NSH_CHANNEL}-${NSH_PLATFORM}.json" \
             --platform "$NSH_PLATFORM" \
             --artifact "$PKG_FILE" \
-            --public-key-file /tmp/nsh-updater.pub.pem \
+            --public-key-file "$PUB_KEY_FILE" \
             --current-version 0.0.1
-          rm -f /tmp/nsh-updater.pub.pem
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cairn-nsh-${{ inputs.channel || 'preview' }}-${{ inputs.arch == 'x64' && 'darwin-x64' || 'darwin-arm64' }}
+          path: |
+            dist/nsh-release/*.dmg
+            dist/nsh-release/*.nshpkg
+            dist/nsh-release/SHA256SUMS-*.txt
+            dist/nsh-release/manifests/*.json
 
       - name: Publish GitHub Release assets
         if: ${{ inputs.publish_release != false }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-preview' }}
-          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.0' }}
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
           BUILD_SHA: ${{ needs.decide.outputs.sha || github.sha }}
+          NSH_PLATFORM: ${{ inputs.arch == 'x64' && 'darwin-x64' || 'darwin-arm64' }}
         run: |
-          if ! gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          set -euo pipefail
+          TITLE="Cairn Native macOS preview (${BUILD_VERSION})"
+          NOTES=$(cat <<EOF
+          Ad-hoc signed native macOS preview build (${BUILD_VERSION}, ${NSH_PLATFORM}, commit ${BUILD_SHA}).
+
+          This preview connects to an existing Cairn server (bundled local server/runner and in-app updater wiring are tracked in #6064).
+
+          ## First Launch (macOS Gatekeeper)
+          1. Open the \`.dmg\` and drag **Cairn.app** into **Applications**.
+          2. Because the build is ad-hoc signed and not notarized, macOS will block the first launch. Either allow it in **System Settings > Privacy & Security > Open Anyway**, or run:
+          \`\`\`bash
+          xattr -dr com.apple.quarantine /Applications/Cairn.app
+          open /Applications/Cairn.app
+          \`\`\`
+          See \`docs/ops/nsh-macos-install.md\` for full installation notes.
+          EOF
+          )
+          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --target "$BUILD_SHA" \
+              --prerelease \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          else
             gh release create "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
+              --target "$BUILD_SHA" \
               --prerelease \
-              --title "Cairn Native macOS (${RELEASE_TAG})" \
-              --notes "Ad-hoc signed native macOS build (${BUILD_VERSION}, commit ${BUILD_SHA}). See docs/ops/nsh-macos-install.md for first-launch Gatekeeper instructions."
+              --title "$TITLE" \
+              --notes "$NOTES"
           fi
           gh release upload "$RELEASE_TAG" \
             dist/nsh-release/*.dmg \
             dist/nsh-release/*.nshpkg \
+            dist/nsh-release/SHA256SUMS-*.txt \
             dist/nsh-release/manifests/*.json \
             --repo "${{ github.repository }}" \
             --clobber
