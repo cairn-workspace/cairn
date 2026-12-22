@@ -39,6 +39,7 @@ import { SearchField } from "../ui/search-field";
 import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
 import { ComposerSuggestionPanel, createComposerSuggestions, mentionIcon } from "./ComposerSuggestions";
 import { ConversationFind, FindableText, findBarRoom, LatestButton, markdownText, plainFindText } from "./ConversationFind";
+import { createDockMove, StartPage, startLift } from "./StartPage";
 import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
 import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
@@ -1013,6 +1014,11 @@ export function ConversationPane() {
     return card ? createQuestionSession(card) : null;
   });
   const cardShown = signal<QuestionSession | null>(null);
+  const paneHeight = signal(0);
+  const starting = () =>
+    !messagesLoading() && !messagesError() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker";
+  const dockLift = () => (starting() ? startLift(paneHeight(), composerHeight()) : 0);
+  const dockMove = createDockMove({ view: () => viewKeyOf(activeView()), lift: dockLift });
   const follow = createMotion({ initial: { translateY: 0 } });
   const followDock = (height: number) => {
     const moved = height - composerHeight();
@@ -1065,7 +1071,10 @@ export function ConversationPane() {
   };
 
   return (
-    <View testID="conversation-pane" class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`} onLayout={(e) => paneWidth.set(e.bounds.size.width)}>
+    <View testID="conversation-pane" class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`} onLayout={(e) => {
+        paneWidth.set(e.bounds.size.width);
+        paneHeight.set(e.bounds.size.height);
+      }}>
       <TopBar>
         <View class="flex-1 flex-row items-center justify-between gap-2 px-3">
           <View
@@ -1230,34 +1239,6 @@ export function ConversationPane() {
             >
               <StatusDot tone="waiting" size={6} />
               <Text class="flex-1 text-[13px] text-foreground">消息加载失败：{messagesError()}</Text>
-            </View>
-          </If>
-
-          <If
-            when={
-              !messagesLoading() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker"
-            }
-          >
-            <View class="py-12 gap-3.5">
-              <Text class="text-[20px] font-semibold text-foreground">
-                {activeView().kind === "project"
-                  ? `准备处理 ${currentProject()?.name ?? "该项目"}`
-                  : "你好，今天想推进什么？"}
-              </Text>
-              <View class="flex-row flex-wrap gap-2">
-                <Each of={["梳理今日待办", "检查在线执行机状态", "总结最近任务进展"]}>
-                  {(prompt) => (
-                    <MacButton
-                      label={prompt()}
-                      onPress={() => {
-                        const next = prompt();
-                        composer.setText(next);
-                        draftManager.edit(currentDraftScope(), next);
-                      }}
-                    />
-                  )}
-                </Each>
-              </View>
             </View>
           </If>
 
@@ -1454,7 +1435,19 @@ export function ConversationPane() {
         )}
       </If>
 
-      <ComposerSuggestionPanel suggestions={suggestions} bottom={composerHeight() + 2} />
+      <If when={starting()}>
+        <StartPage
+          projectName={activeView().kind === "project" ? (currentProject()?.name ?? "该项目") : null}
+          lift={dockLift()}
+          dockHeight={composerHeight()}
+          onPrompt={(text) => {
+            composer.setText(text);
+            draftManager.edit(currentDraftScope(), text);
+            focusComposer();
+          }}
+        />
+      </If>
+      <ComposerSuggestionPanel suggestions={suggestions} bottom={dockLift() + composerHeight() + 2} room={paneHeight()} />
       <LatestButton
         shown={farFromLatest()}
         bottom={composerHeight() + 8}
@@ -1465,7 +1458,7 @@ export function ConversationPane() {
       />
       <View
         onLayout={(e) => followDock(e.bounds.size.height)}
-        style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
+        style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, pointerEvents: "box-none", transform: dockMove.transform }}
         class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
       >
         <View

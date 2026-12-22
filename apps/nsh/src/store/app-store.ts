@@ -3357,7 +3357,7 @@ export async function submitMessage(raw: string): Promise<boolean> {
 
     const convId = currentConversationId();
     if (!convId) {
-      showToast("当前视图尚未关联可发送的会话 ID");
+      showToast("这个项目还没有可用的对话，请稍后再试");
       return false;
     }
     const clientMessageId = newClientMessageId();
