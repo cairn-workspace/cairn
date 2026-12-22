@@ -1,7 +1,11 @@
+import { constellation } from './constellation.js';
+
 const root = document.documentElement;
 const params = new URLSearchParams(location.search);
 const $ = (s) => document.querySelector(s);
 const each = (s, fn) => document.querySelectorAll(s).forEach(fn);
+const sky = $('.constellation');
+const drawSky = constellation(sky);
 const en = () => root.lang === 'en';
 const theme = () => (root.classList.contains('light') ? 'light' : 'dark');
 function remember() {
@@ -38,6 +42,7 @@ $('#lang').onclick = () => {
 $('#theme').onclick = () => {
   const update = () => {
     root.classList.toggle('light');
+    drawSky(0);
     remember();
   };
   if (
@@ -162,7 +167,8 @@ function display(view) {
   install.scrollTop = 0;
   install.querySelector('[data-close]').focus({ preventScroll: true });
 }
-function versions(os = platform) {
+function versions() {
+  const os = platform;
   $('#hint').textContent = mobile
     ? L(
         'Cairn runs on a computer. Choose an installer to save or transfer.',
@@ -229,15 +235,7 @@ each(
     }),
 );
 each('.other', (a) => (a.onclick = () => versions()));
-each(
-  '[data-install]',
-  (a) =>
-    (a.onclick = () => {
-      const k = a.dataset.install;
-      if (k === 'source') display('build');
-      else versions(['mac', 'win'][Number(k)]);
-    }),
-);
+each('[data-install="source"]', (a) => (a.onclick = () => display('build')));
 packages.forEach((a) => (a.onclick = () => thank(a)));
 for (const id of ['build', 'thanks']) $('#' + id + ' h2').id = id + 'Title';
 
@@ -574,6 +572,10 @@ function tick(now) {
     scoreTime = (scoreTime + dt) % 12900;
     score();
   }
+  if (visible.has(sky)) {
+    running = true;
+    drawSky(dt);
+  }
   if (running) raf = requestAnimationFrame(tick);
 }
 function schedule() {
@@ -591,7 +593,7 @@ const watch = new IntersectionObserver(
   },
   { threshold: [0, 0.3] },
 );
-for (const el of [artView, ensemble]) watch.observe(el);
+for (const el of [artView, ensemble, sky]) watch.observe(el);
 document.addEventListener('visibilitychange', schedule);
 addEventListener('resize', scrollEffects);
 let staticView = reduced.matches;

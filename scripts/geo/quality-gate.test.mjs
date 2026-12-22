@@ -741,11 +741,55 @@ test('both locales share one handwritten agents mark and keep the license in the
   );
 });
 
-test('the remote section has one static illustration and no phone or setup demo', () => {
+test('remote work has one inline pixel drawing and mentions browser access without a redundant channel label', () => {
   const html = readHome();
-  const remote = html.slice(html.indexOf('id="remote"'), html.indexOf('id="guides"'));
-  assert.equal((remote.match(/<img /g) ?? []).length, 1);
+  const from = html.indexOf('id="remote"');
+  const remote = html.slice(from, html.indexOf('</section>', from));
+  assert.equal((remote.match(/shape-rendering="crispEdges"/g) ?? []).length, 1);
+  assert.doesNotMatch(remote, /<img |class="kicker"|night-train/);
+  assert.match(remote, /手机浏览器/);
+  assert.match(remote, /browser/);
   assert.doesNotMatch(html, /#setup|id="setup"|<iframe|data-config/);
+});
+
+test('the download finale has a canvas and keeps actions outside the decoration', () => {
+  const html = readHome();
+  const at = html.indexOf('wrap start"');
+  const finale = html.slice(at, html.indexOf('</section>', at));
+  assert.match(finale, /<canvas [^>]*aria-hidden="true"><\/canvas>/);
+  assert.match(finale, /class="downloadPair"/);
+  assert.match(finale, /data-install="source"/);
+  assert.doesNotMatch(finale, /从自己的电脑开始|Start on your own machine/);
+});
+
+test('the document directory ends main content without another copy in the footer', () => {
+  const html = readHome();
+  const directory = html.indexOf('class="manual-directory"');
+  for (const block of ['id="remote"', 'class="faqs"', 'wrap start"', 'id="guides"']) {
+    assert.ok(html.includes(block) && html.indexOf(block) < directory, block);
+  }
+  assert.match(html.slice(directory), /^class="manual-directory"><\/div>\s*<\/section>\s*<\/main>/);
+  const footer = html.split('<footer')[1].split('</footer>')[0];
+  assert.doesNotMatch(footer, /\/(?:docs|guides)\//);
+  assert.match(footer, /\/issues"/);
+});
+
+test('both chat guides list every current IM platform and no retired adapter', async () => {
+  const { IM_PLATFORMS } = await import('../../packages/shared/src/im.ts');
+  const guides = [
+    'guides/connect-telegram-slack-im-notifications',
+    'zh-cn/guides/wechat-telegram-jieru-agent-tongzhi',
+  ];
+  for (const path of guides) {
+    const guide = readFileSync(
+      new URL(`../../site/src/content/docs/${path}.mdx`, import.meta.url),
+      'utf8',
+    );
+    const adapters = [...guide.matchAll(/^\| \*\*([^*]+)\*\*/gm)].map(([, label]) =>
+      label.includes('微信') ? 'wechat' : label.split(' ')[0].toLowerCase(),
+    );
+    assert.deepEqual(adapters.sort(), [...IM_PLATFORMS].sort(), path);
+  }
 });
 
 test('both document directories lead to published local pages with no dead or duplicate entries', async () => {
