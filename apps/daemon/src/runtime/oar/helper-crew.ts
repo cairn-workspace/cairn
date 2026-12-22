@@ -284,6 +284,10 @@ export interface HelperCrewManagerOptions {
     sessionId: string,
     signal: AbortSignal,
   ) => Promise<'admitted' | 'cancelled'>;
+  readonly reportHelperStatus?: (
+    sessionId: string,
+    status: 'failed' | 'interrupted',
+  ) => Promise<void> | void;
   readonly envForRuntime?: (runtime: string) => Readonly<Record<string, string>> | undefined;
   readonly uploadHelper?: (helper: StartedHelper) => HelperUpload;
   readonly onReport?: (report: HelperReportPayload) => Promise<void> | void;
@@ -316,6 +320,7 @@ interface TrackedHelper {
   worktreeCleaned: boolean;
   upload?: HelperUpload;
   queuedAbort?: AbortController;
+  serverStatusReported?: boolean;
 }
 
 const SHARED_READONLY_ENV_KEY = 'CAIRN_SHARED_READONLY_HELPER';
@@ -655,6 +660,7 @@ export class HelperCrewManager {
   private readonly admitHelperCallback?: AdmitHelperFn;
   private readonly registerHelperCallback?: HelperCrewManagerOptions['registerHelper'];
   private readonly waitHelperSlotCallback?: HelperCrewManagerOptions['waitHelperSlot'];
+  private readonly reportHelperStatusCallback?: HelperCrewManagerOptions['reportHelperStatus'];
   private readonly uploadHelperCallback?: HelperCrewManagerOptions['uploadHelper'];
   private readonly onReportCallback?: (report: HelperReportPayload) => Promise<void> | void;
   private readonly onErrorCallback?: (error: unknown) => void;
@@ -685,6 +691,8 @@ export class HelperCrewManager {
     if (options.admitHelper !== undefined) this.admitHelperCallback = options.admitHelper;
     if (options.registerHelper !== undefined) this.registerHelperCallback = options.registerHelper;
     if (options.waitHelperSlot !== undefined) this.waitHelperSlotCallback = options.waitHelperSlot;
+    if (options.reportHelperStatus !== undefined)
+      this.reportHelperStatusCallback = options.reportHelperStatus;
     if (options.uploadHelper !== undefined) this.uploadHelperCallback = options.uploadHelper;
     if (options.onReport !== undefined) this.onReportCallback = options.onReport;
     if (options.onError !== undefined) this.onErrorCallback = options.onError;
@@ -820,6 +828,15 @@ export class HelperCrewManager {
     const registration = this.registerHelperCallback
       ? await this.registerHelperCallback({ runtime: input.runtime, workspaceMode })
       : undefined;
+    if (this.closed) {
+      this.reportPreUploadTermination(registration?.sessionId, 'interrupted');
+      return {
+        ok: false,
+        refused: true,
+        code: 'session_closed',
+        reason: 'Helper crew is closed.',
+      };
+    }
     if (registration?.queued === true) {
       const helperId = this.allocateHelperId(input.name, input.runtime);
       const queuedAbort = new AbortController();
@@ -861,6 +878,7 @@ export class HelperCrewManager {
     } else {
       const created = await this.createWorktree(input.name);
       if (!created.ok) {
+        this.reportPreUploadTermination(serverSessionId, 'failed');
         return {
           ok: false,
           refused: true,
@@ -908,12 +926,14 @@ export class HelperCrewManager {
     try {
       spawnResult = await this.subagents.spawn(spawnOptions);
     } catch (error) {
+      this.reportPreUploadTermination(serverSessionId, 'failed');
       if (workspaceMode === 'shared') await this.releaseSharedBaseline(true);
       if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
       throw error;
     }
 
     if (spawnResult.kind === 'refused') {
+      this.reportPreUploadTermination(serverSessionId, 'failed');
       if (workspaceMode === 'shared') await this.releaseSharedBaseline(true);
       if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
       return {
@@ -925,6 +945,18 @@ export class HelperCrewManager {
     }
 
     const agent = spawnResult.agent;
+    if (this.closed) {
+      await agent.close().catch(() => {});
+      this.reportPreUploadTermination(serverSessionId, 'interrupted');
+      if (workspaceMode === 'shared') await this.releaseSharedBaseline(true);
+      if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
+      return {
+        ok: false,
+        refused: true,
+        code: 'session_closed',
+        reason: 'Helper crew is closed.',
+      };
+    }
     const info = agent.info();
     const sessionId = info.sessionId ?? agent.session?.id ?? agent.id;
     const state = info.state ?? 'running';
@@ -1023,6 +1055,9 @@ export class HelperCrewManager {
       controller.signal.aborted ||
       record.state !== 'queued'
     ) {
+      if (outcome === 'admitted') {
+        this.reportPreUploadTermination(serverSessionId, 'interrupted', record);
+      }
       record.state = 'stopped';
       record.activeTurn = false;
       this.notifyReportWaiters();
@@ -1038,6 +1073,7 @@ export class HelperCrewManager {
     } else {
       const created = await this.createWorktree(input.name ?? record.id);
       if (!created.ok) {
+        this.reportPreUploadTermination(serverSessionId, 'failed', record);
         record.state = 'closed';
         record.activeTurn = false;
         this.notifyReportWaiters();
@@ -1049,6 +1085,7 @@ export class HelperCrewManager {
       baseHead = created.baseHead;
     }
     if (this.closed || controller.signal.aborted || record.state !== 'queued') {
+      this.reportPreUploadTermination(serverSessionId, 'interrupted', record);
       if (record.workspaceMode === 'shared') await this.releaseSharedBaseline(true);
       if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
       record.state = 'stopped';
@@ -1087,6 +1124,7 @@ export class HelperCrewManager {
         ...(input.effort !== undefined ? { effort: input.effort } : {}),
       });
     } catch (error) {
+      this.reportPreUploadTermination(serverSessionId, 'failed', record);
       if (record.workspaceMode === 'shared') await this.releaseSharedBaseline(true);
       if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
       record.state = 'closed';
@@ -1096,6 +1134,7 @@ export class HelperCrewManager {
       return;
     }
     if (spawnResult.kind === 'refused') {
+      this.reportPreUploadTermination(serverSessionId, 'failed', record);
       if (record.workspaceMode === 'shared') await this.releaseSharedBaseline(true);
       if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
       record.state = 'closed';
@@ -1106,6 +1145,7 @@ export class HelperCrewManager {
     const agent = spawnResult.agent;
     if (this.closed || controller.signal.aborted || record.state !== 'queued') {
       await agent.close().catch(() => {});
+      this.reportPreUploadTermination(serverSessionId, 'interrupted', record);
       if (record.workspaceMode === 'shared') await this.releaseSharedBaseline(true);
       if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
       record.state = 'stopped';
@@ -1482,7 +1522,11 @@ export class HelperCrewManager {
     }
     let cleanedUp = false;
     if (record) {
-      record.upload?.end();
+      if (record.upload) {
+        record.upload.end();
+      } else {
+        this.reportPreUploadTermination(record.serverSessionId, 'interrupted', record);
+      }
       record.state = 'stopped';
       record.activeTurn = false;
       delete record.pendingQuestion;
@@ -1544,7 +1588,11 @@ export class HelperCrewManager {
     }
     await this.subagents.close();
     for (const record of this.helpers.values()) {
-      record.upload?.end();
+      if (record.upload) {
+        record.upload.end();
+      } else {
+        this.reportPreUploadTermination(record.serverSessionId, 'interrupted', record);
+      }
       record.state = 'stopped';
       record.activeTurn = false;
       if (record.workspaceMode === 'shared' && record.hasSharedBaselineRef) {
@@ -1563,6 +1611,21 @@ export class HelperCrewManager {
     }
     this.earlyReports.clear();
     this.notifyReportWaiters();
+  }
+
+  private reportPreUploadTermination(
+    serverSessionId: string | undefined,
+    status: 'failed' | 'interrupted',
+    record?: TrackedHelper,
+  ): void {
+    if (serverSessionId === undefined || this.reportHelperStatusCallback === undefined) return;
+    if (record?.upload !== undefined || record?.serverStatusReported === true) return;
+    if (record !== undefined) record.serverStatusReported = true;
+    void Promise.resolve(this.reportHelperStatusCallback(serverSessionId, status)).catch(
+      (error) => {
+        this.onErrorCallback?.(error);
+      },
+    );
   }
 
   private async handleSubagentReport(report: HelperSubagentReport): Promise<void> {

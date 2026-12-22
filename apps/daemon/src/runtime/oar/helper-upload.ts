@@ -316,6 +316,49 @@ export async function waitForHelperSlotOnServer(
   return 'cancelled';
 }
 
+export async function reportHelperStatusOnServer(
+  transport: HelperUploadTransport,
+  options: {
+    readonly sessionId: string;
+    readonly runEpoch: number;
+    readonly status: OarSessionStatus;
+    readonly maxAttempts?: number;
+    readonly sleep?: (ms: number) => Promise<unknown>;
+    readonly onError?: ((error: unknown) => void) | undefined;
+  },
+): Promise<void> {
+  const sleep = options.sleep ?? defaultSleep;
+  const maxAttempts = Math.max(1, options.maxAttempts ?? 4);
+  let backoff = RETRY_BASE_MS;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      await transport.post(
+        `/api/machine/oar/sessions/${encodeURIComponent(options.sessionId)}/status`,
+        {
+          sessionId: options.sessionId,
+          status: options.status,
+          runEpoch: options.runEpoch,
+        },
+      );
+      return;
+    } catch (error) {
+      if (isTerminalOarAppendError(error)) {
+        const code = responseErrorCodeOf(error);
+        if (code === undefined || !CLOSED_BY_SERVER.includes(code)) {
+          options.onError?.(error);
+        }
+        return;
+      }
+      if (attempt + 1 >= maxAttempts) {
+        options.onError?.(error);
+        return;
+      }
+      await sleep(backoff);
+      backoff = Math.min(backoff * 2, RETRY_CAP_MS);
+    }
+  }
+}
+
 export async function backfillHelperSpools(options: {
   readonly store: HelperSpoolStore;
   readonly transport: HelperUploadTransport;
@@ -512,6 +555,7 @@ export function uploadHelperSession(options: HelperUploadOptions): HelperUpload 
       } else if (event.kind === 'exited' && turnOpen) {
         lastOutcome = 'failed';
         turnOpen = false;
+        report('needs_attention');
       } else if (!turnOpen && session.status().value.kind === 'running') {
         turnOpen = true;
         report('active');

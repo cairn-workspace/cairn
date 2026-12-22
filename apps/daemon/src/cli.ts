@@ -91,6 +91,7 @@ import {
   backfillHelperSpools,
   createHelperSpoolStore,
   registerHelperWithServer,
+  reportHelperStatusOnServer,
   uploadHelperSession,
   waitForHelperSlotOnServer,
 } from './runtime/oar/helper-upload.js';
@@ -812,6 +813,13 @@ export function foregroundRunnerOptions(
               }),
             waitHelperSlot: (sessionId, signal) =>
               waitForHelperSlotOnServer(credentialTransport, sessionId, signal, {
+                onError: reportHelperError,
+              }),
+            reportHelperStatus: (sessionId, status) =>
+              reportHelperStatusOnServer(credentialTransport, {
+                sessionId,
+                runEpoch: live.runEpoch(),
+                status,
                 onError: reportHelperError,
               }),
             uploadHelper: (helper) =>
