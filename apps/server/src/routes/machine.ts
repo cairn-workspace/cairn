@@ -216,16 +216,6 @@ function unauthorized(): HttpError {
   return new HttpError(401, 'unauthorized');
 }
 
-function enrollOrigin(c: Context, trustedProxies?: ReadonlySet<string>): string {
-  const configured = process.env.CAIRN_WEB_ORIGIN?.trim();
-  if (configured !== undefined && configured !== '') {
-    try {
-      return new URL(configured).origin;
-    } catch {}
-  }
-  return originOf(c, trustedProxies);
-}
-
 function originOf(c: Context, trustedProxies?: ReadonlySet<string>): string {
   return forwardedOrigin({
     url: c.req.url,
@@ -378,7 +368,7 @@ export function createMachineRoutes(ctx: AppContext) {
       c.header('cache-control', 'no-store');
       return c.json({
         enrollId: created.enrollId,
-        url: `${enrollOrigin(c, ctx.trustedProxies)}/app/machines/authorize?enroll=${created.enrollId}`,
+        url: `cairn://machines/authorize?enroll=${encodeURIComponent(created.enrollId)}`,
         code: `${created.code.slice(0, 4)}-${created.code.slice(4)}`,
         pollSecret: created.pollSecret,
       });

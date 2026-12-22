@@ -154,3 +154,53 @@ test("cairn://chief/<id> refreshes bootstrap when a newly created project chief 
   await app.openWithUrl("cairn://chief/chief-p3");
   await app.waitFor("Fresh project chief loaded");
 });
+
+test("cairn://machines/authorize refreshes pending enrollments and opens the requested sheet even after dismiss", async () => {
+  let enrollmentHits = 0;
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *api/teams/team-demo/machine-enrollments": () => {
+        enrollmentHits += 1;
+        if (enrollmentHits === 1) return { status: 200, body: { enrollments: [] } };
+        return {
+          status: 200,
+          body: {
+            enrollments: [
+              {
+                enrollId: "enr-1",
+                name: "other-mac",
+                code: "1111-2222",
+                createdAt: 1,
+                expiresAt: Date.now() + 600_000,
+              },
+              {
+                enrollId: "enr-99",
+                name: "new-mac",
+                code: "9999-8888",
+                createdAt: 2,
+                expiresAt: Date.now() + 600_000,
+              },
+            ],
+          },
+        };
+      },
+    },
+  });
+
+  await app.waitFor("workspace-root");
+  await app.openWithUrl("cairn://machines/authorize?enroll=enr-99");
+  await app.waitFor("9999-8888");
+  expect(app.shows("new-mac")).toBe(true);
+
+  await app.press("machine-enrollment-later-btn");
+  await app.waitFor("1111-2222");
+
+  await app.openWithUrl("cairn://machines/authorize?enroll=enr-99");
+  await app.waitFor("9999-8888");
+});

@@ -12,6 +12,7 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { assertDeviceActive } from '../services/machines/paired-devices.js';
 import { reconcilePendingAwayNotifications } from '../services/notifications/notification-router.js';
+import { CAIRN_NATIVE_HOME_LINK } from '../services/notifications/push.js';
 import { pushAlertWakeups, sendMustReachAlert } from '../services/notifications/push-alerts.js';
 import { clearClientPresence, recordClientPresence } from '../services/tasks/thread-presence.js';
 import { jsonBody, requireTeam, zodJson } from './helpers.js';
@@ -146,7 +147,7 @@ export function createPushRoutes(ctx: AppContext) {
         {
           title: 'test: batch paused',
           body: 'Push delivery test',
-          href: '/app',
+          href: CAIRN_NATIVE_HOME_LINK,
           tag: 'push-test',
         },
         undefined,

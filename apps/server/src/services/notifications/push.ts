@@ -38,6 +38,9 @@ import {
 } from '../actions/external-effects.js';
 import { isViewingThread } from '../tasks/thread-presence.js';
 
+export const CAIRN_DEEP_LINK_SCHEME = 'cairn://';
+export const CAIRN_NATIVE_HOME_LINK = `${CAIRN_DEEP_LINK_SCHEME}chief`;
+
 export interface VapidKeys {
   publicKey: string;
   privateKey: string;
@@ -495,7 +498,7 @@ export async function sweepPushDigest(db: Db, vapid: VapidKeys | null): Promise<
     const delivered = await sendPushToUser(db, vapid, group.userId, group.teamId, {
       title: serverText(locale, 'push_daily_brief'),
       body: buildDigestBody(items).slice(0, 800),
-      href: '/app',
+      href: CAIRN_NATIVE_HOME_LINK,
       tag: `${group.userId}:digest`,
     });
     if (
