@@ -1,27 +1,40 @@
-import type { MemoryRecord, TodoRecord } from '@cairn/shared';
+import type { MemoryRecord } from '@cairn/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement as h, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LiveDataContext } from '../src/api/provider.js';
 import { I18nProvider } from '../src/i18n/provider.js';
-import { descendants, type ElementNode, installDom, TestEvent } from './mini-dom.js';
+import type { TodoRecord } from '../src/types/records.js';
+import { createHostRoot, descendants, type ElementNode, installDom, TestEvent } from './mini-dom.js';
 
 const sampleMemories: MemoryRecord[] = [
   {
     id: 'mem-1',
+    agentId: 'agent-1',
     teamId: 'team-1',
     projectId: null,
-    layer: 'auto',
+    sourceTodoId: null,
+    sourceBuildId: null,
+    layer: 'core',
     title: 'MEMORY.md',
     content: 'Team memory body',
     source: 'agent',
     createdAt: 1_700_000_000_000,
     updatedAt: 1_700_000_000_000,
-  } as unknown as MemoryRecord,
+  },
 ];
+
+vi.mock('../src/coordinator/memory-edit-composer.js', () => ({
+  MemoryEditComposer: () => null,
+  memoryEditTouchedFiles: () => new Set<string>(),
+}));
+
+vi.mock('../src/board/project-instructions-field.js', () => ({
+  ProjectInstructionsField: () => null,
+}));
 
 vi.mock('../src/api/hooks.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/api/hooks.js')>();
@@ -78,11 +91,13 @@ import { TasksScheduleList } from '../src/board/tasks-schedule-list.js';
 import { MemoryPanel } from '../src/coordinator/memory-panel.js';
 
 let root: Root | null = null;
-afterEach(() => {
+afterEach(async () => {
   if (root !== null) {
     flushSync(() => root?.unmount());
     root = null;
   }
+  await new Promise<void>((resolve) => setImmediate(() => setImmediate(resolve)));
+  vi.unstubAllGlobals();
 });
 
 function createHarness() {
@@ -98,7 +113,7 @@ function createHarness() {
     retrying: false,
     retry: () => {},
   };
-  root = createRoot(host as unknown as Element);
+  root = createHostRoot(host);
   const render = (element: ReactNode) => {
     flushSync(() => {
       root?.render(
@@ -169,18 +184,35 @@ describe('right-drawer keep-alive active gating for Portal dialogs (#5802)', () 
 
   it('hides TaskRowMenu DeleteConfirm when active becomes false', () => {
     const { host, render } = createHarness();
-    const todo = {
+    const todo: TodoRecord = {
       id: 'todo-1',
       teamId: 'team-1',
-      projectId: null,
+      projectId: 'proj-1',
       title: 'Fix drawer dialog leak',
-      status: 'open',
+      spec: '',
+      phase: 'todo',
+      phaseAt: 1_700_000_000_000,
       archivedAt: null,
-    } as unknown as TodoRecord;
+      seqNum: 1,
+      orderIndex: 0,
+      assignment: null,
+      agent: null,
+      latestBuildId: null,
+      lastRunAt: null,
+      hasChanges: false,
+      hasPlan: false,
+      buildHistory: [],
+      sourceTodo: null,
+      v: 1,
+      sourceKind: null,
+      sourceRef: null,
+      output: 'code',
+      owner: null,
+    };
     const renderMenu = (active: boolean) =>
       render(
         <TaskRowMenu
-          todo={todo as never}
+          todo={todo}
           deadEndBlockers={[]}
           onOpen={() => {}}
           onMarkDone={() => {}}
