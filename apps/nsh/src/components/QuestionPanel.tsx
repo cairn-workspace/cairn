@@ -141,7 +141,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? "收起问题" : "展开问题"} disabled={false} onPress={() => open.set(!open())} />
       </View>
       <Reveal open={open()}>
-        <Text testID="question-text" class="px-2 pb-2.5 pt-1 text-[15px] leading-[22px] text-foreground">
+        <Text testID="question-text" class="px-2 pb-3 pt-2 text-[15px] leading-[22px] text-foreground">
           {prompt().question}
         </Text>
         <Each of={prompt().options} key={(o) => o.label}>
@@ -166,7 +166,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
                 </View>
               </If>
               <If when={!prompt().multiSelect}>
-                <Text class="w-4 text-center text-[12px] text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>{index() + 1}</Text>
+                <Text class="w-2 text-[12px] text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>{index() + 1}</Text>
               </If>
               <Text class={`shrink-0 ${OPTION_ROW.label}`}>{option().label}</Text>
               <Text class={`min-w-0 flex-1 ${OPTION_ROW.detail}`} style={{ numberOfLines: 2 }}>
@@ -204,7 +204,7 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
           <Spinner size={14} />
         </If>
         <If when={!props.session.busy()}>
-          <KeyCap label="↩" />
+          <KeyCap label="↵" />
         </If>
       </Button>
     </View>
