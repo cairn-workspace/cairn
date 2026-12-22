@@ -136,6 +136,9 @@ export interface SidecarLifecycleOptions {
   readonly homeDir: string;
   readonly platform?: NodeJS.Platform;
   readonly fallbackNodeBin?: string;
+  readonly serverEntry?: string;
+  readonly runnerEntry?: string;
+  readonly webDir?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly adapters?: SidecarAdapters;
   readonly healthMaxAttempts?: number;
@@ -214,6 +217,9 @@ export function resolveSidecarPaths(options: {
   readonly platform?: NodeJS.Platform;
   readonly fs: SidecarFsAdapter;
   readonly fallbackNodeBin?: string;
+  readonly serverEntry?: string;
+  readonly runnerEntry?: string;
+  readonly webDir?: string;
 }): SidecarPaths {
   const platform = resolvePlatform(options.platform);
   const pathLib = pathLibForPlatform(platform);
@@ -227,11 +233,17 @@ export function resolveSidecarPaths(options: {
     ? bundledNode
     : (options.fallbackNodeBin ?? nodeExecPath());
 
-  const serverDir = pathLib.join(options.resourcesRoot, 'server');
-  const serverEntry = pathLib.join(serverDir, 'dist', 'index.mjs');
-  const webDir = pathLib.join(serverDir, 'web');
-  const runnerDir = pathLib.join(options.resourcesRoot, 'runner');
-  const runnerEntry = pathLib.join(runnerDir, 'dist', 'cli.mjs');
+  const serverEntry =
+    options.serverEntry ?? pathLib.join(options.resourcesRoot, 'server', 'dist', 'index.mjs');
+  const serverDir = options.serverEntry
+    ? pathLib.dirname(pathLib.dirname(options.serverEntry))
+    : pathLib.join(options.resourcesRoot, 'server');
+  const webDir = options.webDir ?? pathLib.join(serverDir, 'web');
+  const runnerEntry =
+    options.runnerEntry ?? pathLib.join(options.resourcesRoot, 'runner', 'dist', 'cli.mjs');
+  const runnerDir = options.runnerEntry
+    ? pathLib.dirname(pathLib.dirname(options.runnerEntry))
+    : pathLib.join(options.resourcesRoot, 'runner');
   const otelCandidate = pathLib.join(options.homeDir, 'otel.env');
   const otelEnvFile = options.fs.exists(otelCandidate) ? otelCandidate : null;
 
@@ -457,6 +469,34 @@ export async function ensureLocalRunnerEnrolled(
           timeoutMs,
         });
         if (meResponse.ok) {
+          return { enrolled: true, reused: true };
+        }
+      } catch {}
+    }
+    if (
+      isRecord(parsed) &&
+      typeof parsed.machineId === 'string' &&
+      parsed.machineId.length > 0 &&
+      options.fs.exists(pathLib.join(cairnHome, 'device.json'))
+    ) {
+      try {
+        const bsResponse = await options.http.fetch(`${normalizedOrigin}/api/bootstrap`, {
+          method: 'GET',
+          timeoutMs,
+        });
+        if (bsResponse.ok) {
+          const body = await bsResponse.json();
+          if (
+            isRecord(body) &&
+            Array.isArray(body.machines) &&
+            body.machines.some((m) => isRecord(m) && m.id === parsed.machineId)
+          ) {
+            return { enrolled: true, reused: true };
+          }
+        } else if (
+          typeof parsed.serverUrl === 'string' &&
+          stripTrailingSlashes(parsed.serverUrl) === normalizedOrigin
+        ) {
           return { enrolled: true, reused: true };
         }
       } catch {}
@@ -776,6 +816,9 @@ export function createSidecarLifecycleManager(
         platform,
         fs: adapters.fs,
         fallbackNodeBin: options.fallbackNodeBin,
+        serverEntry: options.serverEntry,
+        runnerEntry: options.runnerEntry,
+        webDir: options.webDir,
       });
       const port = await adapters.process.allocateLoopbackPort();
       const localOrigin = `http://127.0.0.1:${port}`;
@@ -848,6 +891,9 @@ export function createSidecarLifecycleManager(
       platform,
       fs: adapters.fs,
       fallbackNodeBin: options.fallbackNodeBin,
+      serverEntry: options.serverEntry,
+      runnerEntry: options.runnerEntry,
+      webDir: options.webDir,
     });
     if (!adapters.fs.exists(paths.runnerEntry)) {
       return false;

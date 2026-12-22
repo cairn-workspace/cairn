@@ -71,8 +71,9 @@ export function sameOrigin(request: IncomingMessage, ctx: AppContext): boolean {
 function deviceOf(
   ctx: AppContext,
   ticket: string | null,
+  requireTicketWhenAuthOff = false,
 ): { ok: true; deviceId: string | null } | { ok: false } {
-  if (ctx.authToken === null) return { ok: true, deviceId: null };
+  if (ctx.authToken === null && !requireTicketWhenAuthOff) return { ok: true, deviceId: null };
   if (ticket === null || ticket === '') return { ok: false };
   const session = ctx.streamTickets.redeem(ticket);
   if (session === null) return { ok: false };
@@ -133,7 +134,7 @@ export function attachTeamStreamSockets(server: UpgradeServer, ctx: AppContext):
       refuse(socket, '403 Forbidden');
       return;
     }
-    const device = deviceOf(ctx, ticket);
+    const device = deviceOf(ctx, ticket, !hasOrigin);
     if (!device.ok) {
       refuse(socket, '401 Unauthorized');
       return;
