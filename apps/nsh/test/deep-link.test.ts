@@ -96,8 +96,8 @@ test("parses valid OAuth error deep links and surfaces reason", () => {
   expect(stateErr.ok).toBe(true);
   if (stateErr.ok && stateErr.route.kind === "auth-error") {
     expect(stateErr.route.reason).toBe("state");
-    expect(stateErr.route.message).toContain("MCP server");
-    expect(stateErr.route.message).toContain("expired");
+    expect(stateErr.route.message).toContain("MCP 服务");
+    expect(stateErr.route.message).toContain("过期");
   }
 
   const exchangeErr = parseDeepLink(
@@ -238,7 +238,7 @@ test("parses realtime oauth_callback events into auth-done and auth-error routes
     authKind: "github-connection",
     reason: "denied",
     message:
-      "GitHub authorization failed: Authorization was cancelled or denied. (access_denied: User cancelled)",
+      "GitHub 没有连接成功：授权被取消或拒绝（access_denied: User cancelled）",
   });
 
   expect(parseOAuthCallbackEvent({ type: "other", status: "connected" })).toBeNull();

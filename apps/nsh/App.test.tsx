@@ -931,7 +931,7 @@ test("a restart shows the last synced sidebar and conversation before the server
   });
   await second.waitFor("project-open-p2");
   await second.waitFor("text:上次同步的回复");
-  await second.waitFor("text:连不上服务端，正在显示上次同步的内容");
+  await second.waitFor("text:连不上服务器，正在显示上次同步的内容");
 });
 
 test("a message the owner sends passes the server's send contract", async () => {
