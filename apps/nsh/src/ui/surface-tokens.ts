@@ -4,16 +4,18 @@ const isMac = platform.os === "macos";
 
 export const OPTION_ROW = {
   heightPx: 36,
-  iconPx: 15,
+  iconPx: 16,
   shape: "h-9 flex-row items-center rounded-[10px] px-2",
   label: "text-[13.5px] font-normal text-foreground",
   detail: "text-[12px] text-muted-foreground",
   heading: "text-[11px] text-muted-foreground",
 } as const;
 
+export const HOVER_FADE = "transition-colors duration-150 ease-out hover:duration-0 active:duration-0";
+
 export const FILL = {
   selected: "bg-foreground/[0.1]",
-  idle: "hover:bg-foreground/[0.055]",
+  idle: `${HOVER_FADE} hover:bg-foreground/[0.055]`,
   pressed: "bg-foreground/[0.14]",
 } as const;
 
@@ -75,7 +77,7 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
     ? { glassEffect: "regular interactive", borderRadius: 22, borderCurve: "continuous", boxShadow: COMPOSER_GLOW }
     : { borderRadius: 22 },
   question: isMac
-    ? { glassEffect: "regular", borderRadius: 22, borderCurve: "continuous" }
+    ? { glassEffect: "regular", borderRadius: 20, borderCurve: "continuous" }
     : { borderRadius: 22 },
   sheet: isMac
     ? { glassEffect: "regular", borderRadius: 22, borderCurve: "continuous" }

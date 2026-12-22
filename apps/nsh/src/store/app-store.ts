@@ -1571,7 +1571,6 @@ export function foldAllProjects(folded: boolean) {
 }
 
 export function toggleSidebar() {
-  animateLayout();
   sidebarOpen.update((v) => !v);
 }
 
@@ -2052,7 +2051,7 @@ function hydrateRightTabData(tab: RightTabId) {
 export function activateRightTab(tabId: string) {
   const hit = rightTabs().find((t) => t.id === tabId);
   if (!hit) return;
-  animateLayout();
+  if (rightOpen()) animateLayout();
   batch(() => {
     rightOpen.set(true);
     activeRightTabId.set(tabId);
@@ -2063,7 +2062,7 @@ export function activateRightTab(tabId: string) {
 }
 
 export function addRightTab(tab: RightTabId, machine?: { id: string; name: string }) {
-  animateLayout();
+  if (rightOpen()) animateLayout();
   const tabs = rightTabs();
   const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
   const existing = tabs.find((t) => t.kind === tab && t.machineId === machine?.id);
@@ -2106,7 +2105,7 @@ export function setRightTab(tab: RightTabId) {
 
 
 function insertRightTab(tab: RightPanelTab, index = rightTabs().length) {
-  animateLayout();
+  if (rightOpen()) animateLayout();
   batch(() => {
     rightTabs.update((tabs) => [...tabs.slice(0, index), tab, ...tabs.slice(index)]);
     activeRightTabId.set(tab.id);
@@ -2152,7 +2151,7 @@ export function closeRightTab(tabId: string) {
   }
   if (recentlyClosed.length > 25) recentlyClosed.shift();
   const nextList = list.filter((t) => t.id !== tabId);
-  animateLayout();
+  if (nextList.length > 0) animateLayout();
   batch(() => {
     if (closing.kind === "computer-live" && closing.computerId) {
       const cid = closing.computerId;
@@ -2185,7 +2184,6 @@ export function closeRightTab(tabId: string) {
 
 export function toggleRightPanel() {
   if (!rightOpen() && !rightTabs().length) return addRightTab("tasks");
-  animateLayout();
   batch(() => {
     const next = !rightOpen();
     rightOpen.set(next);

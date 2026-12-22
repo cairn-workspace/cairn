@@ -24,7 +24,8 @@ import {
 import { BrandMark, Icon, SourceMark } from "../ui/icons";
 import { MacButton, SegmentedControl } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
-import { FormSheet, SHEET_INPUT, SheetButton, SheetCard } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import { FormSheet, SheetButton, SheetCard } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
 import { signInItems } from "./AccountParts";
 import { AppScroll } from "../ui/app-scroll";
@@ -139,7 +140,7 @@ function Choice(props: {
             {props.detail}
           </Text>
         </View>
-        <Icon name={props.open ? "chevron-down" : "chevron-right"} size={13} tone="muted" />
+        <Icon name={props.open ? "chevron-down" : "chevron-right"} size={16} tone="muted" />
       </Button>
       <If when={props.open}>
         <View class="gap-2.5 pb-3.5 pl-11 pt-1">{props.children}</View>

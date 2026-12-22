@@ -14,7 +14,8 @@ import {
   toggleSkill,
 } from "../store/app-store";
 import { MacButton, SettingsGroup, SettingsIconBadge, SettingsRow } from "../ui/primitives";
-import { FormSheet, RowMenuButton, SectionHeader, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import { FormSheet, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../ui/settings-parts";
 import { AppScroll } from "../ui/app-scroll";
 
 export const importSkillOpen = signal(false);
@@ -104,7 +105,7 @@ function ImportSkillSheet() {
     <FormSheet
       testID="skill-sheet"
       open={importSkillOpen()}
-      icon={<SettingsIconBadge icon="layers" tone="indigo" size={24} />}
+      icon={<SettingsIconBadge icon="layers" size={24} />}
       title="导入技能"
       confirm={busy() ? "导入中…" : "导入"}
       busy={busy()}
@@ -184,7 +185,7 @@ export function SkillsSection() {
         testID="skill-reader"
         open={reading() !== null}
         width={600}
-        icon={<SettingsIconBadge icon="layers" tone="indigo" size={24} />}
+        icon={<SettingsIconBadge icon="layers" size={24} />}
         title={reading()?.name ?? ""}
         confirm="复制全文"
         onConfirm={() => void Clipboard.writeText(reading()?.text ?? "")}

@@ -42,7 +42,8 @@ import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
-import { FormSheet, RowMenuButton, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import { FormSheet, RowMenuButton, SheetCard, SheetRow } from "../ui/settings-parts";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
 import { accountHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -542,7 +543,7 @@ function ModelLine(props: {
             favorited() ? "bg-foreground/[0.06]" : "opacity-0 group-hover:opacity-100"
           }`}
         >
-          <Icon name="star" size={13} tone={favorited() ? "fg" : "muted"} />
+          <Icon name="star" size={16} tone={favorited() ? "fg" : "muted"} />
         </Button>
       </If>
       <If when={canTest()}>
@@ -697,7 +698,7 @@ export function ModelsSection() {
               style={{ borderCurve: "continuous" }}
               class="h-8 shrink-0 flex-row items-center gap-2 rounded-[8px] border-t-[0.5px] border-hairline/70 px-2.5 pt-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
             >
-              <Icon name="plus" size={15} tone="muted" />
+              <Icon name="plus" size={16} tone="muted" />
               <Text class="text-[13px] text-foreground">添加服务商…</Text>
             </Button>
           </View>

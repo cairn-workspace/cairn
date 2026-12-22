@@ -127,3 +127,14 @@ test("an approval only accepts one of its own choices", async () => {
   await app.waitUntil(() => answers(app).length === 1);
   expect(answers(app)[0].answers[0].choices).toEqual(["允许"]);
 });
+
+test("folding the card leaves one line that still says what is asked", async () => {
+  const app = await start([CHANNEL]);
+  await app.waitFor("question-panel");
+  expect(app.texts()).toContain("需要你回答");
+  await app.press("question-collapse");
+  await app.waitUntil(() => !app.texts().includes("需要你回答"));
+  expect(app.texts()).toContain("这次发布走哪个渠道？");
+  await app.press("question-collapse");
+  await app.waitUntil(() => app.texts().includes("需要你回答"));
+});

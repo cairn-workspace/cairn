@@ -37,7 +37,7 @@ function ModelRow(props: {
       onPress={props.onPress}
       trailing={
         <If when={props.checked}>
-          <Icon name="check" size={14} tone="fg" />
+          <Icon name="check" size={16} tone="fg" />
         </If>
       }
     />

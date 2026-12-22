@@ -333,7 +333,7 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
         <Text class="text-[12.5px] text-muted-foreground">
           {spread() ? "收起" : `显示全部 ${props.items.length} 个`}
         </Text>
-        <Icon name={spread() ? "layers" : "grid"} size={13} tone="muted" />
+        <Icon name={spread() ? "layers" : "grid"} size={16} tone="muted" />
       </Button>
       <View
         ref={(el) => {
@@ -450,7 +450,7 @@ function PendingTile(props: { file: PendingAttachment }) {
         style={{ position: "absolute", top: 3, right: 3 }}
         class="h-[18px] w-[18px] items-center justify-center rounded-full bg-background opacity-0 group-hover:opacity-100 focus-visible:opacity-100 active:bg-muted"
       >
-        <Icon name="close" size={11} tone="fg" />
+        <Icon name="close" size={12} tone="fg" />
       </Button>
     </View>
   );
@@ -486,7 +486,7 @@ function FileMark(props: { ext: string; busy: boolean }) {
         <Spinner size={16} />
       </If>
       <If when={!props.busy}>
-        <Icon name={isVideoFile(props.ext) ? "play" : isPageFile(props.ext) ? "globe" : "file"} size={17} tone="fg" />
+        <Icon name={isVideoFile(props.ext) ? "play" : isPageFile(props.ext) ? "globe" : "file"} size={16} tone="fg" />
       </If>
     </View>
   );
@@ -646,7 +646,7 @@ export function MediaViewer(props: { width: number; height: number }) {
       style={{ position: "absolute", top: props.height / 2 - 20, ...(side === "left" ? { left: 20 } : { right: 20 }) }}
       class="h-10 w-10 items-center justify-center rounded-full bg-white/[0.12] hover:bg-white/[0.2] active:bg-white/[0.28]"
     >
-      <Icon name={`chevron-${side}`} size={18} tone="viewer" />
+      <Icon name={`chevron-${side}`} size={16} tone="viewer" />
     </Button>
   );
   return (
@@ -696,7 +696,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               onPress={close}
               class="h-8 w-8 items-center justify-center rounded-full bg-white/[0.12] hover:bg-white/[0.2] active:bg-white/[0.28]"
             >
-              <Icon name="close" size={15} tone="viewer" />
+              <Icon name="close" size={16} tone="viewer" />
             </Button>
           </View>
         </View>
