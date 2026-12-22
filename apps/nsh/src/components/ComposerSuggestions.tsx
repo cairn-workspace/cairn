@@ -11,6 +11,7 @@ import { OptionHeading, OptionRow } from "../ui/option-row";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { openFind } from "./ConversationFind";
 
+const TOP_CLEARANCE_PX = 60;
 const MAX_LIST_PX = 292;
 const HEADING_PX = 28;
 const PAD_PX = 8;
@@ -162,16 +163,17 @@ function rowTop(rows: readonly Row[], at: number): number {
   return PAD_PX + at * OPTION_ROW.heightPx + headings * HEADING_PX;
 }
 
-export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestions; bottom: number }) {
+export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestions; bottom: number; room: number }) {
   let scroll: ScrollRef | undefined;
   let offset = 0;
   const rows = () => props.suggestions.rows();
+  const listHeight = () => Math.min(MAX_LIST_PX, Math.max(OPTION_ROW.heightPx * 3, props.room - props.bottom - TOP_CLEARANCE_PX));
   const reveal = (at: number) => {
     const top = rowTop(rows(), at);
     const from = at === 0 ? 0 : top - PAD_PX;
     const to = top + OPTION_ROW.heightPx + PAD_PX;
     if (from < offset) scroll?.scrollTo({ y: from, animated: false });
-    else if (to > offset + MAX_LIST_PX) scroll?.scrollTo({ y: to - MAX_LIST_PX, animated: false });
+    else if (to > offset + listHeight()) scroll?.scrollTo({ y: to - listHeight(), animated: false });
   };
   effect(() => {
     const at = props.suggestions.highlighted();
@@ -188,7 +190,7 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
             onScroll={(e) => {
               offset = e.offset.y;
             }}
-            style={{ maxHeight: MAX_LIST_PX }}
+            style={{ maxHeight: listHeight() }}
             contentClass="p-2"
           >
             <Each of={rows()} key={(row) => row.id}>
