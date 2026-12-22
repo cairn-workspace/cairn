@@ -285,7 +285,6 @@ export function recordHelperReport(
 
 /**
  * Cascade stop helpers when their parent Worker stops (§3.7):
- * - Closes every live child helper: `interrupted` unless it had already finished its turn.
  * - Marks any pending reports for that parent as `undelivered_parent_stopped`.
  */
 export function cascadeStopHelpersForParent(
