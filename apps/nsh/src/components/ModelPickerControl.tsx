@@ -1,11 +1,12 @@
 import { Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { MODEL_LABEL_MAX_PX } from "../lib/composer-layout";
-import { pickableModelGroups, recentModels } from "../store/app-store";
+import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-settings";
+import { modelCatalog, pickableModelGroups, recentModels } from "../store/app-store";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionHeading, OptionRow, SegmentButton } from "../ui/option-row";
-import { NativePopover, NativePressButton } from "../ui/primitives";
+import { MacButton, NativePopover, NativePressButton } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
 
 export function effortDisplayLabel(level?: string | null): string {
@@ -145,16 +146,36 @@ export function ModelPickerControl(props: {
     props.onChooseModel(m);
   };
 
+  const pickableSet = () =>
+    new Set(groups().flatMap((g) => g.models.map((m) => `${m.provider}:${m.modelId}`)));
+
+  const favorites = () => {
+    const pickable = pickableSet();
+    const favGroup = modelCatalog().find((g) => g.key === "favorites");
+    return (favGroup?.models ?? []).filter((m) => pickable.has(`${m.provider}:${m.modelId}`));
+  };
+
   const recent = () => {
-    const pickable = new Set(groups().flatMap((g) => g.models.map((m) => `${m.provider}:${m.modelId}`)));
+    const pickable = pickableSet();
     return recentModels().filter((m) => pickable.has(`${m.provider}:${m.modelId}`));
+  };
+
+  const unavailableFallback = () => {
+    const selected =
+      props.selectedProvider && props.selectedModelId
+        ? { provider: props.selectedProvider, modelId: props.selectedModelId }
+        : null;
+    if (!selected || !isModelUnavailable(selected, modelCatalog())) return null;
+    return pickFallbackAvailableModel(modelCatalog(), selected);
   };
 
   const resolvedKey = () => {
     const cur = activeKey();
+    if (cur === "__favorites__" && favorites().length > 0) return cur;
     if (cur === "__recent__" && recent().length > 0) return cur;
     if (groups().some((g) => g.key === cur)) return cur;
     if (recent().length > 0) return "__recent__";
+    if (favorites().length > 0) return "__favorites__";
     return groups()[0]?.key ?? "";
   };
 
@@ -167,19 +188,22 @@ export function ModelPickerControl(props: {
         g.models.filter((m) => `${m.label} ${m.modelId} ${g.label}`.toLowerCase().includes(q)),
       );
     }
+    if (resolvedKey() === "__favorites__") return favorites();
     if (resolvedKey() === "__recent__") return recent();
     return currentGroup()?.models ?? [];
   };
 
   const searching = () => query().trim().length > 0;
   const listHeight = () => {
-    const rows = groups().length + (recent().length > 0 ? 1 : 0);
+    const rows = groups().length + (recent().length > 0 ? 1 : 0) + (favorites().length > 0 ? 1 : 0);
     const shown = Math.max(MODEL_PICKER.minRows, Math.min(MODEL_PICKER.maxRows, rows));
     return shown * OPTION_ROW.heightPx + 16;
   };
+  const bannerHeight = () => (unavailableFallback() ? 40 : 0);
 
   const rightTitle = () => {
     if (query().trim().length > 0) return "搜索结果";
+    if (resolvedKey() === "__favorites__") return "常用";
     if (resolvedKey() === "__recent__") return "最近使用";
     return currentGroup()?.label ?? "模型";
   };
@@ -202,8 +226,8 @@ export function ModelPickerControl(props: {
         }
       }}
       width={MODEL_PICKER.width}
-      estimatedHeight={listHeight() + MODEL_PICKER.footerHeight}
-      fixedHeight={listHeight() + MODEL_PICKER.footerHeight}
+      estimatedHeight={listHeight() + MODEL_PICKER.footerHeight + bannerHeight()}
+      fixedHeight={listHeight() + MODEL_PICKER.footerHeight + bannerHeight()}
       placement={props.placement ?? "top"}
       align={props.align ?? "end"}
       offset={props.offset ?? 14}
@@ -242,9 +266,36 @@ export function ModelPickerControl(props: {
       )}
     >
       <View class="w-full">
+        <If when={unavailableFallback()}>
+          {(fb) => (
+            <View class="h-10 border-b-[0.5px] border-foreground/[0.08] px-3 flex-row items-center justify-between gap-2">
+              <Text class="min-w-0 flex-1 text-[12px] text-status-waiting" style={{ numberOfLines: 1 }}>
+                当前模型不可用
+              </Text>
+              <MacButton
+                testID="model-picker-switch-fallback"
+                label={`切换为 ${fb().label}`}
+                onPress={() => choose(fb())}
+              />
+            </View>
+          )}
+        </If>
         <View class="flex-row" style={{ height: listHeight() }}>
           <View class="border-r-[0.5px] border-foreground/[0.08] shrink-0" style={{ width: MODEL_PICKER.providerWidth }}>
             <Scroll class="flex-1" contentClass="p-2">
+              <If when={favorites().length > 0}>
+                <OptionRow
+                  testID="provider-tab-favorites"
+                  icon={<Icon name="sparkles" size={OPTION_ROW.iconPx} tone="fg" />}
+                  label="常用"
+                  selected={resolvedKey() === "__favorites__" && !searching()}
+                  onPressDown={() => {
+                    query.set("");
+                    activeKey.set("__favorites__");
+                  }}
+                  trailing={<OptionDetail text={String(favorites().length)} />}
+                />
+              </If>
               <If when={recent().length > 0}>
                 <OptionRow
                   testID="provider-tab-recent"

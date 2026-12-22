@@ -29,6 +29,9 @@ export interface CairnProject {
   localPath?: string | null;
   localMachineId?: string | null;
   teamId?: string;
+  modelOverrides?: {
+    coordinator?: CairnModelChoice | null;
+  } | null;
 }
 
 export interface ProjectBranchEntry {
@@ -243,7 +246,8 @@ export interface CairnBootstrap {
     sources?: CairnModelSource[];
   } | null;
   topModels?: {
-    models?: CairnModelChoice[];
+    models?: CairnModelChoice[] | null;
+    updatedAt?: number | null;
   } | null;
   routingSettings?: {
     rules: {

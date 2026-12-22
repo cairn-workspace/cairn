@@ -12,6 +12,12 @@ import {
 } from "../lib/accounts";
 import { providerName } from "../lib/format";
 import {
+  isFavoriteModel,
+  isModelUnavailable,
+  pickFallbackAvailableModel,
+  projectsWithModelOverride,
+} from "../lib/model-settings";
+import {
   beginAccountLogin,
   bootstrapData,
   catalogLabel,
@@ -22,12 +28,14 @@ import {
   renameMachineAccount,
   reorderMachineAccounts,
   reorderProviders,
+  resetProjectModelOverride,
   saveCoordinator,
   SERVER_HOST_ID,
   settingsQuery,
   showToast,
   switchMachineAccount,
   testModelConnection,
+  toggleFavoriteModel,
 } from "../store/app-store";
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
@@ -132,36 +140,55 @@ function DefaultModel() {
       pending.set(null);
     }
   };
-  const trouble = () => settings()?.ruleIssues?.some((issue) => issue.use === "coordinator") === true;
+  const unavailable = () => isModelUnavailable(route(), modelCatalog(), settings()?.ruleIssues);
+  const fallback = () => (unavailable() ? pickFallbackAvailableModel(modelCatalog(), route()) : null);
 
   return (
     <SettingsGroup title="默认模型">
       <SettingsRow
         label="模型与推理"
-        description={trouble() ? "现在用不了，请换一个" : "未单独选过模型的主对话默认使用它"}
+        description={unavailable() ? "现在用不了，请换一个" : "未单独选过模型的主对话默认使用它"}
       >
-        <ModelPickerControl
-          open={pickerOpen()}
-          onOpenChange={(open) => pickerOpen.set(open)}
-          selectedProvider={route()?.provider}
-          selectedModelId={route()?.modelId}
-          selectedLabel={label()}
-          selectedEffort={route()?.level ?? null}
-          thinkingLevels={entry()?.thinkingLevels}
-          placement="bottom"
-          align="end"
-          zoom={1}
-          offset={8}
-          popoverTestID="default-model-picker"
-          triggerTestID="route-model"
-          onChooseModel={(m) => {
-            void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
-          }}
-          onChooseEffort={(level) => {
-            const to = route();
-            if (to) void save({ ...to, level });
-          }}
-        />
+        <View class="flex-row items-center gap-2">
+          <If when={fallback()}>
+            {(fb) => (
+              <MacButton
+                testID="route-model-switch-fallback"
+                label={`一键切换为 ${fb().label}`}
+                disabled={pending() !== null}
+                onPress={() =>
+                  void save({
+                    provider: fb().provider,
+                    modelId: fb().modelId,
+                    level: fb().thinkingDefault ?? null,
+                  })
+                }
+              />
+            )}
+          </If>
+          <ModelPickerControl
+            open={pickerOpen()}
+            onOpenChange={(open) => pickerOpen.set(open)}
+            selectedProvider={route()?.provider}
+            selectedModelId={route()?.modelId}
+            selectedLabel={label()}
+            selectedEffort={route()?.level ?? null}
+            thinkingLevels={entry()?.thinkingLevels}
+            placement="bottom"
+            align="end"
+            zoom={1}
+            offset={8}
+            popoverTestID="default-model-picker"
+            triggerTestID="route-model"
+            onChooseModel={(m) => {
+              void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
+            }}
+            onChooseEffort={(level) => {
+              const to = route();
+              if (to) void save({ ...to, level });
+            }}
+          />
+        </View>
       </SettingsRow>
     </SettingsGroup>
   );
@@ -460,8 +487,18 @@ function ModelLine(props: {
   subscriptionVendor?: string | null;
 }) {
   const testing = signal(false);
+  const togglingFavorite = signal(false);
   const result = signal<{ ok: boolean; text: string } | null>(null);
   const canTest = () => Boolean(props.providerId || props.subscriptionVendor) && props.model.runnable !== false;
+  const favorited = () =>
+    isFavoriteModel(bootstrapData()?.topModels?.models, props.model.provider, props.model.modelId);
+
+  const onToggleFavorite = async () => {
+    if (togglingFavorite()) return;
+    togglingFavorite.set(true);
+    await toggleFavoriteModel(props.model.provider, props.model.modelId);
+    togglingFavorite.set(false);
+  };
 
   const runTest = async () => {
     testing.set(true);
@@ -492,6 +529,19 @@ function ModelLine(props: {
       </If>
       <If when={props.model.runnable === false}>
         <Text class="shrink-0 text-[11px] text-muted-foreground">不可用</Text>
+      </If>
+      <If when={props.model.runnable !== false}>
+        <Button
+          testID={`model-favorite-${props.model.modelId}`}
+          accessibilityLabel={favorited() ? `取消收藏 ${props.model.label}` : `收藏 ${props.model.label}`}
+          disabled={togglingFavorite()}
+          onPress={() => void onToggleFavorite()}
+          class={`h-6 w-6 shrink-0 items-center justify-center rounded-[6px] hover:bg-foreground/[0.1] ${
+            favorited() ? "bg-foreground/[0.06]" : "opacity-0 group-hover:opacity-100"
+          }`}
+        >
+          <Icon name="star" size={13} tone={favorited() ? "fg" : "muted"} />
+        </Button>
       </If>
       <If when={canTest()}>
         <Button
@@ -546,6 +596,47 @@ function OfferModels(props: { offer: Offer; titled: boolean }) {
   );
 }
 
+function ProjectModelOverrides() {
+  const resettingId = signal<string | null>(null);
+  const rows = () => projectsWithModelOverride(bootstrapData()?.projects ?? []);
+
+  const reset = async (projectId: string) => {
+    if (resettingId()) return;
+    resettingId.set(projectId);
+    await resetProjectModelOverride(projectId);
+    resettingId.set(null);
+  };
+
+  return (
+    <If when={rows().length > 0}>
+      <View testID="project-model-overrides">
+        <SettingsGroup title="项目单独设置的模型">
+          <Each of={rows()} key={(r) => r.project.id}>
+            {(row) => {
+              const provider = () => row().override.provider ?? "";
+              const modelId = () => row().override.modelId ?? "";
+              const label = () => row().override.label ?? catalogLabel(provider(), modelId());
+              return (
+                <SettingsRow label={row().project.name} description={label()}>
+                  <View class="flex-row items-center gap-2">
+                    <ModelMark provider={provider()} modelId={modelId()} size={15} />
+                    <MacButton
+                      testID={`project-model-reset-${row().project.id}`}
+                      label="重置为默认"
+                      disabled={resettingId() === row().project.id}
+                      onPress={() => void reset(row().project.id)}
+                    />
+                  </View>
+                </SettingsRow>
+              );
+            }}
+          </Each>
+        </SettingsGroup>
+      </View>
+    </If>
+  );
+}
+
 export function ModelsSection() {
   const picked = signal("");
   const adding = signal(false);
@@ -568,6 +659,7 @@ export function ModelsSection() {
   return (
     <View class="gap-5">
       <DefaultModel />
+      <ProjectModelOverrides />
       <View class="gap-1.5">
         <Text class="px-3.5 text-[13px] font-medium text-foreground">账号与模型</Text>
         <View
