@@ -117,10 +117,11 @@ describe('GET /api/oauth/callback (github-connection family branch)', () => {
     const { s, gh } = boot();
     try {
       const { res, grant } = await connect(s, gh);
-      expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toBe(
-        `${ORIGIN}/app/project/new?oauth=connected&github=connection`,
-      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get('location')).toBeNull();
+      expect(res.headers.get('content-type')).toContain('text/html');
+      expect(res.headers.get('x-cairn-oauth-status')).toBe('connected');
+      expect(res.headers.get('x-cairn-oauth-kind')).toBe('github-connection');
       const tokenCall = gh.calls.find((c) => c.url.endsWith('/login/oauth/access_token'));
       expect(tokenCall?.form.get('code')).not.toBeNull();
       expect(tokenCall?.form.get('client_id')).toBe(CLIENT.clientId);
@@ -146,10 +147,11 @@ describe('GET /api/oauth/callback (github-connection family branch)', () => {
     gh.setPathFault('/user', 500, { message: 'boom' });
     try {
       const { res } = await connect(s, gh);
-      expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toBe(
-        `${ORIGIN}/app/project/new?oauth=error&reason=exchange&github=connection`,
-      );
+      expect(res.status).toBe(400);
+      expect(res.headers.get('location')).toBeNull();
+      expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
+      expect(res.headers.get('x-cairn-oauth-reason')).toBe('exchange');
+      expect(res.headers.get('x-cairn-oauth-kind')).toBe('github-connection');
     } finally {
       s.dispose();
     }
@@ -160,10 +162,11 @@ describe('GET /api/oauth/callback (github-connection family branch)', () => {
     try {
       const { state } = await authorizeConnection(s);
       const res = await callback(s, `error=access_denied&state=${state}`);
-      expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toBe(
-        `${ORIGIN}/app/project/new?oauth=error&reason=denied&github=connection`,
-      );
+      expect(res.status).toBe(400);
+      expect(res.headers.get('location')).toBeNull();
+      expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
+      expect(res.headers.get('x-cairn-oauth-reason')).toBe('denied');
+      expect(res.headers.get('x-cairn-oauth-kind')).toBe('github-connection');
       expect(s.oauthStates.has(state as string)).toBe(false);
       expect(gh.calls).toHaveLength(0);
     } finally {
@@ -176,10 +179,11 @@ describe('GET /api/oauth/callback (github-connection family branch)', () => {
     try {
       const { state } = await authorizeConnection(s);
       const res = await callback(s, `code=not-issued&state=${state}`);
-      expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toBe(
-        `${ORIGIN}/app/project/new?oauth=error&reason=exchange&github=connection`,
-      );
+      expect(res.status).toBe(400);
+      expect(res.headers.get('location')).toBeNull();
+      expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
+      expect(res.headers.get('x-cairn-oauth-reason')).toBe('exchange');
+      expect(res.headers.get('x-cairn-oauth-kind')).toBe('github-connection');
     } finally {
       s.dispose();
     }
@@ -191,10 +195,11 @@ describe('GET /api/oauth/callback (github-connection family branch)', () => {
       const { state } = await authorizeConnection(s);
       ageState(s, state, 31);
       const res = await callback(s, `code=c&state=${state}`);
-      expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toBe(
-        `${ORIGIN}/app/project/new?oauth=error&reason=state&github=connection`,
-      );
+      expect(res.status).toBe(400);
+      expect(res.headers.get('location')).toBeNull();
+      expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
+      expect(res.headers.get('x-cairn-oauth-reason')).toBe('state');
+      expect(res.headers.get('x-cairn-oauth-kind')).toBe('github-connection');
     } finally {
       s.dispose();
     }
@@ -204,8 +209,11 @@ describe('GET /api/oauth/callback (github-connection family branch)', () => {
     const { s } = boot();
     try {
       const res = await callback(s, 'code=c&state=bogus');
-      expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toBe('/app/resources/providers?oauth=error&reason=state');
+      expect(res.status).toBe(400);
+      expect(res.headers.get('location')).toBeNull();
+      expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
+      expect(res.headers.get('x-cairn-oauth-reason')).toBe('state');
+      expect(res.headers.get('x-cairn-oauth-kind')).toBe('providers');
     } finally {
       s.dispose();
     }
@@ -218,7 +226,7 @@ describe('GET /api/oauth/callback (github-connection family branch)', () => {
       const { state } = await authorizeConnection(s);
       const code = gh.issueAuthCode({ id: 2, login: 'octocat2', name: null }, { scope: 'repo' });
       const res = await callback(s, `code=${encodeURIComponent(code)}&state=${state}`);
-      expect(res.status).toBe(302);
+      expect(res.status).toBe(200);
       const second = [...gh.grants.keys()].at(-1);
       expect(openGithubToken({ db: s.db, box: s.secretBox }, s.team.id)).toBe(second);
       const status = (await (await statusOf(s)).json()) as Record<string, unknown>;
@@ -232,7 +240,7 @@ describe('GET /api/oauth/callback (github-connection family branch)', () => {
     const { s, gh } = boot();
     try {
       const { res, grant } = await connect(s, gh);
-      expect(res.headers.get('location') ?? '').not.toContain(String(grant));
+      expect(await res.text()).not.toContain(String(grant));
       const statusRes = await statusOf(s);
       const raw = await statusRes.text();
       expect(raw).not.toContain(String(grant));

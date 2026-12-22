@@ -66,6 +66,11 @@ import {
   isGithubAppUserToken,
 } from '../lib/github.js';
 import { nowMs } from '../lib/ids.js';
+import {
+  type OAuthCallbackPageInput,
+  oauthCallbackHeaders,
+  renderOAuthCallbackHtml,
+} from '../lib/oauth-callback-page.js';
 import { peerHostOf } from '../lib/peer-host.js';
 import { requestPeerOf } from '../lib/request-origin.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
@@ -215,7 +220,6 @@ import {
   getMcpOAuthRelayStatus,
   type OAuthDeps,
   OAuthFlowError,
-  type OAuthStateKind,
   startGithubConnectionAuthorize,
   startMcpConnectorAuthorize,
   startMcpOAuthRelay,
@@ -1542,26 +1546,22 @@ export function createResourceRoutes(ctx: AppContext) {
       const code = c.req.query('code');
       if (code !== undefined && code !== '') registerSecretValue(code);
       const state = c.req.query('state') ?? '';
-      const landingFor = (kind: OAuthStateKind | undefined) =>
-        kind === 'github-connection'
-          ? { path: '/app/project/new', flag: '&github=connection' }
-          : kind === 'mcp-connector'
-            ? { path: '/app/resources/mcp-servers', flag: '' }
-            : { path: '/app/resources/providers', flag: '' };
-      const landing = (
-        origin: string | undefined,
-        kind: OAuthStateKind | undefined,
-        result: string,
-      ) => {
-        const target = landingFor(kind);
-        return c.redirect(`${origin ?? ''}${target.path}?${result}${target.flag}`, 302);
+      const completionPage = (input: OAuthCallbackPageInput) => {
+        const status = input.status === 'connected' ? 200 : 400;
+        return c.html(renderOAuthCallbackHtml(input), status, oauthCallbackHeaders(input));
       };
       const badStateLanding = (err: OAuthFlowError) =>
-        landing(err.origin, err.kind, 'oauth=error&reason=state');
+        completionPage({ status: 'error', kind: err.kind, reason: 'state' });
       if (c.req.query('error') !== undefined || code === undefined || code === '') {
         try {
-          const { origin, kind } = abortOAuthCallback(oauthDeps(), state);
-          return landing(origin, kind, 'oauth=error&reason=denied');
+          const { kind } = abortOAuthCallback(oauthDeps(), state);
+          return completionPage({
+            status: 'error',
+            kind,
+            reason: 'denied',
+            providerError: c.req.query('error'),
+            providerErrorDescription: c.req.query('error_description'),
+          });
         } catch (err) {
           if (err instanceof OAuthFlowError && err.reason === 'bad-state') {
             return badStateLanding(err);
@@ -1577,18 +1577,18 @@ export function createResourceRoutes(ctx: AppContext) {
           createdBy: ctx.user.id,
         });
         if (outcome.kind === 'github-connection') adoptGithubProfile(ctx, ctx.team.id);
-        const result =
-          outcome.kind === 'mcp-connector'
-            ? `oauth=connected&connector=${outcome.connectorId}`
-            : 'oauth=connected';
-        return landing(outcome.origin, outcome.kind, result);
+        return completionPage({
+          status: 'connected',
+          kind: outcome.kind,
+          ...(outcome.kind === 'mcp-connector' ? { connectorId: outcome.connectorId } : {}),
+        });
       } catch (err) {
         if (err instanceof OAuthFlowError) {
           if (err.reason === 'exchange-failed' && err.origin !== undefined) {
-            return landing(err.origin, err.kind, 'oauth=error&reason=exchange');
+            return completionPage({ status: 'error', kind: err.kind, reason: 'exchange' });
           }
           if (err.reason === 'conflict' && err.origin !== undefined) {
-            return landing(err.origin, err.kind, 'oauth=error&reason=conflict');
+            return completionPage({ status: 'error', kind: err.kind, reason: 'conflict' });
           }
           if (err.reason === 'bad-state') return badStateLanding(err);
         }
