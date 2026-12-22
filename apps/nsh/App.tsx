@@ -71,6 +71,7 @@ import {
   selectView,
   setRightTab,
   sidebarOpen,
+  sidebarLaidWidth,
   sidebarWidth,
   toggleRightPanel,
   tasksBySection,
@@ -215,16 +216,23 @@ function Workspace() {
               onResize={(e) => sidebarWidth.set(e.size)}
               style={{ zIndex: sidebarSlide.moving() ? 1 : 0, overflow: "visible" }}
             >
-              <SlidingPanel slide={sidebarSlide} side="left" width={sidebarWidth()}>
-                <Sidebar />
-              </SlidingPanel>
+              <View
+                class="flex-1"
+                onLayout={(e) => {
+                  if (e.bounds.size.width > 0) sidebarLaidWidth.set(e.bounds.size.width);
+                }}
+              >
+                <SlidingPanel slide={sidebarSlide} side="left" width={sidebarLaidWidth()}>
+                  <Sidebar />
+                </SlidingPanel>
+              </View>
             </ResizablePanel>
 
             <ResizablePanel visible={!rightExpanded()} minSize={360} style={{ overflow: "visible" }}>
               <View
                 class="flex-1"
                 style={{
-                  marginLeft: sidebarSlide.leaving() ? -(sidebarWidth() + DIVIDER_PX) : 0,
+                  marginLeft: sidebarSlide.leaving() ? -(sidebarLaidWidth() + DIVIDER_PX) : 0,
                   marginRight: rightSlide.leaving() ? -(railWidth() + DIVIDER_PX) : 0,
                 }}
               >

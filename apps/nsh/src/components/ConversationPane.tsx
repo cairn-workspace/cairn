@@ -138,7 +138,7 @@ import {
   setRightTab,
   settingsCache,
   sidebarOpen,
-  sidebarWidth,
+  sidebarLaidWidth,
   stopActiveRun,
   retryingTurn,
   retryLastTurn,
@@ -1078,7 +1078,7 @@ export function ConversationPane() {
         <View class="flex-1 flex-row items-center justify-between gap-2 px-3">
           <View
             class="flex-row items-center gap-2 flex-1 min-w-0"
-            style={sidebarSlide.rider(sidebarWidth() - COLLAPSED_ACTIONS_RIGHT)}
+            style={sidebarSlide.rider(sidebarLaidWidth() - COLLAPSED_ACTIONS_RIGHT)}
           >
             <If when={!sidebarOpen()}><View class="shrink-0" style={{ width: collapsedTitleRoom() }} /></If>
             <ThreadTitleMenu title={headerTitle()} />
