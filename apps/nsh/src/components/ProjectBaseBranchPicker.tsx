@@ -1,4 +1,4 @@
-import { effect, Scroll, signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import type { CairnProject, ProjectBranchesResponse } from "../api/types";
 import {
   buildBranchPickerOptions,
@@ -12,6 +12,7 @@ import { LoadingLine } from "../ui/loading";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { MacButton, NativePopover, NativePressButton } from "../ui/primitives";
 import { EmptyState, SearchField } from "../ui/search-field";
+import { AppScroll } from "../ui/app-scroll";
 
 export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) {
   const open = signal(false);
@@ -108,7 +109,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
               onHover={warmAnchor}
               onPressDown={toggle}
               accessibilityLabel={`目标分支，${triggerLabel()}`}
-              class="h-7 max-w-[220px] rounded-[8px] bg-foreground/[0.06] px-2.5 flex-row items-center gap-1.5 hover:bg-foreground/[0.09]"
+              class="h-7 max-w-[220px] rounded-[8px] bg-foreground/[0.06] px-2.5 flex-row items-center gap-1.5 hover:bg-foreground/[0.12]"
             >
               {measure}
               <Icon name="git-branch" size={13} tone="muted" />
@@ -150,7 +151,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                 <EmptyState title="没有匹配的分支" detail="试试其他分支名关键词" />
               </If>
               <If when={filteredOptions().length > 0}>
-                <Scroll class="max-h-[220px]" contentClass="gap-0.5">
+                <AppScroll class="max-h-[220px]" contentClass="gap-0.5">
                   <Each of={filteredOptions()} key={(opt) => opt.value || "__default__"}>
                     {(opt) => (
                       <OptionRow
@@ -172,7 +173,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                       />
                     )}
                   </Each>
-                </Scroll>
+                </AppScroll>
               </If>
             </If>
           </View>

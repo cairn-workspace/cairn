@@ -1,4 +1,4 @@
-import { Clipboard, Scroll, signal, Text, View } from "nsh";
+import { Clipboard, signal, Text, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSkill } from "../api/types";
 import { groupSkillsBySource } from "../lib/settings-presenters";
@@ -15,6 +15,7 @@ import {
 } from "../store/app-store";
 import { MacButton, SettingsGroup, SettingsIconBadge, SettingsRow } from "../ui/primitives";
 import { FormSheet, RowMenuButton, SectionHeader, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { AppScroll } from "../ui/app-scroll";
 
 export const importSkillOpen = signal(false);
 
@@ -189,11 +190,11 @@ export function SkillsSection() {
         onConfirm={() => void Clipboard.writeText(reading()?.text ?? "")}
         onClose={() => reading.set(null)}
       >
-        <Scroll class="h-[360px] rounded-[14px] bg-card" contentClass="p-3.5">
+        <AppScroll class="h-[360px] rounded-[14px] bg-card" contentClass="p-3.5">
           <Text class="font-mono text-[12px] leading-[18px] text-foreground" style={{ userSelect: "text" }}>
             {reading()?.text ?? ""}
           </Text>
-        </Scroll>
+        </AppScroll>
       </FormSheet>
     </View>
   );

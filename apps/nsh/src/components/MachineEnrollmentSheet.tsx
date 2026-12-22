@@ -1,5 +1,4 @@
 import { Text, View } from "nsh";
-import { Dialog } from "nsh/base";
 import {
   activePendingEnrollment,
   approveMachineEnrollment,
@@ -9,43 +8,42 @@ import {
   enrollmentError,
 } from "../store/app-store";
 import { Icon } from "../ui/icons";
-import { MacButton } from "../ui/primitives";
-import { SheetCard, SheetRow } from "../ui/settings-parts";
-import { SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
+import { AppSheet } from "../ui/app-sheet";
+import { SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
 
 export function MachineEnrollmentSheet() {
   const current = () => activePendingEnrollment();
 
   return (
-    <Dialog
+    <AppSheet
       testID="machine-enrollment-sheet"
       open={current() !== null}
+      label="允许这台电脑加入？"
+      width={460}
       onClose={() => {
         const entry = current();
         if (entry && !enrollmentActionBusy()) dismissMachineEnrollment(entry.enrollId);
       }}
-      class={`w-[420px] rounded-[20px] p-5 ${surfaceShellClass("sheet")}`}
-      style={{ ...SURFACE_PRESETS.sheet, borderCurve: "continuous" }}
     >
       <If when={current()}>
         {(entry) => (
           <View class="gap-4">
             <View class="flex-row items-center gap-2.5">
               <Icon name="laptop" size={20} tone="fg" />
-              <Text class="text-[15px] font-medium text-foreground">Authorize Executor Machine</Text>
+              <Text class="text-[15px] font-medium text-foreground">允许这台电脑加入？</Text>
             </View>
 
             <Text class="text-[13px] leading-[19px] text-muted-foreground">
-              A new executor machine wants to join this server. Verify that the code below matches the code shown in the machine terminal before approving.
+              这台电脑想连接到你的 Cairn。先核对下面的验证码和它终端里显示的一样，再点允许。
             </Text>
 
             <SheetCard>
-              <SheetRow label="Machine">
+              <SheetRow label="电脑">
                 <Text class="text-[13px] font-medium text-foreground">
-                  {entry().name || "Unnamed machine"}
+                  {entry().name || "未命名的电脑"}
                 </Text>
               </SheetRow>
-              <SheetRow label="Verification Code">
+              <SheetRow label="验证码">
                 <Text
                   testID="machine-enrollment-code"
                   class="font-mono text-[16px] font-semibold tracking-wider text-foreground"
@@ -64,23 +62,23 @@ export function MachineEnrollmentSheet() {
             </If>
 
             <View class="flex-row items-center justify-between gap-2 pt-1">
-              <MacButton
+              <SheetButton
                 testID="machine-enrollment-later-btn"
-                label="Later"
+                label="稍后"
                 disabled={enrollmentActionBusy()}
                 onPress={() => dismissMachineEnrollment(entry().enrollId)}
               />
               <View class="flex-row items-center gap-2">
-                <MacButton
+                <SheetButton
                   testID="machine-enrollment-deny-btn"
-                  label="Deny"
+                  label="拒绝"
                   disabled={enrollmentActionBusy()}
                   onPress={() => void denyMachineEnrollment(entry().enrollId)}
                 />
-                <MacButton
+                <SheetButton
                   testID="machine-enrollment-approve-btn"
-                  variant="primary"
-                  label="Approve"
+                  primary
+                  label="允许"
                   busy={enrollmentActionBusy()}
                   disabled={enrollmentActionBusy()}
                   onPress={() => void approveMachineEnrollment(entry().enrollId)}
@@ -90,6 +88,6 @@ export function MachineEnrollmentSheet() {
           </View>
         )}
       </If>
-    </Dialog>
+    </AppSheet>
   );
 }

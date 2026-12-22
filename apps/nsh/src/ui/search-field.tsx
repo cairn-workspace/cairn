@@ -51,7 +51,7 @@ export function EmptyState(props: { title: string; detail?: string; action?: { l
         {(action) => (
           <Button
             onPress={() => action().onPress()}
-            class="mt-2 h-7 items-center justify-center rounded-full bg-foreground/[0.07] px-3 hover:bg-foreground/[0.11] active:bg-foreground/[0.16]"
+            class="mt-2 h-7 items-center justify-center rounded-full bg-foreground/[0.07] px-3 hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
           >
             <Text class="text-[12px] font-medium text-foreground">{action().label}</Text>
           </Button>
