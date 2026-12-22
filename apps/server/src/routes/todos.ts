@@ -64,6 +64,7 @@ const teamOptionalQuerySchema = z.object({ teamId: z.string().optional() });
 const todosQuerySchema = z.object({
   teamId: z.string().optional(),
   archived: z.string().optional(),
+  section: z.enum(['active', 'needs_input', 'failed', 'up_next', 'working', 'resolved']).optional(),
 });
 const tasksRouteQuerySchema = z.object({
   teamId: z.string().optional(),
@@ -77,7 +78,7 @@ export function createTodoRoutes(ctx: AppContext) {
     .get('/api/todos', conditionalGet(), zodQuery(todosQuerySchema), (c) => {
       const q = c.req.valid('query');
       const teamId = requireTeam(ctx, q.teamId ?? ctx.team.id);
-      return c.json(listTodos(svc, { teamId, archived: q.archived === '1' }));
+      return c.json(listTodos(svc, { teamId, archived: q.archived === '1', section: q.section }));
     })
     .get('/api/tasks', conditionalGet(), zodQuery(tasksRouteQuerySchema), (c) => {
       const q = c.req.valid('query');
