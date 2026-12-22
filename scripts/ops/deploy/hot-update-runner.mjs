@@ -604,8 +604,6 @@ function protocolInWindow(protocol, window) {
   return protocol >= window.min && protocol <= window.max;
 }
 
-const KEPT_SNAPSHOTS = 3;
-
 function validSnapshotName(name) {
   return /^\d{8}T\d{9}Z$/.test(name);
 }
@@ -637,12 +635,11 @@ async function newestSnapshotInProtocolWindow(ops, snapshotsDir, pointerSnapshot
   return null;
 }
 
-async function pruneSnapshots(ops, targetConfig) {
+async function pruneSnapshots(ops, targetConfig, keptSnapshotName) {
   const snapshotsDir = targetJoin(targetConfig.cairnHome, 'hot-update', 'snapshots');
-  const expired = (await ops.listDir(snapshotsDir))
-    .filter(validSnapshotName)
-    .sort()
-    .slice(0, -KEPT_SNAPSHOTS);
+  const expired = (await ops.listDir(snapshotsDir)).filter(
+    (name) => validSnapshotName(name) && name !== keptSnapshotName,
+  );
   for (const name of expired) await ops.rm(targetJoin(snapshotsDir, name));
 }
 
@@ -1317,7 +1314,7 @@ async function installHotUpdate(opts, deps, sha, stamp, ownerToken, protocolWind
         },
         deps,
       );
-      await pruneSnapshots(ops, targetConfig).catch((error) =>
+      await pruneSnapshots(ops, targetConfig, snapshot.snapshotName).catch((error) =>
         console.error(`old hot-update snapshots were not removed: ${error.message}`),
       );
       return {
