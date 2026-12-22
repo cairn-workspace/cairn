@@ -532,3 +532,11 @@ export interface AccountLoginStatus {
   accountId?: string;
   error?: string;
 }
+
+export interface PendingMachineEnrollment {
+  enrollId: string;
+  name?: string;
+  code: string;
+  createdAt: number;
+  expiresAt: number;
+}

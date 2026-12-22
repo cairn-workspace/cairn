@@ -5,6 +5,7 @@ import { run } from "process";
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
 import type {
   AccountLoginStatus,
+  PendingMachineEnrollment,
   MachineVendorAccounts,
   CairnArtifact,
   CairnBootstrap,
@@ -68,12 +69,13 @@ export async function loadLocalHostConfig(): Promise<HostConfig | null> {
 export async function cairnFetch<T>(
   host: HostConfig,
   path: string,
-  init?: { method?: string; body?: unknown },
+  init?: { method?: string; body?: unknown; headers?: Record<string, string> },
 ): Promise<T> {
   const url = `${host.url.replace(/\/+$/, "")}${path}`;
   const headers: Record<string, string> = {
     Authorization: `Bearer ${host.token}`,
     Accept: "application/json",
+    ...init?.headers,
   };
   const bodyStr = init?.body !== undefined ? JSON.stringify(init.body) : undefined;
   if (bodyStr !== undefined) {
@@ -453,6 +455,81 @@ export async function pairWithCode(
     deviceId: data.deviceId,
     environmentId: data.environmentId,
   };
+}
+
+export async function signInWithPassword(
+  serverUrl: string,
+  password: string,
+  deviceName = "Cairn macOS",
+): Promise<HostConfig> {
+  const cleanUrl = serverUrl.trim().replace(/\/+$/, "");
+  if (!cleanUrl) throw new Error("Server URL is required");
+  if (!password) throw new Error("Password is required");
+  const res = await fetch(`${cleanUrl}/api/auth/password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ password, deviceName: deviceName.trim() || "Cairn macOS" }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    let detail = errText.slice(0, 140);
+    try {
+      const parsed = JSON.parse(errText) as { error?: string };
+      if (typeof parsed.error === "string" && parsed.error.length > 0) detail = parsed.error;
+    } catch {
+    }
+    throw new Error(`Sign-in failed HTTP ${res.status}: ${detail || res.statusText}`);
+  }
+  const data = (await res.json()) as { token?: string; deviceId?: string };
+  if (!data.token) throw new Error("Server did not return a device token");
+  return {
+    id: data.deviceId ?? cleanUrl,
+    name: cleanUrl,
+    url: cleanUrl,
+    token: data.token,
+    source: "paired",
+    deviceId: data.deviceId,
+  };
+}
+
+export async function signOutDevice(host: HostConfig): Promise<void> {
+  await cairnFetch<void>(host, "/api/auth/signout?revokeDevice=1", {
+    method: "POST",
+    headers: { "x-cairn-browser-auth": "1" },
+  });
+}
+
+export async function fetchPendingMachineEnrollments(
+  host: HostConfig,
+  teamId: string,
+): Promise<PendingMachineEnrollment[]> {
+  const data = await cairnFetch<{ enrollments?: PendingMachineEnrollment[] }>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/machine-enrollments`,
+  );
+  return Array.isArray(data.enrollments) ? data.enrollments : [];
+}
+
+export function confirmMachineEnrollment(
+  host: HostConfig,
+  input: { enrollId: string } | { code: string },
+): Promise<{ machine: { id: string; name?: string } }> {
+  return cairnFetch<{ machine: { id: string; name?: string } }>(host, "/api/machine/enroll/confirm", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export async function rejectMachineEnrollment(
+  host: HostConfig,
+  teamId: string,
+  enrollId: string,
+): Promise<void> {
+  await cairnFetch<void>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/machine-enrollments/${encodeURIComponent(enrollId)}/reject`,
+    { method: "POST" },
+  );
 }
 
 
