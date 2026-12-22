@@ -89,10 +89,16 @@ describe('OAR runtime model rows', () => {
 
 describe('acpPlatformKey', () => {
   it('defaults to the running host platform and arch, and maps explicit values', () => {
-    const osPart =
-      process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'windows' : 'linux';
-    const archPart = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
-    expect(acpPlatformKey()).toBe(`${osPart}-${archPart}`);
+    const platformDesc = Object.getOwnPropertyDescriptor(process, 'platform');
+    const archDesc = Object.getOwnPropertyDescriptor(process, 'arch');
+    try {
+      Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+      Object.defineProperty(process, 'arch', { value: 'arm64', configurable: true });
+      expect(acpPlatformKey()).toBe('darwin-aarch64');
+    } finally {
+      if (platformDesc) Object.defineProperty(process, 'platform', platformDesc);
+      if (archDesc) Object.defineProperty(process, 'arch', archDesc);
+    }
     expect(acpPlatformKey('darwin', 'arm64')).toBe('darwin-aarch64');
     expect(acpPlatformKey('win32', 'x64')).toBe('windows-x86_64');
     expect(acpPlatformKey('linux', 'arm64')).toBe('linux-aarch64');
