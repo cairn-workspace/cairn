@@ -416,7 +416,7 @@ function dropEvalWorkspace(dest: string): void {
     writeFileSync(
       lockPath,
       readFileSync(lockPath, 'utf8').replace(
-        /^ {2}eval:\n(?: {4,}.*\n|[ \t]*\n)*?(?=^ {2}\S)/m,
+        /^ {2}eval:\r?\n(?: {4,}.*\r?\n|[ \t]*\r?\n)*?(?=^(?: {2}\S|\S)|$)/m,
         '',
       ),
       'utf8',

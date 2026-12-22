@@ -209,6 +209,35 @@ describe('the case pool', () => {
     }
   });
 
+  it('resolves every hidden test, regression test, and command path inside each case pinned commit', () => {
+    const repoRoot = join(import.meta.dirname, '../..');
+    const missing: string[] = [];
+    const existsAt = (commit: string, file: string): boolean => {
+      try {
+        execFileSync('git', ['cat-file', '-e', `${commit}:${file}`], {
+          cwd: repoRoot,
+          stdio: 'ignore',
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (const c of cases) {
+      for (const file of c.hiddenTests) {
+        if (!existsAt(c.fixCommit, file))
+          missing.push(`${c.id} hiddenTest missing in fixCommit: ${file}`);
+        if (!c.command.includes(file))
+          missing.push(`${c.id} command missing hiddenTest path: ${file}`);
+      }
+      for (const file of c.regressionTests ?? []) {
+        if (!existsAt(c.parentCommit, file))
+          missing.push(`${c.id} regressionTest missing in parentCommit: ${file}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
   it('never asks a hidden test to import a name that the base commit lacks and the request does not state', () => {
     const repoRoot = join(import.meta.dirname, '../..');
     const unstated = cases.flatMap((c) => {
@@ -360,6 +389,32 @@ describe('the task project', () => {
     expect(lock).not.toMatch(/^ {2}eval:/m);
     expect(lock).toMatch(/^ {2}integration:/m);
     expect(lock).toMatch(/^ {2}\.:/m);
+  });
+
+  it('drops the eval importer from pnpm-lock.yaml even when it is the final importer before packages', () => {
+    root = mkdtempSync(join(tmpdir(), 'code-task-lock-'));
+    const source = join(root, 'source');
+    mkdirSync(source);
+    git(source, 'init', '-q', '-b', 'main');
+    for (const [path, text] of Object.entries({
+      'src/a.ts': 'export const a = 1;\n',
+      'eval/self-use/cases.json': '{}',
+      'pnpm-workspace.yaml': 'packages:\n  - apps/*\n  - eval\n',
+      'pnpm-lock.yaml':
+        "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      a:\n        version: 1\n\n  eval:\n    dependencies:\n      b:\n        version: 2\n\npackages:\n\n  a@1: {}\n",
+    })) {
+      mkdirSync(dirname(join(source, path)), { recursive: true });
+      writeFileSync(join(source, path), text);
+    }
+    git(source, 'add', '-A');
+    git(source, '-c', 'user.email=a@b.c', '-c', 'user.name=n', 'commit', '-qm', 'parent');
+    const parent = git(source, 'rev-parse', 'HEAD');
+    const dest = join(root, 'project');
+    prepareProjectRepo(source, { parentCommit: parent } as CodeCase, dest);
+    const lock = readFileSync(join(dest, 'pnpm-lock.yaml'), 'utf8');
+    expect(lock).not.toMatch(/^ {2}eval:/m);
+    expect(lock).toMatch(/^ {2}\.:/m);
+    expect(lock).toMatch(/^packages:/m);
   });
 
   it('isolates node_modules per entry, rewrites workspace symlinks to the worktree, and disables pnpm verify-deps-before-run', () => {

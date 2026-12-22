@@ -58,9 +58,9 @@
       "parentCommit": "c00beb04a3fd99e08351db323ab29ec48d1cadfc",
       "fixCommit": "3e2b105742ecdc6ad74df9ea17175a726a90ddc4",
       "hiddenTests": [
-        "scripts/ops/landing/ship-cairn-task.test.mjs"
+        "scripts/ops/ship-cairn-task.test.mjs"
       ],
-      "command": "node --test scripts/ops/landing/ship-cairn-task.test.mjs",
+      "command": "node --test scripts/ops/ship-cairn-task.test.mjs",
       "productionLines": 43,
       "admission": {
         "admittedAt": "2026-12-13T14:55:00Z",
@@ -75,9 +75,9 @@
       "parentCommit": "e51bb37dd167fdf43f19e0074605ee5f6ff1d58c",
       "fixCommit": "cf48e86c5b6179476e7337d67735ab297417ca6c",
       "hiddenTests": [
-        "scripts/ops/landing/ship-cairn-task.test.mjs"
+        "scripts/ops/ship-cairn-task.test.mjs"
       ],
-      "command": "node --test scripts/ops/landing/ship-cairn-task.test.mjs",
+      "command": "node --test scripts/ops/ship-cairn-task.test.mjs",
       "productionLines": 537,
       "admission": {
         "admittedAt": "2026-12-13T14:55:00Z",
@@ -92,9 +92,9 @@
       "parentCommit": "5524703fba05c632b2a49a702d1c5f9e4a709647",
       "fixCommit": "de066aa185d617adf7ec941a217e848372b95439",
       "hiddenTests": [
-        "scripts/ops/deploy/dev-owned-lifecycle.test.mjs"
+        "scripts/ops/dev-owned-lifecycle.test.mjs"
       ],
-      "command": "node --test scripts/ops/deploy/dev-owned-lifecycle.test.mjs",
+      "command": "node --test scripts/ops/dev-owned-lifecycle.test.mjs",
       "productionLines": 236,
       "admission": {
         "admittedAt": "2026-12-13T14:55:00Z",
@@ -109,9 +109,9 @@
       "parentCommit": "63d9b5e8ea5738980cbce7ddd441b136429690da",
       "fixCommit": "43faffdd2993581284be095df18a21e336cafb16",
       "hiddenTests": [
-        "scripts/ops/deploy/hot-update-runner.test.mjs"
+        "scripts/ops/hot-update-runner.test.mjs"
       ],
-      "command": "node --test scripts/ops/deploy/hot-update-runner.test.mjs",
+      "command": "node --test scripts/ops/hot-update-runner.test.mjs",
       "productionLines": 38,
       "admission": {
         "admittedAt": "2026-12-13T14:55:00Z",
@@ -126,9 +126,9 @@
       "parentCommit": "3e7704ba02e3eca564fd8567e221d5484ca417da",
       "fixCommit": "5fab3d988d1f8f107d99ec3bc183939692eecc22",
       "hiddenTests": [
-        "scripts/ops/deploy/hot-update-runner.test.mjs"
+        "scripts/ops/hot-update-runner.test.mjs"
       ],
-      "command": "node --test scripts/ops/deploy/hot-update-runner.test.mjs",
+      "command": "node --test scripts/ops/hot-update-runner.test.mjs",
       "productionLines": 65,
       "admission": {
         "admittedAt": "2026-12-13T14:55:00Z",
@@ -416,9 +416,9 @@
       "parentCommit": "b4cdb1adad4c1bedd13b4db82e6effe042318e92",
       "fixCommit": "4af113616a7781216b16df301cf4e1dc7d98d529",
       "hiddenTests": [
-        "scripts/ops/deploy/seed-prod-scale-state.test.mjs"
+        "scripts/ops/seed-prod-scale-state.test.mjs"
       ],
-      "command": "node --test scripts/ops/deploy/seed-prod-scale-state.test.mjs",
+      "command": "node --test scripts/ops/seed-prod-scale-state.test.mjs",
       "productionLines": 63,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
@@ -433,9 +433,9 @@
       "parentCommit": "23587870d7c089d90070618a35534b6833299be1",
       "fixCommit": "794766d8bc372b5c3c21f21b7b26ae9ed550e5ee",
       "hiddenTests": [
-        "scripts/ops/landing/ship-cairn-task.test.mjs"
+        "scripts/ops/ship-cairn-task.test.mjs"
       ],
-      "command": "node --test scripts/ops/landing/ship-cairn-task.test.mjs",
+      "command": "node --test scripts/ops/ship-cairn-task.test.mjs",
       "productionLines": 125,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
@@ -450,9 +450,9 @@
       "parentCommit": "6bca419d17c980f38864a07d0d94ae71754b04c7",
       "fixCommit": "a5ba46778227cb8dffd05581507e96db0a23014b",
       "hiddenTests": [
-        "scripts/ops/landing/ship-cairn-task.test.mjs"
+        "scripts/ops/ship-cairn-task.test.mjs"
       ],
-      "command": "node --test scripts/ops/landing/ship-cairn-task.test.mjs",
+      "command": "node --test scripts/ops/ship-cairn-task.test.mjs",
       "productionLines": 70,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
@@ -620,9 +620,9 @@
       "parentCommit": "cac4860180343c6fb8a8ee64910412a78cb05593",
       "fixCommit": "d9b80dc45c63fd80c7c2baf773c700c3fe1d0a23",
       "hiddenTests": [
-        "scripts/ops/verify/agent-passage.test.mjs"
+        "scripts/ops/agent-passage.test.mjs"
       ],
-      "command": "node --test scripts/ops/verify/agent-passage.test.mjs",
+      "command": "node --test scripts/ops/agent-passage.test.mjs",
       "productionLines": 148,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
@@ -637,9 +637,9 @@
       "parentCommit": "ab2fd237e9b18f7043717ca031a21b983dc511a6",
       "fixCommit": "a642ea2a79ed7ad523ca0be91f580319ab2e28ae",
       "hiddenTests": [
-        "scripts/ops/verify/agent-passage.test.mjs"
+        "scripts/ops/agent-passage.test.mjs"
       ],
-      "command": "node --test scripts/ops/verify/agent-passage.test.mjs",
+      "command": "node --test scripts/ops/agent-passage.test.mjs",
       "productionLines": 59,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
@@ -654,9 +654,9 @@
       "parentCommit": "4e2025667516a9ec97361dbc751738f0bf6d99a7",
       "fixCommit": "3f3e0af2085f2f8005d247f21f2bc7b0b2e46355",
       "hiddenTests": [
-        "scripts/ops/verify/agent-passage.test.mjs"
+        "scripts/ops/agent-passage.test.mjs"
       ],
-      "command": "node --test scripts/ops/verify/agent-passage.test.mjs",
+      "command": "node --test scripts/ops/agent-passage.test.mjs",
       "productionLines": 126,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
@@ -671,9 +671,9 @@
       "parentCommit": "3f3e0af2085f2f8005d247f21f2bc7b0b2e46355",
       "fixCommit": "1593e00943c990da2c4f5275c199b20d7b627d61",
       "hiddenTests": [
-        "scripts/ops/verify/agent-passage.test.mjs"
+        "scripts/ops/agent-passage.test.mjs"
       ],
-      "command": "node --test scripts/ops/verify/agent-passage.test.mjs",
+      "command": "node --test scripts/ops/agent-passage.test.mjs",
       "productionLines": 51,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
@@ -688,9 +688,9 @@
       "parentCommit": "3a2a173155d7104a67934647f34d4a3657f91e71",
       "fixCommit": "4aa07e33124161838b2932725c575d7bca201e83",
       "hiddenTests": [
-        "scripts/ops/verify/self-use-scorecard.test.mjs"
+        "scripts/ops/self-use-scorecard.test.mjs"
       ],
-      "command": "node --test scripts/ops/verify/self-use-scorecard.test.mjs",
+      "command": "node --test scripts/ops/self-use-scorecard.test.mjs",
       "productionLines": 78,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
@@ -722,9 +722,9 @@
       "parentCommit": "33315f3f60060ea6db6d2d404419f4d72edc0b22",
       "fixCommit": "55e8670d9c189164c3cfc950cc4609875038b84d",
       "hiddenTests": [
-        "scripts/ops/deploy/hot-update-runner.test.mjs"
+        "scripts/ops/hot-update-runner.test.mjs"
       ],
-      "command": "node --test scripts/ops/deploy/hot-update-runner.test.mjs",
+      "command": "node --test scripts/ops/hot-update-runner.test.mjs",
       "productionLines": 113,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
@@ -739,9 +739,9 @@
       "parentCommit": "ad89f7e48f3886f46ad21524c5b3256f75b3e2a0",
       "fixCommit": "cd196976bfcd585c229049c561f362c3d0c20a37",
       "hiddenTests": [
-        "scripts/ops/deploy/hot-update-runner.test.mjs"
+        "scripts/ops/hot-update-runner.test.mjs"
       ],
-      "command": "node --test scripts/ops/deploy/hot-update-runner.test.mjs",
+      "command": "node --test scripts/ops/hot-update-runner.test.mjs",
       "productionLines": 199,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",
@@ -773,9 +773,9 @@
       "parentCommit": "00569a3d5b3c09e7498ae9dd83ffeaac44b8519c",
       "fixCommit": "e34fc2829442afac2d7c18a26fde03d7faf4bba9",
       "hiddenTests": [
-        "scripts/ops/deploy/migration-repair.test.mjs"
+        "scripts/ops/migration-repair.test.mjs"
       ],
-      "command": "node --test scripts/ops/deploy/migration-repair.test.mjs",
+      "command": "node --test scripts/ops/migration-repair.test.mjs",
       "productionLines": 168,
       "admission": {
         "admittedAt": "2026-12-14T18:10:00Z",

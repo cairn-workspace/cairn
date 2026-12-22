@@ -29,7 +29,7 @@
     "subject": "chore(eval,server): update self-use-eval-section.d.mts for 9 scenarios and fix typecheck/biome",
     "product_files": [
       "apps/server/src/services/oar-coordinator-mcp.ts",
-      "scripts/ops/verify/self-use-eval-section.d.mts"
+      "scripts/ops/self-use-eval-section.d.mts"
     ],
     "test_files": [
       "apps/server/test/coordinator-dispatch-task.test.ts",
@@ -85,21 +85,21 @@
       "eval/self-use/feature-map.ts",
       "eval/self-use/harness.ts",
       "eval/self-use/run.ts",
-      "scripts/gates/generate-feature-map.mjs",
-      "scripts/ops/verify/self-use-eval-section.mjs",
-      "infra/systemd/cairn-self-use-weekly.service"
+      "scripts/generate-feature-map.mjs",
+      "scripts/ops/self-use-eval-section.mjs",
+      "scripts/ops/systemd/cairn-self-use-weekly.service"
     ],
     "test_files": [
       "eval/self-use/coordinator-judgment.test.ts",
-      "scripts/ops/verify/self-use-eval-units.test.mjs"
+      "scripts/ops/self-use-eval-units.test.mjs"
     ],
     "areas": [
       ".agents",
       "eval/self-use",
       "scripts"
     ],
-    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: eval(self-use): map all 9 scenarios to feature-map, add judgment evals, and fix weekly timer/harness root causes\n\nContext:\nImplementer: gemini\n\n- Add eval/self-use/feature-map.ts mapping all 9 eval scenarios to 19 s167 feature rows; regenerate feature-map.json (24/47 -> 32/47).\n- Add real-model judgment scenarios coordinator-routing, followup-relay, and helpers with pure graders and unit tests (all 3 passed 3-in-a-row --signoff on deepseek-v4.1-flash).\n- Fix eval harness attachDaemon diskFloorMb default (256 MB) so ephemeral eval workers are not falsely refused by the 5120 MB production floor.\n- Fix computer.ts sshBaseArgs to pass ControlMaster=no and ControlPath=none so SSH to macmini works under cairn-self-use-weekly.service read-only ~/.ssh mount.\n- Fix code-task.ts POST /api/projects to pass localMachineId explicitly.\n- Fix cairn-self-use-weekly.service to pass --results %h/.local/state/cairn/self-use/daily.json so weekly runs land in the scorecard.\n\nChanges span multiple areas: .agents, eval/self-use, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run eval/self-use/coordinator-judgment.test.ts scripts/ops/verify/self-use-eval-units.test.mjs",
-    "verify_cmd": "pnpm vitest run eval/self-use/coordinator-judgment.test.ts scripts/ops/verify/self-use-eval-units.test.mjs",
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: eval(self-use): map all 9 scenarios to feature-map, add judgment evals, and fix weekly timer/harness root causes\n\nContext:\nImplementer: gemini\n\n- Add eval/self-use/feature-map.ts mapping all 9 eval scenarios to 19 s167 feature rows; regenerate feature-map.json (24/47 -> 32/47).\n- Add real-model judgment scenarios coordinator-routing, followup-relay, and helpers with pure graders and unit tests (all 3 passed 3-in-a-row --signoff on deepseek-v4.1-flash).\n- Fix eval harness attachDaemon diskFloorMb default (256 MB) so ephemeral eval workers are not falsely refused by the 5120 MB production floor.\n- Fix computer.ts sshBaseArgs to pass ControlMaster=no and ControlPath=none so SSH to macmini works under cairn-self-use-weekly.service read-only ~/.ssh mount.\n- Fix code-task.ts POST /api/projects to pass localMachineId explicitly.\n- Fix cairn-self-use-weekly.service to pass --results %h/.local/state/cairn/self-use/daily.json so weekly runs land in the scorecard.\n\nChanges span multiple areas: .agents, eval/self-use, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run eval/self-use/coordinator-judgment.test.ts scripts/ops/self-use-eval-units.test.mjs",
+    "verify_cmd": "pnpm vitest run eval/self-use/coordinator-judgment.test.ts scripts/ops/self-use-eval-units.test.mjs",
     "difficulty": "hard",
     "category": "cairn-multi-part"
   },
@@ -132,20 +132,20 @@
       "packages/oar-runtime/src/adapter.ts",
       "packages/oar-runtime/tsconfig.json",
       "packages/shared/tsconfig.json",
-      "scripts/gates/comment-source-gate.mjs",
-      "scripts/gates/import-cycle-baseline.json",
-      "scripts/gates/import-cycle-gate.mjs",
-      "scripts/release/prepush.mjs",
-      "scripts/gates/type-escape-baseline.json",
-      "scripts/gates/type-escape-ratchet.mjs"
+      "scripts/comment-source-gate.mjs",
+      "scripts/import-cycle-baseline.json",
+      "scripts/import-cycle-gate.mjs",
+      "scripts/prepush.mjs",
+      "scripts/type-escape-baseline.json",
+      "scripts/type-escape-ratchet.mjs"
     ],
     "test_files": [
       "packages/shared/src/agent-turn.test.ts",
-      "scripts/gates/comment-source-gate.test.mjs",
-      "scripts/gates/import-cycle-gate.test.mjs",
-      "scripts/ops/landing/push-queue.test.mjs",
-      "scripts/release/prepush.test.mjs",
-      "scripts/gates/type-escape-ratchet.test.mjs"
+      "scripts/comment-source-gate.test.mjs",
+      "scripts/import-cycle-gate.test.mjs",
+      "scripts/ops/push-queue.test.mjs",
+      "scripts/prepush.test.mjs",
+      "scripts/type-escape-ratchet.test.mjs"
     ],
     "areas": [
       "apps/daemon",
@@ -157,8 +157,8 @@
       "root",
       "scripts"
     ],
-    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(gates): port audit gate hardening onto current main\n\nContext:\nPlan A: audit-gates was based on old main and blocked behind s146's\nmain catch-up. Port the reviewed increment onto the new main instead of\nlanding the stale branch:\n\n- comment-source gate (oxc-parser AST, Comment-Exception trailer) wired\n  into prepush/CI/AGENTS;\n- import-cycle gate resolver fix (direct dependency-cruiser API,\n  exports/conditions/alias, unresolved fail-closed) and type-escape\n  ratchet (oxc AST counting + angle-bracket assertions), with baselines\n  regenerated against current main;\n- noImplicitReturns/noImplicitOverride across tsconfigs, with the\n  behavior-preserving explicit-return/override fixes those flags surface\n  on the newer tree.\n\nGate tests 28/28, prepush 4/4, repo typecheck green, biome clean on all\nchanged files. Baselines regenerated on current main (import cycles 26,\nreverse-checked still detected with empty baseline).\n\nLane: m-20bf88f9/audit-gates-port\n\nChanges span multiple areas: apps/daemon, apps/server, apps/web, integration, packages/oar-runtime, packages/shared, root, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run packages/shared/src/agent-turn.test.ts scripts/gates/comment-source-gate.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/ops/landing/push-queue.test.mjs scripts/release/prepush.test.mjs scripts/gates/type-escape-ratchet.test.mjs",
-    "verify_cmd": "pnpm vitest run packages/shared/src/agent-turn.test.ts scripts/gates/comment-source-gate.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/ops/landing/push-queue.test.mjs scripts/release/prepush.test.mjs scripts/gates/type-escape-ratchet.test.mjs",
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(gates): port audit gate hardening onto current main\n\nContext:\nPlan A: audit-gates was based on old main and blocked behind s146's\nmain catch-up. Port the reviewed increment onto the new main instead of\nlanding the stale branch:\n\n- comment-source gate (oxc-parser AST, Comment-Exception trailer) wired\n  into prepush/CI/AGENTS;\n- import-cycle gate resolver fix (direct dependency-cruiser API,\n  exports/conditions/alias, unresolved fail-closed) and type-escape\n  ratchet (oxc AST counting + angle-bracket assertions), with baselines\n  regenerated against current main;\n- noImplicitReturns/noImplicitOverride across tsconfigs, with the\n  behavior-preserving explicit-return/override fixes those flags surface\n  on the newer tree.\n\nGate tests 28/28, prepush 4/4, repo typecheck green, biome clean on all\nchanged files. Baselines regenerated on current main (import cycles 26,\nreverse-checked still detected with empty baseline).\n\nLane: m-20bf88f9/audit-gates-port\n\nChanges span multiple areas: apps/daemon, apps/server, apps/web, integration, packages/oar-runtime, packages/shared, root, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run packages/shared/src/agent-turn.test.ts scripts/comment-source-gate.test.mjs scripts/import-cycle-gate.test.mjs scripts/ops/push-queue.test.mjs scripts/prepush.test.mjs scripts/type-escape-ratchet.test.mjs",
+    "verify_cmd": "pnpm vitest run packages/shared/src/agent-turn.test.ts scripts/comment-source-gate.test.mjs scripts/import-cycle-gate.test.mjs scripts/ops/push-queue.test.mjs scripts/prepush.test.mjs scripts/type-escape-ratchet.test.mjs",
     "difficulty": "hard",
     "category": "cairn-multi-part"
   },
@@ -170,7 +170,7 @@
     "subject": "fix(ci): align OAR 0.145 session options, s171 failure attribution, zero-stale git ref, and ACP wire routes (s146)",
     "product_files": [
       "apps/server/src/services/oar-stream-store.ts",
-      "scripts/gates/oar-zero-stale-scan.mjs"
+      "scripts/oar-zero-stale-scan.mjs"
     ],
     "test_files": [
       "apps/daemon/test/oar-worker-stream.test.ts",
@@ -184,7 +184,7 @@
       "apps/server",
       "scripts"
     ],
-    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(ci): align OAR 0.145 session options, s171 failure attribution, zero-stale git ref, and ACP wire routes (s146)\n\nContext:\n- Treat integration/local as a git branch ref in scripts/gates/oar-zero-stale-scan.mjs\n- Avoid cold-reading torn-only opening sessions in OarStreamStore.reconcileOpeningSessions when appending opening_timeout error\n- Update adapter/integration tests for OAR 0.145 default session options (endTurnProcessesOnAbort, nativeMemoryDefault, retainedBytes)\n- Update oar-run-trace.test.ts and oar-worker-stream.test.ts for s171 structured FailureClass attribution\n- Register s157b ACP registry/agent routes in apps/server/test/wire.test.ts\n\nImplementer: gemini\n\nChanges span multiple areas: apps/server, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/oar-worker-stream.test.ts apps/server/test/oar-run-trace.test.ts apps/server/test/wire.test.ts integration/test/oar-coordinator-worker-e2e.test.ts integration/test/oar-worker-loop-fake-runtime.test.ts packages/oar-runtime/test/adapter.test.ts",
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(ci): align OAR 0.145 session options, s171 failure attribution, zero-stale git ref, and ACP wire routes (s146)\n\nContext:\n- Treat integration/local as a git branch ref in scripts/oar-zero-stale-scan.mjs\n- Avoid cold-reading torn-only opening sessions in OarStreamStore.reconcileOpeningSessions when appending opening_timeout error\n- Update adapter/integration tests for OAR 0.145 default session options (endTurnProcessesOnAbort, nativeMemoryDefault, retainedBytes)\n- Update oar-run-trace.test.ts and oar-worker-stream.test.ts for s171 structured FailureClass attribution\n- Register s157b ACP registry/agent routes in apps/server/test/wire.test.ts\n\nImplementer: gemini\n\nChanges span multiple areas: apps/server, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/daemon/test/oar-worker-stream.test.ts apps/server/test/oar-run-trace.test.ts apps/server/test/wire.test.ts integration/test/oar-coordinator-worker-e2e.test.ts integration/test/oar-worker-loop-fake-runtime.test.ts packages/oar-runtime/test/adapter.test.ts",
     "verify_cmd": "pnpm vitest run apps/daemon/test/oar-worker-stream.test.ts apps/server/test/oar-run-trace.test.ts apps/server/test/wire.test.ts integration/test/oar-coordinator-worker-e2e.test.ts integration/test/oar-worker-loop-fake-runtime.test.ts packages/oar-runtime/test/adapter.test.ts",
     "difficulty": "medium",
     "category": "cairn-multi-part"
@@ -219,19 +219,19 @@
     "subject": "feat(verify): add code-driven feature map generator and anti-drift gate (s167)",
     "product_files": [
       ".agents/skills/verify-cairn/feature-map.json",
-      "scripts/gates/feature-map-gate.mjs",
-      "scripts/gates/generate-feature-map.mjs"
+      "scripts/feature-map-gate.mjs",
+      "scripts/generate-feature-map.mjs"
     ],
     "test_files": [
       "eval/test/s167-feature-map-gate.test.ts",
-      "scripts/gates/feature-map-gate.test.mjs"
+      "scripts/feature-map-gate.test.mjs"
     ],
     "areas": [
       ".agents",
       "scripts"
     ],
-    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(verify): add code-driven feature map generator and anti-drift gate (s167)\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: .agents, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run eval/test/s167-feature-map-gate.test.ts scripts/gates/feature-map-gate.test.mjs",
-    "verify_cmd": "pnpm vitest run eval/test/s167-feature-map-gate.test.ts scripts/gates/feature-map-gate.test.mjs",
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(verify): add code-driven feature map generator and anti-drift gate (s167)\n\nContext:\nImplementer: gemini\n\nChanges span multiple areas: .agents, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run eval/test/s167-feature-map-gate.test.ts scripts/feature-map-gate.test.mjs",
+    "verify_cmd": "pnpm vitest run eval/test/s167-feature-map-gate.test.ts scripts/feature-map-gate.test.mjs",
     "difficulty": "medium",
     "category": "cairn-multi-part"
   },
@@ -408,7 +408,7 @@
       "apps/server/src/services/hierarchical-workers.ts",
       "apps/server/src/services/oar-stream-store.ts",
       "packages/shared/src/records/stream.ts",
-      "scripts/ops/verify/probe-helper-runtimes.mjs"
+      "scripts/ops/probe-helper-runtimes.mjs"
     ],
     "test_files": [
       "apps/server/test/hierarchical-workers-p1.test.ts",
@@ -553,7 +553,7 @@
       "apps/web/src/oar/tsx-preview-compiler.ts",
       "apps/web/src/oar/tsx-preview-worker.ts",
       "apps/web/vite.config.ts",
-      "scripts/gates/file-lines-baseline.json"
+      "scripts/file-lines-baseline.json"
     ],
     "test_files": [
       "apps/web/e2e/oar-preview-sandbox-gate4.spec.ts",
@@ -563,7 +563,7 @@
       "apps/web",
       "scripts"
     ],
-    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(web): close Stage 6 TSX worker preview, shell ergonomics, Gate 7 lazy chunks, and hotspot split (s163)\n\nContext:\n- Gate 4: compile TSX deliverables in a parent Web Worker into CSP-hardened srcdoc HTML without external imports.\n- Gate 5: add Cmd+K clear, Ctrl+C interrupt/copy distinction, and CJK IME handling to the manual machine shell adapter.\n- Gate 7: lazy-load GenUI surface, inline catalog, Mermaid, and xterm CSS, and exclude heavy on-demand vendor chunks from index.html modulepreload.\n- au11: extract mappers-resources.ts and hooks-memory.ts and tighten scripts/gates/file-lines-baseline.json for both mappers.ts and hooks.ts.\n\nImplementer: gemini\n\nChanges span multiple areas: apps/web, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/web/e2e/oar-preview-sandbox-gate4.spec.ts apps/web/src/oar/tsx-preview-compiler.test.ts",
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: feat(web): close Stage 6 TSX worker preview, shell ergonomics, Gate 7 lazy chunks, and hotspot split (s163)\n\nContext:\n- Gate 4: compile TSX deliverables in a parent Web Worker into CSP-hardened srcdoc HTML without external imports.\n- Gate 5: add Cmd+K clear, Ctrl+C interrupt/copy distinction, and CJK IME handling to the manual machine shell adapter.\n- Gate 7: lazy-load GenUI surface, inline catalog, Mermaid, and xterm CSS, and exclude heavy on-demand vendor chunks from index.html modulepreload.\n- au11: extract mappers-resources.ts and hooks-memory.ts and tighten scripts/file-lines-baseline.json for both mappers.ts and hooks.ts.\n\nImplementer: gemini\n\nChanges span multiple areas: apps/web, scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/web/e2e/oar-preview-sandbox-gate4.spec.ts apps/web/src/oar/tsx-preview-compiler.test.ts",
     "verify_cmd": "pnpm vitest run apps/web/e2e/oar-preview-sandbox-gate4.spec.ts apps/web/src/oar/tsx-preview-compiler.test.ts",
     "difficulty": "hard",
     "category": "cairn-multi-part"
