@@ -172,12 +172,18 @@ export async function fetchOarRecords(
   host: HostConfig,
   sessionId: string,
   limit = 100,
-): Promise<{ records: OarStreamRecord[]; latestGlobalSeq: number }> {
-  const data = await cairnFetch<{ records?: OarStreamRecord[]; latestGlobalSeq?: number }>(
-    host,
-    `/api/oar/sessions/${encodeURIComponent(sessionId)}/records?viewKind=worker&limit=${limit}`,
-  );
+): Promise<{ records: OarStreamRecord[]; nativeAgents: string[][]; latestGlobalSeq: number }> {
+  const data = await cairnFetch<{
+    records?: OarStreamRecord[];
+    summary?: { subagentPaths?: string[][] };
+    latestGlobalSeq?: number;
+  }>(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/records?viewKind=worker&limit=${limit}`);
   return {
+    nativeAgents: Array.isArray(data.summary?.subagentPaths)
+      ? data.summary.subagentPaths.filter(
+          (p) => Array.isArray(p) && p.every((x) => typeof x === "string"),
+        )
+      : [],
     records: Array.isArray(data.records) ? data.records : [],
     latestGlobalSeq: typeof data.latestGlobalSeq === "number" ? data.latestGlobalSeq : 0,
   };

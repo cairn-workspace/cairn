@@ -35,6 +35,7 @@ export function phaseLabel(phase?: string | null): string {
   if (p.includes("wait") || p.includes("ask") || p.includes("need")) return "待确认";
   if (p.includes("review")) return "待验收";
   if (p.includes("fail") || p.includes("error")) return "异常";
+  if (p.includes("stop") || p.includes("cancel")) return "已停止";
   if (p.includes("done") || p.includes("complete") || p.includes("merged") || p.includes("landed"))
     return "已完成";
   return phase ?? "待命";
@@ -128,129 +129,6 @@ export function isPureSystemNoise(msg: CairnMessage): boolean {
   if (msg.role === "system") return true;
   if (extractSystemEvent(msg.content) !== null) return true;
   return false;
-}
-
-export interface ExtractedWorkStep {
-  key: string;
-  kind: "thinking" | "tool";
-  title: string;
-  command?: string;
-  detail: string;
-  status?: string;
-  icon: "terminal" | "file" | "search" | "git-branch" | "plug";
-}
-
-function guessToolIcon(name: string): ExtractedWorkStep["icon"] {
-  const n = name.toLowerCase();
-  if (n.includes("git")) return "git-branch";
-  if (n.includes("search") || n.includes("grep") || n.includes("find") || n.includes("scan"))
-    return "search";
-  if (n.includes("read") || n.includes("write") || n.includes("edit") || n.includes("file"))
-    return "file";
-  if (n.includes("mcp") || n.includes("fetch") || n.includes("http")) return "plug";
-  return "terminal";
-}
-
-function extractCommandString(obj: Record<string, unknown>): string | undefined {
-  for (const k of ["command", "cmd"]) {
-    if (typeof obj[k] === "string" && obj[k].trim()) return obj[k].trim();
-  }
-  for (const k of ["input", "args", "rawInput", "arguments"]) {
-    const v = obj[k];
-    if (!v || typeof v !== "object") continue;
-    const rec = v as Record<string, unknown>;
-    if (typeof rec.command === "string" && rec.command.trim()) return rec.command.trim();
-    if (typeof rec.CommandLine === "string" && rec.CommandLine.trim()) return rec.CommandLine.trim();
-    if (typeof rec.cmd === "string" && rec.cmd.trim()) return rec.cmd.trim();
-    if (typeof rec.path === "string" && rec.path.trim()) return rec.path.trim();
-    if (typeof rec.query === "string" && rec.query.trim()) return rec.query.trim();
-  }
-  return undefined;
-}
-
-export function extractMessageWorkSteps(msg: CairnMessage): ExtractedWorkStep[] {
-  const content = msg.content;
-  if (!Array.isArray(content)) return [];
-  const steps: ExtractedWorkStep[] = [];
-  content.forEach((raw, idx) => {
-    if (!raw || typeof raw !== "object") return;
-    const rec = raw as Record<string, unknown>;
-    const t = typeof rec.type === "string" ? rec.type : "";
-    if (t === "thinking") {
-      const txt =
-        typeof rec.thinking === "string" ? rec.thinking : typeof rec.text === "string" ? rec.text : "";
-      if (txt.trim()) {
-        steps.push({
-          key: `${msg.id}-th-${idx}`,
-          kind: "thinking",
-          title: "思考",
-          detail: txt.trim(),
-          icon: "search",
-        });
-      }
-    } else if (t === "toolCall" || t === "tool_use" || t === "tool_call") {
-      const name =
-        (typeof rec.name === "string" && rec.name) ||
-        (typeof rec.title === "string" && rec.title) ||
-        "Tool";
-      const command = extractCommandString(rec);
-      const rawArg = rec.input ?? rec.args ?? rec.rawInput ?? rec.arguments;
-      const detail =
-        rawArg !== undefined && rawArg !== null
-          ? typeof rawArg === "string"
-            ? rawArg
-            : JSON.stringify(rawArg, null, 2)
-          : "";
-      steps.push({
-        key: `${msg.id}-tc-${idx}`,
-        kind: "tool",
-        title: name,
-        command,
-        detail,
-        icon: guessToolIcon(name),
-      });
-    } else if (t === "toolResult" || t === "tool_result") {
-      const rawOut = rec.output ?? rec.content ?? rec.result ?? rec.text;
-      const outStr =
-        rawOut !== undefined && rawOut !== null
-          ? typeof rawOut === "string"
-            ? rawOut
-            : JSON.stringify(rawOut, null, 2)
-          : "";
-      const lastTool = [...steps].reverse().find((s) => s.kind === "tool");
-      if (lastTool) {
-        if (outStr) lastTool.detail = outStr;
-        if (rec.isError === true) lastTool.status = "error";
-        else if (!lastTool.status) lastTool.status = "ok";
-      } else if (outStr) {
-        steps.push({
-          key: `${msg.id}-tr-${idx}`,
-          kind: "tool",
-          title: (typeof rec.name === "string" && rec.name) || "Result",
-          detail: outStr,
-          status: rec.isError === true ? "error" : "ok",
-          icon: "terminal",
-        });
-      }
-    }
-  });
-  return steps;
-}
-
-export function extractThinkingText(content: unknown): string {
-  if (!Array.isArray(content)) return "";
-  const chunks: string[] = [];
-  for (const item of content) {
-    if (item && typeof item === "object") {
-      const rec = item as Record<string, unknown>;
-      if (rec.type === "thinking") {
-        const t =
-          typeof rec.thinking === "string" ? rec.thinking : typeof rec.text === "string" ? rec.text : "";
-        if (t.trim().length > 0) chunks.push(t.trim());
-      }
-    }
-  }
-  return chunks.join("\n\n");
 }
 
 export function extractMessageText(content: unknown): string {

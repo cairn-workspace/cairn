@@ -1,4 +1,4 @@
-import { PAGE_PREVIEW_CSP } from '../../../../../packages/shared/src/brand';
+import { PAGE_PREVIEW_CSP } from '@cairn/shared/brand';
 import { buildCommentBridgeScript } from '../../vendor-open-design/comment-bridge.js';
 import { buildSnapshotBridgeScript } from '../../vendor-open-design/snapshot-bridge.js';
 

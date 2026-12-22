@@ -2,11 +2,14 @@ import {
   cleanup,
   Clipboard,
   untracked,
+  createAnimatedValue,
   createMotion,
   Easing,
   effect,
   Image,
   platform,
+  reduceMotion,
+  LayoutAnimation,
   Scroll,
   signal,
   Text,
@@ -17,29 +20,39 @@ import {
   type JSX,
   type ViewRef,
   Overlay,
+  type ScrollEvent,
   type ScrollRef,
 } from "nsh";
-import { Button, Input, TextView, TitleBar } from "nsh/base";
+import { Button, Collapsible, Input, TextView, TitleBar } from "nsh/base";
 import { fetchAttachmentDataUri } from "../api/cairn-client";
 import { composerNeedsTwoRows } from "../lib/composer-layout";
 import { type MessageImage, splitMessageAttachments } from "../lib/message-attachments";
-import type { CairnArtifact, OarStreamRecord } from "../api/types";
+import {
+  extractMessageWorkSteps,
+  type WorkStep,
+  messageDuration,
+  visibleReply,
+  childrenOf,
+  groupOarRecords,
+  groupTitle,
+  type TraceItem,
+} from "../lib/work-trace";
+
+import type { CairnArtifact } from "../api/types";
 import {
   extractMessageText,
-  extractMessageWorkSteps,
   extractQuestionBlock,
   formatBytes,
   formatDurationShort,
   isPureSystemNoise,
   phaseLabel,
   phaseTone,
-  type ExtractedWorkStep,
 } from "../lib/format";
 import {
   appZoom,
   hostConfig,
   activeRun,
-  activeTodos,
+  helperSessions, nativeAgents, helperView, inspectHelper, closeHelper, liveActivity, oarReconnecting, pendingInputs,
   activeView,
   answerQuestion,
   artifacts,
@@ -129,289 +142,247 @@ function hasComplexMarkdown(text: string): boolean {
   );
 }
 
-interface GroupedOarItem {
-  key: string;
-  kind: "assistant" | "user" | "work" | "question" | "approval" | "error";
-  text: string;
-  title?: string;
-  durationMs?: number;
-  steps?: ExtractedWorkStep[];
-  at?: number;
-}
-
-function toolIconFor(name: string): ExtractedWorkStep["icon"] {
-  const n = name.toLowerCase();
-  if (n.includes("git")) return "git-branch";
-  if (n.includes("search") || n.includes("grep") || n.includes("find") || n.includes("scan"))
-    return "search";
-  if (n.includes("read") || n.includes("write") || n.includes("edit") || n.includes("file"))
-    return "file";
-  if (n.includes("mcp") || n.includes("fetch") || n.includes("http")) return "plug";
-  return "terminal";
-}
-
-function commandOfPayload(p: Record<string, unknown>): string | undefined {
-  for (const k of ["command", "cmd"]) {
-    if (typeof p[k] === "string" && p[k].trim()) return p[k].trim();
-  }
-  for (const k of ["input", "args", "rawInput", "arguments"]) {
-    const v = p[k];
-    if (!v || typeof v !== "object") continue;
-    const rec = v as Record<string, unknown>;
-    if (typeof rec.command === "string" && rec.command.trim()) return rec.command.trim();
-    if (typeof rec.CommandLine === "string" && rec.CommandLine.trim()) return rec.CommandLine.trim();
-    if (typeof rec.cmd === "string" && rec.cmd.trim()) return rec.cmd.trim();
-    if (typeof rec.path === "string" && rec.path.trim()) return rec.path.trim();
-    if (typeof rec.query === "string" && rec.query.trim()) return rec.query.trim();
-  }
-  if (p.output && typeof p.output === "object") {
-    const out = p.output as Record<string, unknown>;
-    if (typeof out.branch === "string" && out.branch) return out.branch;
-  }
-  return undefined;
-}
-
-function groupOarRecords(records: OarStreamRecord[]): GroupedOarItem[] {
-  const out: GroupedOarItem[] = [];
-  for (const rec of records) {
-    const p = rec.payload ?? {};
-    if (rec.kind === "assistant") {
-      const chunk = typeof p.text === "string" ? p.text : "";
-      if (!chunk) continue;
-      const last = out[out.length - 1];
-      if (last && last.kind === "assistant") {
-        last.text += chunk;
-      } else {
-        out.push({ key: `a-${rec.globalSeq}`, kind: "assistant", text: chunk, at: rec.at });
-      }
-    } else if (rec.kind === "thinking" || rec.kind === "tool") {
-      const isThinking = rec.kind === "thinking";
-      const thinkingText = isThinking
-        ? typeof p.text === "string"
-          ? p.text
-          : typeof p.thinking === "string"
-            ? p.thinking
-            : ""
-        : "";
-      if (isThinking && !thinkingText.trim()) continue;
-      const toolTitle =
-        (typeof p.title === "string" && p.title) ||
-        (typeof p.name === "string" && p.name) ||
-        (typeof p.type === "string" && p.type) ||
-        "Run Command";
-      const toolStatus =
-        (typeof p.result === "string" && p.result) ||
-        (typeof p.stage === "string" && p.stage) ||
-        undefined;
-      const command = isThinking ? undefined : commandOfPayload(p);
-      const rawOut = p.output ?? p.rawOutput ?? p.text;
-      const toolDetail =
-        rawOut !== undefined && rawOut !== null
-          ? typeof rawOut === "string"
-            ? rawOut
-            : JSON.stringify(rawOut, null, 2)
-          : "";
-
-      const last = out[out.length - 1];
-      const step: ExtractedWorkStep = isThinking
-        ? {
-            key: `th-${rec.globalSeq}`,
-            kind: "thinking",
-            title: "思考",
-            detail: thinkingText,
-            icon: "search",
-          }
-        : {
-            key: `t-${rec.globalSeq}`,
-            kind: "tool",
-            title: toolTitle,
-            command,
-            detail: toolDetail,
-            status: toolStatus,
-            icon: toolIconFor(toolTitle),
-          };
-
-      if (last && last.kind === "work" && last.steps) {
-        if (isThinking && last.steps[last.steps.length - 1]?.kind === "thinking") {
-          last.steps[last.steps.length - 1].detail += thinkingText;
-        } else {
-          last.steps.push(step);
-        }
-        if (rec.at && last.at && rec.at > last.at) {
-          last.durationMs = rec.at - last.at;
-        }
-      } else {
-        out.push({
-          key: `w-${rec.globalSeq}`,
-          kind: "work",
-          text: "",
-          steps: [step],
-          durationMs: 0,
-          at: rec.at,
-        });
-      }
-    } else if (rec.kind === "user") {
-      const txt = typeof p.text === "string" ? p.text : JSON.stringify(p);
-      out.push({ key: `u-${rec.globalSeq}`, kind: "user", text: txt, at: rec.at });
-    } else if (rec.kind === "error") {
-      const txt = typeof p.message === "string" ? p.message : JSON.stringify(p);
-      out.push({ key: `e-${rec.globalSeq}`, kind: "error", text: txt, at: rec.at });
-    } else if (rec.kind === "question" || rec.kind === "approval") {
-      out.push({
-        key: `q-${rec.globalSeq}`,
-        kind: rec.kind,
-        title: typeof p.title === "string" ? p.title : rec.kind === "question" ? "等待答复" : "等待审批",
-        text:
-          typeof p.text === "string"
-            ? p.text
-            : typeof p.question === "string"
-              ? p.question
-              : JSON.stringify(p, null, 2),
-        at: rec.at,
-      });
+function TraceDisclosure(props: {
+  testID: string;
+  open: boolean;
+  toggle: () => void;
+  hideTrigger?: boolean;
+  content: JSX.Element;
+  children: JSX.Element;
+}) {
+  const opacity = createAnimatedValue(props.open ? 1 : 0);
+  effect(() => {
+    const open = props.open;
+    if (reduceMotion() || props.hideTrigger) {
+      opacity.set(open ? 1 : 0);
+      return;
     }
-  }
-  return out;
+    void opacity.timing(open ? 1 : 0, {
+      duration: open ? 200 : 100,
+      easing: open ? Easing.inOut(Easing.quad) : Easing.out(Easing.cubic),
+    });
+  });
+  return (
+    <Collapsible
+      class="w-full"
+      open={props.open}
+      reveal
+      content={
+        <View style={{ opacity }} class={props.hideTrigger ? "" : "pt-2"}>
+          {props.content}
+        </View>
+      }
+    >
+      <If when={!props.hideTrigger}>
+        <Button
+          testID={props.testID}
+          accessibilityState={{ expanded: props.open }}
+          onPress={props.toggle}
+          class="self-start max-w-full flex-row items-center gap-1.5 py-0.5 hover:opacity-80 active:opacity-60"
+        >
+          {props.children}
+          <View
+            style={{
+              transform: props.open ? "rotate(90deg)" : "rotate(0deg)",
+              transitionProperty: "transform",
+              transitionDuration: reduceMotion() ? "0ms" : "180ms",
+              transitionTimingFunction: "ease-out",
+            }}
+          >
+            <Icon name="chevron-right" size={11} tone="muted" />
+          </View>
+        </Button>
+      </If>
+    </Collapsible>
+  );
 }
 
-function workSummaryLabel(steps: ExtractedWorkStep[], durationMs?: number): string {
-  const dur = formatDurationShort(durationMs ?? 0);
-  if (dur) return `Worked for ${dur}`;
-  const toolCount = steps.filter((s) => s.kind === "tool").length;
-  if (toolCount > 0) return `Completed ${toolCount} step${toolCount > 1 ? "s" : ""}`;
-  return "Thought process";
-}
-
-function ToolStepCard(props: { step: ExtractedWorkStep }) {
-  const open = signal(false);
+function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolean }) {
+  const open = signal(Boolean(props.initial)),
+    expanded = signal(false);
   const s = () => props.step;
-  const cmdPreview = () => {
-    if (s().command) return s().command!.replace(/\s+/g, " ").slice(0, 72);
-    if (s().status) return s().status!;
-    return "";
-  };
+  const running = () => props.active && s().status === "running";
+  const failed = () => s().status === "failed";
+  const command = () => (s().title === "Run Command" ? s().command : s().input || s().command);
+  const detail = () =>
+    s().detail ||
+    (running()
+      ? "Waiting for output"
+      : failed()
+        ? "Failure"
+        : s().status === "stopped"
+          ? "Command stopped"
+          : "");
+  const long = () => detail().length > 900 || detail().split("\n").length > 12;
 
   return (
-    <View class="w-full gap-1.5">
-      <Button
-        testID="work-tool-row"
-        onPress={() => open.update((v) => !v)}
-        class="self-start max-w-full flex-row items-center gap-2 py-0.5 hover:opacity-85 active:opacity-65 transition-opacity"
-      >
-        <Icon name={s().icon} size={13.5} tone="muted" />
-        <Text class="text-[14px] font-medium text-foreground shrink-0">{s().title}</Text>
-        <If when={cmdPreview().length > 0}>
-          <Text class="text-[13.5px] font-mono text-muted-foreground flex-1" style={{ numberOfLines: 1 }}>
-            {cmdPreview()}
-          </Text>
-        </If>
-        <Icon name={open() ? "chevron-down" : "chevron-right"} size={14} tone="muted" />
-      </Button>
-
-      <If when={open() && (Boolean(s().command) || Boolean(s().detail))}>
-        <View
-          testID="work-tool-card"
-          class="w-full rounded-xl border border-hairline bg-code-surface overflow-hidden"
-        >
-          <If when={Boolean(s().command)}>
-            <View class="flex-row items-start justify-between gap-2 bg-code-header px-3.5 py-2.5 border-b border-hairline">
-              <Text class="flex-1 text-[13px] font-mono text-foreground" style={{ numberOfLines: 4 }}>
-                $ {s().command}
+    <TraceDisclosure
+      testID="work-tool-row"
+      open={open()}
+      toggle={() => open.update((v) => !v)}
+      content={
+        <View testID="work-tool-card" class="ml-6 rounded-lg bg-muted p-1.5 gap-1.5">
+          <If when={Boolean(command())}>
+            <View class="flex-row items-start gap-2 rounded-md bg-code-header px-2.5 py-2">
+              <Text class="flex-1 text-[13px] font-mono text-foreground leading-[20px]">
+                {(s().title === "Run Command" ? "$ " : "") + (command() ?? "")}
               </Text>
               <Button
-                accessibilityLabel="复制命令"
+                accessibilityLabel="复制输入"
                 onPress={() => {
-                  void Clipboard.writeText(s().command ?? "");
-                  showToast("已复制命令");
+                  void Clipboard.writeText(command() ?? "");
+                  showToast("已复制输入");
                 }}
-                class="h-5 w-5 rounded items-center justify-center hover:bg-sidebar-accent/55 shrink-0"
+                class="h-5 w-5 rounded items-center justify-center hover:bg-sidebar-accent/55"
               >
                 <Icon name="copy" size={13} tone="muted" />
               </Button>
             </View>
           </If>
-          <If when={Boolean(s().detail)}>
-            <View class="px-3.5 py-2.5">
-              <Text
-                class="text-[12.5px] font-mono text-muted-foreground leading-[20px]"
-                style={{ numberOfLines: 14 }}
-              >
-                {s().detail.slice(0, 1800)}
-              </Text>
-            </View>
+          <If when={Boolean(detail()) || !command()}>
+            <Text class="px-2 py-1 text-[13px] font-mono text-muted-foreground leading-[20px]">
+              {expanded()
+                ? detail()
+                : detail().split("\n").slice(0, 12).join("\n").slice(0, 900) || "暂无可用输出"}
+            </Text>
+          </If>
+          <If when={long()}>
+            <Button
+              onPress={() => {
+                if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
+                expanded.update((v) => !v);
+              }}
+              class="items-center py-1"
+            >
+              <Text class="text-[12px] text-muted-foreground">{expanded() ? "Collapse" : "Expand"}</Text>
+            </Button>
           </If>
         </View>
+      }
+    >
+      <Icon name={s().icon} size={14} tone="muted" />
+      <Text class="text-[14px] text-muted-foreground">
+        {running() && s().title === "Run Command"
+          ? "Running command"
+          : s().status === "stopped"
+            ? "Command stopped"
+            : s().title}
+      </Text>
+      <If when={Boolean(s().command)}>
+        <Text class="text-[14px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
+          {s().command?.replace(/\s+/g, " ").slice(0, 84)}
+        </Text>
       </If>
-    </View>
+      <If when={failed()}>
+        <Text class="text-[13px] text-status-error">Failure</Text>
+      </If>
+    </TraceDisclosure>
+  );
+}
+
+function TraceGroup(props: { tools: WorkStep[]; active: boolean; stopped: boolean }) {
+  const inner = signal(false);
+  return (
+    <TraceDisclosure
+      testID="trace-group"
+      open={inner()}
+      toggle={() => inner.update((v) => !v)}
+      content={
+        <View class="gap-2">
+          <Each of={props.tools} key={(s) => s.key}>
+            {(s) => (
+              <ToolStepCard
+                step={s()}
+                active={props.active}
+                initial={props.active && props.tools.length === 1}
+              />
+            )}
+          </Each>
+        </View>
+      }
+    >
+      <Text class="text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        {props.stopped ? "Attempted to run commands" : groupTitle(props.tools, props.active)}
+      </Text>
+    </TraceDisclosure>
   );
 }
 
 function WorkTraceDisclosure(props: {
-  steps: ExtractedWorkStep[];
+  steps: WorkStep[];
   durationMs?: number;
   testID?: string;
+  state?: TraceItem["state"];
 }) {
-  const layer2Open = signal(false);
-  const groupOpen = signal(true);
-  const thinkingSteps = () => props.steps.filter((s) => s.kind === "thinking");
-  const toolSteps = () => props.steps.filter((s) => s.kind === "tool");
-  const groupTitle = () => {
-    const count = toolSteps().length;
-    if (count === 0) return "";
-    const first = toolSteps()[0]?.title ?? "步骤";
-    return count === 1 ? `Running ${first}` : `工具执行步骤（${count}）`;
+  const outer = signal(false);
+  const active = () => props.state === "active";
+  effect(() => {
+    if (active()) outer.set(false);
+  });
+  const tools = () => props.steps.filter((s) => s.kind === "tool");
+  const sections = () => {
+    const blocks: { key: string; note?: string; tools: WorkStep[] }[] = [];
+    for (const step of props.steps) {
+      if (step.kind === "thinking") continue;
+      if (step.kind === "note") blocks.push({ key: step.key, note: step.detail, tools: [] });
+      else {
+        if (!blocks.length) blocks.push({ key: step.key, tools: [] });
+        blocks[blocks.length - 1].tools.push(step);
+      }
+    }
+    return blocks;
+  };
+  const title = () => {
+    if (props.state === "failed") return "Work failed";
+    const dur = formatDurationShort(props.durationMs ?? 0);
+    if (dur) return "Worked for " + dur;
+    return "Worked";
   };
 
+  const pinned = () => active() || props.state === "stopped";
   return (
-    <If when={props.steps.length > 0}>
-      <View testID={props.testID ?? "oar-work-group"} class="w-full max-w-[760px] gap-2 pl-1">
-        <Button
-          onPress={() => layer2Open.update((v) => !v)}
-          class="self-start flex-row items-center gap-1 py-0.5 hover:opacity-80 active:opacity-60 transition-opacity"
-        >
-          <Text class="text-[14px] font-medium text-muted-foreground">
-            {workSummaryLabel(props.steps, props.durationMs)}
-          </Text>
-          <Icon name={layer2Open() ? "chevron-down" : "chevron-right"} size={12.5} tone="muted" />
-        </Button>
-
-        <If when={layer2Open()}>
-          <View class="gap-2.5 pl-0.5 pb-1">
-            <Each of={thinkingSteps()} key={(t) => t.key}>
-              {(th) => (
-                <Text class="text-[14.5px] text-foreground/90 leading-[24px]">
-                  {th().detail.trim().slice(0, 800)}
-                </Text>
-              )}
-            </Each>
-
-            <If when={toolSteps().length > 0}>
-              <View class="gap-1.5">
-                <Button
-                  onPress={() => groupOpen.update((v) => !v)}
-                  class="self-start flex-row items-center gap-1 py-0.5 hover:opacity-80"
-                >
-                  <Text class="text-[13.5px] font-medium text-muted-foreground">{groupTitle()}</Text>
-                  <Icon name={groupOpen() ? "chevron-down" : "chevron-right"} size={11.5} tone="muted" />
-                </Button>
-
-                <If when={groupOpen()}>
-                  <View class="gap-2 pl-0.5">
-                    <Each of={toolSteps()} key={(s) => s.key}>
-                      {(step) => <ToolStepCard step={step()} />}
-                    </Each>
+    <If when={active() || sections().length > 0}>
+      <View testID={props.testID ?? "oar-work-group"} class="w-full max-w-[740px]">
+        <TraceDisclosure
+          testID="trace-turn"
+          open={pinned() || outer()}
+          hideTrigger={pinned()}
+          toggle={() => outer.update((v) => !v)}
+          content={
+            <View class="gap-2.5">
+              <Each of={sections()} key={(x) => x.key}>
+                {(section) => (
+                  <View class="gap-2.5">
+                    <If when={Boolean(section().note)}>
+                      <Text class="text-[15px] text-foreground leading-[23px]">{section().note}</Text>
+                    </If>
+                    <If when={section().tools.length > 0}>
+                      <TraceGroup
+                        tools={section().tools}
+                        active={active()}
+                        stopped={
+                          props.state === "stopped" &&
+                          section().tools.some((t) => t.status === "stopped")
+                        }
+                      />
+                    </If>
                   </View>
-                </If>
-              </View>
-            </If>
-          </View>
-        </If>
+                )}
+              </Each>
+              <If when={active() && tools().length === 0}>
+                <Text class="text-[14px] text-muted-foreground">Thinking</Text>
+              </If>
+            </View>
+          }
+        >
+          <Text class="text-[14px] text-muted-foreground">{title()}</Text>
+        </TraceDisclosure>
       </View>
     </If>
   );
 }
 
-function OarRecordRow(props: { item: GroupedOarItem }) {
+function OarRecordRow(props: { item: TraceItem }) {
   const it = () => props.item;
 
   return (
@@ -425,6 +396,7 @@ function OarRecordRow(props: { item: GroupedOarItem }) {
           testID="oar-work-group"
           steps={it().steps ?? []}
           durationMs={it().durationMs}
+          state={it().state}
         />
       </If>
 
@@ -1067,32 +1039,76 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
 }
 
 function WorkerHelpersMenu() {
-  const helpers = () => {
-    const todo = currentTodo();
-    if (!todo) return [];
-    return activeTodos().filter((t) => t.sourceTodo === todo.id);
-  };
+  const sessions = () => childrenOf(currentTodo()?.oarSessionId ?? "", helperSessions());
   return (
-    <If when={helpers().length > 0}>
+    <If when={sessions().length > 0 || nativeAgents().length > 0}>
       <Button
+        testID="show-helpers"
         style={glassCapsuleStyle}
+        class="h-7 px-2.5 flex-row items-center gap-1 hover:bg-sidebar-accent/45"
         onPress={() =>
-          openNativeMenu(
-            helpers().map((h) => ({
-              label: `${h.title} · ${phaseLabel(h.phase)}`,
-              onSelect: () => selectView({ kind: "worker", todoId: h.id, projectId: h.projectId }),
+          openNativeMenu([
+            ...sessions().map((h) => ({
+              label: h.runtime + " · " + h.status + " · " + h.id.slice(-6),
+              onSelect: () => void inspectHelper(h),
             })),
-          )
+            ...nativeAgents().map((path) => ({ label: "内置 · " + path.join(" / "), disabled: true })),
+          ])
         }
-        class={`h-7 px-2.5 flex-row items-center gap-1 active:scale-95 transition-all duration-150 ${
-          isMac
-            ? "bg-transparent hover:bg-sidebar-accent/45"
-            : "border border-glass-border bg-glass-surface"
-        }`}
       >
-        <Text class="text-[12.5px] font-medium text-muted-foreground">助手 {helpers().length}</Text>
+        <Text class="text-[12.5px] font-medium text-muted-foreground">
+          {[
+            "助手 " + sessions().length,
+            ...(nativeAgents().length ? ["内置 " + nativeAgents().length] : []),
+          ].join(" · ")}
+        </Text>
       </Button>
     </If>
+  );
+}
+function HelperTrace() {
+  const h = () => helperView();
+  return (
+    <If when={h()}>
+      <View class="gap-3 w-full" testID="helper-inspector">
+        <Button
+          testID="close-helper"
+          onPress={closeHelper}
+          class="self-start flex-row gap-1 items-center"
+        >
+          <Icon name="chevron-left" size={12} tone="muted" />
+          <Text class="text-[14px] text-muted-foreground">
+            返回 Worker　/　Helper · {h()?.session.runtime} · {h()?.session.status}
+          </Text>
+        </Button>
+        <If when={h()?.error}>
+          <Text class="text-[14px] text-status-error">{h()?.error}</Text>
+        </If>
+        <If when={h()?.loading}>
+          <Text class="text-[14px] text-muted-foreground">正在读取助手会话…</Text>
+        </If>
+        <If when={!h()?.loading && !h()?.error && !h()?.records.length}>
+          <Text class="text-[14px] text-muted-foreground">暂无执行记录</Text>
+        </If>
+        <Each
+          of={groupOarRecords(h()?.records ?? [], h()?.session.status === "active")}
+          key={(r) => r.key}
+        >
+          {(item) => <OarRecordRow item={item()} />}
+        </Each>
+        <If when={h()?.reconnecting}>
+          <TraceReconnecting />
+        </If>
+      </View>
+    </If>
+  );
+}
+
+function TraceReconnecting() {
+  return (
+    <Text testID="trace-reconnecting" class="text-[13px] text-muted-foreground">
+      实时更新已中断，正在重连…
+    </Text>
   );
 }
 
@@ -1270,9 +1286,21 @@ export function ConversationPane() {
   const stageMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
   let prevViewKey = "";
   let prevTailCount = 0;
+  let prevHelperId: string | undefined;
+  let pinned = true;
+  let settling = false;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastScroll = { y: 0, height: 0 };
 
+  const workerRunning = () =>
+    activeView().kind === "worker" &&
+    Boolean(currentTodo()?.oarSessionId) &&
+    phaseTone(currentTodo()?.phase) === "running";
+  const unechoedInputs = () =>
+    pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId);
   const isRunningNow = () =>
-    Boolean(activeRun()) || liveStreamText().length > 0 || liveStreamThinking().length > 0;
+    workerRunning() ||
+    Boolean(activeRun()) || liveStreamText().length > 0 || liveStreamThinking();
 
   effect(() => {
     const v = activeView();
@@ -1281,6 +1309,7 @@ export function ConversationPane() {
     if (key === prevViewKey) return;
     prevViewKey = key;
     prevTailCount = 0;
+    pinned = true;
     void stageMotion.play({
       duration: 180,
       easing: Easing.out(Easing.cubic),
@@ -1288,17 +1317,38 @@ export function ConversationPane() {
     });
   });
 
+  const onTranscriptScroll = (e: ScrollEvent) => {
+    const y = e.offset.y;
+    const atEnd = y + e.size.height >= e.contentSize.height - 48;
+    const movedUp = y < lastScroll.y - 1 && e.contentSize.height >= lastScroll.height;
+    lastScroll = { y, height: e.contentSize.height };
+    if (movedUp) settling = false;
+    if (atEnd) settling = false;
+    if (!settling) pinned = atEnd;
+  };
   effect(() => {
-    const count = messages().length + oarRecords().length + modelSwitchMarks().length;
+    const view = helperView();
+    if (view?.session.id !== prevHelperId) {
+      prevHelperId = view?.session.id;
+      prevTailCount = 0;
+      pinned = true;
+    }
+    const count = view
+      ? view.records.length
+      : messages().length + oarRecords().length + modelSwitchMarks().length + unechoedInputs().length;
     const streaming = liveStreamText().length;
     if (count === 0 && streaming === 0) return;
     const isInitial = prevTailCount === 0;
     prevTailCount = count + streaming;
+    if (!pinned) return;
+    settling = true;
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      settling = false;
+    }, 700);
     setTimeout(() => {
-      try {
-        scrollRef?.scrollToEnd({ animated: !isInitial });
-      } catch {
-      }
+      if (!pinned) return;
+      scrollRef?.scrollToEnd({ animated: !isInitial });
     }, 60);
   });
 
@@ -1313,7 +1363,14 @@ export function ConversationPane() {
     bootstrapData()?.coordinatorChief?.chief?.context ?? bootstrapData()?.chief?.context ?? null;
 
   const visibleMessages = () => messages().filter((m) => !isPureSystemNoise(m));
-  const groupedOar = () => groupOarRecords(oarRecords());
+  const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
+    if (steps.some((s) => s.status === "stopped")) return "stopped";
+    if (steps.some((s) => s.status === "failed")) return "failed";
+    if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
+    return undefined;
+  };
+  const groupedOar = () => groupOarRecords(oarRecords(), workerRunning());
+
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
   const canSend = () =>
     draft().trim().length > 0 ||
@@ -1323,6 +1380,7 @@ export function ConversationPane() {
     if (!canSend() || sendingMessage()) return;
     const quote = quotedSnippet();
     const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${draft()}` : draft();
+    pinned = true;
     const ok = await submitMessage(body);
     if (ok) {
       draft.set("");
@@ -1349,7 +1407,7 @@ export function ConversationPane() {
           <View class="flex-row items-center gap-2 flex-1 min-w-0">
             <If when={!sidebarOpen()}><View class="w-[84px] shrink-0" /></If>
             <ThreadTitleMenu title={headerTitle()} />
-            <If when={activeView().kind === "worker" && currentTodo()}>
+            <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
               <StatusBadge
                 label={phaseLabel(currentTodo()?.phase)}
                 tone={phaseTone(currentTodo()?.phase)}
@@ -1360,7 +1418,7 @@ export function ConversationPane() {
             </If>
           </View>
           <View class="flex-row items-center gap-1.5 shrink-0">
-            <If when={activeView().kind === "worker" && currentTodo()?.hasChanges}>
+            <If when={activeView().kind === "worker" && !helperView() && currentTodo()?.hasChanges}>
               <Button
                 style={glassCapsuleStyle}
                 onPress={() => {
@@ -1385,6 +1443,7 @@ export function ConversationPane() {
         ref={(ref) => {
           scrollRef = ref;
         }}
+        onScroll={onTranscriptScroll}
         class="flex-1"
         contentClass="w-full max-w-[880px] self-center px-10 pt-6 pb-5 gap-7"
         style={{ ...stageMotion.style, maskImage: TOP_EDGE_FADE }}
@@ -1423,10 +1482,23 @@ export function ConversationPane() {
             }}
             class="gap-4"
           >
-            <Each of={groupedOar()} key={(item) => item.key}>
-              {(item) => <OarRecordRow item={item()} />}
-            </Each>
-            <OutputsSummaryCard items={artifacts()} />
+            <If when={!helperView()}>
+              <Each of={groupedOar()} key={(item) => item.key}>
+                {(item) => <OarRecordRow item={item()} />}
+              </Each>
+              <Each of={unechoedInputs()} key={(p) => p.id}>
+                {(p) => (
+                  <View class="items-end">
+                    <UserBubble text={p().text} />
+                  </View>
+                )}
+              </Each>
+              <If when={oarReconnecting()}>
+                <TraceReconnecting />
+              </If>
+              <OutputsSummaryCard items={artifacts()} />
+            </If>
+            <HelperTrace />
           </View>
         </If>
 
@@ -1512,7 +1584,7 @@ export function ConversationPane() {
             <Each of={visibleMessages()} key={(m) => m.id}>
               {(msg) => {
                 const isUser = () => msg().role === "user";
-                const text = () => extractMessageText(msg().content);
+                const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
                 const workSteps = () => extractMessageWorkSteps(msg());
                 const qBlock = () => extractQuestionBlock(msg());
                 return (
@@ -1522,7 +1594,7 @@ export function ConversationPane() {
                       <UserBubble text={text()} />
                     </If>
                     <If when={!isUser() && workSteps().length > 0}>
-                      <WorkTraceDisclosure testID="chief-work-group" steps={workSteps()} />
+                      <WorkTraceDisclosure testID="chief-work-group" steps={workSteps()} state={chiefWorkState(msg().id, workSteps())} durationMs={messageDuration(msg().content)} />
                     </If>
                     <If when={!isUser() ? qBlock() : null}>
                       {(qb) => (
@@ -1626,11 +1698,11 @@ export function ConversationPane() {
               }}
             </Each>
 
-            <If when={liveStreamThinking().length > 0 || liveStreamText().length > 0}>
+            <If when={liveActivity() || liveStreamThinking() || liveStreamText().length > 0}>
               <View testID="assistant-streaming" class="w-full max-w-[740px] gap-1.5">
-                <If when={liveStreamThinking().length > 0}>
+                <If when={liveActivity() || (liveStreamThinking() && !liveStreamText())}>
                   <Text class="text-[13.5px] text-muted-foreground" style={{ numberOfLines: 2 }}>
-                    {liveStreamThinking()}
+                    {liveActivity() || "Thinking"}
                   </Text>
                 </If>
                 <If when={liveStreamText().length > 0}>
@@ -1650,6 +1722,7 @@ export function ConversationPane() {
         <View style={{ height: composerHeight() + 20 }} />
       </Scroll>
 
+      <If when={!helperView()}>
       <If when={commentTarget()?.pageBounds ? commentTarget() : null}>
         {(sel) => (
           <Overlay anchor={sel().pageBounds} placement="top" offset={6} onCancel={() => {
@@ -1797,6 +1870,7 @@ export function ConversationPane() {
           </ComposerSurface>
         </View>
       </View>
+      </If>
     </View>
   );
 }
