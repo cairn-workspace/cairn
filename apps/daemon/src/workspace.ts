@@ -57,6 +57,7 @@ import {
   archiveWorktreeMetadata,
   copyWorktreeIncludes,
   linkSharedDirectories,
+  saveDirtyWorktreePatch,
 } from './workspace-include.js';
 
 const SETUP_DRIFT_FILE = 'cairn-setup-drift.json';
@@ -135,6 +136,7 @@ const CONV_DIR_PATTERN =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[A-Za-z0-9][A-Za-z0-9_-]{20})$/i;
 const SCRATCH_MARKER = '.cairn-scratch-session';
 export const DEFAULT_UNPUSHED_RECLAIM_GRACE_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_DIRTY_RECLAIM_GRACE_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_ORPHAN_SWEEP_TTL_MS = 24 * 60 * 60 * 1000;
 export const KEEP_LOG_DEDUP_MS = 60 * 60 * 1000;
 
@@ -145,6 +147,7 @@ export interface ReclaimFinishedInput {
   archiveMetadata?: Record<string, Record<string, unknown>>;
   now?: number;
   unpushedGraceTtlMs?: number;
+  dirtyGraceTtlMs?: number;
 }
 
 export interface WorkspaceManagerOpts {
@@ -982,6 +985,7 @@ export class WorkspaceManager implements WorktreeOps {
     const wanted = new Set(input.conversationIds);
     const now = input.now ?? Date.now();
     const unpushedGraceTtlMs = input.unpushedGraceTtlMs ?? DEFAULT_UNPUSHED_RECLAIM_GRACE_MS;
+    const dirtyGraceTtlMs = input.dirtyGraceTtlMs ?? DEFAULT_DIRTY_RECLAIM_GRACE_MS;
     let entries: string[] = [];
     try {
       entries = readdirSync(input.workspacesRoot);
@@ -1017,23 +1021,47 @@ export class WorkspaceManager implements WorktreeOps {
       }
       try {
         const dirty = await gitPrim.dirtyPaths(dir);
+        let extraMeta: Record<string, unknown> | undefined;
         if (dirty.length > 0) {
-          this.logSkipOnce(
-            name,
-            'reclaim-dirty',
-            `keeping finished workspace ${name}: worktree has uncommitted changes`,
-            now,
+          if (now - candidate.activity < dirtyGraceTtlMs) {
+            this.logSkipOnce(
+              name,
+              'reclaim-dirty',
+              `keeping finished workspace ${name}: worktree has uncommitted changes`,
+              now,
+            );
+            continue;
+          }
+          const diffRes = await runGit(['diff', 'HEAD'], { cwd: dir, timeoutMs: 15_000 }).catch(
+            () => null,
           );
-          continue;
+          saveDirtyWorktreePatch({
+            workspacesRoot: input.workspacesRoot,
+            conversationId: name,
+            diffText: diffRes?.code === 0 ? diffRes.stdout : '',
+            untrackedPaths: dirty,
+          });
+          extraMeta = {
+            savedDirtyPatch: true,
+            dirtyFileCount: dirty.length,
+            reclaimedAfterDirtyGraceTtl: true,
+          };
         }
         const unpushed = await gitPrim.unpushedCommitCount(dir);
-        let extraMeta: Record<string, unknown> | undefined;
         if (unpushed > 0) {
           const unmerged = await gitPrim.unmergedPatchCount(dir);
           if (unmerged === 0) {
-            extraMeta = { patchEquivalentOnRemote: true, unpushedCommits: unpushed };
+            extraMeta = {
+              ...(extraMeta ?? {}),
+              patchEquivalentOnRemote: true,
+              unpushedCommits: unpushed,
+            };
           } else if (now - candidate.activity >= unpushedGraceTtlMs) {
-            extraMeta = { unpushedCommits: unpushed, reclaimedAfterGraceTtl: true };
+            extraMeta = {
+              ...(extraMeta ?? {}),
+              unpushedCommits: unpushed,
+              reclaimedAfterGraceTtl: true,
+            };
           } else {
             this.logSkipOnce(
               name,

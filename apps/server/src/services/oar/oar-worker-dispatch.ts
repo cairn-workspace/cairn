@@ -24,6 +24,7 @@ import {
   machineOarWorkerDisposeEventSchema,
   machineOarWorkerEventSchema,
   machineOarWorkerInputEventSchema,
+  machineStrain,
   type OarWorkerDispatchRequest,
   type OarWorkerDispatchResponse,
   type OarWorkerInputRequest,
@@ -804,6 +805,8 @@ type WorkerRunnerSelectionResult =
       readonly limitedUntil: number | null;
     };
 
+const RUNNER_MEMORY_FLOOR_MB = 1024;
+
 function runnerLowDiskMessage(
   runner: Pick<FullMachineRow, 'name' | 'capabilities'>,
 ): string | null {
@@ -818,6 +821,21 @@ function runnerLowDiskMessage(
   return disk.location === undefined
     ? `${name} 磁盘只剩 ${freeGb} GB`
     : `${name} 的 ${disk.location.volume} 只剩 ${freeGb} GB`;
+}
+
+function runnerLowMemoryMessage(
+  runner: Pick<FullMachineRow, 'name' | 'capabilities'>,
+): string | null {
+  const hw = runner.capabilities?.hardware;
+  if (hw === undefined) return null;
+  const strained = machineStrain(hw).includes('memory');
+  const belowFloor =
+    hw.memoryTotalMb !== undefined &&
+    hw.memoryTotalMb > 2048 &&
+    hw.memoryAvailableMb < RUNNER_MEMORY_FLOOR_MB;
+  if (!strained && !belowFloor) return null;
+  const freeGb = (Math.max(0, hw.memoryAvailableMb) / 1024).toFixed(1);
+  return `${machineRowDisplayName(runner)} 可用内存仅剩 ${freeGb} GB`;
 }
 
 function runtimeUnsupportedReason(
@@ -963,6 +981,10 @@ function tryWorkerDispatchRunner(
     if (lowDisk !== null) {
       throw new HttpError(409, lowDisk, 'runner_disk_low');
     }
+    const lowMemory = runnerLowMemoryMessage(runner);
+    if (lowMemory !== null) {
+      throw new HttpError(409, lowMemory, 'runner_memory_low');
+    }
     if (runtime !== undefined) {
       const unsupported = runtimeUnsupportedReason(runner, runtime, options?.model);
       if (unsupported !== null) {
@@ -1011,10 +1033,16 @@ function tryWorkerDispatchRunner(
   const runtimeReasons: string[] = [];
   const capabilityReasons: string[] = [];
   const diskReasons: string[] = [];
+  const memoryReasons: string[] = [];
   const capable = connected.filter((row) => {
     const lowDisk = runnerLowDiskMessage(row);
     if (lowDisk !== null) {
       diskReasons.push(lowDisk);
+      return false;
+    }
+    const lowMemory = runnerLowMemoryMessage(row);
+    if (lowMemory !== null) {
+      memoryReasons.push(lowMemory);
       return false;
     }
     if (runtime !== undefined) {
@@ -1033,7 +1061,20 @@ function tryWorkerDispatchRunner(
   });
 
   if (capable.length === 0) {
-    if (diskReasons.length > 0 && runtimeReasons.length === 0 && capabilityReasons.length === 0) {
+    if (
+      memoryReasons.length > 0 &&
+      diskReasons.length === 0 &&
+      runtimeReasons.length === 0 &&
+      capabilityReasons.length === 0
+    ) {
+      throw new HttpError(409, memoryReasons.join('；'), 'runner_memory_low');
+    }
+    if (
+      diskReasons.length > 0 &&
+      memoryReasons.length === 0 &&
+      runtimeReasons.length === 0 &&
+      capabilityReasons.length === 0
+    ) {
       throw new HttpError(409, diskReasons.join('；'), 'runner_disk_low');
     }
     if (runtimeReasons.length > 0 && capabilityReasons.length === 0) {
@@ -1044,6 +1085,9 @@ function tryWorkerDispatchRunner(
     }
     if (diskReasons.length > 0 && capabilityReasons.length === 0) {
       throw new HttpError(409, diskReasons.join('；'), 'runner_disk_low');
+    }
+    if (memoryReasons.length > 0 && capabilityReasons.length === 0) {
+      throw new HttpError(409, memoryReasons.join('；'), 'runner_memory_low');
     }
     throw new HttpError(
       409,
@@ -1170,6 +1214,7 @@ export function isRunnerEligibleForDispatch(
   if (!runner.online || !deps.machineHub.isConnected(runner.id)) return false;
   if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) return false;
   if (runnerLowDiskMessage(runner) !== null) return false;
+  if (runnerLowMemoryMessage(runner) !== null) return false;
   const runtime = options?.runtime;
   if (runtime !== undefined && runtimeUnsupportedReason(runner, runtime, options?.model) !== null) {
     return false;
@@ -2169,11 +2214,33 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
       const projectId = body.projectId?.trim() ? body.projectId : null;
       if (projectId !== null) {
         const projectRow = deps.db
-          .select({ id: project.id })
+          .select({ id: project.id, name: project.name, maxConcurrent: project.maxConcurrent })
           .from(project)
           .where(and(eq(project.id, projectId), eq(project.teamId, deps.teamId)))
           .get();
         if (projectRow === undefined) throw notFound(`project ${projectId}`);
+        if (projectRow.maxConcurrent !== null && projectRow.maxConcurrent > 0) {
+          const activeRow = deps.db
+            .select({ count: sql<number>`count(*)` })
+            .from(session)
+            .where(
+              and(
+                eq(session.teamId, deps.teamId),
+                eq(session.projectId, projectId),
+                eq(session.kind, 'worker'),
+                inArray(session.status, [...MACHINE_HOLDING_SESSION_STATUSES]),
+              ),
+            )
+            .get();
+          const activeCount = Number(activeRow?.count ?? 0);
+          if (activeCount >= projectRow.maxConcurrent) {
+            throw new HttpError(
+              409,
+              `Project "${projectRow.name}" reached its maxConcurrent limit (${projectRow.maxConcurrent}).`,
+              'project_max_concurrent',
+            );
+          }
+        }
       }
       const requestedAccountId = body.accountId?.trim() || undefined;
       const candidates = resolveWorkerRouteCandidates(deps.db, deps.teamId, {
