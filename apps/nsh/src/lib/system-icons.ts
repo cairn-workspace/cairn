@@ -151,6 +151,21 @@ export function deviceKind(
   return /windows/i.test(name) ? "windows" : null;
 }
 
+export type SystemSymbolName =
+  | "desktopcomputer"
+  | "cup.and.saucer.fill"
+  | "gearshape.fill"
+  | "chevron.backward"
+  | "chevron.forward";
+
+const SF_SYMBOLS: readonly SystemSymbolName[] = [
+  "desktopcomputer",
+  "cup.and.saucer.fill",
+  "gearshape.fill",
+  "chevron.backward",
+  "chevron.forward",
+];
+
 const DRAW_ICONS = `
 ObjC.import("AppKit");
 function iconOf(source) {
@@ -161,35 +176,74 @@ function iconOf(source) {
   const type = $.NSClassFromString("UTType").typeWithIdentifier(source);
   return type.isNil() ? null : workspace.iconForContentType(type);
 }
+function bitmapPng(image, px) {
+  const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, px, px, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
+  $.NSGraphicsContext.saveGraphicsState;
+  $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
+  image.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, px, px), $.NSZeroRect, $.NSCompositingOperationCopy, 1);
+  $.NSGraphicsContext.restoreGraphicsState;
+  return ObjC.unwrap(rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).base64EncodedStringWithOptions(0));
+}
+function tintedSymbol(name, hex, px) {
+  const base = $.NSImage.imageWithSystemSymbolNameAccessibilityDescription(name, $());
+  if (base.isNil()) return null;
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  const color = $.NSColor.colorWithSRGBRedGreenBlueAlpha(r, g, b, 1);
+  const cfg = $.NSImageSymbolConfiguration.configurationWithPointSizeWeight(px * 0.42, $.NSFontWeightMedium)
+    .configurationByApplyingConfiguration($.NSImageSymbolConfiguration.configurationWithHierarchicalColor(color));
+  const styled = base.imageWithSymbolConfiguration(cfg);
+  return styled.isNil() ? null : bitmapPng(styled, px);
+}
 function run(argv) {
   const px = 128;
   const drawn = {};
+  const symbols = {};
   for (const [name, sources] of Object.entries(JSON.parse(argv[0]))) {
     const icon = sources.reduce((found, source) => found ?? iconOf(source), null);
     if (!icon) continue;
-    const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, px, px, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
-    $.NSGraphicsContext.saveGraphicsState;
-    $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
-    icon.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, px, px), $.NSZeroRect, $.NSCompositingOperationCopy, 1);
-    $.NSGraphicsContext.restoreGraphicsState;
-    const png = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $());
-    drawn[name] = ObjC.unwrap(png.base64EncodedStringWithOptions(0));
+    drawn[name] = bitmapPng(icon, px);
   }
-  return JSON.stringify(drawn);
+  for (const name of JSON.parse(argv[1])) {
+    const light = tintedSymbol(name, "#1d1d1f", 64);
+    const dark = tintedSymbol(name, "#f5f5f7", 64);
+    if (light && dark) symbols[name] = { light, dark };
+  }
+  return JSON.stringify({ icons: drawn, symbols });
 }`;
 
 export const systemIcons = signal<Partial<Record<SystemIconName, string>>>({});
+export const systemSymbols = signal<Partial<Record<SystemSymbolName, { light: string; dark: string }>>>({});
 
 export async function loadSystemIcons(): Promise<void> {
   if (platform.os !== "macos") return;
   const drawn = await run(
     "/bin/zsh",
-    ["-c", '/usr/bin/osascript -l JavaScript -e "$1" "$2"', "icons", DRAW_ICONS, JSON.stringify(SYSTEM_ICON_SOURCES)],
+    ["-c", '/usr/bin/osascript -l JavaScript -e "$1" "$2" "$3"', "icons", DRAW_ICONS, JSON.stringify(SYSTEM_ICON_SOURCES), JSON.stringify(SF_SYMBOLS)],
     { timeoutMs: 15000 },
   ).catch(() => null);
   if (drawn?.code !== 0) return;
-  const pngs = JSON.parse(drawn.stdout) as Partial<Record<SystemIconName, string>>;
-  systemIcons.set(
-    Object.fromEntries(Object.entries(pngs).map(([name, png]) => [name, `data:image/png;base64,${png}`])),
-  );
+  const parsed = JSON.parse(drawn.stdout) as {
+    icons?: Partial<Record<SystemIconName, string>>;
+    symbols?: Partial<Record<SystemSymbolName, { light: string; dark: string }>>;
+  };
+  if (parsed.icons) {
+    systemIcons.set(
+      Object.fromEntries(Object.entries(parsed.icons).map(([name, png]) => [name, `data:image/png;base64,${png}`])),
+    );
+  }
+  if (parsed.symbols) {
+    systemSymbols.set(
+      Object.fromEntries(
+        Object.entries(parsed.symbols).map(([name, pair]) => [
+          name,
+          {
+            light: `data:image/png;base64,${pair.light}`,
+            dark: `data:image/png;base64,${pair.dark}`,
+          },
+        ]),
+      ),
+    );
+  }
 }

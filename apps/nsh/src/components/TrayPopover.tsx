@@ -17,7 +17,7 @@ import {
   trayPopoverOpen,
 } from "../store/app-store";
 import { computeTrayPopoverOrigin, FloatingSurface, FloatingWindow } from "../ui/floating-primitives";
-import { Icon, MachineMark, SourceMark } from "../ui/icons";
+import { MachineMark, SfSymbol, SourceMark } from "../ui/icons";
 import { StatusDot } from "../ui/primitives";
 import { accountHosts } from "./AccountParts";
 
@@ -254,9 +254,11 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
                 runnerAccepting() ? "bg-foreground" : "bg-foreground/[0.1]"
               }`}
             >
-              <Icon
-                name="monitor"
-                size={17}
+              <SfSymbol
+                name="desktopcomputer"
+                size={20}
+                inverted={runnerAccepting()}
+                fallback="monitor"
                 color={runnerAccepting() ? token("background") : token("foreground")}
               />
             </View>
@@ -285,9 +287,11 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
                 keepAwakeEnabled() ? "bg-foreground" : "bg-foreground/[0.08]"
               }`}
             >
-              <Icon
-                name="coffee"
-                size={18}
+              <SfSymbol
+                name="cup.and.saucer.fill"
+                size={20}
+                inverted={keepAwakeEnabled()}
+                fallback="coffee"
                 color={keepAwakeEnabled() ? token("background") : token("foreground")}
               />
             </View>
@@ -302,7 +306,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
             }}
             class="h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full border-[0.5px] border-foreground/[0.09] bg-foreground/[0.045] hover:bg-foreground/[0.085]"
           >
-            <Icon name="settings" size={20} tone="fg" />
+            <SfSymbol name="gearshape.fill" size={22} fallback="settings" />
           </Button>
         </View>
       </FloatingSurface>

@@ -9,7 +9,7 @@ import { AlertDialog, Button, Input, TitleBar } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
-import { deviceName, formatRelativeAge, machineActivity, providerName } from "../lib/format";
+import { deviceName, formatRelativeAge } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
 import {
   dedupeImChannels,
@@ -43,6 +43,7 @@ import {
   settingsCache,
   settingsOpen,
   settingsSection,
+  shortcutsOpen,
   signOutHost,
   stepZoom,
   answerImRequest,
@@ -57,7 +58,8 @@ import {
   secretFormOpen,
   slackFormOpen,
 } from "../store/app-store";
-import { AppBrandTile, DeviceMark, Icon, MachineMark, SourceMark } from "../ui/icons";
+import { AppBrandTile, DeviceMark, Icon } from "../ui/icons";
+import { SearchField } from "../ui/search-field";
 import { CopyButton } from "../ui/copy-button";
 import { SkeletonRows } from "../ui/loading";
 import { TooltipZoom } from "../ui/native-tooltip";
@@ -76,7 +78,9 @@ import {
 } from "../ui/primitives";
 import { HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
 import { AccountLoginSheet } from "./AccountLoginSheet";
+import { MachinesSection } from "./MachinesSection";
 import { ModelsSection } from "./ModelsSection";
+import { ShortcutsSheet } from "./ShortcutsSheet";
 import { AppsPageActions, AppsSection } from "./AppsSection";
 import { AutomationsSection, newAutomation } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
@@ -373,180 +377,10 @@ function GeneralSection() {
         <SettingsRow label="引导流程" description="重新查看首次启动的模型、工具与权限引导。">
           <MacButton testID="reopen-onboarding-btn" label="重新体验" onPress={() => openOnboarding()} />
         </SettingsRow>
+        <SettingsRow label="键盘快捷键" description="查看所有导航、面板与模型切换快捷键（⌘/）。">
+          <MacButton testID="open-shortcuts-btn" label="查看…" onPress={() => shortcutsOpen.set(true)} />
+        </SettingsRow>
       </SettingsGroup>
-    </View>
-  );
-}
-
-function MachinesSection(props: { onManageAccounts: () => void }) {
-  const list = () => bootstrapData()?.machines ?? [];
-  const inspectedId = signal("");
-
-  return (
-    <View class="gap-4">
-      <View class="flex-row items-center justify-between">
-        <Text class="text-[12px] text-muted-foreground">
-          {`${list().filter((m) => m.online).length}/${list().length} 台在线`}
-        </Text>
-        <MacButton label="刷新" onPress={() => void connectAndBootstrap()} />
-      </View>
-
-      <If when={!list().length}>
-        <SettingsGroup>
-          <View class="py-8 items-center gap-2">
-            <Icon name="monitor" size={22} tone="muted" />
-            <Text class="text-[13px] font-medium text-foreground">暂无执行机</Text>
-            <Text class="text-[12px] text-muted-foreground">在目标设备上运行 Runner 并完成配对后将显示在这里。</Text>
-          </View>
-        </SettingsGroup>
-      </If>
-
-      <If when={list().length > 0}>
-        <SettingsGroup>
-          <Each of={list()} key={(m) => m.id}>
-            {(m, index) => {
-              const cap = () => m().capabilities;
-              const hardware = () => cap()?.hardware;
-              const installed = () => (cap()?.runtimes ?? []).filter((r) => r.installState === "available");
-              const specLine = () =>
-                [
-                  cap()?.osPlatform === "darwin" ? "macOS" : cap()?.osPlatform === "linux" ? "Linux" : cap()?.osPlatform,
-                  cap()?.arch,
-                  hardware()?.cpuCores ? `${hardware()?.cpuCores} 核` : "",
-                  hardware()?.memoryTotalMb ? `${Math.max(1, Math.round((hardware()?.memoryTotalMb ?? 0) / 1024))} GB` : "",
-                  hardware()?.diskFreeMb !== undefined ? `余 ${Number(((hardware()?.diskFreeMb ?? 0) / 1024).toFixed(0))} GB` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ");
-              const accounts = () =>
-                Object.entries(m().capabilities?.accounts ?? {}).flatMap(([vendor, slot]) =>
-                  (slot?.accounts ?? []).map((a) => ({ vendor, account: a })),
-                );
-              const isOpen = () => inspectedId() === m().id;
-              return (
-                <NativePopover
-                  testID={`machine-detail-${m().id}`}
-                  open={isOpen()}
-                  onOpenChange={(next) => {
-                    if (next) inspectedId.set(m().id);
-                    else if (inspectedId() === m().id) inspectedId.set("");
-                  }}
-                  zoom={1}
-                  width={360}
-                  estimatedHeight={240}
-                  placement="bottom"
-                  align="end"
-                  offset={6}
-                  trigger={({ measure, toggle }) => (
-                    <SettingsPressRow testID={`inspect-${m().id}`} last={index() === list().length - 1} onPress={toggle}>
-                      {measure}
-                      <MachineMark machine={m()} size={30} />
-                      <View class="flex-1 min-w-0 gap-0.5">
-                        <View class="flex-row items-center gap-2">
-                          <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                            {deviceName(m())}
-                          </Text>
-                          <If when={m().acceptsAutoDispatch === false}>
-                            <Text class="text-[11px] text-status-waiting">已暂停派单</Text>
-                          </If>
-                        </View>
-                        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                          {specLine() || m().hostname || m().id}
-                        </Text>
-                      </View>
-                      <View class="shrink-0 flex-row items-center gap-1.5">
-                        <StatusDot tone={m().online ? "running" : m().starting ? "waiting" : "neutral"} size={7} />
-                        <Text class="text-[12px] text-muted-foreground">
-                          {m().online ? machineActivity(m()) : m().starting ? "启动中" : "离线"}
-                        </Text>
-                      </View>
-                      <Icon name="chevron-right" size={13} tone="muted" />
-                    </SettingsPressRow>
-                  )}
-                >
-                  <View class="p-4 gap-3">
-                    <View class="flex-row items-center justify-between gap-2 pb-2 border-b-[0.5px] border-hairline">
-                      <View class="flex-row items-center gap-2 flex-1 min-w-0">
-                        <StatusDot tone={m().online ? "running" : m().starting ? "waiting" : "neutral"} size={7} />
-                        <Text class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                          {deviceName(m())}
-                        </Text>
-                      </View>
-                      <Text class="text-[11px] text-muted-foreground shrink-0">
-                        {m().online ? machineActivity(m()) : m().starting ? "启动中" : "离线"}
-                      </Text>
-                    </View>
-                    <View class="gap-0.5">
-                      <PopoverDetailRow label="主机名" value={m().hostname ?? m().id} mono />
-                      <PopoverDetailRow label="CLI 版本" value={m().latestCliVersion ?? "—"} mono />
-                      <If when={Boolean(specLine())}>
-                        <PopoverDetailRow label="硬件配置" value={specLine()} />
-                      </If>
-                      <If when={Boolean(m().syncHealth)}>
-                        <PopoverDetailRow
-                          label="同步状态"
-                          value={`${m().syncHealth?.syncedSkillsCount} 技能 · ${m().syncHealth?.syncedMcpCount} MCP`}
-                        />
-                      </If>
-                    </View>
-                    <If when={installed().length > 0}>
-                      <View class="gap-1">
-                        <Text class="text-[12px] font-medium text-muted-foreground">运行环境</Text>
-                        <Each of={installed()} key={(r) => r.runtime}>
-                          {(r) => (
-                            <View class="h-8 flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
-                              <SourceMark provider={r().runtime} size={14} />
-                              <Text class="flex-1 text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
-                                {providerName(r().runtime)}
-                              </Text>
-                              <Text class="text-[11px] text-muted-foreground font-mono">{r().version ?? ""}</Text>
-                              <Text class="w-14 text-right text-[11px] text-muted-foreground">
-                                {r().authState === "logged_in"
-                                  ? "已登录"
-                                  : r().authState === "logged_out"
-                                    ? "未登录"
-                                    : r().authState === "unsupported"
-                                      ? "无需登录"
-                                      : "未知"}
-                              </Text>
-                            </View>
-                          )}
-                        </Each>
-                      </View>
-                    </If>
-                    <If when={accounts().length > 0}>
-                      <View class="gap-1">
-                        <View class="flex-row items-center justify-between">
-                          <Text class="text-[12px] font-medium text-muted-foreground">账号</Text>
-                          <MacButton
-                            testID={`machine-accounts-${m().id}`}
-                            label="管理账号…"
-                            onPress={() => {
-                              inspectedId.set("");
-                              props.onManageAccounts();
-                            }}
-                          />
-                        </View>
-                        <Each of={accounts()} key={(a) => `${a.vendor}:${a.account.id}`}>
-                          {(a) => (
-                            <View class="h-8 flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
-                              <SourceMark provider={a().vendor} size={14} />
-                              <Text class="flex-1 text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
-                                {a().account.identity ?? a().account.id}
-                              </Text>
-                              <Text class="text-[11px] text-muted-foreground">{a().account.plan ?? ""}</Text>
-                            </View>
-                          )}
-                        </Each>
-                      </View>
-                    </If>
-                  </View>
-                </NativePopover>
-              );
-            }}
-          </Each>
-        </SettingsGroup>
-      </If>
     </View>
   );
 }
@@ -1035,9 +869,32 @@ export function SettingsWindow() {
 
   const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
   const currentTitle = () => ALL_NAV_ITEMS.find((s) => s.id === activeId())?.label ?? "设置";
+  const sidebarSearch = signal("");
   const userName = () => {
     const u = bootstrapData()?.user;
     return u?.displayName ?? u?.name ?? "Cairn";
+  };
+  const filteredNavGroups = () => {
+    const q = sidebarSearch().trim().toLowerCase();
+    if (!q) return NAV_GROUPS;
+    const keywords: Partial<Record<SettingsSectionId, string>> = {
+      general: "通用 外观 主题 配色 缩放 通知 快捷键 更新 引导 general theme shortcuts",
+      usage: "用量 token 费用 统计 分享图 usage cost",
+      models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
+      machines: "执行机 runner 电脑 ubuntu arch linux 运行环境 更新 移除 machines",
+      automations: "自动化 定时 cron automations",
+      skills: "技能 skills",
+      apps: "应用 mcp 连接器 apps",
+      im: "聊天应用 微信 slack wechat im",
+      remote: "远程访问 配对 设备 tailscale remote",
+      secrets: "密钥 secret env secrets",
+    };
+    return NAV_GROUPS.map((g) => ({
+      ...g,
+      items: g.items.filter((item) =>
+        `${item.label} ${g.title} ${keywords[item.id] ?? ""}`.toLowerCase().includes(q),
+      ),
+    })).filter((g) => g.items.length > 0);
   };
 
   const resetPage = () => {
@@ -1107,12 +964,18 @@ export function SettingsWindow() {
             class="w-[212px] bg-sidebar-tint border-r-[0.5px] border-sidebar-border shrink-0"
           >
             <TitleBar class="h-[52px] w-full" />
-            <Scroll class="flex-1" contentClass="px-2.5 pb-4 gap-3.5">
+            <Scroll class="flex-1" contentClass="px-2.5 pb-4 gap-3">
+              <SearchField
+                testID="settings-global-search"
+                value={sidebarSearch()}
+                placeholder="搜索设置…"
+                onChange={(v) => sidebarSearch.set(v)}
+              />
               <Button
                 onPressDown={() => navigateTo("general")}
                 onPress={() => navigateTo("general")}
                 style={{ borderCurve: "continuous" }}
-                class="flex-row items-center gap-2.5 rounded-[10px] px-2 py-2 hover:bg-foreground/[0.04]"
+                class="flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 hover:bg-foreground/[0.04]"
               >
                 <View class="h-8 w-8 rounded-full bg-background border-[0.5px] border-hairline items-center justify-center shrink-0">
                   <Text class="text-[13px] font-semibold text-foreground">{userInitial(userName())}</Text>
@@ -1122,12 +985,12 @@ export function SettingsWindow() {
                     {userName()}
                   </Text>
                   <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {hostConfig()?.source === "local-config" ? "本机配对" : "Cairn 账号"}
+                    {bootstrapData()?.user?.email ?? "Cairn 账号"}
                   </Text>
                 </View>
               </Button>
 
-              <Each of={NAV_GROUPS} key={(g) => g.title}>
+              <Each of={filteredNavGroups()} key={(g) => g.title}>
                 {(group) => (
                   <View class="gap-0.5">
                     <Text class="px-2.5 pb-1 text-[11px] font-semibold text-muted-foreground">
@@ -1224,6 +1087,7 @@ export function SettingsWindow() {
         </View>
         <ConnectSheets />
         <AccountLoginSheet window="settings" />
+        <ShortcutsSheet open={shortcutsOpen()} onClose={() => shortcutsOpen.set(false)} />
         <ToastBanner />
       </TooltipZoom.Provider>
     </Window>

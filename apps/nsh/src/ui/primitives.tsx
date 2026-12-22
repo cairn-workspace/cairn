@@ -289,7 +289,7 @@ export function NavHistoryPill(props: {
           props.canBack ? "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]" : "opacity-35"
         }`}
       >
-        <Icon name="chevron-left" size={14} tone="fg" strokeWidth={2.2} />
+        <Icon name="chevron-left" size={16.5} tone="fg" strokeWidth={1.75} />
       </Button>
       <View class="h-3.5 w-[0.5px] bg-foreground/[0.12]" />
       <Button
@@ -301,7 +301,7 @@ export function NavHistoryPill(props: {
           props.canForward ? "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]" : "opacity-35"
         }`}
       >
-        <Icon name="chevron-right" size={14} tone="fg" strokeWidth={2.2} />
+        <Icon name="chevron-right" size={16.5} tone="fg" strokeWidth={1.75} />
       </Button>
     </View>
   );
