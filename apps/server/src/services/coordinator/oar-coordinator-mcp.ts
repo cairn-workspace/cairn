@@ -63,6 +63,7 @@ import {
 import { connectorSlugs } from '../integrations/mcp-servers.js';
 import { listSkillFiles, readSkillFile, scanLocalSkills } from '../integrations/skills.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
+import { listMachinesHealth } from '../machines/machine-health.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { readMemoryDocument } from '../memory/memory-files.js';
 import { executeMemorySearchTool, executeMemoryWriteTool } from '../memory/memory-tools-vnext.js';
@@ -131,6 +132,7 @@ import {
   sanitizeDisplayMachineName,
 } from './coordinator-tool-summary.js';
 import type { MachineWakePort } from './coordinator-turns.js';
+import { invokeCoordinatorUpdateProject } from './coordinator-update-project.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 import { addChiefWatch, safeTaskLink } from './service.js';
 import { findThread, readThread } from './thread-search-index.js';
@@ -243,6 +245,8 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'archive_todos',
   'unarchive_todos',
   'list_models',
+  'list_machines',
+  'update_project',
   'memory_search',
   'memory_write',
   'automations',
@@ -2487,6 +2491,79 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           ...(runnableOnly !== undefined ? { runnableOnly } : {}),
         });
       },
+    },
+    {
+      name: 'list_machines',
+      description:
+        'Read-only live health and routing metadata across enrolled execution machines (online status, auto-dispatch toggle, available memory/disk, cached projects, role notes, and tags).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          onlineOnly: {
+            type: 'boolean',
+            description: 'If true, only include online execution machines.',
+          },
+          tag: {
+            type: 'string',
+            description: 'Optional case-insensitive machine tag filter (e.g. "macos", "gpu").',
+          },
+        },
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const onlineOnly = bool(args, 'onlineOnly');
+        const tag = str(args, 'tag');
+        return listMachinesHealth(deps.db, deps.teamId, {
+          machineHub: deps.machineHub,
+          ...(onlineOnly !== undefined ? { onlineOnly } : {}),
+          ...(tag !== undefined ? { tag } : {}),
+        });
+      },
+    },
+    {
+      name: 'update_project',
+      description:
+        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, maxConcurrent, group, icon, color). Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projectId: {
+            type: 'string',
+            description: 'Optional project ID; defaults to the current conversation project.',
+          },
+          name: { type: 'string' },
+          description: { type: ['string', 'null'] },
+          instructions: { type: ['string', 'null'] },
+          shipInstruction: { type: ['string', 'null'] },
+          baseBranch: { type: ['string', 'null'] },
+          maxConcurrent: { type: ['number', 'null'] },
+          group: { type: ['string', 'null'] },
+          icon: { type: ['string', 'null'] },
+          color: { type: ['string', 'null'] },
+          repoKind: { type: 'string' },
+          githubRepo: { type: 'string' },
+          localPath: { type: 'string' },
+          localMachineId: { type: ['string', 'null'] },
+          landingMode: { type: 'string' },
+          evidenceStore: { type: 'object' },
+          modelOverrides: { type: 'object' },
+        },
+        additionalProperties: false,
+      },
+      invoke: async (args) =>
+        invokeCoordinatorUpdateProject(
+          {
+            db: deps.db,
+            teamId: deps.teamId,
+            secretBox: deps.secretBox,
+            ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+            ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+            ...(deps.reposDir !== undefined ? { reposDir: deps.reposDir } : {}),
+            attachmentsDir: deps.attachmentsDir,
+            defaultProjectId: deps.turnProjectId?.() ?? deps.projectId ?? null,
+          },
+          args,
+        ),
     },
     {
       name: 'memory_search',

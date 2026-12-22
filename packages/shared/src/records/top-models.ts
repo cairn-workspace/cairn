@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import { thinkingLevelSchema } from '../thinking-levels.js';
-import { nonBlankText } from './common.js';
+import { nonBlankText, roleNoteSchema, roleTagsSchema } from './common.js';
 import { modelRefSchema } from './model-source.js';
 
 export const topModelSchema = modelRefSchema.extend({
   provider: nonBlankText,
   modelId: nonBlankText,
   thinkingLevel: thinkingLevelSchema.nullable(),
+  roleNote: roleNoteSchema.nullable().optional(),
+  tags: roleTagsSchema.optional(),
 });
 export type TopModel = z.infer<typeof topModelSchema>;
 
