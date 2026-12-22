@@ -126,6 +126,7 @@ describe('OS-native CoW dependency template hydration', () => {
     mkdirSync(ext4Target, { recursive: true });
     writeFileSync(join(reflinkTarget, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
     writeFileSync(join(ext4Target, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+    writeFileSync(join(ext4Target, 'package.json'), '{}\n');
 
     const reflinkCalls: Array<{ cmd: string; args: string[] }> = [];
     const reflinkRes = await hydrateWorktreeDeps({
@@ -172,6 +173,7 @@ describe('OS-native CoW dependency template hydration', () => {
     mkdirSync(ntfsTarget, { recursive: true });
     writeFileSync(join(refsTarget, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
     writeFileSync(join(ntfsTarget, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
+    writeFileSync(join(ntfsTarget, 'package.json'), '{}\n');
 
     expect(selectDepHydrationStrategy('win32', { devDriveRefs: true })).toBe('windows-refs-clone');
     expect(selectDepHydrationStrategy('win32', { devDriveRefs: false })).toBe('pnpm-hardlink');

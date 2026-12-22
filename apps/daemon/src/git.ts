@@ -288,20 +288,20 @@ export async function rebaseBranchOntoPublishedTip(
 }
 
 export const gitPrim = {
-  async clone(url: string, dir: string, cred: BoundGitCredentials | null): Promise<void> {
-    await runGitOk(['clone', '--end-of-options', url, dir], {
-      env: cred ? gitCredentialEnv(cred) : machineGitEnv(),
-      timeoutMs: NET_TIMEOUT_MS,
-    });
-  },
-
-  async cloneBare(
+  async clone(
     url: string,
     dir: string,
     cred: BoundGitCredentials | null,
-    options: { partial?: boolean } = {},
+    options: { bare?: boolean; partial?: boolean } = {},
   ): Promise<void> {
     const env = cred ? gitCredentialEnv(cred) : machineGitEnv();
+    if (!options.bare) {
+      await runGitOk(['clone', '--end-of-options', url, dir], {
+        env,
+        timeoutMs: NET_TIMEOUT_MS,
+      });
+      return;
+    }
     const usePartial = options.partial ?? /^https?:\/\/|^ssh:\/\/|^git@/i.test(url);
     if (usePartial) {
       const partialRes = await runGit(
@@ -325,6 +325,15 @@ export const gitPrim = {
       cwd: dir,
       timeoutMs: META_TIMEOUT_MS,
     });
+  },
+
+  async cloneBare(
+    url: string,
+    dir: string,
+    cred: BoundGitCredentials | null,
+    options: { partial?: boolean } = {},
+  ): Promise<void> {
+    await gitPrim.clone(url, dir, cred, { bare: true, ...options });
   },
 
   async fetch(

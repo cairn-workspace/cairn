@@ -19010,6 +19010,15 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               ],
               "type": "string",
             },
+            "cachedProjectIds": {
+              "items": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string",
+              },
+              "maxItems": 256,
+              "type": "array",
+            },
             "claimGeneration": {
               "const": true,
               "type": "boolean",

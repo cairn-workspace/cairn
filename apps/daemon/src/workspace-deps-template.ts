@@ -165,7 +165,10 @@ export async function hydrateWorktreeDeps(
     }
   }
 
-  if (existsSync(join(input.worktreeDir, 'pnpm-lock.yaml'))) {
+  if (
+    existsSync(join(input.worktreeDir, 'pnpm-lock.yaml')) &&
+    existsSync(join(input.worktreeDir, 'package.json'))
+  ) {
     const fallback = await exec('pnpm', ['install', '--offline', '--prefer-offline'], {
       cwd: input.worktreeDir,
       timeoutMs,

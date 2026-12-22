@@ -336,12 +336,10 @@ export class WorkspaceManager implements WorktreeOps {
           (cred) => {
             if (existsSync(baseRepoDir)) rmSync(baseRepoDir, { recursive: true, force: true });
             const partial = process.env.CAIRN_GIT_PARTIAL_CLONE === '0' ? false : undefined;
-            return gitPrim.cloneBare(
-              cloneUrl,
-              baseRepoDir,
-              cred,
-              partial !== undefined ? { partial } : {},
-            );
+            return gitPrim.clone(cloneUrl, baseRepoDir, cred, {
+              bare: true,
+              ...(partial !== undefined ? { partial } : {}),
+            });
           },
           () => rmSync(baseRepoDir, { recursive: true, force: true }),
         );
