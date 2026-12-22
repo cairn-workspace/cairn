@@ -520,3 +520,12 @@ export type ConnectAppResult =
   | { status: "connected" }
   | { status: "authorize"; url: string; code?: string; attemptId?: string }
   | { status: "needs-composio-key" };
+
+export interface AccountLoginStatus {
+  state: "starting" | "open-url" | "enter-code" | "scan" | "completed" | "failed" | "cancelled";
+  url?: string;
+  userCode?: string;
+  qr?: string;
+  accountId?: string;
+  error?: string;
+}

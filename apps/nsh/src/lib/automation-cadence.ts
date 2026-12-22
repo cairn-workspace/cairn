@@ -22,7 +22,7 @@ export function cadenceCron(cadence: Cadence): string {
   const days = sortedDays(cadence.days);
   const dow = days.length === 7 ? "*" : days.join(",") === "1,2,3,4,5" ? "1-5" : days.join(",");
   return cadence.every === "hours"
-    ? `0 ${cadence.hours === 1 ? "*" : `*/${cadence.hours}`} * * ${dow}`
+    ? `${cadence.minute} ${cadence.hours === 1 ? "*" : `*/${cadence.hours}`} * * ${dow}`
     : `${cadence.minute} ${cadence.hour} * * ${dow}`;
 }
 
@@ -45,8 +45,8 @@ export function parseCadence(cron: string | null | undefined): Cadence | null {
   const days = parseDays(fields[4]!);
   if (!days || days.length === 0) return null;
   const step = /^(?:\*|\*\/(\d{1,2}))$/.exec(fields[1]!);
-  if (step && fields[0] === "0") {
-    return { ...DEFAULT_CADENCE, every: "hours", hours: Number(step[1] ?? 1), days };
+  if (step && /^\d{1,2}$/.test(fields[0]!)) {
+    return { ...DEFAULT_CADENCE, every: "hours", minute: Number(fields[0]), hours: Number(step[1] ?? 1), days };
   }
   if (!/^\d{1,2}$/.test(fields[0]!) || !/^\d{1,2}$/.test(fields[1]!)) return null;
   return { ...DEFAULT_CADENCE, every: "time", minute: Number(fields[0]), hour: Number(fields[1]), days };
@@ -68,7 +68,8 @@ export function describeCadence(cadence: Cadence): string {
   const days = daysLabel(cadence.days);
   if (cadence.every === "time") return `${days} ${clockLabel(cadence.hour, cadence.minute)}`;
   const step = cadence.hours === 1 ? "每小时" : `每 ${cadence.hours} 小时`;
-  return days === "每天" ? step : `${days}${step}`;
+  const label = days === "每天" ? step : `${days}${step}`;
+  return cadence.minute === 0 ? label : `${label}，第 ${cadence.minute} 分钟`;
 }
 
 export interface ScheduleLike {

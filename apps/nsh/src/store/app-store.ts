@@ -81,7 +81,12 @@ import {
   sendConversationMessage,
   sendOarInput,
   sendTodoMessage,
+  cancelAccountLogin,
+  fetchHostAccounts,
+  pollAccountLogin,
   setActiveMachineAccount,
+  startAccountLogin,
+  submitAccountLoginCode,
   setOarModel,
   setThreadModel,
   shipOarSession,
@@ -95,6 +100,8 @@ import {
   type OllamaProbeResult,
 } from "../api/cairn-client";
 import type {
+  AccountLoginStatus,
+  MachineVendorAccounts,
   CairnSchedule,
   ConnectAppInput,
   ActiveView,
@@ -1171,24 +1178,98 @@ export async function browseProjectFolder(): Promise<string | null> {
   }
 }
 
-export async function switchMachineAccount(
-  hostId: string,
-  vendor: string,
-  accountId: string,
-  label?: string,
-): Promise<boolean> {
+export const SERVER_HOST_ID = "server";
+const serverAccounts = signal<Record<string, MachineVendorAccounts> | null>(null);
+
+export function serverAccountHost(): CairnMachine | null {
+  const accounts = serverAccounts();
+  if (!accounts) return null;
+  return { id: SERVER_HOST_ID, name: "Cairn 服务器", kind: "server", online: true, capabilities: { accounts } };
+}
+
+export async function loadServerAccounts() {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return false;
+  if (!host || !teamId) return;
+  serverAccounts.set(await fetchHostAccounts(host, teamId, SERVER_HOST_ID).catch(() => null));
+}
+
+const refreshAccounts = (hostId: string) => (hostId === SERVER_HOST_ID ? loadServerAccounts() : refreshBootstrapQuiet());
+
+export async function switchMachineAccount(hostId: string, vendor: string, accountId: string, label?: string): Promise<boolean> {
+  return withHost("账号切换失败", async (host, teamId) => {
+    const { runningSessions } = await setActiveMachineAccount(host, teamId, hostId, vendor, accountId);
+    const busy = (runningSessions ?? []).filter((s) => s.busy).length;
+    const switched = `${providerName(vendor)} 已切换${label ? `到 ${label}` : ""}`;
+    showToast(busy > 0 ? `${switched}，正在工作的 ${busy} 个任务做完这一步前仍用原账号` : switched);
+    await refreshAccounts(hostId);
+  });
+}
+
+export interface AccountLogin {
+  hostId: string;
+  hostName: string;
+  vendor: string;
+  mode?: "import" | "replace";
+  loginId?: string;
+  status: AccountLoginStatus;
+}
+
+export const accountLogin = signal<AccountLogin | null>(null);
+
+export async function beginAccountLogin(target: Pick<AccountLogin, "hostId" | "hostName" | "vendor" | "mode">) {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  accountLogin.set({ ...target, status: { state: "starting" } });
   try {
-    await setActiveMachineAccount(host, teamId, hostId, vendor, accountId);
-    showToast(`已切换 ${vendor} 账号${label ? `：${label}` : ""}`);
-    await refreshBootstrapQuiet();
-    return true;
+    const { loginId } = await startAccountLogin(host, teamId, target.hostId, target.vendor, target.mode);
+    const current = accountLogin();
+    if (!current || current.loginId || current.status.state !== "starting") {
+      await cancelAccountLogin(host, teamId, target.hostId, loginId);
+      return;
+    }
+    accountLogin.set({ ...current, loginId });
+    await followAccountLogin(host, teamId, loginId);
   } catch (err) {
-    showToast(`账号切换失败：${err instanceof Error ? err.message : String(err)}`);
-    return false;
+    accountLogin.update((prev) => (prev ? { ...prev, status: { state: "failed", error: errorText(err) } } : prev));
   }
+}
+
+async function followAccountLogin(host: HostConfig, teamId: string, loginId: string) {
+  let opened = "";
+  while (accountLogin()?.loginId === loginId) {
+    const { hostId, vendor } = accountLogin()!;
+    const status = await pollAccountLogin(host, teamId, hostId, loginId);
+    if (accountLogin()?.loginId !== loginId) return;
+    accountLogin.update((prev) => (prev ? { ...prev, status } : prev));
+    if (status.url && status.url !== opened) {
+      opened = status.url;
+      await openUrl(status.url);
+    }
+    if (status.state === "failed") return;
+    if (status.state === "completed" || status.state === "cancelled") {
+      accountLogin.set(null);
+      if (status.state === "completed") showToast(`已添加 ${providerName(vendor)} 账号`);
+      await refreshAccounts(hostId);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+}
+
+export function sendAccountLoginCode(code: string): Promise<boolean> {
+  return withHost("提交代码失败", async (host, teamId) => {
+    const login = accountLogin();
+    if (login?.loginId) await submitAccountLoginCode(host, teamId, login.hostId, login.loginId, code);
+  });
+}
+
+export async function stopAccountLogin() {
+  const login = accountLogin();
+  accountLogin.set(null);
+  if (!login?.loginId || login.status.state === "failed") return;
+  await withHost("取消登录失败", (host, teamId) => cancelAccountLogin(host, teamId, login.hostId, login.loginId!));
 }
 
 export async function runTodoAction(

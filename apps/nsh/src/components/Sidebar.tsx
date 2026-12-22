@@ -1,5 +1,6 @@
 import { Clipboard, colorScheme, platform, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Button, TitleBar } from "nsh/base";
+import { ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER } from "../../../../packages/shared/src/records/runner-accounts";
 import type {
   CairnMachine,
   MachineAccountWindow,
@@ -29,6 +30,10 @@ import {
   moveSidebarProject,
   selectView,
   showToast,
+  beginAccountLogin,
+  loadServerAccounts,
+  SERVER_HOST_ID,
+  serverAccountHost,
   switchMachineAccount,
   tasksBySection,
   todosForProject,
@@ -140,6 +145,8 @@ async function confirmAndDeleteTodo(todoId: string, title: string) {
   }
 }
 
+const ONE_ACCOUNT_VENDORS: readonly string[] = ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER;
+
 export function TopActionsCapsule() {
   const open = signal(false);
   const drillMachineId = signal<string | null>(null);
@@ -147,7 +154,38 @@ export function TopActionsCapsule() {
   const machines = () => bootstrapData()?.machines ?? [];
   const active = () => currentMachine();
   const anyAttention = () => machines().some((m) => machineNeedsAttention(m));
-  const drilledMachine = () => machines().find((m) => m.id === drillMachineId()) ?? null;
+  const hosts = () => {
+    const server = serverAccountHost();
+    return server ? [...machines(), server] : machines();
+  };
+  const drilledMachine = () => hosts().find((m) => m.id === drillMachineId()) ?? null;
+  const addAccount = (host: CairnMachine, vendor: string, slot?: MachineVendorAccounts) => {
+    const held = slot?.accounts?.[0];
+    const target = { hostId: host.id, hostName: deviceName(host), vendor };
+    open.set(false);
+    if (slot?.detected) {
+      void beginAccountLogin({ ...target, mode: "import" });
+      return;
+    }
+    if (!held || !ONE_ACCOUNT_VENDORS.includes(vendor)) {
+      void beginAccountLogin(target);
+      return;
+    }
+    void AlertDialog.show({
+      title: `替换 ${providerName(vendor)} 账号？`,
+      description: `${deviceName(host)} 只能登录一个 ${providerName(vendor)} 账号，${held.identity ?? held.label ?? "现在的账号"} 会先退出。`,
+      actions: [
+        { id: "cancel", label: "取消", role: "cancel" },
+        { id: "replace", label: "替换", role: "destructive" },
+      ],
+    }).then((answer) => {
+      if (answer.action === "replace") void beginAccountLogin({ ...target, mode: "replace" });
+    });
+  };
+  const signInOptions = (host: CairnMachine) =>
+    Object.entries(host.capabilities?.accounts ?? {}).flatMap(([vendor, slot]) =>
+      slot && (slot.detected || slot.canSignIn !== false) ? [{ vendor, slot }] : [],
+    );
   const openDrill = (id: string) => {
     unmanagedOpen.set(false);
     drillMachineId.set(id);
@@ -172,6 +210,7 @@ export function TopActionsCapsule() {
         open={open()}
         onOpenChange={(next) => {
           open.set(next);
+          if (next) void loadServerAccounts();
           if (!next) {
             drillMachineId.set(null);
             unmanagedOpen.set(false);
@@ -218,12 +257,13 @@ export function TopActionsCapsule() {
                 {machines().filter((m) => m.online).length}/{machines().length} 在线
               </Text>
             </View>
-            <Each of={machines()} key={(m) => m.id}>
+            <Each of={hosts()} key={(m) => m.id}>
               {(m) => {
                 const isSelected = () => active()?.id === m().id;
                 const summary = () => machineQuietSummary(m());
                 const runningCount = () => m().running?.length ?? 0;
                 const line2 = () => {
+                  if (m().id === SERVER_HOST_ID) return "主对话用的账号";
                   const base = summary().text;
                   if (m().online && runningCount() > 0 && !summary().attention && !base.includes("运行中")) {
                     return `运行中 ${runningCount()} · ${base}`;
@@ -310,6 +350,7 @@ export function TopActionsCapsule() {
             const parts = () => partitionMachineVendors(m());
             const isDefault = () => active()?.id === m().id;
             const metaLine = () => {
+              if (m().id === SERVER_HOST_ID) return "主对话用这里的账号";
               const bits: string[] = [];
               const os = m().capabilities?.osPlatform;
               const arch = m().capabilities?.arch;
@@ -348,7 +389,7 @@ export function TopActionsCapsule() {
                     <If when={isDefault()}>
                       <Text class="text-[12px] text-muted-foreground pr-1 shrink-0">默认执行机</Text>
                     </If>
-                    <If when={!isDefault()}>
+                    <If when={!isDefault() && m().id !== SERVER_HOST_ID}>
                       <MacButton
                         size="sm"
                         testID={`place-set-default-${m().id}`}
@@ -509,6 +550,12 @@ export function TopActionsCapsule() {
                                 >
                                   {entry()[1]?.detected?.identity ?? ""}
                                 </Text>
+                                <MacButton
+                                  testID={`account-import-${entry()[0]}`}
+                                  size="sm"
+                                  label="导入"
+                                  onPress={() => addAccount(m(), entry()[0], entry()[1])}
+                                />
                               </View>
                             )}
                           </Each>
@@ -518,6 +565,26 @@ export function TopActionsCapsule() {
                   </If>
                 </Scroll>
 
+                <If when={m().online && signInOptions(m()).length > 0}>
+                  <Button
+                    testID="account-add"
+                    onPress={() =>
+                      openNativeMenu(
+                        signInOptions(m()).map(({ vendor, slot }) => ({
+                          label: slot.detected?.identity
+                            ? `${providerName(vendor)}（导入 ${slot.detected.identity}）`
+                            : providerName(vendor),
+                          onSelect: () => addAccount(m(), vendor, slot),
+                        })),
+                      )
+                    }
+                    style={{ borderCurve: "continuous" }}
+                    class="h-8 flex-row items-center gap-2 rounded-[9px] px-2 hover:bg-foreground/[0.05]"
+                  >
+                    <Icon name="plus" size={13.5} tone="muted" />
+                    <Text class="text-[12px] text-foreground">添加账号…</Text>
+                  </Button>
+                </If>
                 <Button
                   onPress={() => {
                     open.set(false);

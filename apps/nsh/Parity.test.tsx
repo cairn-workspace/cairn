@@ -37,7 +37,15 @@ const start = () =>
           user: { id: "u1", name: "Alex Chen" },
           projects: [{ id: "p1", name: "cairn", icon: "flask-conical", color: "teal" }],
           todos: [],
-          machines: [{ id: "m1", name: "Studio", kind: "local", online: true }],
+          machines: [
+            {
+              id: "m1",
+              name: "Studio",
+              kind: "local",
+              online: true,
+              capabilities: { accounts: { codex: { accounts: [], detected: { identity: "me@x.dev" }, canSignIn: true } } },
+            },
+          ],
           chiefThreads: [{ id: "chief-1", projectId: null }],
           coordinatorChief: { threadId: "chief-1" },
           skills: [
@@ -74,6 +82,30 @@ const start = () =>
       "GET *im/wechat/login/l1": { status: 200, body: { status: "expired" } },
       "GET *global-instructions": { status: 200, body: { content: "先看测试", conflicts: [] } },
       "PUT *global-instructions": { status: 200, body: {} },
+      "GET *machines/server/accounts": {
+        status: 200,
+        body: {
+          accounts: {
+            antigravity: {
+              activeAccountId: "a1",
+              accounts: [
+                { id: "a1", identity: "one@x.dev", state: "signed-in" },
+                { id: "a2", identity: "two@x.dev", state: "signed-in" },
+              ],
+            },
+          },
+        },
+      },
+      "PUT *machines/server/accounts/antigravity/active": { status: 200, body: { ok: true, runningSessions: [] } },
+      "POST *machines/server/accounts/antigravity/login": { status: 202, body: { loginId: "L1" } },
+      "GET *machines/server/accounts/logins/L1": {
+        status: 200,
+        body: { state: "enter-code", url: "https://accounts.google.com/o/oauth2" },
+      },
+      "POST *machines/server/accounts/logins/L1/code": { status: 200, body: { ok: true } },
+      "POST *machines/server/accounts/logins/L1/cancel": { status: 200, body: { ok: true } },
+      "POST *machines/m1/accounts/codex/login": { status: 202, body: { loginId: "L2" } },
+      "GET *machines/m1/accounts/logins/L2": { status: 200, body: { state: "completed", accountId: "c1" } },
       "GET *mcp-connectors": { status: 200, body: [] },
       "POST *mcp-connectors": { status: 201, body: { id: "c1" } },
       "POST *mcp-connectors/oauth/start": { status: 200, body: { authorizationUrl: "https://linear.app/authorize" } },
@@ -218,4 +250,36 @@ test("the global instructions open with what the server holds and save the edit"
   await app.press("instructions-sheet-confirm");
   await app.waitUntil(() => sent(app, "PUT", "/api/teams/team-demo/global-instructions").length === 1);
   expect(sent(app, "PUT", "/api/teams/team-demo/global-instructions")[0]).toEqual({ content: "先看测试，再动手" });
+});
+
+test("the accounts the main conversation uses are listed, switched and added from the machine popover", async () => {
+  const app = await start();
+  await app.waitFor("place-menu-trigger");
+  await app.press("place-menu-trigger");
+  await app.waitFor("place-option-server");
+  await app.press("place-option-server");
+  await app.press("two@x.dev");
+  await app.waitUntil(() => sent(app, "PUT", "/api/teams/team-demo/machines/server/accounts/antigravity/active").length === 1);
+  expect(sent(app, "PUT", "/api/teams/team-demo/machines/server/accounts/antigravity/active")[0]).toEqual({ accountId: "a2" });
+  await app.press("account-add");
+  await app.chooseMenuItem("Antigravity");
+  await app.waitFor("account-login-code");
+  expect(app.openedUrls()).toEqual(["https://accounts.google.com/o/oauth2"]);
+  await app.type("account-login-code", "4/abc");
+  await app.press("account-login-sheet-confirm");
+  await app.waitUntil(() => sent(app, "POST", "/api/teams/team-demo/machines/server/accounts/logins/L1/code").length === 1);
+  await app.press("account-login-sheet-cancel");
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/logins/L1/cancel")));
+});
+
+test("a login found on a machine is imported in one press", async () => {
+  const app = await start();
+  await app.waitFor("place-menu-trigger");
+  await app.press("place-menu-trigger");
+  await app.press("place-option-m1");
+  await app.press("place-unmanaged-toggle");
+  await app.press("account-import-codex");
+  await app.waitUntil(() => sent(app, "POST", "/api/teams/team-demo/machines/m1/accounts/codex/login").length === 1);
+  expect(sent(app, "POST", "/api/teams/team-demo/machines/m1/accounts/codex/login")[0]).toEqual({ mode: "import" });
+  await app.waitFor("已添加 Codex 账号");
 });

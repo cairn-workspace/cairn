@@ -266,7 +266,7 @@ function AutomationSheet() {
                 onPress={() =>
                   openNativeMenu([
                     { label: "固定时间", checked: cadence().every === "time", onSelect: () => patchCadence({ every: "time" }) },
-                    { label: "每隔几小时", checked: cadence().every === "hours", onSelect: () => patchCadence({ every: "hours" }) },
+                    { label: "每隔几小时", checked: cadence().every === "hours", onSelect: () => patchCadence({ every: "hours", minute: 0 }) },
                   ])
                 }
                 class={SHEET_CONTROL}
