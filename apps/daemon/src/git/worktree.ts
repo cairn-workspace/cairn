@@ -17,6 +17,17 @@ import {
 } from './exec.js';
 import { gitInspectPrim } from './inspect.js';
 
+type WorktreeDispatch = Pick<typeof gitInspectPrim, 'originConfigUrl' | 'remoteHeadRef'> & {
+  clone: typeof gitWorktreePrim.clone;
+  remoteSetHeadAuto: typeof gitWorktreePrim.remoteSetHeadAuto;
+};
+
+let worktreeDispatch: WorktreeDispatch | null = null;
+
+export function bindGitWorktreeDispatch(target: WorktreeDispatch): void {
+  worktreeDispatch = target;
+}
+
 export const gitWorktreePrim = {
   async clone(
     url: string,
@@ -63,7 +74,7 @@ export const gitWorktreePrim = {
     cred: BoundGitCredentials | null,
     options: { partial?: boolean } = {},
   ): Promise<void> {
-    await gitWorktreePrim.clone(url, dir, cred, { bare: true, ...options });
+    await (worktreeDispatch ?? gitWorktreePrim).clone(url, dir, cred, { bare: true, ...options });
   },
 
   async fetch(
@@ -71,7 +82,8 @@ export const gitWorktreePrim = {
     cred: BoundGitCredentials | null,
     options: { origin?: string; timeoutMs?: number } = {},
   ): Promise<void> {
-    const origin = options.origin ?? (await gitInspectPrim.originConfigUrl(repoDir));
+    const origin =
+      options.origin ?? (await (worktreeDispatch ?? gitInspectPrim).originConfigUrl(repoDir));
     if (origin === null) throw new Error('repository has no origin for verified cache fetch');
     const prefix = repositoryCacheRefPrefix(origin);
     await runGitOk(
@@ -91,15 +103,15 @@ export const gitWorktreePrim = {
         timeoutMs: options.timeoutMs ?? NET_TIMEOUT_MS,
       },
     );
-    if ((await gitInspectPrim.remoteHeadRef(repoDir)) !== null) return;
+    if ((await (worktreeDispatch ?? gitInspectPrim).remoteHeadRef(repoDir)) !== null) return;
     const fetched = await runGit(
       ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/remotes/origin/'],
       { cwd: repoDir, timeoutMs: META_TIMEOUT_MS },
     );
     if (fetched.code !== 0 || fetched.stdout.trim() === '') return;
-    if ((await gitInspectPrim.originConfigUrl(repoDir)) !== origin) return;
-    await gitWorktreePrim.remoteSetHeadAuto(repoDir, cred);
-    if ((await gitInspectPrim.remoteHeadRef(repoDir)) === null) {
+    if ((await (worktreeDispatch ?? gitInspectPrim).originConfigUrl(repoDir)) !== origin) return;
+    await (worktreeDispatch ?? gitWorktreePrim).remoteSetHeadAuto(repoDir, cred);
+    if ((await (worktreeDispatch ?? gitInspectPrim).remoteHeadRef(repoDir)) === null) {
       throw new Error(`git fetch left ${origin} without a resolvable default branch`);
     }
   },

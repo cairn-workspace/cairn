@@ -27,7 +27,7 @@ import {
   rebaseBranchOntoPublishedTip,
   rebaseCommitterEnv,
 } from './git/publish.js';
-import { gitWorktreePrim } from './git/worktree.js';
+import { bindGitWorktreeDispatch, gitWorktreePrim } from './git/worktree.js';
 
 export {
   commitEnv,
@@ -58,3 +58,5 @@ export const gitPrim = {
   ...gitWorktreePrim,
   ...gitPublishPrim,
 };
+
+bindGitWorktreeDispatch(gitPrim);
