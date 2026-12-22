@@ -297,7 +297,7 @@ function AccountRow(props: {
             </If>
             <If when={props.account.hostLogin}>
               <Text class="shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
-                本机
+                原有登录
               </Text>
             </If>
             <If when={props.account.plan}>
