@@ -3,6 +3,11 @@ import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import {
+  type ProtectedMemoryConflict,
+  resolvePreWriteConflicts,
+  type SupersededMemoryLine,
+} from './memory-conflict.js';
+import {
   canonicalMemoryDocumentPath,
   copyProtectedLines,
   MEMORY_TRAILING_LINE_BREAK_RE,
@@ -11,6 +16,7 @@ import {
   memoryLineRef,
   memoryScopeRoot,
   normalizeMemoryDocumentPath,
+  protectedMemoryLineHashes,
   splitMemoryLines,
 } from './memory-file-layout.js';
 import {
@@ -459,7 +465,19 @@ function finalizeWriteResult(
   deps: MemoryToolDeps,
   scope: MemoryScope,
   result: ReturnType<typeof writeMemoryDocumentAtomic>,
+  conflicts?: {
+    superseded: readonly SupersededMemoryLine[];
+    protectedConflicts: readonly ProtectedMemoryConflict[];
+  },
 ) {
+  const conflictFields = {
+    ...(conflicts !== undefined && conflicts.superseded.length > 0
+      ? { superseded: conflicts.superseded }
+      : {}),
+    ...(conflicts !== undefined && conflicts.protectedConflicts.length > 0
+      ? { protectedConflicts: conflicts.protectedConflicts }
+      : {}),
+  };
   if (result.document.relPath === 'MEMORY.md') {
     const rotated = rotateMemoryFileIfNeededSync(deps, {
       scope,
@@ -477,12 +495,13 @@ function finalizeWriteResult(
         : undefined;
     return {
       ...writeResult(result),
+      ...conflictFields,
       version: current.sha256,
       ...(rotated.rotated ? { rotated: true, trimmedBytes: rotated.trimmedBytes } : {}),
       ...(overLimitWarning !== undefined ? { warning: overLimitWarning } : {}),
     };
   }
-  return writeResult(result);
+  return { ...writeResult(result), ...conflictFields };
 }
 
 function copyWithinScope(
@@ -540,10 +559,17 @@ export function executeMemoryWriteTool(
     if (input.baseVersion !== undefined && current?.sha256 !== input.baseVersion) {
       throw staleMemoryBase('MEMORY.md', current?.sha256);
     }
+    const scopeRoot = memoryScopeRoot(deps.dataDir, scope);
+    const preWrite = resolvePreWriteConflicts({
+      existingContent: current?.content ?? '',
+      incomingText: text,
+      relPath: 'MEMORY.md',
+      protectedHashes: protectedMemoryLineHashes(scopeRoot, 'MEMORY.md'),
+    });
     const result = writeMemoryDocumentAtomic(deps, {
       scope,
       relPath: 'MEMORY.md',
-      content: appended(current?.content ?? '', text),
+      content: appended(preWrite.content, text),
       ...(input.baseVersion !== undefined
         ? { expectedBaseVersion: input.baseVersion }
         : current !== null
@@ -551,7 +577,7 @@ export function executeMemoryWriteTool(
           : { createOnly: true }),
       ...actorInput,
     });
-    return finalizeWriteResult(deps, scope, result);
+    return finalizeWriteResult(deps, scope, result, preWrite);
   }
   if (input.path === undefined) throw new HttpError(400, `memory ${input.op} requires path`);
   const relPath = canonicalMemoryDocumentPath(input.path);
@@ -631,10 +657,24 @@ export function executeMemoryWriteTool(
   }
   if (input.op === 'replace' || input.op === 'insert' || input.op === 'append') {
     let content: string;
+    let appendConflicts:
+      | {
+          superseded: readonly SupersededMemoryLine[];
+          protectedConflicts: readonly ProtectedMemoryConflict[];
+        }
+      | undefined;
     if (input.op === 'append') {
       const text = input.text ?? input.newText;
       if (text === undefined) throw new HttpError(400, 'append requires text');
-      content = appended(current.content, text);
+      const scopeRoot = memoryScopeRoot(deps.dataDir, scope);
+      const preWrite = resolvePreWriteConflicts({
+        existingContent: current.content,
+        incomingText: text,
+        relPath,
+        protectedHashes: protectedMemoryLineHashes(scopeRoot, relPath),
+      });
+      appendConflicts = preWrite;
+      content = appended(preWrite.content, text);
     } else if (input.text !== undefined && input.op === 'replace') {
       content = input.text;
     } else if (input.oldText !== undefined && input.newText !== undefined) {
@@ -665,7 +705,7 @@ export function executeMemoryWriteTool(
       expectedBaseVersion: input.baseVersion,
       ...actorInput,
     });
-    return finalizeWriteResult(deps, scope, result);
+    return finalizeWriteResult(deps, scope, result, appendConflicts);
   }
   throw new HttpError(400, `unknown memory write op ${input.op}`);
 }

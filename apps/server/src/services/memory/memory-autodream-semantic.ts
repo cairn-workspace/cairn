@@ -31,6 +31,9 @@ const ISO_DATE_NEARBY_RE = /^\s*[([（【]\s*\d{4}-\d{2}-\d{2}\s*[)\]）】]/;
 const BACKTICK_PATH_RE = /`([^`\r\n]{3,200})`/g;
 const PATH_LIKE_RE =
   /^(?:apps|packages|scripts|docs|memory|src)\/[A-Za-z0-9._/-]+\.[A-Za-z0-9]{1,10}$/;
+const SYMBOL_PATH_RE =
+  /^((?:apps|packages|scripts|docs|memory|src)\/[A-Za-z0-9._/-]+\.[A-Za-z0-9]{1,10})#([A-Za-z_$][A-Za-z0-9_$]*)$/;
+const ENV_FLAG_RE = /^CAIRN_[A-Z0-9_]{3,80}$/;
 
 export type AutoDreamPhase = 'orientation' | 'gather_signal' | 'consolidation' | 'prune_and_index';
 
@@ -374,5 +377,99 @@ export function undoAutoDreamSnapshot(
     filesRestored,
     filesDeleted,
     conflictsSkipped,
+  };
+}
+
+export interface MemoryZombieReference {
+  readonly kind: 'file' | 'symbol' | 'flag';
+  readonly raw: string;
+  readonly path?: string;
+  readonly symbol?: string;
+  readonly flag?: string;
+}
+
+export interface AutoDreamZombieReminder {
+  readonly relPath: string;
+  readonly line: string;
+  readonly deadRefs: readonly string[];
+}
+
+export function extractZombieReferences(line: string): MemoryZombieReference[] {
+  const refs: MemoryZombieReference[] = [];
+  BACKTICK_PATH_RE.lastIndex = 0;
+  for (const match of line.matchAll(BACKTICK_PATH_RE)) {
+    const raw = (match[1] ?? '').trim();
+    if (raw === '') continue;
+    const sym = SYMBOL_PATH_RE.exec(raw);
+    if (sym !== null) {
+      const path = sym[1] ?? '';
+      const symbol = sym[2] ?? '';
+      refs.push({ kind: 'symbol', raw, path, symbol });
+      continue;
+    }
+    const withoutLine = raw.replace(/:\d+(?::\d+)?$/, '');
+    if (PATH_LIKE_RE.test(withoutLine)) {
+      refs.push({ kind: 'file', raw: withoutLine, path: withoutLine });
+      continue;
+    }
+    if (ENV_FLAG_RE.test(raw)) {
+      refs.push({ kind: 'flag', raw, flag: raw });
+    }
+  }
+  return refs;
+}
+
+export function createDefaultZombieChecker(
+  files: readonly MemoryDiskFile[],
+  options: {
+    workspaceRoot?: string;
+    fileExists?: (refPath: string) => boolean;
+    symbolExists?: (refPath: string, symbol: string) => boolean;
+    flagExists?: (flag: string) => boolean;
+  },
+): (ref: MemoryZombieReference) => boolean {
+  const fileChecker = createDefaultFileChecker(files, options.workspaceRoot, options.fileExists);
+  const resolvedRoot = options.workspaceRoot !== undefined ? resolve(options.workspaceRoot) : null;
+  const fileContentCache = new Map<string, string | null>();
+
+  const readWorkspaceFile = (refPath: string): string | null => {
+    if (fileContentCache.has(refPath)) return fileContentCache.get(refPath) ?? null;
+    if (resolvedRoot === null) {
+      fileContentCache.set(refPath, null);
+      return null;
+    }
+    const full = resolve(resolvedRoot, refPath);
+    if (!full.startsWith(`${resolvedRoot}/`) && full !== resolvedRoot) {
+      fileContentCache.set(refPath, null);
+      return null;
+    }
+    try {
+      const text = readFileSync(full, 'utf8');
+      fileContentCache.set(refPath, text);
+      return text;
+    } catch {
+      fileContentCache.set(refPath, null);
+      return null;
+    }
+  };
+
+  return (ref: MemoryZombieReference): boolean => {
+    if (ref.kind === 'file' && ref.path !== undefined) {
+      return fileChecker !== null ? fileChecker(ref.path) : true;
+    }
+    if (ref.kind === 'symbol' && ref.path !== undefined && ref.symbol !== undefined) {
+      if (fileChecker !== null && !fileChecker(ref.path)) return false;
+      if (options.symbolExists !== undefined) return options.symbolExists(ref.path, ref.symbol);
+      if (resolvedRoot === null) return true;
+      const text = readWorkspaceFile(ref.path);
+      if (text === null) return false;
+      const escaped = ref.symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`\\b${escaped}\\b`).test(text);
+    }
+    if (ref.kind === 'flag' && ref.flag !== undefined) {
+      if (options.flagExists !== undefined) return options.flagExists(ref.flag);
+      return true;
+    }
+    return true;
   };
 }
