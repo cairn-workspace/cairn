@@ -60,12 +60,12 @@
 
 ## App Updates
 
-- The app updates itself through `nsh/updater` alone: `src/lib/app-update.ts` holds the state machine and `src/store/app-store.ts` wires it to `checkForUpdate` / `downloadUpdate` / `installAndRestart` / `installOnQuit`, exporting the signals and actions the UI reads.
+- The app updates itself through `nsh/updater` alone: `src/lib/app-update.ts` is the state machine and `src/store/app-store.ts` wires it to `checkForUpdate` / `downloadUpdate` / `installAndRestart` / `installOnQuit`.
 - UI reads `appUpdatePhase` / `appUpdateVersion` / `appUpdateNotes` / `appUpdateProgress` / `appUpdateError` / `appUpdateQuitArmed` and calls `checkAppUpdate` / `relaunchIntoUpdate` / `armUpdateOnQuit` / `cancelAppUpdateDownload` / `startAppUpdateChecks`; it imports no `nsh/updater` module and keeps no version, download or skip state of its own.
-- Checks and downloads run in the background and an update installs only when the user asks for it, or on quit after `armUpdateOnQuit()`: a relaunch is the user's decision, so nothing restarts on its own.
-- `nsh.json` `updater` names the manifest the app reads and the public key it trusts; the release workflow stamps the version and the channel's manifest URL at package time, so the repository's `version` is not the released one.
-- Every platform the manifest lists (`macos-aarch64`, `macos-x86_64`, and a Windows entry once a Windows build publishes one) updates the same way, so no platform branch in the app decides how updates work.
-- An install that cannot replace the app leaves the installed app as it was, and there is no trial-boot rollback: a bad build is fixed by shipping the next one.
+- Checks and downloads run in the background; an update installs only when the user asks, or on quit after `armUpdateOnQuit()`. Nothing restarts on its own.
+- `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time, so the repository's `version` is not the released one.
+- Every platform the manifest lists updates the same way, so no platform branch in the app decides how updates work.
+- An install that cannot replace the app leaves it as it was, and there is no trial-boot rollback: a bad build is fixed by shipping the next one.
 
 ## Gates
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).
