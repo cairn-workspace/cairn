@@ -46,7 +46,10 @@ export interface ComposerEditorSession {
   sync: () => void;
 }
 
-export function createComposerEditor(onSubmit: () => void): ComposerEditorSession {
+export function createComposerEditor(
+  onSubmit: () => void,
+  onUserChange?: (text: string) => void,
+): ComposerEditorSession {
   const text = signal("");
   const submit = new RichEditorPlugin("composer-submit").captureKeys(["Enter"], () => onSubmit());
   submit.capturing = true;
@@ -59,16 +62,27 @@ export function createComposerEditor(onSubmit: () => void): ComposerEditorSessio
     addProseMirrorPlugins: () => [submit],
   });
   const editor = createRichEditor({ extensions: [keys, LISTS_ONLY] });
-  const sync = () => {
-    text.set(composerDocText(editor.doc));
+  let settingContent = false;
+  const syncDoc = () => {
+    const next = composerDocText(editor.doc);
+    text.set(next);
+    return next;
   };
   return {
     editor,
     text,
-    sync,
+    sync: () => {
+      const next = syncDoc();
+      if (!settingContent) onUserChange?.(next);
+    },
     setText: (next) => {
-      editor.setContent(composerTextDoc(next));
-      sync();
+      settingContent = true;
+      try {
+        editor.setContent(composerTextDoc(next));
+        syncDoc();
+      } finally {
+        settingContent = false;
+      }
     },
   };
 }
