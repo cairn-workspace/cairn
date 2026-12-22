@@ -26,7 +26,7 @@
     "parent_commit": "3f9733e46652f183f2e9fe5c230acf1882849454",
     "subject": "chore(s172): deduplicate fake runtime helper and add declare to .d.mts for preflight gates",
     "product_files": [
-      "scripts/ops/verify/self-use-eval-section.d.mts"
+      "scripts/ops/self-use-eval-section.d.mts"
     ],
     "test_files": [
       "apps/server/test/coordinator-text-delta.test.ts"
@@ -34,7 +34,7 @@
     "areas": [
       "scripts"
     ],
-    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: chore(s172): deduplicate fake runtime helper and add declare to .d.mts for preflight gates\n\nContext:\nImplementer: gemini\nComment-Exception: eval/self-use/code-task.test.ts synced from integration/local s170\nComment-Exception: eval/self-use/computer.ts synced from integration/local s170\nComment-Exception: eval/self-use/coordinator-judgment.ts synced from integration/local s170\nComment-Exception: eval/self-use/feature-map.ts synced from integration/local s170\nComment-Exception: eval/self-use/harness.ts synced from integration/local s170\nComment-Exception: eval/self-use/run.ts synced from integration/local s170\nComment-Exception: scripts/gates/generate-feature-map.mjs synced from integration/local s170\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/coordinator-text-delta.test.ts",
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: chore(s172): deduplicate fake runtime helper and add declare to .d.mts for preflight gates\n\nContext:\nImplementer: gemini\nComment-Exception: eval/self-use/code-task.test.ts synced from integration/local s170\nComment-Exception: eval/self-use/computer.ts synced from integration/local s170\nComment-Exception: eval/self-use/coordinator-judgment.ts synced from integration/local s170\nComment-Exception: eval/self-use/feature-map.ts synced from integration/local s170\nComment-Exception: eval/self-use/harness.ts synced from integration/local s170\nComment-Exception: eval/self-use/run.ts synced from integration/local s170\nComment-Exception: scripts/generate-feature-map.mjs synced from integration/local s170\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run apps/server/test/coordinator-text-delta.test.ts",
     "verify_cmd": "pnpm vitest run apps/server/test/coordinator-text-delta.test.ts",
     "difficulty": "easy",
     "category": "cairn-single-file"
@@ -49,13 +49,13 @@
       "apps/server/pi-rpc-build.mjs"
     ],
     "test_files": [
-      "scripts/ops/release/pi-rpc-build.test.mjs"
+      "scripts/ops/pi-rpc-build.test.mjs"
     ],
     "areas": [
       "apps/server"
     ],
-    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(build): normalize Windows paths in piCodingAgentMetaPlugin\n\nContext:\nFixes runner-release package-win-x64 failure where piDistDir appended '/' to a backslash Windows path, causing real.startsWith(piDistDir) to skip every file and fail the esbuild meta plugin.\n\nImplementer: gemini\nLane: m-20bf88f9/s172-single-trunk-main\nPreflight-Reason: s172 landing 2: windows x64 pi-rpc-build fix\n\nFocus on the tightly coupled area: apps/server.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/ops/release/pi-rpc-build.test.mjs",
-    "verify_cmd": "pnpm vitest run scripts/ops/release/pi-rpc-build.test.mjs",
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(build): normalize Windows paths in piCodingAgentMetaPlugin\n\nContext:\nFixes runner-release package-win-x64 failure where piDistDir appended '/' to a backslash Windows path, causing real.startsWith(piDistDir) to skip every file and fail the esbuild meta plugin.\n\nImplementer: gemini\nLane: m-20bf88f9/s172-single-trunk-main\nPreflight-Reason: s172 landing 2: windows x64 pi-rpc-build fix\n\nFocus on the tightly coupled area: apps/server.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/ops/pi-rpc-build.test.mjs",
+    "verify_cmd": "pnpm vitest run scripts/ops/pi-rpc-build.test.mjs",
     "difficulty": "easy",
     "category": "cairn-single-file"
   },
@@ -86,16 +86,16 @@
     "parent_commit": "70fe0077b3ecd8423e14739eb535a674f2fd5dac",
     "subject": "fix(ops): reject unknown preflight/push-queue arguments",
     "product_files": [
-      "scripts/ops/landing/push-queue.mjs"
+      "scripts/ops/push-queue.mjs"
     ],
     "test_files": [
-      "scripts/ops/landing/push-queue.test.mjs"
+      "scripts/ops/push-queue.test.mjs"
     ],
     "areas": [
       "scripts"
     ],
-    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(ops): reject unknown preflight/push-queue arguments\n\nContext:\nretro: an agent ran \\`preflight.mjs --help\\` believing it would print\nusage; the parser silently ignored the unknown flag and ran the full\ndefault flow, rebasing the lane and stamping commits (rewriting its\nhead SHA). Refuse unknown arguments so a mistyped flag fails fast\ninstead of triggering side effects.\n\nRed test added first: parsePreflightArgs(['--help']) and other unknown\nflags now return ok:false. push-queue.test 46/46 and\nmerge-queue-invariants 9/9 pass.\n\nLane: m-20bf88f9/preflight-unknown-flag\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/ops/landing/push-queue.test.mjs",
-    "verify_cmd": "pnpm vitest run scripts/ops/landing/push-queue.test.mjs",
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(ops): reject unknown preflight/push-queue arguments\n\nContext:\nretro: an agent ran \\`preflight.mjs --help\\` believing it would print\nusage; the parser silently ignored the unknown flag and ran the full\ndefault flow, rebasing the lane and stamping commits (rewriting its\nhead SHA). Refuse unknown arguments so a mistyped flag fails fast\ninstead of triggering side effects.\n\nRed test added first: parsePreflightArgs(['--help']) and other unknown\nflags now return ok:false. push-queue.test 46/46 and\nmerge-queue-invariants 9/9 pass.\n\nLane: m-20bf88f9/preflight-unknown-flag\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/ops/push-queue.test.mjs",
+    "verify_cmd": "pnpm vitest run scripts/ops/push-queue.test.mjs",
     "difficulty": "easy",
     "category": "cairn-single-file"
   },
@@ -106,16 +106,16 @@
     "parent_commit": "91bfaaf8cc08f0b1a5342a99be7fa075f03cb5e5",
     "subject": "chore(scripts): remove unused dead code in main-guard for zero Biome warnings",
     "product_files": [
-      "scripts/ops/landing/main-guard.mjs"
+      "scripts/ops/main-guard.mjs"
     ],
     "test_files": [
-      "scripts/ops/landing/main-guard.test.mjs"
+      "scripts/ops/main-guard.test.mjs"
     ],
     "areas": [
       "scripts"
     ],
-    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: chore(scripts): remove unused dead code in main-guard for zero Biome warnings\n\nContext:\nRemoves orphaned output helper, appendFileSync import, and unused repo() test helper left behind after commit 7ead28cfbc4 retired automatic reverts.\n\nVerified:\n- node --test scripts/ops/landing/main-guard.test.mjs: 4/4 pass\n- pnpm exec biome check scripts/ eval/: 318 files, 0 errors, 0 warnings\n- pnpm exec biome check apps/server/src apps/daemon/src packages/shared/src packages/oar-runtime/src scripts/ eval/: 1050 files, 0 errors, 0 warnings\n\nImplementer: gemini\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/ops/landing/main-guard.test.mjs",
-    "verify_cmd": "pnpm vitest run scripts/ops/landing/main-guard.test.mjs",
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: chore(scripts): remove unused dead code in main-guard for zero Biome warnings\n\nContext:\nRemoves orphaned output helper, appendFileSync import, and unused repo() test helper left behind after commit 7ead28cfbc4 retired automatic reverts.\n\nVerified:\n- node --test scripts/ops/main-guard.test.mjs: 4/4 pass\n- pnpm exec biome check scripts/ eval/: 318 files, 0 errors, 0 warnings\n- pnpm exec biome check apps/server/src apps/daemon/src packages/shared/src packages/oar-runtime/src scripts/ eval/: 1050 files, 0 errors, 0 warnings\n\nImplementer: gemini\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/ops/main-guard.test.mjs",
+    "verify_cmd": "pnpm vitest run scripts/ops/main-guard.test.mjs",
     "difficulty": "easy",
     "category": "cairn-single-file"
   },
@@ -186,16 +186,16 @@
     "parent_commit": "d468f0147bacc1b4501b8a0e9c7970bf345e99c1",
     "subject": "fix(e2e-affected): drop prefixes of deleted task-send-dead-turn and agent-fallback-models specs; add stale-prefix ratchet",
     "product_files": [
-      "scripts/testing/e2e-affected-rules.mjs"
+      "scripts/e2e-affected-rules.mjs"
     ],
     "test_files": [
-      "scripts/testing/e2e-affected.test.mjs"
+      "scripts/e2e-affected.test.mjs"
     ],
     "areas": [
       "scripts"
     ],
-    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(e2e-affected): drop prefixes of deleted task-send-dead-turn and agent-fallback-models specs; add stale-prefix ratchet\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/testing/e2e-affected.test.mjs",
-    "verify_cmd": "pnpm vitest run scripts/testing/e2e-affected.test.mjs",
+    "prompt": "Implement the following change in the Cairn repository:\n\nGoal: fix(e2e-affected): drop prefixes of deleted task-send-dead-turn and agent-fallback-models specs; add stale-prefix ratchet\n\nFocus on the tightly coupled area: scripts.\nUpdate or add tests as needed and verify your solution passes:\n  pnpm vitest run scripts/e2e-affected.test.mjs",
+    "verify_cmd": "pnpm vitest run scripts/e2e-affected.test.mjs",
     "difficulty": "easy",
     "category": "cairn-single-file"
   }
