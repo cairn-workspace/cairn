@@ -58,7 +58,11 @@
     "./client-host/host-switch": "./src/node/client-host/host-switch.ts",
     "./client-host/updater-client": "./src/node/client-host/updater-client.ts",
     "./brand-mark": "./src/brand-mark.ts",
-    "./styles/tokens.css": "./src/styles/tokens.css"
+    "./styles/tokens.css": "./src/styles/tokens.css",
+    "./sse-reconnect": "./src/sse-reconnect.ts",
+    "./srcdoc-html": "./src/srcdoc-html.ts",
+    "./vendor-open-design/comment-bridge": "./src/vendor-open-design/comment-bridge.ts",
+    "./vendor-open-design/snapshot-bridge": "./src/vendor-open-design/snapshot-bridge.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
