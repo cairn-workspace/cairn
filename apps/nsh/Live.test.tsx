@@ -87,7 +87,7 @@ test("an open worker keeps updating without a reload and settles when its turn e
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("目录已核对");
-  expect(app.shows("Worked for 2s")).toBe(true);
+  expect(app.shows("Worked for 5s")).toBe(true);
   expect(reads).toBe(1);
   expect(seen.length).toBe(1);
   expect(seen[0].url).toContain("afterSeq=2");
@@ -428,4 +428,28 @@ test("a report attached to a reply opens in the preview panel", async () => {
   await app.waitFor("验收报告");
   await app.press("reply-file-oar-9");
   await app.waitFor("close-output-preview-btn");
+});
+
+test("copying turns the button into a checkmark for a moment, without a toast", async () => {
+  const app = await start({
+    "GET *api/oar/sessions/oar-1/records*": page(
+      rec("oar-1", 1, "user", { control: "prompt", text: "跑一下" }),
+      rec("oar-1", 2, "tool", { tool: "bash", callId: "a", stage: "ended", result: "ok", input: { command: "ls -la" } }),
+      rec("oar-1", 3, "assistant", { text: "跑完了。" }),
+      rec("oar-1", 4, "lifecycle", { event: "turn_ended" }),
+    ),
+    "GET *api/oar/sessions/oar-1/events*": sse([]),
+  });
+  await app.press("worker-row-t1");
+  await app.press("trace-turn");
+  await app.press("trace-group");
+  await app.press("work-tool-row");
+  await app.press("copy-step-input");
+  await app.waitFor("copy-step-input-done");
+  expect(app.clipboard()).toBe("ls -la");
+  expect(app.texts().some((t) => /已复制|copied/i.test(t))).toBe(false);
+  await app.waitUntil(() => !app.shows("copy-step-input-done"), { timeout: 4000 });
+  await app.press("copy-reply");
+  await app.waitFor("copy-reply-done");
+  expect(app.clipboard()).toBe("跑完了。");
 });

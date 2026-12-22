@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { phaseLabel } from "./src/lib/format";
 import { activityLabel, groupTitle, resolveTraceLocale, TRACE_TEXT, toolTitle, turnTitle } from "./src/lib/trace-text";
+import { shellTokens } from "./src/lib/shell-tokens";
 import { splitReply } from "./src/lib/message-attachments";
 import {
   childrenOf,
@@ -51,7 +52,8 @@ test("status stays separate from failure output and model activity", () => {
     { ...r, globalSeq: 4, runEpoch: 2 },
   ]);
   expect(steps[0].steps?.length).toBe(2);
-  expect(steps[0].steps?.[0].detail).toBe("Exit code: 1");
+  expect(steps[0].steps?.[0].exitCode).toBe(1);
+  expect(steps[0].steps?.[0].detail).toBe("");
   expect(steps.length).toBe(2);
 });
 test("a thought chunk after a reply cannot absorb the final answer or reopen a settled trace", () => {
@@ -154,7 +156,7 @@ test("a message sent mid-command leaves the command running, and the owner's sto
   const finished = groupOarRecords([...steered, at(9, "tool", { stage: "ended", callId: "c1", result: "ok", output: "ok" })], true);
   expect(finished.map((r) => r.kind)).toEqual(["user", "work", "user"]);
   expect(finished[1].steps?.map((s) => [s.title, s.status, s.detail])).toEqual([["Run Command", "done", "ok"]]);
-  expect(finished[1].durationMs).toBe(6000);
+  expect(finished[1].durationMs).toBe(8000);
 });
 
 test("a stopped task is labelled in Chinese", () => {
@@ -258,5 +260,73 @@ test("a file attached to a reply stands on its own between the words around it",
     "file:oar-1:验收报告",
     "- 完",
     "image:oar-2:图",
+  ]);
+});
+
+const at = (globalSeq: number, time: number, kind: "user" | "assistant" | "lifecycle", payload: Record<string, unknown>) => ({
+  sessionId: "w",
+  runEpoch: 1,
+  oarSeq: globalSeq,
+  globalSeq,
+  at: time,
+  kind,
+  payload,
+});
+
+test("a turn's time runs from its start to its end, not from its first tool", () => {
+  const rows = groupOarRecords([
+    at(1, 0, "user", { control: "prompt", text: "做" }),
+    at(2, 10_000, "lifecycle", { event: "turn_started" }),
+    { ...ran(3, "bash", { command: "ls" }), at: 40_000 },
+    at(4, 50_000, "assistant", { text: "好了" }),
+    at(5, 71_000, "lifecycle", { event: "turn_ended" }),
+    at(6, 100_000, "user", { control: "prompt", text: "再做" }),
+    { ...ran(7, "bash", { command: "ls" }), at: 130_000 },
+    at(8, 131_000, "assistant", { text: "也好了" }),
+    at(9, 158_000, "lifecycle", { event: "turn_ended" }),
+  ]);
+  expect(rows.filter((r) => r.kind === "work").map((r) => r.durationMs)).toEqual([61_000, 58_000]);
+});
+
+test("a turn whose start is not loaded yet claims no time", () => {
+  const cut = [
+    { ...ran(201, "bash", { command: "ls" }), at: 40_000 },
+    at(202, 45_000, "assistant", { text: "好了" }),
+    at(203, 71_000, "lifecycle", { event: "turn_ended" }),
+  ];
+  const row = groupOarRecords(cut)[0];
+  expect(row.durationMs).toBe(undefined);
+  expect(turnTitle(false, row.durationMs, "zh")).toBe("已处理");
+  const whole = groupOarRecords([at(200, 1_000, "lifecycle", { event: "turn_started" }), ...cut]);
+  expect(whole[0].durationMs).toBe(70_000);
+});
+
+test("a question asked through a tool reads as the question and its options", () => {
+  const step = groupOarRecords([
+    ran(1, "call_mcp_tool", {
+      ServerName: "cairn",
+      ToolName: "ask_user",
+      Arguments: {
+        questions: [
+          { question: "如何继续？", options: [{ label: "重试合并", description: "先修权限" }, { label: "暂缓" }] },
+        ],
+      },
+    }),
+  ])[0].steps?.[0];
+  expect(toolTitle(step?.title ?? "", "zh")).toBe("向你提问");
+  expect(step?.command).toBe("如何继续？");
+  expect(step?.input).toBe("如何继续？\n1. 重试合并 — 先修权限\n2. 暂缓");
+});
+
+test("a shell command splits into the program, its arguments and its operators", () => {
+  expect(shellTokens("A=1 printf 'a | b' | sort -r && ls").filter((t) => t.text.trim()).map((t) => [t.kind, t.text])).toEqual([
+    ["argument", "A=1"],
+    ["program", "printf"],
+    ["argument", "'a | b'"],
+    ["operator", "|"],
+    ["program", "sort"],
+    ["argument", "-r"],
+    ["operator", "&&"],
+    ["program", "ls"],
   ]);
 });

@@ -11,6 +11,7 @@ const HAND_DRAWN = [
   ['glass', /\bglassEffect\b/],
   ['popup window', /kind="popup"/],
   ['press scale', /\bactive:scale-/],
+  ['copy button', /<Icon\b[^>]*name="copy"/],
 ];
 
 function violations(source) {
@@ -26,7 +27,7 @@ function sources(dir) {
   });
 }
 
-test('shadow, glass, popup windows and press effects come from the shared nsh surfaces', () => {
+test('shadow, glass, popup windows, press effects and copy buttons come from the shared nsh surfaces', () => {
   const files = sources(APP);
   assert.ok(files.length > 20);
   const found = files
@@ -53,5 +54,6 @@ test('each hand-drawn effect is recognised', () => {
   assert.deepEqual(violations('style={{ glassEffect: "regular" }}'), ['glass']);
   assert.deepEqual(violations('<Window kind="popup" />'), ['popup window']);
   assert.deepEqual(violations('class="active:scale-[0.97]"'), ['press scale']);
+  assert.deepEqual(violations('<Icon name="copy" size={13} />'), ['copy button']);
   assert.deepEqual(violations('class="bg-card"'), []);
 });

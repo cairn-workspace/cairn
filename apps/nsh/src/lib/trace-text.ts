@@ -24,7 +24,9 @@ const en = {
   expand: "Expand",
   collapse: "Collapse",
   copyInput: "Copy input",
-  inputCopied: "Input copied",
+  copyReply: "Copy reply",
+  copied: "Copied",
+  exitCode: (code: number) => `exit code ${code}`,
   reconnecting: "Live updates interrupted, reconnecting…",
   approval: "Waiting for approval",
   question: "Waiting for an answer",
@@ -68,7 +70,9 @@ const zh: typeof en = {
   expand: "展开",
   collapse: "收起",
   copyInput: "复制输入",
-  inputCopied: "已复制输入",
+  copyReply: "复制回复",
+  copied: "已复制",
+  exitCode: (code) => `退出码 ${code}`,
   reconnecting: "实时更新已中断，正在重连…",
   approval: "等待审批",
   question: "等待答复",
@@ -92,6 +96,10 @@ const zh: typeof en = {
     "Open Web Page": "打开网页",
     "Search the Web": "搜索网页",
     "Attach File": "上传附件",
+    "Ask a Question": "向你提问",
+    "Request Approval": "请求批准",
+    "Inspect Task": "查看任务",
+    "Search Memory": "搜索记忆",
     "Dispatch Worker": "派发 Worker",
     "Call Helper": "调用助手",
     "Wait for Helpers": "等待助手",
@@ -118,10 +126,10 @@ export function toolTitle(title: string, locale: TraceLocale): string {
   return TRACE_TEXT[locale].tools[title] ?? title;
 }
 
-export function turnTitle(failed: boolean, durationMs: number, locale: TraceLocale): string {
+export function turnTitle(failed: boolean, durationMs: number | undefined, locale: TraceLocale): string {
   const text = TRACE_TEXT[locale];
   if (failed) return text.workFailed;
-  if (!Number.isFinite(durationMs) || durationMs <= 0) return text.worked;
+  if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs <= 0) return text.worked;
   const sec = Math.max(1, Math.round(durationMs / 1000));
   return text.workedFor(Math.floor(sec / 60), sec % 60);
 }

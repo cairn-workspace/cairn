@@ -426,11 +426,11 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.shows("user-bubble")).toBe(true);
   expect(app.shows("assistant-bubble")).toBe(true);
   const oarText = app.texts().join(" ");
-  expect(oarText).toContain("Worked for 1s");
+  expect(oarText).toContain("Worked for 2s");
   expect(oarText).toContain("OAR 真实任务回复已渲染");
   expect(oarText).not.toContain("助手 0");
 
-  await app.press("Worked for 1s");
+  await app.press("Worked for 2s");
   expect(app.texts().join(" ")).toContain("Git receipt");
   await app.press("trace-group");
   await app.press("work-tool-row");

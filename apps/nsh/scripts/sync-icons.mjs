@@ -31,7 +31,7 @@ const LUCIDE_MAP = {
   "check": "check",
   "close": "x",
   "sparkles": "sparkles",
-  "terminal": "terminal",
+  "terminal": "square-terminal",
   "plug": "plug",
   "message": "message-circle",
   "globe": "globe",

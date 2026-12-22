@@ -18,7 +18,9 @@ export interface WorkStep {
   input?: string;
   detail: string;
   status?: string;
-  icon: "terminal" | "file" | "search" | "git-branch" | "plug";
+  exitCode?: number;
+  cwd?: string;
+  icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe";
 }
 export interface TraceItem {
   key: string;
@@ -97,6 +99,25 @@ function fileInput(title: string, a: Data): string | undefined {
   ].join("\n");
 }
 
+const askedQuestions = (a: Data): Data[] =>
+  Array.isArray(a.questions) ? a.questions.map(obj) : a.question && a.options ? [a] : [];
+
+function askedInput(a: Data): string | undefined {
+  const questions = askedQuestions(a).filter((q) => str(q.question));
+  if (!questions.length) return undefined;
+  return questions
+    .map((q) =>
+      [
+        str(q.question),
+        ...(Array.isArray(q.options) ? q.options : []).map((option, i) => {
+          const o = obj(option);
+          return `${i + 1}. ` + [str(option, o.label), str(o.description)].filter(Boolean).join(" — ");
+        }),
+      ].join("\n"),
+    )
+    .join("\n\n");
+}
+
 function describe(name: string): [string, WorkStep["icon"]] {
   switch (name.toLowerCase()) {
     case "bash":
@@ -137,11 +158,20 @@ function describe(name: string): [string, WorkStep["icon"]] {
     case "webfetch":
     case "web_fetch":
     case "read_url_content":
-      return ["Open Web Page", "search"];
+      return ["Open Web Page", "globe"];
     case "websearch":
     case "web_search":
     case "search_web":
-      return ["Search the Web", "search"];
+      return ["Search the Web", "globe"];
+    case "ask_user":
+    case "askuserquestion":
+      return ["Ask a Question", "message"];
+    case "request_approval":
+      return ["Request Approval", "message"];
+    case "inspect_task":
+      return ["Inspect Task", "git-branch"];
+    case "memory_search":
+      return ["Search Memory", "search"];
     case "attach_file":
       return ["Attach File", "file"];
     case "dispatch_task":
@@ -204,12 +234,15 @@ function tool(
     a.url,
     a.Url,
     a.task,
+    str(...askedQuestions(a).map((q) => q.question)),
     a.title,
   );
   if (cmd) s.command = cmd;
+  const cwd = str(p.cwd, a.cwd, a.Cwd, a.workdir);
+  if (cwd && !/\/\.cairn\/workspaces\/[^/]+\/?$/.test(cwd)) s.cwd = shortPath(cwd);
   const label = str(p.description, a.description);
   if (label) s.description = label;
-  if (input != null && display(input) !== "{}") s.input = fileInput(s.title, a) ?? display(input);
+  if (input != null && display(input) !== "{}") s.input = fileInput(s.title, a) ?? askedInput(a) ?? display(input);
   if (output != null) s.detail = display(output);
   const status = str(p.status, p.stage, p.result);
   const code = p.exitCode ?? obj(output).exitCode ?? obj(output).exit_code;
@@ -220,8 +253,7 @@ function tool(
     (typeof code === "number" && code !== 0)
   ) {
     s.status = "failed";
-    if (typeof code === "number")
-      s.detail = "Exit code: " + code + (s.detail ? "\n" + s.detail : "");
+    if (typeof code === "number") s.exitCode = code;
   } else if (/^(cancelled|stopped|interrupted)$/.test(status)) s.status = "stopped";
   else if (!s.status || s.status === "running") {
     if (
@@ -311,7 +343,9 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   const repeatsShownInput = inputRepeatFilter();
   let epoch = "",
     turn = 0,
-    settled = false;
+    settled = false,
+    startedAt: number | undefined;
+  const elapsed = (at: number) => (startedAt === undefined ? undefined : Math.max(0, at - startedAt));
   for (const rec of records) {
     if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
     if (rec.kind === "tool" && rec.payload?.type === GIT_RECEIPT_STREAM_TYPE) continue;
@@ -324,13 +358,18 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     if (epoch !== boundary || (rec.kind === "user" && !steering)) {
       calls.clear();
       turn++;
+      startedAt = rec.kind === "user" || epoch || rec.globalSeq <= 1 ? at : undefined;
       epoch = boundary;
       settled = false;
     }
     const prev = out.at(-1);
-    if (rec.kind === "lifecycle" && ["turn_ended", "turn_aborted"].includes(str(p.event)))
+    if (rec.kind === "lifecycle" && ["turn_ended", "turn_aborted"].includes(str(p.event))) {
       settled = true;
+      const work = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
+      if (work && work.at === startedAt) work.durationMs = elapsed(at);
+    }
     if (rec.kind === "lifecycle" && ["turn_started", "turn_active"].includes(str(p.event))) {
+      if (p.event === "turn_started" || settled || startedAt === undefined) startedAt = at;
       settled = false;
       calls.clear();
       turn++;
@@ -349,16 +388,16 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         steps.push({ key, kind: "thinking", title: "Thinking", detail: "", icon: "search" });
       if (prev?.kind === "work" && prev.key.startsWith(rec.sessionId + "-" + rec.runEpoch + "-")) {
         prev.steps!.push(...steps);
-        prev.durationMs = Math.max(0, at - (prev.at ?? at));
-      } else if (steps.length) out.push({ key, at, kind: "work", text: "", steps });
-      else if (underway) underway.durationMs = Math.max(0, at - (underway.at ?? at));
+        prev.durationMs = elapsed(at);
+      } else if (steps.length) out.push({ key, at: startedAt, kind: "work", text: "", steps, durationMs: elapsed(at) });
+      else if (underway) underway.durationMs = elapsed(at);
       continue;
     }
     if (
       prev?.kind === "work" &&
       (rec.kind === "assistant" || rec.kind === "error" || p.event === "turn_ended")
     ) {
-      prev.durationMs = Math.max(0, at - (prev.at ?? at));
+      prev.durationMs = elapsed(at);
       if (rec.kind === "error" && !prev.state) prev.state = "failed";
       if (["cancelled", "interrupted", "stopped"].includes(str(p.status, p.outcome)))
         prev.state = "stopped";
@@ -417,7 +456,10 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         item.key.slice(0, item.key.lastIndexOf("-"))
     ) {
       prior.steps.push(...steps);
-      prior.durationMs = Math.max(0, (item.at ?? 0) + (item.durationMs ?? 0) - (prior.at ?? 0));
+      prior.durationMs =
+        prior.at === undefined || item.at === undefined || item.durationMs === undefined
+          ? undefined
+          : item.at + item.durationMs - prior.at;
       prior.state = live ? "active" : item.state;
     } else if (live || steps.some((s) => s.kind !== "thinking")) {
       if (live) item.state = "active";

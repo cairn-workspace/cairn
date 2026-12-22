@@ -2,14 +2,11 @@ import {
   cleanup,
   Clipboard,
   untracked,
-  createAnimatedValue,
   createMotion,
   Easing,
   effect,
   Image,
   platform,
-  reduceMotion,
-  LayoutAnimation,
   Scroll,
   signal,
   Text,
@@ -17,14 +14,14 @@ import {
   type InputRef,
   keymap,
   type Bounds,
-  type JSX,
   type ViewRef,
   Overlay,
   type ScrollEvent,
   type ScrollRef,
 } from "nsh";
-import { Button, Collapsible, Input, TextView, TitleBar } from "nsh/base";
+import { Button, Input, TextView, TitleBar } from "nsh/base";
 import { fetchAttachmentDataUri } from "../api/cairn-client";
+import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { composerNeedsTwoRows } from "../lib/composer-layout";
 import { type MessageImage, type ReplyPart, splitMessageAttachments, splitReply } from "../lib/message-attachments";
 import {
@@ -36,7 +33,8 @@ import {
   groupOarRecords,
   type TraceItem,
 } from "../lib/work-trace";
-import { groupTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
+import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { CopyButton } from "../ui/copy-button";
 
 import type { CairnArtifact } from "../api/types";
 import {
@@ -106,7 +104,6 @@ import {
   stopActiveRun,
   submitMessage,
   viewKeyOf,
-  traceLocale,
 } from "../store/app-store";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
 import type { MenuItem } from "nsh/desktop";
@@ -144,245 +141,6 @@ function hasComplexMarkdown(text: string): boolean {
     /\[[^\]]+\]\([^)]+\)/.test(text) ||
     text.includes("**") ||
     text.includes("`")
-  );
-}
-
-function TraceDisclosure(props: {
-  testID: string;
-  open: boolean;
-  toggle: () => void;
-  hideTrigger?: boolean;
-  content: JSX.Element;
-  children: JSX.Element;
-}) {
-  const opacity = createAnimatedValue(props.open ? 1 : 0);
-  effect(() => {
-    const open = props.open;
-    if (reduceMotion() || props.hideTrigger) {
-      opacity.set(open ? 1 : 0);
-      return;
-    }
-    void opacity.timing(open ? 1 : 0, {
-      duration: open ? 200 : 100,
-      easing: open ? Easing.inOut(Easing.quad) : Easing.out(Easing.cubic),
-    });
-  });
-  return (
-    <Collapsible
-      class="w-full"
-      open={props.open}
-      reveal
-      content={
-        <View style={{ opacity }} class={props.hideTrigger ? "" : "pt-2"}>
-          {props.content}
-        </View>
-      }
-    >
-      <If when={!props.hideTrigger}>
-        <Button
-          testID={props.testID}
-          accessibilityState={{ expanded: props.open }}
-          onPress={props.toggle}
-          class="self-start max-w-full flex-row items-center gap-1.5 py-0.5 hover:opacity-80 active:opacity-60"
-        >
-          {props.children}
-          <View
-            style={{
-              transform: props.open ? "rotate(90deg)" : "rotate(0deg)",
-              transitionProperty: "transform",
-              transitionDuration: reduceMotion() ? "0ms" : "180ms",
-              transitionTimingFunction: "ease-out",
-            }}
-          >
-            <Icon name="chevron-right" size={11} tone="muted" />
-          </View>
-        </Button>
-      </If>
-    </Collapsible>
-  );
-}
-
-const traceText = () => TRACE_TEXT[traceLocale()];
-
-const preview = (text: string) => text.split("\n").slice(0, 12).join("\n").slice(0, 900);
-
-function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolean }) {
-  const open = signal(Boolean(props.initial)),
-    expanded = signal(false);
-  const s = () => props.step;
-  const running = () => props.active && s().status === "running";
-  const failed = () => s().status === "failed";
-  const command = () => (s().title === "Run Command" ? s().command : s().input || s().command);
-  const detail = () =>
-    s().detail ||
-    (running()
-      ? traceText().waitingOutput
-      : failed()
-        ? traceText().failure
-        : s().status === "stopped"
-          ? traceText().stopped
-          : "");
-  const long = () => [detail(), command() ?? ""].some((text) => preview(text) !== text);
-
-  return (
-    <TraceDisclosure
-      testID="work-tool-row"
-      open={open()}
-      toggle={() => open.update((v) => !v)}
-      content={
-        <View testID="work-tool-card" class="ml-6 rounded-lg bg-muted p-1.5 gap-1.5">
-          <If when={Boolean(command())}>
-            <View class="flex-row items-start gap-2 rounded-md bg-code-header px-2.5 py-2">
-              <Text class="flex-1 text-[13px] font-mono text-foreground leading-[20px]">
-                {(s().title === "Run Command" ? "$ " : "") + (expanded() ? (command() ?? "") : preview(command() ?? ""))}
-              </Text>
-              <Button
-                accessibilityLabel={traceText().copyInput}
-                onPress={() => {
-                  void Clipboard.writeText(command() ?? "");
-                  showToast(traceText().inputCopied);
-                }}
-                class="h-5 w-5 rounded items-center justify-center hover:bg-sidebar-accent/55"
-              >
-                <Icon name="copy" size={13} tone="muted" />
-              </Button>
-            </View>
-          </If>
-          <If when={Boolean(detail()) || !command()}>
-            <Text class="px-2 py-1 text-[13px] font-mono text-muted-foreground leading-[20px]">
-              {expanded()
-                ? detail()
-                : preview(detail()) || traceText().noOutput}
-            </Text>
-          </If>
-          <If when={long()}>
-            <Button
-              onPress={() => {
-                if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
-                expanded.update((v) => !v);
-              }}
-              class="items-center py-1"
-            >
-              <Text class="text-[12px] text-muted-foreground">{expanded() ? traceText().collapse : traceText().expand}</Text>
-            </Button>
-          </If>
-        </View>
-      }
-    >
-      <Icon name={s().icon} size={14} tone="muted" />
-      <Text class="text-[14px] text-muted-foreground">
-        {running() && s().title === "Run Command"
-          ? traceText().runningOne
-          : s().status === "stopped"
-            ? traceText().stopped
-            : toolTitle(s().title, traceLocale())}
-      </Text>
-      <If when={Boolean(s().command)}>
-        <Text class="text-[14px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
-          {s().command?.replace(/\s+/g, " ").slice(0, 84)}
-        </Text>
-      </If>
-      <If when={failed()}>
-        <Text class="text-[13px] text-status-error">{traceText().failure}</Text>
-      </If>
-    </TraceDisclosure>
-  );
-}
-
-function TraceGroup(props: { tools: WorkStep[]; active: boolean; stopped: boolean }) {
-  const inner = signal(false);
-  return (
-    <TraceDisclosure
-      testID="trace-group"
-      open={inner()}
-      toggle={() => inner.update((v) => !v)}
-      content={
-        <View class="gap-2">
-          <Each of={props.tools} key={(s) => s.key}>
-            {(s) => (
-              <ToolStepCard
-                step={s()}
-                active={props.active}
-                initial={props.active && props.tools.length === 1}
-              />
-            )}
-          </Each>
-        </View>
-      }
-    >
-      <Text class="text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-        {props.stopped ? traceText().attempted : groupTitle(props.tools, props.active, traceLocale())}
-      </Text>
-    </TraceDisclosure>
-  );
-}
-
-function WorkTraceDisclosure(props: {
-  steps: WorkStep[];
-  durationMs?: number;
-  testID?: string;
-  state?: TraceItem["state"];
-}) {
-  const outer = signal(false);
-  const active = () => props.state === "active";
-  effect(() => {
-    if (active()) outer.set(false);
-  });
-  const tools = () => props.steps.filter((s) => s.kind === "tool");
-  const sections = () => {
-    const blocks: { key: string; note?: string; tools: WorkStep[] }[] = [];
-    for (const step of props.steps) {
-      if (step.kind === "thinking") continue;
-      if (step.kind === "note") blocks.push({ key: step.key, note: step.detail, tools: [] });
-      else {
-        if (!blocks.length) blocks.push({ key: step.key, tools: [] });
-        blocks[blocks.length - 1].tools.push(step);
-      }
-    }
-    return blocks;
-  };
-  const title = () => turnTitle(props.state === "failed", props.durationMs ?? 0, traceLocale());
-
-  const pinned = () => active() || props.state === "stopped";
-  return (
-    <If when={active() || sections().length > 0}>
-      <View testID={props.testID ?? "oar-work-group"} class="w-full max-w-[740px]">
-        <TraceDisclosure
-          testID="trace-turn"
-          open={pinned() || outer()}
-          hideTrigger={pinned()}
-          toggle={() => outer.update((v) => !v)}
-          content={
-            <View class="gap-2.5">
-              <Each of={sections()} key={(x) => x.key}>
-                {(section) => (
-                  <View class="gap-2.5">
-                    <If when={Boolean(section().note)}>
-                      <Text class="text-[15px] text-foreground leading-[23px]">{section().note}</Text>
-                    </If>
-                    <If when={section().tools.length > 0}>
-                      <TraceGroup
-                        tools={section().tools}
-                        active={active()}
-                        stopped={
-                          props.state === "stopped" &&
-                          section().tools.some((t) => t.status === "stopped")
-                        }
-                      />
-                    </If>
-                  </View>
-                )}
-              </Each>
-              <If when={active() && tools().length === 0}>
-                <Text class="text-[14px] text-muted-foreground">{traceText().thinking}</Text>
-              </If>
-            </View>
-          }
-        >
-          <Text class="text-[14px] text-muted-foreground">{title()}</Text>
-        </TraceDisclosure>
-      </View>
-    </If>
   );
 }
 
@@ -446,6 +204,24 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
   );
 }
 
+function AssistantReply(props: { text: string; msgId: string }) {
+  return (
+    <View testID="assistant-bubble" class="group max-w-full pr-6 gap-3">
+      <Each of={splitReply(props.text)} key={(part) => part.key}>
+        {(part) => <ReplyPartView part={part()} msgId={props.msgId} />}
+      </Each>
+      <CopyButton
+        testID="copy-reply"
+        text={() => renderAttachmentTokensToLabels(props.text)}
+        label={traceText().copyReply}
+        copiedLabel={traceText().copied}
+        revealOnHover
+        class="-ml-1 -mt-1.5"
+      />
+    </View>
+  );
+}
+
 function OarRecordRow(props: { item: TraceItem }) {
   const it = () => props.item;
 
@@ -465,14 +241,7 @@ function OarRecordRow(props: { item: TraceItem }) {
       </If>
 
       <If when={it().kind === "assistant"}>
-        <View
-          testID="assistant-bubble"
-          class="max-w-full pr-6 gap-3"
-        >
-          <Each of={splitReply(it().text)} key={(part) => part.key}>
-            {(part) => <ReplyPartView part={part()} msgId={it().key} />}
-          </Each>
-        </View>
+        <AssistantReply text={it().text} msgId={it().key} />
       </If>
 
       <If when={it().kind === "error"}>
@@ -1041,14 +810,6 @@ function HelperTrace() {
   );
 }
 
-function TraceReconnecting() {
-  return (
-    <Text testID="trace-reconnecting" class="text-[13px] text-muted-foreground">
-      {traceText().reconnecting}
-    </Text>
-  );
-}
-
 function ThreadTitleMenu(props: { title: string }) {
   return (
     <Button
@@ -1302,7 +1063,6 @@ export function ConversationPane() {
   const visibleMessages = () => messages().filter((m) => !isPureSystemNoise(m));
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
     if (steps.some((s) => s.status === "stopped")) return "stopped";
-    if (steps.some((s) => s.status === "failed")) return "failed";
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
     return undefined;
   };
@@ -1597,8 +1357,7 @@ export function ConversationPane() {
                     </If>
                     <If when={!isUser() && !qBlock() && text().length > 0}>
                       <View
-                        testID="assistant-bubble"
-                        class="max-w-full pr-6"
+                        class="max-w-full"
                         onContextMenu={(e) =>
                           openNativeMenu(
                             [
@@ -1624,22 +1383,7 @@ export function ConversationPane() {
                           )
                         }
                       >
-                        <If when={hasComplexMarkdown(text())}>
-                          <TextView
-                            markdown={text()}
-                            links="open"
-                            selectable
-                            contextMenu={[...TEXTVIEW_MENU]}
-                            onContextMenuSelect={(e) => {
-                              if (e.id === "quote")
-                                quotedSnippet.set({ msgId: msg().id, text: text().slice(0, 200) });
-                            }}
-                            class="text-[15px] text-foreground leading-[24px]"
-                          />
-                        </If>
-                        <If when={!hasComplexMarkdown(text())}>
-                          <Text class="text-[15px] text-foreground leading-[24px]">{text()}</Text>
-                        </If>
+                        <AssistantReply text={text()} msgId={msg().id} />
                       </View>
                     </If>
                   </View>
