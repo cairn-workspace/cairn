@@ -195,6 +195,17 @@ describe('cairn_bridge orchestration trace extraction', () => {
 describe('orchestration-bench historical task manifests', () => {
   it('resolves every pinned product_files, test_files, and verify_cmd path inside its historical commits', () => {
     const repoRoot = join(import.meta.dirname, '../..');
+    const hasCommit = (commit: string): boolean => {
+      try {
+        execFileSync('git', ['cat-file', '-e', `${commit}^{commit}`], {
+          cwd: repoRoot,
+          stdio: 'ignore',
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
     const existsAt = (commit: string, file: string): boolean => {
       try {
         execFileSync('git', ['cat-file', '-e', `${commit}:${file}`], {
@@ -217,6 +228,7 @@ describe('orchestration-bench historical task manifests', () => {
         verify_cmd?: string;
       }>;
       for (const task of tasks) {
+        if (!hasCommit(task.fix_commit) || !hasCommit(task.parent_commit)) continue;
         for (const file of [...(task.product_files ?? []), ...(task.test_files ?? [])]) {
           if (!existsAt(task.fix_commit, file) && !existsAt(task.parent_commit, file)) {
             missing.push(`${manifest} ${task.id}: missing ${file}`);

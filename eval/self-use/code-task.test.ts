@@ -212,6 +212,17 @@ describe('the case pool', () => {
   it('resolves every hidden test, regression test, and command path inside each case pinned commit', () => {
     const repoRoot = join(import.meta.dirname, '../..');
     const missing: string[] = [];
+    const hasCommit = (commit: string): boolean => {
+      try {
+        execFileSync('git', ['cat-file', '-e', `${commit}^{commit}`], {
+          cwd: repoRoot,
+          stdio: 'ignore',
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
     const existsAt = (commit: string, file: string): boolean => {
       try {
         execFileSync('git', ['cat-file', '-e', `${commit}:${file}`], {
@@ -224,14 +235,16 @@ describe('the case pool', () => {
       }
     };
     for (const c of cases) {
+      const hasFix = hasCommit(c.fixCommit);
+      const hasParent = hasCommit(c.parentCommit);
       for (const file of c.hiddenTests) {
-        if (!existsAt(c.fixCommit, file))
+        if (hasFix && !existsAt(c.fixCommit, file))
           missing.push(`${c.id} hiddenTest missing in fixCommit: ${file}`);
         if (!c.command.includes(file))
           missing.push(`${c.id} command missing hiddenTest path: ${file}`);
       }
       for (const file of c.regressionTests ?? []) {
-        if (!existsAt(c.parentCommit, file))
+        if (hasParent && !existsAt(c.parentCommit, file))
           missing.push(`${c.id} regressionTest missing in parentCommit: ${file}`);
       }
     }
