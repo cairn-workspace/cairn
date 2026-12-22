@@ -272,6 +272,10 @@ export function sendTodoMessage(host: HostConfig, todoId: string, content: strin
   });
 }
 
+export function renameTodo(host: HostConfig, todoId: string, title: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}`, { method: "PATCH", body: { title } });
+}
+
 export function archiveTodo(host: HostConfig, todoId: string): Promise<unknown> {
   return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/archive`, {
     method: "POST",
