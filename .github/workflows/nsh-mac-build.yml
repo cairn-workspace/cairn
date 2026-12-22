@@ -202,7 +202,9 @@ jobs:
         run: |
           set -euo pipefail
           TITLE="Cairn Native macOS preview (${BUILD_VERSION})"
-          NOTES=$(cat <<EOF
+          NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
+          trap 'rm -f "$NOTES_FILE"' EXIT
+          cat > "$NOTES_FILE" <<EOF
           Ad-hoc signed native macOS preview build (${BUILD_VERSION}, ${NSH_PLATFORM}, commit ${BUILD_SHA}).
 
           This preview connects to an existing Cairn server (bundled local server/runner and in-app updater wiring are tracked in #6064).
@@ -216,21 +218,20 @@ jobs:
           \`\`\`
           See \`docs/ops/nsh-macos-install.md\` for full installation notes.
           EOF
-          )
           if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
               --target "$BUILD_SHA" \
               --prerelease \
               --title "$TITLE" \
-              --notes "$NOTES"
+              --notes-file "$NOTES_FILE"
           else
             gh release create "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
               --target "$BUILD_SHA" \
               --prerelease \
               --title "$TITLE" \
-              --notes "$NOTES"
+              --notes-file "$NOTES_FILE"
           fi
           gh release upload "$RELEASE_TAG" \
             dist/nsh-release/*.dmg \
