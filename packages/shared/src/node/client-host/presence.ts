@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { stripTrailingSlashes } from '../../text.js';
 
 export const MAX_SYSTEM_IDLE_SEC = 10_000_000;
 export const CLIENT_ID_FILENAME = 'desktop-client-id';
@@ -84,14 +85,6 @@ export function loadOrCreateDesktopClientId(
     writeFileSync(filePath, `${generated}\n`, { encoding: 'utf8', mode: 0o600 });
   } catch {}
   return generated;
-}
-
-function stripTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) {
-    end -= 1;
-  }
-  return end === value.length ? value : value.slice(0, end);
 }
 
 export function createFetchPresenceTransport(

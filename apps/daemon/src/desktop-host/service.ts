@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname } from 'node:path';
-import type { DiscoveredLanHost } from '@cairn/shared';
+import { type DiscoveredLanHost, stripTrailingSlashes } from '@cairn/shared';
 import {
   type AwakeController,
   type AwakeMode,
@@ -170,12 +170,6 @@ export interface DesktopHostServerHandle {
   readonly url: string;
   readonly token: string;
   close(): Promise<void>;
-}
-
-function stripTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
-  return end === value.length ? value : value.slice(0, end);
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
