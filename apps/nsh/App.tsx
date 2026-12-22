@@ -218,7 +218,7 @@ function Workspace() {
       <ToastBanner />
 
       <CreateProjectSheet />
-      <AccountLoginSheet />
+      <AccountLoginSheet window="main" />
 
       <SettingsWindow />
     </View>

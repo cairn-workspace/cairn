@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect, type OpenOptions, test } from "nsh/test";
 import { open } from "./test/open-app";
 
 const SCHEDULE = {
@@ -21,7 +21,9 @@ const SCHEDULE = {
   thread: { title: "Coordinator", projectName: "Coordinator" },
 };
 
-const start = () =>
+type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
+
+const start = (network: Network = {}) =>
   open("./App.tsx", {
     platform: "macos",
     width: 1280,
@@ -108,8 +110,11 @@ const start = () =>
       "GET *mcp-connectors": { status: 200, body: [] },
       "POST *mcp-connectors": { status: 201, body: { id: "c1" } },
       "POST *mcp-connectors/oauth/start": { status: 200, body: { authorizationUrl: "https://linear.app/authorize" } },
+      ...network,
     },
   });
+
+const SERVER_ACCOUNTS = "/api/teams/team-demo/machines/server/accounts";
 
 const sent = (app: Awaited<ReturnType<typeof start>>, method: string, path: string) =>
   app
@@ -251,24 +256,90 @@ test("the global instructions open with what the server holds and save the edit"
   expect(sent(app, "PUT", "/api/teams/team-demo/global-instructions")[0]).toEqual({ content: "先看测试，再动手" });
 });
 
-test("the accounts the main conversation uses are listed, switched and added from the machine popover", async () => {
+test("accounts are used, removed and added next to their models, server ones included", async () => {
+  const app = await start();
+  await settings(app, "models");
+  await app.waitFor("source-antigravity");
+  await app.press("source-antigravity");
+  await app.waitFor("account-server-a2");
+  await app.press("account-use-a2");
+  await app.waitUntil(() => sent(app, "PUT", `${SERVER_ACCOUNTS}/antigravity/active`).length === 1);
+  expect(sent(app, "PUT", `${SERVER_ACCOUNTS}/antigravity/active`)[0]).toEqual({ accountId: "a2" });
+
+  await app.press("account-menu-a2");
+  await app.chooseMenuItem("重新登录…");
+  await app.waitUntil(() => sent(app, "POST", `${SERVER_ACCOUNTS}/antigravity/login`).length === 1);
+  expect(sent(app, "POST", `${SERVER_ACCOUNTS}/antigravity/login`)[0]).toEqual({ accountId: "a2" });
+  await app.press("account-login-sheet-cancel");
+
+  await app.press("account-add");
+  await app.chooseMenuItem("Cairn 服务器");
+  await app.waitFor("account-login-code");
+  expect(app.openedUrls()).toEqual(["https://accounts.google.com/o/oauth2", "https://accounts.google.com/o/oauth2"]);
+  await app.press("account-login-sheet-cancel");
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/logins/L1/cancel")));
+});
+
+test("the machine popover lists machines only", async () => {
   const app = await start();
   await app.waitFor("place-menu-trigger");
   await app.press("place-menu-trigger");
-  await app.waitFor("place-option-server");
-  await app.press("place-option-server");
-  await app.press("two@x.dev");
-  await app.waitUntil(() => sent(app, "PUT", "/api/teams/team-demo/machines/server/accounts/antigravity/active").length === 1);
-  expect(sent(app, "PUT", "/api/teams/team-demo/machines/server/accounts/antigravity/active")[0]).toEqual({ accountId: "a2" });
+  await app.waitFor("place-option-m1");
+  expect(app.shows("place-option-server")).toBe(false);
+});
+
+test("a login says what it is doing at every step and ends by showing the account", async () => {
+  let polls = 0;
+  let codeSent = false;
+  const app = await start({
+    "POST *machines/server/accounts/logins/L1/code": () => {
+      codeSent = true;
+      return { status: 200, body: { ok: true } };
+    },
+    "GET *machines/server/accounts/logins/L1": () => {
+      if (codeSent) polls += 1;
+      return polls < 2
+        ? { status: 200, body: { state: "enter-code", url: "https://accounts.google.com/o/oauth2" } }
+        : { status: 200, body: { state: "completed", accountId: "a1" } };
+    },
+  });
+  await settings(app, "models");
+  await app.press("source-antigravity");
+  await app.waitFor("account-server-a1");
   await app.press("account-add");
-  await app.chooseMenuItem("Antigravity");
+  await app.chooseMenuItem("Cairn 服务器");
   await app.waitFor("account-login-code");
-  expect(app.openedUrls()).toEqual(["https://accounts.google.com/o/oauth2"]);
   await app.type("account-login-code", "4/abc");
   await app.press("account-login-sheet-confirm");
-  await app.waitUntil(() => sent(app, "POST", "/api/teams/team-demo/machines/server/accounts/logins/L1/code").length === 1);
-  await app.press("account-login-sheet-cancel");
-  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/logins/L1/cancel")));
+  await app.waitFor("正在核对代码…");
+  expect(app.shows("spinner")).toBe(true);
+  await app.waitFor("account-login-outcome");
+  expect(app.shows("account-login-sheet")).toBe(true);
+  expect(app.texts().join(" ")).toContain("没有重复添加");
+  expect(app.texts().join(" ")).toContain("one@x.dev");
+  await app.press("account-login-sheet-confirm");
+  await app.waitUntil(() => !app.shows("account-login-sheet"));
+});
+
+test("chat apps wait for the server before saying they are not connected", async () => {
+  let meanwhile: { waiting: boolean; offersConnect: boolean; text: string } | undefined;
+  const app = await start({
+    "GET *im/connections": async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      meanwhile ??= {
+        waiting: app.shows("正在读取聊天应用"),
+        offersConnect: app.shows("im-connect-slack"),
+        text: app.texts().join(" "),
+      };
+      return { status: 200, body: { connections: [] } };
+    },
+  });
+  await settings(app, "im");
+  await app.waitFor("im-connect-slack");
+  expect(meanwhile?.waiting).toBe(true);
+  expect(meanwhile?.offersConnect).toBe(false);
+  expect(meanwhile?.text).not.toContain("未连接");
+  expect(app.shows("正在读取聊天应用")).toBe(false);
 });
 
 test("a login found on a machine is imported in one press", async () => {
@@ -280,5 +351,6 @@ test("a login found on a machine is imported in one press", async () => {
   await app.press("account-import-codex");
   await app.waitUntil(() => sent(app, "POST", "/api/teams/team-demo/machines/m1/accounts/codex/login").length === 1);
   expect(sent(app, "POST", "/api/teams/team-demo/machines/m1/accounts/codex/login")[0]).toEqual({ mode: "import" });
-  await app.waitFor("已添加 Codex 账号");
+  await app.waitFor("account-login-outcome");
+  expect(app.texts().join(" ")).toContain("已添加");
 });

@@ -159,7 +159,7 @@ export function SkillsSection() {
       <If when={!settingsQuery().trim()}>
         <SettingsGroup>
           <SettingsRow label="全局指令" description="AGENTS.md，每个任务都会先读到">
-            <MacButton testID="instructions-edit" size="sm" label="编辑…" onPress={() => void openGlobalInstructions()} />
+            <MacButton testID="instructions-edit" label="编辑…" onPress={() => void openGlobalInstructions()} />
           </SettingsRow>
         </SettingsGroup>
       </If>

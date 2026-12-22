@@ -83,6 +83,7 @@ import {
   sendOarInput,
   sendTodoMessage,
   cancelAccountLogin,
+  deleteHostAccount,
   fetchHostAccounts,
   pollAccountLogin,
   setActiveMachineAccount,
@@ -104,6 +105,7 @@ import {
 } from "../api/cairn-client";
 import type {
   AccountLoginStatus,
+  MachineAccountEntry,
   MachineVendorAccounts,
   CairnSchedule,
   ConnectAppInput,
@@ -1269,7 +1271,8 @@ export async function loadServerAccounts() {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) return;
-  serverAccounts.set(await fetchHostAccounts(host, teamId, SERVER_HOST_ID).catch(() => null));
+  const accounts = await fetchHostAccounts(host, teamId, SERVER_HOST_ID).catch(() => null);
+  if (accounts) serverAccounts.set(accounts);
 }
 
 const refreshAccounts = (hostId: string) => (hostId === SERVER_HOST_ID ? loadServerAccounts() : refreshBootstrapQuiet());
@@ -1284,27 +1287,59 @@ export async function switchMachineAccount(hostId: string, vendor: string, accou
   });
 }
 
+export async function dropMachineAccount(hostId: string, vendor: string, accountId: string, label: string) {
+  await withHost("移除账号失败", async (host, teamId) => {
+    await deleteHostAccount(host, teamId, hostId, vendor, accountId);
+    showToast(`已移除 ${label}`);
+    await refreshAccounts(hostId);
+  });
+}
+
+export type LoginSheetWindow = "main" | "settings";
+
 export interface AccountLogin {
   hostId: string;
   hostName: string;
   vendor: string;
+  window: LoginSheetWindow;
   mode?: "import" | "replace";
+  accountId?: string;
   loginId?: string;
+  heldBefore: readonly string[];
+  checkingCode?: boolean;
+  outcome?: { kind: "added" | "already-there" | "signed-in-again"; account: MachineAccountEntry | null };
   status: AccountLoginStatus;
 }
 
+type LoginTarget = Pick<AccountLogin, "hostId" | "hostName" | "vendor" | "window" | "mode" | "accountId">;
+
 export const accountLogin = signal<AccountLogin | null>(null);
 
-export async function beginAccountLogin(target: Pick<AccountLogin, "hostId" | "hostName" | "vendor" | "mode">) {
+function accountsHeld(hostId: string, vendor: string): MachineAccountEntry[] {
+  const host = hostId === SERVER_HOST_ID ? serverAccountHost() : bootstrapData()?.machines.find((m) => m.id === hostId);
+  return host?.capabilities?.accounts?.[vendor]?.accounts ?? [];
+}
+
+export async function beginAccountLogin(target: LoginTarget) {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) return;
-  accountLogin.set({ ...target, status: { state: "starting" } });
+  const { hostId, hostName, vendor, window, mode, accountId } = target;
+  accountLogin.set({
+    hostId,
+    hostName,
+    vendor,
+    window,
+    mode,
+    accountId,
+    heldBefore: accountsHeld(hostId, vendor).map((a) => a.id),
+    status: { state: "starting" },
+  });
   try {
-    const { loginId } = await startAccountLogin(host, teamId, target.hostId, target.vendor, target.mode);
+    const { loginId } = await startAccountLogin(host, teamId, hostId, vendor, { mode, accountId });
     const current = accountLogin();
     if (!current || current.loginId || current.status.state !== "starting") {
-      await cancelAccountLogin(host, teamId, target.hostId, loginId);
+      await cancelAccountLogin(host, teamId, hostId, loginId);
       return;
     }
     accountLogin.set({ ...current, loginId });
@@ -1319,46 +1354,69 @@ async function followAccountLogin(host: HostConfig, teamId: string, loginId: str
   while (accountLogin()?.loginId === loginId) {
     const { hostId, vendor } = accountLogin()!;
     const status = await pollAccountLogin(host, teamId, hostId, loginId);
-    if (accountLogin()?.loginId !== loginId) return;
-    accountLogin.update((prev) => (prev ? { ...prev, status } : prev));
+    const current = accountLogin();
+    if (current?.loginId !== loginId) return;
+    accountLogin.set({ ...current, status, checkingCode: current.checkingCode && status.state === "enter-code" });
     if (status.url && status.url !== opened) {
       opened = status.url;
       await openUrl(status.url);
     }
     if (status.state === "failed") return;
-    if (status.state === "completed" || status.state === "cancelled") {
-      if (status.state === "completed" && status.accountId) {
-        await waitForAccount(host, teamId, hostId, vendor, status.accountId);
-        showToast(`已添加 ${providerName(vendor)} 账号`);
-      }
-      accountLogin.update((prev) => (prev?.loginId === loginId ? null : prev));
-      await refreshAccounts(hostId);
+    if (status.state === "cancelled") {
+      accountLogin.set(null);
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    if (status.state === "completed") {
+      const account = status.accountId ? await waitForAccount(host, teamId, hostId, vendor, status.accountId, loginId) : null;
+      await refreshAccounts(hostId);
+      accountLogin.update((prev) => {
+        if (prev?.loginId !== loginId) return prev;
+        const kind = prev.accountId
+          ? "signed-in-again"
+          : status.accountId && prev.heldBefore.includes(status.accountId)
+            ? "already-there"
+            : "added";
+        return { ...prev, outcome: { kind, account } };
+      });
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
   }
 }
 
-async function waitForAccount(host: HostConfig, teamId: string, hostId: string, vendor: string, accountId: string) {
+async function waitForAccount(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  vendor: string,
+  accountId: string,
+  loginId: string,
+): Promise<MachineAccountEntry | null> {
   const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && accountLogin()?.loginId === loginId) {
     const accounts = await fetchHostAccounts(host, teamId, hostId);
-    if (accounts?.[vendor]?.accounts.some((a) => a.id === accountId)) return;
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const account = accounts?.[vendor]?.accounts.find((a) => a.id === accountId);
+    if (account) return account;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+  return null;
 }
 
-export function sendAccountLoginCode(code: string): Promise<boolean> {
-  return withHost("提交代码失败", async (host, teamId) => {
-    const login = accountLogin();
-    if (login?.loginId) await submitAccountLoginCode(host, teamId, login.hostId, login.loginId, code);
-  });
+export async function sendAccountLoginCode(code: string) {
+  const login = accountLogin();
+  if (!login?.loginId || login.checkingCode) return;
+  accountLogin.set({ ...login, checkingCode: true });
+  const sent = await withHost("提交代码失败", (host, teamId) =>
+    submitAccountLoginCode(host, teamId, login.hostId, login.loginId!, code),
+  );
+  const current = accountLogin();
+  if (!sent && current?.loginId === login.loginId) accountLogin.set({ ...current, checkingCode: false });
 }
 
 export async function stopAccountLogin() {
   const login = accountLogin();
   accountLogin.set(null);
-  if (!login?.loginId || login.status.state === "failed") return;
+  if (!login?.loginId || login.status.state === "failed" || login.status.state === "completed") return;
   await withHost("取消登录失败", (host, teamId) => cancelAccountLogin(host, teamId, login.hostId, login.loginId!));
 }
 
@@ -2122,6 +2180,8 @@ export async function signOutHost() {
   closeHelper();
   batch(() => {
     hostConfig.set(null);
+    serverAccounts.set(null);
+    settingsCache.set({});
     setWorkspaceData(null);
     messages.set([]);
     oarRecords.set([]);
@@ -2180,7 +2240,10 @@ export async function connectAndBootstrap(manual?: { url: string; token: string;
       return;
     }
     needsPairing.set(false);
-    void loadServerAccounts();
+    if (hostConfig()?.url !== cfg.url) {
+      serverAccounts.set(null);
+      settingsCache.set({});
+    }
     hostConfig.set(cfg);
     const host = cfg;
     if (!bootstrapData()) {
@@ -2616,7 +2679,7 @@ export async function loadSettingsSection(section: "apps" | "secrets" | "remote"
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) return;
-  settingsCache.update((prev) => ({ ...prev, [section]: { loading: true } }));
+  settingsCache.update((prev) => ({ ...prev, [section]: { loading: true, data: prev[section]?.data } }));
   if (section === "apps" && !composioToolkits()) {
     void fetchComposioToolkits(host).then((list) => {
       if (list && list.length > 0) {
@@ -2630,7 +2693,7 @@ export async function loadSettingsSection(section: "apps" | "secrets" | "remote"
   } catch (err) {
     settingsCache.update((prev) => ({
       ...prev,
-      [section]: { loading: false, error: err instanceof Error ? err.message : String(err) },
+      [section]: { loading: false, data: prev[section]?.data, error: err instanceof Error ? err.message : String(err) },
     }));
   }
 }

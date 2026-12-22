@@ -13,8 +13,9 @@ import {
   shouldMovePopup,
 } from "./floating-primitives";
 import { EngineMark, hasEngineMark, Icon } from "./icons";
+import { Spinner } from "./loading";
 import { SegmentButton } from "./option-row";
-import { ELEVATION, FILL, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
+import { FILL, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 export { NativePressButton };
 
@@ -36,49 +37,78 @@ export function KeyCap(props: { label: string }) {
   );
 }
 
+export const CONTROL_FILL = "bg-foreground/[0.08] hover:bg-foreground/[0.12] active:bg-foreground/[0.18]";
+const CONTROL_SHAPE = "h-[26px] flex-row items-center justify-center rounded-[7px]";
+
 export function MacButton(props: {
   label: string;
-  variant?: "default" | "primary" | "accent" | "subtle";
-  size?: "sm" | "md";
+  variant?: "default" | "primary";
   disabled?: boolean;
+  busy?: boolean;
   testID?: string;
+  accessibilityLabel?: string;
   class?: string;
   onPress: () => void;
 }) {
-  const h = () => (props.size === "sm" ? "h-7 px-3" : "h-8 px-4");
+  const off = () => props.disabled || props.busy;
+  const primary = () => props.variant === "primary" && !props.disabled;
   const skin = () => {
-    switch (props.variant ?? "default") {
-      case "primary":
-        return "bg-primary border-primary hover:bg-primary/90 active:bg-primary/75";
-      case "accent":
-        return "bg-accent border-accent hover:bg-accent/90 active:bg-accent/75";
-      case "subtle":
-        return "bg-transparent border-transparent hover:bg-glass-pill active:bg-foreground/15";
-      default:
-        return `bg-button border-button-border ${ELEVATION.control} hover:bg-foreground/[0.05] active:bg-button-active`;
-    }
+    if (primary()) return props.busy ? "bg-primary" : "bg-primary hover:bg-primary/90 active:bg-primary/75";
+    return off() ? "bg-foreground/[0.05]" : CONTROL_FILL;
   };
-  const textTone = () => {
-    switch (props.variant ?? "default") {
-      case "primary":
-        return "text-primary-foreground";
-      case "accent":
-        return "text-accent-foreground";
-      default:
-        return "text-foreground";
-    }
+  const tone = () => {
+    if (primary()) return "text-primary-foreground";
+    return props.disabled ? "text-muted-foreground" : "text-foreground";
   };
   return (
     <Button
       testID={props.testID}
-      disabled={props.disabled}
+      disabled={off()}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
       onPress={props.onPress}
-      class={`${h()} rounded-[7px] border-[0.5px] items-center justify-center ${skin()} ${props.class ?? ""}`}
+      style={{ borderCurve: "continuous" }}
+      class={`relative ${CONTROL_SHAPE} px-3 ${skin()} ${props.class ?? ""}`}
     >
-      <Text class={`text-[13px] font-medium ${textTone()}`} style={{ numberOfLines: 1 }}>
+      <Text class={`text-[13px] ${tone()}`} style={{ numberOfLines: 1, opacity: props.busy ? 0 : 1 }}>
         {props.label}
       </Text>
+      <If when={props.busy}>
+        <View class="absolute inset-0 items-center justify-center">
+          <Spinner size={13} tone={primary() ? "primary-foreground" : "muted-foreground"} />
+        </View>
+      </If>
     </Button>
+  );
+}
+
+export function PopUpButton(props: {
+  testID?: string;
+  accessibilityLabel: string;
+  value: string;
+  icon?: JSX.Element;
+  width?: number;
+  disabled?: boolean;
+  items: () => readonly (MenuItem | null | undefined | false)[];
+}) {
+  return (
+    <NativeMenuButton
+      testID={props.testID}
+      accessibilityLabel={`${props.accessibilityLabel}，${props.value}`}
+      disabled={props.disabled}
+      zoom={1}
+      items={props.items}
+      style={{ borderCurve: "continuous", width: props.width }}
+      class={`${CONTROL_SHAPE} gap-1.5 pl-2.5 pr-1.5 ${props.disabled ? "bg-foreground/[0.05]" : CONTROL_FILL}`}
+    >
+      <If when={props.icon}>{props.icon}</If>
+      <Text
+        class={`min-w-0 flex-1 text-[13px] ${props.disabled ? "text-muted-foreground" : "text-foreground"}`}
+        style={{ numberOfLines: 1 }}
+      >
+        {props.value}
+      </Text>
+      <Icon name="chevrons-up-down" size={13} tone="muted" strokeWidth={2.2} />
+    </NativeMenuButton>
   );
 }
 
@@ -275,32 +305,6 @@ export function NavHistoryPill(props: {
         <Icon name="chevron-right" size={14} tone="fg" strokeWidth={2.2} />
       </Button>
     </View>
-  );
-}
-
-export function PopoverPrimaryPill(props: {
-  label: string;
-  icon?: string;
-  disabled?: boolean;
-  testID?: string;
-  onPress: () => void;
-}) {
-  return (
-    <Button
-      testID={props.testID}
-      disabled={props.disabled}
-      onPress={props.onPress}
-      class={`h-9 w-full rounded-full bg-primary flex-row items-center justify-center gap-1.5 px-4 ${
-        props.disabled ? "opacity-45" : "hover:bg-primary/90 active:bg-primary/75"
-      }`}
-    >
-      <If when={props.icon}>
-        <Icon name={props.icon!} size={14} tone="primary-fg" strokeWidth={2.1} />
-      </If>
-      <Text class="text-[13px] font-medium text-primary-foreground" style={{ numberOfLines: 1 }}>
-        {props.label}
-      </Text>
-    </Button>
   );
 }
 
@@ -617,6 +621,8 @@ export function NativeMenuButton(props: {
   items: () => readonly (MenuItem | null | undefined | false)[];
   zoom: number;
   above?: boolean;
+  disabled?: boolean;
+  style?: ViewStyle;
   ref?: (ref: ViewRef) => void;
   children?: JSX.Element;
 }) {
@@ -630,7 +636,10 @@ export function NativeMenuButton(props: {
       }}
       role="button"
       accessibilityLabel={props.accessibilityLabel}
-      onPress={() => void popupMenuAt(view, props.items(), { zoom: props.zoom, above: props.above })}
+      style={props.style}
+      onPress={() => {
+        if (!props.disabled) void popupMenuAt(view, props.items(), { zoom: props.zoom, above: props.above });
+      }}
       class={props.class}
     >
       {props.children}

@@ -137,8 +137,7 @@ export function PairingView() {
 
             <View class="pt-1 flex-row items-center justify-between gap-2">
               <MacButton
-                size="sm"
-                variant="subtle"
+               
                 label="重试本机配置"
                 onPress={() => void connectAndBootstrap()}
               />
