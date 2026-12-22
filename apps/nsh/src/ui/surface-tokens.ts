@@ -2,6 +2,8 @@ import { platform, type ViewStyle } from "nsh";
 
 const isMac = platform.os === "macos";
 
+export const TRAFFIC_LIGHTS_PAD = isMac ? "pl-[96px]" : "pl-3";
+
 export const TYPE_SCALE = {
   metric: "text-[22px] font-semibold leading-[26px]",
   title: "text-[16px] font-semibold leading-[22px]",

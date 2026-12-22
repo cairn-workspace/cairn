@@ -2,7 +2,7 @@ import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
 import { cleanup, Clipboard, openUrl, Scroll, signal, Text, View, WebView } from "nsh";
 import { AlertDialog, Button, Input, Terminal, TitleBar, type TerminalRef } from "nsh/base";
-import type { MenuItem } from "nsh/desktop";
+import { currentWindow, type MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { CairnMemory, RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
@@ -820,7 +820,8 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
 }
 
 export function RightToolbar(props: { width: number }) {
-  const tabSpace = () => props.width - 20 - TOOLBAR_ACTIONS_PX - TRACK_CHROME_PX;
+  const controls = currentWindow().titleBar;
+  const tabSpace = () => props.width - 20 - controls().right - TOOLBAR_ACTIONS_PX - TRACK_CHROME_PX;
   const compact = () => rightTabs().length * TAB_LABEL_MIN_PX > tabSpace();
   const overflow = () =>
     rightTabs().length > 1 && (rightTabs().length - 1) * TAB_ICON_ONLY_PX + TAB_LABEL_MIN_PX > tabSpace();
@@ -842,7 +843,7 @@ export function RightToolbar(props: { width: number }) {
   return (
     <View
       testID="right-toolbar"
-      style={{ position: "absolute", top: 8, right: 10, width: rightOpen() ? props.width - 20 : 36 }}
+      style={{ position: "absolute", top: 8, right: 10 + controls().right, width: rightOpen() ? props.width - 20 - controls().right : 36 }}
       class="h-9 flex-row items-center justify-end gap-1.5"
     >
       <If when={rightOpen()}>

@@ -57,7 +57,7 @@ import {
   MacButton,
   StatusDot,
 } from "../ui/primitives";
-import { ELEVATION } from "../ui/surface-tokens";
+import { ELEVATION, TRAFFIC_LIGHTS_PAD } from "../ui/surface-tokens";
 import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { addAccount, QuotaRow } from "./AccountParts";
 import { NativeTooltip } from "../ui/native-tooltip";
@@ -815,9 +815,9 @@ export function Sidebar() {
       macos={{
         backdrop: { material: "sidebar", blending: "behindWindow", state: "followsWindowActiveState" },
       }}
-      class={`flex-1 border-r-[0.5px] border-sidebar-border ${platform.os === "macos" ? "bg-sidebar-tint" : "bg-sidebar"}`}
+      class={`flex-1 border-r-[0.5px] border-sidebar-border ${platform.os === "macos" ? "bg-sidebar-tint" : "bg-sidebar/60"}`}
     >
-      <TitleBar class="h-[52px] w-full flex-row items-center pl-[96px] pr-2.5">
+      <TitleBar class={`h-[52px] w-full flex-row items-center pr-2.5 ${TRAFFIC_LIGHTS_PAD}`}>
         <TopActionsCapsule />
       </TitleBar>
 

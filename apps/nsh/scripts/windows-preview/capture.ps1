@@ -60,10 +60,7 @@ Shot '01-main' $main
 Tree 'tree-main' $main
 Press $main 'project-open-p1'
 Shot '02-project' $main
-Press $main 'model-picker-trigger'
-Shot '03-model-picker' $null
-[System.Windows.Forms.SendKeys]::SendWait('{ESC}')
-Start-Sleep -Milliseconds 600
+Press $main 'nav-coordinator'
 [System.Windows.Forms.SendKeys]::SendWait('^,')
 Start-Sleep 3
 $settings = Windows | Where-Object { $_.Current.NativeWindowHandle -ne $main.Current.NativeWindowHandle } | Select-Object -First 1
@@ -75,4 +72,14 @@ if ($settings) {
   }
 } else { Write-Host 'settings did not open'; Shot 'settings-missing' $null }
 Write-Host "windows: $((Windows).Count) exited: $($proc.HasExited)"
+Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme 0
+Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize SystemUsesLightTheme 0
+Stop-Process -Id $proc.Id
+Start-Sleep 1
+$proc = Start-Process $Exe -PassThru
+do { Start-Sleep -Milliseconds 500; $wins = Windows } until ($wins.Count -gt 0 -or $proc.HasExited)
+Start-Sleep 6
+$main = (Windows)[0]
+Shot '10-dark-main' $main
+Shot '11-dark-desktop' $null
 Stop-Process -Id $proc.Id

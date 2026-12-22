@@ -1,4 +1,5 @@
 import { cleanup, effect, keymap, lifecycle, mount, platform, signal, UrlScheme, View } from "nsh";
+import { TRAFFIC_LIGHTS_PAD } from "./src/ui/surface-tokens";
 import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
@@ -215,7 +216,7 @@ function Workspace() {
         </ResizablePanelGroup>
         <If when={!sidebarOpen()}>
           <TitleBar
-            class="h-[52px] flex-row items-center pl-[96px] pr-2"
+            class={`h-[52px] flex-row items-center pr-2 ${TRAFFIC_LIGHTS_PAD}`}
             style={{ position: "absolute", top: 0, left: 0 }}
           >
             <TopActionsCapsule />
@@ -387,8 +388,8 @@ function App() {
         restoreBounds
         defaultSize={{ width: 1280, height: 820 }}
         minSize={{ width: 920, height: 600 }}
-        backdrop={isMac ? "sidebar" : "none"}
-        titleBar={isMac ? { style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } } : undefined}
+        backdrop={isMac ? "sidebar" : "window"}
+        titleBar={{ style: "hidden", height: 52, controlsOffset: isMac ? { x: 19, y: 19 } : undefined }}
       >
         <Workspace />
       </Window>
