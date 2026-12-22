@@ -67,4 +67,4 @@ cairn logs -f        # 跟踪 daemon.log
 
 ## Runner 在另一台机器上
 
-服务端只监听本机回环。服务端在一台常开主机上、Runner 在另一台机器上时：启动服务端时把 `HOST` 设成那台主机的局域网地址，同时设置 `CAIRN_TOKEN`（没有令牌时它拒绝绑定非回环地址），再用 `--server http://<主机>:8787` 启动 Runner。见 [configuration.md](https://github.com/xiechimon/cairn/blob/main/docs/configuration.md)。
+服务端只监听本机回环。服务端在一台常开主机上、Runner 在另一台机器上时：启动服务端时把 `HOST` 设成那台主机的局域网地址，同时设置 `CAIRN_TOKEN`（没有令牌时它拒绝绑定非回环地址），再用 `--server http://<主机>:8787` 启动 Runner。见 [configuration.md](https://github.com/cairn-workspace/cairn/blob/main/docs/configuration.md)。

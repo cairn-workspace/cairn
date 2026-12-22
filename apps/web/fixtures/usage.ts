@@ -40,6 +40,7 @@ export function usageFixture(today: string, count = 240): DailyUsage {
       date: shiftDay(today, -back),
       coordinator,
       tasks,
+      outside: 0,
       input: total - cacheRead - output - cacheWrite,
       output,
       cacheRead,
@@ -54,11 +55,12 @@ export function usageFixture(today: string, count = 240): DailyUsage {
       ),
       projects:
         tasks === 0 ? {} : { 'p-cairn': cairn, 'p-site': site, 'p-docs': tasks - cairn - site },
+      machines: {},
       todos: tasks === 0 ? [] : [`todo-${back}`, `todo-${back}-b`].slice(0, tasks > 1e6 ? 2 : 1),
       cost: null,
     });
   }
-  return { days, models: MODELS, projects: PROJECTS };
+  return { days, models: MODELS, projects: PROJECTS, machines: [] };
 }
 
 export function conversationUsageFixture(now: number): ConversationUsage {

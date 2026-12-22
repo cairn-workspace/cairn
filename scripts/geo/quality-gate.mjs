@@ -440,7 +440,9 @@ export function validateGeoSite({
         const hasCnSource = q.source_urls.some(
           (u) =>
             CN_COMMUNITY_PATTERN.test(u) ||
-            (u.includes('github.com/xiechimon/cairn') && HAN_CHAR.test(q.question)),
+            ((u.includes('github.com/cairn-workspace/cairn') ||
+              u.includes('github.com/xiechimon/cairn')) &&
+              HAN_CHAR.test(q.question)),
         );
         if (!hasCnSource) {
           errors.push(`${relPath}: Chinese-community source_urls required for zh-cn guide`);

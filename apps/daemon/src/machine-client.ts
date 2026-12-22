@@ -41,6 +41,7 @@ import {
   machineStreamEventSchema,
   machineSyncResponseSchema,
   machineWorkspaceReclaimResponseSchema,
+  type OutsideUsageRow,
   type StreamAppendRequest,
   type StreamAppendResponse,
   type StreamCreateSessionResponse,
@@ -165,6 +166,7 @@ export interface MachineApi {
   me(): Promise<MachineRecord>;
   presence(body: MachinePresenceBody, signal?: AbortSignal): Promise<MachinePresenceResponse>;
   syncSkillsAndMcp?(body: MachineSyncPayload, signal?: AbortSignal): Promise<MachineSyncResponse>;
+  outsideUsage?(rows: OutsideUsageRow[], signal?: AbortSignal): Promise<void>;
   offline(body: MachineOfflineBody, signal?: AbortSignal): Promise<MachineOfflineResponse>;
   computerFrames?(
     callId: string,
@@ -377,6 +379,14 @@ export class MachineClient implements MachineApi {
       body,
       ...(signal ? { signal } : {}),
       parse: (raw) => machineSyncResponseSchema.parse(raw),
+    });
+  }
+
+  async outsideUsage(rows: OutsideUsageRow[], signal?: AbortSignal): Promise<void> {
+    await this.request('POST', '/api/machine/outside-usage', {
+      body: { rows },
+      ...(signal ? { signal } : {}),
+      parse: () => undefined,
     });
   }
 

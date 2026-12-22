@@ -15,6 +15,7 @@ import {
   machineEnrollStartBodySchema,
   machineModelCheckReplySchema,
   machineOfflineBodySchema,
+  machineOutsideUsageBodySchema,
   machinePresenceBodySchema,
   machineSyncPayloadSchema,
   machineToolResultBodySchema,
@@ -101,6 +102,7 @@ import {
   receiveMachineAccountSyncEvent,
   reconcileAccountSyncsForRunner,
 } from '../services/providers/account-sync.js';
+import { storeOutsideUsage } from '../services/providers/outside-usage.js';
 import {
   reconcileTeamLiveRunnerQuotaStates,
   sweepQuotaWaitSteps,
@@ -642,6 +644,18 @@ export function createMachineRoutes(ctx: AppContext) {
         status: upstreamRes.status,
         headers: resHeaders,
       });
+    })
+
+    .post('/api/machine/outside-usage', async (c) => {
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineOutsideUsageBodySchema, decoded ?? {}, 'body');
+          storeOutsideUsage(ctx.db, row.id, body.rows);
+          return c.json({ ok: true as const });
+        },
+      );
     })
 
     .post('/api/machine/offline', async (c) => {

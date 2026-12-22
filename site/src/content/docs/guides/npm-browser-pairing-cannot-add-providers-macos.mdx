@@ -26,7 +26,7 @@ Linux lets the server verify the local browser process UID over loopback (`SO_PE
 
 ## Two ways to fix it
 
-1. **Recommended on Mac — switch to the Cairn Mac desktop app:** Download `Cairn-<version>-mac-arm64.dmg` (or `x64.dmg`) from [GitHub Releases](https://github.com/xiechimon/cairn/releases/latest). The Electron main process reads `CAIRN_HOME/token`, injects owner bearer auth solely for its own window origin, and automatically enrolls the bundled local Runner ([Install Mac app](/guides/install-cairn-mac-desktop-app/)).
+1. **Recommended on Mac — switch to the Cairn Mac desktop app:** Download `Cairn-<version>-mac-arm64.dmg` (or `x64.dmg`) from [GitHub Releases](https://github.com/cairn-workspace/cairn/releases/latest). The Electron main process reads `CAIRN_HOME/token`, injects owner bearer auth solely for its own window origin, and automatically enrolls the bundled local Runner ([Install Mac app](/guides/install-cairn-mac-desktop-app/)).
 2. **Advanced headless path — use the owner token from `~/.cairn/token`:**
    ```sh
    curl -s -X POST \

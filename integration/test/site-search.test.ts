@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
+import { CLOUDFLARE_ANALYTICS_TOKEN, SITE_HOST, SITEMAP_URL } from '@cairn/shared/site-config';
 import { type Browser, expect as browserExpect, chromium } from '@playwright/test';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { spawnOwned } from '../../scripts/testing/owned-process.mjs';
@@ -109,7 +110,7 @@ test('robots advertises the production sitemap without blocking public crawlers'
   expect(robots).toMatch(/^User-agent: \*$/m);
   expect(robots).toMatch(/^Allow: \/$/m);
   expect(robots).not.toMatch(/^Disallow: \//m);
-  expect(robots).toContain('Sitemap: https://cairn.xmon.me/sitemap-index.xml');
+  expect(robots).toContain(`Sitemap: ${SITEMAP_URL}`);
 });
 
 test('llms.txt serves a document index whose public site links resolve', async () => {
@@ -119,10 +120,12 @@ test('llms.txt serves a document index whose public site links resolve', async (
   const index = await response.text();
   expect(index).toMatch(/^# Cairn\n/);
   expect(index).toContain('self-hosted');
-  const links = [...index.matchAll(/\]\((https:\/\/cairn\.xmon\.me\/[^)]*)\)/g)];
+  const links = [...index.matchAll(/\]\((https:\/\/[^)\s]+)\)/g)]
+    .map(([, href]) => href!)
+    .filter((href) => new URL(href).host === SITE_HOST);
   expect(links.length).toBeGreaterThanOrEqual(2);
-  for (const [, href] of links) {
-    const target = new URL(href!);
+  for (const href of links) {
+    const target = new URL(href);
     const page = await fetch(`${baseUrl}${target.pathname}`);
     expect(page.status, href).toBe(200);
   }
@@ -151,7 +154,7 @@ test('all public pages load one deferred Cloudflare beacon with the site token',
       await browserExpect(beacon).toHaveCount(1);
       expect(await beacon.getAttribute('defer'), path).not.toBeNull();
       expect(JSON.parse((await beacon.getAttribute('data-cf-beacon')) ?? '{}'), path).toEqual({
-        token: 'a2f5ef9618404d5ea00a0820a8a1fba3',
+        token: CLOUDFLARE_ANALYTICS_TOKEN,
       });
       await browserExpect(page.locator('script[src*="vercel-insights"]')).toHaveCount(0);
     }
