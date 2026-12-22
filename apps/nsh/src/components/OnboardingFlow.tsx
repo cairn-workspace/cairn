@@ -32,6 +32,7 @@ import {
 import { AppBrandTile, BrandMark, Icon, SourceMark, SystemIcon } from "../ui/icons";
 import { glassCapsuleStyle, MacButton, StatusBadge, StatusDot } from "../ui/primitives";
 import { ProviderChoices } from "./ProviderChoices";
+import { SHEET_INPUT } from "../ui/settings-parts";
 import { ELEVATION, FILL, surfaceShellClass } from "../ui/surface-tokens";
 
 const STEPS = ["models", "tools", "permissions", "preview"] as const;
@@ -147,7 +148,7 @@ function ToolsStep() {
                 value={customUrl()}
                 onChange={(e) => customUrl.set(e.value)}
                 placeholder={tool().placeholder}
-                class="h-8 rounded-lg border border-hairline bg-background px-2.5 text-[13px] text-foreground"
+                class={SHEET_INPUT}
               />
             </View>
             <MacButton
@@ -325,7 +326,12 @@ function PermissionsStep() {
         </View>
 
         <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
-          <Image src={cuaDriverIcon} style={{ width: 36, height: 36, borderRadius: 8 }} />
+          <View
+            class="h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[9px] border-[0.5px] border-hairline bg-white"
+            style={{ borderCurve: "continuous" }}
+          >
+            <Image src={cuaDriverIcon} style={{ width: 35, height: 35 }} />
+          </View>
           <View class="flex-1 gap-0.5">
             <Text class="text-[14.5px] font-semibold text-foreground">Computer Use（内置 cua-driver）</Text>
             <Text class="text-[12.5px] text-muted-foreground">仅随 Cairn 宿主签名授权，无需单独给第三方脚本开权限</Text>

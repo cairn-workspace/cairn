@@ -1,7 +1,7 @@
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
 import { cleanup, Clipboard, openUrl, Scroll, signal, Text, View, WebView } from "nsh";
-import { AlertDialog, Button, Input, Terminal, TitleBar, type TerminalRef } from "nsh/base";
+import { AlertDialog, Button, Input, Terminal, type TerminalRef } from "nsh/base";
 import { currentWindow, type MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { CairnMemory, RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
@@ -69,6 +69,7 @@ import {
 } from "../ui/primitives";
 import { EmptyState, SearchField } from "../ui/search-field";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
+import { TopBar, TopBarScroll } from "../ui/top-bar";
 
 const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
   { id: "tasks", label: RIGHT_TAB_LABELS.tasks, icon: "layers", keys: ["⌥", "⇧", "⌘", "T"] },
@@ -186,7 +187,7 @@ function TasksTab() {
   const sections = () => tasksBySection();
 
   return (
-    <Scroll class="flex-1" contentClass="px-3 pt-1 pb-6 gap-3 min-h-full">
+    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-3">
       <If when={sections().length === 0}>
         <EmptyState title="还没有任务" detail="在对话里交代一件事，任务会出现在这里。" />
       </If>
@@ -296,7 +297,7 @@ function TasksTab() {
           );
         }}
       </Each>
-    </Scroll>
+    </TopBarScroll>
   );
 }
 
@@ -317,7 +318,7 @@ function OutputsTab() {
   };
   const empty = () => outputs().length === 0;
   return (
-    <Scroll class="flex-1" contentClass="px-3 pt-1 pb-6 gap-3 min-h-full">
+    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-3">
       <If when={!empty()}>
         <NativePressButton
           testID="output-type"
@@ -353,7 +354,7 @@ function OutputsTab() {
           )}
         </Each>
       </View>
-    </Scroll>
+    </TopBarScroll>
   );
 }
 
@@ -441,7 +442,7 @@ function ComputersTab() {
   const machines = () => orderMachines(bootstrapData()?.machines ?? []);
   const loadingFirst = () => computersLoading() && computers().length === 0;
   return (
-    <Scroll class="flex-1" contentClass="px-3 pt-1 pb-6 gap-4 min-h-full">
+    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-4">
       <If when={machines().length === 0}>
         <EmptyState title="还没有连接电脑" detail="在设置的「执行机」里添加一台。" />
       </If>
@@ -506,7 +507,7 @@ function ComputersTab() {
           </View>
         )}
       </Each>
-    </Scroll>
+    </TopBarScroll>
   );
 }
 
@@ -929,7 +930,7 @@ export function RightPanel(props: { onWidth: (width: number) => void }) {
         if (e.bounds.size.width > 0) props.onWidth(e.bounds.size.width);
       }}
     >
-      <TitleBar class="h-[52px] w-full" />
+      <TopBar />
       <View class="flex-1">
         <If when={kindIs("new-tab")}>
           <NewTabPage />

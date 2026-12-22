@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  acpPlatformKey,
   OAR_HARNESS_CATALOG,
   OAR_MANAGED_HARNESSES,
   oarRuntimeModelSchema,
@@ -83,5 +84,23 @@ describe('OAR runtime model rows', () => {
       oarRuntimeModelSchema.parse({ id: 'glm-5.4', name: 'GLM-5.4', thinkingUnknown: true })
         .thinkingUnknown,
     ).toBe(true);
+  });
+});
+
+describe('acpPlatformKey', () => {
+  it('defaults to the running host platform and arch, and maps explicit values', () => {
+    const platformDesc = Object.getOwnPropertyDescriptor(process, 'platform');
+    const archDesc = Object.getOwnPropertyDescriptor(process, 'arch');
+    try {
+      Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+      Object.defineProperty(process, 'arch', { value: 'arm64', configurable: true });
+      expect(acpPlatformKey()).toBe('darwin-aarch64');
+    } finally {
+      if (platformDesc) Object.defineProperty(process, 'platform', platformDesc);
+      if (archDesc) Object.defineProperty(process, 'arch', archDesc);
+    }
+    expect(acpPlatformKey('darwin', 'arm64')).toBe('darwin-aarch64');
+    expect(acpPlatformKey('win32', 'x64')).toBe('windows-x86_64');
+    expect(acpPlatformKey('linux', 'arm64')).toBe('linux-aarch64');
   });
 });

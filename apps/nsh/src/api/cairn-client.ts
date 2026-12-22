@@ -3,6 +3,10 @@ import { openUrl } from "nsh";
 import { homedir } from "os";
 import { run } from "process";
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
+import {
+  type ComposerDraftSnapshot,
+  parseComposerDraftSnapshot,
+} from "../lib/composer-drafts";
 import type {
   AccountLoginStatus,
   PendingMachineEnrollment,
@@ -25,7 +29,10 @@ import type {
   CreateProjectInput,
   DailyUsageResponse,
   HostConfig,
+  OarHandoffResponse,
+  OarHandoffTarget,
   OarStreamRecord,
+  ProjectBranchesResponse,
   PtyTokenResponse,
 } from "./types";
 
@@ -236,6 +243,32 @@ export function shipOarSession(host: HostConfig, sessionId: string): Promise<unk
   });
 }
 
+export async function fetchOarHandoffTargets(
+  host: HostConfig,
+  sessionId: string,
+): Promise<OarHandoffTarget[]> {
+  const data = await cairnFetch<{ targets?: OarHandoffTarget[] }>(
+    host,
+    `/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff-targets`,
+  );
+  return Array.isArray(data?.targets) ? data.targets : [];
+}
+
+export function handoffOarSession(
+  host: HostConfig,
+  sessionId: string,
+  body: { machineId: string; accountId?: string },
+): Promise<OarHandoffResponse> {
+  return cairnFetch<OarHandoffResponse>(
+    host,
+    `/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff`,
+    {
+      method: "POST",
+      body,
+    },
+  );
+}
+
 export function setOarModel(
   host: HostConfig,
   sessionId: string,
@@ -292,14 +325,47 @@ export function createProject(
   });
 }
 
+export function fetchProjectBranches(
+  host: HostConfig,
+  projectId: string,
+): Promise<ProjectBranchesResponse> {
+  return cairnFetch<ProjectBranchesResponse>(
+    host,
+    `/api/projects/${encodeURIComponent(projectId)}/branches`,
+  );
+}
+
 export function patchProject(
   host: HostConfig,
   projectId: string,
-  body: { icon?: string | null; color?: string | null; group?: string | null; description?: string | null },
+  body: {
+    icon?: string | null;
+    color?: string | null;
+    group?: string | null;
+    description?: string | null;
+    baseBranch?: string | null;
+    modelOverrides?: {
+      coordinator?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+    } | null;
+  },
 ): Promise<unknown> {
   return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}`, {
     method: "PATCH",
     body,
+  });
+}
+
+export function putTopModels(
+  host: HostConfig,
+  teamId: string,
+  models: readonly { provider: string; modelId: string; thinkingLevel: string | null }[],
+  updatedAt: number | null,
+): Promise<{ models: { provider: string; modelId: string; thinkingLevel: string | null }[] | null; updatedAt: number | null }> {
+  const cleanOrigin = host.url.replace(/\/+$/, "");
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
+    method: "PUT",
+    headers: { Origin: cleanOrigin },
+    body: { models, updatedAt },
   });
 }
 
@@ -1523,4 +1589,30 @@ export async function reconnectApp(host: HostConfig, teamId: string, connectorId
     { method: "POST", body: { kind: "reconnect", connectorId } },
   );
   return reply.authorizationUrl;
+}
+
+export async function fetchComposerDraft(
+  host: HostConfig,
+  teamId: string,
+  scope: string,
+): Promise<ComposerDraftSnapshot> {
+  const reply = await cairnFetch<unknown>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/drafts/${scope}`,
+  );
+  return parseComposerDraftSnapshot(reply);
+}
+
+export async function saveComposerDraft(
+  host: HostConfig,
+  teamId: string,
+  scope: string,
+  content: string,
+): Promise<ComposerDraftSnapshot> {
+  const reply = await cairnFetch<unknown>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/drafts/${scope}`,
+    { method: "PUT", body: { content } },
+  );
+  return parseComposerDraftSnapshot(reply);
 }

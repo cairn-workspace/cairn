@@ -62,7 +62,9 @@
     "./sse-reconnect": "./src/sse-reconnect.ts",
     "./srcdoc-html": "./src/srcdoc-html.ts",
     "./vendor-open-design/comment-bridge": "./src/vendor-open-design/comment-bridge.ts",
-    "./vendor-open-design/snapshot-bridge": "./src/vendor-open-design/snapshot-bridge.ts"
+    "./vendor-open-design/snapshot-bridge": "./src/vendor-open-design/snapshot-bridge.ts",
+    "./icons/lobehub-mono": "./src/icons/lobehub-mono.ts",
+    "./icons/lobehub-brand-colors": "./src/icons/lobehub-brand-colors.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

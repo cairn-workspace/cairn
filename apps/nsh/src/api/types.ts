@@ -25,8 +25,23 @@ export interface CairnProject {
   repoKind?: string | null;
   archivedAt?: string | number | null;
   baseBranch?: string | null;
+  githubRepo?: string | null;
+  localPath?: string | null;
   localMachineId?: string | null;
   teamId?: string;
+  modelOverrides?: {
+    coordinator?: CairnModelChoice | null;
+  } | null;
+}
+
+export interface ProjectBranchEntry {
+  name: string;
+  isDefault: boolean;
+}
+
+export interface ProjectBranchesResponse {
+  defaultBranch: string | null;
+  branches: ProjectBranchEntry[];
 }
 
 export interface CairnTodoExecution {
@@ -231,7 +246,8 @@ export interface CairnBootstrap {
     sources?: CairnModelSource[];
   } | null;
   topModels?: {
-    models?: CairnModelChoice[];
+    models?: CairnModelChoice[] | null;
+    updatedAt?: number | null;
   } | null;
   routingSettings?: {
     rules: {
@@ -449,6 +465,7 @@ export type SettingsSectionId =
   | "account"
   | "usage"
   | "general"
+  | "projects"
   | "models"
   | "machines"
   | "skills"
@@ -557,4 +574,18 @@ export interface PendingMachineEnrollment {
   code: string;
   createdAt: number;
   expiresAt: number;
+}
+
+export interface OarHandoffTarget {
+  machineId: string;
+  name: string;
+}
+
+export interface OarHandoffResponse {
+  sessionId: string;
+  runEpoch: number;
+  machineId: string;
+  status: string;
+  summaryKind?: string;
+  brief?: string;
 }

@@ -118,15 +118,14 @@ function CatalogCell(props: { app: DirectoryAppEntry; index: number; count: numb
           transitionDuration: "120ms",
         }}
       >
-        <Button
+        <MacButton
           testID={`catalog-add-${props.app.id}`}
           accessibilityLabel={`添加 ${props.app.name}`}
-          disabled={connectingAppId().length > 0}
+          label="添加"
+          busy={busy()}
+          disabled={connectingAppId().length > 0 && !busy()}
           onPress={() => void addApp(props.app)}
-          class="h-7 items-center justify-center rounded-[8px] bg-foreground/[0.09] px-3 hover:bg-foreground/[0.14] active:bg-foreground/[0.2]"
-        >
-          <Text class="text-[13px] text-foreground">{busy() ? "连接中…" : "添加"}</Text>
-        </Button>
+        />
       </View>
     </View>
   );

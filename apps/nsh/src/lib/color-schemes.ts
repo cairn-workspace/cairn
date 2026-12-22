@@ -1,7 +1,9 @@
-import type { Theme } from "nsh";
+import { platform, type Theme } from "nsh";
 import baseTheme from "../../tokens.json";
 
 export type ColorSchemeId = "graphite" | "ocean" | "coral";
+
+const WINDOWS_FONTS = { theme: { "font-sans": "'Segoe UI', 'Microsoft YaHei UI', sans-serif" } };
 
 type Overrides = { light: Record<string, string>; dark: Record<string, string> };
 
@@ -70,6 +72,7 @@ export function colorSchemeTheme(id: ColorSchemeId): Theme {
   return {
     cssVars: {
       ...vars,
+      ...(platform.os === "windows" ? WINDOWS_FONTS : {}),
       light: { ...vars.light, ...scheme.overrides.light },
       dark: { ...vars.dark, ...scheme.overrides.dark },
     },

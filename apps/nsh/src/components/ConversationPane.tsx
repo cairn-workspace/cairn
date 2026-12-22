@@ -9,6 +9,7 @@ import {
   platform,
   Scroll,
   signal,
+  Storage,
   Text,
   View,
   keymap,
@@ -19,7 +20,9 @@ import {
   type ScrollRef,
   computed,
 } from "nsh";
-import { Button, Input, TextView, TitleBar } from "nsh/base";
+import { Button, Input, TextView } from "nsh/base";
+import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
+import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
 import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { LoadingLine, SkeletonMessages } from "../ui/loading";
 import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble } from "./MessageAttachments";
@@ -41,6 +44,7 @@ import {
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
 import { resolveTaskAccountState } from "../lib/task-account";
+import { MachineHandoffBanner } from "./MachineHandoffBanner";
 import { CopyButton } from "../ui/copy-button";
 
 import type { CairnArtifact, CairnMessage } from "../api/types";
@@ -61,6 +65,7 @@ import {
   answerQuestion,
   artifacts,
   bootstrapData,
+  hostConfig,
   chooseConversationModel,
   chooseThinkingLevel,
   connectionError,
@@ -122,16 +127,17 @@ import {
   NativePopover,
   NativePressButton,
   glassCapsuleStyle,
+  MacButton,
   StatusBadge,
 } from "../ui/primitives";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
+import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { NativeTooltip } from "../ui/native-tooltip";
 
 const isMac = platform.os === "macos";
 
-const TOP_EDGE_FADE = "linear-gradient(to bottom, transparent 0px, black 26px)";
 
 const TEXTVIEW_MENU = [
   { id: "copy", label: "复制" },
@@ -689,9 +695,39 @@ export function ConversationPane() {
   const paneWidth = signal(640);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
-  const composer = createComposerEditor(() => void sendDraft());
+  const currentDraftScope = () => draftScopeForView(activeView());
+  const draftManager = new ComposerDraftManager({
+    storage: Storage,
+    transport: () => {
+      const host = hostConfig();
+      const teamId = bootstrapData()?.teamId;
+      if (!host || !teamId) return null;
+      return {
+        load: (scope) => fetchComposerDraft(host, teamId, scope),
+        save: (scope, content) => saveComposerDraft(host, teamId, scope, content),
+      };
+    },
+    onDraft: (scope, content) => {
+      if (untracked(currentDraftScope) !== scope) return;
+      if (untracked(composer.text) === content) return;
+      composer.setText(content);
+    },
+  });
+  cleanup(() => draftManager.dispose());
+  const composer = createComposerEditor(
+    () => void sendDraft(),
+    (next) => draftManager.edit(untracked(currentDraftScope), next),
+  );
   composerSession = composer;
   const draft = composer.text;
+  effect(() => {
+    const scope = currentDraftScope();
+    const host = hostConfig();
+    const teamId = bootstrapData()?.teamId;
+    void host;
+    void teamId;
+    void draftManager.activate(scope);
+  });
   const composerWidth = signal(720);
   let composerBarRef: ViewRef | undefined;
   const switchMarksAfter = (visibleId: string | null) => {
@@ -846,12 +882,16 @@ export function ConversationPane() {
 
   const sendDraft = async () => {
     if (!canSend() || sendingMessage()) return;
+    const sentScope = currentDraftScope();
     const quote = quotedSnippet();
     const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${draft()}` : draft();
     pinned = true;
     const ok = await submitMessage(body);
     if (ok) {
-      composer.setText("");
+      if (currentDraftScope() === sentScope) {
+        composer.setText("");
+      }
+      void draftManager.clear(sentScope);
       quotedSnippet.set(null);
     }
   };
@@ -870,7 +910,7 @@ export function ConversationPane() {
 
   return (
     <View testID="conversation-pane" class="flex-1 bg-background overflow-hidden" onLayout={(e) => paneWidth.set(e.bounds.size.width)}>
-      <TitleBar class="h-[52px] w-full">
+      <TopBar>
         <View class="flex-1 flex-row items-center justify-between gap-2 px-3">
           <View class="flex-row items-center gap-2 flex-1 min-w-0">
             <If when={!sidebarOpen()}><View class="w-[84px] shrink-0" /></If>
@@ -904,17 +944,16 @@ export function ConversationPane() {
             <If when={!rightOpen()}><View class="w-9 shrink-0" /></If>
           </View>
         </View>
-      </TitleBar>
+      </TopBar>
 
-      <Scroll
+      <TopBarScroll
         testID="conversation-scroll"
         ref={(ref) => {
           scrollRef = ref;
         }}
         onScroll={onTranscriptScroll}
-        class="flex-1"
         contentClass="w-full max-w-[880px] self-center px-10 pt-6 pb-5 gap-7"
-        style={{ ...stageMotion.style, maskImage: TOP_EDGE_FADE }}
+        style={stageMotion.style}
       >
         <If when={connectionState() === "loading" && !bootstrapData()}>
           <LoadingLine testID="connecting" label="正在连接 Cairn…" />
@@ -978,6 +1017,7 @@ export function ConversationPane() {
                 <TraceReconnecting />
               </If>
               <OutputsSummaryCard items={artifacts()} />
+              <MachineHandoffBanner />
             </If>
             <HelperTrace />
           </View>
@@ -1024,12 +1064,14 @@ export function ConversationPane() {
               <View class="flex-row flex-wrap gap-2">
                 <Each of={["梳理今日待办", "检查在线执行机状态", "总结最近任务进展"]}>
                   {(prompt) => (
-                    <Button
-                      onPress={() => composer.setText(prompt())}
-                      class="h-8 rounded-lg border border-glass-border bg-glass-pill px-3 items-center justify-center hover:bg-sidebar-accent active:bg-foreground/[0.14]"
-                    >
-                      <Text class="text-[13.5px] text-foreground">{prompt()}</Text>
-                    </Button>
+                    <MacButton
+                      label={prompt()}
+                      onPress={() => {
+                        const next = prompt();
+                        composer.setText(next);
+                        draftManager.edit(currentDraftScope(), next);
+                      }}
+                    />
                   )}
                 </Each>
               </View>
@@ -1192,7 +1234,7 @@ export function ConversationPane() {
           }}
           style={{ height: Math.max(0, composerHeight() - 12) }}
         />
-      </Scroll>
+      </TopBarScroll>
 
       <If when={!helperView()}>
       <If when={commentTarget()?.pageBounds ? commentTarget() : null}>

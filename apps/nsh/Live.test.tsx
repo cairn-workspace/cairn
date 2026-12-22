@@ -433,7 +433,7 @@ test("a report attached to a reply opens in the preview panel", async () => {
   expect(app.shows("关闭 验收报告")).toBe(true);
 });
 
-test("copying turns the button into a checkmark for a moment, without a toast", async () => {
+test("copying turns the button into a checkmark for a moment and shows a glass toast", async () => {
   const app = await start({
     "GET *api/oar/sessions/oar-1/records*": page(
       rec("oar-1", 1, "user", { control: "prompt", text: "跑一下" }),
@@ -450,7 +450,7 @@ test("copying turns the button into a checkmark for a moment, without a toast", 
   await app.press("copy-step-input");
   await app.waitFor("copy-step-input-done");
   expect(app.clipboard()).toBe("ls -la");
-  expect(app.texts().some((t) => /已复制|copied/i.test(t))).toBe(false);
+  expect(app.shows("toast-banner")).toBe(true);
   await app.waitUntil(() => !app.shows("copy-step-input-done"), { timeout: 4000 });
   await app.press("copy-reply");
   await app.waitFor("copy-reply-done");

@@ -3,7 +3,7 @@ import {
   PREVIEW_OPEN_LINK_TYPE,
   safePreviewOpenLinkUrl,
   withPreviewCsp,
-} from "../../../web/src/board/artifact/srcdoc-html";
+} from "../../../../packages/shared/src/srcdoc-html";
 
 export function outputPreviewDocument(html: string): string {
   return designSrcdoc(withPreviewCsp(html));

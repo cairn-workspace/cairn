@@ -91,15 +91,18 @@ test('Copilot OAuth app authorize route is retired (404) in favor of host pi log
   s.dispose();
 });
 
-test('GET /api/oauth/callback rejects an unregistered state with 302 reason=state', async () => {
+test('GET /api/oauth/callback rejects an unregistered state with 400 HTML reason=state', async () => {
   const s = bootServer({
     oauthClient: { clientId: 'cid-test', clientSecret: 'cs-test' },
   });
   const res = await s.app.request('/api/oauth/callback?code=c1&state=bogus', {
     redirect: 'manual',
   });
-  expect(res.status).toBe(302);
-  expect(res.headers.get('location')).toBe('/app/resources/providers?oauth=error&reason=state');
+  expect(res.status).toBe(400);
+  expect(res.headers.get('location')).toBeNull();
+  expect(res.headers.get('content-type')).toContain('text/html');
+  expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
+  expect(res.headers.get('x-cairn-oauth-reason')).toBe('state');
   s.dispose();
 });
 

@@ -34,6 +34,7 @@ export const ELEVATION = {
 
 export type SurfacePreset =
   | "popover"
+  | "toast"
   | "tooltip"
   | "menu"
   | "bar"
@@ -45,7 +46,7 @@ export type SurfacePreset =
   | "track"
   | "thumb";
 
-const TOOLBAR_SHADOW = "0 2px 8px #0000000d";
+const TOOLBAR_SHADOW = "0 3px 6px #00000005";
 const THUMB_SHADOW = "0 1px 4px #0000001a";
 const COMPOSER_SHADOW = "0 4px 12px #0000000d, 0 -8px 64px 8px #0000000d";
 
@@ -53,6 +54,14 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   popover: isMac
     ? { glassEffect: "regular", borderRadius: 20, borderCurve: "continuous" }
     : { borderRadius: 20 },
+  toast: isMac
+    ? {
+        glassEffect: "regular",
+        borderRadius: 16,
+        borderCurve: "continuous",
+        boxShadow: "0 6px 20px #00000014",
+      }
+    : { borderRadius: 16, boxShadow: "0 6px 20px #00000014" },
   tooltip: isMac
     ? { glassEffect: "regular", borderRadius: 14, borderCurve: "continuous" }
     : { borderRadius: 14 },
@@ -89,6 +98,8 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "menu":
     case "sheet":
       return isMac ? "overflow-hidden bg-popover/80" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
+    case "toast":
+      return isMac ? "overflow-hidden bg-popover/78" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
     case "composer":
       return isMac ? "" : "shadow-lg border-[0.5px] border-glass-border bg-popover/95";
     case "bar":

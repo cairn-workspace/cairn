@@ -5,7 +5,7 @@ import {
   Text,
   View,
 } from "nsh";
-import { AlertDialog, Button, Input, TitleBar } from "nsh/base";
+import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
@@ -76,9 +76,11 @@ import {
   SettingsRow,
   StatusDot,
 } from "../ui/primitives";
-import { HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
+import { HeaderSearch, RowMenuButton, SHEET_INPUT, ToggleSwitch } from "../ui/settings-parts";
+import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { AccountLoginSheet } from "./AccountLoginSheet";
 import { MachinesSection } from "./MachinesSection";
+import { ProjectsSection } from "./ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
 import { ShortcutsSheet } from "./ShortcutsSheet";
 import { AppsPageActions, AppsSection } from "./AppsSection";
@@ -95,6 +97,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: "常规",
     items: [
       { id: "general", label: "通用", icon: "settings", tone: "slate" },
+      { id: "projects", label: "项目", icon: "folder-git", tone: "blue" },
       { id: "usage", label: "用量", icon: "bar-chart", tone: "blue" },
     ],
   },
@@ -279,14 +282,14 @@ function GeneralSection() {
                     value={manualUrl()}
                     onChange={(e) => manualUrl.set(e.value)}
                     placeholder="https://your-cairn-server"
-                    class="h-8 rounded-[9px] border-[0.5px] border-hairline bg-background px-2.5 text-[13px] text-foreground"
+                    class={SHEET_INPUT}
                   />
                   <Input
                     value={manualToken()}
                     onChange={(e) => manualToken.set(e.value)}
                     masked
                     placeholder="Device Token（可选，不写入日志）"
-                    class="h-8 rounded-[9px] border-[0.5px] border-hairline bg-background px-2.5 text-[13px] text-foreground"
+                    class={SHEET_INPUT}
                   />
                 </View>
                 <MacButton
@@ -879,6 +882,7 @@ export function SettingsWindow() {
     if (!q) return NAV_GROUPS;
     const keywords: Partial<Record<SettingsSectionId, string>> = {
       general: "通用 外观 主题 配色 缩放 通知 快捷键 更新 引导 general theme shortcuts",
+      projects: "项目 分支 目标分支 仓库 projects branch baseBranch",
       usage: "用量 token 费用 统计 分享图 usage cost",
       models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
       machines: "执行机 runner 电脑 ubuntu arch linux 运行环境 更新 移除 machines",
@@ -963,8 +967,8 @@ export function SettingsWindow() {
             }}
             class="w-[212px] bg-sidebar-tint border-r-[0.5px] border-sidebar-border shrink-0"
           >
-            <TitleBar class="h-[52px] w-full" />
-            <Scroll class="flex-1" contentClass="px-2.5 pb-4 gap-3">
+            <TopBar />
+            <TopBarScroll contentClass="px-2.5 pb-4 gap-3">
               <SearchField
                 testID="settings-global-search"
                 value={sidebarSearch()}
@@ -1024,11 +1028,11 @@ export function SettingsWindow() {
                   </View>
                 )}
               </Each>
-            </Scroll>
+            </TopBarScroll>
           </View>
 
           <View class="flex-1 min-w-0 bg-background">
-            <TitleBar class="h-[52px] w-full">
+            <TopBar>
               <View class="flex-1 flex-row items-center gap-3 pl-2.5 pr-2">
                 <NavHistoryPill
                   canBack={histIdx() > 0}
@@ -1043,17 +1047,19 @@ export function SettingsWindow() {
                   {(id) => <PageActions section={id()} />}
                 </Each>
               </View>
-            </TitleBar>
-            <Scroll
+            </TopBar>
+            <TopBarScroll
+              testID="settings-page"
               ref={(ref) => {
                 scroll = ref;
               }}
-              fadingEdgeLength={{ start: 14, end: 0 }}
-              class="flex-1"
               contentClass="px-6 pb-8 pt-2 gap-4 max-w-[820px] w-full"
             >
               <If when={activeId() === "general"}>
                 <GeneralSection />
+              </If>
+              <If when={activeId() === "projects"}>
+                <ProjectsSection />
               </If>
               <If when={activeId() === "usage"}>
                 <UsageSection />
@@ -1082,7 +1088,7 @@ export function SettingsWindow() {
               <If when={activeId() === "secrets"}>
                 <SecretsSection />
               </If>
-            </Scroll>
+            </TopBarScroll>
           </View>
         </View>
         <ConnectSheets />

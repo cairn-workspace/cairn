@@ -9,9 +9,12 @@ public class Win {
   [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int s);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
 }
 '@
 [Win]::SetProcessDPIAware() | Out-Null
+Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize EnableTransparency 1 -Type DWord
 $A = [System.Windows.Automation.AutomationElement]
 $Scope = [System.Windows.Automation.TreeScope]
 $proc = Start-Process $Exe -PassThru -RedirectStandardError "$Out/stderr.txt" -RedirectStandardOutput "$Out/stdout.txt"
@@ -71,6 +74,28 @@ if ($settings) {
     Shot "settings-$page" $settings
   }
 } else { Write-Host 'settings did not open'; Shot 'settings-missing' $null }
+function Click($e) {
+  $r = $e.Current.BoundingRectangle
+  [Win]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) | Out-Null
+  Start-Sleep -Milliseconds 300
+  [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+  Start-Sleep -Milliseconds 1500
+}
+function Shell($match) {
+  foreach ($root in $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+    if ($root.Current.ClassName -notmatch 'TrayWnd|Overflow') { continue }
+    foreach ($e in $root.FindAll($Scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+      Add-Content "$Out/tree-tray.txt" "$($root.Current.ClassName) | $($e.Current.ClassName) | $($e.Current.AutomationId) | $($e.Current.Name)"
+      if ($e.Current.ClassName -match 'SystemTray|Notify' -and $e.Current.Name -match $match) { return $e }
+    }
+  }
+}
+if ($settings) { $settings.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep 1 }
+$chevron = Shell 'Hidden'
+if ($chevron) { Click $chevron; Shot '20-tray-overflow' $null }
+$icon = Shell 'Cairn|防休眠|待你回答'
+if ($icon) { Click $icon; Shot '21-tray-popup' $null; Windows | ForEach-Object { Write-Host "win $($_.Current.Name) $($_.Current.BoundingRectangle)" } }
+else { Write-Host 'no Cairn tray icon'; Shot '21-tray-missing' $null }
 Write-Host "windows: $((Windows).Count) exited: $($proc.HasExited)"
 Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize AppsUseLightTheme 0
 Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize SystemUsesLightTheme 0

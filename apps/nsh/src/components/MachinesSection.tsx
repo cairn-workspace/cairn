@@ -4,21 +4,27 @@ import type { CairnMachine } from "../api/types";
 import { accountDisplay } from "../lib/accounts";
 import { deviceName, machineActivity, providerName } from "../lib/format";
 import { linuxDistroLabel } from "../lib/system-icons";
+import { Input } from "nsh/base";
+import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/brand";
+import { MANAGED_UPDATE_RUNTIMES } from "../../../../packages/shared/src/records/model-source";
 import {
   bootstrapData,
   checkMachineRuntimeUpdates,
   connectAndBootstrap,
   dropMachineAccount,
+  hostConfig,
   openNativeMenu,
   removeMachine,
   renameMachineAccount,
+  updateAllMachineRuntimes,
   updateMachineRuntime,
 } from "../store/app-store";
+import { CopyButton } from "../ui/copy-button";
 import { Icon, MachineMark, SourceMark } from "../ui/icons";
 import { MacButton, PopoverDetailRow, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
+import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
 import { FormSheet, RowMenuButton, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
-import { Input } from "nsh/base";
 
 function machineSpecLine(machine: CairnMachine): string {
   const cap = machine.capabilities;
@@ -64,8 +70,16 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const refreshing = signal(false);
   const checkingUpdates = signal(false);
   const updatingRuntime = signal("");
+  const updatingAll = signal(false);
+  const addOpen = signal(false);
   const renameAcc = signal<{ hostId: string; vendor: string; accountId: string; initial: string } | null>(null);
   const renameValue = signal("");
+
+  const serverUrl = () => (hostConfig()?.url || "https://your-cairn-server").replace(/\/+$/, "");
+  const installCmd = () => `curl -fsSL ${serverUrl()}/install-runner.sh | sh`;
+  const startCmd = () => `${PUBLISHED_PACKAGES.cli.command} start --server ${serverUrl()}`;
+  const canUpdateRuntime = (runtime: string) =>
+    (MANAGED_UPDATE_RUNTIMES as readonly string[]).includes(runtime);
 
   const selected = () => list().find((m) => m.id === selectedId()) ?? null;
 
@@ -96,6 +110,15 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     }
   };
 
+  const runUpdateAll = async (machineId: string, runtimes: readonly string[]) => {
+    updatingAll.set(true);
+    try {
+      await updateAllMachineRuntimes(machineId, runtimes);
+    } finally {
+      updatingAll.set(false);
+    }
+  };
+
   const submitRename = async () => {
     const target = renameAcc();
     if (!target) return;
@@ -115,20 +138,33 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           <Text class="text-[12px] text-muted-foreground">
             {`${list().filter((m) => m.online).length}/${list().length} 台在线`}
           </Text>
-          <RefreshButton
-            testID="machines-refresh"
-            accessibilityLabel="刷新执行机"
-            loading={refreshing()}
-            onPress={() => void refreshAll()}
-          />
+          <View class="flex-row items-center gap-2">
+            <MacButton
+              testID="machines-add-btn"
+              label="添加执行机…"
+              onPress={() => addOpen.set(true)}
+            />
+            <RefreshButton
+              testID="machines-refresh"
+              accessibilityLabel="刷新执行机"
+              loading={refreshing()}
+              onPress={() => void refreshAll()}
+            />
+          </View>
         </View>
 
         <If when={!list().length}>
           <SettingsGroup>
-            <View class="py-8 items-center gap-2">
+            <View class="py-8 items-center gap-2.5">
               <Icon name="monitor" size={22} tone="muted" />
               <Text class="text-[13px] font-medium text-foreground">暂无执行机</Text>
-              <Text class="text-[12px] text-muted-foreground">在目标设备上运行 Runner 并完成配对后将显示在这里。</Text>
+              <Text class="text-[12px] text-muted-foreground">在目标设备上安装并运行 CLI，配对后将显示在这里。</Text>
+              <MacButton
+                testID="machines-empty-add-btn"
+                label="添加执行机…"
+                variant="primary"
+                onPress={() => addOpen.set(true)}
+              />
             </View>
           </SettingsGroup>
         </If>
@@ -191,6 +227,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
       <If when={selected()}>
         {(machine) => {
           const installed = () => (machine().capabilities?.runtimes ?? []).filter((r) => r.installState === "available");
+          const updatable = () => installed().filter((r) => canUpdateRuntime(r.runtime));
           const accounts = () =>
             Object.entries(machine().capabilities?.accounts ?? {}).flatMap(([vendor, slot]) =>
               (slot?.accounts ?? []).map((a) => ({ vendor, account: a })),
@@ -199,15 +236,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           return (
             <View testID={`machine-detail-${machine().id}`} class="gap-4">
               <View class="flex-row items-center gap-2.5">
-                <Button
-                  testID="machine-detail-back"
-                  onPress={() => selectedId.set("")}
-                  style={{ borderCurve: "continuous" }}
-                  class="h-7 flex-row items-center gap-1 rounded-[8px] px-2 hover:bg-foreground/[0.06] active:bg-foreground/[0.11]"
-                >
-                  <Icon name="chevron-left" size={16} tone="fg" strokeWidth={1.75} />
-                  <Text class="text-[13px] text-foreground">执行机</Text>
-                </Button>
+                <BackButton testID="machine-detail-back" label="执行机" onPress={() => selectedId.set("")} />
                 <View class="flex-1" />
                 <RefreshButton
                   testID="machine-detail-refresh"
@@ -258,13 +287,24 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <Text class="text-[12px] text-muted-foreground">
                     {installed().length > 0 ? `已检测到 ${installed().length} 个运行环境` : "暂未检测到可用运行环境"}
                   </Text>
-                  <MacButton
-                    testID={`machine-check-updates-${machine().id}`}
-                    label="检查更新"
-                    busy={checkingUpdates()}
-                    disabled={!machine().online}
-                    onPress={() => void runCheckUpdates(machine().id)}
-                  />
+                  <View class="flex-row items-center gap-2">
+                    <If when={updatable().length > 0}>
+                      <MacButton
+                        testID={`machine-update-all-${machine().id}`}
+                        label="全部更新"
+                        busy={updatingAll()}
+                        disabled={!machine().online || checkingUpdates() || Boolean(updatingRuntime())}
+                        onPress={() => void runUpdateAll(machine().id, updatable().map((r) => r.runtime))}
+                      />
+                    </If>
+                    <MacButton
+                      testID={`machine-check-updates-${machine().id}`}
+                      label="检查更新"
+                      busy={checkingUpdates()}
+                      disabled={!machine().online || updatingAll()}
+                      onPress={() => void runCheckUpdates(machine().id)}
+                    />
+                  </View>
                 </View>
                 <Each of={installed()} key={(r) => r.runtime}>
                   {(r) => {
@@ -285,13 +325,15 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                                 ? "无需登录"
                                 : "未知"}
                         </Text>
-                        <MacButton
-                          testID={`machine-update-${r().runtime}`}
-                          label="更新"
-                          busy={busy()}
-                          disabled={!machine().online}
-                          onPress={() => void runUpdateRuntime(machine().id, r().runtime)}
-                        />
+                        <If when={canUpdateRuntime(r().runtime)}>
+                          <MacButton
+                            testID={`machine-update-${r().runtime}`}
+                            label="更新"
+                            busy={busy()}
+                            disabled={!machine().online || updatingAll()}
+                            onPress={() => void runUpdateRuntime(machine().id, r().runtime)}
+                          />
+                        </If>
                       </View>
                     );
                   }}
@@ -396,6 +438,61 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           );
         }}
       </If>
+
+      <FormSheet
+        testID="add-machine-sheet"
+        open={addOpen()}
+        width={560}
+        icon={<Icon name="terminal" size={18} tone="fg" />}
+        title="添加执行机（安装 CLI）"
+        confirm="完成"
+        onConfirm={() => addOpen.set(false)}
+        onClose={() => addOpen.set(false)}
+      >
+        <View class="gap-2.5">
+          <SheetCard>
+            <View class="gap-1.5 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
+              <Text class="text-[12px] font-medium text-muted-foreground">安装 CLI</Text>
+              <View class="flex-row items-center gap-2">
+                <Text
+                  testID="cli-install-cmd"
+                  class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
+                  style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
+                >
+                  {installCmd()}
+                </Text>
+                <CopyButton
+                  testID="copy-cli-install"
+                  text={installCmd}
+                  label="复制安装命令"
+                  copiedLabel="已复制安装命令"
+                />
+              </View>
+            </View>
+            <View class="gap-1.5 px-3.5 py-2.5">
+              <Text class="text-[12px] font-medium text-muted-foreground">启动连接</Text>
+              <View class="flex-row items-center gap-2">
+                <Text
+                  testID="cli-start-cmd"
+                  class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
+                  style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
+                >
+                  {startCmd()}
+                </Text>
+                <CopyButton
+                  testID="copy-cli-start"
+                  text={startCmd}
+                  label="复制启动命令"
+                  copiedLabel="已复制启动命令"
+                />
+              </View>
+            </View>
+          </SheetCard>
+          <Text class="px-1 text-[12px] text-muted-foreground">
+            在目标 Mac 或 Linux 终端执行以上命令后，本窗口会自动弹出配对确认。
+          </Text>
+        </View>
+      </FormSheet>
 
       <FormSheet
         testID="machine-account-rename-sheet"

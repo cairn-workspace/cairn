@@ -1,4 +1,6 @@
 import { activityLabel, resolveTraceLocale } from "../lib/trace-text";
+import { showToast, toastMessage } from "../lib/toast";
+export { showToast, toastMessage };
 import { childrenOf, type ChildSession } from "../lib/work-trace";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../packages/shared/src/sidebar-project-order";
 import { providerName } from "../lib/format";
@@ -8,6 +10,8 @@ import {
   formatAuthDoneMessage,
   parseDeepLink,
 } from "../lib/deep-link";
+import { formatHandoffError, normalizeHandoffTargets } from "../lib/machine-handoff";
+import { toggleFavoriteModelList } from "../lib/model-settings";
 import { notificationBanner, type NotificationRecordLike, notificationTarget } from "../lib/notification-banner";
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
 import { cairnFetch } from "../api/cairn-client";
@@ -66,8 +70,10 @@ import {
   fetchDailyUsage,
   fetchMemories,
   fetchMessages,
+  fetchOarHandoffTargets,
   fetchOarRecords,
   fetchOarSession,
+  handoffOarSession,
   fetchSelfMachineId,
   switchOarSessionAccount,
   fetchSettingsSectionData,
@@ -86,7 +92,9 @@ import {
   signInWithPassword,
   signOutDevice,
   patchMemory,
+  fetchProjectBranches,
   patchProject,
+  putTopModels,
   pickLocalFolder,
   probeOllama,
   reconnectApp,
@@ -150,12 +158,14 @@ import type {
   DailyUsageResponse,
   HostConfig,
   ModelCatalogItem,
+  OarHandoffTarget,
   OarStreamRecord,
   OutputPreviewItem,
   PendingAttachment,
   ProviderModelGroup,
   RightPanelTab,
   RightTabId,
+  ProjectBranchesResponse,
   SettingsSectionId,
 } from "../api/types";
 import { extractMessageText } from "../lib/format";
@@ -437,6 +447,81 @@ export const oarRecords = signal<OarStreamRecord[]>([]);
 export const oarLoading = signal(false);
 export const oarError = signal<string | null>(null);
 export const earlierLoading = signal(false);
+export const handoffTargets = signal<OarHandoffTarget[]>([]);
+export const handoffTargetsLoading = signal(false);
+export const handoffTargetsError = signal<string | null>(null);
+export const handoffBusyMachineId = signal<string | null>(null);
+export const handoffError = signal<string | null>(null);
+let handoffSessionId: string | null = null;
+let handoffRequest = 0;
+
+export function resetHandoffState() {
+  handoffRequest += 1;
+  handoffSessionId = null;
+  batch(() => {
+    handoffTargets.set([]);
+    handoffTargetsLoading.set(false);
+    handoffTargetsError.set(null);
+    handoffBusyMachineId.set(null);
+    handoffError.set(null);
+  });
+}
+
+export async function loadHandoffTargets(sessionId: string, offlineMachineId?: string | null) {
+  const host = hostConfig();
+  if (!host || !sessionId) return;
+  const request = ++handoffRequest;
+  const switchedSession = handoffSessionId !== sessionId;
+  handoffSessionId = sessionId;
+  batch(() => {
+    if (switchedSession) {
+      handoffTargets.set([]);
+      handoffError.set(null);
+      handoffBusyMachineId.set(null);
+    }
+    handoffTargetsLoading.set(true);
+    handoffTargetsError.set(null);
+  });
+  try {
+    const raw = await fetchOarHandoffTargets(host, sessionId);
+    if (request !== handoffRequest || handoffSessionId !== sessionId) return;
+    handoffTargets.set(normalizeHandoffTargets(raw, offlineMachineId));
+  } catch (err) {
+    if (request !== handoffRequest || handoffSessionId !== sessionId) return;
+    handoffTargetsError.set(
+      `读取可用执行机失败：${err instanceof Error ? err.message : String(err)}`,
+    );
+  } finally {
+    if (request === handoffRequest) handoffTargetsLoading.set(false);
+  }
+}
+
+export async function runMachineHandoff(
+  sessionId: string,
+  target: OarHandoffTarget,
+): Promise<boolean> {
+  const host = hostConfig();
+  if (!host || !sessionId || handoffBusyMachineId() !== null) return false;
+  handoffBusyMachineId.set(target.machineId);
+  handoffError.set(null);
+  try {
+    await handoffOarSession(host, sessionId, { machineId: target.machineId });
+    handoffBusyMachineId.set(null);
+    showToast(`已换到 ${target.name} 继续`);
+    await refreshBootstrapQuiet();
+    if (currentTodo()?.oarSessionId === sessionId) {
+      await loadWorkerRecords(host, sessionId);
+    }
+    return true;
+  } catch (err) {
+    const message = formatHandoffError(target.name, err);
+    handoffBusyMachineId.set(null);
+    handoffError.set(message);
+    showToast(message);
+    void loadHandoffTargets(sessionId, currentTodo()?.execution?.machineId);
+    return false;
+  }
+}
 export const hasEarlierRecords = () => (oarRecords()[0]?.globalSeq ?? 1) > 1;
 
 export async function loadEarlierRecords() {
@@ -534,6 +619,7 @@ export const computerSubTab = signal<"screen" | "browser" | "terminal">("screen"
 
 export const settingsOpen = signal(false);
 export const settingsSection = signal<SettingsSectionId>("account");
+export const settingsProjectId = signal<string>("");
 export const settingsCache = signal<Record<string, { loading: boolean; data?: unknown; error?: string }>>(
   {},
 );
@@ -560,7 +646,6 @@ export const connectedMcpIds = signal<Record<string, boolean>>({});
 export const providerSaving = signal(false);
 
 export const appearanceMode = signal<"system" | "light" | "dark">("system");
-export const toastMessage = signal<string | null>(null);
 
 const APPEARANCE_KEY = "cairn.appearance";
 const COLOR_SCHEME_KEY = "cairn.color-scheme";
@@ -748,13 +833,6 @@ export function closeOnboarding(markDone = true) {
   }
 }
 
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
-export function showToast(msg: string) {
-  toastMessage.set(msg);
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastMessage.set(null), 2600);
-}
-
 export function activeProjects(): CairnProject[] {
   const all = bootstrapData()?.projects ?? [];
   return all.filter((p) => !p.archivedAt);
@@ -852,6 +930,48 @@ function setProjectGroupLocally(projectId: string, group: string | null) {
   );
 }
 
+export async function loadProjectBranches(projectId: string): Promise<ProjectBranchesResponse> {
+  const host = hostConfig();
+  if (!host) throw new Error("未连接到服务端");
+  try {
+    return await fetchProjectBranches(host, projectId);
+  } catch (err) {
+    throw new Error(errorText(err));
+  }
+}
+
+export async function updateProjectBaseBranch(
+  projectId: string,
+  baseBranch: string | null,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const host = hostConfig();
+  if (!host) return { ok: false, error: "未连接到服务端" };
+  try {
+    await patchProject(host, projectId, { baseBranch });
+    bootstrapData.update((data) =>
+      data
+        ? {
+            ...data,
+            projects: data.projects.map((p) =>
+              p.id === projectId ? { ...p, baseBranch } : p,
+            ),
+          }
+        : data,
+    );
+    showToast(baseBranch ? `已将目标分支更新为 ${baseBranch}` : "已恢复使用默认分支");
+    return { ok: true };
+  } catch (err) {
+    const message = errorText(err);
+    showToast(`保存目标分支失败：${message}`);
+    return { ok: false, error: message };
+  }
+}
+
+export function openProjectSettings(projectId: string) {
+  settingsProjectId.set(projectId);
+  openSettings("projects");
+}
+
 export function groupedProjects(): { name: string; projects: CairnProject[] }[] {
   const buckets = new Map<string, CairnProject[]>();
   for (const project of applySidebarProjectOrder(activeProjects(), projectOrder())) {
@@ -881,6 +1001,85 @@ export function catalogLabel(provider: string, id: string) {
   return src?.models?.find((m) => m.id === id)?.name || id;
 }
 
+export async function toggleFavoriteModel(
+  provider: string,
+  modelId: string,
+  thinkingLevel: string | null = null,
+): Promise<boolean> {
+  const host = hostConfig();
+  const data = bootstrapData();
+  const teamId = data?.teamId;
+  if (!host || !teamId) {
+    showToast("请先连接主机");
+    return false;
+  }
+  const previous = data.topModels ?? null;
+  const previousUpdatedAt = previous?.updatedAt ?? null;
+  const nextModels = toggleFavoriteModelList(previous?.models, { provider, modelId, thinkingLevel });
+  bootstrapData.update((cur) =>
+    cur
+      ? {
+          ...cur,
+          topModels: {
+            models: nextModels,
+            updatedAt: previousUpdatedAt,
+          },
+        }
+      : cur,
+  );
+  try {
+    const saved = await putTopModels(host, teamId, nextModels, previousUpdatedAt);
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: saved } : cur));
+    }
+    return true;
+  } catch (err) {
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
+    }
+    const moved = String(err).includes("409");
+    if (moved) await refreshBootstrapQuiet();
+    showToast(moved ? "别处刚改过常用模型，已同步最新状态，请再点一次" : "常用模型没有保存，请检查连接后再试");
+    return false;
+  }
+}
+
+export async function resetProjectModelOverride(projectId: string): Promise<boolean> {
+  const host = hostConfig();
+  if (!host) {
+    showToast("请先连接主机");
+    return false;
+  }
+  try {
+    await patchProject(host, projectId, { modelOverrides: { coordinator: null } });
+    if (host === hostConfig()) {
+      bootstrapData.update((cur) =>
+        cur
+          ? {
+              ...cur,
+              projects: (cur.projects ?? []).map((p) =>
+                p.id === projectId
+                  ? {
+                      ...p,
+                      modelOverrides: {
+                        ...p.modelOverrides,
+                        coordinator: null,
+                      },
+                    }
+                  : p,
+              ),
+            }
+          : cur,
+      );
+    }
+    showToast("已重置为默认模型");
+    return true;
+  } catch {
+    showToast("重置项目模型失败，请检查连接后再试");
+    return false;
+  }
+}
+
 export async function saveCoordinator(
   provider: string,
   modelId: string,
@@ -903,6 +1102,7 @@ export async function saveCoordinator(
           routingSettings: {
             ...data.routingSettings,
             rules: [saved, ...(data.routingSettings?.rules ?? []).filter((r) => r.use !== "coordinator")],
+            ruleIssues: (data.routingSettings?.ruleIssues ?? []).filter((issue) => issue.use !== "coordinator"),
           },
         }
       : data,
@@ -1409,7 +1609,13 @@ export async function loadServerAccounts() {
   if (accounts) serverAccounts.set(accounts);
 }
 
-const refreshAccounts = (hostId: string) => (hostId === SERVER_HOST_ID ? loadServerAccounts() : refreshBootstrapQuiet());
+const refreshAccounts = async (hostId: string) => {
+  if (hostId === SERVER_HOST_ID) {
+    await Promise.all([loadServerAccounts(), refreshBootstrapQuiet()]);
+    return;
+  }
+  await refreshBootstrapQuiet();
+};
 
 export async function switchMachineAccount(hostId: string, vendor: string, accountId: string, label?: string): Promise<boolean> {
   return withHost("账号切换失败", async (host, teamId) => {
@@ -1445,6 +1651,25 @@ export async function updateMachineRuntime(machineId: string, runtime: string): 
   return withHost(`更新 ${runtime} 失败`, async (host, teamId) => {
     await triggerRuntimeUpdate(host, teamId, runtime, machineId);
     showToast(`已向执行机发送 ${runtime} 更新指令`);
+    await refreshBootstrapQuiet();
+  });
+}
+
+export async function updateAllMachineRuntimes(machineId: string, runtimes: readonly string[]): Promise<boolean> {
+  if (runtimes.length === 0) return false;
+  return withHost("批量更新运行环境失败", async (host, teamId) => {
+    const results = await Promise.allSettled(
+      runtimes.map((runtime) => triggerRuntimeUpdate(host, teamId, runtime, machineId)),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    const fail = results.length - ok;
+    if (fail === 0) {
+      showToast(`已向执行机发送 ${ok} 个运行环境的更新指令`);
+    } else if (ok === 0) {
+      throw new Error(`${fail} 个运行环境更新指令发送失败`);
+    } else {
+      showToast(`已发送 ${ok} 个更新指令，${fail} 个失败`);
+    }
     await refreshBootstrapQuiet();
   });
 }
@@ -1570,13 +1795,21 @@ async function followAccountLogin(host: HostConfig, teamId: string, loginId: str
   let opened = "";
   while (accountLogin()?.loginId === loginId) {
     const { hostId, vendor } = accountLogin()!;
-    const status = await pollAccountLogin(host, teamId, hostId, loginId);
+    let status: Awaited<ReturnType<typeof pollAccountLogin>>;
+    try {
+      status = await pollAccountLogin(host, teamId, hostId, loginId);
+    } catch (err) {
+      accountLogin.update((prev) =>
+        prev?.loginId === loginId ? { ...prev, checkingCode: false, status: { state: "failed", error: errorText(err) } } : prev,
+      );
+      return;
+    }
     const current = accountLogin();
     if (current?.loginId !== loginId) return;
     accountLogin.set({ ...current, status, checkingCode: current.checkingCode && status.state === "enter-code" });
     if (status.url && status.url !== opened) {
       opened = status.url;
-      await openUrl(status.url);
+      await openUrl(status.url).catch(() => {});
     }
     if (status.state === "failed") return;
     if (status.state === "cancelled") {

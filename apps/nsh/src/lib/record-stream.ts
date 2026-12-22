@@ -1,5 +1,5 @@
 import type { HostConfig, OarStreamRecord } from "../api/types";
-import { openFastReconnectSse } from "../../../web/src/api/sse-reconnect";
+import { openFastReconnectSse } from "../../../../packages/shared/src/sse-reconnect";
 
 const SILENCE_LIMIT_MS = 30_000;
 const RECONNECT_NOTICE_AFTER_MS = 3_000;

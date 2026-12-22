@@ -16146,6 +16146,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -16158,6 +16163,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 "additionalProperties": false,
                                 "properties": {
                                   "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
                                     "type": "integer",
@@ -16178,6 +16188,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -16188,6 +16203,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "heldAt": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
                           },
                           "hostLogin": {
                             "const": true,
@@ -16413,6 +16433,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -16425,6 +16450,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 "additionalProperties": false,
                                 "properties": {
                                   "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
                                     "type": "integer",
@@ -16445,6 +16475,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -16455,6 +16490,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "heldAt": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
                           },
                           "hostLogin": {
                             "const": true,
@@ -16680,6 +16720,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -16692,6 +16737,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 "additionalProperties": false,
                                 "properties": {
                                   "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
                                     "type": "integer",
@@ -16712,6 +16762,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -16722,6 +16777,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "heldAt": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
                           },
                           "hostLogin": {
                             "const": true,
@@ -16947,6 +17007,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -16959,6 +17024,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 "additionalProperties": false,
                                 "properties": {
                                   "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
                                     "type": "integer",
@@ -16979,6 +17049,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -16989,6 +17064,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "heldAt": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
                           },
                           "hostLogin": {
                             "const": true,
@@ -17214,6 +17294,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -17226,6 +17311,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 "additionalProperties": false,
                                 "properties": {
                                   "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
                                     "type": "integer",
@@ -17246,6 +17336,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -17256,6 +17351,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "heldAt": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
                           },
                           "hostLogin": {
                             "const": true,
@@ -17481,6 +17581,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -17493,6 +17598,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 "additionalProperties": false,
                                 "properties": {
                                   "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
                                     "type": "integer",
@@ -17513,6 +17623,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -17523,6 +17638,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "heldAt": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
                           },
                           "hostLogin": {
                             "const": true,
@@ -17748,6 +17868,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -17760,6 +17885,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 "additionalProperties": false,
                                 "properties": {
                                   "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
                                     "type": "integer",
@@ -17780,6 +17910,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -17790,6 +17925,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "heldAt": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
                           },
                           "hostLogin": {
                             "const": true,
@@ -18015,6 +18155,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -18027,6 +18172,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 "additionalProperties": false,
                                 "properties": {
                                   "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
                                     "type": "integer",
@@ -18047,6 +18197,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -18057,6 +18212,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "heldAt": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
                           },
                           "hostLogin": {
                             "const": true,
@@ -18282,6 +18442,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -18294,6 +18459,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                 "additionalProperties": false,
                                 "properties": {
                                   "cooldownUntil": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
+                                  "heldAt": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
                                     "type": "integer",
@@ -18314,6 +18484,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                                     "minimum": 0,
                                     "type": "integer",
                                   },
+                                  "heldAt": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer",
+                                  },
                                   "limitedUntil": {
                                     "maximum": 9007199254740991,
                                     "minimum": 0,
@@ -18324,6 +18499,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                               },
                             },
                             "type": "object",
+                          },
+                          "heldAt": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer",
                           },
                           "hostLogin": {
                             "const": true,

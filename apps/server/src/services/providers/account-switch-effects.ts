@@ -48,10 +48,13 @@ function heldAccount(
 ): MachineAccountEntry {
   const held: MachineAccountEntry =
     quotaGroup === null
-      ? { ...acc, limitedUntil, cooldownUntil }
+      ? { ...acc, limitedUntil, cooldownUntil, heldAt: now }
       : {
           ...acc,
-          groupHolds: { ...acc.groupHolds, [quotaGroup]: { limitedUntil, cooldownUntil } },
+          groupHolds: {
+            ...acc.groupHolds,
+            [quotaGroup]: { limitedUntil, cooldownUntil, heldAt: now },
+          },
         };
   return everyQuotaGroupHeld(held, now) ? { ...held, state: 'limited' } : held;
 }

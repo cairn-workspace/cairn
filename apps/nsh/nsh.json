@@ -10,7 +10,7 @@
   },
   "window": {
     "restoreBounds": true,
-    "backdrop": "window",
+    "backdrop": "popover",
     "titleBar": { "style": "hidden", "height": 52 }
   },
   "schemes": [
