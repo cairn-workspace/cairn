@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import siteConfig from '../../packages/shared/src/data/site-config.json' with { type: 'json' };
 import { makeTestTempDir, releaseTestTempDir } from '../testing/test-tmpdir.mjs';
 import { validateGeoSite } from './quality-gate.mjs';
 
@@ -83,7 +84,7 @@ function makeFixtureRepo({
       question: 'How do I run parallel agents on Mac?',
       persona: 'claude-code-subscriber',
       intent: 'how-to',
-      source_urls: ['https://github.com/xiechimon/cairn/issues/5201'],
+      source_urls: ['https://github.com/cairn-workspace/cairn/issues/5201'],
       publishedAt: '2026-11-27',
       cairn_answer_exists: 'yes',
       status: 'published',
@@ -728,16 +729,16 @@ test('site build script, prepush plan, single analytics beacon, robots, and EN/Z
 
   const robots = readFileSync(join(repoRoot, 'site/public/robots.txt'), 'utf8');
   assert.ok(robots.includes('Allow: /'));
-  assert.ok(robots.includes('Sitemap: https://cairn.xmon.me/sitemap-index.xml'));
+  assert.ok(robots.includes(`Sitemap: ${siteConfig.siteUrl}/sitemap-index.xml`));
 
   const homeAstro = readFileSync(join(repoRoot, 'site/src/components/Home.astro'), 'utf8');
   const template = readFileSync(join(repoRoot, 'site/src/components/home-template.html'), 'utf8');
   assert.match(homeAstro, /<style[^>]*set:html=\{homeCss\}/);
   assert.match(homeAstro, /apps\/web\/src\/styles\/shadcn\.css/);
-  assert.match(
-    template,
-    /data-system="mac-arm64"[^>]*href="https:\/\/github\.com\/xiechimon\/cairn\/releases\/download\/[^"]+\.dmg"/,
-  );
+  const macDownloadMatch = template.match(/data-system="mac-arm64"[^>]*href="([^"]+)"/);
+  assert.ok(macDownloadMatch);
+  assert.ok(macDownloadMatch[1].startsWith(`${siteConfig.githubRepoUrl}/releases/download/`));
+  assert.ok(macDownloadMatch[1].endsWith('.dmg'));
   assert.match(template, /href="\/docs\/install\/" data-cn="\/zh-cn\/docs\/install\/"/);
   assert.deepEqual(
     Array.from(template.matchAll(/data-surface="([^"]+)"/g), (match) => match[1]),

@@ -1,6 +1,5 @@
+import { SITE_URL } from '@cairn/shared/site-config';
 import { useI18n } from '../i18n/provider.js';
-
-const SITE_URL = 'https://cairn.xmon.me';
 
 export function DemoBanner() {
   const { t } = useI18n();

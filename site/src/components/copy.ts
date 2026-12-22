@@ -1,6 +1,8 @@
+import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
+
 export type Lang = 'zh' | 'en';
 
-const repo = 'https://github.com/xiechimon/cairn';
+const repo = siteConfig.githubRepoUrl;
 
 export const links = {
   repo,
@@ -241,11 +243,11 @@ export const copy = {
           { label: '本地隐私', href: '/zh-cn/guides/privacy-local-first-developers/' },
         ] },
         { title: '开源社区', links: [
-          { label: 'GitHub', href: 'https://github.com/xiechimon/cairn' },
-          { label: '讨论区', href: 'https://github.com/xiechimon/cairn/discussions' },
-          { label: '问题反馈', href: 'https://github.com/xiechimon/cairn/issues' },
-          { label: '安全', href: 'https://github.com/xiechimon/cairn/blob/main/SECURITY.md' },
-          { label: 'Apache-2.0', href: 'https://github.com/xiechimon/cairn/blob/main/LICENSE' },
+          { label: 'GitHub', href: `${repo}` },
+          { label: '讨论区', href: `${repo}/discussions` },
+          { label: '问题反馈', href: `${repo}/issues` },
+          { label: '安全', href: `${repo}/blob/main/SECURITY.md` },
+          { label: 'Apache-2.0', href: `${repo}/blob/main/LICENSE` },
         ] },
       ],
     },
@@ -479,11 +481,11 @@ export const copy = {
           { label: 'Local-first privacy', href: '/guides/privacy-local-first-developers/' },
         ] },
         { title: 'Community', links: [
-          { label: 'GitHub', href: 'https://github.com/xiechimon/cairn' },
-          { label: 'Discussions', href: 'https://github.com/xiechimon/cairn/discussions' },
-          { label: 'Issues', href: 'https://github.com/xiechimon/cairn/issues' },
-          { label: 'Security', href: 'https://github.com/xiechimon/cairn/blob/main/SECURITY.md' },
-          { label: 'Apache-2.0', href: 'https://github.com/xiechimon/cairn/blob/main/LICENSE' },
+          { label: 'GitHub', href: `${repo}` },
+          { label: 'Discussions', href: `${repo}/discussions` },
+          { label: 'Issues', href: `${repo}/issues` },
+          { label: 'Security', href: `${repo}/blob/main/SECURITY.md` },
+          { label: 'Apache-2.0', href: `${repo}/blob/main/LICENSE` },
         ] },
       ],
     },

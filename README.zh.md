@@ -1,153 +1,184 @@
 <div align="center">
-  <img src="apps/web/public/icon-512.png" alt="Cairn" width="64" height="64">
+  <img src="apps/web/public/icon-512.png" alt="Cairn" width="84" height="84">
   <h1>Cairn</h1>
 
-  <p><b>开源、越干越会干的 agent harness。</b></p>
+  <p><b>一个桌面工作台，调度你自己的电脑和订阅里的所有编程 Agent。</b></p>
+  <p>Apache-2.0 开源 · 复利记忆 · 独立 git worktree · 不可逆操作必问你拍板</p>
 
   <p>
-    <a href="https://cairn.xmon.me">官网</a> ·
+    <a href="https://cairne.org/zh-cn/"><b>官网</b></a> ·
+    <a href="https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview"><b>下载桌面版</b></a> ·
     <a href="./docs/getting-started.md">文档</a> ·
-    <a href="https://github.com/xiechimon/cairn/discussions">Discussions</a> ·
-    <b>简体中文</b> | <a href="./README.md">English</a>
+    <a href="https://github.com/cairn-workspace/cairn/discussions">讨论区</a> ·
+    <a href="./README.md">English</a> | <b>简体中文</b>
   </p>
 
   <p>
-    <a href="https://github.com/xiechimon/cairn/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/xiechimon/cairn/ci.yml?branch=main&style=flat-square&label=CI"></a>
-    <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-173a2f?style=flat-square">
-    <img alt="Self-hosted" src="https://img.shields.io/badge/self--hosted-SQLite-173a2f?style=flat-square">
+    <a href="https://github.com/cairn-workspace/cairn/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/cairn-workspace/cairn/ci.yml?branch=main&style=flat-square&label=CI"></a>
+    <a href="https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview"><img alt="Release" src="https://img.shields.io/github/v/release/cairn-workspace/cairn?include_prereleases&style=flat-square&label=desktop&color=1f2937"></a>
+    <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-173a2f?style=flat-square"></a>
+    <img alt="Platforms" src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-self--hosted-173a2f?style=flat-square">
   </p>
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-zh-dark.webp">
-    <img alt="MacBook 上装成网页 app 的 Cairn，开着一个 thread 的报告和 Coordinator 对话" src="docs/assets/readme/hero-zh-light.webp" width="100%">
+    <img alt="Cairn macOS 桌面应用界面：Coordinator 对话、并行任务与右侧详情抽屉" src="docs/assets/readme/hero-zh-light.webp" width="100%">
   </picture>
 </div>
 
-Cairn 让你的 agent 跑在你自己的机器上、用你自己的订阅，并且一次比一次更会干你的活。今天它已经会：记住你纠正过的事，把同一个重复出现的错变成你仓库里的一道检查，把失败那一轮的教训交给下一次重试。你只跟一个 Coordinator 说要做什么；它给每件活开一个 thread，只有需要你拍板时才回来找你。
+<br>
 
-## 你会得到什么
+Cairn 让你把已有的电脑（Mac、Windows 或 Linux 服务器）和已有的 AI 订阅连成一个个人工作台。你只需要跟一个 **Coordinator** 说清目标；它在后台拆成独立任务、在隔离的 git worktree 里查先例并写代码、记住你纠正过的规则，只在需要你拍板或撤不回的动作前停下来问你。
 
-- **记住你纠正过的事。** 值得留下的纠正会变成记忆，之后相关的时候会被带回来；失败那一轮的教训会写进下一次重试。 <!-- claim: memory -->
-- **同一个错再犯，就加一道检查。** 同一个错第二次出现时，agent 会指回那条规则，提议建一个仓库检查任务。你不点头，它不会自己装。 <!-- claim: repeat-check -->
-- **先研究，再动手。** 动手之前，thread 先看几个强的开源项目是怎么解决的，细节自己定。 <!-- claim: research-first -->
-- **你的机器，你的订阅。** 每台机器一个 Runner，每件事在自己的 git worktree 里跑；ChatGPT / Codex 订阅、Claude Code 或任意 API key 直接用。Cairn 不转售算力，代码和凭据留在你自己的机器上。 <!-- claim: own-machines -->
-- **撤不回的事，先停下来问你。** 合并、发送、删除和改凭据，都等你点头。 <!-- claim: irreversible-approval -->
+## 为什么是 Cairn
 
-今天真正在用的是学习本身，不是那个承诺：记忆、重复犯错的检查提议和重试教训。邮件、日程和求职这类不挂仓库的项目，还在计划里。
+| 能力 | 实际体验 |
+|---|---|
+| **记住你纠正过的事** | 值得留下的纠正会变成记忆，之后相关的时候会被带回来；失败那一轮的教训会写进下一次重试。 <!-- claim: memory --> |
+| **同一个错再犯，就加一道检查** | 同一个错第二次出现时，agent 会指回那条规则，提议建一个仓库检查任务。你不点头，它不会自己装。 <!-- claim: repeat-check --> |
+| **先研究，再动手** | 动手之前，thread 先看几个强的开源项目是怎么解决的，细节自己定。 <!-- claim: research-first --> |
+| **你的机器，你的订阅** | 每台机器一个 Runner，每件事在自己的 git worktree 里跑；ChatGPT / Codex 订阅、Claude Code、OpenCode、Devin、Antigravity、Pi 或任意 API key 直接用。Cairn 不转售算力，代码和凭据留在你自己的机器上。 <!-- claim: own-machines --> |
+| **撤不回的事，先停下来问你** | 合并、发送、删除和改凭据，都等你点头。 <!-- claim: irreversible-approval --> |
+
+> **当前已上线 vs. 规划中：** 记忆沉淀、重复犯错检查提议、失败重试教训、多机 Runner 与审批门控均已可用；邮件、日程、求职这类不挂仓库的个人项目仍在计划里，尚未上线。
+
+## 工作方式
+
+1. **说清目标。** 在电脑或手机（Tailscale、微信、Slack）里用自然语言交代要什么、做到什么算好。
+2. **后台隔离执行。** 每件任务在在线 Runner 的独立 git worktree 里运行，不碰你正在改的分支；改代码前先查成熟开源实现。
+3. **只把真要拍板的推给你。** 常规细节它自己定；撤不回的动作或关键方向会带选项、证据和推荐单独问你。
+
+| 信号 | Cairn 怎么处理 |
+|---|---|
+| **纠正一次** | 写入记忆，下次碰到相关工作自动召回 |
+| **同一错纠正第二次** | 指回原规则并提议新增仓库检查任务（等你点头才安装） |
+| **某一轮失败** | 把失败教训自动带入下次重试上下文 |
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/work-zh-dark.webp">
-    <img alt="干活中的 thread：搜到导出实现、读了两个开源项目、改了一个文件、跑了测试" src="docs/assets/readme/work-zh-light.webp" width="360">
+    <img alt="干活中的 thread：搜到导出实现、读了开源项目、改代码并跑测试" src="docs/assets/readme/work-zh-light.webp" width="380">
   </picture>
 </p>
 
-## 它自己查、自己定
+## 快速开始
 
-需求和架构由你定，其余交给 thread：
+### 桌面客户端（推荐）
 
-1. **先看别人怎么做。** 找两三个强的开源实现，读源码而不是只看 README，再做比较。
-2. **细节自己定。** 用哪个库、文件怎么放、怎么命名、怎么测，都由它决定，除非你的规则写了要先问。
-3. **只问真正该你定的。** 架构、产品方向或撤不回的动作，回来时是一个问题：选项、证据、推荐都齐；其余它自己定，并说清为什么。
+从 [GitHub Releases (`desktop-preview`)](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview) 下载最新预览版：
 
-## 安装
+| 平台 | 安装包 | 说明 |
+|---|---|---|
+| **macOS（Apple Silicon）** | `Cairn_<version>_aarch64.dmg` | 内置服务端、Runner 与本机自动登录。暂未公证，首次打开若被拦下，前往 **系统设置 → 隐私与安全性 → 仍要打开**。 |
+| **Windows（x64）** | `Cairn_<version>_x64_en-US.msi` | 内置服务端、Runner 与本机自动登录，支持原地自动更新。 |
+| **Linux / Intel Mac** | [从源码或 Docker 自托管](#自托管服务端与多机-runner) | 需要 Node.js 24、pnpm 与 Git。 |
 
-**Mac 上**，从[最新发布](https://github.com/xiechimon/cairn/releases/latest)下载 Cairn for Mac：Apple 芯片选 `-arm64.dmg`，Intel 选 `-x64.dmg`。把 Cairn 拖进“应用程序”再打开。应用还没做公证，第一次打开会被 macOS 拦下：打开“系统设置”里的“隐私与安全性”，在 Cairn 旁边点**仍要打开**（macOS 14 及更早：在“应用程序”里右键 Cairn，选“打开”）。应用会在这台 Mac 上跑 Cairn 和一个执行机，并自动登录。
+内置 Runner 自带 **pi**，用 ChatGPT 订阅或 API key 无需另装 pi / Codex CLI；Claude Code、Devin 等运行时可在 **设置 → 模型** 中按需接入。
 
-内置 Runner 自带 **pi**，可以用你的 Codex 订阅或服务商 API key 跑任务，不需要另装 pi 或 Codex CLI。Claude Code 是可选的独立运行时，不是安装前提。
+### 自托管服务端与多机 Runner
 
-**Windows 上**，从同一个[最新发布](https://github.com/xiechimon/cairn/releases/latest)下载 x64 安装包或 ZIP。它会自带服务端和 Runner、自动登录本机，并原地自动更新。
-
-**Linux 上**，从同一个[最新发布](https://github.com/xiechimon/cairn/releases/latest)下载 x64 便携归档，也可以[从源码构建](./apps/tauri/)。Linux 没有自动更新。归档需要图形会话和 Git；它和 Mac 应用一样会自带服务端、Runner 并自动登录本机。
-
-**用 npm 跑服务端或增加 Runner**，需要 Node.js 22.19+（22 或 24 LTS）和 Git：
+前置要求：**Node.js 24**（见 `.nvmrc`）、**pnpm**、**Git**。
 
 ```sh
-git clone https://github.com/xiechimon/cairn.git
+git clone https://github.com/cairn-workspace/cairn.git
 cd cairn
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm start
 ```
 
-这会在 **<http://127.0.0.1:8787/app>** 提供 Cairn，并在 `~/.cairn` 下建库。然后在每台要让 agent 干活的机器上：
+打开 **<http://127.0.0.1:8787/app>**（数据保存在 `~/.cairn`）。要挂接其他 Mac、台式机或 Linux 服务器作为 Runner：
 
 ```sh
 curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn start --server http://127.0.0.1:8787
 ```
 
-它会打印一个链接；在打开着 Cairn 的浏览器里打开它，批准这台机器。执行机在别的机器上时，换成你 server 的地址。Linux 上 `cairn start` 会让执行机在注销或重启后自己回来（详见[上手指南](./docs/getting-started.md#keep-the-daemon-running-on-linux)）。
+在打开着 Cairn 的浏览器里访问输出的配对链接即可批准上线。Linux 上 `cairn start` 会在注销与重启后自动拉起（详见[上手指南](./docs/getting-started.md#keep-the-daemon-running-on-linux)）。
 
-### 接上模型，拿到第一个结果
+### 三分钟跑起第一件事
 
-1. 在 **接入模型（Connect models）** 里选 **ChatGPT 订阅**。在浏览器打开页面给出的设备登录链接，登录你自己的 OpenAI 账户并输入设备码；保持 Cairn 打开，等授权完成。这是在 Cairn 内接入订阅，不用先执行 `codex login`。也可以添加自己的服务商 API key 或自定义端点。以后在 **设置 → 模型**（**服务商** 区域）管理连接。
-2. 到 **确认设置（Confirm settings）**，核对 **Coordinator** 的模型（任务默认使用 Coordinator 的模型），再点 **确认并开始对话**。全新安装且只连接 ChatGPT 订阅时，显示 **GPT-6.1 Sol**，任务用 **pi** 执行。其他连接或已保存规则可能改变选择，以确认页为准，不存在所有安装都相同的默认模型。
-3. 在 **设置 → 执行机** 确认有一台执行机在线（桌面应用会自动启动并批准内置执行机）。
-4. 点 **新建项目 → 选择仓库 → 本地文件夹**，选 Runner 上一个已初始化的小 Git 仓库，无需连接 GitHub。比如说「把 README 标题改成 Hello，不推送、不合并」。打开 **任务** 查看改动和测试结果；完成后保留在任务分支，等你要求才合并。[首个任务步骤与一次性测试仓库](./site/src/content/docs/zh-cn/docs/first-task.mdx)。
+1. **接入模型：** 进入 **设置 → 模型**，可用浏览器设备码登录 ChatGPT 订阅、填入 Claude Code 订阅令牌（`claude setup-token`），或添加任意 API key / 兼容端点。
+2. **确认执行机：** 打开 **设置 → 执行机**，确认本机或远程主机显示在线（桌面版会自动启动并批准内置执行机）。
+3. **选本地仓库并派单：** 点 **新建项目 → 选择仓库 → 本地文件夹**（无需连接 GitHub），交代一个小目标。完成后保留在任务分支，等你确认才合并。详见[第一个任务指南](https://cairne.org/zh-cn/docs/first-task/)。
 
-如果要用可选的 Claude Code 任务，在各 Runner 安装 `claude`，并把 `claude setup-token` 得到的订阅令牌添加到 **设置 → 模型**；只在 CLI 登录并不等于给 Cairn 提供任务订阅。只有接入并启用 Devin 订阅后，Runner 才下载 Devin。更多见[模型连接说明](./site/src/content/docs/zh-cn/docs/models.mdx)。手机跟进见[用 Tailscale 私网访问](./docs/deploy/tailscale-mobile.md)。用 Docker 跑服务端以及从源码构建见[上手指南](./docs/getting-started.md)。
+## 架构一览
+
+```text
+  macOS / Windows / 浏览器 / 手机（Tailscale、微信、Slack）
+                              │
+                ┌─────────────▼─────────────┐
+                │   控制平面（Server）       │   apps/server · Hono + SSE + SQLite
+                │   Coordinator · 任务 ·     │
+                │   记忆 · 审批门控          │
+                └──────┬─────────────┬──────┘
+                       │ 主动出站     │ 主动出站
+         ┌─────────────▼──┐       ┌──▼──────────────┐
+         │ Runner: Mac    │       │ Runner: Linux   │   apps/daemon · git worktrees
+         │ Claude / Codex │       │ OpenCode / Pi / │   托管运行时与本地工具
+         │ Antigravity    │       │ Devin / ACP     │
+         └────────────────┘       └─────────────────┘
+```
 
 ## 「等等，你们卖什么？」
 
-目前什么都不卖。全部代码 Apache-2.0 开源，不做功能门控。目前没有托管服务，也不转售算力：Cairn 跑在你的机器上，用你的订阅。自托管保持免费、功能完整。
+目前什么都不卖。全部代码 **Apache-2.0** 开源，无付费功能阉割，无算力加价。目前没有托管云服务；以后可能会推出省心的托管版 **Cairn Cloud**，但桌面版与自托管永远免费、功能完整。
 
 ## 适合谁
 
-Cairn 是给一个人用的，不是给团队用的：你装一份自己用，别人想用就各自装一份。
+**适合你，如果你：**
+- 写代码或天天和代码打交道，想把调研、改代码、跑测试交出去，自己只管拍板；
+- 有一台能一直开着的电脑（Mac mini、台式机、家庭服务器或 VPS），出门想用手机跟进；
+- 已经在付 Claude Code、ChatGPT / Codex 订阅或有 API key，不想再买一份云算力；
+- 希望源码、凭据和历史记录都留在自己的机器上。
 
-适合你，如果你：
-
-- 写代码，或者工作离不开代码，想让 agent 在后台干活，自己只拍板；
-- 有一台能一直开着的机器（台式机、家里的服务器或 VPS），最好还有笔记本或手机随时跟进；
-- 已经在付 Claude Code 或 Codex 的订阅，或者有 API key，想接着用，不想再买一份算力；
-- 希望代码、邮件和凭据都留在自己的机器上。
-
-不太适合你，如果你想要：
-
-- 团队一起用的工具，有共享频道、角色和计费（看 [Amp Spaces](https://ampcode.com/docs/spaces) 或 [Multica](https://github.com/multica-ai/multica)）；
-- 只是一个更好用的界面，自己来操作 Claude Code 或 Codex（看 [T3 Code](https://github.com/pingdotgg/t3code)）；
-- 把家安在聊天软件里的助理，比如 Telegram、WhatsApp（看 [OpenClaw](https://github.com/openclaw/openclaw) 或 [Hermes Agent](https://github.com/NousResearch/hermes-agent)）——cairn 把聊天软件当入口，不当住所；
-- 现在就要一个不用安装、不用维护任何东西的托管服务。
+**不太适合你，如果你想要：**
+- 供多人协作的团队版，带共享频道、角色权限与统一账单（看 [Amp Spaces](https://ampcode.com/docs/spaces) 或 [Multica](https://github.com/multica-ai/multica)）；
+- 单纯给本地 CLI 换层图形外壳、自己全程盯着敲每一步（看 [T3 Code](https://github.com/pingdotgg/t3code)）；
+- 把家完全安在 Telegram / WhatsApp 聊天软件里的助理（看 [OpenClaw](https://github.com/openclaw/openclaw) 或 [Hermes Agent](https://github.com/NousResearch/hermes-agent)）；
+- 现在就要一个零安装、纯云端托管的服务。
 
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
-| [docs/getting-started.md](./docs/getting-started.md) | 跑起 server、登记机器、Docker、公网部署、从源码构建 |
-| [docs/configuration.md](./docs/configuration.md) | 全部 server 与 daemon 环境变量 |
+| [cairne.org/zh-cn/docs/intro](https://cairne.org/zh-cn/docs/intro/) | 产品定位、架构说明与常见问题 |
+| [docs/getting-started.md](./docs/getting-started.md) | 启动服务端、登记机器、Docker、公网部署、源码构建 |
+| [docs/configuration.md](./docs/configuration.md) | 全部服务端与 daemon 环境变量 |
 | [docs/deploy/tailscale-mobile.md](./docs/deploy/tailscale-mobile.md) | 用 Tailscale 从手机私网访问 |
+| [docs/privacy.md](./docs/privacy.md) | 本地数据存储与外部调用边界 |
 | [CONTEXT.md](./CONTEXT.md) | 领域模型与术语表 |
+| [eval/README.md](./eval/README.md) | 自用验收评测 |
 
 <details>
 <summary>仓库结构</summary>
 
 | 路径 | 内容 |
 |---|---|
-| `CONTEXT.md` | 领域模型与术语表（中文界面词 ↔ 英文原词 ↔ 内部名，canonical） |
-| `apps/web` | Web UI，React + vite（`@cairn/web`） |
-| `apps/server` | server：Hono REST + SSE + SQLite（workspace 包 `@xiechimon/cairn`） |
-| `apps/daemon` | 执行机 daemon（workspace 包 `@xiechimon/cairn-cli`） |
-| `packages/shared` | 协议词表 / 记录形状 / 品牌槽单源（`@cairn/shared`） |
-| `docs/ops/` | 维护者运行手册 |
-| `scripts/` | 构建、CI 与运维工具 |
+| `apps/server/` | 控制平面：Hono REST + SSE + SQLite（`@xiechimon/cairn`） |
+| `apps/daemon/` | 执行机 daemon（`@xiechimon/cairn-cli`） |
+| `apps/web/` | 浏览器 / PWA / 桌面共用前端（`@cairn/web`） |
+| `apps/tauri/` | Tauri 2 桌面外壳与原生集成 |
+| `packages/shared/` | 协议类型、契约与单源配置 `data/site-config.json`（`@cairn/shared`） |
+| `site/` | 官网与文档（`https://cairne.org`，Astro + Starlight） |
+| `infra/` | 部署、Docker、systemd、launchd 与 Cloudflare Worker 配置 |
+| `integration/` | 跨进程集成测试 |
+| `eval/` | 真实模型评测工具 |
+| `scripts/` | 闸门、发布与运维脚本 |
 
 </details>
 
 ## 社区
 
-提问、部署求助、"cairn 里怎么做 X" 请走 [GitHub Discussions](https://github.com/xiechimon/cairn/discussions)：**Q&A** 分类问问题，**Show and tell** 分类晒你搭出来的东西。缺陷和功能需求走 [issue 追踪](https://github.com/xiechimon/cairn/issues)，维护者打上标签后才有 agent 接手。安全报告两边都不走，见 [SECURITY.md](./SECURITY.md)。Cairn 正在用它自己开发它自己：里面的 agent 领 Cairn 自己的票、开 PR。
+- 提问与展示：[GitHub Discussions](https://github.com/cairn-workspace/cairn/discussions)
+- 缺陷反馈与需求：[GitHub Issues](https://github.com/cairn-workspace/cairn/issues)
+- 安全漏洞：请遵循 [SECURITY.md](./SECURITY.md)（勿在公开 Issue 提交）
 
-关于 Cairn 本地保存哪些数据，以及你配置的集成或可选服务会发送什么内容，见 [docs/privacy.md](./docs/privacy.md)。
+Cairn 正在用它自己开发它自己：里面的 agent 领 Cairn 自己的票、开 PR。
 
 ## 致谢
 
-Cairn 借鉴了下面这些产品：我们读过它们的源码或文档，也亲手用过。没有复制它们的代码；随 Cairn 一起分发的代码和素材列在「第三方署名」里。
-
-- [Amp](https://ampcode.com)：thread、Spaces、跨机器的 runner，以及先看别人怎么做再决定。
-- [T3 Code](https://github.com/pingdotgg/t3code)：从任何设备跟进工作，断线后干净地重连。
-- [Multica](https://github.com/multica-ai/multica)：一台机器跑一个 agent CLI 的运行时模型。
-- [todos.dev](https://todos.dev)：把计划和审核当成任务里的停靠点。
-- [Claude Code](https://claude.com/product/claude-code)、[Codex](https://github.com/openai/codex) 和 [pi](https://github.com/badlogic/pi-mono)：thread 实际运行用的引擎。
+Cairn 借鉴了以下我们读过源码或文档、也亲手用过的产品（未复制代码；随项目分发的素材见下方第三方署名）：
+[Amp](https://ampcode.com) · [Paseo](https://github.com/getpaseo/paseo) · [Orca](https://github.com/stablyai/orca) · [T3 Code](https://github.com/pingdotgg/t3code) · [Multica](https://github.com/multica-ai/multica) · [todos.dev](https://todos.dev) · [Claude Code](https://claude.com/product/claude-code) · [Codex](https://github.com/openai/codex) · [pi](https://github.com/badlogic/pi-mono)
 
 ## 第三方署名
 
@@ -159,4 +190,4 @@ Cairn 借鉴了下面这些产品：我们读过它们的源码或文档，也�
 
 ## 许可
 
-Apache-2.0 — 见 [LICENSE](./LICENSE)。贡献采用 DCO 签名（`Signed-off-by`），不要求 CLA，见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+Apache-2.0 — 见 [LICENSE](./LICENSE)。贡献采用 DCO 签名（`Signed-off-by`），见 [CONTRIBUTING.md](./CONTRIBUTING.md)。

@@ -27,6 +27,6 @@ head:
 3. **独立配置目录：** Cairn 为 agent 维护隔离的配置目录（不直接混用你本机的 `~/.claude` 或 `~/.gemini` 登录目录）。任务和 Coordinator 的命令都以你的系统用户身份运行，没有操作系统沙箱。
 4. **日志与追踪脱敏：** Runner 上传步骤记录到你自己的服务端前，会把形如 `sk-`、Bearer、`token=` 的凭据替换为 `[REDACTED]`。
 
-如果连 GitHub 都不想接，建项目时选择 **本地文件夹**，代码甚至不会推送到任何外部 Git 托管平台（见[隐私说明](https://github.com/xiechimon/cairn/blob/main/docs/privacy.md)与[常见问题](/zh-cn/docs/faq/)）。
+如果连 GitHub 都不想接，建项目时选择 **本地文件夹**，代码甚至不会推送到任何外部 Git 托管平台（见[隐私说明](https://github.com/cairn-workspace/cairn/blob/main/docs/privacy.md)与[常见问题](/zh-cn/docs/faq/)）。
 
 由 AI 基于 Cairn 源码撰写，2026-11-27 对照 desktop-v0.1.790 核对。
