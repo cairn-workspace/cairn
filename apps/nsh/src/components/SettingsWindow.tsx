@@ -1,34 +1,27 @@
 import {
   type ScrollRef,
-  Clipboard,
   computed,
   Scroll,
   signal,
   Text,
   View,
 } from "nsh";
-import { Button, Input, TitleBar } from "nsh/base";
+import { AlertDialog, Button, Input, TitleBar } from "nsh/base";
 import { Window } from "nsh/desktop";
-import type { CairnSkill, ModelCatalogItem, SettingsSectionId } from "../api/types";
+import type { ModelCatalogItem, SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
-import { deviceName, formatCompactTokens, formatRelativeAge, machineActivity, providerName } from "../lib/format";
-import {
-  buildMcpDirectory,
-  CATEGORY_LABELS,
-  INLINE_CATEGORIES,
-  MORE_CATEGORIES,
-} from "../lib/mcp-directory";
+import { deviceName, formatRelativeAge, machineActivity, providerName } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
 import {
   dedupeImChannels,
-  formatConnectorTransport,
   formatSecretDelivery,
   formatSecretKind,
-  groupSkillsBySource,
   type ImChannelRow,
 } from "../lib/settings-presenters";
 import {
   appZoom,
+  appsCategory,
+  backgroundNotifications,
   appearanceMode,
   applyAppearance,
   applyColorScheme,
@@ -36,12 +29,16 @@ import {
   catalogLabel,
   checkAppUpdate,
   colorSchemeId,
-  composioToolkits,
   connectAndBootstrap,
   getAppVersionInfo,
   hostConfig,
   loadDailyUsage,
+  loadSchedules,
   loadSettingsSection,
+  notificationPermission,
+  openNotificationSettings,
+  setBackgroundNotifications,
+  settingsQuery,
   modelCatalog,
   openOnboarding,
   saveCoordinator,
@@ -50,17 +47,27 @@ import {
   settingsCache,
   settingsOpen,
   settingsSection,
-  showToast,
   signOutHost,
   stepZoom,
+  answerImRequest,
+  openNativeMenu,
+  createPairingCode,
+  openWechatLogin,
+  removeDevice,
+  removeIm,
+  removeSecret,
+  retryIm,
+  secretBeingChanged,
+  secretFormOpen,
+  slackFormOpen,
   testTeamProvider,
 } from "../store/app-store";
 import { AppBrandTile, Icon, machineIconName, ModelMark, SourceMark } from "../ui/icons";
 import { CopyButton } from "../ui/copy-button";
 import { SkeletonRows } from "../ui/loading";
-import { SearchField } from "../ui/search-field";
 import { TooltipZoom } from "../ui/native-tooltip";
 import {
+  GlassCircleButton,
   MacButton,
   NativePopover,
   NavHistoryPill,
@@ -73,6 +80,12 @@ import {
   SettingsRow,
   StatusDot,
 } from "../ui/primitives";
+import { HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
+import { AppsPageActions, AppsSection } from "./AppsSection";
+import { AutomationsSection, newAutomation } from "./AutomationsSection";
+import { importSkillOpen, SkillsSection } from "./SkillsSection";
+import { ConnectSheets } from "./ConnectSheets";
+import { ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 
 type NavItem = { id: SettingsSectionId; label: string; icon: string; tone: SettingsBadgeTone };
@@ -90,7 +103,8 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: "models", label: "模型", icon: "sparkles", tone: "indigo" },
       { id: "machines", label: "执行机", icon: "monitor", tone: "teal" },
-      { id: "skills", label: "技能", icon: "terminal", tone: "purple" },
+      { id: "automations", label: "自动化", icon: "clock", tone: "purple" },
+      { id: "skills", label: "技能", icon: "layers", tone: "indigo" },
     ],
   },
   {
@@ -109,6 +123,8 @@ const ALL_NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
 function loadDataForSection(id: SettingsSectionId) {
   if (id === "usage" || id === "account") {
     void loadDailyUsage();
+  } else if (id === "automations") {
+    void loadSchedules();
   } else if (id === "apps" || id === "secrets" || id === "remote" || id === "im") {
     void loadSettingsSection(id);
   }
@@ -116,6 +132,86 @@ function loadDataForSection(id: SettingsSectionId) {
 
 function userInitial(name: string): string {
   return name.trim().slice(0, 1).toUpperCase() || "C";
+}
+
+const THEME_LOOKS = {
+  light: { desk: "linear-gradient(135deg, #d9d9d7, #a9a9a6)", side: "#f3f2f1", main: "#ffffff", line: "#d8d8d6", box: "#f1f1f0" },
+  dark: { desk: "linear-gradient(135deg, #4a4a4c, #161617)", side: "#1f1f20", main: "#111113", line: "#4b4b4e", box: "#2a2a2c" },
+} as const;
+
+function ThemePicture(props: { look: keyof typeof THEME_LOOKS; half?: boolean }) {
+  const look = () => THEME_LOOKS[props.look];
+  return (
+    <View
+      class="overflow-hidden"
+      style={{
+        width: 76,
+        height: 50,
+        backgroundImage: look().desk,
+        ...(props.half ? { position: "absolute", top: 0, left: 0, clipPath: "inset(0 0 0 50%)" } : {}),
+      }}
+    >
+      <View
+        class="flex-row overflow-hidden rounded-tl-[6px]"
+        style={{ position: "absolute", left: 12, top: 10, width: 70, height: 46, backgroundColor: look().main, boxShadow: "0 1px 6px #00000033" }}
+      >
+        <View class="flex-row gap-[2px] p-[4px]" style={{ width: 22, backgroundColor: look().side }}>
+          <Each of={["#ff5f57", "#febc2e", "#28c840"]}>
+            {(dot) => <View class="h-[3px] w-[3px] rounded-full" style={{ backgroundColor: dot() }} />}
+          </Each>
+        </View>
+        <View class="flex-1 gap-[4px] p-[5px]">
+          <View class="h-[2.5px] w-[26px] self-end rounded-full" style={{ backgroundColor: look().line }} />
+          <View class="h-[2.5px] w-[32px] rounded-full" style={{ backgroundColor: look().line }} />
+          <View class="h-[2.5px] w-[22px] rounded-full" style={{ backgroundColor: look().line }} />
+          <View class="mt-[2px] h-[8px] w-[36px] rounded-full" style={{ backgroundColor: look().box }} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+function ThemeCards() {
+  return (
+    <View class="flex-row items-start gap-2.5 py-1">
+      <Each
+        of={[
+          { id: "light" as const, label: "浅色" },
+          { id: "dark" as const, label: "深色" },
+          { id: "system" as const, label: "跟随系统" },
+        ]}
+        key={(o) => o.id}
+      >
+        {(option) => {
+          const active = () => appearanceMode() === option().id;
+          return (
+            <Button
+              testID={`theme-btn-${option().id}`}
+              accessibilityLabel={option().label}
+              selected={active()}
+              onPress={() => applyAppearance(option().id)}
+              class="items-center gap-1.5"
+            >
+              <View
+                class={`rounded-[10px] border-2 p-[1.5px] ${active() ? "border-switch-on" : "border-transparent hover:border-foreground/[0.12]"}`}
+                style={{ borderCurve: "continuous" }}
+              >
+                <View class="overflow-hidden rounded-[7px]" style={{ borderCurve: "continuous" }}>
+                  <ThemePicture look={option().id === "dark" ? "dark" : "light"} />
+                  <If when={option().id === "system"}>
+                    <ThemePicture look="dark" half />
+                  </If>
+                </View>
+              </View>
+              <Text class={`text-[12px] ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+                {option().label}
+              </Text>
+            </Button>
+          );
+        }}
+      </Each>
+    </View>
+  );
 }
 
 function GeneralSection() {
@@ -216,17 +312,8 @@ function GeneralSection() {
       </SettingsGroup>
 
       <SettingsGroup title="外观">
-        <SettingsRow label="主题" description="控制浅色、深色或跟随 macOS 系统外观。">
-          <SegmentedControl
-            testIDPrefix="theme-btn"
-            value={appearanceMode()}
-            options={[
-              { id: "light", label: "浅色" },
-              { id: "dark", label: "深色" },
-              { id: "system", label: "跟随系统" },
-            ]}
-            onChange={(id) => applyAppearance(id as "light" | "dark" | "system")}
-          />
+        <SettingsRow label="主题">
+          <ThemeCards />
         </SettingsRow>
         <SettingsRow label="配色" description="发送按钮、重点标记与消息气泡的强调色。">
           <View class="flex-row items-center gap-2.5">
@@ -259,6 +346,22 @@ function GeneralSection() {
             <MacButton size="sm" label="+" onPress={() => stepZoom(1)} />
           </View>
         </SettingsRow>
+      </SettingsGroup>
+
+      <SettingsGroup title="通知">
+        <SettingsRow label="后台通知" description="不在看的对话有结果，或需要你拍板时，弹出系统通知。">
+          <ToggleSwitch
+            testID="background-notifications"
+            accessibilityLabel="后台通知"
+            checked={backgroundNotifications()}
+            onChange={(on) => void setBackgroundNotifications(on)}
+          />
+        </SettingsRow>
+        <If when={backgroundNotifications() && notificationPermission() === "denied"}>
+          <SettingsRow label="系统设置里关闭了 Cairn 的通知">
+            <MacButton size="sm" label="打开系统设置" onPress={() => void openNotificationSettings()} />
+          </SettingsRow>
+        </If>
       </SettingsGroup>
 
       <SettingsGroup title="应用">
@@ -311,10 +414,9 @@ function ModelsSection(props: { scrollToRoute: () => void }) {
     groups().filter((g) => g.runnable === false || g.models.length === 0),
   );
   const customProviders = () => bootstrapData()?.providers?.providers ?? [];
-  const query = signal("");
   const selectedKey = signal("");
   const showUnavailable = signal(false);
-  const filter = () => query().trim().toLowerCase();
+  const filter = () => settingsQuery().trim().toLowerCase();
   const favorites = () => catalog().find((g) => g.key === "favorites")?.models ?? [];
   const searchResults = computed(() =>
     groups()
@@ -362,13 +464,13 @@ function ModelsSection(props: { scrollToRoute: () => void }) {
   const reset = () => {
     editing.set(false);
     draft.set(null);
-    query.set("");
+    settingsQuery.set("");
     error.set("");
   };
   const begin = () => {
     version.set(rule()?.updatedAt);
     draft.set({ provider: provider(), modelId: modelId(), level: level() });
-    query.set("");
+    settingsQuery.set("");
     error.set("");
     editing.set(true);
     if (!provider() && favorites().length > 0) {
@@ -497,13 +599,9 @@ function ModelsSection(props: { scrollToRoute: () => void }) {
       </SettingsGroup>
 
       <View
-        class="rounded-[16px] border-[0.5px] border-hairline bg-card overflow-hidden"
+        class="rounded-[16px] bg-card overflow-hidden"
         style={{ borderCurve: "continuous" }}
       >
-        <View class="p-3 border-b-[0.5px] border-hairline">
-          <SearchField testID="catalog-search" value={query()} onChange={(v) => query.set(v)} placeholder="搜索模型或服务商" />
-        </View>
-
         <If when={Boolean(filter())}>
           <View class="p-2 gap-1">
             <If when={searchResults().length === 0}>
@@ -928,352 +1026,26 @@ function MachinesSection() {
   );
 }
 
-function SkillsSection() {
-  const query = signal("");
-  const inspectedId = signal("");
-  const allSkills = () => bootstrapData()?.skills ?? [];
-  const filteredSkills = () => {
-    const q = query().trim().toLowerCase();
-    return allSkills().filter(
-      (s) =>
-        !q ||
-        (s.name ?? s.slug ?? "").toLowerCase().includes(q) ||
-        (s.description ?? "").toLowerCase().includes(q),
-    );
-  };
-  const skillGroups = () => groupSkillsBySource(filteredSkills());
-  const skillKey = (s: CairnSkill) => s.id ?? s.slug ?? s.name ?? "";
-
-  return (
-    <View class="gap-4">
-      <SearchField testID="skills-search" value={query()} onChange={(v) => query.set(v)} placeholder="搜索已安装技能" />
-
-      <If when={filteredSkills().length === 0}>
-        <SettingsGroup>
-          <Text class="py-8 text-center text-[13px] text-muted-foreground">{query().trim() ? "没有匹配的技能" : "还没有安装技能"}</Text>
-        </SettingsGroup>
-      </If>
-
-      <Each of={skillGroups()} key={(g) => g.key}>
-        {(g) => (
-          <SettingsGroup title={`${g().title} · ${g().items.length}`}>
-            <Each of={g().items} key={(s) => skillKey(s)}>
-              {(s) => {
-                const sid = () => skillKey(s());
-                const isOpen = () => inspectedId() === sid();
-                return (
-                  <NativePopover
-                    testID={`skill-detail-${sid()}`}
-                    open={isOpen()}
-                    onOpenChange={(next) => {
-                      if (next) inspectedId.set(sid());
-                      else if (inspectedId() === sid()) inspectedId.set("");
-                    }}
-                    zoom={1}
-                    width={360}
-                    estimatedHeight={170}
-                    placement="bottom"
-                    align="end"
-                    offset={6}
-                    trigger={({ measure, toggle }) => (
-                      <Button
-                        testID={`skill-row-${sid()}`}
-                        onPress={toggle}
-                        class="relative flex-row items-center gap-3 py-2.5 border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.045]"
-                      >
-                        {measure}
-                        <Icon name="terminal" size={15} tone="muted" />
-                        <View class="flex-1 min-w-0 gap-0.5">
-                          <Text class="text-[13px] font-normal text-foreground" style={{ numberOfLines: 1 }}>
-                            {s().name ?? s().slug}
-                          </Text>
-                          <If when={Boolean(s().description)}>
-                            <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                              {s().description}
-                            </Text>
-                          </If>
-                        </View>
-                        <Icon name="chevron-right" size={13} tone="muted" />
-                      </Button>
-                    )}
-                  >
-                    <View class="p-4 gap-3">
-                      <View class="gap-0.5 pb-2 border-b-[0.5px] border-hairline">
-                        <Text class="text-[13px] font-semibold text-foreground">
-                          {s().name ?? s().slug}
-                        </Text>
-                        <Text class="text-[11px] text-muted-foreground">{g().title}</Text>
-                      </View>
-                      <Text class="text-[12px] text-foreground leading-[18px]">
-                        {s().description || "暂无技能描述"}
-                      </Text>
-                      <If when={Boolean(s().slug)}>
-                        <PopoverDetailRow label="标识" value={s().slug!} mono />
-                      </If>
-                    </View>
-                  </NativePopover>
-                );
-              }}
-            </Each>
-          </SettingsGroup>
-        )}
-      </Each>
-
-      <SettingsGroup title="全局指令">
-        <SettingsRow label="AGENTS.md" description="所有主对话与任务会话默认继承">
-          <MacButton
-            size="sm"
-            label="编辑"
-            onPress={() => showToast("写操作将在定稿后第二波接入")}
-          />
-        </SettingsRow>
-      </SettingsGroup>
-    </View>
-  );
+async function confirmThen(title: string, description: string, action: string, run: () => Promise<unknown>) {
+  const answer = await AlertDialog.show({
+    title,
+    description,
+    actions: [
+      { id: "cancel", label: "取消", role: "cancel" },
+      { id: "confirm", label: action, role: "destructive" },
+    ],
+  });
+  if (answer.action === "confirm") await run();
 }
 
-function AppsSection() {
-  const PAGE_SIZE = 40;
-  const query = signal("");
-  const category = signal<(typeof INLINE_CATEGORIES)[number] | (typeof MORE_CATEGORIES)[number]>("all");
-  const moreCatsOpen = signal(false);
-  const inspectedAppId = signal("");
-  const visibleCount = signal(PAGE_SIZE);
-  const entry = () => settingsCache().apps;
-
-  const connected = () => {
-    const data = entry()?.data;
-    if (!data) return [];
-    const arr = Array.isArray(data) ? data : ((data as { connectors?: unknown[] }).connectors ?? []);
-    return arr.map((item, i) => {
-      const r = item as Record<string, unknown>;
-      return {
-        id: String(r.id ?? i),
-        catalogId: typeof r.catalogId === "string" ? r.catalogId : undefined,
-        slug: String(r.slug ?? r.label ?? r.name ?? "mcp").toLowerCase(),
-        title: String(r.label ?? r.slug ?? r.name ?? "MCP"),
-        subtitle: String(r.url ?? r.command ?? ""),
-        transport: String(r.transport ?? "mcp"),
-      };
-    });
-  };
-
-  const filteredConnected = () => {
-    const q = query().trim().toLowerCase();
-    return connected().filter((c) => !q || `${c.title} ${c.subtitle}`.toLowerCase().includes(q));
-  };
-
-  const catalogAll = () =>
-    buildMcpDirectory(connected(), {
-      query: query(),
-      category: category(),
-      composio: composioToolkits(),
-    });
-  const visibleCatalog = () => catalogAll().slice(0, visibleCount());
-  const resetPaging = () => visibleCount.set(PAGE_SIZE);
-
-  return (
-    <View testID="settings-apps-section" class="gap-4">
-      <SearchField
-        testID="apps-catalog-search"
-        value={query()}
-        onChange={(v) => {
-          query.set(v);
-          resetPaging();
-        }}
-        placeholder="搜索 2,175+ 应用与连接器"
-      />
-
-      <View class="flex-row flex-wrap items-center gap-1.5">
-        <Each of={INLINE_CATEGORIES} key={(c) => c}>
-          {(c) => (
-            <Button
-              onPressDown={() => {
-                category.set(c());
-                resetPaging();
-              }}
-              style={{ borderCurve: "continuous" }}
-              class={`h-7 px-2.5 rounded-full items-center justify-center ${
-                category() === c() ? "bg-foreground/[0.09]" : "hover:bg-foreground/[0.04]"
-              }`}
-            >
-              <Text class={`text-[12px] ${category() === c() ? "font-medium text-foreground" : "text-muted-foreground"}`}>
-                {CATEGORY_LABELS[c()]}
-              </Text>
-            </Button>
-          )}
-        </Each>
-        <NativePopover
-          testID="apps-more-cats-popover"
-          open={moreCatsOpen()}
-          onOpenChange={(next) => moreCatsOpen.set(next)}
-          zoom={1}
-          width={280}
-          estimatedHeight={180}
-          placement="bottom"
-          align="start"
-          offset={6}
-          trigger={({ measure, toggle }) => (
-            <Button
-              onPressDown={toggle}
-              style={{ borderCurve: "continuous" }}
-              class="relative h-7 px-2.5 rounded-full flex-row items-center gap-1 hover:bg-foreground/[0.04]"
-            >
-              {measure}
-              <Text class="text-[12px] text-muted-foreground">更多分类</Text>
-              <Icon name="chevron-down" size={12} tone="muted" />
-            </Button>
-          )}
-        >
-          <View class="p-3 flex-row flex-wrap gap-1.5">
-            <Each of={MORE_CATEGORIES} key={(c) => c}>
-              {(c) => (
-                <Button
-                  onPressDown={() => {
-                    category.set(c());
-                    resetPaging();
-                    moreCatsOpen.set(false);
-                  }}
-                  style={{ borderCurve: "continuous" }}
-                  class={`h-7 px-2.5 rounded-full items-center justify-center ${
-                    category() === c() ? "bg-foreground/[0.09]" : "hover:bg-foreground/[0.04]"
-                  }`}
-                >
-                  <Text class={`text-[12px] ${category() === c() ? "font-medium text-foreground" : "text-muted-foreground"}`}>
-                    {CATEGORY_LABELS[c()]}
-                  </Text>
-                </Button>
-              )}
-            </Each>
-          </View>
-        </NativePopover>
-      </View>
-
-      <If when={Boolean(entry()?.error)}>
-        <SettingsGroup>
-          <SettingsRow label="读取失败" description={entry()?.error ?? ""}>
-            <MacButton size="sm" label="重试" onPress={() => void loadSettingsSection("apps")} />
-          </SettingsRow>
-        </SettingsGroup>
-      </If>
-
-      <If when={category() === "all"}>
-        <SettingsGroup title={`已连接 · ${filteredConnected().length}`}>
-          <If when={entry()?.loading && connected().length === 0}>
-            <SkeletonRows label="正在读取已连接应用" />
-          </If>
-          <If when={!entry()?.loading && filteredConnected().length === 0}>
-            <Text class="py-6 text-[13px] text-muted-foreground">暂无已连接应用</Text>
-          </If>
-          <Each of={filteredConnected()} key={(c) => c.id}>
-            {(c) => {
-              const isOpen = () => inspectedAppId() === c().id;
-              return (
-                <NativePopover
-                  testID={`app-detail-${c().id}`}
-                  open={isOpen()}
-                  onOpenChange={(next) => {
-                    if (next) inspectedAppId.set(c().id);
-                    else if (inspectedAppId() === c().id) inspectedAppId.set("");
-                  }}
-                  zoom={1}
-                  width={340}
-                  estimatedHeight={160}
-                  placement="bottom"
-                  align="end"
-                  offset={6}
-                  trigger={({ measure, toggle }) => (
-                    <Button
-                      testID={`app-row-${c().id}`}
-                      onPress={toggle}
-                      class="relative min-h-[50px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.045]"
-                    >
-                      {measure}
-                      <AppBrandTile slug={c().slug} name={c().title} size={30} />
-                      <View class="flex-1 min-w-0 gap-0.5">
-                        <Text class="text-[13px] font-normal text-foreground" style={{ numberOfLines: 1 }}>
-                          {c().title}
-                        </Text>
-                        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                          {formatConnectorTransport(c().transport)}
-                        </Text>
-                      </View>
-                      <Icon name="chevron-right" size={13} tone="muted" />
-                    </Button>
-                  )}
-                >
-                  <View class="p-4 gap-2.5">
-                    <View class="flex-row items-center gap-2.5 pb-2 border-b-[0.5px] border-hairline">
-                      <AppBrandTile slug={c().slug} name={c().title} size={28} />
-                      <View class="flex-1 min-w-0">
-                        <Text class="text-[13px] font-semibold text-foreground">{c().title}</Text>
-                        <Text class="text-[11px] text-muted-foreground">
-                          {formatConnectorTransport(c().transport)}
-                        </Text>
-                      </View>
-                    </View>
-                    <View class="gap-0.5">
-                      <PopoverDetailRow label="传输协议" value={c().transport} mono />
-                      <If when={Boolean(c().subtitle)}>
-                        <PopoverDetailRow label="入口地址" value={c().subtitle} mono />
-                      </If>
-                      <PopoverDetailRow label="连接 ID" value={c().id} mono />
-                    </View>
-                  </View>
-                </NativePopover>
-              );
-            }}
-          </Each>
-        </SettingsGroup>
-      </If>
-
-      <View class="gap-1.5">
-        <Text testID="apps-catalog-count" class="px-1.5 text-[12px] font-medium text-muted-foreground">
-          可连接目录 · {catalogAll().length}
-        </Text>
-        <SettingsGroup>
-          <If when={catalogAll().length === 0}>
-            <Text class="py-6 text-[13px] text-muted-foreground">没有匹配的可连接应用</Text>
-          </If>
-          <Each of={visibleCatalog()} key={(item) => `${item.source}:${item.id}`}>
-            {(item) => (
-              <View class="min-h-[52px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0">
-                <AppBrandTile
-                  slug={item().id}
-                  name={item().name}
-                  logoUrl={item().logoUrl}
-                  size={30}
-                />
-                <View class="flex-1 min-w-0 gap-0.5">
-                  <Text class="text-[13px] font-normal text-foreground" style={{ numberOfLines: 1 }}>
-                    {item().name}
-                  </Text>
-                  <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {item().description || item().categories.map((c) => CATEGORY_LABELS[c]).join(" · ")}
-                  </Text>
-                </View>
-                <MacButton
-                  size="sm"
-                  label="连接"
-                  onPress={() => showToast(`${item().name} 接入表单将在第二波接线`)}
-                />
-              </View>
-            )}
-          </Each>
-        </SettingsGroup>
-        <If when={catalogAll().length > visibleCount()}>
-          <MacButton
-            testID="apps-load-more-btn"
-            size="sm"
-            label={`加载更多（已显示 ${visibleCatalog().length} / ${catalogAll().length}）`}
-            onPress={() => visibleCount.update((n) => n + PAGE_SIZE)}
-            class="self-start"
-          />
-        </If>
-      </View>
-    </View>
-  );
-}
+const IM_STATUS_LABELS: Record<string, string> = {
+  ready: "已连接",
+  connecting: "正在连接",
+  degraded: "连接不稳定",
+  expired: "登录已过期",
+  error: "连接出错",
+};
+const imStatusLabel = (status: string) => IM_STATUS_LABELS[status] ?? status;
 
 function ImSection() {
   const entry = () => settingsCache().im;
@@ -1291,6 +1063,10 @@ function ImSection() {
     });
   };
   const channels = (): ImChannelRow[] => dedupeImChannels(connections());
+  const requests = () =>
+    ((entry()?.data as { requests?: Record<string, unknown>[] } | undefined)?.requests ?? [])
+      .filter((r) => r.status === "pending")
+      .map((r) => ({ id: String(r.id), name: String(r.senderName ?? r.senderId ?? ""), platform: String(r.platform ?? "") }));
 
   return (
     <View class="gap-4">
@@ -1299,6 +1075,21 @@ function ImSection() {
           <SettingsRow label="读取失败" description={entry()?.error ?? ""}>
             <MacButton size="sm" label="重试" onPress={() => void loadSettingsSection("im")} />
           </SettingsRow>
+        </SettingsGroup>
+      </If>
+
+      <If when={requests().length > 0}>
+        <SettingsGroup title="想和 Coordinator 说话的人">
+          <Each of={requests()} key={(r) => r.id}>
+            {(r) => (
+              <SettingsRow label={r().name} description={`来自${r().platform === "wechat" ? "微信" : "Slack"}`}>
+                <View class="flex-row gap-2">
+                  <MacButton size="sm" label="拒绝" onPress={() => void answerImRequest(r().id, "reject")} />
+                  <MacButton testID={`im-approve-${r().id}`} size="sm" label="允许" onPress={() => void answerImRequest(r().id, "approve")} />
+                </View>
+              </SettingsRow>
+            )}
+          </Each>
         </SettingsGroup>
       </If>
 
@@ -1323,15 +1114,10 @@ function ImSection() {
                 </View>
                 <If when={!ch().connected}>
                   <MacButton
+                    testID={`im-connect-${ch().key}`}
                     size="sm"
                     label="连接"
-                    onPress={() =>
-                      showToast(
-                        ch().key === "wechat"
-                          ? "微信扫码登录将在第二波接线"
-                          : `${ch().name} 配置表单将在第二波接线`,
-                      )
-                    }
+                    onPress={() => (ch().key === "wechat" ? void openWechatLogin() : slackFormOpen.set(true))}
                   />
                 </If>
                 <If when={ch().connected}>
@@ -1362,16 +1148,36 @@ function ImSection() {
                       </View>
                       <Each of={ch().rawConnections} key={(c) => c.id}>
                         {(c) => (
-                          <PopoverDetailRow
-                            label={c().label}
-                            value={c().status === "ready" ? "已连接" : c().status}
-                          />
+                          <View class="flex-row items-center gap-2">
+                            <View class="min-w-0 flex-1">
+                              <Text class="text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
+                                {c().label}
+                              </Text>
+                              <Text class="text-[11px] text-muted-foreground">{imStatusLabel(c().status)}</Text>
+                            </View>
+                            <If when={c().status !== "ready"}>
+                              <MacButton size="sm" label="重新连接" onPress={() => void retryIm(c().id)} />
+                            </If>
+                            <MacButton
+                              testID={`im-remove-${c().id}`}
+                              size="sm"
+                              label="断开"
+                              onPress={() => {
+                                managedKey.set("");
+                                void confirmThen(`断开 ${c().label}？`, "断开后不再收发这个账号的消息。", "断开", () => removeIm(c().id));
+                              }}
+                            />
+                          </View>
                         )}
                       </Each>
-                      <PopoverPrimaryPill
-                        label="配置将在第二波接线"
-                        disabled
-                        onPress={() => managedKey.set("")}
+                      <MacButton
+                        size="sm"
+                        label="再加一个账号"
+                        onPress={() => {
+                          managedKey.set("");
+                          if (ch().key === "wechat") void openWechatLogin();
+                          else slackFormOpen.set(true);
+                        }}
                       />
                     </View>
                   </NativePopover>
@@ -1451,9 +1257,7 @@ function RemoteSection() {
           <SkeletonRows label="正在读取设备" count={2} />
         </If>
         <If when={!entry()?.loading && presented().devices.length === 0}>
-          <SettingsRow label="暂无其他设备" description="生成配对码即可绑定新的 Mac">
-            <MacButton size="sm" label="生成配对码" onPress={() => showToast("配对码创建将在第二波接线")} />
-          </SettingsRow>
+          <SettingsRow label="暂无其他设备" description="点右上角的加号，添加另一台 Mac 或手机" />
         </If>
         <Each of={presented().devices} key={(d) => d.name}>
           {(d) => (
@@ -1470,6 +1274,28 @@ function RemoteSection() {
               <Text class="text-[12px] text-muted-foreground">
                 {d().current ? "当前设备" : d().activeRecently ? "近期活跃" : "闲置"}
               </Text>
+              <If when={!d().current}>
+                <RowMenuButton
+                  testID={`device-menu-${d().ids[0]}`}
+                  accessibilityLabel={`${d().name} 的更多操作`}
+                  onPress={() =>
+                    openNativeMenu([
+                      {
+                        label: "移除设备…",
+                        onSelect: () =>
+                          void confirmThen(
+                            `移除 ${d().name}？`,
+                            d().pairings > 1
+                              ? `它有 ${d().pairings} 次配对，会一起移除，之后要重新配对才能连接。`
+                              : "这台设备要重新配对才能再连接。",
+                            "移除",
+                            () => removeDevice(d().ids),
+                          ),
+                      },
+                    ])
+                  }
+                />
+              </If>
             </View>
           )}
         </Each>
@@ -1509,13 +1335,12 @@ function RemoteSection() {
 }
 
 function SecretsSection() {
-  const query = signal("");
   const inspectedId = signal("");
   const entry = () => settingsCache().secrets;
   const rows = () => {
     const data = entry()?.data;
     const arr = Array.isArray(data) ? data : ((data as { secrets?: unknown[] } | undefined)?.secrets ?? []);
-    const q = query().trim().toLowerCase();
+    const q = settingsQuery().trim().toLowerCase();
     return arr
       .map((item, i) => {
         const r = item as Record<string, unknown>;
@@ -1531,15 +1356,6 @@ function SecretsSection() {
 
   return (
     <View class="gap-4">
-      <View class="flex-row items-center gap-2.5">
-        <SearchField testID="secrets-search" class="flex-1" value={query()} onChange={(v) => query.set(v)} placeholder="搜索密钥名称" />
-        <MacButton
-          size="sm"
-          label="新增密钥"
-          onPress={() => showToast("密钥新增/编辑表单将在第二波接线")}
-        />
-      </View>
-
       <SettingsGroup>
         <View class="h-8 border-b-[0.5px] border-hairline flex-row items-center">
           <Text class="flex-1 text-[11px] font-medium text-muted-foreground">名称</Text>
@@ -1614,12 +1430,73 @@ function SecretsSection() {
                     <PopoverDetailRow label="kind" value={r().kind} mono />
                     <PopoverDetailRow label="id" value={r().id} mono />
                   </View>
+                  <View class="flex-row justify-end gap-2">
+                    <MacButton
+                      testID="secret-delete"
+                      size="sm"
+                      label="删除…"
+                      onPress={() => {
+                        inspectedId.set("");
+                        void confirmThen(`删除 ${r().name}？`, "用到它的任务会读不到这个值。", "删除", () => removeSecret(r().id));
+                      }}
+                    />
+                    <MacButton
+                      testID="secret-change"
+                      size="sm"
+                      label="更换值…"
+                      onPress={() => {
+                        inspectedId.set("");
+                        secretBeingChanged.set({ id: r().id, name: r().name });
+                      }}
+                    />
+                  </View>
                 </View>
               </NativePopover>
             );
           }}
         </Each>
       </SettingsGroup>
+    </View>
+  );
+}
+
+const SEARCH_HINT: Partial<Record<SettingsSectionId, string>> = {
+  apps: "搜索应用",
+  automations: "搜索自动化",
+  skills: "搜索技能",
+  models: "搜索模型或服务商",
+  secrets: "搜索密钥名称",
+};
+
+function PageActions(props: { section: SettingsSectionId }) {
+  const hint = () => SEARCH_HINT[props.section];
+  return (
+    <View class="flex-row items-center gap-1.5">
+      <If when={hint()}>
+        {(text) => (
+          <HeaderSearch
+            testID={`${props.section}-search`}
+            value={settingsQuery()}
+            placeholder={text()}
+            onChange={(v) => settingsQuery.set(v)}
+          />
+        )}
+      </If>
+      <If when={props.section === "apps"}>
+        <AppsPageActions />
+      </If>
+      <If when={props.section === "automations"}>
+        <GlassCircleButton testID="automation-new" icon="plus" accessibilityLabel="新建自动化" onPress={() => newAutomation()} />
+      </If>
+      <If when={props.section === "secrets"}>
+        <GlassCircleButton testID="secret-new" icon="plus" accessibilityLabel="新增密钥" onPress={() => secretFormOpen.set(true)} />
+      </If>
+      <If when={props.section === "remote"}>
+        <GlassCircleButton testID="pairing-new" icon="plus" accessibilityLabel="添加设备" onPress={() => void createPairingCode()} />
+      </If>
+      <If when={props.section === "skills"}>
+        <GlassCircleButton testID="skill-import" icon="plus" accessibilityLabel="导入技能" onPress={() => importSkillOpen.set(true)} />
+      </If>
     </View>
   );
 }
@@ -1636,8 +1513,14 @@ export function SettingsWindow() {
     return u?.displayName ?? u?.name ?? "Cairn";
   };
 
+  const resetPage = () => {
+    settingsQuery.set("");
+    appsCategory.set("all");
+  };
+
   const navigateTo = (raw: SettingsSectionId) => {
     const id: SettingsSectionId = raw === "account" ? "usage" : raw;
+    if (activeId() !== id) resetPage();
     if (activeId() !== id) {
       const next = history().slice(0, histIdx() + 1);
       next.push(id);
@@ -1654,6 +1537,7 @@ export function SettingsWindow() {
     if (i <= 0) return;
     const prev = history()[i - 1]!;
     histIdx.set(i - 1);
+    resetPage();
     settingsSection.set(prev);
     loadDataForSection(prev);
     scroll?.scrollTo({ y: 0, animated: false });
@@ -1665,6 +1549,7 @@ export function SettingsWindow() {
     if (i >= list.length - 1) return;
     const next = list[i + 1]!;
     histIdx.set(i + 1);
+    resetPage();
     settingsSection.set(next);
     loadDataForSection(next);
     scroll?.scrollTo({ y: 0, animated: false });
@@ -1680,7 +1565,7 @@ export function SettingsWindow() {
       defaultSize={{ width: 960, height: 720 }}
       minSize={{ width: 680, height: 460 }}
       backdrop="sidebar"
-      titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 14, y: 14 } }}
+      titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } }}
     >
       <TooltipZoom.Provider value={() => 1}>
         <View testID="settings-window" class="flex-1 flex-row bg-background">
@@ -1694,7 +1579,7 @@ export function SettingsWindow() {
             }}
             class="w-[212px] bg-sidebar-tint border-r-[0.5px] border-sidebar-border shrink-0"
           >
-            <TitleBar class="h-11 w-full" />
+            <TitleBar class="h-[52px] w-full" />
             <Scroll class="flex-1" contentClass="px-2.5 pb-4 gap-3.5">
               <Button
                 onPressDown={() => navigateTo("general")}
@@ -1753,15 +1638,20 @@ export function SettingsWindow() {
           </View>
 
           <View class="flex-1 min-w-0 bg-background">
-            <TitleBar class="h-12 w-full">
-              <View class="flex-1 flex-row items-center gap-3 px-6">
+            <TitleBar class="h-[52px] w-full">
+              <View class="flex-1 flex-row items-center gap-3 pl-2.5 pr-2">
                 <NavHistoryPill
                   canBack={histIdx() > 0}
                   canForward={histIdx() < history().length - 1}
                   onBack={goBack}
                   onForward={goForward}
                 />
-                <Text class="text-[16px] font-semibold text-foreground">{currentTitle()}</Text>
+                <Text class="min-w-0 flex-1 text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                  {currentTitle()}
+                </Text>
+                <Each of={[activeId()]} key={(id) => id}>
+                  {(id) => <PageActions section={id()} />}
+                </Each>
               </View>
             </TitleBar>
             <Scroll
@@ -1784,6 +1674,9 @@ export function SettingsWindow() {
               <If when={activeId() === "machines"}>
                 <MachinesSection />
               </If>
+              <If when={activeId() === "automations"}>
+                <AutomationsSection />
+              </If>
               <If when={activeId() === "skills"}>
                 <SkillsSection />
               </If>
@@ -1802,6 +1695,8 @@ export function SettingsWindow() {
             </Scroll>
           </View>
         </View>
+        <ConnectSheets />
+        <ToastBanner />
       </TooltipZoom.Provider>
     </Window>
   );

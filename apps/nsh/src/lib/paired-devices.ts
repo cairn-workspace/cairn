@@ -15,6 +15,7 @@ export interface PairedDeviceGroup {
 }
 
 export interface PresentedDevice {
+  ids: string[];
   name: string;
   pairings: number;
   lastSeenAt: number | null;
@@ -92,6 +93,7 @@ export function presentDesktopDevices(
     const target = isWeb ? webMap : deviceMap;
     const seen = rec.lastSeenAt ?? null;
     const existing = target.get(name) ?? {
+      ids: [],
       name,
       pairings: 0,
       lastSeenAt: null,
@@ -99,6 +101,7 @@ export function presentDesktopDevices(
       activeRecently: false,
       icon: pickDeviceIcon(raw, isWeb),
     };
+    existing.ids.push(rec.id);
     existing.pairings += 1;
     if (seen !== null && (existing.lastSeenAt === null || seen > existing.lastSeenAt)) {
       existing.lastSeenAt = seen;

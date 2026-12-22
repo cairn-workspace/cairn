@@ -1,4 +1,4 @@
-import { cleanup, effect, keymap, lifecycle, mount, platform, signal, Text, View } from "nsh";
+import { cleanup, effect, keymap, lifecycle, mount, platform, signal, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
@@ -8,10 +8,11 @@ import { PairingView } from "./src/components/PairingView";
 import { MediaViewer } from "./src/components/MessageAttachments";
 import { RightPanel, RightToolbar } from "./src/components/RightPanel";
 import { SearchPalette } from "./src/components/SearchPalette";
+import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TooltipZoom } from "./src/ui/native-tooltip";
-import { ELEVATION } from "./src/ui/surface-tokens";
+import { ToastBanner } from "./src/components/ToastBanner";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
 import {
@@ -27,12 +28,17 @@ import {
   foldAllProjects,
   appZoom,
   loadLook,
+  loadNotificationPrefs,
   loadRecentModels,
   loadZoom,
   loadProjectOrder,
   goBack,
   goForward,
+  loadSettingsSection,
   refreshBootstrapQuiet,
+  refreshNotificationPermission,
+  settingsOpen,
+  settingsSection,
   resetZoom,
   stepZoom,
   needsPairing,
@@ -48,7 +54,6 @@ import {
   setRightTab,
   sidebarOpen,
   sidebarWidth,
-  toastMessage,
   toggleRightPanel,
   tasksBySection,
   toggleSidebar,
@@ -60,7 +65,11 @@ function refreshOnReturn() {
   let away = false;
   effect(() => {
     const state = lifecycle();
-    if (state === "active" && away) void refreshBootstrapQuiet();
+    if (state === "active" && away) {
+      void refreshBootstrapQuiet();
+      void refreshNotificationPermission();
+      if (settingsOpen() && settingsSection() === "apps") void loadSettingsSection("apps");
+    }
     away = state !== "active";
   });
 }
@@ -80,6 +89,7 @@ function Workspace() {
   void loadProjectOrder();
   void loadZoom();
   void loadLook();
+  void loadNotificationPrefs();
   void loadRecentModels();
 
   const railWidth = signal(rightWidth());
@@ -191,7 +201,7 @@ function Workspace() {
         </ResizablePanelGroup>
         <If when={!sidebarOpen()}>
           <TitleBar
-            class="h-[52px] flex-row items-center pl-[80px] pr-2"
+            class="h-[52px] flex-row items-center pl-[90px] pr-2"
             style={{ position: "absolute", top: 0, left: 0 }}
           >
             <TopActionsCapsule />
@@ -204,14 +214,9 @@ function Workspace() {
 
       <SearchPalette onNewConversation={startNewConversation} />
 
-      <If when={toastMessage()}>
-        <View
-          class={`rounded-lg bg-primary px-3.5 py-1.5 ${ELEVATION.floating}`}
-          style={{ position: "absolute", bottom: 72, alignSelf: "center" }}
-        >
-          <Text class="text-[13px] font-medium text-primary-foreground">{toastMessage()}</Text>
-        </View>
-      </If>
+      <ToastBanner />
+
+      <CreateProjectSheet />
 
       <SettingsWindow />
     </View>
@@ -348,7 +353,7 @@ function App() {
       defaultSize={{ width: 1280, height: 820 }}
       minSize={{ width: 920, height: 600 }}
       backdrop={isMac ? "sidebar" : "none"}
-      titleBar={isMac ? { style: "hidden", height: 48, controlsOffset: { x: 16, y: 16 } } : undefined}
+      titleBar={isMac ? { style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } } : undefined}
     >
       <Workspace />
     </Window>

@@ -1,0 +1,221 @@
+import { expect, open, test } from "nsh/test";
+
+const SCHEDULE = {
+  id: "s1",
+  projectId: null,
+  todoId: null,
+  chiefThreadId: "chief-1",
+  kind: "cron",
+  cron: "0 9 * * 1-5",
+  prompt: "写今天的站会",
+  enabled: true,
+  at: null,
+  tz: "Asia/Shanghai",
+  nextRunAt: null,
+  lastRunAt: null,
+  lastRunStatus: null,
+  lastRunError: null,
+  pausedReason: null,
+  todo: null,
+  thread: { title: "Coordinator", projectName: "Coordinator" },
+};
+
+const start = () =>
+  open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: {
+      "cairn.onboarded.v1": "1",
+      "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "t", name: "test" }),
+    },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen" },
+          projects: [{ id: "p1", name: "cairn", icon: "flask-conical", color: "teal" }],
+          todos: [],
+          machines: [{ id: "m1", name: "Studio", kind: "local", online: true }],
+          chiefThreads: [{ id: "chief-1", projectId: null }],
+          coordinatorChief: { threadId: "chief-1" },
+          skills: [
+            { id: "sk1", name: "diagnosing-bugs", description: "很长的说明".repeat(30), source: "github", enabled: true },
+          ],
+        },
+      },
+      "GET *api/schedules*": { status: 200, body: [SCHEDULE] },
+      "POST *api/schedules": { status: 201, body: { ...SCHEDULE, id: "s2" } },
+      "PATCH *api/schedules/s1": { status: 200, body: { ...SCHEDULE, enabled: false } },
+      "POST *api/teams/team-demo/projects": { status: 201, body: { id: "p9", name: "新项目" } },
+      "PATCH *api/projects/p9": { status: 200, body: {} },
+      "GET *api/teams/team-demo/secrets": { status: 200, body: [{ id: "k1", name: "OLD_KEY", delivery: "plaintext", kind: "secret" }] },
+      "POST *api/teams/team-demo/secrets": { status: 201, body: { id: "k2" } },
+      "PATCH *api/teams/team-demo/secrets/k1": { status: 200, body: { id: "k1" } },
+      "GET *api/remote/routes": { status: 200, body: {} },
+      "GET *api/remote/devices": {
+        status: 200,
+        body: [
+          { id: "d1", name: "MacBook", lastSeenAt: 1 },
+          { id: "d2", name: "MacBook", lastSeenAt: 2 },
+        ],
+      },
+      "POST *api/remote/pairing": { status: 201, body: { id: "g1", code: "PAIR-ME", expiresAt: Date.now() + 600000 } },
+      "DELETE *api/remote/devices/*": { status: 200, body: {} },
+      "GET *im/connections": { status: 200, body: { connections: [] } },
+      "GET *im/pairing-requests": {
+        status: 200,
+        body: { requests: [{ id: "r1", platform: "slack", senderId: "U1", senderName: "Sam", status: "pending" }] },
+      },
+      "POST *im/pairing-requests/r1/approve": { status: 200, body: {} },
+      "POST *im/slack": { status: 200, body: {} },
+      "POST *im/wechat/login": { status: 200, body: { loginId: "l1", qr: "https://weixin.qq.com/x/abc", expiresAt: 1 } },
+      "GET *im/wechat/login/l1": { status: 200, body: { status: "expired" } },
+      "GET *global-instructions": { status: 200, body: { content: "先看测试", conflicts: [] } },
+      "PUT *global-instructions": { status: 200, body: {} },
+      "GET *mcp-connectors": { status: 200, body: [] },
+      "POST *mcp-connectors": { status: 201, body: { id: "c1" } },
+      "POST *mcp-connectors/oauth/start": { status: 200, body: { authorizationUrl: "https://linear.app/authorize" } },
+    },
+  });
+
+const sent = (app: Awaited<ReturnType<typeof start>>, method: string, path: string) =>
+  app
+    .requests()
+    .filter((r) => r.method === method && new URL(r.url).pathname === path)
+    .map((r) => JSON.parse(String(r.body ?? "null")));
+
+async function settings(app: Awaited<ReturnType<typeof start>>, section: string) {
+  await app.waitFor("new-project-btn");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-window");
+  await app.press(`settings-nav-${section}`);
+}
+
+test("a new project keeps the icon and the color picked for it", async () => {
+  const app = await start();
+  await app.waitFor("new-project-btn");
+  await app.press("new-project-btn");
+  expect(app.enabled("create-project-sheet-confirm")).toBe(false);
+  await app.type("project-name", "新项目");
+  await app.press("project-icon-btn");
+  await app.press("project-color-rose");
+  await app.type("project-icon-search", "rocket");
+  expect(app.shows("project-icon-folder")).toBe(false);
+  await app.press("project-icon-rocket");
+  await app.press("create-project-sheet-confirm");
+  await app.waitUntil(() => sent(app, "PATCH", "/api/projects/p9").length === 1);
+  expect(sent(app, "PATCH", "/api/projects/p9")[0]).toEqual({ icon: "rocket", color: "rose" });
+  expect(app.shows("create-project-sheet")).toBe(false);
+});
+
+test("an automation is created from a template, paused and listed in plain words", async () => {
+  const app = await start();
+  await settings(app, "automations");
+  await app.waitFor("automation-row-s1");
+  expect(app.texts().join(" ")).toContain("工作日 09:00 · Coordinator · 还没运行过");
+  await app.press("automation-toggle-s1");
+  await app.waitUntil(() => sent(app, "PATCH", "/api/schedules/s1").length === 1);
+  expect(sent(app, "PATCH", "/api/schedules/s1")[0]).toEqual({ enabled: false });
+  await app.press("automation-template-main-red");
+  await app.press("automation-day-6");
+  await app.press("automation-sheet-confirm");
+  await app.waitUntil(() => sent(app, "POST", "/api/schedules").length === 1);
+  const body = sent(app, "POST", "/api/schedules")[0];
+  expect(body.cron).toBe("30 8 * * 1,2,3,4,5,6");
+  expect(body.chiefThreadId).toBe("chief-1");
+  expect(body.prompt.length > 10).toBe(true);
+  await app.waitUntil(() => !app.shows("automation-sheet"));
+});
+
+test("adding an app opens its sign-in page, or connects at once when none is needed", async () => {
+  const app = await start();
+  await settings(app, "apps");
+  await app.press("apps-search-open");
+  await app.type("apps-search-input", "linear");
+  await app.press("catalog-add-linear");
+  await app.waitUntil(() => app.openedUrls().length === 1);
+  expect(app.openedUrls()[0]).toBe("https://linear.app/authorize");
+  expect(sent(app, "POST", "/api/teams/team-demo/mcp-connectors/oauth/start")[0]).toEqual({
+    kind: "catalog",
+    catalogId: "linear",
+    slug: "linear",
+  });
+  await app.clear("apps-search-input");
+  await app.type("apps-search-input", "context7");
+  await app.press("catalog-add-context7");
+  await app.waitUntil(() => sent(app, "POST", "/api/teams/team-demo/mcp-connectors").length === 1);
+});
+
+test("the header search starts as an icon, opens on press and closes on Escape", async () => {
+  const app = await start();
+  await settings(app, "skills");
+  expect(app.shows("skills-search-input")).toBe(false);
+  await app.press("skills-search-open");
+  await app.type("skills-search-input", "没有这个");
+  expect(app.texts().join(" ")).toContain("没有匹配的技能");
+  await app.keyboard.press("escape");
+  expect(app.shows("skills-search-input")).toBe(false);
+  expect(app.shows("skill-row-sk1")).toBe(true);
+  await app.press("skill-more-sk1");
+  expect(app.texts().join(" ")).toContain("收起");
+});
+
+test("secrets are added and changed without the value ever being shown", async () => {
+  const app = await start();
+  await settings(app, "secrets");
+  await app.press("secret-new");
+  await app.type("secret-name", "my-key");
+  expect(app.enabled("secret-sheet-confirm")).toBe(false);
+  await app.type("secret-value", "hunter2");
+  await app.press("secret-sheet-confirm");
+  await app.waitUntil(() => sent(app, "POST", "/api/teams/team-demo/secrets").length === 1);
+  expect(sent(app, "POST", "/api/teams/team-demo/secrets")[0]).toEqual({ name: "MY_KEY", value: "hunter2", delivery: "plaintext" });
+  await app.press("secret-row-k1");
+  await app.press("secret-change");
+  await app.type("secret-new-value", "hunter3");
+  await app.press("secret-value-sheet-confirm");
+  await app.waitUntil(() => sent(app, "PATCH", "/api/teams/team-demo/secrets/k1").length === 1);
+  expect(app.texts().join(" ").includes("hunter")).toBe(false);
+});
+
+test("a pairing code is issued, and a device paired twice is removed whole", async () => {
+  const app = await start();
+  await settings(app, "remote");
+  await app.press("pairing-new");
+  await app.waitFor("PAIR-ME");
+  await app.press("pairing-sheet-cancel");
+  app.onDialog(() => "移除");
+  await app.press("device-menu-d1");
+  await app.chooseMenuItem("移除设备…");
+  await app.waitUntil(() => app.requests().filter((r) => r.method === "DELETE").length === 2);
+});
+
+test("chat apps connect with tokens or a QR code, and a waiting sender can be let in", async () => {
+  const app = await start();
+  await settings(app, "im");
+  await app.press("im-approve-r1");
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/im/pairing-requests/r1/approve")));
+  await app.press("im-connect-slack");
+  await app.type("slack-app-token", "xapp-1");
+  await app.type("slack-bot-token", "xoxb-1");
+  await app.press("slack-sheet-confirm");
+  await app.waitUntil(() => sent(app, "POST", "/api/teams/team-demo/im/slack").length === 1);
+  await app.waitUntil(() => !app.shows("slack-sheet"));
+  await app.press("im-connect-wechat");
+  await app.waitFor("wechat-qr");
+  await app.waitFor("二维码已过期，请换一个");
+});
+
+test("the global instructions open with what the server holds and save the edit", async () => {
+  const app = await start();
+  await settings(app, "skills");
+  await app.press("instructions-edit");
+  await app.waitFor("instructions-text");
+  expect(app.value("instructions-text")).toBe("先看测试");
+  await app.type("instructions-text", "，再动手");
+  await app.press("instructions-sheet-confirm");
+  await app.waitUntil(() => sent(app, "PUT", "/api/teams/team-demo/global-instructions").length === 1);
+  expect(sent(app, "PUT", "/api/teams/team-demo/global-instructions")[0]).toEqual({ content: "先看测试，再动手" });
+});

@@ -115,11 +115,12 @@ export function Icon(props: {
   name: string;
   size?: number;
   tone?: BrandToneKey;
+  color?: string;
   strokeWidth?: number;
 }) {
   const uri = () => {
     const body = LUCIDE_ICONS[props.name] ?? LUCIDE_ICONS.folder;
-    const stroke = resolveToneColor(props.tone ?? "muted");
+    const stroke = props.color ?? resolveToneColor(props.tone ?? "muted");
     const sw = props.strokeWidth ?? 2;
     return svgUri(
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`,
@@ -243,7 +244,6 @@ export function machineIconName(machine?: CairnMachine | null): string {
 export function projectIconName(icon?: string | null, name?: string | null): string {
   const raw = (icon ?? "").trim().toLowerCase();
   if (raw) {
-    if (raw === "flask-conical") return "flask";
     if (LUCIDE_ICONS[raw]) return raw;
   }
   const n = (name ?? "").trim().toLowerCase();

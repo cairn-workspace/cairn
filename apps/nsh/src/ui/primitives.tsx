@@ -248,15 +248,15 @@ export function NavHistoryPill(props: {
   return (
     <View
       testID="settings-history-pill"
-      style={SURFACE_PRESETS.navPill}
-      class={`h-8 flex-row items-center px-0.5 ${surfaceShellClass("navPill")}`}
+      style={SURFACE_PRESETS.capsule}
+      class={`h-9 flex-row items-center px-0.5 ${surfaceShellClass("capsule")}`}
     >
       <Button
         testID="settings-history-back"
         accessibilityLabel="后退"
         disabled={!props.canBack}
         onPressDown={props.onBack}
-        class={`h-7 w-8 rounded-full items-center justify-center ${
+        class={`h-8 w-8 rounded-full items-center justify-center ${
           props.canBack ? "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]" : "opacity-35"
         }`}
       >
@@ -268,7 +268,7 @@ export function NavHistoryPill(props: {
         accessibilityLabel="前进"
         disabled={!props.canForward}
         onPressDown={props.onForward}
-        class={`h-7 w-8 rounded-full items-center justify-center ${
+        class={`h-8 w-8 rounded-full items-center justify-center ${
           props.canForward ? "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]" : "opacity-35"
         }`}
       >
@@ -322,10 +322,10 @@ export function SettingsGroup(props: { title?: string; children?: JSX.Element })
   return (
     <View class="gap-1.5">
       <If when={props.title}>
-        <Text class="px-1.5 text-[12px] font-medium text-muted-foreground">{props.title}</Text>
+        <Text class="px-3.5 text-[13px] font-medium text-foreground">{props.title}</Text>
       </If>
       <View
-        class="rounded-[16px] border-[0.5px] border-hairline bg-card px-4 overflow-hidden"
+        class="rounded-[16px] bg-card px-3.5 overflow-hidden"
         style={{ borderCurve: "continuous" }}
       >
         {props.children}

@@ -41,10 +41,12 @@ export type SurfacePreset =
   | "card"
   | "control"
   | "capsule"
-  | "navPill"
-  | "track";
+  | "track"
+  | "thumb";
 
-const TOOLBAR_SHADOW = "0 1px 2px #0000000a, 0 2px 8px #0000000a";
+const TOOLBAR_SHADOW = "0 2px 8px #0000000d";
+const THUMB_SHADOW = "0 1px 4px #0000001a";
+const COMPOSER_SHADOW = "0 4px 12px #0000000d, 0 -8px 64px 8px #0000000d";
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   popover: isMac
@@ -58,7 +60,7 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
     : { borderRadius: 14 },
   bar: isMac ? { glassEffect: "regular", borderRadius: 999 } : { borderRadius: 999 },
   composer: isMac
-    ? { glassEffect: "regular", borderRadius: 22, borderCurve: "continuous" }
+    ? { glassEffect: "regular interactive", borderRadius: 22, borderCurve: "continuous", boxShadow: COMPOSER_SHADOW }
     : { borderRadius: 22 },
   sheet: isMac
     ? { glassEffect: "regular", borderRadius: 22, borderCurve: "continuous" }
@@ -69,9 +71,13 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   control: isMac
     ? { borderRadius: 9, borderCurve: "continuous" }
     : { borderRadius: 9 },
-  capsule: { borderRadius: 999, boxShadow: TOOLBAR_SHADOW },
-  navPill: { borderRadius: 999, boxShadow: TOOLBAR_SHADOW },
+  capsule: isMac
+    ? { glassEffect: "regular interactive", borderRadius: 999, boxShadow: TOOLBAR_SHADOW }
+    : { borderRadius: 999, boxShadow: TOOLBAR_SHADOW },
   track: { borderRadius: 999 },
+  thumb: isMac
+    ? { glassEffect: "clear interactive", borderRadius: 999, boxShadow: THUMB_SHADOW }
+    : { borderRadius: 999, boxShadow: THUMB_SHADOW },
 };
 
 export function surfaceShellClass(preset: SurfacePreset): string {
@@ -81,16 +87,18 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "menu":
     case "sheet":
       return isMac ? "overflow-hidden" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
-    case "bar":
     case "composer":
+      return isMac ? "" : "shadow-lg border-[0.5px] border-glass-border bg-popover/95";
+    case "bar":
       return `${ELEVATION.floating} ${isMac ? "" : "border-[0.5px] border-glass-border bg-popover/95"}`;
     case "card":
       return "border-[0.5px] border-hairline bg-card overflow-hidden";
     case "control":
       return "border-[0.5px] border-hairline bg-background";
     case "capsule":
-    case "navPill":
-      return "bg-toolbar border-[0.5px] border-toolbar-ring";
+      return isMac ? "" : "bg-toolbar border-[0.5px] border-toolbar-ring";
+    case "thumb":
+      return isMac ? "" : "bg-toolbar-tab";
     case "track":
       return "bg-toolbar-track";
   }

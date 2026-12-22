@@ -1,21 +1,20 @@
-import { Clipboard, platform, Scroll, signal, Text, View } from "nsh";
-import { AlertDialog, Button, Input, TitleBar } from "nsh/base";
+import { Clipboard, colorScheme, platform, Scroll, signal, Text, View } from "nsh";
+import { AlertDialog, Button, TitleBar } from "nsh/base";
 import type {
   CairnMachine,
   MachineAccountWindow,
   MachineAccountEntry,
   MachineVendorAccounts,
 } from "../api/types";
+import { projectColorValue } from "../lib/project-colors";
 import { deviceName, machineActivity, phaseTone, providerName } from "../lib/format";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
   appZoom,
   activeView,
   bootstrapData,
-  browseProjectFolder,
   connectAndBootstrap,
   connectionState,
-  createNewProject,
   createProjectOpen,
   currentMachine,
   foldedGroups,
@@ -550,307 +549,6 @@ export function TopActionsCapsule() {
   );
 }
 
-const NEW_PROJECT_ICONS = [
-  "folder",
-  "code",
-  "rocket",
-  "compass",
-  "cloud",
-  "coffee",
-  "flask",
-  "hash",
-] as const;
-
-function pathBaseName(raw: string): string {
-  const clean = raw.trim().replace(/\/+$/, "");
-  if (!clean) return "";
-  const seg = clean.slice(clean.lastIndexOf("/") + 1);
-  return seg && seg !== "." && seg !== ".." ? seg : "";
-}
-
-function repoBaseName(raw: string): string {
-  const clean = raw
-    .trim()
-    .replace(/\.git$/i, "")
-    .replace(/\/+$/, "");
-  const m = /([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/.exec(clean);
-  if (!m) return "";
-  return m[1].split("/")[1] ?? "";
-}
-
-function CreateProjectPopover() {
-  const name = signal("");
-  const icon = signal("folder");
-  const repoKind = signal<"none" | "local" | "github">("none");
-  const localPath = signal("");
-  const localMachineId = signal<string | null>(null);
-  const githubRepo = signal("");
-  const showAdvanced = signal(false);
-  const group = signal("");
-  const description = signal("");
-  const picking = signal(false);
-  const saving = signal(false);
-  const autoNamed = signal("");
-
-  const machines = () => bootstrapData()?.machines ?? [];
-  const effectiveMachineId = () =>
-    localMachineId() ??
-    machines().find((m) => m.kind === "local" && m.online)?.id ??
-    machines().find((m) => m.online)?.id ??
-    machines()[0]?.id ??
-    null;
-
-  const backfill = (candidate: string) => {
-    if (!candidate) return;
-    if (!name().trim() || name().trim() === autoNamed()) {
-      name.set(candidate);
-      autoNamed.set(candidate);
-    }
-  };
-
-  const reset = () => {
-    name.set("");
-    icon.set("folder");
-    repoKind.set("none");
-    localPath.set("");
-    githubRepo.set("");
-    group.set("");
-    description.set("");
-    showAdvanced.set(false);
-    autoNamed.set("");
-  };
-
-  const canSubmit = () => {
-    if (!name().trim() || saving()) return false;
-    if (repoKind() === "local" && !localPath().trim()) return false;
-    if (repoKind() === "github" && !githubRepo().trim()) return false;
-    return true;
-  };
-
-  const submit = async () => {
-    if (!canSubmit()) return;
-    saving.set(true);
-    const ok = await createNewProject({
-      name: name(),
-      icon: icon(),
-      group: group().trim() || undefined,
-      description: description().trim() || undefined,
-      repoKind: repoKind() === "none" ? undefined : (repoKind() as "local" | "github"),
-      localPath: repoKind() === "local" ? localPath().trim() : undefined,
-      localMachineId: repoKind() === "local" ? (effectiveMachineId() ?? undefined) : undefined,
-      githubRepo: repoKind() === "github" ? githubRepo().trim() : undefined,
-    });
-    saving.set(false);
-    if (ok) {
-      reset();
-      createProjectOpen.set(false);
-    }
-  };
-
-  const browseFolder = async () => {
-    if (picking()) return;
-    picking.set(true);
-    try {
-      const path = await browseProjectFolder();
-      if (path) {
-        localPath.set(path);
-        backfill(pathBaseName(path));
-      }
-    } finally {
-      picking.set(false);
-    }
-  };
-
-  return (
-    <NativePopover
-      zoom={appZoom()}
-      open={createProjectOpen()}
-      onOpenChange={(next) => createProjectOpen.set(next)}
-      holdOpen={picking()}
-      width={332}
-      placement="bottom"
-      align="start"
-      offset={6}
-      trigger={({ measure, toggle }) => (
-        <Button
-          testID="new-project-btn"
-          onPress={toggle}
-          accessibilityLabel="新建项目"
-          class="h-5 w-5 rounded-md items-center justify-center hover:bg-sidebar-accent/65 transition-colors"
-        >
-          {measure}
-          <Icon name="plus" size={12.5} tone="muted" />
-        </Button>
-      )}
-    >
-      <View testID="create-project-popover" class="gap-3 p-3.5">
-        <View class="flex-row items-center justify-between">
-          <Text class="text-[13px] font-semibold text-foreground">新建项目</Text>
-          <Button
-            accessibilityLabel="关闭"
-            onPress={() => createProjectOpen.set(false)}
-            class="h-5 w-5 rounded-md items-center justify-center hover:bg-sidebar-accent/60"
-          >
-            <Icon name="close" size={11.5} tone="muted" />
-          </Button>
-        </View>
-
-        <View class="gap-1.5">
-          <Text class="text-[12px] font-medium text-muted-foreground">代码仓库</Text>
-          <View class="flex-row rounded-lg bg-muted/65 p-0.5 gap-0.5">
-            <Each
-              of={[
-                { id: "none" as const, label: "无仓库" },
-                { id: "local" as const, label: "本地目录" },
-                { id: "github" as const, label: "GitHub" },
-              ]}
-            >
-              {(opt) => (
-                <Button
-                  testID={`new-project-kind-${opt().id}`}
-                  onPress={() => repoKind.set(opt().id)}
-                  class={`flex-1 h-7 rounded-md items-center justify-center transition-colors ${
-                    repoKind() === opt().id ? "bg-card" : "hover:bg-card/45"
-                  }`}
-                >
-                  <Text
-                    class={`text-[12px] ${
-                      repoKind() === opt().id ? "font-semibold text-foreground" : "text-muted-foreground"
-                    }`}
-                  >
-                    {opt().label}
-                  </Text>
-                </Button>
-              )}
-            </Each>
-          </View>
-        </View>
-
-        <If when={repoKind() === "local"}>
-          <View class="gap-1.5">
-            <View class="flex-row items-center justify-between">
-              <Text class="text-[12px] font-medium text-muted-foreground">本地目录路径</Text>
-              <Button
-                onPress={() => {
-                  openNativeMenu(
-                    machines().map((m) => ({
-                      label: deviceName(m),
-                      checked: effectiveMachineId() === m.id,
-                      onSelect: () => localMachineId.set(m.id),
-                    })),
-                  );
-                }}
-                class="flex-row items-center gap-1 rounded px-1.5 py-0.5 hover:bg-sidebar-accent/55"
-              >
-                <Icon name="monitor" size={13} tone="muted" />
-                <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {deviceName(machines().find((m) => m.id === effectiveMachineId()))}
-                </Text>
-              </Button>
-            </View>
-            <View class="flex-row gap-1.5">
-              <Input
-                value={localPath()}
-                onChange={(e) => {
-                  localPath.set(e.value);
-                  backfill(pathBaseName(e.value));
-                }}
-                placeholder="/Users/you/Code/project"
-                class="flex-1 h-8 rounded-lg border border-hairline bg-background px-2.5 text-[13px] text-foreground"
-              />
-              <MacButton
-                size="sm"
-                label={picking() ? "…" : "浏览"}
-                disabled={picking()}
-                onPress={() => void browseFolder()}
-              />
-            </View>
-          </View>
-        </If>
-
-        <If when={repoKind() === "github"}>
-          <View class="gap-1.5">
-            <Text class="text-[12px] font-medium text-muted-foreground">GitHub 仓库</Text>
-            <Input
-              value={githubRepo()}
-              onChange={(e) => {
-                githubRepo.set(e.value);
-                backfill(repoBaseName(e.value));
-              }}
-              placeholder="owner/repo 或仓库 URL"
-              class="h-8 rounded-lg border border-hairline bg-background px-2.5 text-[13px] text-foreground"
-            />
-          </View>
-        </If>
-
-        <View class="gap-1.5">
-          <Text class="text-[12px] font-medium text-muted-foreground">项目名称</Text>
-          <Input
-            autoFocus
-            value={name()}
-            onChange={(e) => name.set(e.value)}
-            placeholder="项目名称…"
-            submitBehavior="submit"
-            onSubmit={() => void submit()}
-            class="h-8 rounded-lg border border-hairline bg-background px-2.5 text-[13px] text-foreground"
-          />
-        </View>
-
-        <View class="flex-row items-center justify-between gap-1">
-          <Each of={[...NEW_PROJECT_ICONS]} key={(i) => i}>
-            {(ic) => (
-              <Button
-                onPress={() => icon.set(ic())}
-                class={`h-8 flex-1 rounded-lg items-center justify-center transition-colors ${
-                  icon() === ic() ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/45"
-                }`}
-              >
-                <Icon name={ic()} size={14.5} tone={icon() === ic() ? "fg" : "muted"} />
-              </Button>
-            )}
-          </Each>
-        </View>
-
-        <Button
-          onPress={() => showAdvanced.update((v) => !v)}
-          class="flex-row items-center gap-1 self-start rounded px-1 py-0.5 hover:bg-sidebar-accent/40"
-        >
-          <Icon name={showAdvanced() ? "chevron-down" : "chevron-right"} size={13} tone="muted" />
-          <Text class="text-[12px] text-muted-foreground">分组与说明（可选）</Text>
-        </Button>
-
-        <If when={showAdvanced()}>
-          <View class="gap-2">
-            <Input
-              value={group()}
-              onChange={(e) => group.set(e.value)}
-              placeholder="所属分组（留空放入「项目」）"
-              class="h-8 rounded-lg border border-hairline bg-background px-2.5 text-[13px] text-foreground"
-            />
-            <Input
-              value={description()}
-              onChange={(e) => description.set(e.value)}
-              placeholder="项目简介或目标…"
-              class="h-8 rounded-lg border border-hairline bg-background px-2.5 text-[13px] text-foreground"
-            />
-          </View>
-        </If>
-
-        <View class="flex-row justify-end gap-1.5 pt-0.5">
-          <MacButton size="sm" label="取消" onPress={() => createProjectOpen.set(false)} />
-          <MacButton
-            size="sm"
-            variant="primary"
-            label={saving() ? "创建中…" : "创建项目"}
-            disabled={!canSubmit()}
-            onPress={() => void submit()}
-          />
-        </View>
-      </View>
-    </NativePopover>
-  );
-}
-
 type ProjectDrag = { kind: "project"; id: string };
 
 function projectDragOf(value: unknown): ProjectDrag | null {
@@ -862,6 +560,7 @@ function ProjectRow(props: {
   projectId: string;
   name: string;
   icon?: string | null;
+  color?: string | null;
   group: string;
   nextId: string | null;
   hasWaiting?: boolean;
@@ -920,7 +619,7 @@ function ProjectRow(props: {
         dragValue={{ kind: "project", id: props.projectId } satisfies ProjectDrag}
         dragPreview={
           <View class={`h-8 flex-row items-center gap-1.5 rounded-[10px] bg-sidebar-accent px-2.5 ${ELEVATION.floating}`}>
-            <Icon name={projectIconName(props.icon, props.name)} size={15.5} tone="fg" />
+            <Icon name={projectIconName(props.icon, props.name)} size={15.5} tone="fg" color={projectColorValue(props.color, colorScheme() === "dark")} />
             <Text class="text-[13px] text-sidebar-accent-foreground">{props.name}</Text>
           </View>
         }
@@ -962,6 +661,7 @@ function ProjectRow(props: {
             }
             size={15.5}
             tone={isSelected() ? "fg" : "muted"}
+            color={hovered() ? undefined : projectColorValue(props.color, colorScheme() === "dark")}
            
           />
         </Button>
@@ -1146,7 +846,7 @@ export function Sidebar() {
       }}
       class={`flex-1 border-r border-sidebar-border ${platform.os === "macos" ? "bg-sidebar-tint" : "bg-sidebar"}`}
     >
-      <TitleBar class="h-[52px] w-full flex-row items-center pl-[78px] pr-2.5">
+      <TitleBar class="h-[52px] w-full flex-row items-center pl-[88px] pr-2.5">
         <TopActionsCapsule />
       </TitleBar>
 
@@ -1194,7 +894,14 @@ export function Sidebar() {
                     <Icon name={gFolded() ? "chevron-right" : "chevron-down"} size={11.5} tone="muted" />
                   </Button>
                   <If when={group().name === "项目"}>
-                    <CreateProjectPopover />
+                    <Button
+                      testID="new-project-btn"
+                      onPress={() => createProjectOpen.set(true)}
+                      accessibilityLabel="新建项目"
+                      class="h-5 w-5 rounded-md items-center justify-center hover:bg-sidebar-accent/65"
+                    >
+                      <Icon name="plus" size={12.5} tone="muted" />
+                    </Button>
                   </If>
                 </View>
                 <If when={!gFolded()}>
@@ -1205,6 +912,7 @@ export function Sidebar() {
                           projectId={p().id}
                           name={p().name}
                           icon={p().icon}
+                          color={p().color}
                           group={group().name}
                           nextId={group().projects[idx() + 1]?.id ?? null}
                           hasWaiting={waitingProjectIds().has(p().id)}

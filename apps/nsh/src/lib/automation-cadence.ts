@@ -1,0 +1,106 @@
+export interface Cadence {
+  every: "hours" | "time";
+  hours: number;
+  hour: number;
+  minute: number;
+  days: number[];
+}
+
+export const HOUR_STEPS = [1, 2, 3, 4, 6, 8, 12] as const;
+export const DAY_LABELS = ["日", "一", "二", "三", "四", "五", "六"] as const;
+export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+export const WEEKDAYS = [1, 2, 3, 4, 5];
+
+export const DEFAULT_CADENCE: Cadence = { every: "time", hours: 1, hour: 9, minute: 0, days: WEEKDAYS };
+
+function sortedDays(days: readonly number[]): number[] {
+  return [...new Set(days)].sort((a, b) => a - b);
+}
+
+export function cadenceCron(cadence: Cadence): string {
+  const days = sortedDays(cadence.days);
+  const dow = days.length === 7 ? "*" : days.join(",") === "1,2,3,4,5" ? "1-5" : days.join(",");
+  return cadence.every === "hours"
+    ? `0 ${cadence.hours === 1 ? "*" : `*/${cadence.hours}`} * * ${dow}`
+    : `${cadence.minute} ${cadence.hour} * * ${dow}`;
+}
+
+function parseDays(field: string): number[] | null {
+  if (field === "*") return EVERY_DAY;
+  const out: number[] = [];
+  for (const part of field.split(",")) {
+    const match = /^([0-7])(?:-([0-7]))?$/.exec(part);
+    if (!match) return null;
+    const from = Number(match[1]);
+    const to = match[2] === undefined ? from : Number(match[2]);
+    for (let day = from; day <= to; day++) out.push(day % 7);
+  }
+  return sortedDays(out);
+}
+
+export function parseCadence(cron: string | null | undefined): Cadence | null {
+  const fields = (cron ?? "").trim().split(/\s+/);
+  if (fields.length !== 5 || fields[2] !== "*" || fields[3] !== "*") return null;
+  const days = parseDays(fields[4]!);
+  if (!days || days.length === 0) return null;
+  const step = /^(?:\*|\*\/(\d{1,2}))$/.exec(fields[1]!);
+  if (step && fields[0] === "0") {
+    return { ...DEFAULT_CADENCE, every: "hours", hours: Number(step[1] ?? 1), days };
+  }
+  if (!/^\d{1,2}$/.test(fields[0]!) || !/^\d{1,2}$/.test(fields[1]!)) return null;
+  return { ...DEFAULT_CADENCE, every: "time", minute: Number(fields[0]), hour: Number(fields[1]), days };
+}
+
+function daysLabel(days: readonly number[]): string {
+  const key = sortedDays(days).join(",");
+  if (key === "0,1,2,3,4,5,6") return "每天";
+  if (key === "1,2,3,4,5") return "工作日";
+  if (key === "0,6") return "周末";
+  return `每周${WEEK_ORDER.filter((d) => days.includes(d)).map((d) => DAY_LABELS[d]).join("、")}`;
+}
+
+export function clockLabel(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+export function describeCadence(cadence: Cadence): string {
+  const days = daysLabel(cadence.days);
+  if (cadence.every === "time") return `${days} ${clockLabel(cadence.hour, cadence.minute)}`;
+  const step = cadence.hours === 1 ? "每小时" : `每 ${cadence.hours} 小时`;
+  return days === "每天" ? step : `${days}${step}`;
+}
+
+export interface ScheduleLike {
+  kind: string;
+  cron?: string | null;
+  at?: number | null;
+  tz?: string | null;
+  prompt?: string | null;
+}
+
+export function describeSchedule(schedule: ScheduleLike): string {
+  const cadence = parseCadence(schedule.cron);
+  if (cadence) return describeCadence(cadence);
+  if (schedule.kind === "cron") return `Cron ${schedule.cron ?? ""}`.trim();
+  if (schedule.kind === "hourly") return "每小时";
+  if (schedule.kind === "webhook") return "收到 Webhook 时";
+  if (schedule.kind === "event") return "事件触发时";
+  const clock = schedule.at
+    ? new Intl.DateTimeFormat("zh-CN", {
+        timeZone: schedule.tz || undefined,
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+        ...(schedule.kind === "once" ? { month: "numeric", day: "numeric" } : {}),
+      }).format(schedule.at)
+    : "";
+  const prefix = schedule.kind === "once" ? "一次" : schedule.kind === "weekly" ? "每周" : "每天";
+  return `${prefix} ${clock}`.trim();
+}
+
+export function automationTitle(prompt: string | null | undefined): string {
+  const line = (prompt ?? "").split(/\r?\n/).find((l) => l.trim().length > 0) ?? "";
+  const clean = line.trim().replace(/^(?:#{1,6}\s+|[-*•]\s+|>\s+)+/, "");
+  return clean.length > 48 ? `${clean.slice(0, 47)}…` : clean;
+}

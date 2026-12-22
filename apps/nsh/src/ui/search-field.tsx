@@ -1,6 +1,7 @@
-import { signal, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Icon } from "./icons";
+import { SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 export function SearchField(props: {
   testID?: string;
@@ -10,13 +11,11 @@ export function SearchField(props: {
   class?: string;
   onChange: (value: string) => void;
 }) {
-  const focused = signal(false);
   return (
     <View
       role="search"
-      class={`h-7 flex-row items-center gap-1.5 rounded-full border-[0.5px] bg-field pl-2.5 pr-1.5 ${
-        focused() ? "border-accent" : "border-field-border"
-      } ${props.class ?? ""}`}
+      style={SURFACE_PRESETS.capsule}
+      class={`h-8 flex-row items-center gap-2 px-2.5 ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >
       <Icon name="search" size={14} tone="muted" />
       <Input
@@ -25,8 +24,6 @@ export function SearchField(props: {
         autoFocus={props.autoFocus}
         placeholder={props.placeholder}
         onChange={(e) => props.onChange(e.value)}
-        onFocus={() => focused.set(true)}
-        onBlur={() => focused.set(false)}
         class="flex-1 h-6 text-[13px] text-foreground"
       />
       <If when={props.value.length > 0}>

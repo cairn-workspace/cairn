@@ -778,7 +778,8 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       onContextMenu={(e) => openNativeMenu(tabMenu(), e.pagePosition)}
       class={`group h-7 flex-row items-center rounded-full data-dragging:opacity-40 ${
         props.iconOnly ? "w-8 shrink-0 justify-center" : "flex-1 min-w-0"
-      } ${props.active ? "bg-toolbar-tab" : FILL.idle}`}
+      } ${props.active ? surfaceShellClass("thumb") : FILL.idle}`}
+      style={props.active ? SURFACE_PRESETS.thumb : undefined}
     >
       <Button
         accessibilityLabel={props.tab.title}

@@ -66,7 +66,7 @@ export interface UsageSummary {
 
 export function localDay(ms: number = Date.now(), tz?: string): string {
   try {
-    const resolved = tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC";
+    const resolved = tz ?? new Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC";
     return new Intl.DateTimeFormat("en-CA", { timeZone: resolved }).format(new Date(ms));
   } catch {
     return new Date(ms).toISOString().slice(0, 10);

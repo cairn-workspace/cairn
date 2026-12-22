@@ -21,6 +21,7 @@ export interface CairnProject {
   name: string;
   group?: string | null;
   icon?: string | null;
+  color?: string | null;
   repoKind?: string | null;
   archivedAt?: string | number | null;
   baseBranch?: string | null;
@@ -178,6 +179,7 @@ export interface CairnSkill {
   slug?: string;
   description?: string | null;
   source?: string | null;
+  enabled?: boolean;
 }
 
 export interface CairnProvider {
@@ -410,6 +412,7 @@ export interface PendingAttachment {
 export interface CreateProjectInput {
   name: string;
   icon?: string;
+  color?: string;
   group?: string;
   description?: string;
   repoKind?: "local" | "github";
@@ -443,6 +446,7 @@ export type SettingsSectionId =
   | "models"
   | "machines"
   | "skills"
+  | "automations"
   | "apps"
   | "im"
   | "remote"
@@ -474,3 +478,45 @@ export interface ProviderModelGroup {
   models: ModelCatalogItem[];
   runnable?: boolean;
 }
+
+export interface CairnSchedule {
+  id: string;
+  projectId: string | null;
+  todoId: string | null;
+  chiefThreadId: string | null;
+  kind: string;
+  cron: string | null;
+  prompt: string;
+  enabled: boolean;
+  at: number | null;
+  tz: string;
+  nextRunAt: number | null;
+  lastRunAt: number | null;
+  lastRunStatus: string | null;
+  lastRunError?: string | null;
+  pausedReason: string | null;
+  todo: { title: string; projectName: string } | null;
+  thread: { title: string; projectName: string } | null;
+}
+
+export interface CreateCronScheduleInput {
+  kind: "cron";
+  cron: string;
+  chiefThreadId: string;
+  projectId?: string | null;
+  tz: string;
+  prompt: string;
+}
+
+export interface ConnectAppInput {
+  source: "native" | "remote" | "composio";
+  id: string;
+  name: string;
+  url: string;
+  auth: string;
+}
+
+export type ConnectAppResult =
+  | { status: "connected" }
+  | { status: "authorize"; url: string; code?: string; attemptId?: string }
+  | { status: "needs-composio-key" };

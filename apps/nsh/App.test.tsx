@@ -385,6 +385,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
         status: 200,
         body: [{ id: "c1", label: "browsermcp", transport: "stdio" }],
       },
+      "GET *im/pairing-requests": { status: 200, body: { requests: [] } },
       "GET *api/teams/*/im/connections": { status: 200, body: { connections: [] } },
       "GET *api/teams/*/secrets": { status: 200, body: [] },
       "GET *api/remote/routes": { status: 200, body: { routes: [] } },
@@ -414,9 +415,8 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.keyboard.press("escape");
 
   await app.press("new-project-btn");
-  expect(app.shows("new-project-kind-local")).toBe(true);
-  expect(app.shows("new-project-kind-github")).toBe(true);
-  await app.keyboard.press("escape");
+  expect(app.shows("create-project-sheet")).toBe(true);
+  await app.press("create-project-sheet-cancel");
 
 
 
@@ -487,7 +487,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.texts().join(" ")).toContain("Claude Route");
   expect(app.texts().join(" ")).toContain("Gemini Helium");
   expect(app.texts().join(" ")).not.toContain("gemini-helium");
-  expect(app.shows("catalog-search")).toBe(true);
+  expect(app.shows("models-search-open")).toBe(true);
   await app.press("route-edit");
   await app.press("route-cancel");
   await app.press("route-edit");
@@ -500,9 +500,10 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.press("source-opencode-go");
   expect(app.texts().join(" ")).toContain("DeepSeek V4.1 Flash");
   await app.press("source-opencode-go");
-  await app.type("catalog-search", "DEEPSEEK");
+  await app.press("models-search-open");
+  await app.type("models-search-input", "DEEPSEEK");
   expect(app.texts().join(" ")).toContain("DeepSeek V4.1 Flash");
-  await app.type("catalog-search", "000");
+  await app.type("models-search-input", "000");
   expect(app.texts().join(" ")).toContain("没有匹配的模型或服务商");
   await app.press("settings-nav-machines");
   expect(app.texts().join(" ")).toContain("Studio Mac mini");
@@ -620,7 +621,7 @@ test("right tabs use browser shortcuts from the composer, and ⌘T offers the ta
   await app.waitFor("composer-input");
   await app.type("composer-input", "未发送");
   const key = (binding: string) => app.keyboard.press(binding);
-  const active = (kind: string) => app.viewStyle(`right-pill-${kind}`)?.backgroundColor !== undefined;
+  const active = (kind: string) => app.accessibility(`right-pill-${kind}`)?.selected === true;
   await key("mod+t");
   expect(app.menu()).toBe(null);
   expect(active("new-tab")).toBe(true);
@@ -1507,6 +1508,7 @@ test("macOS 27 settings overhaul: floating share popover, master-detail models, 
           ],
         },
       },
+      "GET *im/pairing-requests": { status: 200, body: { requests: [] } },
       "GET *api/teams/*/im/connections": {
         status: 200,
         body: {
@@ -1566,8 +1568,8 @@ test("macOS 27 settings overhaul: floating share popover, master-detail models, 
   await app.press("settings-nav-skills");
   await app.waitFor("diagnosing-bugs");
   expect(app.texts().filter((t) => t === "已安装").length).toBe(0);
-  await app.press("skill-row-s1");
-  await app.waitFor("skill-detail-s1");
+  await app.press("skill-menu-s1");
+  expect(app.menu()?.some((item) => item.label === "停用")).toBe(true);
 
   await app.press("settings-nav-secrets");
   await app.waitFor("DEMO_FLAG");
