@@ -8,6 +8,7 @@ import { PairingView } from "./src/components/PairingView";
 import { MediaViewer } from "./src/components/MessageAttachments";
 import { RightPanel, RightToolbar } from "./src/components/RightPanel";
 import { SearchPalette } from "./src/components/SearchPalette";
+import { AccountLoginSheet } from "./src/components/AccountLoginSheet";
 import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
@@ -217,6 +218,7 @@ function Workspace() {
       <ToastBanner />
 
       <CreateProjectSheet />
+      <AccountLoginSheet />
 
       <SettingsWindow />
     </View>

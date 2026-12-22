@@ -23,6 +23,8 @@ test("schedules read as plain Chinese", () => {
   expect(describeCadence(parseCadence("30 8 * * 1-5")!)).toBe("工作日 08:30");
   expect(describeCadence(parseCadence("0 */2 * * 1-5")!)).toBe("工作日每 2 小时");
   expect(describeCadence(parseCadence("0 10 * * 1,3")!)).toBe("每周一、三 10:00");
+  expect(describeSchedule({ kind: "cron", cron: "15 * * * *" })).toBe("每小时，第 15 分钟");
+  expect(cadenceCron(parseCadence("15 */4 * * *")!)).toBe("15 */4 * * *");
   expect(describeSchedule({ kind: "cron", cron: "0 9 1 * *" })).toBe("Cron 0 9 1 * *");
   expect(describeSchedule({ kind: "daily", at: Date.UTC(2026, 0, 1, 1, 5), tz: "UTC" })).toBe("每天 01:05");
   expect(describeSchedule({ kind: "webhook" })).toBe("收到 Webhook 时");

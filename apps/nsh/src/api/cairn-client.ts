@@ -4,6 +4,8 @@ import { homedir } from "os";
 import { run } from "process";
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
 import type {
+  AccountLoginStatus,
+  MachineVendorAccounts,
   CairnArtifact,
   CairnBootstrap,
   CairnMemory,
@@ -279,12 +281,57 @@ export function setActiveMachineAccount(
   hostId: string,
   vendor: string,
   accountId: string,
+): Promise<{ runningSessions?: { busy?: boolean }[] }> {
+  return cairnFetch(host, `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/active`, {
+    method: "PUT",
+    body: { accountId },
+  });
+}
+
+const accountsPath = (teamId: string, hostId: string) =>
+  `/api/teams/${encodeURIComponent(teamId)}/machines/${encodeURIComponent(hostId)}/accounts`;
+
+export async function fetchHostAccounts(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+): Promise<Record<string, MachineVendorAccounts> | null> {
+  const body = await cairnFetch<{ accounts?: Record<string, MachineVendorAccounts> | null }>(host, accountsPath(teamId, hostId));
+  return body.accounts ?? null;
+}
+
+export function startAccountLogin(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  vendor: string,
+  mode?: "import" | "replace",
+): Promise<{ loginId: string }> {
+  return cairnFetch(host, `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/login`, {
+    method: "POST",
+    body: mode ? { mode } : {},
+  });
+}
+
+export function pollAccountLogin(host: HostConfig, teamId: string, hostId: string, loginId: string): Promise<AccountLoginStatus> {
+  return cairnFetch(host, `${accountsPath(teamId, hostId)}/logins/${encodeURIComponent(loginId)}`);
+}
+
+export function submitAccountLoginCode(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  loginId: string,
+  code: string,
 ): Promise<unknown> {
-  return cairnFetch(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/machines/${encodeURIComponent(hostId)}/accounts/${encodeURIComponent(vendor)}/active`,
-    { method: "PUT", body: { accountId } },
-  );
+  return cairnFetch(host, `${accountsPath(teamId, hostId)}/logins/${encodeURIComponent(loginId)}/code`, {
+    method: "POST",
+    body: { code },
+  });
+}
+
+export function cancelAccountLogin(host: HostConfig, teamId: string, hostId: string, loginId: string): Promise<unknown> {
+  return cairnFetch(host, `${accountsPath(teamId, hostId)}/logins/${encodeURIComponent(loginId)}/cancel`, { method: "POST" });
 }
 
 
