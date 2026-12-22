@@ -1753,6 +1753,9 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
   await app.waitFor("machine-update-all-m1");
   await app.press("machine-update-all-m1");
   await app.waitUntil(() => updates.includes("claude") && updates.includes("codex"));
+  await app.waitFor("toast-banner >> nth=0");
+  await app.press("toast-banner >> nth=0");
+  await app.waitUntil(() => !app.shows("toast-banner"), { timeout: 2000 });
 });
 
 test("add-machine sheet hides loopback install commands and routes to remote settings", async () => {
