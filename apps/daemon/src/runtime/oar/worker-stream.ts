@@ -45,6 +45,11 @@ async function rejectComputerCall(
 
 import { askSideQuestion, resolveOarHarnessRuntime } from '@cairn/oar-runtime';
 import {
+  abortActiveHelperBySessionId,
+  activeHelperHeldSessions,
+  flushActiveHelperTerminals,
+} from './helper-crew.js';
+import {
   type OarWorkerAdapterOptions,
   OarWorkerControl,
   type OarWorkerRunInput,
@@ -175,6 +180,7 @@ export class OarWorkerSessionDispatcher {
       if (held.some((h) => this.epochKey(h.sessionId, h.runEpoch) === key)) continue;
       held.push({ sessionId: body.sessionId, runEpoch: body.runEpoch, phase: 'terminal_pending' });
     }
+    held.push(...activeHelperHeldSessions());
     return held;
   }
 
@@ -195,6 +201,7 @@ export class OarWorkerSessionDispatcher {
         }
       }
     }
+    await flushActiveHelperTerminals();
   }
 
   private epochKey(sessionId: string, runEpoch: number): string {
@@ -265,7 +272,9 @@ export class OarWorkerSessionDispatcher {
     this.heldStarts.delete(key);
     const control = this.controls.get(event.sessionId)?.get(event.runEpoch);
     if (!control) {
-      // Remember abort for an epoch we do not hold yet (rule 7/8).
+      void abortActiveHelperBySessionId(event.sessionId).catch((error: unknown) =>
+        this.emitError(error, event.sessionId),
+      );
       this.abortedEpochs.add(key);
       return;
     }

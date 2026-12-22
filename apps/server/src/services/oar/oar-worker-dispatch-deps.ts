@@ -10,7 +10,10 @@ export type TestMergeHub = Pick<
   MachineWakeHub,
   'isConnected' | 'connectionId' | 'onDisconnect' | 'pushWorkspaceTestMerge'
 >;
-export type OarWorkerTeamHub = { publishTodoDoc: (teamId: string, doc: TodoRecord) => void };
+export type OarWorkerTeamHub = {
+  publishTodoDoc: (teamId: string, doc: TodoRecord) => void;
+  publish?: (teamId: string, frame: () => object) => void;
+};
 
 export interface OarWorkerReconcileScope {
   teamId?: string;

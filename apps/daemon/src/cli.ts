@@ -24,10 +24,15 @@ import {
   ASK_USER_TOOL_INPUT_SCHEMA,
   askUserQuestionSchema,
   BRAND,
+  type MachineOarHelperAdmitResponse,
+  type MachineOarHelperReopenResponse,
+  type MachineOarHelperReportResponse,
+  type MachineOarHelperWaitSlotResponse,
   machineOarWorkerCredentialResponseSchema,
   OAR_WORKER_ASK_PARKED_REASON,
   PROVIDER_COMMAND_NOTICE,
   type RunnerAutoUpdateReport,
+  type StreamAppendResponse,
   sleep,
 } from '@cairn/shared';
 import { runLocalApiCommand } from '@cairn/shared/local-api-command';
@@ -85,8 +90,12 @@ import {
   buildHelperHostTools,
   HelperCrewManager,
   type HelperOptionItem,
+  registerActiveHelperCrew,
 } from './runtime/oar/helper-crew.js';
-import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
+import {
+  createOarLifecycleStore,
+  productionOarLifecycleOptions,
+} from './runtime/oar/lifecycle-store.js';
 import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
 import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
@@ -273,7 +282,7 @@ function hostToolsRunnerCommand(): { command: string; args: readonly string[] } 
 }
 
 interface WorkerToolTransport {
-  post<T>(path: string, body: unknown): Promise<T>;
+  post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T>;
 }
 
 /** A machine-authenticated host-tool request the server refused; `code` is its typed reason. */
@@ -310,7 +319,7 @@ function workerToolTransport(
 ): WorkerToolTransport {
   let access: RunnerAccess | undefined;
   return {
-    async post<T>(path: string, body: unknown): Promise<T> {
+    async post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
       const machine = loadMachineJson(paths);
       if (machine === null) throw new Error('the runner is not enrolled; host tools cannot post');
       const key = readDeviceKey(paths.home);
@@ -328,6 +337,7 @@ function workerToolTransport(
       }
       const response = await fetchImpl(new URL(path, config.serverUrl), {
         method: 'POST',
+        ...(signal !== undefined ? { signal } : {}),
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${token}`,
@@ -756,12 +766,48 @@ export function foregroundRunnerOptions(
         let helperCrew: HelperCrewManager | undefined;
         if (helpersEnabled) {
           const runtimesRegistry = createOarHarnessRegistry();
+          const helperLifecycleStore = createOarLifecycleStore(input.paths.home);
           helperCrew = new HelperCrewManager({
             parentSessionId: worker.sessionId,
             parentCwd: worker.cwd,
+            parentRunEpoch: live.runEpoch,
+            lifecycleStore: helperLifecycleStore,
             subagentsOptions: {
               cwd: worker.cwd,
               runtimes: runtimesRegistry,
+            },
+            transport: {
+              admitHelper: async (req) =>
+                await credentialTransport.post<MachineOarHelperAdmitResponse>(
+                  '/api/machine/oar/helpers/admit',
+                  req,
+                ),
+              waitHelperSlot: async (helperSessionId, signal) =>
+                await credentialTransport.post<MachineOarHelperWaitSlotResponse>(
+                  `/api/machine/oar/helpers/${encodeURIComponent(helperSessionId)}/wait-slot`,
+                  { timeoutMs: 20_000 },
+                  signal,
+                ),
+              reopenHelperTurn: async (helperSessionId, req) =>
+                await credentialTransport.post<MachineOarHelperReopenResponse>(
+                  `/api/machine/oar/helpers/${encodeURIComponent(helperSessionId)}/reopen`,
+                  req,
+                ),
+              appendHelperRecords: async (helperSessionId, req) =>
+                await credentialTransport.post<StreamAppendResponse>(
+                  `/api/machine/oar/sessions/${encodeURIComponent(helperSessionId)}/append`,
+                  req,
+                ),
+              reportHelperStatus: async (helperSessionId, req) =>
+                await credentialTransport.post(
+                  `/api/machine/oar/sessions/${encodeURIComponent(helperSessionId)}/status`,
+                  req,
+                ),
+              postHelperServerReport: async (helperSessionId, req) =>
+                await credentialTransport.post<MachineOarHelperReportResponse>(
+                  `/api/machine/oar/helpers/${encodeURIComponent(helperSessionId)}/report`,
+                  req,
+                ),
             },
             envForRuntime: (runtimeId) =>
               isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
@@ -798,8 +844,21 @@ export function foregroundRunnerOptions(
               }
               return { allowed: true };
             },
+            onError: (err) => {
+              input.logger.machine(
+                `helper crew error (${worker.sessionId}): ${err instanceof Error ? err.message : String(err)}`,
+              );
+            },
           });
-          live.onDispose?.(() => helperCrew?.closeAll());
+          const unregisterCrew = registerActiveHelperCrew(helperCrew);
+          live.onDispose?.(async () => {
+            try {
+              await helperCrew?.flushPendingTerminals();
+              await helperCrew?.closeAll();
+            } finally {
+              unregisterCrew();
+            }
+          });
         }
         const onSessionClosed = () => {
           void helperCrew?.closeAll();

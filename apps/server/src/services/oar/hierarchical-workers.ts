@@ -6,14 +6,210 @@ import type {
   HelperReportOutcome,
   HelperWorkspaceMode,
 } from '@cairn/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { helperReport, oarSessionFollowup, session } from '../../db/schema.js';
 import { isTopModelMember } from '../providers/top-models.js';
 
 const _GIB = 1024 * 1024 * 1024;
+export const DEFAULT_MAX_RUNNING_HELPERS = 4;
 const ACTIVE_HELPER_STATUSES = ['opening', 'active', 'stopping', 'waiting_question'] as const;
 const TERMINAL_PARENT_STATUSES = ['completed', 'failed', 'interrupted', 'disposed'] as const;
+
+const helperSlotWaiters = new Map<string, Set<() => void>>();
+
+export function resolveMaxRunningHelpers(override?: number): number {
+  if (typeof override === 'number' && Number.isInteger(override) && override > 0) return override;
+  const raw = process.env.CAIRN_MAX_RUNNING_HELPERS;
+  if (raw !== undefined && raw.trim() !== '') {
+    const parsed = Number.parseInt(raw.trim(), 10);
+    if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  }
+  return DEFAULT_MAX_RUNNING_HELPERS;
+}
+
+export function notifyHelperSlotChange(machineId: string): void {
+  const waiters = helperSlotWaiters.get(machineId);
+  if (!waiters || waiters.size === 0) return;
+  for (const wake of [...waiters]) wake();
+}
+
+export function waitForHelperSlotChange(
+  machineId: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (timeoutMs <= 0 || signal?.aborted === true) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      const set = helperSlotWaiters.get(machineId);
+      set?.delete(finish);
+      if (set && set.size === 0) helperSlotWaiters.delete(machineId);
+      resolve();
+    };
+    let set = helperSlotWaiters.get(machineId);
+    if (!set) {
+      set = new Set();
+      helperSlotWaiters.set(machineId, set);
+    }
+    set.add(finish);
+    const timer = setTimeout(finish, timeoutMs);
+    timer.unref?.();
+    signal?.addEventListener('abort', finish, { once: true });
+  });
+}
+
+export function promoteNextQueuedHelper(
+  db: Db,
+  input: {
+    readonly teamId: string;
+    readonly machineId: string;
+    readonly maxRunningHelpers?: number;
+    readonly now?: number;
+  },
+): {
+  readonly promotedHelperIds: readonly string[];
+  readonly cancelledHelperIds: readonly string[];
+} {
+  const now = input.now ?? Date.now();
+  const limit = Math.max(1, resolveMaxRunningHelpers(input.maxRunningHelpers));
+  let runningCount = db
+    .select({ id: session.id })
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, input.teamId),
+        eq(session.kind, 'helper'),
+        eq(session.machineId, input.machineId),
+        inArray(session.status, [...ACTIVE_HELPER_STATUSES]),
+        isNull(session.queuedAt),
+      ),
+    )
+    .all().length;
+
+  const queued = db
+    .select({
+      id: session.id,
+      parentSessionId: session.parentSessionId,
+    })
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, input.teamId),
+        eq(session.kind, 'helper'),
+        eq(session.machineId, input.machineId),
+        eq(session.status, 'opening'),
+        isNotNull(session.queuedAt),
+      ),
+    )
+    .orderBy(asc(session.queuedAt), asc(session.createdAt))
+    .all();
+
+  const promotedHelperIds: string[] = [];
+  const cancelledHelperIds: string[] = [];
+
+  for (const candidate of queued) {
+    if (runningCount >= limit) break;
+    const parent =
+      candidate.parentSessionId === null
+        ? undefined
+        : db
+            .select({ status: session.status })
+            .from(session)
+            .where(eq(session.id, candidate.parentSessionId))
+            .get();
+    if (
+      parent === undefined ||
+      (TERMINAL_PARENT_STATUSES as readonly string[]).includes(parent.status)
+    ) {
+      const cancelled = db
+        .update(session)
+        .set({ status: 'interrupted', queuedAt: null, closedAt: now, updatedAt: now })
+        .where(
+          and(
+            eq(session.id, candidate.id),
+            eq(session.status, 'opening'),
+            isNotNull(session.queuedAt),
+          ),
+        )
+        .run();
+      if (cancelled.changes > 0) cancelledHelperIds.push(candidate.id);
+      continue;
+    }
+    const promoted = db
+      .update(session)
+      .set({ status: 'active', queuedAt: null, updatedAt: now })
+      .where(
+        and(
+          eq(session.id, candidate.id),
+          eq(session.status, 'opening'),
+          isNotNull(session.queuedAt),
+        ),
+      )
+      .run();
+    if (promoted.changes > 0) {
+      promotedHelperIds.push(candidate.id);
+      runningCount += 1;
+    }
+  }
+
+  return { promotedHelperIds, cancelledHelperIds };
+}
+
+export function reopenHelperSessionForTurn(
+  db: Db,
+  input: {
+    readonly teamId: string;
+    readonly machineId: string;
+    readonly helperSessionId: string;
+    readonly parentSessionId: string;
+    readonly now?: number;
+  },
+): typeof session.$inferSelect | null {
+  const now = input.now ?? Date.now();
+  const helper = db
+    .select()
+    .from(session)
+    .where(
+      and(
+        eq(session.id, input.helperSessionId),
+        eq(session.teamId, input.teamId),
+        eq(session.machineId, input.machineId),
+        eq(session.kind, 'helper'),
+        eq(session.parentSessionId, input.parentSessionId),
+      ),
+    )
+    .get();
+  if (helper === undefined) return null;
+  const parent = db
+    .select({ status: session.status })
+    .from(session)
+    .where(and(eq(session.id, input.parentSessionId), eq(session.teamId, input.teamId)))
+    .get();
+  if (
+    parent === undefined ||
+    (TERMINAL_PARENT_STATUSES as readonly string[]).includes(parent.status)
+  ) {
+    return null;
+  }
+  const nextEpoch = helper.runEpoch + 1;
+  db.update(session)
+    .set({
+      runEpoch: nextEpoch,
+      status: 'active',
+      queuedAt: null,
+      closedAt: null,
+      updatedAt: now,
+    })
+    .where(eq(session.id, helper.id))
+    .run();
+  return db.select().from(session).where(eq(session.id, helper.id)).get() ?? null;
+}
 
 export interface AdmitHelperInput {
   readonly teamId: string;

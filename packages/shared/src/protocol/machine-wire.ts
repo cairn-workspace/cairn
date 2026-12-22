@@ -30,6 +30,10 @@ import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
 import {
   harnessRuntimeSchema,
   helperPolicySchema,
+  helperReportDeliveryStateSchema,
+  helperReportOutcomeSchema,
+  helperWorkspaceModeSchema,
+  oarSessionSchema,
   oarSessionStatusSchema,
   oarWorkerDispatchRequestSchema,
   oarWorkerInputRequestSchema,
@@ -717,6 +721,92 @@ export const machineOarSessionStatusBodySchema = z.object({
     .optional(),
 });
 export type MachineOarSessionStatusBody = z.infer<typeof machineOarSessionStatusBodySchema>;
+
+export const machineOarHelperAdmitRequestSchema = z.object({
+  parentSessionId: recordId,
+  parentRunEpoch: z.number().int().positive(),
+  runtime: harnessRuntimeSchema,
+  workspaceMode: helperWorkspaceModeSchema,
+  model: z.string().min(1).max(300).optional(),
+  name: z.string().min(1).max(200).optional(),
+  task: z.string().max(100_000).optional(),
+  isMeteredApiKey: z.boolean().optional(),
+  meteredApproved: z.boolean().optional(),
+});
+export type MachineOarHelperAdmitRequest = z.infer<typeof machineOarHelperAdmitRequestSchema>;
+
+export const machineOarHelperAdmitResponseSchema = z.discriminatedUnion('outcome', [
+  z.object({
+    outcome: z.literal('admitted'),
+    helperSessionId: recordId,
+    state: z.literal('active'),
+    runEpoch: z.number().int().positive(),
+    session: oarSessionSchema,
+  }),
+  z.object({
+    outcome: z.literal('queued'),
+    helperSessionId: recordId,
+    state: z.literal('queued'),
+    position: z.number().int().positive(),
+    runEpoch: z.number().int().positive(),
+    session: oarSessionSchema,
+  }),
+  z.object({
+    outcome: z.literal('rejected'),
+    code: z.enum(['depth_limit', 'parent_not_found', 'parent_not_running', 'needs_owner']),
+    reason: z.string().min(1).max(2000),
+  }),
+]);
+export type MachineOarHelperAdmitResponse = z.infer<typeof machineOarHelperAdmitResponseSchema>;
+
+export const machineOarHelperWaitSlotRequestSchema = z.object({
+  timeoutMs: z.number().int().min(0).max(30_000).optional(),
+});
+export type MachineOarHelperWaitSlotRequest = z.infer<typeof machineOarHelperWaitSlotRequestSchema>;
+
+export const machineOarHelperWaitSlotResponseSchema = z.object({
+  status: z.enum(['admitted', 'queued', 'cancelled']),
+  sessionStatus: oarSessionStatusSchema.optional(),
+});
+export type MachineOarHelperWaitSlotResponse = z.infer<
+  typeof machineOarHelperWaitSlotResponseSchema
+>;
+
+export const machineOarHelperReopenRequestSchema = z.object({
+  parentSessionId: recordId,
+  parentRunEpoch: z.number().int().positive(),
+});
+export type MachineOarHelperReopenRequest = z.infer<typeof machineOarHelperReopenRequestSchema>;
+
+export const machineOarHelperReopenResponseSchema = z.object({
+  ok: z.literal(true),
+  runEpoch: z.number().int().positive(),
+  session: oarSessionSchema,
+});
+export type MachineOarHelperReopenResponse = z.infer<typeof machineOarHelperReopenResponseSchema>;
+
+export const machineOarHelperReportRequestSchema = z.object({
+  parentSessionId: recordId,
+  runEpoch: z.number().int().positive(),
+  turn: z.number().int().positive(),
+  outcome: helperReportOutcomeSchema,
+  summary: z.string().max(100_000),
+  branch: z.string().max(512).nullable().optional(),
+  headSha: z.string().max(128).nullable().optional(),
+  diffstat: z.string().max(50_000).nullable().optional(),
+  sharedWrite: z.boolean().optional(),
+  runtimeSessionId: z.string().min(1).max(512).optional(),
+});
+export type MachineOarHelperReportRequest = z.infer<typeof machineOarHelperReportRequestSchema>;
+
+export const machineOarHelperReportResponseSchema = z.object({
+  reportId: z.string().min(1).max(256),
+  duplicate: z.boolean(),
+  deliveryState: helperReportDeliveryStateSchema,
+  shouldDeliverToParent: z.boolean(),
+  session: oarSessionSchema,
+});
+export type MachineOarHelperReportResponse = z.infer<typeof machineOarHelperReportResponseSchema>;
 
 export const browserActionSchema = z.object({
   action: z.enum(['open', 'back', 'forward', 'reload', 'tab_new', 'tab_select', 'tab_close']),

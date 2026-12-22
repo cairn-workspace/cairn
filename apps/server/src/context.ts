@@ -97,6 +97,7 @@ export interface AppContext {
   oarStreamStore?: OarStreamStore;
   oarCoordinatorSupervisor?: OarCoordinatorSupervisor;
   oarQuestionParkMs?: number;
+  maxRunningHelpers?: number;
   serverAccounts?: ServerAccountsManager;
   providerCredentialStateMachine: ProviderCredentialStateMachine;
   /** Test/harness override for the handoff compaction summarizer; production resolves the Coordinator compaction model. */
