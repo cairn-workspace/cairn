@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  acpPlatformKey,
   OAR_HARNESS_CATALOG,
   OAR_MANAGED_HARNESSES,
   oarRuntimeModelSchema,
@@ -83,5 +84,17 @@ describe('OAR runtime model rows', () => {
       oarRuntimeModelSchema.parse({ id: 'glm-5.4', name: 'GLM-5.4', thinkingUnknown: true })
         .thinkingUnknown,
     ).toBe(true);
+  });
+});
+
+describe('acpPlatformKey', () => {
+  it('defaults to the running host platform and arch, and maps explicit values', () => {
+    const osPart =
+      process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'windows' : 'linux';
+    const archPart = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+    expect(acpPlatformKey()).toBe(`${osPart}-${archPart}`);
+    expect(acpPlatformKey('darwin', 'arm64')).toBe('darwin-aarch64');
+    expect(acpPlatformKey('win32', 'x64')).toBe('windows-x86_64');
+    expect(acpPlatformKey('linux', 'arm64')).toBe('linux-aarch64');
   });
 });
