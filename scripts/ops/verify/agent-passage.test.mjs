@@ -915,7 +915,8 @@ test('runner self-update grace: a runner behind a young release is PENDING, past
     machines: [machine(0, '0.1.1387')],
     runnerFloor: floor(1),
   });
-  assert.equal(runnerCheck(protocolShort)?.ok, false);
+  assert.equal(runnerCheck(protocolShort)?.ok, true);
+  assert.equal(runnerCheck(protocolShort)?.pending, true);
 
   const caughtUp = evaluateHealth({
     ...baseInput,
@@ -1002,6 +1003,7 @@ test('health --wait-deploy waits for runner PENDING to clear and then exits by t
     readDeployArtifacts: () => mock.readDeployArtifacts(),
     isAncestor: () => true,
     tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
     async cleanup() {},
   };
   const deps = {
@@ -1594,6 +1596,7 @@ function createMockClient({
     isAncestor() {
       return ancestorResult;
     },
+    readDeployedProtocolFloor: () => 9,
     async cleanup() {},
   };
 }
@@ -1777,6 +1780,7 @@ test('health --wait-deploy keeps checking until the expected SHA is deployed and
     },
     isAncestor: (_expected, deployed) => deployed === NEW,
     tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
     async cleanup() {},
   };
   let clock = 0;
@@ -1827,6 +1831,7 @@ test('health --wait-deploy keeps checking while a deploy has switched DEPLOYED_S
     },
     isAncestor: (_expected, deployed) => deployed === NEW,
     tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
     async cleanup() {},
   };
   let clock = 0;
@@ -1862,6 +1867,7 @@ test('health --wait-deploy fails at the deadline when the deploy record never ca
     },
     isAncestor: (_expected, deployed) => deployed === NEW,
     tailLogs: () => ({}),
+    readDeployedProtocolFloor: () => 9,
     async cleanup() {},
   };
   const logged = [];
@@ -2395,4 +2401,151 @@ test('evaluateHealth fails when a desktop platform stopped publishing', () => {
   assert.equal(report.ok, false);
   assert.ok(report.checks.some((c) => c.id === 'desktop-release-current:darwin-aarch64' && !c.ok));
   assert.ok(report.errors.some((e) => /Desktop release stalled/.test(e)));
+});
+
+test('runner protocol floor comes from the deployed commit, not the gate worktree', () => {
+  const root = makeTempDir('protocol-deployed-');
+  const records = join(root, 'packages/shared/src/records');
+  mkdirSync(records, { recursive: true });
+  writeFileSync(
+    join(records, 'runner-protocol.ts'),
+    'export const RUNNER_PROTOCOL_VERSION = 9;\nexport const MIN_SUPPORTED_RUNNER_PROTOCOL = 8;\n',
+  );
+  const exec = (cmd, args) => {
+    assert.equal(cmd, 'git');
+    assert.deepEqual(args, [
+      '-C',
+      root,
+      'show',
+      'abc1234:packages/shared/src/records/runner-protocol.ts',
+    ]);
+    return 'export const RUNNER_PROTOCOL_VERSION = 8;\n';
+  };
+  assert.equal(readRunnerProtocolFloor(root, { deployedSha: 'abc1234', exec }), 8);
+  assert.equal(
+    readRunnerProtocolFloor(root, {
+      deployedSha: 'missing',
+      exec: () => {
+        throw new Error('bad revision');
+      },
+    }),
+    null,
+  );
+});
+
+test('a runner below the protocol floor gets the self-update window; a published release below the floor fails', () => {
+  const now = Date.parse('2026-12-19T14:00:00Z');
+  const minutesAgo = (m) => new Date(now - m * 60_000).toISOString();
+  const baseInput = {
+    target: 'prod',
+    userMe: { status: 200, data: { id: 'u1', displayName: 'Owner' } },
+    teams: { status: 200, data: [{ id: 'team-1' }] },
+    diagnostics: {
+      status: 200,
+      data: {
+        coordinator: { offeredToolCount: 1, coreToolsPresent: true, missingCoreTools: [] },
+        machines: [],
+      },
+    },
+    deployAlignment: { ok: true, checks: [], errors: [] },
+    now,
+  };
+  const machine = (protocol, release) => ({
+    id: 'mac-1',
+    name: 'Mac mini',
+    kind: 'local',
+    online: true,
+    capabilities: { runnerProtocolVersion: protocol, runnerReleaseVersion: release },
+  });
+  const runnerCheck = (report) => report.checks.find((c) => c.id === 'runner-current:Mac mini');
+
+  const chasing = evaluateHealth({
+    ...baseInput,
+    machines: [machine(7, '0.1.1459')],
+    runnerFloor: { protocol: 8, latestRelease: '0.1.1462', latestPublishedAt: minutesAgo(10) },
+  });
+  assert.equal(runnerCheck(chasing)?.ok, true);
+  assert.equal(runnerCheck(chasing)?.pending, true);
+  assert.match(runnerCheck(chasing)?.detail ?? '', /PENDING/);
+
+  const noNewerRelease = evaluateHealth({
+    ...baseInput,
+    machines: [machine(7, '0.1.1462')],
+    runnerFloor: { protocol: 8, latestRelease: '0.1.1462', latestPublishedAt: minutesAgo(10) },
+  });
+  assert.equal(runnerCheck(noNewerRelease)?.ok, false);
+  assert.match(
+    runnerCheck(noNewerRelease)?.detail ?? '',
+    /published runner release 0\.1\.1462 does not reach floor protocol 8/,
+  );
+});
+
+test('health names runners that cannot self-update and releases that rolled back', () => {
+  const now = Date.parse('2026-12-19T14:00:00Z');
+  const baseInput = {
+    target: 'prod',
+    userMe: { status: 200, data: { id: 'u1', displayName: 'Owner' } },
+    teams: { status: 200, data: [{ id: 'team-1' }] },
+    diagnostics: {
+      status: 200,
+      data: {
+        coordinator: { offeredToolCount: 1, coreToolsPresent: true, missingCoreTools: [] },
+        machines: [],
+      },
+    },
+    deployAlignment: { ok: true, checks: [], errors: [] },
+    now,
+  };
+  const machineWith = (runnerAutoUpdate) => ({
+    id: 'mac-1',
+    name: 'Mac mini',
+    kind: 'local',
+    online: true,
+    capabilities: {
+      runnerProtocolVersion: 9,
+      runnerReleaseVersion: '0.1.1525',
+      runnerAutoUpdate,
+    },
+  });
+  const floor = {
+    protocol: 9,
+    latestRelease: '0.1.1525',
+    latestPublishedAt: new Date(now - 60_000).toISOString(),
+  };
+  const selfUpdateCheck = (report) =>
+    report.checks.find((c) => c.id === 'runner-self-update:Mac mini');
+
+  const unsupported = evaluateHealth({
+    ...baseInput,
+    machines: [machineWith({ supported: false, state: 'unsupported', reason: 'docker' })],
+    runnerFloor: floor,
+  });
+  assert.equal(selfUpdateCheck(unsupported)?.ok, false);
+  assert.match(selfUpdateCheck(unsupported)?.detail ?? '', /state=unsupported/);
+  assert.match(selfUpdateCheck(unsupported)?.detail ?? '', /reason=docker/);
+  assert.match(unsupported.errors.join('\n'), /cannot self-update/);
+
+  const rolledBack = evaluateHealth({
+    ...baseInput,
+    machines: [
+      machineWith({
+        supported: true,
+        state: 'rolled-back',
+        reason: 'smoke-failed',
+        failedVersion: '0.1.1418',
+        restoredVersion: '0.1.1417',
+      }),
+    ],
+    runnerFloor: floor,
+  });
+  assert.equal(selfUpdateCheck(rolledBack)?.ok, false);
+  assert.match(selfUpdateCheck(rolledBack)?.detail ?? '', /failedVersion=0\.1\.1418/);
+  assert.match(selfUpdateCheck(rolledBack)?.detail ?? '', /restoredVersion=0\.1\.1417/);
+
+  const idle = evaluateHealth({
+    ...baseInput,
+    machines: [machineWith({ supported: true, state: 'idle' })],
+    runnerFloor: floor,
+  });
+  assert.equal(selfUpdateCheck(idle)?.ok, true);
 });
