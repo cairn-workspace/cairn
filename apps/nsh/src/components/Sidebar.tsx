@@ -32,6 +32,7 @@ import {
   showToast,
   beginAccountLogin,
   loadServerAccounts,
+  refreshBootstrapQuiet,
   SERVER_HOST_ID,
   serverAccountHost,
   switchMachineAccount,
@@ -210,7 +211,10 @@ export function TopActionsCapsule() {
         open={open()}
         onOpenChange={(next) => {
           open.set(next);
-          if (next) void loadServerAccounts();
+          if (next) {
+            void loadServerAccounts();
+            void refreshBootstrapQuiet();
+          }
           if (!next) {
             drillMachineId.set(null);
             unmanagedOpen.set(false);
@@ -263,7 +267,7 @@ export function TopActionsCapsule() {
                 const summary = () => machineQuietSummary(m());
                 const runningCount = () => m().running?.length ?? 0;
                 const line2 = () => {
-                  if (m().id === SERVER_HOST_ID) return "主对话用的账号";
+                  if (m().id === SERVER_HOST_ID && partitionMachineVendors(m()).managed.length === 0) return "还没有账号";
                   const base = summary().text;
                   if (m().online && runningCount() > 0 && !summary().attention && !base.includes("运行中")) {
                     return `运行中 ${runningCount()} · ${base}`;
@@ -350,7 +354,7 @@ export function TopActionsCapsule() {
             const parts = () => partitionMachineVendors(m());
             const isDefault = () => active()?.id === m().id;
             const metaLine = () => {
-              if (m().id === SERVER_HOST_ID) return "主对话用这里的账号";
+              if (m().id === SERVER_HOST_ID) return "主对话直接用 Codex、Grok 或 Copilot 时，用这里的账号";
               const bits: string[] = [];
               const os = m().capabilities?.osPlatform;
               const arch = m().capabilities?.arch;
@@ -407,7 +411,7 @@ export function TopActionsCapsule() {
                 <Scroll class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
                     <Text class="py-4 text-center text-[12px] text-muted-foreground">
-                      此执行机暂无托管账号
+                      {m().id === SERVER_HOST_ID ? "还没有账号" : "此执行机暂无托管账号"}
                     </Text>
                   </If>
                   <Each of={parts().managed} key={(entry) => entry[0]}>
@@ -424,6 +428,16 @@ export function TopActionsCapsule() {
                             <Text class="text-[12px] font-semibold text-foreground flex-1">
                               {providerName(vendor())}
                             </Text>
+                            <If when={m().online && (slot().detected || slot().canSignIn !== false)}>
+                              <Button
+                                testID={`account-add-${vendor()}`}
+                                accessibilityLabel={`再添加一个 ${providerName(vendor())} 账号`}
+                                onPress={() => addAccount(m(), vendor(), slot())}
+                                class="h-5 w-5 items-center justify-center rounded-md hover:bg-foreground/[0.07]"
+                              >
+                                <Icon name="plus" size={12.5} tone="muted" />
+                              </Button>
+                            </If>
                           </View>
                           <Each of={slot()?.accounts ?? []} key={(a) => a.id}>
                             {(acc) => {

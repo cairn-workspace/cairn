@@ -1249,11 +1249,23 @@ async function followAccountLogin(host: HostConfig, teamId: string, loginId: str
     }
     if (status.state === "failed") return;
     if (status.state === "completed" || status.state === "cancelled") {
-      accountLogin.set(null);
-      if (status.state === "completed") showToast(`已添加 ${providerName(vendor)} 账号`);
+      if (status.state === "completed" && status.accountId) {
+        await waitForAccount(host, teamId, hostId, vendor, status.accountId);
+        showToast(`已添加 ${providerName(vendor)} 账号`);
+      }
+      accountLogin.update((prev) => (prev?.loginId === loginId ? null : prev));
       await refreshAccounts(hostId);
       return;
     }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+}
+
+async function waitForAccount(host: HostConfig, teamId: string, hostId: string, vendor: string, accountId: string) {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const accounts = await fetchHostAccounts(host, teamId, hostId);
+    if (accounts?.[vendor]?.accounts.some((a) => a.id === accountId)) return;
     await new Promise((resolve) => setTimeout(resolve, 1500));
   }
 }
@@ -2090,6 +2102,7 @@ export async function connectAndBootstrap(manual?: { url: string; token: string;
       return;
     }
     needsPairing.set(false);
+    void loadServerAccounts();
     hostConfig.set(cfg);
     const host = cfg;
     if (!bootstrapData()) {

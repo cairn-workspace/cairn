@@ -11,7 +11,7 @@ const STEP_TEXT = {
   "open-url": "在打开的网页里完成登录，这里会自动继续。",
   "enter-code": "登录后网页会显示一段代码，粘贴到下面。",
   scan: "用手机 App 扫码并确认。",
-  completed: "登录完成",
+  completed: "登录完成，正在读取套餐和额度…",
   cancelled: "已取消",
 } as const;
 
@@ -96,9 +96,17 @@ export function AccountLoginSheet() {
           </If>
           <If when={!failed() && status()?.url}>
             {(url) => (
-              <Button onPress={() => void openUrl(String(url()))} class="self-start hover:opacity-70">
-                <Text class="text-[12px] text-muted-foreground underline">网页没有打开？再打开一次</Text>
-              </Button>
+              <View class="flex-row items-center gap-1.5">
+                <Button testID="account-login-open" onPress={() => void openUrl(String(url()))} class="hover:opacity-70">
+                  <Text class="text-[12px] text-muted-foreground underline">再打开一次网页</Text>
+                </Button>
+                <CopyButton
+                  testID="account-login-copy"
+                  text={() => String(url())}
+                  label="复制链接，用别的浏览器登录"
+                  copiedLabel="已复制链接"
+                />
+              </View>
             )}
           </If>
         </View>

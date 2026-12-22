@@ -106,6 +106,7 @@ const start = () =>
       "POST *machines/server/accounts/logins/L1/cancel": { status: 200, body: { ok: true } },
       "POST *machines/m1/accounts/codex/login": { status: 202, body: { loginId: "L2" } },
       "GET *machines/m1/accounts/logins/L2": { status: 200, body: { state: "completed", accountId: "c1" } },
+      "GET *machines/m1/accounts": { status: 200, body: { accounts: { codex: { accounts: [{ id: "c1" }] } } } },
       "GET *mcp-connectors": { status: 200, body: [] },
       "POST *mcp-connectors": { status: 201, body: { id: "c1" } },
       "POST *mcp-connectors/oauth/start": { status: 200, body: { authorizationUrl: "https://linear.app/authorize" } },
