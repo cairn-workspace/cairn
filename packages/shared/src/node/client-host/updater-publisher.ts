@@ -22,6 +22,7 @@ import {
   nshUpdaterManifestSchema,
   selectNshUpdateArtifact,
 } from '../../client-host/updater-manifest.js';
+import { stripTrailingSlashes } from '../../text.js';
 
 export interface AdHocCodesignCommand {
   command: 'codesign';
@@ -124,14 +125,6 @@ export interface BuildNshUpdaterManifestInput {
   trialRollback?: Partial<NshTrialRollbackPolicy>;
   allowDowngrade?: boolean;
   platforms: Partial<Record<NshUpdaterPlatform, BuildNshPlatformInput>>;
-}
-
-function stripTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) {
-    end -= 1;
-  }
-  return end === value.length ? value : value.slice(0, end);
 }
 
 export function buildNshUpdaterManifest(input: BuildNshUpdaterManifestInput): NshUpdaterManifest {

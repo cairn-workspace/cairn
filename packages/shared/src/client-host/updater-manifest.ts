@@ -1,5 +1,6 @@
 import semver from 'semver';
 import { z } from 'zod';
+import { stripTrailingSlashes } from '../text.js';
 
 export const NSH_UPDATER_CHANNELS = ['stable', 'beta', 'canary', 'preview'] as const;
 export const nshUpdaterChannelSchema = z.enum(NSH_UPDATER_CHANNELS);
@@ -114,14 +115,6 @@ export type NshUpdaterManifest = z.infer<typeof nshUpdaterManifestSchema>;
 
 export function parseNshUpdaterManifest(raw: unknown) {
   return nshUpdaterManifestSchema.safeParse(raw);
-}
-
-function stripTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) {
-    end -= 1;
-  }
-  return end === value.length ? value : value.slice(0, end);
 }
 
 export function resolveNshUpdaterFeedUrls(opts: {

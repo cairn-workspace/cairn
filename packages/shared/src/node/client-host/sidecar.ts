@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { createServer } from 'node:net';
 import { dirname, posix, win32 } from 'node:path';
 import { ENV_VARS } from '../../brand.js';
+import { stripTrailingSlashes } from '../../text.js';
 import { nodeExecPath } from '../node-exec-path.js';
 import { pidAlive } from '../parent-watch.js';
 import { runnerLockHeldByOther } from '../runner-lock.js';
@@ -200,14 +201,6 @@ function formatErrorMessage(error: unknown): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function stripTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) {
-    end -= 1;
-  }
-  return end === value.length ? value : value.slice(0, end);
 }
 
 function tryReadJson(raw: string): unknown {
