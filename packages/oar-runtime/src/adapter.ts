@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import type { Cursor } from '@botiverse/oar';
 import {
   acpToolCallBudgetMs,
+  BUILTIN_MANAGED_BROWSER_TOOL_NAMES,
+  builtinMcpConflictKind,
   type HarnessRuntime,
   type MachineOarSessionStatusBody,
   type MachineOarWorkerEvent,
@@ -1209,6 +1211,25 @@ export async function forwardOarWorkerInputs(args: {
   }
 }
 
+export function filterConflictingStdioMcpServers(
+  baseTools: readonly HostToolDefinition[],
+  specs: readonly StdioMcpServerSpec[],
+): StdioMcpServerSpec[] {
+  const hasBuiltinManagedBrowser = baseTools.some((tool) =>
+    BUILTIN_MANAGED_BROWSER_TOOL_NAMES.has(tool.name),
+  );
+  return specs.filter((spec) => {
+    const conflict = builtinMcpConflictKind({
+      slug: spec.slug,
+      command: spec.command,
+      args: spec.args,
+    });
+    if (conflict === 'desktop_cua') return false;
+    if (conflict === 'managed_browser' && hasBuiltinManagedBrowser) return false;
+    return true;
+  });
+}
+
 export async function runOarWorkerSession(
   input: OarWorkerRunInput,
   options: OarWorkerAdapterOptions,
@@ -1494,8 +1515,9 @@ export async function runOarWorkerSession(
           ? (resolvedInput.model.split('/')[0] ?? '')
           : runtime;
       const toolCallBudgetMs = acpToolCallBudgetMs(rawRuntimeKey);
+      const allowedStdioSpecs = filterConflictingStdioMcpServers(baseTools, stdioSpecs);
       stdioMcpServers.push(
-        ...stdioSpecs.map((spec) =>
+        ...allowedStdioSpecs.map((spec) =>
           lazyStdioMcp(spec, toolCallBudgetMs !== null ? { callTimeoutMs: toolCallBudgetMs } : {}),
         ),
       );
