@@ -8,14 +8,17 @@ export function SearchField(props: {
   value: string;
   placeholder: string;
   autoFocus?: boolean;
+  compact?: boolean;
   class?: string;
   onChange: (value: string) => void;
+  onSubmit?: () => void;
+  submitBehavior?: "submit" | "blurAndSubmit" | "newline";
 }) {
   return (
     <View
       role="search"
       style={SURFACE_PRESETS.capsule}
-      class={`h-8 flex-row items-center gap-2 px-2.5 ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
+      class={`${props.compact ? "h-7 gap-1.5 px-2" : "h-8 gap-2 px-2.5"} flex-row items-center ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >
       <Icon name="search" size={14} tone="muted" />
       <Input
@@ -24,6 +27,8 @@ export function SearchField(props: {
         autoFocus={props.autoFocus}
         placeholder={props.placeholder}
         onChange={(e) => props.onChange(e.value)}
+        onSubmit={props.onSubmit}
+        submitBehavior={props.submitBehavior}
         class="flex-1 h-6 text-[13px] text-foreground"
       />
       <If when={props.value.length > 0}>

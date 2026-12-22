@@ -23,6 +23,7 @@ import {
 } from "../store/app-store";
 import { BrandMark, Icon, SourceMark } from "../ui/icons";
 import { MacButton, SegmentedControl } from "../ui/primitives";
+import { SearchField } from "../ui/search-field";
 import { SHEET_CLASS, SHEET_FRAME, SHEET_INPUT, SheetCard } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
 import { signInItems } from "./AccountParts";
@@ -240,12 +241,11 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: () => void }) {
         options={GROUP_FILTERS}
         onChange={(id) => filterGroup.set(id as "all" | PresetGroup | "custom")}
       />
-      <Input
+      <SearchField
         testID="provider-preset-search"
         value={query()}
-        onChange={(e) => query.set(e.value)}
+        onChange={(v) => query.set(v)}
         placeholder={`搜索 ${API_PRESETS.length} 个服务商预设…`}
-        class={SHEET_INPUT}
       />
       <View
         class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
