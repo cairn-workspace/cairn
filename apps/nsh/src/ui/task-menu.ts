@@ -1,7 +1,37 @@
-import { Clipboard, type ContextMenuEvent } from "nsh";
+import { Clipboard, type ContextMenuEvent, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
+import { renameTodo } from "../api/cairn-client";
 import type { CairnTodo } from "../api/types";
-import { openNativeMenu, runTodoAction, selectView } from "../store/app-store";
+import { stepThread } from "../lib/thread-steps";
+import { activeView, currentTodo, groupedProjects, hostConfig, openNativeMenu, refreshBootstrapQuiet, runTodoAction, selectView, showToast, todosForProject } from "../store/app-store";
+
+export const renamingTask = signal<CairnTodo | null>(null);
+
+export async function renameTask(todoId: string, title: string): Promise<boolean> {
+  const host = hostConfig();
+  if (!host) return false;
+  try {
+    await renameTodo(host, todoId, title);
+    await refreshBootstrapQuiet();
+    return true;
+  } catch {
+    showToast("任务没有改名，请检查连接后再试");
+    return false;
+  }
+}
+
+export function renameCurrentTask() {
+  const todo = currentTodo();
+  if (activeView().kind === "worker" && todo) renamingTask.set(todo);
+}
+
+export function stepTask(by: 1 | -1) {
+  const tasks = groupedProjects().flatMap((group) => group.projects.flatMap((project) => todosForProject(project.id)));
+  const view = activeView();
+  const at = view.kind === "worker" ? tasks.findIndex((task) => task.id === view.todoId) : -1;
+  const next = stepThread(tasks, at, by);
+  if (next) openTask(next);
+}
 
 async function confirmAndDelete(todo: CairnTodo) {
   const res = await AlertDialog.show({
@@ -23,6 +53,7 @@ export function openTaskMenu(todo: CairnTodo, e: ContextMenuEvent) {
   openNativeMenu(
     [
       { label: "打开任务详情", symbol: "arrow.up.right.square", onSelect: () => openTask(todo) },
+      { label: "重命名…", symbol: "pencil", onSelect: () => renamingTask.set(todo) },
       {
         label: "停止并完成",
         symbol: "checkmark.circle",
