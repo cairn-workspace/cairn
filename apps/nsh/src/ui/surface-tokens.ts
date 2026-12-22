@@ -47,9 +47,9 @@ export const NOTICE_CARD_STYLE: ViewStyle = {
   boxShadow: "0 1px 4px #0000000a",
 };
 export const TOAST_GLOW_BG: Record<"ok" | "error" | "info", string> = {
-  ok: "linear-gradient(90deg, #10914c1f 0%, #10914c08 34%, #10914c00 68%)",
-  error: "linear-gradient(90deg, #dc26261c 0%, #dc262608 34%, #dc262600 68%)",
-  info: "linear-gradient(90deg, #0000000e 0%, #00000004 34%, #00000000 68%)",
+  ok: "linear-gradient(180deg, #e0ece7 0%, #e4eeea 18%, #edf3f1 36%, #f8faf9 52%, #fdfdfd 66%, #fdfdfd 100%)",
+  error: "linear-gradient(180deg, #f2e4e4 0%, #f5eaea 18%, #f9f2f2 36%, #fcf9f9 52%, #fdfdfd 66%, #fdfdfd 100%)",
+  info: "linear-gradient(180deg, #e7eaec 0%, #edf0f2 18%, #f4f5f6 36%, #fafbfb 52%, #fdfdfd 66%, #fdfdfd 100%)",
 };
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
@@ -58,12 +58,11 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
     : { borderRadius: 20 },
   toast: isMac
     ? {
-        glassEffect: "regular",
-        borderRadius: 18,
+        borderRadius: 15,
         borderCurve: "continuous",
-        boxShadow: "0 6px 24px #00000012, 0 1px 3px #00000008",
+        boxShadow: "inset 0 1px 0 #ffffffcc, 0 5px 18px #0000000c, 0 1px 2px #00000006",
       }
-    : { borderRadius: 18, boxShadow: "0 6px 24px #00000012, 0 1px 3px #00000008" },
+    : { borderRadius: 15, boxShadow: "inset 0 1px 0 #ffffffcc, 0 5px 18px #0000000c, 0 1px 2px #00000006" },
   tooltip: isMac
     ? { glassEffect: "regular", borderRadius: 14, borderCurve: "continuous" }
     : { borderRadius: 14 },
@@ -101,7 +100,7 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "sheet":
       return isMac ? "overflow-hidden bg-popover/80" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
     case "toast":
-      return isMac ? "overflow-hidden bg-popover/78" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
+      return "overflow-hidden bg-[#fdfdfd]";
     case "composer":
       return isMac ? "" : "shadow-lg border-[0.5px] border-glass-border bg-popover/95";
     case "bar":

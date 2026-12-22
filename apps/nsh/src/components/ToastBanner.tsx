@@ -11,25 +11,36 @@ function toastTone(text: string): ToastTone {
   return "info";
 }
 
-function dotClass(tone: ToastTone): string {
+function dotHex(tone: ToastTone): string {
   switch (tone) {
     case "ok":
-      return "bg-status-running";
+      return "#036a4f";
     case "error":
-      return "bg-status-error";
+      return "#b91c1c";
     case "info":
-      return "bg-foreground/55";
+      return "#52525b";
   }
 }
 
-function ringClass(tone: ToastTone): string {
+function haloHex(tone: ToastTone): string {
   switch (tone) {
     case "ok":
-      return "bg-status-running/15";
+      return "#036a4f2e";
     case "error":
-      return "bg-status-error/15";
+      return "#b91c1c26";
     case "info":
-      return "bg-foreground/[0.07]";
+      return "#52525b1c";
+  }
+}
+
+function borderClass(tone: ToastTone): string {
+  switch (tone) {
+    case "ok":
+      return "border-[0.5px] border-[#d3dcd8]";
+    case "error":
+      return "border-[0.5px] border-[#e2d1d1]";
+    case "info":
+      return "border-[0.5px] border-[#dbdddf]";
   }
 }
 
@@ -50,13 +61,28 @@ export function ToastBanner() {
               top: 14,
               alignSelf: "center",
               maxWidth: 420,
+              height: 45,
             }}
-            class={`min-h-[42px] flex-row items-center gap-2.5 border-[0.5px] border-foreground/[0.09] px-4 py-2.5 ${surfaceShellClass("toast")}`}
+            class={`flex-row items-center gap-[15px] pl-[18px] pr-[22px] ${borderClass(tone())} ${surfaceShellClass("toast")}`}
           >
-            <View class={`h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full ${ringClass(tone())}`}>
-              <View class={`h-[6px] w-[6px] rounded-full ${dotClass(tone())}`} />
-            </View>
-            <Text class="shrink text-[13.5px] font-medium text-foreground" style={{ numberOfLines: 2 }}>
+            <View
+              style={{
+                position: "absolute",
+                left: 6,
+                top: 8,
+                width: 28,
+                height: 28,
+                borderRadius: 14,
+                backgroundColor: haloHex(tone()),
+                filter: "blur(9px)",
+                pointerEvents: "none",
+              }}
+            />
+            <View
+              style={{ width: 5, height: 5, borderRadius: 999, backgroundColor: dotHex(tone()) }}
+              class="shrink-0"
+            />
+            <Text class="shrink text-[14.5px] font-normal text-foreground" style={{ numberOfLines: 1 }}>
               {text()}
             </Text>
           </Button>
