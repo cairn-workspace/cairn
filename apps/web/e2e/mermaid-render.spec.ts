@@ -19,8 +19,15 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(ROUTE);
       const blocks = page.getByTestId('home-c').getByTestId('md-mermaid');
-      await expect(blocks).toHaveCount(6);
-      for (const [n, name] of ['flowchart', 'sequence', 'state', 'long-labels'].entries()) {
+      await expect(blocks).toHaveCount(8);
+      for (const [n, name] of [
+        [0, 'flowchart'],
+        [1, 'sequence'],
+        [2, 'state'],
+        [3, 'long-labels'],
+        [6, 'gantt'],
+        [7, 'pie'],
+      ] as const) {
         const block = blocks.nth(n);
         await expect(block).toHaveAttribute('data-state', 'drawn');
         const svg = block.getByTestId('md-mermaid-diagram').locator('svg');
@@ -40,7 +47,7 @@ test('a broken or unsupported mermaid fence keeps its code block with one notice
 }) => {
   await page.goto(ROUTE);
   const blocks = page.getByTestId('home-c').getByTestId('md-mermaid');
-  await expect(blocks).toHaveCount(6);
+  await expect(blocks).toHaveCount(8);
   for (const [n, state, notice] of [
     [4, 'syntax', '图表语法有误，显示源码'],
     [5, 'unsupported', '暂不支持这种图表，显示源码'],
