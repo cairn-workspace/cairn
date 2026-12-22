@@ -1,5 +1,5 @@
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
-import { renameCurrentTask, stepTask } from "./src/ui/task-menu";
+import { copyThreadLink, renameCurrentTask, stepTask } from "./src/ui/task-menu";
 import { cleanup, effect, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
@@ -39,6 +39,7 @@ import {
   reconnect,
   loadOnboardingFlag,
   foldAllProjects,
+  activeView,
   appZoom,
   loadLook,
   loadNotificationPrefs,
@@ -357,6 +358,7 @@ function App() {
           { role: "paste" },
           { role: "selectAll" },
           { type: "separator" },
+          { label: "复制链接", onSelect: () => copyThreadLink(activeView()) },
           { label: "复制整段对话", onSelect: copyConversation },
           { label: "在对话中查找…", shortcut: "mod+f", onSelect: openFind },
           { label: "查找下一个", shortcut: "mod+g", onSelect: () => stepFind(1) },
