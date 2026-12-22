@@ -10,6 +10,9 @@
   "window": {
     "restoreBounds": true
   },
+  "schemes": [
+    "cairn"
+  ],
   "features": [
     "websocket"
   ],

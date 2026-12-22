@@ -1,0 +1,190 @@
+import { expect, test } from "nsh/test";
+import {
+  formatAuthErrorMessage,
+  parseDeepLink,
+  routeDeepLink,
+  type DeepLinkHandlers,
+} from "../src/lib/deep-link";
+
+test("parses valid todo deep links", () => {
+  expect(parseDeepLink("cairn://todo/todo-9")).toEqual({
+    ok: true,
+    route: { kind: "todo", todoId: "todo-9" },
+  });
+  expect(parseDeepLink("CAIRN://todo/task_42.a-b")).toEqual({
+    ok: true,
+    route: { kind: "todo", todoId: "task_42.a-b" },
+  });
+  expect(parseDeepLink("cairn://todo?id=todo-77")).toEqual({
+    ok: true,
+    route: { kind: "todo", todoId: "todo-77" },
+  });
+  expect(parseDeepLink("cairn://todo/todo%2D88")).toEqual({
+    ok: true,
+    route: { kind: "todo", todoId: "todo-88" },
+  });
+});
+
+test("parses valid chief and coordinator deep links", () => {
+  expect(parseDeepLink("cairn://chief/coord-1")).toEqual({
+    ok: true,
+    route: { kind: "chief", chiefId: "coord-1" },
+  });
+  expect(parseDeepLink("cairn://coordinator/coord-2")).toEqual({
+    ok: true,
+    route: { kind: "chief", chiefId: "coord-2" },
+  });
+  expect(parseDeepLink("cairn://chief")).toEqual({
+    ok: true,
+    route: { kind: "chief", chiefId: null },
+  });
+  expect(parseDeepLink("cairn://coordinator?id=coord-3")).toEqual({
+    ok: true,
+    route: { kind: "chief", chiefId: "coord-3" },
+  });
+});
+
+test("parses valid OAuth completion deep links", () => {
+  expect(
+    parseDeepLink("cairn://oauth/complete?status=connected&kind=mcp-connector&connector=conn-12"),
+  ).toEqual({
+    ok: true,
+    route: {
+      kind: "auth-done",
+      authKind: "mcp-connector",
+      connectorId: "conn-12",
+    },
+  });
+  expect(
+    parseDeepLink("cairn://oauth/complete?status=connected&kind=github-connection"),
+  ).toEqual({
+    ok: true,
+    route: {
+      kind: "auth-done",
+      authKind: "github-connection",
+      connectorId: null,
+    },
+  });
+  expect(parseDeepLink("cairn://auth/done?kind=providers")).toEqual({
+    ok: true,
+    route: {
+      kind: "auth-done",
+      authKind: "providers",
+      connectorId: null,
+    },
+  });
+});
+
+test("parses valid OAuth error deep links and surfaces reason", () => {
+  const denied = parseDeepLink(
+    "cairn://oauth/complete?status=error&kind=github-connection&reason=denied",
+  );
+  expect(denied).toEqual({
+    ok: true,
+    route: {
+      kind: "auth-error",
+      authKind: "github-connection",
+      reason: "denied",
+      message: formatAuthErrorMessage("github-connection", "denied", null),
+    },
+  });
+
+  const stateErr = parseDeepLink(
+    "cairn://oauth/complete?status=error&kind=mcp-connector&reason=state",
+  );
+  expect(stateErr.ok).toBe(true);
+  if (stateErr.ok && stateErr.route.kind === "auth-error") {
+    expect(stateErr.route.reason).toBe("state");
+    expect(stateErr.route.message).toContain("MCP server");
+    expect(stateErr.route.message).toContain("expired");
+  }
+
+  const exchangeErr = parseDeepLink(
+    "cairn://auth/error?kind=providers&reason=exchange&detail=invalid_grant",
+  );
+  expect(exchangeErr.ok).toBe(true);
+  if (exchangeErr.ok && exchangeErr.route.kind === "auth-error") {
+    expect(exchangeErr.route.reason).toBe("exchange");
+    expect(exchangeErr.route.message).toContain("invalid_grant");
+  }
+});
+
+test("rejects invalid, unexpected-scheme, and malicious URLs safely", () => {
+  const rejected = [
+    "",
+    "   ",
+    "https://example.com/todo/1",
+    "http://localhost:3000/app/todo/1",
+    "javascript:alert(1)",
+    "file:///etc/passwd",
+    "data:text/html,<script>alert(1)</script>",
+    "cairn://",
+    "cairn://unknown/foo",
+    "cairn://todo",
+    "cairn://todo/",
+    "cairn://todo/../etc/passwd",
+    "cairn://todo/a/b",
+    "cairn://todo/%2e%2e",
+    "cairn://todo/%ZZ",
+    "cairn://todo/<script>",
+    "cairn://user:pass@todo/t1",
+    "cairn://todo:8080/t1",
+    "cairn://chief/a/b",
+    "cairn://oauth/complete?status=unknown&kind=providers",
+    "cairn://oauth/complete?status=connected&kind=bogus",
+    "cairn://oauth/complete?status=connected&kind=mcp-connector&connector=../evil",
+    "cairn://oauth/error?status=connected&kind=providers",
+    "cairn://todo/t1\r\nInjected: header",
+    `cairn://todo/${"a".repeat(200)}`,
+  ];
+
+  for (const input of rejected) {
+    const parsed = parseDeepLink(input);
+    expect(parsed.ok).toBe(false);
+  }
+});
+
+test("routes valid deep links to matching handlers and ignores invalid URLs", async () => {
+  const calls: string[] = [];
+  const handlers: DeepLinkHandlers = {
+    onTodo: (todoId) => {
+      calls.push(`todo:${todoId}`);
+    },
+    onChief: (chiefId) => {
+      calls.push(`chief:${chiefId ?? "default"}`);
+    },
+    onAuthDone: (authKind, connectorId) => {
+      calls.push(`auth-done:${authKind}:${connectorId ?? "none"}`);
+    },
+    onAuthError: (authKind, reason, message) => {
+      calls.push(`auth-error:${authKind}:${reason}:${message.length > 0}`);
+    },
+    onRejected: (code) => {
+      calls.push(`rejected:${code}`);
+    },
+  };
+
+  expect(await routeDeepLink("cairn://todo/t1", handlers)).toBe(true);
+  expect(await routeDeepLink("cairn://chief/coord-1", handlers)).toBe(true);
+  expect(
+    await routeDeepLink(
+      "cairn://oauth/complete?status=connected&kind=mcp-connector&connector=c9",
+      handlers,
+    ),
+  ).toBe(true);
+  expect(
+    await routeDeepLink(
+      "cairn://oauth/complete?status=error&kind=providers&reason=conflict",
+      handlers,
+    ),
+  ).toBe(true);
+  expect(await routeDeepLink("javascript:alert(1)", handlers)).toBe(false);
+
+  expect(calls).toEqual([
+    "todo:t1",
+    "chief:coord-1",
+    "auth-done:mcp-connector:c9",
+    "auth-error:providers:conflict:true",
+    "rejected:invalid-scheme",
+  ]);
+});

@@ -1,4 +1,4 @@
-import { cleanup, effect, keymap, lifecycle, mount, platform, signal, View } from "nsh";
+import { cleanup, effect, keymap, lifecycle, mount, platform, signal, UrlScheme, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
@@ -41,6 +41,7 @@ import {
   loadProjectOrder,
   goBack,
   goForward,
+  handleDeepLink,
   loadSettingsSection,
   refreshBootstrapQuiet,
   refreshNotificationPermission,
@@ -372,6 +373,7 @@ function App() {
       Application.on("reopen", showMainWindow),
     );
   }
+  cleanup(UrlScheme.on("open", ({ url }) => void handleDeepLink(url, showMainWindow)));
   refreshOnReturn();
   cleanup(disposeKeepAwake);
   if (isAvailable) effect(syncTray);
