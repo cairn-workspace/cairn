@@ -714,15 +714,71 @@ test('validateGeoSite rejects thin pages, invalid verifiedVersion format, and mi
   }
 });
 
-test('homepage and setup assets go through the bundler instead of reusing cached public URLs', () => {
+test('homepage script goes through the bundler without pulling in the retired setup demo', () => {
   const site = new URL('../../site/', import.meta.url);
   const home = readFileSync(new URL('src/components/Home.astro', site), 'utf8');
   assert.equal(home.includes('/js/home.js'), false, 'cached scripts expect the old demo frames');
   assert.match(home, /<script src="\.\.\/home\/home\.js">/);
   const script = readFileSync(new URL('src/home/home.js', site), 'utf8');
-  assert.equal(script.includes('/home-demo/'), false);
-  for (const asset of ['render.js', 'product.css']) {
-    assert.ok(script.includes(`./generated/${asset}?url`));
+  assert.doesNotMatch(script, /home-demo|generated\/|data-surface|renderSetup/);
+  assert.equal(
+    readFileSync(new URL('package.json', site), 'utf8').includes('src/home/build'),
+    false,
+  );
+});
+
+const readHome = () =>
+  readFileSync(new URL('../../site/src/components/home-template.html', import.meta.url), 'utf8');
+
+test('both locales share one handwritten agents mark and keep the license in the footer', () => {
+  const template = readHome();
+  const intro = template.slice(template.indexOf('<main>'), template.indexOf('</h1>'));
+  assert.equal((intro.match(/class="letters word-art"/g) ?? []).length, 1);
+  assert.doesNotMatch(intro, /ai-art|Apache 2.0|class="license"/);
+  assert.match(
+    template.slice(template.indexOf('<footer')),
+    /href="[^"]+\/LICENSE">Apache 2.0<\/a>/,
+  );
+});
+
+test('the remote section has one static illustration and no phone or setup demo', () => {
+  const html = readHome();
+  const remote = html.slice(html.indexOf('id="remote"'), html.indexOf('id="guides"'));
+  assert.equal((remote.match(/<img /g) ?? []).length, 1);
+  assert.doesNotMatch(html, /#setup|id="setup"|<iframe|data-config/);
+});
+
+test('both document directories lead to published local pages with no dead or duplicate entries', async () => {
+  const { manual } = await import('../../site/src/lib/manual.mjs');
+  for (const lang of ['en', 'zh']) {
+    const { groups, guides } = manual(lang);
+    assert.equal(groups.length, 4);
+    assert.equal(groups.filter((group) => group.upcoming).length, 1);
+    const pages = [...groups, guides]
+      .flatMap((section) => section.entries)
+      .map((page) => page.href);
+    const root = lang === 'zh' ? '/zh-cn/' : '/';
+    assert.equal(pages.length, new Set(pages).size);
+    for (const href of pages) {
+      assert.ok(href.startsWith(root));
+      const file = href.endsWith('/guides/') ? `${href}index` : href.slice(0, -1);
+      assert.ok(
+        existsSync(new URL(`../../site/src/content/docs${file}.mdx`, import.meta.url)),
+        href,
+      );
+    }
+    for (const slug of ['intro', 'install', 'first-task', 'models', 'runner', 'faq']) {
+      assert.ok(pages.includes(`${root}docs/${slug}/`));
+    }
+    assert.ok(pages.includes(`${root}guides/`));
+    const dir = new URL(`../../site/src/content/docs${root}guides/`, import.meta.url);
+    const index = readFileSync(new URL('index.mdx', dir), 'utf8');
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.mdx') || name === 'index.mdx') continue;
+      const href = `${root}guides/${name.slice(0, -4)}/`;
+      assert.ok(index.includes(href), href);
+      if (lang === 'zh') assert.ok(pages.includes(href), href);
+    }
   }
 });
 
@@ -760,7 +816,7 @@ test('site build script, prepush plan, single analytics beacon, robots, and EN/Z
   const astroConfig = readFileSync(join(repoRoot, 'site/astro.config.mjs'), 'utf8');
   assert.equal((astroConfig.match(/cloudflareinsights\.com/g) ?? []).length, 1);
   assert.equal(/@vercel\/analytics/.test(astroConfig), false);
-  assert.ok(astroConfig.includes("slug: 'guides'"));
+  assert.ok(astroConfig.includes('routeMiddleware'));
   assert.ok(astroConfig.includes("'zh-CN'"));
   assert.equal(existsSync(join(repoRoot, 'site/src/content/docs/guides/index.mdx')), true);
   assert.equal(existsSync(join(repoRoot, 'site/src/content/docs/zh-cn/guides/index.mdx')), true);
@@ -778,10 +834,7 @@ test('site build script, prepush plan, single analytics beacon, robots, and EN/Z
   assert.ok(macDownloadMatch[1].startsWith(`${siteConfig.githubRepoUrl}/releases/download/`));
   assert.ok(macDownloadMatch[1].endsWith('.dmg'));
   assert.match(template, /href="\/docs\/install\/" data-cn="\/zh-cn\/docs\/install\/"/);
-  assert.deepEqual(
-    Array.from(template.matchAll(/data-surface="([^"]+)"/g), (match) => match[1]),
-    ['setup'],
-  );
+  assert.ok(homeAstro.includes('manual(lang)'));
   assert.equal((homeAstro.match(/<CloudflareBeacon \/>/g) ?? []).length, 1);
   const beacon = readFileSync(join(repoRoot, 'site/src/components/CloudflareBeacon.astro'), 'utf8');
   assert.equal((beacon.match(/cloudflareinsights\.com/g) ?? []).length, 1);

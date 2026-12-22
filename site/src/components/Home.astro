@@ -1,4 +1,5 @@
 ---
+import { manual } from '../lib/manual.mjs';
 import homeCss from '../styles/home.css?raw';
 import CloudflareBeacon from './CloudflareBeacon.astro';
 import tokens from '../../../apps/web/src/styles/shadcn.css?raw';
@@ -19,7 +20,7 @@ const canonical = `${site}${home}`;
 const meta = zh
   ? {
       htmlLang: 'zh-CN',
-      title: 'Cairn · 一个助手，调度所有 AI。',
+      title: 'Cairn · 一个助手，调度所有 agents。',
       description:
         'Cairn 是开源的个人 AI 助手，用你已有的订阅和电脑处理开发与日常任务。通过微信或 Slack 跟进进度，自己决定何时合并或发送。',
     }
@@ -40,6 +41,9 @@ const renderedHome = homeTemplate
     /href="([^"]+)" data-cn="([^"]+)"/g,
     (_, english, chinese) => `href="${zh ? chinese : english}"`,
   );
+const [beforeDirectory, afterDirectory] = renderedHome.split('<div class="manual-directory"></div>');
+if (!afterDirectory) throw new Error('Missing the homepage documentation directory');
+const { groups, index: guideIndex } = manual(lang);
 const jsonLd = JSON.stringify({
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
@@ -55,7 +59,7 @@ const jsonLd = JSON.stringify({
 ---
 
 <!doctype html>
-<html lang={meta.htmlLang} class="light" data-type="d" data-art="a" data-ink="mono" data-scroll="local">
+<html lang={meta.htmlLang} class="light" data-type="d" data-art="a" data-scroll="local">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -102,7 +106,21 @@ const jsonLd = JSON.stringify({
     </script>
   </head>
   <body id="top">
-    <Fragment set:html={renderedHome} />
+    <Fragment set:html={beforeDirectory} />
+    <div class="guideTop">
+      <h2>{zh ? '使用文档' : 'Documentation'}</h2>
+      <a href={guideIndex.href}>{guideIndex.label} <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="guides">
+      {groups.map(({ label, entries, upcoming }) => (
+        <section>
+          <h3>{label}</h3>
+          {entries.map((entry) => <a href={entry.href}>{entry.label}</a>)}
+          {upcoming && <p>{upcoming} <small>{zh ? '编写中' : 'Coming soon'}</small></p>}
+        </section>
+      ))}
+    </div>
+    <Fragment set:html={afterDirectory} />
     <script src="../home/home.js"></script>
   </body>
 </html>

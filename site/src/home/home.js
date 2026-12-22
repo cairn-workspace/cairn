@@ -1,6 +1,3 @@
-import renderUrl from './generated/render.js?url';
-import productUrl from './generated/product.css?url';
-
 const root = document.documentElement;
 const params = new URLSearchParams(location.search);
 const $ = (s) => document.querySelector(s);
@@ -244,23 +241,7 @@ each(
 packages.forEach((a) => (a.onclick = () => thank(a)));
 for (const id of ['build', 'thanks']) $('#' + id + ' h2').id = id + 'Title';
 
-function selected(name, value) {
-  each('[data-' + name + ']', (el, i) => el.setAttribute('aria-pressed', i === value));
-}
-function group(name, fn) {
-  each('[data-' + name + ']', (el, i) => {
-    el.onclick = () => fn(i);
-    el.onkeydown = (e) => {
-      if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-      e.preventDefault();
-      const list = [...document.querySelectorAll('[data-' + name + ']')];
-      const j = (i + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length;
-      list[j].focus();
-      fn(j);
-    };
-  });
-}
-let   hold = false,
+let hold = false,
   last = 0,
   raf = 0;
 const names = ['Pi', 'Devin', 'Claude Code', 'Antigravity', 'Codex', 'OpenCode'];
@@ -272,7 +253,7 @@ let coverTime = 0;
 const stanzas = [...document.querySelectorAll('h1 .stanza')];
 const letterforms = [...document.querySelectorAll('h1 .letters path')];
 letterforms.forEach((el) => el.setAttribute('pathLength', '1'));
-for (const line of stanzas) {
+for (const line of document.querySelectorAll('h1 .stanza > span[lang]:not(.period, .comma)')) {
   for (const n of Array.from(line.childNodes)) {
     if (n.nodeType !== 3) continue;
     const frag = document.createDocumentFragment();
@@ -293,7 +274,7 @@ const covers = [[0, 1, 2], [3, 4, 5], [4, 2, 5]];
 let coverIndex = 0,
   initialized = false;
 function lettering(group) {
-  const rail = en() ? $('h1 [lang=en] .rail') : $('h1 [lang=zh-CN] .rail');
+  const rail = $('h1 .rail');
   const old = rail.style.width;
   const width = [0, 0.85, 1.23, 1.7][group.length] + 'em';
   rail.replaceChildren(...group.map(agent));
@@ -313,8 +294,8 @@ function lettering(group) {
       { duration: 500, delay: 110 * i, fill: 'backwards', easing: 'cubic-bezier(.18,.84,.24,1)' },
     );
   }
-  for (const l of stanzas.filter((n) => n.parentElement.lang === root.lang)) {
-    l.querySelectorAll('.letter').forEach((n, i) =>
+  for (const l of stanzas) {
+    l.querySelectorAll('[lang=' + root.lang + '] .letter').forEach((n, i) =>
       n.animate(
         [{ translate: '0 0' }, { translate: '0 -.078em', offset: 0.44 }, { translate: '0 0' }],
         { duration: 620, delay: i * 42, easing: 'ease-in-out' },
@@ -547,97 +528,16 @@ $('#all').onclick = () => {
   catalog();
   if (!expanded) $('#agents').scrollIntoView();
 };
-const setup = $('[data-surface="setup"]');
-const configDuration = 6200;
-let elapsed = 0;
-let activeTab = null;
-let undone = false;
-let reading = false;
-let hovering = false;
-let ready = false;
-let previous = '';
-function configTab() {
-  return activeTab ?? (reduced.matches ? 0 : Math.floor(elapsed / configDuration) % 3);
-}
-function renderSetup(force = false) {
-  if (!ready) return;
-  const tab = configTab();
-  const at = activeTab !== null || reduced.matches ? configDuration : elapsed % configDuration;
-  const sent = undone ? 0 : [1750, 2210, 2670].filter((ms) => at >= ms).length;
-  const key = tab + '-' + sent;
-  if (!force && previous === key) return;
-  previous = key;
-  selected('config', tab);
-  setup.contentWindow.presentState({
-    tab,
-    sent,
-    manual: activeTab !== null,
-    lang: root.lang,
-    light: theme() === 'light',
-    static: hold || reduced.matches,
-  });
-}
-function renderAll() {
+function renderMotionControl() {
   root.classList.toggle('paused', hold || reduced.matches);
   $('.skip-motion').hidden = reduced.matches;
   $('.skip-motion').textContent = hold
     ? L('Resume animations', '恢复页面动效')
     : L('Pause animations', '暂停页面动效');
-  renderSetup(true);
 }
-function chooseConfig(tab, undo = false) {
-  activeTab = tab;
-  undone = undo;
-  renderSetup(true);
-  schedule();
-}
-setup.addEventListener('intent', ({ detail }) => chooseConfig(configTab(), detail.action === 'undo'));
-setup.addEventListener('ready', () => {
-  ready = true;
-  const doc = setup.contentDocument;
-  doc.addEventListener('pointerover', (e) => {
-    if (e.pointerType !== 'mouse' || !e.target.closest('.receipt button')) return;
-    hovering = true;
-    schedule();
-  });
-  doc.addEventListener('pointerout', () => {
-    if (!hovering) return;
-    hovering = false;
-    schedule();
-  });
-  function checkReading() {
-    reading =
-      !!doc.getSelection()?.toString() || !!doc.activeElement?.matches('.receipt button:focus-visible');
-    schedule();
-  }
-  doc.addEventListener('focusin', checkReading);
-  doc.addEventListener('focusout', () => queueMicrotask(checkReading));
-  doc.addEventListener('selectionchange', checkReading);
-  renderSetup(true);
-  schedule();
-});
-function mountSetup() {
-  setup.srcdoc = `<!doctype html><html lang="${root.lang}"><head>
-    <meta charset="utf-8"><meta name="viewport" content="width=device-width">
-    <link rel="stylesheet" href="${productUrl}"><script defer src="${renderUrl}"></script>
-    </head><body><svg width="0" height="0" aria-hidden="true"><defs id="symbols"></defs></svg>
-    <div id="root"></div></body></html>`;
-}
-const near = new IntersectionObserver(
-  (entries) => {
-    for (const e of entries)
-      if (e.isIntersecting) {
-        near.unobserve(e.target);
-        mountSetup();
-      }
-  },
-  { rootMargin: '480px' },
-);
-near.observe(setup);
-group('config', (i) => chooseConfig(i));
 $('.skip-motion').onclick = () => {
   hold = !hold;
-  renderAll();
+  renderMotionControl();
   schedule();
 };
 install.addEventListener('close', schedule);
@@ -646,7 +546,7 @@ function show() {
   catalog();
   targets();
   lettering(covers[coverIndex]);
-  renderAll();
+  renderMotionControl();
 }
 each('nav a', (a) => (a.onclick = closeNav));
 const visible = new Set();
@@ -660,11 +560,6 @@ function tick(now) {
   const dt = last ? Math.min(now - last, 100) : 0;
   last = now;
   let running = false;
-  if (ready && visible.has(setup) && activeTab === null && !reading && !hovering) {
-    elapsed += dt;
-    running = true;
-    renderSetup();
-  }
   if (visible.has(artView)) {
     running = true;
     coverTime += dt;
@@ -696,7 +591,7 @@ const watch = new IntersectionObserver(
   },
   { threshold: [0, 0.3] },
 );
-for (const el of [artView, ensemble, setup]) watch.observe(el);
+for (const el of [artView, ensemble]) watch.observe(el);
 document.addEventListener('visibilitychange', schedule);
 addEventListener('resize', scrollEffects);
 let staticView = reduced.matches;
@@ -747,7 +642,7 @@ if (local) {
     { rootMargin: '0px 0px -3% 0px' },
   );
   each(
-    '.chapter .copy,.chapter .guideTop,.chapter.center h2,.chapter .setting,.guides a',
+    '.chapter .copy,.chapter .guideTop,.chapter.center h2,.guides section',
     (n) => reveal.observe(n),
   );
 }

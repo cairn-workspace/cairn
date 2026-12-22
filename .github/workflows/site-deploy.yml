@@ -29,7 +29,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @cairn/site --filter @cairn/web...
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter @cairn/site
       - env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm --filter @cairn/site build
