@@ -9,6 +9,7 @@ import {
   parseDeepLink,
 } from "../lib/deep-link";
 import { formatHandoffError, normalizeHandoffTargets } from "../lib/machine-handoff";
+import { toggleFavoriteModelList } from "../lib/model-settings";
 import { notificationBanner, type NotificationRecordLike, notificationTarget } from "../lib/notification-banner";
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
 import { cairnFetch } from "../api/cairn-client";
@@ -91,6 +92,7 @@ import {
   patchMemory,
   fetchProjectBranches,
   patchProject,
+  putTopModels,
   pickLocalFolder,
   probeOllama,
   reconnectApp,
@@ -1005,6 +1007,85 @@ export function catalogLabel(provider: string, id: string) {
   return src?.models?.find((m) => m.id === id)?.name || id;
 }
 
+export async function toggleFavoriteModel(
+  provider: string,
+  modelId: string,
+  thinkingLevel: string | null = null,
+): Promise<boolean> {
+  const host = hostConfig();
+  const data = bootstrapData();
+  const teamId = data?.teamId;
+  if (!host || !teamId) {
+    showToast("请先连接主机");
+    return false;
+  }
+  const previous = data.topModels ?? null;
+  const previousUpdatedAt = previous?.updatedAt ?? null;
+  const nextModels = toggleFavoriteModelList(previous?.models, { provider, modelId, thinkingLevel });
+  bootstrapData.update((cur) =>
+    cur
+      ? {
+          ...cur,
+          topModels: {
+            models: nextModels,
+            updatedAt: previousUpdatedAt,
+          },
+        }
+      : cur,
+  );
+  try {
+    const saved = await putTopModels(host, teamId, nextModels, previousUpdatedAt);
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: saved } : cur));
+    }
+    return true;
+  } catch (err) {
+    if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
+      bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
+    }
+    const moved = String(err).includes("409");
+    if (moved) await refreshBootstrapQuiet();
+    showToast(moved ? "别处刚改过常用模型，已同步最新状态，请再点一次" : "常用模型没有保存，请检查连接后再试");
+    return false;
+  }
+}
+
+export async function resetProjectModelOverride(projectId: string): Promise<boolean> {
+  const host = hostConfig();
+  if (!host) {
+    showToast("请先连接主机");
+    return false;
+  }
+  try {
+    await patchProject(host, projectId, { modelOverrides: { coordinator: null } });
+    if (host === hostConfig()) {
+      bootstrapData.update((cur) =>
+        cur
+          ? {
+              ...cur,
+              projects: (cur.projects ?? []).map((p) =>
+                p.id === projectId
+                  ? {
+                      ...p,
+                      modelOverrides: {
+                        ...p.modelOverrides,
+                        coordinator: null,
+                      },
+                    }
+                  : p,
+              ),
+            }
+          : cur,
+      );
+    }
+    showToast("已重置为默认模型");
+    return true;
+  } catch {
+    showToast("重置项目模型失败，请检查连接后再试");
+    return false;
+  }
+}
+
 export async function saveCoordinator(
   provider: string,
   modelId: string,
@@ -1027,6 +1108,7 @@ export async function saveCoordinator(
           routingSettings: {
             ...data.routingSettings,
             rules: [saved, ...(data.routingSettings?.rules ?? []).filter((r) => r.use !== "coordinator")],
+            ruleIssues: (data.routingSettings?.ruleIssues ?? []).filter((issue) => issue.use !== "coordinator"),
           },
         }
       : data,

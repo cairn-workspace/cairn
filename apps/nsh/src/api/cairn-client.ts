@@ -344,11 +344,28 @@ export function patchProject(
     group?: string | null;
     description?: string | null;
     baseBranch?: string | null;
+    modelOverrides?: {
+      coordinator?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+    } | null;
   },
 ): Promise<unknown> {
   return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}`, {
     method: "PATCH",
     body,
+  });
+}
+
+export function putTopModels(
+  host: HostConfig,
+  teamId: string,
+  models: readonly { provider: string; modelId: string; thinkingLevel: string | null }[],
+  updatedAt: number | null,
+): Promise<{ models: { provider: string; modelId: string; thinkingLevel: string | null }[] | null; updatedAt: number | null }> {
+  const cleanOrigin = host.url.replace(/\/+$/, "");
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
+    method: "PUT",
+    headers: { Origin: cleanOrigin },
+    body: { models, updatedAt },
   });
 }
 
