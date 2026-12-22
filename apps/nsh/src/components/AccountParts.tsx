@@ -12,6 +12,7 @@ import {
   SERVER_HOST_ID,
   serverAccountHost,
 } from "../store/app-store";
+import { phrase } from "../lib/phrase";
 
 const ONE_ACCOUNT_VENDORS: readonly string[] = ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER;
 
@@ -55,10 +56,10 @@ export async function addAccount(host: CairnMachine, vendor: string, window: Log
 export async function removeAccount(host: CairnMachine, vendor: string, account: MachineAccountEntry) {
   const name = accountTitle(account);
   const answer = await AlertDialog.show({
-    title: `从 ${hostTitle(host)} 移除 ${name}？`,
+    title: phrase`从 ${hostTitle(host)} 移除 ${name}？`,
     description: account.hostLogin
       ? `${hostTitle(host)} 上的 ${providerName(vendor)} 也会退出登录，之后要重新登录才能用。`
-      : `只从 ${hostTitle(host)} 移除，之后要重新登录才能用。`,
+      : phrase`只从 ${hostTitle(host)} 移除，之后要重新登录才能用。`,
     actions: [
       { id: "cancel", label: "取消", role: "cancel" },
       { id: "remove", label: "移除", role: "destructive" },

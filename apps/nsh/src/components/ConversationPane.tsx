@@ -167,6 +167,7 @@ import { OptionDetail, OptionRow } from "../ui/option-row";
 import { FILL, NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { NativeTooltip } from "../ui/native-tooltip";
+import { phrase } from "../lib/phrase";
 
 const isMac = platform.os === "macos";
 
@@ -1301,8 +1302,8 @@ export function ConversationPane() {
                           <EventDivider testID="chief-runner-offline-divider">
                             <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                               {notice().backAt !== null
-                                ? `${notice().machineName} 已恢复在线`
-                                : `${notice().machineName} 已离线`}
+                                ? phrase`${notice().machineName} 已恢复在线`
+                                : phrase`${notice().machineName} 已离线`}
                             </Text>
                             <If when={notice().todos.length > 0}>
                               <Each of={notice().todos} key={(t) => t.id}>
