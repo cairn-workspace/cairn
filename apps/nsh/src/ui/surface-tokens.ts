@@ -62,27 +62,34 @@ export interface LuminousPillPalette {
   border: string;
 }
 
-export const LUMINOUS_PILL_TONES: Record<"ok" | "error" | "info", LuminousPillPalette> = {
+export const LUMINOUS_PILL_TONES: Record<"ok" | "info" | "warn" | "error", LuminousPillPalette> = {
   ok: {
-    bg: "linear-gradient(180deg, #e5efeb 0%, #f0f5f3 32%, #fdfdfd 62%, #fdfdfd 100%)",
-    topGlow: "#0d7a5842",
-    dot: "#036a4f",
-    dotHalo: "#036a4f2c",
-    border: "border-[0.5px] border-[#d3dcd8]",
-  },
-  error: {
-    bg: "linear-gradient(180deg, #f3e6e6 0%, #f9f2f2 34%, #fdfdfd 66%, #fdfdfd 100%)",
-    topGlow: "#b91c1c38",
-    dot: "#b91c1c",
-    dotHalo: "#b91c1c28",
-    border: "border-[0.5px] border-[#e2d1d1]",
+    bg: "linear-gradient(180deg, #eceae6 0%, #f5f4f2 32%, #fdfdfd 64%, #fdfdfd 100%)",
+    topGlow: "#52524e38",
+    dot: "#3f3f3c",
+    dotHalo: "#3f3f3c26",
+    border: "border-[0.5px] border-[#dad7d2]",
   },
   info: {
-    bg: "linear-gradient(180deg, #e8eaec 0%, #f3f4f5 34%, #fdfdfd 66%, #fdfdfd 100%)",
-    topGlow: "#52525b26",
+    bg: "linear-gradient(180deg, #e9eaec 0%, #f3f4f5 32%, #fdfdfd 64%, #fdfdfd 100%)",
+    topGlow: "#52525b2e",
     dot: "#52525b",
-    dotHalo: "#52525b1e",
-    border: "border-[0.5px] border-[#dbdddf]",
+    dotHalo: "#52525b22",
+    border: "border-[0.5px] border-[#d8dadd]",
+  },
+  warn: {
+    bg: "linear-gradient(180deg, #f3ede3 0%, #f9f5ef 34%, #fdfdfd 66%, #fdfdfd 100%)",
+    topGlow: "#b4530938",
+    dot: "#92400e",
+    dotHalo: "#b4530928",
+    border: "border-[0.5px] border-[#e2d6c3]",
+  },
+  error: {
+    bg: "linear-gradient(180deg, #f2e8e8 0%, #f8f3f3 34%, #fdfdfd 66%, #fdfdfd 100%)",
+    topGlow: "#b91c1c36",
+    dot: "#991b1b",
+    dotHalo: "#b91c1c26",
+    border: "border-[0.5px] border-[#e0cece]",
   },
 };
 

@@ -22,18 +22,8 @@ export function LuminousPill(props: {
 }) {
   const palette = () => LUMINOUS_PILL_TONES[props.tone];
 
-  return (
-    <Button
-      testID={props.testID}
-      accessibilityLabel={props.accessibilityLabel}
-      onPress={props.onPress}
-      style={[
-        LUMINOUS_PILL_STYLE,
-        { backgroundImage: palette().bg, height: 45 },
-        props.style,
-      ]}
-      class={`flex-row items-center gap-[15px] pl-[18px] ${props.action ? "pr-2.5" : "pr-[22px]"} ${palette().border} ${surfaceShellClass("toast")} ${props.class ?? ""}`}
-    >
+  const glowLayers = () => (
+    <>
       <View
         style={{
           position: "absolute",
@@ -60,26 +50,77 @@ export function LuminousPill(props: {
           pointerEvents: "none",
         }}
       />
+    </>
+  );
+
+  const dot = () => (
+    <View
+      style={{ width: 5, height: 5, borderRadius: 999, backgroundColor: palette().dot }}
+      class="shrink-0"
+    />
+  );
+
+  if (props.action) {
+    const act = props.action;
+    return (
       <View
-        style={{ width: 5, height: 5, borderRadius: 999, backgroundColor: palette().dot }}
-        class="shrink-0"
-      />
-      {props.children}
-      <If when={props.action}>
-        {(act) => (
-          <View class="flex-row items-center gap-2">
-            <View class="h-4 w-px bg-foreground/12" />
+        testID={props.testID}
+        accessibilityLabel={props.accessibilityLabel}
+        style={[
+          LUMINOUS_PILL_STYLE,
+          { backgroundImage: palette().bg, height: 45 },
+          props.style,
+        ]}
+        class={`flex-row items-center gap-2.5 pl-[18px] pr-[7px] ${palette().border} ${surfaceShellClass("toast")} ${props.class ?? ""}`}
+      >
+        {glowLayers()}
+        <If when={props.onPress}>
+          {(press) => (
             <Button
-              testID={act().testID}
-              onPress={act().onPress}
-              style={{ borderCurve: "continuous" }}
-              class="h-7 items-center justify-center rounded-[8px] px-2.5 hover:bg-foreground/[0.06] active:bg-foreground/[0.12]"
+              onPress={press()}
+              class="min-w-0 flex-1 flex-row items-center gap-[13px]"
             >
-              <Text class="text-[13px] font-medium text-foreground">{act().label}</Text>
+              {dot()}
+              {props.children}
             </Button>
+          )}
+        </If>
+        <If when={!props.onPress}>
+          <View class="min-w-0 flex-1 flex-row items-center gap-[13px]">
+            {dot()}
+            {props.children}
           </View>
-        )}
-      </If>
+        </If>
+        <View class="shrink-0 flex-row items-center gap-2">
+          <View class="h-4 w-px bg-foreground/12" />
+          <Button
+            testID={act.testID}
+            onPress={act.onPress}
+            style={{ height: 31, borderRadius: 8, borderCurve: "continuous" }}
+            class="shrink-0 items-center justify-center bg-foreground/[0.045] px-2.5 hover:bg-foreground/[0.085] active:bg-foreground/[0.13]"
+          >
+            <Text class="text-[13px] font-medium text-foreground">{act.label}</Text>
+          </Button>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityLabel={props.accessibilityLabel}
+      onPress={props.onPress}
+      style={[
+        LUMINOUS_PILL_STYLE,
+        { backgroundImage: palette().bg, height: 45 },
+        props.style,
+      ]}
+      class={`flex-row items-center gap-[15px] pl-[18px] pr-[22px] ${palette().border} ${surfaceShellClass("toast")} ${props.class ?? ""}`}
+    >
+      {glowLayers()}
+      {dot()}
+      {props.children}
     </Button>
   );
 }

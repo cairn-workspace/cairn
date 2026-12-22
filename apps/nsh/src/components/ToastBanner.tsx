@@ -8,6 +8,7 @@ const ENTER_OFFSET_Y = -8;
 
 function toastTone(text: string): LuminousPillTone {
   if (/失败|出错|错误|拒绝|无法|未保存/.test(text)) return "error";
+  if (/离线|用完|超过|请先|请等待|暂|尚未|别处/.test(text)) return "warn";
   if (/已|通过|完成|成功|Copied|copied/.test(text)) return "ok";
   return "info";
 }
@@ -70,7 +71,7 @@ export function ToastBanner() {
             position: "absolute",
             top: 14,
             alignSelf: "center",
-            maxWidth: 420,
+            maxWidth: 440,
             pointerEvents: toastMessage() ? "auto" : "none",
             ...motion.style,
           }}
@@ -81,7 +82,7 @@ export function ToastBanner() {
             accessibilityLabel={text()}
             onPress={() => toastMessage.set(null)}
           >
-            <Text class="shrink text-[14.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="min-w-0 shrink text-[14.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
               {text()}
             </Text>
           </LuminousPill>
