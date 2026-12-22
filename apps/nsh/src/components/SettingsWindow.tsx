@@ -81,12 +81,12 @@ import type { BadgeGlyph } from "../ui/badge-glyphs";
 import { HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { AccountLoginSheet } from "./AccountLoginSheet";
-import { MachinesSection } from "./MachinesSection";
+import { MachinesPageActions, MachinesSection } from "./MachinesSection";
 import { ProjectsSection } from "./ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
 import { ShortcutsSheet } from "./ShortcutsSheet";
 import { AppsPageActions, AppsSection } from "./AppsSection";
-import { GitSection } from "./GitSection";
+import { GitPageActions, GitSection } from "./GitSection";
 import { AutomationsSection, newAutomationMenu } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
@@ -378,16 +378,16 @@ function GeneralSection() {
       </SettingsGroup>
 
       <SettingsGroup title="应用">
-        <SettingsRow label="当前版本" description={`Runtime ${getAppVersionInfo().nshVersion}`}>
+        <SettingsRow label="当前版本">
           <View class="flex-row items-center gap-2">
-            <Text class="text-[13px] text-muted-foreground">{getAppVersionInfo().version ?? "0.1.0"}</Text>
+            <Text class="text-[13px] text-muted-foreground">{getAppVersionInfo().version ?? "开发版本"}</Text>
             <MacButton testID="check-update-btn" label="检查更新…" onPress={() => void checkAppUpdate(false)} />
           </View>
         </SettingsRow>
         <SettingsRow label="引导流程" description="重新查看首次启动的模型、工具与权限引导。">
           <MacButton testID="reopen-onboarding-btn" label="重新体验" onPress={() => openOnboarding()} />
         </SettingsRow>
-        <SettingsRow label="键盘快捷键" description="查看所有导航、面板与模型切换快捷键（⌘/）。">
+        <SettingsRow label="键盘快捷键" description="查看所有快捷键，也可以按 ⌘/ 打开。">
           <MacButton testID="open-shortcuts-btn" label="查看…" onPress={() => shortcutsOpen.set(true)} />
         </SettingsRow>
       </SettingsGroup>
@@ -465,7 +465,7 @@ function ImSection() {
 
       <SettingsGroup title="聊天通道">
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows label="正在读取聊天应用" count={2} />
+          <SkeletonRows inGroup label="正在读取聊天应用" count={2} />
         </If>
         <Each of={entry()?.data ? channels() : []} key={(ch) => ch.key}>
           {(ch) => {
@@ -615,7 +615,7 @@ function RemoteSection() {
 
       <SettingsGroup title="访问地址">
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows label="正在读取地址" count={1} icon={false} />
+          <SkeletonRows inGroup label="正在读取地址" count={1} icon={false} />
         </If>
         <If when={Boolean(entry()?.data) && routes().length === 0}>
           <SettingsRow label="暂未检测到远程地址" description="连接局域网或开启 Tailscale 后自动显示" />
@@ -629,9 +629,9 @@ function RemoteSection() {
         </Each>
       </SettingsGroup>
 
-      <SettingsGroup title={`已配对设备 · ${presented().devices.length}`}>
+      <SettingsGroup title={entry()?.data ? `已配对设备 · ${presented().devices.length}` : "已配对设备"}>
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows label="正在读取设备" count={2} />
+          <SkeletonRows inGroup label="正在读取设备" count={2} />
         </If>
         <If when={Boolean(entry()?.data) && presented().devices.length === 0}>
           <SettingsRow label="暂无其他设备" description="点右上角的加号，添加另一台 Mac 或手机" />
@@ -741,7 +741,7 @@ function SecretsSection() {
           <View class="w-5" />
         </View>
         <If when={!entry()?.data && !entry()?.error}>
-          <SkeletonRows label="正在读取密钥" icon={false} />
+          <SkeletonRows inGroup label="正在读取密钥" icon={false} />
         </If>
         <If when={Boolean(entry()?.error)}>
           <InlineError
@@ -859,6 +859,12 @@ function PageActions(props: { section: SettingsSectionId }) {
       </If>
       <If when={props.section === "apps"}>
         <AppsPageActions />
+      </If>
+      <If when={props.section === "machines"}>
+        <MachinesPageActions />
+      </If>
+      <If when={props.section === "git"}>
+        <GitPageActions />
       </If>
       <If when={props.section === "automations"}>
         <GlassCircleButton testID="automation-new" icon="plus" accessibilityLabel="新建自动化" menu={newAutomationMenu} />

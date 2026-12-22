@@ -126,13 +126,13 @@ export function Skeleton(props: { width: number | `${number}%`; height: number; 
 
 const ROW_WIDTHS = ["62%", "44%", "71%", "53%", "38%"] as const;
 
-export function SkeletonRows(props: { count?: number; icon?: boolean; label: string }) {
+export function SkeletonRows(props: { count?: number; icon?: boolean; inGroup?: boolean; label: string }) {
   const rows = () => Array.from({ length: props.count ?? 4 }, (_, i) => ROW_WIDTHS[i % ROW_WIDTHS.length]);
   return (
-    <View testID="skeleton-rows" role="status" accessibilityLabel={props.label} class="gap-1">
+    <View testID="skeleton-rows" role="status" accessibilityLabel={props.label} class={props.inGroup ? "py-1.5" : "gap-1"}>
       <Each of={rows()} key={(_, i) => String(i)}>
         {(width) => (
-          <View class="h-11 flex-row items-center gap-3 px-2">
+          <View class={`h-11 flex-row items-center gap-3 ${props.inGroup ? "" : "px-2"}`}>
             <If when={props.icon ?? true}>
               <Skeleton width={28} height={28} radius={8} />
             </If>
