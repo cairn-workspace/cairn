@@ -34,7 +34,7 @@ import {
   resolveRemoteShipLanding,
 } from './remote-landing.js';
 
-export async function buildWorkspaceGitReceipt(input: {
+export type WorkspaceGitReceiptInput = {
   cwd: string;
   branch: string;
   baseBranch: string;
@@ -49,7 +49,11 @@ export async function buildWorkspaceGitReceipt(input: {
   ship?: ActiveWorkspaceShipContext | undefined;
   credentials?: BoundGitCredentials | null | undefined;
   refreshCredentials?: (() => Promise<BoundGitCredentials>) | undefined;
-}): Promise<GitReceipt> {
+};
+
+export async function buildWorkspaceGitReceipt(
+  input: WorkspaceGitReceiptInput,
+): Promise<GitReceipt> {
   const identity = input.commitIdentity ?? localCommitIdentity('Cairn');
   if (
     input.ship !== undefined &&

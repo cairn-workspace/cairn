@@ -1,14 +1,14 @@
 import {
-  type BoundGitCredentials,
-  type CommitIdentity,
   type GitReceipt,
   gitReceiptSchema,
-  type ProjectLandingMode,
   type StreamAppendRequest,
   type StreamRecordInput,
 } from '@cairn/shared';
 import { MachineApiError } from './machine-client.js';
-import { buildWorkspaceGitReceipt } from './oar-git-receipt/build-receipt.js';
+import {
+  buildWorkspaceGitReceipt,
+  type WorkspaceGitReceiptInput,
+} from './oar-git-receipt/build-receipt.js';
 import {
   type ActiveWorkspaceShipContext,
   customShipDetail,
@@ -21,7 +21,6 @@ import {
   LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
   listRemoteHeadRefs,
 } from './oar-git-receipt/remote-landing.js';
-import type { WorkspaceManager } from './workspace.js';
 
 export type { ActiveWorkspaceShipContext };
 export {
@@ -33,22 +32,7 @@ export {
   settleCustomShipOutcome,
 };
 
-export async function workspaceGitReceipt(input: {
-  cwd: string;
-  branch: string;
-  baseBranch: string;
-  projectId?: string | undefined;
-  localPath?: string | undefined;
-  landingMode?: ProjectLandingMode | undefined;
-  sessionId: string;
-  prompt: string;
-  taskTitle?: string | undefined;
-  commitIdentity: CommitIdentity | undefined;
-  workspaces: WorkspaceManager;
-  ship?: ActiveWorkspaceShipContext | undefined;
-  credentials?: BoundGitCredentials | null | undefined;
-  refreshCredentials?: (() => Promise<BoundGitCredentials>) | undefined;
-}): Promise<GitReceipt> {
+export async function workspaceGitReceipt(input: WorkspaceGitReceiptInput): Promise<GitReceipt> {
   try {
     return await buildWorkspaceGitReceipt(input);
   } catch (error) {
