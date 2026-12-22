@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { OAR_HARNESS_CONFIG_LOCATIONS } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   computeLocalSkillsMcpFingerprint,
@@ -176,17 +177,7 @@ describe('skills-mcp-sync/fs-and-hash', () => {
     writeFileSync(join(home, '.cairn', 'cairn-sync-manifest.json'), '{bad-json', 'utf8');
     expect(readManifest(home)).toEqual({ skillSlugs: [], mcpNames: [] });
 
-    const loc = {
-      skillDirs: ['~/.claude/skills'],
-      mcpConfigPaths: [
-        {
-          path: '~/.claude.json',
-          format: 'json' as const,
-          scope: 'user' as const,
-          keyPath: ['mcpServers'],
-        },
-      ],
-    };
+    const loc = OAR_HARNESS_CONFIG_LOCATIONS.claude;
     expect(isHarnessPresent(loc, home)).toBe(false);
     mkdirSync(join(home, '.claude', 'skills', 's1'), { recursive: true });
     writeFileSync(join(home, '.claude', 'skills', 's1', 'SKILL.md'), '# S1', 'utf8');
