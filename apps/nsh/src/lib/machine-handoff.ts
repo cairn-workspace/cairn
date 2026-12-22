@@ -1,4 +1,5 @@
 import type { CairnMachine, CairnTodo, OarHandoffTarget } from "../api/types";
+import { phrase } from "./phrase";
 
 export function isTerminalTodoPhase(phase?: string | null): boolean {
   const normalized = (phase ?? "").toLowerCase();
@@ -40,5 +41,5 @@ export function normalizeHandoffTargets(
 
 export function formatHandoffError(targetName: string, err: unknown): string {
   const detail = err instanceof Error ? err.message.trim() : typeof err === "string" ? err.trim() : "";
-  return detail ? `换到 ${targetName} 失败：${detail}` : `换到 ${targetName} 失败，请重试`;
+  return detail ? phrase`换到 ${targetName} 失败：${detail}` : phrase`换到 ${targetName} 失败，请重试`;
 }

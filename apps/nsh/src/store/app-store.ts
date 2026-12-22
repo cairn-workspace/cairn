@@ -186,6 +186,7 @@ import {
   openRecordStream,
 } from "../lib/record-stream";
 import { isConflict, isLoginExpired } from "../lib/request-error";
+import { phrase } from "../lib/phrase";
 
 export const hostConfig = signal<HostConfig | null>(null);
 export const connectionState = signal<"idle" | "loading" | "connected" | "error">("idle");
@@ -563,7 +564,7 @@ export async function runMachineHandoff(
   try {
     await handoffOarSession(host, sessionId, { machineId: target.machineId });
     handoffBusyMachineId.set(null);
-    showToast(`已换到 ${target.name} 继续`);
+    showToast(phrase`已换到 ${target.name} 继续`);
     await refreshBootstrapQuiet();
     if (currentTodo()?.oarSessionId === sessionId) {
       await loadWorkerRecords(host, sessionId);
@@ -1723,7 +1724,7 @@ export async function removeMachine(machineId: string, name: string): Promise<bo
     bootstrapData.update((boot) =>
       boot ? { ...boot, machines: boot.machines.filter((m) => m.id !== machineId) } : boot,
     );
-    showToast(`已移除 ${name}`);
+    showToast(phrase`已移除 ${name}`);
     await refreshBootstrapQuiet();
   });
 }
@@ -1766,7 +1767,7 @@ export async function updateAllMachineRuntimes(machineId: string, runtimes: read
 export async function dropMachineAccount(hostId: string, vendor: string, accountId: string, label: string) {
   await withHost("移除账号失败", async (host, teamId) => {
     await deleteHostAccount(host, teamId, hostId, vendor, accountId);
-    showToast(`已移除 ${label}`);
+    showToast(phrase`已移除 ${label}`);
     await refreshAccounts(hostId);
   });
 }
@@ -1781,7 +1782,7 @@ export async function renameMachineAccount(
   if (!clean) return false;
   return withHost("重命名失败", async (host, teamId) => {
     await renameHostAccount(host, teamId, hostId, vendor, accountId, clean);
-    showToast(`已重命名为 ${clean}`);
+    showToast(phrase`已重命名为 ${clean}`);
     await refreshAccounts(hostId);
   });
 }
