@@ -20,6 +20,10 @@ const TARGETS = {
     archive: 'nsh-macos-x86_64.tar.gz',
     sha256: 'e50753a0232b90156100cb08f211113f7cc736a37411e76653791b00cf420753',
   },
+  'win32:x64': {
+    archive: 'nsh-windows-x86_64.zip',
+    sha256: '2afa06c3d2514c062a7b02d7acec1a3ff6bdd8a3187b9dc40cc804e23681c8d2',
+  },
 };
 
 export function resolveNshTarget(platform = process.platform, arch = process.arch) {
@@ -54,7 +58,22 @@ async function main() {
   mkdirSync(dest, { recursive: true });
   const file = join(dest, target.archive);
   writeFileSync(file, archive);
-  execFileSync('tar', ['-xzf', file, '-C', dest], { stdio: ['ignore', 'inherit', 'inherit'] });
+  if (target.archive.endsWith('.zip')) {
+    execFileSync(
+      'pwsh',
+      [
+        '-NoProfile',
+        '-Command',
+        'Expand-Archive -LiteralPath $env:NSH_ARCHIVE -DestinationPath $env:NSH_DEST -Force',
+      ],
+      {
+        stdio: ['ignore', 'inherit', 'inherit'],
+        env: { ...process.env, NSH_ARCHIVE: file, NSH_DEST: dest },
+      },
+    );
+  } else {
+    execFileSync('tar', ['-xzf', file, '-C', dest], { stdio: ['ignore', 'inherit', 'inherit'] });
+  }
   process.stdout.write(`${join(dest, 'nsh', 'bin')}\n`);
 }
 
