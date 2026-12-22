@@ -763,6 +763,7 @@ export function ConversationPane() {
   let settling = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let lastScroll = { y: 0, height: 0 };
+  let lastComposerHeight = 68;
 
   const workerRunning = () =>
     activeView().kind === "worker" &&
@@ -1264,7 +1265,12 @@ export function ConversationPane() {
 
         <View
           onLayout={() => {
-            if (pinned) scrollRef?.scrollToEnd({ animated: false });
+            const ch = composerHeight();
+            const composerResized = ch !== lastComposerHeight;
+            lastComposerHeight = ch;
+            if (pinned && (settling || isRunningNow() || composerResized)) {
+              scrollRef?.scrollToEnd({ animated: false });
+            }
           }}
           style={{ height: Math.max(0, composerHeight() - 12) }}
         />

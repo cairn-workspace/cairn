@@ -81,7 +81,7 @@ export function ToastBanner() {
             accessibilityLabel={text()}
             onPress={() => toastMessage.set(null)}
           >
-            <Text class="shrink text-[14.5px] font-normal text-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="shrink text-[14.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
               {text()}
             </Text>
           </LuminousPill>
