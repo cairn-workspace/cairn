@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { team } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
@@ -9,6 +9,7 @@ import { OarStreamStore, oarStreamPath } from '../src/services/oar/oar-stream-st
 
 const dirs: string[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   while (dirs.length > 0) rmSync(dirs.pop() as string, { recursive: true, force: true });
 });
 
@@ -45,26 +46,12 @@ async function seedCold(count: number, n: number) {
 }
 
 describe('OarStreamStore.read async cold replay (#5839)', () => {
-  it('replays 12x1000 cold sessions with 100% completeness and low event loop lag', async () => {
+  it('replays 12x1000 cold sessions completely', async () => {
     const { store, ids } = await seedCold(12, 1000);
-    let maxLagMs = 0;
-    let last = performance.now();
-    const timer = setInterval(() => {
-      const now = performance.now();
-      const lag = now - last - 10;
-      if (lag > maxLagMs) maxLagMs = lag;
-      last = now;
-    }, 10);
-    const t0 = performance.now();
     const results = await Promise.all(
       ids.map((sessionId) =>
         store.read({ sessionId, viewKind: 'worker', afterSeq: 0, limit: 1000 }),
       ),
-    );
-    const totalMs = performance.now() - t0;
-    clearInterval(timer);
-    console.log(
-      `[BENCH] cold12x1000 totalMs=${totalMs.toFixed(1)} maxLagMs=${maxLagMs.toFixed(1)}`,
     );
     for (const [i, res] of results.entries()) {
       expect(res.sessionId).toBe(ids[i]);
@@ -73,6 +60,27 @@ describe('OarStreamStore.read async cold replay (#5839)', () => {
       expect(res.records[0]?.globalSeq).toBe(1);
       expect(res.records[999]?.globalSeq).toBe(1000);
     }
-    expect(maxLagMs).toBeLessThan(50);
+  });
+
+  it('hands the event loop back while it parses a long session', async () => {
+    const { store, ids } = await seedCold(1, 1000);
+    const parse = vi.spyOn(JSON, 'parse');
+    let longestRun = 0;
+    let parsedAtLastTurn = 0;
+    const turn = () => {
+      longestRun = Math.max(longestRun, parse.mock.calls.length - parsedAtLastTurn);
+      parsedAtLastTurn = parse.mock.calls.length;
+    };
+    let ticking = true;
+    const tick = () => {
+      turn();
+      if (ticking) setImmediate(tick);
+    };
+    setImmediate(tick);
+    await store.read({ sessionId: ids[0] as string, viewKind: 'worker', afterSeq: 0, limit: 1000 });
+    ticking = false;
+    turn();
+    expect(parse.mock.calls.length).toBeGreaterThanOrEqual(1000);
+    expect(longestRun).toBeLessThan(500);
   });
 });
