@@ -4,6 +4,8 @@ import '@/styles/app.css';
 import './surface.css';
 import React, { useRef, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MessageBubble } from '@/components/chat/message-bubble';
 import { Message, MessageContent } from '@/components/ui/message';
 import { LiveRow } from '@/components/chat/live-row';
@@ -30,6 +32,9 @@ import {
 
 const host = window.frameElement;
 const root = createRoot(document.getElementById('root'));
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { enabled: false, retry: false } },
+});
 const names = ['Pi', 'Devin', 'Claude Code', 'Antigravity', 'Codex', 'OpenCode'];
 const symbols = names.map((name) =>
   parent.document.querySelector('#catalog [data-name="' + name + '"] use').getAttribute('href'),
@@ -557,21 +562,121 @@ function Remote({ s }) {
     </div>
   );
 }
+function BentoOrchestration() {
+  return (
+    <div className="bento-crop-root bento-orch">
+      <div className="drawer-body">
+        <TaskRow
+          title={l('Offline drafts', '离线草稿')}
+          glyph="working"
+          waiting={false}
+          age=""
+          where={null}
+          word="4 / 6"
+          what={'Claude Code · 4 / 6'}
+          showWhat
+          onOpen={() => {}}
+          open={false}
+        />
+        <div className="workers">
+          <div className="shimmer-row d1">
+            <Name id={2} />
+            <span>{l('Sync path', '梳理同步')}</span>
+          </div>
+          <div className="shimmer-row d2">
+            <Name id={4} />
+            <span>{l('Tests · 4/6', '测试 · 4/6')}</span>
+          </div>
+          <div className="shimmer-row d3">
+            <Name id={5} />
+            <span>{l('Queued review', '等待审查')}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+function BentoWorktree() {
+  const sample = { count: 4, stage: 2, take: 5 };
+  return (
+    <div className="bento-crop-root bento-worktree">
+      <Diff n={5} />
+      <Checks s={sample} />
+    </div>
+  );
+}
+function BentoApproval({ s }) {
+  const choice = s.choice ?? null;
+  const notes = {
+    approve: l('Approved · merge queued', '已批准 · 准备合入 main'),
+    diff: l('Opened draft.ts (+2 −1)', '已展开 draft.ts (+2 −1)'),
+    defer: l('Paused safely on branch', '已暂缓，改动保留在分支'),
+  };
+  return (
+    <div className="bento-crop-root bento-approval">
+      <Bubble>
+        {l(
+          'One sync after reconnect. All 6 checks passed (< 60 MB RAM). Merge to main?',
+          '重连只同步一次，6 项测试全绿（内存 < 60 MB）。是否合入 main？',
+        )}
+      </Bubble>
+      <div className="approval-picks">
+        <Button
+          size="sm"
+          variant={choice === 'approve' ? 'default' : 'outline'}
+          aria-pressed={choice === 'approve'}
+          onClick={() => send('choice', 'approve')}
+        >
+          <Check size={13} />
+          {l('Approve merge', '批准合并')}
+        </Button>
+        <Button
+          size="sm"
+          variant={choice === 'diff' ? 'default' : 'outline'}
+          aria-pressed={choice === 'diff'}
+          onClick={() => send('choice', 'diff')}
+        >
+          <FileCode2 size={13} />
+          {l('View diff', '先看改动')}
+        </Button>
+        <Button
+          size="sm"
+          variant={choice === 'defer' ? 'default' : 'outline'}
+          aria-pressed={choice === 'defer'}
+          onClick={() => send('choice', 'defer')}
+        >
+          {l('Defer', '暂缓')}
+        </Button>
+      </div>
+      {choice && <div className="approval-receipt">{notes[choice]}</div>}
+    </div>
+  );
+}
 function App({ s }) {
   return (
-    <TooltipProvider>
-      {s.kind === 'story' ? (
-        <Story s={s} />
-      ) : s.kind === 'setup' ? (
-        <Setup s={s} key={s.tab} />
-      ) : (
-        <Remote s={s} key={s.tab} />
-      )}
-    </TooltipProvider>
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <TooltipProvider>
+          {s.kind === 'story' ? (
+            <Story s={s} />
+          ) : s.kind === 'setup' ? (
+            <Setup s={s} key={s.tab} />
+          ) : s.kind === 'remote' ? (
+            <Remote s={s} key={s.tab} />
+          ) : s.kind === 'bento-orchestration' ? (
+            <BentoOrchestration />
+          ) : s.kind === 'bento-worktree' ? (
+            <BentoWorktree />
+          ) : (
+            <BentoApproval s={s} />
+          )}
+        </TooltipProvider>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 window.presentState = (s) => {
-  document.documentElement.classList.toggle('light', s.light);
+  document.documentElement.classList.add('light');
   document.documentElement.classList.toggle('quiet', s.static);
   document.documentElement.lang = s.lang;
   root.render(<App s={s} />);

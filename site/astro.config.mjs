@@ -18,7 +18,7 @@ export default defineConfig({
       title: siteConfig.brandName,
       description:
         'An open-source personal assistant for people who write code. Start with the Mac desktop app; self-host on Linux or headless servers as the advanced path. Agents work on your own hardware with your own subscriptions and wait for your yes on anything irreversible.',
-      favicon: '/logo.svg',
+      favicon: '/img/cairn-icon-512.png',
       defaultLocale: 'root',
       locales: {
         root: { label: 'English', lang: 'en' },
@@ -55,7 +55,7 @@ export default defineConfig({
       },
       customCss: ['./src/styles/fonts.css', './src/styles/tokens.css', './src/styles/docs.css'],
       expressiveCode: {
-        themes: ['github-dark-default', 'github-light-default'],
+        themes: ['github-light-default'],
         useStarlightUiThemeColors: true,
         defaultProps: { frame: 'code' },
         styleOverrides: {
@@ -67,6 +67,11 @@ export default defineConfig({
         },
       },
       head: [
+        {
+          tag: 'script',
+          content:
+            "document.documentElement.dataset.theme='light';try{localStorage.setItem('starlight-theme','light')}catch{}",
+        },
         {
           tag: 'meta',
           attrs: { property: 'og:image', content: `${siteConfig.siteUrl}/img/share-card-en.png` },

@@ -3,10 +3,10 @@ const params = new URLSearchParams(location.search);
 const $ = (s) => document.querySelector(s);
 const each = (s, fn) => document.querySelectorAll(s).forEach(fn);
 const en = () => root.lang === 'en';
-const theme = () => (root.classList.contains('light') ? 'light' : 'dark');
+const theme = () => 'light';
 function remember() {
   params.set('lang', en() ? 'en' : 'zh');
-  params.set('theme', theme());
+  params.delete('theme');
   history.replaceState(null, '', location.pathname + '?' + params + location.hash);
   show();
 }
@@ -34,19 +34,6 @@ $('#lang').onclick = () => {
   url.pathname = next === 'zh' ? '/zh-cn/' : '/';
   url.searchParams.set('lang', next);
   location.assign(url);
-};
-$('#theme').onclick = () => {
-  const update = () => {
-    root.classList.toggle('light');
-    remember();
-  };
-  if (
-    !hold &&
-    document.startViewTransition &&
-    !matchMedia('(prefers-reduced-motion:reduce)').matches
-  )
-    document.startViewTransition(update);
-  else update();
 };
 each(
   'dialog',
@@ -306,6 +293,7 @@ let coverIndex = 0,
   initialized = false;
 function lettering(group) {
   const rail = en() ? $('h1 [lang=en] .rail') : $('h1 [lang=zh-CN] .rail');
+  if (!rail) return;
   const old = rail.style.width;
   const width = [0, 0.85, 1.23, 1.7][group.length] + 'em';
   rail.replaceChildren(...group.map(agent));
@@ -349,6 +337,7 @@ function artBeat() {
   lettering(!started && !reduced.matches ? covers[coverIndex] : cast[stage]);
 }
 function transfer() {
+  if (!stanzas.length) return;
   const r = artView.getBoundingClientRect();
   const t = hold || reduced.matches ? 0 : clamp((90 - r.top) / (r.height * 0.8 + 45));
   const q = t * t * (3 - 2 * t);
@@ -579,6 +568,42 @@ const views = [...document.querySelectorAll('[data-surface]')].map((el) => ({
   prev: '',
 }));
 const [story, setup, remote] = views;
+story.time = 10000;
+const bentoViews = [...document.querySelectorAll('[data-bento]')].map((el) => ({
+  el,
+  kind: 'bento-' + el.dataset.bento,
+  ready: false,
+  choice: null,
+}));
+function renderBento(bv) {
+  if (!bv.ready) return;
+  bv.el.contentWindow.presentState({
+    kind: bv.kind,
+    choice: bv.choice,
+    lang: root.lang,
+    light: true,
+    reduced: reduced.matches,
+    static: hold || reduced.matches,
+  });
+}
+function mountBento(bv) {
+  bv.el.srcdoc =
+    '<!doctype html><html class="light bento-iframe" lang="' +
+    root.lang +
+    '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/home-demo/product.css"><script defer src="/home-demo/render.js"></script></head><body style="background:transparent"><svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs id="symbols"></defs></svg><div id="root"></div></body></html>';
+}
+for (const bv of bentoViews) {
+  bv.el.addEventListener('intent', ({ detail }) => {
+    if (detail.action === 'choice') {
+      bv.choice = detail.value;
+      renderBento(bv);
+    }
+  });
+  bv.el.addEventListener('ready', () => {
+    bv.ready = true;
+    renderBento(bv);
+  });
+}
 let cycle = 0;
 const events = [
   [0, { stage: 0, tasks: 0, train: false, ci: false, lines: 0, count: 0 }],
@@ -662,7 +687,7 @@ function render(view, force = false) {
     manual: view.manual,
     reading: view.reading,
     lang: root.lang,
-    light: theme() === 'light',
+    light: true,
     reduced: reduced.matches,
     static: hold || reduced.matches,
   });
@@ -674,6 +699,7 @@ function renderAll() {
     ? L('Resume animations', '恢复页面动效')
     : L('Pause animations', '暂停页面动效');
   for (const view of views) render(view, true);
+  for (const bv of bentoViews) renderBento(bv);
 }
 function choose(view, action, value) {
   if (action === 'pause') {
@@ -788,7 +814,8 @@ const near = new IntersectionObserver(
   },
   { rootMargin: '480px' },
 );
-for (const v of views) near.observe(v.el);
+for (const v of views) mount(v);
+for (const bv of bentoViews) mountBento(bv);
 group('config', (i) => choose(setup, 'tab', i));
 group('chat', (i) => choose(remote, 'tab', i));
 $('.skip-motion').onclick = () => choose(story, 'pause');

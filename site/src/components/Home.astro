@@ -55,14 +55,14 @@ const jsonLd = JSON.stringify({
 ---
 
 <!doctype html>
-<html lang={meta.htmlLang} class="light" data-type="d" data-art="a" data-ink="mono" data-scroll="local">
+<html lang={meta.htmlLang} class="light" data-theme="light" data-type="d" data-art="b" data-ink="mono" data-scroll="local">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{meta.title}</title>
     <meta name="description" content={meta.description} />
-    <meta name="color-scheme" content="light dark" />
-    <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" type="image/png" href="/img/cairn-icon-512.png" />
     <link rel="canonical" href={canonical} />
     <link rel="alternate" hreflang="en" href={`${site}/`} />
     <link rel="alternate" hreflang="zh-CN" href={`${site}/zh-cn/`} />
@@ -85,8 +85,8 @@ const jsonLd = JSON.stringify({
     <script is:inline define:vars={{ lang }}>
       (() => {
         const requested = new URLSearchParams(location.search);
-        const theme = requested.get('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-        document.documentElement.classList.toggle('light', theme === 'light');
+        document.documentElement.classList.add('light');
+        document.documentElement.dataset.theme = 'light';
         let langPref = null;
         try {
           langPref = localStorage.getItem('cairn-lang');

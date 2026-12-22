@@ -2,6 +2,10 @@ body {
   -webkit-font-smoothing: auto;
 }
 
+starlight-theme-select {
+  display: none !important;
+}
+
 :focus-visible {
   outline: 2.4px solid var(--accent);
   outline-offset: 2px;

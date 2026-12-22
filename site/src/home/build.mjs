@@ -13,8 +13,10 @@ await build({
   publicDir: false,
   define: { 'process.env.NODE_ENV': '"production"' },
   resolve: {
-    dedupe: ['react', 'react-dom', 'lucide-react'],
+    dedupe: ['react', 'react-dom', 'lucide-react', 'react-router', '@tanstack/react-query'],
     alias: [
+      { find: /^react-router$/, replacement: fromWeb.resolve('react-router') },
+      { find: /^@tanstack\/react-query$/, replacement: fromWeb.resolve('@tanstack/react-query') },
       { find: '@', replacement: resolve(web, 'src') },
       { find: /^cn$/, replacement: resolve(web, 'src/lib/cn.ts') },
       {

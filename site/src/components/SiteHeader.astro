@@ -30,26 +30,6 @@ const t = copy[lang];
         title={t.other.name}
         data-home={t.home}
       >{t.other.label}</a>
-      <button
-        type="button"
-        class="icon-btn"
-        id="theme-toggle"
-        aria-label={t.nav.theme}
-        title={t.nav.theme}
-        data-to-dark={t.nav.themeToDark}
-        data-to-light={t.nav.themeToLight}
-      >
-        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"
-          ><circle cx="12" cy="12" r="4"></circle><path
-            d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
-          ></path></svg
-        >
-        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"
-          ><path
-            d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
-          ></path></svg
-        >
-      </button>
       <a class="cta" href={links.releases}>
         {t.nav.cta}
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"></path></svg>
@@ -68,25 +48,10 @@ const t = copy[lang];
     syncScroll();
     window.addEventListener('scroll', syncScroll, { passive: true });
 
-    const themeToggle = document.getElementById('theme-toggle');
-    const syncThemeLabel = () => {
-      if (!themeToggle) return;
-      const nextLabel =
-        root.dataset.theme === 'dark' ? themeToggle.dataset.toLight : themeToggle.dataset.toDark;
-      if (nextLabel) {
-        themeToggle.setAttribute('aria-label', nextLabel);
-        themeToggle.setAttribute('title', nextLabel);
-      }
-    };
-    syncThemeLabel();
-    themeToggle?.addEventListener('click', () => {
-      const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
-      root.dataset.theme = next;
-      syncThemeLabel();
-      try {
-        localStorage.setItem('starlight-theme', next);
-      } catch {}
-    });
+    root.dataset.theme = 'light';
+    try {
+      localStorage.setItem('starlight-theme', 'light');
+    } catch {}
     document.querySelectorAll('a.lang').forEach((link) => {
       link.addEventListener('click', () => {
         try {
@@ -118,11 +83,6 @@ const t = copy[lang];
     box-shadow:
       0 4px 16px rgb(24 24 24 / 0.06),
       0 1px 2px rgb(24 24 24 / 0.04);
-  }
-  :global(html[data-theme="dark"]) .site-nav.is-scrolled {
-    box-shadow:
-      0 6px 20px rgb(0 0 0 / 0.36),
-      0 1px 2px rgb(0 0 0 / 0.24);
   }
   .nav-inner {
     display: flex;
