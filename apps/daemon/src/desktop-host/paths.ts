@@ -8,6 +8,8 @@ export interface DesktopHostPaths {
   readonly runtimeFile: string;
   readonly tokenFile: string;
   readonly clientIdFile: string;
+  readonly updaterStateFile: string;
+  readonly updatesDir: string;
   readonly serverEntry: string;
   readonly serverDir: string;
   readonly runnerEntry: string;
@@ -62,6 +64,8 @@ export function resolveDesktopHostPaths(options?: {
     runtimeFile: join(appDataDir, 'desktop-host.runtime.json'),
     tokenFile: join(appDataDir, 'desktop-device-tokens.json'),
     clientIdFile: join(appDataDir, 'desktop-client-id'),
+    updaterStateFile: join(appDataDir, 'nsh-updater-state.json'),
+    updatesDir: join(appDataDir, 'updates'),
     serverEntry,
     serverDir,
     runnerEntry,

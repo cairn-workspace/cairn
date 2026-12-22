@@ -6,6 +6,7 @@ import { dirname, posix, win32 } from 'node:path';
 import { ENV_VARS } from '../../brand.js';
 import { nodeExecPath } from '../node-exec-path.js';
 import { pidAlive } from '../parent-watch.js';
+import { runnerLockHeldByOther } from '../runner-lock.js';
 
 export type SidecarPlatform = 'darwin' | 'win32' | 'linux';
 
@@ -22,6 +23,7 @@ export interface SidecarSnapshot {
   readonly origin: string | null;
   readonly serverPid: number | null;
   readonly runnerPid: number | null;
+  readonly externalRunnerPid: number | null;
   readonly runnerStarting: boolean;
   readonly runnerDisabledByUser: boolean;
   readonly lastBootError: BootErrorPayload | null;
@@ -97,11 +99,16 @@ export interface SidecarClockAdapter {
   now(): number;
 }
 
+export interface SidecarRunnerLockAdapter {
+  heldByOther(homeDir: string): number | null;
+}
+
 export interface SidecarAdapters {
   readonly process: SidecarProcessAdapter;
   readonly http: SidecarHttpAdapter;
   readonly fs: SidecarFsAdapter;
   readonly clock: SidecarClockAdapter;
+  readonly runnerLock?: SidecarRunnerLockAdapter;
 }
 
 export interface ManagedChildHandle {
@@ -726,6 +733,11 @@ export function createNodeSidecarAdapters(): SidecarAdapters {
     http: httpAdapter,
     fs: fsAdapter,
     clock: clockAdapter,
+    runnerLock: {
+      heldByOther(homeDir) {
+        return runnerLockHeldByOther(homeDir);
+      },
+    },
   };
 }
 
@@ -740,6 +752,7 @@ export function createSidecarLifecycleManager(
   let origin: string | null = null;
   let server: ManagedChildHandle | null = null;
   let runner: ManagedChildHandle | null = null;
+  let externalRunnerPid: number | null = null;
   let runnerStarting = false;
   let runnerDisabledByUser = false;
   let lastBootError: BootErrorPayload | null = null;
@@ -752,6 +765,7 @@ export function createSidecarLifecycleManager(
     origin,
     serverPid: server?.pid ?? null,
     runnerPid: runner?.pid ?? null,
+    externalRunnerPid,
     runnerStarting,
     runnerDisabledByUser,
     lastBootError,
@@ -901,6 +915,14 @@ export function createSidecarLifecycleManager(
     if (runner !== null || runnerDisabledByUser || runnerStarting) {
       return runner !== null;
     }
+
+    const externalHolderPid = adapters.runnerLock?.heldByOther(paths.homeDir) ?? null;
+    if (externalHolderPid !== null) {
+      externalRunnerPid = externalHolderPid;
+      emit();
+      return false;
+    }
+    externalRunnerPid = null;
 
     runnerStarting = true;
     emit();
