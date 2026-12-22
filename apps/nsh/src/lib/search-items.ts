@@ -43,6 +43,7 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
   { id: "computers", label: "打开远程桌面与浏览器", icon: "monitor", keywords: ["computer", "browser", "desktop"] },
   { id: "memory", label: "打开记忆", icon: "layers", keywords: ["memory"] },
   { id: "settings", label: "打开设置", icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
+  { id: "git-settings", label: "打开 Git 与 AutoFix 设置", icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
   { id: "onboarding", label: "重新体验引导流程", icon: "sparkles", shortcut: "mod+shift+g", keywords: ["onboarding", "guide"] },
 ];
 
