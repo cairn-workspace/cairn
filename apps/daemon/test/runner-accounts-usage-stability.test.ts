@@ -12,7 +12,7 @@ import {
 } from '@botiverse/oar';
 import { machineAccountsCapabilitiesSchema } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { buildOarRunnerPresenceCapabilities } from '../src/machine-oar-runner.js';
+import { buildOarRunnerPresenceCapabilities } from '../src/machine-oar-runner/capabilities.js';
 import {
   type RunnerAccountRuntime,
   RunnerAccountsManager,

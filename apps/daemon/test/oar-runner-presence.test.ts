@@ -9,7 +9,7 @@ import {
   buildOarRunnerPresenceCapabilities,
   probeComputerName,
   probeOsDistribution,
-} from '../src/machine-oar-runner.js';
+} from '../src/machine-oar-runner/capabilities.js';
 
 describe('OAR runner presence capabilities', () => {
   test('reports OS platform, arch, hostname, hardware and current runner protocol version', () => {

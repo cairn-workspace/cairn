@@ -1,0 +1,627 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { installManagedRuntime } from '@cairn/oar-runtime';
+import { acpConfigPath, removeAcpAgent, upsertAcpAgent } from '@cairn/oar-runtime/acp';
+import {
+  DOUBAO_ACP_AGENT_ID,
+  type MachineModelCheckResult,
+  normalizeManagedUpdateRuntime,
+  type RunnerAccountChangeResult,
+} from '@cairn/shared';
+import { agentBrowserScopeOfScreen } from '@cairn/shared/agent-browser-session';
+import { WebSocket } from 'undici';
+import {
+  createAgentBrowserManaged,
+  createChromeManaged,
+} from '../backend/agent-browser-managed.js';
+import { type AgentBrowserInstall, runAgentBrowserAction } from '../browser/agent-browser.js';
+import { connectAgentBrowserScreen } from '../browser/agent-browser-stream.js';
+import { type DesktopController, writeSystemClipboard } from '../desktop/desktop-stream.js';
+import type { DaemonLogger } from '../log.js';
+import type { MachineClient } from '../machine-client.js';
+import type { MachineToolService } from '../machine-tools/service.js';
+import { PtySessionManager } from '../pty/pty-session-manager.js';
+import { createAccountSyncAgent } from '../runtime/oar/account-sync-agent.js';
+import { startClaudeSetupToken } from '../runtime/oar/claude-setup-token.js';
+import { checkModelOnce } from '../runtime/oar/model-check.js';
+import type { OarPresenceCapabilities } from '../runtime/oar/presence-capabilities.js';
+import {
+  AccountStillSignedInError,
+  isRunnerAccountVendor,
+  type RunnerAccountsManager,
+  type RunnerAccountVendor,
+} from '../runtime/oar/runner-accounts.js';
+import type { OarWorkerMachineStreamOptions } from '../runtime/oar/worker-stream.js';
+import type { StatePaths } from '../state.js';
+import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace-file-read.js';
+import { testMergeWorkspace } from '../workspace-test-merge.js';
+import type { PresenceController } from './presence.js';
+import { type CachedAccountProber, messageOf, type OarMachineRunnerOptions } from './types.js';
+
+export interface RunnerStreamHandlers {
+  readonly ptySessions: PtySessionManager;
+  readonly workspaceFiles: WorkspaceFileService;
+  readonly presentFreshAccounts: () => void;
+  readonly isControlRelayActive: () => boolean;
+  readonly isRelaysIdle: () => boolean;
+  readonly callbacks: Pick<
+    OarWorkerMachineStreamOptions,
+    | 'onComputerScreen'
+    | 'onBrowserAction'
+    | 'onComputerClipboard'
+    | 'onMachineTool'
+    | 'onWorkspaceFileRead'
+    | 'onWorkspaceTestMerge'
+    | 'onWorkspaceFileRaw'
+    | 'onAccountLoginStart'
+    | 'onAccountLoginCode'
+    | 'onAccountLoginCancel'
+    | 'onRuntimeUpdate'
+    | 'onRuntimeCheckUpdates'
+    | 'onRuntimeReconcile'
+    | 'onCleanBrokenSymlinks'
+    | 'onAcpAgentAdd'
+    | 'onAcpAgentRemove'
+    | 'onDesktopInstall'
+    | 'onDesktopPermissionSettings'
+    | 'onDesktopStartDriver'
+    | 'onPtyOpen'
+    | 'onPtyClose'
+    | 'onAccountSetActive'
+    | 'onAccountPatch'
+    | 'onModelCheck'
+    | 'onAccountsRefresh'
+    | 'onAccountOrder'
+    | 'onAccountSync'
+    | 'onAccountDelete'
+    | 'onError'
+  >;
+}
+
+export function createRunnerStreamHandlers(options: {
+  readonly paths: StatePaths;
+  readonly logger: DaemonLogger;
+  readonly signal: AbortSignal;
+  readonly machineId: string;
+  readonly serverUrl: string;
+  readonly authHeader: () => string;
+  readonly client: MachineClient;
+  readonly desktop: DesktopController;
+  readonly machineTools: MachineToolService;
+  readonly accounts: RunnerAccountsManager;
+  readonly accountProber: CachedAccountProber;
+  readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
+  readonly presence: PresenceController;
+  readonly workerAdapter?: NonNullable<OarMachineRunnerOptions['worker']>['adapter'];
+}): RunnerStreamHandlers {
+  const ptySessions = new PtySessionManager({
+    defaultWorkspacesDir: options.paths.workspacesDir,
+    log: (line) => options.logger.machine(line),
+  });
+  const workspaceFiles: WorkspaceFileService = createWorkspaceFileService({
+    keyPath: join(options.paths.home, 'workspace-file.key'),
+    log: (line) => options.logger.machine(line),
+  });
+
+  let activeScreenRelays = 0;
+  let activeControlRelays = 0;
+  let activeBrowserActions = 0;
+  let activeMachineTools = 0;
+  let activePtyRelays = 0;
+
+  const reprobeAcpCatalog = async (): Promise<void> => {
+    await (options.probeCapabilities as { refresh?: () => Promise<unknown> })
+      .refresh?.()
+      .catch(() => {});
+  };
+
+  const presentFreshAccounts = (): void => {
+    options.accountProber.markDirty();
+    options.presence.triggerPresenceIfConnected();
+  };
+
+  const applyAccountChange = async (
+    event: { readonly vendor: string; readonly requestId?: string | undefined },
+    label: string,
+    apply: (vendor: RunnerAccountVendor) => boolean | undefined | Promise<void>,
+  ): Promise<void> => {
+    let result: RunnerAccountChangeResult;
+    try {
+      if (!isRunnerAccountVendor(event.vendor)) {
+        throw new Error(`${event.vendor} accounts are not kept on runners`);
+      }
+      result =
+        (await apply(event.vendor)) === false
+          ? { status: 'refused', refusal: 'not-applied', detail: 'No such account on this runner.' }
+          : { status: 'done' };
+    } catch (error) {
+      options.logger.machine(`account ${label} failed: ${messageOf(error)}`);
+      result = {
+        status: 'refused',
+        refusal: error instanceof AccountStillSignedInError ? 'still-signed-in' : 'not-applied',
+        detail: messageOf(error).slice(0, 500),
+      };
+    }
+    const connectionId = options.presence.getActiveConnectionId();
+    if (connectionId === undefined) return;
+    void options.presence.sendPresence(connectionId);
+    if (event.requestId === undefined) return;
+    await options.client
+      .accountChangeReply(event.requestId, { connectionId, result }, options.signal)
+      .catch((error: unknown) => {
+        options.logger.machine(`account ${label} confirmation failed: ${messageOf(error)}`);
+      });
+  };
+
+  const accountSync = createAccountSyncAgent({
+    machineId: options.machineId,
+    accounts: options.accounts,
+    report: (body) => options.client.reportAccountSyncEvent(body, options.signal),
+    startSetupToken: async (events) => {
+      const command = await options.accounts.installedCommand('claude');
+      if (command === null) throw new Error('claude is not installed on this runner');
+      return startClaudeSetupToken(
+        command,
+        options.accounts.vendorEnvFor('claude'),
+        join(options.paths.home, 'accounts', 'claude'),
+        events,
+      );
+    },
+  });
+
+  const callbacks: RunnerStreamHandlers['callbacks'] = {
+    onComputerScreen: async (channel) => {
+      activeScreenRelays += 1;
+      if (channel.kind === 'control') activeControlRelays += 1;
+      let relayFinished = false;
+      const finishRelay = () => {
+        if (relayFinished) return;
+        relayFinished = true;
+        activeScreenRelays -= 1;
+        if (channel.kind === 'control') activeControlRelays -= 1;
+      };
+      let conn: Awaited<ReturnType<typeof connectAgentBrowserScreen>> | undefined;
+      let directClaimed = false;
+      try {
+        const wsOrigin = options.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
+        const wsUrl = `${wsOrigin}/api/machine/computer-screen/${channel.id}`;
+        const lanDirectServer = options.presence.getLanDirectServer();
+        if (
+          channel.surface === 'desktop' &&
+          channel.directToken !== undefined &&
+          lanDirectServer !== undefined
+        ) {
+          lanDirectServer.registerChannel({
+            id: channel.id,
+            token: channel.directToken,
+            expiresAt: channel.expiresAt,
+            openStream: () =>
+              options.desktop.connectScreen({ kind: channel.kind, signal: options.signal }),
+            onConnected: () => {
+              directClaimed = true;
+              if (conn !== undefined) void conn.close();
+            },
+          });
+        }
+        conn =
+          channel.surface === 'desktop'
+            ? await options.desktop.connectScreen({ kind: channel.kind, signal: options.signal })
+            : await connectAgentBrowserScreen({
+                scopeKey: channel.scopeKey,
+                kind: channel.kind,
+                signal: options.signal,
+              });
+        const liveConn = conn;
+        const ws = new WebSocket(wsUrl, {
+          protocols: ['binary'],
+          headers: { Authorization: options.authHeader() },
+        });
+        ws.binaryType = 'arraybuffer';
+        const closeWebSocket = () => {
+          try {
+            ws.close();
+          } catch {}
+          finishRelay();
+        };
+        liveConn.stream.once('end', closeWebSocket);
+        liveConn.stream.once('close', closeWebSocket);
+        liveConn.stream.once('error', closeWebSocket);
+        ws.addEventListener('open', () => {
+          liveConn.stream.on('data', (chunk: Buffer | string) => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
+            }
+          });
+        });
+        ws.addEventListener('message', (ev) => {
+          const data = typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data as ArrayBuffer);
+          liveConn.stream.write(data);
+        });
+        ws.addEventListener('close', () => {
+          void liveConn.close();
+          finishRelay();
+        });
+        ws.addEventListener('error', () => {
+          void liveConn.close();
+          finishRelay();
+        });
+      } catch (error) {
+        if (!directClaimed && conn !== undefined) void conn.close();
+        finishRelay();
+        options.logger.machine(
+          `computer-screen failed (${channel.surface}/${channel.kind}): ${error instanceof Error ? error.message : String(error)}`,
+        );
+        throw error;
+      }
+    },
+    onBrowserAction: async (event) => {
+      activeBrowserActions += 1;
+      try {
+        const browserManaged = createAgentBrowserManaged({ cairnHome: options.paths.home });
+        const chromeManaged = createChromeManaged({ cairnHome: options.paths.home });
+        const envBin = process.env.AGENT_BROWSER_BINARY?.trim();
+        const bin =
+          (envBin !== undefined && envBin !== '' ? envBin : undefined) ??
+          browserManaged.current()?.binPath ??
+          'agent-browser';
+        const envChrome = process.env.AGENT_BROWSER_EXECUTABLE_PATH?.trim();
+        const chrome =
+          (envChrome !== undefined && envChrome !== '' ? envChrome : undefined) ??
+          chromeManaged.current()?.binPath ??
+          (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '');
+        const install: AgentBrowserInstall = {
+          binary: bin,
+          chrome,
+          profilesRoot: join(options.paths.home, 'browser-profiles'),
+        };
+        await runAgentBrowserAction(event.action, {
+          session: agentBrowserScopeOfScreen(event.scopeKey),
+          install,
+          cairnOrigins: [options.serverUrl],
+          signal: options.signal,
+        });
+      } finally {
+        activeBrowserActions -= 1;
+      }
+    },
+    onComputerClipboard: async (event) => {
+      await writeSystemClipboard(event.text);
+    },
+    onMachineTool: async (event) => {
+      activeMachineTools += 1;
+      try {
+        const result = await options.machineTools.call(event.tool, event.args, {
+          scopeKey: event.scopeKey,
+          signal: options.signal,
+        });
+        const connectionId = options.presence.getActiveConnectionId();
+        if (connectionId !== undefined) {
+          await options.client.machineToolResult(
+            event.requestId,
+            { connectionId, result },
+            options.signal,
+          );
+        }
+      } finally {
+        activeMachineTools -= 1;
+      }
+    },
+    onWorkspaceFileRead: async (event) => {
+      const connectionId = options.presence.getActiveConnectionId();
+      if (connectionId === undefined) return;
+      const result = await workspaceFiles.read(event.workspace, event.path, options.signal);
+      await options.client.workspaceFileReply(
+        event.requestId,
+        { connectionId, result },
+        options.signal,
+      );
+    },
+    onWorkspaceTestMerge: async (event) => {
+      const connectionId = options.presence.getActiveConnectionId();
+      if (connectionId === undefined) return;
+      const root = workspaceFiles.rootOf(event.workspace);
+      const result =
+        root === null
+          ? ({ status: 'gone' } as const)
+          : await testMergeWorkspace(root, event.baseBranch, event.source);
+      await options.client.workspaceTestMergeReply(
+        event.requestId,
+        { connectionId, result },
+        options.signal,
+      );
+    },
+    onWorkspaceFileRaw: async (event) => {
+      const connectionId = options.presence.getActiveConnectionId();
+      if (connectionId === undefined) return;
+      const opened = await workspaceFiles.openRaw(
+        event.workspace,
+        event.path,
+        {
+          ...(event.rangeStart !== undefined ? { rangeStart: event.rangeStart } : {}),
+          ...(event.rangeEnd !== undefined ? { rangeEnd: event.rangeEnd } : {}),
+          ...(event.rangeSuffix !== undefined ? { rangeSuffix: event.rangeSuffix } : {}),
+        },
+        options.signal,
+      );
+      if (opened.status !== 'ok') {
+        await options.client.workspaceFileRawError(
+          event.requestId,
+          { connectionId, result: opened },
+          options.signal,
+        );
+        return;
+      }
+      try {
+        await options.client.workspaceFileRawStream(
+          event.requestId,
+          {
+            connectionId,
+            totalSize: opened.totalSize,
+            start: opened.start,
+            end: opened.end,
+            partial: opened.partial,
+          },
+          opened.stream,
+          options.signal,
+        );
+      } catch (error) {
+        await opened.stream.cancel().catch(() => {});
+        throw error;
+      }
+    },
+    onAccountLoginStart: async (event) => {
+      if (!isRunnerAccountVendor(event.vendor)) {
+        await options.client.reportAccountLoginEvent(
+          {
+            loginId: event.loginId,
+            vendor: event.vendor,
+            state: 'failed',
+            error: `Unsupported runner vendor: ${event.vendor}`,
+          },
+          options.signal,
+        );
+        return;
+      }
+      await options.accounts.startLogin({
+        loginId: event.loginId,
+        vendor: event.vendor,
+        ...(event.label !== undefined ? { label: event.label } : {}),
+        ...(event.accountId !== undefined ? { accountId: event.accountId } : {}),
+        ...(event.mode !== undefined ? { mode: event.mode } : {}),
+        onEvent: async (ev) => {
+          await options.client.reportAccountLoginEvent(ev, options.signal);
+          if (ev.state === 'completed') {
+            if (event.vendor === DOUBAO_ACP_AGENT_ID) await reprobeAcpCatalog();
+            options.presence.triggerPresenceIfConnected();
+          }
+        },
+      });
+    },
+    onAccountLoginCode: async (event) => {
+      options.accounts.submitLoginCode(event.loginId, event.code);
+    },
+    onAccountLoginCancel: async (event) => {
+      options.accounts.cancelLogin(event.loginId);
+    },
+    onRuntimeUpdate: async (event) => {
+      const target = normalizeManagedUpdateRuntime(event.runtime);
+      try {
+        const outcome = await installManagedRuntime(target);
+        options.logger.machine(
+          `managed runtime ${target} ${outcome.action} (ok=${outcome.ok}${outcome.after.version ? ` v${outcome.after.version}` : ''}${outcome.error ? ` err=${outcome.error}` : ''})`,
+        );
+      } catch (err) {
+        options.logger.machine(
+          `managed runtime ${target} install/update failed: ${messageOf(err)}`,
+        );
+      } finally {
+        options.machineTools.retryProvisioning?.();
+        if (target === DOUBAO_ACP_AGENT_ID) await reprobeAcpCatalog();
+        options.accountProber.markDirty();
+        options.presence.triggerPresenceIfConnected();
+      }
+    },
+    onRuntimeCheckUpdates: async () => {
+      options.machineTools.retryProvisioning?.();
+      options.presence.triggerPresenceIfConnected();
+    },
+    onRuntimeReconcile: async (event) => {
+      options.presence.handleRuntimeReconcile(event.desiredHarnessVersions);
+    },
+    onCleanBrokenSymlinks: async () => {
+      await options.presence.handleCleanBrokenSymlinks();
+    },
+    onAcpAgentAdd: async (event) => {
+      try {
+        upsertAcpAgent(acpConfigPath(options.paths.home), event.agent);
+        options.logger.machine(`added ACP agent ${event.agent.id} (${event.agent.command})`);
+      } catch (err) {
+        options.logger.machine(`failed to add ACP agent ${event.agent.id}: ${messageOf(err)}`);
+      } finally {
+        await reprobeAcpCatalog();
+        options.presence.triggerPresenceIfConnected();
+      }
+    },
+    onAcpAgentRemove: async (event) => {
+      try {
+        removeAcpAgent(acpConfigPath(options.paths.home), event.agentId);
+        options.logger.machine(`removed ACP agent ${event.agentId}`);
+      } catch (err) {
+        options.logger.machine(`failed to remove ACP agent ${event.agentId}: ${messageOf(err)}`);
+      } finally {
+        await reprobeAcpCatalog();
+        options.presence.triggerPresenceIfConnected();
+      }
+    },
+    onDesktopInstall: async () => {
+      try {
+        await options.desktop.install();
+      } finally {
+        options.presence.triggerPresenceIfConnected();
+      }
+    },
+    onDesktopPermissionSettings: async (event) => {
+      await options.desktop.openPermissionSettings(event.permission);
+    },
+    onDesktopStartDriver: async () => {
+      await options.desktop.startDriver();
+    },
+    onPtyOpen: async (event) => {
+      const channel = event.channel;
+      activePtyRelays += 1;
+      let relayFinished = false;
+      let detachHook: (() => void) | undefined;
+      const finishRelay = () => {
+        if (relayFinished) return;
+        relayFinished = true;
+        activePtyRelays -= 1;
+        detachHook?.();
+        detachHook = undefined;
+      };
+      try {
+        const wsOrigin = options.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
+        const wsUrl = `${wsOrigin}/api/machine/pty/${channel.id}`;
+        const ws = new WebSocket(wsUrl, {
+          protocols: ['binary'],
+          headers: { Authorization: options.authHeader() },
+        });
+        ws.binaryType = 'arraybuffer';
+        ws.addEventListener('open', () => {
+          void ptySessions
+            .attach(
+              {
+                sessionKey: channel.sessionKey,
+                ...(channel.cwd !== undefined ? { cwd: channel.cwd } : {}),
+                ...(channel.cols !== undefined ? { cols: channel.cols } : {}),
+                ...(channel.rows !== undefined ? { rows: channel.rows } : {}),
+                warmIdleMs: channel.warmIdleMs,
+              },
+              {
+                get readyState() {
+                  return ws.readyState;
+                },
+                send(data) {
+                  ws.send(typeof data === 'string' ? data : new Uint8Array(data));
+                },
+                close(code, reason) {
+                  try {
+                    ws.close(code, reason);
+                  } catch {}
+                },
+              },
+            )
+            .then((attached) => {
+              if (ws.readyState !== WebSocket.OPEN) {
+                attached.handleDetach();
+                finishRelay();
+                return;
+              }
+              detachHook = attached.handleDetach;
+              ws.addEventListener('message', (ev) => {
+                const isBinary = typeof ev.data !== 'string';
+                const payload = isBinary
+                  ? Buffer.from(ev.data as ArrayBuffer)
+                  : (ev.data as string);
+                attached.handleMessage(payload, isBinary);
+              });
+            })
+            .catch((err: unknown) => {
+              options.logger.machine(`PTY attach failed: ${messageOf(err)}`);
+              try {
+                ws.close(1011, 'pty_attach_failed');
+              } catch {}
+              finishRelay();
+            });
+        });
+        ws.addEventListener('close', () => {
+          finishRelay();
+        });
+        ws.addEventListener('error', () => {
+          finishRelay();
+        });
+      } catch (error) {
+        finishRelay();
+        throw error;
+      }
+    },
+    onPtyClose: async (event) => {
+      await ptySessions.closeSession(event.sessionKey, 'server_requested');
+    },
+    onAccountSetActive: (event) =>
+      applyAccountChange(event, 'set_active', (vendor) =>
+        options.accounts.setActive(vendor, event.accountId),
+      ),
+    onAccountPatch: (event) =>
+      applyAccountChange(event, 'patch', (vendor) => {
+        options.accounts.patchAccount(vendor, event.accountId, {
+          ...(event.label !== undefined ? { label: event.label } : {}),
+          ...(event.paused !== undefined ? { paused: event.paused } : {}),
+          ...(event.limitedUntil !== undefined ? { limitedUntil: event.limitedUntil } : {}),
+          ...(event.cooldownUntil !== undefined ? { cooldownUntil: event.cooldownUntil } : {}),
+          ...(event.quotaGroup !== undefined ? { quotaGroup: event.quotaGroup } : {}),
+          ...(event.suspended !== undefined ? { suspended: event.suspended } : {}),
+        });
+      }),
+    onModelCheck: async (event) => {
+      const adapter = options.workerAdapter;
+      const result: MachineModelCheckResult =
+        adapter?.createClient === undefined
+          ? {
+              status: 'failed',
+              failure: 'invalid',
+              detail: 'this runner runs no models',
+              latencyMs: null,
+            }
+          : await checkModelOnce(
+              {
+                createClient: adapter.createClient,
+                ...(adapter.resolveRuntimeEnv !== undefined
+                  ? { resolveRuntimeEnv: adapter.resolveRuntimeEnv }
+                  : {}),
+              },
+              event,
+            );
+      const connectionId = options.presence.getActiveConnectionId();
+      if (connectionId === undefined) return;
+      await options.client
+        .modelCheckReply(event.requestId, { connectionId, result }, options.signal)
+        .catch((error: unknown) => {
+          options.logger.machine(`model check reply failed: ${messageOf(error)}`);
+        });
+    },
+    onAccountsRefresh: presentFreshAccounts,
+    onAccountOrder: (event) =>
+      applyAccountChange(event, 'order', (vendor) => {
+        options.accounts.setOrder(vendor, event.accountIds);
+      }),
+    onAccountSync: async (event) => {
+      try {
+        await accountSync(event);
+      } catch (error) {
+        options.logger.machine(`account sync ${event.type} failed: ${messageOf(error)}`);
+      }
+    },
+    onAccountDelete: (event) =>
+      applyAccountChange(event, 'delete', async (vendor) => {
+        await options.accounts.deleteAccount(vendor, event.accountId, {
+          everywhere: event.everywhere === true,
+        });
+        if (vendor === DOUBAO_ACP_AGENT_ID) await reprobeAcpCatalog();
+      }),
+    onError: (error, sessionId) =>
+      options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),
+  };
+
+  return {
+    ptySessions,
+    workspaceFiles,
+    presentFreshAccounts,
+    isControlRelayActive: () => activeControlRelays > 0,
+    isRelaysIdle: () =>
+      activeScreenRelays === 0 &&
+      activePtyRelays === 0 &&
+      activeBrowserActions === 0 &&
+      activeMachineTools === 0,
+    callbacks,
+  };
+}

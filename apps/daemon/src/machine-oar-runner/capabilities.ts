@@ -1,0 +1,188 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { cpus, hostname, loadavg, totalmem } from 'node:os';
+import {
+  archOf,
+  type MachineCapabilities,
+  type MachineWorkspaceDisk,
+  machineCapabilitiesSchema,
+  osPlatformOf,
+  RUNNER_PROTOCOL_VERSION,
+} from '@cairn/shared';
+import { parseOsRelease } from '../desktop/linux-desktop-install.js';
+import { probeAvailableMemoryMb } from '../memory-probe.js';
+import {
+  type OarPresenceCapabilities,
+  withOarPresenceProbeGrace,
+} from '../runtime/oar/presence-capabilities.js';
+import type { CachedAccountProber, OarRunnerRelease } from './types.js';
+
+const ACCOUNT_REFRESH_MS = 10 * 60_000;
+const ACCOUNT_RESET_SETTLE_MS = 30_000;
+const OS_DISTRIBUTION_PATTERN = /^[a-z0-9._-]+$/;
+
+export function nextAccountRefreshAt(
+  accounts: MachineCapabilities['accounts'] | undefined,
+  now: number,
+  refreshMs: number = ACCOUNT_REFRESH_MS,
+): number {
+  let next = now + refreshMs;
+  const consider = (at: number | undefined): void => {
+    if (typeof at === 'number' && at > now) next = Math.min(next, at + ACCOUNT_RESET_SETTLE_MS);
+  };
+  for (const vendor of Object.values(accounts ?? {})) {
+    for (const entry of vendor?.accounts ?? []) {
+      consider(entry.limitedUntil);
+      consider(entry.cooldownUntil);
+      for (const hold of Object.values(entry.groupHolds ?? {})) {
+        consider(hold?.limitedUntil);
+        consider(hold?.cooldownUntil);
+      }
+      for (const window of entry.usage?.windows ?? []) {
+        if (window.usedPercent >= 100 && window.resetsAt !== undefined) {
+          consider(Date.parse(window.resetsAt));
+        }
+      }
+    }
+  }
+  return next;
+}
+
+export function createCachedAccountProber(options: {
+  readonly snapshot: () => Promise<MachineCapabilities['accounts']>;
+  readonly onError?: (error: unknown) => void;
+  readonly withGrace?: <T>(promise: Promise<T>) => Promise<T | undefined>;
+  readonly now?: () => number;
+  readonly refreshMs?: number;
+}): CachedAccountProber {
+  const withGrace = options.withGrace ?? withOarPresenceProbeGrace;
+  const now = options.now ?? Date.now;
+  let cachedAccounts: MachineCapabilities['accounts'] | undefined;
+  let accountsProbeInFlight: Promise<MachineCapabilities['accounts']> | undefined;
+  let accountsSnapshotCompleted = false;
+  let accountsDirty = true;
+  let refreshDueAt = Number.POSITIVE_INFINITY;
+  let changes = 0;
+  let cachedAtChange = -1;
+  const unchangedSinceCached = () => (cachedAtChange === changes ? cachedAccounts : undefined);
+
+  return {
+    markDirty() {
+      accountsDirty = true;
+      changes += 1;
+    },
+    async probe(onLateResolve?: () => void): Promise<MachineCapabilities['accounts']> {
+      if (now() >= refreshDueAt) accountsDirty = true;
+      if (accountsSnapshotCompleted && !accountsDirty && accountsProbeInFlight === undefined) {
+        return unchangedSinceCached();
+      }
+      if (accountsProbeInFlight === undefined) {
+        accountsDirty = false;
+        const changeAtStart = changes;
+        let timedOut = false;
+        const started = options.snapshot().then(
+          (snap) => {
+            accountsProbeInFlight = undefined;
+            cachedAccounts = snap;
+            cachedAtChange = changeAtStart;
+            accountsSnapshotCompleted = true;
+            refreshDueAt = nextAccountRefreshAt(snap, now(), options.refreshMs);
+            if (timedOut || changeAtStart !== changes) onLateResolve?.();
+            return unchangedSinceCached();
+          },
+          (error: unknown) => {
+            accountsProbeInFlight = undefined;
+            options.onError?.(error);
+            accountsSnapshotCompleted = true;
+            refreshDueAt = now() + (options.refreshMs ?? ACCOUNT_REFRESH_MS);
+            return unchangedSinceCached();
+          },
+        );
+        accountsProbeInFlight = started;
+        const withinGrace = await withGrace(started);
+        if (withinGrace !== undefined) return withinGrace;
+        timedOut = true;
+        return unchangedSinceCached();
+      }
+      return (await withGrace(accountsProbeInFlight)) ?? unchangedSinceCached();
+    },
+  };
+}
+
+export function probeComputerName(
+  platform: string = process.platform,
+  readComputerName: () => string = () =>
+    execFileSync('scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 2_000 }),
+): string | undefined {
+  if (platform !== 'darwin') return undefined;
+  try {
+    return machineCapabilitiesSchema.shape.computerName.safeParse(readComputerName()).data;
+  } catch {
+    return undefined;
+  }
+}
+
+export function probeOsDistribution(
+  platform: string = process.platform,
+  readRelease: () => string = () => readFileSync('/etc/os-release', 'utf8'),
+): string | undefined {
+  if (platform !== 'linux') return undefined;
+  try {
+    const id = parseOsRelease(readRelease()).id.trim().toLowerCase();
+    return id.length >= 1 && id.length <= 64 && OS_DISTRIBUTION_PATTERN.test(id) ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function buildOarRunnerPresenceCapabilities(
+  input: {
+    readonly computerName?: string | undefined;
+    readonly osDistribution?: string | undefined;
+    readonly disk: MachineWorkspaceDisk;
+    readonly runtimes: OarPresenceCapabilities;
+    readonly release: OarRunnerRelease;
+    readonly machineTools: MachineCapabilities['machineTools'];
+    readonly desktop: MachineCapabilities['desktop'];
+    readonly openBrowsers?: MachineCapabilities['openBrowsers'];
+    readonly accounts?: MachineCapabilities['accounts'];
+    readonly cachedProjectIds?: MachineCapabilities['cachedProjectIds'];
+  },
+  env: {
+    readonly platform?: string;
+    readonly arch?: string;
+    readonly host?: string;
+    readonly cpuCores?: number;
+    readonly memoryTotalMb?: number;
+    readonly memoryAvailableMb?: number;
+    readonly loadAvg1?: number;
+  } = {},
+): MachineCapabilities {
+  const osPlatform = osPlatformOf(env.platform ?? process.platform);
+  return {
+    mcpServers: [],
+    osPlatform,
+    ...(input.osDistribution !== undefined ? { osDistribution: input.osDistribution } : {}),
+    arch: archOf(env.arch ?? process.arch),
+    hostname: env.host ?? hostname(),
+    ...(input.computerName !== undefined ? { computerName: input.computerName } : {}),
+    hardware: {
+      cpuCores: Math.max(1, env.cpuCores ?? cpus().length),
+      memoryTotalMb: Math.max(0, env.memoryTotalMb ?? Math.round(totalmem() / (1024 * 1024))),
+      memoryAvailableMb: Math.max(0, env.memoryAvailableMb ?? probeAvailableMemoryMb()),
+      loadAvg1: Math.max(0, env.loadAvg1 ?? loadavg()[0] ?? 0),
+      diskFreeMb: input.disk.freeMb,
+    },
+    ...input.runtimes,
+    skills: input.runtimes.skills ?? [],
+    runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+    ...(input.release.version !== null ? { runnerReleaseVersion: input.release.version } : {}),
+    runnerAutoUpdate: input.release.autoUpdate(),
+    workspaceDisk: input.disk,
+    ...(input.machineTools !== undefined ? { machineTools: input.machineTools } : {}),
+    ...(input.desktop !== undefined ? { desktop: input.desktop } : {}),
+    ...(input.openBrowsers !== undefined ? { openBrowsers: input.openBrowsers } : {}),
+    ...(input.accounts !== undefined ? { accounts: input.accounts } : {}),
+    ...(input.cachedProjectIds !== undefined ? { cachedProjectIds: input.cachedProjectIds } : {}),
+  };
+}
