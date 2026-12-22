@@ -1,3 +1,4 @@
+import { readShadcnCss } from './read-shadcn-css.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement } from 'react';
@@ -14,7 +15,7 @@ function readWeb(rel: string): string {
 
 describe('UI Redesign v2 structural invariants', () => {
   test('D1-C keeps owner blue-tinted vs coordinator borderless neutral light bubbles', () => {
-    const shadcn = readWeb('src/styles/shadcn.css');
+    const shadcn = readShadcnCss();
     const lightBlock = shadcn.slice(shadcn.indexOf('\n.light {'));
     expect(lightBlock).toContain('--bubble-fill: #e8effa;');
     expect(lightBlock).toContain('--reply-bubble-fill: #f3f3f4;');
@@ -59,7 +60,7 @@ describe('UI Redesign v2 structural invariants', () => {
     const composer = readWeb('src/coordinator/composer-surface.tsx');
     const conversation = readWeb('src/coordinator/chief-conversation.tsx');
     const appCss = readWeb('src/styles/app.css');
-    const shadcn = readWeb('src/styles/shadcn.css');
+    const shadcn = readShadcnCss();
 
     expect(composer).toMatch(/data-slot="composer-glass"|dataSlot = 'composer-glass'/);
     expect(composer).toContain('data-slot="composer-glass-rim"');

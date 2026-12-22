@@ -27,7 +27,7 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
       'apps/web/public/logo-mark.svg',
       'apps/web/public/logo.svg',
       'site/public/logo.svg',
-      'apps/web/src/lib/brand-mark.ts',
+      'packages/shared/src/brand-mark.ts',
       'site/src/components/home-template.html',
     ]) {
       expect(readFileSync(resolve(ROOT, file), 'utf8').includes(mark), file).toBe(true);

@@ -200,7 +200,7 @@ export function brandFiles() {
     ['site/public/logo.svg', favicon],
     ['apps/web/public/logo-mark.svg', mark],
     ['site/public/home-mark.svg', mark],
-    ['apps/web/src/lib/brand-mark.ts', brandMarkModule()],
+    ['packages/shared/src/brand-mark.ts', brandMarkModule()],
   ];
   files.push([`${APP_ICON}/icon.json`, appIconJson()]);
   files.push([`${APP_ICON}/Assets/cairn.svg`, appIconLayer()]);

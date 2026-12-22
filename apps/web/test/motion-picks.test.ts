@@ -1,3 +1,4 @@
+import { readShadcnCss } from './read-shadcn-css.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
@@ -5,7 +6,7 @@ const SRC = new URL('../src/', import.meta.url).pathname;
 
 const read = (rel: string) => readFileSync(`${SRC}${rel}`, 'utf8');
 const appCss = read('styles/app.css');
-const shadcnCss = read('styles/shadcn.css');
+const shadcnCss = readShadcnCss();
 const motionCss = read('styles/motion.css');
 
 const ruleBody = (css: string, name: string) => {

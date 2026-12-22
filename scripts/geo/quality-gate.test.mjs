@@ -828,7 +828,7 @@ test('site build script, prepush plan, single analytics beacon, robots, and EN/Z
   const homeAstro = readFileSync(join(repoRoot, 'site/src/components/Home.astro'), 'utf8');
   const template = readFileSync(join(repoRoot, 'site/src/components/home-template.html'), 'utf8');
   assert.match(homeAstro, /<style[^>]*set:html=\{homeCss\}/);
-  assert.match(homeAstro, /apps\/web\/src\/styles\/shadcn\.css/);
+  assert.match(homeAstro, /packages\/shared\/src\/styles\/tokens\.css/);
   const macDownloadMatch = template.match(/data-system="mac-arm64"[^>]*href="([^"]+)"/);
   assert.ok(macDownloadMatch);
   assert.ok(macDownloadMatch[1].startsWith(`${siteConfig.githubRepoUrl}/releases/download/`));

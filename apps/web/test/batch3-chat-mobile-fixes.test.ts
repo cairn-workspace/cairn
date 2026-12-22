@@ -1,3 +1,4 @@
+import { readShadcnCss } from './read-shadcn-css.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createElement, type ReactNode } from 'react';
@@ -93,7 +94,7 @@ describe('Batch 3 chat, mobile chrome, BrowserPane, TokenGate, Cmd+K, typography
     expect(css).toContain('text-autospace: no-autospace');
     expect(css).not.toMatch(/::placeholder\s*\{[^}]*text-indent:\s*2px/);
 
-    const tokens = readSrc('src/styles/shadcn.css');
+    const tokens = readShadcnCss();
     expect(tokens).toContain('--voice-greeting-weight: 600;');
     expect(tokens).not.toContain('--voice-greeting-weight: 320;');
     expect(tokens).not.toContain('--voice-greeting-weight: 360;');

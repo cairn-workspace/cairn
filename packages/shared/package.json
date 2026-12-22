@@ -55,7 +55,9 @@
     "./git": "./src/node/git.ts",
     "./client-host": "./src/node/client-host/index.ts",
     "./client-host/host-switch-schema": "./src/client-host/host-switch-schema.ts",
-    "./client-host/host-switch": "./src/node/client-host/host-switch.ts"
+    "./client-host/host-switch": "./src/node/client-host/host-switch.ts",
+    "./brand-mark": "./src/brand-mark.ts",
+    "./styles/tokens.css": "./src/styles/tokens.css"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

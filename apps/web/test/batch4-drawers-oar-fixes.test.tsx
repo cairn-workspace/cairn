@@ -1,3 +1,4 @@
+import { readShadcnCss } from './read-shadcn-css.js';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,7 +122,7 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
 
   test('P0-07: lightbox & docx CSS isolate ink', () => {
     const appCss = readFileSync(resolve(WEB_SRC, 'styles/app.css'), 'utf8');
-    const shadcnCss = readFileSync(resolve(WEB_SRC, 'styles/shadcn.css'), 'utf8');
+    const shadcnCss = readShadcnCss();
     expect(shadcnCss).toContain('--page-preview-ink: #1f2328;');
     expect(appCss).toContain('[data-slot="lightbox"]');
     expect(appCss).toContain('--secondary-foreground: var(--lightbox-ink);');

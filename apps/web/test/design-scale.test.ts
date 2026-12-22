@@ -1,10 +1,11 @@
+import { readShadcnCss } from './read-shadcn-css.js';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 const WEB = join(import.meta.dirname, '..');
 const SRC = join(WEB, 'src');
-const SHADCN_CSS = readFileSync(join(SRC, 'styles', 'shadcn.css'), 'utf8');
+const SHADCN_CSS = readShadcnCss();
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
