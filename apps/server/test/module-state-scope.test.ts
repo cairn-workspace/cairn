@@ -78,7 +78,7 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/integrations/skills.ts:skillHashCache':
     'bounded LRU stat-validated cache of skill directory content digests keyed on resolved filesystem path',
   'apps/server/src/services/notifications/push.ts:GONE_STATUSES': 'constant lookup table',
-  'apps/server/src/services/tasks/thread-pr.ts:_PASSING_CONCLUSIONS': 'constant lookup table',
+  'apps/server/src/services/tasks/thread-pr.ts:PASSING_CONCLUSIONS': 'constant lookup table',
   'apps/server/src/services/machines/machine-workspaces.ts:ACTIVE_OAR_SESSION_STATUSES':
     'constant lookup table',
   'apps/server/src/services/machines/machine-workspaces.ts:TERMINAL_OAR_SESSION_STATUSES':

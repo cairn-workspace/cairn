@@ -7,9 +7,11 @@ import {
 import { and, desc, eq, isNull, notInArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { threadPr, todo } from '../../db/schema.js';
+import type { GithubCheckRun } from '../../lib/github.js';
+import { nowMs } from '../../lib/ids.js';
 import { safeParseJson } from '../../lib/safe-json.js';
 
-const _MERGE_STATE_BY_GITHUB: Record<string, PrMergeState> = {
+const MERGE_STATE_BY_GITHUB: Record<string, PrMergeState> = {
   clean: 'clean',
   has_hooks: 'clean',
   behind: 'behind',
@@ -18,9 +20,63 @@ const _MERGE_STATE_BY_GITHUB: Record<string, PrMergeState> = {
   unstable: 'unstable',
 };
 
-const _PASSING_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
+const PASSING_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
 
 export const FINISHED_PR_STATES: readonly PrPanelState[] = ['merged', 'closed'];
+
+export interface CheckTally {
+  passed: number;
+  failed: number;
+  running: number;
+  total: number;
+  failedNames: string[];
+}
+
+export function mergeStateOf(raw: string | null | undefined): PrMergeState {
+  if (!raw) return 'unknown';
+  return MERGE_STATE_BY_GITHUB[raw.toLowerCase()] ?? 'unknown';
+}
+
+export function checkTallyOf(runs: readonly GithubCheckRun[]): CheckTally {
+  const byName = new Map<string, GithubCheckRun>();
+  for (const run of runs) {
+    const prev = byName.get(run.name);
+    if (prev === undefined) {
+      byName.set(run.name, run);
+      continue;
+    }
+    const prevCompleted = prev.completedAt ?? -1;
+    const nextCompleted = run.completedAt ?? -1;
+    if (
+      (run.status !== 'completed' && prev.status === 'completed') ||
+      nextCompleted >= prevCompleted
+    ) {
+      byName.set(run.name, run);
+    }
+  }
+  let passed = 0;
+  let failed = 0;
+  let running = 0;
+  const failedNames: string[] = [];
+  for (const run of byName.values()) {
+    if (run.status !== 'completed') {
+      running += 1;
+    } else if (PASSING_CONCLUSIONS.has((run.conclusion ?? '').toLowerCase())) {
+      passed += 1;
+    } else {
+      failed += 1;
+      failedNames.push(run.name);
+    }
+  }
+  failedNames.sort();
+  return {
+    passed,
+    failed,
+    running,
+    total: byName.size,
+    failedNames,
+  };
+}
 
 export function toPrPanelRow(
   row: typeof threadPr.$inferSelect,
@@ -86,4 +142,22 @@ export function listThreadPrs(db: Db, query: { teamId: string; threadId?: string
     .orderBy(desc(threadPr.updatedAt), desc(threadPr.id))
     .all();
   return rows.map(({ row, projectId }) => toPrPanelRow(row, projectId));
+}
+
+export function updateThreadPrAutoFix(
+  db: Db,
+  input: { teamId: string; buildId: string; autoFix: boolean; now?: number },
+): typeof threadPr.$inferSelect | null {
+  const now = input.now ?? nowMs();
+  const existing = db
+    .select()
+    .from(threadPr)
+    .where(and(eq(threadPr.teamId, input.teamId), eq(threadPr.buildId, input.buildId)))
+    .get();
+  if (existing === undefined) return null;
+  db.update(threadPr)
+    .set({ autoFix: input.autoFix, updatedAt: now })
+    .where(eq(threadPr.id, existing.id))
+    .run();
+  return db.select().from(threadPr).where(eq(threadPr.id, existing.id)).get() ?? null;
 }

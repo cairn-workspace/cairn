@@ -1,5 +1,5 @@
 import { machineOarWorkerInputEventSchema, type Scheduler, WAITING_PHASES } from '@cairn/shared';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   build,
@@ -58,6 +58,7 @@ import {
 } from '../tasks/builds.js';
 import { sweepFailedRetries } from '../tasks/needs-you.js';
 import { PhaseTransitionError } from '../tasks/phase.js';
+import { createPrAutoFixWatcher, PR_WATCH_INTERVAL_MS } from '../tasks/pr-autofix.js';
 import { repairStrandedWorkerTodos } from '../tasks/stranded-todo-repair.js';
 import { advanceMergeQueues } from '../tasks/task-ship.js';
 import {
@@ -233,6 +234,10 @@ export function createScheduler(
   let gcImmediate: NodeJS.Immediate | null = null;
   let gcBatches: ReturnType<typeof sweepAttachmentBatches> | null = null;
   let dueStarted = false;
+  const prAutoFixWatcher = createPrAutoFixWatcher(deps, {
+    githubFetch: deps.githubFetch ?? fetch,
+    ...(opts.logger !== undefined ? { logger: opts.logger } : {}),
+  });
 
   function advanceGc(): void {
     if (!gc || !gcBatches) return;
@@ -860,6 +865,10 @@ export function createScheduler(
     clock,
     {
       sweep: (_event, now) => runTick(now),
+      'pr-watch': async (_event, now) => {
+        await prAutoFixWatcher.sweep(now);
+        return { rescheduleAt: now + PR_WATCH_INTERVAL_MS };
+      },
       schedule: async (event, now) => {
         const id = event.id.slice('schedule:'.length);
         const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
@@ -914,16 +923,14 @@ export function createScheduler(
       dueStarted = true;
       repairStuckManualTriggerKeys(deps.db);
       deps.db.delete(dueEvent).where(eq(dueEvent.id, 'gc:coordinator-snapshots')).run();
-      deps.db
-        .delete(dueEvent)
-        .where(inArray(dueEvent.id, ['poll:ci', 'poll:pr-watch']))
-        .run();
+      deps.db.delete(dueEvent).where(eq(dueEvent.id, 'poll:ci')).run();
       sweepExpiredActionProposals(deps.db, nowMs(), deps.convHub);
       dispatchActionWakes(deps);
       if (deps.reposDir) dispatchHostedCleanup(deps.db, deps.reposDir);
       setScheduleClockListener(deps.db, () => dueRunner.arm());
       setNotificationClockListener(deps.db, () => dueRunner.arm());
       ensureDue('sweep:main', 'sweep', opts.tickMs);
+      ensureDue('poll:pr-watch', 'pr-watch', PR_WATCH_INTERVAL_MS);
       dueRunner.arm();
     },
     stop() {
