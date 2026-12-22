@@ -105,3 +105,52 @@ test("runtime cairn:// chief, oauth-complete, oauth-error, and invalid links beh
   );
   await app.waitFor("GitHub authorization failed: Authorization was cancelled or denied.");
 });
+
+test("cairn://chief/<id> refreshes bootstrap when a newly created project chief is not cached yet", async () => {
+  let bootCount = 0;
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/bootstrap": () => {
+        bootCount += 1;
+        if (bootCount === 1) return { status: 200, body: BOOTSTRAP };
+        return {
+          status: 200,
+          body: {
+            ...BOOTSTRAP,
+            projects: [
+              ...BOOTSTRAP.projects,
+              { id: "p3", name: "fresh-proj", icon: "cloud", group: "Projects", baseBranch: "main" },
+            ],
+            chiefThreads: [
+              ...BOOTSTRAP.chiefThreads,
+              { id: "chief-p3", title: "fresh-proj", projectId: "p3" },
+            ],
+          },
+        };
+      },
+      "GET *api/conversations/chief-p3*": {
+        status: 200,
+        body: {
+          messages: [
+            {
+              id: "mp3",
+              role: "assistant",
+              content: "Fresh project chief loaded",
+              createdAt: 2,
+            },
+          ],
+        },
+      },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *api/teams/team-demo/machine-enrollments": { status: 200, body: { enrollments: [] } },
+    },
+  });
+
+  await app.waitFor("workspace-root");
+  await app.openWithUrl("cairn://chief/chief-p3");
+  await app.waitFor("Fresh project chief loaded");
+});

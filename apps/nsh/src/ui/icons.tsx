@@ -112,7 +112,7 @@ export function normalizeBrandSlug(raw: string): string {
   return k;
 }
 
-export type IconSize = 12 | 16 | 18 | 20 | 24;
+export type IconSize = 12 | 15 | 16 | 18 | 20 | 24;
 
 const ICON_SIZES: readonly IconSize[] = [24, 20, 18, 16, 12];
 

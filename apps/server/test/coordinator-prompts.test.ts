@@ -14,7 +14,7 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
 import { wakeFacts } from '../src/services/coordinator/service.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';

@@ -12,3 +12,35 @@ export const nonBlankText = z.string().trim().min(1);
 export const recordId = z.string();
 
 export const phaseSchema = z.enum(PHASE_VALUES);
+
+export const ROLE_NOTE_MAX = 280;
+export const ROLE_TAG_MAX_LEN = 32;
+export const ROLE_TAGS_MAX = 16;
+
+export const roleNoteSchema = z
+  .string()
+  .trim()
+  .max(ROLE_NOTE_MAX)
+  .transform((value) => (value === '' ? null : value));
+
+export const roleTagSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(ROLE_TAG_MAX_LEN)
+  .regex(/^\P{C}+$/u);
+
+export const roleTagsSchema = z
+  .array(roleTagSchema)
+  .max(ROLE_TAGS_MAX)
+  .transform((tags) => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const tag of tags) {
+      const key = tag.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(tag);
+    }
+    return out;
+  });

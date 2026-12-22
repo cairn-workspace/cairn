@@ -3,10 +3,6 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  buildNshUpdaterManifest,
-  generateEd25519KeyPair,
-} from '@cairn/shared/client-host/updater-publisher';
 import { afterEach, describe, expect, test } from 'vitest';
 import { resolveDesktopHostPaths } from '../src/desktop-host/paths.js';
 import { startDesktopHostServer } from '../src/desktop-host/service.js';
@@ -134,16 +130,15 @@ describe('desktop-host loopback bridge onto @cairn/shared/client-host (#6007)', 
     expect(unlock.json.supported).toBe(false);
 
     const channel = await reqJson('GET', '/host/update-channel');
-    expect(channel.status).toBe(200);
-    expect(channel.json.format).toBe('nshpkg');
+    expect(channel.status).toBe(404);
 
     const tray = await reqJson('GET', '/host/tray');
     expect(tray.status).toBe(200);
     expect(tray.json.activeHostId).toBe(remoteId);
   });
 
-  test('wires nsh updater check/stage/trial-rollback and preserves legacy Tauri hosts and tokens (#6064)', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'cairn-dh-updater-'));
+  test('preserves legacy Tauri hosts and tokens and no longer serves the retired updater routes (#6064, #6192)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-dh-legacy-'));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
 
     writeFileSync(
@@ -169,41 +164,8 @@ describe('desktop-host loopback bridge onto @cairn/shared/client-host (#6007)', 
       }),
     );
 
-    const keys = generateEd25519KeyPair();
-    const pkgPath = join(dir, 'Cairn-0.2.0-darwin-arm64.nshpkg');
-    const pkgBytes = Buffer.from('verified-nsh-0.2.0');
-    writeFileSync(pkgPath, pkgBytes);
-    const manifest = buildNshUpdaterManifest({
-      channel: 'preview',
-      version: '0.2.0',
-      baseUrl: 'https://releases.example.test/nsh-preview',
-      keyId: 'key-1',
-      privateKeyPem: keys.privateKeyPem,
-      trialRollback: { maxBootFailures: 2 },
-      platforms: { 'darwin-arm64': { fullFilePath: pkgPath } },
-    });
-
     const paths = resolveDesktopHostPaths({ env: { CAIRN_DESKTOP_DATA_DIR: dir } });
-    const host = await startDesktopHostServer({
-      paths,
-      platform: 'darwin',
-      autoBoot: false,
-      appVersion: '0.1.0',
-      updaterChannel: 'preview',
-      updaterPlatform: 'darwin-arm64',
-      updaterBaseUrl: 'https://releases.example.test/nsh-preview',
-      updaterPublicKeyPem: keys.publicKeyPem,
-      fetchImpl: async (input) => {
-        const url = String(input);
-        if (url.endsWith('.json')) {
-          return new Response(JSON.stringify(manifest), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
-        }
-        return new Response(pkgBytes, { status: 200 });
-      },
-    });
+    const host = await startDesktopHostServer({ paths, platform: 'darwin', autoBoot: false });
     cleanups.push(() => host.close());
 
     const reqJson = async (method: string, path: string, body?: unknown) => {
@@ -224,31 +186,17 @@ describe('desktop-host loopback bridge onto @cairn/shared/client-host (#6007)', 
     const savedToken = await host.controller.getDeviceToken('https://legacy-host.example.test');
     expect(savedToken).toBe('legacy-token-preserved');
 
-    const checked = await reqJson('POST', '/host/update/check', {});
-    expect(checked.status).toBe(200);
-    expect(checked.json.available).toBe(true);
-
-    const badStage = await reqJson('POST', '/host/update/stage', {
-      manifest,
-      artifactBase64: Buffer.from('corrupt').toString('base64'),
-    });
-    expect(badStage.status).toBe(400);
-    expect(badStage.json.reason).toBe('sha256-mismatch');
-
-    const staged = await reqJson('POST', '/host/update/stage', {
-      manifest,
-      artifactBase64: pkgBytes.toString('base64'),
-    });
-    expect(staged.status).toBe(200);
-    expect(staged.json.ok).toBe(true);
-
-    const attempt1 = await reqJson('POST', '/host/update/boot-attempt', {});
-    expect(attempt1.status).toBe(200);
-    expect(attempt1.json.rolledBack).toBe(false);
-
-    const attempt2 = await reqJson('POST', '/host/update/boot-attempt', {});
-    expect(attempt2.status).toBe(200);
-    expect(attempt2.json.rolledBack).toBe(true);
-    expect((attempt2.json.state as { activeVersion: string }).activeVersion).toBe('0.1.0');
+    const retiredRoutes = [
+      ['GET', '/host/update-channel'],
+      ['POST', '/host/update/check'],
+      ['POST', '/host/update/stage'],
+      ['POST', '/host/update/boot-attempt'],
+      ['POST', '/host/update/confirm'],
+      ['POST', '/host/update/rollback'],
+    ] as const;
+    for (const [method, path] of retiredRoutes) {
+      const retired = await reqJson(method, path, method === 'POST' ? {} : undefined);
+      expect(retired.status).toBe(404);
+    }
   });
 });

@@ -12,6 +12,7 @@
 - Buttons that open popovers or act immediately use `NativePressButton` (`onPressDown`).
 - Every visible copy button is `CopyButton` (`src/ui/copy-button.tsx`): it turns into a checkmark for a moment and shows no toast. Only menu items confirm a copy with a toast.
 - A Coordinator conversation's steps come from its session records, placed between messages by `placeCoordinatorWork` (`src/lib/work-trace.ts`). Stored toolcall messages show only for the time before the loaded records.
+- Tasks the Coordinator started show in its conversation as one `TaskGroup` (`src/components/TaskGroup.tsx`) at the point where they were started, placed by `placeStartedTasks` (`src/lib/started-tasks.ts`); each task is a separate row (Raycast Agents' thread row: 361 × 55, 6 apart, sign on the title line) that updates in place. A running row's detail is the latest step of that task's own session (`followTaskSteps`), else its standing and number: show only what the server reported. Every task's right-click menu is `openTaskMenu` (`src/ui/task-menu.ts`).
 - Work traces render only through `WorkTraceDisclosure` (`src/components/WorkTrace.tsx`), and assistant replies, Coordinator's and workers', only through `AssistantReply`.
 - Glass on macOS casts the system's own faint shadow, which is all Raycast Agents shows: add no `boxShadow` to a glass preset. The composer's wide glow is the one exception. Toolbar controls are `capsule` shells, the same on the left and the right of the window. The right tabs sit in the `track` preset.
 - A page under the 52 pt window bar is `TopBar` followed by `TopBarScroll` (`src/ui/top-bar.tsx`): the content scrolls beneath the bar and fades out there. Back links are `BackButton` and icon rows in a popover are `MenuActionRow`, from the same file.
@@ -56,6 +57,15 @@
 - Usage analytics (`src/lib/usage-model.ts`) mirrors `packages/shared/src/records/daily-usage.ts` and `apps/web/src/usage/usage-model.ts` (`days=371`, 53-week quantile binning, neutral graphite `heat-0..heat-4` tokens).
 - Usage outside Cairn comes from the server's daily usage (`outside`, `machines`), which every runner reports; the client never reads local agent logs.
 - Connector catalog (`src/lib/mcp-directory.ts`) federates native + `packages/shared` remote MCP + Composio 2,175+ toolkits (`${host.url}/data/composio/toolkits.json` with bundled fallback), deduplicated and paginated (`PAGE_SIZE = 40`).
+
+## App Updates
+
+- The app updates itself through `nsh/updater` alone: `src/lib/app-update.ts` is the state machine and `src/store/app-store.ts` wires it to `checkForUpdate` / `downloadUpdate` / `installAndRestart` / `installOnQuit`.
+- UI reads `appUpdatePhase` / `appUpdateVersion` / `appUpdateNotes` / `appUpdateProgress` / `appUpdateError` / `appUpdateQuitArmed` and calls `checkAppUpdate` / `relaunchIntoUpdate` / `armUpdateOnQuit` / `cancelAppUpdateDownload` / `startAppUpdateChecks`; it imports no `nsh/updater` module and keeps no version, download or skip state of its own.
+- Checks and downloads run in the background; an update installs only when the user asks, or on quit after `armUpdateOnQuit()`. Nothing restarts on its own.
+- `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time, so the repository's `version` is not the released one.
+- Every platform the manifest lists updates the same way, so no platform branch in the app decides how updates work.
+- An install that cannot replace the app leaves it as it was, and there is no trial-boot rollback: a bad build is fixed by shipping the next one.
 
 ## Gates
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).

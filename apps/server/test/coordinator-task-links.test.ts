@@ -15,7 +15,7 @@ import {
   normalizeTeamCoordinatorTaskLinks,
 } from '../src/services/coordinator/coordinator-task-links.js';
 import { describeDispatchOutcome } from '../src/services/coordinator/coordinator-tool-summary.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/services/coordinator/prompt-split.js';
 import { taskLink } from '../src/services/coordinator/service.js';
 import { ensureResearchProject } from '../src/services/projects/projects.js';

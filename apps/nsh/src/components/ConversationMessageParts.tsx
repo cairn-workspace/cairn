@@ -89,20 +89,22 @@ export function CoordinatorWork(props: { work: PlacedWork }) {
   );
 }
 
-export function AssistantReply(props: { text: string; msgId: string }) {
+export function AssistantReply(props: { text: string; msgId: string; startsTasks?: boolean }) {
   return (
     <View testID="assistant-bubble" class="group max-w-full pr-6 gap-3">
       <Each of={splitReply(props.text)} key={(part) => part.key}>
         {(part) => <ReplyPartView part={part()} msgId={props.msgId} />}
       </Each>
-      <CopyButton
-        testID="copy-reply"
-        text={() => renderAttachmentTokensToLabels(props.text)}
-        label={traceText().copyReply}
-        copiedLabel={traceText().copied}
-        revealOnHover
-        class="-ml-1 -mt-1.5"
-      />
+      <If when={!props.startsTasks}>
+        <CopyButton
+          testID="copy-reply"
+          text={() => renderAttachmentTokensToLabels(props.text)}
+          label={traceText().copyReply}
+          copiedLabel={traceText().copied}
+          revealOnHover
+          class="-ml-1 -mt-1.5"
+        />
+      </If>
     </View>
   );
 }

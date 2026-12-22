@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openMemoryDb } from '../src/db/client.js';
 import { HttpError } from '../src/lib/errors.js';
-import { boundMemoryPrompt } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { boundMemoryPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import {
   appendMemoryJournal,
   MEMORY_REMOVED_FILE,

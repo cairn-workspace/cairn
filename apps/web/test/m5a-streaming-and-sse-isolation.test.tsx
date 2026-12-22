@@ -1629,7 +1629,7 @@ describe('M5a Contract #1: Narrow machine_presence SSE facets', () => {
 });
 
 describe('M5a F22: query-persist idle throttle & dirty tracking', () => {
-  test('uses 2500ms default throttle + requestIdleCallback, skips clean visibilitychange, and flushes dirty synchronously on pagehide', () => {
+  test('saves first after 2500ms + requestIdleCallback, then once a minute, skips clean visibilitychange, and flushes dirty synchronously on pagehide', () => {
     vi.useFakeTimers();
     const { doc, win, storage, dispatchWinEvent } = installTestDom();
     const idleQueue: Array<() => void> = [];
@@ -1667,7 +1667,9 @@ describe('M5a F22: query-persist idle throttle & dirty tracking', () => {
     expect(setItemSpy).toHaveBeenCalledTimes(2);
 
     qc.setQueryData(['todos', 't1'], [{ id: 'todo-3' }]);
-    vi.advanceTimersByTime(2_500);
+    vi.advanceTimersByTime(59_999);
+    expect(idleQueue).toHaveLength(1);
+    vi.advanceTimersByTime(1);
     expect(idleQueue).toHaveLength(2);
     stop();
     expect(cancelIdle).toHaveBeenCalledWith(2);

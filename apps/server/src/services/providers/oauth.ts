@@ -90,6 +90,7 @@ export class OAuthFlowError extends Error {
     message: string,
     readonly origin?: string,
     readonly kind?: OAuthStateKind,
+    readonly teamId?: string,
   ) {
     super(message);
     this.name = 'OAuthFlowError';
@@ -171,7 +172,13 @@ function consumeState(deps: OAuthDeps, state: string): OAuthStateEntry {
   if (!entry) throw new OAuthFlowError('bad-state', `oauth state ${state} not found`);
   deps.states.delete(state);
   if (Date.now() - entry.createdAt > OAUTH_STATE_TTL_MS) {
-    throw new OAuthFlowError('bad-state', `oauth state ${state} expired`, entry.origin, entry.kind);
+    throw new OAuthFlowError(
+      'bad-state',
+      `oauth state ${state} expired`,
+      entry.origin,
+      entry.kind,
+      entry.teamId,
+    );
   }
   return entry;
 }
@@ -179,11 +186,12 @@ function consumeState(deps: OAuthDeps, state: string): OAuthStateEntry {
 export interface OAuthReturnRef {
   origin: string;
   kind: OAuthStateKind;
+  teamId: string;
 }
 
 export function abortOAuthCallback(deps: OAuthDeps, state: string): OAuthReturnRef {
   const entry = consumeState(deps, state);
-  return { origin: entry.origin, kind: entry.kind };
+  return { origin: entry.origin, kind: entry.kind, teamId: entry.teamId };
 }
 
 async function exchangeToken(
@@ -203,13 +211,13 @@ async function exchangeToken(
     });
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
-    throw new OAuthFlowError('exchange-failed', why, entry.origin, entry.kind);
+    throw new OAuthFlowError('exchange-failed', why, entry.origin, entry.kind, entry.teamId);
   }
 }
 
 export type OAuthCallbackOutcome =
-  | { kind: 'github-connection'; origin: string }
-  | { kind: 'mcp-connector'; origin: string; connectorId: string };
+  | { kind: 'github-connection'; origin: string; teamId: string }
+  | { kind: 'mcp-connector'; origin: string; teamId: string; connectorId: string };
 
 export async function completeOAuthCallback(
   deps: OAuthDeps,
@@ -222,7 +230,7 @@ export async function completeOAuthCallback(
         code: input.code,
         iss: input.iss,
       });
-      return { kind: 'mcp-connector', origin: entry.origin, connectorId };
+      return { kind: 'mcp-connector', origin: entry.origin, teamId: entry.teamId, connectorId };
     } catch (err) {
       if (!(err instanceof McpOAuthError)) throw err;
       throw new OAuthFlowError(
@@ -230,11 +238,18 @@ export async function completeOAuthCallback(
         err.message,
         entry.origin,
         entry.kind,
+        entry.teamId,
       );
     }
   }
   if (!deps.client) {
-    throw new OAuthFlowError('exchange-failed', 'oauth client missing', entry.origin, entry.kind);
+    throw new OAuthFlowError(
+      'exchange-failed',
+      'oauth client missing',
+      entry.origin,
+      entry.kind,
+      entry.teamId,
+    );
   }
   if (entry.kind === 'github-connection') {
     const tokens = await exchangeToken(
@@ -255,6 +270,7 @@ export async function completeOAuthCallback(
         `github user login fetch failed: ${why}`,
         entry.origin,
         entry.kind,
+        entry.teamId,
       );
     }
     upsertGithubConnection(
@@ -271,7 +287,7 @@ export async function completeOAuthCallback(
           tokens.expiresInSeconds === null ? null : Date.now() + tokens.expiresInSeconds * 1000,
       },
     );
-    return { kind: 'github-connection', origin: entry.origin };
+    return { kind: 'github-connection', origin: entry.origin, teamId: entry.teamId };
   }
   throw new OAuthFlowError('bad-state', 'unsupported oauth state kind');
 }

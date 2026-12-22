@@ -21,6 +21,7 @@ import {
   phaseTone,
 } from "../lib/format";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
+import { placeStartedTasks } from "../lib/started-tasks";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { endInView } from "../lib/transcript-follow";
 import {
@@ -43,6 +44,7 @@ import {
   connectionState,
   conversationContext,
   coordinatorRecords,
+  followTaskSteps,
   currentConversationId,
   currentModelMeta,
   currentOarSession,
@@ -115,6 +117,7 @@ import {
   type QuestionSession,
 } from "./QuestionPanel";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
+import { TaskGroup } from "./TaskGroup";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 export { focusComposer, modelPickerOpen } from "./ConversationComposer";
@@ -248,10 +251,33 @@ export function ConversationPane() {
       coordinatorRunning(),
     ),
   );
+  const startedTasks = computed(() =>
+    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? []),
+  );
+  const startsTasks = (id: string) => {
+    const shown = visibleMessages();
+    const next = shown[shown.findIndex((m) => m.id === id) + 1];
+    return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
+  };
+  const runningTaskSessions = computed(
+    () =>
+      [...startedTasks().before.values(), startedTasks().trailing]
+        .flat()
+        .flatMap((t) => (t.oarSessionId && phaseTone(t.phase) === "running" ? [t.oarSessionId] : []))
+        .sort(),
+    { equals: (a, b) => a.join() === b.join() },
+  );
+  effect(() => {
+    followTaskSteps(activeView().kind === "worker" ? [] : runningTaskSessions());
+  });
+  cleanup(() => followTaskSteps([]));
   const coveredSince = () => coordinatorRecords()[0]?.at ?? Number.POSITIVE_INFINITY;
   const visibleMessages = () =>
     messages().filter(
-      (m) => !isPureSystemNoise(m) && !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
+      (m) =>
+        !isPureSystemNoise(m) &&
+        !startedTasks().calls.has(m.id) &&
+        !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
     );
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
     if (steps.some((s) => s.status === "stopped")) return "stopped";
@@ -514,6 +540,9 @@ export function ConversationPane() {
                     <If when={coordinatorWork().before.get(msg().id)}>
                       {(work) => <CoordinatorWork work={work()} />}
                     </If>
+                    <If when={startedTasks().before.get(msg().id)}>
+                      {(tasks) => <TaskGroup tasks={tasks()} />}
+                    </If>
                     <View class={isUser() ? "items-end" : "items-start gap-2"}>
                       <TurnFailureRow
                         message={msg()}
@@ -561,7 +590,7 @@ export function ConversationPane() {
                             )
                           }
                         >
-                          <AssistantReply text={text()} msgId={msg().id} />
+                          <AssistantReply text={text()} msgId={msg().id} startsTasks={startsTasks(msg().id)} />
                         </View>
                       </If>
                     </View>
@@ -574,6 +603,9 @@ export function ConversationPane() {
             </Each>
 
             <If when={coordinatorWork().trailing}>{(work) => <CoordinatorWork work={work()} />}</If>
+            <If when={startedTasks().trailing.length > 0}>
+              <TaskGroup tasks={startedTasks().trailing} />
+            </If>
             <If
               when={
                 (liveActivity() && coordinatorWork().trailing?.state !== "active") ||

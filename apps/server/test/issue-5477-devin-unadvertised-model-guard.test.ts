@@ -13,8 +13,8 @@ import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordi
 import {
   deliverParkedQuestionOutcome,
   dispatchOarWorker,
-  resolveWorkerRouteCandidates,
 } from '../src/services/oar/oar-worker-dispatch.js';
+import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
 import { upsertRoutingRule } from '../src/services/providers/routing-rules.js';
 import { selectLiveDevinWireModel, writeTopModels } from '../src/services/providers/top-models.js';
 import { createAutonomousTodo } from '../src/services/tasks/todos.js';

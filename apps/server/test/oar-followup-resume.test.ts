@@ -1027,7 +1027,7 @@ describe('oar follow-up resume lifecycle', () => {
     ).toMatchObject({ state: 'queued_offline', targetEpoch: 1 });
 
     const { setOarInputDeliveryTimeoutMsForTest } = await import(
-      '../src/services/oar/oar-worker-dispatch.js'
+      '../src/services/oar/worker-dispatch-followup-store.js'
     );
     setOarInputDeliveryTimeoutMsForTest(0);
     try {

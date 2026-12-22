@@ -20,7 +20,7 @@ import {
   provider,
   team,
 } from '../src/db/schema.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import {
   classifyTtftBucket,
   computePercentile,

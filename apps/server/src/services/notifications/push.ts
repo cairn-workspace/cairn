@@ -158,7 +158,7 @@ export function buildPushPayload(
     notification: {
       title: msg.title.slice(0, 200),
       body: msg.body,
-      navigate: `${origin}${msg.href}`,
+      navigate: /^[a-z][a-z0-9+.-]*:\/\//i.test(msg.href) ? msg.href : `${origin}${msg.href}`,
       icon: `${origin}/icon-192.png`,
       tag: msg.tag,
     },
@@ -279,10 +279,19 @@ export async function sendPushToUser(
   return { status: 'failed', id };
 }
 
+function todoIdFromPushHref(href: string): string | null | undefined {
+  const webMatch = /^\/app\/todo\/([^/?#]+)/.exec(href);
+  if (webMatch?.[1] !== undefined) return safeDecodeURIComponent(webMatch[1]);
+  const nativeMatch = /^cairn:\/\/todo\/([^/?#]+)/i.exec(href);
+  if (nativeMatch?.[1] !== undefined) return safeDecodeURIComponent(nativeMatch[1]);
+  const nativeQuery = /^cairn:\/\/todo\?(?:.*&)?id=([^&#]+)/i.exec(href);
+  if (nativeQuery?.[1] !== undefined) return safeDecodeURIComponent(nativeQuery[1]);
+  return undefined;
+}
+
 export function isSilencedTodoPush(db: Db, teamId: string, href: string): boolean {
-  const match = /^\/app\/todo\/([^/?#]+)/.exec(href);
-  if (match?.[1] === undefined) return false;
-  const todoId = safeDecodeURIComponent(match[1]);
+  const todoId = todoIdFromPushHref(href);
+  if (todoId === undefined) return false;
   if (todoId === null) return true;
   const row = db
     .select({ todoArchivedAt: todo.archivedAt, projectArchivedAt: project.archivedAt })
@@ -346,12 +355,21 @@ function webPushPayload(payload: unknown): WebPushPayload | null {
 }
 
 function pushScopeOf(href: string): { kind: 'todo' | 'chiefThread'; id: string } | null {
-  const todoMatch = /^\/app\/todo\/([^/?#]+)/.exec(href);
-  if (todoMatch?.[1] !== undefined) {
-    const id = safeDecodeURIComponent(todoMatch[1]);
-    return id === null ? null : { kind: 'todo', id };
+  const todoId = todoIdFromPushHref(href);
+  if (todoId !== undefined) {
+    return todoId === null ? null : { kind: 'todo', id: todoId };
   }
-  const chiefMatch = /[?&]chief=([^&]+)/.exec(href);
+  const nativeChief = /^cairn:\/\/(?:chief|coordinator)\/([^/?#]+)/i.exec(href);
+  if (nativeChief?.[1] !== undefined) {
+    const id = safeDecodeURIComponent(nativeChief[1]);
+    return id === null ? null : { kind: 'chiefThread', id };
+  }
+  const nativeChiefQuery = /^cairn:\/\/(?:chief|coordinator)\?(?:.*&)?id=([^&#]+)/i.exec(href);
+  if (nativeChiefQuery?.[1] !== undefined) {
+    const id = safeDecodeURIComponent(nativeChiefQuery[1]);
+    return id === null ? null : { kind: 'chiefThread', id };
+  }
+  const chiefMatch = /[?&]chief=([^&#]+)/.exec(href);
   if (chiefMatch?.[1] !== undefined) {
     const id = safeDecodeURIComponent(chiefMatch[1]);
     return id === null ? null : { kind: 'chiefThread', id };

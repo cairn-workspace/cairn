@@ -281,7 +281,7 @@ function tool(
   }
   return s;
 }
-function calledTool(name: string, input: unknown): { name: string; arguments: unknown } {
+export function calledTool(name: string, input: unknown): { name: string; arguments: unknown } {
   const call = unwrapCairnToolCall({ name, arguments: input });
   if (call.name === "DeferExecuteTool") {
     const deferred = obj(call.arguments);

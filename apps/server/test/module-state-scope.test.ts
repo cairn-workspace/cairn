@@ -85,16 +85,17 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/oar/oar-worker-todo-sync.ts:LIVE_OR_RESUMED_STATUSES':
     'constant lookup table',
-  'apps/server/src/services/oar/oar-worker-dispatch.ts:lastRunnerBootId':
+  'apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts:lastRunnerBootId':
     'per-machine last-seen runner bootId keyed on unique machineId for reconnect reconciliation',
-  'apps/server/src/services/oar/oar-worker-dispatch.ts:LIVE_STATUSES_FOR_RECONCILE':
+  'apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts:LIVE_STATUSES_FOR_RECONCILE':
     'constant lookup table',
-  'apps/server/src/services/oar/oar-worker-dispatch.ts:LIVE_OAR_INPUT_STATUS_SET':
+  'apps/server/src/services/oar/worker-dispatch-followup-store.ts:LIVE_OAR_INPUT_STATUS_SET':
     'constant lookup table',
-  'apps/server/src/services/oar/oar-worker-dispatch.ts:SETTLED_OAR_FOLLOWUP_STATUSES':
+  'apps/server/src/services/oar/worker-dispatch-followup-store.ts:SETTLED_OAR_FOLLOWUP_STATUSES':
     'constant lookup table',
-  'apps/server/src/services/oar/oar-worker-dispatch.ts:WAITING_HOLD': 'constant lookup table',
-  'apps/server/src/services/oar/oar-worker-dispatch.ts:pendingOarInputs':
+  'apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts:WAITING_HOLD':
+    'constant lookup table',
+  'apps/server/src/services/oar/worker-dispatch-followup-store.ts:pendingOarInputs':
     'in-flight runner input ack waiters keyed on unique inputId; cleared on settle or timeout',
   'apps/server/src/services/machines/runner-offline.ts:OAR_WAITING_HOLD_STATUSES':
     'constant lookup table',

@@ -1,5 +1,5 @@
 import type { QuestionAnswer } from "../lib/pending-question";
-import { activityLabel, resolveTraceLocale } from "../lib/trace-text";
+import { activityLabel, latestStep, resolveTraceLocale } from "../lib/trace-text";
 import { showToast, toastMessage } from "../lib/toast";
 export { showToast, toastMessage };
 import { childrenOf, type ChildSession } from "../lib/work-trace";
@@ -10,6 +10,7 @@ import {
   type DeepLinkRoute,
   formatAuthDoneMessage,
   parseDeepLink,
+  parseOAuthCallbackEvent,
 } from "../lib/deep-link";
 import { formatHandoffError, normalizeHandoffTargets } from "../lib/machine-handoff";
 import { toggleFavoriteModelList } from "../lib/model-settings";
@@ -24,7 +25,8 @@ import { spawn } from "process";
 import { collectOutputs, type OutputType, replyTexts } from "../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../lib/message-attachments";
 import { isAvailable, Menu, Window, type MenuItem } from "nsh/desktop";
-import { promptForUpdate, shellInfo } from "nsh/updater";
+import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
+import { createAppUpdateController, IDLE_APP_UPDATE, type AppUpdateState } from "../lib/app-update";
 import {
   acquireComputerControl,
   connectApp,
@@ -360,6 +362,50 @@ async function loadWorkerRecords(host: HostConfig, id: string) {
     if (request === recordRequest) oarError.set(err instanceof Error ? err.message : String(err));
   } finally {
     if (request === recordRequest) oarLoading.set(false);
+  }
+}
+
+export const taskSteps = signal<Record<string, string>>({});
+const taskStreams = new Map<string, () => void>();
+const TASK_STEP_RECORDS = 60;
+
+export function followTaskSteps(sessionIds: string[]) {
+  const host = hostConfig();
+  const wanted = new Set(host ? sessionIds : []);
+  for (const [id, close] of taskStreams) {
+    if (wanted.has(id)) continue;
+    close();
+    taskStreams.delete(id);
+  }
+  if (!host) return;
+  for (const id of wanted) if (!taskStreams.has(id)) void followTaskStep(host, id);
+}
+
+async function followTaskStep(host: HostConfig, id: string) {
+  let records: OarStreamRecord[] = [];
+  let closed = false;
+  let stream: { close: () => void } | null = null;
+  const close = () => {
+    closed = true;
+    stream?.close();
+  };
+  const receive = (fresh: OarStreamRecord[]) => {
+    records = mergeRecords(records, fresh).slice(-TASK_STEP_RECORDS);
+    const step = latestStep(records, traceLocale());
+    if (step && taskSteps()[id] !== step) taskSteps.update((all) => ({ ...all, [id]: step }));
+  };
+  taskStreams.set(id, close);
+  try {
+    const page = await fetchOarRecords(host, id, TASK_STEP_RECORDS);
+    if (closed) return;
+    receive(page.records);
+    stream = openRecordStream(host, id, newestSeq(page), {
+      onRecords: receive,
+      onReconnecting: () => {},
+      onExpired: () => void followTaskStep(host, id),
+    });
+  } catch {
+    if (taskStreams.get(id) === close) taskStreams.delete(id);
   }
 }
 
@@ -2520,12 +2566,23 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
     return;
   }
   if (route.kind === "chief") {
-    const projectId = route.chiefId
-      ? bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId)?.projectId
-      : null;
+    let thread = route.chiefId
+      ? bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId)
+      : undefined;
+    if (route.chiefId && !thread) {
+      await refreshBootstrapQuiet();
+      thread = bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId);
+    }
+    const projectId = thread?.projectId ?? null;
     selectView(projectId ? { kind: "project", projectId } : { kind: "coordinator" });
     return;
   }
+  await applyAuthOutcomeRoute(route);
+}
+
+async function applyAuthOutcomeRoute(
+  route: Extract<DeepLinkRoute, { kind: "auth-done" | "auth-error" }>,
+): Promise<void> {
   if (route.kind === "auth-done") {
     await refreshAuthTarget(route.authKind);
     showToast(formatAuthDoneMessage(route.authKind));
@@ -2647,6 +2704,11 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     onTeamEvent: (event) => {
       if (event.type === "session.updated") scheduleChildrenRefresh(host);
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
+      const oauthOutcome = parseOAuthCallbackEvent(event);
+      if (oauthOutcome) {
+        void applyAuthOutcomeRoute(oauthOutcome);
+        return;
+      }
       scheduleBootstrapRefresh();
     },
   });
@@ -2966,14 +3028,44 @@ export function getAppVersionInfo() {
   }
 }
 
-export async function checkAppUpdate(quiet = false) {
-  try {
-    await promptForUpdate({ quiet });
-  } catch (err) {
-    if (!quiet) {
-      showToast(`检查更新失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+const appUpdateState = signal<AppUpdateState>(IDLE_APP_UPDATE);
+const appUpdate = createAppUpdateController(
+  {
+    check: () => checkForUpdate(),
+    download: (onProgress, signal) => downloadUpdate(onProgress, { signal }),
+    installAndRestart: () => installAndRestart(),
+    installOnQuit: () => installOnQuit(),
+  },
+  (next) => appUpdateState.set(next),
+);
+
+export const appUpdatePhase = () => appUpdateState().phase;
+export const appUpdateVersion = () => appUpdateState().version;
+export const appUpdateNotes = () => appUpdateState().notes;
+export const appUpdateProgress = () => appUpdateState().progress;
+export const appUpdateError = () => appUpdateState().error;
+export const appUpdateQuitArmed = () => appUpdateState().quitArmed;
+
+export async function checkAppUpdate(manual = false) {
+  await appUpdate.check();
+  if (!manual) return;
+  const state = appUpdateState();
+  if (state.phase === "failed") showToast("检查更新失败：" + state.error);
+  else if (state.phase === "idle") showToast("已是最新版本");
+}
+
+export const relaunchIntoUpdate = () => appUpdate.relaunch();
+export const armUpdateOnQuit = () => appUpdate.armQuit();
+export const cancelAppUpdateDownload = () => appUpdate.cancel();
+
+const APP_UPDATE_FIRST_CHECK_MS = 5000;
+const APP_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let appUpdateTimer: ReturnType<typeof setInterval> | null = null;
+
+export function startAppUpdateChecks() {
+  if (appUpdateTimer) return;
+  setTimeout(() => void checkAppUpdate(false), APP_UPDATE_FIRST_CHECK_MS);
+  appUpdateTimer = setInterval(() => void checkAppUpdate(false), APP_UPDATE_CHECK_INTERVAL_MS);
 }
 
 export async function connectAndBootstrap(manual?: { url: string; token: string; cfg?: HostConfig }) {
