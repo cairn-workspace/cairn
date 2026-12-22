@@ -132,6 +132,7 @@ import {
   workspaceDiskReading,
 } from './workspace-disk.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from './workspace-file-read.js';
+import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
 import { testMergeWorkspace } from './workspace-test-merge.js';
 
 const ENROLL_BACKOFF_CAP_MS = 60_000;
@@ -192,6 +193,7 @@ export interface OarMachineRunnerOptions {
   readonly mcpChecker?: StdioMcpChecker;
   readonly diskFloorMb?: number;
   readonly measureDisk?: () => WorkspaceDiskReading | null;
+  readonly portAllocator?: WorkspacePortAllocator;
   readonly agyOps?: ReturnType<typeof createAgySessionlessOperations>;
   readonly worker?: Pick<
     OarWorkerMachineStreamOptions,
@@ -636,6 +638,7 @@ export async function connectOarMachineRunner(
           import('./task-sleep-prevention.js').CaffeinateSpawn
         >),
   });
+  const portAllocator = options.portAllocator ?? new WorkspacePortAllocator();
   const ORPHAN_SWEEP_INTERVAL_MS = 15 * 60 * 1000;
   let lastOrphanSweepAt = 0;
   const reclaimFinishedWorkspaces = async (opts?: {
@@ -664,6 +667,7 @@ export async function connectOarMachineRunner(
             conversationIds,
             activeConversationIds: [...activeSessionIds],
           });
+          for (const id of removed) portAllocator.release(id);
           totalRemoved += removed.length;
         }
       } catch (error) {
@@ -688,6 +692,7 @@ export async function connectOarMachineRunner(
           reclaimUnpushedAfterGrace: true,
         });
         for (const id of orphans) {
+          portAllocator.release(id);
           if (!activeSessionIds.has(id)) cleanupPiAgentDir(options.paths.home, id);
         }
         totalRemoved += orphans.length;
@@ -1332,8 +1337,14 @@ export async function connectOarMachineRunner(
               return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
             }
           }
+          const portAllocation = await portAllocator.allocate(event.sessionId);
+          if (runnerDisposeStarted) {
+            return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
+          }
+          const portEnv = worktreePortEnv(portAllocation);
           const workspaceNote = [
             `[Workspace] Your task worktree is at ${prepared.cwd} (branch ${prepared.branch}).`,
+            `Allocated local ports: ${portAllocation.base}-${portAllocation.end} (PORT=${portEnv.PORT}, VITE_PORT=${portEnv.VITE_PORT}, CAIRN_PORT_BASE=${portEnv.CAIRN_PORT_BASE}).`,
             'Before finishing or committing, silently delete any untracked temporary test artifacts you generated (such as summary.json, .pytest_cache, or temp reports) so the worktree stays clean.',
             ...(event.ship === undefined ? [MERGE_STEP_NOTE] : []),
           ].join(' ');
@@ -1362,7 +1373,12 @@ export async function connectOarMachineRunner(
             prompt: eventWithoutWorkspace.prompt,
             appendSystemPrompt: nextAppendSystemPrompt,
             env: {
+              PORT: portEnv.PORT,
+              VITE_PORT: portEnv.VITE_PORT,
               ...eventWithoutWorkspace.env,
+              CAIRN_PORT_BASE: portEnv.CAIRN_PORT_BASE,
+              CAIRN_PORT_END: portEnv.CAIRN_PORT_END,
+              CAIRN_PORT_RANGE: portEnv.CAIRN_PORT_RANGE,
               ...(event.commitIdentity !== undefined ? commitEnv(event.commitIdentity) : {}),
               ...(event.taskTitle !== undefined ? { CAIRN_TASK_TITLE: event.taskTitle } : {}),
               ...guardEnv,
@@ -1414,6 +1430,7 @@ export async function connectOarMachineRunner(
       }
       return await innerRunSession(resolvedEvent, observedCtx);
     } finally {
+      portAllocator.release(event.sessionId);
       sessionGitCred?.dispose();
       activeSessionIds.delete(event.sessionId);
       activeShipsBySession.delete(event.sessionId);
@@ -2010,6 +2027,7 @@ export async function connectOarMachineRunner(
             .catch(() => {});
         }
         await stream.dispose();
+        portAllocator.releaseAll();
         keepAwake.stop();
         await ptySessions.disposeAll().catch(() => {});
         if (lanDirectServer !== undefined) await lanDirectServer.close().catch(() => {});

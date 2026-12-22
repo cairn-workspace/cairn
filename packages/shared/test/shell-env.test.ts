@@ -246,6 +246,9 @@ describe('sanitizeWorkerEnvironment', () => {
       CAIRN_HELPER_DEPTH: '1',
       CAIRN_PARENT_SESSION_ID: 'sess-parent-1',
       CAIRN_SHARED_READONLY_HELPER: '1',
+      CAIRN_PORT_BASE: '10020',
+      CAIRN_PORT_END: '10029',
+      CAIRN_PORT_RANGE: '10020-10029',
       HOME: '/evil',
       PATH: '/evil/bin',
     });
@@ -268,6 +271,9 @@ describe('sanitizeWorkerEnvironment', () => {
     expect(childEnv.CAIRN_HELPER_DEPTH).toBe('1');
     expect(childEnv.CAIRN_PARENT_SESSION_ID).toBe('sess-parent-1');
     expect(childEnv.CAIRN_SHARED_READONLY_HELPER).toBe('1');
+    expect(childEnv.CAIRN_PORT_BASE).toBe('10020');
+    expect(childEnv.CAIRN_PORT_END).toBe('10029');
+    expect(childEnv.CAIRN_PORT_RANGE).toBe('10020-10029');
   });
 
   test('strips runner launch-directory, git, and harness env vars so a worker shell starts cleanly in its worktree', () => {
