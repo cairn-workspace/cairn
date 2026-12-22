@@ -25,15 +25,16 @@ async function asked(opts: Parameters<typeof board>[0] & { park?: boolean } = {}
   });
   const chiefDeps = { db: t.srv.db, hub: t.srv.hub, user: t.srv.user };
   const threadId = coordinatorThreadRow(chiefDeps, ensureChief(chiefDeps, t.srv.team.id)).id;
-  const ask = (requestId: string) =>
+  const QUESTION = { header: 'x', question: '要把计数框合并到 main 吗？', options: [] };
+  const ask = (requestId: string, mergeSessionId = 'sess_box', questions = [QUESTION]) =>
     testCoordinatorMcpTool(t.srv, 'ask_user', {
       threadId,
       sessionId: 'coord-session-merge',
       askUserParkMs: opts.park === false ? 20_000 : 0,
     }).invoke({
       requestId,
-      mergeSessionId: 'sess_box',
-      questions: [{ header: 'x', question: '要把计数框合并到 main 吗？', options: [] }],
+      mergeSessionId,
+      questions,
     });
   const card = (requestId = 'ask-merge') =>
     JSON.parse(
@@ -195,5 +196,23 @@ describe('the merge confirmation card', () => {
     await t.ask('ask-merge-2');
     expect(t.card()).toMatchObject({ status: 'cancelled', cancelKind: 'replaced' });
     expect(t.card('ask-merge-2').status).toBe('pending');
+  });
+
+  test('a question about another task leaves this card waiting', async () => {
+    const t = await asked();
+    await t.seedTask('note', 2);
+    await t.ask('ask-merge');
+    await t.ask('ask-note', 'sess_note');
+    expect(t.card().status).toBe('pending');
+    expect(t.card('ask-note').status).toBe('pending');
+  });
+
+  test('a merge confirmation asks exactly one question', async () => {
+    const t = await asked();
+    const question = { header: 'x', question: '合并吗？', options: [] };
+    await expect(
+      Promise.resolve(t.ask('ask-merge', 'sess_box', [question, { ...question, header: 'y' }])),
+    ).rejects.toThrow('exactly one question');
+    expect(t.pendingCards()).toEqual([]);
   });
 });
