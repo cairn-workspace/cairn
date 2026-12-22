@@ -149,14 +149,23 @@ describe('desktop-host loopback bridge onto @cairn/shared/client-host (#6007)', 
     writeFileSync(
       join(dir, 'cairn-host.json'),
       JSON.stringify({
-        activeId: 'remote-1',
-        remotes: [{ id: 'remote-1', url: 'https://legacy-host.example.test', label: 'Legacy Mac' }],
+        hosts: {
+          activeId: 'remote-1',
+          remotes: [
+            { id: 'remote-1', name: 'Legacy Mac', url: 'https://legacy-host.example.test' },
+          ],
+          deviceTokens: {},
+          envDeviceTokens: {},
+        },
       }),
     );
     writeFileSync(
       join(dir, 'desktop-device-tokens.json'),
       JSON.stringify({
-        'https://legacy-host.example.test': 'legacy-token-preserved',
+        byOrigin: {
+          'https://legacy-host.example.test': 'legacy-token-preserved',
+        },
+        byEnvironmentId: {},
       }),
     );
 
