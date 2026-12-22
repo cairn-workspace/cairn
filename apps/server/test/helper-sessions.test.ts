@@ -206,4 +206,50 @@ describe('helper sessions a Runner reports', () => {
     setRow(s, parent, { runEpoch: 2 });
     expect(await listHelpers(s)).toMatchObject([{ id: helper, status: 'interrupted' }]);
   });
+
+  test('stopping a helper or a parent worker with helpers publishes session.updated', async () => {
+    const { s, token } = boot();
+    const published: unknown[] = [];
+    const publish = s.hub.publish.bind(s.hub);
+    s.hub.publish = ((team: string, make: () => unknown) => {
+      published.push(make());
+      return publish(team, make as never);
+    }) as typeof s.hub.publish;
+
+    const workerA = await startWorker(s, token);
+    const helperA = await startHelper(s, token, workerA, 'stop-via-oar');
+    await say(s, token, helperA, 0, 'working');
+    published.length = 0;
+    const resA = await s.app.request(`/api/oar/sessions/${workerA}/stop`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${OWNER_TOKEN}` },
+    });
+    expect(resA.status).toBe(200);
+    expect(rowOf(s, helperA)?.status).toBe('interrupted');
+    expect(published).toContainEqual({ type: 'session.updated' });
+
+    const workerB = await startWorker(s, token);
+    const helperB = await startHelper(s, token, workerB, 'stop-via-conversations');
+    await say(s, token, helperB, 0, 'working');
+    published.length = 0;
+    const resB = await s.app.request(`/api/conversations/${workerB}/stop`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${OWNER_TOKEN}` },
+    });
+    expect(resB.status).toBe(200);
+    expect(rowOf(s, helperB)?.status).toBe('interrupted');
+    expect(published).toContainEqual({ type: 'session.updated' });
+
+    const workerC = await startWorker(s, token);
+    const helperC = await startHelper(s, token, workerC, 'stop-direct');
+    await say(s, token, helperC, 0, 'working');
+    published.length = 0;
+    const resC = await s.app.request(`/api/oar/sessions/${helperC}/stop`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${OWNER_TOKEN}` },
+    });
+    expect(resC.status).toBe(200);
+    expect(rowOf(s, helperC)?.status).toBe('interrupted');
+    expect(published).toContainEqual({ type: 'session.updated' });
+  });
 });
