@@ -14,7 +14,7 @@ import {
   ingestMachineSyncReport,
   type SecretBox,
 } from '../src/services/integrations/skills-sync.js';
-import { buildLazySkillsIndexBlock } from '../src/services/oar/oar-worker-dispatch.js';
+import { buildLazySkillsIndexBlock } from '../src/services/oar/worker-dispatch-event-plan.js';
 import { bootServer, issueApiKey } from './helpers.js';
 
 const testBox: SecretBox = {
