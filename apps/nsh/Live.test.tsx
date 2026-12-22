@@ -51,6 +51,7 @@ const start = (network: Record<string, Route>, height = 820) =>
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
+      "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       ...network,
     },
   });
@@ -453,4 +454,65 @@ test("copying turns the button into a checkmark for a moment, without a toast", 
   await app.press("copy-reply");
   await app.waitFor("copy-reply-done");
   expect(app.clipboard()).toBe("跑完了。");
+});
+
+const chief = (id: string, over: Record<string, unknown> = {}) => ({ id, kind: "coordinator", runtime: "claude", status: "active", parentChiefThreadId: "coord-1", ...over });
+const say = (id: string, role: string, content: unknown, at: number) => ({ id, role, content, createdAt: at });
+const step = (session: string, seq: number, callId: string, stage: string, tool: string, input: unknown, output?: string) =>
+  rec(session, seq, "tool", { callId, stage, tool, input, ...(stage === "ended" ? { result: "ok", output: output ?? "" } : {}) });
+const coordinatorNetwork = (messages: unknown[], sessions: unknown[], pages: Record<string, Route>): Record<string, Route> => ({
+  "GET *api/conversations/*": { status: 200, body: { messages } },
+  "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions } },
+  ...pages,
+  "GET *api/oar/sessions/*/events*": sse([]),
+});
+
+test("the Coordinator's conversation shows every step between the replies it led to", async () => {
+  const call = { id: "dispatch-w", name: "dispatch_task", arguments: { title: "修复登录" }, result: { id: "t1" }, startedAt: 7000, endedAt: 8000 };
+  const app = await start(
+    coordinatorNetwork(
+      [say("u", "user", "去修登录", 1500), say("a", "assistant", "先看看现状。", 2000), say("d", "assistant", { kind: "toolcall", call }, 8000), say("b", "assistant", "已派发。", 10_000)],
+      [chief("other", { parentChiefThreadId: "someone-else" }), chief("co-1")],
+      {
+        "GET *api/oar/sessions/co-1/records*": page(
+          step("co-1", 1, "c1", "started", "mcp__cairn__list_tasks", {}),
+          step("co-1", 2, "c1", "ended", "mcp__cairn__list_tasks", {}, "3 个任务"),
+          step("co-1", 6, "c2", "started", "mcp__cairn__dispatch_task", { title: "修复登录" }),
+          step("co-1", 8, "c2", "ended", "mcp__cairn__dispatch_task", { title: "修复登录" }, "ok"),
+          rec("co-1", 11, "lifecycle", { event: "turn_ended" }),
+        ),
+      },
+    ),
+  );
+  await app.waitFor("coordinator-work");
+  expect(app.count("coordinator-work")).toBe(1);
+  expect(app.shows("chief-work-group")).toBe(false);
+  const y = app.layout("coordinator-work")!.y;
+  expect(app.layout("text:先看看现状。")!.y < y && y < app.layout("text:已派发。")!.y).toBe(true);
+});
+
+test("a running Coordinator step appears as it happens", async () => {
+  const app = await start(
+    coordinatorNetwork([say("u", "user", "查一下", 1000)], [chief("co-1")], {
+      "GET *api/conversations/*": { status: 200, body: { messages: [say("u", "user", "查一下", 1000)], activeRun: { id: "r" } } },
+      "GET *api/oar/sessions/co-1/records*": page(rec("co-1", 1, "lifecycle", { event: "turn_started" })),
+      "GET *api/oar/sessions/co-1/events*": sse([{ body: frame(step("co-1", 2, "c1", "started", "bash", { command: "git status" })), delay: 200 }]),
+    }),
+  );
+  await app.waitFor("coordinator-work");
+  expect(app.texts().includes("Running command")).toBe(true);
+});
+
+test("steps from before the Coordinator reopened its session are still there", async () => {
+  const app = await start(
+    coordinatorNetwork(
+      [say("u", "user", "一", 1000), say("a", "assistant", "答一", 5000), say("v", "user", "二", 6000), say("b", "assistant", "答二", 90_000)],
+      [chief("co-2"), chief("co-1")],
+      {
+        "GET *api/oar/sessions/co-2/records*": page({ ...step("co-2", 1, "x", "ended", "bash", { command: "ls" }), at: 80_000 }),
+        "GET *api/oar/sessions/co-1/records*": page(step("co-1", 1, "x", "ended", "bash", { command: "pwd" })),
+      },
+    ),
+  );
+  await app.waitUntil(() => app.count("coordinator-work") === 2);
 });

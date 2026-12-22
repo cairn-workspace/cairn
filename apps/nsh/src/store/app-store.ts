@@ -5,11 +5,12 @@ import { providerName } from "../lib/format";
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
 import { cairnFetch } from "../api/cairn-client";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../lib/color-schemes";
-import { batch, LayoutAnimation, locale, Notifications, openUrl, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
+import { batch, computed, LayoutAnimation, locale, Notifications, openUrl, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
 import { mkdir, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
 import { type LocalUsageRow, scanLocalUsage } from "../lib/local-usage";
+import { collectOutputs, type OutputType, replyTexts } from "../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../lib/message-attachments";
 import { isAvailable, Menu, Window, type MenuItem } from "nsh/desktop";
 import { promptForUpdate, shellInfo } from "nsh/updater";
@@ -256,6 +257,70 @@ async function loadWorkerRecords(host: HostConfig, id: string) {
     if (request === recordRequest) oarError.set(err instanceof Error ? err.message : String(err));
   } finally {
     if (request === recordRequest) oarLoading.set(false);
+  }
+}
+
+const coordinatorSessions = signal<OarStreamRecord[][]>([]);
+export const coordinatorRecords = computed(() => coordinatorSessions().flat());
+
+let coordinatorStream: (FollowedSession & { threadId: string }) | null = null;
+let coordinatorRequest = 0;
+const COORDINATOR_HISTORY_READS = 6;
+
+function closeCoordinatorStream() {
+  coordinatorRequest++;
+  coordinatorStream?.close();
+  coordinatorStream = null;
+  coordinatorSessions.set([]);
+}
+
+function followCoordinatorSession(host: HostConfig, threadId: string, sessionId: string, afterSeq: number) {
+  coordinatorStream?.close();
+  const stream = openRecordStream(host, sessionId, afterSeq, {
+    onRecords: (records) =>
+      coordinatorSessions.update((all) => [...all.slice(0, -1), mergeRecords(all.at(-1) ?? [], records)]),
+    onReconnecting: () => {},
+    onExpired: () => {
+      closeCoordinatorStream();
+      void loadCoordinatorRecords(host, threadId);
+    },
+  });
+  coordinatorStream = { threadId, sessionId, hostUrl: host.url, close: stream.close };
+}
+
+async function loadCoordinatorRecords(host: HostConfig, threadId: string) {
+  const request = ++coordinatorRequest;
+  const stale = () => request !== coordinatorRequest || currentConversationId() !== threadId;
+  try {
+    const { sessions } = await cairnFetch<{ sessions?: ChildSession[] }>(host, "/api/oar/sessions?kind=coordinator&limit=1000");
+    if (stale() || !Array.isArray(sessions)) return;
+    const own = sessions.filter((s) => s.parentChiefThreadId === threadId);
+    const newest = own[0];
+    if (!newest || newest.id === coordinatorStream?.sessionId) return;
+    const oldestMessage = Math.min(...messages().map((m) => new Date(m.createdAt ?? Date.now()).getTime()));
+    const loaded: OarStreamRecord[][] = [];
+    let latest = 0;
+    let reads = 0;
+    for (const session of own) {
+      let page = await fetchOarRecords(host, session.id);
+      if (stale()) return;
+      if (session === newest) latest = newestSeq(page);
+      let records = page.records;
+      reads++;
+      while (reads < COORDINATOR_HISTORY_READS && records[0] && records[0].globalSeq > 1 && records[0].at > oldestMessage) {
+        page = await fetchOarRecords(host, session.id, undefined, records[0].globalSeq);
+        if (stale()) return;
+        if (page.records.length === 0) break;
+        records = mergeRecords(page.records, records);
+        reads++;
+      }
+      loaded.unshift(records);
+      if (reads >= COORDINATOR_HISTORY_READS || (records[0] && records[0].at <= oldestMessage)) break;
+    }
+    coordinatorSessions.set(loaded);
+    followCoordinatorSession(host, threadId, newest.id, latest);
+  } catch {
+    if (!stale()) showToast("读取主对话的步骤失败");
   }
 }
 
@@ -1351,12 +1416,27 @@ export function toggleRightExpanded() {
   rightExpanded.update((x) => !x);
 }
 
+const pageTexts = new Map<string, Promise<string>>();
+
+export function pageHtml(host: HostConfig, attachmentId: string): Promise<string> {
+  const key = `${host.url}\n${attachmentId}`;
+  const known = pageTexts.get(key);
+  if (known) return known;
+  const text = fetchAttachmentText(host, attachmentId);
+  pageTexts.set(key, text);
+  text.catch(() => pageTexts.delete(key));
+  return text;
+}
+
+export const outputType = signal<OutputType | "all">("all");
+export const outputs = computed(() => collectOutputs(artifacts(), replyTexts(messages(), oarRecords())));
+
 export async function openArtifact(artifact: CairnArtifact, index?: number) {
   const host = hostConfig();
   const view = activeView();
   if (!host) return;
   try {
-    const html = await fetchAttachmentText(host, artifact.attachmentId);
+    const html = await pageHtml(host, artifact.attachmentId);
     if (hostConfig() !== host || activeView() !== view) return;
     openOutputPreview({
       artifact,
@@ -1546,6 +1626,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
           liveStreamText.set("");
           liveStreamThinking.set(false);
         }
+        if (!liveActivity()) void loadCoordinatorRecords(host, conversationId);
         liveActivity.set(activityLabel(activity, traceLocale()));
       } else if (type === "text_delta" && typeof ev.text === "string") {
         liveActivity.set("");
@@ -1687,8 +1768,10 @@ function showView(view: ActiveView) {
   batch(() => {
     activeView.set(view);
     recordRequest++;
+    outputType.set("all");
     workerSessionId = null;
     closeWorkerStream();
+    closeCoordinatorStream();
     closeHelper();
     helperSessions.set([]);
     nativeAgents.set([]);
@@ -1780,6 +1863,7 @@ export async function signOutHost() {
   stopLiveStream();
   await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
   closeWorkerStream();
+  closeCoordinatorStream();
   closeHelper();
   batch(() => {
     hostConfig.set(null);
@@ -1929,6 +2013,7 @@ export async function loadCurrentMessages() {
     if (!sameView(activeView(), v)) return;
     messages.set(res.messages);
     activeRun.set(res.activeRun ?? null);
+    if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
     void writeCachedMessages(convId, res.messages);
   } catch (err) {
     if (!cached) messages.set([]);

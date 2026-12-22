@@ -7,6 +7,7 @@ import {
   childrenOf,
   extractMessageWorkSteps,
   groupOarRecords,
+  placeCoordinatorWork,
 } from "./src/lib/work-trace";
 
 test("coordinator keeps each parallel result on its own call", () => {
@@ -342,4 +343,51 @@ test("the runtime's own wording around a command's output is left out, its exit 
   expect(shown("Command exited with code 2.\n\nCommand output:\nno such file")).toEqual(["failed", 2, "no such file"]);
   expect(shown("Command exited with code 0.")).toEqual(["done", undefined, ""]);
   expect(shown("Command exited with code 2.", "view_file")).toEqual(["done", undefined, "Command exited with code 2."]);
+});
+
+test("Coordinator steps: an interrupted one is marked stopped, memory housekeeping stays out, unfinished work goes last", () => {
+  const at = (globalSeq: number, kind: string, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind, payload }) as never;
+  const messages = [{ id: "u", role: "user", content: "问", createdAt: 500 }, { id: "a", role: "assistant", content: "答", createdAt: 9000 }] as never;
+  const run = (n: number, callId: string, stage: string) => at(n, "tool", { callId, stage, tool: "bash", input: { command: callId }, ...(stage === "ended" ? { result: "ok" } : {}) });
+  const records = [run(1, "one", "started"), run(2, "one", "ended"), run(3, "cut", "started"), at(4, "lifecycle", { event: "turn_aborted" }), at(10, "user", { control: "prompt", input: [{ type: "text", text: "[memory_flush]\nSave" }] }), run(11, "flush", "ended"), at(12, "user", { text: "再来" }), run(13, "live", "started")];
+  const placed = placeCoordinatorWork(messages, records, true);
+  expect(placed.before.get("a")?.steps.map((s) => [s.command, s.status])).toEqual([["one", "done"], ["cut", "stopped"]]);
+  expect(placed.before.get("a")?.state).toBe("stopped");
+  expect(placed.trailing?.steps.map((s) => s.command)).toEqual(["live"]);
+  expect(placed.trailing?.state).toBe("active");
+  expect(placeCoordinatorWork(messages, records, false).trailing?.state).toBe("stopped");
+});
+
+test("resuming a session replays its old calls, and none of them shows a second time", () => {
+  const at = (globalSeq: number, runEpoch: number, kind: string, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind, payload }) as never;
+  const call = (n: number, epoch: number, callId: string, stage: string) => at(n, epoch, "tool", { callId, stage, tool: "bash", ...(stage === "ended" ? { result: "ok" } : {}) });
+  const records = [
+    at(1, 1, "user", { text: "一" }), call(2, 1, "a", "started"), call(3, 1, "a", "ended"), at(4, 1, "lifecycle", { event: "turn_ended" }),
+    call(20, 2, "a", "started"), call(21, 2, "older", "started"), at(22, 2, "user", { text: "二" }), call(23, 2, "b", "started"), at(24, 2, "lifecycle", { event: "turn_ended", outcome: "completed" }),
+  ];
+  const said = (id: string, role: string, createdAt: number) => ({ id, role, content: id, createdAt });
+  const placed = placeCoordinatorWork([said("u1", "user", 500), said("a1", "assistant", 5000), said("u2", "user", 19_000), said("a2", "assistant", 30_000)] as never, records, false);
+  expect([...placed.before].map(([id, w]) => [id, w.steps.length, w.state, w.steps[0]!.status])).toEqual([["a1", 1, undefined, "done"], ["a2", 1, undefined, "done"]]);
+});
+
+test("the time on Coordinator steps leaves out the hours between turns, and older turns wait for their messages", () => {
+  const at = (globalSeq: number, seconds: number, kind: string, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: seconds * 1000, kind, payload }) as never;
+  const call = (n: number, seconds: number, callId: string, stage: string) => at(n, seconds, "tool", { callId, stage, tool: "bash", ...(stage === "ended" ? { result: "ok" } : {}) });
+  const records = [
+    at(1, 1, "user", { text: "更早" }), call(2, 2, "old", "started"), call(3, 3, "old", "ended"),
+    at(4, 100, "user", { text: "巡检" }), call(5, 101, "a", "started"), call(6, 103, "a", "ended"),
+    at(7, 9000, "user", { text: "巡检" }), call(8, 9001, "b", "started"), call(9, 9005, "b", "ended"),
+  ];
+  const messages = [{ id: "m", role: "assistant", content: "早", createdAt: 50_000 }, { id: "n", role: "user", content: "在吗", createdAt: 9_100_000 }] as never;
+  const placed = placeCoordinatorWork(messages, records, false);
+  expect([...placed.before].map(([id, w]) => [id, w.steps.length, w.durationMs])).toEqual([["n", 2, 6000]]);
+});
+
+test("a tool reached through a deferring wrapper goes by its own name", () => {
+  const at = (globalSeq: number, kind: string, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind, payload }) as never;
+  const [work] = groupOarRecords([
+    at(1, "tool", { callId: "a", stage: "started", tool: "DeferExecuteTool", input: { toolName: "mcp__cairn__dispatch_task", params: { title: "修复登录" } } }),
+    at(2, "tool", { callId: "a", stage: "ended", result: "ok" }),
+  ]);
+  expect([work!.steps![0]!.title, work!.steps![0]!.command]).toEqual(["Dispatch Worker", "修复登录"]);
 });

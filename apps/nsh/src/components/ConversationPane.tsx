@@ -17,6 +17,7 @@ import {
   Overlay,
   type ScrollEvent,
   type ScrollRef,
+  computed,
 } from "nsh";
 import { Button, Input, TextView, TitleBar } from "nsh/base";
 import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
@@ -32,6 +33,9 @@ import {
   visibleReply,
   childrenOf,
   groupOarRecords,
+  isStoredCall,
+  type PlacedWork,
+  placeCoordinatorWork,
   type TraceItem,
 } from "../lib/work-trace";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
@@ -104,6 +108,7 @@ import {
   stopActiveRun,
   submitMessage,
   viewKeyOf,
+  coordinatorRecords,
 } from "../store/app-store";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
 import type { MenuItem } from "nsh/desktop";
@@ -174,6 +179,17 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
     </View>
+  );
+}
+
+function CoordinatorWork(props: { work: PlacedWork }) {
+  return (
+    <WorkTraceDisclosure
+      testID="coordinator-work"
+      steps={props.work.steps}
+      state={props.work.state}
+      durationMs={props.work.durationMs}
+    />
   );
 }
 
@@ -990,7 +1006,19 @@ export function ConversationPane() {
   const contextInfo = () =>
     bootstrapData()?.coordinatorChief?.chief?.context ?? bootstrapData()?.chief?.context ?? null;
 
-  const visibleMessages = () => messages().filter((m) => !isPureSystemNoise(m));
+  const coordinatorRunning = () => isRunningNow() || liveActivity().length > 0;
+  const coordinatorWork = computed(() =>
+    placeCoordinatorWork(
+      messages().filter((m) => !isPureSystemNoise(m)),
+      coordinatorRecords(),
+      coordinatorRunning(),
+    ),
+  );
+  const coveredSince = () => coordinatorRecords()[0]?.at ?? Number.POSITIVE_INFINITY;
+  const visibleMessages = () =>
+    messages().filter(
+      (m) => !isPureSystemNoise(m) && !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
+    );
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
     if (steps.some((s) => s.status === "stopped")) return "stopped";
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
@@ -1226,6 +1254,7 @@ export function ConversationPane() {
                 const qBlock = () => extractQuestionBlock(msg());
                 return (
                   <View class="gap-5">
+                  <If when={coordinatorWork().before.get(msg().id)}>{(work) => <CoordinatorWork work={work()} />}</If>
                   <View class={isUser() ? "items-end" : "items-start gap-2"}>
                     <If when={isUser()}>
                       <UserBubble text={text()} at={msg().createdAt} />
@@ -1319,7 +1348,8 @@ export function ConversationPane() {
               }}
             </Each>
 
-            <If when={liveActivity() || liveStreamThinking() || liveStreamText().length > 0}>
+            <If when={coordinatorWork().trailing}>{(work) => <CoordinatorWork work={work()} />}</If>
+            <If when={(liveActivity() && coordinatorWork().trailing?.state !== "active") || liveStreamThinking() || liveStreamText().length > 0}>
               <View testID="assistant-streaming" class="w-full max-w-[740px] gap-1.5">
                 <If when={liveActivity() || (liveStreamThinking() && !liveStreamText())}>
                   <Text class="text-[13.5px] text-muted-foreground" style={{ numberOfLines: 2 }}>

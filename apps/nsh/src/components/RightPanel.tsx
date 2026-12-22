@@ -6,6 +6,7 @@ import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { CairnMemory, RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
+import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
 import { machineSurfaces, orderMachines } from "../lib/machine-surfaces";
 import { OUTPUT_PREVIEW_BRIDGE, outputPreviewDocument, outputPreviewLinkFromMessage } from "../lib/output-preview";
 import { deviceName, formatRelativeAge, machineActivity, phaseTone, todoSummarySubtitle } from "../lib/format";
@@ -17,8 +18,9 @@ import {
   activeRightTabObj,
   addRightTab,
   appZoom,
-  artifacts,
   artifactStatus,
+  outputs,
+  outputType,
   bootstrapData,
   closeRightTab,
   computers,
@@ -34,7 +36,6 @@ import {
   memoriesError,
   memoriesLoading,
   moveRightTab,
-  openArtifact,
   openingScreenId,
   openNativeMenu,
   removeMemory,
@@ -51,6 +52,7 @@ import {
   toggleRightExpanded,
   toggleRightPanel,
 } from "../store/app-store";
+import { OutputCard } from "./MessageAttachments";
 import { Icon, machineIconName } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionDetail, OptionHeading, OptionRow } from "../ui/option-row";
@@ -300,50 +302,59 @@ function TasksTab() {
   );
 }
 
+const THUMBNAIL_LIMIT = 6;
+
 function OutputsTab() {
-  const opening = signal<string | null>(null);
-  const waiting = () => artifactStatus() === "loading" && artifacts().length === 0;
+  const width = signal(0);
+  const types = () => (Object.keys(OUTPUT_TYPE_NAMES) as OutputType[]).filter((t) => outputs().some((o) => o.type === t));
+  const chosen = () => {
+    const type = outputType();
+    return type !== "all" && types().includes(type) ? type : "all";
+  };
+  const shown = () => outputs().filter((o) => chosen() === "all" || o.type === chosen());
+  const thumbnails = () => new Set(shown().filter((o) => o.type === "page").slice(0, THUMBNAIL_LIMIT).map((o) => o.key));
+  const label = () => {
+    const type = chosen();
+    return type === "all" ? "全部" : OUTPUT_TYPE_NAMES[type];
+  };
+  const empty = () => outputs().length === 0;
   return (
-    <Scroll class="flex-1" contentClass="px-3 pt-1 pb-6 gap-0.5 min-h-full">
-      <If when={waiting()}>
+    <Scroll class="flex-1" contentClass="px-3 pt-1 pb-6 gap-3 min-h-full">
+      <If when={!empty()}>
+        <NativePressButton
+          testID="output-type"
+          accessibilityLabel={`成果类型：${label()}`}
+          onPressDown={() =>
+            openNativeMenu(
+              (["all", ...types()] as const).map((type) => ({
+                label: type === "all" ? "全部" : OUTPUT_TYPE_NAMES[type],
+                checked: chosen() === type,
+                onSelect: () => outputType.set(type),
+              })),
+            )
+          }
+          class={`h-7 flex-row items-center gap-1 self-start rounded-[8px] px-2 ${FILL.idle}`}
+        >
+          <Text class="text-[13px] text-muted-foreground">{label()}</Text>
+          <Icon name="chevron-down" size={12} tone="muted" />
+        </NativePressButton>
+      </If>
+      <If when={artifactStatus() === "loading" && empty()}>
         <SkeletonRows label="正在加载成果" />
       </If>
       <If when={artifactStatus() === "failed"}>
-        <EmptyState title="成果没有加载出来" action={{ label: "重试", onPress: () => void loadArtifactsForActiveView() }} />
+        <EmptyState title="网页没有加载出来" action={{ label: "重试", onPress: () => void loadArtifactsForActiveView() }} />
       </If>
-      <If when={artifactStatus() === "ready" && artifacts().length === 0}>
-        <EmptyState title="还没有成果" detail="这个对话做出的网页会出现在这里。" />
+      <If when={artifactStatus() === "ready" && empty()}>
+        <EmptyState title="还没有成果" detail="这个对话做出的网页、图片和文件会出现在这里。" />
       </If>
-      <Each of={artifacts()} key={(a) => a.id}>
-        {(art) => (
-          <Button
-            testID={`artifact-${art().id}`}
-            onPress={() => {
-              opening.set(art().id);
-              void openArtifact(art()).finally(() => opening.set(null));
-            }}
-            style={{ borderCurve: "continuous" }}
-            class={`flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 ${FILL.idle}`}
-          >
-            <View class="h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-foreground/[0.06]">
-              <If when={opening() === art().id}>
-                <Spinner size={15} />
-              </If>
-              <If when={opening() !== art().id}>
-                <Icon name="globe" size={16} tone="fg" />
-              </If>
-            </View>
-            <View class="flex-1 min-w-0">
-              <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                {art().fileName}
-              </Text>
-              <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                版本 {art().seq}
-              </Text>
-            </View>
-          </Button>
-        )}
-      </Each>
+      <View class="gap-4" onLayout={(e) => width.set(Math.round(e.bounds.size.width))}>
+        <Each of={width() > 0 ? shown() : []} key={(o) => o.key}>
+          {(output) => (
+            <OutputCard output={output()} among={shown()} width={Math.min(width(), 460)} thumbnail={thumbnails().has(output().key)} />
+          )}
+        </Each>
+      </View>
     </Scroll>
   );
 }

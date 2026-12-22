@@ -102,6 +102,8 @@ const zh: typeof en = {
     "Request Approval": "请求批准",
     "Inspect Task": "查看任务",
     "Search Memory": "搜索记忆",
+    "Find Tools": "查找工具",
+    "Archive Tasks": "归档任务",
     "Dispatch Worker": "派发 Worker",
     "Call Helper": "调用助手",
     "Wait for Helpers": "等待助手",

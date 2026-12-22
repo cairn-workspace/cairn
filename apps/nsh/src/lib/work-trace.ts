@@ -170,6 +170,12 @@ function describe(name: string): [string, WorkStep["icon"]] {
       return ["Request Approval", "message"];
     case "inspect_task":
       return ["Inspect Task", "git-branch"];
+    case "toolsearch":
+    case "tool_search":
+    case "mcp_search_tools":
+      return ["Find Tools", "search"];
+    case "archive_todos":
+      return ["Archive Tasks", "git-branch"];
     case "memory_search":
       return ["Search Memory", "search"];
     case "attach_file":
@@ -192,8 +198,8 @@ function tool(
   p: Data,
   scope: string,
   key: string,
-) {
-  const id = str(p.toolCallId, p.tool_call_id, p.callId, p.call_id, p.tool_use_id, p.id);
+): WorkStep {
+  const id = callIdOf(p);
   const ref = id && JSON.stringify([scope, id]);
   const rawName = str(p.title, p.toolName, p.name, p.tool, obj(p.tool).name);
   const { name, arguments: input } = calledTool(
@@ -272,9 +278,14 @@ function tool(
       s.status = "done";
     else s.status = "running";
   }
+  return s;
 }
 function calledTool(name: string, input: unknown): { name: string; arguments: unknown } {
   const call = unwrapCairnToolCall({ name, arguments: input });
+  if (call.name === "DeferExecuteTool") {
+    const deferred = obj(call.arguments);
+    return str(deferred.toolName) ? calledTool(str(deferred.toolName), deferred.params) : call;
+  }
   if (call.name !== "call_mcp_tool") return call;
   const wrapped = obj(call.arguments);
   const inner = str(wrapped.ToolName, wrapped.toolName, wrapped.tool_name);
@@ -347,6 +358,24 @@ function workUnderway(items: TraceItem[]): TraceItem | undefined {
   if (last?.kind === "work") return last;
   const work = items[items.reduce((n, item, i) => (item.kind === "user" ? n : i), -1)];
   return work?.kind === "work" && isRunning(work) ? work : undefined;
+}
+
+const callIdOf = (p: Data): string =>
+  str(p.toolCallId, p.tool_call_id, p.callId, p.call_id, p.tool_use_id, p.id);
+
+function resumeReplayFilter(): (rec: OarStreamRecord) => boolean {
+  let session = "";
+  let epoch = 0;
+  let replaying = false;
+  return (rec) => {
+    if (rec.sessionId !== session || rec.runEpoch !== epoch) {
+      replaying = rec.sessionId === session;
+      session = rec.sessionId;
+      epoch = rec.runEpoch;
+    }
+    if (rec.kind === "user") replaying = false;
+    return replaying && rec.kind === "tool";
+  };
 }
 
 export function groupOarRecords(records: OarStreamRecord[], active = false): TraceItem[] {
@@ -480,11 +509,96 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   }
   return rows;
 }
+export interface PlacedWork {
+  key: string;
+  steps: WorkStep[];
+  durationMs: number;
+  state?: TraceItem["state"];
+}
+
+const momentOf = (value: unknown): number =>
+  typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : Number.NaN;
+
+export const isStoredCall = (msg: CairnMessage): boolean => obj(msg.content).kind === "toolcall";
+
+export function placeCoordinatorWork(
+  messages: CairnMessage[],
+  records: OarStreamRecord[],
+  running: boolean,
+): { before: Map<string, PlacedWork>; trailing?: PlacedWork } {
+  const spans = new Map<WorkStep, { turn: number; startedAt: number; endedAt: number }>();
+  let turn = 0;
+  let open: WorkStep[] = [];
+  const calls = new Map<string, WorkStep>();
+  const isReplay = resumeReplayFilter();
+  const settleOpen = (status: "done" | "stopped") => {
+    for (const step of open) if (step.status === "running") step.status = status;
+    open = [];
+    calls.clear();
+  };
+  let housekeeping = false;
+  let boundary = "";
+  for (const rec of records) {
+    const p = obj(rec.payload);
+    const session = `${rec.sessionId}-${rec.runEpoch}`;
+    if (session !== boundary) {
+      settleOpen("stopped");
+      boundary = session;
+    }
+    if (rec.kind === "user") {
+      turn++;
+      housekeeping = JSON.stringify(p).includes("[memory_flush]");
+    }
+    if (isReplay(rec)) continue;
+    if (rec.kind === "lifecycle" && ["turn_ended", "turn_aborted"].includes(str(p.event)))
+      settleOpen(
+        p.event === "turn_aborted" || /^(cancelled|canceled|interrupted|stopped|aborted)$/.test(str(p.status, p.outcome))
+          ? "stopped"
+          : "done",
+      );
+    if (rec.kind !== "tool" || housekeeping || p.type === GIT_RECEIPT_STREAM_TYPE) continue;
+    const added: WorkStep[] = [];
+    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`);
+    if (added.length > 0) open.push(step);
+    spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
+  }
+  if (!running) settleOpen("stopped");
+
+  const rows = messages
+    .filter((m) => !isStoredCall(m) && Number.isFinite(momentOf(m.createdAt)))
+    .map((m) => ({ id: m.id, at: momentOf(m.createdAt) }));
+  const before = new Map<string, PlacedWork>();
+  let trailing: PlacedWork | undefined;
+  let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
+  const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
+  for (const [step, span] of spans) {
+    if (span.endedAt < firstShown) continue;
+    const next = step.status === "running" ? undefined : rows.find((row) => row.at > span.endedAt);
+    const group = next ? before.get(next.id) : trailing;
+    if (group) {
+      group.steps.push(step);
+      const from = last?.group === group && last.turn === span.turn ? last.endedAt : span.startedAt;
+      group.durationMs += Math.max(0, span.endedAt - from);
+      last = { group, turn: span.turn, endedAt: Math.max(from, span.endedAt) };
+      if (step.status === "stopped") group.state = "stopped";
+      continue;
+    }
+    const created: PlacedWork = { key: step.key, steps: [step], durationMs: span.endedAt - span.startedAt };
+    last = { group: created, turn: span.turn, endedAt: span.endedAt };
+    if (step.status === "stopped") created.state = "stopped";
+    if (next) before.set(next.id, created);
+    else trailing = created;
+  }
+  if (trailing && running) trailing.state = "active";
+  return trailing ? { before, trailing } : { before };
+}
+
 export type ChildSession = {
   id: string;
   kind: string;
   runtime: string;
   parentSessionId?: string | null;
+  parentChiefThreadId?: string | null;
   status: string;
 };
 export function childrenOf(parent: string, sessions: ChildSession[]) {

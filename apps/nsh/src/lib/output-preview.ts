@@ -9,6 +9,12 @@ export function outputPreviewDocument(html: string): string {
   return designSrcdoc(withPreviewCsp(html));
 }
 
+export const PAGE_THUMBNAIL_WIDTH = 1000;
+
+export function pageThumbnailDocument(html: string, width: number): string {
+  return `${outputPreviewDocument(html)}<style>html{zoom:${(width / PAGE_THUMBNAIL_WIDTH).toFixed(4)};overflow:hidden!important}</style>`;
+}
+
 export const OUTPUT_PREVIEW_BRIDGE = `(function(){
   var OPEN = ${JSON.stringify(PREVIEW_OPEN_LINK_TYPE)};
   function send(url){

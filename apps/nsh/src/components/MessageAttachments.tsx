@@ -1,11 +1,13 @@
-import { cleanup, createMotion, Easing, effect, Image, keymap, LayoutAnimation, reduceMotion, Scroll, signal, Text, Video, View } from "nsh";
+import { cleanup, createMotion, Easing, effect, Image, keymap, LayoutAnimation, reduceMotion, Scroll, signal, Text, Video, View, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../api/cairn-client";
 import type { PendingAttachment } from "../api/types";
 import { formatTimeShort } from "../lib/format";
 import { fitImage } from "../lib/image-layout";
 import { type Attachment, fileKindLabel, fileTypeName, isPageFile, isVideoFile, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
-import { hostConfig, localCopyOf, mediaViewer, openAttachment, openInDefaultApp, removePendingAttachment } from "../store/app-store";
+import { type Output } from "../lib/outputs";
+import { pageThumbnailDocument } from "../lib/output-preview";
+import { hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
 import { Skeleton, Spinner } from "../ui/loading";
@@ -141,6 +143,94 @@ function AttachmentCard(props: { item: Attachment; among: readonly Attachment[];
           </View>
         )}
       </If>
+    </Button>
+  );
+}
+
+function PageThumbnail(props: { attachmentId: string; width: number }) {
+  const html = signal<string | null>(null);
+  const shown = signal(false);
+  effect(() => {
+    const host = hostConfig();
+    const id = props.attachmentId;
+    if (!host) return;
+    let live = true;
+    pageHtml(host, id).then((text) => live && html.set(text), () => {});
+    cleanup(() => {
+      live = false;
+    });
+  });
+  return (
+    <View class="flex-1">
+      <If when={!shown()}>
+        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} class="items-center justify-center">
+          <DocumentShape height={56} />
+        </View>
+      </If>
+      <If when={html()}>
+        {(text) => (
+          <View class="flex-1" style={{ opacity: shown() ? 1 : 0, pointerEvents: "none" }}>
+            <WebView
+              testID={`output-thumbnail-${props.attachmentId}`}
+              html={pageThumbnailDocument(text(), props.width)}
+              allowNavigation={[]}
+              incognito
+              onLoad={() => shown.set(true)}
+              class="flex-1"
+            />
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+export function OutputCard(props: { output: Output; among: readonly Output[]; width: number; thumbnail: boolean }) {
+  const opening = signal(false);
+  const height = () => Math.round(props.width * 0.62);
+  const image = () => (props.output.item?.kind === "image" ? props.output.item : null);
+  const open = async () => {
+    if (opening()) return;
+    opening.set(true);
+    const { artifact, item } = props.output;
+    if (artifact) await openArtifact(artifact);
+    else if (item) await openAttachment(item, props.among.flatMap((o) => (o.item ? [o.item] : [])));
+    opening.set(false);
+  };
+  return (
+    <Button testID={`artifact-${props.output.key}`} accessibilityLabel={`打开 ${props.output.name}`} onPress={() => void open()} class="gap-1.5 hover:opacity-90">
+      <View
+        class="overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.05]"
+        style={{ width: props.width, height: height(), borderRadius: 12, borderCurve: "continuous" }}
+      >
+        <If when={image()}>{(value) => <LoadedImage image={value()} radius={12} box={() => ({ width: props.width, height: height() })} />}</If>
+        <If when={props.output.type === "page" && props.thumbnail}>
+          <PageThumbnail attachmentId={props.output.attachmentId} width={props.width} />
+        </If>
+        <If when={!image() && !(props.output.type === "page" && props.thumbnail)}>
+          <View class="flex-1 items-center justify-center">
+            <DocumentShape height={66} />
+            <If when={props.output.type === "video"}>
+              <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} class="items-center justify-center">
+                <Icon name="play" size={20} tone="fg" />
+              </View>
+            </If>
+          </View>
+        </If>
+        <If when={opening()}>
+          <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} class="items-center justify-center bg-background/50">
+            <Spinner size={18} />
+          </View>
+        </If>
+      </View>
+      <View class="flex-row items-baseline gap-2 px-0.5">
+        <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+          {props.output.name}
+        </Text>
+        <If when={(props.output.artifact?.seq ?? 0) > 1}>
+          <Text class="shrink-0 text-[12px] text-muted-foreground">版本 {props.output.artifact?.seq}</Text>
+        </If>
+      </View>
     </Button>
   );
 }
