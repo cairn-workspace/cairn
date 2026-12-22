@@ -63,6 +63,14 @@ jobs:
           Start-Process node -ArgumentList 'apps/nsh/scripts/windows-preview/mock-server.mjs' -WindowStyle Hidden
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
           (New-Object -ComObject Shell.Application).MinimizeAll()
+          $look = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize'
+          New-Item -ItemType Directory -Force shots | Out-Null
+          "before: $((Get-ItemProperty $look -ErrorAction SilentlyContinue).EnableTransparency)" | Tee-Object shots/transparency.txt
+          Get-CimInstance Win32_VideoController | ForEach-Object { "gpu: $($_.Name)" } | Tee-Object shots/transparency.txt -Append
+          New-Item -Path $look -Force -ErrorAction SilentlyContinue | Out-Null
+          Set-ItemProperty $look EnableTransparency 1 -Type DWord
+          Stop-Process -Name dwm -Force -ErrorAction SilentlyContinue
+          Start-Sleep 5
           $exe = (Resolve-Path dist/nsh-windows/Cairn/Cairn.exe).Path
           ./apps/nsh/scripts/windows-preview/capture.ps1 -Exe $exe -Out shots
 
