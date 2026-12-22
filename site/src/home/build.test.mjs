@@ -38,3 +38,11 @@ test('Mark.astro and Home.astro consume shared packages/shared sources', () => {
   const homeAstro = readFileSync(join(SITE_ROOT, 'src/components/Home.astro'), 'utf8');
   assert.match(homeAstro, /packages\/shared\/src\/styles\/tokens\.css\?raw/);
 });
+
+test('changing the system motion preference restarts the visible homepage animations', () => {
+  const script = readFileSync(join(SITE_ROOT, 'src/home/home.js'), 'utf8');
+  const sync = script.match(/function syncMotion\(\) \{([\s\S]*?)\n\}/);
+  assert.ok(sync);
+  assert.match(sync[1], /\bschedule\(\)/);
+  assert.match(script, /reduced\.addEventListener\('change', syncMotion\)/);
+});

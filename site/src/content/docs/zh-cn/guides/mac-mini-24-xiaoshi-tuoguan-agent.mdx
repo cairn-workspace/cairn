@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Mac mini 配置 24 小时 Cairn AI 编程工作站","step":[{"@type":"HowToStep","name":"安装 Cairn Mac 桌面端","text":"将 Cairn.app 放进 /Applications 并首次放行，桌面端会自动启动内置服务端与本地执行机。"},{"@type":"HowToStep","name":"关闭自动休眠","text":"在 macOS 系统设置里开启显示器关闭时不自动休眠，保证长任务和定时任务不中断。"},{"@type":"HowToStep","name":"配置手机远程访问","text":"用 Tailscale Serve 代理本地回环端口，或接入微信/Telegram 随时远程审批。"}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Mac mini 配置 24 小时 Cairn AI 编程工作站","step":[{"@type":"HowToStep","name":"安装 Cairn Mac 桌面端","text":"将 Cairn.app 放进 /Applications 并首次放行，桌面端会自动启动内置服务端与本地执行机。"},{"@type":"HowToStep","name":"关闭自动休眠","text":"在 macOS 系统设置里开启显示器关闭时不自动休眠，保证长任务和定时任务不中断。"},{"@type":"HowToStep","name":"配置手机远程访问","text":"用 Tailscale Serve 代理本地回环端口，或接入微信或 Slack 随时远程审批。"}]}'
 ---
 
 用一台常开的 **Mac mini** 跑 **Cairn 桌面应用** 是最省心的 24 小时 AI 编程工作站方案：Mac 桌面端自带本地服务端、内置 pi 执行机和 owner 会话，关闭主窗口后它仍会在菜单栏后台持续运行，既不会占用主力笔记本电量，也能完整使用原生 macOS 编译环境。
@@ -31,6 +31,6 @@ head:
 
 ## 第三步：出门后用手机远程跟进
 
-按照[手机 Tailscale 远程审批指南](/zh-cn/guides/shouji-tailscale-yuancheng-shenpi/)将本地回环地址映射为私有 HTTPS 地址，或按[微信与 Telegram 接入指南](/zh-cn/guides/wechat-telegram-jieru-agent-tongzhi/)接收决策通知，平时只需带手机出门，关键改动才需要你点击确认。
+按照[手机 Tailscale 远程审批指南](/zh-cn/guides/shouji-tailscale-yuancheng-shenpi/)将本地回环地址映射为私有 HTTPS 地址，或按[微信与 Slack 接入指南](/zh-cn/guides/wechat-telegram-jieru-agent-tongzhi/)接收决策通知，平时只需带手机出门，关键改动才需要你点击确认。
 
 由 AI 基于 Cairn 源码撰写，2026-11-27 对照 desktop-v0.1.790 核对。
