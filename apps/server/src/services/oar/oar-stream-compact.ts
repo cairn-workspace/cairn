@@ -1,5 +1,6 @@
 import {
   gitReceiptOfStreamPayload,
+  isRecord,
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
   type StreamRecord,
@@ -75,10 +76,6 @@ interface CompactState {
   originalChars: number;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function compactString(value: string, key: string | undefined, state: CompactState): string {
   state.originalChars += value.length;
   const isMeta = key !== undefined && PRESERVED_METADATA_KEYS.has(key);
@@ -135,7 +132,7 @@ function compactValue(
     }
     return changed ? next : value;
   }
-  if (!isPlainObject(value)) {
+  if (!isRecord(value)) {
     return value;
   }
   if (depth >= WORKER_TOOL_PREVIEW_MAX_DEPTH) {
@@ -186,7 +183,7 @@ export function compactWorkerStreamRecord(record: StreamRecord): StreamRecord {
   };
   const compacted = compactValue(record.payload, 0, undefined, state);
   if (!state.truncated) return record;
-  const payload = isPlainObject(compacted)
+  const payload = isRecord(compacted)
     ? {
         ...compacted,
         [OAR_TOOL_PAYLOAD_TRUNCATED_KEY]: true,

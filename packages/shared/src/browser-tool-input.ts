@@ -1,3 +1,5 @@
+import { isRecord } from './record.js';
+
 const OPENBOT_REF = /^(\d+):[^:\s]+:\d+$/u;
 const OPENBOT_REF_LINE = /^(\d+:[^:\s]+:\d+)\s/u;
 const AGENT_BROWSER_REF_TAG = /\[ref=(e\d+)\]/u;
@@ -56,10 +58,6 @@ const TARGET_TOOLS = new Set([
 ]);
 
 type RecordValue = Record<string, unknown>;
-
-function isRecord(value: unknown): value is RecordValue {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function camelCaseKeys(record: RecordValue): RecordValue {
   if (!Object.keys(record).some((key) => key.includes('_'))) return record;

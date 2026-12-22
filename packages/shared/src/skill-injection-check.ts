@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ToolCallRecord } from './agent-backend.js';
+import { asRecord } from './record.js';
 import { classifySkillFact, type SkillFact } from './skill-facts.js';
 
 export const SKILL_INJECTION_CHECK_KIND = 'skill_injection_check';
@@ -108,13 +109,6 @@ export function assertSkillInjection(input: SkillInjectionInput): SkillInjection
   const level: SkillInjectionVerdict['level'] =
     reds.length > 0 ? 'red' : yellows.length > 0 ? 'yellow' : 'ok';
   return { level, reds, yellows };
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  return null;
 }
 
 function parseContent(content: unknown): Record<string, unknown> | null {

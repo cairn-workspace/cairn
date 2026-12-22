@@ -5,6 +5,7 @@ import {
   accountVendorOfHarnessRuntime,
   askUserQuestionSchema,
   conversationModelBodySchema,
+  isRecord,
   type MachineOarWorkerControlAction,
   type MachineOarWorkerControlResultBody,
   machineOarHelperRegisterBodySchema,
@@ -340,10 +341,6 @@ function oarControlPlaneDepsOf(ctx: AppContext) {
   };
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 const TEARDOWN_ERROR_EVENTS = new Set(['exited', 'cleanup']);
 
 /**
@@ -407,7 +404,7 @@ function providerFailureEvidenceOf(
  * subprocess ended, not why the turn failed.
  */
 function isStructuredProviderRecord(record: StreamRecord): boolean {
-  if (!isPlainObject(record.payload) || isSubagentRecord(record.payload)) return false;
+  if (!isRecord(record.payload) || isSubagentRecord(record.payload)) return false;
   const payload = record.payload;
   const event = typeof payload.event === 'string' ? payload.event : undefined;
   if (event !== undefined && TEARDOWN_ERROR_EVENTS.has(event)) return false;
@@ -422,7 +419,7 @@ function isSubagentRecord(payload: Record<string, unknown>): boolean {
 }
 
 function isFallbackErrorRecord(record: StreamRecord): boolean {
-  if (record.kind !== 'error' || !isPlainObject(record.payload)) return false;
+  if (record.kind !== 'error' || !isRecord(record.payload)) return false;
   if (isSubagentRecord(record.payload)) return false;
   const event = record.payload.event;
   if (event === 'runner_refused') return false;
@@ -452,13 +449,13 @@ function workerProviderFailureOf(
     if (record.kind === 'lifecycle' && outcome !== 'failed') {
       // A successful turn clears earlier failures, but an error written after it belongs to a
       // later turn that has not reached a boundary yet.
-      return fallback !== undefined && isPlainObject(fallback.payload)
+      return fallback !== undefined && isRecord(fallback.payload)
         ? providerFailureEvidenceOf(fallback.payload)
         : null;
     }
     return providerFailureEvidenceOf(payload);
   }
-  return fallback !== undefined && isPlainObject(fallback.payload)
+  return fallback !== undefined && isRecord(fallback.payload)
     ? providerFailureEvidenceOf(fallback.payload)
     : null;
 }
@@ -517,7 +514,7 @@ function recordWorkerFailure(
 function latestErrorPayloadOf(records: readonly StreamRecord[]): Record<string, unknown> {
   for (let index = records.length - 1; index >= 0; index -= 1) {
     const record = records[index];
-    if (record?.kind === 'error' && isPlainObject(record.payload)) {
+    if (record?.kind === 'error' && isRecord(record.payload)) {
       return record.payload;
     }
   }
@@ -876,7 +873,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         } catch (error) {
           ctx.logger?.warn({ err: error, sessionId }, 'OAR follow-up delivery mark failed');
         }
-        if (record.kind === 'lifecycle' && isPlainObject(record.payload)) {
+        if (record.kind === 'lifecycle' && isRecord(record.payload)) {
           const p = record.payload as Record<string, unknown>;
           if (
             p.event === 'input_delivery' &&
@@ -906,7 +903,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             }
           }
         }
-        if (record.kind === 'error' && isPlainObject(record.payload)) {
+        if (record.kind === 'error' && isRecord(record.payload)) {
           const payload = redactSecrets(record.payload).value as Record<string, unknown>;
           suspendAccountOnProviderVerdict(ctx, { row, store: oarStreamStoreOf(ctx), payload });
           if (isQuotaOrRateLimitError(payload)) {

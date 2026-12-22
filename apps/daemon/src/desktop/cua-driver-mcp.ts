@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
-import type { MachineTool } from '@cairn/shared';
+import { isRecord, type MachineTool } from '@cairn/shared';
 
 export interface CuaDriverToolSpec {
   readonly name: string;
@@ -426,10 +426,6 @@ export function listCuaDriverMachineTools(resolution: {
 
 function sessionLabelOf(scopeKey: string): string {
   return `cairn-${createHash('sha256').update(scopeKey).digest('hex').slice(0, 8)}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 const MAX_STEP_DEPTH = 16;

@@ -44,7 +44,12 @@ import {
   type UserQuestionAnswer,
   type WorkerPersistedState,
 } from '@cairn/oar-runtime';
-import type { HarnessRuntime, OarManagedHarnessRuntime, OarSessionStatus } from '@cairn/shared';
+import {
+  asRecord,
+  type HarnessRuntime,
+  type OarManagedHarnessRuntime,
+  type OarSessionStatus,
+} from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -226,12 +231,6 @@ export interface ExtractedProviderFailure {
   readonly rateLimitType?: string | null;
   readonly appealUrl?: string | null;
   readonly verificationUrl?: string | null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 function stringField(obj: Record<string, unknown>, key: string): string | undefined {
