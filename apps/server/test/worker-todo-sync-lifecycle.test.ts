@@ -69,7 +69,6 @@ describe('worker-todo-sync-lifecycle', () => {
     expect(failedRow?.phase).toBe('failed');
     expect(failedRow?.v).toBe(2);
 
-    // Calling again on already-failed todo is a no-op
     markReconciledWorkerTodoFailed({ db: s.db, hub: s.hub }, 'sess-reconcile-fail');
     const stillFailed = s.db
       .select()
