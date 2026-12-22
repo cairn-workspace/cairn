@@ -12,6 +12,8 @@ export const QUERY_CACHE_STORAGE_KEY = 'cairn.query-cache.v1';
 export const PERSIST_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_PERSISTED_MESSAGE_THREADS = 6;
 const DEFAULT_THROTTLE_MS = 2_500;
+const RESAVE_INTERVAL_MS = 60_000;
+const UNCHANGED_RESAVE_MS = PERSIST_MAX_AGE_MS / 4;
 
 const PERSISTABLE_QUERY_ROOTS = new Set([
   'session',
@@ -145,6 +147,24 @@ function buildDehydratedState(
     shouldDehydrateMutation: () => false,
   });
   return includeMessages ? trimMessagePagesState(state) : state;
+}
+
+function persistableAnswers(queryClient: QueryClient): Map<string, unknown> {
+  const answers = new Map<string, unknown>();
+  for (const query of queryClient.getQueryCache().getAll()) {
+    if (query.state.status !== 'success') continue;
+    if (!PERSISTABLE_QUERY_ROOTS.has(queryRootOf(query.queryKey))) continue;
+    answers.set(query.queryHash, query.state.data);
+  }
+  return answers;
+}
+
+function sameAnswers(a: Map<string, unknown>, b: Map<string, unknown>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [hash, data] of a) {
+    if (!b.has(hash) || b.get(hash) !== data) return false;
+  }
+  return true;
 }
 
 function safeRemoveItem(storage: Storage | null | undefined): void {
@@ -296,6 +316,7 @@ export function installQueryCachePersistence(
   let timer: ReturnType<typeof setTimeout> | null = null;
   let cancelIdle: (() => void) | null = null;
   let stopped = false;
+  let saved: { answers: Map<string, unknown>; at: number } | null = null;
 
   const cancelScheduled = () => {
     if (timer !== null) {
@@ -313,12 +334,18 @@ export function installQueryCachePersistence(
     cancelScheduled();
     if (!dirty) return;
     dirty = false;
-    persistQueryClientNow(queryClient, {
-      buster,
-      storage: target,
-      now: now ?? Date.now(),
-      maxAgeMs,
-    });
+    const at = now ?? Date.now();
+    const answers = persistableAnswers(queryClient);
+    if (
+      saved !== null &&
+      at - saved.at < UNCHANGED_RESAVE_MS &&
+      sameAnswers(saved.answers, answers)
+    ) {
+      return;
+    }
+    if (persistQueryClientNow(queryClient, { buster, storage: target, now: at, maxAgeMs })) {
+      saved = { answers, at };
+    }
   };
 
   const scheduleIdleFlush = () => {
@@ -355,10 +382,13 @@ export function installQueryCachePersistence(
       return;
     }
     if (timer !== null || cancelIdle !== null) return;
-    timer = setTimeout(() => {
-      timer = null;
-      if (dirty) scheduleIdleFlush();
-    }, throttleMs);
+    timer = setTimeout(
+      () => {
+        timer = null;
+        if (dirty) scheduleIdleFlush();
+      },
+      saved === null ? throttleMs : Math.max(throttleMs, RESAVE_INTERVAL_MS),
+    );
   };
 
   const unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
