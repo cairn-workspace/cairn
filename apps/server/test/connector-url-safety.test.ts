@@ -5,7 +5,7 @@ import {
   isBlockedHostname,
   isPrivateOrTailnetHost,
 } from '../src/services/integrations/connector-url-safety.js';
-import { assertAllowedMcpConnectorUrl } from '../src/services/integrations/mcp-servers.js';
+import { assertAllowedMcpConnectorUrl } from '../src/services/integrations/mcp-servers-store.js';
 
 function catchHttpError(fn: () => void): HttpError {
   try {
