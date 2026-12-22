@@ -1,3 +1,6 @@
+import renderUrl from './generated/render.js?url';
+import productUrl from './generated/product.css?url';
+
 const root = document.documentElement;
 const params = new URLSearchParams(location.search);
 const $ = (s) => document.querySelector(s);
@@ -614,10 +617,11 @@ setup.addEventListener('ready', () => {
   schedule();
 });
 function mountSetup() {
-  setup.srcdoc =
-    '<!doctype html><html lang="' +
-    root.lang +
-    '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/home-demo/product.css"><script defer src="/home-demo/render.js"></script></head><body><svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs id="symbols"></defs></svg><div id="root"></div></body></html>';
+  setup.srcdoc = `<!doctype html><html lang="${root.lang}"><head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width">
+    <link rel="stylesheet" href="${productUrl}"><script defer src="${renderUrl}"></script>
+    </head><body><svg width="0" height="0" aria-hidden="true"><defs id="symbols"></defs></svg>
+    <div id="root"></div></body></html>`;
 }
 const near = new IntersectionObserver(
   (entries) => {

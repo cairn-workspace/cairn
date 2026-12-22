@@ -714,6 +714,18 @@ test('validateGeoSite rejects thin pages, invalid verifiedVersion format, and mi
   }
 });
 
+test('homepage and setup assets go through the bundler instead of reusing cached public URLs', () => {
+  const site = new URL('../../site/', import.meta.url);
+  const home = readFileSync(new URL('src/components/Home.astro', site), 'utf8');
+  assert.equal(home.includes('/js/home.js'), false, 'cached scripts expect the old demo frames');
+  assert.match(home, /<script src="\.\.\/home\/home\.js">/);
+  const script = readFileSync(new URL('src/home/home.js', site), 'utf8');
+  assert.equal(script.includes('/home-demo/'), false);
+  for (const asset of ['render.js', 'product.css']) {
+    assert.ok(script.includes(`./generated/${asset}?url`));
+  }
+});
+
 test('homepage shows one static desktop preview below the existing introduction', () => {
   const template = readFileSync(
     new URL('../../site/src/components/home-template.html', import.meta.url),
