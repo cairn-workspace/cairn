@@ -5,6 +5,7 @@ import type { PendingAttachment } from "../api/types";
 import { formatTimeShort } from "../lib/format";
 import { fitImage } from "../lib/image-layout";
 import { type Attachment, fileKindLabel, fileTypeName, isPageFile, isVideoFile, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
+import { mentionsAsText } from "../lib/mentions";
 import { type Output } from "../lib/outputs";
 import { pageThumbnailDocument } from "../lib/output-preview";
 import { hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment } from "../store/app-store";
@@ -546,10 +547,10 @@ export function ReplyFile(props: { part: MessageFile; align?: "start" | "end" })
 
 const wordsOf = (body: string) => body || "(空消息)";
 
-export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(text).text).body);
+export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(mentionsAsText(text)).text).body);
 
 export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string }) {
-  const parts = () => splitMessageAttachments(props.text);
+  const parts = () => splitMessageAttachments(mentionsAsText(props.text));
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
   const single = () => (parts().attachments.length === 1 ? parts().attachments[0]! : null);
