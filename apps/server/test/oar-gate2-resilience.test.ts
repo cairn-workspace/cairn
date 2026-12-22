@@ -15,7 +15,8 @@ import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/te
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
 import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
-import { OarStreamStore, readOarStreamFileRecords } from '../src/services/oar/oar-stream-store.js';
+import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-file-io.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const dirs: string[] = [];

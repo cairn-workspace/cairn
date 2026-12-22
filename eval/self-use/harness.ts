@@ -35,7 +35,7 @@ import {
   startCoordinator,
 } from '../../apps/server/src/services/coordinator/index.js';
 import { extractText } from '../../apps/server/src/services/coordinator/service.js';
-import { readOarStreamFileRecords } from '../../apps/server/src/services/oar/oar-stream-store.js';
+import { readOarStreamFileRecords } from '../../apps/server/src/services/oar/oar-stream-file-io.js';
 import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
 import { seedDefaultRouting } from '../../apps/server/src/services/providers/routing-migration.js';
 import { writeTopModels } from '../../apps/server/src/services/providers/top-models.js';
