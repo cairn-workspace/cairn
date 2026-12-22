@@ -1447,6 +1447,7 @@ export const HomeC = memo(function HomeC({
             teamId={teamId}
             project={memoryProject}
             initialMemoryId={searchParams.get('memoryId')}
+            active={drawerOpenForTabs && drawerSection === 'memory'}
           />
         </Suspense>
       </div>
