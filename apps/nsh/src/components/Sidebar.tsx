@@ -62,6 +62,7 @@ import { ELEVATION } from "../ui/surface-tokens";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { addAccount, QuotaRow } from "./AccountParts";
+import { EmptyLine } from "../ui/feedback";
 import { NativeTooltip } from "../ui/native-tooltip";
 
 function activeAccountOf(slot?: MachineVendorAccounts): MachineAccountEntry | null {
@@ -353,9 +354,7 @@ export function TopActionsCapsule() {
 
                 <Scroll class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
-                    <Text class="py-4 text-center text-[12px] text-muted-foreground">
-                      这台执行机还没有账号
-                    </Text>
+                    <EmptyLine testID="sidebar-empty-machine-accounts" text="这台执行机还没有账号" align="center" class="py-4" />
                   </If>
                   <Each of={parts().managed} key={(entry) => entry[0]}>
                     {(entry) => {
@@ -890,7 +889,7 @@ export function Sidebar() {
                       )}
                     </Each>
                     <If when={group().projects.length === 0 && connectionState() === "connected"}>
-                      <Text class="px-3 py-2 text-[13px] text-muted-foreground">暂无项目</Text>
+                      <EmptyLine testID="sidebar-empty-projects" text="暂无项目" class="px-3 py-2" />
                     </If>
                   </View>
                 </If>
