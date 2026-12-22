@@ -580,9 +580,10 @@ export interface CairnSchedule {
   thread: { title: string; projectName: string } | null;
 }
 
-export interface CreateCronScheduleInput {
-  kind: "cron";
-  cron: string;
+export interface CreateScheduleInput {
+  kind: "cron" | "once";
+  cron?: string;
+  at?: number;
   chiefThreadId: string;
   projectId?: string | null;
   tz: string;

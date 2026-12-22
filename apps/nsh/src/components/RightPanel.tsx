@@ -1,6 +1,6 @@
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
-import { cleanup, Clipboard, openUrl, Scroll, signal, Text, View, WebView } from "nsh";
+import { cleanup, Clipboard, openUrl, signal, Text, View, WebView } from "nsh";
 import { AlertDialog, Button, Input, Terminal, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
@@ -70,6 +70,7 @@ import {
 import { EmptyState, SearchField } from "../ui/search-field";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
+import { AppScroll } from "../ui/app-scroll";
 
 const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
   { id: "tasks", label: RIGHT_TAB_LABELS.tasks, icon: "layers", keys: ["⌥", "⇧", "⌘", "T"] },
@@ -667,7 +668,7 @@ function MemoryTab() {
       <View class="px-3 pb-2 pt-1">
         <SearchField testID="memory-search" value={query()} onChange={(v) => query.set(v)} placeholder="搜索记忆" />
       </View>
-      <Scroll class="flex-1" contentClass="px-3 pb-6 min-h-full">
+      <AppScroll class="flex-1" contentClass="px-3 pb-6 min-h-full">
         <If when={loadingFirst()}>
           <SkeletonRows label="正在加载记忆" icon={false} count={5} />
         </If>
@@ -721,7 +722,7 @@ function MemoryTab() {
             </View>
           )}
         </Each>
-      </Scroll>
+      </AppScroll>
     </View>
   );
 }
@@ -800,7 +801,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           accessibilityLabel={`关闭 ${props.tab.title}`}
           onPress={() => closeRightTab(props.tab.id)}
           style={{ position: "absolute", left: 5, top: 5 }}
-          class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-foreground/[0.1] active:bg-foreground/[0.16]"
+          class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
         >
           <Icon name="close" size={10} tone="muted" strokeWidth={2.4} />
         </Button>

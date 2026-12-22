@@ -151,7 +151,7 @@ test("an automation is created from a template, paused and listed in plain words
   await settings(app, "automations");
   await app.waitFor("automation-row-s1");
   expect(app.texts().join(" ")).toContain("工作日 09:00 · Coordinator · 还没运行过");
-  await app.press("automation-toggle-s1");
+  await app.nativeEvent("automation-toggle-s1", "change", { checked: false });
   await app.waitUntil(() => sent(app, "PATCH", "/api/schedules/s1").length === 1);
   expect(sent(app, "PATCH", "/api/schedules/s1")[0]).toEqual({ enabled: false });
   await app.press("automation-template-main-red");
@@ -163,6 +163,28 @@ test("an automation is created from a template, paused and listed in plain words
   expect(body.chiefThreadId).toBe("chief-1");
   expect(body.prompt.length > 10).toBe(true);
   await app.waitUntil(() => !app.shows("automation-sheet"));
+});
+
+test("the add button offers a form or a conversation, and a one-time run keeps its moment", async () => {
+  const app = await start();
+  await settings(app, "automations");
+  await app.press("automation-new");
+  await app.chooseMenuItem("手动创建");
+  await app.type("automation-prompt", "提醒我开会");
+  await app.press("automation-every-once");
+  const at = Date.now() + 3 * 3_600_000;
+  await app.nativeEvent("automation-at", "change", { value: at });
+  expect(app.texts().join(" ")).toContain("下次运行");
+  await app.press("automation-sheet-confirm");
+  await app.waitUntil(() => sent(app, "POST", "/api/schedules").length === 1);
+  const body = sent(app, "POST", "/api/schedules")[0];
+  expect(body.kind).toBe("once");
+  expect(body.at).toBe(at);
+  expect(body.cron).toBe(undefined);
+  await app.press("automation-new");
+  await app.chooseMenuItem("用 AI 创建");
+  await app.waitUntil(() => !app.shows("settings-window"));
+  await app.waitUntil(() => (app.value("composer-input") ?? "").includes("帮我创建一个自动化："));
 });
 
 test("adding an app opens its sign-in page, or connects at once when none is needed", async () => {
