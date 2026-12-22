@@ -72,6 +72,18 @@ test('every page scrolls under one shared top bar, whose fade lives in one file'
   }
 });
 
+test('a choice from a list opens from PopUpButton', () => {
+  const own = sources(APP).filter((path) =>
+    /<Button\b(?:(?!<\/Button>)[\s\S])*?openNativeMenu\((?:(?!<\/Button>)[\s\S])*?\bchecked:/.test(
+      readFileSync(path, 'utf8'),
+    ),
+  );
+  assert.deepEqual(
+    own.map((path) => relative(APP, path)),
+    [],
+  );
+});
+
 test('text fields share one skin', () => {
   const own = sources(APP).filter((path) =>
     /<Input\b(?:(?!\/>)[\s\S])*?class="[^"]*\bborder\b[^"]*\bbg-background\b/.test(
