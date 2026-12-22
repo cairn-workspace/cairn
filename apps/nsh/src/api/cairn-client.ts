@@ -1,3 +1,4 @@
+import type { QuestionAnswer } from "../lib/pending-question";
 import { readFile } from "fs/promises";
 import { openUrl } from "nsh";
 import { homedir } from "os";
@@ -25,8 +26,8 @@ import type {
   ConnectAppInput,
   ConnectAppResult,
   ConversationUsageResponse,
-  CreateCronScheduleInput,
   CairnProjectBranchesResponse,
+  CreateScheduleInput,
   CreateProjectInput,
   PatchProjectInput,
   DailyUsageResponse,
@@ -187,12 +188,20 @@ export function answerChiefQuestion(
   teamId: string,
   threadId: string,
   requestId: string,
-  answers: Record<string, unknown>,
+  answers: readonly QuestionAnswer[],
 ): Promise<unknown> {
   return cairnFetch(
     host,
     `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/questions/${encodeURIComponent(requestId)}/answer`,
     { method: "POST", body: { answers } },
+  );
+}
+
+export function cancelChiefQuestion(host: HostConfig, teamId: string, threadId: string, requestId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/questions/${encodeURIComponent(requestId)}/cancel`,
+    { method: "POST", body: {} },
   );
 }
 
@@ -1461,14 +1470,14 @@ export function fetchSchedules(host: HostConfig, teamId: string): Promise<CairnS
   return cairnFetch(host, `/api/schedules?team=${encodeURIComponent(teamId)}`);
 }
 
-export function createCronSchedule(host: HostConfig, body: CreateCronScheduleInput): Promise<CairnSchedule> {
+export function createSchedule(host: HostConfig, body: CreateScheduleInput): Promise<CairnSchedule> {
   return cairnFetch(host, "/api/schedules", { method: "POST", body });
 }
 
-export function updateCronSchedule(
+export function updateSchedule(
   host: HostConfig,
   id: string,
-  body: Omit<CreateCronScheduleInput, "chiefThreadId"> & { chiefThreadId?: string; todoId?: string },
+  body: Omit<CreateScheduleInput, "chiefThreadId"> & { chiefThreadId?: string; todoId?: string },
 ): Promise<CairnSchedule> {
   return cairnFetch(host, `/api/schedules/${encodeURIComponent(id)}`, { method: "PUT", body });
 }

@@ -2,7 +2,7 @@
 
 ## Floating Surfaces, Press Feedback & Menus
 - Shadow, glass, popup windows and press fills come only from `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx`; `scripts/gates/nsh-surface-gate.test.mjs` fails on a one-off.
-- Compose every floating surface (`NativePopover`, `NativeTooltip`, search, sheets) from `FloatingWindow` + `FloatingSurface`. Glass draws its own rim: add no border to it on macOS.
+- Compose every floating surface (`NativePopover`, `NativeTooltip`, search) from `FloatingWindow` + `FloatingSurface`. Glass draws its own rim: add no border to it on macOS.
 - Popups appear and disappear in one frame. `src/lib/window-animation.ts` turns off AppKit's own window zoom for the app; add no fade, slide or scale on top. Expressive conversational UI (attachment stack spread/hover, media viewer) uses smooth cubic-bezier/spring motion, while functional chrome stays instant.
 - The composer is glass with the transcript scrolling beneath it: keep its dock free of any opaque background.
 - Menu-like rows use `OptionRow` / `OptionContent` / `OptionHeading`, and segmented choices use `SegmentButton`. Selection is one translucent fill (`FILL`, its selected value); never `bg-background`, which reads as a hole in dark mode.
@@ -13,13 +13,23 @@
 - Every visible copy button is `CopyButton` (`src/ui/copy-button.tsx`): it turns into a checkmark for a moment and shows no toast. Only menu items confirm a copy with a toast.
 - A Coordinator conversation's steps come from its session records, placed between messages by `placeCoordinatorWork` (`src/lib/work-trace.ts`). Stored toolcall messages show only for the time before the loaded records.
 - Work traces render only through `WorkTraceDisclosure` (`src/components/WorkTrace.tsx`), and assistant replies, Coordinator's and workers', only through `AssistantReply`.
-- Toolbar controls are glass `capsule` shells from `surface-tokens.ts` with its one faint shadow, the same on the left and the right of the window. The right tabs sit in the `track` preset.
+- Glass on macOS casts the system's own faint shadow, which is all Raycast Agents shows: add no `boxShadow` to a glass preset. The composer's wide glow is the one exception. Toolbar controls are `capsule` shells, the same on the left and the right of the window. The right tabs sit in the `track` preset.
 - A page under the 52 pt window bar is `TopBar` followed by `TopBarScroll` (`src/ui/top-bar.tsx`): the content scrolls beneath the bar and fades out there. Back links are `BackButton` and icon rows in a popover are `MenuActionRow`, from the same file.
 - Bordered text fields take `SHEET_INPUT` (`src/ui/settings-parts.tsx`).
 - Accounts live in Settings → 模型与账号 (`src/components/ModelsSection.tsx`), beside the models they pay for. The machine popover lists machines only and shares `src/components/AccountParts.tsx`.
 - A page that has not heard from the server shows `SkeletonRows`, never an empty or disconnected state.
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.
 - Search is nsh `Command` inside `FloatingWindow`; its items come from `src/lib/search-items.ts`.
+
+- Rows and plain buttons light up with `FILL.idle`; a control that already has a fill goes to `hover:bg-foreground/[0.12]`. The gate lists every allowed hover.
+
+## Native Controls, Forms & References
+- On macOS a control is the system's own whenever AppKit has one that looks at least as good; how it looks decides, and packaging or CI cost never does. Switch, spinner, scroller, date field and sheet live in the app's crate (`native/src/macos.rs`), are declared in `src/ui/native-controls.tsx`, and are used through `ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField` and `AppSheet`, which also hold the drawn version for other platforms.
+- The crate pins every NSH crate to the version of the `nsh` CLI in `scripts/testing/install-nsh.mjs`; raise both together.
+- Tests drive a native control with `app.nativeEvent(testID, "change", { … })`.
+- Forms are `FormSheet` with `SheetRow`, `SheetHeading`, the `SHEET_INPUT` skin and `SheetButton`, following Raycast Agents' New Automation, Create Project and New MCP Connector sheets. ⌘↩ confirms.
+- A Coordinator question (`ask_user_question` message, `src/lib/pending-question.ts`) is answered in `QuestionPanel` above the composer; while one waits, the composer is its answer field.
+- Before building or changing a feature, form or card, use the same thing in a reference product by hand and put its picture beside ours in the report. Compare with both apps active and the crop enlarged to the control: macOS greys glass and shadows in inactive windows.
 
 ## Composer, Attachments & Right Panel
 - The message box is `ComposerEditor` (`src/ui/composer-editor.tsx`, nsh `RichEditor`): only lists form while typing, everything else stays plain text, and `composerDocText` turns the document back into the Markdown that is sent. Enter sends, Shift+Enter continues.
@@ -44,5 +54,5 @@
 ## Gates
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.
-- CI runs `nsh check` and every `*.test.tsx` headless on Linux (job `native-client`) with the nsh version and checksum pinned in `scripts/testing/install-nsh.mjs`; raise the pin in the change that adopts a new nsh.
+- CI runs `nsh check` and every `*.test.tsx` headless on Linux (job `native-client`, which also builds the Rust crate) with the nsh version and checksum pinned in `scripts/testing/install-nsh.mjs`; raise the pin in the change that adopts a new nsh.
 - UI visual acceptance and HTML report workflow: `ui-acceptance-report` skill (`~/.gemini/skills/ui-acceptance-report/SKILL.md`).

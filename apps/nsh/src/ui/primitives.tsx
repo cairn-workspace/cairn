@@ -88,8 +88,15 @@ export function PopUpButton(props: {
   icon?: JSX.Element;
   disabled?: boolean;
   width?: number;
+  look?: "button" | "field" | "plain";
   items: () => readonly (MenuItem | null | undefined | false)[];
 }) {
+  const look = () => props.look ?? "button";
+  const shell = () => {
+    if (look() === "field") return "h-[34px] flex-row items-center rounded-[11px] border border-foreground/[0.16] bg-field pl-3 pr-2.5";
+    if (look() === "plain") return `h-[30px] flex-row items-center rounded-[9px] pl-2.5 pr-2 active:bg-foreground/[0.14] ${props.disabled ? "" : FILL.idle}`;
+    return `${CONTROL_SHAPE} pl-2.5 pr-1.5 ${props.disabled ? "bg-foreground/[0.05]" : CONTROL_FILL}`;
+  };
   return (
     <NativeMenuButton
       testID={props.testID}
@@ -98,7 +105,7 @@ export function PopUpButton(props: {
       zoom={1}
       items={props.items}
       style={{ borderCurve: "continuous", maxWidth: 260, ...(props.width ? { width: props.width, justifyContent: "space-between" } : {}) }}
-      class={`shrink-0 ${CONTROL_SHAPE} gap-1.5 pl-2.5 pr-1.5 ${props.disabled ? "bg-foreground/[0.05]" : CONTROL_FILL}`}
+      class={`shrink-0 gap-2 ${shell()}`}
     >
       <If when={props.icon}>{props.icon}</If>
       <Text
@@ -107,7 +114,7 @@ export function PopUpButton(props: {
       >
         {props.value}
       </Text>
-      <Icon name="chevrons-up-down" size={13} tone="muted" strokeWidth={2.2} />
+      <Icon name={look() === "button" ? "chevrons-up-down" : "chevron-down"} size={13} tone="muted" strokeWidth={2.2} />
     </NativeMenuButton>
   );
 }
@@ -179,7 +186,7 @@ export function GlassCircleButton(props: {
       class={`group items-center justify-center shrink-0 ${surfaceShellClass("capsule")}`}
     >
       <View
-        class={`items-center justify-center rounded-full group-active:bg-foreground/15 ${
+        class={`items-center justify-center rounded-full group-active:bg-foreground/[0.14] ${
           props.active ? FILL.selected : "group-hover:bg-foreground/[0.055]"
         }`}
         style={{ width: dim() - 6, height: dim() - 6 }}
@@ -202,7 +209,7 @@ export function GlassIconButton(props: {
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
-      class={`h-8 w-8 rounded-full items-center justify-center active:bg-foreground/15 shrink-0 ${props.active ? FILL.selected : FILL.idle}`}
+      class={`h-8 w-8 rounded-full items-center justify-center active:bg-foreground/[0.14] shrink-0 ${props.active ? FILL.selected : FILL.idle}`}
     >
       <Icon name={props.icon} size={TOOLBAR_ICON_SIZE} strokeWidth={TOOLBAR_ICON_STROKE} tone="fg" />
     </Button>
@@ -287,7 +294,7 @@ export function NavHistoryPill(props: {
         disabled={!props.canBack}
         onPressDown={props.onBack}
         class={`h-8 w-8 rounded-full items-center justify-center ${
-          props.canBack ? "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]" : "opacity-35"
+          props.canBack ? "hover:bg-foreground/[0.055] active:bg-foreground/[0.14]" : "opacity-35"
         }`}
       >
         <Icon name="chevron-left" size={16.5} tone="fg" strokeWidth={1.75} />
@@ -299,7 +306,7 @@ export function NavHistoryPill(props: {
         disabled={!props.canForward}
         onPressDown={props.onForward}
         class={`h-8 w-8 rounded-full items-center justify-center ${
-          props.canForward ? "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]" : "opacity-35"
+          props.canForward ? "hover:bg-foreground/[0.055] active:bg-foreground/[0.14]" : "opacity-35"
         }`}
       >
         <Icon name="chevron-right" size={16.5} tone="fg" strokeWidth={1.75} />
@@ -348,7 +355,7 @@ export function SettingsPressRow(props: {
     <Button
       testID={props.testID}
       onPress={props.onPress}
-      class="relative -mx-3.5 min-h-[46px] flex-row items-center gap-3 px-3.5 py-2.5 hover:bg-foreground/[0.045] active:bg-foreground/[0.08]"
+      class="relative -mx-3.5 min-h-[46px] flex-row items-center gap-3 px-3.5 py-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
     >
       {props.children}
       <If when={!props.last}>

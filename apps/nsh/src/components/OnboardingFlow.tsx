@@ -40,6 +40,7 @@ import { glassCapsuleStyle, MacButton, StatusBadge, StatusDot } from "../ui/prim
 import { ComposioKeySheet, GithubCodeSheet } from "./AppsSection";
 import { ProviderChoices } from "./ProviderChoices";
 import { ELEVATION, FILL, surfaceShellClass } from "../ui/surface-tokens";
+import { AppScroll } from "../ui/app-scroll";
 
 const STEPS = ["models", "tools", "permissions", "preview"] as const;
 
@@ -71,7 +72,7 @@ const HERO_TOOLS = ["github", "slack", "notion", "linear"] as const;
 
 function ModelsStep() {
   return (
-    <Scroll class="w-full max-w-[600px]" contentClass="items-center gap-6 py-4 px-2">
+    <AppScroll class="w-full max-w-[600px]" contentClass="items-center gap-6 py-4 px-2">
       <StepHero title="接入你的模型" detail="订阅账号、API Key 或本机 Ollama 本地模型，任选其一即可开始。">
         <Each of={HERO_MODELS} key={(id) => id}>
           {(id) => (
@@ -84,7 +85,7 @@ function ModelsStep() {
       <View class="w-full">
         <ProviderChoices window="main" />
       </View>
-    </Scroll>
+    </AppScroll>
   );
 }
 
@@ -154,7 +155,7 @@ function ToolsStep() {
       </View>
 
       <View class="w-full" style={{ position: "relative" }}>
-        <Scroll
+        <AppScroll
           class="w-full"
           style={showAll() || query().trim().length > 0 ? { maxHeight: 336 } : undefined}
           contentClass={showAll() ? "gap-0 pb-10" : "gap-0"}
@@ -202,7 +203,7 @@ function ToolsStep() {
               </View>
             )}
           </Each>
-        </Scroll>
+        </AppScroll>
 
         <If when={showAll()}>
           <View
@@ -223,7 +224,7 @@ function ToolsStep() {
         <Button
           testID="mcp-show-all-btn"
           onPress={toggleAll}
-          class="h-8 rounded-full px-4 hover:bg-glass-pill items-center justify-center transition-colors"
+          class="h-8 rounded-full px-4 hover:bg-foreground/[0.055] items-center justify-center transition-colors"
         >
           <Text class="text-[13.5px] font-medium text-muted-foreground">
             {showAll() ? "收起列表" : `查看全部（${allItems().length}）`}
@@ -247,7 +248,7 @@ function PermissionsStep() {
   };
 
   return (
-    <Scroll class="w-full max-w-[600px]" contentClass="items-center gap-5 py-4 px-2">
+    <AppScroll class="w-full max-w-[600px]" contentClass="items-center gap-5 py-4 px-2">
       <StepHero
         title="系统授权与跨应用协作"
         detail="Computer Use 内置 cua-driver（仅授权给 Cairn 本身），屏幕感知与跨应用操作统一在此开启。"
@@ -342,7 +343,7 @@ function PermissionsStep() {
           {macPermsChecking() ? "检测中…" : "重新检测系统授权"}
         </Text>
       </Button>
-    </Scroll>
+    </AppScroll>
   );
 }
 

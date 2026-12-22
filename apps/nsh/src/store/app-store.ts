@@ -1,3 +1,4 @@
+import type { QuestionAnswer } from "../lib/pending-question";
 import { activityLabel, resolveTraceLocale } from "../lib/trace-text";
 import { showToast, toastMessage } from "../lib/toast";
 export { showToast, toastMessage };
@@ -27,7 +28,7 @@ import { promptForUpdate, shellInfo } from "nsh/updater";
 import {
   acquireComputerControl,
   connectApp,
-  createCronSchedule,
+  createSchedule,
   deleteConnector,
   deleteSchedule,
   deleteSkill,
@@ -53,8 +54,9 @@ import {
   saveComposioKey,
   setScheduleEnabled,
   setSkillEnabled,
-  updateCronSchedule,
+  updateSchedule,
   answerChiefQuestion,
+  cancelChiefQuestion,
   archiveTodo,
   checkMacPermissions,
   connectTeamStream,
@@ -2006,17 +2008,19 @@ export async function retryActiveChief() {
   }
 }
 
-export async function answerQuestion(requestId: string, answers: Record<string, unknown>) {
-  const host = hostConfig();
-  const teamId = bootstrapData()?.teamId;
-  const tid = currentConversationId();
-  if (!host || !teamId || !tid) return;
-  try {
-    await answerChiefQuestion(host, teamId, tid, requestId, answers);
-    void loadCurrentMessages();
-  } catch (err) {
-    showToast(`提交失败：${err instanceof Error ? err.message : String(err)}`);
-  }
+async function settleQuestion(failure: string, send: (host: HostConfig, teamId: string, threadId: string) => Promise<unknown>) {
+  const threadId = currentConversationId();
+  if (!threadId) return;
+  await withHost(failure, (host, teamId) => send(host, teamId, threadId));
+  await loadCurrentMessages();
+}
+
+export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[]) {
+  return settleQuestion("提交失败", (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
+}
+
+export function dismissQuestion(requestId: string) {
+  return settleQuestion("没能跳过这个问题", (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
 }
 
 export const RIGHT_TAB_LABELS: Record<RightTabId, string> = {
@@ -3495,29 +3499,37 @@ export interface AutomationDraft {
   todoId?: string | null;
   projectId: string | null;
   prompt: string;
-  cron: string;
+  cron?: string;
+  at?: number;
 }
 
 export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
   const saved = await withHost("保存自动化失败", async (host, teamId) => {
     const base = {
-      kind: "cron" as const,
-      cron: draft.cron,
+      ...(draft.at === undefined ? { kind: "cron" as const, cron: draft.cron } : { kind: "once" as const, at: draft.at }),
       projectId: draft.projectId,
       tz: new Intl.DateTimeFormat().resolvedOptions().timeZone,
       prompt: draft.prompt.trim(),
     };
-    if (draft.id && draft.todoId) return updateCronSchedule(host, draft.id, { ...base, todoId: draft.todoId });
+    if (draft.id && draft.todoId) return updateSchedule(host, draft.id, { ...base, todoId: draft.todoId });
     const thread = draft.projectId
       ? await ensureProjectChannel(host, teamId, draft.projectId).then((ch) => ch.threadId ?? ch.id)
       : bootstrapData()?.coordinatorChief?.threadId;
     if (!thread) throw new Error("没有找到要运行的对话");
     return draft.id
-      ? updateCronSchedule(host, draft.id, { ...base, chiefThreadId: thread })
-      : createCronSchedule(host, { ...base, chiefThreadId: thread });
+      ? updateSchedule(host, draft.id, { ...base, chiefThreadId: thread })
+      : createSchedule(host, { ...base, chiefThreadId: thread });
   });
   if (saved) await loadSchedules();
   return saved;
+}
+
+export const coordinatorDraft = signal<string | null>(null);
+
+export function startCoordinatorDraft(text: string) {
+  settingsOpen.set(false);
+  selectView({ kind: "coordinator" });
+  coordinatorDraft.set(text);
 }
 
 export async function toggleAutomation(id: string, enabled: boolean) {

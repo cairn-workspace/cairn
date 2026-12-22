@@ -21,7 +21,7 @@ import { AppBrandTile } from "../ui/icons";
 import { PopUpButton, SettingsIconBadge } from "../ui/primitives";
 import { FormSheet, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
 
-const FIELD = { width: 250 };
+const FIELD = { width: 280 };
 const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
 type Delivery = "plaintext" | "http";
@@ -96,7 +96,7 @@ function SecretSheet() {
           <PopUpButton
             testID="secret-delivery"
             accessibilityLabel="使用方式"
-            width={FIELD.width}
+            look="plain"
             value={DELIVERY_LABELS[delivery()]}
             items={() =>
               (["plaintext", "http"] as const).map((id) => ({
