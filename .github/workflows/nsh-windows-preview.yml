@@ -15,10 +15,6 @@ jobs:
   package:
     runs-on: windows-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        nsh: [v0.10.0, v0.10.1]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -36,7 +32,7 @@ jobs:
       - name: Install NSH
         shell: pwsh
         env:
-          NSH_VERSION: ${{ matrix.nsh }}
+          NSH_VERSION: v0.10.1
         run: |
           Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/install.ps1" -OutFile install-nsh.ps1
           ./install-nsh.ps1
@@ -46,12 +42,13 @@ jobs:
         shell: pwsh
         timeout-minutes: 3
         run: |
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch '\.cargo' }) -join ';'
           nsh package apps/nsh --verbose --target windows --out dist/nsh-windows
           Get-ChildItem dist/nsh-windows -Recurse -Depth 2 | Select-Object FullName, Length
 
       - uses: actions/upload-artifact@v4
         with:
-          name: cairn-windows-x64-${{ matrix.nsh }}
+          name: cairn-windows-x64
           path: dist/nsh-windows/*.zip
           retention-days: 14
 
@@ -68,6 +65,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: shots-${{ matrix.nsh }}
+          name: shots
           path: shots
           retention-days: 14
