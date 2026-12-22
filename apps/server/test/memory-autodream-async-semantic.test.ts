@@ -361,9 +361,9 @@ describe('AutoDream 4-phase async semantic consolidation (#5989)', () => {
     });
     insertSessions(f, AUTODREAM_MIN_NEW_SESSIONS, f.baseTime);
 
-    let capturedModel: string | undefined;
+    let capturedModel: { readonly model?: string; readonly runtime?: string } | undefined;
     let capturedMemLines = -1;
-    let capturedProtected: string[] = [];
+    let capturedProtected: readonly string[] = [];
     let capturedOversized: string[] = [];
 
     const firstNow = f.baseTime + AUTODREAM_MIN_INTERVAL_MS + 60_000;
@@ -371,7 +371,7 @@ describe('AutoDream 4-phase async semantic consolidation (#5989)', () => {
       scope: f.scope,
       now: firstNow,
       maxTopicBytes: 30,
-      model: 'claude-sonnet-4-5',
+      model: { model: 'claude-sonnet-4-5' },
       consolidationRunner: async (ctx) => {
         capturedModel = ctx.model;
         const memFile = ctx.orientation.files.find((x) => x.relPath === 'MEMORY.md');
@@ -379,13 +379,13 @@ describe('AutoDream 4-phase async semantic consolidation (#5989)', () => {
         capturedProtected = memFile?.protectedLines ?? [];
         capturedOversized = ctx.signal.oversizedTopics.map((x) => x.relPath);
         return {
-          files: ctx.files.map((x) => ({ relPath: x.relPath, content: x.content })),
-          modelUsed: ctx.model,
+          updates: ctx.files.map((x) => ({ relPath: x.relPath, content: x.content })),
+          modelUsed: 'claude-sonnet-4-5',
         };
       },
     });
     expect(first.consolidated).toBe(true);
-    expect(capturedModel).toBe('claude-sonnet-4-5');
+    expect(capturedModel).toEqual({ model: 'claude-sonnet-4-5' });
     expect(capturedMemLines).toBe(2);
     expect(capturedProtected).toEqual([]);
     expect(capturedOversized).toEqual(['memory/topic.md']);
