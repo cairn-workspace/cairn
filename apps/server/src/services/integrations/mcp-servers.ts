@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import { DetachedStdioTransport } from '@cairn/oar-runtime/stdio-mcp-proxy';
 import {
   BRAND,
+  builtinMcpConflictKind,
   type CreateMcpConnectorBody,
   cachedConnectorToolsSchema,
   type MachineOarStdioMcpServer,
@@ -1377,6 +1378,11 @@ export function stdioMcpServerSpecs(
     if (machineId !== null && row.machineAvailability?.[machineId]?.available === false) continue;
     const safe = safeStdioLaunch(row);
     if (safe === null) continue;
+    if (
+      builtinMcpConflictKind({ slug: row.slug, command: safe.command, args: safe.args }) ===
+      'desktop_cua'
+    )
+      continue;
     specs.push({
       slug: row.slug,
       command: safe.command,

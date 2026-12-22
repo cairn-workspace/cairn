@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  builtinMcpConflictKind,
   type DetectedMcpEntry,
   type LocalMcpEntry,
   type MachineDiscoveredMcp,
@@ -45,6 +46,7 @@ export function storeDetectedMcp(
 ): void {
   const entries: DetectedMcpEntry[] = found
     .filter((item) => (item.transport === 'stdio' ? !!item.command : !!item.url))
+    .filter((item) => builtinMcpConflictKind(item) !== 'desktop_cua')
     .map((item) => {
       const secrets = item.transport === 'stdio' ? (item.env ?? {}) : (item.headers ?? {});
       const secretNames = Object.keys(secrets);
@@ -125,6 +127,7 @@ export function localMcpEntries(deps: LocalMcpDeps, teamId: string): LocalMcpEnt
   const isAdded = addedMatchers(deps, teamId);
   const byKey = new Map<string, LocalMcpEntry>();
   for (const { key, entry, machineId } of detectedForTeam(deps, teamId)) {
+    if (builtinMcpConflictKind(entry) === 'desktop_cua') continue;
     if (isAdded(entry)) continue;
     const source = { machineId, harness: entry.harness };
     const seen = byKey.get(key);
@@ -151,7 +154,10 @@ export function localMcpEntries(deps: LocalMcpDeps, teamId: string): LocalMcpEnt
 export function importLocalMcp(deps: LocalMcpDeps, teamId: string, key: string): string {
   const isAdded = addedMatchers(deps, teamId);
   const found = detectedForTeam(deps, teamId).find(
-    (item) => item.key === key && !isAdded(item.entry),
+    (item) =>
+      item.key === key &&
+      builtinMcpConflictKind(item.entry) !== 'desktop_cua' &&
+      !isAdded(item.entry),
   );
   if (found === undefined) throw notFound('local MCP entry');
   const { entry, machineId } = found;
