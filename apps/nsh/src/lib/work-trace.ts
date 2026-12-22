@@ -1,6 +1,7 @@
 import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
 import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
+import { TRACE_TEXT, type TraceLocale } from "./trace-text";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 
 type Data = Record<string, unknown>;
@@ -269,7 +270,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         key,
         at,
         kind: rec.kind,
-        title: str(p.title, rec.kind === "approval" ? "等待审批" : "等待答复"),
+        title: str(p.title),
         text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
       });
     }
@@ -312,32 +313,6 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   }
   return rows;
 }
-export function groupTitle(steps: WorkStep[], active: boolean) {
-  const first = steps[0],
-    n = steps.length;
-  if (!first) return "Thinking";
-  const same = steps.every((s) => s.title === first.title);
-  const running = active && steps.some((s) => s.status === "running");
-  if (n === 1 && first.description) return first.description;
-  if (steps.every((s) => s.status === "stopped")) return "Command stopped";
-  if (same && first.title === "Run Command")
-    return running
-      ? n === 1
-        ? "Running command"
-        : "Running " + n + " commands"
-      : n === 1
-        ? "Ran a command"
-        : "Ran " + n + " commands";
-  if (same && first.title === "Search")
-    return running
-      ? "Searching " + n + " locations"
-      : "Searched " + n + (n === 1 ? " time" : " times");
-  if (same && first.title === "Read")
-    return (running ? "Reading " : "Read ") + n + (n === 1 ? " file" : " files");
-  return n === 1
-    ? [first.title, first.command].filter(Boolean).join(" ")
-    : [...new Set(steps.map((s) => s.title))].join(" · ") + " (" + n + ")";
-}
 export type ChildSession = {
   id: string;
   kind: string;
@@ -348,32 +323,12 @@ export type ChildSession = {
 export function childrenOf(parent: string, sessions: ChildSession[]) {
   return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
 }
-export function activityLabel(raw: unknown) {
+export function activityLabel(raw: unknown, locale: TraceLocale) {
   const p = obj(raw);
-  const action: Record<string, string> = {
-    dispatch_task: "正在派发任务",
-    inspect_task: "正在查看任务进度",
-    call_helper: "正在安排助手",
-    read_repo_file: "正在读取文件",
-    memory_search: "正在查找记忆",
-    list_repo_tree: "正在查看项目目录",
-  };
-  switch (p.phase) {
-    case "tool":
-      return str(p.detail, action[str(p.tool)], p.tool, "Working");
-    case "preparing":
-      return "准备工作区";
-    case "starting":
-      return "连接模型";
-    case "thinking":
-      return "Thinking";
-    case "awaiting_model":
-      return "等待模型响应";
-    case "retrying":
-      return "正在重试 · " + String(p.attempt ?? 1);
-    case "compacting":
-      return "正在压缩上下文";
-    default:
-      return "";
-  }
+  const text = TRACE_TEXT[locale];
+  const phase = str(p.phase);
+  if (phase === "tool") return str(p.detail, text.activity[str(p.tool)], p.tool, text.working);
+  if (phase === "thinking") return text.thinking;
+  if (phase === "retrying") return text.retrying(String(p.attempt ?? 1));
+  return ["preparing", "starting", "awaiting_model", "compacting"].includes(phase) ? text.activity[phase] : "";
 }

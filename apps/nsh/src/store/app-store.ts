@@ -1,10 +1,11 @@
+import { resolveTraceLocale } from "../lib/trace-text";
 import { activityLabel, childrenOf, type ChildSession } from "../lib/work-trace";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../packages/shared/src/sidebar-project-order";
 import { providerName } from "../lib/format";
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
 import { cairnFetch } from "../api/cairn-client";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../lib/color-schemes";
-import { batch, LayoutAnimation, Notifications, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
+import { batch, LayoutAnimation, locale, Notifications, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
 import { isAvailable, Menu, Window, type MenuItem } from "nsh/desktop";
 import { promptForUpdate, shellInfo } from "nsh/updater";
 import {
@@ -99,6 +100,8 @@ export const messagesLoading = signal(false);
 export const messagesError = signal<string | null>(null);
 export const sendingMessage = signal(false);
 export const activeRun = signal<unknown>(null);
+
+export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale, locale());
 
 export const helperSessions = signal<ChildSession[]>([]);
 export const nativeAgents = signal<string[][]>([]);
@@ -1363,7 +1366,7 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>) {
   }
 }
 
-async function refreshBootstrapQuiet() {
+export async function refreshBootstrapQuiet() {
   const host = hostConfig();
   if (!host) return;
   try {
@@ -1437,7 +1440,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
           liveStreamText.set("");
           liveStreamThinking.set(false);
         }
-        liveActivity.set(activityLabel(activity));
+        liveActivity.set(activityLabel(activity, traceLocale()));
       } else if (type === "text_delta" && typeof ev.text === "string") {
         liveActivity.set("");
         liveStreamThinking.set(false);

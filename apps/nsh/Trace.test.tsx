@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { phaseLabel } from "./src/lib/format";
+import { groupTitle, resolveTraceLocale, TRACE_TEXT, turnTitle } from "./src/lib/trace-text";
 import {
   activityLabel,
   childrenOf,
@@ -32,8 +33,8 @@ test("helper identity is independent of todos and native agents", () => {
   ).toEqual(["h"]);
 });
 test("status stays separate from failure output and model activity", () => {
-  expect(activityLabel({ phase: "tool", tool: "dispatch_task" })).toBe("正在派发任务");
-  expect(activityLabel({ phase: "retrying", attempt: 2 })).toBe("正在重试 · 2");
+  expect(activityLabel({ phase: "tool", tool: "dispatch_task" }, "zh")).toBe("正在派发任务");
+  expect(activityLabel({ phase: "retrying", attempt: 2 }, "zh")).toBe("正在重试 · 2");
   const r = {
     sessionId: "s",
     runEpoch: 1,
@@ -175,4 +176,18 @@ test("the git receipt written after a turn does not fold the final reply away", 
     ["work", "", 1],
     ["assistant", "三个文件都在。", undefined],
   ]);
+});
+
+test("trace titles follow the chosen language, and the system's until one is chosen", () => {
+  expect(resolveTraceLocale("en", "zh-CN")).toBe("en");
+  expect(resolveTraceLocale("zh", "en-US")).toBe("zh");
+  expect(resolveTraceLocale(null, "zh-Hans-CN")).toBe("zh");
+  expect(resolveTraceLocale(null, "ja-JP")).toBe("en");
+  expect([turnTitle(false, 88000, "zh"), turnTitle(false, 88000, "en")]).toEqual(["用时 1 分 28 秒", "Worked for 1m 28s"]);
+  expect([turnTitle(false, 120000, "zh"), turnTitle(false, 120000, "en")]).toEqual(["用时 2 分", "Worked for 2m"]);
+  const step = (title: string) => ({ key: title, kind: "tool" as const, title, detail: "", status: "done", icon: "plug" as const });
+  const mixed = [step("Run Command"), step("Call Helper"), step("ToolSearch")];
+  expect(groupTitle(mixed, false, "zh")).toBe("运行命令 · 调用助手 · ToolSearch（3）");
+  expect(groupTitle(mixed, false, "en")).toBe("Run Command · Call Helper · ToolSearch (3)");
+  expect(Object.keys(TRACE_TEXT.zh.activity)).toEqual(Object.keys(TRACE_TEXT.en.activity));
 });

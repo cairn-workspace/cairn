@@ -34,16 +34,15 @@ import {
   visibleReply,
   childrenOf,
   groupOarRecords,
-  groupTitle,
   type TraceItem,
 } from "../lib/work-trace";
+import { groupTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
 
 import type { CairnArtifact } from "../api/types";
 import {
   extractMessageText,
   extractQuestionBlock,
   formatBytes,
-  formatDurationShort,
   isPureSystemNoise,
   phaseLabel,
   phaseTone,
@@ -103,6 +102,7 @@ import {
   stopActiveRun,
   submitMessage,
   viewKeyOf,
+  traceLocale,
 } from "../store/app-store";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
 import type { MenuItem } from "nsh/desktop";
@@ -195,6 +195,8 @@ function TraceDisclosure(props: {
   );
 }
 
+const traceText = () => TRACE_TEXT[traceLocale()];
+
 function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolean }) {
   const open = signal(Boolean(props.initial)),
     expanded = signal(false);
@@ -205,11 +207,11 @@ function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolea
   const detail = () =>
     s().detail ||
     (running()
-      ? "Waiting for output"
+      ? traceText().waitingOutput
       : failed()
-        ? "Failure"
+        ? traceText().failure
         : s().status === "stopped"
-          ? "Command stopped"
+          ? traceText().stopped
           : "");
   const long = () => detail().length > 900 || detail().split("\n").length > 12;
 
@@ -226,10 +228,10 @@ function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolea
                 {(s().title === "Run Command" ? "$ " : "") + (command() ?? "")}
               </Text>
               <Button
-                accessibilityLabel="复制输入"
+                accessibilityLabel={traceText().copyInput}
                 onPress={() => {
                   void Clipboard.writeText(command() ?? "");
-                  showToast("已复制输入");
+                  showToast(traceText().inputCopied);
                 }}
                 class="h-5 w-5 rounded items-center justify-center hover:bg-sidebar-accent/55"
               >
@@ -241,7 +243,7 @@ function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolea
             <Text class="px-2 py-1 text-[13px] font-mono text-muted-foreground leading-[20px]">
               {expanded()
                 ? detail()
-                : detail().split("\n").slice(0, 12).join("\n").slice(0, 900) || "暂无可用输出"}
+                : detail().split("\n").slice(0, 12).join("\n").slice(0, 900) || traceText().noOutput}
             </Text>
           </If>
           <If when={long()}>
@@ -252,7 +254,7 @@ function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolea
               }}
               class="items-center py-1"
             >
-              <Text class="text-[12px] text-muted-foreground">{expanded() ? "Collapse" : "Expand"}</Text>
+              <Text class="text-[12px] text-muted-foreground">{expanded() ? traceText().collapse : traceText().expand}</Text>
             </Button>
           </If>
         </View>
@@ -261,10 +263,10 @@ function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolea
       <Icon name={s().icon} size={14} tone="muted" />
       <Text class="text-[14px] text-muted-foreground">
         {running() && s().title === "Run Command"
-          ? "Running command"
+          ? traceText().runningOne
           : s().status === "stopped"
-            ? "Command stopped"
-            : s().title}
+            ? traceText().stopped
+            : toolTitle(s().title, traceLocale())}
       </Text>
       <If when={Boolean(s().command)}>
         <Text class="text-[14px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
@@ -272,7 +274,7 @@ function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolea
         </Text>
       </If>
       <If when={failed()}>
-        <Text class="text-[13px] text-status-error">Failure</Text>
+        <Text class="text-[13px] text-status-error">{traceText().failure}</Text>
       </If>
     </TraceDisclosure>
   );
@@ -300,7 +302,7 @@ function TraceGroup(props: { tools: WorkStep[]; active: boolean; stopped: boolea
       }
     >
       <Text class="text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-        {props.stopped ? "Attempted to run commands" : groupTitle(props.tools, props.active)}
+        {props.stopped ? traceText().attempted : groupTitle(props.tools, props.active, traceLocale())}
       </Text>
     </TraceDisclosure>
   );
@@ -330,12 +332,7 @@ function WorkTraceDisclosure(props: {
     }
     return blocks;
   };
-  const title = () => {
-    if (props.state === "failed") return "Work failed";
-    const dur = formatDurationShort(props.durationMs ?? 0);
-    if (dur) return "Worked for " + dur;
-    return "Worked";
-  };
+  const title = () => turnTitle(props.state === "failed", props.durationMs ?? 0, traceLocale());
 
   const pinned = () => active() || props.state === "stopped";
   return (
@@ -368,7 +365,7 @@ function WorkTraceDisclosure(props: {
                 )}
               </Each>
               <If when={active() && tools().length === 0}>
-                <Text class="text-[14px] text-muted-foreground">Thinking</Text>
+                <Text class="text-[14px] text-muted-foreground">{traceText().thinking}</Text>
               </If>
             </View>
           }
@@ -430,7 +427,7 @@ function OarRecordRow(props: { item: TraceItem }) {
 
       <If when={it().kind === "question" || it().kind === "approval"}>
         <View class="w-full max-w-[680px] rounded-xl border border-status-waiting/35 bg-status-waiting-soft p-3 gap-1">
-          <Text class="text-[13.5px] font-semibold text-status-waiting">{it().title}</Text>
+          <Text class="text-[13.5px] font-semibold text-status-waiting">{it().title || (it().kind === "approval" ? traceText().approval : traceText().question)}</Text>
           <Text class="text-[13.5px] text-foreground">{it().text}</Text>
         </View>
       </If>
@@ -947,7 +944,7 @@ function HelperTrace() {
 function TraceReconnecting() {
   return (
     <Text testID="trace-reconnecting" class="text-[13px] text-muted-foreground">
-      实时更新已中断，正在重连…
+      {traceText().reconnecting}
     </Text>
   );
 }
@@ -1542,7 +1539,7 @@ export function ConversationPane() {
               <View testID="assistant-streaming" class="w-full max-w-[740px] gap-1.5">
                 <If when={liveActivity() || (liveStreamThinking() && !liveStreamText())}>
                   <Text class="text-[13.5px] text-muted-foreground" style={{ numberOfLines: 2 }}>
-                    {liveActivity() || "Thinking"}
+                    {liveActivity() || traceText().thinking}
                   </Text>
                 </If>
                 <If when={liveStreamText().length > 0}>

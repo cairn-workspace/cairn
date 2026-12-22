@@ -13,6 +13,7 @@ export interface CairnUser {
   name?: string | null;
   email?: string | null;
   displayName?: string | null;
+  locale?: string | null;
 }
 
 export interface CairnProject {
