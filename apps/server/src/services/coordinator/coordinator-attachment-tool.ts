@@ -1,7 +1,7 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import type { HostToolDefinition } from '@cairn/oar-runtime';
-import { attachmentKindOf, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
+import { attachmentKindOf, escapeRegExp, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { imageSize } from 'image-size';
 import type { Db } from '../../db/client.js';
@@ -60,10 +60,6 @@ function messageText(content: unknown): string {
 }
 
 const BARE_ID_MIN_LENGTH = 6;
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 function containsIdentifierToken(text: string, id: string): boolean {
   return new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(id)}(?![A-Za-z0-9_-])`).test(text);
