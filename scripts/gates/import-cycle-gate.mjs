@@ -130,6 +130,20 @@ const EXPECTED_UNRESOLVED_EXTERNALS = {
   'scripts/ops/deploy/restore-drill-sql.mts': new Set(['better-sqlite3']),
 };
 
+const NSH_RUNTIME_MODULES = new Set([
+  'nsh',
+  'nsh/base',
+  'nsh/desktop',
+  'nsh/test',
+  'nsh/updater',
+  'websocket',
+]);
+
+function isExpectedExternal(source, specifier) {
+  if (EXPECTED_UNRESOLVED_EXTERNALS[source]?.has(specifier)) return true;
+  return source.startsWith('apps/nsh/') && NSH_RUNTIME_MODULES.has(specifier);
+}
+
 export function unresolvedResolutionBlindSpots(report) {
   const blindSpots = [];
   for (const module of report.modules ?? []) {
@@ -137,7 +151,7 @@ export function unresolvedResolutionBlindSpots(report) {
     for (const dependency of module.dependencies ?? []) {
       if (!dependency.couldNotResolve) continue;
       const specifier = dependency.module ?? dependency.resolved ?? '';
-      if (EXPECTED_UNRESOLVED_EXTERNALS[source]?.has(specifier)) continue;
+      if (isExpectedExternal(source, specifier)) continue;
       blindSpots.push(`${source} -> ${specifier}`);
     }
   }

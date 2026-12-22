@@ -19,6 +19,7 @@ import {
   diffViolations,
   MIN_MODULES,
   partitionViolations,
+  unresolvedResolutionBlindSpots,
   violationKeys,
 } from './import-cycle-gate.mjs';
 
@@ -321,4 +322,22 @@ test('repository import-cycle baseline stays at zero violations', () => {
     readFileSync(path.join(REPO_ROOT, 'scripts/gates/import-cycle-baseline.json'), 'utf8'),
   );
   assert.deepEqual(baseline.violations, []);
+});
+
+test('only the nsh app may import the modules its runtime provides', () => {
+  const importing = (source, module) => ({
+    source,
+    dependencies: [{ module, couldNotResolve: true }],
+  });
+  assert.deepEqual(
+    unresolvedResolutionBlindSpots({
+      modules: [
+        importing('apps/nsh/App.tsx', 'nsh/base'),
+        importing('apps/nsh/src/api/cairn-client.ts', 'websocket'),
+        importing('apps/nsh/App.tsx', './src/missing'),
+        importing('apps/web/src/main.tsx', 'nsh'),
+      ],
+    }),
+    ['apps/nsh/App.tsx -> ./src/missing', 'apps/web/src/main.tsx -> nsh'],
+  );
 });

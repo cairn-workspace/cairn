@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { encodeQr, qrPathData } from '../src/lib/qr-code.js';
+import { encodeQr, qrPathData } from '@cairn/shared';
 import { QR_REFERENCE_CASES } from './qr-reference-cases.js';
 
 const rowsOf = (text: string, mask?: number): string[] =>

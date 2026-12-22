@@ -201,9 +201,18 @@ function stripOwnerAttachmentsMarker(text: string): string {
     .trim();
 }
 
+export const SHARED_HELPER_CONSTRAINT_OPEN = '[Shared Read-Only Helper Constraint]';
+
 function stripInjectedWorkerMarkers(text: string): string {
   let current = text;
   let removed = false;
+  if (current.startsWith(SHARED_HELPER_CONSTRAINT_OPEN)) {
+    const task = current.split('\n').slice(1).join('\n').trim();
+    if (task !== '') {
+      current = task;
+      removed = true;
+    }
+  }
   const withoutContext = stripClosedMarkerBlock(
     current,
     (line) => line.trim() === COORDINATOR_CONTEXT_OPEN,

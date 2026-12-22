@@ -30,6 +30,7 @@ import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
 import {
   harnessRuntimeSchema,
   helperPolicySchema,
+  helperWorkspaceModeSchema,
   oarSessionStatusSchema,
   oarWorkerDispatchRequestSchema,
   oarWorkerInputRequestSchema,
@@ -718,6 +719,15 @@ export const machineOarSessionStatusBodySchema = z.object({
 });
 export type MachineOarSessionStatusBody = z.infer<typeof machineOarSessionStatusBodySchema>;
 
+export const machineOarHelperRegisterBodySchema = z.object({
+  parentRunEpoch: z.number().int().positive(),
+  helperKey: z.string().min(1).max(200),
+  runtime: harnessRuntimeSchema,
+  runtimeSessionId: z.string().min(1).optional(),
+  workspaceMode: helperWorkspaceModeSchema,
+});
+export type MachineOarHelperRegisterBody = z.infer<typeof machineOarHelperRegisterBodySchema>;
+
 export const browserActionSchema = z.object({
   action: z.enum(['open', 'back', 'forward', 'reload', 'tab_new', 'tab_select', 'tab_close']),
   url: z.string().max(4096).optional(),
@@ -1232,6 +1242,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
     method: 'POST',
     path: '/api/machine/oar/sessions',
     reason: '[design] OAR runner-created stream session metadata boundary',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/sessions/{id}/helpers',
+    reason: '[design] OAR runner registration of a Helper session under its owned Worker session',
   },
   {
     method: 'POST',

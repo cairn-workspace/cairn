@@ -20,7 +20,7 @@ export interface WakeEventTarget {
 export interface FastReconnectSseOptions {
   readonly url: string | ((cursor: SseCursor) => string);
   readonly headers?: Readonly<Record<string, string>>;
-  readonly credentials?: RequestCredentials;
+  readonly credentials?: RequestInit['credentials'];
   readonly initialLastEventId?: string | null;
   readonly initialAfterSeq?: number | null;
   readonly baseBackoffMs?: number;
@@ -34,7 +34,7 @@ export interface FastReconnectSseOptions {
   readonly windowTarget?: WakeEventTarget | null;
   readonly documentTarget?:
     | (WakeEventTarget & {
-        readonly visibilityState?: DocumentVisibilityState;
+        readonly visibilityState?: string;
       })
     | null;
 }
@@ -169,18 +169,13 @@ export function openFastReconnectSse(options: FastReconnectSseOptions): FastReco
   const fetchImpl = options.fetchImpl ?? fetch;
   const baseBackoffMs = options.baseBackoffMs ?? DEFAULT_BASE_BACKOFF_MS;
   const maxBackoffMs = options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
-  const win =
-    options.windowTarget !== undefined
-      ? options.windowTarget
-      : typeof window === 'undefined'
-        ? null
-        : window;
+  const page = globalThis as {
+    window?: WakeEventTarget;
+    document?: NonNullable<FastReconnectSseOptions['documentTarget']>;
+  };
+  const win = options.windowTarget !== undefined ? options.windowTarget : (page.window ?? null);
   const doc =
-    options.documentTarget !== undefined
-      ? options.documentTarget
-      : typeof document === 'undefined'
-        ? null
-        : document;
+    options.documentTarget !== undefined ? options.documentTarget : (page.document ?? null);
 
   let lastEventId: string | null = options.initialLastEventId ?? null;
   let afterSeq: number | null = options.initialAfterSeq ?? null;

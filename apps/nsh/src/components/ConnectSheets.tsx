@@ -1,0 +1,366 @@
+import { Image, signal, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
+import { encodeQr, qrPathData } from "../../../../packages/shared/src/qr-code";
+import {
+  addSecret,
+  addSlack,
+  changeSecretValue,
+  createPairingCode,
+  globalInstructions,
+  hostConfig,
+  openNativeMenu,
+  openWechatLogin,
+  pairingCode,
+  secretBeingChanged,
+  secretFormOpen,
+  slackFormOpen,
+  storeGlobalInstructions,
+  wechatLogin,
+} from "../store/app-store";
+import { CopyButton } from "../ui/copy-button";
+import { AppBrandTile, Icon } from "../ui/icons";
+import { SettingsIconBadge } from "../ui/primitives";
+import { FormSheet, SHEET_CONTROL, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+
+const FIELD = { width: 250 };
+const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/;
+
+type Delivery = "plaintext" | "http";
+const DELIVERY_LABELS: Record<Delivery, string> = { plaintext: "放进任务的环境变量", http: "只加到指定网站的请求里" };
+
+function SecretSheet() {
+  const name = signal("");
+  const value = signal("");
+  const description = signal("");
+  const delivery = signal<Delivery>("plaintext");
+  const origin = signal("");
+  const header = signal("Authorization");
+  const template = signal("Bearer {secret}");
+  const saving = signal(false);
+
+  const close = () => {
+    for (const field of [name, value, description, origin]) field.set("");
+    header.set("Authorization");
+    template.set("Bearer {secret}");
+    delivery.set("plaintext");
+    secretFormOpen.set(false);
+  };
+  const ready = () =>
+    SECRET_NAME.test(name()) &&
+    value().length > 0 &&
+    (delivery() === "plaintext" ||
+      (origin().trim().startsWith("https://") && header().trim().length > 0 && template().includes("{secret}")));
+  const submit = async () => {
+    if (!ready() || saving()) return;
+    saving.set(true);
+    const saved = await addSecret({
+      name: name(),
+      value: value(),
+      description: description().trim() || undefined,
+      delivery: delivery(),
+      ...(delivery() === "http"
+        ? { http: { origin: origin().trim().replace(/\/+$/, ""), header: header().trim(), template: template() } }
+        : {}),
+    });
+    saving.set(false);
+    if (saved) close();
+  };
+
+  return (
+    <FormSheet
+      testID="secret-sheet"
+      open={secretFormOpen()}
+      icon={<SettingsIconBadge icon="key" tone="rose" size={24} />}
+      title="新增密钥"
+      confirm={saving() ? "保存中…" : "保存"}
+      busy={saving()}
+      disabled={!ready()}
+      onConfirm={() => void submit()}
+      onClose={close}
+    >
+      <SheetCard>
+        <SheetRow label="名称" hint="大写字母、数字和下划线">
+          <Input
+            testID="secret-name"
+            autoFocus
+            value={name()}
+            onChange={(e) => name.set(e.value.toUpperCase().replace(/[\s-]/g, "_"))}
+            placeholder="OPENAI_API_KEY"
+            class={`${SHEET_INPUT} font-mono`}
+            style={FIELD}
+          />
+        </SheetRow>
+        <SheetRow label="值" hint="加密保存在服务器，之后不再显示">
+          <Input testID="secret-value" masked value={value()} onChange={(e) => value.set(e.value)} class={SHEET_INPUT} style={FIELD} />
+        </SheetRow>
+        <SheetRow label="使用方式">
+          <Button
+            testID="secret-delivery"
+            onPress={() =>
+              openNativeMenu(
+                (["plaintext", "http"] as const).map((id) => ({
+                  label: DELIVERY_LABELS[id],
+                  checked: delivery() === id,
+                  onSelect: () => delivery.set(id),
+                })),
+              )
+            }
+            class={SHEET_CONTROL}
+            style={FIELD}
+          >
+            <Text class="text-[13px] text-foreground">{DELIVERY_LABELS[delivery()]}</Text>
+            <Icon name="chevron-down" size={12} tone="muted" />
+          </Button>
+        </SheetRow>
+        <If when={delivery() === "http"}>
+          <SheetRow label="网站">
+            <Input
+              testID="secret-origin"
+              value={origin()}
+              onChange={(e) => origin.set(e.value)}
+              placeholder="https://api.example.com"
+              class={SHEET_INPUT}
+              style={FIELD}
+            />
+          </SheetRow>
+          <SheetRow label="请求头">
+            <Input testID="secret-header" value={header()} onChange={(e) => header.set(e.value)} class={SHEET_INPUT} style={FIELD} />
+          </SheetRow>
+          <SheetRow label="格式" hint="{secret} 会换成密钥">
+            <Input testID="secret-template" value={template()} onChange={(e) => template.set(e.value)} class={SHEET_INPUT} style={FIELD} />
+          </SheetRow>
+        </If>
+        <SheetRow label="说明" hint="可选">
+          <Input
+            testID="secret-description"
+            value={description()}
+            onChange={(e) => description.set(e.value)}
+            placeholder="用来做什么"
+            class={SHEET_INPUT}
+            style={FIELD}
+          />
+        </SheetRow>
+      </SheetCard>
+    </FormSheet>
+  );
+}
+
+function SecretValueSheet() {
+  const value = signal("");
+  const saving = signal(false);
+  const close = () => {
+    value.set("");
+    secretBeingChanged.set(null);
+  };
+  const submit = async () => {
+    const target = secretBeingChanged();
+    if (!target || !value() || saving()) return;
+    saving.set(true);
+    const saved = await changeSecretValue(target.id, value());
+    saving.set(false);
+    if (saved) close();
+  };
+  return (
+    <FormSheet
+      testID="secret-value-sheet"
+      open={secretBeingChanged() !== null}
+      icon={<SettingsIconBadge icon="key" tone="rose" size={24} />}
+      title={`更换 ${secretBeingChanged()?.name ?? ""}`}
+      confirm={saving() ? "保存中…" : "保存"}
+      busy={saving()}
+      disabled={!value()}
+      onConfirm={() => void submit()}
+      onClose={close}
+    >
+      <SheetCard>
+        <SheetRow label="新的值">
+          <Input
+            testID="secret-new-value"
+            autoFocus
+            masked
+            value={value()}
+            onChange={(e) => value.set(e.value)}
+            onSubmit={() => void submit()}
+            class={SHEET_INPUT}
+            style={FIELD}
+          />
+        </SheetRow>
+      </SheetCard>
+    </FormSheet>
+  );
+}
+
+function PairingSheet() {
+  const minutes = () => Math.max(1, Math.round(((pairingCode()?.expiresAt ?? 0) - Date.now()) / 60_000));
+  return (
+    <FormSheet
+      testID="pairing-sheet"
+      open={pairingCode() !== null}
+      icon={<SettingsIconBadge icon="globe" tone="amber" size={24} />}
+      title="添加设备"
+      confirm="换一个"
+      onConfirm={() => void createPairingCode()}
+      onClose={() => pairingCode.set(null)}
+    >
+      <SheetCard>
+        <SheetRow label="服务器地址">
+          <Text class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
+            {hostConfig()?.url ?? ""}
+          </Text>
+          <CopyButton text={() => hostConfig()?.url ?? ""} label="复制地址" copiedLabel="已复制地址" />
+        </SheetRow>
+        <SheetRow label="配对码" hint={`${minutes()} 分钟内有效，只能用一次`}>
+          <Text testID="pairing-code" class="font-mono text-[14px] text-foreground" style={{ userSelect: "text" }}>
+            {pairingCode()?.code ?? ""}
+          </Text>
+          <CopyButton text={() => pairingCode()?.code ?? ""} label="复制配对码" copiedLabel="已复制配对码" />
+        </SheetRow>
+      </SheetCard>
+    </FormSheet>
+  );
+}
+
+function SlackSheet() {
+  const appToken = signal("");
+  const botToken = signal("");
+  const saving = signal(false);
+  const close = () => {
+    appToken.set("");
+    botToken.set("");
+    slackFormOpen.set(false);
+  };
+  const ready = () => appToken().trim().length > 0 && botToken().trim().length > 0;
+  const submit = async () => {
+    if (!ready() || saving()) return;
+    saving.set(true);
+    const saved = await addSlack({ appToken: appToken().trim(), botToken: botToken().trim() });
+    saving.set(false);
+    if (saved) close();
+  };
+  return (
+    <FormSheet
+      testID="slack-sheet"
+      open={slackFormOpen()}
+      icon={<AppBrandTile slug="slack" name="Slack" size={24} />}
+      title="连接 Slack"
+      confirm={saving() ? "连接中…" : "连接"}
+      busy={saving()}
+      disabled={!ready()}
+      onConfirm={() => void submit()}
+      onClose={close}
+    >
+      <SheetCard>
+        <SheetRow label="App Token" hint="以 xapp- 开头">
+          <Input testID="slack-app-token" autoFocus masked value={appToken()} onChange={(e) => appToken.set(e.value)} class={SHEET_INPUT} style={FIELD} />
+        </SheetRow>
+        <SheetRow label="Bot Token" hint="以 xoxb- 开头">
+          <Input testID="slack-bot-token" masked value={botToken()} onChange={(e) => botToken.set(e.value)} class={SHEET_INPUT} style={FIELD} />
+        </SheetRow>
+      </SheetCard>
+    </FormSheet>
+  );
+}
+
+function qrImage(text: string): string {
+  const matrix = encodeQr(text);
+  const span = matrix.size + 8;
+  return `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 ${span} ${span}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${span}" height="${span}" fill="#fff"/><path d="${qrPathData(matrix)}" fill="#000"/></svg>`,
+  )}`;
+}
+
+function WechatSheet() {
+  return (
+    <FormSheet
+      testID="wechat-sheet"
+      open={wechatLogin() !== null}
+      icon={<AppBrandTile slug="wechat" name="微信" size={24} />}
+      title="连接微信"
+      confirm="换一个二维码"
+      onConfirm={() => void openWechatLogin()}
+      onClose={() => wechatLogin.set(null)}
+    >
+      <SheetCard>
+        <View class="items-center gap-3 py-5">
+          <If when={wechatLogin()}>
+            {(login) => (
+              <Image
+                testID="wechat-qr"
+                accessibilityLabel="微信登录二维码"
+                src={qrImage(login().qr)}
+                class={login().expired ? "opacity-20" : ""}
+                style={{ width: 200, height: 200, borderRadius: 10 }}
+              />
+            )}
+          </If>
+          <Text class="text-[12px] text-muted-foreground">
+            {wechatLogin()?.expired ? "二维码已过期，请换一个" : "用手机微信扫码，确认后会自动连接"}
+          </Text>
+        </View>
+      </SheetCard>
+    </FormSheet>
+  );
+}
+
+function InstructionsSheet() {
+  const edited = signal<string | null>(null);
+  const saving = signal(false);
+  const text = () => edited() ?? globalInstructions()?.text ?? "";
+  const close = () => {
+    edited.set(null);
+    globalInstructions.set(null);
+  };
+  const submit = async () => {
+    if (saving()) return;
+    saving.set(true);
+    const saved = await storeGlobalInstructions(text());
+    saving.set(false);
+    if (saved) close();
+  };
+  return (
+    <FormSheet
+      testID="instructions-sheet"
+      open={globalInstructions() !== null}
+      width={640}
+      icon={<SettingsIconBadge icon="file-text" tone="indigo" size={24} />}
+      title="全局指令"
+      confirm={saving() ? "保存中…" : "保存"}
+      busy={saving()}
+      disabled={edited() === null || edited() === globalInstructions()?.text}
+      onConfirm={() => void submit()}
+      onClose={close}
+    >
+      <View class="gap-2">
+        <View class="rounded-[14px] bg-card p-3" style={{ borderCurve: "continuous" }}>
+          <Input
+            testID="instructions-text"
+            multiline
+            autoFocus
+            value={text()}
+            onChange={(e) => edited.set(e.value)}
+            placeholder="每个任务都会先读到这里的内容"
+            class="h-[320px] font-mono text-[12px] leading-[18px] text-foreground"
+          />
+        </View>
+        <If when={(globalInstructions()?.conflicts ?? 0) > 0}>
+          <Text class="px-1 text-[12px] text-status-waiting">
+            有 {globalInstructions()?.conflicts} 台电脑上的内容和这里不同
+          </Text>
+        </If>
+      </View>
+    </FormSheet>
+  );
+}
+
+export function ConnectSheets() {
+  return (
+    <>
+      <SecretSheet />
+      <SecretValueSheet />
+      <PairingSheet />
+      <SlackSheet />
+      <WechatSheet />
+      <InstructionsSheet />
+    </>
+  );
+}

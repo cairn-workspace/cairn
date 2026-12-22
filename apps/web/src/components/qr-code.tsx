@@ -1,5 +1,5 @@
+import { encodeQr, qrPathData } from '@cairn/shared';
 import { useMemo } from 'react';
-import { encodeQr, qrPathData } from '../lib/qr-code.js';
 
 const QUIET_ZONE_MODULES = 4;
 

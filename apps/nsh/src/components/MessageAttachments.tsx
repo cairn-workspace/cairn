@@ -1,0 +1,575 @@
+import { cleanup, createMotion, Easing, effect, Image, keymap, LayoutAnimation, reduceMotion, Scroll, signal, Text, Video, View, WebView } from "nsh";
+import { Button } from "nsh/base";
+import { attachmentSource } from "../api/cairn-client";
+import type { PendingAttachment } from "../api/types";
+import { formatTimeShort } from "../lib/format";
+import { fitImage } from "../lib/image-layout";
+import { type Attachment, fileKindLabel, fileTypeName, isPageFile, isVideoFile, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
+import { type Output } from "../lib/outputs";
+import { pageThumbnailDocument } from "../lib/output-preview";
+import { hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment } from "../store/app-store";
+import { CopyButton } from "../ui/copy-button";
+import { DocumentShape, Icon } from "../ui/icons";
+import { Skeleton, Spinner } from "../ui/loading";
+import { ELEVATION } from "../ui/surface-tokens";
+import { traceText } from "./WorkTrace";
+
+type Pixels = { width: number; height: number };
+
+function LoadedImage(props: {
+  outlined?: boolean;
+  image: MessageImage;
+  box: (natural: Pixels | null) => Pixels;
+  radius: number;
+  onNatural?: (size: Pixels) => void;
+}) {
+  const src = signal<string | null>(null);
+  const natural = signal<Pixels | null>(null);
+  const failed = signal(false);
+  effect(() => {
+    const host = hostConfig();
+    const image = props.image;
+    if (!host) return;
+    let live = true;
+    attachmentSource(host, image.attachmentId, image.mime)
+      .then((uri) => live && src.set(uri))
+      .catch(() => live && failed.set(true));
+    cleanup(() => {
+      live = false;
+    });
+  });
+  const box = () => props.box(natural());
+  return (
+    <View style={{ width: box().width, height: box().height }}>
+      <If when={!natural() && !failed()}>
+        <View testID={`image-loading-${props.image.attachmentId}`} style={{ position: "absolute", top: 0, left: 0 }}>
+          <Skeleton width={box().width} height={box().height} radius={props.radius} />
+        </View>
+      </If>
+      <If when={src() && !failed()}>
+        <Image
+          src={src()!}
+          accessibilityLabel={props.image.label}
+          onLoad={(e) => {
+            natural.set(e.size);
+            props.onNatural?.(e.size);
+          }}
+          onError={() => failed.set(true)}
+          style={{ width: box().width, height: box().height, borderRadius: props.radius, objectFit: "cover", opacity: natural() ? 1 : 0 }}
+        />
+      </If>
+      <If when={props.outlined && natural() && !failed()}>
+        <View
+          class="border-[0.5px] border-hairline"
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: props.radius, pointerEvents: "none" }}
+        />
+      </If>
+      <If when={failed()}>
+        <View class="flex-1 items-center justify-center gap-1.5 bg-foreground/[0.05] px-3" style={{ borderRadius: props.radius }}>
+          <Icon name="image" size={18} tone="muted" />
+          <If when={box().width > 80}>
+            <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              无法加载 {props.image.label}
+            </Text>
+          </If>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+export function AttachmentImage(props: { image: Extract<Attachment, { kind: "image" }>; maxWidth?: number }) {
+  return (
+    <Button
+      testID={`message-image-${props.image.attachmentId}`}
+      accessibilityLabel={`查看 ${props.image.label}`}
+      onPress={() => void openAttachment(props.image)}
+      class="self-start hover:opacity-90"
+    >
+      <LoadedImage outlined image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} />
+    </Button>
+  );
+}
+
+const CARD = { width: 120, height: 160 };
+const CARD_GAP = 8;
+const FAN = [
+  { left: 8, top: 10, angle: -5 },
+  { left: 100, top: 4, angle: 0 },
+  { left: 192, top: 10, angle: 5 },
+];
+
+function AttachmentCard(props: { item: Attachment; among: readonly Attachment[]; raised?: boolean }) {
+  const image = () => (props.item.kind === "image" ? props.item : null);
+  const file = () => (props.item.kind === "file" ? props.item : null);
+  const opening = signal(false);
+  const open = async () => {
+    if (opening()) return;
+    opening.set(true);
+    await openAttachment(props.item, props.among);
+    opening.set(false);
+  };
+  return (
+    <Button
+      testID={`${image() ? "message-image" : "reply-file"}-${props.item.attachmentId}`}
+      accessibilityLabel={image() ? `查看 ${props.item.label}` : `打开 ${props.item.label}`}
+      onPress={() => void open()}
+      style={{ ...CARD, borderRadius: 12, borderCurve: "continuous" }}
+      class={`bg-background ${props.raised ? ELEVATION.floating : ""}`}
+    >
+      <If when={image()}>{(value) => <LoadedImage outlined image={value()} radius={12} box={() => CARD} />}</If>
+      <If when={file()}>
+        {(value) => (
+          <View class="flex-1 overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.09]" style={{ borderRadius: 12, borderCurve: "continuous" }}>
+            <View class="flex-1 items-center justify-center">
+              <If when={opening()}>
+                <Spinner size={18} />
+              </If>
+              <If when={!opening()}>
+                <DocumentShape height={66} />
+              </If>
+              <If when={isVideoFile(value().ext) && !opening()}>
+                <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} class="items-center justify-center">
+                  <Icon name="play" size={20} tone="fg" />
+                </View>
+              </If>
+            </View>
+            <View class="bg-background/85 px-2 py-1.5" style={{ borderRadius: 10, borderCurve: "continuous" }}>
+              <Text class="text-[11.5px] font-medium text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+                {value().label}
+              </Text>
+              <Text class="text-[11px] text-muted-foreground">{fileTypeName(value().ext)}</Text>
+            </View>
+          </View>
+        )}
+      </If>
+    </Button>
+  );
+}
+
+function PageThumbnail(props: { attachmentId: string; width: number }) {
+  const html = signal<string | null>(null);
+  const shown = signal(false);
+  effect(() => {
+    const host = hostConfig();
+    const id = props.attachmentId;
+    if (!host) return;
+    let live = true;
+    pageHtml(host, id).then((text) => live && html.set(text), () => {});
+    cleanup(() => {
+      live = false;
+    });
+  });
+  return (
+    <View class="flex-1">
+      <If when={!shown()}>
+        <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} class="items-center justify-center">
+          <DocumentShape height={56} />
+        </View>
+      </If>
+      <If when={html()}>
+        {(text) => (
+          <View class="flex-1" style={{ opacity: shown() ? 1 : 0, pointerEvents: "none" }}>
+            <WebView
+              testID={`output-thumbnail-${props.attachmentId}`}
+              html={pageThumbnailDocument(text(), props.width)}
+              allowNavigation={[]}
+              incognito
+              onLoad={() => shown.set(true)}
+              class="flex-1"
+            />
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
+export function OutputCard(props: { output: Output; among: readonly Output[]; width: number; thumbnail: boolean }) {
+  const opening = signal(false);
+  const height = () => Math.round(props.width * 0.62);
+  const image = () => (props.output.item?.kind === "image" ? props.output.item : null);
+  const open = async () => {
+    if (opening()) return;
+    opening.set(true);
+    const { artifact, item } = props.output;
+    if (artifact) await openArtifact(artifact);
+    else if (item) await openAttachment(item, props.among.flatMap((o) => (o.item ? [o.item] : [])));
+    opening.set(false);
+  };
+  return (
+    <Button testID={`artifact-${props.output.key}`} accessibilityLabel={`打开 ${props.output.name}`} onPress={() => void open()} class="gap-1.5 hover:opacity-90">
+      <View
+        class="overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.05]"
+        style={{ width: props.width, height: height(), borderRadius: 12, borderCurve: "continuous" }}
+      >
+        <If when={image()}>{(value) => <LoadedImage image={value()} radius={12} box={() => ({ width: props.width, height: height() })} />}</If>
+        <If when={props.output.type === "page" && props.thumbnail}>
+          <PageThumbnail attachmentId={props.output.attachmentId} width={props.width} />
+        </If>
+        <If when={!image() && !(props.output.type === "page" && props.thumbnail)}>
+          <View class="flex-1 items-center justify-center">
+            <DocumentShape height={66} />
+            <If when={props.output.type === "video"}>
+              <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} class="items-center justify-center">
+                <Icon name="play" size={20} tone="fg" />
+              </View>
+            </If>
+          </View>
+        </If>
+        <If when={opening()}>
+          <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} class="items-center justify-center bg-background/50">
+            <Spinner size={18} />
+          </View>
+        </If>
+      </View>
+      <View class="flex-row items-baseline gap-2 px-0.5">
+        <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+          {props.output.name}
+        </Text>
+        <If when={(props.output.artifact?.seq ?? 0) > 1}>
+          <Text class="shrink-0 text-[12px] text-muted-foreground">版本 {props.output.artifact?.seq}</Text>
+        </If>
+      </View>
+    </Button>
+  );
+}
+
+function AttachmentStack(props: { items: readonly Attachment[] }) {
+  const spread = signal(false);
+  const fanned = () => props.items.slice(0, FAN.length);
+  const toggle = () => {
+    if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
+    spread.update((v) => !v);
+  };
+  return (
+    <View testID="attachment-stack" class="items-end gap-2">
+      <Button testID="attachment-stack-toggle" onPress={toggle} class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.06] active:bg-foreground/[0.1]">
+        <Text class="text-[12.5px] text-muted-foreground">{spread() ? "收起" : `显示全部 ${props.items.length} 个`}</Text>
+        <Icon name={spread() ? "layers" : "grid"} size={13} tone="muted" />
+      </Button>
+      <If when={!spread()}>
+        <View testID="attachment-fan" style={{ width: FAN[fanned().length - 1]!.left + CARD.width + 8, height: CARD.height + 20 }}>
+          <Each of={fanned()} key={(item) => item.key}>
+            {(item, index) => (
+              <View style={{ position: "absolute", left: FAN[index()]!.left, top: FAN[index()]!.top, transform: `rotate(${FAN[index()]!.angle}deg)` }}>
+                <AttachmentCard raised item={item()} among={props.items} />
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+      <If when={spread()}>
+        <View testID="attachment-grid" class="flex-row flex-wrap justify-end" style={{ gap: CARD_GAP, maxWidth: CARD.width * 3 + CARD_GAP * 2 }}>
+          <Each of={props.items} key={(item) => item.key}>
+            {(item) => <AttachmentCard item={item()} among={props.items} />}
+          </Each>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+const TILE = 56;
+
+function PendingTile(props: { file: PendingAttachment }) {
+  const ext = () => /\.([a-z0-9]+)$/i.exec(props.file.fileName)?.[1]?.toLowerCase() ?? "";
+  const image = () =>
+    props.file.mimeType.startsWith("image/") && props.file.attachmentId && !props.file.error
+      ? { attachmentId: props.file.attachmentId, label: props.file.fileName, mime: props.file.mimeType }
+      : null;
+  const item = (): Attachment | null => {
+    const { attachmentId, fileName } = props.file;
+    const picture = image();
+    if (picture) return { kind: "image", key: attachmentId!, ...picture };
+    return attachmentId ? { kind: "file", key: attachmentId, attachmentId, label: fileName, ext: ext() } : null;
+  };
+  const open = () => {
+    const ready = item();
+    if (ready) void openAttachment(ready);
+  };
+  return (
+    <View class="group shrink-0">
+      <Button
+        testID={`pending-${props.file.id}`}
+        accessibilityLabel={`查看 ${props.file.fileName}`}
+        onPress={open}
+        style={{ height: TILE, borderRadius: 12, borderCurve: "continuous" }}
+        class="overflow-hidden bg-foreground/[0.07] hover:bg-foreground/[0.1]"
+      >
+        <If when={image()}>{(value) => <LoadedImage outlined image={value()} radius={12} box={() => ({ width: TILE, height: TILE })} />}</If>
+        <If when={!image()}>
+          <View class="flex-1 flex-row items-center gap-3 pl-3.5 pr-7">
+            <If when={props.file.uploading}>
+              <View class="w-[25px] items-center">
+                <Spinner size={16} />
+              </View>
+            </If>
+            <If when={!props.file.uploading}>
+              <DocumentShape height={32} />
+            </If>
+            <View class="max-w-[170px]">
+              <Text class="text-[12.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                {props.file.fileName}
+              </Text>
+              <Text class={`text-[11.5px] ${props.file.error ? "text-status-error" : "text-muted-foreground"}`}>
+                {props.file.uploading ? "上传中…" : props.file.error ? "上传失败" : fileTypeName(ext())}
+              </Text>
+            </View>
+          </View>
+        </If>
+      </Button>
+      <Button
+        testID={`remove-${props.file.id}`}
+        accessibilityLabel={`移除 ${props.file.fileName}`}
+        onPress={() => removePendingAttachment(props.file.id)}
+        style={{ position: "absolute", top: 3, right: 3 }}
+        class="h-[18px] w-[18px] items-center justify-center rounded-full bg-background opacity-0 group-hover:opacity-100 focus-visible:opacity-100 active:bg-muted"
+      >
+        <Icon name="close" size={11} tone="fg" />
+      </Button>
+    </View>
+  );
+}
+
+export function PendingAttachments(props: { files: readonly PendingAttachment[] }) {
+  return (
+    <Scroll testID="pending-attachments" horizontal scrollbar={false} class="w-full" style={{ height: TILE }}>
+      <View class="flex-row gap-2">
+        <Each of={props.files} key={(file) => file.id}>
+          {(file) => <PendingTile file={file()} />}
+        </Each>
+      </View>
+    </Scroll>
+  );
+}
+
+export function QuoteBlock(props: { text: string; lines?: number }) {
+  return (
+    <View testID="quote-block" class="flex-row gap-2.5">
+      <View class="w-[2px] shrink-0 rounded-full bg-foreground/[0.18]" />
+      <Text class="shrink text-[13.5px] text-muted-foreground leading-[20px]" style={{ numberOfLines: props.lines ?? 4 }}>
+        {props.text}
+      </Text>
+    </View>
+  );
+}
+
+function FileMark(props: { ext: string; busy: boolean }) {
+  return (
+    <View class="h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-foreground/[0.06]">
+      <If when={props.busy}>
+        <Spinner size={16} />
+      </If>
+      <If when={!props.busy}>
+        <Icon name={isVideoFile(props.ext) ? "play" : isPageFile(props.ext) ? "globe" : "file"} size={17} tone="fg" />
+      </If>
+    </View>
+  );
+}
+
+export function FileCard(props: {
+  testID: string;
+  label: string;
+  ext: string;
+  detail?: string;
+  onOpen: () => Promise<void>;
+}) {
+  const opening = signal(false);
+  const open = async () => {
+    if (opening()) return;
+    opening.set(true);
+    await props.onOpen();
+    opening.set(false);
+  };
+  return (
+    <Button
+      testID={props.testID}
+      onPress={() => void open()}
+      style={{ borderCurve: "continuous" }}
+      class={`max-w-[420px] self-start flex-row items-center gap-2.5 rounded-[14px] p-1.5 pr-4 bg-foreground/[0.04] hover:bg-foreground/[0.075] active:bg-foreground/[0.12]`}
+    >
+      <FileMark ext={props.ext} busy={opening()} />
+      <View class="min-w-0 shrink">
+        <Text class="text-[13.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+          {props.label}
+        </Text>
+        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {opening() ? "正在打开…" : (props.detail ?? fileKindLabel(props.ext))}
+        </Text>
+      </View>
+    </Button>
+  );
+}
+
+export function ReplyFile(props: { part: MessageFile }) {
+  return (
+    <FileCard
+      testID={`reply-file-${props.part.attachmentId}`}
+      label={props.part.label}
+      ext={props.part.ext}
+      onOpen={() => openAttachment(props.part)}
+    />
+  );
+}
+
+export function UserBubble(props: { text: string; at?: string | number | null }) {
+  const parts = () => splitMessageAttachments(props.text);
+  const quoted = () => splitQuote(parts().text);
+  const width = signal(520);
+  const single = () => (parts().attachments.length === 1 ? parts().attachments[0]! : null);
+  const image = () => {
+    const item = single();
+    return item?.kind === "image" ? item : null;
+  };
+  const file = () => {
+    const item = single();
+    return item?.kind === "file" ? item : null;
+  };
+  return (
+    <View class="group w-full max-w-[76%] items-end gap-1.5" onLayout={(e) => width.set(e.bounds.size.width)}>
+      <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={width()} />}</If>
+      <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
+      <If when={parts().attachments.length > 1}>
+        <AttachmentStack items={parts().attachments} />
+      </If>
+      <If when={parts().text.length > 0 || parts().attachments.length === 0}>
+        <View testID="user-bubble" class="gap-2 rounded-[18px] bg-bubble-user px-3.5 py-2.5" style={{ borderCurve: "continuous" }}>
+          <If when={quoted().quote}>{(quote) => <QuoteBlock text={quote()} />}</If>
+          <If when={quoted().body.length > 0 || !quoted().quote}>
+            <Text class="text-[15px] text-bubble-user-foreground leading-[23px]">{quoted().body || "(空消息)"}</Text>
+          </If>
+        </View>
+      </If>
+      <If when={parts().text.length > 0}>
+        <View class="h-6 -mb-3 flex-row items-center gap-1.5 pr-1">
+          <Text class="text-[12px] text-muted-foreground opacity-0 group-hover:opacity-100">{formatTimeShort(props.at)}</Text>
+          <CopyButton testID="copy-message" text={() => parts().text} label={traceText().copyMessage} copiedLabel={traceText().copied} revealOnHover />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function ViewerVideo(props: { file: MessageFile; width: number; height: number }) {
+  const src = signal<string | null>(null);
+  const natural = signal<Pixels | null>(null);
+  const failed = signal(false);
+  effect(() => {
+    const host = hostConfig();
+    if (!host) return;
+    let live = true;
+    localCopyOf(host, props.file)
+      .then((path) => live && src.set(path))
+      .catch(() => live && failed.set(true));
+    cleanup(() => {
+      live = false;
+    });
+  });
+  const box = () => {
+    const size = natural() ?? { width: 1280, height: 720 };
+    const scale = Math.min(props.width / size.width, props.height / size.height);
+    return { width: Math.round(size.width * scale), height: Math.round(size.height * scale) };
+  };
+  return (
+    <View testID="viewer-video" style={{ ...box(), borderRadius: 10, overflow: "hidden" }} class="items-center justify-center">
+      <If when={!src() && !failed()}>
+        <Spinner size={22} />
+      </If>
+      <If when={failed()}>
+        <Text class="text-[13px] text-white/70">无法播放 {props.file.label}</Text>
+      </If>
+      <If when={failed() ? null : src()}>
+        {(path) => (
+          <Video
+            src={path()}
+            controls
+            onLoad={(e) => natural.set(e.size)}
+            onError={() => failed.set(true)}
+            style={{ width: box().width, height: box().height }}
+          />
+        )}
+      </If>
+    </View>
+  );
+}
+
+export function MediaViewer(props: { width: number; height: number }) {
+  const shown = () => mediaViewer();
+  const current = () => shown()?.items[shown()!.index] ?? null;
+  const count = () => shown()?.items.length ?? 0;
+  const close = () => mediaViewer.set(null);
+  const step = (by: number) => mediaViewer.update((v) => (v ? { ...v, index: (v.index + by + v.items.length) % v.items.length } : v));
+  const room = () => ({ width: props.width - 144, height: props.height - 128 });
+  const motion = createMotion({ initial: { opacity: 1 } });
+  effect(() => {
+    if (!shown()) return;
+    void motion.play({ duration: 120, easing: Easing.out(Easing.cubic), keyframes: { opacity: [0, 1] } });
+    cleanup(keymap.bind({ escape: close, left: () => step(-1), right: () => step(1), space: close }, { when: "always", overFocused: true }));
+  });
+  const arrow = (side: "left" | "right") => (
+    <Button
+      testID={`media-viewer-${side}`}
+      accessibilityLabel={side === "left" ? "上一个" : "下一个"}
+      onPress={() => step(side === "left" ? -1 : 1)}
+      style={{ position: "absolute", top: props.height / 2 - 20, ...(side === "left" ? { left: 20 } : { right: 20 }) }}
+      class="h-10 w-10 items-center justify-center rounded-full bg-white/[0.12] hover:bg-white/[0.2] active:bg-white/[0.28]"
+    >
+      <Icon name={`chevron-${side}`} size={18} tone="viewer" />
+    </Button>
+  );
+  return (
+    <If when={current()}>
+      {(item) => (
+        <View
+          testID="media-viewer"
+          class="items-center justify-center bg-viewer"
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, ...motion.style }}
+          onPress={close}
+        >
+          <Each of={[item()]} key={(it) => it.attachmentId}>
+            {(it) => {
+              const image = () => {
+                const value = it();
+                return value.kind === "image" ? value : null;
+              };
+              const video = () => {
+                const value = it();
+                return value.kind === "file" ? value : null;
+              };
+              return (
+                <View>
+                  <If when={image()}>{(value) => <LoadedImage image={value()} radius={10} box={(size) => fitImage(size, room())} />}</If>
+                  <If when={video()}>{(value) => <ViewerVideo file={value()} width={room().width} height={room().height} />}</If>
+                </View>
+              );
+            }}
+          </Each>
+          <If when={count() > 1}>{arrow("left")}</If>
+          <If when={count() > 1}>{arrow("right")}</If>
+          <Text class="text-[13px] font-medium text-white/85" style={{ position: "absolute", top: 21, left: 200, right: 200, textAlign: "center", numberOfLines: 1 }}>
+            {item().label}
+            {count() > 1 ? `　${(shown()?.index ?? 0) + 1} / ${count()}` : ""}
+          </Text>
+          <View class="flex-row items-center gap-2" style={{ position: "absolute", top: 14, right: 16 }}>
+            <Button
+              testID="media-viewer-open"
+              onPress={() => void openInDefaultApp(item())}
+              class="h-8 items-center justify-center rounded-full bg-white/[0.12] px-3.5 hover:bg-white/[0.2] active:bg-white/[0.28]"
+            >
+              <Text class="text-[12.5px] text-white">用默认应用打开</Text>
+            </Button>
+            <Button
+              testID="media-viewer-close"
+              accessibilityLabel="关闭"
+              onPress={close}
+              class="h-8 w-8 items-center justify-center rounded-full bg-white/[0.12] hover:bg-white/[0.2] active:bg-white/[0.28]"
+            >
+              <Icon name="close" size={15} tone="viewer" />
+            </Button>
+          </View>
+        </View>
+      )}
+    </If>
+  );
+}

@@ -1,0 +1,606 @@
+import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
+import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
+import {
+  stripWorkerHandBackLines,
+  withoutPartialHandBackLine,
+} from "../../../../packages/shared/src/protocol/worker-hand-back";
+import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
+import type { CairnMessage, OarStreamRecord } from "../api/types";
+
+type Data = Record<string, unknown>;
+export interface WorkStep {
+  key: string;
+  kind: "thinking" | "tool" | "note";
+  title: string;
+  command?: string;
+  description?: string;
+  input?: string;
+  detail: string;
+  status?: string;
+  exitCode?: number;
+  cwd?: string;
+  icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe";
+}
+export interface TraceItem {
+  key: string;
+  kind: "assistant" | "user" | "work" | "question" | "approval" | "error";
+  text: string;
+  title?: string;
+  durationMs?: number;
+  steps?: WorkStep[];
+  at?: number;
+  state?: "active" | "stopped" | "failed";
+}
+export function obj(x: unknown): Data {
+  return x && typeof x === "object" && !Array.isArray(x) ? (x as Data) : {};
+}
+export function str(...values: unknown[]): string {
+  return values.find((v): v is string => typeof v === "string" && !!v.trim()) ?? "";
+}
+const isDiff = (x: unknown) => obj(obj(x).value ?? x).type === "diff";
+function display(x: unknown): string {
+  if (x == null) return "";
+  if (typeof x === "string") return x;
+  if (Array.isArray(x) && x.some(isDiff)) return display(x.filter((v) => !isDiff(v)));
+  if (Array.isArray(x) && !x.length) return "";
+  if (Array.isArray(x) && x.every((v) => typeof obj(v).text === "string"))
+    return x.map((v) => obj(v).text).join("\n");
+  return JSON.stringify(x, null, 2) ?? "";
+}
+function decode(x: unknown): unknown {
+  if (typeof x !== "string" || !x.trim().startsWith("{")) return x;
+  try {
+    return JSON.parse(x);
+  } catch {
+    return fieldsOfCutJson(x) ?? x;
+  }
+}
+function fieldsOfCutJson(text: string): Data | null {
+  const fields: Data = {};
+  for (const [, key, raw] of text.matchAll(/"(\w+)"\s*:\s*"((?:[^"\\]|\\.)*)/g)) {
+    try {
+      fields[key] = JSON.parse(`"${raw}"`);
+    } catch {
+      return null;
+    }
+  }
+  return Object.keys(fields).length ? fields : null;
+}
+const FILE_TOOLS = ["Read", "Write", "Edit"];
+const PATH_KEYS = [
+  "path", "Path", "file_path", "filePath", "AbsolutePath", "TargetFile", "target_file", "notebook_path",
+  "DirectoryPath", "file",
+];
+const pathOf = (a: Data) => str(...PATH_KEYS.map((key) => a[key]));
+
+export function shortPath(path: string): string {
+  const inWorkspace = /\/\.cairn\/workspaces\/[^/]+\/(.+)$/.exec(path)?.[1];
+  if (inWorkspace) return inWorkspace;
+  const parts = path.split("/");
+  if (path.length <= 60 || parts.length <= 3) return path;
+  const tail = parts.slice(-3).join("/");
+  return "…/" + (tail.length > 48 ? parts.slice(-2).join("/") : tail);
+}
+
+function fileInput(title: string, a: Data): string | undefined {
+  const path = pathOf(a);
+  if (!(path || a.Content || a.content || a.CodeContent) || !FILE_TOOLS.includes(title)) return undefined;
+  const marked = (mark: string, text: string) =>
+    text ? text.split("\n").map((line) => mark + line) : [];
+  const before = str(a.old_string, a.oldText, a.Target, a.TargetContent);
+  const after = str(a.new_string, a.newText, a.Replacement, a.ReplacementContent);
+  const written = str(a.content, a.CodeContent, a.Content);
+  return [
+    ...(path ? [shortPath(path)] : []),
+    ...marked("- ", before),
+    ...marked("+ ", after),
+    ...(written ? [written] : []),
+  ].join("\n");
+}
+
+const askedQuestions = (a: Data): Data[] =>
+  Array.isArray(a.questions) ? a.questions.map(obj) : a.question && a.options ? [a] : [];
+
+function askedInput(a: Data): string | undefined {
+  const questions = askedQuestions(a).filter((q) => str(q.question));
+  if (!questions.length) return undefined;
+  return questions
+    .map((q) =>
+      [
+        str(q.question),
+        ...(Array.isArray(q.options) ? q.options : []).map((option, i) => {
+          const o = obj(option);
+          return `${i + 1}. ` + [str(option, o.label), str(o.description)].filter(Boolean).join(" — ");
+        }),
+      ].join("\n"),
+    )
+    .join("\n\n");
+}
+
+function describe(name: string): [string, WorkStep["icon"]] {
+  switch (name.toLowerCase()) {
+    case "bash":
+    case "shell":
+    case "run_command":
+    case "exec_command":
+      return ["Run Command", "terminal"];
+    case "grep":
+    case "rg":
+    case "search":
+    case "grep_search":
+    case "codebase_search":
+      return ["Search", "search"];
+    case "glob":
+    case "find":
+    case "find_by_name":
+    case "list_dir":
+    case "ls":
+      return ["Find Files", "search"];
+    case "read":
+    case "read_file":
+    case "view_file":
+    case "read_repo_file":
+      return ["Read", "file"];
+    case "write":
+    case "write_file":
+    case "write_to_file":
+    case "create_file":
+      return ["Write", "file"];
+    case "edit":
+    case "apply_patch":
+    case "edit_file":
+    case "multiedit":
+    case "multi_edit":
+    case "replace_file_content":
+    case "multi_replace_file_content":
+      return ["Edit", "file"];
+    case "webfetch":
+    case "web_fetch":
+    case "read_url_content":
+      return ["Open Web Page", "globe"];
+    case "websearch":
+    case "web_search":
+    case "search_web":
+      return ["Search the Web", "globe"];
+    case "ask_user":
+    case "askuserquestion":
+      return ["Ask a Question", "message"];
+    case "request_approval":
+      return ["Request Approval", "message"];
+    case "inspect_task":
+      return ["Inspect Task", "git-branch"];
+    case "toolsearch":
+    case "tool_search":
+    case "mcp_search_tools":
+      return ["Find Tools", "search"];
+    case "archive_todos":
+      return ["Archive Tasks", "git-branch"];
+    case "memory_search":
+      return ["Search Memory", "search"];
+    case "attach_file":
+      return ["Attach File", "file"];
+    case "dispatch_task":
+      return ["Dispatch Worker", "git-branch"];
+    case "call_helper":
+      return ["Call Helper", "git-branch"];
+    case "wait_helpers":
+      return ["Wait for Helpers", "git-branch"];
+    default:
+      return [name || "Tool", name.startsWith("git") ? "git-branch" : "plug"];
+  }
+}
+const COMMAND_REPORT = /^Command exited with code (-?\d+)\.(?:\s*\n\s*Command output:[ \t]*(?:\n|$)|\s*$)/;
+
+function tool(
+  steps: WorkStep[],
+  calls: Map<string, WorkStep>,
+  p: Data,
+  scope: string,
+  key: string,
+): WorkStep {
+  const id = callIdOf(p);
+  const ref = id && JSON.stringify([scope, id]);
+  const rawName = str(p.title, p.toolName, p.name, p.tool, obj(p.tool).name);
+  const { name, arguments: input } = calledTool(
+    rawName,
+    decode(p.input ?? p.arguments ?? p.rawInput ?? p.args),
+  );
+  const a = { ...obj(input) };
+  const output =
+    p.output ??
+    p.rawOutput ??
+    p.content ??
+    p.text ??
+    (p.result !== "ok" && p.result !== "failed" ? p.result : undefined);
+  if (Array.isArray(output) && !pathOf(a)) {
+    const diff = obj(output.find(isDiff));
+    a.path = str(obj(diff.value ?? diff).path);
+  }
+  const [title, icon] = describe(name);
+  let s = ref ? calls.get(ref) : undefined;
+  if (!s) {
+    s = { key: ref || key, kind: "tool", title, detail: "", icon };
+    steps.push(s);
+    if (ref) calls.set(ref, s);
+  }
+  if (name) {
+    s.title = title;
+    s.icon = icon;
+  }
+  const cmd = str(
+    p.command,
+    p.cmd,
+    a.command,
+    a.CommandLine,
+    a.cmd,
+    shortPath(pathOf(a)),
+    a.query,
+    a.Query,
+    a.pattern,
+    a.Pattern,
+    a.url,
+    a.Url,
+    a.task,
+    str(...askedQuestions(a).map((q) => q.question)),
+    a.title,
+  );
+  if (cmd) s.command = cmd;
+  const cwd = str(p.cwd, a.cwd, a.Cwd, a.workdir);
+  if (cwd && !/\/\.cairn\/workspaces\/[^/]+\/?$/.test(cwd)) s.cwd = shortPath(cwd);
+  const label = str(p.description, a.description);
+  if (label) s.description = label;
+  if (input != null && display(input) !== "{}") s.input = fileInput(s.title, a) ?? askedInput(a) ?? display(input);
+  if (output != null) s.detail = display(output);
+  const status = str(p.status, p.stage, p.result);
+  const report = s.title === "Run Command" ? COMMAND_REPORT.exec(s.detail) : null;
+  if (report) s.detail = s.detail.slice(report[0].length);
+  const code =
+    p.exitCode ?? obj(output).exitCode ?? obj(output).exit_code ?? (report ? Number(report[1]) : undefined);
+  if (
+    p.isError === true ||
+    p.result === "failed" ||
+    /^(failed|error)$/.test(status) ||
+    (typeof code === "number" && code !== 0)
+  ) {
+    s.status = "failed";
+    if (typeof code === "number") s.exitCode = code;
+  } else if (/^(cancelled|stopped|interrupted)$/.test(status)) s.status = "stopped";
+  else if (!s.status || s.status === "running") {
+    if (
+      p.stage === "ended" ||
+      p.result === "ok" ||
+      /^(done|completed)$/.test(status) ||
+      p.type === "toolResult" ||
+      p.type === "tool_result" ||
+      (output != null && !status)
+    )
+      s.status = "done";
+    else s.status = "running";
+  }
+  return s;
+}
+function calledTool(name: string, input: unknown): { name: string; arguments: unknown } {
+  const call = unwrapCairnToolCall({ name, arguments: input });
+  if (call.name === "DeferExecuteTool") {
+    const deferred = obj(call.arguments);
+    return str(deferred.toolName) ? calledTool(str(deferred.toolName), deferred.params) : call;
+  }
+  if (call.name !== "call_mcp_tool") return call;
+  const wrapped = obj(call.arguments);
+  const inner = str(wrapped.ToolName, wrapped.toolName, wrapped.tool_name);
+  return inner ? { name: inner, arguments: wrapped.Arguments ?? wrapped.arguments } : call;
+}
+
+const OWNER_ASK = /^\s*(\*\*|`)?NEEDS_OWNER(?:\s*[:：]\s*(\*\*|`)?|(\*\*|`)\s*[:：])\s*/;
+
+function ownerWordsOfReply(text: string, streaming: boolean): string {
+  let fenced = false;
+  return stripWorkerHandBackLines(streaming ? withoutPartialHandBackLine(text) : text)
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      return fenced
+        ? line
+        : line.replace(OWNER_ASK, (_, opened = "", closed, closedEarly) =>
+            closed || closedEarly ? "" : opened,
+          );
+    })
+    .join("\n")
+    .replace(/\s+$/, "");
+}
+
+export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
+  const steps: WorkStep[] = [];
+  const calls = new Map<string, WorkStep>();
+  const stored = obj(msg.content);
+  if (stored.kind === "toolcall") {
+    const call = obj(stored.call);
+    tool(steps, calls, { ...call, status: call.isError === true ? "failed" : "completed" }, msg.id, msg.id);
+    return steps;
+  }
+  const parts = Array.isArray(msg.content) ? msg.content : stored.parts;
+  if (!Array.isArray(parts)) return steps;
+  const lastCall = parts.reduce(
+    (idx, b, i) => (["toolCall", "tool_call", "tool_use"].includes(str(obj(b).type)) ? i : idx),
+    -1,
+  );
+  for (const [i, b] of parts.entries()) {
+    const p = obj(b),
+      key = msg.id + "-" + i;
+    if (i < lastCall && p.type === "text" && str(p.text))
+      steps.push({ key, kind: "note", title: "", detail: str(p.text), icon: "search" });
+    if (["toolCall", "tool_call", "tool_use", "toolResult", "tool_result"].includes(str(p.type)))
+      tool(steps, calls, p, msg.id, key);
+  }
+  return steps;
+}
+export function messageDuration(content: unknown) {
+  const call = obj(obj(content).call);
+  const parts = Array.isArray(content) ? content : [call];
+  const times = parts
+    .flatMap((part) => [obj(part).startedAt, obj(part).endedAt])
+    .filter((x): x is number => typeof x === "number" && Number.isFinite(x));
+  return times.length > 1 ? Math.max(...times) - Math.min(...times) : undefined;
+}
+export function visibleReply(content: unknown) {
+  if (!Array.isArray(content)) return content;
+  const last = content.reduce(
+    (n, b, i) => (["toolCall", "tool_call", "tool_use"].includes(str(obj(b).type)) ? i : n),
+    -1,
+  );
+  return last < 0 ? content : content.slice(last + 1);
+}
+const isRunning = (item: TraceItem) => item.steps?.some((s) => s.status === "running") ?? false;
+
+function workUnderway(items: TraceItem[]): TraceItem | undefined {
+  const last = items.at(-1);
+  if (last?.kind === "work") return last;
+  const work = items[items.reduce((n, item, i) => (item.kind === "user" ? n : i), -1)];
+  return work?.kind === "work" && isRunning(work) ? work : undefined;
+}
+
+const callIdOf = (p: Data): string =>
+  str(p.toolCallId, p.tool_call_id, p.callId, p.call_id, p.tool_use_id, p.id);
+
+function resumeReplayFilter(): (rec: OarStreamRecord) => boolean {
+  let session = "";
+  let epoch = 0;
+  let replaying = false;
+  return (rec) => {
+    if (rec.sessionId !== session || rec.runEpoch !== epoch) {
+      replaying = rec.sessionId === session;
+      session = rec.sessionId;
+      epoch = rec.runEpoch;
+    }
+    if (rec.kind === "user") replaying = false;
+    return replaying && rec.kind === "tool";
+  };
+}
+
+export function groupOarRecords(records: OarStreamRecord[], active = false): TraceItem[] {
+  const out: TraceItem[] = [];
+  const calls = new Map<string, WorkStep>();
+  const repeatsShownInput = inputRepeatFilter();
+  let epoch = "",
+    turn = 0,
+    settled = false,
+    startedAt: number | undefined;
+  const elapsed = (at: number) => (startedAt === undefined ? undefined : Math.max(0, at - startedAt));
+  for (const rec of records) {
+    if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
+    if (rec.kind === "tool" && rec.payload?.type === GIT_RECEIPT_STREAM_TYPE) continue;
+    const p = obj(rec.payload),
+      at = rec.at,
+      key = rec.sessionId + "-" + rec.runEpoch + "-" + rec.globalSeq;
+    const boundary = JSON.stringify([rec.sessionId, rec.runEpoch]);
+    const underway = workUnderway(out);
+    const steering = !settled && underway !== undefined && isRunning(underway);
+    if (epoch !== boundary || (rec.kind === "user" && !steering)) {
+      calls.clear();
+      turn++;
+      startedAt = rec.kind === "user" || epoch || rec.globalSeq <= 1 ? at : undefined;
+      epoch = boundary;
+      settled = false;
+    }
+    const prev = out.at(-1);
+    if (rec.kind === "lifecycle" && ["turn_ended", "turn_aborted"].includes(str(p.event))) {
+      settled = true;
+      const work = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
+      if (work && work.at === startedAt) work.durationMs = elapsed(at);
+    }
+    if (rec.kind === "lifecycle" && ["turn_started", "turn_active"].includes(str(p.event))) {
+      if (p.event === "turn_started" || settled || startedAt === undefined) startedAt = at;
+      settled = false;
+      calls.clear();
+      turn++;
+    }
+    if (
+      rec.kind === "lifecycle" &&
+      underway &&
+      ["abort_requested", "turn_aborted", "cancelled", "stopped"].includes(str(p.event))
+    )
+      underway.state = "stopped";
+    if (rec.kind === "tool" || rec.kind === "thinking") {
+      const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
+      const steps: WorkStep[] = [];
+      if (rec.kind === "tool") tool(steps, calls, p, scope, key);
+      else if (prev?.kind !== "work" || prev.steps?.at(-1)?.kind !== "thinking")
+        steps.push({ key, kind: "thinking", title: "Thinking", detail: "", icon: "search" });
+      if (prev?.kind === "work" && prev.key.startsWith(rec.sessionId + "-" + rec.runEpoch + "-")) {
+        prev.steps!.push(...steps);
+        prev.durationMs = elapsed(at);
+      } else if (steps.length) out.push({ key, at: startedAt, kind: "work", text: "", steps, durationMs: elapsed(at) });
+      else if (underway) underway.durationMs = elapsed(at);
+      continue;
+    }
+    if (
+      prev?.kind === "work" &&
+      (rec.kind === "assistant" || rec.kind === "error" || p.event === "turn_ended")
+    ) {
+      prev.durationMs = elapsed(at);
+      if (rec.kind === "error" && !prev.state) prev.state = "failed";
+      if (["cancelled", "interrupted", "stopped"].includes(str(p.status, p.outcome)))
+        prev.state = "stopped";
+    }
+    if (rec.kind === "assistant") {
+      const text = typeof p.text === "string" ? p.text : str(p.content);
+      if (!text) continue;
+      if (prev?.kind === "assistant") prev.text += text;
+      else out.push({ key, at, kind: "assistant", text });
+    } else if (
+      rec.kind === "user" ||
+      rec.kind === "error" ||
+      rec.kind === "question" ||
+      rec.kind === "approval"
+    ) {
+      const text = str(p.text, p.message, p.question, p.input, p.reason, display(p));
+      out.push({
+        key,
+        at,
+        kind: rec.kind,
+        title: str(p.title),
+        text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
+      });
+    }
+  }
+  const underway = workUnderway(out);
+  const rows: TraceItem[] = [];
+  for (const item of out) {
+    if (item.kind === "assistant") {
+      item.text = ownerWordsOfReply(item.text, active && item === out.at(-1));
+      if (!item.text.trim()) continue;
+    }
+    if (item.kind !== "work") {
+      rows.push(item);
+      continue;
+    }
+    const previous = rows.at(-1);
+    const steps = item.steps ?? [];
+    if (previous?.kind === "assistant" && steps.some((s) => s.kind === "tool")) {
+      steps.unshift({
+        key: previous.key,
+        kind: "note",
+        title: "",
+        detail: previous.text,
+        icon: "search",
+      });
+      rows.pop();
+    }
+    const prior = rows.at(-1);
+    const live = active && !settled && item === underway && !item.state;
+    if (
+      prior?.kind === "work" &&
+      prior.steps &&
+      !prior.state &&
+      prior.key.slice(0, prior.key.lastIndexOf("-")) ===
+        item.key.slice(0, item.key.lastIndexOf("-"))
+    ) {
+      prior.steps.push(...steps);
+      prior.durationMs =
+        prior.at === undefined || item.at === undefined || item.durationMs === undefined
+          ? undefined
+          : item.at + item.durationMs - prior.at;
+      prior.state = live ? "active" : item.state;
+    } else if (live || steps.some((s) => s.kind !== "thinking")) {
+      if (live) item.state = "active";
+      rows.push(item);
+    }
+  }
+  return rows;
+}
+export interface PlacedWork {
+  key: string;
+  steps: WorkStep[];
+  durationMs: number;
+  state?: TraceItem["state"];
+}
+
+const momentOf = (value: unknown): number =>
+  typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : Number.NaN;
+
+export const isStoredCall = (msg: CairnMessage): boolean => obj(msg.content).kind === "toolcall";
+
+export function placeCoordinatorWork(
+  messages: CairnMessage[],
+  records: OarStreamRecord[],
+  running: boolean,
+): { before: Map<string, PlacedWork>; trailing?: PlacedWork } {
+  const spans = new Map<WorkStep, { turn: number; startedAt: number; endedAt: number }>();
+  let turn = 0;
+  let open: WorkStep[] = [];
+  const calls = new Map<string, WorkStep>();
+  const isReplay = resumeReplayFilter();
+  const settleOpen = (status: "done" | "stopped") => {
+    for (const step of open) if (step.status === "running") step.status = status;
+    open = [];
+    calls.clear();
+  };
+  let housekeeping = false;
+  let boundary = "";
+  for (const rec of records) {
+    const p = obj(rec.payload);
+    const session = `${rec.sessionId}-${rec.runEpoch}`;
+    if (session !== boundary) {
+      settleOpen("stopped");
+      boundary = session;
+    }
+    if (rec.kind === "user") {
+      turn++;
+      housekeeping = JSON.stringify(p).includes("[memory_flush]");
+    }
+    if (isReplay(rec)) continue;
+    if (rec.kind === "lifecycle" && ["turn_ended", "turn_aborted"].includes(str(p.event)))
+      settleOpen(
+        p.event === "turn_aborted" || /^(cancelled|canceled|interrupted|stopped|aborted)$/.test(str(p.status, p.outcome))
+          ? "stopped"
+          : "done",
+      );
+    if (rec.kind !== "tool" || housekeeping || p.type === GIT_RECEIPT_STREAM_TYPE) continue;
+    const added: WorkStep[] = [];
+    const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`);
+    if (added.length > 0) open.push(step);
+    spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
+  }
+  if (!running) settleOpen("stopped");
+
+  const rows = messages
+    .filter((m) => !isStoredCall(m) && Number.isFinite(momentOf(m.createdAt)))
+    .map((m) => ({ id: m.id, at: momentOf(m.createdAt) }));
+  const before = new Map<string, PlacedWork>();
+  let trailing: PlacedWork | undefined;
+  let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
+  const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
+  for (const [step, span] of spans) {
+    if (span.endedAt < firstShown) continue;
+    const next = step.status === "running" ? undefined : rows.find((row) => row.at > span.endedAt);
+    const group = next ? before.get(next.id) : trailing;
+    if (group) {
+      group.steps.push(step);
+      const from = last?.group === group && last.turn === span.turn ? last.endedAt : span.startedAt;
+      group.durationMs += Math.max(0, span.endedAt - from);
+      last = { group, turn: span.turn, endedAt: Math.max(from, span.endedAt) };
+      if (step.status === "stopped") group.state = "stopped";
+      continue;
+    }
+    const created: PlacedWork = { key: step.key, steps: [step], durationMs: span.endedAt - span.startedAt };
+    last = { group: created, turn: span.turn, endedAt: span.endedAt };
+    if (step.status === "stopped") created.state = "stopped";
+    if (next) before.set(next.id, created);
+    else trailing = created;
+  }
+  if (trailing && running) trailing.state = "active";
+  return trailing ? { before, trailing } : { before };
+}
+
+export type ChildSession = {
+  id: string;
+  kind: string;
+  runtime: string;
+  parentSessionId?: string | null;
+  parentChiefThreadId?: string | null;
+  status: string;
+};
+export function childrenOf(parent: string, sessions: ChildSession[]) {
+  return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
+}

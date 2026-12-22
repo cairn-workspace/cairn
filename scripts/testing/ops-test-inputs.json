@@ -10,6 +10,7 @@
   "apps/daemon/launchd",
   "apps/daemon/src/",
   "apps/daemon/vitest.config.ts",
+  "apps/nsh/src/",
   "apps/server/--in-process-fixture",
   "apps/server/drizzle/",
   "apps/server/src/",

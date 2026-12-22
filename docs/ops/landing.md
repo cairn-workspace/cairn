@@ -6,7 +6,7 @@ Every change reaches `main` through GitHub's native merge queue. The `green-main
 
 1. Work in a lane worktree and run the focused tests for what you changed (`pnpm exec biome check <paths>`, one test file at a time).
 2. Run `node scripts/ops/landing/land.mjs`. It fetches `origin/main`, rebases merge commits out so `main` stays linear, stamps missing lane trailers, refuses commits that change no files, rebases onto `origin/main` (a conflict aborts and says to rebase in the lane), runs the secret scan and `revert-guard.mjs`, pushes `HEAD` to a `land/<sha>` branch and opens a pull request from it (title = first commit subject, body = the commit messages plus the Claude Code footer). It runs `gh pr merge --auto --squash` and polls until GitHub reports `MERGED`, then prints the merge commit on `main` and deletes the `land/<sha>` branch. The squash message is the commit messages, so trailers survive.
-3. On the pull request `ci` runs `verify-core` and `vitest-light` (about two minutes) and reports `check`, so the pull request can enter the queue. The queue then runs the full suite (ops tests, vitest light and integration, browser/e2e, pack-smoke) on the exact SHA that becomes `main`.
+3. On the pull request `ci` runs `verify-core` and `vitest-light` (about two minutes), plus `native-client` (`nsh check` and the headless `apps/nsh` tests) when the change touches `apps/nsh/`, `packages/shared/` or the workflow, and reports `check`, so the pull request can enter the queue. The queue then runs the full suite (ops tests, vitest light and integration, browser/e2e, pack-smoke) on the exact SHA that becomes `main`.
 4. Verify production read-only: `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <merge commit> --wait-deploy`.
 
 A pull request that leaves the merge queue (a failed check or a conflict with `main`) makes `land.mjs` exit 1 with the pull request link; read why, fix it in the lane, run `land.mjs` again. A flaky queue run is retried by running `land.mjs` again, never by adding an empty commit (empty commits are refused). Never force-push or bypass the ruleset. Landing never pushes `main` itself.
@@ -17,7 +17,7 @@ A pull request that leaves the merge queue (a failed check or a conflict with `m
 
 ## Pull requests
 
-Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` only `verify-core` and `vitest-light` run; every other job is skipped there and runs on `merge_group`. `qa-fix/*` pull requests therefore carry those two jobs only until their batch pull request enters the queue.
+Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main` with `strict_required_status_checks_policy: true` and `check` required. On `pull_request` only `verify-core`, `vitest-light` and `native-client` (when its inputs changed) run; every other job is skipped there and runs on `merge_group`. `qa-fix/*` pull requests therefore carry those jobs only until their batch pull request enters the queue.
 
 ## CI evidence for main
 

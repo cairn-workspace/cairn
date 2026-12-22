@@ -1,0 +1,81 @@
+{
+  "name": "Cairn",
+  "id": "dev.cairn.nsh",
+  "version": "0.1.0",
+  "build": 1,
+  "theme": "tokens.json",
+  "icon": {
+    "macos": "assets/icon.png"
+  },
+  "window": {
+    "restoreBounds": true
+  },
+  "features": [
+    "websocket"
+  ],
+  "capabilities": {
+    "windows": {
+      "kinds": [
+        "normal",
+        "popup"
+      ],
+      "levels": [
+        "normal",
+        "floating"
+      ],
+      "max": 6,
+      "overlay": true
+    },
+    "network": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "webview": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "clipboard": true,
+    "notifications": true,
+    "picker": true,
+    "homeDir": true,
+    "application": true,
+    "statusBar": true,
+    "fs": {
+      "read": [
+        "${homeDir}/Library/Application Support/com.xiechimon.cairn",
+        "${homeDir}"
+      ],
+      "write": [
+        "${homeDir}"
+      ]
+    },
+    "process": {
+      "execute": [
+        "/usr/bin/script",
+        "/bin/zsh",
+        "/usr/bin/qlmanage",
+        "zsh",
+        "env",
+        "cua-driver",
+        "/Users/ian/.local/bin/cua-driver"
+      ]
+    },
+    "openUrl": {
+      "schemes": [
+        "http",
+        "https",
+        "mailto",
+        "x-apple.systempreferences"
+      ]
+    }
+  },
+  "macos": {
+    "infoPlist": {
+      "NSAppTransportSecurity": {
+        "NSAllowsArbitraryLoads": true
+      }
+    }
+  }
+}

@@ -1,0 +1,291 @@
+import type { CairnMachine } from "../api/types";
+import { colorScheme, Image, type ImageAsset, signal, Text, token, View } from "nsh";
+import doubaoMark from "../../assets/doubao.png";
+import { type BrandRef, engineBrand, modelBrand, sourceBrand } from "../lib/brand-identity";
+import { BRAND_MARK_URIS } from "./brand-marks";
+import { BRAND_REGISTRY } from "./brand-registry";
+import { HARNESS_BRAND_URIS } from "./harness-icons";
+import { LUCIDE_ICONS } from "./lucide-registry";
+
+export type BrandToneKey =
+  | "fg"
+  | "muted"
+  | "primary-fg"
+  | "accent"
+  | "accent-fg"
+  | "field"
+  | "viewer"
+  | "running"
+  | "waiting"
+  | "error"
+  | "brand-claude"
+  | "brand-openai"
+  | "brand-ollama"
+  | "brand-mcp"
+  | "brand-github"
+  | "brand-linear"
+  | "brand-notion"
+  | "brand-slack"
+  | "brand-sentry"
+  | "brand-vercel"
+  | "brand-supabase"
+  | "brand-cloudflare"
+  | "brand-stripe"
+  | "brand-posthog"
+  | "brand-datadog"
+  | "brand-figma"
+  | "brand-huggingface"
+  | "brand-google"
+  | "brand-playwright"
+  | "brand-postgres"
+  | "brand-context7"
+  | "brand-jira";
+
+function svgUri(svg: string): string {
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function resolveToneColor(tone: BrandToneKey): string {
+  switch (tone) {
+    case "fg": return token("foreground");
+    case "muted": return token("muted-foreground");
+    case "primary-fg": return token("primary-foreground");
+    case "accent": return token("accent");
+    case "accent-fg": return token("accent-foreground");
+    case "field": return token("field");
+    case "viewer": return "#ffffff";
+    case "running": return token("status-running");
+    case "waiting": return token("status-waiting");
+    case "error": return token("status-error");
+    default: return token(tone);
+  }
+}
+
+export function normalizeBrandSlug(raw: string): string {
+  const k = raw.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  if (BRAND_REGISTRY[k]) return k;
+  if (k.includes("wechat") || k.includes("weixin")) return "wechat";
+  if (k.includes("slack")) return "slack";
+  if (k.includes("claude")) return "claude";
+  if (k.includes("anthropic")) return "anthropic";
+  if (k.includes("openai") || k.includes("gpt") || k.includes("codex")) return "openai";
+  if (k.includes("gemini")) return "gemini";
+  if (k.includes("googlecalendar")) return "googlecalendar";
+  if (k.includes("googledrive")) return "googledrive";
+  if (k.includes("googledocs")) return "googledocs";
+  if (k.includes("googlesheets")) return "googlesheets";
+  if (k.includes("gmail")) return "gmail";
+  if (k.includes("google")) return "google";
+  if (k.includes("postgres")) return "postgres";
+  if (k.includes("huggingface")) return "huggingface";
+  if (k.includes("cloudflare")) return "cloudflare";
+  if (k.includes("github")) return "github";
+  if (k.includes("gitlab")) return "gitlab";
+  if (k.includes("linear")) return "linear";
+  if (k.includes("notion")) return "notion";
+  if (k.includes("sentry")) return "sentry";
+  if (k.includes("vercel")) return "vercel";
+  if (k.includes("supabase")) return "supabase";
+  if (k.includes("stripe")) return "stripe";
+  if (k.includes("figma")) return "figma";
+  if (k.includes("discord")) return "discord";
+  if (k.includes("telegram")) return "telegram";
+  if (k.includes("atlassian")) return "atlassian";
+  if (k.includes("jira")) return "jira";
+  if (k.includes("context7")) return "context7";
+  if (k.includes("posthog")) return "posthog";
+  if (k.includes("datadog")) return "datadog";
+  if (k.includes("airtable")) return "airtable";
+  if (k.includes("hubspot")) return "hubspot";
+  if (k.includes("asana")) return "asana";
+  if (k.includes("clickup")) return "clickup";
+  if (k.includes("miro")) return "miro";
+  if (k.includes("intercom")) return "intercom";
+  if (k.includes("zapier")) return "zapier";
+  if (k.includes("dropbox")) return "dropbox";
+  if (k.includes("zoom")) return "zoom";
+  if (k.includes("tailscale")) return "tailscale";
+  if (k.includes("ollama")) return "ollama";
+  if (k.includes("mistral")) return "mistral";
+  if (k.includes("mcp")) return "mcp";
+  return k;
+}
+
+export function Icon(props: {
+  name: string;
+  size?: number;
+  tone?: BrandToneKey;
+  color?: string;
+  strokeWidth?: number;
+}) {
+  const uri = () => {
+    const body = LUCIDE_ICONS[props.name] ?? LUCIDE_ICONS.folder;
+    const stroke = props.color ?? resolveToneColor(props.tone ?? "muted");
+    const sw = props.strokeWidth ?? 2;
+    return svgUri(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`,
+    );
+  };
+  const s = () => props.size ?? 16;
+  return <Image src={uri()} style={{ width: s(), height: s() }} />;
+}
+
+export function DocumentShape(props: { height: number }) {
+  const uri = () => {
+    const tone = resolveToneColor("muted");
+    return svgUri(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 44"><path d="M5 0H22L34 12V39A5 5 0 0 1 29 44H5A5 5 0 0 1 0 39V5A5 5 0 0 1 5 0Z" fill="${tone}" fill-opacity="0.45"/><path d="M22 0L34 12H26A4 4 0 0 1 22 8Z" fill="${tone}" fill-opacity="0.4"/></svg>`,
+    );
+  };
+  return <Image src={uri()} style={{ width: (props.height * 34) / 44, height: props.height }} />;
+}
+
+export function CairnMark(props: { size?: number; tone?: BrandToneKey }) {
+  const uri = () => {
+    const stroke = resolveToneColor(props.tone ?? "fg");
+    return svgUri(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="${stroke}" stroke-linecap="round" stroke-linejoin="round" stroke-width="8.6"><path d="M13 52C16 23 38 9 48 23C58 37 28 53 33 71C38 89 66 93 84 60 M16 77C26 62 52 25 74 23C96 21 82 50 57 61"/></svg>`,
+    );
+  };
+  const s = () => props.size ?? 18;
+  return <Image src={uri()} style={{ width: s(), height: s() }} />;
+}
+
+export function BrandMark(props: { vendor: string; size?: number; tone?: BrandToneKey; colored?: boolean }) {
+  const uri = () => {
+    const key = normalizeBrandSlug(props.vendor);
+    const entry = BRAND_REGISTRY[key];
+    if (entry) return colorScheme() === "dark" ? entry.dark : entry.light;
+    const mark = BRAND_MARK_URIS[key];
+    if (mark) return colorScheme() === "dark" ? mark.dark : mark.light;
+    const fallback = BRAND_REGISTRY.mcp;
+    return colorScheme() === "dark" ? fallback.dark : fallback.light;
+  };
+  const s = () => props.size ?? 16;
+  return <Image src={uri()} style={{ width: s(), height: s() }} />;
+}
+
+const failedLogoUrls = new Set<string>();
+
+function monogramOf(name: string): string {
+  const parts = name
+    .trim()
+    .split(/[\s_-]+/)
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
+  }
+  return name.trim().slice(0, 2).toUpperCase() || "?";
+}
+
+export function AppBrandTile(props: {
+  slug: string;
+  name?: string;
+  logoUrl?: string | null;
+  size?: number;
+}) {
+  const imgFailed = signal(false);
+  const box = () => props.size ?? 30;
+  const inner = () => Math.round(box() * 0.58);
+  const registryKey = () => normalizeBrandSlug(props.slug);
+  const registryEntry = () => BRAND_REGISTRY[registryKey()] ?? null;
+  const canUseRemoteLogo = () =>
+    !registryEntry() &&
+    Boolean(props.logoUrl) &&
+    !imgFailed() &&
+    !failedLogoUrls.has(props.logoUrl!);
+
+  return (
+    <View
+      class="rounded-[8px] border-[0.5px] border-hairline bg-background items-center justify-center shrink-0 overflow-hidden"
+      style={{ width: box(), height: box(), borderCurve: "continuous" }}
+    >
+      <If when={registryEntry()}>
+        {(entry) => (
+          <Image
+            src={colorScheme() === "dark" ? entry().dark : entry().light}
+            style={{ width: inner(), height: inner(), objectFit: "contain" }}
+          />
+        )}
+      </If>
+      <If when={canUseRemoteLogo()}>
+        <Image
+          src={props.logoUrl!}
+          onError={() => {
+            if (props.logoUrl) failedLogoUrls.add(props.logoUrl);
+            imgFailed.set(true);
+          }}
+          style={{ width: inner(), height: inner(), objectFit: "contain" }}
+        />
+      </If>
+      <If when={!registryEntry() && !canUseRemoteLogo()}>
+        <Text class="text-[11px] font-semibold text-muted-foreground">
+          {monogramOf(props.name ?? props.slug)}
+        </Text>
+      </If>
+    </View>
+  );
+}
+
+export function machineIconName(machine?: CairnMachine | null): string {
+  const k = [
+    machine?.capabilities?.osPlatform,
+    machine?.capabilities?.computerName,
+    machine?.kind,
+    machine?.hostname,
+  ]
+    .join(" ")
+    .toLowerCase();
+  if (k.includes("macbook") || k.includes("laptop")) return "laptop";
+  if (k.includes("linux") || k.includes("server") || k.includes("cloud") || k.includes("vps")) return "server";
+  return "monitor";
+}
+
+export function projectIconName(icon?: string | null, name?: string | null): string {
+  const raw = (icon ?? "").trim().toLowerCase();
+  if (raw) {
+    if (LUCIDE_ICONS[raw]) return raw;
+  }
+  const n = (name ?? "").trim().toLowerCase();
+  if (n.includes("调研") || n.includes("research")) return "compass";
+  if (n === "x" || n.includes("social")) return "hash";
+  if (n.includes("offer") || n.includes("coffee")) return "coffee";
+  if (n.includes("cairn")) return "cloud";
+  return "folder";
+}
+
+function brandUri(brand: BrandRef, dark: boolean): string | ImageAsset | null {
+  if (brand.kind === "mark") {
+    const entry = BRAND_MARK_URIS[brand.key];
+    return entry ? (dark ? entry.dark : entry.light) : null;
+  }
+  if (brand.kind === "harness") {
+    if (brand.key === "doubao") return doubaoMark;
+    const entry = HARNESS_BRAND_URIS[brand.key];
+    return entry ? (dark ? entry.dark : entry.light) : null;
+  }
+  return null;
+}
+
+function BrandIcon(props: { brand: BrandRef; size: number }) {
+  const src = () =>
+    brandUri(props.brand, colorScheme() === "dark") ??
+    brandUri({ kind: "mark", key: "box" }, colorScheme() === "dark");
+  return <Image src={src()!} style={{ width: props.size, height: props.size }} />;
+}
+
+export function ModelMark(props: { provider?: string | null; modelId: string; size?: number }) {
+  return <BrandIcon brand={modelBrand({ provider: props.provider, modelId: props.modelId })} size={props.size ?? 16} />;
+}
+
+export function EngineMark(props: { runtime?: string | null; size?: number }) {
+  return <BrandIcon brand={engineBrand(props.runtime)} size={props.size ?? 16} />;
+}
+
+export function SourceMark(props: { provider?: string | null; runtime?: string | null; size?: number }) {
+  return <BrandIcon brand={sourceBrand(props.provider, props.runtime)} size={props.size ?? 16} />;
+}
+
+export function hasEngineMark(runtime?: string | null): boolean {
+  return brandUri(engineBrand(runtime), false) !== null;
+}
