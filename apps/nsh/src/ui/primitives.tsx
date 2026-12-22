@@ -1,5 +1,5 @@
-import type { ContextMenuEvent, JSX, ViewStyle } from "nsh";
-import { colorScheme, effect, Image, platform, signal, Text, token, View } from "nsh";
+import type { ContextMenuEvent, JSX, LayoutAnimationAnimation, ViewStyle } from "nsh";
+import { effect, Image, platform, reduceMotion, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
 import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 import { Button } from "nsh/base";
@@ -12,10 +12,12 @@ import {
   NativePressButton,
   shouldMovePopup,
 } from "./floating-primitives";
-import { EngineMark, hasEngineMark, Icon } from "./icons";
+import { FIELD_SHELL } from "./fields";
+import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
 import { Spinner } from "./loading";
 import { SegmentButton } from "./option-row";
-import { FILL, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
+import { type BadgeGlyph, badgeGlyphUri } from "./badge-glyphs";
+import { BADGE_EDGE, FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 export { NativePressButton };
 
@@ -31,13 +33,16 @@ export const glassPanelStyle: ViewStyle = SURFACE_PRESETS.popover;
 
 export function KeyCap(props: { label: string }) {
   return (
-    <View class="h-[18px] min-w-[18px] rounded-[5px] border border-hairline bg-glass-pill px-1 items-center justify-center shrink-0">
+    <View
+      style={{ borderCurve: "continuous" }}
+      class="h-5 min-w-5 shrink-0 items-center justify-center rounded-[6px] border border-foreground/20 px-1"
+    >
       <Text class="text-[11px] font-medium text-muted-foreground">{props.label}</Text>
     </View>
   );
 }
 
-export const CONTROL_FILL = "bg-foreground/[0.08] hover:bg-foreground/[0.12] active:bg-foreground/[0.18]";
+export const CONTROL_FILL = `${HOVER_FADE} bg-foreground/[0.08] hover:bg-foreground/[0.12] active:bg-foreground/[0.18]`;
 const CONTROL_SHAPE = "h-[26px] flex-row items-center justify-center rounded-[7px]";
 
 type MenuItems = readonly (MenuItem | null | undefined | false)[];
@@ -62,7 +67,7 @@ export function MacButton(props: {
   const off = () => props.disabled || props.busy;
   const primary = () => props.variant === "primary" && !props.disabled;
   const skin = () => {
-    if (primary()) return props.busy ? "bg-primary" : "bg-primary hover:bg-primary/90 active:bg-primary/75";
+    if (primary()) return props.busy ? "bg-primary" : `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`;
     return off() ? "bg-foreground/[0.05]" : CONTROL_FILL;
   };
   const tone = () => {
@@ -105,7 +110,7 @@ export function PopUpButton(props: {
 }) {
   const look = () => props.look ?? "button";
   const shell = () => {
-    if (look() === "field") return "h-[34px] flex-row items-center rounded-[11px] border border-foreground/[0.16] bg-field pl-3 pr-2.5";
+    if (look() === "field") return `flex-row items-center pl-3 pr-2 ${FIELD_SHELL} ${props.disabled ? "" : FILL.idle}`;
     if (look() === "plain") return `h-[30px] flex-row items-center rounded-[9px] pl-2.5 pr-2 active:bg-foreground/[0.14] ${props.disabled ? "" : FILL.idle}`;
     return `${CONTROL_SHAPE} pl-2.5 pr-1.5 ${props.disabled ? "bg-foreground/[0.05]" : CONTROL_FILL}`;
   };
@@ -116,7 +121,7 @@ export function PopUpButton(props: {
       disabled={props.disabled}
       zoom={1}
       items={props.items}
-      style={{ borderCurve: "continuous", maxWidth: 260, ...(props.width ? { width: props.width, justifyContent: "space-between" } : {}) }}
+      style={{ borderCurve: "continuous", maxWidth: props.width ?? 260, ...(props.width ? { width: props.width, justifyContent: "space-between" } : {}) }}
       class={`shrink-0 gap-2 ${shell()}`}
     >
       <If when={props.icon}>{props.icon}</If>
@@ -126,7 +131,7 @@ export function PopUpButton(props: {
       >
         {props.value}
       </Text>
-      <Icon name={look() === "button" ? "chevrons-up-down" : "chevron-down"} size={13} tone="muted" strokeWidth={2.2} />
+      <Icon name={look() === "button" ? "chevrons-up-down" : "chevron-down"} size={16} tone="muted" />
     </NativeMenuButton>
   );
 }
@@ -178,9 +183,8 @@ export function StatusBadge(props: { label: string; tone?: Tone }) {
 }
 
 export const TOOLBAR_ICON_SIZE = 18;
-export const TOOLBAR_ICON_STROKE = 2.25;
-const TOOLBAR_PLUS = { size: 22, strokeWidth: 1.85 };
-const toolbarGlyph = (icon: string) => (icon === "plus" ? TOOLBAR_PLUS : { size: TOOLBAR_ICON_SIZE, strokeWidth: TOOLBAR_ICON_STROKE });
+const TOOLBAR_PLUS_SIZE = 20;
+const toolbarGlyph = (icon: string) => ({ size: icon === "plus" ? TOOLBAR_PLUS_SIZE : TOOLBAR_ICON_SIZE }) as const;
 
 export function GlassCircleButton(props: {
   icon: string;
@@ -261,41 +265,43 @@ export type SettingsBadgeTone =
   | "rose"
   | "teal";
 
-const BADGE_BG: Record<SettingsBadgeTone, { light: string; dark: string }> = {
-  slate: { light: "#6e6e73", dark: "#636366" },
-  blue: { light: "#0a84ff", dark: "#0a84ff" },
-  green: { light: "#30b95a", dark: "#30d158" },
-  amber: { light: "#e58a00", dark: "#ff9f0a" },
-  purple: { light: "#9b51e0", dark: "#bf5af2" },
-  indigo: { light: "#5856d6", dark: "#5e5ce6" },
-  rose: { light: "#e0485e", dark: "#ff375f" },
-  teal: { light: "#15a3b0", dark: "#40cbe0" },
+interface BadgeSkin {
+  top: string;
+  bottom: string;
+  ink: readonly [string, string];
+}
+
+const LIGHT_INK = ["#ffffff", "#ffffffcc"] as const;
+
+const BADGE_SKIN: Record<SettingsBadgeTone, BadgeSkin> = {
+  slate: { top: "#d2d2d5", bottom: "#b3b3b7", ink: ["#3a3a3d", "#1f1f21"] },
+  blue: { top: "#2b9bff", bottom: "#0570f0", ink: LIGHT_INK },
+  green: { top: "#34c94f", bottom: "#159a2f", ink: LIGHT_INK },
+  amber: { top: "#ffae33", bottom: "#ea7f00", ink: LIGHT_INK },
+  purple: { top: "#8a4df0", bottom: "#5a22b8", ink: LIGHT_INK },
+  indigo: { top: "#6f6df2", bottom: "#403ec4", ink: LIGHT_INK },
+  rose: { top: "#f5627a", bottom: "#d02c4b", ink: LIGHT_INK },
+  teal: { top: "#2fbccb", bottom: "#0b8593", ink: LIGHT_INK },
 };
 
-export function SettingsIconBadge(props: {
-  icon: string;
-  tone?: SettingsBadgeTone;
-  size?: number;
-}) {
+export function SettingsIconBadge(props: { icon: BadgeGlyph; tone?: SettingsBadgeTone; size?: number }) {
   const s = () => props.size ?? 24;
-  const radius = () => Math.round(s() * 0.28);
-  const iconSize = () => Math.round(s() * 0.58);
-  const bg = () => {
-    const t = BADGE_BG[props.tone ?? "slate"];
-    return colorScheme() === "dark" ? t.dark : t.light;
-  };
+  const skin = () => BADGE_SKIN[props.tone ?? "slate"];
+  const glyph = () => Math.round(s() * 0.68);
   return (
     <View
       class="items-center justify-center shrink-0"
       style={{
         width: s(),
         height: s(),
-        borderRadius: radius(),
+        borderRadius: Math.round(s() * 0.27),
         borderCurve: "continuous",
-        backgroundColor: bg(),
+        backgroundColor: skin().bottom,
+        backgroundImage: `linear-gradient(180deg, ${skin().top}, ${skin().bottom})`,
+        boxShadow: BADGE_EDGE,
       }}
     >
-      <Icon name={props.icon} size={iconSize()} color="#ffffff" strokeWidth={2.1} />
+      <Mark src={badgeGlyphUri(props.icon, skin().ink, skin().bottom)} style={{ width: glyph(), height: glyph() }} />
     </View>
   );
 }
@@ -321,7 +327,7 @@ export function NavHistoryPill(props: {
           props.canBack ? "hover:bg-foreground/[0.055] active:bg-foreground/[0.14]" : "opacity-35"
         }`}
       >
-        <Icon name="chevron-left" size={16.5} tone="fg" strokeWidth={1.75} />
+        <Icon name="back" size={16} tone="fg" />
       </Button>
       <View class="h-3.5 w-[0.5px] bg-foreground/[0.12]" />
       <Button
@@ -333,7 +339,7 @@ export function NavHistoryPill(props: {
           props.canForward ? "hover:bg-foreground/[0.055] active:bg-foreground/[0.14]" : "opacity-35"
         }`}
       >
-        <Icon name="chevron-right" size={16.5} tone="fg" strokeWidth={1.75} />
+        <Icon name="forward" size={16} tone="fg" />
       </Button>
     </View>
   );
@@ -408,12 +414,14 @@ export function SettingsRow(props: {
       <View class="shrink-0 max-w-[60%] flex-row items-center gap-1.5 justify-end">
         {props.children}
         <If when={props.disclosure}>
-          <Icon name="chevron-right" size={13} tone="muted" />
+          <Icon name="chevron-right" size={16} tone="muted" />
         </If>
       </View>
     </View>
   );
 }
+
+const SEGMENT_SLIDE: LayoutAnimationAnimation = { type: "bezier", duration: 300, bezier: [0.16, 1, 0.3, 1] };
 
 export function SegmentedControl(props: {
   value: string;
@@ -421,15 +429,37 @@ export function SegmentedControl(props: {
   testIDPrefix?: string;
   onChange: (id: string) => void;
 }) {
+  const spans = signal<Record<string, { left: number; width: number }>>({});
+  const chosen = () => spans()[props.value];
+  let fill: ViewRef | undefined;
+  const choose = (id: string) => {
+    if (id === props.value) return;
+    if (!reduceMotion()) fill?.animateLayout(SEGMENT_SLIDE);
+    props.onChange(id);
+  };
   return (
-    <View class="h-7 flex-row items-center gap-0.5">
+    <View class="relative h-7 flex-row items-center gap-0.5">
+      <If when={chosen()}>
+        {(span) => (
+          <View
+            ref={(ref) => {
+              fill = ref ?? undefined;
+            }}
+            testID={props.testIDPrefix ? `${props.testIDPrefix}-fill` : undefined}
+            style={{ position: "absolute", top: 2, left: span().left, width: span().width, borderCurve: "continuous" }}
+            class={`h-6 rounded-[7px] ${FILL.selected}`}
+          />
+        )}
+      </If>
       <Each of={props.options} key={(o) => o.id}>
         {(opt) => (
           <SegmentButton
             testID={props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined}
             label={opt().label}
             selected={props.value === opt().id}
-            onPressDown={() => props.onChange(opt().id)}
+            sharedFill
+            onLayout={(bounds) => spans.update((all) => ({ ...all, [opt().id]: { left: bounds.origin.x, width: bounds.size.width } }))}
+            onPressDown={() => choose(opt().id)}
           />
         )}
       </Each>

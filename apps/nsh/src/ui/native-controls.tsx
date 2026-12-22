@@ -19,4 +19,4 @@ export const NativeScrollBar = nativeComponent<{ extent: number; offset: number;
   { props: ["extent", "offset", "inset"], events: ["drag"] },
 );
 
-export const NativeSheet = nativeComponent("cairn.sheet", { props: [] });
+export const NativeSheet = nativeComponent<{ ready: boolean }>("cairn.sheet", { props: ["ready"] });

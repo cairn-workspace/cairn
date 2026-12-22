@@ -6,6 +6,7 @@ import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { CONTROL_FILL, KeyCap } from "../ui/primitives";
+import { Reveal } from "../ui/reveal";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
 
 export interface QuestionSession {
@@ -106,21 +107,23 @@ function PagerButton(props: { testID: string; icon: string; label: string; disab
       accessibilityLabel={props.label}
       disabled={props.disabled}
       onPress={props.onPress}
-      class={`h-6 w-6 items-center justify-center rounded-[7px] ${props.disabled ? "opacity-30" : FILL.idle}`}
+      class={`h-6 w-6 items-center justify-center rounded-full ${props.disabled ? "opacity-30" : FILL.idle}`}
     >
-      <Icon name={props.icon} size={14} tone="fg" />
+      <Icon name={props.icon} size={16} tone="fg" />
     </Button>
   );
 }
 
-export function QuestionPanel(props: { session: QuestionSession; typing: boolean }) {
+export function QuestionPanel(props: { session: QuestionSession; typing: boolean; live: boolean }) {
   const open = signal(true);
   const card = () => props.session.card;
   const total = () => card().questions.length;
   const prompt = () => card().questions[props.session.step()]!;
   return (
-    <FloatingSurface preset="question" testID="question-panel" class="w-full p-2">
-      <PanelKeys session={props.session} typing={props.typing} />
+    <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-2 pt-2.5">
+      <If when={props.live}>
+        <PanelKeys session={props.session} typing={props.typing} />
+      </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
         <Icon name="help" size={16} tone="fg" />
         <Text class="flex-1 text-[13px] text-muted-foreground">需要你回答</Text>
@@ -140,7 +143,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
       >
         {prompt().question}
       </Text>
-      <If when={open()}>
+      <Reveal open={open()}>
         <Each of={prompt().options} key={(o) => o.label}>
           {(option, index) => (
             <Button
@@ -159,12 +162,12 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
                   }`}
                 >
                   <If when={props.session.checked().includes(option().label)}>
-                    <Icon name="check" size={11} tone="primary-fg" strokeWidth={3} />
+                    <Icon name="check" size={12} tone="primary-fg" />
                   </If>
                 </View>
               </If>
               <If when={!prompt().multiSelect}>
-                <Text class="w-3 text-center text-[12px] text-muted-foreground">{index() + 1}</Text>
+                <Text class="w-4 text-center text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{index() + 1}</Text>
               </If>
               <Text class={`shrink-0 ${OPTION_ROW.label}`}>{option().label}</Text>
               <Text class={`min-w-0 flex-1 ${OPTION_ROW.detail}`} style={{ numberOfLines: 2 }}>
@@ -173,7 +176,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
             </Button>
           )}
         </Each>
-      </If>
+      </Reveal>
     </FloatingSurface>
   );
 }
@@ -186,7 +189,7 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
         testID="question-dismiss"
         onPress={props.session.dismiss}
         disabled={props.session.busy()}
-        class={`h-8 flex-row items-center gap-2 rounded-full px-3 ${FILL.idle} active:bg-foreground/[0.14]`}
+        class={`h-8 flex-row items-center gap-2 rounded-full pl-3 pr-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
       >
         <Text class="text-[13px] text-foreground">不回答</Text>
         <KeyCap label="Esc" />
@@ -195,7 +198,7 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
         testID="question-answer"
         onPress={props.onAnswer}
         disabled={props.session.busy()}
-        class={`h-8 flex-row items-center gap-2 rounded-full pl-3.5 pr-2.5 ${CONTROL_FILL}`}
+        class={`h-8 flex-row items-center gap-2 rounded-full pl-3.5 pr-1.5 ${CONTROL_FILL}`}
       >
         <Text class="text-[13px] font-medium text-foreground">{last() ? "回答" : "下一题"}</Text>
         <If when={props.session.busy()}>
@@ -216,7 +219,7 @@ export function QuestionReceipt(props: { card: QuestionCard }) {
         {(question, index) => (
           <View class="flex-row items-start gap-2">
             <View class="h-5 justify-center">
-              <Icon name="help" size={15} tone="muted" />
+              <Icon name="help" size={16} tone="muted" />
             </View>
             <Text class="min-w-0 shrink text-[14px] leading-5 text-muted-foreground" style={{ numberOfLines: 2 }}>
               {question().question}

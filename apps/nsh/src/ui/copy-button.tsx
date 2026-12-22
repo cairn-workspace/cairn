@@ -31,7 +31,7 @@ export function CopyButton(props: {
       } ${props.class ?? ""}`}
     >
       <View testID={copied() && props.testID ? `${props.testID}-done` : undefined}>
-        <Icon name={copied() ? "check" : "copy"} size={14} tone={copied() ? "fg" : "muted"} />
+        <Icon name={copied() ? "check" : "copy"} size={16} tone={copied() ? "fg" : "muted"} />
       </View>
     </Button>
   );

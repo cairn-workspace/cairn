@@ -24,7 +24,7 @@ export function RefreshButton(props: {
         <Spinner size={14} />
       </If>
       <If when={!props.loading}>
-        <Icon name="refresh" size={14} tone="fg" />
+        <Icon name="refresh" size={16} tone="fg" />
       </If>
     </Button>
   );

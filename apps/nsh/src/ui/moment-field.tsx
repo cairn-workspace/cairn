@@ -1,9 +1,8 @@
 import { Text, View } from "nsh";
 import { clockLabel, momentLabel } from "../lib/automation-cadence";
-import { Icon } from "./icons";
+import { FieldFrame } from "./fields";
 import { hasNativeControls, NativeDateField } from "./native-controls";
 import { PopUpButton } from "./primitives";
-import { SHEET_FIELD } from "./settings-parts";
 
 const DAYS_AHEAD = 30;
 const MINUTES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
@@ -15,10 +14,9 @@ export function nextFullHour(now = new Date()): number {
 export function MomentField(props: { testID: string; value: number; withDate?: boolean; onChange: (value: number) => void }) {
   if (hasNativeControls) {
     return (
-      <View style={{ borderCurve: "continuous" }} class={`shrink-0 flex-row items-center gap-2 pl-3 pr-2 ${SHEET_FIELD}`}>
-        <Icon name="clock" size={14} tone="fg" />
+      <FieldFrame icon="clock">
         <NativeDateField testID={props.testID} class="min-h-5 min-w-14" withDate={props.withDate ?? false} value={props.value} onChange={(e) => props.onChange(e.value)} />
-      </View>
+      </FieldFrame>
     );
   }
   const at = () => new Date(props.value);

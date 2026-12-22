@@ -112,14 +112,14 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
               class="h-7 max-w-[220px] rounded-[8px] bg-foreground/[0.06] px-2.5 flex-row items-center gap-1.5 hover:bg-foreground/[0.12]"
             >
               {measure}
-              <Icon name="git-branch" size={13} tone="muted" />
+              <Icon name="git-branch" size={16} tone="muted" />
               <Text
                 class="min-w-0 shrink text-[12.5px] font-medium text-foreground"
                 style={{ numberOfLines: 1 }}
               >
                 {saving() ? "保存中…" : loading() && !branchesData() ? "加载分支…" : triggerLabel()}
               </Text>
-              <Icon name="chevron-down" size={11} tone="muted" />
+              <Icon name="chevron-down" size={16} tone="muted" />
             </NativePressButton>
           )}
         >
@@ -156,7 +156,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                     {(opt) => (
                       <OptionRow
                         testID={`project-base-branch-option-${opt().value || "default"}`}
-                        icon={<Icon name="git-branch" size={13} tone="muted" />}
+                        icon={<Icon name="git-branch" size={16} tone="muted" />}
                         label={opt().label}
                         selected={opt().isCurrent}
                         trailing={
@@ -165,7 +165,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                               <OptionDetail text="默认" />
                             </If>
                             <If when={opt().isCurrent}>
-                              <Icon name="check" size={13} tone="fg" />
+                              <Icon name="check" size={16} tone="fg" />
                             </If>
                           </View>
                         }

@@ -1,12 +1,12 @@
 import type { CairnMachine } from "../api/types";
-import { colorScheme, Image, type ImageAsset, signal, Text, token, View } from "nsh";
+import { cleanup, colorScheme, context, Image, type ImageAsset, type ImageStyle, signal, Text, token, View } from "nsh";
 import doubaoMark from "../../assets/doubao.png";
 import { type BrandRef, engineBrand, modelBrand, sourceBrand } from "../lib/brand-identity";
 import { deviceKind, type DeviceKind, type SystemIconName, systemIcons, type SystemSymbolName, systemSymbols } from "../lib/system-icons";
 import { BRAND_MARK_URIS } from "./brand-marks";
 import { BRAND_REGISTRY } from "./brand-registry";
 import { HARNESS_BRAND_URIS } from "./harness-icons";
-import { LUCIDE_ICONS } from "./lucide-registry";
+import { GLYPHS } from "./glyph-registry";
 
 export type BrandToneKey =
   | "fg"
@@ -112,23 +112,49 @@ export function normalizeBrandSlug(raw: string): string {
   return k;
 }
 
-export function Icon(props: {
-  name: string;
-  size?: number;
-  tone?: BrandToneKey;
-  color?: string;
-  strokeWidth?: number;
-}) {
+export type IconSize = 12 | 16 | 18 | 20 | 24;
+
+const ICON_SIZES: readonly IconSize[] = [24, 20, 18, 16, 12];
+
+export function iconSizeWithin(px: number): IconSize {
+  return ICON_SIZES.find((size) => size <= px) ?? 12;
+}
+
+export interface MarkGate {
+  begin: () => () => void;
+}
+
+export const MarksShown = context<MarkGate | null>(null);
+
+export function Mark(props: { src: string | ImageAsset; style: ImageStyle }) {
+  const gate = MarksShown();
+  if (!gate) return <Image src={props.src} style={props.style} />;
+  let done: (() => void) | undefined;
+  const end = () => done?.();
+  cleanup(end);
+  return (
+    <Image
+      src={props.src}
+      style={props.style}
+      onLoadStart={() => {
+        end();
+        done = gate.begin();
+      }}
+      onLoadEnd={end}
+    />
+  );
+}
+
+export function Icon(props: { name: string; size?: IconSize; tone?: BrandToneKey; color?: string }) {
   const uri = () => {
-    const body = LUCIDE_ICONS[props.name] ?? LUCIDE_ICONS.folder;
-    const stroke = props.color ?? resolveToneColor(props.tone ?? "muted");
-    const sw = props.strokeWidth ?? 2;
+    const body = GLYPHS[props.name] ?? GLYPHS.folder!;
+    const ink = props.color ?? resolveToneColor(props.tone ?? "muted");
     return svgUri(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">${body.replaceAll("currentColor", ink)}</svg>`,
     );
   };
   const s = () => props.size ?? 16;
-  return <Image src={uri()} style={{ width: s(), height: s() }} />;
+  return <Mark src={uri()} style={{ width: s(), height: s() }} />;
 }
 
 export function DocumentShape(props: { height: number }) {
@@ -138,7 +164,7 @@ export function DocumentShape(props: { height: number }) {
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 44"><path d="M5 0H22L34 12V39A5 5 0 0 1 29 44H5A5 5 0 0 1 0 39V5A5 5 0 0 1 5 0Z" fill="${tone}" fill-opacity="0.45"/><path d="M22 0L34 12H26A4 4 0 0 1 22 8Z" fill="${tone}" fill-opacity="0.4"/></svg>`,
     );
   };
-  return <Image src={uri()} style={{ width: (props.height * 34) / 44, height: props.height }} />;
+  return <Mark src={uri()} style={{ width: (props.height * 34) / 44, height: props.height }} />;
 }
 
 export function CairnMark(props: { size?: number; tone?: BrandToneKey }) {
@@ -149,7 +175,7 @@ export function CairnMark(props: { size?: number; tone?: BrandToneKey }) {
     );
   };
   const s = () => props.size ?? 18;
-  return <Image src={uri()} style={{ width: s(), height: s() }} />;
+  return <Mark src={uri()} style={{ width: s(), height: s() }} />;
 }
 
 export function BrandMark(props: { vendor: string; size?: number; tone?: BrandToneKey; colored?: boolean }) {
@@ -163,7 +189,7 @@ export function BrandMark(props: { vendor: string; size?: number; tone?: BrandTo
     return colorScheme() === "dark" ? fallback.dark : fallback.light;
   };
   const s = () => props.size ?? 16;
-  return <Image src={uri()} style={{ width: s(), height: s() }} />;
+  return <Mark src={uri()} style={{ width: s(), height: s() }} />;
 }
 
 const failedLogoUrls = new Set<string>();
@@ -203,7 +229,7 @@ export function AppBrandTile(props: {
     >
       <If when={registryEntry()}>
         {(entry) => (
-          <Image
+          <Mark
             src={colorScheme() === "dark" ? entry().dark : entry().light}
             style={{ width: inner(), height: inner(), objectFit: "contain" }}
           />
@@ -255,10 +281,10 @@ export function SystemIcon(props: { name: SystemIconName; size: number; fallback
   const src = () => systemIcons()[props.name];
   return (
     <>
-      <If when={src()}>{(uri) => <Image src={uri()} style={{ width: props.size, height: props.size }} />}</If>
+      <If when={src()}>{(uri) => <Mark src={uri()} style={{ width: props.size, height: props.size }} />}</If>
       <If when={!src()}>
         <View class="items-center justify-center" style={{ width: props.size, height: props.size }}>
-          <Icon name={props.fallback} size={Math.round(props.size * 0.75)} tone="muted" />
+          <Icon name={props.fallback} size={iconSizeWithin(props.size * 0.8)} tone="muted" />
         </View>
       </If>
     </>
@@ -281,9 +307,9 @@ export function SfSymbol(props: {
   };
   return (
     <>
-      <If when={uri()}>{(src) => <Image src={src()} style={{ width: props.size, height: props.size }} />}</If>
+      <If when={uri()}>{(src) => <Mark src={src()} style={{ width: props.size, height: props.size }} />}</If>
       <If when={!uri()}>
-        <Icon name={props.fallback} size={Math.round(props.size * 0.88)} color={props.color} tone="fg" />
+        <Icon name={props.fallback} size={iconSizeWithin(props.size)} color={props.color} tone="fg" />
       </If>
     </>
   );
@@ -329,14 +355,14 @@ export function DeviceMark(props: {
       <If when={drawnBySystem()}>{(name) => <SystemIcon name={name()} size={props.size} fallback={glyph()} />}</If>
       <If when={brand()}>
         {(mark) => (
-          <Image
+          <Mark
             src={colorScheme() === "dark" ? mark().dark : mark().light}
             style={{ width: Math.round(props.size * 0.8), height: Math.round(props.size * 0.8) }}
           />
         )}
       </If>
       <If when={!kind()}>
-        <Icon name={glyph()} size={Math.round(props.size * 0.75)} tone="muted" />
+        <Icon name={glyph()} size={iconSizeWithin(props.size * 0.8)} tone="muted" />
       </If>
     </View>
   );
@@ -358,7 +384,7 @@ export function MachineMark(props: { machine?: CairnMachine | null; size: number
 export function projectIconName(icon?: string | null, name?: string | null): string {
   const raw = (icon ?? "").trim().toLowerCase();
   if (raw) {
-    if (LUCIDE_ICONS[raw]) return raw;
+    if (GLYPHS[raw]) return raw;
   }
   const n = (name ?? "").trim().toLowerCase();
   if (n.includes("调研") || n.includes("research")) return "compass";
@@ -385,7 +411,7 @@ function BrandIcon(props: { brand: BrandRef; size: number }) {
   const src = () =>
     brandUri(props.brand, colorScheme() === "dark") ??
     brandUri({ kind: "mark", key: "box" }, colorScheme() === "dark");
-  return <Image src={src()!} style={{ width: props.size, height: props.size }} />;
+  return <Mark src={src()!} style={{ width: props.size, height: props.size }} />;
 }
 
 export function ModelMark(props: { provider?: string | null; modelId: string; size?: number }) {

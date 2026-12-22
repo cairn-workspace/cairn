@@ -21,7 +21,8 @@ import { InlineError } from "../ui/feedback";
 import { AppBrandTile, Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
-import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../ui/settings-parts";
 
 const PREVIEW_COUNT = 6;
 const PAGE_SIZE = 40;

@@ -164,7 +164,7 @@ function NewTabMenu() {
           class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
         >
           {measure}
-          <Icon name="plus" size={15} tone="fg" strokeWidth={2.1} />
+          <Icon name="plus" size={16} tone="fg" />
         </NativePressButton>
       )}
     >
@@ -205,7 +205,7 @@ function TasksTab() {
                 }
                 class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
               >
-                <Icon name={isFolded() ? "chevron-right" : "chevron-down"} size={13} tone="muted" />
+                <Icon name={isFolded() ? "chevron-right" : "chevron-down"} size={16} tone="muted" />
                 <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
                 <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
                   <Text class="text-[11px] text-muted-foreground">{sec().items.length}</Text>
@@ -336,7 +336,7 @@ function OutputsTab() {
           class={`h-7 flex-row items-center gap-1 self-start rounded-[8px] px-2 ${FILL.idle}`}
         >
           <Text class="text-[13px] text-muted-foreground">{label()}</Text>
-          <Icon name="chevron-down" size={12} tone="muted" />
+          <Icon name="chevron-down" size={16} tone="muted" />
         </NativePressButton>
       </If>
       <If when={artifactStatus() === "loading" && empty()}>
@@ -491,7 +491,7 @@ function ComputersTab() {
                         <Spinner size={14} />
                       </If>
                       <If when={!busy()}>
-                        <Icon name={surface().icon} size={15} tone="muted" />
+                        <Icon name={surface().icon} size={16} tone="muted" />
                       </If>
                     </View>
                     <Text class={`text-[13px] ${surface().available ? "text-foreground" : "text-muted-foreground"}`}>{surface().label}</Text>
@@ -759,7 +759,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       dragValue={{ kind: "right-tab", id: props.tab.id } satisfies TabDrag}
       dragPreview={
         <View class="h-7 flex-row items-center gap-1.5 rounded-full bg-toolbar-tab px-3">
-          <Icon name={tabIconName(props.tab.kind)} size={14} tone="fg" />
+          <Icon name={tabIconName(props.tab.kind)} size={16} tone="fg" />
           <Text class="text-[13px] font-medium text-foreground">{props.tab.title}</Text>
         </View>
       }
@@ -785,7 +785,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         onPress={() => activateRightTab(props.tab.id)}
         class="h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-6"
       >
-        <Icon name={tabIconName(props.tab.kind)} size={14} tone={props.active ? "fg" : "muted"} />
+        <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
         <If when={!props.iconOnly}>
           <Text
             class={`min-w-0 shrink text-[13px] font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
@@ -803,7 +803,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           style={{ position: "absolute", left: 5, top: 5 }}
           class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
         >
-          <Icon name="close" size={10} tone="muted" strokeWidth={2.4} />
+          <Icon name="close" size={12} tone="muted" />
         </Button>
       </If>
       <If when={props.divider}>
@@ -885,7 +885,7 @@ export function RightToolbar(props: { width: number }) {
               }
               class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
             >
-              <Icon name="chevron-down" size={14} tone="fg" strokeWidth={2.1} />
+              <Icon name="chevron-down" size={16} tone="fg" />
             </NativePressButton>
           </If>
           <NewTabMenu />

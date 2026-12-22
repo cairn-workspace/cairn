@@ -56,7 +56,7 @@ function TraceDisclosure(props: {
               transitionTimingFunction: "ease-out",
             }}
           >
-            <Icon name="chevron-right" size={11} tone="muted" />
+            <Icon name="chevron-right" size={16} tone="muted" />
           </View>
         </Button>
       </If>
@@ -175,7 +175,7 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; initial?: boolean
       toggle={() => open.update((v) => !v)}
       content={<StepCard step={s()} running={running()} />}
     >
-      <Icon name={s().icon} size={14} tone="muted" />
+      <Icon name={s().icon} size={16} tone="muted" />
       <Text class="shrink-0 text-[14px] text-muted-foreground">
         {running() && s().title === "Run Command"
           ? traceText().runningOne
