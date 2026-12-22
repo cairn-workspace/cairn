@@ -1288,10 +1288,10 @@ test("partitionMachineVendors separates managed accounts from detected-only unma
 
 test("usage 53-week model computes quantile heatmap, streaks, provider rollups, privacy share card, and PNG bytes", () => {
   const days: DailyUsageDay[] = [
-    { date: "2026-12-18", coordinator: 1000, tasks: 1000, input: 1000, output: 200, cacheRead: 800, cacheWrite: 0, models: { "anthropic:claude": 2000 }, projects: { p1: 2000 }, todos: ["t1"], cost: 1.5 },
-    { date: "2026-12-19", coordinator: 3000, tasks: 2000, input: 1000, output: 500, cacheRead: 3500, cacheWrite: 0, models: { "anthropic:claude": 5000 }, projects: { p1: 5000 }, todos: ["t1", "t2"], cost: 2.0 },
-    { date: "2026-12-20", coordinator: 4000, tasks: 6000, input: 2000, output: 1000, cacheRead: 7000, cacheWrite: 0, models: { "google:gemini": 10000 }, projects: { p2: 10000 }, todos: ["t3"], cost: 4.5 },
-    { date: "2026-12-21", coordinator: 10000, tasks: 10000, input: 4000, output: 2000, cacheRead: 14000, cacheWrite: 0, models: { "google:gemini": 20000 }, projects: { p1: 20000 }, todos: ["t4"], cost: 8.0 },
+    { date: "2026-12-18", coordinator: 1000, tasks: 1000, outside: 0, machines: {}, input: 1000, output: 200, cacheRead: 800, cacheWrite: 0, models: { "anthropic:claude": 2000 }, projects: { p1: 2000 }, todos: ["t1"], cost: 1.5 },
+    { date: "2026-12-19", coordinator: 3000, tasks: 2000, outside: 0, machines: {}, input: 1000, output: 500, cacheRead: 3500, cacheWrite: 0, models: { "anthropic:claude": 5000 }, projects: { p1: 5000 }, todos: ["t1", "t2"], cost: 2.0 },
+    { date: "2026-12-20", coordinator: 4000, tasks: 6000, outside: 0, machines: {}, input: 2000, output: 1000, cacheRead: 7000, cacheWrite: 0, models: { "google:gemini": 10000 }, projects: { p2: 10000 }, todos: ["t3"], cost: 4.5 },
+    { date: "2026-12-21", coordinator: 10000, tasks: 10000, outside: 0, machines: {}, input: 4000, output: 2000, cacheRead: 14000, cacheWrite: 0, models: { "google:gemini": 20000 }, projects: { p1: 20000 }, todos: ["t4"], cost: 8.0 },
   ];
   const grid = usageGrid(days, "2026-12-21", 53);
   expect(grid.weeks.length).toBe(53);
@@ -1417,8 +1417,8 @@ test("machine popover drills in without switching default machine and keeps unma
 
 test("partial usage cost hides misleading tiny totals on huge token volumes", () => {
   const days: DailyUsageDay[] = [
-    { date: "2026-12-20", coordinator: 2_000_000_000, tasks: 2_200_000_000, input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0, cost: null },
-    { date: "2026-12-21", coordinator: 100_000, tasks: 100_000, input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0, cost: 0.08 },
+    { date: "2026-12-20", coordinator: 2_000_000_000, tasks: 2_200_000_000, outside: 0, machines: {}, input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0, cost: null },
+    { date: "2026-12-21", coordinator: 100_000, tasks: 100_000, outside: 0, machines: {}, input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0, cost: 0.08 },
   ];
   const summary = usageSummary(days, { today: "2026-12-21" });
   expect(summary.costCoverage).toBe("partial");

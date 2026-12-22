@@ -61,6 +61,7 @@ export interface UsageSummary {
   models: UsageModelRank[];
   providers: UsageProviderRank[];
   projects: UsageProjectRank[];
+  machines: { id: string; tokens: number }[];
 }
 
 export function localDay(ms: number = Date.now(), tz?: string): string {
@@ -209,6 +210,13 @@ function computeStreaks(days: readonly DailyUsageDay[], today?: string): { curre
   return { current, longest };
 }
 
+function modelDisplayName(key: string, name?: string): string {
+  const bare = key.slice(Math.max(key.lastIndexOf("/"), key.lastIndexOf(":")) + 1);
+  if (name && name !== bare) return name;
+  const words = bare.replace(/(\d)-(?=\d(?:-|$))/g, "$1.").split("-");
+  return words.map((w) => (/^gpt$/i.test(w) ? "GPT" : w.charAt(0).toUpperCase() + w.slice(1))).join(" ").replace(/^GPT /, "GPT-");
+}
+
 export function usageSummary(
   days: readonly DailyUsageDay[],
   meta?: {
@@ -235,6 +243,7 @@ export function usageSummary(
 
   const modelSums = new Map<string, number>();
   const rawProjectSums = new Map<string, number>();
+  const machineSums = new Map<string, number>();
   const todoSet = new Set<string>();
 
   for (const d of days) {
@@ -243,6 +252,9 @@ export function usageSummary(
     }
     for (const [pid, v] of Object.entries(d.projects ?? {})) {
       if (v > 0) rawProjectSums.set(pid, (rawProjectSums.get(pid) ?? 0) + v);
+    }
+    for (const [id, v] of Object.entries(d.machines ?? {})) {
+      machineSums.set(id, (machineSums.get(id) ?? 0) + v);
     }
     for (const tid of d.todos ?? []) {
       if (tid) todoSet.add(tid);
@@ -254,7 +266,7 @@ export function usageSummary(
     const known = projectMeta.get(pid);
     const isOpaqueId = !known && /^[A-Za-z0-9_-]{16,}$/.test(pid);
     const key = isOpaqueId ? "__archived__" : pid;
-    const name = known || (isOpaqueId ? "已归档项目" : pid);
+    const name = pid === "folder:" ? "未归属目录" : known || (isOpaqueId ? "已归档项目" : pid);
     const prev = projectSums.get(key);
     projectSums.set(key, { name, tokens: (prev?.tokens ?? 0) + tokens });
   }
@@ -264,7 +276,7 @@ export function usageSummary(
       const m = modelMeta.get(key);
       return {
         key,
-        name: m?.name || key,
+        name: modelDisplayName(key, m?.name),
         provider: (m?.provider || inferProviderFromModelKey(key)).toLowerCase(),
         tokens,
       };
@@ -330,6 +342,7 @@ export function usageSummary(
     models,
     providers,
     projects,
+    machines: [...machineSums].map(([id, tokens]) => ({ id, tokens })).sort((a, b) => b.tokens - a.tokens),
   };
 }
 

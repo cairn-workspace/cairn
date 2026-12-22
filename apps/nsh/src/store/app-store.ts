@@ -9,7 +9,6 @@ import { batch, LayoutAnimation, locale, Notifications, openUrl, Picker, setColo
 import { mkdir, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
-import { type LocalUsageRow, scanLocalUsage } from "../lib/local-usage";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../lib/message-attachments";
 import { isAvailable, Menu, Window, type MenuItem } from "nsh/desktop";
 import { promptForUpdate, shellInfo } from "nsh/updater";
@@ -360,8 +359,6 @@ export const computersLoading = signal(false);
 export const activeComputerScreenUrl = signal<string | null>(null);
 
 export const dailyUsage = signal<DailyUsageResponse | null>(null);
-export const localUsage = signal<LocalUsageRow[]>([]);
-export const localUsageState = signal<"idle" | "loading" | "ready" | "failed">("idle");
 export const dailyUsageLoading = signal(false);
 export const dailyUsageError = signal<string | null>(null);
 export const conversationUsage = signal<ConversationUsageResponse | null>(null);
@@ -2219,18 +2216,7 @@ export async function toggleComputerControl(computerId: string) {
   }
 }
 
-async function loadLocalUsage() {
-  localUsageState.set("loading");
-  try {
-    localUsage.set(await scanLocalUsage());
-    localUsageState.set("ready");
-  } catch {
-    localUsageState.set("failed");
-  }
-}
-
 export async function loadDailyUsage() {
-  void loadLocalUsage();
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) return;

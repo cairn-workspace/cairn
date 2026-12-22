@@ -3,7 +3,6 @@ import { Clipboard, effect, type JSX, Scroll, signal, Text, View, WebView, type 
 import { Button } from "nsh/base";
 import { pickSavePath } from "nsh/desktop";
 import { formatCompactTokens, providerName } from "../lib/format";
-import { mergeLocalUsage } from "../lib/local-usage";
 import {
   filterDaysByRange,
   formatUsageCostSummary,
@@ -28,11 +27,9 @@ import {
   dailyUsageError,
   dailyUsageLoading,
   loadDailyUsage,
-  localUsage,
-  localUsageState,
   showToast,
 } from "../store/app-store";
-import { Icon, ModelMark, SourceMark } from "../ui/icons";
+import { Icon, machineIconName, ModelMark, SourceMark } from "../ui/icons";
 import { Skeleton, SkeletonRows, Spinner } from "../ui/loading";
 import { MacButton, NativePopover, PopoverPrimaryPill, SegmentedControl } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
@@ -44,12 +41,12 @@ const CHART_HEIGHT = 128;
 const ROWS_SHOWN = 8;
 
 type SourceId = "coordinator" | "tasks" | "outside";
-type Breakdown = "models" | "projects" | "providers" | "kinds" | "conversations";
+type Breakdown = "models" | "projects" | "providers" | "machines" | "kinds" | "conversations";
 
 const SOURCES: readonly { id: SourceId; label: string; fill: string }[] = [
   { id: "coordinator", label: "主对话", fill: "bg-heat-4" },
   { id: "tasks", label: "任务", fill: "bg-heat-3" },
-  { id: "outside", label: "本机其他", fill: "bg-heat-2" },
+  { id: "outside", label: "Cairn 之外", fill: "bg-heat-2" },
 ];
 
 const RANGES: readonly { id: UsageRange; label: string; title: string; span: number }[] = [
@@ -220,14 +217,17 @@ export function UsageSection() {
 
   const today = () => localDay();
   const cairnProjects = () => (bootstrapData()?.projects ?? []).map((p) => ({ id: p.id, name: p.name }));
-  const usage = () => mergeLocalUsage(dailyUsage() ?? { days: [] }, localUsage(), cairnProjects());
-  const rawDays = () => usage().days;
-  const knownProjects = () => [...(usage().projects ?? []), ...cairnProjects()];
+  const rawDays = () => dailyUsage()?.days ?? [];
+  const knownProjects = () => [...(dailyUsage()?.projects ?? []), ...cairnProjects()];
+  const machineOf = (id: string) => (bootstrapData()?.machines ?? []).find((m) => m.id === id);
+  const machineName = (id: string) =>
+    machineOf(id)?.name ||
+    (dailyUsage()?.machines ?? []).find((m) => m.id === id)?.name ||
+    "已移除的电脑";
   const shownRange = () => RANGES.find((r) => r.id === range())!;
   const summary = () =>
-    usageSummary(filterDaysByRange(rawDays(), today(), range()), { models: usage().models, projects: knownProjects(), today: today() });
-  const busy = () => dailyUsageLoading() || localUsageState() === "loading";
-  const firstLoad = () => busy() && !dailyUsage() && !dailyUsageError();
+    usageSummary(filterDaysByRange(rawDays(), today(), range()), { models: dailyUsage()?.models, projects: knownProjects(), today: today() });
+  const firstLoad = () => dailyUsageLoading() && !dailyUsage() && !dailyUsageError();
   const hoveredBar = () => {
     const date = hovered();
     return date ? usageBars(rawDays(), date, 1)[0]! : null;
@@ -245,12 +245,6 @@ export function UsageSection() {
     { label: "缓存命中", value: pctLabel(summary().cacheHit ?? 0) },
     { label: "跑过的任务", value: `${summary().tasksRun} 个` },
   ];
-  const localNote = () => {
-    if (localUsageState() === "loading") return "正在统计这台 Mac 上 Cairn 之外的用量…";
-    if (localUsageState() === "failed") return "这台 Mac 的本地记录没有读出来，下面只有 Cairn 自己的用量。";
-    return "「本机其他」是这台 Mac 上直接用 Claude Code、Codex、OpenCode 的量，从本地记录里算出，不会上传。";
-  };
-
   const rows = (): { id: string; label: string; note?: string; tokens: number; mark?: () => JSX.Element }[] => {
     const s = summary();
     switch (breakdown()) {
@@ -263,6 +257,8 @@ export function UsageSection() {
         return s.projects.map((p) => ({ id: p.id, label: p.name, tokens: p.tokens, mark: () => <Icon name="folder" size={15} tone="muted" /> }));
       case "providers":
         return s.providers.map((p) => ({ id: p.provider, label: p.label, tokens: p.tokens, mark: () => <SourceMark provider={p.provider} size={15} /> }));
+      case "machines":
+        return s.machines.map((m) => ({ id: m.id, label: machineName(m.id), tokens: m.tokens, mark: () => <Icon name={machineIconName(machineOf(m.id))} size={15} tone="muted" /> }));
       case "kinds":
         return [
           { id: "input", label: "输入", tokens: s.input },
@@ -379,14 +375,14 @@ export function UsageSection() {
         <Button
           testID="usage-refresh"
           accessibilityLabel="刷新用量"
-          disabled={busy()}
+          disabled={dailyUsageLoading()}
           onPress={() => void loadDailyUsage()}
           class={`h-7 w-7 items-center justify-center rounded-full ${FILL.idle}`}
         >
-          <If when={busy()}>
+          <If when={dailyUsageLoading()}>
             <Spinner size={14} />
           </If>
-          <If when={!busy()}>
+          <If when={!dailyUsageLoading()}>
             <Icon name="refresh" size={14} tone="fg" />
           </If>
         </Button>
@@ -555,8 +551,8 @@ export function UsageSection() {
         </View>
       </View>
 
-      <Text testID="usage-local-note" class="px-1 text-[12px] text-muted-foreground leading-[17px]">
-        {localNote()}
+      <Text testID="usage-outside-note" class="px-1 text-[12px] text-muted-foreground leading-[17px]">
+        「Cairn 之外」是每台电脑上直接用 Claude Code、Codex、OpenCode 和 Antigravity 的量。电脑只把每天的合计发到你的 Cairn 服务器，对话内容和文件路径留在本机。
       </Text>
 
       <View testID="usage-breakdown" class="gap-2 rounded-[16px] border-[0.5px] border-hairline bg-card p-2" style={{ borderCurve: "continuous" }}>
@@ -568,13 +564,14 @@ export function UsageSection() {
               { id: "models", label: "模型" },
               { id: "projects", label: "项目" },
               { id: "providers", label: "服务商" },
+              { id: "machines", label: "电脑" },
               { id: "kinds", label: "类型" },
               { id: "conversations", label: "会话" },
             ]}
             onChange={(id) => breakdown.set(id as Breakdown)}
           />
           <Text class="flex-1 pr-1.5 text-right text-[12px] text-muted-foreground">
-            {breakdown() === "conversations" ? "只含 Cairn 里的会话，过去一年" : shownRange().title}
+            {breakdown() === "conversations" ? "只含 Cairn 里的会话，过去一年" : breakdown() === "machines" ? `只含 Cairn 之外，${shownRange().title}` : shownRange().title}
           </Text>
         </View>
         <View>

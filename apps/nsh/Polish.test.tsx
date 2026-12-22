@@ -2,7 +2,6 @@ import { expect, open, test } from "nsh/test";
 import type { RichNodeJSON } from "nsh/base";
 import { composerDocText } from "./src/lib/composer-doc";
 import { fitImage } from "./src/lib/image-layout";
-import { folderProjectName, mergeLocalUsage, parseLocalUsage } from "./src/lib/local-usage";
 import { machineSurfaces } from "./src/lib/machine-surfaces";
 import { splitMessageAttachments, splitQuote } from "./src/lib/message-attachments";
 import { usageSummary } from "./src/lib/usage-model";
@@ -265,22 +264,19 @@ test("messages split into text, attachments in the order sent, and quote", () =>
   expect(splitQuote("没有引用")).toEqual({ quote: null, body: "没有引用" });
 });
 
-test("usage from outside Cairn joins the day, its model and the project of the same name", () => {
-  const rows = parseLocalUsage(
-    "claude\t2026-12-20\tclaude-opus-5-5\t/Users/a/Code/cairn-worktrees/x\t1\t2\t3\t4\nbroken line\ncodex\t2026-12-21\tgpt-6.3-astra\t/Users/a\t5\t0\t0\t0\n",
+test("usage outside Cairn counts in the totals and splits by computer", () => {
+  const day = { coordinator: 0, tasks: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, todos: [], cost: null };
+  const summary = usageSummary(
+    [
+      { ...day, date: "2026-12-20", coordinator: 10, tasks: 20, outside: 10, models: { "anthropic:claude-opus-5-5": 40 }, projects: { p1: 30 }, machines: { m1: 10 } },
+      { ...day, date: "2026-12-21", outside: 5, models: { "gpt-6.3-astra": 5 }, projects: { "folder:": 5 }, machines: { m1: 1, m2: 4 } },
+    ],
+    { models: [{ key: "gpt-6.3-astra", name: "gpt-6.3-astra", provider: "" }], today: "2026-12-21" },
   );
-  expect(rows.length).toBe(2);
-  expect(folderProjectName("/Users/a/Code/cairn")).toBe("cairn");
-  expect(folderProjectName("/Users/a/mt/runs/mac-cc66eb8291a573536d0817354f1a076666718fe1-49249")).toBe("未归属目录");
-  const merged = mergeLocalUsage(
-    { days: [{ date: "2026-12-20", coordinator: 10, tasks: 20, input: 30, output: 0, cacheRead: 0, cacheWrite: 0, models: { "anthropic:claude-opus-5-5": 30 }, projects: { p1: 20 }, todos: [], cost: null }] },
-    rows,
-    [{ id: "p1", name: "Cairn" }],
-  );
-  const summary = usageSummary(merged.days, { models: merged.models, projects: merged.projects, today: "2026-12-21" });
   expect([summary.total, summary.outside, summary.usedDays]).toEqual([45, 15, 2]);
-  expect(summary.models[0]!.tokens).toBe(40);
-  expect(summary.projects.find((p) => p.id === "p1")!.tokens).toBe(30);
+  expect(summary.machines).toEqual([{ id: "m1", tokens: 11 }, { id: "m2", tokens: 4 }]);
+  expect(summary.models.map((m) => m.name)).toEqual(["Claude Opus 5.5", "GPT-6.3 Astra"]);
+  expect(summary.projects.map((p) => p.name)).toContain("未归属目录");
 });
 
 test("an offline machine offers nothing to open", () => {
