@@ -8,6 +8,7 @@ import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 import type { OarWorkerRunInput } from '../src/runtime/oar/worker-adapter.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
+import { WorkspacePortAllocator } from '../src/workspace-port-allocator.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
@@ -34,6 +35,7 @@ function fakeLogger(): DaemonLogger {
 
 async function runWorkspaceDispatchWithPrompt(
   appendSystemPrompt?: string,
+  portAllocator?: WorkspacePortAllocator,
 ): Promise<OarWorkerRunInput> {
   stubOutInheritedGitConfig();
   const tmpRoot = testTempDir('oar-runner-prompt-');
@@ -178,6 +180,7 @@ async function runWorkspaceDispatchWithPrompt(
     probeCapabilities: async () => ({}),
     fetchImpl,
     measureDisk: () => ({ freeMb: 50_000 }),
+    ...(portAllocator !== undefined ? { portAllocator } : {}),
     worker: {
       initialBackoffMs: 10,
       maxBackoffMs: 20,
@@ -236,5 +239,26 @@ describe('machine-oar-runner appendSystemPrompt composition', () => {
 
     const who = await runGit(['log', '-1', '--format=%an <%ae> | %cn <%ce>'], { cwd });
     expect(who.stdout.trim()).toBe('Owner <cairn@localhost> | Owner <cairn@localhost>');
+  });
+
+  test('allocates exclusive worktree ports into worker env and releases the slot on session exit', async () => {
+    const allocator = new WorkspacePortAllocator({
+      rangeStart: 25_000,
+      rangeEnd: 25_029,
+      blockSize: 10,
+      isPortFree: async () => true,
+    });
+    const first = await runWorkspaceDispatchWithPrompt(undefined, allocator);
+    expect(first.env?.PORT).toBe('25000');
+    expect(first.env?.VITE_PORT).toBe('25001');
+    expect(first.env?.CAIRN_PORT_BASE).toBe('25000');
+    expect(first.env?.CAIRN_PORT_END).toBe('25009');
+    expect(first.env?.CAIRN_PORT_RANGE).toBe('25000-25009');
+    expect(first.appendSystemPrompt).toContain('Allocated local ports: 25000-25009');
+    expect(allocator.activeCount).toBe(0);
+
+    const second = await runWorkspaceDispatchWithPrompt(undefined, allocator);
+    expect(second.env?.CAIRN_PORT_BASE).toBe('25000');
+    expect(allocator.activeCount).toBe(0);
   });
 });
