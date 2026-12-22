@@ -48,13 +48,18 @@ mv "$staging" "$target"
 trap - EXIT
 
 mkdir -p "$bin_dir"
-printf '#!/bin/sh\\nCAIRN_UPDATE_FEED_URL=%s\\nexport CAIRN_UPDATE_FEED_URL\\nexec node "$HOME/.cairn-runner/dist/cli.mjs" "$@"\\n' "$feed" > "$bin_dir/cairn"
-chmod +x "$bin_dir/cairn"
+if [ -f "$bin_dir/cairn" ] && [ ! -L "$bin_dir/cairn" ] && grep -qF '.cairn-runner/dist/cli.mjs' "$bin_dir/cairn"; then
+  mv -f "$bin_dir/cairn" "$bin_dir/cairn-runner"
+fi
+if [ ! -e "$bin_dir/cairn-runner" ]; then
+  printf '#!/bin/sh\\nCAIRN_UPDATE_FEED_URL=%s\\nexport CAIRN_UPDATE_FEED_URL\\nexec node "$HOME/.cairn-runner/dist/cli.mjs" "$@"\\n' "$feed" > "$bin_dir/cairn-runner"
+fi
+chmod +x "$bin_dir/cairn-runner"
 
 echo "Installed $name into $target"
 case ":$PATH:" in
   *":$bin_dir:"*) ;;
-  *) echo "Add $bin_dir to your PATH to use the cairn command." ;;
+  *) echo "Add $bin_dir to your PATH to use the cairn-runner command." ;;
 esac
 `;
 }

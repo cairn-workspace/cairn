@@ -33,15 +33,15 @@ The home page shows the next setup step that is missing. Work through them in or
 
 ## My Runner is online but tasks stay queued
 
-Read the reason shown next to `Queued`. Common causes are a local-folder project bound to a different offline Runner, an optional runtime (such as Claude Code) not installed on the online Runner, or a missing/expired model connection for the selected model under `Settings → Model`. Run `cairn logs -f` on the Runner to see what the daemon is doing.
+Read the reason shown next to `Queued`. Common causes are a local-folder project bound to a different offline Runner, an optional runtime (such as Claude Code) not installed on the online Runner, or a missing/expired model connection for the selected model under `Settings → Model`. Run `cairn-runner logs -f` on the Runner to see what the daemon is doing.
 
 ## My Runner went offline
 
-A Runner started with `cairn start` ends when you log out or reboot. Run `cairn start` again, or install the user unit so it comes back by itself. Credentials are kept in `~/.cairn/machine.json`, so it needs no new approval.
+A Runner started with `cairn-runner start` ends when you log out or reboot. Run `cairn-runner start` again, or install the user unit so it comes back by itself. Credentials are kept in `~/.cairn/machine.json`, so it needs no new approval.
 
 ## The enrollment link expired
 
-Nobody approved the machine within 10 minutes. Run `cairn start` again for a new link.
+Nobody approved the machine within 10 minutes. Run `cairn-runner start` again for a new link.
 
 ## Can I use it from my phone?
 

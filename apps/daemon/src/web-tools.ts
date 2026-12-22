@@ -12,7 +12,7 @@ import {
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { type MachineCapabilities, machineCapabilitiesSchema } from '@cairn/shared';
+import { BRAND, type MachineCapabilities, machineCapabilitiesSchema } from '@cairn/shared';
 
 const exec = promisify(execFile);
 export const SCRAPLING_VERSION = '0.5.1';
@@ -141,7 +141,9 @@ export async function ensureWebTools(home: string, log: (message: string) => voi
     if (!(await readScrapling(home))) throw new Error('HTTP fetcher import failed');
     log(`Scrapling ${SCRAPLING_VERSION} ready`);
   } catch (error) {
-    log(`Scrapling unavailable: ${String(error)}. Retry with cairn web-tools install.`);
+    log(
+      `Scrapling unavailable: ${String(error)}. Retry with ${BRAND.runnerCommandName} web-tools install.`,
+    );
   }
 }
 
@@ -171,7 +173,9 @@ export async function setAgentReachEnabled(home: string, enabled: boolean): Prom
 
 export async function runAgentReach(home: string, args: string[]): Promise<string> {
   if (!agentReachEnabled(home))
-    throw new Error('Enable Agent Reach first: cairn web-tools agent-reach --enable');
+    throw new Error(
+      `Enable Agent Reach first: ${BRAND.runnerCommandName} web-tools agent-reach --enable`,
+    );
   activateWebTools(home);
   const { stdout } = await exec('agent-reach', args, {
     timeout: 180_000,

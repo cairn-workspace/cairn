@@ -23,7 +23,7 @@ test.each(['environment', 'file'])(
     let output = '';
     expect(
       runTokenCommand(
-        { rotate: false },
+        { rotate: false, command: 'cairn' },
         {
           env,
           writeOut: (text) => {

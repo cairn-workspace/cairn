@@ -19,5 +19,5 @@ export function startupMessage(target?: { host: string; port: number }): string 
     target === undefined || origin === null || isWildcardHost(target.host)
       ? '<server-url>'
       : origin;
-  return `cairn-server online at ${appUrl} — install the \`${BRAND.cliCommandName}\` CLI via \`${runnerInstallCommand(serverArg)}\`, then run \`${BRAND.cliCommandName} start --server ${serverArg}\` and approve the printed link or 8-character code`;
+  return `cairn-server online at ${appUrl} — install the \`${BRAND.runnerCommandName}\` CLI via \`${runnerInstallCommand(serverArg)}\`, then run \`${BRAND.runnerCommandName} start --server ${serverArg}\` and approve the printed link or 8-character code`;
 }

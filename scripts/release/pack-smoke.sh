@@ -54,14 +54,15 @@ process.stdin.on('data',d=>s+=d).on('end',()=>{
   const deps=Object.entries(p.dependencies||{});
   const bad=deps.filter(([,v])=>/workspace:|catalog:/.test(v));
   if (bad.length) { console.error('FAIL: '+p.name+' dependencies still carry workspace/catalog: '+JSON.stringify(bad)); process.exit(1); }
-  if (!p.bin || !p.bin.cairn) { console.error('FAIL: '+p.name+' missing bin.cairn'); process.exit(1); }
+  const expectedBin=process.argv[1];
+  if (!p.bin || !p.bin[expectedBin]) { console.error('FAIL: '+p.name+' missing bin.'+expectedBin); process.exit(1); }
   const binBad=Object.entries(p.bin).filter(([,v])=>String(v).startsWith('./'));
   if (binBad.length) { console.error('FAIL: '+p.name+' bin path carries a ./ prefix (npm publish silently strips such bins): '+JSON.stringify(binBad)); process.exit(1); }
   console.log('ok: '+p.name+'@'+p.version+' deps = ' + (deps.map(([k])=>k).join(', ') || '(none)'));
-})"
+})" "$2"
 }
-assert_manifest "$TGZ"
-assert_manifest "$TGZ_CLI"
+assert_manifest "$TGZ" cairn
+assert_manifest "$TGZ_CLI" cairn-runner
 
 echo "== cli tarball content assertions =="
 LIST_CLI=$(tar -tzf "$TGZ_CLI")

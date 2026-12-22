@@ -28,7 +28,7 @@ This is the default path, and what the `Add Runner` dialog in the web app shows.
 2. Start it:
 
    ```sh
-   cairn start
+   cairn-runner start
    ```
 
    It prints a link: `Open <url> and approve this machine (expires in 10 minutes).` If the server is not on this machine at `http://127.0.0.1:8787`, add `--server <url>`.
@@ -44,7 +44,7 @@ This is the default path, and what the `Add Runner` dialog in the web app shows.
 For a cloud server with no browser at hand, expand `Running on a cloud server? Register with an API key instead` in the same dialog, create a key under `API keys` (the plaintext shows once), then run:
 
 ```sh
-CAIRN_API_KEY=<cairn_...> cairn start --team <teamId>
+CAIRN_API_KEY=<cairn_...> cairn-runner start --team <teamId>
 ```
 
 The dialog fills in your team id.
@@ -52,18 +52,18 @@ The dialog fills in your team id.
 ## Everyday commands
 
 ```sh
-cairn start          # start in the background
-cairn stop
-cairn restart
-cairn status         # local machine and daemon state
-cairn logs -f        # follow daemon.log
+cairn-runner start          # start in the background
+cairn-runner stop
+cairn-runner restart
+cairn-runner status         # local machine and daemon state
+cairn-runner logs -f        # follow daemon.log
 ```
 
 ## Keep it running on Linux
 
-Tasks run directly on the Runner host in isolated git worktrees; no container runtime or bubblewrap sandbox is required. On Linux, the first `cairn start` installs the Runner as a systemd user service (`~/.config/systemd/user/cairn-daemon.service`, or `cairn-daemon-<hash>.service` for another `CAIRN_HOME`), starts it, and turns on lingering so it also starts at boot before anyone logs in. It then comes back by itself after a reboot, a logout or a crash; `cairn status` names the service.
+Tasks run directly on the Runner host in isolated git worktrees; no container runtime or bubblewrap sandbox is required. On Linux, the first `cairn-runner start` installs the Runner as a systemd user service (`~/.config/systemd/user/cairn-daemon.service`, or `cairn-daemon-<hash>.service` for another `CAIRN_HOME`), starts it, and turns on lingering so it also starts at boot before anyone logs in. It then comes back by itself after a reboot, a logout or a crash; `cairn-runner status` names the service.
 
-`cairn start` again leaves a running service alone; use `cairn restart` to apply changed options. `cairn stop` stops and disables the service and deletes its unit file, so the Runner stays off, also after a reboot, until the next `cairn start`. If lingering is refused, `cairn start` prints the `sudo loginctl enable-linger <user>` command. Without a systemd user manager (most containers, WSL without systemd), the Runner runs as a plain background process that does not survive a reboot; run `cairn start --foreground` under your own process manager instead.
+`cairn-runner start` again leaves a running service alone; use `cairn-runner restart` to apply changed options. `cairn-runner stop` stops and disables the service and deletes its unit file, so the Runner stays off, also after a reboot, until the next `cairn-runner start`. If lingering is refused, `cairn-runner start` prints the `sudo loginctl enable-linger <user>` command. Without a systemd user manager (most containers, WSL without systemd), the Runner runs as a plain background process that does not survive a reboot; run `cairn-runner start --foreground` under your own process manager instead.
 
 ## A Runner on another machine
 

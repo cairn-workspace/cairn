@@ -16,7 +16,7 @@
     "node": ">=24.0.0"
   },
   "bin": {
-    "cairn": "dist/cli.mjs"
+    "cairn-runner": "dist/cli.mjs"
   },
   "files": [
     "dist"

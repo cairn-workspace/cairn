@@ -582,8 +582,8 @@ export function CoordinatorFixLinks({ kind }: { kind: StepQueueBlocked['kind'] |
 const RUNNER_CHECKS_MD = [
   '1. 电脑开着，没有休眠',
   '2. 能打开 Cairn 网页（网络和到服务器的线路正常）',
-  '3. 运行 `cairn status`，未在运行时运行 `cairn start`',
-  '4. 仍然失败时运行 `cairn logs -f`，把最后几行发给 Coordinator 分析',
+  '3. 运行 `cairn-runner status`，未在运行时运行 `cairn-runner start`',
+  '4. 仍然失败时运行 `cairn-runner logs -f`，把最后几行发给 Coordinator 分析',
 ];
 
 function RunnerOfflineRow({ notice }: { notice: RunnerOfflineContent }) {

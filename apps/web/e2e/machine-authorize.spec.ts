@@ -21,7 +21,7 @@ test('arriving with no params → the start command for the checked Tailscale ad
   await page.goto(AUTHORIZE);
   await expect(page.locator('.authorize-backdrop')).toBeVisible();
   await expect(page.getByRole('heading', { name: '授权执行机' })).toBeVisible();
-  const command = `cairn start --server ${TAILSCALE_URL}`;
+  const command = `cairn-runner start --server ${TAILSCALE_URL}`;
   await expect(card(page).locator('code')).toHaveText([
     `curl -fsSL ${TAILSCALE_URL}/install-runner.sh | sh`,
     command,
@@ -42,7 +42,7 @@ test('without Tailscale ready, the page shows origin commands and 8-character ap
   const origin = new URL(page.url()).origin;
   await expect(card(page).locator('code')).toHaveText([
     `curl -fsSL ${origin}/install-runner.sh | sh`,
-    `cairn start --server ${origin}`,
+    `cairn-runner start --server ${origin}`,
   ]);
   const code = card(page).getByRole('textbox', { name: '批准码' });
   const approve = card(page).getByRole('button', { name: '批准', exact: true });
@@ -69,7 +69,7 @@ test('a failed confirm says what to do in a sentence and keeps the server text o
   await page.getByRole('button', { name: '确认授权' }).click();
   const alert = card(page).getByRole('alert');
   await expect(alert).toHaveText(
-    '授权未成功，请重试。仍然失败时，在执行机上重新运行 cairn start。',
+    '授权未成功，请重试。仍然失败时，在执行机上重新运行 cairn-runner start。',
   );
   await expect(alert).toHaveAttribute('title', 'enrollment team mismatch');
   await expect(page.getByRole('button', { name: '确认授权' })).toBeEnabled();
@@ -110,7 +110,7 @@ test('?enroll=<id> + poll=pending → pending face (copy + confirm-authorization
 test('?enroll=<id> + poll=expired → expired face (copy, no button)', async ({ page }) => {
   await pollSays(page, { status: 'expired' });
   await page.goto(`${AUTHORIZE}?enroll=e2e-enroll`);
-  await expect(card(page)).toContainText('授权链接已过期。在执行机上重新运行 cairn start 获取新链接。');
+  await expect(card(page)).toContainText('授权链接已过期。在执行机上重新运行 cairn-runner start 获取新链接。');
   await expect(card(page).getByRole('button')).toHaveCount(0);
 });
 
