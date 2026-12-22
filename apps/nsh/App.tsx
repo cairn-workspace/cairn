@@ -9,6 +9,7 @@ import { MediaViewer } from "./src/components/MessageAttachments";
 import { RightPanel, RightToolbar } from "./src/components/RightPanel";
 import { SearchPalette } from "./src/components/SearchPalette";
 import { AccountLoginSheet } from "./src/components/AccountLoginSheet";
+import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet";
 import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
@@ -221,6 +222,7 @@ function Workspace() {
 
       <CreateProjectSheet />
       <AccountLoginSheet window="main" />
+      <MachineEnrollmentSheet />
 
       <SettingsWindow />
     </View>

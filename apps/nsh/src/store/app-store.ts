@@ -69,7 +69,12 @@ import {
   loadLocalHostConfig,
   openComputerScreen,
   openMacPermissionPane,
+  confirmMachineEnrollment,
+  fetchPendingMachineEnrollments,
   pairWithCode,
+  rejectMachineEnrollment,
+  signInWithPassword,
+  signOutDevice,
   patchMemory,
   patchProject,
   pickLocalFolder,
@@ -105,6 +110,7 @@ import {
 } from "../api/cairn-client";
 import type {
   AccountLoginStatus,
+  PendingMachineEnrollment,
   MachineAccountEntry,
   MachineVendorAccounts,
   CairnSchedule,
@@ -1990,6 +1996,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     },
     onTeamEvent: (event) => {
       if (event.type === "session.updated") scheduleChildrenRefresh(host);
+      if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
       scheduleBootstrapRefresh();
     },
   });
@@ -2167,8 +2174,115 @@ export async function pairAndConnect(
   }
 }
 
+export const pendingMachineEnrollments = signal<PendingMachineEnrollment[]>([]);
+const dismissedEnrollmentIds = signal<Record<string, true>>({});
+export const enrollmentActionBusy = signal(false);
+export const enrollmentError = signal<string | null>(null);
+
+export const activePendingEnrollment = computed(
+  () => pendingMachineEnrollments().find((entry) => !dismissedEnrollmentIds()[entry.enrollId]) ?? null,
+);
+
+export async function refreshPendingMachineEnrollments(
+  hostArg?: HostConfig | null,
+  teamIdArg?: string | null,
+): Promise<void> {
+  const host = hostArg ?? hostConfig();
+  const teamId = teamIdArg ?? bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  try {
+    const list = await fetchPendingMachineEnrollments(host, teamId);
+    const activeIds = new Set(list.map((entry) => entry.enrollId));
+    batch(() => {
+      pendingMachineEnrollments.set(list);
+      dismissedEnrollmentIds.update((prev) => {
+        const next: Record<string, true> = {};
+        for (const id of Object.keys(prev)) {
+          if (activeIds.has(id)) next[id] = true;
+        }
+        return next;
+      });
+    });
+  } catch {
+  }
+}
+
+export async function approveMachineEnrollment(enrollId: string): Promise<boolean> {
+  const host = hostConfig();
+  if (!host || enrollmentActionBusy()) return false;
+  enrollmentActionBusy.set(true);
+  enrollmentError.set(null);
+  try {
+    await confirmMachineEnrollment(host, { enrollId });
+    pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
+    showToast("Executor machine authorized");
+    void refreshBootstrapQuiet();
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    enrollmentError.set(msg);
+    showToast(msg);
+    return false;
+  } finally {
+    enrollmentActionBusy.set(false);
+  }
+}
+
+export async function denyMachineEnrollment(enrollId: string): Promise<boolean> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId || enrollmentActionBusy()) return false;
+  enrollmentActionBusy.set(true);
+  enrollmentError.set(null);
+  try {
+    await rejectMachineEnrollment(host, teamId, enrollId);
+    pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
+    showToast("Executor machine request denied");
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    enrollmentError.set(msg);
+    showToast(msg);
+    return false;
+  } finally {
+    enrollmentActionBusy.set(false);
+  }
+}
+
+export function dismissMachineEnrollment(enrollId: string) {
+  enrollmentError.set(null);
+  dismissedEnrollmentIds.update((prev) => ({ ...prev, [enrollId]: true }));
+}
+
+export async function signInAndConnect(
+  serverUrl: string,
+  password: string,
+  deviceName?: string,
+): Promise<boolean> {
+  pairingBusy.set(true);
+  connectionError.set(null);
+  try {
+    const cfg = await signInWithPassword(serverUrl, password, deviceName);
+    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
+    needsPairing.set(false);
+    await connectAndBootstrap({ url: cfg.url, token: cfg.token, cfg });
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    connectionError.set(msg);
+    showToast(msg);
+    return false;
+  } finally {
+    pairingBusy.set(false);
+  }
+}
+
 export async function signOutHost() {
+  const activeHost = hostConfig();
   stopLiveStream();
+  if (activeHost?.token) {
+    await signOutDevice(activeHost).catch(() => {});
+  }
   await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
   closeWorkerStream();
   closeCoordinatorStream();
@@ -2181,6 +2295,9 @@ export async function signOutHost() {
     messages.set([]);
     oarRecords.set([]);
     pendingAttachments.set([]);
+    pendingMachineEnrollments.set([]);
+    dismissedEnrollmentIds.set({});
+    enrollmentError.set(null);
     computerScreenSessions.set({});
     connectionState.set("idle");
     connectionError.set(null);
@@ -2266,6 +2383,7 @@ export async function connectAndBootstrap(manual?: { url: string; token: string;
     });
     await loadCurrentMessages();
     ensureLiveStream(cfg, data.teamId);
+    void refreshPendingMachineEnrollments(cfg, data.teamId);
   } catch (err) {
     connectionState.set("error");
     connectionError.set(err instanceof Error ? err.message : String(err));

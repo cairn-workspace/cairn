@@ -6,16 +6,35 @@ import {
   connectionState,
   pairAndConnect,
   pairingBusy,
+  signInAndConnect,
 } from "../store/app-store";
 import { CairnMark, Icon } from "../ui/icons";
 import { MacButton, SectionCard } from "../ui/primitives";
 
+type AuthMode = "password" | "code" | "token";
+
+const MODES: readonly { id: AuthMode; testID: string; label: string }[] = [
+  { id: "password", testID: "pairing-mode-password", label: "Password" },
+  { id: "code", testID: "pairing-mode-code", label: "Pairing Code" },
+  { id: "token", testID: "pairing-mode-token", label: "Device Token" },
+];
+
+const INPUT_CLS = "h-9 rounded-lg border border-hairline bg-background px-3 text-[14px] text-foreground";
+
 export function PairingView() {
-  const mode = signal<"code" | "token">("code");
+  const mode = signal<AuthMode>("password");
   const serverUrl = signal("");
+  const ownerPassword = signal("");
   const pairCode = signal("");
   const deviceName = signal("Cairn macOS");
   const manualToken = signal("");
+
+  const submitPassword = async () => {
+    if (!serverUrl().trim() || !ownerPassword() || pairingBusy()) return;
+    const secret = ownerPassword();
+    ownerPassword.set("");
+    await signInAndConnect(serverUrl(), secret, deviceName().trim() || "Cairn macOS");
+  };
 
   const submitPair = async () => {
     if (!serverUrl().trim() || !pairCode().trim() || pairingBusy()) return;
@@ -24,106 +43,122 @@ export function PairingView() {
 
   const submitToken = async () => {
     if (!serverUrl().trim() || !manualToken().trim()) return;
-    await connectAndBootstrap({ url: serverUrl(), token: manualToken() });
+    const secret = manualToken();
     manualToken.set("");
+    await connectAndBootstrap({ url: serverUrl(), token: secret });
   };
 
   return (
     <View testID="pairing-view" class="flex-1 bg-background">
       <TitleBar class="h-[48px] w-full" />
       <View class="flex-1 items-center justify-center px-6 pb-10">
-        <View class="w-full max-w-[420px] gap-5">
+        <View class="w-full max-w-[440px] gap-5">
           <View class="items-center gap-2.5">
             <View class="h-12 w-12 rounded-2xl border border-glass-border bg-card/85 items-center justify-center">
               <CairnMark size={26} tone="fg" />
             </View>
-            <Text class="text-[20px] font-semibold text-foreground">连接 Cairn 服务端</Text>
+            <Text class="text-[20px] font-semibold text-foreground">Sign in to Cairn</Text>
             <Text class="text-[13.5px] text-muted-foreground text-center">
-              使用配对码绑定此 Mac，或填写已有的设备令牌连接。
+              Sign in with your server password, a one-time CLI pairing code (cairn pair), or a device token.
             </Text>
           </View>
 
           <View class="flex-row rounded-xl bg-muted/60 p-1 gap-1">
-            <Button
-              testID="pairing-mode-code"
-              onPress={() => mode.set("code")}
-              class={`flex-1 h-8 rounded-lg items-center justify-center transition-colors ${
-                mode() === "code" ? "bg-card" : "hover:bg-card/50"
-              }`}
-            >
-              <Text
-                class={`text-[13.5px] ${
-                  mode() === "code" ? "font-semibold text-foreground" : "text-muted-foreground"
-                }`}
-              >
-                配对码连接
-              </Text>
-            </Button>
-            <Button
-              testID="pairing-mode-token"
-              onPress={() => mode.set("token")}
-              class={`flex-1 h-8 rounded-lg items-center justify-center transition-colors ${
-                mode() === "token" ? "bg-card" : "hover:bg-card/50"
-              }`}
-            >
-              <Text
-                class={`text-[13.5px] ${
-                  mode() === "token" ? "font-semibold text-foreground" : "text-muted-foreground"
-                }`}
-              >
-                手动令牌
-              </Text>
-            </Button>
+            <Each of={MODES} key={(item) => item.id}>
+              {(item) => (
+                <Button
+                  testID={item().testID}
+                  onPress={() => mode.set(item().id)}
+                  class={`flex-1 h-8 rounded-lg items-center justify-center transition-colors ${
+                    mode() === item().id ? "bg-card" : "hover:bg-card/50"
+                  }`}
+                >
+                  <Text
+                    class={`text-[13px] ${
+                      mode() === item().id ? "font-semibold text-foreground" : "text-muted-foreground"
+                    }`}
+                  >
+                    {item().label}
+                  </Text>
+                </Button>
+              )}
+            </Each>
           </View>
 
           <SectionCard>
             <View class="gap-1.5">
-              <Text class="text-[12.5px] font-medium text-muted-foreground">服务器地址</Text>
+              <Text class="text-[12.5px] font-medium text-muted-foreground">Server URL</Text>
               <Input
                 testID="pairing-url-input"
                 value={serverUrl()}
                 onChange={(e) => serverUrl.set(e.value)}
                 placeholder="https://cairn.example.com"
-                class="h-9 rounded-lg border border-hairline bg-background px-3 text-[14px] text-foreground"
+                class={INPUT_CLS}
               />
             </View>
 
+            <If when={mode() === "password"}>
+              <View class="gap-1.5">
+                <Text class="text-[12.5px] font-medium text-muted-foreground">Owner Password</Text>
+                <Input
+                  testID="pairing-password-input"
+                  value={ownerPassword()}
+                  onChange={(e) => ownerPassword.set(e.value)}
+                  masked
+                  placeholder="Enter server owner password"
+                  submitBehavior="submit"
+                  onSubmit={() => void submitPassword()}
+                  class={INPUT_CLS}
+                />
+              </View>
+              <View class="gap-1.5">
+                <Text class="text-[12.5px] font-medium text-muted-foreground">Device Name</Text>
+                <Input
+                  testID="pairing-device-input"
+                  value={deviceName()}
+                  onChange={(e) => deviceName.set(e.value)}
+                  placeholder="Cairn macOS"
+                  class={INPUT_CLS}
+                />
+              </View>
+            </If>
+
             <If when={mode() === "code"}>
               <View class="gap-1.5">
-                <Text class="text-[12.5px] font-medium text-muted-foreground">配对码</Text>
+                <Text class="text-[12.5px] font-medium text-muted-foreground">One-Time Pairing Code</Text>
                 <Input
                   testID="pairing-code-input"
                   value={pairCode()}
                   onChange={(e) => pairCode.set(e.value)}
-                  placeholder="输入 Cairn 网页端生成的配对码"
+                  placeholder="Run cairn pair on the server to get a code"
                   submitBehavior="submit"
                   onSubmit={() => void submitPair()}
-                  class="h-9 rounded-lg border border-hairline bg-background px-3 text-[14px] text-foreground"
+                  class={INPUT_CLS}
                 />
               </View>
               <View class="gap-1.5">
-                <Text class="text-[12.5px] font-medium text-muted-foreground">设备名称</Text>
+                <Text class="text-[12.5px] font-medium text-muted-foreground">Device Name</Text>
                 <Input
                   value={deviceName()}
                   onChange={(e) => deviceName.set(e.value)}
                   placeholder="Cairn macOS"
-                  class="h-9 rounded-lg border border-hairline bg-background px-3 text-[14px] text-foreground"
+                  class={INPUT_CLS}
                 />
               </View>
             </If>
 
             <If when={mode() === "token"}>
               <View class="gap-1.5">
-                <Text class="text-[12.5px] font-medium text-muted-foreground">设备令牌</Text>
+                <Text class="text-[12.5px] font-medium text-muted-foreground">Device Token</Text>
                 <Input
                   testID="pairing-token-input"
                   value={manualToken()}
                   onChange={(e) => manualToken.set(e.value)}
                   masked
-                  placeholder="粘贴 Device Token（不落日志）"
+                  placeholder="Paste device token"
                   submitBehavior="submit"
                   onSubmit={() => void submitToken()}
-                  class="h-9 rounded-lg border border-hairline bg-background px-3 text-[14px] text-foreground"
+                  class={INPUT_CLS}
                 />
               </View>
             </If>
@@ -136,16 +171,21 @@ export function PairingView() {
             </If>
 
             <View class="pt-1 flex-row items-center justify-between gap-2">
-              <MacButton
-               
-                label="重试本机配置"
-                onPress={() => void connectAndBootstrap()}
-              />
+              <MacButton label="Retry local config" onPress={() => void connectAndBootstrap()} />
+              <If when={mode() === "password"}>
+                <MacButton
+                  testID="pairing-password-submit-btn"
+                  variant="primary"
+                  label={pairingBusy() ? "Signing in..." : "Sign in"}
+                  disabled={pairingBusy() || !serverUrl().trim() || !ownerPassword()}
+                  onPress={() => void submitPassword()}
+                />
+              </If>
               <If when={mode() === "code"}>
                 <MacButton
                   testID="pairing-submit-btn"
                   variant="primary"
-                  label={pairingBusy() ? "配对中…" : "配对并连接"}
+                  label={pairingBusy() ? "Pairing..." : "Pair & Connect"}
                   disabled={pairingBusy() || !serverUrl().trim() || !pairCode().trim()}
                   onPress={() => void submitPair()}
                 />
@@ -154,7 +194,7 @@ export function PairingView() {
                 <MacButton
                   testID="pairing-token-submit-btn"
                   variant="primary"
-                  label={connectionState() === "loading" ? "连接中…" : "连接"}
+                  label={connectionState() === "loading" ? "Connecting..." : "Connect"}
                   disabled={connectionState() === "loading" || !serverUrl().trim() || !manualToken().trim()}
                   onPress={() => void submitToken()}
                 />
