@@ -327,7 +327,7 @@ export function NavHistoryPill(props: {
           props.canBack ? "hover:bg-foreground/[0.055] active:bg-foreground/[0.14]" : "opacity-35"
         }`}
       >
-        <Icon name="back" size={16} tone="fg" />
+        <Icon name="back" size={20} tone="fg" />
       </Button>
       <View class="h-3.5 w-[0.5px] bg-foreground/[0.12]" />
       <Button
@@ -339,7 +339,7 @@ export function NavHistoryPill(props: {
           props.canForward ? "hover:bg-foreground/[0.055] active:bg-foreground/[0.14]" : "opacity-35"
         }`}
       >
-        <Icon name="forward" size={16} tone="fg" />
+        <Icon name="forward" size={20} tone="fg" />
       </Button>
     </View>
   );
