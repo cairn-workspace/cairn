@@ -979,6 +979,30 @@ test('tw-dev install performs snapshot, local copy, atomic rename swap, pointer 
   assert.equal(api.requests[0].authorization, `Bearer ${TOKEN}`);
 });
 
+for (const target of ['tw-dev', 'macmini']) {
+  test(`${target} install keeps the three newest snapshots and leaves unrelated entries`, async () => {
+    const harness = makeHarness({ target });
+    const snapshotsDir = posix.join(TARGET_PATHS[target].cairnHome, 'hot-update', 'snapshots');
+    for (const day of ['01', '02', '03', '04']) {
+      seedSnapshot(harness, target, `202612${day}T000000000Z`, { pointer: false });
+    }
+    harness.fs.mkdirSync(posix.join(snapshotsDir, 'notes'), { recursive: true });
+    const api = await startApiStub({ machineForPoll: machineForHarness(harness) });
+    try {
+      const result = await runHotUpdate(baseOpts(target, api.url), hotDeps(harness));
+      assert.equal(result.ok, true);
+    } finally {
+      await api.close();
+    }
+    assert.deepEqual(harness.fs.readdirSync(snapshotsDir).sort(), [
+      '20261203T000000000Z',
+      '20261204T000000000Z',
+      SNAPSHOT,
+      'notes',
+    ]);
+  });
+}
+
 test('cross-staging refuses a stage-runner that ignores PLATFORM before install or target mutation', async () => {
   const harness = makeHarness({
     target: 'macmini',
