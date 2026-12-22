@@ -26,6 +26,7 @@ import { Button, Input, TextView } from "nsh/base";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { mentionsAsText } from "../lib/mentions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
+import { EmptyLine } from "../ui/feedback";
 import { dimmedBehind } from "../ui/app-focus";
 import { renamingTask } from "../ui/task-menu";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
@@ -984,6 +985,7 @@ export function ConversationPane() {
           return questionCardOf(m.content) ? [] : [{ from: "agent", text: extractMessageText(visibleReply(m.content)) }];
         });
 
+  const taskRequest = () => (currentTodo()?.request ?? currentTodo()?.spec ?? "").trim();
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
 
   effect(() => {
@@ -1202,11 +1204,17 @@ export function ConversationPane() {
             currentTodo()
           }
         >
-          <View class="rounded-xl border border-hairline bg-card/80 p-4 gap-2">
-            <Text class="text-[14.5px] font-semibold text-foreground">{currentTodo()?.title}</Text>
-            <Text class="text-[13.5px] text-muted-foreground">
-              {currentTodo()?.request ?? currentTodo()?.spec ?? "此任务尚未生成会话日志。"}
-            </Text>
+          <View testID="task-before-log" class="w-full">
+            <If when={taskRequest()}>
+              {(request) => (
+                <View class="w-full items-end">
+                  <UserBubble text={request()} />
+                </View>
+              )}
+            </If>
+            <If when={!taskRequest()}>
+              <EmptyLine text="还没有对话记录" align="center" class="py-10" />
+            </If>
           </View>
         </If>
 
