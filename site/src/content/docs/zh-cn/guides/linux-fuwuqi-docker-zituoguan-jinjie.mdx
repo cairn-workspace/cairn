@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"在无界面 Linux 服务器自托管 Cairn 服务端","step":[{"@type":"HowToStep","name":"启动服务端","text":"在 Linux 主机克隆仓库并执行 pnpm start，或使用官方 Dockerfile 搭配 CAIRN_TOKEN 与 /data 卷启动容器。"},{"@type":"HowToStep","name":"挂载独立 Runner","text":"在需要执行代码任务的机器上用 release 安装脚本安装 Runner，并设置 CAIRN_API_KEY 配合 cairn start --team 注册执行机。"},{"@type":"HowToStep","name":"配置持久化与备份","text":"在 Linux 执行机配置 systemd 用户单元保持常驻，并完整备份 /data 或 ~/.cairn 目录及 secretbox.key。"}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"在无界面 Linux 服务器自托管 Cairn 服务端","step":[{"@type":"HowToStep","name":"启动服务端","text":"在 Linux 主机克隆仓库并执行 pnpm start，或使用官方 Dockerfile 搭配 CAIRN_TOKEN 与 /data 卷启动容器。"},{"@type":"HowToStep","name":"挂载独立 Runner","text":"在需要执行代码任务的机器上用 release 安装脚本安装 Runner，并设置 CAIRN_API_KEY 配合 cairn-runner start --team 注册执行机。"},{"@type":"HowToStep","name":"配置持久化与备份","text":"在 Linux 执行机配置 systemd 用户单元保持常驻，并完整备份 /data 或 ~/.cairn 目录及 secretbox.key。"}]}'
 ---
 
 大多数用户推荐直接从 [Cairn Mac 桌面应用](/zh-cn/docs/install/)起步；当你想把控制面独立部署在无图形界面的 Linux 家庭服务器或云端 VPS 上时，可以使用源码运行（`pnpm start`）或 Docker 的进阶自托管路径。注意服务端只负责 Web 界面、Coordinator 与数据库，代码任务仍需至少连接一台 Runner 执行机。
@@ -51,9 +51,9 @@ docker run -d --name cairn -v cairn-data:/data \
 
 ```sh
 curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
-CAIRN_API_KEY=<cairn_...> cairn start --team <teamId> --server https://<你的服务端地址>
+CAIRN_API_KEY=<cairn_...> cairn-runner start --team <teamId> --server https://<你的服务端地址>
 ```
 
-随后按[Runner 文档](/zh-cn/docs/runner/)配置 `systemd --user` 单元使用 `cairn start --foreground`，即可跨重启和 SSH 断开保持常驻在线。
+随后按[Runner 文档](/zh-cn/docs/runner/)配置 `systemd --user` 单元使用 `cairn-runner start --foreground`，即可跨重启和 SSH 断开保持常驻在线。
 
 由 AI 基于 Cairn 源码撰写，2026-11-27 对照 desktop-v0.1.790 核对。

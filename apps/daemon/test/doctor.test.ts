@@ -115,7 +115,7 @@ describe('runDoctor on Linux', () => {
   it('fails when run as root', () => {
     const c = check(linuxEnv({ uid: 0 }), 'not-root');
     expect(c.status).toBe('fail');
-    expect(c.fix).toBe('run cairn doctor as the account that will run tasks, without sudo');
+    expect(c.fix).toBe('run cairn-runner doctor as the account that will run tasks, without sudo');
   });
 
   it('warns on low disk space', () => {

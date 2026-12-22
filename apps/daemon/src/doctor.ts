@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, statfsSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import process from 'node:process';
+import { BRAND } from '@cairn/shared';
 import { baseGuardGitProblem } from './base-branch-guard.js';
 
 export type CheckStatus = 'pass' | 'fail' | 'warn' | 'info';
@@ -67,7 +68,7 @@ function notRootCheck(env: DoctorEnv): Check {
         id: 'not-root',
         label: 'Not running as root',
         status: 'fail',
-        fix: 'run cairn doctor as the account that will run tasks, without sudo',
+        fix: `run ${BRAND.runnerCommandName} doctor as the account that will run tasks, without sudo`,
       };
 }
 
@@ -158,7 +159,7 @@ export function runDoctor(env: DoctorEnv): DoctorResult {
                 id: 'platform',
                 label: 'Supported platform',
                 status: 'fail' as const,
-                detail: `${env.platform} is unsupported; cairn runs on macOS, Linux, and Windows`,
+                detail: `${env.platform} is unsupported; ${BRAND.runnerCommandName} runs on macOS, Linux, and Windows`,
               },
             ];
   return { checks, ok: checks.every((check) => check.status !== 'fail') };

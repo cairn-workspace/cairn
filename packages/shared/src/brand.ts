@@ -1,5 +1,6 @@
 export const BRAND_SLOTS = {
   cliCommandName: { todosDev: 'tds', replacement: 'cairn' },
+  runnerCommandName: { todosDev: 'tds', replacement: 'cairn-runner' },
   envPrefix: { todosDev: 'TDS_', replacement: 'CAIRN_' },
   homeDir: { todosDev: '~/.tds', replacement: '~/.cairn' },
   workspacesDir: {
@@ -31,6 +32,7 @@ export const BRAND_SLOTS = {
 
 export const BRAND = {
   cliCommandName: 'cairn',
+  runnerCommandName: 'cairn-runner',
   envPrefix: 'CAIRN_',
   homeDirName: '.cairn',
   workspacesDirName: 'workspaces',
@@ -102,5 +104,5 @@ export function conversationWipRef(conversationId: string): string {
 
 export const PUBLISHED_PACKAGES = {
   server: { name: '@xiechimon/cairn', command: 'cairn' },
-  cli: { name: '@xiechimon/cairn-cli', command: 'cairn' },
+  cli: { name: '@xiechimon/cairn-cli', command: 'cairn-runner' },
 } as const;

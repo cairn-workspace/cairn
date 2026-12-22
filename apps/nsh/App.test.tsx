@@ -1742,7 +1742,7 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
   await app.press("add-machine-tab-cli");
   await app.waitFor("cli-install-cmd");
   expect(app.texts().join(" ")).toContain("https://mac-mini.tail-demo.ts.net/install-runner.sh");
-  expect(app.texts().join(" ")).toContain("cairn start --server https://mac-mini.tail-demo.ts.net");
+  expect(app.texts().join(" ")).toContain("cairn-runner start --server https://mac-mini.tail-demo.ts.net");
   expect(app.texts().join(" ")).not.toContain("127.0.0.1");
   await app.type("cli-approve-code-input", "ABCD-1234");
   await app.press("cli-approve-code-btn");

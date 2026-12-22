@@ -79,7 +79,7 @@ curl -s -X POST \
 On each Mac or Linux machine where tasks execute, install the Runner once (`curl -fsSL https://<your-cairn-server>/install-runner.sh | sh`) and enroll the Runner against the VPS origin:
 
 ```sh
-cairn start --server "https://<your-domain>"
+cairn-runner start --server "https://<your-domain>"
 ```
 
 The command prints an authorization link and an 8-character approval code (`XXXX-XXXX`). Open the link in your signed-in browser or enter the 8-character code in **Settings -> Machines -> Add machine** to approve it; on a headless server without a browser, open that link or enter the code from your signed-in browser elsewhere, or confirm the printed `enroll=` ID with `POST /api/machine/enroll/confirm` using `CAIRN_TOKEN`.

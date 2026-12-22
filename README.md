@@ -90,10 +90,10 @@ Open **<http://127.0.0.1:8787/app>** (state is stored under `~/.cairn`). To atta
 
 ```sh
 curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
-cairn start --server http://127.0.0.1:8787
+cairn-runner start --server http://127.0.0.1:8787
 ```
 
-Open the printed pairing URL in Cairn to approve the machine. On Linux, `cairn start` keeps the Runner alive across logouts and reboots ([details](./docs/getting-started.md#keep-the-daemon-running-on-linux)).
+Open the printed pairing URL in Cairn to approve the machine. On Linux, `cairn-runner start` keeps the Runner alive across logouts and reboots ([details](./docs/getting-started.md#keep-the-daemon-running-on-linux)).
 
 ### First Task in 3 Minutes
 
