@@ -621,6 +621,7 @@ export interface WorkerRunnerSelectionOptions {
   explicitAccountId?: string | undefined;
   model?: string | undefined;
   requiredCapabilities?: RequiredCapabilities | null | undefined;
+  projectId?: string | null | undefined;
   tieBreakMachineId?: string | undefined;
   placesWorkspace?: ((runner: FullMachineRow) => boolean) | undefined;
   now?: number | undefined;
@@ -1174,7 +1175,13 @@ function tryWorkerDispatchRunner(
     deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
       ?.id ??
     null;
-  const runner = pickLeastBusyRunner(deps.db, deps.teamId, preferred, defaultMachineId);
+  const runner = pickLeastBusyRunner(
+    deps.db,
+    deps.teamId,
+    preferred,
+    defaultMachineId,
+    options?.projectId,
+  );
   if (runner === undefined) return { kind: 'offline' };
   return { kind: 'selected', runner };
 }
@@ -1204,16 +1211,21 @@ function runningWorkerCountsByMachine(db: Db, teamId: string): Map<string, numbe
   return counts;
 }
 
-function pickLeastBusyRunner(
-  db: Db,
-  teamId: string,
-  eligible: readonly FullMachineRow[],
+const WARM_AFFINITY_SPILL_DELTA = 2;
+const WARM_RUNNER_SPILL_LOAD = 4;
+
+function runnerCachesProject(row: FullMachineRow, projectId: string | null | undefined): boolean {
+  if (projectId == null || projectId === '') return false;
+  return row.capabilities?.cachedProjectIds?.includes(projectId) === true;
+}
+
+function pickLeastBusyInPool(
+  pool: readonly FullMachineRow[],
+  load: (row: FullMachineRow) => number,
   defaultMachineId: string | null,
 ): FullMachineRow | undefined {
-  const counts = runningWorkerCountsByMachine(db, teamId);
-  const load = (row: FullMachineRow) => counts.get(row.id) ?? 0;
   let best: FullMachineRow | undefined;
-  for (const row of eligible) {
+  for (const row of pool) {
     if (best === undefined) {
       best = row;
       continue;
@@ -1222,6 +1234,29 @@ function pickLeastBusyRunner(
     if (diff < 0 || (diff === 0 && row.id === defaultMachineId)) best = row;
   }
   return best;
+}
+
+function pickLeastBusyRunner(
+  db: Db,
+  teamId: string,
+  eligible: readonly FullMachineRow[],
+  defaultMachineId: string | null,
+  projectId?: string | null,
+): FullMachineRow | undefined {
+  const counts = runningWorkerCountsByMachine(db, teamId);
+  const load = (row: FullMachineRow) => counts.get(row.id) ?? 0;
+  const bestOverall = pickLeastBusyInPool(eligible, load, defaultMachineId);
+  if (bestOverall === undefined || projectId == null || projectId === '') return bestOverall;
+  const warmPool = eligible.filter((row) => runnerCachesProject(row, projectId));
+  if (warmPool.length === 0) return bestOverall;
+  const bestWarm = pickLeastBusyInPool(warmPool, load, defaultMachineId);
+  if (bestWarm === undefined) return bestOverall;
+  const warmLoad = load(bestWarm);
+  const overallLoad = load(bestOverall);
+  if (warmLoad < WARM_RUNNER_SPILL_LOAD && warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA) {
+    return bestWarm;
+  }
+  return bestOverall;
 }
 
 export function isRunnerEligibleForDispatch(
@@ -1794,6 +1829,7 @@ async function resolveLocalProjectDispatchTarget(
       : {}),
     model: input.model,
     requiredCapabilities: input.requiredCapabilities,
+    projectId: input.projectId,
   };
   const unwrapSelection = (selection: WorkerRunnerSelectionResult) => {
     if (selection.kind === 'selected') return { runner: selection.runner };

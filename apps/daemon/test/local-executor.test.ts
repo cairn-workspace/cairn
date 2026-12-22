@@ -108,7 +108,10 @@ describe('local-shape mirror clone (spec 12 G2-T2: hardlinks make it near-zero c
     const prepared = await ws.prepare(prepareInput(CONV_A, userRepo));
     expect(prepared.baseRepoDir).toBe(join(root, PROJECT_ID, 'repo'));
 
-    const objectLinks = nlinksUnder(join(prepared.baseRepoDir, '.git', 'objects'));
+    const baseObjectsDir = existsSync(join(prepared.baseRepoDir, '.git', 'objects'))
+      ? join(prepared.baseRepoDir, '.git', 'objects')
+      : join(prepared.baseRepoDir, 'objects');
+    const objectLinks = nlinksUnder(baseObjectsDir);
     const hardlinked = objectLinks.filter((n) => n >= 2);
     expect(objectLinks.length).toBeGreaterThan(0);
     expect(hardlinked.length).toBeGreaterThanOrEqual(Math.ceil(objectLinks.length * 0.5));

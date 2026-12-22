@@ -288,11 +288,52 @@ export async function rebaseBranchOntoPublishedTip(
 }
 
 export const gitPrim = {
-  async clone(url: string, dir: string, cred: BoundGitCredentials | null): Promise<void> {
-    await runGitOk(['clone', '--end-of-options', url, dir], {
-      env: cred ? gitCredentialEnv(cred) : machineGitEnv(),
+  async clone(
+    url: string,
+    dir: string,
+    cred: BoundGitCredentials | null,
+    options: { bare?: boolean; partial?: boolean } = {},
+  ): Promise<void> {
+    const env = cred ? gitCredentialEnv(cred) : machineGitEnv();
+    if (!options.bare) {
+      await runGitOk(['clone', '--end-of-options', url, dir], {
+        env,
+        timeoutMs: NET_TIMEOUT_MS,
+      });
+      return;
+    }
+    const usePartial = options.partial ?? /^https?:\/\/|^ssh:\/\/|^git@/i.test(url);
+    if (usePartial) {
+      const partialRes = await runGit(
+        ['clone', '--bare', '--filter=blob:none', '--end-of-options', url, dir],
+        { env, timeoutMs: NET_TIMEOUT_MS },
+      );
+      if (partialRes.code === 0) {
+        await runGit(['config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], {
+          cwd: dir,
+          timeoutMs: META_TIMEOUT_MS,
+        });
+        return;
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+    await runGitOk(['clone', '--bare', '--end-of-options', url, dir], {
+      env,
       timeoutMs: NET_TIMEOUT_MS,
     });
+    await runGit(['config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], {
+      cwd: dir,
+      timeoutMs: META_TIMEOUT_MS,
+    });
+  },
+
+  async cloneBare(
+    url: string,
+    dir: string,
+    cred: BoundGitCredentials | null,
+    options: { partial?: boolean } = {},
+  ): Promise<void> {
+    await gitPrim.clone(url, dir, cred, { bare: true, ...options });
   },
 
   async fetch(
@@ -1117,6 +1158,25 @@ export const gitPrim = {
       timeoutMs: META_TIMEOUT_MS,
     });
     return r.code === 0 && r.stdout.trim() !== '' ? r.stdout.trim() : null;
+  },
+
+  async linkedWorktreePaths(repoDir: string): Promise<string[]> {
+    const r = await runGit(['worktree', 'list', '--porcelain'], {
+      cwd: repoDir,
+      timeoutMs: META_TIMEOUT_MS,
+    });
+    if (r.code !== 0) return [];
+    const repoResolved = existsSync(repoDir) ? realpathSync(repoDir) : repoDir;
+    const paths: string[] = [];
+    for (const line of r.stdout.split('\n')) {
+      if (!line.startsWith('worktree ')) continue;
+      const wtPath = line.slice('worktree '.length).trim();
+      if (!wtPath) continue;
+      const resolved = existsSync(wtPath) ? realpathSync(wtPath) : wtPath;
+      if (resolved === repoResolved) continue;
+      paths.push(wtPath);
+    }
+    return paths;
   },
 
   async unpushedCommitCount(dir: string, ref = 'HEAD'): Promise<number> {

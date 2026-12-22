@@ -354,6 +354,7 @@ export function buildOarRunnerPresenceCapabilities(
     readonly desktop: MachineCapabilities['desktop'];
     readonly openBrowsers?: MachineCapabilities['openBrowsers'];
     readonly accounts?: MachineCapabilities['accounts'];
+    readonly cachedProjectIds?: MachineCapabilities['cachedProjectIds'];
   },
   env: {
     readonly platform?: string;
@@ -390,6 +391,7 @@ export function buildOarRunnerPresenceCapabilities(
     ...(input.desktop !== undefined ? { desktop: input.desktop } : {}),
     ...(input.openBrowsers !== undefined ? { openBrowsers: input.openBrowsers } : {}),
     ...(input.accounts !== undefined ? { accounts: input.accounts } : {}),
+    ...(input.cachedProjectIds !== undefined ? { cachedProjectIds: input.cachedProjectIds } : {}),
   };
 }
 
@@ -647,13 +649,16 @@ export async function connectOarMachineRunner(
   }): Promise<number> => {
     let totalRemoved = 0;
     const localIds = workspaces.listConversationWorkspaces(options.paths.workspacesDir);
-    if (localIds.length > 0) {
+    const cachedProjectIds = workspaces.listCachedProjectIds(options.paths.workspacesDir);
+    if (localIds.length > 0 || cachedProjectIds.length > 0) {
       try {
-        const { conversationIds } = await authenticated.client.reclaimableWorkspaces(
-          authenticated.machineId,
-          localIds,
-          options.signal,
-        );
+        const { conversationIds, archivedProjectIds } =
+          await authenticated.client.reclaimableWorkspaces(
+            authenticated.machineId,
+            localIds,
+            options.signal,
+            cachedProjectIds,
+          );
         diskGuard.recordSweep(true);
         if (conversationIds.length > 0) {
           for (const id of conversationIds) {
@@ -669,6 +674,14 @@ export async function connectOarMachineRunner(
           });
           for (const id of removed) portAllocator.release(id);
           totalRemoved += removed.length;
+        }
+        if (archivedProjectIds !== undefined && archivedProjectIds.length > 0) {
+          const reclaimedProjects = await workspaces.reclaimArchivedProjectRepos({
+            workspacesRoot: options.paths.workspacesDir,
+            archivedProjectIds,
+            activeConversationIds: [...activeSessionIds],
+          });
+          totalRemoved += reclaimedProjects.length;
         }
       } catch (error) {
         if (!options.signal.aborted && !serverShutdown) {
@@ -946,6 +959,7 @@ export async function connectOarMachineRunner(
             })(),
             openBrowsers,
             ...(reportedAccounts !== undefined ? { accounts: reportedAccounts } : {}),
+            cachedProjectIds: workspaces.listCachedProjectIds(options.paths.workspacesDir),
           }),
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
