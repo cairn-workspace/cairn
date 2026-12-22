@@ -6,7 +6,12 @@
  * the pi-ai model SDK is needed to build a provider, call `completeSimple`,
  * and emit the summary span.
  */
-import { extractTextBlocks, type ProviderConfig, thrownErrorText } from '@cairn/shared';
+import {
+  extractTextBlocks,
+  type ProviderConfig,
+  thinkingLevelSchema,
+  thrownErrorText,
+} from '@cairn/shared';
 import {
   type Api,
   type AssistantMessage,
@@ -163,4 +168,52 @@ export function summarizerFor(
       });
     }
   };
+}
+
+export interface BoundSummarizerProvider {
+  readonly config: Parameters<LightweightModels['useProvider']>[0];
+  readonly resolveKey: () => Promise<string | null>;
+  readonly observe?: Parameters<LightweightModels['useProvider']>[2];
+}
+
+export function createBoundSummarizer(
+  binding: BoundSummarizerProvider,
+  ref: {
+    readonly provider: string;
+    readonly modelId: string;
+    readonly thinkingLevel?: string | null | undefined;
+  },
+  scope: { readonly stage: string; readonly timeoutMs: number },
+): Summarize {
+  const models = createLightweightModels();
+  const keys = new Set<string>();
+  models.useProvider(
+    binding.config,
+    async () => {
+      const key = await binding.resolveKey();
+      if (key) keys.add(key);
+      return key;
+    },
+    binding.observe,
+  );
+  const parsed = thinkingLevelSchema.safeParse(ref.thinkingLevel);
+  return summarizerFor(
+    models.models,
+    {
+      provider: ref.provider,
+      modelId: ref.modelId,
+      ...(parsed.success ? { thinkingLevel: parsed.data } : { thinkingLevel: null }),
+    },
+    {
+      stage: scope.stage,
+      timeoutMs: scope.timeoutMs,
+      scrub: (message) => {
+        let result = message;
+        for (const key of keys) {
+          if (key.length > 0) result = result.split(key).join('[redacted]');
+        }
+        return result;
+      },
+    },
+  );
 }
