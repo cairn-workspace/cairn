@@ -18,7 +18,9 @@ import {
   deleteTodo,
   ensureProjectChannel,
   fetchBootstrap,
+  fetchComposioToolkits,
   fetchComputers,
+  fetchConversationUsage,
   fetchDailyUsage,
   fetchMemories,
   fetchMessages,
@@ -64,6 +66,7 @@ import type {
   CairnTodo,
   ComputerRecord,
   ComputerScreenResponse,
+  ConversationUsageResponse,
   CreateProjectInput,
   DailyUsageResponse,
   HostConfig,
@@ -77,6 +80,7 @@ import type {
   SettingsSectionId,
 } from "../api/types";
 import { extractMessageText } from "../lib/format";
+import type { RawComposioToolkit } from "../lib/mcp-directory";
 
 export const hostConfig = signal<HostConfig | null>(null);
 export const connectionState = signal<"idle" | "loading" | "connected" | "error">("idle");
@@ -166,6 +170,8 @@ export const activeComputerScreenUrl = signal<string | null>(null);
 export const dailyUsage = signal<DailyUsageResponse | null>(null);
 export const dailyUsageLoading = signal(false);
 export const dailyUsageError = signal<string | null>(null);
+export const conversationUsage = signal<ConversationUsageResponse | null>(null);
+export const composioToolkits = signal<readonly RawComposioToolkit[] | null>(null);
 
 export const selectedMachineId = signal<string | null>(null);
 export const selectedModelLabel = signal<string>("自动路由");
@@ -1405,8 +1411,9 @@ function showView(view: ActiveView) {
 }
 
 export function openSettings(section?: SettingsSectionId) {
+  const normalized: SettingsSectionId | undefined = section === "account" ? "usage" : section;
   batch(() => {
-    if (section) settingsSection.set(section);
+    if (normalized) settingsSection.set(normalized);
     settingsOpen.set(true);
   });
   const win = Window.get("settings");
@@ -1414,8 +1421,8 @@ export function openSettings(section?: SettingsSectionId) {
     win.restore();
     win.focus();
   }
-  const sec = section ?? settingsSection();
-  if (sec === "account") {
+  const sec = normalized ?? settingsSection();
+  if (sec === "usage" || sec === "account") {
     void loadDailyUsage();
   } else if (sec === "apps" || sec === "secrets" || sec === "remote" || sec === "im") {
     void loadSettingsSection(sec);
@@ -1924,7 +1931,12 @@ export async function loadDailyUsage() {
   dailyUsageLoading.set(true);
   dailyUsageError.set(null);
   try {
-    dailyUsage.set(await fetchDailyUsage(host, teamId, 14));
+    const [daily, convs] = await Promise.all([
+      fetchDailyUsage(host, teamId, 371),
+      fetchConversationUsage(host, teamId).catch(() => ({ conversations: [] })),
+    ]);
+    dailyUsage.set(daily);
+    conversationUsage.set(convs);
   } catch (err) {
     dailyUsageError.set(err instanceof Error ? err.message : String(err));
   } finally {
@@ -1958,6 +1970,13 @@ export async function loadSettingsSection(section: "apps" | "secrets" | "remote"
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) return;
   settingsCache.update((prev) => ({ ...prev, [section]: { loading: true } }));
+  if (section === "apps" && !composioToolkits()) {
+    void fetchComposioToolkits(host).then((list) => {
+      if (list && list.length > 0) {
+        composioToolkits.set(list as readonly RawComposioToolkit[]);
+      }
+    });
+  }
   try {
     const data = await fetchSettingsSectionData(host, teamId, section);
     settingsCache.update((prev) => ({ ...prev, [section]: { loading: false, data } }));

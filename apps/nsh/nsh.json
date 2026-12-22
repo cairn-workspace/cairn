@@ -22,7 +22,8 @@
       "levels": [
         "normal"
       ],
-      "max": 4
+      "max": 6,
+      "overlay": true
     },
     "network": {
       "hosts": [

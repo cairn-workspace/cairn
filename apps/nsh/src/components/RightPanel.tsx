@@ -819,8 +819,8 @@ export function RightToolbar(props: { width: number }) {
     >
       <If when={rightOpen()}>
         <View
-          style={glassTrackStyle}
-          class={`h-9 flex-1 min-w-0 flex-row items-center px-1 gap-0.5 overflow-hidden ${isMac ? "bg-transparent" : "border border-glass-border bg-glass-surface"}`}
+          style={{ borderRadius: 999 }}
+          class="h-9 flex-1 min-w-0 flex-row items-center px-1 gap-0.5 overflow-hidden bg-muted/90 border border-hairline"
         >
           <View class="flex-1 flex-row items-center gap-0.5 min-w-0 overflow-hidden">
             <Each of={visibleTabs()} key={(t) => t.id}>
@@ -942,7 +942,7 @@ export function RightPanel(props: { onWidth: (width: number) => void }) {
 
   const activeTab = () => activeRightTabObj();
   return (
-    <View testID="right-panel" class="flex-1 bg-panel border-l border-sidebar-border"
+    <View testID="right-panel" class="flex-1 bg-panel border-l border-border"
           onLayout={(e) => { if (e.bounds.size.width > 0) props.onWidth(e.bounds.size.width); }}>
       <TitleBar class="h-[52px] w-full" />
 

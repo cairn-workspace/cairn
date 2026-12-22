@@ -122,7 +122,10 @@ export function engineBrand(runtime: string | null | undefined): BrandRef {
 }
 
 export function sourceBrand(provider: string | null | undefined, runtime?: string | null): BrandRef {
-  const preset = provider ? PRESET_MARK[provider.trim().toLowerCase()] : undefined;
+  const key = (provider ?? "").trim().toLowerCase();
+  const preset = key ? PRESET_MARK[key] : undefined;
   if (preset) return { kind: "mark", key: preset };
+  if (key.startsWith("anthropic")) return { kind: "mark", key: "anthropic" };
+  if (key.startsWith("opencode")) return { kind: "harness", key: "opencode" };
   return engineBrand(provider && acpAgentId(provider) ? provider : (runtime ?? provider));
 }

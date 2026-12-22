@@ -98,12 +98,14 @@ import {
   composerSurfaceClass,
   composerSurfaceStyle,
   NativePopover,
-  HintTooltip,
+  NativePressButton,
   NativeMenuButton,
+  popupMenuAt,
   glassCapsuleStyle,
   glassTrackStyle,
   StatusBadge,
 } from "../ui/primitives";
+import { NativeTooltip } from "../ui/native-tooltip";
 
 const isMac = platform.os === "macos";
 
@@ -538,18 +540,22 @@ function ModelRow(props: {
       testID={props.testID}
       selected={props.checked}
       onPress={props.onPress}
-      class={`h-10 flex-row items-center gap-2.5 rounded-[10px] px-2.5 ${
-        props.checked ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.05]"
+      style={{ borderCurve: "continuous" }}
+      class={`h-9 flex-row items-center gap-2.5 rounded-[9px] px-2.5 ${
+        props.checked ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.055]"
       }`}
     >
       <View class="w-[18px] items-center">
-        <ModelMark provider={props.provider} modelId={props.modelId} size={17} />
+        <ModelMark provider={props.provider} modelId={props.modelId} size={16} />
       </View>
-      <Text class="flex-1 text-[14.5px] text-foreground" style={{ numberOfLines: 1 }}>
+      <Text
+        class={`flex-1 text-[13.5px] ${props.checked ? "font-medium text-foreground" : "font-normal text-foreground"}`}
+        style={{ numberOfLines: 1 }}
+      >
         {props.label}
       </Text>
       <If when={props.checked}>
-        <Icon name="check" size={15} tone="fg" />
+        <Icon name="check" size={14} tone="fg" />
       </If>
     </Button>
   );
@@ -559,8 +565,113 @@ function PickerSectionTitle(props: { label: string }) {
   return <Text class="px-2.5 pt-2.5 pb-1 text-[12.5px] text-muted-foreground">{props.label}</Text>;
 }
 
+function effortBarCount(level: string | null): number {
+  if (level === null) return 0;
+  if (level === "none" || level === "minimal" || level === "low") return 1;
+  if (level === "medium") return 2;
+  if (level === "high") return 3;
+  return 4;
+}
+
+function EffortRail(props: {
+  levels: readonly string[];
+  active: string | null;
+  onSelect: (level: string | null) => void;
+}) {
+  let lastWheelAt = 0;
+  const stops = () => ["__auto__", ...props.levels];
+  const activeStop = () => props.active ?? "__auto__";
+  const litBars = () => effortBarCount(props.active);
+
+  const selectStop = (stop: string) => {
+    const next = stop === "__auto__" ? null : stop;
+    if (next !== props.active) props.onSelect(next);
+  };
+
+  const stepBy = (delta: number) => {
+    const list = stops();
+    const cur = Math.max(0, list.indexOf(activeStop()));
+    const nextIdx = Math.max(0, Math.min(list.length - 1, cur + delta));
+    const nextStop = list[nextIdx];
+    if (nextStop) selectStop(nextStop);
+  };
+
+  return (
+    <View
+      testID="effort-rail"
+      onWheel={(e) => {
+        const now = Date.now();
+        if (now - lastWheelAt < 120) return;
+        const delta = Math.abs(e.delta.y) >= Math.abs(e.delta.x) ? -e.delta.y : e.delta.x;
+        if (Math.abs(delta) < 1) return;
+        lastWheelAt = now;
+        stepBy(delta > 0 ? 1 : -1);
+      }}
+      class="h-10 border-t-[0.5px] border-foreground/[0.08] px-3 flex-row items-center justify-between gap-2.5 bg-foreground/[0.02]"
+    >
+      <View class="flex-row items-center gap-2 shrink-0">
+        <View class="flex-row items-end gap-[2px] h-[14px]">
+          <Each of={[5, 8, 11, 14]} key={(h) => String(h)}>
+            {(barH, idx) => (
+              <View
+                style={{ width: 2.5, height: barH(), borderRadius: 1.5 }}
+                class={
+                  activeStop() === "__auto__"
+                    ? "bg-foreground/35"
+                    : idx() < litBars()
+                      ? "bg-foreground/80"
+                      : "bg-foreground/[0.15]"
+                }
+              />
+            )}
+          </Each>
+        </View>
+        <Text class="text-[12px] font-medium text-muted-foreground">推理</Text>
+      </View>
+
+      <View
+        class="h-7 flex-row items-center rounded-[8px] bg-foreground/[0.06] p-[2px] gap-0.5"
+        style={{ borderCurve: "continuous" }}
+      >
+        <Each of={stops()} key={(s) => s}>
+          {(stop) => {
+            const selected = () => activeStop() === stop();
+            const label = () => (stop() === "__auto__" ? "Auto" : effortDisplayLabel(stop()));
+            const testId = () => (stop() === "__auto__" ? "effort-option-auto" : `effort-option-${stop()}`);
+            return (
+              <Button
+                testID={testId()}
+                selected={selected()}
+                onPressDown={() => selectStop(stop())}
+                onMouseMove={(e) => {
+                  if (e.pressedButton) selectStop(stop());
+                }}
+                style={{ borderCurve: "continuous" }}
+                class={`h-6 px-2 rounded-[6px] items-center justify-center ${
+                  selected()
+                    ? "bg-background/90 border-[0.5px] border-foreground/[0.1] shadow-xs"
+                    : "border-[0.5px] border-transparent hover:bg-foreground/[0.04]"
+                }`}
+              >
+                <Text
+                  class={`text-[12px] ${
+                    selected() ? "font-medium text-foreground" : "font-normal text-muted-foreground"
+                  }`}
+                >
+                  {label()}
+                </Text>
+              </Button>
+            );
+          }}
+        </Each>
+      </View>
+    </View>
+  );
+}
+
 function ModelPickerPopover(props: { compact: boolean }) {
   const query = signal("");
+  const activeKey = signal<string>("__recent__");
   const groups = () => pickableModelGroups();
 
   const isCurrent = (provider: string, modelId: string, label: string) => {
@@ -580,77 +691,164 @@ function ModelPickerPopover(props: { compact: boolean }) {
     return recentModels().filter((m) => pickable.has(`${m.provider}:${m.modelId}`));
   };
 
-  const matches = () => {
-    const q = query().trim().toLowerCase();
-    if (!q) return [];
-    return groups().flatMap((g) =>
-      g.models.filter((m) => `${m.label} ${m.modelId} ${g.label}`.toLowerCase().includes(q)),
-    );
+  const resolvedKey = () => {
+    const cur = activeKey();
+    if (cur === "__recent__" && recent().length > 0) return cur;
+    if (groups().some((g) => g.key === cur)) return cur;
+    if (recent().length > 0) return "__recent__";
+    return groups()[0]?.key ?? "";
   };
 
+  const currentGroup = () => groups().find((g) => g.key === resolvedKey()) ?? null;
+
+  const rightModels = () => {
+    const q = query().trim().toLowerCase();
+    if (q) {
+      return groups().flatMap((g) =>
+        g.models.filter((m) => `${m.label} ${m.modelId} ${g.label}`.toLowerCase().includes(q)),
+      );
+    }
+    if (resolvedKey() === "__recent__") return recent();
+    return currentGroup()?.models ?? [];
+  };
+
+  const rightTitle = () => {
+    if (query().trim().length > 0) return "搜索结果";
+    if (resolvedKey() === "__recent__") return "最近使用";
+    return currentGroup()?.label ?? "模型";
+  };
+
+  const levels = () => {
+    const raw = currentModelMeta()?.thinkingLevels ?? [];
+    return raw.length > 0 ? raw : ["low", "medium", "high"];
+  };
+  const activeEffort = () => selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null;
 
   return (
     <NativePopover
+      testID="model-picker-browser"
       zoom={appZoom()}
       open={modelPickerOpen()}
       onOpenChange={(open) => {
         modelPickerOpen.set(open);
         if (!open) query.set("");
+        else {
+          const selProvider = selectedModelChoice()?.provider;
+          if (selProvider && groups().some((g) => g.key === selProvider)) activeKey.set(selProvider);
+        }
       }}
-      width={320}
+      width={488}
+      estimatedHeight={377}
+      fixedHeight={377}
       placement="top"
       align="end"
-      offset={16}
-      trigger={({ measure, toggle }) => (
-        <Button
-          testID="model-picker-trigger"
-          onPress={toggle}
-          accessibilityLabel={`切换模型，${selectedModelLabel()}`}
-          tooltip={<HintTooltip text="切换模型" keys={["⇧", "⌘", "M"]} />}
-          class={`h-[30px] rounded-full px-2.5 flex-row items-center gap-1.5 shrink-0 ${
-            modelPickerOpen() ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]"
-          }`}
+      offset={14}
+      trigger={({ measure, toggle, warmAnchor }) => (
+        <NativeTooltip
+          text="模型与推理强度"
+          keys={["⇧", "⌘", "M"]}
+          disabled={modelPickerOpen()}
+          testID="tooltip-model-picker"
         >
-          {measure}
-          <ModelMark
-            provider={selectedModelChoice()?.provider}
-            modelId={selectedModelChoice()?.modelId ?? selectedModelLabel()}
-            size={16}
-          />
-          <If when={!props.compact}>
-            <Text class="text-[14px] font-medium text-foreground max-w-[170px]" style={{ numberOfLines: 1 }}>
-              {selectedModelLabel()}
-            </Text>
-          </If>
-        </Button>
+          <NativePressButton
+            testID="model-picker-trigger"
+            active={modelPickerOpen()}
+            onHover={warmAnchor}
+            onPressDown={toggle}
+            accessibilityLabel={`切换模型与推理强度，${selectedModelLabel()}，${effortDisplayLabel(activeEffort())}`}
+            class="h-[30px] rounded-full px-2.5 flex-row items-center gap-1.5 shrink-0"
+          >
+            {measure}
+            <ModelMark
+              provider={selectedModelChoice()?.provider}
+              modelId={selectedModelChoice()?.modelId ?? selectedModelLabel()}
+              size={15}
+            />
+            <If when={!props.compact}>
+              <Text class="text-[13.5px] font-medium text-foreground max-w-[160px]" style={{ numberOfLines: 1 }}>
+                {selectedModelLabel()}
+              </Text>
+              <Text class="text-[13px] text-muted-foreground">·</Text>
+              <Text class="text-[13px] text-muted-foreground">{effortDisplayLabel(activeEffort())}</Text>
+            </If>
+          </NativePressButton>
+        </NativeTooltip>
       )}
     >
-      <View testID="model-picker-browser" class="w-full">
-        <Scroll style={{ maxHeight: 400 }} contentClass="p-1.5">
-          <If when={query().trim().length > 0}>
-            <If when={matches().length === 0}>
-              <Text class="px-3 py-6 text-center text-[13.5px] text-muted-foreground">没有匹配的模型</Text>
-            </If>
-            <Each of={matches()} key={(m) => m.id}>
-              {(m) => (
-                <ModelRow
-                  testID={`model-option-${m().modelId}`}
-                  provider={m().provider}
-                  modelId={m().modelId}
-                  label={m().label}
-                  checked={isCurrent(m().provider, m().modelId, m().label)}
-                  onPress={() => choose(m())}
-                />
-              )}
-            </Each>
-          </If>
-          <If when={query().trim().length === 0}>
-            <If when={recent().length > 0}>
-              <PickerSectionTitle label="最近使用" />
-              <Each of={recent()} key={(m) => `recent:${m.provider}:${m.modelId}`}>
+      <View class="w-full">
+        <View class="flex-row" style={{ height: 296 }}>
+          <View class="w-[158px] border-r-[0.5px] border-foreground/[0.08] bg-foreground/[0.03] shrink-0">
+            <Scroll class="flex-1" contentClass="p-1.5 gap-0.5">
+              <If when={recent().length > 0}>
+                <Button
+                  testID="provider-tab-recent"
+                  onPressDown={() => activeKey.set("__recent__")}
+                  style={{ borderCurve: "continuous" }}
+                  class={`h-8 flex-row items-center gap-2 rounded-[9px] px-2 ${
+                    resolvedKey() === "__recent__" && query().trim().length === 0
+                      ? "bg-background/80 border-[0.5px] border-foreground/[0.08]"
+                      : "border-[0.5px] border-transparent hover:bg-foreground/[0.05]"
+                  }`}
+                >
+                  <Icon name="star" size={13.5} tone="muted" />
+                  <Text
+                    class={`flex-1 text-[13px] ${
+                      resolvedKey() === "__recent__" && query().trim().length === 0
+                        ? "font-medium text-foreground"
+                        : "font-normal text-foreground/85"
+                    }`}
+                    style={{ numberOfLines: 1 }}
+                  >
+                    最近使用
+                  </Text>
+                  <Text class="text-[11.5px] text-muted-foreground">{recent().length}</Text>
+                </Button>
+                <View class="mx-1.5 my-1 h-[0.5px] bg-foreground/[0.08]" />
+              </If>
+              <Each of={groups()} key={(g) => g.key}>
+                {(g) => {
+                  const selected = () => resolvedKey() === g().key && query().trim().length === 0;
+                  return (
+                    <Button
+                      testID={`model-provider-${g().key}`}
+                      onPressDown={() => {
+                        query.set("");
+                        activeKey.set(g().key);
+                      }}
+                      style={{ borderCurve: "continuous" }}
+                      class={`h-8 flex-row items-center gap-2 rounded-[9px] px-2 ${
+                        selected()
+                          ? "bg-background/80 border-[0.5px] border-foreground/[0.08]"
+                          : "border-[0.5px] border-transparent hover:bg-foreground/[0.05]"
+                      }`}
+                    >
+                      <SourceMark provider={g().key} size={14} />
+                      <Text
+                        class={`flex-1 text-[13px] ${selected() ? "font-medium text-foreground" : "font-normal text-foreground/85"}`}
+                        style={{ numberOfLines: 1 }}
+                      >
+                        {g().label}
+                      </Text>
+                      <Text class="text-[11.5px] text-muted-foreground">{g().models.length}</Text>
+                    </Button>
+                  );
+                }}
+              </Each>
+            </Scroll>
+          </View>
+          <View class="flex-1 min-w-0">
+            <View class="h-8 px-3 border-b-[0.5px] border-foreground/[0.07] flex-row items-center justify-between">
+              <Text class="text-[12px] font-medium text-muted-foreground">{rightTitle()}</Text>
+              <Text class="text-[11.5px] text-muted-foreground">{rightModels().length}</Text>
+            </View>
+            <Scroll class="flex-1" contentClass="p-1.5 gap-0.5">
+              <If when={rightModels().length === 0}>
+                <Text class="px-3 py-8 text-center text-[13px] text-muted-foreground">没有匹配的模型</Text>
+              </If>
+              <Each of={rightModels()} key={(m) => `${resolvedKey()}:${m.provider}:${m.modelId}`}>
                 {(m) => (
                   <ModelRow
-                    testID={`model-recent-${m().modelId}`}
+                    testID={`model-option-${m().modelId}`}
                     provider={m().provider}
                     modelId={m().modelId}
                     label={m().label}
@@ -659,68 +857,27 @@ function ModelPickerPopover(props: { compact: boolean }) {
                   />
                 )}
               </Each>
-              <View class="mx-2.5 my-1.5 h-px bg-hairline" />
-            </If>
-            <Each of={groups()} key={(g) => g.key}>
-              {(g) => (
-                <View testID={`model-provider-${g().key}`}>
-                  <PickerSectionTitle label={g().label} />
-                  <Each of={g().models} key={(m) => m.id}>
-                    {(m) => (
-                      <ModelRow
-                        testID={`model-option-${m().modelId}`}
-                        provider={m().provider}
-                        modelId={m().modelId}
-                        label={m().label}
-                        checked={isCurrent(m().provider, m().modelId, m().label)}
-                        onPress={() => choose(m())}
-                      />
-                    )}
-                  </Each>
-                </View>
-              )}
-            </Each>
-          </If>
-        </Scroll>
-        <View class="h-11 justify-center border-t border-hairline px-4">
+            </Scroll>
+          </View>
+        </View>
+        <EffortRail
+          levels={levels()}
+          active={activeEffort()}
+          onSelect={(lv) => void chooseThinkingLevel(lv)}
+        />
+        <View class="h-10 border-t-[0.5px] border-foreground/[0.08] px-3 flex-row items-center gap-2">
+          <Icon name="search" size={14} tone="muted" />
           <Input
             testID="model-picker-search"
             autoFocus
             value={query()}
             onChange={(e) => query.set(e.value)}
-            placeholder="搜索模型…"
-            class="text-[14px] text-foreground"
+            placeholder="搜索模型或服务商…"
+            class="flex-1 text-[13.5px] text-foreground"
           />
         </View>
       </View>
     </NativePopover>
-  );
-}
-
-function EffortButton() {
-  const levels = () => {
-    const raw = currentModelMeta()?.thinkingLevels ?? [];
-    return raw.length > 0 ? raw : ["low", "medium", "high"];
-  };
-  const active = () => selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null;
-  return (
-    <NativeMenuButton
-      testID="effort-trigger"
-      accessibilityLabel={`推理强度，${effortDisplayLabel(active())}`}
-      items={() => [
-        { label: "Auto", checked: active() === null, onSelect: () => void chooseThinkingLevel(null) },
-        ...levels().map((lv) => ({
-          label: effortDisplayLabel(lv),
-          checked: active() === lv,
-          onSelect: () => void chooseThinkingLevel(lv),
-        })),
-      ]}
-      zoom={appZoom()}
-      above
-      class="h-[30px] rounded-full px-2 items-center justify-center hover:bg-foreground/[0.06] active:bg-foreground/[0.12] shrink-0"
-    >
-      <Text class="text-[14px] text-muted-foreground">{effortDisplayLabel(active())}</Text>
-    </NativeMenuButton>
   );
 }
 
@@ -824,6 +981,7 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
 
   return (
     <NativePopover
+      testID="composer-plus-popover"
       zoom={appZoom()}
       placeAgainst={props.composer}
       open={open()}
@@ -832,30 +990,32 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
         if (!next) query.set("");
       }}
       width={props.popupWidth}
+      estimatedHeight={217}
       placement="top"
       align="start"
       offset={10}
-      trigger={({ measure, toggle }) => (
-        <Button
-          testID="composer-plus-btn"
-          onPress={toggle}
-          accessibilityLabel={open() ? "关闭操作菜单" : "添加附件或上下文"}
-          tooltip={<HintTooltip text="添加" />}
-          class={`h-[30px] w-[30px] rounded-full items-center justify-center shrink-0 ${
-            open() ? "bg-foreground/[0.1]" : "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]"
-          }`}
-        >
-          {measure}
-          <View
-            testID="composer-plus-glyph"
-            style={{ transform: open() ? "rotate(45deg)" : "rotate(0deg)", transitionProperty: "transform", transitionDuration: "180ms", transitionTimingFunction: "spring(420, 30)" }}
+      trigger={({ measure, toggle, warmAnchor }) => (
+        <NativeTooltip text="添加" disabled={open()} testID="tooltip-composer-plus">
+          <NativePressButton
+            testID="composer-plus-btn"
+            active={open()}
+            onHover={warmAnchor}
+            onPressDown={toggle}
+            accessibilityLabel={open() ? "关闭操作菜单" : "添加附件或上下文"}
+            class="h-[30px] w-[30px] rounded-full items-center justify-center shrink-0"
           >
-            <Icon name="plus" size={19} tone="fg" />
-          </View>
-        </Button>
+            {measure}
+            <View
+              testID="composer-plus-glyph"
+              style={{ transform: open() ? "rotate(45deg)" : "rotate(0deg)", transitionProperty: "transform", transitionDuration: "180ms", transitionTimingFunction: "spring(420, 30)" }}
+            >
+              <Icon name="plus" size={19} tone="fg" />
+            </View>
+          </NativePressButton>
+        </NativeTooltip>
       )}
     >
-      <View testID="composer-plus-popover" class="w-full">
+      <View testID="composer-plus-popover-body" class="w-full">
         <ArrowKeys onMove={move} />
         <View class="p-1.5">
           <If when={actions().length === 0}>
@@ -1487,16 +1647,19 @@ export function ConversationPane() {
           </View>
         </If>
 
-        <View style={{ height: composerHeight() }} />
+        <View style={{ height: composerHeight() + 20 }} />
       </Scroll>
 
       <If when={commentTarget()?.pageBounds ? commentTarget() : null}>
         {(sel) => (
-          <Overlay anchor={sel().pageBounds} placement="top" offset={10} onCancel={() => {
+          <Overlay anchor={sel().pageBounds} placement="top" offset={6} onCancel={() => {
             selComment.set("");
             commentTarget.set(null);
           }}>
-            <ComposerSurface testID="selection-comment" class="h-11 w-[380px] flex-row items-center gap-2 pl-4 pr-1.5" radius={999}>
+            <View
+              testID="selection-comment"
+              class="h-11 w-[380px] rounded-full border border-border bg-popover shadow-lg flex-row items-center gap-2 pl-4 pr-1.5"
+            >
               <Input
                 testID="selection-comment-input"
                 autoFocus
@@ -1513,7 +1676,7 @@ export function ConversationPane() {
                 busy={sendingMessage()}
                 onPress={() => void sendSelectionComment()}
               />
-            </ComposerSurface>
+            </View>
           </Overlay>
         )}
       </If>
@@ -1521,7 +1684,7 @@ export function ConversationPane() {
       <View
         onLayout={(e) => composerHeight.set(e.bounds.size.height)}
         style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
-        class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
+        class={`bg-background pb-3 pt-2 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
       >
         <If when={quotedSnippet()}>
           {(q) => (
@@ -1616,7 +1779,6 @@ export function ConversationPane() {
                 <View class="flex-1" />
               </If>
               <ModelPickerPopover compact={narrow()} />
-              <EffortButton />
               <ContextRing context={contextInfo()} zoom={appZoom()} />
               <If when={isRunningNow() && !canSend()}>
                 <Button

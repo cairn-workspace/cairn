@@ -1,24 +1,27 @@
 import type { ContextMenuEvent, JSX, ViewStyle } from "nsh";
 import { effect, Image, platform, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
-import { currentWindow, Menu, type MenuItem, Window, type WindowRef } from "nsh/desktop";
-import { Button, Tooltip } from "nsh/base";
+import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
+import { Button } from "nsh/base";
 import type { CairnContextUsage } from "../api/types";
 import { formatCompactTokens, type SystemEventView } from "../lib/format";
+import {
+  computeAnchoredOrigin,
+  FloatingSurface,
+  FloatingWindow,
+  NativePressButton,
+  shouldMovePopup,
+} from "./floating-primitives";
 import { EngineMark, hasEngineMark, Icon } from "./icons";
+import { SURFACE_PRESETS } from "./surface-tokens";
+
+export { NativePressButton };
 
 export type Tone = "neutral" | "accent" | "running" | "waiting" | "done" | "error";
 
 const isMac = platform.os === "macos";
 
-export const glassCapsuleStyle: ViewStyle = isMac
-  ? {
-      glassEffect: "regular interactive",
-      borderRadius: 999,
-    }
-  : {
-      borderRadius: 999,
-    };
+export const glassCapsuleStyle: ViewStyle = SURFACE_PRESETS.capsule;
 
 export const glassTrackStyle: ViewStyle = isMac
   ? {
@@ -29,20 +32,9 @@ export const glassTrackStyle: ViewStyle = isMac
       borderRadius: 999,
     };
 
-export const glassCardStyle: ViewStyle = isMac
-  ? {
-      glassEffect: "regular",
-      borderRadius: 18,
-    }
-  : {
-      borderRadius: 18,
-    };
+export const glassCardStyle: ViewStyle = SURFACE_PRESETS.popover;
 
-const nativePanelStyle: ViewStyle = isMac
-  ? { glassEffect: "regular", borderRadius: 16 }
-  : { borderRadius: 16, backdropFilter: "blur(24px)" };
-
-export const glassPanelStyle: ViewStyle = isMac ? { glassEffect: "regular", borderRadius: 16 } : { borderRadius: 16 };
+export const glassPanelStyle: ViewStyle = SURFACE_PRESETS.popover;
 
 export function KeyCap(props: { label: string }) {
   return (
@@ -210,22 +202,27 @@ export function GlassPillGroup(props: { children?: JSX.Element; class?: string }
 
 export function SettingsGroup(props: { title?: string; children?: JSX.Element }) {
   return (
-    <View class="gap-2">
+    <View class="gap-1.5">
       <If when={props.title}>
-        <Text class="px-1 text-[14px] font-semibold text-foreground">{props.title}</Text>
+        <Text class="px-1 text-[12px] font-medium text-muted-foreground">{props.title}</Text>
       </If>
-      <View class="rounded-xl border border-hairline bg-card/85 px-4">{props.children}</View>
+      <View
+        class="rounded-[12px] border-[0.5px] border-hairline bg-card px-3.5 overflow-hidden"
+        style={{ borderCurve: "continuous" }}
+      >
+        {props.children}
+      </View>
     </View>
   );
 }
 
 export function SettingsRow(props: { label: string; description?: string; children?: JSX.Element }) {
   return (
-    <View class="min-h-[48px] flex-row items-center gap-4 py-2.5 border-b border-hairline last:border-b-0">
+    <View class="min-h-[46px] flex-row items-center gap-4 py-2 border-b-[0.5px] border-hairline last:border-b-0">
       <View class="flex-1 min-w-0 gap-0.5">
-        <Text class="text-[14px] text-foreground">{props.label}</Text>
+        <Text class="text-[13.5px] font-normal text-foreground">{props.label}</Text>
         <If when={props.description}>
-          <Text class="text-[12.5px] text-muted-foreground">{props.description}</Text>
+          <Text class="text-[12px] text-muted-foreground">{props.description}</Text>
         </If>
       </View>
       <View class="shrink-0 max-w-[60%] items-end">{props.children}</View>
@@ -240,7 +237,10 @@ export function SegmentedControl(props: {
   onChange: (id: string) => void;
 }) {
   return (
-    <View class="h-7 flex-row rounded-lg bg-muted p-0.5 gap-0.5">
+    <View
+      class="h-7 flex-row rounded-[8px] bg-foreground/[0.06] p-[2px] gap-0.5"
+      style={{ borderCurve: "continuous" }}
+    >
       <Each of={props.options} key={(o) => o.id}>
         {(opt) => (
           <Button
@@ -248,11 +248,14 @@ export function SegmentedControl(props: {
             selected={props.value === opt().id}
             onPressDown={() => props.onChange(opt().id)}
             onPress={() => props.onChange(opt().id)}
-            class={`h-6 px-3 rounded-md items-center justify-center ${
-              props.value === opt().id ? "bg-card shadow-sm" : "hover:bg-foreground/5"
+            style={{ borderCurve: "continuous" }}
+            class={`h-6 px-2.5 rounded-[6px] items-center justify-center ${
+              props.value === opt().id
+                ? "bg-background border-[0.5px] border-foreground/[0.09] shadow-xs"
+                : "border-[0.5px] border-transparent hover:bg-foreground/[0.04]"
             }`}
           >
-            <Text class={`text-[13px] ${props.value === opt().id ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+            <Text class={`text-[12.5px] ${props.value === opt().id ? "font-medium text-foreground" : "text-muted-foreground"}`}>
               {opt().label}
             </Text>
           </Button>
@@ -443,13 +446,10 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
   );
 }
 
-export const composerSurfaceStyle: ViewStyle = isMac
-  ? { glassEffect: "regular", borderRadius: 22 }
-  : { borderRadius: 22 };
+export const composerSurfaceStyle: ViewStyle = { borderRadius: 22, borderCurve: "continuous" };
 
-export const composerSurfaceClass = isMac
-  ? "bg-transparent shadow-lg"
-  : "border border-glass-border bg-composer-bg shadow-lg";
+export const composerSurfaceClass =
+  "border border-glass-border bg-composer-bg/95 shadow-md";
 
 const MENU_ROW_HEIGHT = 24;
 const MENU_SEPARATOR_HEIGHT = 11;
@@ -509,30 +509,18 @@ export function NativeMenuButton(props: {
   );
 }
 
-export function HintTooltip(props: { text: string; keys?: string[] }) {
-  return (
-    <Tooltip
-      placement="top"
-      offset={8}
-      class="flex-row items-center gap-2 rounded-[10px] border-[0.5px] border-glass-border bg-popover/75 px-2.5 py-1.5 shadow-md"
-      style={{ ...glassPanelStyle, borderRadius: 10 }}
-    >
-      <Text class="text-[13px] text-popover-foreground">{props.text}</Text>
-      <Each of={props.keys ?? []} key={(k, i) => `${i}:${k}`}>
-        {(k) => (
-          <View class="h-[20px] min-w-[20px] items-center justify-center rounded-[5px] border-[0.5px] border-button-border bg-button px-1">
-            <Text class="text-[11.5px] text-muted-foreground">{k()}</Text>
-          </View>
-        )}
-      </Each>
-    </Tooltip>
-  );
-}
-
 let popoverSerial = 0;
-const REOPEN_GUARD_MS = 300;
+const REOPEN_GUARD_MS = 100;
+const POPOVER_VIEWPORT_MARGIN = 8;
+const lastPopoverHeights = new Map<string, number>();
+const lastPopoverOrigins = new Map<string, { x: number; y: number }>();
 
-export type PopoverTrigger = { measure: JSX.Element; toggle: () => void };
+export type PopoverTrigger = {
+  measure: JSX.Element;
+  toggle: () => void;
+  warmAnchor: () => void;
+  open: boolean;
+};
 
 export function NativePopover(props: {
   testID?: string;
@@ -540,6 +528,8 @@ export function NativePopover(props: {
   onOpenChange: (open: boolean) => void;
   zoom: number;
   width: number;
+  estimatedHeight?: number;
+  fixedHeight?: number;
   placement: "top" | "bottom";
   align: "start" | "end";
   offset: number;
@@ -550,11 +540,54 @@ export function NativePopover(props: {
 }) {
   const host = currentWindow();
   const id = `popover-${++popoverSerial}`;
+  const heightKey = props.testID ?? id;
   let triggerBox: ViewRef | undefined;
   let popup: WindowRef | undefined;
+  let lastAppliedOrigin: { x: number; y: number } | undefined;
   let closedAt = 0;
-  const contentHeight = signal(0);
+  let lastToggledAt = 0;
+  const contentHeight = signal(
+    props.fixedHeight ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0,
+  );
+  const cachedOrigin = signal<{ x: number; y: number } | undefined>(lastPopoverOrigins.get(heightKey));
   const placed = signal(false);
+
+  const computeOrigin = (
+    m: { pagePosition: { x: number; y: number }; bounds: { size: { width: number; height: number } } },
+    content: { origin: { x: number; y: number }; size: { width: number; height: number } },
+    height: number,
+  ) =>
+    computeAnchoredOrigin({
+      contentBounds: content,
+      displayBounds: host.state()?.display?.visibleBounds ?? null,
+      trigger: {
+        x: m.pagePosition.x,
+        y: m.pagePosition.y,
+        width: m.bounds.size.width,
+        height: m.bounds.size.height,
+      },
+      size: { width: props.width, height },
+      zoom: props.zoom,
+      placement: props.placement,
+      align: props.align,
+      offset: props.offset,
+      margin: POPOVER_VIEWPORT_MARGIN,
+    });
+
+  const warmAnchor = () => {
+    void (async () => {
+      const target = props.placeAgainst?.() ?? triggerBox;
+      const content = host.state()?.contentBounds;
+      const height =
+        props.fixedHeight || contentHeight() || lastPopoverHeights.get(heightKey) || props.estimatedHeight || 0;
+      if (!target || !content || height <= 0) return;
+      const m = await target.measure();
+      if (!m) return;
+      const next = computeOrigin(m, content, height);
+      lastPopoverOrigins.set(heightKey, next);
+      cachedOrigin.set(next);
+    })();
+  };
 
   const close = () => {
     if (!props.open) return;
@@ -562,100 +595,112 @@ export function NativePopover(props: {
     props.onOpenChange(false);
   };
   const toggle = () => {
+    const now = Date.now();
+    if (now - lastToggledAt < 60) return;
+    lastToggledAt = now;
     if (props.open) close();
-    else if (Date.now() - closedAt > REOPEN_GUARD_MS) props.onOpenChange(true);
+    else if (now - closedAt > REOPEN_GUARD_MS) {
+      warmAnchor();
+      props.onOpenChange(true);
+    }
   };
 
-  const place = async () => {
+  const place = async (overrideHeight?: number) => {
     const target = props.placeAgainst?.() ?? triggerBox;
-    const m = await target?.measure();
     const content = host.state()?.contentBounds;
-    const height = contentHeight();
+    const height =
+      props.fixedHeight ||
+      overrideHeight ||
+      contentHeight() ||
+      lastPopoverHeights.get(heightKey) ||
+      props.estimatedHeight ||
+      0;
     if (!content) {
       placed.set(true);
       return;
     }
+    const m = await target?.measure();
     if (!m || !popup || height === 0) return;
-    const z = props.zoom;
-    const w = props.width * z;
-    const h = height * z;
-    const left = content.origin.x + m.pagePosition.x * z;
-    const top = content.origin.y + m.pagePosition.y * z;
-    const x = props.align === "start" ? left : left + m.bounds.size.width * z - w;
-    const y = props.placement === "top" ? top - props.offset * z - h : top + (m.bounds.size.height + props.offset) * z;
-    popup.setBounds({ origin: { x, y } });
+    const next = computeOrigin(m, content, height);
+    lastPopoverOrigins.set(heightKey, next);
+    cachedOrigin.set(next);
+    if (shouldMovePopup(lastAppliedOrigin, next)) {
+      lastAppliedOrigin = next;
+      popup.setBounds({ origin: next });
+    }
     placed.set(true);
   };
 
   effect(() => {
-    if (!props.open) placed.set(false);
+    if (!props.open) {
+      placed.set(false);
+      lastAppliedOrigin = undefined;
+    } else {
+      const knownH = props.fixedHeight ?? lastPopoverHeights.get(heightKey) ?? props.estimatedHeight ?? 0;
+      if (knownH > 0 && contentHeight() === 0) contentHeight.set(knownH);
+      const knownOrigin = cachedOrigin() ?? lastPopoverOrigins.get(heightKey);
+      if (knownOrigin && knownH > 0) placed.set(true);
+      void place();
+    }
   });
 
   const measure = (
     <View
       ref={(r) => {
         triggerBox = r;
+        warmAnchor();
       }}
+      onLayout={() => warmAnchor()}
       style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
     />
   );
 
   return (
     <>
-      {props.trigger({ measure, toggle })}
-      <If when={props.open}>
-        <Window
-          id={id}
-          kind="popup"
-          parent={host}
-          frame="none"
-          transparent
-          shadow
-          backdrop="none"
-          focusable
-          activate
-          closeOnEscape
-          closeOnBlur={false}
-          taskbar={false}
-          sizeToContent
-          ref={(w) => {
-            popup = w;
-            void place();
-          }}
-          onFocusChange={(e) => {
-            if (!e.focused && !props.holdOpen) close();
-          }}
-          onOpenChange={(e) => {
-            if (!e.open) close();
-          }}
-        >
-          <View
-            style={{
-              width: props.width * props.zoom,
-              height: contentHeight() * props.zoom,
-              opacity: placed() ? 1 : 0,
-              transitionProperty: "opacity",
-              transitionDuration: "120ms",
+      {props.trigger({ measure, toggle, warmAnchor, open: props.open })}
+      <FloatingWindow
+        id={id}
+        parent={host}
+        open={props.open}
+        width={props.width}
+        height={props.fixedHeight ?? (contentHeight() || props.estimatedHeight)}
+        defaultPosition={cachedOrigin() ?? lastPopoverOrigins.get(heightKey)}
+        zoom={props.zoom}
+        visible={placed()}
+        onWindowRef={(w) => {
+          popup = w;
+          lastAppliedOrigin = cachedOrigin() ?? lastPopoverOrigins.get(heightKey);
+          void place();
+        }}
+        onFocusChange={(e) => {
+          if (!e.focused && !props.holdOpen) close();
+        }}
+        onOpenChange={(e) => {
+          if (!e.open) close();
+        }}
+        onEscape={close}
+      >
+        {({ phase }) => (
+          <FloatingSurface
+            preset="popover"
+            testID={phase === "open" ? props.testID : undefined}
+            width={props.width}
+            fixedHeight={props.fixedHeight}
+            zoom={props.zoom}
+            onLayout={(e) => {
+              if (props.fixedHeight) return;
+              const nextH = e.bounds.size.height;
+              if (nextH > 0 && Math.abs(nextH - contentHeight()) > 1) {
+                lastPopoverHeights.set(heightKey, nextH);
+                contentHeight.set(nextH);
+                void place(nextH);
+              }
             }}
           >
-            <View
-              testID={props.testID}
-              onLayout={(e) => {
-                contentHeight.set(e.bounds.size.height);
-                void place();
-              }}
-              class={`border-[0.5px] border-glass-border overflow-hidden ${isMac ? "" : "bg-popover/90"}`}
-              style={{
-                ...nativePanelStyle,
-                width: props.width,
-                ...(props.zoom === 1 ? {} : { transform: `scale(${props.zoom})`, transformOrigin: "top left" }),
-              }}
-            >
-              {props.children}
-            </View>
-          </View>
-        </Window>
-      </If>
+            {props.children}
+          </FloatingSurface>
+        )}
+      </FloatingWindow>
     </>
   );
 }

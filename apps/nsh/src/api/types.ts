@@ -315,10 +315,48 @@ export interface DailyUsageDay {
   cacheRead: number;
   cacheWrite: number;
   models?: Record<string, number>;
+  projects?: Record<string, number>;
+  todos?: string[];
+  cost?: number | null;
+}
+
+export interface DailyUsageModel {
+  key: string;
+  name: string;
+  provider: string;
+}
+
+export interface DailyUsageProject {
+  id: string;
+  name: string;
 }
 
 export interface DailyUsageResponse {
   days: DailyUsageDay[];
+  models?: DailyUsageModel[];
+  projects?: DailyUsageProject[];
+}
+
+export interface ConversationUsageModel {
+  key: string;
+  name: string;
+  provider: string | null;
+  tokens: number;
+  cost: number | null;
+}
+
+export interface ConversationUsageEntry {
+  id: string;
+  kind: "coordinator" | "task";
+  title: string;
+  lastActivityAt: number;
+  tokens: number;
+  cost: number | null;
+  models: ConversationUsageModel[];
+}
+
+export interface ConversationUsageResponse {
+  conversations: ConversationUsageEntry[];
 }
 
 export interface ComputerRecord {
@@ -394,6 +432,7 @@ export interface ComputerScreenResponse {
 
 export type SettingsSectionId =
   | "account"
+  | "usage"
   | "general"
   | "models"
   | "machines"

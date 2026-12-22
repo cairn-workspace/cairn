@@ -10,6 +10,7 @@ import type {
   CairnMessage,
   ComputerRecord,
   ComputerScreenResponse,
+  ConversationUsageResponse,
   CreateProjectInput,
   DailyUsageResponse,
   HostConfig,
@@ -620,7 +621,7 @@ export async function fetchSettingsSectionData(
 export function fetchDailyUsage(
   host: HostConfig,
   teamId: string,
-  days = 14,
+  days = 371,
 ): Promise<DailyUsageResponse> {
   let tz = "UTC";
   try {
@@ -632,6 +633,44 @@ export function fetchDailyUsage(
     host,
     `/api/teams/${encodeURIComponent(teamId)}/usage/daily?days=${days}&tz=${encodeURIComponent(tz)}`,
   );
+}
+
+export function fetchConversationUsage(
+  host: HostConfig,
+  teamId: string,
+): Promise<ConversationUsageResponse> {
+  return cairnFetch<ConversationUsageResponse>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/usage/conversations`,
+  );
+}
+
+const composioSnapshotCache = new Map<string, unknown[]>();
+
+export async function fetchComposioToolkits(
+  host: HostConfig,
+): Promise<unknown[] | null> {
+  const base = host.url.replace(/\/+$/, "");
+  const cached = composioSnapshotCache.get(base);
+  if (cached) return cached;
+  try {
+    const res = await fetch(`${base}/data/composio/toolkits.json`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as unknown;
+    const list = Array.isArray(data)
+      ? data
+      : data && typeof data === "object" && Array.isArray((data as { toolkits?: unknown }).toolkits)
+        ? (data as { toolkits: unknown[] }).toolkits
+        : null;
+    if (!list || list.length === 0) return null;
+    composioSnapshotCache.set(base, list);
+    return list;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchComputers(host: HostConfig): Promise<ComputerRecord[]> {

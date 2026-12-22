@@ -7,6 +7,7 @@ import type {
   MachineVendorAccounts,
 } from "../api/types";
 import { deviceName, machineActivity, phaseTone, providerName } from "../lib/format";
+import { partitionMachineVendors } from "../lib/machine-popover";
 import {
   appZoom,
   activeView,
@@ -46,16 +47,16 @@ import {
 import {
   BranchLineRow,
   NativePopover,
+  NativePressButton,
   GlassCircleButton,
   TOOLBAR_ICON_SIZE,
   TOOLBAR_ICON_STROKE,
   GlassIconButton,
   GlassPillGroup,
-  HintTooltip,
   MacButton,
-  StatusBadge,
   StatusDot,
 } from "../ui/primitives";
+import { NativeTooltip } from "../ui/native-tooltip";
 
 function activeAccountOf(slot?: MachineVendorAccounts): MachineAccountEntry | null {
   if (!slot || !slot.accounts || slot.accounts.length === 0) return null;
@@ -79,45 +80,34 @@ function machineNeedsAttention(m: CairnMachine): boolean {
   return false;
 }
 
-function machineAccountSummary(m: CairnMachine): string {
-  if (!m.online) return machineActivity(m);
-  const facts: { rank: number; text: string }[] = [];
+function machineQuietSummary(m: CairnMachine): { text: string; attention: boolean } {
+  if (!m.online) return { text: "已离线", attention: false };
   const accounts = m.capabilities?.accounts;
   if (accounts) {
+    const names: string[] = [];
+    let attentionVendor = "";
+    let attentionKind = "";
     for (const [vendor, slot] of Object.entries(accounts)) {
       const active = activeAccountOf(slot);
       if (!active) continue;
       const vLabel = providerName(vendor);
-      if (active.state === "limited") {
-        facts.push({ rank: 0, text: `${vLabel} 额度用完` });
-        continue;
-      }
-      if (active.state === "needs-sign-in" || active.state === "expired") {
-        facts.push({ rank: 1, text: `${vLabel} 需要登录` });
-        continue;
-      }
-      const windows = active.usage?.windows ?? [];
-      const primary = windows.reduce<(typeof windows)[number] | null>((worst, w) => {
-        if (typeof w.usedPercent !== "number") return worst;
-        if (!worst || (worst.usedPercent ?? 0) < w.usedPercent) return w;
-        return worst;
-      }, null);
-      if (primary && typeof primary.usedPercent === "number") {
-        const left = Math.max(0, Math.round(100 - primary.usedPercent));
-        facts.push({ rank: 2 + left / 1000, text: `${vLabel} 剩 ${left}%` });
-      } else {
-        facts.push({ rank: 5, text: `${vLabel} 已登录` });
+      names.push(vLabel);
+      if (!attentionVendor && active.state === "limited") {
+        attentionVendor = vLabel;
+        attentionKind = "额度已尽";
+      } else if (!attentionVendor && (active.state === "needs-sign-in" || active.state === "expired")) {
+        attentionVendor = vLabel;
+        attentionKind = "需重新登录";
       }
     }
+    if (attentionVendor) {
+      return { text: `${attentionVendor} ${attentionKind}`, attention: true };
+    }
+    if (names.length > 0) {
+      return { text: names.slice(0, 3).join(" · "), attention: false };
+    }
   }
-  if (facts.length > 0) {
-    return facts
-      .sort((a, b) => a.rank - b.rank)
-      .slice(0, 2)
-      .map((f) => f.text)
-      .join(" · ");
-  }
-  return machineActivity(m);
+  return { text: machineActivity(m), attention: false };
 }
 
 function quotaPeriod(w: MachineAccountWindow) {
@@ -152,17 +142,14 @@ async function confirmAndDeleteTodo(todoId: string, title: string) {
 export function TopActionsCapsule() {
   const open = signal(false);
   const drillMachineId = signal<string | null>(null);
+  const unmanagedOpen = signal(false);
   const machines = () => bootstrapData()?.machines ?? [];
   const active = () => currentMachine();
   const anyAttention = () => machines().some((m) => machineNeedsAttention(m));
   const drilledMachine = () => machines().find((m) => m.id === drillMachineId()) ?? null;
-
-  const vendorEntries = (m: CairnMachine) => {
-    const accounts = m.capabilities?.accounts;
-    if (!accounts) return [];
-    return Object.entries(accounts).filter(
-      ([, slot]) => slot && (slot.accounts.length > 0 || slot.detected?.identity),
-    );
+  const openDrill = (id: string) => {
+    unmanagedOpen.set(false);
+    drillMachineId.set(id);
   };
 
   return (
@@ -179,22 +166,29 @@ export function TopActionsCapsule() {
       </If>
       <GlassPillGroup class="shrink-0">
       <NativePopover
+        testID="place-popover-window"
         zoom={appZoom()}
         open={open()}
         onOpenChange={(next) => {
           open.set(next);
-          if (!next) drillMachineId.set(null);
+          if (!next) {
+            drillMachineId.set(null);
+            unmanagedOpen.set(false);
+          }
         }}
-        width={332}
+        width={344}
+        estimatedHeight={280}
         placement="bottom"
         align="start"
         offset={8}
-        trigger={({ measure, toggle }) => (
-          <Button
+        trigger={({ measure, toggle, warmAnchor }) => (
+          <NativePressButton
             testID="place-menu-trigger"
-            onPress={toggle}
-            accessibilityLabel="切换执行机"
-            class="h-8 w-8 rounded-full items-center justify-center shrink-0 hover:bg-sidebar-accent/55 active:bg-foreground/15"
+            active={open()}
+            onHover={warmAnchor}
+            onPressDown={toggle}
+            accessibilityLabel="查看执行机与账号"
+            class="h-8 w-8 rounded-full items-center justify-center shrink-0"
           >
             {measure}
             <View class="relative items-center justify-center">
@@ -211,87 +205,89 @@ export function TopActionsCapsule() {
                 />
               </If>
             </View>
-          </Button>
+          </NativePressButton>
         )}
       >
-        <View class="p-1.5">
+        <View class="p-2">
         <If when={drilledMachine() === null}>
           <View testID="place-popover-list" class="gap-1">
-            <View class="flex-row items-center justify-between px-3 py-2">
-              <Text class="text-[14px] font-semibold text-foreground">执行机</Text>
-              <Text class="text-[13px] text-muted-foreground">
-                {machines().filter((m) => m.online).length} / {machines().length} 在线
+            <View class="flex-row items-center justify-between px-2.5 pt-1 pb-1.5">
+              <Text class="text-[13px] font-semibold text-foreground">执行机</Text>
+              <Text class="text-[12px] text-muted-foreground">
+                {machines().filter((m) => m.online).length}/{machines().length} 在线
               </Text>
             </View>
             <Each of={machines()} key={(m) => m.id}>
               {(m) => {
                 const isSelected = () => active()?.id === m().id;
-                const hasAccounts = () => vendorEntries(m()).length > 0;
-                const attention = () => machineNeedsAttention(m());
+                const summary = () => machineQuietSummary(m());
+                const runningCount = () => m().running?.length ?? 0;
+                const line2 = () => {
+                  const base = summary().text;
+                  if (m().online && runningCount() > 0 && !summary().attention && !base.includes("运行中")) {
+                    return `运行中 ${runningCount()} · ${base}`;
+                  }
+                  return base;
+                };
                 return (
-                  <View
-                    class={`flex-row items-center gap-2 rounded-xl px-2 py-1.5 transition-colors ${
-                      isSelected() ? "bg-sidebar-accent/80" : "hover:bg-sidebar-accent/50"
+                  <Button
+                    testID={`place-option-${m().id}`}
+                    accessibilityLabel={`查看执行机账号 ${deviceName(m())}`}
+                    onPress={() => openDrill(m().id)}
+                    style={{ borderCurve: "continuous" }}
+                    class={`flex-row items-center gap-2.5 rounded-[11px] px-2.5 py-2 ${
+                      isSelected()
+                        ? "bg-background/75 border-[0.5px] border-foreground/[0.08]"
+                        : "hover:bg-foreground/[0.055] border-[0.5px] border-transparent"
                     }`}
                   >
-                    <Button
-                      testID={`place-option-${m().id}`}
-                      onPress={() => {
-                        selectedMachineId.set(m().id);
-                        open.set(false);
-                        showToast(`已切换执行机：${deviceName(m())}`);
-                      }}
-                      class="flex-1 flex-row items-center gap-2.5 min-w-0"
+                    <View
+                      style={{ borderCurve: "continuous" }}
+                      class="relative h-8 w-8 rounded-[9px] bg-foreground/[0.055] border-[0.5px] border-foreground/[0.06] items-center justify-center shrink-0"
                     >
+                      <Icon
+                        name={machineIconName(m())}
+                        size={16}
+                        tone={m().online ? "fg" : "muted"}
+                      />
                       <View
-                        class={`h-8 w-8 rounded-lg items-center justify-center shrink-0 ${isSelected() ? "bg-foreground/15" : "bg-muted/70"}`}
-                      >
-                        <Icon
-                          name={machineIconName(m())}
-                          size={17}
-                          tone={m().online ? "fg" : "muted"}
-                        />
-                      </View>
-                      <View class="flex-1 min-w-0 gap-0.5">
-                        <View class="flex-row items-center gap-1.5">
-                          <Text
-                            class="text-[13.5px] font-medium text-foreground flex-1"
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {deviceName(m())}
-                          </Text>
-                          <If when={isSelected()}>
-                            <Icon name="check" size={16} tone="accent" />
-                          </If>
-                          <StatusDot tone={m().online ? "running" : "neutral"} size={6} />
-                        </View>
+                        class={`h-[7px] w-[7px] rounded-full border border-background ${m().online ? "bg-status-running" : "bg-muted-foreground/45"}`}
+                        style={{ position: "absolute", right: -1, bottom: -1 }}
+                      />
+                    </View>
+                    <View class="flex-1 min-w-0 gap-0.5">
+                      <View class="flex-row items-center gap-1.5">
                         <Text
-                          class={
-                            attention()
-                              ? "text-[13px] text-status-waiting"
-                              : "text-[13px] text-muted-foreground"
-                          }
-                          style={{ numberOfLines: 2 }}
+                          class={`text-[13.5px] shrink ${isSelected() ? "font-medium text-foreground" : "font-normal text-foreground"}`}
+                          style={{ numberOfLines: 1 }}
                         >
-                          {machineAccountSummary(m())}
+                          {deviceName(m())}
+                        </Text>
+                        <If when={isSelected()}>
+                          <View
+                            class="rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] shrink-0"
+                            style={{ borderCurve: "continuous" }}
+                          >
+                            <Text class="text-[10.5px] font-medium text-muted-foreground">默认</Text>
+                          </View>
+                        </If>
+                      </View>
+                      <View class="flex-row items-center gap-1.5">
+                        <If when={summary().attention}>
+                          <View class="h-[5.5px] w-[5.5px] rounded-full bg-status-waiting shrink-0" />
+                        </If>
+                        <Text class="text-[12px] text-muted-foreground flex-1" style={{ numberOfLines: 1 }}>
+                          {line2()}
                         </Text>
                       </View>
-                    </Button>
-                    <If when={hasAccounts()}>
-                      <Button
-                        accessibilityLabel="查看执行机账号"
-                        onPress={() => drillMachineId.set(m().id)}
-                        class="h-7 w-6 rounded-lg items-center justify-center hover:bg-sidebar-accent shrink-0"
-                      >
-                        <Icon name="chevron-right" size={12.5} tone="muted" />
-                      </Button>
-                    </If>
-                  </View>
+                    </View>
+                    <Icon name="chevron-right" size={13} tone="muted" />
+                  </Button>
                 );
               }}
             </Each>
             <If when={machines().length > 0}>
-              <View class="h-[1px] bg-hairline my-1 mx-1.5" />
+              <View class="h-[0.5px] bg-foreground/[0.08] my-1 mx-1" />
             </If>
             <Button
               testID="place-connect-more-btn"
@@ -299,161 +295,242 @@ export function TopActionsCapsule() {
                 open.set(false);
                 openSettings("machines");
               }}
-              class="h-8 flex-row items-center gap-2 rounded-xl px-2.5 hover:bg-sidebar-accent/55 transition-colors"
+              style={{ borderCurve: "continuous" }}
+              class="h-8 flex-row items-center gap-2 rounded-[9px] px-2.5 hover:bg-foreground/[0.055]"
             >
-              <Icon name="monitor" size={16} tone="muted" />
-              <Text class="text-[13.5px] text-foreground">管理执行机…</Text>
+              <Icon name="settings" size={14} tone="muted" />
+              <Text class="text-[13px] text-foreground">管理执行机…</Text>
             </Button>
           </View>
         </If>
 
         <If when={drilledMachine()}>
-          {(m) => (
-            <View testID="place-popover-accounts" class="gap-1">
-              <Button
-                onPress={() => drillMachineId.set(null)}
-                class="h-8 flex-row items-center gap-1.5 rounded-lg px-2 hover:bg-sidebar-accent/55"
-              >
-                <Icon name="chevron-left" size={15} tone="muted" />
-                <Text
-                  class="text-[13.5px] font-semibold text-foreground flex-1"
-                  style={{ numberOfLines: 1 }}
-                >
-                  {deviceName(m())}
-                </Text>
-                <StatusDot tone={m().online ? "running" : "neutral"} size={6} />
-              </Button>
-              <View class="h-[1px] bg-hairline mx-1" />
-              <Scroll class="max-h-[390px]" contentClass="gap-1.5 p-0.5">
-                <Each of={vendorEntries(m())} key={(entry) => entry[0]}>
-                  {(entry) => {
-                    const vendor = () => entry()[0];
-                    const slot = () => entry()[1];
-                    return (
-                      <View class="gap-0.5">
-                        <View class="flex-row items-center gap-1.5 px-2 pt-1">
-                          <EngineMark runtime={vendor()} size={13} />
-                          <Text class="text-[12px] font-semibold text-muted-foreground">
-                            {providerName(vendor())}
-                          </Text>
-                        </View>
-                        <If
-                          when={
-                            (slot()?.accounts.length ?? 0) === 0 && Boolean(slot()?.detected?.identity)
-                          }
+          {(m) => {
+            const parts = () => partitionMachineVendors(m());
+            const isDefault = () => active()?.id === m().id;
+            const metaLine = () => {
+              const bits: string[] = [];
+              const os = m().capabilities?.osPlatform;
+              const arch = m().capabilities?.arch;
+              if (os === "darwin") bits.push(arch ? `macOS ${arch}` : "macOS");
+              else if (os === "linux") bits.push(arch ? `Linux ${arch}` : "Linux");
+              else if (os) bits.push(os);
+              if (m().online) {
+                const rc = m().running?.length ?? 0;
+                bits.push(rc > 0 ? `运行中 ${rc}` : "空闲");
+              } else {
+                bits.push("离线");
+              }
+              return bits.join(" · ");
+            };
+            return (
+              <View testID="place-popover-accounts" class="gap-2">
+                <View class="gap-1 pb-1.5 border-b-[0.5px] border-foreground/[0.08]">
+                  <View class="flex-row items-center justify-between gap-2">
+                    <Button
+                      onPressDown={() => {
+                        drillMachineId.set(null);
+                        unmanagedOpen.set(false);
+                      }}
+                      style={{ borderCurve: "continuous" }}
+                      class="flex-1 min-w-0 flex-row items-center gap-1 rounded-[8px] px-1.5 h-7 hover:bg-foreground/[0.06]"
+                    >
+                      <Icon name="chevron-left" size={14} tone="muted" />
+                      <StatusDot tone={m().online ? "running" : "neutral"} size={6} />
+                      <Text
+                        class="text-[13.5px] font-medium text-foreground flex-1"
+                        style={{ numberOfLines: 1 }}
+                      >
+                        {deviceName(m())}
+                      </Text>
+                    </Button>
+                    <If when={isDefault()}>
+                      <Text class="text-[11.5px] text-muted-foreground pr-1 shrink-0">默认执行机</Text>
+                    </If>
+                    <If when={!isDefault()}>
+                      <MacButton
+                        size="sm"
+                        testID={`place-set-default-${m().id}`}
+                        label="设为默认"
+                        onPress={() => {
+                          selectedMachineId.set(m().id);
+                          showToast(`已将「${deviceName(m())}」设为默认执行机`);
+                        }}
+                      />
+                    </If>
+                  </View>
+                  <Text class="px-2 text-[11.5px] text-muted-foreground">{metaLine()}</Text>
+                </View>
+
+                <Scroll class="max-h-[380px]" contentClass="gap-2 py-0.5">
+                  <If when={parts().managed.length === 0}>
+                    <Text class="py-4 text-center text-[12.5px] text-muted-foreground">
+                      此执行机暂无托管账号
+                    </Text>
+                  </If>
+                  <Each of={parts().managed} key={(entry) => entry[0]}>
+                    {(entry) => {
+                      const vendor = () => entry()[0];
+                      const slot = () => entry()[1];
+                      return (
+                        <View
+                          style={{ borderCurve: "continuous" }}
+                          class="gap-1.5 rounded-[11px] bg-background/75 border-[0.5px] border-foreground/[0.08] p-2.5"
                         >
-                          <View class="px-2 py-1.5 rounded-lg bg-muted/40">
-                            <Text
-                              class="text-[12.5px] text-muted-foreground"
-                              style={{ numberOfLines: 1 }}
-                            >
-                              已发现 {slot()?.detected?.identity} · 未托管
+                          <View class="flex-row items-center gap-1.5 px-0.5">
+                            <EngineMark runtime={vendor()} size={14} />
+                            <Text class="text-[12px] font-semibold text-foreground flex-1">
+                              {providerName(vendor())}
                             </Text>
                           </View>
-                        </If>
-                        <Each of={slot()?.accounts ?? []} key={(a) => a.id}>
-                          {(acc) => {
-                            const isCurrent = () => slot()?.activeAccountId === acc().id;
-                            const windows = () =>
-                              (acc().usage?.windows ?? []).filter(
-                                (w) => typeof w.usedPercent === "number",
-                              );
-                            return (
-                              <View class="gap-1 pb-1">
-                                <Button
-                                  disabled={!m().online}
-                                  onPress={() => {
-                                    void switchMachineAccount(
-                                      m().id,
-                                      vendor(),
-                                      acc().id,
-                                      acc().identity ?? acc().label,
-                                    );
-                                  }}
-                                  class={`flex-row items-center gap-2 rounded-lg px-2 py-1.5 transition-colors ${
-                                    isCurrent() ? "bg-sidebar-accent/75" : "hover:bg-sidebar-accent/45"
-                                  }`}
-                                >
-                                  <View class="w-4 items-center">
-                                    <If when={isCurrent()}>
-                                      <Icon name="check" size={12.5} tone="fg" />
-                                    </If>
-                                  </View>
-                                  <View class="flex-1 min-w-0">
-                                    <Text
-                                      class="text-[13px] font-medium text-foreground"
-                                      style={{ numberOfLines: 1 }}
-                                    >
-                                      {acc().identity ?? acc().label ?? acc().id}
-                                    </Text>
-                                    <Text
-                                      class="text-[12.5px] text-muted-foreground"
-                                      style={{ numberOfLines: 1 }}
-                                    >
-                                      {acc().plan ||
-                                        (acc().state === "signed-in"
-                                          ? "已登录"
-                                          : acc().state === "limited"
-                                            ? "额度用尽"
-                                            : acc().state === "expired"
-                                              ? "登录已过期"
-                                              : "账号")}
-                                    </Text>
-                                  </View>
-                                </Button>
-                                <Each of={windows()} key={(w, i) => w.id ?? w.name ?? String(i)}>
-                                  {(w) => {
-                                    const left = () =>
-                                      Math.max(
-                                        0,
-                                        Math.min(100, Math.round(100 - (w().usedPercent ?? 0))),
+                          <Each of={slot()?.accounts ?? []} key={(a) => a.id}>
+                            {(acc) => {
+                              const isCurrent = () => slot()?.activeAccountId === acc().id;
+                              const windows = () =>
+                                (acc().usage?.windows ?? []).filter(
+                                  (w) => typeof w.usedPercent === "number",
+                                );
+                              return (
+                                <View class="gap-1">
+                                  <Button
+                                    disabled={!m().online}
+                                    onPress={() => {
+                                      void switchMachineAccount(
+                                        m().id,
+                                        vendor(),
+                                        acc().id,
+                                        acc().identity ?? acc().label,
                                       );
-                                    return (
-                                      <View class="flex-row items-center gap-2 pl-3 pr-2 h-4">
-                                        <Text
-                                          class="flex-1 text-[12px] text-muted-foreground"
-                                          style={{ numberOfLines: 1 }}
-                                        >
-                                          {quotaPeriod(w())}
-                                        </Text>
-                                        <View class="w-12 h-1 rounded-full bg-muted overflow-hidden">
-                                          <View
-                                            style={{ width: (48 * left()) / 100 }}
-                                            class={`h-1 rounded-full ${left() < 15 ? "bg-status-waiting" : "bg-accent"}`}
-                                          />
+                                    }}
+                                    style={{ borderCurve: "continuous" }}
+                                    class={`flex-row items-center gap-2 rounded-[8px] px-2 py-1.5 ${
+                                      isCurrent() ? "bg-foreground/[0.06]" : "hover:bg-foreground/[0.04]"
+                                    }`}
+                                  >
+                                    <View class="flex-1 min-w-0">
+                                      <Text
+                                        class="text-[13px] font-medium text-foreground"
+                                        style={{ numberOfLines: 1 }}
+                                      >
+                                        {acc().identity ?? acc().label ?? acc().id}
+                                      </Text>
+                                      <Text
+                                        class="text-[11.5px] text-muted-foreground"
+                                        style={{ numberOfLines: 1 }}
+                                      >
+                                        {acc().plan ||
+                                          (acc().state === "signed-in"
+                                            ? "已登录"
+                                            : acc().state === "limited"
+                                              ? "额度用尽"
+                                              : acc().state === "expired"
+                                                ? "登录已过期"
+                                                : "账号")}
+                                      </Text>
+                                    </View>
+                                    <If when={isCurrent()}>
+                                      <Icon name="check" size={13} tone="fg" />
+                                    </If>
+                                  </Button>
+                                  <Each of={windows()} key={(w, i) => w.id ?? w.name ?? String(i)}>
+                                    {(w) => {
+                                      const left = () =>
+                                        Math.max(
+                                          0,
+                                          Math.min(100, Math.round(100 - (w().usedPercent ?? 0))),
+                                        );
+                                      return (
+                                        <View class="flex-row items-center gap-2 px-2 h-4">
+                                          <Text
+                                            class="flex-1 text-[11.5px] text-muted-foreground"
+                                            style={{ numberOfLines: 1 }}
+                                          >
+                                            {quotaPeriod(w())}
+                                          </Text>
+                                          <View class="w-16 h-1.5 rounded-full bg-muted overflow-hidden">
+                                            <View
+                                              style={{ width: (64 * left()) / 100 }}
+                                              class={`h-1.5 rounded-full ${left() < 15 ? "bg-status-waiting" : "bg-primary"}`}
+                                            />
+                                          </View>
+                                          <Text class="w-11 text-right text-[11.5px] text-foreground">
+                                            剩 {left()}%
+                                          </Text>
+                                          <Text class="w-9 text-right text-[11px] text-muted-foreground">
+                                            {quotaReset(w())}
+                                          </Text>
                                         </View>
-                                        <Text class="w-12 text-right text-[12px] text-foreground">
-                                          剩 {left()}%
-                                        </Text>
-                                        <Text class="w-8 text-right text-[11.5px] text-muted-foreground">
-                                          {quotaReset(w())}
-                                        </Text>
-                                      </View>
-                                    );
-                                  }}
-                                </Each>
+                                      );
+                                    }}
+                                  </Each>
+                                </View>
+                              );
+                            }}
+                          </Each>
+                        </View>
+                      );
+                    }}
+                  </Each>
+
+                  <If when={parts().unmanaged.length > 0}>
+                    <View class="gap-1 pt-0.5">
+                      <Button
+                        testID="place-unmanaged-toggle"
+                        onPressDown={() => unmanagedOpen.update((v) => !v)}
+                        style={{ borderCurve: "continuous" }}
+                        class="h-7 flex-row items-center gap-1.5 rounded-[8px] px-1.5 hover:bg-foreground/[0.04]"
+                      >
+                        <Icon
+                          name={unmanagedOpen() ? "chevron-down" : "chevron-right"}
+                          size={12.5}
+                          tone="muted"
+                        />
+                        <Text class="text-[12px] text-muted-foreground">
+                          未托管账号 · {parts().unmanaged.length}
+                        </Text>
+                      </Button>
+                      <If when={unmanagedOpen()}>
+                        <View
+                          testID="place-unmanaged-list"
+                          style={{ borderCurve: "continuous" }}
+                          class="rounded-[10px] border-[0.5px] border-foreground/[0.07] bg-foreground/[0.025] px-2.5 py-1 gap-0.5"
+                        >
+                          <Each of={parts().unmanaged} key={(entry) => entry[0]}>
+                            {(entry) => (
+                              <View class="h-8 flex-row items-center gap-2 border-b-[0.5px] border-hairline/70 last:border-b-0">
+                                <EngineMark runtime={entry()[0]} size={13} />
+                                <Text class="text-[12px] font-medium text-muted-foreground shrink-0">
+                                  {providerName(entry()[0])}
+                                </Text>
+                                <Text
+                                  class="flex-1 text-right text-[11.5px] text-muted-foreground"
+                                  style={{ numberOfLines: 1 }}
+                                >
+                                  {entry()[1]?.detected?.identity ?? ""}
+                                </Text>
                               </View>
-                            );
-                          }}
-                        </Each>
-                      </View>
-                    );
+                            )}
+                          </Each>
+                        </View>
+                      </If>
+                    </View>
+                  </If>
+                </Scroll>
+
+                <Button
+                  onPress={() => {
+                    open.set(false);
+                    openSettings("machines");
                   }}
-                </Each>
-              </Scroll>
-              <View class="h-[1px] bg-hairline mx-1" />
-              <Button
-                onPress={() => {
-                  open.set(false);
-                  openSettings("machines");
-                }}
-                class="h-8 flex-row items-center gap-2 rounded-lg px-2.5 hover:bg-sidebar-accent/55"
-              >
-                <Icon name="settings" size={13.5} tone="muted" />
-                <Text class="text-[13px] text-foreground">管理执行机与账号…</Text>
-              </Button>
-            </View>
-          )}
+                  style={{ borderCurve: "continuous" }}
+                  class="h-8 flex-row items-center gap-2 rounded-[9px] px-2 border-t-[0.5px] border-foreground/[0.08] hover:bg-foreground/[0.05]"
+                >
+                  <Icon name="settings" size={13.5} tone="muted" />
+                  <Text class="text-[12.5px] text-foreground">管理执行机与账号…</Text>
+                </Button>
+              </View>
+            );
+          }}
         </If>
         </View>
       </NativePopover>
@@ -1032,15 +1109,16 @@ function AccountMenu() {
 
 function UsageButton() {
   return (
-    <Button
-      testID="sidebar-usage-btn"
-      accessibilityLabel="用量"
-      tooltip={<HintTooltip text="用量" />}
-      onPress={() => openSettings("account")}
-      class="h-8 w-8 shrink-0 rounded-full items-center justify-center hover:bg-sidebar-accent/70 active:bg-foreground/15"
-    >
-      <Icon name="bar-chart" size={17} tone="muted" />
-    </Button>
+    <NativeTooltip text="用量" placement="top" testID="tooltip-usage">
+      <NativePressButton
+        testID="sidebar-usage-btn"
+        accessibilityLabel="用量"
+        onPress={() => openSettings("usage")}
+        class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
+      >
+        <Icon name="bar-chart" size={17} tone="muted" />
+      </NativePressButton>
+    </NativeTooltip>
   );
 }
 
@@ -1053,19 +1131,19 @@ export function Sidebar() {
       macos={{
         backdrop: { material: "sidebar", blending: "behindWindow", state: "followsWindowActiveState" },
       }}
-      class={`flex-1 border-r border-sidebar-border ${platform.os === "macos" ? "bg-transparent" : "bg-sidebar-tint"}`}
+      class={`flex-1 border-r border-sidebar-border ${platform.os === "macos" ? "bg-sidebar-tint" : "bg-sidebar"}`}
     >
-      <TitleBar class="h-[52px] w-full flex-row items-center pl-[80px] pr-2">
+      <TitleBar class="h-[52px] w-full flex-row items-center pl-[78px] pr-2.5">
         <TopActionsCapsule />
       </TitleBar>
 
-      <Scroll class="flex-1" contentClass="px-2 pt-1 pb-3 gap-2">
+      <Scroll class="flex-1" contentClass="px-2 pt-1.5 pb-3 gap-2.5">
         <Button
           testID="nav-coordinator"
           onPressDown={() => selectView({ kind: "coordinator" })}
           onPress={() => selectView({ kind: "coordinator" })}
-          class={`h-8 flex-row items-center gap-2 rounded-[10px] px-2 ${
-            isCoord() ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/55"
+          class={`h-8 flex-row items-center gap-2 rounded-[9px] px-2.5 ${
+            isCoord() ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.05]"
           }`}
         >
           <CairnMark size={16} tone="fg" />
@@ -1076,8 +1154,8 @@ export function Sidebar() {
           >
             Coordinator
           </Text>
-          <If when={connectionState() === "connected"}>
-            <StatusDot tone="running" size={6} />
+          <If when={connectionState() === "error"}>
+            <StatusDot tone="error" size={6} />
           </If>
         </Button>
 

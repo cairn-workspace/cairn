@@ -31,7 +31,7 @@ import {
   saveProviderFromOnboarding,
   showToast,
 } from "../store/app-store";
-import { BrandMark, Icon, ModelMark, ToolBrandTile } from "../ui/icons";
+import { BrandMark, Icon, ModelMark, AppBrandTile } from "../ui/icons";
 import { glassCapsuleStyle, StatusBadge, StatusDot } from "../ui/primitives";
 
 const STEPS = ["models", "tools", "permissions", "preview"] as const;
@@ -387,7 +387,7 @@ function ToolsStep() {
       <If when={selectedTool()}>
         {(tool) => (
           <View class="w-full rounded-2xl border border-brand-mcp/30 bg-onboard-card px-4 py-3 flex-row items-center gap-3">
-            <ToolBrandTile slug={tool().id} name={tool().name} size={32} />
+            <AppBrandTile slug={tool().id} name={tool().name} size={32} />
             <View class="flex-1 gap-1">
               <Text class="text-[14px] font-semibold text-foreground">配置 {tool().name}</Text>
               <Input
@@ -436,7 +436,7 @@ function ToolsStep() {
                     const isAdded = () => Boolean(connectedMcpIds()[tool().id]);
                     return (
                       <View class="flex-1 flex-row items-center gap-2.5">
-                        <ToolBrandTile slug={tool().id} name={tool().name} size={32} />
+                        <AppBrandTile slug={tool().id} name={tool().name} size={32} />
                         <View class="flex-1">
                           <Text class="text-[14px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                             {tool().name}

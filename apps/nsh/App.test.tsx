@@ -1,4 +1,13 @@
 import { expect, open, test } from "nsh/test";
+import type { DailyUsageDay } from "./src/api/types";
+import { computeTooltipBounds } from "./src/ui/native-tooltip";
+import { asymmetricPresenceStyle, shouldMovePopup } from "./src/ui/floating-primitives";
+import { BRAND_REGISTRY } from "./src/ui/brand-registry";
+import { partitionMachineVendors } from "./src/lib/machine-popover";
+import { buildMcpDirectory } from "./src/lib/mcp-directory";
+import { presentDesktopDevices } from "./src/lib/paired-devices";
+import { usageGrid, usageSummary } from "./src/lib/usage-model";
+import { buildShareCardPayload, buildUsageShareCardHtml, dataUrlToPngBytes } from "./src/lib/usage-share-card";
 
 const MOCK_BOOTSTRAP = {
   teamId: "team-demo",
@@ -224,6 +233,10 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
           ],
         },
       },
+      "GET *api/teams/*/usage/conversations*": {
+        status: 200,
+        body: { conversations: [] },
+      },
       "GET *api/teams/*/usage/daily*": {
         status: 200,
         body: {
@@ -289,10 +302,11 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
 
   await app.press("place-menu-trigger");
   await app.waitFor("place-popover-list");
-  expect(app.shows("1 / 1 在线")).toBe(true);
-  expect(app.texts().join(" ")).toContain("Antigravity 剩 60%");
+  expect(app.shows("1/1 在线")).toBe(true);
+  expect(app.texts().join(" ")).toContain("Antigravity");
+  expect(app.texts().join(" ")).not.toContain("Antigravity 剩 60%");
   expect(app.texts().join(" ")).toContain("Studio Mac mini");
-  await app.press("查看执行机账号");
+  await app.press("place-option-m1");
   expect(app.texts().join(" ")).toContain("每周");
   expect(app.texts().join(" ")).toContain("剩 78%");
   await app.keyboard.press("escape");
@@ -356,7 +370,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-general");
   expect(app.shows("check-update-btn")).toBe(true);
-  await app.press("settings-nav-account");
+  await app.press("settings-nav-usage");
   await app.waitFor("620K");
   expect(app.texts().join(" ")).toContain("620K");
   await app.press("settings-nav-models");
@@ -384,7 +398,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.texts().join(" ")).toContain("Studio Mac mini");
   await app.press("inspect-m1");
   expect(app.shows("machine-detail-m1")).toBe(true);
-  for (const label of ["运行中 1", "10 核", "16 GB", "剩余 13 GB", "24 个技能", "0.177.3"]) {
+  for (const label of ["运行中 1", "10 核", "16 GB", "余 13 GB", "24 技能", "0.177.3"]) {
     expect(app.texts().join(" ")).toContain(label);
   }
   await app.press("inspect-m1");
@@ -435,16 +449,16 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.waitFor("place-menu-trigger");
   await app.press("place-menu-trigger");
   await app.waitFor("place-popover-list");
-  expect(app.shows("1 / 2 在线")).toBe(true);
+  expect(app.shows("1/2 在线")).toBe(true);
   expect(app.texts().join(" ")).toContain("离线");
-  expect(app.texts().join(" ")).toContain("额度用完");
+  expect(app.texts().join(" ")).toContain("额度已尽");
   await app.keyboard.press("escape");
   await app.press("展开右侧面板");
   await app.keyboard.press("alt+shift+mod+o");
   await app.waitFor("加载失败，请刷新重试");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-models");
-  expect(app.texts().join(" ")).toContain("路由需检查");
+  expect(app.texts().join(" ")).toContain("需检查");
   await app.press("route-edit");
   await app.press("id:favorite-fav:antigravity:gemini-helium");
   await app.press("route-save");
@@ -974,23 +988,22 @@ test("the model picker lists only usable providers, puts recently used models on
   const list = app.layout("model-picker-browser");
   const search = app.layout("model-picker-search");
   expect(search!.y > list!.y + list!.height - 60).toBe(true);
+  await app.press("model-provider-opencode-go");
+  await app.waitFor("model-option-deepseek-v4.1-flash");
   await app.press("model-option-deepseek-v4.1-flash");
   await app.waitFor("text:已切换到 DeepSeek V4.1 Flash");
   expect(app.layout("text:已切换到 DeepSeek V4.1 Flash")!.y > app.layout("text:帮我看看今天的任务")!.y).toBe(true);
 
   await app.press("model-picker-trigger");
-  await app.waitFor("model-recent-deepseek-v4.1-flash");
+  await app.waitFor("provider-tab-recent");
+  await app.press("provider-tab-recent");
+  await app.waitFor("model-option-deepseek-v4.1-flash");
+  await app.press("effort-option-max");
+  await app.waitFor("text:Max");
   await app.type("model-picker-search", "helium");
   expect(app.shows("model-option-gemini-helium")).toBe(true);
   expect(app.shows("model-option-deepseek-v4.1-flash")).toBe(false);
   await app.keyboard.press("escape");
-  await app.press("effort-trigger");
-  await app.wait(NATIVE_MENU_SETTLE_MS);
-  await app.waitUntil(() => app.menu() !== null);
-  expect(app.menu()?.map((m) => m.label)).toEqual(["Auto", "Low", "High", "Max"]);
-  await app.chooseMenuItem("Max");
-  await app.wait(NATIVE_MENU_SETTLE_MS);
-  await app.waitFor("text:Max");
 
   await app.press("context-ring-trigger");
   await app.wait(NATIVE_MENU_SETTLE_MS);
@@ -1030,4 +1043,243 @@ test("the composer opens on the model the conversation runs, not the first favor
   await app.waitFor("text:DeepSeek V4.1 Flash");
   expect(app.texts()).toContain("Max");
   expect(app.texts()).not.toContain("Gemini Helium");
+});
+
+test("native tooltip computes zoom-aware, clamped, and flipped screen coordinates", () => {
+  const bottomLeft = computeTooltipBounds({
+    contentBounds: { origin: { x: 100, y: 80 }, size: { width: 1440, height: 900 } },
+    displayBounds: { origin: { x: 0, y: 25 }, size: { width: 1920, height: 1055 } },
+    trigger: { x: 180, y: 780, width: 32, height: 32 },
+    tooltipSize: { width: 60, height: 28 },
+    zoom: 1.1,
+    placement: "top",
+    offset: 6,
+    margin: 6,
+  });
+  expect(bottomLeft.placement).toBe("top");
+  const expectedTriggerTop = 80 + 780 * 1.1;
+  const expectedBottomEdge = bottomLeft.y + Math.round(28 * 1.1);
+  expect(Math.abs(expectedTriggerTop - expectedBottomEdge - 6 * 1.1)).toBeLessThanOrEqual(2);
+
+  const flipped = computeTooltipBounds({
+    contentBounds: { origin: { x: 100, y: 40 }, size: { width: 1440, height: 900 } },
+    displayBounds: { origin: { x: 0, y: 25 }, size: { width: 1920, height: 1055 } },
+    trigger: { x: 400, y: 4, width: 36, height: 28 },
+    tooltipSize: { width: 120, height: 30 },
+    zoom: 1.1,
+    placement: "top",
+    offset: 6,
+    margin: 6,
+  });
+  expect(flipped.placement).toBe("bottom");
+  expect(flipped.y).toBe(Math.round(40 + (4 + 28 + 6) * 1.1));
+
+  const clamped = computeTooltipBounds({
+    contentBounds: { origin: { x: 0, y: 40 }, size: { width: 1440, height: 900 } },
+    displayBounds: { origin: { x: 0, y: 25 }, size: { width: 1920, height: 1055 } },
+    trigger: { x: 4, y: 300, width: 28, height: 28 },
+    tooltipSize: { width: 180, height: 30 },
+    zoom: 1,
+    placement: "top",
+    offset: 6,
+    margin: 6,
+  });
+  expect(clamped.x).toBe(6);
+});
+
+test("presentDesktopDevices cleans technical names and isolates browser sessions", () => {
+  const now = 1_700_000_000_000;
+  const res = presentDesktopDevices(
+    [
+      { id: "d1", name: "Ian Mac mini Cairn.app", lastSeenAt: now - 1000, current: true },
+      { id: "d2", name: "Browser", lastSeenAt: now - 5000 },
+      { id: "d3", name: "Linux · Chrome", lastSeenAt: now - 20_000 },
+      { id: "d4", name: "Cairn Desktop (macOS)", lastSeenAt: now - 30_000 },
+      { id: "d5", name: "macOS", lastSeenAt: now - 900_000_000 },
+    ],
+    now,
+  );
+  expect(res.devices.map((d) => d.name)).toEqual(["Ian Mac mini", "Mac 桌面端", "另一台 Mac"]);
+  expect(res.webSessions.map((d) => d.name)).toEqual(["网页浏览器", "Linux Chrome"]);
+  expect(res.devices[0]?.current).toBe(true);
+});
+
+test("buildMcpDirectory loads shared catalog, deduplicates connected apps, and filters", () => {
+  const all = buildMcpDirectory([]);
+  expect(all.length).toBeGreaterThan(2000);
+
+  const withoutGithub = buildMcpDirectory([{ slug: "github", title: "GitHub" }]);
+  expect(withoutGithub.some((a) => a.id === "github")).toBe(false);
+
+  const linearSearch = buildMcpDirectory([], { query: "linear", category: "productivity" });
+  expect(linearSearch.some((a) => a.id === "linear")).toBe(true);
+
+  const composioApp = all.find((a) => a.source === "composio");
+  expect(Boolean(composioApp?.logoUrl?.startsWith("https://"))).toBe(true);
+});
+
+test("brand registry ships official WeChat and 4-color Slack vectors", () => {
+  expect(BRAND_REGISTRY.wechat?.light).toContain("07C160");
+  expect(BRAND_REGISTRY.slack?.light).toContain("E01E5A");
+  expect(BRAND_REGISTRY.slack?.light).toContain("36C5F0");
+  expect(BRAND_REGISTRY.slack?.light).toContain("2EB67D");
+  expect(BRAND_REGISTRY.slack?.light).toContain("ECB22E");
+});
+
+test("floating asymmetric motion snaps in at 0ms and fades out over 120ms without jitter", () => {
+  const openStyle = asymmetricPresenceStyle("open");
+  expect(openStyle.opacity).toBe(1);
+  expect(openStyle.transitionDuration).toBe("0ms");
+
+  const exitStyle = asymmetricPresenceStyle("exiting");
+  expect(exitStyle.opacity).toBe(0);
+  expect(exitStyle.transitionDuration).toBe("120ms");
+  expect(exitStyle.transitionTimingFunction).toBe("ease-out");
+
+  expect(shouldMovePopup({ x: 100, y: 200 }, { x: 101, y: 200 })).toBe(false);
+  expect(shouldMovePopup({ x: 100, y: 200 }, { x: 100, y: 205 })).toBe(true);
+});
+
+test("partitionMachineVendors separates managed accounts from detected-only unmanaged accounts", () => {
+  const partitioned = partitionMachineVendors({
+    id: "m-test",
+    capabilities: {
+      accounts: {
+        antigravity: {
+          activeAccountId: "a1",
+          accounts: [{ id: "a1", identity: "pro@example.com", state: "signed-in" }],
+        },
+        claude: {
+          accounts: [],
+          detected: { identity: "detected@example.com" },
+        },
+        codex: {
+          accounts: [],
+          detected: { identity: "codex@example.com" },
+        },
+      },
+    },
+  });
+  expect(partitioned.managed.map(([v]) => v)).toEqual(["antigravity"]);
+  expect(partitioned.unmanaged.map(([v]) => v)).toEqual(["claude", "codex"]);
+});
+
+test("usage 53-week model computes quantile heatmap, streaks, provider rollups, privacy share card, and PNG bytes", () => {
+  const days: DailyUsageDay[] = [
+    { date: "2026-12-18", coordinator: 1000, tasks: 1000, input: 1000, output: 200, cacheRead: 800, cacheWrite: 0, models: { "anthropic:claude": 2000 }, projects: { p1: 2000 }, todos: ["t1"], cost: 1.5 },
+    { date: "2026-12-19", coordinator: 3000, tasks: 2000, input: 1000, output: 500, cacheRead: 3500, cacheWrite: 0, models: { "anthropic:claude": 5000 }, projects: { p1: 5000 }, todos: ["t1", "t2"], cost: 2.0 },
+    { date: "2026-12-20", coordinator: 4000, tasks: 6000, input: 2000, output: 1000, cacheRead: 7000, cacheWrite: 0, models: { "google:gemini": 10000 }, projects: { p2: 10000 }, todos: ["t3"], cost: 4.5 },
+    { date: "2026-12-21", coordinator: 10000, tasks: 10000, input: 4000, output: 2000, cacheRead: 14000, cacheWrite: 0, models: { "google:gemini": 20000 }, projects: { p1: 20000 }, todos: ["t4"], cost: 8.0 },
+  ];
+  const grid = usageGrid(days, "2026-12-21", 53);
+  expect(grid.weeks.length).toBe(53);
+  const levels = grid.weeks.flat().map((c) => c.level);
+  expect(Math.max(...levels)).toBe(4);
+  expect(levels.includes(1)).toBe(true);
+
+  const summary = usageSummary(days, {
+    today: "2026-12-21",
+    models: [
+      { key: "anthropic:claude", name: "Claude Sonnet", provider: "anthropic" },
+      { key: "google:gemini", name: "Gemini Pro", provider: "google" },
+    ],
+    projects: [
+      { id: "p1", name: "Cairn" },
+      { id: "p2", name: "Docs" },
+    ],
+  });
+  expect(summary.total).toBe(37000);
+  expect(summary.usedDays).toBe(4);
+  expect(summary.currentStreak).toBe(4);
+  expect(summary.longestStreak).toBe(4);
+  expect(summary.tasksRun).toBe(4);
+  expect(Math.abs((summary.cost ?? 0) - 16.0)).toBeLessThan(0.001);
+  expect(summary.providers[0]?.provider).toBe("google");
+  expect(summary.projects[0]?.name).toBe("Cairn");
+  expect(summary.cacheHit).not.toBe(null);
+
+  const masked = buildShareCardPayload(
+    {
+      days,
+      models: [{ key: "google:gemini", name: "Gemini Pro", provider: "google" }],
+      projects: [{ id: "p1", name: "SecretRepo" }],
+    },
+    "2026-12-21",
+    { theme: "dark", hideProjectNames: true, rangeLabel: "过去一年", userName: "Ian" },
+  );
+  expect(masked.userLabel).toBe(null);
+  expect(masked.topProjects[0]?.label).toBe("项目 A");
+  const html = buildUsageShareCardHtml(masked);
+  expect(html).toContain('width="1600" height="1040"');
+  expect(html).toContain("53 周活跃热力图");
+
+  const validPngDataUrl =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const bytes = dataUrlToPngBytes(validPngDataUrl);
+  expect(bytes[0]).toBe(0x89);
+  expect(bytes[1]).toBe(0x50);
+  expect(bytes[2]).toBe(0x4e);
+  expect(bytes[3]).toBe(0x47);
+});
+
+test("machine popover drills in without switching default machine and keeps unmanaged accounts collapsed at bottom", async () => {
+  const twoMachines = {
+    ...MOCK_BOOTSTRAP,
+    machines: [
+      {
+        ...MOCK_BOOTSTRAP.machines[0],
+        capabilities: {
+          ...MOCK_BOOTSTRAP.machines[0].capabilities,
+          accounts: {
+            antigravity: MOCK_BOOTSTRAP.machines[0].capabilities.accounts.antigravity,
+            claude: { accounts: [], detected: { identity: "hidden@example.com" } },
+          },
+        },
+      },
+      {
+        id: "m2",
+        name: "Air",
+        hostname: "air.local",
+        online: true,
+        capabilities: {
+          computerName: "Air",
+          osPlatform: "darwin",
+          arch: "arm64",
+          accounts: {
+            codex: {
+              activeAccountId: "c1",
+              accounts: [{ id: "c1", identity: "air@example.com", state: "signed-in" }],
+            },
+          },
+        },
+      },
+    ],
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/bootstrap": { status: 200, body: twoMachines },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/teams/*/memories": { status: 200, body: [] },
+    },
+  });
+  await app.waitFor("place-menu-trigger");
+  await app.press("place-menu-trigger");
+  await app.waitFor("place-popover-list");
+
+  await app.press("place-option-m1");
+  await app.waitFor("place-popover-accounts");
+  expect(app.shows("place-unmanaged-toggle")).toBe(true);
+  expect(app.texts().join(" ")).not.toContain("hidden@example.com");
+  await app.press("place-unmanaged-toggle");
+  await app.waitFor("hidden@example.com");
+
+  await app.press("Studio Mac mini");
+  await app.waitFor("place-popover-list");
+  await app.press("place-option-m2");
+  await app.waitFor("place-set-default-m2");
+  await app.press("place-set-default-m2");
+  await app.waitFor("默认执行机");
 });

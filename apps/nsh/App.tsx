@@ -9,6 +9,7 @@ import { openRightTabPicker, RightPanel, RightToolbar } from "./src/components/R
 import { SearchPalette } from "./src/components/SearchPalette";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
+import { TooltipZoom } from "./src/ui/native-tooltip";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
 import {
   activeRightTabId,
@@ -112,6 +113,7 @@ function Workspace() {
   cleanup(unbindKeys);
 
   return (
+    <TooltipZoom.Provider value={appZoom}>
     <View
       testID="workspace-root"
       class="flex-1"
@@ -194,6 +196,7 @@ function Workspace() {
 
       <SettingsWindow />
     </View>
+    </TooltipZoom.Provider>
   );
 }
 
