@@ -46,8 +46,17 @@ test('answers that keep changing are saved at most about once a minute, ending w
     vi.advanceTimersByTime(3_000);
   }
   vi.advanceTimersByTime(2 * MINUTE);
-  expect(writes.length).toBeLessThanOrEqual(11);
+  expect(writes.length).toBeLessThanOrEqual(12);
   expect(writes.at(-1)).toContain('step 199');
+});
+
+test('the first copy is saved within seconds of opening the page', () => {
+  const { storage, writes } = countingStorage();
+  const client = new QueryClient();
+  stop = installQueryCachePersistence(client, { buster: 'v1', storage });
+  client.setQueryData(['todos'], ['first']);
+  vi.advanceTimersByTime(4_000);
+  expect(writes).toHaveLength(1);
 });
 
 test('an unchanged answer is saved again before its copy is too old to restore', () => {

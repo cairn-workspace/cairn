@@ -11,7 +11,8 @@ import { entryScriptOf } from '../stale-build-reload.js';
 export const QUERY_CACHE_STORAGE_KEY = 'cairn.query-cache.v1';
 export const PERSIST_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_PERSISTED_MESSAGE_THREADS = 6;
-const DEFAULT_THROTTLE_MS = 60_000;
+const DEFAULT_THROTTLE_MS = 2_500;
+const RESAVE_INTERVAL_MS = 60_000;
 const UNCHANGED_RESAVE_MS = PERSIST_MAX_AGE_MS / 4;
 
 const PERSISTABLE_QUERY_ROOTS = new Set([
@@ -381,10 +382,13 @@ export function installQueryCachePersistence(
       return;
     }
     if (timer !== null || cancelIdle !== null) return;
-    timer = setTimeout(() => {
-      timer = null;
-      if (dirty) scheduleIdleFlush();
-    }, throttleMs);
+    timer = setTimeout(
+      () => {
+        timer = null;
+        if (dirty) scheduleIdleFlush();
+      },
+      saved === null ? throttleMs : Math.max(throttleMs, RESAVE_INTERVAL_MS),
+    );
   };
 
   const unsubscribeCache = queryClient.getQueryCache().subscribe((event) => {
