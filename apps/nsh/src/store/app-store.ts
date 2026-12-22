@@ -86,6 +86,7 @@ import {
   signInWithPassword,
   signOutDevice,
   patchMemory,
+  fetchProjectBranches,
   patchProject,
   pickLocalFolder,
   probeOllama,
@@ -156,6 +157,7 @@ import type {
   ProviderModelGroup,
   RightPanelTab,
   RightTabId,
+  ProjectBranchesResponse,
   SettingsSectionId,
 } from "../api/types";
 import { extractMessageText } from "../lib/format";
@@ -534,6 +536,7 @@ export const computerSubTab = signal<"screen" | "browser" | "terminal">("screen"
 
 export const settingsOpen = signal(false);
 export const settingsSection = signal<SettingsSectionId>("account");
+export const settingsProjectId = signal<string>("");
 export const settingsCache = signal<Record<string, { loading: boolean; data?: unknown; error?: string }>>(
   {},
 );
@@ -850,6 +853,48 @@ function setProjectGroupLocally(projectId: string, group: string | null) {
   bootstrapData.update((data) =>
     data ? { ...data, projects: data.projects.map((p) => (p.id === projectId ? { ...p, group } : p)) } : data,
   );
+}
+
+export async function loadProjectBranches(projectId: string): Promise<ProjectBranchesResponse> {
+  const host = hostConfig();
+  if (!host) throw new Error("未连接到服务端");
+  try {
+    return await fetchProjectBranches(host, projectId);
+  } catch (err) {
+    throw new Error(errorText(err));
+  }
+}
+
+export async function updateProjectBaseBranch(
+  projectId: string,
+  baseBranch: string | null,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const host = hostConfig();
+  if (!host) return { ok: false, error: "未连接到服务端" };
+  try {
+    await patchProject(host, projectId, { baseBranch });
+    bootstrapData.update((data) =>
+      data
+        ? {
+            ...data,
+            projects: data.projects.map((p) =>
+              p.id === projectId ? { ...p, baseBranch } : p,
+            ),
+          }
+        : data,
+    );
+    showToast(baseBranch ? `已将目标分支更新为 ${baseBranch}` : "已恢复使用默认分支");
+    return { ok: true };
+  } catch (err) {
+    const message = errorText(err);
+    showToast(`保存目标分支失败：${message}`);
+    return { ok: false, error: message };
+  }
+}
+
+export function openProjectSettings(projectId: string) {
+  settingsProjectId.set(projectId);
+  openSettings("projects");
 }
 
 export function groupedProjects(): { name: string; projects: CairnProject[] }[] {

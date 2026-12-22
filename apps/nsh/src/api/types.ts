@@ -25,8 +25,20 @@ export interface CairnProject {
   repoKind?: string | null;
   archivedAt?: string | number | null;
   baseBranch?: string | null;
+  githubRepo?: string | null;
+  localPath?: string | null;
   localMachineId?: string | null;
   teamId?: string;
+}
+
+export interface ProjectBranchEntry {
+  name: string;
+  isDefault: boolean;
+}
+
+export interface ProjectBranchesResponse {
+  defaultBranch: string | null;
+  branches: ProjectBranchEntry[];
 }
 
 export interface CairnTodoExecution {
@@ -449,6 +461,7 @@ export type SettingsSectionId =
   | "account"
   | "usage"
   | "general"
+  | "projects"
   | "models"
   | "machines"
   | "skills"

@@ -79,6 +79,7 @@ import {
 import { HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
 import { AccountLoginSheet } from "./AccountLoginSheet";
 import { MachinesSection } from "./MachinesSection";
+import { ProjectsSection } from "./ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
 import { ShortcutsSheet } from "./ShortcutsSheet";
 import { AppsPageActions, AppsSection } from "./AppsSection";
@@ -95,6 +96,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: "常规",
     items: [
       { id: "general", label: "通用", icon: "settings", tone: "slate" },
+      { id: "projects", label: "项目", icon: "folder-git", tone: "blue" },
       { id: "usage", label: "用量", icon: "bar-chart", tone: "blue" },
     ],
   },
@@ -879,6 +881,7 @@ export function SettingsWindow() {
     if (!q) return NAV_GROUPS;
     const keywords: Partial<Record<SettingsSectionId, string>> = {
       general: "通用 外观 主题 配色 缩放 通知 快捷键 更新 引导 general theme shortcuts",
+      projects: "项目 分支 目标分支 仓库 projects branch baseBranch",
       usage: "用量 token 费用 统计 分享图 usage cost",
       models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
       machines: "执行机 runner 电脑 ubuntu arch linux 运行环境 更新 移除 machines",
@@ -1054,6 +1057,9 @@ export function SettingsWindow() {
             >
               <If when={activeId() === "general"}>
                 <GeneralSection />
+              </If>
+              <If when={activeId() === "projects"}>
+                <ProjectsSection />
               </If>
               <If when={activeId() === "usage"}>
                 <UsageSection />
