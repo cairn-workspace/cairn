@@ -339,7 +339,7 @@ define_class!(
     impl SheetAnchor {
         #[unsafe(method(viewDidMoveToWindow))]
         fn moved(&self) {
-            if let Some(window) = self.window().filter(|_| self.ivars().parent.borrow().is_none()) {
+            if let Some(window) = self.window().filter(|window| !window.isVisible()) {
                 window.setAlphaValue(0.0);
             }
             unsafe {
