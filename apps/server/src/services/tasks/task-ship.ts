@@ -116,7 +116,8 @@ export function buildDefaultShipPrompt(input: {
     `3. Push HEAD directly to the base branch without force: \`git push --no-force origin HEAD:refs/heads/${input.baseBranch}\`. This is an explicit owner Ship action—run this direct push yourself; do not divert to a separate push-queue or CI-queue script unless a custom project ship instruction asks for it.`,
     `4. If that push is rejected because \`${input.baseBranch}\` moved after your fetch (git reports \`non-fast-forward\` or \`fetch first\`), go back to step 2: fetch again, rebase onto the new \`origin/${input.baseBranch}\`, resolve any conflicts keeping both sides' intent, rerun the tests your change touched, and push again. Repeat until the push lands.`,
     `5. Only if the remote rejects pushing to \`${input.baseBranch}\` for a protection (protected branch, required reviews or failing required checks), never because \`${input.baseBranch}\` moved, push the task branch \`${input.taskBranch}\` without force (if a rebase diverged \`${input.taskBranch}\` from \`origin/${input.taskBranch}\`, run \`git merge -s ours origin/${input.taskBranch}\` first so \`git push --no-force origin HEAD:refs/heads/${input.taskBranch}\` fast-forwards without force), open a pull request when the forge allows (and print its URL), and clearly report why direct push to \`${input.baseBranch}\` was rejected.`,
-    `6. Never force-push.`,
+    `6. After a push to \`${input.baseBranch}\` lands, follow the CI runs of that commit with the forge's own CLI until they finish, then check the change where the project deploys when the repository says how. Report each result, including what failed or could not be checked.`,
+    `7. Never force-push.`,
   ].join('\n');
 }
 
@@ -219,14 +220,21 @@ function latestEpochReceipt(records: readonly StreamRecord[], runEpoch: number):
   return null;
 }
 
-type ShipPlan = {
+export type ShipPlan = {
   prompt: string;
   shipSpec: OarWorkerShipSpec;
   targetBranch: string;
   projectId: string;
+  repoKind: 'github' | 'local';
+  headSha: string;
+  fileCount: number;
 };
 
-function shipPlanOf(deps: OarWorkerDispatchDeps, sessionId: string, shipId: string): ShipPlan {
+export function shipPlanOf(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  shipId: string,
+): ShipPlan {
   const row = deps.db.select().from(session).where(eq(session.id, sessionId)).get();
   if (!row || row.teamId !== deps.teamId) {
     throw notFound(`OAR session ${sessionId}`);
@@ -288,6 +296,9 @@ function shipPlanOf(deps: OarWorkerDispatchDeps, sessionId: string, shipId: stri
     shipSpec: { shipId, targetBranch, customInstruction },
     targetBranch,
     projectId: projectRow.id,
+    repoKind: workspace.repoKind,
+    headSha: receipt.headSha,
+    fileCount: receipt.files.length + (receipt.omittedFiles ?? 0),
   };
 }
 
@@ -307,10 +318,11 @@ function sessionIsBusy(deps: OarWorkerDispatchDeps, sessionId: string, status: s
   );
 }
 
-export async function startOarSessionShip(
+export function startOarSessionShip(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
-): Promise<{ shipId: string; queued: boolean; ahead: number }> {
+  confirmed?: { headSha: string },
+): { shipId: string; queued: boolean; ahead: number } {
   const row = deps.db.select().from(session).where(eq(session.id, sessionId)).get();
   if (!row || row.teamId !== deps.teamId) {
     throw notFound(`OAR session ${sessionId}`);
@@ -323,7 +335,10 @@ export async function startOarSessionShip(
   }
 
   const shipId = `ship_${newRecordId()}`;
-  const { shipSpec, targetBranch, projectId } = shipPlanOf(deps, sessionId, shipId);
+  const { shipSpec, targetBranch, projectId, headSha } = shipPlanOf(deps, sessionId, shipId);
+  if (confirmed !== undefined && confirmed.headSha !== headSha) {
+    throwShipConflict('head-moved', 'The task has newer commits than the ones confirmed.');
+  }
   const at = mergeQueueEntries(deps.db, deps.teamId, projectId).reduce(
     (latest, entry) => Math.max(latest, entry.ship.at + 1),
     nowMs(),

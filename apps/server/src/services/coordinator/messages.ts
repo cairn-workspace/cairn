@@ -1,4 +1,10 @@
-import type { AskUserAnswer, AskUserQuestionContent, ChiefThread, TurnOrigin } from '@cairn/shared';
+import type {
+  AskUserAnswer,
+  AskUserQuestionContent,
+  ChiefThread,
+  MergeConfirmation,
+  TurnOrigin,
+} from '@cairn/shared';
 import {
   agentQuestionsClosedByMessage,
   formatAskUserAnswerText,
@@ -16,13 +22,23 @@ import {
   findClientMessage,
   replayAfterConflict,
 } from '../conversations/client-message.js';
+import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
 import { pauseAutomationsOnHumanTakeover } from '../schedules/automation-pipeline.js';
 import { isValidTimezone } from '../schedules/schedules.js';
-import { askQuestionContentOf } from './coordinator-question-store.js';
+import { choosesMerge, startConfirmedMerge } from '../tasks/merge-confirm.js';
+import {
+  askQuestionContentOf,
+  cancelQuestion,
+  publishQuestion,
+  questionAskedAt,
+  readQuestion,
+  writeQuestion,
+} from './coordinator-question-store.js';
 import {
   answerQuestion,
   answerQuestionsWith,
   assertAnswerAttachmentTeam,
+  validateAnswers,
 } from './coordinator-questions.js';
 import { existingCoordinatorThread } from './coordinator-rows.js';
 import {
@@ -66,6 +82,10 @@ export interface ChiefSendResult {
     clientMessageId?: string | null;
   };
   handoff?: ChiefHandoffPayload;
+}
+
+interface MergeDeps {
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
 }
 
 interface StoredChiefSend {
@@ -281,8 +301,46 @@ function markSentByAgent(deps: ChiefDeps, messageId: string): void {
     .run();
 }
 
+function confirmMerge(
+  deps: ChiefDeps & MergeDeps,
+  input: { threadId: string; requestId: string; answers: AskUserAnswer[] },
+): MergeConfirmation | null {
+  const content = readQuestion(deps.db, input.threadId, input.requestId);
+  if (content === null || content.status !== 'pending') return null;
+  const merge = choosesMerge(content, validateAnswers(content, input.answers));
+  if (merge === null) return null;
+  const workers = deps.oarWorkers?.();
+  if (workers === undefined) throw new HttpError(503, 'Merging is not available here.');
+  const started = startConfirmedMerge(workers, {
+    merge,
+    question: content.questions[0]?.question ?? '',
+    locale: deps.user.locale ?? 'zh',
+    threadId: input.threadId,
+  });
+  if (started.kind === 'started') return started.merge;
+  if (started.kind === 'moved') {
+    const askedAt = questionAskedAt(deps.db, input.threadId, input.requestId) ?? nowMs();
+    writeQuestion(
+      deps.db,
+      input.threadId,
+      input.requestId,
+      { ...content, ...started.card },
+      askedAt,
+    );
+    publishQuestion(deps, input.threadId, input.requestId);
+  } else if (started.settled) {
+    cancelQuestion(deps, {
+      threadId: input.threadId,
+      requestId: input.requestId,
+      reason: started.error.message,
+      cancelKind: 'task_ended',
+    });
+  }
+  throw started.error;
+}
+
 export function answerChiefQuestion(
-  deps: ChiefDeps,
+  deps: ChiefDeps & MergeDeps,
   teamId: string,
   input: {
     threadId: string;
@@ -299,10 +357,17 @@ export function answerChiefQuestion(
   const threadRow = getChiefThread(deps, input.threadId);
   if (!threadRow) throw new HttpError(404, `chief thread ${input.threadId}`);
   requireWritableQuestionTarget(deps.db, threadRow, [waiting?.projectId]);
+  const merge = confirmMerge(deps, input);
+  const answer = merge === null ? input : { ...input, merge };
   if (askQuestionContentOf(waiting?.content)?.parkedAt === undefined) {
-    const answered = answerQuestion(deps, input);
+    const answered = answerQuestion(deps, answer);
     markSentByAgent(deps, answered.requestId);
     addTurnOwnerMessage(deps.db, input.threadId, answered.requestId);
+    return answered;
+  }
+  if (merge !== null) {
+    const answered = answerQuestion(deps, answer);
+    markSentByAgent(deps, answered.requestId);
     return answered;
   }
   requireCoordinatorRule(deps, teamId);

@@ -11,11 +11,10 @@ export type TaskShipView =
       state: 'ready';
       receipt: GitReceipt;
       target: string | null;
-      custom: boolean;
       conflictFiles?: readonly string[];
     }
   | { state: 'queued'; receipt: GitReceipt | null; target: string | null; ahead: number }
-  | { state: 'shipping'; receipt: GitReceipt | null; target: string | null; custom: boolean }
+  | { state: 'shipping'; receipt: GitReceipt | null; target: string | null }
   | { state: 'shipped'; target: string | null; headSha: string | null }
   | { state: 'pull-request'; prUrl: string; reason: string | null }
   | { state: 'failed'; target: string | null; reason: string | null; detail: string | null }
@@ -27,7 +26,7 @@ export type TaskShipView =
       reason: string;
     };
 
-type ShipProject = Pick<ProjectRecord, 'repoKind' | 'baseBranch' | 'shipInstruction'>;
+type ShipProject = Pick<ProjectRecord, 'repoKind' | 'baseBranch'>;
 
 // What POST /ship accepts (apps/server task-ship.ts, its no-git-workspace and nothing-to-ship checks): the button is
 // offered exactly when the server would take it.
@@ -81,7 +80,6 @@ export function taskShipView(input: {
       conflictFiles: conflict.files,
       reason: conflict.reason,
     };
-  const custom = (project.shipInstruction ?? '').trim() !== '';
   if (ship?.state === 'queued')
     return {
       state: 'queued',
@@ -94,7 +92,6 @@ export function taskShipView(input: {
       state: 'shipping',
       receipt: latest?.receipt ?? null,
       target: ship.target ?? null,
-      custom,
     };
   // A later turn's receipt (one that is not the ship turn's own) with new commits is new work to merge.
   const fresh =
@@ -107,7 +104,6 @@ export function taskShipView(input: {
       state: 'ready',
       receipt: latest.receipt,
       target: project.baseBranch ?? null,
-      custom,
       ...(conflict?.state === 'conflict' ? { conflictFiles: conflict.files } : {}),
     };
   return ship == null ? null : shipViewOf(ship);

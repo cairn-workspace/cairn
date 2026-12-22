@@ -46,8 +46,6 @@ const FINISHED = { ...TASK, phase: 'done', oarSessionId: SESSION };
 const HEAD_MODEL = { provider: 'anthropic-ultra', modelId: 'claude-sonnet-5-5' };
 
 interface ShipServer {
-  posts: number;
-  reply: { status: number; body: unknown };
   patches: unknown[];
 }
 
@@ -60,16 +58,12 @@ async function mount(
     model?: boolean;
   } = {},
 ): Promise<ShipServer> {
-  const server: ShipServer = { posts: 0, reply: { status: 202, body: { shipId: 'ship_1' } }, patches: [] };
+  const server: ShipServer = { patches: [] };
   const records = options.records ?? FINISHED_RECORDS;
   const project = { ...(options.project ?? GITHUB_PROJECT) };
   await mockLive(page, { threads: [THREAD], messages: [], todos: [options.todo ?? FINISHED], projects: [project] }, (path, route, json) => {
     const method = route.request().method();
     if (path === `/api/oar/sessions/${SESSION}/records`) return json(sessionRecordsBody(SESSION, records, route));
-    if (path === `/api/oar/sessions/${SESSION}/ship` && method === 'POST') {
-      server.posts += 1;
-      return json(server.reply.body, server.reply.status);
-    }
     if (path === `/api/projects/${project.id}` && method === 'PATCH') {
       const body = route.request().postDataJSON() as Record<string, unknown>;
       server.patches.push(body);

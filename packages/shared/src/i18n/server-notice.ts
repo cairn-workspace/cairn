@@ -159,6 +159,26 @@ export const SERVER_TEXT = {
     en: 'This approval was already handled or has expired.',
   },
   im_card_selected: { zh: '已选择：{option}', en: 'Selected: {option}' },
+  merge_card_header: { zh: '合并确认', en: 'Merge' },
+  merge_card_merge: { zh: '合并到主干并验收上线', en: 'Merge and check it live' },
+  merge_card_pull_request: { zh: '仅提 PR 暂不合并', en: 'Open a pull request only' },
+  merge_card_revise: { zh: '暂不合并，继续修改', en: 'Do not merge, keep working on it' },
+  merge_card_facts: {
+    zh: '合到 {target} · 版本 {sha} · 改了 {files} 个文件',
+    en: 'Into {target} · version {sha} · files changed: {files}',
+  },
+  merge_card_head_moved: {
+    zh: '问你之后代码又改过，卡片已换成最新版本，请再确认一次。',
+    en: 'The code changed after you were asked. The card now shows the latest version; confirm once more.',
+  },
+  merge_card_task_running: {
+    zh: '这个任务又在改了，改完再确认合并。',
+    en: 'This task is being changed again. Confirm the merge when it finishes.',
+  },
+  merge_card_nothing: {
+    zh: '这个任务已经没有可合并的改动。',
+    en: 'This task has no changes left to merge.',
+  },
   im_working: { zh: '正在处理…', en: 'Working on it...' },
   im_turn_stopped: { zh: '已停止当前运行。', en: 'Stopped the active run.' },
   im_card_sender_only: {

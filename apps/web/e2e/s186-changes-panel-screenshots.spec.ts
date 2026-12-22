@@ -115,7 +115,6 @@ interface ScenarioDef {
   id: string;
   todo: Record<string, unknown>;
   records: unknown[];
-  conflictReply?: { status: number; body: unknown };
   hasChanges: boolean;
 }
 
@@ -156,7 +155,6 @@ const SCENARIOS: readonly ScenarioDef[] = [
     id: 'conflict',
     todo: FINISHED,
     records: [...BASE_RECORDS, receiptRecord(3, {}), record(4, 'lifecycle', { event: 'turn_ended' })],
-    conflictReply: { status: 409, body: { reason: 'session-running', error: 'Conflict' } },
     hasChanges: true,
   },
   {
@@ -203,13 +201,8 @@ async function captureScenario(
     page,
     { threads: [THREAD], messages: [], todos: [scenario.todo], projects: [GITHUB_PROJECT] },
     (path, route, json) => {
-      const method = route.request().method();
       if (path === `/api/oar/sessions/${SESSION}/records`) {
         return json(sessionRecordsBody(SESSION, scenario.records, route));
-      }
-      if (path === `/api/oar/sessions/${SESSION}/ship` && method === 'POST') {
-        const reply = scenario.conflictReply ?? { status: 202, body: { shipId: 'ship_1' } };
-        return json(reply.body, reply.status);
       }
       return undefined;
     },
@@ -226,12 +219,7 @@ async function captureScenario(
     await toggle.click();
     const panel = page.getByTestId('task-changes-panel');
     await expect(panel).toBeVisible();
-    const state = await panel.getAttribute('data-state');
-    if (state === 'ready' || state === 'failed' || state === 'shipping') {
-      await expect(page.getByTestId('task-ship-button')).toBeVisible();
-    } else {
-      await expect(page.getByTestId('task-ship-button')).toHaveCount(0);
-    }
+    await expect(panel.getByRole('button', { name: /合并|交付/ })).toHaveCount(0);
   } else {
     await expect(page.getByTestId('task-changes-toggle')).toHaveCount(0);
   }

@@ -127,7 +127,6 @@ import {
   setThreadModel,
   fetchOarModel,
   fetchThreadStatus,
-  shipOarSession,
   stopAndDoneTodo,
   stopChiefThread,
   stopOarSession,
@@ -1985,7 +1984,7 @@ export async function stopAccountLogin() {
 
 export async function runTodoAction(
   todoId: string,
-  action: "archive" | "stop-and-done" | "delete" | "ship",
+  action: "archive" | "stop-and-done" | "delete",
 ) {
   const host = hostConfig();
   if (!host) return;
@@ -2000,13 +1999,6 @@ export async function runTodoAction(
       if (v.kind === "worker" && v.todoId === todoId) {
         selectView({ kind: "coordinator" });
       }
-    } else if (action === "ship") {
-      const todo = activeTodos().find((t) => t.id === todoId);
-      if (!todo?.oarSessionId) {
-        showToast("当前任务没有可交付的 OAR 会话");
-        return;
-      }
-      await shipOarSession(host, todo.oarSessionId);
     }
     await refreshBootstrapQuiet();
   } catch (err) {

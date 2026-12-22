@@ -674,13 +674,6 @@ function ThreadTitleMenu(props: { title: string }) {
                 onSelect: () => void retryActiveChief(),
               }
             : false,
-          v.kind === "worker" && todo?.oarSessionId
-            ? {
-                label: "交付",
-                symbol: "paperplane",
-                onSelect: () => void runTodoAction(todo.id, "ship"),
-              }
-            : false,
           v.kind === "worker" && todo
             ? {
                 label: "归档任务",
@@ -1024,18 +1017,6 @@ export function ConversationPane() {
             </If>
           </View>
           <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>
-            <If when={activeView().kind === "worker" && !helperView() && currentTodo()?.hasChanges}>
-              <Button
-                style={glassCapsuleStyle}
-                onPress={() => {
-                  const id = currentTodo()?.id;
-                  if (id) void runTodoAction(id, "ship");
-                }}
-                class="h-7 px-2.5 items-center justify-center hover:bg-foreground/[0.055]"
-              >
-                <Text class="text-[12.5px] font-medium text-foreground">交付</Text>
-              </Button>
-            </If>
             <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
               <TaskAccountPopover state={taskAccount} />
             </If>
