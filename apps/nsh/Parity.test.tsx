@@ -181,6 +181,11 @@ test("an automation from another time zone lists, keeps its zone when edited, an
   await app.waitFor("automation-row-s2");
   expect(app.shows("automations-load-error")).toBe(false);
   expect(app.texts().join(" ")).toContain("上次失败：没有在线的电脑");
+  app.onDialog(() => "好");
+  await app.press("automation-menu-s1");
+  await app.chooseMenuItem("查看失败原因…");
+  await app.wait(50);
+  expect(JSON.stringify(app.dialogs())).toContain("没有在线的电脑");
   await app.press("text:写今天的站会");
   await app.clear("automation-prompt");
   await app.type("automation-prompt", "写今天的站会要点");
