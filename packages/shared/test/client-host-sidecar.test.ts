@@ -855,4 +855,55 @@ process.on('SIGTERM', () => {
     expect(result).toEqual({ enrolled: true, reused: true });
     expect(calls).toEqual(['http://127.0.0.1:52000/api/bootstrap']);
   });
+
+  test('startLocalRunner does not spawn a duplicate runner when another app holds runner.lock', async () => {
+    const { fs: memFs } = createMemoryFs({
+      '/resources/server/dist/index.mjs': 'console.log(1)',
+      '/resources/runner/dist/cli.mjs': 'console.log(2)',
+      '/resources/node': 'bin',
+      '/home/cairn/machine.json': JSON.stringify({
+        machineId: 'm1',
+        teamId: 't1',
+        serverUrl: 'http://localhost:45123',
+      }),
+      '/home/cairn/device.json': JSON.stringify({ publicKey: 'pk' }),
+    });
+    const spawned: string[] = [];
+    const { clock } = createTestClock();
+    const adapters = {
+      fs: memFs,
+      clock,
+      runnerLock: {
+        heldByOther: () => 42424,
+      },
+      http: {
+        fetch: async (url: string) => {
+          if (url.endsWith('/api/server/version')) return jsonResponse(200, { version: '0.1.0' });
+          return jsonResponse(200, { machines: [{ id: 'm1' }] });
+        },
+      },
+      process: {
+        allocateLoopbackPort: async () => 45123,
+        spawn(command: CommandResolution) {
+          spawned.push(command.args.join(' '));
+          return createFakeChild(51000 + spawned.length, command).process;
+        },
+        killProcessGroup() {},
+        isPidAlive: () => true,
+        currentPid: () => 9999,
+      },
+    };
+    const manager = createSidecarLifecycleManager({
+      resourcesRoot: '/resources',
+      homeDir: '/home/cairn',
+      platform: 'darwin',
+      adapters,
+    });
+    const origin = await manager.startLocal();
+    const started = await manager.startLocalRunner(origin);
+    expect(started).toBe(false);
+    expect(spawned).toHaveLength(1);
+    expect(manager.getState().runnerPid).toBeNull();
+    expect(manager.getState().externalRunnerPid).toBe(42424);
+  });
 });
