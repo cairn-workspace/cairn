@@ -17,21 +17,32 @@ const RETIRED_PATHS = [
   'packages/shared/test/client-host-updater-publisher.test.ts',
 ];
 
-test('the nsh release publishes one signed updater manifest for both macOS architectures', () => {
-  const workflow = read('.github/workflows/nsh-mac-build.yml');
+test('the nsh release publishes one signed updater manifest for macOS and Windows', () => {
+  const workflow = read('.github/workflows/nsh-build.yml');
   assert.match(workflow, /nsh update-manifest/);
   assert.match(workflow, /latest\.json\.sig/);
   assert.match(workflow, /nsh_arch: arm64/);
   assert.match(workflow, /nsh_arch: x86_64/);
+  assert.match(workflow, /build-windows:/);
+  assert.match(workflow, /--target windows/);
+  assert.match(workflow, /windows-x86_64/);
   assert.match(workflow, /nsh-stamp-release\.mjs/);
   assert.doesNotMatch(workflow, /nsh-updater-manifest\.mjs/);
   assert.doesNotMatch(workflow, /\.nshpkg/);
 });
 
-test('the app trusts one updater source with the release public key', () => {
+test('a dry run builds the dispatched ref and a release builds the decided main tip', () => {
+  const workflow = read('.github/workflows/nsh-build.yml');
+  const dryRunRef = 'inputs.publish_release == false) && github.sha || needs.decide.outputs.sha';
+  assert.equal(workflow.split(dryRunRef).length - 1, 3);
+});
+
+test('the app trusts one updater source with the release public key and an icon per platform', () => {
   const config = JSON.parse(read('apps/nsh/nsh.json'));
   assert.match(config.updater.publicKey, /^[A-Za-z0-9+/]{43}=$/);
   assert.match(config.updater.url, /\/releases\/download\/nsh-[a-z0-9-]+\/latest\.json$/);
+  assert.equal(config.icon.macos, 'assets/icon.png');
+  assert.equal(config.icon.windows, 'assets/icon.png');
 });
 
 test('the retired desktop-host updater chain is gone', () => {
