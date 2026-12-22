@@ -151,6 +151,7 @@ import { OptionDetail, OptionRow } from "../ui/option-row";
 import { FILL, NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { NativeTooltip } from "../ui/native-tooltip";
+import { taskTone } from "../lib/task-standing";
 
 const isMac = platform.os === "macos";
 
@@ -1012,7 +1013,7 @@ export function ConversationPane() {
             <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
               <StatusBadge
                 label={phaseLabel(currentTodo()?.phase)}
-                tone={phaseTone(currentTodo()?.phase)}
+                tone={taskTone(currentTodo())}
               />
             </If>
           </View>

@@ -8,6 +8,7 @@ import { Spinner } from "../ui/loading";
 import { CONTROL_FILL, KeyCap } from "../ui/primitives";
 import { Reveal } from "../ui/reveal";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
+import { withLatinSpaces } from "../lib/task-standing";
 
 export interface QuestionSession {
   card: QuestionCard;
@@ -129,7 +130,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
           class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
           style={{ numberOfLines: 1 }}
         >
-          {open() ? "需要你回答" : prompt().question}
+          {open() ? "需要你回答" : withLatinSpaces(prompt().question)}
         </Text>
         <If when={total() > 1}>
           <PagerButton testID="question-prev" icon="chevron-left" label="上一个问题" disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
@@ -142,7 +143,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
       </View>
       <Reveal open={open()}>
         <Text testID="question-text" class="px-2 pb-3 pt-2 text-[15px] leading-[22px] text-foreground">
-          {prompt().question}
+          {withLatinSpaces(prompt().question)}
         </Text>
         <Each of={prompt().options} key={(o) => o.label}>
           {(option, index) => (
@@ -168,9 +169,9 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
               <If when={!prompt().multiSelect}>
                 <Text class="w-2 text-[12px] text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>{index() + 1}</Text>
               </If>
-              <Text class={`shrink-0 ${OPTION_ROW.label}`}>{option().label}</Text>
+              <Text class={`shrink-0 ${OPTION_ROW.label}`}>{withLatinSpaces(option().label)}</Text>
               <Text class={`min-w-0 flex-1 ${OPTION_ROW.detail}`} style={{ numberOfLines: 2 }}>
-                {[option().recommended ? "推荐" : "", option().description ?? ""].filter(Boolean).join(" · ")}
+                {withLatinSpaces([option().recommended ? "推荐" : "", option().description ?? ""].filter(Boolean).join(" · "))}
               </Text>
             </Button>
           )}
@@ -221,10 +222,10 @@ export function QuestionReceipt(props: { card: QuestionCard }) {
               <Icon name="help" size={16} tone="muted" />
             </View>
             <Text class="min-w-0 shrink text-[14px] leading-5 text-muted-foreground" style={{ numberOfLines: 2 }}>
-              {question().question}
+              {withLatinSpaces(question().question)}
             </Text>
             <Text class={`max-w-[50%] shrink-0 text-[14px] leading-5 ${props.card.status === "answered" ? "text-foreground" : "text-muted-foreground/70"}`}>
-              {props.card.status === "pending" ? "等你回答" : props.card.status === "cancelled" ? "没有回答" : answerText(props.card.answers[index()])}
+              {props.card.status === "pending" ? "等你回答" : props.card.status === "cancelled" ? (props.card.replaced ? "已换成新的确认" : "没有回答") : answerText(props.card.answers[index()])}
             </Text>
           </View>
         )}

@@ -323,7 +323,8 @@ export function replaceMergeCards(deps: StoreDeps, threadId: string, sessionId: 
     cancelQuestion(deps, {
       threadId,
       requestId: row.id,
-      reason: 'A newer merge confirmation replaced this one.',
+      reason:
+        'A newer merge confirmation for this task is already in front of the owner. Do not ask again.',
       cancelKind: 'replaced',
     });
   }

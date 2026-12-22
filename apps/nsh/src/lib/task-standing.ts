@@ -1,9 +1,22 @@
 import type { CairnTodo } from "../api/types";
-import { phaseLabel } from "./format";
+import { phaseLabel, phaseTone } from "./format";
+
+const LATIN_FONT_FIRST = "\u200e";
+
+export function withLatinSpaces(text: string): string {
+  return /^[\u3000-\u9fff\uff00-\uffef].*? [!-~]/.test(text) ? `${LATIN_FONT_FIRST}${text}` : text;
+}
 
 export function mergeState(todo: CairnTodo): "queued" | "shipping" | "failed" | null {
   const state = todo.phase === "waiting_merge" ? todo.ship?.state : undefined;
   return state === "queued" || state === "shipping" || state === "failed" ? state : null;
+}
+
+export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof phaseTone> {
+  const merging = todo && todo.mergeConflict?.state !== "stuck" ? mergeState(todo) : null;
+  if (merging === "shipping") return "running";
+  if (merging === "queued") return "done";
+  return phaseTone(todo?.phase);
 }
 
 function mergeStanding(todo: CairnTodo): string {

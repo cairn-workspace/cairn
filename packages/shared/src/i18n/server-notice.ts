@@ -168,8 +168,8 @@ export const SERVER_TEXT = {
     en: 'Into {target} · version {sha} · files changed: {files}',
   },
   merge_card_head_moved: {
-    zh: '问你之后代码又改过，卡片已换成最新版本，请再确认一次。',
-    en: 'The code changed after you were asked. The card now shows the latest version; confirm once more.',
+    zh: '问你之后代码又改过，已换成最新版本的确认，请再点一次。',
+    en: 'The code changed after you were asked. A new card shows the latest version; confirm once more.',
   },
   merge_card_task_running: {
     zh: '这个任务又在改了，改完再确认合并。',

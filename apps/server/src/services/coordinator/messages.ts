@@ -29,15 +29,13 @@ import { choosesMerge, startConfirmedMerge } from '../tasks/merge-confirm.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
-  publishQuestion,
-  questionAskedAt,
   readQuestion,
-  writeQuestion,
 } from './coordinator-question-store.js';
 import {
   answerQuestion,
   answerQuestionsWith,
   assertAnswerAttachmentTeam,
+  createOrGetQuestion,
   validateAnswers,
 } from './coordinator-questions.js';
 import { existingCoordinatorThread } from './coordinator-rows.js';
@@ -303,7 +301,12 @@ function markSentByAgent(deps: ChiefDeps, messageId: string): void {
 
 function confirmMerge(
   deps: ChiefDeps & MergeDeps,
-  input: { threadId: string; requestId: string; answers: AskUserAnswer[] },
+  input: {
+    threadId: string;
+    requestId: string;
+    projectId: string | null;
+    answers: AskUserAnswer[];
+  },
 ): MergeConfirmation | null {
   const content = readQuestion(deps.db, input.threadId, input.requestId);
   if (content === null || content.status !== 'pending') return null;
@@ -319,15 +322,14 @@ function confirmMerge(
   });
   if (started.kind === 'started') return started.merge;
   if (started.kind === 'moved') {
-    const askedAt = questionAskedAt(deps.db, input.threadId, input.requestId) ?? nowMs();
-    writeQuestion(
-      deps.db,
-      input.threadId,
-      input.requestId,
-      { ...content, ...started.card },
-      askedAt,
-    );
-    publishQuestion(deps, input.threadId, input.requestId);
+    createOrGetQuestion(deps, {
+      threadId: input.threadId,
+      requestId: newRecordId(),
+      ...started.card,
+      askedFor: content.askedFor ?? [],
+      projectId: input.projectId,
+      parked: true,
+    });
   } else if (started.settled) {
     cancelQuestion(deps, {
       threadId: input.threadId,
@@ -357,7 +359,7 @@ export function answerChiefQuestion(
   const threadRow = getChiefThread(deps, input.threadId);
   if (!threadRow) throw new HttpError(404, `chief thread ${input.threadId}`);
   requireWritableQuestionTarget(deps.db, threadRow, [waiting?.projectId]);
-  const merge = confirmMerge(deps, input);
+  const merge = confirmMerge(deps, { ...input, projectId: waiting?.projectId ?? null });
   const answer = merge === null ? input : { ...input, merge };
   if (askQuestionContentOf(waiting?.content)?.parkedAt === undefined) {
     const answered = answerQuestion(deps, answer);

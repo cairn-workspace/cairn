@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { chiefMessage, coordinatorInput, session } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import {
   coordinatorThreadRow,
   ensureChief,
@@ -83,7 +84,14 @@ async function asked(opts: Parameters<typeof board>[0] & { park?: boolean } = {}
     });
     setStatus('completed');
   };
-  return { ...t, ask, card, answer, turns, commit };
+  const pendingCards = () =>
+    t.srv.db
+      .select()
+      .from(chiefMessage)
+      .all()
+      .flatMap((row) => askQuestionContentOf(row.content) ?? [])
+      .filter((content) => content.status === 'pending');
+  return { ...t, ask, card, pendingCards, answer, turns, commit };
 }
 
 describe('the merge confirmation card', () => {
@@ -153,14 +161,22 @@ describe('the merge confirmation card', () => {
     await t.commit(NEWER);
     const refused = await t.answer(MERGE);
     expect(refused.status).toBe(409);
-    expect(await refused.text()).toContain('请再确认一次');
+    expect(await refused.text()).toContain('请再点一次');
     expect(t.task().ship ?? null).toBeNull();
-    expect(t.card()).toMatchObject({ status: 'pending', merge: { headSha: NEWER } });
-    expect(t.card().questions[0]?.options[0]?.description).toContain(
+    expect(t.card()).toMatchObject({ status: 'cancelled', cancelKind: 'replaced' });
+    const [renewed] = t.pendingCards();
+    expect(renewed).toMatchObject({ merge: { headSha: NEWER } });
+    expect(renewed?.questions[0]?.options[0]?.description).toContain(
       '版本 ddddddd · 改了 2 个文件',
     );
-    expect((await t.answer(MERGE)).status).toBe(200);
+
+    await t.answer(MERGE);
+    expect(t.task().ship ?? null).toBeNull();
+
+    const before = t.turns();
+    expect((await t.answer(MERGE, renewed?.requestId)).status).toBe(200);
     expect(t.task().ship).toMatchObject({ state: 'shipping' });
+    expect(t.turns()).toBe(before);
   });
 
   test('a task being changed again keeps its card until it finishes', async () => {

@@ -61,6 +61,7 @@ export function createOrGetQuestion(
     askedFor: string[];
     projectId?: string | null;
     merge?: MergeConfirmation;
+    parked?: boolean;
   },
 ): { content: AskUserQuestionContent; created: boolean } {
   if (!isChiefConversationId(input.threadId)) {
@@ -81,6 +82,7 @@ export function createOrGetQuestion(
     ...(input.provenance !== undefined ? { provenance: input.provenance } : {}),
     askedFor: input.askedFor,
     ...(input.merge !== undefined ? { merge: input.merge } : {}),
+    ...(input.parked === true ? { parkedAt: nowMs() } : {}),
   };
   if (input.merge !== undefined) {
     replaceMergeCards(deps, input.threadId, input.merge.sessionId);

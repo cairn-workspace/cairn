@@ -3,7 +3,7 @@ import { PHASE_VALUES } from "../../packages/shared/src/phase";
 import type { CairnMessage, CairnTodo } from "./src/api/types";
 import { phaseLabel } from "./src/lib/format";
 import { placeStartedTasks } from "./src/lib/started-tasks";
-import { taskStanding } from "./src/lib/task-standing";
+import { taskStanding, taskTone, withLatinSpaces } from "./src/lib/task-standing";
 import { open } from "./test/open-app";
 
 const todo = (id: string, title: string, over: Record<string, unknown> = {}) => ({
@@ -70,8 +70,8 @@ test("a running task shows the step it is on and follows it live", async () => {
     "GET *api/oar/sessions/oar-t1/records*": page(bash("oar-t1", 1, "pnpm test auth")),
     "GET *api/oar/sessions/oar-t1/events*": sse([{ body: frame(bash("oar-t1", 2, "git diff --stat")), delay: 300 }]),
   });
-  await app.waitFor("text:运行命令 pnpm test auth");
-  await app.waitFor("text:运行命令 git diff --stat");
+  await app.waitFor("text:\u200e运行命令 pnpm test auth");
+  await app.waitFor("text:\u200e运行命令 git diff --stat");
   expect(app.texts()).toContain("准备开工");
   expect(app.shows("task-ring-turning") && app.shows("task-ring-still")).toBe(true);
 });
@@ -112,6 +112,20 @@ test("each row carries the logo of the agent doing it", async () => {
   const app = await start(TWO, [todo("t1", "修复登录"), todo("t2", "写更新日志", { execution: { runtime: "codex" } })]);
   await app.waitFor("started-task-t2");
   expect(app.shows("task-agent-claude") && app.shows("task-agent-codex")).toBe(true);
+});
+
+test("text that starts in Chinese keeps the Latin font's narrow space", () => {
+  expect(withLatinSpaces("升级 Node 24")).toBe("\u200e升级 Node 24");
+  expect(withLatinSpaces("待确认 · 有改动")).toBe("待确认 · 有改动");
+  expect(withLatinSpaces("Safari 登录")).toBe("Safari 登录");
+});
+
+test("a task being merged no longer asks for the owner", () => {
+  const merge = (state?: string) => taskTone({ id: "t", title: "t", phase: "waiting_merge", ...(state ? { ship: { state, target: "main" } } : {}) } as never);
+  expect(merge()).toBe("waiting");
+  expect(merge("shipping")).toBe("running");
+  expect(merge("queued")).toBe("done");
+  expect(merge("failed")).toBe("waiting");
 });
 
 test("a task that is held up says by what, and never shows a bare queue or number", () => {

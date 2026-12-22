@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnTodo } from "../api/types";
 import { phaseTone } from "../lib/format";
-import { mergeState, taskStanding } from "../lib/task-standing";
+import { mergeState, taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { taskSteps } from "../store/app-store";
 import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
 import { DashedRing, ShimmerText } from "../ui/loading";
@@ -79,18 +79,18 @@ function TaskRow(props: { todo: CairnTodo }) {
         </View>
         <View class="min-w-0 flex-1">
           <Text class="text-[13px] font-medium leading-[19px] text-foreground" style={ONE_LINE}>
-            {t().title}
+            {withLatinSpaces(t().title)}
           </Text>
           <If when={step()}>
             {(now) => (
               <ShimmerText testID={`task-step-${t().id}`} class={DETAIL} style={ONE_LINE}>
-                {now()}
+                {withLatinSpaces(now())}
               </ShimmerText>
             )}
           </If>
           <If when={!step()}>
             <Text testID={`task-step-${t().id}`} class={DETAIL} style={ONE_LINE}>
-              {taskStanding(t())}
+              {withLatinSpaces(taskStanding(t()))}
             </Text>
           </If>
         </View>
