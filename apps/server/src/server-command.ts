@@ -1,6 +1,7 @@
 import { runLocalApiCommand } from '@cairn/shared/local-api-command';
 import { runPasswordCommand } from '@cairn/shared/owner-password';
 import { runTokenCommand } from '@cairn/shared/token-command';
+import { runPairCommand } from './pair-command.js';
 
 export interface ServerCommandIo {
   env: NodeJS.ProcessEnv;
@@ -24,8 +25,9 @@ export function runServerCommand(args: readonly string[], io: ServerCommandIo): 
   if (command === undefined || command.startsWith('-')) return null;
   if (command === 'token') return runTokenCommand({ rotate: rest.includes('--rotate') }, io);
   if (command === 'password') return runPasswordCommand(io);
+  if (command === 'pair') return runPairCommand(rest, io);
   io.writeErr(
-    `\`cairn ${command}\` is a Runner command. This \`cairn\` is the server, which takes no command except \`token\`, \`password\`, and \`local-api\`; run it with no arguments to serve.\nTo run tasks on this computer, install the Runner with \`curl -fsSL <server-url>/install-runner.sh | sh\` (the add-computer page shows the exact command) and run it there; this server binary only serves.\n`,
+    `\`cairn ${command}\` is a Runner command. This \`cairn\` is the server, which takes no command except \`token\`, \`password\`, \`pair\`, and \`local-api\`; run it with no arguments to serve.\nTo run tasks on this computer, install the Runner with \`curl -fsSL <server-url>/install-runner.sh | sh\` (the add-computer page shows the exact command) and run it there; this server binary only serves.\n`,
   );
   return 1;
 }

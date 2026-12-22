@@ -72,6 +72,7 @@ import {
   hasRoomForDevice,
   pairedDeviceExists,
   pairedDeviceIdOfToken,
+  revokePairedDevice,
 } from '../services/machines/paired-devices.js';
 import {
   handleDeliveryFailed,
@@ -227,6 +228,7 @@ export function createCoreRoutes(ctx: AppContext) {
       return c.json({ ...base, authenticated, passwordSet: hasOwnerPassword(ctx.homeDir) });
     })
     .post(OWNER_PASSWORD_PATH, zodJson(ownerPasswordSignInBodySchema), (c) => {
+      c.header('cache-control', 'no-store');
       if (ctx.authToken === null) return c.json({ error: 'sign-in is off on this server' }, 409);
       const body = c.req.valid('json');
       if (!hasOwnerPassword(ctx.homeDir)) {
@@ -243,6 +245,24 @@ export function createCoreRoutes(ctx: AppContext) {
         return c.json({ error: 'wrong password', code: 'wrong-password' }, 401);
       }
       passwordAttempts.clear(peer);
+      if (body.deviceName !== undefined) {
+        if (!hasRoomForDevice(ctx.db)) {
+          return c.json({ error: 'paired device limit reached' }, 409);
+        }
+        const created = createPairedDevice(ctx.db, { teamId: ctx.team.id, name: body.deviceName });
+        const session = issueBrowserSession(ctx.db, 'device', created.device.id);
+        setAuthCookie(
+          c,
+          session.token,
+          requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies),
+          session.expiresAt,
+        );
+        ctx.logger?.info(
+          { outcome: 'owner-device', deviceId: created.device.id, status: 201 },
+          'password sign-in',
+        );
+        return c.json({ token: created.token, deviceId: created.device.id }, 201);
+      }
       ctx.logger?.info({ outcome: 'owner', status: 204 }, 'password sign-in');
       const session = issueBrowserSession(ctx.db, 'external', null);
       setAuthCookie(
@@ -373,6 +393,10 @@ export function createCoreRoutes(ctx: AppContext) {
       if (token !== undefined && token !== '') revokeBrowserSession(ctx.db, token);
       if (c.req.query('all') === '1' && c.get('callerAuth') !== undefined) {
         revokeAllExternalBrowserSessions(ctx.db);
+      }
+      const deviceId = pairedDeviceIdOf(c);
+      if (deviceId !== null && c.req.query('revokeDevice') === '1') {
+        revokePairedDevice(ctx.db, ctx.team.id, deviceId);
       }
       clearAuthCookie(c, requestIsSecure(c, ctx.webOrigin, ctx.trustedProxies));
       return c.body(null, 204);
