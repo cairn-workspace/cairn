@@ -60,3 +60,28 @@ test("the open task is renamed from the keyboard and the server is told", async 
   expect(sent.length).toBe(1);
   expect(String(sent[0]!.body)).toContain("跳转");
 });
+
+test("the palette offers what the open conversation can do, renaming only for a task", async () => {
+  const app = await start();
+  await app.keyboard.press("mod+k");
+  await app.waitFor("复制整段对话");
+  expect(app.shows("重命名任务…")).toBe(false);
+  await app.press("复制整段对话");
+  await app.waitFor("这个对话还没有内容");
+  await app.keyboard.press("mod+alt+down");
+  await titleOf(app, "修复登录");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("重命名任务…");
+  await app.press("重命名任务…");
+  await app.waitFor("rename-task-input");
+});
+
+test("the title fades while another app is in front and comes back with the app", async () => {
+  const app = await start();
+  const opacity = () => Number((app.viewStyle("thread-title-trigger")?.opacity ?? 1).toFixed(2));
+  expect(opacity()).toBe(1);
+  await app.setLifecycle("inactive");
+  expect(opacity()).toBe(0.4);
+  await app.setLifecycle("active");
+  expect(opacity()).toBe(1);
+});

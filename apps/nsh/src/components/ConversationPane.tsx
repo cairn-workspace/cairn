@@ -26,6 +26,7 @@ import { Button, Input, TextView } from "nsh/base";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { mentionsAsText } from "../lib/mentions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
+import { dimmedBehind } from "../ui/app-focus";
 import { renamingTask } from "../ui/task-menu";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
 import { REVEAL_MS, Reveal } from "../ui/reveal";
@@ -641,16 +642,20 @@ function HelperTrace() {
   );
 }
 
-let readTranscript: (() => string) | undefined;
+let readLines: (() => ThreadLine[]) | undefined;
+
+function copyText(text: string, done: string) {
+  if (text) void Clipboard.writeText(text);
+  showToast(text ? done : "这个对话还没有内容");
+}
 
 export function copyConversation() {
-  const text = readTranscript?.() ?? "";
-  if (!text) {
-    showToast("这个对话还没有内容");
-    return;
-  }
-  void Clipboard.writeText(text);
-  showToast("已复制整段对话");
+  copyText(threadTranscript(readLines?.() ?? [], "Cairn"), "已复制整段对话");
+}
+
+export function copyLatestReply() {
+  const reply = (readLines?.() ?? []).filter((line) => line.from === "agent" && line.text.trim()).at(-1);
+  copyText(reply?.text.trim() ?? "", "已复制最新回复");
 }
 
 function ThreadTitleMenu(props: { title: string }) {
@@ -711,7 +716,7 @@ function ThreadTitleMenu(props: { title: string }) {
             : false,
         ]);
       }}
-      class="h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100"
+      class={`h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100 ${dimmedBehind()}`}
     >
       <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
         {props.title}
@@ -957,8 +962,8 @@ export function ConversationPane() {
     });
   };
 
-  readTranscript = () => {
-    const lines: ThreadLine[] = isOarView()
+  readLines = () =>
+    isOarView()
       ? groupedOar().flatMap((item): ThreadLine[] => {
           if (item.kind === "user") return [{ from: "owner", text: mentionsAsText(item.text) }];
           return item.kind === "assistant" ? [{ from: "agent", text: item.text }] : [];
@@ -967,8 +972,6 @@ export function ConversationPane() {
           if (m.role === "user") return [{ from: "owner", text: mentionsAsText(extractMessageText(m.content)) }];
           return questionCardOf(m.content) ? [] : [{ from: "agent", text: extractMessageText(visibleReply(m.content)) }];
         });
-    return threadTranscript(lines, "Cairn");
-  };
 
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
   const taskAccount = computed(() =>
@@ -1491,16 +1494,18 @@ export function ConversationPane() {
               </View>
             </If>
             <If when={!composerExpanded()}>
-              <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
+              <View class={dimmedBehind()}>
+                <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
+              </View>
             </If>
             <ComposerEditor
               testID="composer-input"
               session={composer}
               placeholder={composerPlaceholder()}
               onPasteFiles={(paste) => void uploadPastedFiles(paste)}
-              class={composerExpanded() ? "mx-2.5 mt-2" : "mx-1.5 min-w-0 flex-1"}
+              class={`${composerExpanded() ? "mx-2.5 mt-2" : "mx-1.5 min-w-0 flex-1"} ${dimmedBehind()}`}
             />
-            <View class={`flex-row items-center gap-0.5 ${composerExpanded() ? "" : "shrink-0"}`}>
+            <View class={`flex-row items-center gap-0.5 ${composerExpanded() ? "" : "shrink-0"} ${dimmedBehind()}`}>
               <If when={composerExpanded()}>
                 <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
                 <View class="flex-1" />
