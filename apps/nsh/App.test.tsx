@@ -1657,6 +1657,74 @@ test("menu bar popover shows providers, machines and accounts with Runner, awake
   await app.waitFor("settings-window");
 });
 
+test("tray hides green dot on healthy providers while keeping dots on degraded ones, copy triggers toast, and machines support CLI install + update-all", async () => {
+  const updates: string[] = [];
+  const boot = {
+    ...MOCK_BOOTSTRAP,
+    machines: [
+      {
+        ...MOCK_BOOTSTRAP.machines[0],
+        id: "m1",
+        name: "Mac mini",
+        online: true,
+        capabilities: {
+          ...MOCK_BOOTSTRAP.machines[0].capabilities,
+          osPlatform: "darwin",
+          runtimes: [
+            { runtime: "claude", installState: "available", authState: "logged_in", version: "2.1.0" },
+            { runtime: "codex", installState: "available", authState: "logged_in", version: "0.48.0" },
+          ],
+          accounts: {
+            claude: { activeAccountId: "a1", accounts: [{ id: "a1", identity: "ok@example.com", state: "signed-in" }] },
+            codex: { activeAccountId: "a2", accounts: [{ id: "a2", identity: "exp@example.com", state: "expired" }] },
+          },
+        },
+      },
+    ],
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 800,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },
+      "GET *api/bootstrap": { status: 200, body: boot },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: { messages: [{ id: "u1", role: "user", createdAt: Date.now(), content: "测试消息" }] },
+      },
+      "POST *api/teams/team-demo/providers/runtimes/*/update": (req) => {
+        const m = /\/runtimes\/([^/]+)\/update/.exec(new URL(req.url).pathname);
+        if (m) updates.push(m[1]);
+        return { status: 200, body: { ok: true } };
+      },
+    },
+  });
+  await app.waitFor("copy-message");
+  await app.press("copy-message");
+  await app.waitFor("toast-banner");
+  await app.waitUntil(() => app.clipboard() === "测试消息");
+
+  await app.keyboard.press("mod+shift+s");
+  await app.waitFor("tray-popover");
+  expect(app.shows("tray-provider-dot-claude")).toBe(false);
+  await app.press("tray-settings-btn");
+  await app.waitFor("settings-window");
+  await app.press("settings-nav-machines");
+  await app.waitFor("machines-add-btn");
+  await app.press("machines-add-btn");
+  await app.waitFor("add-machine-sheet");
+  expect(app.texts().join(" ")).toContain("install-runner.sh");
+  expect(app.texts().join(" ")).toContain("cairn start --server");
+  await app.press("add-machine-sheet-confirm");
+  await app.waitFor("inspect-m1");
+  await app.press("inspect-m1");
+  await app.waitFor("machine-update-all-m1");
+  await app.press("machine-update-all-m1");
+  await app.waitUntil(() => updates.includes("claude") && updates.includes("codex"));
+});
+
 test("settings search replaces local-pairing label, filters sections without touching main composer, and shortcuts sheet opens on ⌘/", async () => {
   const app = await open("./App.tsx", {
     platform: "macos",

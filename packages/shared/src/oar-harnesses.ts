@@ -454,7 +454,7 @@ export interface AcpPublicRegistryPreset {
 }
 
 export function acpPlatformKey(
-  platform: NodeJS.Platform = typeof process !== 'undefined' ? process.platform : 'linux',
+  platform: string = typeof process !== 'undefined' ? process.platform : 'linux',
   arch: string = typeof process !== 'undefined' ? process.arch : '',
 ): string {
   const osPart = platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'windows' : 'linux';
@@ -464,7 +464,7 @@ export function acpPlatformKey(
 
 export function resolveAcpDistribution(
   distribution: AcpRegistryDistribution | undefined,
-  opts?: { readonly platform?: NodeJS.Platform; readonly arch?: string },
+  opts?: { readonly platform?: string; readonly arch?: string },
 ): {
   readonly command: string;
   readonly args: readonly string[];

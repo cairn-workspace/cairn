@@ -1,4 +1,6 @@
 import { activityLabel, resolveTraceLocale } from "../lib/trace-text";
+import { showToast, toastMessage } from "../lib/toast";
+export { showToast, toastMessage };
 import { childrenOf, type ChildSession } from "../lib/work-trace";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../packages/shared/src/sidebar-project-order";
 import { providerName } from "../lib/format";
@@ -642,7 +644,6 @@ export const connectedMcpIds = signal<Record<string, boolean>>({});
 export const providerSaving = signal(false);
 
 export const appearanceMode = signal<"system" | "light" | "dark">("system");
-export const toastMessage = signal<string | null>(null);
 
 const APPEARANCE_KEY = "cairn.appearance";
 const COLOR_SCHEME_KEY = "cairn.color-scheme";
@@ -828,13 +829,6 @@ export function closeOnboarding(markDone = true) {
   if (markDone) {
     void Storage.setItem(ONBOARD_KEY, "1").catch(() => {});
   }
-}
-
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
-export function showToast(msg: string) {
-  toastMessage.set(msg);
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastMessage.set(null), 2600);
 }
 
 export function activeProjects(): CairnProject[] {
@@ -1575,6 +1569,25 @@ export async function updateMachineRuntime(machineId: string, runtime: string): 
   return withHost(`更新 ${runtime} 失败`, async (host, teamId) => {
     await triggerRuntimeUpdate(host, teamId, runtime, machineId);
     showToast(`已向执行机发送 ${runtime} 更新指令`);
+    await refreshBootstrapQuiet();
+  });
+}
+
+export async function updateAllMachineRuntimes(machineId: string, runtimes: readonly string[]): Promise<boolean> {
+  if (runtimes.length === 0) return false;
+  return withHost("批量更新运行环境失败", async (host, teamId) => {
+    const results = await Promise.allSettled(
+      runtimes.map((runtime) => triggerRuntimeUpdate(host, teamId, runtime, machineId)),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    const fail = results.length - ok;
+    if (fail === 0) {
+      showToast(`已向执行机发送 ${ok} 个运行环境的更新指令`);
+    } else if (ok === 0) {
+      throw new Error(`${fail} 个运行环境更新指令发送失败`);
+    } else {
+      showToast(`已发送 ${ok} 个更新指令，${fail} 个失败`);
+    }
     await refreshBootstrapQuiet();
   });
 }
