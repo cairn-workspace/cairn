@@ -1,3 +1,4 @@
+import { deviceZone } from "../../lib/automation-cadence";
 import { showToast } from "../../lib/toast";
 import { batch, openUrl } from "nsh";
 import { Window } from "nsh/desktop";
@@ -41,7 +42,7 @@ export async function loadMemories() {
     const list = await fetchMemories(host, teamId);
     memories.set(list);
   } catch (err) {
-    memoriesError.set(err instanceof Error ? err.message : String(err));
+    memoriesError.set(errorText(err));
   } finally {
     memoriesLoading.set(false);
   }
@@ -60,7 +61,7 @@ export async function saveMemoryEdit(
     await loadMemories();
     return true;
   } catch (err) {
-    showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`保存失败：${errorText(err)}`);
     return false;
   }
 }
@@ -74,7 +75,7 @@ export async function removeMemory(memoryId: string): Promise<boolean> {
     await loadMemories();
     return true;
   } catch (err) {
-    showToast(`删除失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`删除失败：${errorText(err)}`);
     return false;
   }
 }
@@ -93,7 +94,7 @@ export async function loadDailyUsage() {
     dailyUsage.set(daily);
     conversationUsage.set(convs);
   } catch (err) {
-    dailyUsageError.set(err instanceof Error ? err.message : String(err));
+    dailyUsageError.set(errorText(err));
   } finally {
     dailyUsageLoading.set(false);
   }
@@ -138,7 +139,7 @@ export async function loadSettingsSection(section: "apps" | "secrets" | "remote"
   } catch (err) {
     settingsCache.update((prev) => ({
       ...prev,
-      [section]: { loading: false, data: prev[section]?.data, error: err instanceof Error ? err.message : String(err) },
+      [section]: { loading: false, data: prev[section]?.data, error: errorText(err) },
     }));
   }
 }
@@ -163,6 +164,7 @@ export interface AutomationDraft {
   projectId: string | null;
   prompt: string;
   cron?: string;
+  tz?: string;
   at?: number;
 }
 
@@ -171,7 +173,7 @@ export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
     const base = {
       ...(draft.at === undefined ? { kind: "cron" as const, cron: draft.cron } : { kind: "once" as const, at: draft.at }),
       projectId: draft.projectId,
-      tz: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+      tz: draft.tz ?? deviceZone(),
       prompt: draft.prompt.trim(),
     };
     if (draft.id && draft.todoId) return updateSchedule(host, draft.id, { ...base, todoId: draft.todoId });

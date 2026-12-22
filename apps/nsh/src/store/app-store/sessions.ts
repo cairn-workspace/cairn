@@ -1,3 +1,4 @@
+import { isLoginExpired } from "../../lib/request-error";
 import type { QuestionAnswer } from "../../lib/pending-question";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
@@ -9,7 +10,7 @@ import { isAvailable, Window } from "nsh/desktop";
 import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, sendOarInput, sendTodoMessage, shipOarSession, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, connectionState, connectionError, needsPairing, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
+import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
@@ -44,7 +45,7 @@ export async function runTodoAction(
     }
     await refreshBootstrapQuiet();
   } catch (err) {
-    showToast(`操作失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`操作失败：${errorText(err)}`);
   }
 }
 
@@ -71,7 +72,7 @@ export async function stopActiveRun() {
       liveActivity.set("");
     }
   } catch (err) {
-    showToast(`停止失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`停止失败：${errorText(err)}`);
   }
 }
 
@@ -83,7 +84,7 @@ export async function retryActiveChief() {
   try {
     await retryChiefThread(host, teamId, tid);
   } catch (err) {
-    showToast(`重试失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`重试失败：${errorText(err)}`);
   }
 }
 
@@ -487,6 +488,7 @@ export function signInAndConnect(serverUrl: string, password: string, deviceName
 }
 
 export async function signOutHost() {
+  stopRetrying();
   const activeHost = hostConfig();
   stopLiveStream();
   if (activeHost?.token) {
@@ -515,9 +517,48 @@ export async function signOutHost() {
   });
 }
 
+const RETRY_FIRST_MS = 2000;
+const RETRY_LONGEST_MS = 30_000;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryMs = RETRY_FIRST_MS;
+
+function stopRetrying() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  retryMs = RETRY_FIRST_MS;
+}
+
+function retryLater() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => void reconnect(), retryMs);
+  retryMs = Math.min(retryMs * 2, RETRY_LONGEST_MS);
+}
+
+export async function reconnect() {
+  if (connectionState() !== "error" || loginExpired() || reconnecting()) return;
+  reconnecting.set(true);
+  await connect(hostConfig() ?? undefined);
+  reconnecting.set(false);
+}
+
+export function signInAgain() {
+  stopRetrying();
+  batch(() => {
+    connectionState.set("idle");
+    connectionError.set(null);
+    needsPairing.set(true);
+  });
+}
+
 export async function connectAndBootstrap(chosen?: HostConfig) {
+  stopRetrying();
+  loginExpired.set(false);
   connectionState.set("loading");
   connectionError.set(null);
+  await connect(chosen);
+}
+
+async function connect(chosen?: HostConfig) {
   try {
     const cfg = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
     if (!cfg) {
@@ -542,10 +583,12 @@ export async function connectAndBootstrap(chosen?: HostConfig) {
       }
     }
     const data = await fetchBootstrap(host);
+    stopRetrying();
     writeCachedBootstrap(host.url, data);
     batch(() => {
       setWorkspaceData(data);
       connectionState.set("connected");
+      connectionError.set(null);
       if (!selectedMachineId()) {
         const firstOnline = data.machines.find((m) => m.online) ?? data.machines[0];
         if (firstOnline) selectedMachineId.set(firstOnline.id);
@@ -562,8 +605,12 @@ export async function connectAndBootstrap(chosen?: HostConfig) {
     ensureLiveStream(cfg, data.teamId);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
   } catch (err) {
-    connectionState.set("error");
-    connectionError.set(err instanceof Error ? err.message : String(err));
+    batch(() => {
+      connectionState.set("error");
+      connectionError.set(errorText(err));
+      loginExpired.set(isLoginExpired(err));
+    });
+    if (!loginExpired()) retryLater();
   }
 }
 
@@ -619,7 +666,7 @@ export async function loadCurrentMessages() {
   } catch (err) {
     if (!cached) messages.set([]);
     activeRun.set(null);
-    messagesError.set(err instanceof Error ? err.message : String(err));
+    messagesError.set(errorText(err));
   } finally {
     messagesLoading.set(false);
   }
@@ -662,7 +709,7 @@ async function uploadPickedFile(file: File) {
       ),
     );
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = errorText(err);
     pendingAttachments.update((prev) =>
       prev.map((a) => (a.id === localId ? { ...a, uploading: false, error: msg } : a)),
     );
@@ -685,7 +732,7 @@ export async function pickAndUploadFiles() {
       await uploadPickedFile(item.file);
     }
   } catch (err) {
-    showToast(`选择文件失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`选择文件失败：${errorText(err)}`);
   }
 }
 
@@ -696,7 +743,7 @@ export async function pickAndUploadImages() {
       await uploadPickedFile(item.file);
     }
   } catch (err) {
-    showToast(`选择图片失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`选择图片失败：${errorText(err)}`);
   }
 }
 
@@ -710,7 +757,7 @@ export async function retryLastTurn() {
     await retryFailedTurns(host, teamId, threadId);
     await loadCurrentMessages();
   } catch (err) {
-    showToast(`重试失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`重试失败：${errorText(err)}`);
   } finally {
     retryingTurn.set(false);
   }
@@ -777,7 +824,7 @@ export async function submitMessage(raw: string): Promise<boolean> {
     }
     return true;
   } catch (err) {
-    showToast(`发送失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`发送失败：${errorText(err)}`);
     return false;
   } finally {
     sendingMessage.set(false);

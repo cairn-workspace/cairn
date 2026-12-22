@@ -3,6 +3,7 @@ import { Input, TitleBar } from "nsh/base";
 import {
   connectAndBootstrap,
   connectionError,
+  hostConfig,
   pairAndConnect,
   pairingBusy,
   signInAndConnect,
@@ -44,7 +45,8 @@ function Field(props: { label: string; children?: JSX.Element }) {
 export function PairingView() {
   const wayId = signal<SignInWay>("password");
   const way = () => WAYS.find((w) => w.id === wayId())!;
-  const server = signal("");
+  const server = signal(hostConfig()?.url ?? "");
+  const returning = server().length > 0;
   const secrets = signal<Record<SignInWay, string>>({ password: "", code: "", token: "" });
   const secret = () => secrets()[wayId()];
   const setSecret = (value: string) => secrets.update((all) => ({ ...all, [wayId()]: value }));
@@ -91,7 +93,7 @@ export function PairingView() {
             <Field label="服务器地址">
               <Input
                 testID="pairing-url-input"
-                autoFocus
+                autoFocus={!returning}
                 ref={(r: InputRef) => {
                   serverField = r;
                 }}
@@ -106,6 +108,7 @@ export function PairingView() {
             <Field label={way().secret}>
               <Input
                 testID={`pairing-${wayId()}-input`}
+                autoFocus={returning}
                 ref={(r: InputRef) => {
                   secretField = r;
                 }}

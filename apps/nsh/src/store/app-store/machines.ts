@@ -408,7 +408,7 @@ export async function approveMachineEnrollment(enrollId: string): Promise<boolea
     void sessionBridge.refreshBootstrapQuiet();
     return true;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = errorText(err);
     enrollmentError.set(msg);
     showToast(msg);
     return false;
@@ -430,7 +430,7 @@ export async function denyMachineEnrollment(enrollId: string): Promise<boolean> 
     showToast("已拒绝这台电脑加入");
     return true;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = errorText(err);
     enrollmentError.set(msg);
     showToast(msg);
     return false;

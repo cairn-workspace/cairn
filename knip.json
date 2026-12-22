@@ -107,6 +107,9 @@
     "apps/daemon/src/github-push-probe.ts": [
       "files"
     ],
+    "apps/daemon/src/oar-git-receipt.ts": [
+      "exports"
+    ],
     "apps/daemon/src/process-tree.ts": [
       "files"
     ],

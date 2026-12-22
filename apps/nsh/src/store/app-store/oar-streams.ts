@@ -1,5 +1,5 @@
 import { latestStep } from "../../lib/trace-text";
-import { traceLocale } from "./state";
+import { traceLocale, errorText } from "./state";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
@@ -160,7 +160,7 @@ export async function loadWorkerRecords(host: HostConfig, id: string) {
     });
     workerStream = { sessionId: id, hostUrl: host.url, close: stream.close };
   } catch (err) {
-    if (request === recordRequest) oarError.set(err instanceof Error ? err.message : String(err));
+    if (request === recordRequest) oarError.set(errorText(err));
   } finally {
     if (request === recordRequest) oarLoading.set(false);
   }
@@ -290,7 +290,7 @@ export async function loadHandoffTargets(sessionId: string, offlineMachineId?: s
   } catch (err) {
     if (request !== handoffRequest || handoffSessionId !== sessionId) return;
     handoffTargetsError.set(
-      `读取可用执行机失败：${err instanceof Error ? err.message : String(err)}`,
+      `读取可用执行机失败：${errorText(err)}`,
     );
   } finally {
     if (request === handoffRequest) handoffTargetsLoading.set(false);

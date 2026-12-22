@@ -7,7 +7,7 @@ import { collectOutputs, type OutputType, replyTexts } from "../../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, activeComputerScreenUrl, animateLayout, recentlyClosed, openingScreenId } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, activeComputerScreenUrl, animateLayout, recentlyClosed, openingScreenId, errorText } from "./state";
 import { loadMemories, loadArtifactsForActiveView } from "./settings";
 
 export function activeRightTabObj(): RightPanelTab | null {
@@ -350,7 +350,7 @@ export async function launchComputerScreen(computerId: string, title?: string) {
       rightOpen.set(true);
     });
   } catch (err) {
-    showToast(`打不开画面：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`打不开画面：${errorText(err)}`);
   } finally {
     openingScreenId.set(null);
   }
@@ -382,6 +382,6 @@ export async function toggleComputerControl(computerId: string) {
       }));
     }
   } catch (err) {
-    showToast(`控制切换失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`控制切换失败：${errorText(err)}`);
   }
 }

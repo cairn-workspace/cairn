@@ -244,7 +244,7 @@ export async function createNewProject(
     await sessionBridge.refreshBootstrapQuiet();
     return true;
   } catch (err) {
-    showToast(`创建项目失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`创建项目失败：${errorText(err)}`);
     return false;
   }
 }
@@ -255,7 +255,7 @@ export async function browseProjectFolder(): Promise<string | null> {
   try {
     return await pickLocalFolder(host);
   } catch (err) {
-    showToast(`打开文件夹选择器失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`打开文件夹选择器失败：${errorText(err)}`);
     return null;
   }
 }

@@ -15,6 +15,8 @@ export const connectionState = signal<"idle" | "loading" | "connected" | "error"
 export const connectionError = signal<string | null>(null);
 
 export const needsPairing = signal(false);
+export const loginExpired = signal(false);
+export const reconnecting = signal(false);
 
 export const pairingBusy = signal(false);
 
@@ -281,16 +283,7 @@ export function currentConversationId(): string | null {
 }
 
 export function errorText(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  const body = /^HTTP \d+: (.*)$/s.exec(raw)?.[1];
-  if (!body) return raw;
-  try {
-    const parsed = JSON.parse(body) as { error?: unknown; message?: unknown };
-    const text = parsed.error ?? parsed.message;
-    return typeof text === "string" ? text : raw;
-  } catch {
-    return raw;
-  }
+  return err instanceof Error ? err.message : String(err);
 }
 
 export const serverAccounts = signal<Record<string, MachineVendorAccounts> | null>(null);

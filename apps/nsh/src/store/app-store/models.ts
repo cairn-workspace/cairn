@@ -1,10 +1,11 @@
+import { isConflict } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
 import { providerName } from "../../lib/format";
 import { toggleFavoriteModelList } from "../../lib/model-settings";
 import { cairnFetch, createCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal, Storage } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText } from "./state";
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput): Promise<boolean> {
   const host = hostConfig();
@@ -19,7 +20,7 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput): Pr
     void sessionBridge.connectAndBootstrap();
     return true;
   } catch (err) {
-    showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`保存失败：${errorText(err)}`);
     return false;
   } finally {
     providerSaving.set(false);
@@ -39,7 +40,7 @@ export async function testTeamProvider(providerId: string, label: string, model?
     const latency = typeof res?.latencyMs === "number" ? `（${Math.round(res.latencyMs)} ms）` : "";
     showToast(`${label} 连接测试通过${latency}`);
   } catch (err) {
-    showToast(`测试失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`测试失败：${errorText(err)}`);
   }
 }
 
@@ -69,7 +70,7 @@ export async function testModelConnection(input: {
     showToast(`${input.label} 测试通过（${ms}）`);
     return { ok: true, text: ms };
   } catch (err) {
-    const text = err instanceof Error ? err.message : String(err);
+    const text = errorText(err);
     showToast(`${input.label} 测试失败：${text}`);
     return { ok: false, text };
   }
@@ -136,7 +137,7 @@ export async function toggleFavoriteModel(
     if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
       bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
     }
-    const moved = String(err).includes("409");
+    const moved = isConflict(err);
     if (moved) await sessionBridge.refreshBootstrapQuiet();
     showToast(moved ? "别处刚改过常用模型，已同步最新状态，请再点一次" : "常用模型没有保存，请检查连接后再试");
     return false;
@@ -581,7 +582,7 @@ export async function chooseConversationModel(
     }
   } catch (err) {
     if (sameView(activeView(), v)) showModelChoice(previous);
-    showToast(`模型切换失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`模型切换失败：${errorText(err)}`);
   }
 }
 

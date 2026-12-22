@@ -113,24 +113,70 @@ export interface ScheduleLike {
   prompt?: string | null;
 }
 
+export function deviceZone(): string {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+export function foreignZone(tz: string | null | undefined): string | null {
+  return tz && tz !== deviceZone() ? tz : null;
+}
+
 export function describeSchedule(schedule: ScheduleLike): string {
   const cadence = parseCadence(schedule.cron);
-  if (cadence) return describeCadence(cadence);
-  if (schedule.kind === "cron") return `Cron ${schedule.cron ?? ""}`.trim();
+  const zone = foreignZone(schedule.tz);
+  const zoned = zone ? `（${zone} 时间）` : "";
+  if (cadence) return `${describeCadence(cadence)}${zoned}`;
+  if (schedule.kind === "cron") return `Cron ${schedule.cron ?? ""}${zoned}`;
   if (schedule.kind === "hourly") return "每小时";
   if (schedule.kind === "webhook") return "收到 Webhook 时";
   if (schedule.kind === "event") return "事件触发时";
-  const clock = schedule.at
-    ? new Intl.DateTimeFormat("zh-CN", {
-        timeZone: schedule.tz || undefined,
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-        ...(schedule.kind === "once" ? { month: "numeric", day: "numeric" } : {}),
-      }).format(schedule.at)
-    : "";
-  const prefix = schedule.kind === "once" ? "一次" : schedule.kind === "weekly" ? "每周" : "每天";
-  return `${prefix} ${clock}`.trim();
+  if (schedule.kind === "once") return schedule.at ? `${momentLabel(schedule.at)}，一次` : "一次";
+  const at = schedule.at ? new Date(schedule.at) : null;
+  const prefix = schedule.kind === "weekly" ? "每周" : "每天";
+  return at ? `${prefix} ${clockLabel(at.getHours(), at.getMinutes())}` : prefix;
+}
+
+const PAUSED: Record<string, string> = {
+  "Task archived": "任务已归档，已暂停",
+  "Thread archived": "对话已归档，已暂停",
+  "Paused by worker": "执行时被暂停",
+  "Paused after 10 consecutive scheduled runs without a human message": "连续 10 次没有人回复，已暂停",
+  human_takeover: "你接管了对话，已暂停",
+  paused: "已暂停",
+};
+
+const FAILED: Record<string, string> = { "missed the run window": "错过了运行时间" };
+
+function failureText(raw: string): string {
+  const line = raw.trim();
+  const known = FAILED[line] ?? (/^[^\n]*[\u4e00-\u9fff][^\n]*$/.test(line) ? line : "");
+  return known ? `：${known}` : "";
+}
+
+export interface ScheduleRunState {
+  kind: string;
+  enabled: boolean;
+  nextRunAt: number | null;
+  lastRunAt: number | null;
+  lastRunStatus: string | null;
+  lastRunError?: string | null;
+  pausedReason: string | null;
+}
+
+export function scheduleState(s: ScheduleRunState, now = Date.now()): { text: string; failed: boolean } {
+  const error = s.lastRunError ?? "";
+  if (s.pausedReason) {
+    const known = PAUSED[s.pausedReason.trim()];
+    if (known) return { text: known, failed: false };
+    if (s.pausedReason === "retry_cap") return { text: `连续失败，已暂停${failureText(error)}`, failed: true };
+    return { text: `出错了，已暂停${failureText(s.pausedReason)}`, failed: true };
+  }
+  if (s.lastRunStatus === "skipped_running") return { text: "上次跳过：前一次还没跑完", failed: false };
+  if (error) return { text: `上次失败${failureText(error)}`, failed: true };
+  if (s.kind === "once" && s.nextRunAt === null && s.lastRunAt !== null) return { text: "已运行", failed: false };
+  if (!s.enabled) return { text: "已关闭", failed: false };
+  if (s.kind === "once") return { text: "", failed: false };
+  return { text: s.nextRunAt === null ? "等待触发" : `下次 ${momentLabel(s.nextRunAt, now)}`, failed: false };
 }
 
 export function automationTitle(prompt: string | null | undefined): string {

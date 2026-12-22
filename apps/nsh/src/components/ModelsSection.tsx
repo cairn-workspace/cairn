@@ -2,6 +2,7 @@ import { computed, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { ACCOUNT_VENDORS } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
+import { isConflict } from "../lib/request-error";
 import {
   accountDisplay,
   accountsOnHosts,
@@ -136,7 +137,7 @@ function DefaultModel() {
     try {
       await saveCoordinator(next.provider, next.modelId, next.level, rule()?.updatedAt);
     } catch (err) {
-      const moved = String(err).includes("409");
+      const moved = isConflict(err);
       if (moved) await refreshBootstrapQuiet();
       showToast(moved ? "别处刚改过默认模型，已显示最新的，请再选一次" : "默认模型没有保存，请检查连接后再试");
     } finally {
