@@ -210,6 +210,7 @@ export const streamAppendRequestSchema = z.object({
   sessionId: recordId,
   runEpoch: z.number().int().positive(),
   records: z.array(streamRecordInputSchema).min(1).max(500),
+  backfill: z.boolean().optional(),
 });
 export type StreamAppendRequest = z.infer<typeof streamAppendRequestSchema>;
 

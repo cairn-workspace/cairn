@@ -252,4 +252,83 @@ describe('helper sessions a Runner reports', () => {
     expect(rowOf(s, helperC)?.status).toBe('interrupted');
     expect(published).toContainEqual({ type: 'session.updated' });
   });
+
+  test('queues helpers past the 4-running limit and promotes FIFO as slots free up', async () => {
+    const { s, token } = boot();
+    const parent = await startWorker(s, token);
+    const ids: string[] = [];
+    for (let i = 1; i <= 6; i++) {
+      ids.push(await startHelper(s, token, parent, `h-${i}`));
+    }
+    expect(ids.slice(0, 4).map((id) => rowOf(s, id)?.queuedAt)).toEqual([null, null, null, null]);
+    expect(rowOf(s, ids[4]!)?.queuedAt).not.toBeNull();
+    expect(rowOf(s, ids[5]!)?.queuedAt).not.toBeNull();
+
+    const waitFifth = post(s, token, `/api/machine/oar/sessions/${ids[4]!}/wait-slot`, {
+      timeoutMs: 2_000,
+    });
+    await report(s, token, ids[0]!, 'warm_idle');
+    const fifthRes = await waitFifth;
+    expect(fifthRes.status).toBe(200);
+    expect(await fifthRes.json()).toMatchObject({ status: 'admitted' });
+    expect(rowOf(s, ids[4]!)?.queuedAt).toBeNull();
+    expect(rowOf(s, ids[5]!)?.queuedAt).not.toBeNull();
+
+    await report(s, token, ids[1]!, 'completed');
+    expect(rowOf(s, ids[5]!)?.queuedAt).toBeNull();
+  });
+
+  test('stopping the parent worker cancels queued helpers and wakes wait-slot as cancelled', async () => {
+    const { s, token } = boot();
+    const parent = await startWorker(s, token);
+    const ids: string[] = [];
+    for (let i = 1; i <= 6; i++) {
+      ids.push(await startHelper(s, token, parent, `q-${i}`));
+    }
+    expect(rowOf(s, ids[4]!)?.queuedAt).not.toBeNull();
+    const waitFifth = post(s, token, `/api/machine/oar/sessions/${ids[4]!}/wait-slot`, {
+      timeoutMs: 2_000,
+    });
+    const stopRes = await s.app.request(`/api/oar/sessions/${parent}/stop`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${OWNER_TOKEN}` },
+    });
+    expect(stopRes.status).toBe(200);
+    const fifthRes = await waitFifth;
+    expect(fifthRes.status).toBe(200);
+    expect(await fifthRes.json()).toMatchObject({ status: 'cancelled' });
+    expect(rowOf(s, ids[4]!)?.status).toBe('interrupted');
+    expect(rowOf(s, ids[4]!)?.queuedAt).toBeNull();
+    expect(rowOf(s, ids[5]!)?.status).toBe('interrupted');
+    expect(rowOf(s, ids[5]!)?.queuedAt).toBeNull();
+  });
+
+  test('backfills unacked helper records after restart without duplicates or reopening settled status', async () => {
+    const { s, token } = boot();
+    const parent = await startWorker(s, token);
+    const helper = await startHelper(s, token, parent, 'backfill-1');
+    expect((await say(s, token, helper, 0, 'zero')).status).toBe(200);
+    expect((await report(s, token, helper, 'interrupted')).status).toBe(200);
+    expect(rowOf(s, helper)?.status).toBe('interrupted');
+
+    const res = await post(s, token, `/api/machine/oar/sessions/${helper}/append`, {
+      sessionId: helper,
+      runEpoch: 1,
+      backfill: true,
+      records: [
+        { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'zero' } },
+        { oarSeq: 1, at: 2, kind: 'assistant', payload: { text: 'one' } },
+        { oarSeq: 2, at: 3, kind: 'assistant', payload: { text: 'two' } },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ accepted: 2, duplicates: 1 });
+    expect(rowOf(s, helper)?.status).toBe('interrupted');
+
+    const read = await s.app.request(`/api/oar/sessions/${helper}/records?viewKind=worker`, {
+      headers: { authorization: `Bearer ${OWNER_TOKEN}` },
+    });
+    const { records } = (await read.json()) as { records: Array<{ payload: { text: string } }> };
+    expect(records.map((r) => r.payload.text)).toEqual(['zero', 'one', 'two']);
+  });
 });

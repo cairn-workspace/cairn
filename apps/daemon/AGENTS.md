@@ -44,7 +44,7 @@ The control plane is the single source of truth for worker remote Git and `gh` c
 
 `packages/shared/src/node/shell-env.ts` tombstones all host `CAIRN_*` environment variables while explicitly allowing runner-owned file-backed Git credential (`CAIRN_GIT_CRED_FILE`, `CAIRN_GIT_CRED_PROTOCOL`, `CAIRN_GIT_CRED_HOST`, `CAIRN_GIT_CRED_USERNAME`), task title (`CAIRN_TASK_TITLE`), and helper lineage (`CAIRN_HELPER_DEPTH`, `CAIRN_PARENT_SESSION_ID`, `CAIRN_SHARED_READONLY_HELPER`) keys passed in `extraEnv` so OAR worker shells can run authenticated `git push` without exposing daemon secrets or plaintext password variables.
 
-A helper (`call_helper`) runs in its worker's process and is uploaded as a session of its own by `apps/daemon/src/runtime/oar/helper-upload.ts`, through the same append and status routes as a worker. `HelperCrewManager` alone decides whether a helper may start (depth and how many run at once); the server only records it. Upload trouble never stops a helper; the server closing its session does.
+A helper (`call_helper`) runs in its worker's process and is registered and uploaded as a session of its own by `apps/daemon/src/runtime/oar/helper-upload.ts`, through the same append and status routes as a worker. Depth stays capped at 1 in `HelperCrewManager`, while the server alone decides the concurrency limit and FIFO queueing (`registerHelperWithServer` / `waitForHelperSlotOnServer`; `HelperCrewManager` removes the local `maxRunning` cap). Unacked helper records are spooled to `<home>/oar/helper-spool/` and backfilled on runner restart (`backfillHelperSpools`) without loss or duplicates. Upload trouble never stops a helper; the server closing its session does.
 
 ## Self-update and lifecycle
 
