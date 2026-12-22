@@ -90,6 +90,10 @@ import {
   chooseThinkingLevel,
   connectionError,
   connectionState,
+  loginExpired,
+  reconnect,
+  reconnecting,
+  signInAgain,
   currentConversationId,
   currentModelMeta,
   currentOarSession,
@@ -1135,11 +1139,19 @@ export function ConversationPane() {
           >
             <View class="flex-row items-center gap-2">
               <StatusDot tone="error" size={7} />
-              <Text class="text-[13.5px] font-semibold text-foreground">
-                {bootstrapData() ? "连不上服务器，正在显示上次同步的内容" : "连接失败"}
+              <Text class="min-w-0 flex-1 text-[13.5px] font-semibold text-foreground">
+                {`${loginExpired() ? "登录已失效" : "连不上服务器"}${bootstrapData() ? "，正在显示上次同步的内容" : ""}`}
               </Text>
+              <MacButton
+                testID={loginExpired() ? "connection-sign-in" : "connection-retry"}
+                label={loginExpired() ? "重新登录" : "重试"}
+                busy={reconnecting()}
+                onPress={() => (loginExpired() ? signInAgain() : void reconnect())}
+              />
             </View>
-            <Text class="text-[13px] text-muted-foreground">{connectionError()}</Text>
+            <If when={!loginExpired()}>
+              <Text class="text-[13px] text-muted-foreground">{`${(connectionError() ?? "").split("，")[0]}，正在自动重新连接。`}</Text>
+            </If>
           </View>
         </If>
 
@@ -1232,13 +1244,14 @@ export function ConversationPane() {
             <SkeletonMessages label="正在加载对话记录" />
           </If>
 
-          <If when={messagesError()}>
+          <If when={messagesError() && connectionState() !== "error"}>
             <View
               style={NOTICE_CARD_STYLE}
               class="flex-row items-center gap-2.5 border-[0.5px] border-hairline bg-card px-3.5 py-2.5"
             >
               <StatusDot tone="waiting" size={6} />
-              <Text class="flex-1 text-[13px] text-foreground">消息加载失败：{messagesError()}</Text>
+              <Text class="min-w-0 flex-1 text-[13px] text-foreground">消息加载失败：{messagesError()}</Text>
+              <MacButton testID="messages-retry" label="重试" onPress={() => void loadCurrentMessages()} />
             </View>
           </If>
 
