@@ -98,7 +98,7 @@ test('text fields share one skin', () => {
 
 test('buttons have one skin', () => {
   const skins = sources(APP).filter((path) =>
-    /function (?!CopyButton|MacButton|PopUpButton)\w*(?:SheetButton|PrimaryButton|PrimaryPill)\b|\b(?:bg|border)-button\b/.test(
+    /function (?!CopyButton|MacButton|PopUpButton|SheetButton)\w*(?:SheetButton|PrimaryButton|PrimaryPill)\b|\b(?:bg|border)-button\b/.test(
       readFileSync(path, 'utf8'),
     ),
   );
@@ -108,6 +108,45 @@ test('buttons have one skin', () => {
   );
 });
 
+const HOVER_FILLS = new Set([
+  'foreground/[0.055]',
+  'foreground/[0.085]',
+  'foreground/[0.12]',
+  'foreground/80',
+  'primary/90',
+  'white/[0.2]',
+  'resize/40',
+]);
+
+test('rows and plain buttons light up with one hover fill', () => {
+  const other = sources(APP).flatMap((path) =>
+    [
+      ...readFileSync(path, 'utf8').matchAll(
+        /(?<![\w-])hover:bg-([\w-]+(?:\/(?:\d+|\[[\d.]+\]))?)/g,
+      ),
+    ]
+      .filter(([, fill]) => !HOVER_FILLS.has(fill))
+      .map(([, fill]) => `${relative(APP, path)} ${fill}`),
+  );
+  assert.deepEqual(other, []);
+});
+
+test('dialogs, switches and spinners come from the shared native controls', () => {
+  const own = sources(APP).flatMap((path) => {
+    const file = relative(APP, path);
+    const text = readFileSync(path, 'utf8');
+    return [
+      [/<Dialog\b/, 'src/ui/app-sheet.tsx'],
+      [/<Switch\b/, 'src/ui/settings-parts.tsx'],
+      [/animationName: "spin"/, 'src/ui/loading.tsx'],
+      [/\bnativeComponent[<(]/, 'src/ui/native-controls.tsx'],
+    ]
+      .filter(([pattern, home]) => file !== home && pattern.test(text))
+      .map(([pattern]) => `${file} ${pattern}`);
+  });
+  assert.deepEqual(own, []);
+});
+
 test('each hand-drawn effect is recognised', () => {
   assert.deepEqual(violations('class="rounded-2xl shadow-2xl"'), ['shadow']);
   assert.deepEqual(violations('style={{ glassEffect: "regular" }}'), ['glass']);
@@ -115,4 +154,27 @@ test('each hand-drawn effect is recognised', () => {
   assert.deepEqual(violations('class="active:scale-[0.97]"'), ['press scale']);
   assert.deepEqual(violations('<Icon name="copy" size={13} />'), ['copy button']);
   assert.deepEqual(violations('class="bg-card"'), []);
+});
+
+test('glass keeps the shadow the system draws for it, except the composer', () => {
+  const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
+  const shadowed = [...tokens.matchAll(/\{[^{}]*glassEffect[^{}]*\}/g)]
+    .map((m) => m[0])
+    .filter((glass) => glass.includes('boxShadow'));
+  assert.deepEqual(
+    shadowed.map((glass) => glass.match(/boxShadow: (\w+)/)?.[1]),
+    ['COMPOSER_GLOW'],
+  );
+});
+
+test('vertical scrolling goes through AppScroll, which carries the system scroller', () => {
+  const offenders = sources(APP)
+    .map((path) => [relative(APP, path), readFileSync(path, 'utf8')])
+    .filter(
+      ([path, text]) =>
+        path !== 'src/ui/app-scroll.tsx' &&
+        [...text.matchAll(/<Scroll\b[^>]*/g)].some((m) => !/\bhorizontal\b/.test(m[0])),
+    )
+    .map(([path]) => path);
+  assert.deepEqual(offenders, []);
 });
