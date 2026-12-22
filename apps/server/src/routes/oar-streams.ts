@@ -2421,9 +2421,10 @@ export async function stopOarSessionByOwner(
       ],
     });
   } catch {}
-  if (row.kind === 'worker') {
-    cascadeStopHelpersForParent(ctx.db, sessionId, now);
-  }
+  const stoppedHelpers =
+    row.kind === 'worker'
+      ? cascadeStopHelpersForParent(ctx.db, sessionId, now).stoppedHelperIds.length
+      : 0;
   ctx.db
     .update(session)
     .set({
@@ -2454,6 +2455,9 @@ export async function stopOarSessionByOwner(
       });
     } catch {}
     endMergeOfStoppedSession(oarWorkerDispatchOf(ctx), sessionId);
+  }
+  if (row.kind === 'helper' || stoppedHelpers > 0) {
+    ctx.hub.publish(ctx.team.id, () => ({ type: 'session.updated' }));
   }
   const fresh = sessionRow(ctx, sessionId);
   return { ok: true, aborted: true, status: fresh?.status ?? 'failed', sent };
