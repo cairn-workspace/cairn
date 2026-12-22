@@ -38,9 +38,7 @@ describe('projects git service split contract (#6262)', () => {
       'toProjectRecord',
       'isGithubRepoRef',
       'readFiles',
-      'readFile',
       'readBranches',
-      'parseUnifiedDiff',
     ] as const;
     for (const key of expectedExports) {
       expect(key in projectsGit, `missing export: ${key}`).toBe(true);
