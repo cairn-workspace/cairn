@@ -1,5 +1,6 @@
 import { cleanup, Clipboard, signal, View } from "nsh";
 import { Button } from "nsh/base";
+import { showToast } from "../lib/toast";
 import { Icon } from "./icons";
 
 const COPIED_MS = 1500;
@@ -18,6 +19,7 @@ export function CopyButton(props: {
   const copy = async () => {
     if ((await Clipboard.writeText(props.text())) === "failed") return;
     copied.set(true);
+    showToast(props.copiedLabel);
     clearTimeout(timer);
     timer = setTimeout(() => copied.set(false), COPIED_MS);
   };

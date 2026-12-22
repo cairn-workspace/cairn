@@ -451,6 +451,11 @@ export function UserBubble(props: { text: string; at?: string | number | null })
   );
 }
 
+function toVideoUrl(path: string): string {
+  if (/^[a-z]+:\/\//i.test(path)) return path;
+  return `file://${encodeURI(path.startsWith("/") ? path : `/${path}`)}`;
+}
+
 function ViewerVideo(props: { file: MessageFile; width: number; height: number }) {
   const src = signal<string | null>(null);
   const natural = signal<Pixels | null>(null);
@@ -482,7 +487,7 @@ function ViewerVideo(props: { file: MessageFile; width: number; height: number }
       <If when={failed() ? null : src()}>
         {(path) => (
           <Video
-            src={path()}
+            src={toVideoUrl(path())}
             controls
             onLoad={(e) => natural.set(e.size)}
             onError={() => failed.set(true)}
