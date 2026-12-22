@@ -207,6 +207,12 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       if (body.acceptsAutoDispatch !== undefined) {
         patch.acceptsAutoDispatch = body.acceptsAutoDispatch;
       }
+      if (body.roleNote !== undefined) {
+        patch.roleNote = body.roleNote;
+      }
+      if (body.tags !== undefined) {
+        patch.tags = body.tags.length > 0 ? body.tags : null;
+      }
       ctx.db.transaction((tx) => {
         if (Object.keys(patch).length > 0) {
           tx.update(machine).set(patch).where(eq(machine.id, id)).run();

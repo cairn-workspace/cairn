@@ -11831,6 +11831,27 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                           "minLength": 1,
                           "type": "string",
                         },
+                        "roleNote": {
+                          "anyOf": [
+                            {
+                              "maxLength": 280,
+                              "type": "string",
+                            },
+                            {
+                              "type": "null",
+                            },
+                          ],
+                        },
+                        "tags": {
+                          "items": {
+                            "maxLength": 32,
+                            "minLength": 1,
+                            "pattern": "^\\P{C}+$",
+                            "type": "string",
+                          },
+                          "maxItems": 16,
+                          "type": "array",
+                        },
                         "thinkingLevel": {
                           "anyOf": [
                             {
@@ -20353,6 +20374,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
       },
       "type": "array",
     },
+    "roleNote": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
     "running": {
       "items": {
         "additionalProperties": false,
@@ -20465,6 +20492,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
           "type": "null",
         },
       ],
+    },
+    "tags": {
+      "items": {
+        "type": "string",
+      },
+      "type": "array",
     },
     "teamId": {
       "type": "string",
@@ -22733,6 +22766,27 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
                 "provider": {
                   "minLength": 1,
                   "type": "string",
+                },
+                "roleNote": {
+                  "anyOf": [
+                    {
+                      "maxLength": 280,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "pattern": "^\\P{C}+$",
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
                 },
                 "thinkingLevel": {
                   "anyOf": [

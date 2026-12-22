@@ -60,6 +60,8 @@ export const machine = sqliteTable(
     acceptsAutoDispatch: bool('acceptsAutoDispatch').notNull().default(true),
     syncHealth: json<MachineSyncHealth | null>('syncHealth'),
     detectedMcp: json<DetectedMcpEntry[] | null>('detectedMcp'),
+    roleNote: text('roleNote'),
+    tags: json<string[] | null>('tags'),
   },
   (t) => [
     index('machine_online_lastSeenAt_idx').on(t.online, t.lastSeenAt),

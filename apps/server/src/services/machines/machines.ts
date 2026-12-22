@@ -199,6 +199,8 @@ export function toMachineRecord(
     ...(harnessDrift !== undefined ? { harnessDrift } : {}),
     ...(login.success ? { claudeLogin: login.data } : {}),
     syncHealth: row.syncHealth ?? null,
+    ...(row.roleNote != null && row.roleNote !== '' ? { roleNote: row.roleNote } : {}),
+    ...(Array.isArray(row.tags) && row.tags.length > 0 ? { tags: row.tags } : {}),
   });
 }
 
