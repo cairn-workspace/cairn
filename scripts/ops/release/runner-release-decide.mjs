@@ -156,7 +156,7 @@ function commitTimestampMs(sha, git) {
 }
 
 if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
-  const repo = process.env.GATE_REPO ?? process.env.GITHUB_REPOSITORY ?? 'xiechimon/cairn';
+  const repo = process.env.GATE_REPO ?? process.env.GITHUB_REPOSITORY ?? 'cairn-workspace/cairn';
   const eventName = process.env.EVENT_NAME ?? '';
   const inputSha = (process.env.INPUT_SHA ?? '').trim();
   const git = (args) =>

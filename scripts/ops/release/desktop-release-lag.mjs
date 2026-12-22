@@ -3,7 +3,7 @@ import { DESKTOP_BUNDLE_PATHS, extractPublishedSha } from './desktop-preview-dec
 
 export const DESKTOP_PLATFORMS = ['darwin-aarch64', 'windows-x86_64'];
 export const DESKTOP_RELEASE_LAG_LIMIT_MS = 24 * 60 * 60 * 1000;
-const MANIFEST_BASE = 'https://github.com/xiechimon/cairn/releases/download/desktop-preview';
+const MANIFEST_BASE = 'https://github.com/cairn-workspace/cairn/releases/download/desktop-preview';
 
 export function evaluateDesktopReleaseLag({
   platform,

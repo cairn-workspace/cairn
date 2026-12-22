@@ -328,7 +328,7 @@ export function selectGreenCandidate({
 }
 
 function main() {
-  const repo = process.env.GATE_REPO || 'xiechimon/cairn';
+  const repo = process.env.GATE_REPO || 'cairn-workspace/cairn';
   const channel = DEFAULT_CHANNEL;
   const force = process.env.FORCE_RELEASE === 'true';
   const tipSha = (process.argv[2] || process.env.RELEASE_SHA || '').trim();
