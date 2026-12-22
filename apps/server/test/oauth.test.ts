@@ -149,6 +149,7 @@ describe('github-connection OAuth flow', () => {
       expect(abortOAuthCallback(deps, state)).toEqual({
         origin: 'http://localhost:8787',
         kind: 'github-connection',
+        teamId: s.team.id,
       });
       expect(deps.states.has(state)).toBe(false);
 
@@ -184,6 +185,7 @@ describe('github-connection OAuth flow', () => {
       expect(outcome).toEqual({
         kind: 'github-connection',
         origin: 'http://localhost:8787',
+        teamId: s.team.id,
       });
 
       const [conn] = s.db
@@ -330,6 +332,7 @@ describe('mcp-connector OAuth flow', () => {
       ).toEqual({
         kind: 'mcp-connector',
         origin: 'http://localhost:8787',
+        teamId: s.team.id,
         connectorId: 'conn-123',
       });
 
