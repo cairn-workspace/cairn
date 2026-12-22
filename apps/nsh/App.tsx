@@ -2,6 +2,7 @@ import { cleanup, effect, keymap, lifecycle, mount, platform, signal, UrlScheme,
 import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
+import trayAwakeIcon from "./assets/tray-awake.svg";
 import { ConversationPane, focusComposer, modelPickerOpen } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { PairingView } from "./src/components/PairingView";
@@ -258,16 +259,12 @@ function syncTray() {
   const waiting = trayWaitingCount(sections);
   const awake = keepAwakeEnabled();
   const boot = bootstrapData();
-  const titleRuns = [
-    ...(waiting > 0 ? [{ text: String(waiting) }] : []),
-    ...(awake ? [{ text: waiting > 0 ? " ☕" : "☕" }] : []),
-  ];
   Tray.set({
-    icon: trayIcon,
+    icon: awake ? trayAwakeIcon : trayIcon,
     tooltip: [waiting > 0 ? `${waiting} 项待你回答` : "", awake ? "防休眠已开启" : ""]
       .filter(Boolean)
       .join(" · ") || "Cairn",
-    title: titleRuns.length > 0 ? titleRuns : undefined,
+    title: waiting > 0 ? [{ text: String(waiting) }] : undefined,
     onClick: (event) => toggleTrayPopover(event.bounds),
     menu: trayMenuItems(
       {

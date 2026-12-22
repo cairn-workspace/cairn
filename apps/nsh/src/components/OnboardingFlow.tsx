@@ -325,7 +325,12 @@ function PermissionsStep() {
         </View>
 
         <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
-          <Image src={cuaDriverIcon} style={{ width: 36, height: 36, borderRadius: 8 }} />
+          <View
+            class="h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[9px] border-[0.5px] border-hairline bg-white"
+            style={{ borderCurve: "continuous" }}
+          >
+            <Image src={cuaDriverIcon} style={{ width: 35, height: 35 }} />
+          </View>
           <View class="flex-1 gap-0.5">
             <Text class="text-[14.5px] font-semibold text-foreground">Computer Use（内置 cua-driver）</Text>
             <Text class="text-[12.5px] text-muted-foreground">仅随 Cairn 宿主签名授权，无需单独给第三方脚本开权限</Text>
