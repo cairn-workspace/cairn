@@ -50,11 +50,11 @@ const layer = (z: string, parentElement: FakeLayer | null = null): FakeLayer => 
   checkVisibility: () => true,
 });
 
-async function mountSearch() {
+async function mountSearch(options: { initialLayers?: FakeLayer[]; bootKey?: { key: string; code: string } } = {}) {
   const dom = installPresenceDom();
   const captureListeners = new Set<(event: KeyboardEvent) => void>();
   const bubbleListeners = new Set<(event: KeyboardEvent) => void>();
-  const open = { layers: [] as FakeLayer[], search: false };
+  const open = { layers: [...(options.initialLayers ?? [])] as FakeLayer[], search: false };
 
   const win = dom.win as Record<string, unknown>;
   win.cairnDesktop = {};
@@ -84,6 +84,13 @@ async function mountSearch() {
   }));
   vi.stubGlobal('navigator', { platform: 'Linux', userAgent: 'CairnDesktop' });
 
+  const { armBootSearchShortcut } = await import('../src/keymap/boot-search.js');
+  if (options.bootKey !== undefined) {
+    armBootSearchShortcut();
+    const bootEvent = createModKeyEvent(options.bootKey.key, options.bootKey.code);
+    for (const listener of captureListeners) listener(bootEvent);
+    for (const listener of bubbleListeners) listener(bootEvent);
+  }
   const { useSearchState } = await import('../src/overlay/search-state.js');
 
   function Probe() {
@@ -133,6 +140,24 @@ describe('the search palette opens only when no layer is stacked above it', () =
     expect(open.search).toBe(false);
 
     expect((await press('f', 'KeyF')).defaultPrevented).toBe(true);
+    expect(open.search).toBe(true);
+  });
+
+  it('drops a buffered boot Mod+K shortcut when a higher-z blocking layer is mounted (#5913)', async () => {
+    const { open } = await mountSearch({
+      initialLayers: [layer('60')],
+      bootKey: { key: 'k', code: 'KeyK' },
+    });
+
+    expect(open.search).toBe(false);
+  });
+
+  it('still opens SearchPanel for a buffered boot Mod+K when only lower layers are mounted (#5913)', async () => {
+    const { open } = await mountSearch({
+      initialLayers: [layer('25')],
+      bootKey: { key: 'k', code: 'KeyK' },
+    });
+
     expect(open.search).toBe(true);
   });
 });

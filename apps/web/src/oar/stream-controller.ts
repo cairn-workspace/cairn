@@ -28,6 +28,7 @@ import {
   sharedStreamCache,
 } from './stream-cache.js';
 import {
+  type OarStreamGap,
   type OarStreamTargetResolver,
   type OarWorkerStreamSubscription,
   resolveOarSessionEventsTarget,
@@ -297,6 +298,10 @@ export function createOarWorkerStreamController(
   let closed = false;
   let initialReadSettled = false;
   let subscription: OarWorkerStreamSubscription | null = null;
+  let gapBackfillTarget = 0;
+  let gapBackfillInFlight = false;
+  let gapStartAfterSeq = 0;
+  let gapBufferedRecords: StreamRecord[] = [];
   const displayItemCache = new WeakMap<StreamRecord, OarStreamDisplayItem>();
   const mapDisplayItems = (records: readonly StreamRecord[]): OarStreamDisplayItem[] => {
     const mapped = new Array<OarStreamDisplayItem>(records.length);
@@ -404,8 +409,69 @@ export function createOarWorkerStreamController(
     persistTail(scoped);
   };
 
+  const drainGapBackfill = async (): Promise<void> => {
+    if (closed || gapBackfillInFlight || gapBackfillTarget <= 0) return;
+    gapBackfillInFlight = true;
+    try {
+      let cursor = gapStartAfterSeq;
+      let fetched: StreamRecord[] = [];
+      for (let pageIndex = 0; pageIndex < 20 && cursor < gapBackfillTarget; pageIndex += 1) {
+        const readOptions: ReadOarSessionRecordsOptions = {
+          viewKind: 'worker',
+          afterSeq: cursor,
+          ...(options.limit === undefined ? {} : { limit: options.limit }),
+        };
+        const response = await readWindow(sessionId, readOptions);
+        if (closed) return;
+        const scoped = response.records.filter((record) => record.sessionId === sessionId);
+        fetched = mergeStreamRecords(fetched, scoped);
+        const nextCursor = nextStreamAfterSeq({
+          afterSeq: cursor,
+          latestGlobalSeq: cursor,
+          records: scoped,
+        });
+        const bufferedHasTarget = gapBufferedRecords.some(
+          (record) => record.globalSeq >= gapBackfillTarget,
+        );
+        if (
+          scoped.length === 0 ||
+          nextCursor <= cursor ||
+          (bufferedHasTarget && nextCursor >= gapBackfillTarget - 1)
+        )
+          break;
+        cursor = nextCursor;
+      }
+      if (closed) return;
+      const combined = mergeStreamRecords(fetched, gapBufferedRecords);
+      gapBufferedRecords = [];
+      gapBackfillTarget = 0;
+      gapStartAfterSeq = 0;
+      if (combined.length > 0) applyRecords(combined);
+    } catch (error) {
+      if (!closed) {
+        console.debug('cairn: gap backfill failed', error);
+        publish({ status: 'reconnecting' });
+      }
+    } finally {
+      gapBackfillInFlight = false;
+    }
+  };
+
+  const handleGap = (gap: OarStreamGap): void => {
+    if (closed) return;
+    const fromSeq = Math.max(0, Math.min(state.afterSeq, gap.afterSeq));
+    gapStartAfterSeq = gapBackfillTarget > 0 ? Math.min(gapStartAfterSeq, fromSeq) : fromSeq;
+    gapBackfillTarget = Math.max(gapBackfillTarget, gap.expectedSeq, state.afterSeq);
+    void drainGapBackfill();
+  };
+
   const handleRecords = (records: StreamRecord[]): void => {
     if (closed) return;
+    if (gapBackfillTarget > 0) {
+      const scoped = records.filter((record) => record.sessionId === sessionId);
+      if (scoped.length > 0) gapBufferedRecords = mergeStreamRecords(gapBufferedRecords, scoped);
+      return;
+    }
     applyRecords(records);
   };
 
@@ -435,15 +501,14 @@ export function createOarWorkerStreamController(
       }));
 
   const readOlderPage = async (
-    loaded: readonly StreamRecord[],
     beforeSeq: number,
-  ): Promise<{ records: StreamRecord[]; hasOlder: boolean; added: boolean }> => {
+  ): Promise<{ scoped: StreamRecord[]; hasOlder: boolean; added: boolean }> => {
     const readOptions: ReadOarSessionRecordsOptions = { viewKind: 'worker', beforeSeq };
     if (options.limit !== undefined) readOptions.limit = options.limit;
     const response = await readWindow(sessionId, readOptions);
     const scoped = response.records.filter((record) => record.sessionId === sessionId);
     return {
-      records: mergeStreamRecords(loaded, scoped),
+      scoped,
       hasOlder: response.nextBeforeSeq !== null && scoped.length > 0,
       added: scoped.length > 0,
     };
@@ -467,9 +532,9 @@ export function createOarWorkerStreamController(
       while (hasOlder && mapDisplayItems(records).every(isNonVisibleDisplay)) {
         const earliest = records[0]?.globalSeq;
         if (earliest === undefined) break;
-        const older = await readOlderPage(records, earliest);
+        const older = await readOlderPage(earliest);
         if (closed) return;
-        records = older.records;
+        records = mergeStreamRecords(records, older.scoped);
         hasOlder = older.hasOlder;
       }
       const afterSeq = nextStreamAfterSeq({
@@ -492,6 +557,7 @@ export function createOarWorkerStreamController(
         resolveTarget: options.resolveTarget,
         onRecords: handleRecords,
         onCheckpoint: handleCheckpoint,
+        onGap: handleGap,
         onStatus: handleStatus,
       });
     } catch (error) {
@@ -509,11 +575,12 @@ export function createOarWorkerStreamController(
     }
     publish({ loadingOlder: true, loadOlderError: null });
     try {
-      const older = await readOlderPage(state.records, earliest);
+      const older = await readOlderPage(earliest);
       if (closed) return;
+      const records = mergeStreamRecords(state.records, older.scoped);
       publish({
-        records: older.records,
-        items: mapDisplayItems(older.records),
+        records,
+        items: mapDisplayItems(records),
         hasOlder: older.hasOlder,
         loadingOlder: false,
         olderLoaded: state.olderLoaded === true || older.added,

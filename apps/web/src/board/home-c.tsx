@@ -1447,6 +1447,7 @@ export const HomeC = memo(function HomeC({
             teamId={teamId}
             project={memoryProject}
             initialMemoryId={searchParams.get('memoryId')}
+            active={drawerOpenForTabs && drawerSection === 'memory'}
           />
         </Suspense>
       </div>
@@ -1637,7 +1638,10 @@ export const HomeC = memo(function HomeC({
                   data-testid="side-panel-scroll"
                   ref={drawerSection === 'tasks' ? detailsList.scrollRef : undefined}
                   onScroll={drawerSection === 'tasks' ? detailsList.onScroll : undefined}
-                  className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-fade pt-2 pb-8 [scrollbar-gutter:stable]"
+                  className={cn(
+                    'flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain scroll-fade pt-2 [scrollbar-gutter:stable]',
+                    drawerSection === 'memory' ? 'pb-0 [--scroll-fade-size-bottom:0px]' : 'pb-8',
+                  )}
                 >
                   {DRAWER_SECTION_ORDER.map((section) => {
                     if (!drawerOpenForTabs || !visitedDrawerSections.includes(section)) return null;

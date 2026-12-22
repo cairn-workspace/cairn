@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import {
   type CreateSkillBody,
   type ImportSkillBody,
+  MAX_SKILL_DESCRIPTION_CHARS,
   MAX_SKILL_FILE_BYTES,
   MAX_SKILL_TOTAL_BYTES,
   SKILL_DIR_NAME_RE,
@@ -153,6 +154,12 @@ function assembleCreateBody(files: SkillFileBody[], sourceLabel: string): Create
     throw new HttpError(
       400,
       `invalid ${SKILL_ENTRY_FILE} frontmatter: description is required (non-empty YAML string scalar)`,
+    );
+  }
+  if (fm.description.length > MAX_SKILL_DESCRIPTION_CHARS) {
+    throw new HttpError(
+      400,
+      `invalid ${SKILL_ENTRY_FILE} frontmatter: description is ${fm.description.length} characters (limit ${MAX_SKILL_DESCRIPTION_CHARS})`,
     );
   }
   return { name: fm.name, description: fm.description, files };

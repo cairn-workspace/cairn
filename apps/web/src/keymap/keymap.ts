@@ -37,7 +37,7 @@ export const isEditableTarget = (target: EventTarget | null): boolean =>
 
 const BLOCKING_LAYER = [
   '.overlay',
-  '[role="dialog"]',
+  '[role="dialog"]:not([data-maximized="true"])',
   '[role="alertdialog"]',
   '[role="menu"]',
   '[role="listbox"]',
@@ -140,7 +140,7 @@ export function runKeyCommand(id: KeyCommandId): boolean {
 
 let installed = false;
 
-export { armBootSearchShortcut, consumeBootSearchShortcut } from './boot-search.js';
+export { consumeBootSearchShortcut } from './boot-search.js';
 
 function install(): void {
   if (installed || typeof window === 'undefined') return;

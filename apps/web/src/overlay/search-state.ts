@@ -37,7 +37,7 @@ export function useSearchState(initialOpen: boolean, initialQuery: string, keys 
   );
   useEffect(() => {
     if (keys && consumeBootSearchShortcut()) {
-      setOpen((value) => !value);
+      setOpen((value) => (value ? false : !hasBlockingLayer(SEARCH_PANEL_Z)));
     }
   }, [keys]);
   useEffect(() => {

@@ -37,6 +37,8 @@ export const SUBAGENT_READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'conversation',
   'search_history',
   'read_history',
+  'find_thread',
+  'read_thread',
   'channel_messages',
   'inspect_run',
   'memories',

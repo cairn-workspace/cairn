@@ -29,6 +29,7 @@ import { Link, type To, useLocation, useNavigate, useSearchParams } from 'react-
 import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useMediaQuery } from '../board/use-narrow.js';
+import { trapDialogTab } from '../components/focus-trap.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { DelayedSettingsSectionSkeleton } from '../components/loading-frames.js';
 import { SettingsMatchProvider } from '../components/settings-list.js';
@@ -281,30 +282,6 @@ function useMachineNote(): string | undefined {
   });
 }
 
-const TABBABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-function trapTab(root: HTMLElement, event: KeyboardEvent, hasLayerAbove: () => boolean): void {
-  if (event.key !== 'Tab' || hasLayerAbove() || !root.contains(event.target as Node)) return;
-  const tabbable = [...root.querySelectorAll<HTMLElement>(TABBABLE)].filter(
-    (el) => el.offsetParent !== null && el.tabIndex >= 0,
-  );
-  const first = tabbable[0];
-  const last = tabbable[tabbable.length - 1];
-  if (first === undefined || last === undefined) {
-    event.preventDefault();
-    return;
-  }
-  const active = document.activeElement;
-  if (event.shiftKey && (active === first || active === root)) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && active === last) {
-    event.preventDefault();
-    first.focus();
-  }
-}
-
 const HIDDEN_EMBEDDED_SHELL: EmbeddedShellValue = { titleMetaSlot: null, active: false };
 
 interface ScrollPanelContainer {
@@ -485,7 +462,7 @@ export function SettingsDialog({
   );
   useEffect(() => {
     if (focusNode === null) return;
-    const onKeyDown = (event: KeyboardEvent) => trapTab(focusNode, event, layerAbove);
+    const onKeyDown = (event: KeyboardEvent) => trapDialogTab(focusNode, event, layerAbove);
     focusNode.addEventListener('keydown', onKeyDown);
     return () => focusNode.removeEventListener('keydown', onKeyDown);
   }, [focusNode, layerAbove]);

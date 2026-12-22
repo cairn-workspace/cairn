@@ -28,6 +28,19 @@ import {
 } from './memory-files.js';
 import { reconcileMemoryFts, searchMemoryFts } from './memory-index.js';
 import { recallTerms } from './memory-recall.js';
+import {
+  buildOversizedTopicGuidance,
+  MEMORY_TOPIC_MAX_BYTES,
+  type MemoryTopicSplitPlan,
+  type MemoryTopicSplitResult,
+} from './memory-topic-split.js';
+
+export {
+  buildOversizedTopicGuidance,
+  MEMORY_TOPIC_MAX_BYTES,
+  type MemoryTopicSplitPlan,
+  type MemoryTopicSplitResult,
+};
 
 export interface MemoryToolDeps {
   db: Db;
@@ -59,7 +72,6 @@ const memoryWriteParamsSchema = z.object({
 type MemoryWriteParams = z.infer<typeof memoryWriteParamsSchema>;
 
 const CURSOR_PREFIX = 'memory-cursor:';
-export const MEMORY_TOPIC_MAX_BYTES = 64 * 1024;
 export const MEMORY_READ_PAGE_JSON_BUDGET_BYTES = 7_200;
 const MEMORY_LINE_BREAK_GLOBAL_RE = /\r\n|[\r\n\u2028\u2029]/g;
 
@@ -548,10 +560,10 @@ export function executeMemoryWriteTool(
     if (current !== null) throw new HttpError(409, `memory file ${relPath} already exists`);
     if (input.text === undefined) throw new HttpError(400, 'create_file requires text');
     if (relPath !== 'MEMORY.md' && Buffer.byteLength(input.text, 'utf8') > MEMORY_TOPIC_MAX_BYTES) {
-      throw new HttpError(
-        400,
-        `memory topic file ${relPath} exceeds ${MEMORY_TOPIC_MAX_BYTES} bytes; split details into smaller topic files under memory/`,
-      );
+      const plan = buildOversizedTopicGuidance(relPath, Buffer.byteLength(input.text, 'utf8'));
+      throw new HttpError(400, plan.guidance, 'memory_topic_too_large', {
+        code: 'MEMORY_TOPIC_TOO_LARGE',
+      });
     }
     const result = writeMemoryDocumentAtomic(deps, {
       scope,
@@ -641,10 +653,10 @@ export function executeMemoryWriteTool(
       throw new HttpError(400, `${input.op} requires text or oldText and newText`);
     }
     if (relPath !== 'MEMORY.md' && Buffer.byteLength(content, 'utf8') > MEMORY_TOPIC_MAX_BYTES) {
-      throw new HttpError(
-        400,
-        `memory topic file ${relPath} exceeds ${MEMORY_TOPIC_MAX_BYTES} bytes; split details into smaller topic files under memory/`,
-      );
+      const plan = buildOversizedTopicGuidance(relPath, Buffer.byteLength(content, 'utf8'));
+      throw new HttpError(400, plan.guidance, 'memory_topic_too_large', {
+        code: 'MEMORY_TOPIC_TOO_LARGE',
+      });
     }
     const result = writeMemoryDocumentAtomic(deps, {
       scope,

@@ -13,7 +13,9 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useI18n } from '../i18n/provider.js';
+import { hasBlockingLayer } from '../keymap/keymap.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
+import { getTabbableElements, trapDialogTab } from './focus-trap.js';
 import { IconTooltip } from './icon-tooltip.js';
 import {
   clampPanelWidth,
@@ -376,6 +378,74 @@ function SidePanelScrim({
   );
 }
 
+const FALLBACK_COMPOSER_SELECTOR = '[data-testid="chief-composer-input"]';
+
+function isRestorableTarget(el: HTMLElement | null): el is HTMLElement {
+  if (el === null || !el.isConnected || typeof el.focus !== 'function') return false;
+  if (typeof el.hasAttribute === 'function' && el.hasAttribute('disabled')) return false;
+  if (typeof el.getAttribute === 'function' && el.getAttribute('aria-disabled') === 'true') {
+    return false;
+  }
+  if (typeof el.closest === 'function' && el.closest('[hidden], [aria-hidden="true"]') !== null) {
+    return false;
+  }
+  return true;
+}
+
+function restoreSidePanelFocus(opener: HTMLElement | null, aside: HTMLElement | null): void {
+  if (typeof document === 'undefined') return;
+  const active = document.activeElement ?? null;
+  const focusDroppedOrInside =
+    active === null ||
+    active === document.body ||
+    active === document.documentElement ||
+    (typeof aside?.contains === 'function' && aside.contains(active));
+  if (!focusDroppedOrInside) return;
+  const target = isRestorableTarget(opener)
+    ? opener
+    : typeof document.querySelector === 'function'
+      ? document.querySelector<HTMLElement>(FALLBACK_COMPOSER_SELECTOR)
+      : null;
+  if (isRestorableTarget(target)) target.focus({ preventScroll: true });
+}
+
+function useSidePanelFocusRestore(
+  visible: boolean,
+  asideRef: { current: HTMLElement | null },
+): void {
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasVisibleRef = useRef(false);
+  if (!wasVisibleRef.current && visible && typeof document !== 'undefined') {
+    const active = document.activeElement;
+    openerRef.current =
+      typeof HTMLElement !== 'undefined' &&
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== document.documentElement &&
+      !(typeof asideRef.current?.contains === 'function' && asideRef.current.contains(active))
+        ? active
+        : null;
+  }
+  useLayoutEffect(() => {
+    const justClosed = wasVisibleRef.current && !visible;
+    wasVisibleRef.current = visible;
+    if (!justClosed) return;
+    const opener = openerRef.current;
+    openerRef.current = null;
+    restoreSidePanelFocus(opener, asideRef.current);
+  }, [visible, asideRef]);
+  useLayoutEffect(
+    () => () => {
+      if (!wasVisibleRef.current) return;
+      wasVisibleRef.current = false;
+      const opener = openerRef.current;
+      openerRef.current = null;
+      restoreSidePanelFocus(opener, asideRef.current);
+    },
+    [asideRef],
+  );
+}
+
 export function SidePanel({
   ref,
   label,
@@ -428,6 +498,7 @@ export function SidePanel({
   const width = clampPanelWidth(baseWidth, viewport);
   const [node, setNode] = useState<HTMLElement | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
+  useSidePanelFocusRestore(!hidden, asideRef);
   const dockRow = useDockRow(docked && !column ? node : null);
   const besideWidth =
     dockRow?.resizing === true || besideRestingWidth === undefined
@@ -445,6 +516,49 @@ export function SidePanel({
     onFloatingChange?.(true);
     return () => onFloatingChange?.(false);
   }, [floating, onFloatingChange]);
+  const isModalOverlay = !docked && maximized && !hidden;
+  useEffect(() => {
+    if (!isModalOverlay || node === null) return;
+    const panel = node;
+    const hasLayerAbove = () =>
+      panel.closest('[inert]') !== null || hasBlockingLayer('--z-panel-max');
+    const focusInside = () => {
+      if (hasLayerAbove()) return;
+      if (document.activeElement !== null && panel.contains(document.activeElement)) return;
+      const preferred = panel.querySelector<HTMLElement>('[data-panel-close]:not([disabled])');
+      const target =
+        preferred !== null &&
+        (preferred.getClientRects().length > 0 || preferred.offsetParent !== null)
+          ? preferred
+          : (getTabbableElements(panel)[0] ?? panel);
+      target.focus({ preventScroll: true });
+    };
+    focusInside();
+    const raf =
+      typeof requestAnimationFrame === 'function' ? requestAnimationFrame(focusInside) : 0;
+    const onKeyDown = (event: globalThis.KeyboardEvent) =>
+      trapDialogTab(panel, event, hasLayerAbove, { captureOutside: true });
+    const onFocusIn = (event: FocusEvent) => {
+      if (hasLayerAbove()) return;
+      const target = event.target;
+      if (!(target instanceof HTMLElement) || panel.contains(target)) return;
+      if (
+        target.closest(
+          '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], [role="status"], [data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="select-content"]',
+        ) !== null
+      ) {
+        return;
+      }
+      (getTabbableElements(panel)[0] ?? panel).focus({ preventScroll: true });
+    };
+    panel.addEventListener('keydown', onKeyDown);
+    document.addEventListener('focusin', onFocusIn, true);
+    return () => {
+      if (raf !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      panel.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('focusin', onFocusIn, true);
+    };
+  }, [isModalOverlay, node]);
   const setRef = (element: HTMLElement | null) => {
     asideRef.current = element;
     setNode(element);
@@ -522,6 +636,9 @@ export function SidePanel({
       )}
       <aside
         ref={setRef}
+        {...(isModalOverlay
+          ? { role: 'dialog' as const, 'aria-modal': 'true' as const, tabIndex: -1 }
+          : {})}
         aria-label={label}
         data-testid={testId}
         data-phone-tab={phoneTab || undefined}
@@ -533,13 +650,39 @@ export function SidePanel({
           expanded
             ? 'absolute inset-0 z-(--z-panel-max)'
             : 'relative w-(--side-panel-w) flex-none min-[1101px]:ml-(--sheet-gap) min-[1101px]:w-[calc(var(--side-panel-w)-var(--sheet-gap))] max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:shadow-(--popover-edge) max-[1100px]:after:hidden max-[640px]:w-full max-[640px]:shadow-none',
+          isModalOverlay && 'outline-none',
           hidden && 'hidden',
         )}
       >
-        {!expanded && (
+        {isModalOverlay ? (
+          <button
+            type="button"
+            data-focus-guard="start"
+            className="sr-only"
+            onFocus={() => {
+              const panel = asideRef.current;
+              if (panel === null) return;
+              const items = getTabbableElements(panel);
+              (items[items.length - 1] ?? panel).focus({ preventScroll: true });
+            }}
+          />
+        ) : null}
+        {!expanded ? (
           <ResizeHandle width={width} panelRef={asideRef} sizing={drawerSizing(onResizeWidth)} />
-        )}
+        ) : null}
         {children}
+        {isModalOverlay ? (
+          <button
+            type="button"
+            data-focus-guard="end"
+            className="sr-only"
+            onFocus={() => {
+              const panel = asideRef.current;
+              if (panel === null) return;
+              (getTabbableElements(panel)[0] ?? panel).focus({ preventScroll: true });
+            }}
+          />
+        ) : null}
       </aside>
     </>
   );

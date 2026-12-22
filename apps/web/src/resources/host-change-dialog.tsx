@@ -121,6 +121,7 @@ export function HostChangeDialog({
   onClose,
   onStatus,
   overGate = false,
+  returnFocusTo,
 }: {
   open: boolean;
   status: DesktopHostStatus;
@@ -128,6 +129,7 @@ export function HostChangeDialog({
   onClose: () => void;
   onStatus: (next: DesktopHostStatus) => void;
   overGate?: boolean;
+  returnFocusTo?: HTMLElement;
 }) {
   const { t } = useI18n();
   const copy = hostChangeCopy(t);
@@ -401,6 +403,7 @@ export function HostChangeDialog({
       busy={busy}
       onClose={close}
       {...(overGate ? { zIndex: 'calc(var(--z-gate) + 2)', stacked: true } : {})}
+      {...(returnFocusTo !== undefined ? { returnFocusTo } : {})}
       footer={
         <>
           <Button variant="secondary" className={DIALOG_BUTTON} disabled={busy} onClick={close}>

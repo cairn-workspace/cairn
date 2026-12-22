@@ -118,11 +118,22 @@ export function attachTeamStreamSockets(server: UpgradeServer, ctx: AppContext):
       refuse(socket, '403 Forbidden');
       return;
     }
-    if (teamId !== ctx.team.id || !sameOrigin(request, ctx)) {
+    const ticket = url.searchParams.get('ticket');
+    const hasOrigin = typeof request.headers.origin === 'string' && request.headers.origin !== '';
+    if (teamId !== ctx.team.id) {
       refuse(socket, '403 Forbidden');
       return;
     }
-    const device = deviceOf(ctx, url.searchParams.get('ticket'));
+    if (hasOrigin) {
+      if (!sameOrigin(request, ctx)) {
+        refuse(socket, '403 Forbidden');
+        return;
+      }
+    } else if (ticket === null || ticket === '') {
+      refuse(socket, '403 Forbidden');
+      return;
+    }
+    const device = deviceOf(ctx, ticket);
     if (!device.ok) {
       refuse(socket, '401 Unauthorized');
       return;

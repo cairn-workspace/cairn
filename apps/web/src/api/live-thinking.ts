@@ -1,5 +1,8 @@
 type Listener = () => void;
 
+export const MAX_LIVE_BUFFER_CHARS = 512 * 1024;
+export const MAX_HANDOFF_ENTRIES = 64;
+
 export interface LiveThinkingStore {
   append(conversationId: string, text: string): void;
   clear(conversationId: string): void;
@@ -65,7 +68,20 @@ function createLiveThinkingStore(): LiveThinkingStore {
 
   const store: LiveThinkingStore = {
     append(conversationId: string, text: string): void {
-      buffers.set(conversationId, (buffers.get(conversationId) ?? '') + text);
+      let next = (buffers.get(conversationId) ?? '') + text;
+      if (next.length > MAX_LIVE_BUFFER_CHARS) {
+        const trimmed = next.length - MAX_LIVE_BUFFER_CHARS;
+        next = next.slice(trimmed);
+        const list = handoffs.get(conversationId);
+        if (list !== undefined) {
+          const shifted = list
+            .map((h) => ({ messageId: h.messageId, prefixLen: h.prefixLen - trimmed }))
+            .filter((h) => h.prefixLen > 0);
+          if (shifted.length === 0) handoffs.delete(conversationId);
+          else handoffs.set(conversationId, shifted);
+        }
+      }
+      buffers.set(conversationId, next);
       emitOnNextFrame();
     },
     clear(conversationId: string): void {
@@ -97,7 +113,9 @@ function createLiveThinkingStore(): LiveThinkingStore {
       } else {
         list.push({ messageId, prefixLen: buf.length });
       }
-      handoffs.set(conversationId, list);
+      const bounded =
+        list.length > MAX_HANDOFF_ENTRIES ? list.slice(list.length - MAX_HANDOFF_ENTRIES) : list;
+      handoffs.set(conversationId, bounded);
       userIdsAfterLiveStart.delete(conversationId);
     },
     noteUserMessage(conversationId: string, messageId: string): void {

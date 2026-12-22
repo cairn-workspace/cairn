@@ -1671,6 +1671,22 @@ export function sessionWorkspaceOnRunner(
 ): OarWorkerPlacement | 'unreachable' {
   const placement = workspaceOnRunner(deps, { sessionId: row.id, projectId, runnerId });
   if (placement === 'unreachable' || runnerId === row.machineId) return placement;
+  if (placement.kind === 'repo-worktree' && placement.workspace.repoKind === 'local') {
+    const holder = deps.db
+      .select({ localMachineId: project.localMachineId })
+      .from(project)
+      .where(eq(project.id, placement.workspace.projectId))
+      .get()?.localMachineId;
+    if (holder !== runnerId) {
+      if (holder !== null && holder !== undefined) return 'unreachable';
+      const runnerKind = deps.db
+        .select({ kind: machine.kind })
+        .from(machine)
+        .where(eq(machine.id, runnerId))
+        .get()?.kind;
+      if (runnerKind !== 'local') return 'unreachable';
+    }
+  }
   const records = deps.store.readAll(row.id);
   if (!records.some((record) => record.kind === 'assistant' || record.kind === 'tool')) {
     return placement;
@@ -2383,8 +2399,7 @@ export function resumeParkedOarWorkersForMachine(
         .get();
       if (
         proj?.repoKind === 'local' &&
-        proj.localMachineId !== null &&
-        proj.localMachineId !== runner.id
+        (proj.localMachineId !== null ? proj.localMachineId !== runner.id : runner.kind !== 'local')
       ) {
         continue;
       }

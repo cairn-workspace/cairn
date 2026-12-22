@@ -57,9 +57,11 @@ import {
 import { createPreviewTokenBook } from './services/conversations/preview-tokens.js';
 import { attachTeamStreamSockets } from './services/conversations/team-stream-socket.js';
 import { backfillTranscriptOrigins } from './services/conversations/transcript-origin-backfill.js';
+import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
 import { warnTeamsWithoutCoordinatorRule } from './services/coordinator/boot-guard.js';
 import {
   setCoordinatorCacheAudit,
+  setCoordinatorPrewarm,
   setCoordinatorWake,
 } from './services/coordinator/coordinator-context.js';
 import { coordinatorMachineDeps } from './services/coordinator/coordinator-machine-deps.js';
@@ -106,7 +108,8 @@ import {
 } from './services/machines/server-host-accounts.js';
 import {
   AUTODREAM_BACKGROUND_TICK_MS,
-  maybeRunAutoDreamForTeam,
+  createAutoDreamBackgroundTick,
+  maybeRunAutoDreamForTeamAsync,
 } from './services/memory/memory-autodream.js';
 import { migrateRowMemoryToFiles } from './services/memory/memory-migrate-files.js';
 import {
@@ -569,6 +572,7 @@ const coordinator = startCoordinator({
 ctx.oarCoordinatorSupervisor = coordinator.supervisor;
 isCoordThreadActive = (threadId) => coordinator.isThreadActive(threadId);
 setCoordinatorWake((threadId) => coordinator.wake(threadId));
+setCoordinatorPrewarm((threadId) => coordinator.prewarmThread(threadId));
 setCoordinatorCacheAudit((threadId) => coordinator.cacheAuditSnapshot(threadId));
 setCoordinatorSignal((threadId, kind) =>
   kind === 'steer' ? coordinator.signalSteer(threadId) : coordinator.signalStop(threadId),
@@ -679,16 +683,20 @@ const skillUpdateWatch = setInterval(() => {
 }, SKILL_UPDATE_BACKGROUND_TICK_MS);
 skillUpdateWatch.unref();
 
-const autoDreamWatch = setInterval(() => {
-  try {
-    maybeRunAutoDreamForTeam({
+const autoDreamTick = createAutoDreamBackgroundTick(
+  () =>
+    maybeRunAutoDreamForTeamAsync({
       db: ctx.db,
       dataDir: ctx.dataDir,
       teamId: ctx.team.id,
-    });
-  } catch (error: unknown) {
+      resolveRunner: createCoordinatorAutoDreamResolver({ db: ctx.db, box: secretBox }),
+    }),
+  (error) => {
     logger.warn({ err: error }, 'autoDream background memory consolidation failed');
-  }
+  },
+);
+const autoDreamWatch = setInterval(() => {
+  void autoDreamTick();
 }, AUTODREAM_BACKGROUND_TICK_MS);
 autoDreamWatch.unref();
 

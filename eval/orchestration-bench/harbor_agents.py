@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import shlex
+import shutil
 import time
 import urllib.error
 import urllib.request
@@ -19,6 +20,7 @@ from harbor.models.agent.context import AgentContext
 
 AGENT_VERSION = "0.1.0"
 METRICS_FILENAME = "metrics.json"
+HARNESS_PATH_EXPORT = 'export PATH="$HOME/.opencode/bin:$HOME/.local/bin:$PATH";'
 
 
 def _normalize_cli_model(model_name: str | None, harness: str) -> str | None:
@@ -45,7 +47,7 @@ def _claude_env_vars() -> dict[str, str]:
 
 async def _ensure_claude_cli(environment: BaseEnvironment) -> None:
     check = await environment.exec(
-        'export PATH="$HOME/.local/bin:$PATH"; command -v claude',
+        f"{HARNESS_PATH_EXPORT} command -v claude",
         timeout_sec=30,
     )
     if check.return_code == 0:
@@ -57,13 +59,61 @@ async def _ensure_claude_cli(environment: BaseEnvironment) -> None:
         "  elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates bash libgcc libstdc++; fi; "
         "fi; "
         "curl -fsSL https://downloads.claude.ai/claude-code-releases/bootstrap.sh | bash -s -- latest; "
-        'export PATH="$HOME/.local/bin:$PATH"; claude --version'
+        f"{HARNESS_PATH_EXPORT} claude --version"
     )
     res = await environment.exec(install_cmd, timeout_sec=300)
     if res.return_code != 0:
         raise RuntimeError(
             f"Failed to install Claude Code CLI in environment: {(res.stderr or res.stdout)[-400:]}"
         )
+
+
+async def _ensure_opencode_cli(environment: BaseEnvironment) -> None:
+    check = await environment.exec(
+        f"{HARNESS_PATH_EXPORT} command -v opencode",
+        timeout_sec=30,
+    )
+    if check.return_code == 0:
+        return
+    host_bin = shutil.which("opencode")
+    if host_bin and hasattr(environment, "upload_file"):
+        resolved_bin = Path(host_bin).resolve()
+        if resolved_bin.is_file():
+            try:
+                await environment.upload_file(resolved_bin, "/usr/local/bin/opencode")
+                verify = await environment.exec(
+                    f"chmod +x /usr/local/bin/opencode && {HARNESS_PATH_EXPORT} opencode --version",
+                    timeout_sec=30,
+                )
+                if verify.return_code == 0:
+                    return
+                await environment.exec("rm -f /usr/local/bin/opencode", timeout_sec=15)
+            except Exception:
+                pass
+    install_cmd = (
+        "set -euo pipefail; "
+        "if ! command -v curl >/dev/null 2>&1; then "
+        "  if command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates; "
+        "  elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates bash libgcc libstdc++; fi; "
+        "fi; "
+        "curl -fsSL https://opencode.ai/install | bash; "
+        f"{HARNESS_PATH_EXPORT} opencode --version"
+    )
+    res = await environment.exec(install_cmd, timeout_sec=300)
+    if res.return_code != 0:
+        raise RuntimeError(
+            f"Failed to install OpenCode CLI in environment: {(res.stderr or res.stdout)[-400:]}"
+        )
+
+
+async def _ensure_harness_cli(
+    environment: BaseEnvironment,
+    harness: Literal["claude", "opencode"],
+) -> None:
+    if harness == "claude":
+        await _ensure_claude_cli(environment)
+        return
+    await _ensure_opencode_cli(environment)
 
 
 async def _exec_with_env(
@@ -230,21 +280,14 @@ class SingleAgentHarness(_BenchBaseAgent):
         return "cairn-bench-single-agent"
 
     async def setup(self, environment: BaseEnvironment) -> None:
-        if self.harness == "claude":
-            await _ensure_claude_cli(environment)
-            return
-        res = await environment.exec("command -v opencode", timeout_sec=30)
-        if res.return_code != 0:
-            raise RuntimeError(
-                f"Single-agent harness binary 'opencode' not found in environment: {res.stderr}"
-            )
+        await _ensure_harness_cli(environment, self.harness)
 
     def _build_command(self, instruction: str) -> str:
         quoted = shlex.quote(instruction)
         cli_model = _normalize_cli_model(self.model_name, self.harness)
         if self.harness == "claude":
             parts = [
-                'export PATH="$HOME/.local/bin:$PATH";',
+                HARNESS_PATH_EXPORT,
                 "claude",
                 "-p",
                 quoted,
@@ -259,7 +302,7 @@ class SingleAgentHarness(_BenchBaseAgent):
                 parts.extend(["--max-budget-usd", f"{self.max_budget_usd:.4f}"])
             return " ".join(parts)
 
-        parts = ["opencode", "run", quoted, "--format", "json"]
+        parts = [HARNESS_PATH_EXPORT, "opencode", "run", quoted, "--format", "json"]
         if cli_model:
             parts.extend(["--model", shlex.quote(cli_model)])
         return " ".join(parts)
@@ -446,14 +489,8 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
     async def setup(self, environment: BaseEnvironment) -> None:
         if self.verify_url:
             await asyncio.to_thread(self._http_json, "GET", "/health", None, 15.0)
-        elif self.harness == "claude":
-            await _ensure_claude_cli(environment)
         else:
-            res = await environment.exec("command -v opencode", timeout_sec=30)
-            if res.return_code != 0:
-                raise RuntimeError(
-                    f"Cairn worker harness binary 'opencode' not found in environment: {res.stderr}"
-                )
+            await _ensure_harness_cli(environment, self.harness)
         pwd_res = await environment.exec("pwd", timeout_sec=15)
         if pwd_res.return_code == 0 and pwd_res.stdout:
             self._workspace_dir = pwd_res.stdout.strip().splitlines()[-1]
@@ -483,7 +520,7 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
         cli_model = _normalize_cli_model(self.model_name, self.harness)
         if self.harness == "claude":
             parts = [
-                'export PATH="$HOME/.local/bin:$PATH";',
+                HARNESS_PATH_EXPORT,
                 "claude",
                 "-p",
                 quoted,
@@ -497,7 +534,7 @@ class CairnOrchestratedAgent(_BenchBaseAgent):
             if budget_usd is not None and budget_usd > 0:
                 parts.extend(["--max-budget-usd", f"{budget_usd:.4f}"])
             return " ".join(parts)
-        parts = ["opencode", "run", quoted, "--format", "json"]
+        parts = [HARNESS_PATH_EXPORT, "opencode", "run", quoted, "--format", "json"]
         if cli_model:
             parts.extend(["--model", shlex.quote(cli_model)])
         return " ".join(parts)

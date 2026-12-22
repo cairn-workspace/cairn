@@ -658,6 +658,13 @@ export function CustomServerDialog({
     mcpConnectorSlugSchema.safeParse(effectiveSlug).success &&
     !invalidEnvKey;
 
+  const selectTransport = (next: 'http' | 'stdio') => {
+    setTransport(next);
+    if (next === 'stdio') setUseBrowserSignIn(false);
+    if (problem !== null) setProblem(null);
+    if (pasteError !== null) setPasteError(null);
+  };
+
   const handleUrlPaste = async (event: ClipboardEvent<HTMLInputElement>) => {
     const raw = event.clipboardData.getData('text').trim();
     const looksStructured =
@@ -675,7 +682,7 @@ export function CustomServerDialog({
         parsed: { primary },
       } = await mutations.parseMcpPaste.mutateAsync(raw);
       if (primary.kind === 'stdio') {
-        setTransport('stdio');
+        selectTransport('stdio');
         if (primary.command) setCommand(primary.command);
         if (Array.isArray(primary.args)) setArgsText(primary.args.join(' '));
         if (primary.name !== '') setLabel(primary.name);
@@ -780,11 +787,7 @@ export function CustomServerDialog({
           <SegmentedTabs
             value={transport}
             label={t('连接方式')}
-            onChange={(next) => {
-              setTransport(next);
-              if (problem !== null) setProblem(null);
-              if (pasteError !== null) setPasteError(null);
-            }}
+            onChange={selectTransport}
             options={[
               { value: 'http', label: t('远程 HTTP'), testId: 'mcp-transport-http' },
               { value: 'stdio', label: t('本机命令 (stdio)'), testId: 'mcp-transport-stdio' },
@@ -1005,21 +1008,34 @@ function ManageConnectorDialog({
   const currentArgs = current.args ?? [];
   const commandDirty = isStdio && trimmedCommand !== (current.command ?? '');
   const argsDirty = isStdio && !arraysEqual(parsedArgs, currentArgs);
-  const filledEnv = envRows.filter((row) => row.name.trim() !== '' && row.value !== '');
+  const filledEnvEntries = envRows
+    .filter((row) => row.name.trim() !== '' && row.value !== '')
+    .map((row) => [row.name.trim(), row.value] as const);
+  const filledEnvKeySet = new Set(filledEnvEntries.map(([name]) => name));
+  const presentEnvKeySet = new Set(
+    envRows.map((row) => row.name.trim()).filter((name) => name !== ''),
+  );
+  const currentEnvKeys = current.envKeys ?? [];
+  const keptExistingEnvKeys = currentEnvKeys.filter(
+    (key) => presentEnvKeySet.has(key) && !filledEnvKeySet.has(key),
+  );
+  const removedExistingEnvKeys = currentEnvKeys.filter((key) => !presentEnvKeySet.has(key));
   const invalidEnvKey = envRows.some(
     (row) => row.value !== '' && !STDIO_ENV_KEY_RE.test(row.name.trim()),
   );
-  const envCleared = isStdio && (current.envKeys?.length ?? 0) > 0 && envRows.length === 0;
-  const envDirty = isStdio && (filledEnv.length > 0 || envCleared);
+  const envDirty = isStdio && (filledEnvEntries.length > 0 || removedExistingEnvKeys.length > 0);
 
   const stdioEdit: PatchMcpConnectorBody = {
     ...(commandDirty ? { command: trimmedCommand } : {}),
     ...(argsDirty ? { args: parsedArgs } : {}),
     ...(envDirty
       ? {
-          env: envCleared
-            ? {}
-            : Object.fromEntries(filledEnv.map((row) => [row.name.trim(), row.value])),
+          ...(filledEnvEntries.length > 0
+            ? { env: Object.fromEntries(filledEnvEntries) }
+            : keptExistingEnvKeys.length === 0
+              ? { env: {} }
+              : {}),
+          ...(keptExistingEnvKeys.length > 0 ? { keepEnvKeys: keptExistingEnvKeys } : {}),
         }
       : {}),
   };

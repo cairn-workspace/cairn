@@ -232,6 +232,12 @@ async function markIfConflicting(deps: TestMergeDeps, sessionId: string): Promis
 }
 
 export function settleLandedWaitingMergeTodo(deps: PublishDeps, sessionId: string): boolean {
+  const shipState = deps.db
+    .select({ ship: session.ship })
+    .from(session)
+    .where(eq(session.id, sessionId))
+    .get()?.ship?.state;
+  if (shipState === 'queued' || shipState === 'shipping') return false;
   const linked = deps.db
     .select()
     .from(todo)

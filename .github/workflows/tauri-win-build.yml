@@ -113,8 +113,8 @@ jobs:
             cfg.plugins = cfg.plugins || {};
             cfg.plugins.updater = cfg.plugins.updater || {};
             cfg.plugins.updater.endpoints = [
-              `https://github.com/xiechimon/cairn/releases/download/desktop-${process.env.BUILD_CHANNEL}/latest-{{target}}-{{arch}}.json`,
-              `https://github.com/xiechimon/cairn/releases/download/desktop-${process.env.BUILD_CHANNEL}/latest.json`
+              `https://github.com/cairn-workspace/cairn/releases/download/desktop-${process.env.BUILD_CHANNEL}/latest-{{target}}-{{arch}}.json`,
+              `https://github.com/cairn-workspace/cairn/releases/download/desktop-${process.env.BUILD_CHANNEL}/latest.json`
             ];
             fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n");
             const cargoPath = "apps/tauri/src-tauri/Cargo.toml";

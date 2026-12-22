@@ -46,6 +46,7 @@ import { classifyBuildCause } from '../../lib/build-cause.js';
 import { HttpError } from '../../lib/errors.js';
 import { CHIEF_STOP_ROW_ID_PREFIX } from '../coordinator/coordinator-turns.js';
 import { type OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
+import { formatSessionStalledReason } from './oar-stream-tail-cache.js';
 import {
   resolveRunTarget,
   type TeamBuild,
@@ -484,6 +485,7 @@ interface StreamTrace {
   models: string[];
   lastOutcome: string | null;
   lastErrorText: string | null;
+  lastStallText: string | null;
   ownerStopped: boolean;
 }
 
@@ -502,6 +504,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
   let contextWindow: number | null = null;
   let lastOutcome: string | null = null;
   let lastErrorText: string | null = null;
+  let lastStallText: string | null = null;
   let ownerStopped = false;
   let sawPrompt = false;
   const repeatsShownInput = inputRepeatFilter();
@@ -529,6 +532,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
     if (model !== null) models.add(model);
     switch (record.kind) {
       case 'user': {
+        lastStallText = null;
         if (repeatsShownInput(payload)) break;
         const text = fieldText(payload, ['input', 'text', 'message', 'content', 'prompt']);
         if (text === null) break;
@@ -727,8 +731,23 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
           push({ kind: 'stopped', id, at: record.at });
           break;
         }
+        if (event === 'session_stalled') {
+          const reason = formatSessionStalledReason(payload);
+          lastStallText = `session_stalled: ${reason}`;
+          push({
+            kind: 'step',
+            id,
+            at: record.at,
+            stepKind: event,
+            status: reason,
+          });
+          break;
+        }
         if (event === 'turn_ended') {
           lastOutcome = firstStringField(payload, ['outcome', 'status', 'state']);
+          if (lastOutcome === 'completed') {
+            lastStallText = null;
+          }
           if (lastOutcome === 'aborted') {
             push({ kind: 'stopped', id, at: record.at });
           } else {
@@ -793,6 +812,7 @@ function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTr
     models: [...models],
     lastOutcome,
     lastErrorText,
+    lastStallText,
     ownerStopped,
   };
 }
@@ -888,6 +908,7 @@ function sessionsTrace(
       const text =
         stream.lastErrorText ??
         sessionErrorText(db, owner.id) ??
+        stream.lastStallText ??
         (status === 'quota' ? 'quota: quota exhausted' : 'runtime_exited: session failed');
       items.push({
         kind: 'error',
@@ -916,6 +937,7 @@ function sessionsTrace(
       ? (failureOf(finalItems) ?? {
           text:
             stream.lastErrorText ??
+            stream.lastStallText ??
             (status === 'quota' ? 'quota: quota exhausted' : 'runtime_exited: session failed'),
           itemId: null,
         })

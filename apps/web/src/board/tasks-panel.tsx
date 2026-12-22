@@ -203,10 +203,12 @@ function SelectionBar({
   todos,
   onClear,
   onKeepFailed,
+  active = true,
 }: {
   todos: readonly TaskEntry['todo'][];
   onClear: () => void;
   onKeepFailed: (ids: string[]) => void;
+  active?: boolean;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -292,7 +294,7 @@ function SelectionBar({
         <X aria-hidden className={ICON_BTN_ICON} strokeWidth={1.75} />
       </IconTooltip>
       <StopAndDoneConfirm
-        open={confirming}
+        open={active && confirming}
         busy={resolving}
         onClose={() => {
           if (!resolving) setConfirming(false);
@@ -318,6 +320,7 @@ function PanelTaskRow({
   onOpenThread,
   onOpenQuestion,
   readOnly = false,
+  active = true,
 }: {
   selected: boolean;
   selectionActive: boolean;
@@ -333,6 +336,7 @@ function PanelTaskRow({
   onOpenThread: (id: string) => void;
   onOpenQuestion: (question: QuestionTarget) => void;
   readOnly?: boolean;
+  active?: boolean;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -535,6 +539,7 @@ function PanelTaskRow({
             onOpen={open}
             onMarkDone={markDone}
             readOnly={readOnly}
+            active={active}
           />
         }
         below={relationNode}
@@ -543,7 +548,7 @@ function PanelTaskRow({
         open={expanded}
         grow={moved}
       />
-      {dialogs}
+      {active ? dialogs : null}
     </>
   );
 }
@@ -823,6 +828,7 @@ export function TasksPanel({
           onOpenThread={onOpenThread}
           onOpenQuestion={onOpenQuestion}
           readOnly={readOnly}
+          active={active}
         />
       </div>
     );
@@ -965,6 +971,7 @@ export function TasksPanel({
           todos={selectedTodos}
           onClear={clearPicked}
           onKeepFailed={(ids) => setPicked(new Set(ids))}
+          active={active}
         />
       )}
     </div>

@@ -336,6 +336,7 @@ export function createResourceRoutes(ctx: AppContext) {
       (c) => {
         const diff = planDocumentDiff(
           ctx.db,
+          ctx.team.id,
           c.req.param('id'),
           optionalNumber(c.req.valid('query').againstVersion),
         );

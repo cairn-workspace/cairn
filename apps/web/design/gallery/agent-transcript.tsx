@@ -1,7 +1,5 @@
 import type { TraceStep } from '../../src/components/chat/trace-steps.js';
 
-export type TranscriptStep = TraceStep;
-
 export const SEED_TRANSCRIPT: TraceStep[] = [
   {
     kind: 'think',

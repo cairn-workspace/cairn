@@ -593,4 +593,133 @@ describe('MCP connector stdio/http CRUD and secret isolation', () => {
       s.dispose();
     }
   });
+
+  test('resets UNCHECKED and returns targetChanged=true when updating stdio command, args, or env (#5911)', () => {
+    const s = bootServer();
+    try {
+      const deps = {
+        db: s.db,
+        box: s.secretBox,
+        fetch: globalThis.fetch,
+        oauthFetch: globalThis.fetch,
+        oauthState: { registrations: new Map(), refreshes: new Map() },
+      };
+
+      const created = createMcpConnector(deps, s.team.id, {
+        kind: 'stdio',
+        slug: 'stdio-unchecked-reset',
+        label: 'Stdio Reset',
+        command: 'npx',
+        args: ['-y', 'old-mcp-server'],
+        env: { API_KEY: 'old-secret' },
+      });
+
+      const seedConnected = () => {
+        s.db
+          .update(mcpConnector)
+          .set({
+            status: 'connected',
+            statusReason: null,
+            toolCount: 2,
+            toolsJson: [{ name: 'old_tool_a' }, { name: 'old_tool_b' }],
+            checkedAt: Date.now(),
+          })
+          .where(eq(mcpConnector.id, created.id))
+          .run();
+      };
+
+      seedConnected();
+      const labelOnly = updateMcpConnector(deps, s.team.id, created.id, { label: 'Renamed' });
+      expect(labelOnly.targetChanged).toBe(false);
+      expect(labelOnly.record.status).toBe('connected');
+      expect(labelOnly.record.toolCount).toBe(2);
+
+      const byCommand = updateMcpConnector(deps, s.team.id, created.id, { command: 'node' });
+      expect(byCommand.targetChanged).toBe(true);
+      expect(byCommand.record.status).toBe('unchecked');
+      expect(byCommand.record.toolCount).toBeNull();
+      expect(byCommand.record.checkedAt).toBeNull();
+      expect(
+        s.db
+          .select({ toolsJson: mcpConnector.toolsJson })
+          .from(mcpConnector)
+          .where(eq(mcpConnector.id, created.id))
+          .get()?.toolsJson,
+      ).toBeNull();
+
+      seedConnected();
+      const byArgs = updateMcpConnector(deps, s.team.id, created.id, {
+        args: ['new-mcp-server.js'],
+      });
+      expect(byArgs.targetChanged).toBe(true);
+      expect(byArgs.record.status).toBe('unchecked');
+      expect(byArgs.record.toolCount).toBeNull();
+
+      seedConnected();
+      const byEnv = updateMcpConnector(deps, s.team.id, created.id, {
+        env: { API_KEY: 'new-secret' },
+      });
+      expect(byEnv.targetChanged).toBe(true);
+      expect(byEnv.record.status).toBe('unchecked');
+      expect(byEnv.record.toolCount).toBeNull();
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('preserves untouched stdio env secrets via keepEnvKeys on partial update and single-key removal (#5759)', () => {
+    const s = bootServer();
+    try {
+      const deps = {
+        db: s.db,
+        box: s.secretBox,
+        fetch: globalThis.fetch,
+        oauthFetch: globalThis.fetch,
+        oauthState: { registrations: new Map(), refreshes: new Map() },
+      };
+
+      const created = createMcpConnector(deps, s.team.id, {
+        kind: 'stdio',
+        slug: 'stdio-keep-env',
+        label: 'Stdio Keep Env',
+        command: 'npx',
+        args: ['-y', '@acme/v1'],
+        env: { API_KEY: 'secret-alpha', SECOND_KEY: 'secret-beta' },
+      });
+
+      const { record: afterPartial } = updateMcpConnector(deps, s.team.id, created.id, {
+        env: { SECOND_KEY: 'updated-beta' },
+        keepEnvKeys: ['API_KEY'],
+      });
+      expect(afterPartial.envKeys).toEqual(['API_KEY', 'SECOND_KEY']);
+      const rowAfterPartial = s.db
+        .select()
+        .from(mcpConnector)
+        .where(eq(mcpConnector.id, created.id))
+        .get();
+      expect(rowAfterPartial).toBeDefined();
+      if (!rowAfterPartial) throw new Error('row missing');
+      expect(openStdioEnv(deps, rowAfterPartial)).toEqual({
+        API_KEY: 'secret-alpha',
+        SECOND_KEY: 'updated-beta',
+      });
+
+      const { record: afterSingleDelete } = updateMcpConnector(deps, s.team.id, created.id, {
+        keepEnvKeys: ['SECOND_KEY'],
+      });
+      expect(afterSingleDelete.envKeys).toEqual(['SECOND_KEY']);
+      const rowAfterDelete = s.db
+        .select()
+        .from(mcpConnector)
+        .where(eq(mcpConnector.id, created.id))
+        .get();
+      expect(rowAfterDelete).toBeDefined();
+      if (!rowAfterDelete) throw new Error('row missing');
+      expect(openStdioEnv(deps, rowAfterDelete)).toEqual({
+        SECOND_KEY: 'updated-beta',
+      });
+    } finally {
+      s.dispose();
+    }
+  });
 });

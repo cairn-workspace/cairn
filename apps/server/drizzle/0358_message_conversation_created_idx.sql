@@ -1,0 +1,2 @@
+CREATE INDEX `message_conversation_created_idx` ON `message` (`conversationId`,`createdAt`);--> statement-breakpoint
+CREATE INDEX `message_conversation_role_created_idx` ON `message` (`conversationId`,`role`,`createdAt`);

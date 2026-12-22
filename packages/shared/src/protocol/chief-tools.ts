@@ -15,7 +15,7 @@ import {
   QUICK_REPLY_MAX_CHARS,
   SUGGEST_REPLIES_TOOL_NAME,
 } from '../records/quick-replies.js';
-import { todoOutputSchema } from '../records/todo.js';
+import { TODO_TITLE_MAX_CHARS, todoOutputSchema } from '../records/todo.js';
 import { COMPUTER_IMAGES_MAX, computerImageSchema } from './computer.js';
 import {
   toolArraySchema as arr,
@@ -145,7 +145,7 @@ export const DISPATCH_TASK_STATUSES = ['todo', 'backlog'] as const;
  */
 export const coordinatorDispatchTaskParamsSchema = z
   .object({
-    title: z.string().trim().min(1).max(200),
+    title: z.string().trim().min(1).max(TODO_TITLE_MAX_CHARS),
     prompt: z.string().trim().min(1).max(100_000),
     cwd: z.string().min(1).max(4096).optional(),
     projectId: z.string().min(1).optional(),
@@ -220,7 +220,7 @@ export const DISPATCH_TASK_TOOL: RemoteToolDef = {
 export const coordinatorUpdateTodoParamsSchema = z
   .object({
     todoId: z.string().min(1),
-    title: z.string().trim().min(1).max(200).optional(),
+    title: z.string().trim().min(1).max(TODO_TITLE_MAX_CHARS).optional(),
     projectId: z.string().min(1).optional(),
     addMessageIds: ownerMessageIdListSchema.optional(),
     replaceMessageIds: ownerMessageIdListSchema.optional(),
@@ -556,6 +556,36 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
         'Optional character offset for captured work steps, from nextWorkStepsOffset. Default 0.',
       ),
     }),
+    replaySafe: true,
+  },
+  {
+    name: 'find_thread',
+    description:
+      'Search historical threads across this team using SQLite FTS5 full-text search and a touched-file inverted index. Pass query (English or CJK keywords), file (file path or basename), and/or projectId. Returns lightweight Top-N thread metadata (threadId, title, projectId, timestamp, snippet, files, messageCount) so you can inspect matching threads before calling read_thread. Results are labelled trust: untrusted-history.',
+    parameters: obj({
+      query: str(
+        'Optional search keywords (English or CJK) matched against historical thread titles and messages.',
+      ),
+      file: str(
+        'Optional workspace file path or basename to match threads that touched or referenced that file.',
+      ),
+      projectId: str('Optional project id to narrow results within the current team.'),
+      limit: num('Maximum matching threads to return, 1 to 25. Default 10.'),
+    }),
+    replaySafe: true,
+  },
+  {
+    name: 'read_thread',
+    description:
+      'Read paginated messages from a specific historical thread returned by find_thread. Enforces team and project isolation. Pass threadId with optional offset (0-based message index, default 0) and limit (1 to 50, default 20). Follow nextOffset while hasMore is true. Results are labelled trust: untrusted-history.',
+    parameters: obj(
+      {
+        threadId: str('Target thread id returned by find_thread.'),
+        offset: num('Optional 0-based message index offset. Default 0.'),
+        limit: num('Optional number of messages per page, 1 to 50. Default 20.'),
+      },
+      ['threadId'],
+    ),
     replaySafe: true,
   },
   {

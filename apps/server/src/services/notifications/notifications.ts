@@ -11,13 +11,7 @@ import {
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
-import {
-  chiefMessage,
-  chiefThread,
-  type noticeMark,
-  notification,
-  todo as todoTable,
-} from '../../db/schema.js';
+import { chiefMessage, chiefThread, notification, todo as todoTable } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isStrictNoop } from '../../lib/noop.js';
@@ -497,14 +491,6 @@ export function notifyNoMachine(
     snippet: noticeText(deps, notice, null),
     notice,
   });
-}
-
-export type NoticeCondition = (typeof noticeMark.$inferSelect)['condition'];
-
-export interface ActiveCondition {
-  subjectId: string;
-  fingerprint: string;
-  notify: () => void;
 }
 
 export const LOCKED_NEEDS_INPUT_NOTIFICATION_TYPES = [

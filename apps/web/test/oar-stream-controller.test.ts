@@ -509,6 +509,49 @@ describe('OAR worker stream controller', () => {
     controller.dispose();
   });
 
+  it('preserves live SSE records that arrive while loadOlder is awaiting readWindow (#5832)', async () => {
+    let onLiveRecords: ((records: StreamRecord[]) => void) | undefined;
+    let resolveOlder!: (response: OarSessionRecordsResponse) => void;
+    const readWindow = vi.fn(
+      async (_sessionId: string, opts: ReadOarSessionRecordsOptions): Promise<OarSessionRecordsResponse> => {
+        if (opts.beforeSeq === undefined) {
+          return { ...readResponse([record(2)], 2), nextBeforeSeq: 2 };
+        }
+        return new Promise<OarSessionRecordsResponse>((resolve) => {
+          resolveOlder = resolve;
+        });
+      },
+    );
+    const controller = createOarWorkerStreamController({
+      sessionId: 'session-1',
+      readWindow,
+      subscribeStream: (opts) => {
+        onLiveRecords = opts.onRecords;
+        return { afterSeq: opts.afterSeq ?? 0, close: vi.fn(), dispose: vi.fn() };
+      },
+      sendInput: vi.fn(),
+    });
+    await settled();
+
+    const loadOlder = controller.loadOlder;
+    if (loadOlder === undefined) throw new Error('expected loadOlder');
+    const pendingOlder = loadOlder();
+    await settled();
+
+    onLiveRecords?.([record(3)]);
+    expect(controller.getState().records.map((row) => row.globalSeq)).toEqual([2, 3]);
+    expect(controller.getState().afterSeq).toBe(3);
+
+    resolveOlder({ ...readResponse([record(1)], 2), nextBeforeSeq: null });
+    await pendingOlder;
+
+    expect(controller.getState().records.map((row) => row.globalSeq)).toEqual([1, 2, 3]);
+    expect(controller.getState().afterSeq).toBe(3);
+    expect(controller.getState().loadingOlder).toBe(false);
+    expect(controller.getState().hasOlder).toBe(false);
+    controller.dispose();
+  });
+
   it('a newest page holding only frames the task view never shows pages back to the task\'s real messages before it goes live', async () => {
     const subscription = capturedSubscription();
     const frame = (globalSeq: number): StreamRecord => ({
@@ -706,5 +749,56 @@ describe('terminalStatusOfRecords', () => {
     expect(terminalStatusOfRecords([done, receipt])).toBe('completed');
     expect(terminalStatusOfRecords([done, receipt, delivered])).toBeNull();
     expect(terminalStatusOfRecords([done, receipt, delivered, nextDone])).toBe('completed');
+  });
+
+  it('backfills missing records on gap and buffers concurrent live records without a hole', async () => {
+    let resolveBackfill!: (r: OarSessionRecordsResponse) => void;
+    const readWindow = vi.fn()
+      .mockResolvedValueOnce(readResponse([record(1)], 1))
+      .mockReturnValueOnce(new Promise<OarSessionRecordsResponse>((r) => { resolveBackfill = r; }));
+    const cache = createFakeCache();
+    const sub = capturedSubscription();
+    const ctrl = createOarWorkerStreamController({ sessionId: 'session-1', readWindow, subscribeStream: sub.subscribeStream, cache });
+    await settled();
+    const call = sub.calls[0];
+    expect(call?.onGap).toBeTypeOf('function');
+    call?.onGap?.({ afterSeq: 1, expectedSeq: 3 });
+    call?.onRecords([record(3)]);
+    await settled();
+    expect(ctrl.getState().records.map((x) => x.globalSeq)).toEqual([1]);
+    expect(ctrl.getState().afterSeq).toBe(1);
+    expect(cache.tails).toEqual([]);
+    resolveBackfill(readResponse([record(2)], 3));
+    await settled();
+    expect(readWindow).toHaveBeenCalledTimes(2);
+    expect(readWindow).toHaveBeenNthCalledWith(2, 'session-1', { viewKind: 'worker', afterSeq: 1 });
+    expect(ctrl.getState().records.map((x) => x.globalSeq)).toEqual([1, 2, 3]);
+    expect(ctrl.getState().afterSeq).toBe(3);
+    expect(cache.tails.map((e) => e.records.map((x) => x.globalSeq))).toEqual([[2, 3]]);
+    ctrl.close();
+  });
+
+  it('withholds buffered records when gap backfill fails and recovers on a subsequent gap', async () => {
+    const readWindow = vi.fn()
+      .mockResolvedValueOnce(readResponse([record(1)], 1))
+      .mockRejectedValueOnce(new Error('network blip'))
+      .mockResolvedValueOnce(readResponse([record(2), record(3)], 3));
+    const cache = createFakeCache();
+    const sub = capturedSubscription();
+    const ctrl = createOarWorkerStreamController({ sessionId: 'session-1', readWindow, subscribeStream: sub.subscribeStream, cache });
+    await settled();
+    const call = sub.calls[0];
+    call?.onGap?.({ afterSeq: 1, expectedSeq: 3 });
+    call?.onRecords([record(3)]);
+    await settled();
+    expect(ctrl.getState().records.map((x) => x.globalSeq)).toEqual([1]);
+    expect(ctrl.getState().status).toBe('reconnecting');
+    expect(cache.tails).toEqual([]);
+    call?.onGap?.({ afterSeq: 1, expectedSeq: 3 });
+    await settled();
+    expect(ctrl.getState().records.map((x) => x.globalSeq)).toEqual([1, 2, 3]);
+    expect(ctrl.getState().afterSeq).toBe(3);
+    expect(cache.tails.map((e) => e.records.map((x) => x.globalSeq))).toEqual([[2, 3]]);
+    ctrl.close();
   });
 });

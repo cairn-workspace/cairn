@@ -260,8 +260,7 @@ export function openFastReconnectSse(options: FastReconnectSseOptions): FastReco
       if (response.status === 410) {
         lastEventId = null;
         afterSeq = null;
-        activeAbort = null;
-        setState('closed');
+        disposeHandle();
         await options.onCursorExpired?.();
         return;
       }
@@ -320,18 +319,20 @@ export function openFastReconnectSse(options: FastReconnectSseOptions): FastReco
 
   void connectOnce();
 
+  const disposeHandle = (): void => {
+    if (disposed) return;
+    disposed = true;
+    generation += 1;
+    clearRetryTimer();
+    activeAbort?.abort();
+    activeAbort = null;
+    win?.removeEventListener('online', handleOnline);
+    doc?.removeEventListener('visibilitychange', handleVisibilityChange);
+    setState('closed');
+  };
+
   return {
-    close: (): void => {
-      if (disposed) return;
-      disposed = true;
-      generation += 1;
-      clearRetryTimer();
-      activeAbort?.abort();
-      activeAbort = null;
-      win?.removeEventListener('online', handleOnline);
-      doc?.removeEventListener('visibilitychange', handleVisibilityChange);
-      setState('closed');
-    },
+    close: disposeHandle,
     reconnectNow,
     getLastEventId: () => lastEventId,
     getAfterSeq: () => afterSeq,

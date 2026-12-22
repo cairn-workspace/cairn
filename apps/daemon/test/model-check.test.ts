@@ -170,4 +170,62 @@ describe('a subscription model test runs one real turn on the runner', () => {
       await checkModelOnce({ createClient: () => missing }, { vendor: 'xai', model: 'grok' }),
     ).toMatchObject({ status: 'failed', failure: 'invalid' });
   });
+
+  test('times out and cleans up session and temp cwd when opened.prompt() hangs', async () => {
+    const runtime = runtimeEnding('never');
+    let observedCwd: string | undefined;
+    const result = await checkModelOnce(
+      {
+        timeoutMs: 30,
+        createClient: (r) => {
+          const base = runtime.client(r);
+          return {
+            ...base,
+            openSession: async (installation, options) => {
+              observedCwd = options.cwd;
+              const s = await base.openSession(installation, options);
+              return { ...s, prompt: () => new Promise(() => {}) };
+            },
+          };
+        },
+      },
+      { vendor: 'codex', model: 'gpt-5' },
+    );
+    expect(result).toMatchObject({ status: 'failed', failure: 'timeout' });
+    expect(runtime.disposed()).toBe(true);
+    expect(observedCwd).toBeDefined();
+    expect(observedCwd !== undefined && existsSync(observedCwd)).toBe(false);
+  });
+
+  test('times out, removes temp cwd, and disposes late-resolved session when openSession() hangs', async () => {
+    const runtime = runtimeEnding('never');
+    let observedCwd: string | undefined;
+    let releaseOpen: (() => Promise<void>) | undefined;
+    const result = await checkModelOnce(
+      {
+        timeoutMs: 30,
+        createClient: (r) => {
+          const base = runtime.client(r);
+          return {
+            ...base,
+            openSession: (installation, options) => {
+              observedCwd = options.cwd;
+              return new Promise((resolve) => {
+                releaseOpen = async () => {
+                  resolve(await base.openSession(installation, options));
+                };
+              });
+            },
+          };
+        },
+      },
+      { vendor: 'codex', model: 'gpt-5' },
+    );
+    expect(result).toMatchObject({ status: 'failed', failure: 'timeout' });
+    expect(observedCwd).toBeDefined();
+    expect(observedCwd !== undefined && existsSync(observedCwd)).toBe(false);
+    await releaseOpen?.();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runtime.disposed()).toBe(true);
+  });
 });

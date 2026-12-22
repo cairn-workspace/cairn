@@ -130,11 +130,13 @@ export function ScheduleRowMenu({
   now,
   onEdit,
   onOpenTask,
+  active = true,
 }: {
   schedule: ScheduleRecord;
   now: number;
   onEdit: () => void;
   onOpenTask?: (() => void) | undefined;
+  active?: boolean;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -255,7 +257,7 @@ export function ScheduleRowMenu({
         </KeyedMenuContent>
       </DropdownMenu>
       <DeleteConfirm
-        open={confirmingDelete}
+        open={active && confirmingDelete}
         busy={mutations.deleteSchedule.isPending}
         title={t('删除定时？')}
         name={title}

@@ -93,9 +93,9 @@ function checkRunner(db: Db, teamId: string, vendor: AccountVendor, hub: RunnerR
     ];
   });
   const rank = (entry: (typeof candidates)[number]) =>
-    (entry.online ? 0 : 2) +
-    (entry.current ? 0 : 1) +
-    (entry.account.state === 'signed-in' ? 0 : 4);
+    (entry.online ? 0 : 4) +
+    (entry.current ? 0 : 2) +
+    (entry.account.state === 'signed-in' ? 0 : 1);
   return candidates.sort((a, b) => rank(a) - rank(b))[0];
 }
 

@@ -132,6 +132,7 @@ export function MemoryPanel({
   teamId,
   project,
   initialMemoryId,
+  active = true,
 }: {
   live: boolean;
   teamId: string | undefined;
@@ -139,6 +140,7 @@ export function MemoryPanel({
     | (Pick<ProjectRecord, 'id' | 'name' | 'instructions'> & { archivedAt?: number | null })
     | null;
   initialMemoryId?: string | null | undefined;
+  active?: boolean;
 }) {
   const { t } = useI18n();
   const connected = useConnected();
@@ -159,6 +161,15 @@ export function MemoryPanel({
   const [confirming, setConfirming] = useState(false);
   const [discardTarget, setDiscardTarget] = useState<'edit' | 'dialog' | null>(null);
   const [editing, setEditing] = useState<{ title: string; content: string } | null>(null);
+  const scopeProjectId = project?.id ?? null;
+  const [trackedProjectId, setTrackedProjectId] = useState(scopeProjectId);
+  if (trackedProjectId !== scopeProjectId) {
+    setTrackedProjectId(scopeProjectId);
+    setOpenId(null);
+    setEditing(null);
+    setConfirming(false);
+    setDiscardTarget(null);
+  }
   const listRef = useRef<HTMLDivElement>(null);
   const autoHeadingRef = useRef<HTMLHeadingElement>(null);
   const detailBodyRef = useRef<HTMLDListElement>(null);
@@ -230,7 +241,15 @@ export function MemoryPanel({
     isAutoInjected(memory.layer) ? t('核心') : t('可检索 · 不自动注入');
 
   const dialogLayer = useCloseBeforeOpen(
-    discardTarget !== null ? 'discard' : open === null ? null : confirming ? 'confirm' : 'detail',
+    !active
+      ? null
+      : discardTarget !== null
+        ? 'discard'
+        : open === null
+          ? null
+          : confirming
+            ? 'confirm'
+            : 'detail',
   );
 
   const startDelete = () => {
@@ -539,6 +558,7 @@ export function MemoryPanel({
               project={project}
               teamId={teamId}
               disabled={projectArchived}
+              confirmActions
               testId="project-instructions-input"
             />
           </div>

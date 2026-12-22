@@ -1,6 +1,6 @@
 import { BRAND } from '@cairn/shared';
 import { BookOpen, MessageSquare, Monitor } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLiveData } from '../api/provider.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
@@ -107,13 +107,14 @@ export function SidebarAccount({
   onFeedback,
 }: {
   compact?: boolean;
-  onFeedback?: () => void;
+  onFeedback?: (returnFocusTo?: HTMLElement) => void;
 }) {
   const { t } = useI18n();
   const { user } = useLiveData();
   const [open, setOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
   const [changingHost, setChangingHost] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const displayName = user.displayName.trim() !== '' ? user.displayName : BRAND.manifestName;
   const avatarSrc = user.avatarUrl;
@@ -127,7 +128,7 @@ export function SidebarAccount({
 
   const openFeedbackModal = () => {
     setOpen(false);
-    onFeedback?.();
+    onFeedback?.(triggerRef.current ?? undefined);
   };
 
   const openHostChange = () => {
@@ -157,6 +158,7 @@ export function SidebarAccount({
       <PopoverTrigger
         render={
           <Button
+            ref={triggerRef}
             variant="ghost"
             size={compact ? 'icon' : 'sm'}
             data-testid="sidebar-account"
@@ -203,6 +205,7 @@ export function SidebarAccount({
           bridge={hostBridge}
           onClose={() => setChangingHost(false)}
           onStatus={(next) => writeCachedHostStatus(hostBridge, next)}
+          {...(triggerRef.current !== null ? { returnFocusTo: triggerRef.current } : {})}
         />
       )}
       {docsOpen && (
@@ -211,6 +214,7 @@ export function SidebarAccount({
           open
           size="s"
           onClose={() => setDocsOpen(false)}
+          {...(triggerRef.current !== null ? { returnFocusTo: triggerRef.current } : {})}
           footer={
             <Button
               variant="primary"

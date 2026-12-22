@@ -79,6 +79,7 @@ import { DRAWER_SECTION_LABEL, ROW_STACK } from './drawer-rows.js';
 import { coordinatorSearch } from './open-composer.js';
 import { isArchivedProject } from './project-archive.js';
 import { SidebarAccount } from './sidebar-account.js';
+import { useSidebarArchiveFocus } from './sidebar-archive-focus.js';
 import { SidebarGroupMenu, SidebarProjectMenu } from './sidebar-project-menu.js';
 import { writeSidebarProjectOrder } from './sidebar-project-order.js';
 import { type ProjectStatus, sidebarProjects } from './sidebar-projects.js';
@@ -788,6 +789,13 @@ export function BoardSidebar({
   const allProjects = projects ?? CANON_PROJECTS;
   const layout = useMemo(() => sidebarProjects(allProjects, 'active'), [allProjects]);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackReturnFocus, setFeedbackReturnFocus] = useState<HTMLElement | undefined>(
+    undefined,
+  );
+  const openFeedback = (opener?: HTMLElement) => {
+    setFeedbackReturnFocus(opener);
+    setFeedbackOpen(true);
+  };
   const [archivedSectionOpen, setArchivedSectionOpen] = useState(() =>
     readArchivedSectionOpen(safeLocalStorage()),
   );
@@ -810,9 +818,6 @@ export function BoardSidebar({
       : `${t(status.word)} · ${t(status.what.key, status.what.params)}`;
   };
   const actionsRef = useRef(actions);
-  useLayoutEffect(() => {
-    actionsRef.current = actions;
-  });
   const commitListOrder = useCallback(
     (reorderedSubset: readonly string[]) => {
       const subsetSet = new Set(reorderedSubset);
@@ -959,6 +964,31 @@ export function BoardSidebar({
   const [snapping, setSnapping] = useState(false);
   const snapTimerRef = useRef<number | null>(null);
   const sidebarRef = useRef<HTMLElement | null>(null);
+  const recordArchiveFocus = useSidebarArchiveFocus(sidebarRef, navRef, allProjects, collapsed);
+  useLayoutEffect(() => {
+    if (actions === undefined) {
+      actionsRef.current = undefined;
+      return;
+    }
+    const visibleActiveIds = [
+      ...layout.ungrouped.map((row) => row.id),
+      ...layout.groups.flatMap((group) =>
+        groupsCollapsed.has(group.name) ? [] : group.projects.map((row) => row.id),
+      ),
+    ];
+    const archivedIds = archivedRows.map((row) => row.id);
+    actionsRef.current = {
+      ...actions,
+      archive: (id) => {
+        recordArchiveFocus('archive', id, visibleActiveIds);
+        actions.archive(id);
+      },
+      unarchive: (id) => {
+        recordArchiveFocus('unarchive', id, archivedIds);
+        actions.unarchive(id);
+      },
+    };
+  });
   const dragSidebarRef = useRef<{
     pointerId: number;
     state: EdgeDrag;
@@ -1430,7 +1460,7 @@ export function BoardSidebar({
                 <Settings className={ICON_BTN_ICON} strokeWidth={STROKE} />
               </Link>
             </SidebarTip>
-            <SidebarAccount compact onFeedback={() => setFeedbackOpen(true)} />
+            <SidebarAccount compact onFeedback={openFeedback} />
           </div>
         ) : (
           <div
@@ -1438,7 +1468,7 @@ export function BoardSidebar({
             className="flex h-[calc(var(--corner-line)*2)] flex-none items-center gap-1 pr-2.5 pl-2"
           >
             <div className="flex min-w-0 flex-1 items-center">
-              <SidebarAccount onFeedback={() => setFeedbackOpen(true)} />
+              <SidebarAccount onFeedback={openFeedback} />
             </div>
             <div className="flex flex-none items-center gap-0.5">
               <WebDeployRefreshButton
@@ -1509,7 +1539,12 @@ export function BoardSidebar({
           className="absolute inset-y-0 -right-1.5 z-(--z-panel-max) m-0 h-auto w-3 cursor-col-resize touch-none border-0 bg-transparent p-0 after:absolute after:inset-y-0 after:left-[5px] after:w-0.5 after:bg-transparent focus-visible:after:bg-(--focus-ring)"
         />
       )}
-      <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} route={pathname} />
+      <FeedbackDialog
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        route={pathname}
+        {...(feedbackReturnFocus !== undefined ? { returnFocusTo: feedbackReturnFocus } : {})}
+      />
     </aside>
   );
 }

@@ -142,6 +142,8 @@ export const message = sqliteTable(
   (t) => [
     index('message_createdAt_idx').on(t.createdAt),
     index('message_conversationId_idx').on(t.conversationId),
+    index('message_conversation_created_idx').on(t.conversationId, t.createdAt),
+    index('message_conversation_role_created_idx').on(t.conversationId, t.role, t.createdAt),
   ],
 );
 

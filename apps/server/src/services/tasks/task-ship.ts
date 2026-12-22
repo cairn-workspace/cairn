@@ -468,7 +468,10 @@ async function beginMerge(
       : await endMergeIfNotRelayed(deps, sessionId, shipId, () =>
           testMerge(deps, target, { expectedShipId: shipId }),
         );
-  if (!isActiveShip(deps, sessionId, shipId)) return;
+  if (!isActiveShip(deps, sessionId, shipId)) {
+    releaseOrphanedShippingLock(deps, sessionId, shipId);
+    return;
+  }
   if (target !== null && tested?.kind === 'conflict') {
     await endMergeIfNotRelayed(deps, sessionId, shipId, () =>
       handBackForMainCatchUp(deps, target, tested.conflict),
@@ -494,18 +497,93 @@ function isActiveShip(
   );
 }
 
+function releaseShippingLock(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  expectedShipId?: string,
+): boolean {
+  const released = deps.db.transaction(() => {
+    const ship = deps.db
+      .select({ ship: session.ship })
+      .from(session)
+      .where(eq(session.id, sessionId))
+      .get()?.ship;
+    if (ship?.state !== 'shipping') return false;
+    if (expectedShipId !== undefined) {
+      const currentShipId = deps.store.readSessionMetadata(sessionId)?.pendingShip?.shipId;
+      if (currentShipId !== undefined && currentShipId !== expectedShipId) return false;
+    }
+    deps.db
+      .update(session)
+      .set({ ship: null, updatedAt: nowMs() })
+      .where(eq(session.id, sessionId))
+      .run();
+    return true;
+  });
+  if (!released) return false;
+  const metadata = deps.store.readSessionMetadata(sessionId);
+  if (metadata?.pendingShip != null) {
+    deps.store.writeSessionMetadata(sessionId, { ...metadata, pendingShip: null });
+  }
+  publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
+  advanceMergeQueueOfSession(deps, sessionId);
+  return true;
+}
+
+function releaseOrphanedShippingLock(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  expectedShipId: string,
+): void {
+  if (deps.store.readSessionMetadata(sessionId)?.pendingShip == null) {
+    releaseShippingLock(deps, sessionId, expectedShipId);
+  }
+}
+
+export function rollbackMergeIfStillPending(
+  deps: { db: Db; store: OarStreamStore; hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined },
+  sessionId: string,
+  expected: { shipId: string | null; shipAt: number | null },
+): boolean {
+  const currentShip = deps.db
+    .select({ ship: session.ship })
+    .from(session)
+    .where(eq(session.id, sessionId))
+    .get()?.ship;
+  if (currentShip?.state !== 'shipping') return false;
+  if (expected.shipAt !== null && currentShip.at !== expected.shipAt) return false;
+  const currentPendingShipId =
+    deps.store.readSessionMetadata(sessionId)?.pendingShip?.shipId ?? null;
+  if (
+    expected.shipId !== null
+      ? currentPendingShipId !== expected.shipId
+      : currentPendingShipId !== null
+  ) {
+    return false;
+  }
+  endMerge(deps, sessionId);
+  return true;
+}
+
 async function endMergeIfNotRelayed<T>(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
   shipId: string,
   relay: () => Promise<T>,
 ): Promise<T> {
+  const expectedShipAt =
+    deps.db.select({ ship: session.ship }).from(session).where(eq(session.id, sessionId)).get()
+      ?.ship?.at ?? null;
   try {
     return await relay();
   } catch (error) {
-    if (isActiveShip(deps, sessionId, shipId)) {
+    if (
+      rollbackMergeIfStillPending(deps, sessionId, {
+        shipId,
+        shipAt: expectedShipAt,
+      })
+    ) {
       clearMainCatchUp(deps, sessionId);
-      endMerge(deps, sessionId);
       advanceMergeQueueOfSession(deps, sessionId);
     }
     throw error;
@@ -530,7 +608,10 @@ async function relayShipTurn(
   sessionId: string,
   shipId: string,
 ): Promise<void> {
-  if (!isActiveShip(deps, sessionId, shipId)) return;
+  if (!isActiveShip(deps, sessionId, shipId)) {
+    releaseOrphanedShippingLock(deps, sessionId, shipId);
+    return;
+  }
   await endMergeIfNotRelayed(deps, sessionId, shipId, async () => {
     const { prompt } = shipPlanOf(deps, sessionId, shipId);
     await relayOarWorkerInput(
@@ -557,6 +638,7 @@ export async function continueMergeAfterCatchUp(
     !isActiveShip(deps, sessionId, shipId)
   ) {
     clearMainCatchUp(deps, sessionId);
+    releaseShippingLock(deps.dispatchDeps, sessionId, shipId);
     return;
   }
   const tested = await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, shipId, () =>
@@ -565,8 +647,7 @@ export async function continueMergeAfterCatchUp(
   if (!isActiveShip(deps, sessionId, shipId)) return;
   if (tested.kind === 'conflict' && tested.conflict.baseSha === caughtUp.baseSha) {
     markMainCatchUpStuck(deps, sessionId, tested.conflict.files.join(', '));
-    endMerge(deps, sessionId);
-    advanceMergeQueueOfSession(deps.dispatchDeps, sessionId);
+    releaseShippingLock(deps.dispatchDeps, sessionId, shipId);
     return;
   }
   if (tested.kind === 'conflict') {

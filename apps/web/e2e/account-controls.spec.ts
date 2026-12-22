@@ -99,6 +99,8 @@ test('rename live: submit sends PATCH /api/user/me, the new name survives reload
   const toast = page.locator('[data-sonner-toast]').first();
   await expect(toast).toBeVisible();
   await expect(toast).toContainText('保存失败，请重试。');
+  await expect(header.getByRole('textbox')).toHaveValue('坏名字');
+  await header.getByRole('button', { name: '取消' }).click();
   await expect(header.getByRole('heading', { name: '落库名字', exact: true })).toBeVisible();
   await expect(header.getByRole('heading', { name: '坏名字', exact: true })).toHaveCount(0);
 });

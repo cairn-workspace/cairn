@@ -23,6 +23,7 @@ import { toastError } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import { isImeComposing } from '../lib/ime.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
+import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import { PageShell } from '../pages/shell.js';
 import { BulkSecretDialog } from './bulk-secret-dialog.js';
 import { SECRETS_HREF } from './hrefs.js';
@@ -41,6 +42,7 @@ interface DialogState {
 
 export function SecretsPage() {
   const { t } = useI18n();
+  const active = useEmbeddedShellActive();
   const [searchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
@@ -369,7 +371,7 @@ export function SecretsPage() {
       <LocalKeychainPanel className="mt-6" />
       <SecretDialog
         key={`${dialog?.opened ?? 0}:${searchParams.get('project') ?? ''}`}
-        open={dialog !== null}
+        open={dialog !== null && active}
         pending={mutations.createSecret.isPending || mutations.updateSecret.isPending}
         editing={dialog?.editing ?? null}
         startSecret={dialog?.startSecret ?? false}
@@ -380,7 +382,7 @@ export function SecretsPage() {
       />
       <BulkSecretDialog
         key={`bulk:${bulkOpen ? 1 : 0}:${defaultProjectId ?? ''}`}
-        open={bulkOpen}
+        open={bulkOpen && active}
         projects={projects}
         defaultProjectId={defaultProjectId}
         onClose={() => setBulkOpen(false)}
@@ -393,7 +395,7 @@ export function SecretsPage() {
       <AlertDialogShell
         title={t('把 {name} 转为机密？', { name: converting?.name ?? '' })}
         ariaLabel={t('转为机密')}
-        open={converting !== null}
+        open={converting !== null && active}
         busy={mutations.updateSecret.isPending}
         onClose={() => {
           if (!mutations.updateSecret.isPending) setConverting(null);
@@ -427,7 +429,7 @@ export function SecretsPage() {
         </p>
       </AlertDialogShell>
       <DeleteConfirm
-        open={deleting !== null}
+        open={deleting !== null && active}
         busy={mutations.deleteSecret.isPending}
         title={deleting?.kind === 'env' ? t('删除环境变量？') : t('删除密钥？')}
         name={deleting?.name ?? ''}

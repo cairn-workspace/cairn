@@ -16,6 +16,8 @@ const MAIL_TURN_OPEN_TOOLS: ReadonlySet<string> = new Set([
   'inspect_task',
   'list_tasks',
   'search_history',
+  'find_thread',
+  'read_thread',
   'memory_search',
   ...COMPUTER_OBSERVE_TOOLS,
   ...COMPUTER_DIRECT_TOOLS.filter((name) => name !== 'shell'),

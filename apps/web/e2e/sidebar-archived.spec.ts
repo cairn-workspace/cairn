@@ -133,3 +133,39 @@ test('archived rows carry a plate-less 16px Archive glyph and no way to delete',
   await expect(badge).toBeHidden();
   await expect(section.getByRole('button', { name: '取消归档' }).first()).toBeVisible();
 });
+
+test('keyboard archiving a project moves focus to a neighboring project or archived toggle instead of body', async ({
+  page,
+}) => {
+  const second = { ...PROJECT, id: 'proj-mobile', name: 'mobile-notes', archivedAt: null };
+  const calls = await open(page, '/app', [second]);
+
+  const secondRow = page.locator('aside [data-sidebar-project-id="proj-mobile"]');
+  const secondMenu = secondRow.getByTestId('sidebar-project-menu');
+  await secondMenu.focus();
+  await page.keyboard.press('Enter');
+  const archiveItem = page.getByRole('menuitem', { name: '归档' });
+  await expect(archiveItem).toBeVisible();
+  await archiveItem.focus();
+  await page.keyboard.press('Enter');
+
+  await expect.poll(() => calls.posts).toEqual(['/api/projects/proj-mobile/archive']);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).filter({ hasText: 'cairn' })).toBeFocused();
+
+  const firstRow = page.locator(`aside [data-sidebar-project-id="${PROJECT.id}"]`);
+  const firstMenu = firstRow.getByTestId('sidebar-project-menu');
+  await firstMenu.focus();
+  await page.keyboard.press('Enter');
+  const archiveLast = page.getByRole('menuitem', { name: '归档' });
+  await expect(archiveLast).toBeVisible();
+  await archiveLast.focus();
+  await page.keyboard.press('Enter');
+
+  await expect.poll(() => calls.posts).toEqual([
+    '/api/projects/proj-mobile/archive',
+    `/api/projects/${PROJECT.id}/archive`,
+  ]);
+  await expect(rows(page)).toHaveCount(0);
+  await expect(toggle(page)).toBeFocused();
+});

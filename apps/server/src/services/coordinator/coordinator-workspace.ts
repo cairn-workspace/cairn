@@ -96,7 +96,11 @@ export function coordinatorWorkspaceTarget(
     .find((row): row is MachineRow => row !== undefined && servesWorkspace(row));
   const ordered =
     repo?.kind === 'local'
-      ? preferred.slice(0, 1)
+      ? projectRow?.localMachineId != null
+        ? [projectRow.localMachineId]
+        : preferred
+            .slice(0, 1)
+            .filter((id) => teamMachines.find((row) => row.id === id)?.kind === 'local')
       : [...preferred, ...teamMachines.map((row) => row.id).sort()];
   const usable = ordered
     .map((id) => teamMachines.find((row) => row.id === id))

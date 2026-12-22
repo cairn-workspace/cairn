@@ -85,6 +85,7 @@ import {
 } from '../oar/oar-worker-dispatch.js';
 import { quotaWaitDispatchPorts } from '../oar/oar-worker-dispatch-context.js';
 import { turnProvenance } from '../oar/turn-provenance.js';
+import { assertProjectWritable } from '../projects/project-writable.js';
 import { ensureResearchProject } from '../projects/projects.js';
 import {
   listLiveModelCatalog,
@@ -132,6 +133,7 @@ import {
 import type { MachineWakePort } from './coordinator-turns.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 import { addChiefWatch, safeTaskLink } from './service.js';
+import { findThread, readThread } from './thread-search-index.js';
 import { restoreChiefWatchForWorkerSession } from './wakes.js';
 
 // A release has no workspace packages on disk: build.mjs bundles the bridge next to dist/index.mjs. From source it is the
@@ -256,13 +258,13 @@ export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'inspect_task',
   'list_tasks',
   'search_history',
+  'find_thread',
+  'read_thread',
   'memory_search',
   'memory_write',
   'automations',
   'attachment',
 ]);
-
-export type CoordinatorCoreToolName = (typeof COORDINATOR_CORE_TOOL_NAMES)[number];
 
 function str(raw: Readonly<Record<string, unknown>>, key: string): string | undefined {
   const value = raw[key];
@@ -1244,6 +1246,57 @@ function searchHistoryTool(deps: CoordinatorMcpDeps): HostToolDefinition {
         threadId: deps.threadId ?? null,
         query: str(args, 'query') ?? '',
         ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
+      }),
+  };
+}
+
+function findThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
+  return {
+    name: 'find_thread',
+    alwaysLoad: true,
+    description: 'Search historical team threads by keywords, touched file, or projectId.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Keywords (EN/CJK).' },
+        file: { type: 'string', description: 'File path or basename.' },
+        projectId: { type: 'string', description: 'Project id filter.' },
+        limit: { type: 'number', description: 'Max results (1-25, default 10).' },
+      },
+    },
+    invoke: async (args) =>
+      findThread(deps.db, {
+        teamId: deps.teamId,
+        scopedProjectId: deps.projectId ?? null,
+        ...(str(args, 'query') !== undefined ? { query: str(args, 'query') } : {}),
+        ...(str(args, 'file') !== undefined ? { file: str(args, 'file') } : {}),
+        ...(str(args, 'projectId') !== undefined ? { projectId: str(args, 'projectId') } : {}),
+        ...(num(args, 'limit') !== undefined ? { limit: num(args, 'limit') } : {}),
+      }),
+  };
+}
+
+function readThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
+  return {
+    name: 'read_thread',
+    alwaysLoad: true,
+    description: 'Read paginated messages from a historical thread by threadId.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        threadId: { type: 'string', description: 'Thread id.' },
+        offset: { type: 'number', description: '0-based offset (default 0).' },
+        limit: { type: 'number', description: 'Page size (1-50, default 20).' },
+      },
+      required: ['threadId'],
+    },
+    invoke: async (args) =>
+      readThread(deps.db, {
+        teamId: deps.teamId,
+        scopedProjectId: deps.projectId ?? null,
+        threadId: str(args, 'threadId') ?? '',
+        ...(num(args, 'offset') !== undefined ? { offset: num(args, 'offset') } : {}),
+        ...(num(args, 'limit') !== undefined ? { limit: num(args, 'limit') } : {}),
       }),
   };
 }
@@ -2308,12 +2361,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         };
         const archived: Array<{ id: string; title: string; link: string }> = [];
         const missing: string[] = [];
+        const resolvedRows = [];
         for (const ref of uniqueIds) {
           const row = resolveTeamTodoRow(deps.db, deps.teamId, ref);
           if (!row) {
             missing.push(ref);
             continue;
           }
+          assertProjectWritable(deps.db, row.teamId, row.projectId);
+          resolvedRows.push(row);
+        }
+        for (const row of resolvedRows) {
           const updated =
             closePhase && row.phase !== 'closed'
               ? setTodoPhase(baseArchiveDeps, row.id, 'closed')
@@ -2374,12 +2432,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         };
         const unarchived: Array<{ id: string; title: string; link: string }> = [];
         const missing: string[] = [];
+        const resolvedRows = [];
         for (const ref of uniqueIds) {
           const row = resolveTeamTodoRow(deps.db, deps.teamId, ref);
           if (!row) {
             missing.push(ref);
             continue;
           }
+          assertProjectWritable(deps.db, row.teamId, row.projectId);
+          resolvedRows.push(row);
+        }
+        for (const row of resolvedRows) {
           const updated = setTodoArchived(archiveDeps, row.id, false);
           const finalTitle = updated?.title ?? row.title;
           unarchived.push({
@@ -2693,6 +2756,8 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     ...tieredCore,
     ...coordinatorActionTools(deps),
     searchHistoryTool(deps),
+    findThreadTool(deps),
+    readThreadTool(deps),
     ...connectorTools,
   ]
     .map((tool) =>
@@ -2734,6 +2799,7 @@ export async function mountCoordinatorMcpServers(
     sessionId: deps.sessionId,
     tools,
     serverName,
+    toolEconomy: { maxDirectTools: 24 },
     resources: () => buildCoordinatorSkillResources(deps.skillsDir),
   });
 

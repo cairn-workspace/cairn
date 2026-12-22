@@ -550,7 +550,7 @@ export function RemoteAccessPage() {
           />
         )}
       </QueryBoundary>
-      {pairing !== null && routesQ.data !== undefined && candidates.length > 0 && (
+      {active && pairing !== null && routesQ.data !== undefined && candidates.length > 0 && (
         <PairingDialog
           pairing={pairing}
           candidates={candidates}
@@ -558,14 +558,14 @@ export function RemoteAccessPage() {
           onClose={() => setPairing(null)}
         />
       )}
-      {settingPassword && (
+      {active && settingPassword && (
         <SignInPasswordDialog
           alreadySet={passwordQ.data?.set === true}
           onClose={() => setSettingPassword(false)}
         />
       )}
       <DeleteConfirm
-        open={revokingDevice !== null}
+        open={revokingDevice !== null && active}
         busy={mutations.revokeDevice.isPending}
         title={t('撤销设备？')}
         name={revokingDevice?.name ?? ''}

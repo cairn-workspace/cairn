@@ -542,8 +542,21 @@ export function updateMcpConnector(
       const nextArgs = patch.args ?? row.args ?? [];
       stdioPatch = assertSafeStdioCommand(nextCommand, nextArgs);
     }
-    if (patch.env !== undefined) {
-      stdioEnvPatch = sealStdioEnv(deps, patch.env);
+    if (patch.env !== undefined || patch.keepEnvKeys !== undefined) {
+      const nextEnv: Record<string, string> = {};
+      if (patch.keepEnvKeys !== undefined && patch.keepEnvKeys.length > 0) {
+        const existing = openStdioEnv(deps, row);
+        for (const key of patch.keepEnvKeys) {
+          if (Object.hasOwn(existing, key)) {
+            const value = existing[key];
+            if (value !== undefined) nextEnv[key] = value;
+          }
+        }
+      }
+      if (patch.env !== undefined) {
+        Object.assign(nextEnv, patch.env);
+      }
+      stdioEnvPatch = sealStdioEnv(deps, nextEnv);
     }
   } else {
     if (patch.token !== undefined || patch.options !== undefined)
@@ -565,6 +578,7 @@ export function updateMcpConnector(
   if (target !== null) {
     assertAllowedMcpConnectorUrl(target.url);
   }
+  const targetChanged = target !== null || stdioPatch !== null || stdioEnvPatch !== null;
   deps.db
     .update(mcpConnector)
     .set({
@@ -573,17 +587,15 @@ export function updateMcpConnector(
         ? { command: stdioPatch.command, args: stdioPatch.args, iconUrl: null }
         : {}),
       ...(stdioEnvPatch !== null ? stdioEnvPatch : {}),
-      ...(stdioPatch !== null || stdioEnvPatch !== null
-        ? { ...UNCHECKED, machineAvailability: null }
-        : {}),
+      ...(stdioPatch !== null || stdioEnvPatch !== null ? { machineAvailability: null } : {}),
       ...(target !== null
         ? {
             url: target.url,
             ...sealHeaders(deps, target.headers),
             ...(oauth ? {} : { authKind: staticAuthKind(target.headers) }),
-            ...UNCHECKED,
           }
         : {}),
+      ...(targetChanged ? UNCHECKED : {}),
       ...(dropTokens
         ? { oauthMeta: null, oauthCipher: null, authRevision: row.authRevision + 1 }
         : {}),
@@ -593,7 +605,7 @@ export function updateMcpConnector(
     .run();
   return {
     record: toConnectorRecord(deps, connectorRow(deps, teamId, id)),
-    targetChanged: target !== null,
+    targetChanged,
   };
 }
 

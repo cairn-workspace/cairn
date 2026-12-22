@@ -96,10 +96,34 @@ interface DialogShellProps {
   returnFocusTo?: HTMLElement;
 }
 
+const MENU_LAYER_SEL =
+  '[role="menu"],[data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="context-menu-content"]';
+
+const OPEN_MENU_TRIGGER_SEL =
+  '[data-slot="dropdown-menu-trigger"][aria-expanded="true"],[data-slot="dropdown-menu-trigger"][data-popup-open],[aria-haspopup="menu"][aria-expanded="true"]';
+
+export function resolveReturnFocusOrigin(
+  active: Element | null,
+  doc: Pick<Document, 'body' | 'querySelectorAll'>,
+): HTMLElement | null {
+  if (active == null || active === doc.body) return null;
+  const inMenu = typeof active.closest === 'function' && active.closest(MENU_LAYER_SEL) != null;
+  if (inMenu) {
+    for (const candidate of doc.querySelectorAll(OPEN_MENU_TRIGGER_SEL)) {
+      if (typeof candidate.closest === 'function' && candidate.closest(MENU_LAYER_SEL) == null) {
+        return candidate as HTMLElement;
+      }
+    }
+    return null;
+  }
+  return active as HTMLElement;
+}
+
 function focusedOutsideBody(): HTMLElement | null {
   if (typeof document === 'undefined') return null;
   const el = document.activeElement;
-  return el instanceof HTMLElement && el !== document.body ? el : null;
+  if (!(el instanceof HTMLElement) || el === document.body) return null;
+  return resolveReturnFocusOrigin(el, document);
 }
 
 function useReturnFocus(open: boolean, returnFocusTo: HTMLElement | undefined) {
@@ -182,6 +206,9 @@ function useViewportDismissal(
     };
     const dismissEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !ownsTopLayer()) return;
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
       close.current({ reason: 'escape-key', event });
     };
     let attached = false;

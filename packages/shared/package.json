@@ -13,6 +13,12 @@
     "./brand": "./src/brand.ts",
     "./sidebar-project-order": "./src/sidebar-project-order.ts",
     "./desktop-shell": "./src/desktop-shell.ts",
+    "./client-host/sidecar": "./src/node/client-host/sidecar.ts",
+    "./client-host/updater-manifest": "./src/client-host/updater-manifest.ts",
+    "./client-host/updater-publisher": "./src/node/client-host/updater-publisher.ts",
+    "./client-host/unlock": "./src/node/client-host/unlock.ts",
+    "./client-host/tray": "./src/node/client-host/tray.ts",
+    "./client-host/notifications": "./src/node/client-host/notifications.ts",
     "./machine-display-name": "./src/machine-display-name.ts",
     "./temp-environment": "./src/node/temp-environment.ts",
     "./node-exec-path": "./src/node/node-exec-path.ts",
@@ -45,7 +51,10 @@
     "./plain-folder-path": "./src/node/plain-folder-path.ts",
     "./trash": "./src/node/trash.ts",
     "./posix-fs": "./src/node/posix-fs.ts",
-    "./git": "./src/node/git.ts"
+    "./git": "./src/node/git.ts",
+    "./client-host": "./src/node/client-host/index.ts",
+    "./client-host/host-switch-schema": "./src/client-host/host-switch-schema.ts",
+    "./client-host/host-switch": "./src/node/client-host/host-switch.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -62,7 +62,7 @@ export default async function projectsAndSettings({ window, mode, evidenceDir })
         response.status() < 300,
       { timeout: 15_000 },
     ),
-    instructionsInput.blur(),
+    window.getByTestId('project-instructions-save').click(),
   ]);
 
   await window.reload();

@@ -10,7 +10,7 @@ import {
   parseStoredCapabilities,
   runnerProtocolOf,
 } from '@cairn/shared';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import type { AppContext } from '../../context.js';
 import { machine, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -189,12 +189,13 @@ export async function setMachineVendorActiveAccount(
     if (ctx.serverAccounts === undefined) throw notFound('server accounts');
     return ctx.serverAccounts.setActive(input.teamId, input.vendor, input.accountId);
   }
-  const row = await changeAccountsOnRunner(
-    ctx,
-    requireActiveMachine(ctx, input.teamId, input.machineId),
-    { type: 'machine.account.set_active', vendor: input.vendor, accountId: input.accountId },
-  );
-  noteManualAccountSelection(input.teamId, row.id, input.vendor);
+  const target = requireActiveMachine(ctx, input.teamId, input.machineId);
+  noteManualAccountSelection(input.teamId, target.id, input.vendor);
+  const row = await changeAccountsOnRunner(ctx, target, {
+    type: 'machine.account.set_active',
+    vendor: input.vendor,
+    accountId: input.accountId,
+  });
 
   updateStoredAccounts(ctx, row, (caps) => {
     const existingVendor = caps.accounts?.[input.vendor];
@@ -325,16 +326,18 @@ export async function moveMachineVendorSessions(
     const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
     const committed = ctx.db.transaction(
       () => {
-        ctx.db
+        const claimed = ctx.db
           .update(session)
-          .set({
-            status: 'opening',
-            runEpoch: nextEpoch,
-            closedAt: null,
-            updatedAt: nowMs(),
-          })
-          .where(eq(session.id, s.id))
+          .set({ status: 'opening', runEpoch: nextEpoch, closedAt: null, updatedAt: nowMs() })
+          .where(
+            and(
+              eq(session.id, s.id),
+              eq(session.runEpoch, s.runEpoch),
+              notInArray(session.status, ['disposed', 'stopping']),
+            ),
+          )
           .run();
+        if (claimed.changes !== 1) return null;
         const epochRestart = resolveFollowupEpochRestartInTransaction(dispatchDeps, {
           sessionId: s.id,
           fromEpoch: s.runEpoch,
@@ -358,6 +361,10 @@ export async function moveMachineVendorSessions(
       },
       { behavior: 'immediate' },
     );
+    if (committed === null) {
+      skipped.push(sessionId);
+      continue;
+    }
     emitFollowupEpochRestartUserEcho(dispatchDeps, {
       sessionId: s.id,
       runEpoch: s.runEpoch,
@@ -427,17 +434,11 @@ export async function switchOarSessionAccount(
   }
 
   if (!(ACTIVE_WORKER_STATUSES as readonly string[]).includes(row.status)) {
-    dispatchDeps.store.writeSessionMetadata(row.id, {
-      ...(priorMeta ?? {}),
-      accountId: targetAccountId,
-    });
     if (row.status === 'rate_limited') {
-      try {
-        await handoffOarSession(oarHandoffDepsOf(ctx), { sessionId: row.id });
-      } catch (error) {
-        dispatchDeps.store.writeSessionMetadata(row.id, priorMeta ?? {});
-        throw error;
-      }
+      await handoffOarSession(oarHandoffDepsOf(ctx), {
+        sessionId: row.id,
+        accountId: targetAccountId,
+      });
       const resumed = ctx.db.select().from(session).where(eq(session.id, row.id)).get() ?? row;
       return {
         ok: true as const,
@@ -445,6 +446,10 @@ export async function switchOarSessionAccount(
         session: withOarSessionAccount(dispatchDeps.store, resumed),
       };
     }
+    dispatchDeps.store.writeSessionMetadata(row.id, {
+      ...(priorMeta ?? {}),
+      accountId: targetAccountId,
+    });
     return {
       ok: true as const,
       restarted: false,
@@ -480,16 +485,18 @@ export async function switchOarSessionAccount(
   const runner = runnerRef(ctx.db, row.machineId);
   const committed = ctx.db.transaction(
     () => {
-      ctx.db
+      const claimed = ctx.db
         .update(session)
-        .set({
-          status: 'opening',
-          runEpoch: nextEpoch,
-          closedAt: null,
-          updatedAt: nowMs(),
-        })
-        .where(eq(session.id, row.id))
+        .set({ status: 'opening', runEpoch: nextEpoch, closedAt: null, updatedAt: nowMs() })
+        .where(
+          and(
+            eq(session.id, row.id),
+            eq(session.runEpoch, row.runEpoch),
+            notInArray(session.status, ['disposed', 'stopping']),
+          ),
+        )
         .run();
+      if (claimed.changes !== 1) return null;
       const epochRestart = resolveFollowupEpochRestartInTransaction(dispatchDeps, {
         sessionId: row.id,
         fromEpoch: row.runEpoch,
@@ -511,6 +518,8 @@ export async function switchOarSessionAccount(
     },
     { behavior: 'immediate' },
   );
+  if (committed === null)
+    throw new HttpError(409, 'OAR session state changed concurrently; account switch aborted.');
   emitFollowupEpochRestartUserEcho(dispatchDeps, {
     sessionId: row.id,
     runEpoch: row.runEpoch,
@@ -654,13 +663,13 @@ export async function deleteMachineVendorAccount(
   const removed = parseStoredCapabilities(before.capabilities)?.accounts?.[
     input.vendor
   ]?.accounts.find((account) => account.id === input.accountId);
+  noteManualAccountSelection(input.teamId, before.id, input.vendor);
   const row = await changeAccountsOnRunner(ctx, before, {
     type: 'machine.account.delete',
     vendor: input.vendor,
     accountId: input.accountId,
     ...(input.everywhere ? { everywhere: true as const } : {}),
   });
-  noteManualAccountSelection(input.teamId, row.id, input.vendor);
 
   updateStoredAccounts(ctx, row, (caps) => {
     const existingVendor = caps.accounts?.[input.vendor];

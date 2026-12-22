@@ -43,6 +43,7 @@ import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { toastArchived } from './archive-toast.js';
 import { routeTitleLabel, useAttentionTitle } from './attention-title.js';
 import { setDrawerOpen, useNarrowDrawerOpen } from './narrow-drawer.js';
+import { coordinatorSearch } from './open-composer.js';
 import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
 import {
   BoardSidebar,
@@ -253,8 +254,7 @@ export const AppSidebar = memo(function AppSidebar({
   const leaveIfOpen = (id: string) => {
     const params = new URLSearchParams(locationSearch);
     if (params.get('project') !== id) return;
-    params.delete('project');
-    navigate({ pathname: '/app', search: `?${params}` });
+    navigate({ pathname: '/app', search: coordinatorSearch(locationSearch) });
   };
   const nameOf = (id: string) => projects?.find((project) => project.id === id)?.name;
   const inGroup = (group: string) => (projects ?? []).filter((project) => project.group === group);

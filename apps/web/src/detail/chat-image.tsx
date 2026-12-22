@@ -14,8 +14,11 @@ export const MEDIA_FRAME =
 /** Where a picture will stand before it has drawn, and where one that cannot draw says so: a screen's shape (V37). */
 const PLACE =
   'flex aspect-[16/10] w-96 max-w-full rounded-(--radius-tile) shadow-(--e1) bg-(--surface-1)';
+const LOCKED_MEDIA_FRAME =
+  'block aspect-[16/10] w-96 max-w-full rounded-(--radius-tile) shadow-(--e1) bg-(--surface-1) object-contain';
 const NAME_MAX = 40;
 const LOADED_IMAGE_SIZE_CACHE_MAX = 256;
+const LOADED_IMAGE_SIZE_STORAGE_KEY = 'cairn:chat-image-sizes:v1';
 
 export interface CachedImageSize {
   width: number;
@@ -23,8 +26,76 @@ export interface CachedImageSize {
 }
 
 const loadedImageSizes = new Map<string, CachedImageSize>();
+let lastHydratedStorageRaw: string | null = null;
+
+function readImageSizeStorage(): Storage | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+function hydrateLoadedImageSizes(): void {
+  const storage = readImageSizeStorage();
+  if (storage === null) return;
+  let raw: string | null = null;
+  try {
+    raw = storage.getItem(LOADED_IMAGE_SIZE_STORAGE_KEY);
+  } catch {
+    return;
+  }
+  if (raw === null || raw === lastHydratedStorageRaw) return;
+  lastHydratedStorageRaw = raw;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (!Array.isArray(parsed)) return;
+  for (const entry of parsed) {
+    if (!Array.isArray(entry) || entry.length !== 2) continue;
+    const [key, value] = entry;
+    if (typeof key !== 'string' || value === null || typeof value !== 'object') continue;
+    const { width, height } = value as { width?: unknown; height?: unknown };
+    if (
+      typeof width !== 'number' ||
+      typeof height !== 'number' ||
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      width <= 0 ||
+      height <= 0
+    ) {
+      continue;
+    }
+    if (!loadedImageSizes.has(key)) {
+      loadedImageSizes.set(key, { width, height });
+    }
+  }
+  while (loadedImageSizes.size > LOADED_IMAGE_SIZE_CACHE_MAX) {
+    const oldest = loadedImageSizes.keys().next().value;
+    if (oldest === undefined) break;
+    loadedImageSizes.delete(oldest);
+  }
+}
+
+function persistLoadedImageSizes(): void {
+  const storage = readImageSizeStorage();
+  if (storage === null) return;
+  try {
+    const raw = JSON.stringify([...loadedImageSizes.entries()]);
+    storage.setItem(LOADED_IMAGE_SIZE_STORAGE_KEY, raw);
+    lastHydratedStorageRaw = raw;
+  } catch {
+    lastHydratedStorageRaw = null;
+  }
+}
 
 export function getCachedImageSize(src: string): CachedImageSize | null {
+  if (!loadedImageSizes.has(src)) {
+    hydrateLoadedImageSizes();
+  }
   const hit = loadedImageSizes.get(src);
   if (hit === undefined) return null;
   loadedImageSizes.delete(src);
@@ -41,6 +112,7 @@ export function rememberLoadedImageSize(src: string, width: number, height: numb
     if (oldest === undefined) break;
     loadedImageSizes.delete(oldest);
   }
+  persistLoadedImageSizes();
 }
 
 export function reservedImageFrameStyle(size: CachedImageSize | null): CSSProperties | undefined {
@@ -80,6 +152,7 @@ export function ChatImage({
   const [trackedSrc, setTrackedSrc] = useState(imgSrc);
   const [state, setState] = useState<State>(() => (cachedSize !== null ? 'ready' : 'loading'));
   const [naturalSize, setNaturalSize] = useState<CachedImageSize | null>(() => cachedSize);
+  const [lockedPlaceholder, setLockedPlaceholder] = useState(false);
   const [problem, setProblem] = useState<WorkspaceFileNotice | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const probeSeqRef = useRef(0);
@@ -87,6 +160,7 @@ export function ChatImage({
     setTrackedSrc(imgSrc);
     setNaturalSize(cachedSize);
     setState(cachedSize !== null ? 'ready' : 'loading');
+    setLockedPlaceholder(false);
     setProblem(null);
     probeSeqRef.current += 1;
   }
@@ -108,15 +182,19 @@ export function ChatImage({
   }, []);
   const fail = () => {
     const seq = ++probeSeqRef.current;
-    loadedImageSizes.delete(imgSrc);
+    if (loadedImageSizes.delete(imgSrc)) {
+      persistLoadedImageSizes();
+    }
     setNaturalSize(null);
+    setLockedPlaceholder(false);
     setState('broken');
     void mediaFileProblem(src).then((nextProblem) => {
       if (probeSeqRef.current !== seq) return;
       setProblem(nextProblem);
     });
   };
-  const frameStyle = state === 'ready' ? reservedImageFrameStyle(naturalSize) : undefined;
+  const frameStyle =
+    state === 'ready' && !lockedPlaceholder ? reservedImageFrameStyle(naturalSize) : undefined;
   return (
     <span
       data-testid={testId}
@@ -146,12 +224,15 @@ export function ChatImage({
                 rememberLoadedImageSize(imgSrc, size.width, size.height);
                 setNaturalSize(size);
               }
+              if (state === 'loading') {
+                setLockedPlaceholder(true);
+              }
               setState('ready');
             }}
             onError={fail}
             className={cn(
-              MEDIA_FRAME,
-              'h-auto [-webkit-user-drag:none]',
+              lockedPlaceholder ? LOCKED_MEDIA_FRAME : cn(MEDIA_FRAME, 'h-auto'),
+              '[-webkit-user-drag:none]',
               state === 'loading' && 'absolute inset-0 size-full opacity-0',
             )}
           />

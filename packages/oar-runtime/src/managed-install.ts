@@ -366,6 +366,7 @@ export async function probeManagedRuntime(
               }),
             {
               forceRefresh: forceRefresh || customEnv !== undefined,
+              maxInFlightMs: timeoutMs,
               ...(installScopeKey !== undefined ? { scopeKey: installScopeKey } : {}),
             },
           ),
@@ -420,6 +421,7 @@ export async function probeManagedRuntime(
               }),
             {
               forceRefresh: forceRefresh || (isolatedEnv === undefined && customEnv !== undefined),
+              maxInFlightMs: timeoutMs,
               ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}),
             },
           ),
@@ -439,6 +441,7 @@ export async function probeManagedRuntime(
               }),
             {
               forceRefresh: forceRefresh || (isolatedEnv === undefined && customEnv !== undefined),
+              maxInFlightMs: timeoutMs,
               ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}),
             },
           ),
