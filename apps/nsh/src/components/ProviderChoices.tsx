@@ -12,12 +12,14 @@ import { ACCOUNT_VENDORS } from "../../../../packages/shared/src/records/runner-
 import { sourceOfVendor } from "../lib/accounts";
 import { providerName } from "../lib/format";
 import {
+  beginAccountLogin,
   detectOllama,
   type LoginSheetWindow,
   ollamaState,
   openNativeMenu,
   providerSaving,
   saveProviderFromOnboarding,
+  SERVER_HOST_ID,
 } from "../store/app-store";
 import { BrandMark, Icon, SourceMark } from "../ui/icons";
 import { MacButton, SegmentedControl } from "../ui/primitives";
@@ -32,22 +34,62 @@ interface ApiPresetOption {
   api: ProviderApi;
   baseUrl: string;
   picks: readonly string[];
+  oauthOnly?: boolean;
 }
+
+interface ProviderOAuthOption {
+  vendor: "codex" | "xai";
+  label: string;
+  detail: string;
+}
+
+const PROVIDER_OAUTH_OPTIONS: Readonly<Record<string, ProviderOAuthOption>> = {
+  "openai-codex": {
+    vendor: "codex",
+    label: "用 ChatGPT 网页登录",
+    detail: "打开浏览器授权登录 ChatGPT 账号，无需填写 API Key",
+  },
+  openai: {
+    vendor: "codex",
+    label: "用 ChatGPT 网页登录",
+    detail: "也可以直接用 ChatGPT 账号网页授权登录",
+  },
+  xai: {
+    vendor: "xai",
+    label: "用 xAI 网页登录",
+    detail: "打开浏览器授权登录 SuperGrok / X Premium，或填写下方 API Key",
+  },
+};
 
 const API_PRESETS: readonly ApiPresetOption[] = [
   ...PROVIDER_PRESET_IDS.flatMap((id): ApiPresetOption[] => {
     const meta = PROVIDER_PRESET_META[id];
-    if (!meta) return [];
-    return [
-      {
-        id,
-        label: PROVIDER_PRESET_LABELS[id],
-        group: PROVIDER_PRESET_GROUP[id],
-        api: meta.api,
-        baseUrl: meta.baseUrl,
-        picks: meta.picks,
-      },
-    ];
+    if (meta) {
+      return [
+        {
+          id,
+          label: PROVIDER_PRESET_LABELS[id],
+          group: PROVIDER_PRESET_GROUP[id],
+          api: meta.api,
+          baseUrl: meta.baseUrl,
+          picks: meta.picks,
+        },
+      ];
+    }
+    if (id === "openai-codex") {
+      return [
+        {
+          id,
+          label: PROVIDER_PRESET_LABELS[id],
+          group: PROVIDER_PRESET_GROUP[id],
+          api: "openai-responses",
+          baseUrl: "",
+          picks: [],
+          oauthOnly: true,
+        },
+      ];
+    }
+    return [];
   }).sort((a, b) => a.label.localeCompare(b.label, "en")),
   {
     id: "custom",
@@ -142,7 +184,7 @@ function Subscriptions(props: { window: LoginSheetWindow; onStart: () => void })
   );
 }
 
-function ApiKey(props: { onDone: () => void }) {
+function ApiKey(props: { window: LoginSheetWindow; onDone: () => void }) {
   const presetId = signal("anthropic");
   const filterGroup = signal<"all" | PresetGroup | "custom">("all");
   const query = signal("");
@@ -152,6 +194,18 @@ function ApiKey(props: { onDone: () => void }) {
   const baseUrl = signal("");
 
   const preset = () => API_PRESETS.find((p) => p.id === presetId()) ?? API_PRESETS[0];
+  const oauthOption = () => PROVIDER_OAUTH_OPTIONS[preset().id] ?? null;
+  const startOAuth = () => {
+    const oauth = oauthOption();
+    if (!oauth) return;
+    props.onDone();
+    void beginAccountLogin({
+      hostId: SERVER_HOST_ID,
+      hostName: "Cairn 服务器",
+      vendor: oauth.vendor,
+      window: props.window,
+    });
+  };
   const filtered = () => {
     const g = filterGroup();
     const q = query().trim().toLowerCase();
@@ -242,31 +296,53 @@ function ApiKey(props: { onDone: () => void }) {
           />
         </View>
       </If>
-      <Input
-        testID="provider-api-key"
-        value={key()}
-        onChange={(e) => key.set(e.value)}
-        masked
-        placeholder={`${preset().label} API Key`}
-        class={SHEET_INPUT}
-      />
-      <Input
-        testID="provider-base-url"
-        value={baseUrl()}
-        onChange={(e) => baseUrl.set(e.value)}
-        placeholder={preset().baseUrl}
-        class={SHEET_INPUT}
-      />
-      <View class="flex-row justify-end">
-        <MacButton
-          testID="provider-api-save"
-          label="保存"
-          variant="primary"
-          busy={providerSaving()}
-          disabled={key().trim().length === 0}
-          onPress={() => void save()}
+      <If when={oauthOption()}>
+        {(oauth) => (
+          <View
+            testID="provider-oauth-box"
+            class="flex-row items-center justify-between gap-3 rounded-[10px] bg-foreground/[0.045] px-3 py-2.5"
+            style={{ borderCurve: "continuous" }}
+          >
+            <View class="min-w-0 flex-1 gap-0.5">
+              <Text class="text-[12.5px] font-medium text-foreground">{oauth().label}</Text>
+              <Text class="text-[11.5px] text-muted-foreground">{oauth().detail}</Text>
+            </View>
+            <MacButton
+              testID="provider-oauth-signin"
+              label="网页登录"
+              variant={preset().oauthOnly ? "primary" : "default"}
+              onPress={startOAuth}
+            />
+          </View>
+        )}
+      </If>
+      <If when={!preset().oauthOnly}>
+        <Input
+          testID="provider-api-key"
+          value={key()}
+          onChange={(e) => key.set(e.value)}
+          masked
+          placeholder={`${preset().label} API Key`}
+          class={SHEET_INPUT}
         />
-      </View>
+        <Input
+          testID="provider-base-url"
+          value={baseUrl()}
+          onChange={(e) => baseUrl.set(e.value)}
+          placeholder={preset().baseUrl}
+          class={SHEET_INPUT}
+        />
+        <View class="flex-row justify-end">
+          <MacButton
+            testID="provider-api-save"
+            label="保存"
+            variant="primary"
+            busy={providerSaving()}
+            disabled={key().trim().length === 0}
+            onPress={() => void save()}
+          />
+        </View>
+      </If>
     </>
   );
 }
@@ -354,7 +430,7 @@ export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () =
         open={open() === "api"}
         onToggle={() => toggle("api")}
       >
-        <ApiKey onDone={done} />
+        <ApiKey window={props.window} onDone={done} />
       </Choice>
       <Choice
         id="ollama"
