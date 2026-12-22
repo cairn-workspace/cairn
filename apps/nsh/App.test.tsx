@@ -1657,7 +1657,7 @@ test("menu bar popover shows providers, machines and accounts with Runner, awake
   await app.waitFor("settings-window");
 });
 
-test("tray hides green dot on healthy providers while keeping dots on degraded ones, copy triggers toast, and machines support CLI install + update-all", async () => {
+test("tray deduplicates subscription vendors, hides empty queue label, copy button shows checkmark without toast, and machines resolve non-loopback CLI install URL", async () => {
   const updates: string[] = [];
   const boot = {
     ...MOCK_BOOTSTRAP,
@@ -1667,6 +1667,8 @@ test("tray hides green dot on healthy providers while keeping dots on degraded o
         id: "m1",
         name: "Mac mini",
         online: true,
+        running: [{ threadId: "t1", title: "build" }],
+        queued: [{ threadId: "q1", title: "reconnect" }],
         capabilities: {
           ...MOCK_BOOTSTRAP.machines[0].capabilities,
           osPlatform: "darwin",
@@ -1686,10 +1688,14 @@ test("tray hides green dot on healthy providers while keeping dots on degraded o
     platform: "macos",
     width: 1200,
     height: 800,
+    storage: { "cairn.host.v1": JSON.stringify({ url: "http://127.0.0.1:4310", token: "t", name: "test" }) },
     network: {
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
       "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },
       "GET *api/bootstrap": { status: 200, body: boot },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *api/remote/tailscale": { status: 200, body: { state: "ready", url: "https://mac-mini.tail-demo.ts.net", consentUrl: null } },
+      "GET *api/remote/routes": { status: 200, body: { environmentId: "env-1", routes: [] } },
       "GET *api/conversations/*": {
         status: 200,
         body: { messages: [{ id: "u1", role: "user", createdAt: Date.now(), content: "测试消息" }] },
@@ -1703,26 +1709,62 @@ test("tray hides green dot on healthy providers while keeping dots on degraded o
   });
   await app.waitFor("copy-message");
   await app.press("copy-message");
-  await app.waitFor("toast-banner");
+  await app.waitFor("copy-message-done");
   await app.waitUntil(() => app.clipboard() === "测试消息");
+  expect(app.shows("toast-banner")).toBe(false);
 
   await app.keyboard.press("mod+shift+s");
   await app.waitFor("tray-popover");
-  expect(app.shows("tray-provider-dot-claude")).toBe(false);
+  expect(app.shows("tray-section-machines")).toBe(true);
+  expect(app.shows("tray-section-accounts")).toBe(true);
+  expect(app.shows("tray-provider-claude")).toBe(false);
+  expect(app.shows("tray-provider-codex")).toBe(false);
   await app.press("tray-settings-btn");
   await app.waitFor("settings-window");
   await app.press("settings-nav-machines");
   await app.waitFor("machines-add-btn");
+  expect(app.texts().join(" ")).not.toContain("排队");
   await app.press("machines-add-btn");
   await app.waitFor("add-machine-sheet");
-  expect(app.texts().join(" ")).toContain("install-runner.sh");
-  expect(app.texts().join(" ")).toContain("cairn start --server");
+  await app.waitFor("cli-install-cmd");
+  expect(app.texts().join(" ")).toContain("https://mac-mini.tail-demo.ts.net/install-runner.sh");
+  expect(app.texts().join(" ")).toContain("cairn start --server https://mac-mini.tail-demo.ts.net");
+  expect(app.texts().join(" ")).not.toContain("127.0.0.1");
   await app.press("add-machine-sheet-confirm");
   await app.waitFor("inspect-m1");
   await app.press("inspect-m1");
   await app.waitFor("machine-update-all-m1");
   await app.press("machine-update-all-m1");
   await app.waitUntil(() => updates.includes("claude") && updates.includes("codex"));
+});
+
+test("add-machine sheet hides loopback install commands and routes to remote settings", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 800,
+    storage: { "cairn.host.v1": JSON.stringify({ url: "http://127.0.0.1:4310", token: "t", name: "test" }) },
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/remote/tailscale": { status: 200, body: { state: "off", url: null, consentUrl: null } },
+      "GET *api/remote/routes": { status: 200, body: { environmentId: "env-1", routes: [{ kind: "lan", url: "http://127.0.0.1:4310" }] } },
+      "GET *api/remote/devices": { status: 200, body: { devices: [] } },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+    },
+  });
+  await app.waitFor("composer-input");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-window");
+  await app.press("settings-nav-machines");
+  await app.waitFor("machines-add-btn");
+  await app.press("machines-add-btn");
+  await app.waitFor("add-machine-loopback-warning");
+  expect(app.shows("cli-install-cmd")).toBe(false);
+  expect(app.shows("cli-start-cmd")).toBe(false);
+  await app.press("add-machine-open-remote");
+  await app.waitUntil(() => app.texts().join(" ").includes("访问地址"));
 });
 
 test("settings search replaces local-pairing label, filters sections without touching main composer, and shortcuts sheet opens on ⌘/", async () => {

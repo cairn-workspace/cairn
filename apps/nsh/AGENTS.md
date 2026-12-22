@@ -25,6 +25,9 @@
 - The message box is `ComposerEditor` (`src/ui/composer-editor.tsx`, nsh `RichEditor`): only lists form while typing, everything else stays plain text, and `composerDocText` turns the document back into the Markdown that is sent. Enter sends, Shift+Enter continues.
 - The model button always shows model and effort; when space runs out the box grows a row instead.
 - Pictures, videos, quotes and files render only through `src/components/MessageAttachments.tsx`, in messages and waiting in the composer; opening one goes through `openAttachment`. Ask the server for a resized picture only for JPEG: resizing drops transparency to black.
+- Single user-sent attachments in `UserBubble` right-align via `align="end"` on `AttachmentImage` and `ReplyFile`; assistant attachments stay `align="start"`.
+- Embedded dimension-switching panels (charts, usage, model/provider details) keep a fixed height with internal scrolling; never let tab/filter switches jump outer layout height.
+- Runner CLI install sheets (`MachinesSection.tsx`) resolve non-loopback URLs via `src/lib/remote-url.ts` and never render loopback-only commands; when only loopback exists, show the warning and link to `settings("remote")`.
 - The Outputs tab lists what `collectOutputs` (`src/lib/outputs.ts`) finds: design pages plus every file in a reply. Its cards are `OutputCard`.
 - ⌘T opens the `new-tab` page; "+" opens the menu. Both list `RIGHT_TAB_DEFS`. What a machine offers, and why it does not, comes from `src/lib/machine-surfaces.ts`.
 
@@ -42,3 +45,4 @@
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.
 - CI runs `nsh check` and every `*.test.tsx` headless on Linux (job `native-client`) with the nsh version and checksum pinned in `scripts/testing/install-nsh.mjs`; raise the pin in the change that adopts a new nsh.
+- UI visual acceptance and HTML report workflow: `ui-acceptance-report` skill (`~/.gemini/skills/ui-acceptance-report/SKILL.md`).

@@ -78,13 +78,17 @@ function LoadedImage(props: {
   );
 }
 
-export function AttachmentImage(props: { image: Extract<Attachment, { kind: "image" }>; maxWidth?: number }) {
+export function AttachmentImage(props: {
+  image: Extract<Attachment, { kind: "image" }>;
+  maxWidth?: number;
+  align?: "start" | "end";
+}) {
   return (
     <Button
       testID={`message-image-${props.image.attachmentId}`}
       accessibilityLabel={`查看 ${props.image.label}`}
       onPress={() => void openAttachment(props.image)}
-      class="self-start hover:opacity-90"
+      class={`${props.align === "end" ? "self-end" : "self-start"} hover:opacity-90`}
     >
       <LoadedImage outlined image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} />
     </Button>
@@ -373,6 +377,7 @@ export function FileCard(props: {
   label: string;
   ext: string;
   detail?: string;
+  align?: "start" | "end";
   onOpen: () => Promise<void>;
 }) {
   const opening = signal(false);
@@ -387,7 +392,7 @@ export function FileCard(props: {
       testID={props.testID}
       onPress={() => void open()}
       style={{ borderCurve: "continuous" }}
-      class={`max-w-[420px] self-start flex-row items-center gap-2.5 rounded-[14px] p-1.5 pr-4 bg-foreground/[0.04] hover:bg-foreground/[0.075] active:bg-foreground/[0.12]`}
+      class={`max-w-[420px] ${props.align === "end" ? "self-end" : "self-start"} flex-row items-center gap-2.5 rounded-[14px] p-1.5 pr-4 bg-foreground/[0.04] hover:bg-foreground/[0.075] active:bg-foreground/[0.12]`}
     >
       <FileMark ext={props.ext} busy={opening()} />
       <View class="min-w-0 shrink">
@@ -402,12 +407,13 @@ export function FileCard(props: {
   );
 }
 
-export function ReplyFile(props: { part: MessageFile }) {
+export function ReplyFile(props: { part: MessageFile; align?: "start" | "end" }) {
   return (
     <FileCard
       testID={`reply-file-${props.part.attachmentId}`}
       label={props.part.label}
       ext={props.part.ext}
+      align={props.align}
       onOpen={() => openAttachment(props.part)}
     />
   );
@@ -428,8 +434,8 @@ export function UserBubble(props: { text: string; at?: string | number | null })
   };
   return (
     <View class="group w-full max-w-[76%] items-end gap-1.5" onLayout={(e) => width.set(e.bounds.size.width)}>
-      <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={width()} />}</If>
-      <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
+      <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={width()} align="end" />}</If>
+      <If when={file()}>{(value) => <ReplyFile part={value()} align="end" />}</If>
       <If when={parts().attachments.length > 1}>
         <AttachmentStack items={parts().attachments} />
       </If>
