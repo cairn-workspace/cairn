@@ -1104,7 +1104,7 @@ export class HelperCrewManager {
       return;
     }
     const agent = spawnResult.agent;
-    if (this.closed || controller.signal.aborted || record.state === 'stopped') {
+    if (this.closed || controller.signal.aborted || record.state !== 'queued') {
       await agent.close().catch(() => {});
       if (record.workspaceMode === 'shared') await this.releaseSharedBaseline(true);
       if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);

@@ -804,7 +804,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
           : {}),
       });
       if (promoted.promotedHelperIds.length > 0 || promoted.cancelledHelperIds.length > 0) {
-        notifyHelperSlotChange(runner.id);
+        notifyHelperSlotChange(ctx.db, runner.id);
         ctx.hub.publish(runner.teamId, () => ({ type: 'session.updated' }));
       }
       const fresh = sessionRow(ctx, sessionId);
@@ -822,7 +822,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
           }),
         );
       }
-      await waitForHelperSlotChange(runner.id, remaining, c.req.raw.signal);
+      await waitForHelperSlotChange(ctx.db, runner.id, remaining, c.req.raw.signal);
     }
     const last = sessionRow(ctx, sessionId);
     return c.json(
@@ -1620,7 +1620,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             : {}),
         });
         if (promoted.promotedHelperIds.length > 0 || promoted.cancelledHelperIds.length > 0) {
-          notifyHelperSlotChange(helper.machineId);
+          notifyHelperSlotChange(ctx.db, helper.machineId);
         }
       }
       ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
@@ -1748,7 +1748,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             ? { maxRunningHelpers: ctx.maxRunningHelpers }
             : {}),
         });
-        notifyHelperSlotChange(updated.machineId);
+        notifyHelperSlotChange(ctx.db, updated.machineId);
       }
       ctx.hub.publish(updated.teamId, () => ({ type: 'session.updated' }));
     }
@@ -2566,7 +2566,7 @@ export async function stopOarSessionByOwner(
       ...(ctx.maxRunningHelpers !== undefined ? { maxRunningHelpers: ctx.maxRunningHelpers } : {}),
       now,
     });
-    notifyHelperSlotChange(row.machineId);
+    notifyHelperSlotChange(ctx.db, row.machineId);
   }
   if (row.kind === 'worker') {
     try {

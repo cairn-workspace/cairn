@@ -1263,6 +1263,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/sessions/{id}/wait-slot',
+    reason:
+      '[design] OAR runner long-poll wait for a queued Helper session to acquire a concurrency slot',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/sessions/{id}/append',
     reason: '[design] OAR runner append of epoch-scoped stream records for its owned session',
   },

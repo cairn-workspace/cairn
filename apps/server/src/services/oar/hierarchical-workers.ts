@@ -40,7 +40,16 @@ const STOPPED_PARENT_STATUSES: ReadonlySet<string> = new Set([
   'disposed',
 ]);
 
-const helperSlotWaiters = new Map<string, Set<() => void>>();
+const helperSlotWaitersByDb = new WeakMap<Db, Map<string, Set<() => void>>>();
+
+function waitersMapForDb(db: Db): Map<string, Set<() => void>> {
+  let map = helperSlotWaitersByDb.get(db);
+  if (!map) {
+    map = new Map();
+    helperSlotWaitersByDb.set(db, map);
+  }
+  return map;
+}
 
 export function resolveMaxRunningHelpers(override?: number): number {
   if (typeof override === 'number' && Number.isInteger(override) && override > 0) return override;
@@ -52,18 +61,20 @@ export function resolveMaxRunningHelpers(override?: number): number {
   return DEFAULT_MAX_RUNNING_HELPERS;
 }
 
-export function notifyHelperSlotChange(machineId: string): void {
-  const waiters = helperSlotWaiters.get(machineId);
+export function notifyHelperSlotChange(db: Db, machineId: string): void {
+  const waiters = helperSlotWaitersByDb.get(db)?.get(machineId);
   if (!waiters || waiters.size === 0) return;
   for (const wake of [...waiters]) wake();
 }
 
 export function waitForHelperSlotChange(
+  db: Db,
   machineId: string,
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<void> {
   if (timeoutMs <= 0 || signal?.aborted === true) return Promise.resolve();
+  const helperSlotWaiters = waitersMapForDb(db);
   return new Promise<void>((resolve) => {
     let settled = false;
     const finish = () => {
@@ -368,7 +379,7 @@ export function reconcileHelperSessions(
     } else continue;
     if (row.machineId !== null) {
       promoteNextQueuedHelper(db, { teamId: row.teamId, machineId: row.machineId, now });
-      notifyHelperSlotChange(row.machineId);
+      notifyHelperSlotChange(db, row.machineId);
     }
     changed.add(row.teamId);
   }
