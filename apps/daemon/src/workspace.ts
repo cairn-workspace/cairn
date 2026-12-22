@@ -11,7 +11,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   type BoundGitCredentials,
   BRIEF_MARKER_BEGIN,
@@ -48,6 +48,11 @@ import {
 } from './git.js';
 import type { DaemonLogger } from './log.js';
 import { daemonText } from './machine-locale.js';
+import {
+  hydrateWorktreeDeps,
+  projectDepsTemplateDir,
+  syncProjectDepsTemplate,
+} from './workspace-deps-template.js';
 import {
   runWorkspaceHook,
   WorkspaceHookError,
@@ -148,6 +153,12 @@ export interface ReclaimFinishedInput {
   now?: number;
   unpushedGraceTtlMs?: number;
   dirtyGraceTtlMs?: number;
+}
+
+export interface ReclaimArchivedProjectsInput {
+  workspacesRoot: string;
+  archivedProjectIds: readonly string[];
+  activeConversationIds: readonly string[];
 }
 
 export interface WorkspaceManagerOpts {
@@ -324,7 +335,13 @@ export class WorkspaceManager implements WorktreeOps {
           'clone',
           (cred) => {
             if (existsSync(baseRepoDir)) rmSync(baseRepoDir, { recursive: true, force: true });
-            return gitPrim.clone(cloneUrl, baseRepoDir, cred);
+            const partial = process.env.CAIRN_GIT_PARTIAL_CLONE === '0' ? false : undefined;
+            return gitPrim.cloneBare(
+              cloneUrl,
+              baseRepoDir,
+              cred,
+              partial !== undefined ? { partial } : {},
+            );
           },
           () => rmSync(baseRepoDir, { recursive: true, force: true }),
         );
@@ -485,25 +502,38 @@ export class WorkspaceManager implements WorktreeOps {
         `Worktree added (${branch} from ${base ?? `local ${branch}, ahead of ${publishedRef}`})`,
       );
       const sourceDir = input.repoKind === 'local' ? cloneUrl : baseRepoDir;
+      const sourceIsBare = isBareish(sourceDir) && !existsSync(join(sourceDir, '.git'));
       const includeFileDir = existsSync(join(convDir, '.worktreeinclude')) ? convDir : sourceDir;
-      const copiedIncludeFiles = copyWorktreeIncludes({
-        sourceDir,
-        targetDir: convDir,
-        includeFileDir,
-      });
+      const copiedIncludeFiles = sourceIsBare
+        ? []
+        : copyWorktreeIncludes({
+            sourceDir,
+            targetDir: convDir,
+            includeFileDir,
+          });
       if (copiedIncludeFiles.length > 0) {
         this.logger.workspace(
           `Copied ${copiedIncludeFiles.length} .worktreeinclude file(s) into worktree`,
         );
       }
       const linkedSharedDirectories =
-        input.sharedDirectories && input.sharedDirectories.length > 0
+        !sourceIsBare && input.sharedDirectories && input.sharedDirectories.length > 0
           ? linkSharedDirectories({
               sourceDir,
               targetDir: convDir,
               directories: input.sharedDirectories,
             })
           : [];
+      if (process.env.CAIRN_DISABLE_DEPS_TEMPLATE !== '1') {
+        const depResult = await hydrateWorktreeDeps({
+          workspacesRoot: input.workspacesRoot,
+          projectId: input.projectId,
+          worktreeDir: convDir,
+        }).catch(() => ({ hydrated: false, strategy: 'skipped' as const }));
+        if (depResult.hydrated) {
+          this.logger.workspace(`Hydrated worktree dependencies via ${depResult.strategy}`);
+        }
+      }
       if (linkedSharedDirectories.length > 0) {
         this.logger.workspace(`Linked shared directories: ${linkedSharedDirectories.join(', ')}`);
       }
@@ -529,6 +559,13 @@ export class WorkspaceManager implements WorktreeOps {
         };
       }
       const hooks = await this.runHookStage(convDir, 'setup', hookCredentials, input.env);
+      if (process.env.CAIRN_DISABLE_DEPS_TEMPLATE !== '1') {
+        await syncProjectDepsTemplate({
+          workspacesRoot: input.workspacesRoot,
+          projectId: input.projectId,
+          worktreeDir: convDir,
+        }).catch(() => false);
+      }
       return {
         cwd: convDir,
         baseRepoDir,
@@ -891,13 +928,13 @@ export class WorkspaceManager implements WorktreeOps {
           workspacesRoot: input.workspacesRoot,
           conversationId: name,
           branch,
-          baseRepoDir: commonDir === null ? null : dirname(commonDir),
+          baseRepoDir: commonDir === null ? null : baseRepoDirFromCommonGitDir(commonDir),
           lastActivityMs: input.now - age,
           reason: 'orphan',
           ...(mergedMetadata !== undefined ? { metadata: mergedMetadata } : {}),
         });
         if (preserveBranch && commonDir !== null) {
-          const baseRepoDir = dirname(commonDir);
+          const baseRepoDir = baseRepoDirFromCommonGitDir(commonDir);
           await gitPrim.worktreeRemoveForce(baseRepoDir, dir);
           await gitPrim.worktreePrune(baseRepoDir);
           this.logger.workspace(
@@ -929,6 +966,73 @@ export class WorkspaceManager implements WorktreeOps {
       const dir = join(workspacesRoot, name);
       return isWorktreeDir(dir) || isScratchDir(dir);
     });
+  }
+
+  listCachedProjectIds(workspacesRoot: string): string[] {
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(workspacesRoot);
+    } catch {
+      return [];
+    }
+    return entries
+      .filter((name) => {
+        const repoDir = join(workspacesRoot, name, 'repo');
+        return existsSync(join(repoDir, '.git')) || isBareish(repoDir);
+      })
+      .sort()
+      .slice(0, 256);
+  }
+
+  async reclaimArchivedProjectRepos(input: ReclaimArchivedProjectsInput): Promise<string[]> {
+    if (input.archivedProjectIds.length === 0) return [];
+    const active = new Set(input.activeConversationIds);
+    const reclaimed: string[] = [];
+    for (const projectId of input.archivedProjectIds) {
+      if (
+        !projectId ||
+        projectId.includes('/') ||
+        projectId.includes('\\') ||
+        projectId.includes('..')
+      ) {
+        continue;
+      }
+      const removed = await this.withProjectLock(projectId, async () => {
+        const projectDir = join(input.workspacesRoot, projectId);
+        const baseRepoDir = join(projectDir, 'repo');
+        if (!existsSync(baseRepoDir)) return false;
+        await gitPrim.worktreePrune(baseRepoDir).catch(() => {});
+        const linked = await gitPrim.linkedWorktreePaths(baseRepoDir).catch(() => [baseRepoDir]);
+        if (linked.some((wt) => existsSync(wt))) return false;
+        for (const convId of this.listConversationWorkspaces(input.workspacesRoot)) {
+          if (active.has(convId)) {
+            const commonDir = await gitPrim
+              .commonGitDir(join(input.workspacesRoot, convId))
+              .catch(() => null);
+            if (
+              commonDir !== null &&
+              resolve(baseRepoDirFromCommonGitDir(commonDir)) === resolve(baseRepoDir)
+            ) {
+              return false;
+            }
+          }
+        }
+        rmSync(baseRepoDir, { recursive: true, force: true });
+        const depsDir = projectDepsTemplateDir(input.workspacesRoot, projectId);
+        if (existsSync(depsDir)) {
+          rmSync(depsDir, { recursive: true, force: true });
+        }
+        try {
+          if (readdirSync(projectDir).length === 0) {
+            rmSync(projectDir, { recursive: true, force: true });
+          }
+        } catch {}
+        this.logger.workspace(`reclaimed archived project base repo ${projectId}`);
+        return true;
+      });
+      if (removed) reclaimed.push(projectId);
+    }
+    return reclaimed;
   }
 
   /** Create the folder of a no-project OAR session and mark it as a session scratch folder. */
@@ -1075,7 +1179,7 @@ export class WorkspaceManager implements WorktreeOps {
         const branch = await gitPrim.currentBranch(dir);
         const commonDir = await gitPrim.commonGitDir(dir);
         if (commonDir === null) continue;
-        const baseRepoDir = dirname(commonDir);
+        const baseRepoDir = baseRepoDirFromCommonGitDir(commonDir);
         const mergedMetadata =
           input.archiveMetadata?.[name] !== undefined || extraMeta !== undefined
             ? { ...(input.archiveMetadata?.[name] ?? {}), ...(extraMeta ?? {}) }
@@ -1111,7 +1215,7 @@ export class WorkspaceManager implements WorktreeOps {
     const branch = await gitPrim.currentBranch(convDir);
     const commonDir = await gitPrim.commonGitDir(convDir);
     if (commonDir !== null) {
-      const baseRepoDir = dirname(commonDir);
+      const baseRepoDir = baseRepoDirFromCommonGitDir(commonDir);
       await gitPrim.worktreeRemoveForce(baseRepoDir, convDir);
       await gitPrim.worktreePrune(baseRepoDir);
       if (branch !== null) {
@@ -1165,6 +1269,10 @@ function isReadonlyExportDir(dir: string): boolean {
 
 function isBareish(dir: string): boolean {
   return existsSync(join(dir, 'HEAD'));
+}
+
+function baseRepoDirFromCommonGitDir(commonDir: string): string {
+  return basename(commonDir) === '.git' ? dirname(commonDir) : commonDir;
 }
 
 const LOCAL_REASON_KEY = {

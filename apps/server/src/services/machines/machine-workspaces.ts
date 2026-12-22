@@ -21,17 +21,23 @@ function isSettledTodoPhase(phase: string): boolean {
 }
 
 const TERMINAL_OAR_SESSION_STATUSES = new Set<string>(['completed', 'failed', 'disposed']);
+export const DEFAULT_ARCHIVED_PROJECT_REPO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const DEFAULT_PUSHED_WORKTREE_WARM_WINDOW_MS = 2 * 60 * 60 * 1000;
 
 export interface ReclaimableWorkspacesInput {
   machineId: string;
   teamId: string;
   conversationIds?: readonly string[];
-  /**
-   * False means this session is a repo workspace whose latest epoch has no git
-   * receipt proving the work was delivered (or that there was nothing to deliver). Sessions without repo
-   * workspace metadata should return true.
-   */
   hasRequiredGitReceipt?: ((sessionId: string, runEpoch: number) => boolean) | undefined;
+  now?: number | undefined;
+  pushedWarmWindowMs?: number | undefined;
+}
+
+export interface ReclaimableArchivedProjectsInput {
+  teamId: string;
+  projectIds?: readonly string[];
+  now?: number | undefined;
+  ttlMs?: number | undefined;
 }
 
 /**
@@ -59,6 +65,7 @@ export function listReclaimableMachineWorkspaces(
       machineId: session.machineId,
       status: session.status,
       runEpoch: session.runEpoch,
+      updatedAt: session.updatedAt,
     })
     .from(session)
     .where(and(eq(session.teamId, input.teamId), eq(session.kind, 'worker')))
@@ -111,6 +118,7 @@ export function listReclaimableMachineWorkspaces(
             machineId: session.machineId,
             status: session.status,
             runEpoch: session.runEpoch,
+            updatedAt: session.updatedAt,
           })
           .from(session)
           .where(
@@ -122,15 +130,18 @@ export function listReclaimableMachineWorkspaces(
           )
           .all();
 
+  const now = input.now ?? Date.now();
+  const pushedWarmWindowMs = input.pushedWarmWindowMs ?? DEFAULT_PUSHED_WORKTREE_WARM_WINDOW_MS;
   const reclaimable: string[] = [];
   for (const worker of candidates) {
     if (worker.teamId !== input.teamId) continue;
     if (worker.machineId !== null && worker.machineId !== input.machineId) continue;
     if (ACTIVE_OAR_SESSION_STATUSES.has(worker.status)) continue;
-    if (
-      input.hasRequiredGitReceipt !== undefined &&
-      !input.hasRequiredGitReceipt(worker.id, worker.runEpoch)
-    ) {
+    const hasGitReceipt =
+      input.hasRequiredGitReceipt === undefined
+        ? true
+        : input.hasRequiredGitReceipt(worker.id, worker.runEpoch);
+    if (!hasGitReceipt) {
       continue;
     }
 
@@ -145,7 +156,57 @@ export function listReclaimableMachineWorkspaces(
       linkedTodo.archivedAt === null &&
       !archivedProjects.has(linkedTodo.projectId) &&
       !isSettledTodoPhase(linkedTodo.phase);
-    if (!isOpenTodo) reclaimable.push(worker.id);
+    if (!isOpenTodo) {
+      reclaimable.push(worker.id);
+      continue;
+    }
+    if (
+      input.hasRequiredGitReceipt !== undefined &&
+      worker.status === 'completed' &&
+      now - worker.updatedAt >= pushedWarmWindowMs
+    ) {
+      reclaimable.push(worker.id);
+    }
+  }
+  return reclaimable;
+}
+
+export function listReclaimableArchivedProjects(
+  db: Db,
+  input: ReclaimableArchivedProjectsInput,
+): string[] {
+  if (input.projectIds !== undefined && input.projectIds.length === 0) {
+    return [];
+  }
+  const now = input.now ?? Date.now();
+  const ttlMs = input.ttlMs ?? DEFAULT_ARCHIVED_PROJECT_REPO_TTL_MS;
+  const filterSet = input.projectIds === undefined ? null : new Set(input.projectIds);
+
+  const activeProjectIds = new Set<string>();
+  const activeSessions = db
+    .select({ projectId: session.projectId, status: session.status })
+    .from(session)
+    .where(and(eq(session.teamId, input.teamId), eq(session.kind, 'worker')))
+    .all();
+  for (const row of activeSessions) {
+    if (row.projectId !== null && ACTIVE_OAR_SESSION_STATUSES.has(row.status)) {
+      activeProjectIds.add(row.projectId);
+    }
+  }
+
+  const projects = db
+    .select({ id: project.id, archivedAt: project.archivedAt })
+    .from(project)
+    .where(eq(project.teamId, input.teamId))
+    .all();
+
+  const reclaimable: string[] = [];
+  for (const p of projects) {
+    if (filterSet !== null && !filterSet.has(p.id)) continue;
+    if (p.archivedAt === null) continue;
+    if (now - p.archivedAt < ttlMs) continue;
+    if (activeProjectIds.has(p.id)) continue;
+    reclaimable.push(p.id);
   }
   return reclaimable;
 }
