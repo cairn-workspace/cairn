@@ -21,7 +21,7 @@ export const NSH_BUNDLE_PATHS = [
   'package.json',
   'pnpm-lock.yaml',
   '.github/workflows/nsh-mac-build.yml',
-  'scripts/release/nsh-updater-manifest.mjs',
+  'scripts/release/nsh-stamp-release.mjs',
   'scripts/ops/release/nsh-preview-decide.mjs',
   'scripts/testing/install-nsh.mjs',
   ':(exclude)apps/*/test/*',
@@ -35,19 +35,7 @@ export function nshChannelReleaseTag(channel = DEFAULT_NSH_CHANNEL) {
   return `nsh-${clean}`;
 }
 
-export function nshManifestAssetName(channel = DEFAULT_NSH_CHANNEL, platform = null) {
-  const clean = String(channel ?? '').trim() || DEFAULT_NSH_CHANNEL;
-  return platform ? `nsh-latest-${clean}-${platform}.json` : `nsh-latest-${clean}.json`;
-}
-
-export function extractNshPublishedSha(manifest) {
-  if (manifest === null || manifest === undefined || typeof manifest !== 'object') return null;
-  const notes = typeof manifest.notes === 'string' ? manifest.notes : '';
-  const match = /\bcommit\s+([0-9a-f]{40})\b/i.exec(notes);
-  return match ? match[1].toLowerCase() : null;
-}
-
-export function fetchNshManifest({ repo, channel = DEFAULT_NSH_CHANNEL, platform = null, gh }) {
+export function fetchNshPublishedSha({ repo, channel = DEFAULT_NSH_CHANNEL, gh }) {
   const tag = nshChannelReleaseTag(channel);
   let release;
   try {
@@ -57,21 +45,9 @@ export function fetchNshManifest({ repo, channel = DEFAULT_NSH_CHANNEL, platform
     if (/404|not found/i.test(msg)) return null;
     throw error;
   }
-  const candidates = platform
-    ? [nshManifestAssetName(channel, platform), nshManifestAssetName(channel, null)]
-    : [nshManifestAssetName(channel, null)];
-  for (const name of candidates) {
-    const asset = (release?.assets ?? []).find((entry) => entry?.name === name);
-    if (asset?.id == null) continue;
-    const raw = gh([
-      'api',
-      `repos/${repo}/releases/assets/${asset.id}`,
-      '-H',
-      'Accept: application/octet-stream',
-    ]);
-    return JSON.parse(raw);
-  }
-  return null;
+  const body = typeof release?.body === 'string' ? release.body : '';
+  const match = /\bcommit\s+([0-9a-f]{40})\b/i.exec(body);
+  return match ? match[1].toLowerCase() : null;
 }
 
 export function nshBundleChanged({ baseSha, sha, git }) {
@@ -122,14 +98,7 @@ function main() {
     throw new Error(`invalid tip SHA: ${tipSha}`);
   }
 
-  const targetPlatform = (process.env.NSH_PLATFORM || '').trim() || null;
-  const manifest = fetchNshManifest({
-    repo,
-    channel,
-    platform: targetPlatform,
-    gh: defaultGh,
-  });
-  const currentPublishedSha = extractNshPublishedSha(manifest);
+  const currentPublishedSha = fetchNshPublishedSha({ repo, channel, gh: defaultGh });
 
   const candidates = defaultGit([
     'rev-list',

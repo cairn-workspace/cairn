@@ -58,6 +58,15 @@
 - Usage outside Cairn comes from the server's daily usage (`outside`, `machines`), which every runner reports; the client never reads local agent logs.
 - Connector catalog (`src/lib/mcp-directory.ts`) federates native + `packages/shared` remote MCP + Composio 2,175+ toolkits (`${host.url}/data/composio/toolkits.json` with bundled fallback), deduplicated and paginated (`PAGE_SIZE = 40`).
 
+## App Updates
+
+- The app updates itself through `nsh/updater` alone: `src/lib/app-update.ts` is the state machine and `src/store/app-store.ts` wires it to `checkForUpdate` / `downloadUpdate` / `installAndRestart` / `installOnQuit`.
+- UI reads `appUpdatePhase` / `appUpdateVersion` / `appUpdateNotes` / `appUpdateProgress` / `appUpdateError` / `appUpdateQuitArmed` and calls `checkAppUpdate` / `relaunchIntoUpdate` / `armUpdateOnQuit` / `cancelAppUpdateDownload` / `startAppUpdateChecks`; it imports no `nsh/updater` module and keeps no version, download or skip state of its own.
+- Checks and downloads run in the background; an update installs only when the user asks, or on quit after `armUpdateOnQuit()`. Nothing restarts on its own.
+- `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time, so the repository's `version` is not the released one.
+- Every platform the manifest lists updates the same way, so no platform branch in the app decides how updates work.
+- An install that cannot replace the app leaves it as it was, and there is no trial-boot rollback: a bad build is fixed by shipping the next one.
+
 ## Gates
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.
