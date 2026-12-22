@@ -4,11 +4,8 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import {
-  connectDesktopScreen,
-  createDesktopController,
-  probeDesktop,
-} from '../src/desktop/desktop-stream.js';
+import { createDesktopController, probeDesktop } from '../src/desktop/desktop-stream.js';
+import { connectDesktopScreen } from '../src/desktop/desktop-stream-transport.js';
 import { parseCgSessionDictionary, probeMacLockscreen } from '../src/desktop/mac-lockscreen.js';
 import {
   clearMacUnlockCredentials,

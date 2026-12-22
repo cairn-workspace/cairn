@@ -31,10 +31,24 @@ export function buildNotificationDeliveryFailedPath(teamId: string, entityId: st
   return `/api/teams/${encodeURIComponent(teamId)}/notifications/${encodeURIComponent(entityId)}/delivery-failed`;
 }
 
+const CAIRN_DEEP_LINK_HREF_RE = /^cairn:\/\/[^\s]+$/i;
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
 export function sanitizeNotificationHref(href: string | null | undefined): string | null {
   if (typeof href !== 'string') return null;
   const trimmed = href.trim();
-  if (trimmed.startsWith('/app') && !trimmed.includes('\r') && !trimmed.includes('\n')) {
+  if (trimmed.length === 0 || hasControlChar(trimmed)) return null;
+  if (CAIRN_DEEP_LINK_HREF_RE.test(trimmed) && trimmed.length > 'cairn://'.length) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/app')) {
     return trimmed;
   }
   return null;

@@ -225,7 +225,7 @@ export const launchdManager: ServiceManager = {
   noun: 'launchd agent',
   returns: 'starts at login',
   logsHint: (label) =>
-    `\`${BRAND.cliCommandName} logs\` and \`launchctl print gui/$(id -u)/${label}\``,
+    `\`${BRAND.runnerCommandName} logs\` and \`launchctl print gui/$(id -u)/${label}\``,
   install,
   remove,
   status,

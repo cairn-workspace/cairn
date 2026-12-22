@@ -45,12 +45,12 @@ Opening Cairn in a browser does not register that computer for agent work. On th
 
 ```sh
 curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
-cairn start --server https://<machine>.<tailnet>.ts.net
+cairn-runner start --server https://<machine>.<tailnet>.ts.net
 ```
 
 Replace the example address with the server's HTTPS address. Alternatively, open Cairn **at that HTTPS address**, choose Add Runner, and copy its commands. Do not copy a loopback address to another computer: `127.0.0.1` on that computer is not your Cairn server.
 
-Open the printed approval URL in a browser on your tailnet, including your phone, and approve the intended Runner. Use the Tailscale HTTPS URL for approval too, not the server's loopback URL. Wait until the Runner appears online. Its credentials are saved for later `cairn start` calls. A headless Runner can instead use the API-key command shown under Add Runner.
+Open the printed approval URL in a browser on your tailnet, including your phone, and approve the intended Runner. Use the Tailscale HTTPS URL for approval too, not the server's loopback URL. Wait until the Runner appears online. Its credentials are saved for later `cairn-runner start` calls. A headless Runner can instead use the API-key command shown under Add Runner.
 
 Connect your model as described in [getting started](../getting-started.md#use-your-claude-subscription-on-your-machines), select the online Runner, and send a small task. The model and tools use your own server/Runner and credentials, not a Cairn-hosted gateway.
 
@@ -59,7 +59,7 @@ Connect your model as described in [getting started](../getting-started.md#use-y
 - No page: confirm both devices are connected to Tailscale, the server is awake, and `tailscale serve status` still points at Cairn.
 - Hostname does not resolve: enable MagicDNS and check tailnet access rules. Use the HTTPS hostname from Serve, not a raw IP address.
 - Asked for a password: the request did not arrive through Tailscale Serve (or the device is tagged or shared); use the sign-in password from `cairn password`.
-- Runner stays offline: check its `--server` address and Tailscale connection, finish approval, then run `cairn status` or `cairn logs -f` on that computer.
+- Runner stays offline: check its `--server` address and Tailscale connection, finish approval, then run `cairn-runner status` or `cairn-runner logs -f` on that computer.
 - A VPN or TUN-mode proxy interferes: allow tailnet traffic (`100.64.0.0/10`) to go directly. iOS permits only one VPN-class tunnel at a time.
 
 Tailscale identity is checked against the local Tailscale client (`tailscale whois`) before it signs anyone in; writes need same-origin proof. Background service setup and model/runtime requirements are in [getting started](../getting-started.md); other settings are in [configuration](../configuration.md).

@@ -194,9 +194,11 @@ describe('notification-router cairn:// deep-link contract', () => {
     channels: ['in_app'],
   });
 
-  test('generates cairn:// deep links for chief and todo entities while preserving web defaults', () => {
-    expect(notificationHref('chief-019abc')).toBe('/app?chief=chief-019abc');
-    expect(notificationHref('todo-42')).toBe('/app/todo/todo-42');
+  test('defaults notificationHref to cairn:// deep links while preserving explicit web target', () => {
+    expect(notificationHref('chief-019abc')).toBe('cairn://chief/chief-019abc');
+    expect(notificationHref('todo-42')).toBe('cairn://todo/todo-42');
+    expect(notificationHref('chief-019abc', 'web')).toBe('/app?chief=chief-019abc');
+    expect(notificationHref('todo-42', 'web')).toBe('/app/todo/todo-42');
     expect(notificationDeepLink('chief-019abc')).toBe('cairn://chief/chief-019abc');
     expect(notificationDeepLink('todo-42')).toBe('cairn://todo/todo-42');
     expect(notificationHref('chief-019abc', 'native')).toBe('cairn://chief/chief-019abc');
@@ -204,20 +206,20 @@ describe('notification-router cairn:// deep-link contract', () => {
     expect(notificationDeepLink('chief-a/b?c&d=1')).toBe('cairn://chief/chief-a%2Fb%3Fc%26d%3D1');
   });
 
-  test('notificationDisplayText exposes deepLink alongside web href and supports native target', () => {
+  test('notificationDisplayText defaults href to cairn:// deep links and supports explicit web target', () => {
     const chief = baseRecord('chief-thread-9', 'chief_message');
-    const webDisplay = notificationDisplayText(chief, 'en');
+    const defaultDisplay = notificationDisplayText(chief, 'en');
+    expect(defaultDisplay.href).toBe('cairn://chief/chief-thread-9');
+    expect(defaultDisplay.deepLink).toBe('cairn://chief/chief-thread-9');
+
+    const webDisplay = notificationDisplayText(chief, 'en', { target: 'web' });
     expect(webDisplay.href).toBe('/app?chief=chief-thread-9');
     expect(webDisplay.deepLink).toBe('cairn://chief/chief-thread-9');
 
-    const nativeDisplay = notificationDisplayText(chief, 'en', { target: 'native' });
-    expect(nativeDisplay.href).toBe('cairn://chief/chief-thread-9');
-    expect(nativeDisplay.deepLink).toBe('cairn://chief/chief-thread-9');
-
     const task = baseRecord('todo-99', 'todo_done');
-    const nativeTask = notificationDisplayText(task, 'en', { target: 'native' });
-    expect(nativeTask.href).toBe('cairn://todo/todo-99');
-    expect(nativeTask.deepLink).toBe('cairn://todo/todo-99');
+    const defaultTask = notificationDisplayText(task, 'en');
+    expect(defaultTask.href).toBe('cairn://todo/todo-99');
+    expect(defaultTask.deepLink).toBe('cairn://todo/todo-99');
   });
 
   test('publishes oauth_callback realtime events and includes sanitized error detail in cairn:// link', async () => {

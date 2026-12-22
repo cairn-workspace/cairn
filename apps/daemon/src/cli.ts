@@ -61,6 +61,7 @@ import {
 } from './desktop/mac-vnc-credentials.js';
 import { startDesktopHostServer } from './desktop-host/service.js';
 import { realDoctorEnv, runDoctorCommand } from './doctor.js';
+import { migrateLegacyRunnerWrapper } from './legacy-wrapper.js';
 import { createDaemonLogger, type DaemonLogger } from './log.js';
 import { RunnerAccess } from './machine-credential.js';
 import { machineNameSuffix, pendingEnrollment, readPendingApproval } from './machine-enroll.js';
@@ -283,7 +284,7 @@ function hostToolsRunnerCommand(): { command: string; args: readonly string[] } 
   if (cliPath !== undefined && cliPath !== '') {
     return { command: nodeExecPath(), args: nodeCliArgv(cliPath, ['mcp-bridge']) };
   }
-  return { command: BRAND.cliCommandName, args: ['mcp-bridge'] };
+  return { command: BRAND.runnerCommandName, args: ['mcp-bridge'] };
 }
 
 interface WorkerToolTransport {
@@ -901,7 +902,7 @@ export function foregroundRunnerOptions(
 }
 
 function reportStarted(started: RunnerStart): void {
-  const cli = BRAND.cliCommandName;
+  const cli = BRAND.runnerCommandName;
   if (started.kind === 'failed') {
     process.stderr.write(
       `Could not start ${started.noun} ${started.unit}: ${started.detail}\nSee ${started.logsHint}.\n`,
@@ -949,13 +950,13 @@ function reportStopped(result: Awaited<ReturnType<typeof stopRunner>>): void {
   const { service, noun } = result;
   if (service?.kind === 'removed' && !service.own) {
     process.stdout.write(
-      `Stopped and disabled your ${noun} ${service.unit}; ${BRAND.cliCommandName} left its file in place.\n`,
+      `Stopped and disabled your ${noun} ${service.unit}; ${BRAND.runnerCommandName} left its file in place.\n`,
     );
     return;
   }
   if (service?.kind === 'removed') {
     process.stdout.write(
-      `Stopped. It stays off, also after a reboot, until you run \`${BRAND.cliCommandName} start\`.\n`,
+      `Stopped. It stays off, also after a reboot, until you run \`${BRAND.runnerCommandName} start\`.\n`,
     );
     return;
   }
@@ -975,7 +976,7 @@ function serviceStatusLine(home: string): string | null {
   if (manager === null) return null;
   const status = manager.status(host, home);
   if (status.kind === 'none') {
-    return `Service: none; this Runner does not come back after a reboot until you run \`${BRAND.cliCommandName} start\``;
+    return `Service: none; this Runner does not come back after a reboot until you run \`${BRAND.runnerCommandName} start\``;
   }
   if (status.kind === 'unavailable') return `Service: ${status.unit} (service manager unreachable)`;
   if (status.active === 'failed') {
@@ -1109,8 +1110,8 @@ const RUNNER_LOCK_WAIT_MS = 45_000;
 export function buildProgram(): Command {
   const program = new Command();
   program
-    .name(BRAND.cliCommandName)
-    .description('cairn executor daemon (02 §5.1 command face)')
+    .name(BRAND.runnerCommandName)
+    .description(`${BRAND.runnerCommandName} executor daemon (02 §5.1 command face)`)
     .version(DAEMON_VERSION, '-v, --version');
 
   program
@@ -1297,7 +1298,7 @@ export function buildProgram(): Command {
         const pending = readPendingApproval(paths);
         if (pending !== null) {
           const suffix = pending.name !== undefined ? machineNameSuffix(pending.name) : '';
-          process.stdout.write(`Approve this machine in a browser: ${pending.url}${suffix}\n`);
+          process.stdout.write(`Approve this machine in Cairn: ${pending.url}${suffix}\n`);
           if (pending.code !== undefined) {
             process.stdout.write(`Approval code: ${pending.code}\n`);
           }
@@ -1318,7 +1319,7 @@ export function buildProgram(): Command {
     .option('--rotate', 'write a new token to the token file ($CAIRN_HOME/token)')
     .action((opts: { rotate?: boolean }) => {
       const code = runTokenCommand(
-        { rotate: opts.rotate === true },
+        { rotate: opts.rotate === true, command: BRAND.runnerCommandName },
         { env: process.env, writeOut: (text) => process.stdout.write(text) },
       );
       if (code !== 0) process.exitCode = code;
@@ -1331,6 +1332,7 @@ export function buildProgram(): Command {
       const code = runPasswordCommand({
         env: process.env,
         writeOut: (text) => process.stdout.write(text),
+        command: BRAND.runnerCommandName,
       });
       if (code !== 0) process.exitCode = code;
     });
@@ -1413,6 +1415,7 @@ export function buildProgram(): Command {
     .argument('[args...]', 'Local API subcommand and arguments')
     .action(async (args: string[]) => {
       const code = await runLocalApiCommand(args, {
+        command: BRAND.runnerCommandName,
         env: process.env,
         writeOut: (text) => process.stdout.write(text),
         writeErr: (text) => process.stderr.write(text),
@@ -1474,7 +1477,7 @@ export function buildProgram(): Command {
       process.stdout.write(`Agent Reach: ${agentReachEnabled(home) ? 'enabled' : 'disabled'}\n`);
       if (opts.enable)
         process.stdout.write(
-          'Restart the Runner. Then run cairn web-tools agent-reach doctor; add only the channel you need with cairn web-tools agent-reach add <channel> and follow its setup/login instructions. No channel is logged in automatically.\n',
+          `Restart the Runner. Then run ${BRAND.runnerCommandName} web-tools agent-reach doctor; add only the channel you need with ${BRAND.runnerCommandName} web-tools agent-reach add <channel> and follow its setup/login instructions. No channel is logged in automatically.\n`,
         );
       if (opts.disable)
         process.stdout.write(
@@ -1570,6 +1573,7 @@ export async function main(argv: string[] = process.argv): Promise<void> {
     return;
   }
   assertNoTokenInArgv(argv.slice(2));
+  migrateLegacyRunnerWrapper();
   if (
     process.env[BOOTSTRAP_ENV.role] === BOOTSTRAP_SUPERVISOR_ROLE &&
     process.env.CAIRN_SELF_UPDATE_CHILD !== '1'
@@ -1644,7 +1648,7 @@ async function printEnrollmentUrl(
   );
   if (pending !== null) {
     process.stdout.write(
-      `Approve this machine in a browser: ${pending.url}${machineNameSuffix(name)}\n`,
+      `Approve this machine in Cairn: ${pending.url}${machineNameSuffix(name)}\n`,
     );
     if (pending.code !== undefined) {
       process.stdout.write(`Or enter approval code ${pending.code} in Add Runner.\n`);
@@ -1653,6 +1657,6 @@ async function printEnrollmentUrl(
   }
   if (loadMachineJson(paths) !== null) return;
   process.stdout.write(
-    `Waiting for enrollment link; run \`${BRAND.cliCommandName} logs\` or \`${BRAND.cliCommandName} status\` in a few seconds to view the approval link and code.\n`,
+    `Waiting for enrollment link; run \`${BRAND.runnerCommandName} logs\` or \`${BRAND.runnerCommandName} status\` in a few seconds to view the approval link and code.\n`,
   );
 }

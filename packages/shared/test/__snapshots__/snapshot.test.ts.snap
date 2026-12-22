@@ -14086,6 +14086,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > brand-string nami
     "homeDirName": ".cairn",
     "manifestName": "Cairn",
     "remoteMcpPath": "/api/mcp",
+    "runnerCommandName": "cairn-runner",
     "sessionCookieName": "cairn_session",
     "workspacesDirName": "workspaces",
   },
@@ -14145,6 +14146,10 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > brand-string nami
     "remoteMcpPath": {
       "replacement": "保持（形状无品牌）",
       "todosDev": "/api/mcp",
+    },
+    "runnerCommandName": {
+      "replacement": "cairn-runner",
+      "todosDev": "tds",
     },
     "sessionCookie": {
       "replacement": "cairn_session",
@@ -14498,7 +14503,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > pi stream events 
     "HTTPS_PROXY",
     "NO_PROXY",
   ],
-  "PROXY_PROBE_LOG_CANON": "[cairn] Proxy: <url>",
+  "PROXY_PROBE_LOG_CANON": "[cairn-runner] Proxy: <url>",
   "RELAY_TOOLS": [
     "push_credential",
     "open_repo",

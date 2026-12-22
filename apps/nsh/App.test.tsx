@@ -1742,7 +1742,7 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
   await app.press("add-machine-tab-cli");
   await app.waitFor("cli-install-cmd");
   expect(app.texts().join(" ")).toContain("https://mac-mini.tail-demo.ts.net/install-runner.sh");
-  expect(app.texts().join(" ")).toContain("cairn start --server https://mac-mini.tail-demo.ts.net");
+  expect(app.texts().join(" ")).toContain("cairn-runner start --server https://mac-mini.tail-demo.ts.net");
   expect(app.texts().join(" ")).not.toContain("127.0.0.1");
   await app.type("cli-approve-code-input", "ABCD-1234");
   await app.press("cli-approve-code-btn");
@@ -1753,6 +1753,9 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
   await app.waitFor("machine-update-all-m1");
   await app.press("machine-update-all-m1");
   await app.waitUntil(() => updates.includes("claude") && updates.includes("codex"));
+  await app.waitFor("toast-banner >> nth=0");
+  await app.press("toast-banner >> nth=0");
+  await app.waitUntil(() => !app.shows("toast-banner"), { timeout: 2000 });
 });
 
 test("add-machine sheet hides loopback install commands and routes to remote settings", async () => {

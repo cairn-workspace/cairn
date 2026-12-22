@@ -37,7 +37,7 @@ cairn password
 
 It prints a new random password; open the app and sign in with it on any computer or phone that is not on your tailnet. A signed-in browser can change it under **Settings → Remote access → Sign-in password**. A phone can also scan the one-time pairing QR code from Remote access. To reach the server from another machine, put Tailscale Serve in front of loopback (tailnet devices then need no password); any other route keeps the password sign-in. `CAIRN_AUTH=off` disables auth and works only on a loopback bind.
 
-A browser signed in with a pairing code is a paired device, not the owner, so it cannot add providers or secrets, manage pairing, or approve the server's own machine as a Runner. Do those in a browser on the server computer or on your tailnet, or with the owner token. For example, to approve the Runner that `cairn start --server` printed a link for, take the `enroll=` value from that link:
+A browser signed in with a pairing code is a paired device, not the owner, so it cannot add providers or secrets, manage pairing, or approve the server's own machine as a Runner. Do those in a browser on the server computer or on your tailnet, or with the owner token. For example, to approve the Runner that `cairn-runner start --server` printed a link for, take the `enroll=` value from that link:
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $(cairn token | head -1)" -H "Content-Type: application/json" \
@@ -52,17 +52,17 @@ The UI is fully usable without a daemon; register a machine when you want agents
 
 ```sh
 curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
-cairn start --server http://127.0.0.1:8787
+cairn-runner start --server http://127.0.0.1:8787
 ```
 
 The script downloads the Runner archive (`cairn-runner-<version>-<os>-<arch>.tar.gz`, built for macOS arm64/x64 and Linux x64) from the latest GitHub release into `~/.cairn-runner` and puts a `cairn` command in `~/.local/bin`. The Runner then updates itself from the same releases; do not reinstall it to update. The `@xiechimon/cairn-cli` npm package is no longer recommended: it is stuck at 0.2.3 and cannot follow current builds.
 
-The first start prints an authorization link and an 8-character approval code (`XXXX-XXXX`). Open the link in the browser where you use Cairn — or enter the 8-character code in **Settings → Machines → Add machine** — and approve the machine; the daemon then connects by itself and keeps its credentials in `~/.cairn/machine.json`. On a headless machine without a local browser, open that printed link or enter the 8-character code on another machine where you are signed in (or confirm its `enroll=` ID via `POST /api/machine/enroll/confirm` with your owner token as shown above). When the Runner is on another machine, use the address that reaches your server instead. The first `cairn start` also keeps the Runner running after restarts and crashes: on Linux as a systemd user service ([details](#keep-the-daemon-running-on-linux)); on macOS as the LaunchAgent `~/Library/LaunchAgents/app.cairn.runner.plist` (`app.cairn.runner.<hash>` for another `CAIRN_HOME`), which starts when you log in, so turn on automatic login for a Mac that must come back unattended. `cairn stop` stops it and removes the service until the next `cairn start`; there are also `restart`, `logs -f` and `status`.
+The first start prints an authorization link and an 8-character approval code (`XXXX-XXXX`). Open the link in the browser where you use Cairn — or enter the 8-character code in **Settings → Machines → Add machine** — and approve the machine; the daemon then connects by itself and keeps its credentials in `~/.cairn/machine.json`. On a headless machine without a local browser, open that printed link or enter the 8-character code on another machine where you are signed in (or confirm its `enroll=` ID via `POST /api/machine/enroll/confirm` with your owner token as shown above). When the Runner is on another machine, use the address that reaches your server instead. The first `cairn-runner start` also keeps the Runner running after restarts and crashes: on Linux as a systemd user service ([details](#keep-the-daemon-running-on-linux)); on macOS as the LaunchAgent `~/Library/LaunchAgents/app.cairn.runner.plist` (`app.cairn.runner.<hash>` for another `CAIRN_HOME`), which starts when you log in, so turn on automatic login for a Mac that must come back unattended. `cairn-runner stop` stops it and removes the service until the next `cairn-runner start`; there are also `restart`, `logs -f` and `status`.
 
 
 ## Public webpages and optional platform channels
 
-Runners do not install Scrapling by themselves; first start downloads nothing for web pages. To add it, run `cairn web-tools install` on the Runner: it installs Scrapling 0.5.1 with a private Python 3.12 and uv, needs access to GitHub and the Python package index, and no account, API key, system Python or administrator password. Without it, agents read public pages with their own web tools.
+Runners do not install Scrapling by themselves; first start downloads nothing for web pages. To add it, run `cairn-runner web-tools install` on the Runner: it installs Scrapling 0.5.1 with a private Python 3.12 and uv, needs access to GitHub and the Python package index, and no account, API key, system Python or administrator password. Without it, agents read public pages with their own web tools.
 
 The installation lives beside the Runner's state directory: `${CAIRN_HOME}-web-tools` (normally `~/.cairn-web-tools`), not inside its private credentials directory. Agents receive its commands on PATH, including pi and Claude Code. When it is installed they use `scrapling extract get "https://example.com" page.md`. The machine reports `capabilities.scrapling.version` only after the HTTP fetcher imports successfully; readiness refreshes at most every ten minutes.
 
@@ -71,13 +71,13 @@ No Chromium browser is downloaded by default. The official HTTP extras still inc
 Agent Reach is **off by default**. Older Cairn versions did not install it either, but automatically ran doctor when an existing installation was on PATH and discovered its local skill. To enable it on a CLI Runner:
 
 ```sh
-cairn web-tools agent-reach --enable
-cairn restart
-cairn web-tools agent-reach doctor
-cairn web-tools agent-reach add <channel>
+cairn-runner web-tools agent-reach --enable
+cairn-runner restart
+cairn-runner web-tools agent-reach doctor
+cairn-runner web-tools agent-reach add <channel>
 ```
 
-Enabling reuses an existing installation or installs the official GitHub release, never the unrelated `agent-reach` package on PyPI. It does not run global setup, log in, import cookies, or enable all channels. Follow the requested channel's doctor/add instructions: for example, GitHub may need `gh auth login`; social platforms may need their own browser login or explicitly supplied cookies, and some services need their own API key. There is no single Cairn login that authenticates every channel. Use `cairn web-tools agent-reach --disable` and restart to turn off its doctor reporting and agent skill discovery again. Existing tools, skills, settings and credentials are never uninstalled or deleted.
+Enabling reuses an existing installation or installs the official GitHub release, never the unrelated `agent-reach` package on PyPI. It does not run global setup, log in, import cookies, or enable all channels. Follow the requested channel's doctor/add instructions: for example, GitHub may need `gh auth login`; social platforms may need their own browser login or explicitly supplied cookies, and some services need their own API key. There is no single Cairn login that authenticates every channel. Use `cairn-runner web-tools agent-reach --disable` and restart to turn off its doctor reporting and agent skill discovery again. Existing tools, skills, settings and credentials are never uninstalled or deleted.
 
 For the Mac app, use its bundled `cairn` CLI from Terminal rather than installing a second copy, then quit and reopen the app. Agents use the private commands directly; terminal users can also prepend `${CAIRN_HOME}-web-tools/scrapling/bin` to their PATH to run Scrapling themselves.
 
@@ -120,11 +120,11 @@ The watch-mode dev stack, one process each: `pnpm dev:web`, `pnpm dev:server`, `
 
 ## Keep the daemon running on Linux
 
-Tasks run directly on the Runner host in isolated git worktrees; no container runtime or bubblewrap sandbox is required. On Linux, the first `cairn start` installs the Runner as a systemd user service, `~/.config/systemd/user/cairn-daemon.service` (`cairn-daemon-<hash>.service` for another `CAIRN_HOME`), enables and starts it, and turns on lingering with `loginctl enable-linger` so it starts at boot before anyone logs in. The Runner then comes back by itself after a reboot, a logout or a crash. If lingering is refused, the service starts when you log in, and `cairn start` prints the `sudo loginctl enable-linger <user>` command for boot-time start.
+Tasks run directly on the Runner host in isolated git worktrees; no container runtime or bubblewrap sandbox is required. On Linux, the first `cairn-runner start` installs the Runner as a systemd user service, `~/.config/systemd/user/cairn-daemon.service` (`cairn-daemon-<hash>.service` for another `CAIRN_HOME`), enables and starts it, and turns on lingering with `loginctl enable-linger` so it starts at boot before anyone logs in. The Runner then comes back by itself after a reboot, a logout or a crash. If lingering is refused, the service starts when you log in, and `cairn-runner start` prints the `sudo loginctl enable-linger <user>` command for boot-time start.
 
-`cairn start` again is safe: a running service is left alone. Options such as `--server`, `--name` or `--workspaces-dir` given to `cairn start` or `cairn restart` replace the ones the service was started with and take effect at `cairn restart`; without options both keep them. `cairn status` names the service. `cairn stop` stops and disables the service and deletes its unit file, so the Runner stays off, also after a reboot, until the next `cairn start`; it is also the first step to uninstall (then delete `~/.cairn-runner` and `~/.local/bin/cairn`, and run `loginctl disable-linger` if nothing else of yours needs to run while you are logged out). A unit file you wrote yourself under the same name is used as is and never rewritten or deleted.
+`cairn-runner start` again is safe: a running service is left alone. Options such as `--server`, `--name` or `--workspaces-dir` given to `cairn-runner start` or `cairn-runner restart` replace the ones the service was started with and take effect at `cairn-runner restart`; without options both keep them. `cairn-runner status` names the service. `cairn-runner stop` stops and disables the service and deletes its unit file, so the Runner stays off, also after a reboot, until the next `cairn-runner start`; it is also the first step to uninstall (then delete `~/.cairn-runner` and `~/.local/bin/cairn-runner`, and run `loginctl disable-linger` if nothing else of yours needs to run while you are logged out). A unit file you wrote yourself under the same name is used as is and never rewritten or deleted.
 
-The service keeps `PATH`, locale, proxy and `CAIRN_*` variables from the shell that ran `cairn start` in `runner-service-env.json` inside `CAIRN_HOME` (mode 0600), and also reads your login shell's environment when it starts. Run `cairn restart` after changing them. After moving Node.js (for example with nvm), run `cairn restart` with your options to write the new path. Without a systemd user manager (most containers, WSL without systemd), `cairn start` runs the Runner as a plain background process and says it will not come back after a reboot; use `cairn start --foreground` under your own process manager instead.
+The service keeps `PATH`, locale, proxy and `CAIRN_*` variables from the shell that ran `cairn-runner start` in `runner-service-env.json` inside `CAIRN_HOME` (mode 0600), and also reads your login shell's environment when it starts. Run `cairn-runner restart` after changing them. After moving Node.js (for example with nvm), run `cairn-runner restart` with your options to write the new path. Without a systemd user manager (most containers, WSL without systemd), `cairn-runner start` runs the Runner as a plain background process and says it will not come back after a reboot; use `cairn-runner start --foreground` under your own process manager instead.
 
 ## Next steps
 

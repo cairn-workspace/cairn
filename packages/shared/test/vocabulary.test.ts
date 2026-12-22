@@ -330,6 +330,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
   it('covers every 02 §5.8 slot row', () => {
     expect(Object.keys(BRAND_SLOTS)).toEqual([
       'cliCommandName',
+      'runnerCommandName',
       'envPrefix',
       'homeDir',
       'workspacesDir',
@@ -350,6 +351,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
 
   it('live values are the replacement cairn family (D3 triggered 2026-09-23, #109)', () => {
     expect(BRAND.cliCommandName).toBe('cairn');
+    expect(BRAND.runnerCommandName).toBe('cairn-runner');
     expect(BRAND.envPrefix).toBe('CAIRN_');
     expect(BRAND.homeDirName).toBe('.cairn');
     expect(BRAND.branchPrefix).toBe('cairn/conv-');
@@ -361,6 +363,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
 
   it('BRAND live values = BRAND_SLOTS replacement column (single-source discipline, replacement plan §2)', () => {
     expect(BRAND.cliCommandName).toBe(BRAND_SLOTS.cliCommandName.replacement);
+    expect(BRAND.runnerCommandName).toBe(BRAND_SLOTS.runnerCommandName.replacement);
     expect(BRAND.envPrefix).toBe(BRAND_SLOTS.envPrefix.replacement);
     expect(BRAND.branchPrefix).toBe(BRAND_SLOTS.branchPrefix.replacement);
     expect(BRAND.manifestName).toBe(BRAND_SLOTS.manifestName.replacement);
@@ -647,7 +650,7 @@ describe('PUBLISHED_PACKAGES', () => {
   it('install command and start command come from the same published package (package name and command name paired)', () => {
     const pairs: Record<string, string> = {
       '@xiechimon/cairn': 'cairn',
-      '@xiechimon/cairn-cli': 'cairn',
+      '@xiechimon/cairn-cli': 'cairn-runner',
     };
     for (const published of Object.values(PUBLISHED_PACKAGES))
       expect(pairs[published.name]).toBe(published.command);

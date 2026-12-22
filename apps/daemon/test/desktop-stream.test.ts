@@ -8,16 +8,20 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
-  connectDesktopScreen,
   createDesktopController,
-  createWarmDesktopStreamPool,
-  type MacDesktopPermissions,
-  parseCuaPermissionsStatus,
   probeDesktop,
-  probeMacScreenSharingPort,
   resolveCuaDriverBinary,
   writeSystemClipboard,
 } from '../src/desktop/desktop-stream.js';
+import {
+  parseCuaPermissionsStatus,
+  probeMacScreenSharingPort,
+} from '../src/desktop/desktop-stream-probe.js';
+import {
+  connectDesktopScreen,
+  createWarmDesktopStreamPool,
+} from '../src/desktop/desktop-stream-transport.js';
+import type { MacDesktopPermissions } from '../src/desktop/desktop-stream-types.js';
 import { LINUX_DESKTOP_INSTALL_COMMAND } from '../src/desktop/linux-desktop-install.js';
 
 const tempDirs: string[] = [];
