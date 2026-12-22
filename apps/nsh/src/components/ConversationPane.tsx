@@ -38,11 +38,12 @@ import { SearchField } from "../ui/search-field";
 import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
 import { ComposerSuggestionPanel, createComposerSuggestions, mentionIcon } from "./ComposerSuggestions";
 import { ConversationFind, FindableText, findBarRoom, LatestButton, markdownText, plainFindText } from "./ConversationFind";
+import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
 import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { endInView } from "../lib/transcript-follow";
 import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth } from "../lib/composer-layout";
-import { type ReplyPart, splitReply } from "../lib/message-attachments";
+import { newestLivePage, type ReplyPart, splitReply } from "../lib/message-attachments";
 import {
   extractMessageWorkSteps,
   type WorkStep,
@@ -216,15 +217,25 @@ function ReplyText(props: { text: string; msgId: string; findKey: string }) {
   );
 }
 
+const livePageId = signal<string | null>(null);
+
 function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
   const text = () => (props.part.kind === "text" ? props.part.text : null);
   const image = () => (props.part.kind === "image" ? props.part : null);
-  const file = () => (props.part.kind === "file" ? props.part : null);
+  const file = () => (props.part.kind === "file" && props.part.attachmentId !== livePageId() ? props.part : null);
+  const page = () => (props.part.kind === "file" && props.part.attachmentId === livePageId() ? props.part : null);
+  const source = () => (props.part.kind === "diagram" ? props.part.source : null);
+  const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
     <View>
       <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
+      <If when={page()}>{(value) => <LivePage part={value()} />}</If>
+      <If when={drawing()}>{(value) => <DiagramBlock drawing={value()} source={source() ?? ""} />}</If>
+      <If when={source() !== null && !drawing()}>
+        <ReplyText text={`\`\`\`mermaid\n${source()}\n\`\`\``} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />
+      </If>
     </View>
   );
 }
@@ -242,7 +253,7 @@ function CoordinatorWork(props: { work: PlacedWork }) {
 
 function AssistantReply(props: { text: string; msgId: string; startsTasks?: boolean }) {
   return (
-    <View testID="assistant-bubble" class="group max-w-full pr-6 gap-3">
+    <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
       <Each of={splitReply(props.text)} key={(part) => part.key}>
         {(part) => <ReplyPartView part={part()} msgId={props.msgId} />}
       </Each>
@@ -974,6 +985,11 @@ export function ConversationPane() {
         });
 
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
+
+  effect(() => {
+    livePageId.set(newestLivePage((readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : []))));
+  });
+
   const taskAccount = computed(() =>
     resolveTaskAccountState({
       session: currentOarSession(),
@@ -1316,7 +1332,7 @@ export function ConversationPane() {
                     <If when={qBlock()}>{(card) => <QuestionReceipt card={card()} />}</If>
                     <If when={!isUser() && !qBlock() && text().length > 0}>
                       <View
-                        class="max-w-full"
+                        class="w-full"
                         onContextMenu={(e) =>
                           openNativeMenu(
                             [
