@@ -1,6 +1,8 @@
 import type { MachineDiscoveredMcp } from '@cairn/shared';
 import type { Hono } from 'hono';
 import { expect, test } from 'vitest';
+import { mcpConnector } from '../src/db/schema/machines.js';
+import { stdioMcpServerSpecs } from '../src/services/integrations/mcp-servers.js';
 import { ingestMachineSyncReport } from '../src/services/integrations/skills-sync.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -99,6 +101,64 @@ test('a host entry waits in 本机配置 until imported, and a deleted MCP stays
 
     expect(await added(s)).toEqual([]);
     expect((await found(s)).map((entry) => entry.name)).toEqual(['browsermcp', 'browsermcp-mac']);
+  } finally {
+    s.dispose();
+  }
+});
+
+test('filters out local cua-driver discovery and omits legacy cua-driver rows from stdioMcpServerSpecs', async () => {
+  const s = bootServer();
+  try {
+    const runner = insertMachine(s, { name: 'tw-dev' });
+    ingestMachineSyncReport(
+      { db: s.db, box: s.secretBox, skillsDir: s.skillsDir },
+      { id: runner, teamId: s.team.id },
+      {
+        discoveredMcpServers: [
+          {
+            name: 'cua-driver',
+            transport: 'stdio',
+            command: '/Users/u/.local/bin/cua-driver',
+            args: ['mcp'],
+            harness: 'claude',
+            configPath: '/home/u/.claude.json',
+          },
+          ...HOST_ENTRIES,
+        ],
+      },
+    );
+    const waiting = await found(s);
+    expect(waiting.map((entry) => entry.name)).toEqual(['browsermcp', 'browsermcp-mac']);
+
+    const now = Date.now();
+    s.db
+      .insert(mcpConnector)
+      .values({
+        id: 'legacy-cua',
+        teamId: s.team.id,
+        slug: 'cua-driver',
+        label: 'cua-driver',
+        catalogId: null,
+        transport: 'stdio',
+        url: null,
+        command: 'cua-driver',
+        args: ['mcp'],
+        origin: 'local',
+        sourceHarness: 'claude',
+        sourceMachineId: runner,
+        machineAvailability: null,
+        headerNames: [],
+        valuesCipher: null,
+        authKind: 'none',
+        status: 'connected',
+        statusReason: null,
+        toolCount: 63,
+        checkedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    expect(stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id, null)).toEqual([]);
   } finally {
     s.dispose();
   }

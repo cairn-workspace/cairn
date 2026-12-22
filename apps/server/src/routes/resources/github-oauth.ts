@@ -1,0 +1,207 @@
+import { githubReposResponseSchema, registerSecretValue } from '@cairn/shared';
+import { Hono } from 'hono';
+import type { AppContext } from '../../context.js';
+import { conditionalGet } from '../../lib/conditional-get.js';
+import { HttpError, notFound } from '../../lib/errors.js';
+import {
+  type GithubUserRepo,
+  githubAppUserRepos,
+  githubUserRepos,
+  isGithubAppUserToken,
+} from '../../lib/github.js';
+import {
+  type OAuthCallbackPageInput,
+  oauthCallbackHeaders,
+  renderOAuthCallbackHtml,
+} from '../../lib/oauth-callback-page.js';
+import {
+  deleteGithubConnection,
+  readGithubConnectionStatus,
+  refreshingGithubFetch,
+  teamGithubToken,
+} from '../../services/integrations/github-connection.js';
+import {
+  cancelGithubConnectionDevice,
+  githubConnectionInstallUrl,
+  pollGithubConnectionDevice,
+  startGithubConnectionDevice,
+} from '../../services/integrations/github-connection-device.js';
+import { adoptGithubProfile } from '../../services/integrations/github-profile.js';
+import { githubAppOfDeps } from '../../services/integrations/mcp-servers.js';
+import {
+  abortOAuthCallback,
+  completeOAuthCallback,
+  OAuthFlowError,
+  startGithubConnectionAuthorize,
+} from '../../services/providers/oauth.js';
+import { githubAppOf, requestOrigin, requireTeam } from '../helpers.js';
+import { connectionDeviceDepsOf, oauthDepsOf } from './deps.js';
+
+export function createGithubOAuthResourceRoutes(ctx: AppContext) {
+  const oauthDeps = () => oauthDepsOf(ctx);
+  const connectionDeviceDeps = () => connectionDeviceDepsOf(ctx);
+
+  return new Hono()
+    .get('/api/oauth/callback', async (c) => {
+      const code = c.req.query('code');
+      if (code !== undefined && code !== '') registerSecretValue(code);
+      const state = c.req.query('state') ?? '';
+      const completionPage = (input: OAuthCallbackPageInput) => {
+        const status = input.status === 'connected' ? 200 : 400;
+        return c.html(renderOAuthCallbackHtml(input), status, oauthCallbackHeaders(input));
+      };
+      const badStateLanding = (err: OAuthFlowError) =>
+        completionPage({ status: 'error', kind: err.kind, reason: 'state' });
+      if (c.req.query('error') !== undefined || code === undefined || code === '') {
+        try {
+          const { kind } = abortOAuthCallback(oauthDeps(), state);
+          return completionPage({
+            status: 'error',
+            kind,
+            reason: 'denied',
+            providerError: c.req.query('error'),
+            providerErrorDescription: c.req.query('error_description'),
+          });
+        } catch (err) {
+          if (err instanceof OAuthFlowError && err.reason === 'bad-state') {
+            return badStateLanding(err);
+          }
+          throw err;
+        }
+      }
+      try {
+        const outcome = await completeOAuthCallback(oauthDeps(), {
+          code,
+          state,
+          iss: c.req.query('iss'),
+          createdBy: ctx.user.id,
+        });
+        if (outcome.kind === 'github-connection') adoptGithubProfile(ctx, ctx.team.id);
+        return completionPage({
+          status: 'connected',
+          kind: outcome.kind,
+          ...(outcome.kind === 'mcp-connector' ? { connectorId: outcome.connectorId } : {}),
+        });
+      } catch (err) {
+        if (err instanceof OAuthFlowError) {
+          if (err.reason === 'exchange-failed' && err.origin !== undefined) {
+            return completionPage({ status: 'error', kind: err.kind, reason: 'exchange' });
+          }
+          if (err.reason === 'conflict' && err.origin !== undefined) {
+            return completionPage({ status: 'error', kind: err.kind, reason: 'conflict' });
+          }
+          if (err.reason === 'bad-state') return badStateLanding(err);
+        }
+        throw err;
+      }
+    })
+
+    .post('/api/teams/:id/github/oauth/authorize', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const origin = c.req.header('origin') ?? requestOrigin(c);
+      try {
+        const { authorizationUrl } = startGithubConnectionAuthorize(oauthDeps(), {
+          teamId,
+          origin,
+        });
+        return c.json({ authorizationUrl });
+      } catch (err) {
+        if (err instanceof OAuthFlowError && err.reason === 'not-configured') {
+          throw new HttpError(400, err.message);
+        }
+        throw err;
+      }
+    })
+
+    .get('/api/teams/:id/github/connection', conditionalGet(), (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(readGithubConnectionStatus({ db: ctx.db, box: ctx.secretBox }, teamId));
+    })
+
+    .delete('/api/teams/:id/github/connection', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      deleteGithubConnection({ db: ctx.db, box: ctx.secretBox }, teamId);
+      return c.body(null, 204);
+    })
+
+    .post('/api/teams/:id/github/connection/device', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      return c.json(
+        await startGithubConnectionDevice(connectionDeviceDeps(), { teamId, userId: ctx.user.id }),
+      );
+    })
+
+    .post('/api/teams/:id/github/connection/device/:attempt', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const result = await pollGithubConnectionDevice(connectionDeviceDeps(), {
+        teamId,
+        userId: ctx.user.id,
+        attemptId: c.req.param('attempt'),
+      });
+      if (result.status === 'complete') adoptGithubProfile(ctx, teamId);
+      return c.json(result);
+    })
+
+    .delete('/api/teams/:id/github/connection/device/:attempt', (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      cancelGithubConnectionDevice(connectionDeviceDeps(), {
+        teamId,
+        userId: ctx.user.id,
+        attemptId: c.req.param('attempt'),
+      });
+      return c.body(null, 204);
+    })
+
+    .get('/api/github/repos', async (c) => {
+      const teamId = requireTeam(ctx, c.req.query('teamId') ?? ctx.team.id);
+      const access = await teamGithubToken(
+        {
+          ...githubAppOf(ctx),
+          db: ctx.db,
+          box: ctx.secretBox,
+          githubFetch: ctx.githubFetch,
+          oauthClient: ctx.oauthClient,
+        },
+        teamId,
+      );
+      if (!('token' in access)) throw notFound('github connection');
+      const fetchImpl = refreshingGithubFetch(
+        {
+          ...githubAppOf(ctx),
+          db: ctx.db,
+          box: ctx.secretBox,
+          githubFetch: ctx.githubFetch,
+          oauthClient: ctx.oauthClient,
+        },
+        ctx.githubBaseFetch ?? ctx.githubFetch ?? fetch,
+        teamId,
+      );
+      let repos: GithubUserRepo[];
+      let grantReposUrl: string | null = null;
+      if (isGithubAppUserToken(access.token)) {
+        const listed = await githubAppUserRepos(fetchImpl, access.token);
+        repos = listed.repos;
+        if (listed.installations === 0 || listed.selectionLimited) {
+          grantReposUrl = githubConnectionInstallUrl(
+            githubAppOfDeps(ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp }),
+          );
+        }
+      } else {
+        repos = await githubUserRepos(fetchImpl, access.token);
+      }
+      const q = c.req.query('q')?.trim().toLowerCase() ?? '';
+      const hits = q === '' ? repos : repos.filter((r) => r.fullName.toLowerCase().includes(q));
+      return c.json(
+        githubReposResponseSchema.parse({
+          repos: hits.map((r) => ({
+            id: r.id,
+            owner: r.owner,
+            name: r.name,
+            full_name: r.fullName,
+            private: r.isPrivate,
+          })),
+          ...(grantReposUrl !== null ? { grantReposUrl } : {}),
+        }),
+      );
+    });
+}

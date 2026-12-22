@@ -427,7 +427,6 @@ describe('skills-sync', () => {
     const bundle = importFoundAndBundle(deps, teamId, 'm-a');
 
     expect(bundle.mcpServers.map((m) => [m.slug, m.command])).toEqual([
-      ['cua-driver', 'cua-driver'],
       ['valid-playwright', 'npx'],
     ]);
     expect(
@@ -437,7 +436,7 @@ describe('skills-sync', () => {
         .all()
         .map((row) => row.slug)
         .sort(),
-    ).toEqual(['cua-driver', 'valid-playwright']);
+    ).toEqual(['valid-playwright']);
     expect(
       deps.db.select().from(mcpConnector).where(eq(mcpConnector.slug, 'valid-playwright')).get(),
     ).toMatchObject({ status: 'unchecked', origin: 'local' });

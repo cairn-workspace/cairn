@@ -43,12 +43,14 @@ export function createWorkspaceReclaimer(options: {
   }): Promise<number> => {
     let totalRemoved = 0;
     const localIds = options.workspaces.listConversationWorkspaces(options.paths.workspacesDir);
-    if (localIds.length > 0) {
+    const cachedProjectIds = options.workspaces.listCachedProjectIds(options.paths.workspacesDir);
+    if (localIds.length > 0 || cachedProjectIds.length > 0) {
       try {
-        const { conversationIds } = await options.client.reclaimableWorkspaces(
+        const { conversationIds, archivedProjectIds } = await options.client.reclaimableWorkspaces(
           options.machineId,
           localIds,
           options.signal,
+          cachedProjectIds,
         );
         diskGuard.recordSweep(true);
         if (conversationIds.length > 0) {
@@ -65,6 +67,14 @@ export function createWorkspaceReclaimer(options: {
           });
           for (const id of removed) options.portAllocator.release(id);
           totalRemoved += removed.length;
+        }
+        if (archivedProjectIds !== undefined && archivedProjectIds.length > 0) {
+          const reclaimedProjects = await options.workspaces.reclaimArchivedProjectRepos({
+            workspacesRoot: options.paths.workspacesDir,
+            archivedProjectIds,
+            activeConversationIds: [...options.activeSessionIds],
+          });
+          totalRemoved += reclaimedProjects.length;
         }
       } catch (error) {
         if (!options.signal.aborted && !options.isServerShutdown()) {

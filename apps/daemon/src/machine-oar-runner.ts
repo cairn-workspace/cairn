@@ -60,22 +60,13 @@ import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
 import { WorkspaceManager } from './workspace.js';
 import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
 
-export {
-  buildOarRunnerPresenceCapabilities,
-  createCachedAccountProber,
-  nextAccountRefreshAt,
-  probeComputerName,
-  probeOsDistribution,
-} from './machine-oar-runner/capabilities.js';
-export {
-  type CachedAccountProber,
-  MERGE_STEP_NOTE,
-  type OarMachineRunnerHandle,
-  type OarMachineRunnerOptions,
-  type OarRunnerRelease,
-  type OarRunnerSelfUpdateControls,
-  type OarRunnerSelfUpdateWiring,
-  SCRATCH_NO_REPO_WORKER_NOTE,
+export type {
+  CachedAccountProber,
+  OarMachineRunnerHandle,
+  OarMachineRunnerOptions,
+  OarRunnerRelease,
+  OarRunnerSelfUpdateControls,
+  OarRunnerSelfUpdateWiring,
 } from './machine-oar-runner/types.js';
 
 export async function connectOarMachineRunner(
@@ -148,6 +139,7 @@ export async function connectOarMachineRunner(
     machineId: authenticated.machineId,
     diskGuard,
     reclaimOnHeartbeat: () => reclaimFinishedWorkspaces({ includeOrphans: true }),
+    listCachedProjectIds: () => workspaces.listCachedProjectIds(options.paths.workspacesDir),
     ...(options.skillsSyncHomeDir !== undefined
       ? { skillsSyncHomeDir: options.skillsSyncHomeDir }
       : {}),

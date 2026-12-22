@@ -71,7 +71,7 @@ export function PairingView() {
                   testID={item().testID}
                   onPress={() => mode.set(item().id)}
                   class={`flex-1 h-8 rounded-lg items-center justify-center transition-colors ${
-                    mode() === item().id ? "bg-card" : "hover:bg-card/50"
+                    mode() === item().id ? "bg-card" : "hover:bg-foreground/[0.055]"
                   }`}
                 >
                   <Text

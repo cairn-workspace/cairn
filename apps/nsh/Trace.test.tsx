@@ -391,3 +391,14 @@ test("a tool reached through a deferring wrapper goes by its own name", () => {
   ]);
   expect([work!.steps![0]!.title, work!.steps![0]!.command]).toEqual(["Dispatch Worker", "修复登录"]);
 });
+
+test("a question shown as a card is not repeated among the steps", () => {
+  const at = (globalSeq: number, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind: "tool", payload }) as never;
+  const card = { kind: "ask_user_question", requestId: "q1", status: "pending", questions: [{ header: "渠道", question: "走哪个渠道？", options: [{ label: "稳定版" }] }] };
+  const user = { id: "u", role: "user", content: "问", createdAt: 500 };
+  const records = [at(1, { callId: "look", stage: "ended", tool: "bash", input: { command: "ls" }, result: "ok" }), at(2, { callId: "ask", stage: "started", tool: "AskUserQuestion", input: {} })];
+  const asked = placeCoordinatorWork([user, { id: "q", role: "assistant", content: JSON.stringify(card), createdAt: 2500 }] as never, records, true);
+  expect(asked.before.get("q")?.steps.map((s) => s.command)).toEqual(["ls"]);
+  expect(asked.trailing).toBe(undefined);
+  expect(placeCoordinatorWork([user] as never, records, true).trailing?.steps.length).toBe(2);
+});

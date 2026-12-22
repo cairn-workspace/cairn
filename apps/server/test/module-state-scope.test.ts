@@ -103,7 +103,8 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':
     'per-thread sibling-active coalesce debounce timers keyed on unique threadIds; cleared on flush and by clearWorkerWakeCoalesceTimers()',
   'apps/server/src/routes/helpers.ts:SINGLETON_INSTANCE_ALIASES': 'constant lookup table',
-  'apps/server/src/routes/oar-streams.ts:TEARDOWN_ERROR_EVENTS': 'constant lookup table',
+  'apps/server/src/routes/oar-streams/provider-failure.ts:TEARDOWN_ERROR_EVENTS':
+    'constant lookup table',
   'apps/server/src/services/oar/oar-pi-turn-lock-extension.ts:PASSTHROUGH_TOOLS':
     'constant lookup table inside the generated extension source',
   'apps/server/src/services/oar/oar-stream-compact.ts:PRESERVED_METADATA_KEYS':

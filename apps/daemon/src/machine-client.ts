@@ -394,11 +394,16 @@ export class MachineClient implements MachineApi {
     machineId: string,
     conversationIds?: readonly string[],
     signal?: AbortSignal,
+    projectIds?: readonly string[],
   ): Promise<MachineWorkspaceReclaimResponse> {
-    const query =
-      conversationIds !== undefined && conversationIds.length > 0
-        ? `?ids=${encodeURIComponent(conversationIds.join(','))}`
-        : '';
+    const params: string[] = [];
+    if (conversationIds !== undefined && conversationIds.length > 0) {
+      params.push(`ids=${encodeURIComponent(conversationIds.join(','))}`);
+    }
+    if (projectIds !== undefined && projectIds.length > 0) {
+      params.push(`projectIds=${encodeURIComponent(projectIds.join(','))}`);
+    }
+    const query = params.length > 0 ? `?${params.join('&')}` : '';
     return this.request(
       'GET',
       `/api/machines/${encodeURIComponent(machineId)}/workspaces/reclaimable${query}`,

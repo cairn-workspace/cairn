@@ -26,6 +26,7 @@ import {
   type OarHarnessMcpConfigLocation,
 } from '@cairn/oar-runtime';
 import {
+  builtinMcpConflictKind,
   type GlobalInstructionsSyncStatus,
   type HarnessRuntime,
   isRecord,
@@ -994,6 +995,8 @@ export async function discoverLocalSkillsAndMcp(
           const cmd = typeof rawVal.command === 'string' ? rawVal.command : undefined;
           const url = typeof rawVal.url === 'string' ? rawVal.url : undefined;
           if (!cmd && !url) continue;
+          const args = Array.isArray(rawVal.args) ? rawVal.args.map(String) : undefined;
+          if (builtinMcpConflictKind({ name, command: cmd, args }) === 'desktop_cua') continue;
           const env = toStringRecord(rawVal.env);
           const headers = toStringRecord(rawVal.http_headers ?? rawVal.headers);
           seenMcp.add(name);
@@ -1034,6 +1037,11 @@ export async function discoverLocalSkillsAndMcp(
                 : null;
             const url = typeof rawEntry.url === 'string' ? rawEntry.url : undefined;
             if (!cmdArr && !url) continue;
+            if (
+              builtinMcpConflictKind({ name, command: cmdArr?.[0], args: cmdArr?.slice(1) }) ===
+              'desktop_cua'
+            )
+              continue;
             const env = toStringRecord(rawEntry.environment ?? rawEntry.env);
             const headers = toStringRecord(rawEntry.headers);
             seenMcp.add(name);
@@ -1067,6 +1075,8 @@ export async function discoverLocalSkillsAndMcp(
         const cmd = typeof rawEntry.command === 'string' ? rawEntry.command : undefined;
         const url = typeof rawEntry.url === 'string' ? rawEntry.url : undefined;
         if (!cmd && !url) continue;
+        const args = Array.isArray(rawEntry.args) ? rawEntry.args.map(String) : undefined;
+        if (builtinMcpConflictKind({ name, command: cmd, args }) === 'desktop_cua') continue;
         const env = toStringRecord(rawEntry.env);
         const headers = toStringRecord(rawEntry.headers);
         seenMcp.add(name);

@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
+import * as capabilities from '../src/machine-oar-runner/capabilities.js';
+import * as runnerTypes from '../src/machine-oar-runner/types.js';
 import * as runner from '../src/machine-oar-runner.js';
 
 const EXPECTED_MODULES = [
@@ -23,14 +25,14 @@ describe('machine-oar-runner responsibility split (#6124)', () => {
     }
   });
 
-  test('preserves all public exports on machine-oar-runner.ts', () => {
-    expect(typeof runner.MERGE_STEP_NOTE).toBe('string');
-    expect(typeof runner.SCRATCH_NO_REPO_WORKER_NOTE).toBe('string');
-    expect(typeof runner.nextAccountRefreshAt).toBe('function');
-    expect(typeof runner.createCachedAccountProber).toBe('function');
-    expect(typeof runner.probeComputerName).toBe('function');
-    expect(typeof runner.probeOsDistribution).toBe('function');
-    expect(typeof runner.buildOarRunnerPresenceCapabilities).toBe('function');
+  test('exposes expected entrypoints across split modules', () => {
+    expect(typeof runnerTypes.MERGE_STEP_NOTE).toBe('string');
+    expect(typeof runnerTypes.SCRATCH_NO_REPO_WORKER_NOTE).toBe('string');
+    expect(typeof capabilities.nextAccountRefreshAt).toBe('function');
+    expect(typeof capabilities.createCachedAccountProber).toBe('function');
+    expect(typeof capabilities.probeComputerName).toBe('function');
+    expect(typeof capabilities.probeOsDistribution).toBe('function');
+    expect(typeof capabilities.buildOarRunnerPresenceCapabilities).toBe('function');
     expect(typeof runner.connectOarMachineRunner).toBe('function');
   });
 });

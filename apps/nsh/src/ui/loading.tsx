@@ -1,4 +1,5 @@
 import { Image, Text, token, View } from "nsh";
+import { hasNativeControls, NativeSpinner } from "./native-controls";
 
 type SpinnerTone = "muted-foreground" | "primary-foreground";
 
@@ -11,6 +12,9 @@ function spinnerUri(tone: SpinnerTone): string {
 
 export function Spinner(props: { size?: number; tone?: SpinnerTone }) {
   const side = () => props.size ?? 14;
+  if (hasNativeControls && props.tone !== "primary-foreground") {
+    return <NativeSpinner testID="spinner" size={side()} style={{ width: side(), height: side() }} />;
+  }
   return (
     <Image
       testID="spinner"

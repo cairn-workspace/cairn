@@ -79,6 +79,7 @@ export function createPresenceController(options: {
   readonly machineId: string;
   readonly diskGuard: WorkspaceDiskGuard;
   readonly reclaimOnHeartbeat: () => Promise<number>;
+  readonly listCachedProjectIds: () => string[];
   readonly skillsSyncHomeDir?: string;
   readonly mcpChecker?: StdioMcpChecker;
   readonly presenceIntervalMs?: number;
@@ -273,6 +274,7 @@ export function createPresenceController(options: {
             })(),
             openBrowsers,
             ...(reportedAccounts !== undefined ? { accounts: reportedAccounts } : {}),
+            cachedProjectIds: options.listCachedProjectIds(),
           }),
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),

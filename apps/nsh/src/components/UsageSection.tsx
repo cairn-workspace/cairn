@@ -35,6 +35,7 @@ import { MacButton, NativePopover, SegmentedControl } from "../ui/primitives";
 import { RefreshButton } from "../ui/refresh-button";
 import { EmptyState } from "../ui/search-field";
 import { FILL, HEATMAP_BG_CLASSES } from "../ui/surface-tokens";
+import { AppScroll } from "../ui/app-scroll";
 
 const CELL = 9.5;
 const CELL_GAP = 2;
@@ -425,7 +426,7 @@ export function UsageSection() {
                 class={`h-7 px-3 rounded-[9px] border-[0.5px] items-center justify-center ${
                   hideProjects()
                     ? "bg-foreground/[0.09] border-foreground/[0.14]"
-                    : "bg-transparent border-hairline hover:bg-foreground/[0.04]"
+                    : "bg-transparent border-hairline hover:bg-foreground/[0.055]"
                 }`}
               >
                 <Text class="text-[12px] font-medium text-foreground">
@@ -560,7 +561,7 @@ export function UsageSection() {
             {breakdown() === "conversations" ? "只含 Cairn 里的会话，过去一年" : breakdown() === "machines" ? `只含 Cairn 之外，${shownRange().title}` : shownRange().title}
           </Text>
         </View>
-        <Scroll style={{ height: 300 }}>
+        <AppScroll style={{ height: 300 }}>
           <If when={firstLoad()}>
             <SkeletonRows label="正在读取用量" />
           </If>
@@ -572,7 +573,7 @@ export function UsageSection() {
               <BreakdownRow label={row().label} note={row().note} tokens={row().tokens} peak={Math.max(...shownRows().map((r) => r.tokens))} mark={row().mark?.()} />
             )}
           </Each>
-        </Scroll>
+        </AppScroll>
       </View>
     </View>
   );

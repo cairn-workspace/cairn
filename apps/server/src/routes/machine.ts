@@ -76,7 +76,10 @@ import {
   publishEnrollmentsChangedAtExpiry,
 } from '../services/machines/machine-enrollment.js';
 import { acceptMachineToolResult } from '../services/machines/machine-tool-calls.js';
-import { listReclaimableMachineWorkspaces } from '../services/machines/machine-workspaces.js';
+import {
+  listReclaimableArchivedProjects,
+  listReclaimableMachineWorkspaces,
+} from '../services/machines/machine-workspaces.js';
 import {
   enrollMachine,
   findApiKeyByPlain,
@@ -972,13 +975,30 @@ export function createMachineRoutes(ctx: AppContext) {
           return false;
         }
       };
+      const rawProjectIds = c.req.query('projectIds');
+      const projectIds =
+        rawProjectIds === undefined || rawProjectIds.trim() === ''
+          ? undefined
+          : rawProjectIds
+              .split(',')
+              .map((s) => s.trim())
+              .filter((s) => s !== '');
       const reclaimable = listReclaimableMachineWorkspaces(ctx.db, {
         machineId,
         teamId,
         ...(conversationIds !== undefined ? { conversationIds } : {}),
         hasRequiredGitReceipt,
       });
-      return c.json(machineWorkspaceReclaimResponseSchema.parse({ conversationIds: reclaimable }));
+      const archivedProjectIds =
+        projectIds === undefined
+          ? []
+          : listReclaimableArchivedProjects(ctx.db, { teamId, projectIds });
+      return c.json(
+        machineWorkspaceReclaimResponseSchema.parse({
+          conversationIds: reclaimable,
+          ...(archivedProjectIds.length > 0 ? { archivedProjectIds } : {}),
+        }),
+      );
     });
   return new Hono().route('/', machineSub).route('/', sub1).route('/', sub2).route('/', sub3);
 }
