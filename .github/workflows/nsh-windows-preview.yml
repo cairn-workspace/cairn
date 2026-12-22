@@ -1,0 +1,68 @@
+name: nsh-windows-preview
+
+on:
+  push:
+    branches: [feat/nsh-windows-preview]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nsh-windows-preview
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install NSH
+        shell: pwsh
+        env:
+          NSH_VERSION: v0.10.0
+        run: |
+          Invoke-WebRequest "https://github.com/longbridge/nsh/releases/download/$env:NSH_VERSION/install.ps1" -OutFile install-nsh.ps1
+          ./install-nsh.ps1
+          "$env:LOCALAPPDATA\nsh\bin" >> $env:GITHUB_PATH
+
+      - name: Package
+        shell: pwsh
+        run: |
+          nsh package apps/nsh --target windows --out dist/nsh-windows
+          Get-ChildItem dist/nsh-windows -Recurse -Depth 2 | Select-Object FullName, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cairn-windows-x64
+          path: dist/nsh-windows/*.zip
+          retention-days: 14
+
+      - name: Run and capture
+        shell: pwsh
+        run: |
+          $dir = "$HOME/Library/Application Support/com.xiechimon.cairn"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          '{"hosts":{"activeId":"demo","remotes":[{"id":"demo","name":"demo","url":"http://127.0.0.1:8796"}],"deviceTokens":{"http://127.0.0.1:8796":"demo"}}}' | Set-Content "$dir/cairn-host.json"
+          Start-Process node -ArgumentList 'apps/nsh/scripts/windows-preview/mock-server.mjs' -WindowStyle Hidden
+          $exe = (Get-ChildItem dist/nsh-windows -Recurse -Filter *.exe | Select-Object -First 1).FullName
+          ./apps/nsh/scripts/windows-preview/capture.ps1 -Exe $exe -Out shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+          retention-days: 14
