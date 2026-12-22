@@ -106,3 +106,15 @@ test("a project is archived, found again and restored", async () => {
   await app.waitUntil(() => app.shows("project-row-p1") && !app.shows("project-restore-p1"));
   expect(app.shows("project-restore-p9")).toBe(true);
 });
+
+test("the sidebar menu archives the open project, and the message undoes it", async () => {
+  const app = await projectPage();
+  await app.keyboard.press("escape");
+  await app.press("project-open-p1");
+  await app.rightClick("project-row-p1");
+  await app.chooseMenuItem("归档项目");
+  await app.waitUntil(() => !app.shows("project-row-p1"));
+  expect(app.texts()).not.toContain("网店");
+  await app.press("project-archive-undo >> nth=0");
+  await app.waitFor("project-row-p1");
+});

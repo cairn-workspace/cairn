@@ -38,6 +38,7 @@ import {
   sidebarWidth,
   toggleSidebar,
 } from "../store/app-store";
+import { archiveProject } from "../store/project-settings";
 import { dimmedBehind } from "../ui/app-focus";
 import {
   CairnMark,
@@ -587,6 +588,11 @@ function ProjectRow(props: {
           onSelect: () => {
             void Clipboard.writeText(props.projectId);
           },
+        },
+        {
+          label: "归档项目",
+          symbol: "archivebox",
+          onSelect: () => void archiveProject({ id: props.projectId, name: props.name }),
         },
         {
           label: "刷新数据",
