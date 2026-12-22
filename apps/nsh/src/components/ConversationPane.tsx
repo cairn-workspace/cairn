@@ -25,6 +25,8 @@ import {
 import { Button, Input, TextView } from "nsh/base";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { mentionsAsText } from "../lib/mentions";
+import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
+import { renamingTask } from "../ui/task-menu";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
 import { REVEAL_MS, Reveal } from "../ui/reveal";
 import { createQuestionSession, QuestionActions, QuestionPanel, QuestionReceipt, type QuestionSession } from "./QuestionPanel";
@@ -124,6 +126,7 @@ import {
   selectionQuote,
   selectView,
   sendingMessage,
+  showToast,
   serverAccountHost,
   setRightTab,
   settingsCache,
@@ -638,6 +641,18 @@ function HelperTrace() {
   );
 }
 
+let readTranscript: (() => string) | undefined;
+
+export function copyConversation() {
+  const text = readTranscript?.() ?? "";
+  if (!text) {
+    showToast("这个对话还没有内容");
+    return;
+  }
+  void Clipboard.writeText(text);
+  showToast("已复制整段对话");
+}
+
 function ThreadTitleMenu(props: { title: string }) {
   return (
     <Button
@@ -676,10 +691,12 @@ function ThreadTitleMenu(props: { title: string }) {
                 onSelect: () => void runTodoAction(todo.id, "archive"),
               }
             : false,
+          v.kind === "worker" && todo ? { label: "重命名任务…", symbol: "pencil", onSelect: () => renamingTask.set(todo) } : false,
+          { label: "复制整段对话", symbol: "doc.on.doc", onSelect: copyConversation },
           convId || todo?.oarSessionId
             ? {
                 label: "复制会话 ID",
-                symbol: "doc.on.doc",
+                symbol: "number",
                 onSelect: () => {
                   void Clipboard.writeText(todo?.oarSessionId ?? convId ?? "");
                 },
@@ -938,6 +955,19 @@ export function ConversationPane() {
       if (m.role === "user") return [userFindBlock(m.id, extractMessageText(m.content))];
       return questionCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
     });
+  };
+
+  readTranscript = () => {
+    const lines: ThreadLine[] = isOarView()
+      ? groupedOar().flatMap((item): ThreadLine[] => {
+          if (item.kind === "user") return [{ from: "owner", text: mentionsAsText(item.text) }];
+          return item.kind === "assistant" ? [{ from: "agent", text: item.text }] : [];
+        })
+      : visibleMessages().flatMap((m): ThreadLine[] => {
+          if (m.role === "user") return [{ from: "owner", text: mentionsAsText(extractMessageText(m.content)) }];
+          return questionCardOf(m.content) ? [] : [{ from: "agent", text: extractMessageText(visibleReply(m.content)) }];
+        });
+    return threadTranscript(lines, "Cairn");
   };
 
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
