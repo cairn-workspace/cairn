@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { open } from "./test/open-app";
 import type { RichNodeJSON } from "nsh/base";
 import { composerDocText } from "./src/lib/composer-doc";
 import { fitImage } from "./src/lib/image-layout";

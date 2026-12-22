@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { open } from "./test/open-app";
 
 const SCHEDULE = {
   id: "s1",
@@ -25,10 +26,7 @@ const start = () =>
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: {
-      "cairn.onboarded.v1": "1",
-      "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "t", name: "test" }),
-    },
+    storage: { "cairn.onboarded.v1": "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,
