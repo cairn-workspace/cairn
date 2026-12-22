@@ -11,10 +11,10 @@ import {
   type AutoDreamConsolidationRunner,
   type AutoDreamRunnerContext,
   listAutoDreamSnapshots,
-  maybeRunAutoDreamAsync,
-  normalizeRelativeDates,
   undoAutoDreamSnapshot,
 } from '../src/services/memory/memory-autodream.js';
+import { maybeRunAutoDreamAsync } from '../src/services/memory/memory-autodream-async.js';
+import { normalizeRelativeDates } from '../src/services/memory/memory-autodream-semantic.js';
 import { memoryScopeRoot } from '../src/services/memory/memory-file-layout.js';
 import {
   MEMORY_REMOVED_FILE,
