@@ -39,6 +39,8 @@ import {
   type TraceItem,
 } from "../lib/work-trace";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
+import { resolveTaskAccountState } from "../lib/task-account";
 import { CopyButton } from "../ui/copy-button";
 
 import type { CairnArtifact, CairnMessage } from "../api/types";
@@ -65,6 +67,7 @@ import {
   connectionState,
   currentConversationId,
   currentModelMeta,
+  currentOarSession,
   currentProject,
   currentTodo,
   liveStreamText,
@@ -101,6 +104,7 @@ import {
   selectionQuote,
   selectView,
   sendingMessage,
+  serverAccountHost,
   setRightTab,
   settingsCache,
   sidebarOpen,
@@ -1079,6 +1083,15 @@ export function ConversationPane() {
   const groupedOar = () => groupOarRecords(oarRecords(), workerRunning());
 
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
+  const taskAccount = computed(() =>
+    resolveTaskAccountState({
+      session: currentOarSession(),
+      todo: currentTodo(),
+      machines: bootstrapData()?.machines ?? [],
+      serverHost: serverAccountHost(),
+      records: oarRecords(),
+    }),
+  );
   const canSend = () =>
     draft().trim().length > 0 ||
     pendingAttachments().some((a) => !a.uploading && !a.error && Boolean(a.token));
@@ -1133,6 +1146,9 @@ export function ConversationPane() {
               >
                 <Text class="text-[12.5px] font-medium text-foreground">交付</Text>
               </Button>
+            </If>
+            <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
+              <TaskAccountPopover state={taskAccount} />
             </If>
             <If when={activeView().kind === "worker" && currentTodo()}>
               <WorkerHelpersMenu />
@@ -1470,6 +1486,9 @@ export function ConversationPane() {
         style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
         class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
       >
+        <If when={isOarView()}>
+          <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
+        </If>
         <View
           class="w-full max-w-[820px] self-center"
           onLayout={(e) => composerWidth.set(e.bounds.size.width)}
