@@ -83,6 +83,8 @@ export * from './skill-inject.js';
 export * from './skill-injection-check.js';
 export * from './skill-route.js';
 export * from './sleep.js';
+export * from './srcdoc-html.js';
+export * from './sse-reconnect.js';
 export * from './stream-retry.js';
 export * from './subscription-check.js';
 export * from './subscription-list.js';
