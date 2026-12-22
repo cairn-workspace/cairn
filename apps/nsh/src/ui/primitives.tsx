@@ -40,6 +40,13 @@ export function KeyCap(props: { label: string }) {
 export const CONTROL_FILL = "bg-foreground/[0.08] hover:bg-foreground/[0.12] active:bg-foreground/[0.18]";
 const CONTROL_SHAPE = "h-[26px] flex-row items-center justify-center rounded-[7px]";
 
+type MenuItems = readonly (MenuItem | null | undefined | false)[];
+
+function pressOrMenu(props: { onPress?: () => void; menu?: () => MenuItems }, view: ViewRef | undefined) {
+  if (props.menu) void popupMenuAt(view, props.menu(), { zoom: 1 });
+  else props.onPress?.();
+}
+
 export function MacButton(props: {
   label: string;
   variant?: "default" | "primary";
@@ -48,8 +55,10 @@ export function MacButton(props: {
   testID?: string;
   accessibilityLabel?: string;
   class?: string;
-  onPress: () => void;
+  onPress?: () => void;
+  menu?: () => MenuItems;
 }) {
+  let view: ViewRef | undefined;
   const off = () => props.disabled || props.busy;
   const primary = () => props.variant === "primary" && !props.disabled;
   const skin = () => {
@@ -65,7 +74,10 @@ export function MacButton(props: {
       testID={props.testID}
       disabled={off()}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      onPress={props.onPress}
+      ref={(r: ViewRef) => {
+        view = r;
+      }}
+      onPress={() => pressOrMenu(props, view)}
       style={{ borderCurve: "continuous" }}
       class={`relative ${CONTROL_SHAPE} px-3 ${skin()} ${props.class ?? ""}`}
     >
@@ -167,6 +179,8 @@ export function StatusBadge(props: { label: string; tone?: Tone }) {
 
 export const TOOLBAR_ICON_SIZE = 18;
 export const TOOLBAR_ICON_STROKE = 2.25;
+const TOOLBAR_PLUS = { size: 22, strokeWidth: 1.85 };
+const toolbarGlyph = (icon: string) => (icon === "plus" ? TOOLBAR_PLUS : { size: TOOLBAR_ICON_SIZE, strokeWidth: TOOLBAR_ICON_STROKE });
 
 export function GlassCircleButton(props: {
   icon: string;
@@ -174,14 +188,19 @@ export function GlassCircleButton(props: {
   size?: number;
   active?: boolean;
   testID?: string;
-  onPress: () => void;
+  onPress?: () => void;
+  menu?: () => MenuItems;
 }) {
+  let view: ViewRef | undefined;
   const dim = () => props.size ?? 36;
   return (
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
-      onPress={props.onPress}
+      ref={(r: ViewRef) => {
+        view = r;
+      }}
+      onPress={() => pressOrMenu(props, view)}
       style={{ ...glassCapsuleStyle, width: dim(), height: dim() }}
       class={`group items-center justify-center shrink-0 ${surfaceShellClass("capsule")}`}
     >
@@ -191,7 +210,7 @@ export function GlassCircleButton(props: {
         }`}
         style={{ width: dim() - 6, height: dim() - 6 }}
       >
-        <Icon name={props.icon} size={TOOLBAR_ICON_SIZE} strokeWidth={TOOLBAR_ICON_STROKE} tone="fg" />
+        <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
       </View>
     </Button>
   );
@@ -202,16 +221,21 @@ export function GlassIconButton(props: {
   accessibilityLabel: string;
   active?: boolean;
   testID?: string;
-  onPress: () => void;
+  onPress?: () => void;
+  menu?: () => MenuItems;
 }) {
+  let view: ViewRef | undefined;
   return (
     <Button
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
-      onPress={props.onPress}
+      ref={(r: ViewRef) => {
+        view = r;
+      }}
+      onPress={() => pressOrMenu(props, view)}
       class={`h-8 w-8 rounded-full items-center justify-center active:bg-foreground/[0.14] shrink-0 ${props.active ? FILL.selected : FILL.idle}`}
     >
-      <Icon name={props.icon} size={TOOLBAR_ICON_SIZE} strokeWidth={TOOLBAR_ICON_STROKE} tone="fg" />
+      <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
     </Button>
   );
 }

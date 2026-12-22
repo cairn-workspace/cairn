@@ -1,4 +1,5 @@
 import { signal, Text, View } from "nsh";
+import type { MenuItem } from "nsh/desktop";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSchedule } from "../api/types";
 import { AUTOMATION_TEMPLATES, type AutomationTemplate } from "../data/automation-templates";
@@ -57,15 +58,15 @@ function newAutomation(template?: AutomationTemplate) {
   });
 }
 
-export function openNewAutomationMenu() {
-  openNativeMenu([
+export function newAutomationMenu(): MenuItem[] {
+  return [
     { label: "手动创建", symbol: "pencil", onSelect: () => newAutomation() },
     {
       label: "用 AI 创建",
       symbol: "sparkles",
       onSelect: () => startCoordinatorDraft("帮我创建一个自动化："),
     },
-  ]);
+  ];
 }
 
 function editAutomation(schedule: CairnSchedule) {
