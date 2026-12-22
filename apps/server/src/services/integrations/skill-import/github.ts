@@ -69,7 +69,6 @@ function isPrivateOrLoopbackHost(host: string): boolean {
     }
     const mapped = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(h);
     if (mapped) {
-      // biome-ignore lint/style/noNonNullAssertion: regex has one capture group, matched truthy above guarantees [1] defined
       return isPrivateOrLoopbackHost(mapped[1]!);
     }
   }
@@ -126,7 +125,6 @@ export function parseGithubUrl(raw: string): GithubTarget {
       `unsupported GitHub URL shape: expected https://github.com/<owner>/<repo>[/tree/<ref>/<subdir>], got ${raw}`,
     );
   }
-  // biome-ignore lint/style/noNonNullAssertion: segments.length < 2 throws above; [0] and [1] are defined here
   const [owner, repo] = [segments[0]!, segments[1]!];
   if (!isValidGithubSegment(owner) || !isValidGithubSegment(repo)) {
     throw new HttpError(400, `invalid GitHub owner/repo in url: ${raw}`);
@@ -140,7 +138,6 @@ export function parseGithubUrl(raw: string): GithubTarget {
         `unsupported GitHub URL shape: tree form requires a ref (…/tree/<ref>/<subdir>), got ${raw}`,
       );
     }
-    // biome-ignore lint/style/noNonNullAssertion: segments.length < 4 throws above; [3] is defined
     ref = segments[3]!;
     if (!isValidGithubRef(ref)) {
       throw new HttpError(400, `invalid GitHub ref in url: ${raw}`);
@@ -388,7 +385,6 @@ export async function collectFromGithubUrl(
       }
       throw new HttpError(502, `GitHub file fetch failed (status ${res.status}): ${entry.path}`);
     }
-    // biome-ignore lint/style/noNonNullAssertion: res.ok guard above; fetchBytes returns bytes on the ok path
     const bytes = res.bytes!;
     files.push({ path: entry.path, content: decodeUtf8Strict(bytes, entry.path) });
     blobs.push({ path: entry.path, blobSha: gitBlobSha(bytes) });

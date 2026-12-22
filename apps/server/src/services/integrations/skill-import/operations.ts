@@ -69,8 +69,7 @@ export async function importSkill(
   }
   const create = assembleCreateBody(
     collected.files,
-    // biome-ignore lint/style/noNonNullAssertion: schema xor guarantees exactly one of localPath/url is set, mirrored by the if/else if above
-    kind === 'localPath' ? body.localPath! : body.url!,
+    kind === 'localPath' ? (body.localPath ?? '') : (body.url ?? ''),
   );
   const record = createLocalSkill(
     { db: opts.db, skillsDir: opts.skillsDir, teamId: opts.teamId, actor: opts.actor },
