@@ -44,7 +44,7 @@ export type SurfacePreset =
   | "track"
   | "thumb";
 
-const TOOLBAR_SHADOW = "0 2px 8px #0000000d";
+const TOOLBAR_SHADOW = "0 3px 6px #00000005";
 const THUMB_SHADOW = "0 1px 4px #0000001a";
 const COMPOSER_SHADOW = "0 4px 12px #0000000d, 0 -8px 64px 8px #0000000d";
 

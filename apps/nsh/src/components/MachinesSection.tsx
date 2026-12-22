@@ -22,6 +22,7 @@ import {
 import { CopyButton } from "../ui/copy-button";
 import { Icon, MachineMark, SourceMark } from "../ui/icons";
 import { MacButton, PopoverDetailRow, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
+import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
 import { FormSheet, RowMenuButton, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
 
@@ -235,15 +236,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           return (
             <View testID={`machine-detail-${machine().id}`} class="gap-4">
               <View class="flex-row items-center gap-2.5">
-                <Button
-                  testID="machine-detail-back"
-                  onPress={() => selectedId.set("")}
-                  style={{ borderCurve: "continuous" }}
-                  class="h-7 flex-row items-center gap-1 rounded-[8px] px-2 hover:bg-foreground/[0.06] active:bg-foreground/[0.11]"
-                >
-                  <Icon name="chevron-left" size={16} tone="fg" strokeWidth={1.75} />
-                  <Text class="text-[13px] text-foreground">执行机</Text>
-                </Button>
+                <BackButton testID="machine-detail-back" label="执行机" onPress={() => selectedId.set("")} />
                 <View class="flex-1" />
                 <RefreshButton
                   testID="machine-detail-refresh"

@@ -32,6 +32,7 @@ import {
 import { AppBrandTile, BrandMark, Icon, SourceMark, SystemIcon } from "../ui/icons";
 import { glassCapsuleStyle, MacButton, StatusBadge, StatusDot } from "../ui/primitives";
 import { ProviderChoices } from "./ProviderChoices";
+import { SHEET_INPUT } from "../ui/settings-parts";
 import { ELEVATION, FILL, surfaceShellClass } from "../ui/surface-tokens";
 
 const STEPS = ["models", "tools", "permissions", "preview"] as const;
@@ -147,7 +148,7 @@ function ToolsStep() {
                 value={customUrl()}
                 onChange={(e) => customUrl.set(e.value)}
                 placeholder={tool().placeholder}
-                class="h-8 rounded-lg border border-hairline bg-background px-2.5 text-[13px] text-foreground"
+                class={SHEET_INPUT}
               />
             </View>
             <MacButton
