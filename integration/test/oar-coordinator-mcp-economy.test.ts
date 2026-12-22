@@ -35,12 +35,12 @@ import {
   connectorToolDefsForTeam,
   executeConnectorToolCall,
 } from '../../apps/server/src/services/integrations/connector-broker.js';
-import * as mcpServers from '../../apps/server/src/services/integrations/mcp-servers.js';
 import {
   checkMcpConnector,
   createMcpConnector,
   mcpConnectorDepsOf,
 } from '../../apps/server/src/services/integrations/mcp-servers.js';
+import * as mcpServersStore from '../../apps/server/src/services/integrations/mcp-servers-store.js';
 import { OarStreamStore } from '../../apps/server/src/services/oar/oar-stream-store.js';
 import { bootServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/testing/test-tmpdir.mjs';
@@ -513,12 +513,12 @@ describe('s34: unified cairn MCP gateway, turn trust, SSRF & worker alwaysLoad',
 
     // Synchronous URL guard blocks private https AND non-allowlisted http
     const assertAllowed = (
-      mcpServers as {
+      mcpServersStore as {
         assertAllowedMcpConnectorUrl?: (rawUrl: string, env?: NodeJS.ProcessEnv) => void;
       }
     ).assertAllowedMcpConnectorUrl;
     const allowedHosts = (
-      mcpServers as {
+      mcpServersStore as {
         allowedPrivateMcpHosts?: (env?: NodeJS.ProcessEnv) => Set<string>;
       }
     ).allowedPrivateMcpHosts;
