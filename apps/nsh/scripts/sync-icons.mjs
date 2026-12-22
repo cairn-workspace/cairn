@@ -2,9 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { pathToFileURL } from "node:url";
 
-const WEB_MODULES = "/Users/ian/Code/cairn/apps/web/node_modules";
-const LUCIDE_DIR = `${WEB_MODULES}/lucide-react/dist/esm/icons`;
-const SIMPLE_ICONS = await import(pathToFileURL(`${WEB_MODULES}/simple-icons/index.mjs`).href);
+const ICON_MODULES = process.env.ICON_MODULES_DIR ?? fileURLToPath(new URL("../../../node_modules", import.meta.url));
+const LUCIDE_DIR = `${ICON_MODULES}/lucide-react/dist/esm/icons`;
+const SIMPLE_ICONS = await import(pathToFileURL(`${ICON_MODULES}/simple-icons/index.mjs`).href);
 
 const LUCIDE_MAP = {
   "bar-chart": "chart-column",
