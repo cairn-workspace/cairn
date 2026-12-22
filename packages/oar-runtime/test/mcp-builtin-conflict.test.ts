@@ -60,14 +60,19 @@ async function inspectBridge(
       captured = [...(opts.mcpServers ?? [])];
       let observer: ((record: RawEvent) => void) | undefined;
       let seq = 0;
-      const emit = (record: Record<string, unknown>): RawEvent => {
+      type RawEventPayload = RawEvent extends infer E
+        ? E extends RawEvent
+          ? Omit<E, 'sessionId' | 'agentPath' | 'seq' | 'receivedAt'>
+          : never
+        : never;
+      const emit = (record: RawEventPayload): RawEvent => {
         const full = {
           sessionId: 'native-1',
           agentPath: [],
           seq: seq++,
           receivedAt: 1000 + seq,
           ...record,
-        } as unknown as RawEvent;
+        } as RawEvent;
         observer?.(full);
         return full;
       };
