@@ -25,6 +25,9 @@ import { translate } from '../src/i18n/translate.js';
 import { literalIndex, scanFile } from './i18n-scan.js';
 
 const SRC = resolve(import.meta.dirname, '../src');
+const SHARED_COPY = [
+  resolve(import.meta.dirname, '../../../packages/shared/src/turn-error-copy.ts'),
+];
 
 /** CJK literals that deliberately stay out of the dict, keyed `rel::text`. */
 const ALLOWLIST: Record<string, string> = {
@@ -152,9 +155,9 @@ function sourceFiles(dir: string, includeExcluded = false, excluded = EXCLUDED_D
   return out;
 }
 
-const files = sourceFiles(SRC).filter(
-  (f) => !EXCLUDED_FILES.includes(relative(SRC, f).replaceAll('\\', '/')),
-);
+const files = sourceFiles(SRC)
+  .filter((f) => !EXCLUDED_FILES.includes(relative(SRC, f).replaceAll('\\', '/')))
+  .concat(SHARED_COPY);
 const all = files.flatMap((f) => scanFile(f, SRC));
 
 describe('T1 CJK coverage against the en dict', () => {

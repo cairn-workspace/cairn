@@ -431,11 +431,7 @@ export {
 
 export type TurnErrorFacts = Omit<ChiefTurnErrorContent, 'kind'>;
 
-export type {
-  TurnErrorCopy,
-  TurnFailureAction,
-  TurnRole,
-} from '@cairn/shared';
+export type { TurnErrorCopy, TurnFailureAction, TurnRole } from '@cairn/shared';
 export { messageWaits, turnErrorCopy } from '@cairn/shared';
 
 export function chiefTurnErrorOfContent(content: unknown): TurnErrorFacts | null {
