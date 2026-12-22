@@ -25,7 +25,10 @@ export function runServerCommand(args: readonly string[], io: ServerCommandIo): 
   const [command, ...rest] = args;
   if (command === undefined || command.startsWith('-')) return null;
   if (command === 'token')
-    return runTokenCommand({ rotate: rest.includes('--rotate'), command: BRAND.cliCommandName }, io);
+    return runTokenCommand(
+      { rotate: rest.includes('--rotate'), command: BRAND.cliCommandName },
+      io,
+    );
   if (command === 'password') return runPasswordCommand({ ...io, command: BRAND.cliCommandName });
   if (command === 'pair') return runPairCommand(rest, io);
   io.writeErr(
