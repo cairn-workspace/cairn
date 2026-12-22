@@ -1,3 +1,4 @@
+import { currentWindow } from "nsh/desktop";
 import {
   cleanup,
   Clipboard,
@@ -107,6 +108,7 @@ import {
   recentModels,
   retryActiveChief,
   rightOpen,
+  rightWidth,
   runTodoAction,
   conversationContext,
   selectedModelChoice,
@@ -119,6 +121,7 @@ import {
   setRightTab,
   settingsCache,
   sidebarOpen,
+  sidebarWidth,
   stopActiveRun,
   retryingTurn,
   retryLastTurn,
@@ -137,6 +140,8 @@ import {
   StatusBadge,
   StatusDot,
 } from "../ui/primitives";
+import { rightSlide, sidebarSlide } from "../ui/panel-slide";
+import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { FILL, NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
@@ -431,6 +436,10 @@ interface ComposerAction {
   hint?: string;
   run: () => void;
 }
+
+const RIGHT_TOGGLE_ROOM = 42;
+const TITLE_GAP = 8;
+const collapsedTitleRoom = () => COLLAPSED_ACTIONS_RIGHT - currentWindow().titleBar().left - TITLE_GAP;
 
 function ArrowKeys(props: { onMove: (by: number) => void }) {
   cleanup(keymap.bind({ up: () => props.onMove(-1), down: () => props.onMove(1) }, { when: "always" }));
@@ -968,11 +977,14 @@ export function ConversationPane() {
   };
 
   return (
-    <View testID="conversation-pane" class="flex-1 bg-background overflow-hidden" onLayout={(e) => paneWidth.set(e.bounds.size.width)}>
+    <View testID="conversation-pane" class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`} onLayout={(e) => paneWidth.set(e.bounds.size.width)}>
       <TopBar>
         <View class="flex-1 flex-row items-center justify-between gap-2 px-3">
-          <View class="flex-row items-center gap-2 flex-1 min-w-0">
-            <If when={!sidebarOpen()}><View class="w-[84px] shrink-0" /></If>
+          <View
+            class="flex-row items-center gap-2 flex-1 min-w-0"
+            style={sidebarSlide.rider(sidebarWidth() - COLLAPSED_ACTIONS_RIGHT)}
+          >
+            <If when={!sidebarOpen()}><View class="shrink-0" style={{ width: collapsedTitleRoom() }} /></If>
             <ThreadTitleMenu title={headerTitle()} />
             <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
               <StatusBadge
@@ -981,7 +993,7 @@ export function ConversationPane() {
               />
             </If>
           </View>
-          <View class="flex-row items-center gap-1.5 shrink-0">
+          <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>
             <If when={activeView().kind === "worker" && !helperView() && currentTodo()?.hasChanges}>
               <Button
                 style={glassCapsuleStyle}

@@ -105,7 +105,7 @@ function ImportSkillSheet() {
     <FormSheet
       testID="skill-sheet"
       open={importSkillOpen()}
-      icon={<SettingsIconBadge icon="layers" tone="indigo" size={24} />}
+      icon={<SettingsIconBadge icon="layers" size={24} />}
       title="导入技能"
       confirm={busy() ? "导入中…" : "导入"}
       busy={busy()}
@@ -185,7 +185,7 @@ export function SkillsSection() {
         testID="skill-reader"
         open={reading() !== null}
         width={600}
-        icon={<SettingsIconBadge icon="layers" tone="indigo" size={24} />}
+        icon={<SettingsIconBadge icon="layers" size={24} />}
         title={reading()?.name ?? ""}
         confirm="复制全文"
         onConfirm={() => void Clipboard.writeText(reading()?.text ?? "")}

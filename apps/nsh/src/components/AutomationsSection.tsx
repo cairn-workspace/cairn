@@ -117,7 +117,7 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
         onPress={() => editAutomation(s())}
         class={`min-w-0 flex-1 flex-row items-center gap-3 ${s().enabled ? "" : "opacity-60"}`}
       >
-        <SettingsIconBadge icon="clock" tone="purple" size={22} />
+        <SettingsIconBadge icon="clock" size={22} />
         <View class="min-w-0 flex-1 gap-0.5">
           <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
             {automationTitle(s().prompt) || where()}
@@ -219,7 +219,7 @@ function AutomationSheet() {
     <FormSheet
       testID="automation-sheet"
       open={draft() !== null}
-      icon={<SettingsIconBadge icon="clock" tone="purple" size={24} />}
+      icon={<SettingsIconBadge icon="clock" size={24} />}
       title={current().id ? "编辑自动化" : "新建自动化"}
       confirm={saving() ? "保存中…" : current().id ? "保存" : "创建"}
       busy={saving()}

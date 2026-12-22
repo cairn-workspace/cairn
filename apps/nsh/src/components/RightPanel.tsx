@@ -57,8 +57,8 @@ import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionDetail, OptionHeading, OptionRow } from "../ui/option-row";
 import {
+  PanelToggleButton,
   BranchLineRow,
-  GlassCircleButton,
   GlassIconButton,
   GlassPillGroup,
   KeyCap,
@@ -67,6 +67,7 @@ import {
   NativePressButton,
   StatusDot,
 } from "../ui/primitives";
+import { rightSlide } from "../ui/panel-slide";
 import { EmptyState, SearchField } from "../ui/search-field";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
@@ -729,7 +730,7 @@ function MemoryTab() {
 
 const TAB_ICON_ONLY_PX = 32;
 const TAB_LABEL_MIN_PX = 88;
-const TOOLBAR_ACTIONS_PX = 78;
+const TOOLBAR_ACTIONS_PX = 70;
 const TRACK_CHROME_PX = 40;
 
 type TabDrag = { kind: "right-tab"; id: string };
@@ -842,16 +843,21 @@ export function RightToolbar(props: { width: number }) {
   };
 
   return (
-    <View
-      testID="right-toolbar"
-      style={{ position: "absolute", top: 8, right: 10, width: rightOpen() ? props.width - 20 : 36 }}
-      class="h-9 flex-row items-center justify-end gap-1.5"
-    >
-      <If when={rightOpen()}>
+    <>
+      <If when={rightSlide.mounted()}>
         <View
           testID="right-tab-track"
-          style={SURFACE_PRESETS.track}
-          class={`h-9 min-w-0 flex-1 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
+          style={{
+            pointerEvents: rightOpen() ? "auto" : "none",
+            ...SURFACE_PRESETS.track,
+            position: "absolute",
+            top: 8,
+            right: 10 + TOOLBAR_ACTIONS_PX,
+            width: props.width - 20 - TOOLBAR_ACTIONS_PX,
+            opacity: rightSlide.fade(),
+            ...rightSlide.panel(props.width),
+          }}
+          class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
         >
           <View class="min-w-0 flex-1 flex-row items-center gap-0.5">
             <Each of={visibleTabs()} key={(t) => t.id}>
@@ -890,35 +896,31 @@ export function RightToolbar(props: { width: number }) {
           </If>
           <NewTabMenu />
         </View>
-        <GlassPillGroup class="shrink-0">
-          <GlassIconButton
-            testID="right-expand-btn"
-            icon={rightExpanded() ? "minimize" : "maximize"}
-            accessibilityLabel={rightExpanded() ? "还原右侧面板" : "放大右侧面板"}
-            onPress={() => toggleRightExpanded()}
-          />
-          <GlassIconButton
-            testID="right-close-btn"
-            icon="panel-right"
-            accessibilityLabel="收起右侧面板"
+      </If>
+      <View testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 }}>
+        <GlassPillGroup>
+          <If when={rightOpen()}>
+            <GlassIconButton
+              testID="right-expand-btn"
+              icon={rightExpanded() ? "minimize" : "maximize"}
+              accessibilityLabel={rightExpanded() ? "还原右侧面板" : "放大右侧面板"}
+              onPress={() => toggleRightExpanded()}
+            />
+          </If>
+          <PanelToggleButton
+            side="right"
+            shown={rightSlide.shown}
+            testID={rightOpen() ? "right-close-btn" : "right-toggle-btn"}
+            accessibilityLabel={rightOpen() ? "收起右侧面板" : "展开右侧面板"}
             onPress={toggleRightPanel}
           />
         </GlassPillGroup>
-      </If>
-      <If when={!rightOpen()}>
-        <GlassCircleButton
-          size={36}
-          testID="right-toggle-btn"
-          icon="panel-right"
-          accessibilityLabel="展开右侧面板"
-          onPress={toggleRightPanel}
-        />
-      </If>
-    </View>
+      </View>
+    </>
   );
 }
 
-export function RightPanel(props: { onWidth: (width: number) => void }) {
+export function RightPanel() {
   const activeTab = () => activeRightTabObj();
   const kindIs = (kind: RightPanelTabKind) => activeTab()?.kind === kind;
   const terminals = () => rightTabs().filter((t) => t.kind === "terminal");
@@ -926,9 +928,6 @@ export function RightPanel(props: { onWidth: (width: number) => void }) {
     <View
       testID="right-panel"
       class="flex-1 bg-panel border-l-[0.5px] border-border"
-      onLayout={(e) => {
-        if (e.bounds.size.width > 0) props.onWidth(e.bounds.size.width);
-      }}
     >
       <TopBar />
       <View class="flex-1">

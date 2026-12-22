@@ -1,49 +1,100 @@
-export type BadgeGlyph =
-  | "settings"
-  | "folder"
-  | "bar-chart"
-  | "sparkles"
-  | "monitor"
-  | "clock"
-  | "layers"
-  | "git-branch"
-  | "plug"
-  | "message"
-  | "globe"
-  | "key"
-  | "file-text";
+interface Skin {
+  from: string;
+  to: string;
+  ink: readonly [string, string];
+}
 
-const GLYPH: Record<BadgeGlyph, (cut: string) => string> = {
-  settings: (cut) =>
-    `<path d="M6.67 3.18L6.87 1.40L9.13 1.40L9.33 3.18L10.46 3.65L11.87 2.53L13.47 4.13L12.35 5.54L12.82 6.67L14.60 6.87L14.60 9.13L12.82 9.33L12.35 10.46L13.47 11.87L11.87 13.47L10.46 12.35L9.33 12.82L9.13 14.60L6.87 14.60L6.67 12.82L5.54 12.35L4.13 13.47L2.53 11.87L3.65 10.46L3.18 9.33L1.40 9.13L1.40 6.87L3.18 6.67L3.65 5.54L2.53 4.13L4.13 2.53L5.54 3.65Z" stroke="url(#ink)" stroke-width="1" stroke-linejoin="round"/><circle cx="8" cy="8" r="2.3" fill="${cut}"/>`,
-  folder: () =>
-    `<path d="M1.5 4.6C1.5 3.7 2.2 3 3.1 3H6l1.6 1.6h5.3c.9 0 1.6.7 1.6 1.6V8h-13V4.6Z" fill-opacity=".6"/><rect x="1.5" y="6.2" width="13" height="7.3" rx="1.7"/>`,
-  "bar-chart": () =>
-    `<rect x="2" y="8.2" width="3.2" height="5.3" rx="1.1" fill-opacity=".6"/><rect x="6.4" y="5.4" width="3.2" height="8.1" rx="1.1" fill-opacity=".8"/><rect x="10.8" y="2.5" width="3.2" height="11" rx="1.1"/>`,
-  sparkles: () =>
-    `<path d="M9.6 4.6c.5 3 1.7 4.300 4.700 4.800-3 .5-4.200 1.800-4.700 4.800-.5-3-1.700-4.300-4.700-4.800 3-.5 4.200-1.800 4.700-4.800Z" stroke="url(#ink)" stroke-width=".8" stroke-linejoin="round"/><path d="M4.300 1.700c.25 1.600.9 2.300 2.500 2.550-1.600.25-2.250.95-2.500 2.550-.25-1.600-.9-2.300-2.500-2.550 1.600-.25 2.250-.95 2.500-2.550Z" fill-opacity=".75"/>`,
-  monitor: () =>
-    `<rect x="1.500" y="2.500" width="13" height="8.800" rx="1.800"/><rect x="4.700" y="12.400" width="6.600" height="1.500" rx=".75" fill-opacity=".7"/>`,
-  clock: (cut) =>
-    `<circle cx="8" cy="8" r="6.300"/><path d="M8 4.500V8l2.300 1.700" fill="none" stroke="${cut}" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round"/>`,
-  layers: () =>
-    `<path d="M8 1.600 14.300 5 8 8.400 1.700 5 8 1.600Z" stroke="url(#ink)" stroke-width=".8" stroke-linejoin="round"/><path d="m2.700 7.500 5.300 2.900 5.300-2.900 1 .6L8 11.500 1.700 8.100l1-.6Z" fill-opacity=".75"/><path d="m2.700 10.600 5.300 2.900 5.300-2.900 1 .6L8 14.600l-6.300-3.400 1-.6Z" fill-opacity=".5"/>`,
-  "git-branch": (cut) =>
-    `<rect x="3.200" y="3.200" width="9.600" height="9.600" rx="1.500" transform="rotate(45 8 8)"/><g fill="${cut}" stroke="${cut}"><path d="M8 5v6M8 7.200c0 1 .8 1.500 2.300 1.500" fill="none" stroke-width="1.100" stroke-linecap="round"/><circle cx="8" cy="4.900" r=".8"/><circle cx="8" cy="11.100" r=".8"/><circle cx="10.500" cy="8.700" r=".8"/></g>`,
-  plug: () =>
-    `<rect x="4.700" y="1.500" width="1.700" height="4" rx=".85" fill-opacity=".7"/><rect x="9.600" y="1.500" width="1.700" height="4" rx=".85" fill-opacity=".7"/><path d="M3.300 5.200h9.400c.4 0 .8.4.8.8v1.200c0 2.500-1.900 4.500-4.400 4.700v1.800a1.100 1.100 0 0 1-2.200 0v-1.800C4.400 11.700 2.500 9.700 2.500 7.200V6c0-.4.4-.8.8-.8Z"/>`,
-  message: () =>
-    `<path d="M8 2C4.300 2 1.500 4.400 1.500 7.400c0 1.600.8 3 2 4-.1.900-.5 1.700-1 2.300-.2.300 0 .7.400.6 1.400-.2 2.600-.7 3.500-1.400.5.100 1.100.100 1.600.1 3.700 0 6.500-2.400 6.500-5.500S11.700 2 8 2Z"/>`,
-  globe: (cut) =>
-    `<circle cx="8" cy="8" r="6.300"/><g fill="none" stroke="${cut}" stroke-width="1.100"><ellipse cx="8" cy="8" rx="2.700" ry="6.300"/><path d="M1.700 8h12.600"/></g>`,
-  key: (cut) =>
-    `<path d="M10.100 1.700a4.200 4.200 0 0 0-4 5.500l-4.200 4.200c-.2.200-.3.500-.3.700v1.300c0 .5.4.9.9.9h1.700c.5 0 .9-.4.9-.9v-.8h.8c.5 0 .9-.4.9-.9v-.8h.6c.3 0 .5-.1.700-.3l.800-.8a4.200 4.200 0 1 0 1.200-8.100Z"/><circle cx="11.100" cy="4.900" r="1.150" fill="${cut}"/>`,
-  "file-text": (cut) =>
-    `<rect x="2.800" y="1.500" width="10.400" height="13" rx="1.900"/><path d="M5.500 5.200h5M5.500 8h5M5.500 10.800h3" fill="none" stroke="${cut}" stroke-width="1.200" stroke-linecap="round"/>`,
-};
+const GRAPHITE: Skin = { from: "#dcdedd", to: "#bcbfbe", ink: ["#1d1f1e", "#333635"] };
+const INK: Skin = { from: "#1c1d1d", to: "#2b2d2d", ink: ["#eef1fb", "#c9d0ea"] };
+const BLUE: Skin = { from: "#0a8bff", to: "#006ff2", ink: ["#f1f8ff", "#bcdcff"] };
+const GREEN: Skin = { from: "#12bd17", to: "#179a10", ink: ["#e6ffdf", "#aef5a4"] };
+const RUST: Skin = { from: "#d3603c", to: "#c25233", ink: ["#fbeae4", "#f2c9bb"] };
+const VIOLET: Skin = { from: "#6a28dc", to: "#4f2196", ink: ["#efe3ff", "#bd9df0"] };
+const LAGOON: Skin = { from: "#3cc68a", to: "#2583dc", ink: ["#f3fffb", "#c3e4f7"] };
 
-export function badgeGlyphUri(name: BadgeGlyph, ink: readonly [string, string], cut: string): string {
-  return `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="8" y1="1" x2="8" y2="15"><stop offset="0" stop-color="${ink[0]}"/><stop offset="1" stop-color="${ink[1]}"/></linearGradient></defs><g fill="url(#ink)">${GLYPH[name](cut)}</g></svg>`,
-  )}`;
+const teeth = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, i) => `<rect x="14.4" y="4.4" width="3.2" height="5" rx=".9" transform="rotate(${(360 / count) * i} 16 16)"/>`,
+  ).join("");
+
+const BADGES = {
+  settings: {
+    skin: GRAPHITE,
+    art: () =>
+      `<g fill="url(#ink)">${teeth(12)}</g><circle cx="16" cy="16" r="7.7" fill="none" stroke="url(#ink)" stroke-width="2.6"/><path d="M16 16h7.500M16 16l-3.750-6.500M16 16l-3.750 6.500" stroke="url(#ink)" stroke-width="2.100" stroke-linecap="round"/>`,
+  },
+  folder: {
+    skin: INK,
+    art: () =>
+      `<defs><linearGradient id="back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f9fe6"/><stop offset="1" stop-color="#1d7fc4"/></linearGradient><linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd0fa"/><stop offset="1" stop-color="#2e9be2"/></linearGradient></defs><path d="M6.500 9.200c0-1.200 1-2.200 2.200-2.200h4.600c.7 0 1.300.3 1.700.8l1.300 1.600h7c1.200 0 2.200 1 2.200 2.200V16h-19V9.200Z" fill="url(#back)"/><path d="M5.400 14.600c-.1-1 .7-1.800 1.700-1.800h17.800c1 0 1.800.8 1.700 1.800l-.8 8.700c-.1 1-1 1.800-2 1.800H8.200c-1 0-1.900-.8-2-1.800l-.8-8.700Z" fill="url(#front)"/>`,
+  },
+  "bar-chart": {
+    skin: BLUE,
+    art: () =>
+      `<g fill="url(#ink)"><rect x="6.500" y="16.500" width="5" height="9" rx="1.500" opacity=".72"/><rect x="13.500" y="11.500" width="5" height="14" rx="1.500" opacity=".86"/><rect x="20.500" y="6.500" width="5" height="19" rx="1.500"/></g>`,
+  },
+  models: {
+    skin: INK,
+    art: () =>
+      `<g stroke-width="1" stroke-linejoin="round"><path d="m16 5.800 9 5.100-9 5.100-9-5.100 9-5.100Z" fill="#f3f5ff" stroke="#f3f5ff"/><path d="M6.700 12.600 15 17.300v9L7.600 22.100c-.5-.3-.9-.9-.9-1.500v-8Z" fill="#aab4dc" stroke="#aab4dc"/><path d="M25.300 12.600 17 17.300v9l7.400-4.200c.5-.3.9-.9.9-1.500v-8Z" fill="#ccd4f0" stroke="#ccd4f0"/></g>`,
+  },
+  monitor: {
+    skin: LAGOON,
+    art: (cut: string) =>
+      `<path d="M13.200 21h5.600l.7 3.300h-7L13.200 21Z" fill="url(#ink)" opacity=".7"/><rect x="10" y="23.700" width="12" height="2" rx="1" fill="url(#ink)"/><rect x="5.500" y="6.500" width="21" height="15" rx="2.400" fill="url(#ink)"/><path d="m10.200 11.300 2.900 2.700-2.900 2.700M15.200 16.900h4.300" fill="none" stroke="${cut}" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"/>`,
+  },
+  clock: {
+    skin: VIOLET,
+    art: (cut: string) =>
+      `<circle cx="16" cy="16" r="10" fill="url(#ink)"/><path d="M16 10.200V16l3.800 2.700" fill="none" stroke="${cut}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+  },
+  layers: {
+    skin: VIOLET,
+    art: () =>
+      `<g fill="url(#ink)" stroke="url(#ink)" stroke-width="1" stroke-linejoin="round"><path d="m16 15.800 9.500 4.700L16 25.200l-9.500-4.700L16 15.800Z" opacity=".5"/><path d="m16 11.300 9.500 4.700-9.500 4.700L6.500 16 16 11.300Z" opacity=".72"/><path d="m16 6.800 9.500 4.700-9.500 4.700-9.500-4.700L16 6.800Z"/></g>`,
+  },
+  "git-branch": {
+    skin: RUST,
+    art: (cut: string) =>
+      `<rect x="8" y="8" width="16" height="16" rx="2.600" transform="rotate(45 16 16)" fill="url(#ink)"/><g stroke="${cut}" fill="${cut}"><path d="M13.500 11.200v9.600M13.500 17.500c0-2.300 5.500-1.200 5.500-4" fill="none" stroke-width="1.600" stroke-linecap="round"/><circle cx="13.500" cy="11" r="1.500"/><circle cx="13.500" cy="21" r="1.500"/><circle cx="19" cy="13" r="1.500"/></g>`,
+  },
+  plug: {
+    skin: INK,
+    art: () =>
+      `<g fill="none" stroke="url(#ink)" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M12.500 6.500v5M19.500 6.500v5M16 21.800v4"/></g><path d="M8.500 11.800h15v2.700c0 4.200-3.300 7.500-7.500 7.500s-7.500-3.300-7.500-7.500v-2.700Z" fill="url(#ink)" stroke="url(#ink)" stroke-width="1.200" stroke-linejoin="round"/>`,
+  },
+  message: {
+    skin: GREEN,
+    art: () =>
+      `<path d="M16 6.800c-6 0-10.500 3.700-10.500 8.500 0 2.700 1.400 5 3.700 6.600-.2 1.300-.8 2.500-1.600 3.400-.4.500 0 1.100.6 1 2.100-.3 4-1.200 5.400-2.700.8.100 1.600.2 2.400.2 6 0 10.500-3.700 10.500-8.500S22 6.800 16 6.800Z" fill="url(#ink)"/>`,
+  },
+  globe: {
+    skin: LAGOON,
+    art: (cut: string) =>
+      `<circle cx="16" cy="16" r="10" fill="url(#ink)"/><g fill="none" stroke="${cut}" stroke-width="1.500"><ellipse cx="16" cy="16" rx="4.200" ry="9.300"/><path d="M6.800 12.800h18.400M6.800 19.200h18.400"/></g>`,
+  },
+  key: {
+    skin: GRAPHITE,
+    art: (cut: string) =>
+      `<g transform="rotate(45 16 16)" fill="url(#ink)"><circle cx="16" cy="9.800" r="5.600"/><path d="M14.400 13h3.200v13l-1.600 1.700-1.600-1.700V13Z"/><rect x="16.500" y="19.200" width="4" height="2.300" rx=".6"/><rect x="16.500" y="23" width="3.200" height="2.300" rx=".6"/></g><circle cx="21.700" cy="10.300" r="1.900" fill="${cut}"/>`,
+  },
+  "file-text": {
+    skin: BLUE,
+    art: (cut: string) =>
+      `<path d="M9 7.800C9 6.800 9.800 6 10.800 6h7.400L23 10.800v13.400c0 1-.8 1.800-1.800 1.800H10.800C9.800 26 9 25.200 9 24.200V7.800Z" fill="url(#ink)"/><path d="M12.500 14h7M12.500 17.500h7M12.500 21h4.300" stroke="${cut}" stroke-width="1.500" stroke-linecap="round"/>`,
+  },
+} satisfies Record<string, { skin: Skin; art: (cut: string) => string }>;
+
+export type BadgeGlyph = keyof typeof BADGES;
+export const BADGE_NAMES = Object.keys(BADGES) as BadgeGlyph[];
+
+export function badgeSvg(name: BadgeGlyph): string {
+  const { skin, art } = BADGES[name];
+  const picture = art(skin.to);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="face" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${skin.from}"/><stop offset="1" stop-color="${skin.to}"/></linearGradient><linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="16" y1="5" x2="16" y2="27"><stop offset="0" stop-color="${skin.ink[0]}"/><stop offset="1" stop-color="${skin.ink[1]}"/></linearGradient><filter id="lift" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy=".9" stdDeviation=".8" flood-color="#000" flood-opacity=".22"/></filter></defs><rect width="32" height="32" rx="8" fill="url(#face)"/><rect x=".35" y=".35" width="31.300" height="31.300" rx="7.650" fill="none" stroke="#000" stroke-opacity=".1" stroke-width=".7"/><g filter="url(#lift)">${picture}</g></svg>`;
+}
+
+export function badgeUri(name: BadgeGlyph): string {
+  return `data:image/svg+xml,${encodeURIComponent(badgeSvg(name))}`;
 }

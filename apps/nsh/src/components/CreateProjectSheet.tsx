@@ -210,7 +210,7 @@ export function CreateProjectSheet() {
     <FormSheet
       testID="create-project-sheet"
       open={createProjectOpen()}
-      icon={<SettingsIconBadge icon="folder" tone="blue" size={24} />}
+      icon={<SettingsIconBadge icon="folder" size={24} />}
       title="新建项目"
       confirm={saving() ? "创建中…" : "创建项目"}
       busy={saving()}
@@ -239,7 +239,6 @@ export function CreateProjectSheet() {
             testID="project-source"
             accessibilityLabel="代码位置"
             look="field"
-              width={280}
             value={SOURCE_LABELS[source()]}
             items={() =>
               (["none", "local", "github"] as const).map((id) => ({
@@ -256,7 +255,6 @@ export function CreateProjectSheet() {
               testID="project-machine"
               accessibilityLabel="电脑"
               look="field"
-              width={280}
               value={deviceName(machine())}
               items={() =>
                 machines().map((m) => ({

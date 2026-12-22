@@ -36,6 +36,7 @@ import {
   toggleGroupFold,
   toggleProjectFold,
   sidebarOpen,
+  sidebarWidth,
   toggleSidebar,
 } from "../store/app-store";
 import {
@@ -47,16 +48,18 @@ import {
   projectIconName,
 } from "../ui/icons";
 import {
+  PanelToggleButton,
+  TOOLBAR_BUTTON,
   BranchLineRow,
   NativePopover,
   NativePressButton,
-  GlassCircleButton,
   TOOLBAR_ICON_SIZE,
   GlassIconButton,
   GlassPillGroup,
   MacButton,
   StatusDot,
 } from "../ui/primitives";
+import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
@@ -131,6 +134,10 @@ async function confirmAndDeleteTodo(todoId: string, title: string) {
   }
 }
 
+const SIDEBAR_TOGGLE_LEFT = 90;
+const SIDEBAR_ACTIONS_INSET = 10;
+export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
+
 export function TopActionsCapsule() {
   const open = signal(false);
   const drillMachineId = signal<string | null>(null);
@@ -153,17 +160,27 @@ export function TopActionsCapsule() {
   };
 
   return (
-    <View class={`flex-row items-center gap-1.5 ${sidebarOpen() ? "flex-1" : "shrink-0"}`}>
-      <GlassCircleButton
-        size={36}
-        testID={sidebarOpen() ? "sidebar-collapse-btn" : "sidebar-expand-btn"}
-        icon="sidebar-left"
-        accessibilityLabel={sidebarOpen() ? "收起侧边栏" : "展开侧边栏"}
-        onPress={toggleSidebar}
-      />
-      <If when={sidebarOpen()}>
-        <View class="flex-1" />
-      </If>
+    <>
+      <View style={{ position: "absolute", top: 8, left: SIDEBAR_TOGGLE_LEFT }}>
+        <GlassPillGroup>
+          <PanelToggleButton
+            side="left"
+            shown={sidebarSlide.shown}
+            testID={sidebarOpen() ? "sidebar-collapse-btn" : "sidebar-expand-btn"}
+            accessibilityLabel={sidebarOpen() ? "收起侧边栏" : "展开侧边栏"}
+            onPress={toggleSidebar}
+          />
+        </GlassPillGroup>
+      </View>
+      <View
+        testID="sidebar-actions"
+        style={{
+          position: "absolute",
+          top: 8,
+          left: sidebarOpen() ? sidebarWidth() - SIDEBAR_ACTIONS_INSET - 64 : COLLAPSED_ACTIONS_RIGHT - 36,
+          ...sidebarSlide.rider(sidebarWidth() - SIDEBAR_ACTIONS_INSET - COLLAPSED_ACTIONS_RIGHT),
+        }}
+      >
       <GlassPillGroup class="shrink-0">
       <NativePopover
         testID="place-popover-window"
@@ -189,7 +206,7 @@ export function TopActionsCapsule() {
             onHover={warmAnchor}
             onPressDown={toggle}
             accessibilityLabel="查看执行机与账号"
-            class="h-8 w-8 rounded-full items-center justify-center shrink-0"
+            class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center shrink-0`}
           >
             {measure}
             <View class="relative items-center justify-center">
@@ -534,7 +551,8 @@ export function TopActionsCapsule() {
           />
         </If>
       </GlassPillGroup>
-    </View>
+      </View>
+    </>
   );
 }
 
@@ -815,9 +833,7 @@ export function Sidebar() {
       }}
       class={`flex-1 border-r-[0.5px] border-sidebar-border ${platform.os === "macos" ? "bg-sidebar-tint" : "bg-sidebar"}`}
     >
-      <TopBar class="flex-row items-center pl-[96px] pr-2.5">
-        <TopActionsCapsule />
-      </TopBar>
+      <TopBar />
 
       <TopBarScroll contentClass="px-2 pt-1.5 pb-3 gap-2">
         <Button

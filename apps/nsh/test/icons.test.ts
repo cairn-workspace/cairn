@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { badgeGlyphUri } from "../src/ui/badge-glyphs";
+import { BADGE_NAMES, badgeSvg } from "../src/ui/badge-glyphs";
 import { GLYPHS } from "../src/ui/glyph-registry";
 
 test("every icon is drawn on one 16 grid with one stroke weight", () => {
@@ -17,6 +17,8 @@ test("every icon takes the ink it is given", () => {
   expect(fixed.map(([name]) => name)).toEqual([]);
 });
 
-test("a badge glyph is a whole picture", () => {
-  expect(decodeURIComponent(badgeGlyphUri("clock", ["#fff", "#eee"], "#123456"))).toContain("#123456");
+test("settings badges share one palette and one light", () => {
+  const faces = new Set(BADGE_NAMES.map((name) => badgeSvg(name).match(/id="face".*?<\/linearGradient>/)?.[0]));
+  expect(faces.size <= 7).toBe(true);
+  expect(BADGE_NAMES.filter((name) => !badgeSvg(name).includes("feDropShadow"))).toEqual([]);
 });

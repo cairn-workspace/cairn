@@ -39,7 +39,6 @@ export type SurfacePreset =
   | "track"
   | "thumb";
 
-export const BADGE_EDGE = "inset 0 0.5px 0 #ffffff59, inset 0 0 0 0.5px #00000014, 0 0.5px 1px #00000029";
 const TOOLBAR_SHADOW = "0 3px 6px #00000005";
 const THUMB_SHADOW = "0 1px 4px #0000001a";
 const COMPOSER_GLOW = "0 -8px 64px 8px #0000000d";
