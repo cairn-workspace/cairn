@@ -1579,6 +1579,8 @@ export class OarCoordinatorSupervisor {
     };
 
     let turnStartAt = Date.now();
+    const compactingAtTurnStart =
+      managed.compactDue || managed.shadowCompactDue || managed.shadowCompaction !== null;
     let firstTokenAt: number | undefined;
     let firstTextAt: number | undefined;
     let recordedTtft = false;
@@ -2195,7 +2197,7 @@ export class OarCoordinatorSupervisor {
       }
       const ttftBucket = classifyTtftBucket({
         coldOpen: timing?.coldOpen ?? false,
-        compacting: managed.compactDue,
+        compacting: compactingAtTurnStart,
       });
       if (measuredTtftMs !== null) {
         this.ttftMetrics.record({ bucket: ttftBucket, ttftMs: measuredTtftMs });

@@ -33,6 +33,7 @@ import { markArtifactNotesSent } from '../services/artifacts/artifact-notes.js';
 import { findClientMessage } from '../services/conversations/client-message.js';
 import { readCompactionSummary } from '../services/conversations/compaction-summary.js';
 import { setThreadModel } from '../services/conversations/conversation-model.js';
+import { prewarmCoordinator } from '../services/coordinator/coordinator-context.js';
 import { buildCoordinatorDiagnostics } from '../services/coordinator/coordinator-diagnostics.js';
 import { chiefThreadEnvelope } from '../services/coordinator/coordinator-envelope.js';
 import {
@@ -168,39 +169,42 @@ export function createChiefRoutes(ctx: AppContext) {
       zodQuery(chiefThreadQuerySchema),
       (c) => {
         const teamId = requireTeam(ctx, c.req.param('id'));
-        return c.json(chiefThreadEnvelope(svc, teamId, c.req.valid('query').threadId));
+        const requestedThreadId = c.req.valid('query').threadId?.trim();
+        const envelope = chiefThreadEnvelope(svc, teamId, requestedThreadId);
+        if (requestedThreadId !== undefined && requestedThreadId !== '') {
+          prewarmCoordinator(requestedThreadId);
+        }
+        return c.json(envelope);
       },
     )
     .get('/api/teams/:id/chief/diagnostics', zodQuery(chiefThreadQuerySchema), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const threadId = c.req.valid('query').threadId;
-      const base = buildCoordinatorDiagnostics(
-        {
-          db: ctx.db,
-          machineHub: ctx.machineHub,
-          user: ctx.user,
-          deployRecordPath: ctx.deployRecordPath,
-          harnessReport: (tid) => ctx.oarCoordinatorSupervisor?.harnessReport(tid) ?? null,
-        },
-        teamId,
-        threadId,
-      );
-      if (base.threadId !== null && ctx.oarCoordinatorSupervisor) {
-        const lastModelRequest = await ctx.oarCoordinatorSupervisor.lastModelRequest(base.threadId);
+      const supervisor = ctx.oarCoordinatorSupervisor;
+      const diagDeps = {
+        db: ctx.db,
+        machineHub: ctx.machineHub,
+        user: ctx.user,
+        deployRecordPath: ctx.deployRecordPath,
+        harnessReport: (tid: string) => supervisor?.harnessReport(tid) ?? null,
+        ...(supervisor
+          ? {
+              shadowCompaction: (tid: string) => supervisor.shadowCompactionState(tid),
+              ttftMetrics: (tid: string | null) => ({
+                live: supervisor.getTtftMetrics(),
+                persisted: supervisor.getPersistedTtftMetrics(
+                  tid !== null ? { threadId: tid } : undefined,
+                ),
+              }),
+            }
+          : {}),
+      };
+      const base = buildCoordinatorDiagnostics(diagDeps, teamId, threadId);
+      if (base.threadId !== null && supervisor) {
+        const lastModelRequest = await supervisor.lastModelRequest(base.threadId);
         if (lastModelRequest !== null) {
           return c.json(
-            buildCoordinatorDiagnostics(
-              {
-                db: ctx.db,
-                machineHub: ctx.machineHub,
-                user: ctx.user,
-                deployRecordPath: ctx.deployRecordPath,
-                harnessReport: (tid) => ctx.oarCoordinatorSupervisor?.harnessReport(tid) ?? null,
-                lastModelRequest,
-              },
-              teamId,
-              threadId,
-            ),
+            buildCoordinatorDiagnostics({ ...diagDeps, lastModelRequest }, teamId, threadId),
           );
         }
       }
@@ -218,6 +222,7 @@ export function createChiefRoutes(ctx: AppContext) {
       const chiefRow = chiefRowOf(svc, teamId);
       if (chiefRow === undefined || row.chiefId !== chiefRow.id)
         throw notFound(`chief thread ${row.id}`);
+      prewarmCoordinator(row.id);
       return c.json(chiefThreadView(svc, teamId, row));
     })
     .get('/api/teams/:id/chief/threads/:tid/model-choices', conditionalGet(), (c) => {
@@ -350,6 +355,7 @@ export function createChiefRoutes(ctx: AppContext) {
         c.req.param('projectId'),
         body.tz,
       );
+      prewarmCoordinator(thread.id);
       return c.json(thread, created ? 201 : 200);
     })
     .get('/api/teams/:id/chief/threads/:tid/compactions/:cid', async (c) => {

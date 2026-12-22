@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import {
   canonicalHarnessWireModel,
   classifyQuietNoop,
+  isChiefSideThreadId,
   isHarnessRuntime,
   redactSecrets,
 } from '@cairn/shared';
@@ -15,6 +16,7 @@ import {
   chiefThread,
   coordinatorInput,
   type MessageFileSource,
+  project,
   session,
   todo,
 } from '../../db/schema.js';
@@ -114,6 +116,7 @@ export interface CoordinatorOptions {
 export interface Coordinator {
   readonly supervisor: OarCoordinatorSupervisor;
   isThreadActive(threadId: string): boolean;
+  prewarmThread(threadId: string): void;
   wake(threadId: string): void;
   signalSteer(threadId: string): void;
   signalStop(threadId: string): void;
@@ -830,6 +833,60 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     sweepWorkspaces();
   };
 
+  const launchPrewarmTarget = (
+    target: { id: string; teamId: string; projectId: string | null },
+    logMessage: string,
+  ): void => {
+    const verdict = coordinatorRouteVerdict(db, target.teamId, target.projectId, target.id);
+    if (verdict === null || 'refusal' in verdict) return;
+    const launch = resolveThreadLaunchConfig(target.teamId, target.id, target.projectId);
+    if (launch.resolvedProvider === undefined || launch.formattedModel === undefined) return;
+    void supervisor
+      .prewarmThread({
+        teamId: target.teamId,
+        threadId: target.id,
+        projectId: target.projectId,
+        ...(launch.runtime !== undefined ? { runtime: launch.runtime } : {}),
+        provider: launch.resolvedProvider,
+        model: launch.formattedModel,
+        ...(launch.effort !== undefined ? { effort: launch.effort } : {}),
+      })
+      .catch((error: unknown) => {
+        logger.warn({ threadId: target.id, error: String(error) }, logMessage);
+      });
+  };
+
+  const prewarmThread = (threadId: string): void => {
+    if (closing || readDeployLease(db).status === 'draining') return;
+    if (
+      isChiefSideThreadId(threadId) ||
+      threadId.startsWith('chief-digest-') ||
+      threadId.startsWith('chief-memory-') ||
+      threadId.startsWith('chief-background-')
+    ) {
+      return;
+    }
+    const row = db
+      .select({
+        id: chiefThread.id,
+        teamId: chiefThread.teamId,
+        projectId: chiefThread.projectId,
+      })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, threadId), isNull(chiefThread.archivedAt)))
+      .get();
+    if (row === undefined) return;
+    if (row.projectId !== null) {
+      const proj = db
+        .select({ id: project.id })
+        .from(project)
+        .where(and(eq(project.id, row.projectId), isNull(project.archivedAt)))
+        .get();
+      if (proj === undefined) return;
+    }
+    launchPrewarmTarget(row, 'coordinator thread prewarm failed');
+  };
+
   const prewarmMainThreadsOnStartup = (): void => {
     if (options.prewarmMainThreads !== true || closing) return;
     if (readDeployLease(db).status === 'draining') return;
@@ -860,26 +917,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       if (targets.length >= 2) break;
     }
     for (const target of targets) {
-      const verdict = coordinatorRouteVerdict(db, target.teamId, target.projectId, target.id);
-      if (verdict === null || 'refusal' in verdict) continue;
-      const launch = resolveThreadLaunchConfig(target.teamId, target.id, target.projectId);
-      if (launch.resolvedProvider === undefined || launch.formattedModel === undefined) continue;
-      void supervisor
-        .prewarmThread({
-          teamId: target.teamId,
-          threadId: target.id,
-          projectId: target.projectId,
-          ...(launch.runtime !== undefined ? { runtime: launch.runtime } : {}),
-          provider: launch.resolvedProvider,
-          model: launch.formattedModel,
-          ...(launch.effort !== undefined ? { effort: launch.effort } : {}),
-        })
-        .catch((error: unknown) => {
-          logger.warn(
-            { threadId: target.id, error: String(error) },
-            'coordinator startup prewarm failed',
-          );
-        });
+      launchPrewarmTarget(target, 'coordinator startup prewarm failed');
     }
   };
 
@@ -895,6 +933,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     supervisor,
     isThreadActive: (threadId: string) =>
       draining.has(threadId) || supervisor.hasActiveTurn(threadId),
+    prewarmThread,
     wake,
     signalSteer: (threadId: string) => {
       const runningStepId = runningSteps.get(threadId);

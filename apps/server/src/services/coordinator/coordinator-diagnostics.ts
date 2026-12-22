@@ -19,6 +19,8 @@ import { readServerVersionInfo } from '../system/server-version.js';
 import { coordinatorCacheAuditSnapshot } from './coordinator-mode.js';
 import { COORDINATOR_CORE_TOOL_NAMES, coordinatorToolNames } from './oar-coordinator-mcp.js';
 import type { CoordinatorHarnessReport } from './oar-coordinator-supervisor.js';
+import type { ShadowCompactionInspection } from './shadow-compaction.js';
+import type { TtftMetricsSummary } from './ttft-metrics.js';
 
 function teamMachines(
   db: CoordinatorDiagnosticsDepsDb,
@@ -77,6 +79,7 @@ export interface CoordinatorDiagnostics {
     missingCoreTools: string[];
     harnesses: string[];
     harness: CoordinatorHarnessReport | null;
+    shadowCompaction?: ShadowCompactionInspection | null;
     lastModelRequest?: ModelRequest | null;
   };
   machines: CoordinatorDiagnosticsMachine[];
@@ -84,6 +87,10 @@ export interface CoordinatorDiagnostics {
   cacheAudit: {
     summary: PromptCacheAuditSummary;
     recent: PromptCacheAuditEntry[];
+  };
+  ttftMetrics?: {
+    live: TtftMetricsSummary;
+    persisted: TtftMetricsSummary;
   };
 }
 
@@ -143,6 +150,11 @@ export function buildCoordinatorDiagnostics(
       recent: PromptCacheAuditEntry[];
     };
     harnessReport?: (threadId: string) => CoordinatorHarnessReport | null;
+    shadowCompaction?: (threadId: string) => ShadowCompactionInspection | null;
+    ttftMetrics?: (threadId: string | null) => {
+      live: TtftMetricsSummary;
+      persisted: TtftMetricsSummary;
+    } | null;
     lastModelRequest?: ModelRequest | null;
   },
   teamId: string,
@@ -190,10 +202,17 @@ export function buildCoordinatorDiagnostics(
       missingCoreTools,
       harnesses: [...OAR_HARNESS_RUNTIME_IDS],
       harness: threadRow === null ? null : (deps.harnessReport?.(threadRow.id) ?? null),
+      ...(deps.shadowCompaction !== undefined
+        ? { shadowCompaction: threadRow === null ? null : deps.shadowCompaction(threadRow.id) }
+        : {}),
       ...(deps.lastModelRequest !== undefined ? { lastModelRequest: deps.lastModelRequest } : {}),
     },
     machines,
     recentFailures,
     cacheAudit: (deps.cacheAuditSnapshot ?? coordinatorCacheAuditSnapshot)(threadRow?.id),
+    ...(() => {
+      const metrics = deps.ttftMetrics?.(threadRow?.id ?? null) ?? null;
+      return metrics !== null ? { ttftMetrics: metrics } : {};
+    })(),
   }).value as CoordinatorDiagnostics;
 }

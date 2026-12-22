@@ -24,7 +24,9 @@ export {
   contextWindowOf,
   coordinatorCacheAuditSnapshot,
   DEFAULT_CONTEXT_WINDOW,
+  prewarmCoordinator,
   setCoordinatorCacheAudit,
+  setCoordinatorPrewarm,
   setCoordinatorWake,
   wakeCoordinator,
 } from './coordinator-mode.js';
