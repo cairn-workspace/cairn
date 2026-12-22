@@ -530,7 +530,13 @@ function bootOAuth(opts: AuthWorldOptions = {}) {
     const res = await booted.s.app.request(`/api/oauth/callback?${new URLSearchParams(query)}`, {
       redirect: 'manual',
     });
-    return res.headers.get('location') ?? '';
+    const status = res.headers.get('x-cairn-oauth-status') ?? '';
+    const connector = res.headers.get('x-cairn-oauth-connector');
+    const reason = res.headers.get('x-cairn-oauth-reason');
+    const params = new URLSearchParams({ oauth: status });
+    if (connector !== null) params.set('connector', connector);
+    if (reason !== null) params.set('reason', reason);
+    return params.toString();
   };
   const row = () => booted.s.db.select().from(mcpConnector).get();
   const expire = (expiresAt = 1) => {
@@ -567,11 +573,9 @@ describe('MCP connector OAuth', () => {
       redirect_uris: [`${ORIGIN}/api/oauth/callback`],
     });
     expect(t.row()).toBeUndefined();
-    const location = await t.callback({ code: 'code-ok', state: started.state, iss: AS });
+    const outcome = await t.callback({ code: 'code-ok', state: started.state, iss: AS });
     const row = t.row();
-    expect(location).toBe(
-      `${ORIGIN}/app/resources/mcp-servers?oauth=connected&connector=${row?.id}`,
-    );
+    expect(outcome).toBe(`oauth=connected&connector=${row?.id}`);
     expect(row).toMatchObject({
       authKind: 'oauth',
       status: 'connected',
@@ -598,7 +602,7 @@ describe('MCP connector OAuth', () => {
 
   test('a wrong or missing issuer, a denied consent and a failed exchange create nothing', async () => {
     const t = bootOAuth({ metadata: { authorization_response_iss_parameter_supported: true } });
-    const landing = `${ORIGIN}/app/resources/mcp-servers?oauth=error&reason=`;
+    const landing = 'oauth=error&reason=';
     const wrong = await t.start(linearStart);
     expect(
       await t.callback({ code: 'code-ok', state: wrong.state, iss: 'https://evil.test' }),

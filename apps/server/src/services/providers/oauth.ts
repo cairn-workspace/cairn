@@ -413,6 +413,21 @@ export async function completeMcpOAuthRelay(
     return flow.result;
   }
   await response.body?.cancel().catch(() => {});
+  const headerStatus = response.headers.get('x-cairn-oauth-status');
+  if (headerStatus === 'connected') {
+    const connectorId = response.headers.get('x-cairn-oauth-connector');
+    if (connectorId !== null && connectorId !== '') {
+      flow.result = { status: 'connected', connectorId };
+      return flow.result;
+    }
+  } else if (headerStatus === 'error') {
+    const reason = response.headers.get('x-cairn-oauth-reason');
+    flow.result = {
+      status: 'error',
+      reason: reason !== null && reason !== '' ? reason : 'exchange',
+    };
+    return flow.result;
+  }
   const location = response.headers.get('location');
   const landing = location === null ? null : URL.parse(location, target.origin);
   if (landing !== null && landing.origin === target.origin) {

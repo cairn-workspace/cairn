@@ -318,7 +318,8 @@ describe('#2057 safe bare-server defaults on a real process', () => {
     const callback = await fetch(`${base}/api/oauth/callback?code=x&state=bogus`, {
       redirect: 'manual',
     });
-    expect(callback.status).toBe(302);
+    expect(callback.status).toBe(400);
+    expect(callback.headers.get('x-cairn-oauth-reason')).toBe('state');
     const enroll = await fetch(`${base}/api/machine/enroll/start`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

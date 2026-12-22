@@ -1,0 +1,210 @@
+import type { NotificationRecord } from '@cairn/shared';
+import { describe, expect, test } from 'vitest';
+import type { AppContext } from '../src/context.js';
+import {
+  notificationDeepLink,
+  notificationDisplayText,
+  notificationHref,
+} from '../src/services/notifications/notification-router.js';
+import { completeMcpOAuthRelay } from '../src/services/providers/oauth.js';
+import { githubAuthFake } from './fakes/github-auth.js';
+import { bootServer } from './helpers.js';
+
+const CLIENT = { clientId: 'cid-test', clientSecret: 'cs-test' };
+const ORIGIN = 'http://localhost:8787';
+const OCTO = { id: 1, login: 'octocat', name: null };
+
+function bootGithub() {
+  const gh = githubAuthFake({ user: OCTO });
+  const s = bootServer({
+    oauthClient: CLIENT,
+    oauthFetch: gh.fetch as AppContext['oauthFetch'],
+    githubFetch: gh.fetch,
+  });
+  return { s, gh };
+}
+
+async function authorizeGithub(s: ReturnType<typeof bootServer>) {
+  const res = await s.app.request(`/api/teams/${s.team.id}/github/oauth/authorize`, {
+    method: 'POST',
+    headers: { origin: ORIGIN },
+  });
+  const body = (await res.json()) as { authorizationUrl: string };
+  const url = new URL(body.authorizationUrl);
+  return url.searchParams.get('state') ?? '';
+}
+
+describe('GET /api/oauth/callback minimal HTML completion page', () => {
+  test('renders 200 escaped HTML completion page on GitHub OAuth success instead of 302 web redirect', async () => {
+    const { s, gh } = bootGithub();
+    try {
+      const state = await authorizeGithub(s);
+      const code = gh.issueAuthCode(undefined, { scope: 'read:user,repo' });
+      const res = await s.app.request(
+        `/api/oauth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`,
+        { redirect: 'manual' },
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get('location')).toBeNull();
+      expect(res.headers.get('content-type')).toContain('text/html');
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(res.headers.get('content-security-policy')).toContain("default-src 'none'");
+      expect(res.headers.get('x-cairn-oauth-status')).toBe('connected');
+      expect(res.headers.get('x-cairn-oauth-kind')).toBe('github-connection');
+      const html = await res.text();
+      expect(html).toContain('<!doctype html>');
+      expect(html).toContain('data-oauth-status="connected"');
+      expect(html).toContain('cairn://');
+      expect(html).not.toContain(code);
+      const grant = [...gh.grants.keys()].at(-1);
+      expect(html).not.toContain(String(grant));
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('renders 400 HTML completion page on unregistered state with clear reason', async () => {
+    const { s } = bootGithub();
+    try {
+      const res = await s.app.request('/api/oauth/callback?code=c1&state=bogus', {
+        redirect: 'manual',
+      });
+      expect(res.status).toBe(400);
+      expect(res.headers.get('location')).toBeNull();
+      expect(res.headers.get('content-type')).toContain('text/html');
+      expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
+      expect(res.headers.get('x-cairn-oauth-reason')).toBe('state');
+      const html = await res.text();
+      expect(html).toContain('data-oauth-status="error"');
+      expect(html).toContain('data-oauth-reason="state"');
+      expect(html.toLowerCase()).toContain('expired');
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('never reflects raw untrusted error or error_description HTML on denied callback', async () => {
+    const { s } = bootGithub();
+    try {
+      const state = await authorizeGithub(s);
+      const xssError = '<script>alert("xss")</script>';
+      const xssDesc = '<img src=x onerror=alert(1)>';
+      const res = await s.app.request(
+        `/api/oauth/callback?${new URLSearchParams({
+          error: xssError,
+          error_description: xssDesc,
+          state,
+        })}`,
+        { redirect: 'manual' },
+      );
+      expect(res.status).toBe(400);
+      expect(res.headers.get('location')).toBeNull();
+      expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
+      expect(res.headers.get('x-cairn-oauth-reason')).toBe('denied');
+      const html = await res.text();
+      expect(html).not.toContain('<script>');
+      expect(html).not.toContain('<img ');
+      expect(html).toContain('&lt;script&gt;');
+      expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('completeMcpOAuthRelay parses HTML completion headers from loopback replay', async () => {
+    const { s } = bootGithub();
+    try {
+      const relayFlows = new Map();
+      const states = new Map();
+      const fakeFetch = (async () =>
+        new Response('<!doctype html><html><body>ok</body></html>', {
+          status: 200,
+          headers: {
+            'content-type': 'text/html; charset=utf-8',
+            'x-cairn-oauth-status': 'connected',
+            'x-cairn-oauth-connector': 'conn-42',
+          },
+        })) as unknown as typeof fetch;
+      const flowId = 'relay-test-1';
+      relayFlows.set(flowId, {
+        flowId,
+        teamId: s.team.id,
+        callerKey: 'caller-1',
+        state: 'st-relay-1',
+        loopbackCallbackUrl: `${ORIGIN}/api/oauth/callback`,
+        port: 8787,
+        path: '/api/oauth/callback',
+        authorizationUrl: 'https://auth.example.test/authorize',
+        expiresAt: Date.now() + 60_000,
+        completed: false,
+        result: null,
+      });
+      const result = await completeMcpOAuthRelay(
+        {
+          db: s.db,
+          box: s.secretBox,
+          states,
+          relayFlows,
+          oauthRelayFetch: fakeFetch,
+          fetch: fakeFetch,
+          client: CLIENT,
+          mcp: {
+            db: s.db,
+            box: s.secretBox,
+            fetch: fakeFetch,
+            oauthFetch: fakeFetch,
+            oauthState: s.mcpOAuthState,
+          },
+        },
+        { teamId: s.team.id, callerKey: 'caller-1', flowId, query: 'code=abc&state=st-relay-1' },
+      );
+      expect(result).toEqual({ status: 'connected', connectorId: 'conn-42' });
+    } finally {
+      s.dispose();
+    }
+  });
+});
+
+describe('notification-router cairn:// deep-link contract', () => {
+  const baseRecord = (entityId: string, type: NotificationRecord['type']): NotificationRecord => ({
+    id: `u1:${entityId}`,
+    teamId: 'team-1',
+    userId: 'u1',
+    entityId,
+    entityRef: { title: 'Quarterly Review', projectId: null, seqNum: null },
+    agent: { name: 'Coordinator', avatarUrl: null },
+    type,
+    snippet: 'Ready for review',
+    notice: null,
+    readAt: null,
+    createdAt: 1_700_000_000_000,
+    channels: ['in_app'],
+  });
+
+  test('generates cairn:// deep links for chief and todo entities while preserving web defaults', () => {
+    expect(notificationHref('chief-019abc')).toBe('/app?chief=chief-019abc');
+    expect(notificationHref('todo-42')).toBe('/app/todo/todo-42');
+    expect(notificationDeepLink('chief-019abc')).toBe('cairn://chief/chief-019abc');
+    expect(notificationDeepLink('todo-42')).toBe('cairn://todo/todo-42');
+    expect(notificationHref('chief-019abc', 'native')).toBe('cairn://chief/chief-019abc');
+    expect(notificationHref('todo-42', 'native')).toBe('cairn://todo/todo-42');
+    expect(notificationDeepLink('chief-a/b?c&d=1')).toBe('cairn://chief/chief-a%2Fb%3Fc%26d%3D1');
+  });
+
+  test('notificationDisplayText exposes deepLink alongside web href and supports native target', () => {
+    const chief = baseRecord('chief-thread-9', 'chief_message');
+    const webDisplay = notificationDisplayText(chief, 'en');
+    expect(webDisplay.href).toBe('/app?chief=chief-thread-9');
+    expect(webDisplay.deepLink).toBe('cairn://chief/chief-thread-9');
+
+    const nativeDisplay = notificationDisplayText(chief, 'en', { target: 'native' });
+    expect(nativeDisplay.href).toBe('cairn://chief/chief-thread-9');
+    expect(nativeDisplay.deepLink).toBe('cairn://chief/chief-thread-9');
+
+    const task = baseRecord('todo-99', 'todo_done');
+    const nativeTask = notificationDisplayText(task, 'en', { target: 'native' });
+    expect(nativeTask.href).toBe('cairn://todo/todo-99');
+    expect(nativeTask.deepLink).toBe('cairn://todo/todo-99');
+  });
+});
