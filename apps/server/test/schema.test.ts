@@ -51,6 +51,7 @@ const SCHEMA_TABLES = [
   'automation_run',
   'memory_fts_meta',
   'oar_session_followup',
+  'outside_usage',
   'provider_credential_state',
   'secret_audit',
   'session',

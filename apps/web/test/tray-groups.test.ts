@@ -290,9 +290,10 @@ test('a Runner that reports no CPU utilization falls back to memory pressure alo
 
 test('usage is hidden before anything ran today and reports the tokens used today', () => {
   const day = (coordinator: number, tasks: number) => ({
-    days: [{ date: '2026-11-18', coordinator, tasks, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, models: {}, projects: {}, todos: [], cost: null }],
+    days: [{ date: '2026-11-18', coordinator, tasks, outside: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, models: {}, projects: {}, machines: {}, todos: [], cost: null }],
     models: [],
     projects: [],
+    machines: [],
   });
   expect(trayUsage(day(0, 0))).toBeNull();
   expect(trayUsage(day(240_000, 1_000_000))).toEqual({ tokens: '1.2M' });

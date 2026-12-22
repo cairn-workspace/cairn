@@ -25,7 +25,15 @@ import type {
   SecretDelivery,
 } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
-import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 import { project, team } from './core.js';
 import { bool, epochMs, json } from './helpers.js';
 
@@ -56,6 +64,27 @@ export const machine = sqliteTable(
   (t) => [
     index('machine_online_lastSeenAt_idx').on(t.online, t.lastSeenAt),
     index('machine_team_hostKey_idx').on(t.teamId, t.hostKey),
+  ],
+);
+
+export const outsideUsage = sqliteTable(
+  'outside_usage',
+  {
+    machineId: text('machineId')
+      .notNull()
+      .references(() => machine.id, { onDelete: 'cascade' }),
+    tool: text('tool').notNull(),
+    date: text('date').notNull(),
+    model: text('model').notNull(),
+    project: text('project').notNull(),
+    input: integer('input').notNull(),
+    output: integer('output').notNull(),
+    cacheRead: integer('cacheRead').notNull(),
+    cacheWrite: integer('cacheWrite').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.machineId, t.tool, t.date, t.model, t.project] }),
+    index('outside_usage_date_idx').on(t.date),
   ],
 );
 

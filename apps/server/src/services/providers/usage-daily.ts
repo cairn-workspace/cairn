@@ -5,6 +5,7 @@ import { project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { TASK_USAGE_OWNERS } from '../tasks/task-usage-owners.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from './model-catalog.js';
+import { addOutsideUsage, outsideProjectId, readOutsideUsage } from './outside-usage.js';
 import { costFromRates, ratesForModel, type TokenCounts } from './token-usage-cost.js';
 
 const SLOT_MS = 15 * 60_000;
@@ -147,8 +148,7 @@ export function dailyUsage(
   const accs = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
   const modelKeys = [...new Set(accs.flatMap((day) => [...day.models.keys()]))].sort();
   const rates = new Map(modelKeys.map((key) => [key, ratesForModel(db, teamId, key)]));
-  const projectIds = [...new Set(accs.flatMap((day) => [...day.projects.keys()]))];
-  const result: DailyUsageDay[] = accs.map((day) => {
+  const cairnDays: DailyUsageDay[] = accs.map((day) => {
     let cost: number | null = null;
     for (const [key, counts] of day.models) {
       const rate = rates.get(key);
@@ -160,6 +160,7 @@ export function dailyUsage(
       date: day.date,
       coordinator: Math.round(day.coordinator),
       tasks: Math.round(day.tasks),
+      outside: 0,
       input: Math.round(day.types.input),
       output: Math.round(day.types.output),
       cacheRead: Math.round(day.types.cacheRead),
@@ -173,15 +174,27 @@ export function dailyUsage(
       projects: Object.fromEntries(
         [...day.projects].map(([id, tokens]) => [id, Math.round(tokens)]),
       ),
+      machines: {},
       todos: [...day.todos].sort(),
       cost,
     };
   });
+  const shown = [...dates].sort();
+  const outside = readOutsideUsage(db, teamId, shown[0] ?? '', shown.at(-1) ?? '');
+  const result = addOutsideUsage(cairnDays, outside, modelKeys);
+  const projectIds = [...new Set(result.flatMap((day) => Object.keys(day.projects)))];
+  const folders = new Map(
+    outside.rows.map((row) => [outsideProjectId(outside, row.project), row.project]),
+  );
   return {
     days: result,
-    models: modelLabels(db, teamId, modelKeys),
-    projects:
-      projectIds.length === 0
+    models: modelLabels(
+      db,
+      teamId,
+      [...new Set(result.flatMap((day) => Object.keys(day.models)))].sort(),
+    ),
+    projects: [
+      ...(projectIds.length === 0
         ? []
         : db
             .select({ id: project.id, name: project.name })
@@ -193,6 +206,11 @@ export function dailyUsage(
                 isNull(project.archivedAt),
               ),
             )
-            .all(),
+            .all()),
+      ...[...folders]
+        .filter(([id]) => id.startsWith('folder:'))
+        .map(([id, name]) => ({ id, name })),
+    ],
+    machines: outside.machines,
   };
 }
