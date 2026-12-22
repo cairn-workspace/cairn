@@ -635,6 +635,14 @@ async function newestSnapshotInProtocolWindow(ops, snapshotsDir, pointerSnapshot
   return null;
 }
 
+async function pruneSnapshots(ops, targetConfig, keptSnapshotName) {
+  const snapshotsDir = targetJoin(targetConfig.cairnHome, 'hot-update', 'snapshots');
+  const expired = (await ops.listDir(snapshotsDir)).filter(
+    (name) => validSnapshotName(name) && name !== keptSnapshotName,
+  );
+  for (const name of expired) await ops.rm(targetJoin(snapshotsDir, name));
+}
+
 async function inspectTarget(ops, targetConfig) {
   const statePath = statePathOf(targetConfig);
   const stateJsonPresent = await ops.exists(statePath);
@@ -814,7 +822,13 @@ async function buildRunner({ sha, stamp, targetConfig, deps }) {
     await deps.exec('git', ['worktree', 'add', '--detach', worktree, sha], { cwd: deps.repoRoot });
     build.worktreeAdded = true;
     if (targetConfig.platform !== deps.platform) {
-      const stageRunnerScript = targetJoin(worktree, 'scripts', 'ops', 'stage-runner.mjs');
+      const stageRunnerScript = targetJoin(
+        worktree,
+        'scripts',
+        'ops',
+        'release',
+        'stage-runner.mjs',
+      );
       let script = '';
       try {
         script = deps.fs.readFileSync(stageRunnerScript, 'utf8');
@@ -1299,6 +1313,9 @@ async function installHotUpdate(opts, deps, sha, stamp, ownerToken, protocolWind
           protocolWindow,
         },
         deps,
+      );
+      await pruneSnapshots(ops, targetConfig, snapshot.snapshotName).catch((error) =>
+        console.error(`old hot-update snapshots were not removed: ${error.message}`),
       );
       return {
         ok: true,
