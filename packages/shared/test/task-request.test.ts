@@ -15,6 +15,7 @@ import {
   RequestQuoteError,
   renderForwardedWorkerPrompt,
   renderTaskText,
+  SHARED_HELPER_CONSTRAINT_OPEN,
   type TaskRequest,
   type TaskSegment,
   titleAuthor,
@@ -334,6 +335,14 @@ describe('ownerWordsOfWorkerPrompt', () => {
       briefing: 'server/export.ts:42 timeout=5000',
     });
     expect(ownerWordsOfWorkerPrompt(prompt)).toBe(`${first}\n\n再补一句`);
+  });
+
+  it('drops the shared-checkout rule put in front of a Helper task, and only there', () => {
+    const rule = `${SHARED_HELPER_CONSTRAINT_OPEN} You are strictly read-only.`;
+    expect(ownerWordsOfWorkerPrompt(`${rule}\n\nRun date`)).toBe('Run date');
+    expect(ownerWordsOfWorkerPrompt(rule)).toBe(rule);
+    const quoted = `Explain this:\n${rule}`;
+    expect(ownerWordsOfWorkerPrompt(quoted)).toBe(quoted);
   });
 
   it('leaves text that carries no complete forwarded block unchanged', () => {

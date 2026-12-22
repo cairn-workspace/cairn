@@ -24,13 +24,13 @@ import {
   VERIFIER_READONLY_TOOLS,
   verifierDisallowedToolsForRuntime,
 } from '@cairn/oar-runtime';
-import type { HarnessRuntime } from '@cairn/shared';
+import { type HarnessRuntime, SHARED_HELPER_CONSTRAINT_OPEN } from '@cairn/shared';
 import type { HelperUpload, UploadableSession } from './helper-upload.js';
 
 export const MAX_HELPER_DEPTH = 1;
 
 export const SHARED_READONLY_HELPER_CONSTRAINT = [
-  '[Shared Read-Only Helper Constraint]',
+  SHARED_HELPER_CONSTRAINT_OPEN,
   'You are running in `workspaceMode: "shared"` on the parent Worker\'s live checkout.',
   'You are strictly read-only: NEVER write, edit, create, delete, stage, commit, or revert any files in this workspace (read/inspect/run read-only checks only).',
   'File-mutation tools are physically disabled where supported; any workspace modification will be automatically detected and reverted.',
