@@ -26,7 +26,7 @@ import {
 import { Button, Collapsible, Input, TextView, TitleBar } from "nsh/base";
 import { fetchAttachmentDataUri } from "../api/cairn-client";
 import { composerNeedsTwoRows } from "../lib/composer-layout";
-import { type MessageImage, splitMessageAttachments } from "../lib/message-attachments";
+import { type MessageImage, type ReplyPart, splitMessageAttachments, splitReply } from "../lib/message-attachments";
 import {
   extractMessageWorkSteps,
   type WorkStep,
@@ -67,6 +67,10 @@ import {
   liveStreamText,
   liveStreamThinking,
   loadCurrentMessages,
+  loadEarlierRecords,
+  hasEarlierRecords,
+  earlierLoading,
+  openReplyFile,
   messages,
   messagesError,
   messagesLoading,
@@ -197,6 +201,8 @@ function TraceDisclosure(props: {
 
 const traceText = () => TRACE_TEXT[traceLocale()];
 
+const preview = (text: string) => text.split("\n").slice(0, 12).join("\n").slice(0, 900);
+
 function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolean }) {
   const open = signal(Boolean(props.initial)),
     expanded = signal(false);
@@ -213,7 +219,7 @@ function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolea
         : s().status === "stopped"
           ? traceText().stopped
           : "");
-  const long = () => detail().length > 900 || detail().split("\n").length > 12;
+  const long = () => [detail(), command() ?? ""].some((text) => preview(text) !== text);
 
   return (
     <TraceDisclosure
@@ -225,7 +231,7 @@ function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolea
           <If when={Boolean(command())}>
             <View class="flex-row items-start gap-2 rounded-md bg-code-header px-2.5 py-2">
               <Text class="flex-1 text-[13px] font-mono text-foreground leading-[20px]">
-                {(s().title === "Run Command" ? "$ " : "") + (command() ?? "")}
+                {(s().title === "Run Command" ? "$ " : "") + (expanded() ? (command() ?? "") : preview(command() ?? ""))}
               </Text>
               <Button
                 accessibilityLabel={traceText().copyInput}
@@ -243,7 +249,7 @@ function ToolStepCard(props: { step: WorkStep; active: boolean; initial?: boolea
             <Text class="px-2 py-1 text-[13px] font-mono text-muted-foreground leading-[20px]">
               {expanded()
                 ? detail()
-                : detail().split("\n").slice(0, 12).join("\n").slice(0, 900) || traceText().noOutput}
+                : preview(detail()) || traceText().noOutput}
             </Text>
           </If>
           <If when={long()}>
@@ -377,6 +383,66 @@ function WorkTraceDisclosure(props: {
   );
 }
 
+function ReplyText(props: { text: string; msgId: string }) {
+  return (
+    <View>
+      <If when={hasComplexMarkdown(props.text)}>
+        <TextView
+          markdown={props.text}
+          links="open"
+          selectable
+          contextMenu={[...TEXTVIEW_MENU]}
+          onContextMenuSelect={(e) => {
+            if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: props.text.slice(0, 200) });
+          }}
+          class="text-[15px] text-foreground leading-[24px]"
+        />
+      </If>
+      <If when={!hasComplexMarkdown(props.text)}>
+        <Text class="text-[15px] text-foreground leading-[24px]">{props.text}</Text>
+      </If>
+    </View>
+  );
+}
+
+function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
+  const text = () => (props.part.kind === "text" ? props.part.text : null);
+  const image = () => (props.part.kind === "image" ? props.part : null);
+  const file = () => (props.part.kind === "file" ? props.part : null);
+  const opening = signal(false);
+  const openFile = async (value: Extract<ReplyPart, { kind: "file" }>) => {
+    if (opening()) return;
+    opening.set(true);
+    await openReplyFile(value);
+    opening.set(false);
+  };
+  return (
+    <View>
+      <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} />}</If>
+      <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
+      <If when={file()}>
+        {(value) => (
+          <Button
+            testID={`reply-file-${value().attachmentId}`}
+            onPress={() => void openFile(value())}
+            class="max-w-[540px] self-start flex-row items-center gap-3 rounded-xl border border-hairline bg-card/60 p-2 pr-4 hover:bg-sidebar-accent/55 active:bg-foreground/[0.1]"
+          >
+            <View class="h-10 w-10 rounded-lg bg-muted/80 items-center justify-center shrink-0">
+              <Icon name={/^html?$/.test(value().ext) ? "code" : "file"} size={16} tone="muted" />
+            </View>
+            <View class="shrink min-w-0">
+              <Text class="text-[14px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                {value().label}
+              </Text>
+              <Text class="text-[12.5px] text-muted-foreground">{opening() ? "正在打开…" : value().ext.toUpperCase()}</Text>
+            </View>
+          </Button>
+        )}
+      </If>
+    </View>
+  );
+}
+
 function OarRecordRow(props: { item: TraceItem }) {
   const it = () => props.item;
 
@@ -398,24 +464,11 @@ function OarRecordRow(props: { item: TraceItem }) {
       <If when={it().kind === "assistant"}>
         <View
           testID="assistant-bubble"
-          class="max-w-full pr-6"
+          class="max-w-full pr-6 gap-3"
         >
-          <If when={hasComplexMarkdown(it().text)}>
-            <TextView
-              markdown={it().text}
-              links="open"
-              selectable
-              contextMenu={[...TEXTVIEW_MENU]}
-              onContextMenuSelect={(e) => {
-                if (e.id === "quote")
-                  quotedSnippet.set({ msgId: it().key, text: it().text.slice(0, 200) });
-              }}
-              class="text-[15px] text-foreground leading-[24px]"
-            />
-          </If>
-          <If when={!hasComplexMarkdown(it().text)}>
-            <Text class="text-[15px] text-foreground leading-[24px]">{it().text}</Text>
-          </If>
+          <Each of={splitReply(it().text)} key={(part) => part.key}>
+            {(part) => <ReplyPartView part={part()} msgId={it().key} />}
+          </Each>
         </View>
       </If>
 
@@ -976,7 +1029,7 @@ function ThreadTitleMenu(props: { title: string }) {
             : false,
           v.kind === "worker" && todo?.oarSessionId
             ? {
-                label: "Ship 交付",
+                label: "交付",
                 symbol: "paperplane",
                 onSelect: () => void runTodoAction(todo.id, "ship"),
               }
@@ -1264,7 +1317,7 @@ export function ConversationPane() {
                 }}
                 class="h-7 px-2.5 items-center justify-center hover:bg-sidebar-accent/45"
               >
-                <Text class="text-[12.5px] font-medium text-foreground">Ship</Text>
+                <Text class="text-[12.5px] font-medium text-foreground">交付</Text>
               </Button>
             </If>
             <If when={activeView().kind === "worker" && currentTodo()}>
@@ -1320,6 +1373,22 @@ export function ConversationPane() {
             class="gap-4"
           >
             <If when={!helperView()}>
+              <If when={hasEarlierRecords()}>
+                <Button
+                  testID="load-earlier-records"
+                  disabled={earlierLoading()}
+                  onPress={() => {
+                    pinned = false;
+                    settling = false;
+                    void loadEarlierRecords();
+                  }}
+                  class="self-center rounded-full px-3 py-1 hover:bg-foreground/[0.06] active:bg-foreground/[0.12]"
+                >
+                  <Text class="text-[13px] text-muted-foreground">
+                    {earlierLoading() ? traceText().loadingEarlier : traceText().loadEarlier}
+                  </Text>
+                </Button>
+              </If>
               <Each of={groupedOar()} key={(item) => item.key}>
                 {(item) => <OarRecordRow item={item()} />}
               </Each>

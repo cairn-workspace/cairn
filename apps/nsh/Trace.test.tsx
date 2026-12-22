@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { phaseLabel } from "./src/lib/format";
-import { activityLabel, groupTitle, resolveTraceLocale, TRACE_TEXT, turnTitle } from "./src/lib/trace-text";
+import { activityLabel, groupTitle, resolveTraceLocale, TRACE_TEXT, toolTitle, turnTitle } from "./src/lib/trace-text";
+import { splitReply } from "./src/lib/message-attachments";
 import {
   childrenOf,
   extractMessageWorkSteps,
@@ -189,4 +190,73 @@ test("trace titles follow the chosen language, and the system's until one is cho
   expect(groupTitle(mixed, false, "zh")).toBe("运行命令 · 调用助手 · ToolSearch（3）");
   expect(groupTitle(mixed, false, "en")).toBe("Run Command · Call Helper · ToolSearch (3)");
   expect(Object.keys(TRACE_TEXT.zh.activity)).toEqual(Object.keys(TRACE_TEXT.en.activity));
+});
+
+const ran = (globalSeq: number, tool: string, input: unknown, output: unknown = "ok") => ({
+  sessionId: "w",
+  runEpoch: 1,
+  oarSeq: globalSeq,
+  globalSeq,
+  at: globalSeq * 1000,
+  kind: "tool" as const,
+  payload: { callId: String(globalSeq), stage: "ended", result: "ok", tool, input, output },
+});
+
+test("every runtime's file tools name what they did and to which file", () => {
+  const root = "/Users/me/.cairn/workspaces/AhuDW_oryUaZ/";
+  const steps = groupOarRecords([
+    ran(1, "view_file", { Path: `${root}apps/web/src/app.css` }),
+    ran(2, "edit_file", { Path: `${root}apps/web/src/app.css`, Target: "a\nb", Replacement: "a\nc" }, [
+      { type: "other", value: { type: "diff", path: `${root}apps/web/src/app.css`, newText: "whole file" } },
+    ]),
+    ran(3, "write_to_file", { TargetFile: `${root}notes.md`, CodeContent: "hello" }),
+    ran(4, "call_mcp_tool", { ServerName: "cairn", ToolName: "attach_file", Arguments: { path: `${root}r.html` } }),
+    ran(5, "call_mcp_tool", { ServerName: "linear", ToolName: "list_issues", Arguments: {} }),
+    ran(6, "Read", { file_path: "/Users/me/Library/Application Support/tool/cache/steps/73/media_0.png" }),
+  ])[0].steps;
+  expect(steps?.map((s) => [toolTitle(s.title, "zh"), s.command ?? ""])).toEqual([
+    ["读取", "apps/web/src/app.css"],
+    ["编辑", "apps/web/src/app.css"],
+    ["写入", "notes.md"],
+    ["上传附件", "r.html"],
+    ["list_issues", ""],
+    ["读取", "…/steps/73/media_0.png"],
+  ]);
+  expect(steps?.[1].input).toBe("apps/web/src/app.css\n- a\n- b\n+ a\n+ c");
+  expect(steps?.[1].detail).toBe("");
+  expect(steps?.[2].input).toBe("notes.md\nhello");
+  expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 · 编辑 · 写入 · 上传附件 · list_issues（6）");
+});
+
+test("a write cut short by the record limit still reads as a file, not as broken JSON", () => {
+  const path = "/Users/me/.cairn/workspaces/Ahu/scripts/verify.mjs";
+  const step = groupOarRecords([
+    ran(1, "write_file", '{"Content":"import a from \'b\';\\nconst c = \\"d\\";\\nconst cut', [
+      { type: "other", value: { type: "diff", path, newText: "…" } },
+    ]),
+  ])[0].steps?.[0];
+  expect(step?.command).toBe("scripts/verify.mjs");
+  expect(step?.input).toBe("scripts/verify.mjs\nimport a from 'b';\nconst c = \"d\";\nconst cut");
+});
+
+test("protocol labels a worker writes for the server never reach the owner", () => {
+  const reply = (text: string, running = false) =>
+    groupOarRecords([{ ...ran(1, "", {}), kind: "assistant" as const, payload: { text } }], running)[0]?.text;
+  expect(reply("做完了。\n\nHAND_BACK: 不在范围\nHAND_BACK_SCOPE: part")).toBe("做完了。");
+  expect(reply("结论\n\nNEEDS_OWNER: 请选一个方案")).toBe("结论\n\n请选一个方案");
+  expect(reply("**NEEDS_OWNER:** 请选一个方案")).toBe("请选一个方案");
+  expect(reply("**NEEDS_OWNER: 请选一个方案**")).toBe("**请选一个方案**");
+  expect(reply("正在收尾\nHAND_BA", true)).toBe("正在收尾");
+  expect(reply("```\nNEEDS_OWNER: x\n```")).toBe("```\nNEEDS_OWNER: x\n```");
+  expect(reply("HAND_BACK: 不在范围")).toBe(undefined);
+});
+
+test("a file attached to a reply stands on its own between the words around it", () => {
+  const parts = splitReply("报告：\n\n![验收报告](attachment:team/oar-1.html)\n\n- 完\n![图](attachment:team/oar-2.png)");
+  expect(parts.map((p) => (p.kind === "text" ? p.text : `${p.kind}:${p.attachmentId}:${p.label}`))).toEqual([
+    "报告：",
+    "file:oar-1:验收报告",
+    "- 完",
+    "image:oar-2:图",
+  ]);
 });

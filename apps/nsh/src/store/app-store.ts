@@ -5,7 +5,7 @@ import { providerName } from "../lib/format";
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
 import { cairnFetch } from "../api/cairn-client";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../lib/color-schemes";
-import { batch, LayoutAnimation, locale, Notifications, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
+import { batch, LayoutAnimation, locale, Notifications, openUrl, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
 import { isAvailable, Menu, Window, type MenuItem } from "nsh/desktop";
 import { promptForUpdate, shellInfo } from "nsh/updater";
 import {
@@ -271,6 +271,25 @@ async function loadChildren(host: HostConfig, parent: string, request: number, q
 export const oarRecords = signal<OarStreamRecord[]>([]);
 export const oarLoading = signal(false);
 export const oarError = signal<string | null>(null);
+export const earlierLoading = signal(false);
+export const hasEarlierRecords = () => (oarRecords()[0]?.globalSeq ?? 1) > 1;
+
+export async function loadEarlierRecords() {
+  const host = hostConfig();
+  const id = workerSessionId;
+  const first = oarRecords()[0]?.globalSeq ?? 1;
+  if (!host || !id || first <= 1 || earlierLoading()) return;
+  earlierLoading.set(true);
+  try {
+    const page = await fetchOarRecords(host, id, 200, first);
+    if (workerSessionId === id && oarRecords()[0]?.globalSeq === first)
+      oarRecords.update((prev) => mergeRecords(page.records, prev));
+  } catch {
+    showToast("读取更早的记录失败，请重试");
+  } finally {
+    earlierLoading.set(false);
+  }
+}
 
 export const liveStreamText = signal("");
 export const liveStreamThinking = signal(false);
@@ -1084,7 +1103,7 @@ export async function runTodoAction(
         return;
       }
       await shipOarSession(host, todo.oarSessionId);
-      showToast("已发起 Ship 交付");
+      showToast("已发起交付");
     }
     await refreshBootstrapQuiet();
   } catch (err) {
@@ -1317,12 +1336,23 @@ export async function openArtifact(artifact: CairnArtifact, index?: number) {
       artifact,
       id: artifact.id,
       title: artifact.fileName,
-      subtitle: `${artifact.fileName} · 版本 ${artifact.seq}`,
+      subtitle: artifact.seq > 0 ? `${artifact.fileName} · 版本 ${artifact.seq}` : artifact.fileName,
       html,
     }, index);
   } catch {
     showToast("无法加载预览，请重试");
   }
+}
+
+export async function openReplyFile(file: { attachmentId: string; label: string; ext: string }) {
+  if (/^html?$/.test(file.ext)) {
+    await openArtifact({ id: file.attachmentId, attachmentId: file.attachmentId, fileName: file.label, seq: 0 });
+    return;
+  }
+  const host = hostConfig();
+  if (!host) return;
+  const url = `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(file.attachmentId)}`;
+  await openUrl(url).catch(() => showToast("无法打开文件"));
 }
 
 function openOutputPreview(item: OutputPreviewItem, index?: number) {

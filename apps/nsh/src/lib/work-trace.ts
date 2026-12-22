@@ -1,6 +1,11 @@
 import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
 import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
+import {
+  stripWorkerHandBackLines,
+  withoutPartialHandBackLine,
+} from "../../../../packages/shared/src/protocol/worker-hand-back";
+import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 
 type Data = Record<string, unknown>;
@@ -31,9 +36,12 @@ export function obj(x: unknown): Data {
 export function str(...values: unknown[]): string {
   return values.find((v): v is string => typeof v === "string" && !!v.trim()) ?? "";
 }
+const isDiff = (x: unknown) => obj(obj(x).value ?? x).type === "diff";
 function display(x: unknown): string {
   if (x == null) return "";
   if (typeof x === "string") return x;
+  if (Array.isArray(x) && x.some(isDiff)) return display(x.filter((v) => !isDiff(v)));
+  if (Array.isArray(x) && !x.length) return "";
   if (Array.isArray(x) && x.every((v) => typeof obj(v).text === "string"))
     return x.map((v) => obj(v).text).join("\n");
   return JSON.stringify(x, null, 2) ?? "";
@@ -43,11 +51,53 @@ function decode(x: unknown): unknown {
   try {
     return JSON.parse(x);
   } catch {
-    return x;
+    return fieldsOfCutJson(x) ?? x;
   }
 }
-function describe(raw: string): [string, WorkStep["icon"]] {
-  const name = raw.replace(/^mcp__cairn__/, "");
+function fieldsOfCutJson(text: string): Data | null {
+  const fields: Data = {};
+  for (const [, key, raw] of text.matchAll(/"(\w+)"\s*:\s*"((?:[^"\\]|\\.)*)/g)) {
+    try {
+      fields[key] = JSON.parse(`"${raw}"`);
+    } catch {
+      return null;
+    }
+  }
+  return Object.keys(fields).length ? fields : null;
+}
+const FILE_TOOLS = ["Read", "Write", "Edit"];
+const PATH_KEYS = [
+  "path", "Path", "file_path", "filePath", "AbsolutePath", "TargetFile", "target_file", "notebook_path",
+  "DirectoryPath", "file",
+];
+const pathOf = (a: Data) => str(...PATH_KEYS.map((key) => a[key]));
+
+export function shortPath(path: string): string {
+  const inWorkspace = /\/\.cairn\/workspaces\/[^/]+\/(.+)$/.exec(path)?.[1];
+  if (inWorkspace) return inWorkspace;
+  const parts = path.split("/");
+  if (path.length <= 60 || parts.length <= 3) return path;
+  const tail = parts.slice(-3).join("/");
+  return "…/" + (tail.length > 48 ? parts.slice(-2).join("/") : tail);
+}
+
+function fileInput(title: string, a: Data): string | undefined {
+  const path = pathOf(a);
+  if (!(path || a.Content || a.content || a.CodeContent) || !FILE_TOOLS.includes(title)) return undefined;
+  const marked = (mark: string, text: string) =>
+    text ? text.split("\n").map((line) => mark + line) : [];
+  const before = str(a.old_string, a.oldText, a.Target, a.TargetContent);
+  const after = str(a.new_string, a.newText, a.Replacement, a.ReplacementContent);
+  const written = str(a.content, a.CodeContent, a.Content);
+  return [
+    ...(path ? [shortPath(path)] : []),
+    ...marked("- ", before),
+    ...marked("+ ", after),
+    ...(written ? [written] : []),
+  ].join("\n");
+}
+
+function describe(name: string): [string, WorkStep["icon"]] {
   switch (name.toLowerCase()) {
     case "bash":
     case "shell":
@@ -57,19 +107,43 @@ function describe(raw: string): [string, WorkStep["icon"]] {
     case "grep":
     case "rg":
     case "search":
+    case "grep_search":
+    case "codebase_search":
       return ["Search", "search"];
     case "glob":
     case "find":
+    case "find_by_name":
+    case "list_dir":
+    case "ls":
       return ["Find Files", "search"];
     case "read":
     case "read_file":
+    case "view_file":
+    case "read_repo_file":
       return ["Read", "file"];
     case "write":
     case "write_file":
+    case "write_to_file":
+    case "create_file":
       return ["Write", "file"];
     case "edit":
     case "apply_patch":
+    case "edit_file":
+    case "multiedit":
+    case "multi_edit":
+    case "replace_file_content":
+    case "multi_replace_file_content":
       return ["Edit", "file"];
+    case "webfetch":
+    case "web_fetch":
+    case "read_url_content":
+      return ["Open Web Page", "search"];
+    case "websearch":
+    case "web_search":
+    case "search_web":
+      return ["Search the Web", "search"];
+    case "attach_file":
+      return ["Attach File", "file"];
     case "dispatch_task":
       return ["Dispatch Worker", "git-branch"];
     case "call_helper":
@@ -89,15 +163,22 @@ function tool(
 ) {
   const id = str(p.toolCallId, p.tool_call_id, p.callId, p.call_id, p.tool_use_id, p.id);
   const ref = id && JSON.stringify([scope, id]);
-  const input = decode(p.input ?? p.arguments ?? p.rawInput ?? p.args);
-  const a = obj(input);
+  const rawName = str(p.title, p.toolName, p.name, p.tool, obj(p.tool).name);
+  const { name, arguments: input } = calledTool(
+    rawName,
+    decode(p.input ?? p.arguments ?? p.rawInput ?? p.args),
+  );
+  const a = { ...obj(input) };
   const output =
     p.output ??
     p.rawOutput ??
     p.content ??
     p.text ??
     (p.result !== "ok" && p.result !== "failed" ? p.result : undefined);
-  const name = str(p.title, p.toolName, p.name, p.tool, obj(p.tool).name);
+  if (Array.isArray(output) && !pathOf(a)) {
+    const diff = obj(output.find(isDiff));
+    a.path = str(obj(diff.value ?? diff).path);
+  }
   const [title, icon] = describe(name);
   let s = ref ? calls.get(ref) : undefined;
   if (!s) {
@@ -115,17 +196,20 @@ function tool(
     a.command,
     a.CommandLine,
     a.cmd,
-    a.path,
-    a.filePath,
+    shortPath(pathOf(a)),
     a.query,
+    a.Query,
     a.pattern,
+    a.Pattern,
+    a.url,
+    a.Url,
     a.task,
     a.title,
   );
   if (cmd) s.command = cmd;
   const label = str(p.description, a.description);
   if (label) s.description = label;
-  if (input != null && display(input) !== "{}") s.input = display(input);
+  if (input != null && display(input) !== "{}") s.input = fileInput(s.title, a) ?? display(input);
   if (output != null) s.detail = display(output);
   const status = str(p.status, p.stage, p.result);
   const code = p.exitCode ?? obj(output).exitCode ?? obj(output).exit_code;
@@ -152,6 +236,32 @@ function tool(
     else s.status = "running";
   }
 }
+function calledTool(name: string, input: unknown): { name: string; arguments: unknown } {
+  const call = unwrapCairnToolCall({ name, arguments: input });
+  if (call.name !== "call_mcp_tool") return call;
+  const wrapped = obj(call.arguments);
+  const inner = str(wrapped.ToolName, wrapped.toolName, wrapped.tool_name);
+  return inner ? { name: inner, arguments: wrapped.Arguments ?? wrapped.arguments } : call;
+}
+
+const OWNER_ASK = /^\s*(\*\*|`)?NEEDS_OWNER(?:\s*[:：]\s*(\*\*|`)?|(\*\*|`)\s*[:：])\s*/;
+
+function ownerWordsOfReply(text: string, streaming: boolean): string {
+  let fenced = false;
+  return stripWorkerHandBackLines(streaming ? withoutPartialHandBackLine(text) : text)
+    .split("\n")
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+      return fenced
+        ? line
+        : line.replace(OWNER_ASK, (_, opened = "", closed, closedEarly) =>
+            closed || closedEarly ? "" : opened,
+          );
+    })
+    .join("\n")
+    .replace(/\s+$/, "");
+}
+
 export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
   const steps: WorkStep[] = [];
   const calls = new Map<string, WorkStep>();
@@ -277,6 +387,10 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   const underway = workUnderway(out);
   const rows: TraceItem[] = [];
   for (const item of out) {
+    if (item.kind === "assistant") {
+      item.text = ownerWordsOfReply(item.text, active && item === out.at(-1));
+      if (!item.text.trim()) continue;
+    }
     if (item.kind !== "work") {
       rows.push(item);
       continue;
