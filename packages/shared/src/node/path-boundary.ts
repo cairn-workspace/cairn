@@ -1,10 +1,6 @@
 import { isAbsolute, relative, sep } from 'node:path';
 
 export interface IsWithinRootOptions {
-  /**
-   * Whether `candidatePath` resolving to `rootPath` itself counts as within
-   * root. Defaults to `true`. Pass `false` for strict descendant checks.
-   */
   allowRoot?: boolean;
 }
 
