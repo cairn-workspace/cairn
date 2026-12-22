@@ -23,6 +23,7 @@ export const NSH_BUNDLE_PATHS = [
   '.github/workflows/nsh-mac-build.yml',
   'scripts/release/nsh-updater-manifest.mjs',
   'scripts/ops/release/nsh-preview-decide.mjs',
+  'scripts/testing/install-nsh.mjs',
   ':(exclude)apps/*/test/*',
   ':(exclude)apps/nsh/*.test.tsx',
   ':(exclude)packages/*/test/*',
