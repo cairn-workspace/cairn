@@ -15,7 +15,7 @@ import {
 } from '../src/services/schedules/schedule-cadence.js';
 
 describe('schedule-cadence', () => {
-  const anchorMs = Date.UTC(2026, 5, 15, 14, 30, 0); // Mon Jun 15 2026 14:30:00 UTC
+  const anchorMs = Date.UTC(2026, 5, 15, 14, 30, 0);
 
   it('classifies worker schedules, trigger kinds, and recurring kinds', () => {
     expect(WORKER_SCHEDULE_MIN_INTERVAL_MS).toBe(60_000);
