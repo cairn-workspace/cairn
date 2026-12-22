@@ -26,6 +26,7 @@ import type {
   DailyUsageResponse,
   HostConfig,
   OarStreamRecord,
+  ProjectBranchesResponse,
   PtyTokenResponse,
 } from "./types";
 
@@ -292,10 +293,26 @@ export function createProject(
   });
 }
 
+export function fetchProjectBranches(
+  host: HostConfig,
+  projectId: string,
+): Promise<ProjectBranchesResponse> {
+  return cairnFetch<ProjectBranchesResponse>(
+    host,
+    `/api/projects/${encodeURIComponent(projectId)}/branches`,
+  );
+}
+
 export function patchProject(
   host: HostConfig,
   projectId: string,
-  body: { icon?: string | null; color?: string | null; group?: string | null; description?: string | null },
+  body: {
+    icon?: string | null;
+    color?: string | null;
+    group?: string | null;
+    description?: string | null;
+    baseBranch?: string | null;
+  },
 ): Promise<unknown> {
   return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}`, {
     method: "PATCH",

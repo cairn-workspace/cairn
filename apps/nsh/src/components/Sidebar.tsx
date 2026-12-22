@@ -22,6 +22,7 @@ import {
   groupedProjects,
   openNativeMenu,
   openOnboarding,
+  openProjectSettings,
   openSettings,
   runTodoAction,
   searchOpen,
@@ -571,6 +572,11 @@ function ProjectRow(props: {
           label: "打开项目对话",
           symbol: "bubble.left",
           onSelect: () => selectView({ kind: "project", projectId: props.projectId }),
+        },
+        {
+          label: "项目设置…",
+          symbol: "gearshape",
+          onSelect: () => openProjectSettings(props.projectId),
         },
         {
           label: folded() ? "展开任务列表" : "折叠任务列表",
