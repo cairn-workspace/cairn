@@ -1,0 +1,406 @@
+import type { QuestionAnswer } from "../lib/pending-question";
+import { type ComposerDraftSnapshot, parseComposerDraftSnapshot } from "../lib/composer-drafts";
+import type {
+  CairnArtifact,
+  CairnMemory,
+  CairnMessage,
+  ConversationUsageResponse,
+  CairnProjectBranchesResponse,
+  CreateProjectInput,
+  PatchProjectInput,
+  DailyUsageResponse,
+  HostConfig,
+  ProjectBranchesResponse,
+} from "./types";
+import { cairnFetch, newClientMessageId } from "./http";
+
+export async function fetchMessages(
+  host: HostConfig,
+  conversationId: string,
+  limit = 40,
+): Promise<{ messages: CairnMessage[]; activeRun?: unknown }> {
+  const data = await cairnFetch<{ messages?: CairnMessage[]; activeRun?: unknown }>(
+    host,
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`,
+  );
+  return {
+    messages: Array.isArray(data.messages) ? data.messages : [],
+    activeRun: data.activeRun,
+  };
+}
+
+export function retryFailedTurns(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/retry`,
+    { method: "POST" },
+  );
+}
+
+export function sendConversationMessage(
+  host: HostConfig,
+  conversationId: string,
+  message: { content: string; clientMessageId: string; projectId?: string | null },
+): Promise<unknown> {
+  const tz = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return cairnFetch(host, `/api/conversations/${encodeURIComponent(conversationId)}/messages`, {
+    method: "POST",
+    body: {
+      content: message.content,
+      clientMessageId: message.clientMessageId,
+      ...(message.projectId ? { projectId: message.projectId } : {}),
+      ...(tz ? { tz } : {}),
+    },
+  });
+}
+
+export function stopChiefThread(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/stop`,
+    { method: "POST", body: {} },
+  );
+}
+
+export function retryChiefThread(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/retry`,
+    { method: "POST", body: {} },
+  );
+}
+
+export function ensureProjectChannel(
+  host: HostConfig,
+  teamId: string,
+  projectId: string,
+): Promise<{ threadId?: string; id?: string }> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/channels/${encodeURIComponent(projectId)}`,
+    { method: "POST", body: {} },
+  );
+}
+
+export function answerChiefQuestion(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+  requestId: string,
+  answers: readonly QuestionAnswer[],
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/questions/${encodeURIComponent(requestId)}/answer`,
+    { method: "POST", body: { answers } },
+  );
+}
+
+export function cancelChiefQuestion(host: HostConfig, teamId: string, threadId: string, requestId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/questions/${encodeURIComponent(requestId)}/cancel`,
+    { method: "POST", body: {} },
+  );
+}
+
+export function createProject(
+  host: HostConfig,
+  teamId: string,
+  body: CreateProjectInput,
+): Promise<{ id?: string; name?: string }> {
+  const payload: Record<string, unknown> = { name: body.name };
+  if (body.repoKind === "local") {
+    payload.kind = "local";
+    if (body.localPath) payload.localPath = body.localPath;
+    if (body.localMachineId) payload.localMachineId = body.localMachineId;
+  } else if (body.repoKind === "github" && body.githubRepo) {
+    payload.kind = "github";
+    payload.githubRepo = body.githubRepo;
+  }
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/projects`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export function fetchProjectBranches(
+  host: HostConfig,
+  projectId: string,
+): Promise<ProjectBranchesResponse> {
+  return cairnFetch<ProjectBranchesResponse>(
+    host,
+    `/api/projects/${encodeURIComponent(projectId)}/branches`,
+  );
+}
+
+export function patchProject(
+  host: HostConfig,
+  projectId: string,
+  body: PatchProjectInput,
+): Promise<unknown> {
+  return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}`, {
+    method: "PATCH",
+    body,
+  });
+}
+
+export async function fetchProjectBranchNames(
+  host: HostConfig,
+  projectId: string,
+): Promise<CairnProjectBranchesResponse> {
+  const res = await cairnFetch<{
+    defaultBranch?: string | null;
+    branches?: Array<string | { name?: string }>;
+  }>(host, `/api/projects/${encodeURIComponent(projectId)}/branches`);
+  return {
+    defaultBranch: typeof res.defaultBranch === "string" ? res.defaultBranch : null,
+    branches: Array.isArray(res.branches)
+      ? res.branches
+          .map((b) => (typeof b === "string" ? b : typeof b?.name === "string" ? b.name : ""))
+          .filter((b) => b.trim().length > 0)
+      : [],
+  };
+}
+
+export async function pickLocalFolder(host: HostConfig): Promise<string | null> {
+  const res = await cairnFetch<{ path?: string | null }>(host, "/api/fs/pick", {
+    method: "POST",
+    body: {},
+  });
+  return typeof res.path === "string" && res.path.trim().length > 0 ? res.path : null;
+}
+
+export interface UploadedAttachment {
+  attachmentId: string;
+  key: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  token: string;
+}
+
+export async function uploadAttachment(
+  host: HostConfig,
+  file: File,
+  scope: "message" | "spec" = "message",
+): Promise<UploadedAttachment> {
+  const mimeType = file.type || "application/octet-stream";
+  const grant = await cairnFetch<{
+    uploadUrl: string;
+    grant: string;
+    key: string;
+    attachmentId: string;
+  }>(host, "/api/uploads/grant", {
+    method: "POST",
+    body: {
+      kind: "attachment",
+      fileName: file.name,
+      mimeType,
+      size: file.size,
+      scope,
+    },
+  });
+  const base = host.url.replace(/\/+$/, "");
+  const uploadTarget = grant.uploadUrl.startsWith("http")
+    ? `${grant.uploadUrl.replace(/\/+$/, "")}/upload`
+    : `${base}${grant.uploadUrl.startsWith("/") ? "" : "/"}${grant.uploadUrl.replace(/\/+$/, "")}/upload`;
+  const form = new FormData();
+  form.set("grant", grant.grant);
+  form.set("file", file, file.name);
+  const upRes = await fetch(uploadTarget, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${host.token}`,
+    },
+    body: form,
+  });
+  if (!upRes.ok) {
+    const body = await upRes.text().catch(() => "");
+    throw new Error(`上传失败 HTTP ${upRes.status}: ${body.slice(0, 140)}`);
+  }
+  return {
+    attachmentId: grant.attachmentId,
+    key: grant.key,
+    fileName: file.name,
+    mimeType,
+    sizeBytes: file.size,
+    token: `![${file.name}](attachment:${grant.key})`,
+  };
+}
+
+export async function attachmentSource(
+  host: HostConfig,
+  attachmentId: string,
+  fallbackMime: string,
+): Promise<string> {
+  const preview = fallbackMime === "image/jpeg" ? "?w=960" : "";
+  const res = await fetch(
+    `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(attachmentId)}${preview}`,
+    { headers: { Authorization: `Bearer ${host.token}` }, redirect: "error" },
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const mime = res.headers.get("content-type")?.split(";")[0]?.trim() || fallbackMime;
+  const bytes = Buffer.from(await res.arrayBuffer()).toString("base64");
+  return `data:${mime};base64,${bytes}`;
+}
+
+async function fetchAttachment(host: HostConfig, attachmentId: string): Promise<Response> {
+  const res = await fetch(
+    `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(attachmentId)}`,
+    {
+      headers: { Authorization: `Bearer ${host.token}` },
+      redirect: "error",
+    },
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res;
+}
+
+export async function fetchAttachmentText(host: HostConfig, attachmentId: string): Promise<string> {
+  return (await fetchAttachment(host, attachmentId)).text();
+}
+
+export async function fetchAttachmentBytes(host: HostConfig, attachmentId: string): Promise<Uint8Array> {
+  return new Uint8Array(await (await fetchAttachment(host, attachmentId)).arrayBuffer());
+}
+
+export function sendTodoMessage(host: HostConfig, todoId: string, content: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/messages`, {
+    method: "POST",
+    body: { content, clientMessageId: newClientMessageId() },
+  });
+}
+
+export function archiveTodo(host: HostConfig, todoId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/archive`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export function unarchiveTodo(host: HostConfig, todoId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/unarchive`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export function stopAndDoneTodo(host: HostConfig, todoId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/stop-and-done`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export function deleteTodo(host: HostConfig, todoId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchMemories(host: HostConfig, teamId: string): Promise<CairnMemory[]> {
+  const data = await cairnFetch<CairnMemory[] | { memories?: CairnMemory[] }>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/memories`,
+  );
+  if (Array.isArray(data)) return data;
+  return Array.isArray(data?.memories) ? data.memories : [];
+}
+
+export function patchMemory(
+  host: HostConfig,
+  teamId: string,
+  memoryId: string,
+  body: { title?: string; content: string },
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/memories/${encodeURIComponent(memoryId)}`,
+    { method: "PATCH", body },
+  );
+}
+
+export function deleteMemory(host: HostConfig, teamId: string, memoryId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/memories/${encodeURIComponent(memoryId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export async function fetchDesignPages(
+  host: HostConfig,
+  scope: "todos" | "threads",
+  id: string,
+): Promise<CairnArtifact[]> {
+  const data = await cairnFetch<{
+    pages: {
+      fileName: string;
+      kind: string;
+      current: { id: string; seq: number; attachmentId: string };
+    }[];
+  }>(host, `/api/${scope}/${encodeURIComponent(id)}/design`);
+  return data.pages
+    .filter((page) => page.kind === "page")
+    .map((page) => ({
+      id: page.current.id,
+      fileName: page.fileName,
+      attachmentId: page.current.attachmentId,
+      seq: page.current.seq,
+    }));
+}
+
+export function fetchDailyUsage(
+  host: HostConfig,
+  teamId: string,
+  days = 371,
+): Promise<DailyUsageResponse> {
+  let tz = "UTC";
+  try {
+    const resolved = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (resolved) tz = resolved;
+  } catch {
+  }
+  return cairnFetch<DailyUsageResponse>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/usage/daily?days=${days}&tz=${encodeURIComponent(tz)}`,
+  );
+}
+
+export function fetchConversationUsage(
+  host: HostConfig,
+  teamId: string,
+): Promise<ConversationUsageResponse> {
+  return cairnFetch<ConversationUsageResponse>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/usage/conversations`,
+  );
+}
+
+export async function fetchComposerDraft(
+  host: HostConfig,
+  teamId: string,
+  scope: string,
+): Promise<ComposerDraftSnapshot> {
+  const reply = await cairnFetch<unknown>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/drafts/${scope}`,
+  );
+  return parseComposerDraftSnapshot(reply);
+}
+
+export async function saveComposerDraft(
+  host: HostConfig,
+  teamId: string,
+  scope: string,
+  content: string,
+): Promise<ComposerDraftSnapshot> {
+  const reply = await cairnFetch<unknown>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/drafts/${scope}`,
+    { method: "PUT", body: { content } },
+  );
+  return parseComposerDraftSnapshot(reply);
+}
+
