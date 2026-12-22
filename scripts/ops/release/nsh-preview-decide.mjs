@@ -20,7 +20,7 @@ export const NSH_BUNDLE_PATHS = [
   'packages/oar-runtime/',
   'package.json',
   'pnpm-lock.yaml',
-  '.github/workflows/nsh-mac-build.yml',
+  '.github/workflows/nsh-build.yml',
   'scripts/release/nsh-stamp-release.mjs',
   'scripts/ops/release/nsh-preview-decide.mjs',
   'scripts/testing/install-nsh.mjs',
