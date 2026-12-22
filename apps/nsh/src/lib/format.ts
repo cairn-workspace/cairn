@@ -20,7 +20,8 @@ export function phaseTone(phase?: string | null): "running" | "waiting" | "error
     p.includes("ask") ||
     p.includes("need") ||
     p.includes("review") ||
-    p.includes("pause")
+    p.includes("pause") ||
+    p === "confirm"
   ) {
     return "waiting";
   }
@@ -33,6 +34,10 @@ export function phaseTone(phase?: string | null): "running" | "waiting" | "error
 export function phaseLabel(phase?: string | null): string {
   const p = (phase ?? "").toLowerCase();
   if (!p) return "待命";
+  if (p === "todo") return "待开始";
+  if (p === "queued") return "排队中";
+  if (p === "confirm") return "待确认";
+  if (p === "closed") return "已归档";
   if (p.includes("run") || p.includes("work") || p.includes("build")) return "运行中";
   if (p.includes("plan")) return "规划中";
   if (p.includes("wait") || p.includes("ask") || p.includes("need")) return "待确认";

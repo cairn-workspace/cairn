@@ -1,7 +1,7 @@
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
-import { cleanup, Clipboard, openUrl, signal, Text, View, WebView } from "nsh";
-import { AlertDialog, Button, Input, Terminal, type TerminalRef } from "nsh/base";
+import { cleanup, openUrl, signal, Text, View, WebView } from "nsh";
+import { Button, Input, Terminal, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { CairnMemory, RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
@@ -42,7 +42,6 @@ import {
   rightExpanded,
   rightOpen,
   rightTabs,
-  runTodoAction,
   saveMemoryEdit,
   selectView,
   setRightTab,
@@ -69,6 +68,7 @@ import {
 } from "../ui/primitives";
 import { rightSlide } from "../ui/panel-slide";
 import { EmptyState, SearchField } from "../ui/search-field";
+import { openTaskMenu } from "../ui/task-menu";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { AppScroll } from "../ui/app-scroll";
@@ -230,66 +230,7 @@ function TasksTab() {
                         onPress={() =>
                           selectView({ kind: "worker", todoId: t().id, projectId: t().projectId })
                         }
-                        onContextMenu={(e) =>
-                          openNativeMenu(
-                            [
-                              {
-                                label: "打开任务详情",
-                                symbol: "arrow.up.right.square",
-                                onSelect: () =>
-                                  selectView({
-                                    kind: "worker",
-                                    todoId: t().id,
-                                    projectId: t().projectId,
-                                  }),
-                              },
-                              {
-                                label: "停止并完成",
-                                symbol: "checkmark.circle",
-                                onSelect: () => void runTodoAction(t().id, "stop-and-done"),
-                              },
-                              {
-                                label: "归档任务",
-                                symbol: "archivebox",
-                                onSelect: () => void runTodoAction(t().id, "archive"),
-                              },
-                              { type: "separator" },
-                              {
-                                label: "复制任务标题",
-                                symbol: "doc.on.doc",
-                                onSelect: () => {
-                                  void Clipboard.writeText(t().title);
-                                },
-                              },
-                              {
-                                label: "复制任务 ID",
-                                symbol: "number",
-                                onSelect: () => {
-                                  void Clipboard.writeText(t().id);
-                                },
-                              },
-                              { type: "separator" },
-                              {
-                                label: "删除任务…",
-                                symbol: "trash",
-                                destructive: true,
-                                onSelect: () => {
-                                  void AlertDialog.show({
-                                    title: "删除任务",
-                                    description: `确定永久删除「${t().title}」吗？`,
-                                    actions: [
-                                      { id: "cancel", label: "取消", role: "cancel" },
-                                      { id: "delete", label: "删除", role: "destructive" },
-                                    ],
-                                  }).then((res) => {
-                                    if (res.action === "delete") void runTodoAction(t().id, "delete");
-                                  });
-                                },
-                              },
-                            ],
-                            e.pagePosition,
-                          )
-                        }
+                        onContextMenu={(e) => openTaskMenu(t(), e)}
                       />
                     )}
                   </Each>

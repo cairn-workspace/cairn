@@ -1,5 +1,5 @@
 import type { QuestionAnswer } from "../lib/pending-question";
-import { activityLabel, resolveTraceLocale } from "../lib/trace-text";
+import { activityLabel, latestStep, resolveTraceLocale } from "../lib/trace-text";
 import { showToast, toastMessage } from "../lib/toast";
 export { showToast, toastMessage };
 import { childrenOf, type ChildSession } from "../lib/work-trace";
@@ -360,6 +360,50 @@ async function loadWorkerRecords(host: HostConfig, id: string) {
     if (request === recordRequest) oarError.set(err instanceof Error ? err.message : String(err));
   } finally {
     if (request === recordRequest) oarLoading.set(false);
+  }
+}
+
+export const taskSteps = signal<Record<string, string>>({});
+const taskStreams = new Map<string, () => void>();
+const TASK_STEP_RECORDS = 60;
+
+export function followTaskSteps(sessionIds: string[]) {
+  const host = hostConfig();
+  const wanted = new Set(host ? sessionIds : []);
+  for (const [id, close] of taskStreams) {
+    if (wanted.has(id)) continue;
+    close();
+    taskStreams.delete(id);
+  }
+  if (!host) return;
+  for (const id of wanted) if (!taskStreams.has(id)) void followTaskStep(host, id);
+}
+
+async function followTaskStep(host: HostConfig, id: string) {
+  let records: OarStreamRecord[] = [];
+  let closed = false;
+  let stream: { close: () => void } | null = null;
+  const close = () => {
+    closed = true;
+    stream?.close();
+  };
+  const receive = (fresh: OarStreamRecord[]) => {
+    records = mergeRecords(records, fresh).slice(-TASK_STEP_RECORDS);
+    const step = latestStep(records, traceLocale());
+    if (step && taskSteps()[id] !== step) taskSteps.update((all) => ({ ...all, [id]: step }));
+  };
+  taskStreams.set(id, close);
+  try {
+    const page = await fetchOarRecords(host, id, TASK_STEP_RECORDS);
+    if (closed) return;
+    receive(page.records);
+    stream = openRecordStream(host, id, newestSeq(page), {
+      onRecords: receive,
+      onReconnecting: () => {},
+      onExpired: () => void followTaskStep(host, id),
+    });
+  } catch {
+    if (taskStreams.get(id) === close) taskStreams.delete(id);
   }
 }
 
