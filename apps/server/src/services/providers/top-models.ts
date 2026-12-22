@@ -3,6 +3,8 @@ import {
   accountVendorOfHarnessRuntime,
   devinSweVariant,
   devinWireModelAtEffort,
+  roleNoteSchema,
+  roleTagsSchema,
   type TopModel,
   type TopModelsEnvelope,
   topModelsSchema,
@@ -42,9 +44,17 @@ function canonicalModelId(providerId: string, modelId: string): string {
 
 function hydrated(model: TopModel): TopModel {
   const legacy = model.provider === 'devin' ? devinSweVariant(model.modelId) : null;
-  return legacy === null
-    ? model
-    : { ...model, modelId: legacy.baseId, thinkingLevel: model.thinkingLevel ?? legacy.level };
+  const base =
+    legacy === null
+      ? model
+      : { ...model, modelId: legacy.baseId, thinkingLevel: model.thinkingLevel ?? legacy.level };
+  const roleNote = roleNoteSchema.nullable().optional().parse(base.roleNote);
+  const tags = roleTagsSchema.optional().parse(base.tags);
+  return {
+    ...base,
+    ...(roleNote !== undefined ? { roleNote } : {}),
+    ...(tags !== undefined ? { tags } : {}),
+  };
 }
 
 function storedFavorites(db: FavoriteStore, teamId: string, logger?: Logger): StoredFavorites {
