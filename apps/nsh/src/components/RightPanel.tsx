@@ -52,6 +52,7 @@ import {
   toggleRightPanel,
 } from "../store/app-store";
 import { OutputCard } from "./MessageAttachments";
+import { dimmedBehind } from "../ui/app-focus";
 import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionDetail, OptionHeading, OptionRow } from "../ui/option-row";
@@ -800,7 +801,7 @@ export function RightToolbar(props: { width: number }) {
           }}
           class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
         >
-          <View class="min-w-0 flex-1 flex-row items-center gap-0.5">
+          <View class={`min-w-0 flex-1 flex-row items-center gap-0.5 ${dimmedBehind()}`}>
             <Each of={visibleTabs()} key={(t) => t.id}>
               {(tab, index) => {
                 const isActive = () => activeRightTabId() === tab().id;
@@ -835,7 +836,9 @@ export function RightToolbar(props: { width: number }) {
               <Icon name="chevron-down" size={16} tone="fg" />
             </NativePressButton>
           </If>
-          <NewTabMenu />
+          <View class={dimmedBehind()}>
+            <NewTabMenu />
+          </View>
         </View>
       </If>
       <View testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 }}>

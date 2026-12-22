@@ -38,6 +38,7 @@ import {
   sidebarWidth,
   toggleSidebar,
 } from "../store/app-store";
+import { dimmedBehind } from "../ui/app-focus";
 import {
   CairnMark,
   EngineMark,
@@ -195,7 +196,7 @@ export function TopActionsCapsule() {
             class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center shrink-0`}
           >
             {measure}
-            <View class="relative items-center justify-center">
+            <View class={`relative items-center justify-center ${dimmedBehind()}`}>
               <Icon
                 name={machineIconName(active())}
                 size={TOOLBAR_ICON_SIZE}
@@ -777,7 +778,7 @@ export function Sidebar() {
     >
       <TopBar />
 
-      <TopBarScroll contentClass="px-2 pt-1.5 pb-3 gap-2">
+      <TopBarScroll contentClass={`px-2 pt-1.5 pb-3 gap-2 ${dimmedBehind()}`}>
         <Button
           testID="nav-coordinator"
           onPressDown={() => selectView({ kind: "coordinator" })}
@@ -857,7 +858,7 @@ export function Sidebar() {
         </Each>
       </TopBarScroll>
 
-      <View class="px-2.5 py-2.5 flex-row items-center gap-2">
+      <View class={`px-2.5 py-2.5 flex-row items-center gap-2 ${dimmedBehind()}`}>
         <View class="flex-1 min-w-0 flex-row">
           <AccountMenu />
         </View>
