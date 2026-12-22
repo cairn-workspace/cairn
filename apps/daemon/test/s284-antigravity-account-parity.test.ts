@@ -2,12 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { probeAntigravityLocalEmail, probeAntigravityLocalPlan } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import {
-  probeAntigravityLocalEmail,
-  probeAntigravityLocalPlan,
-  RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
+import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 
 const dirs: string[] = [];
 

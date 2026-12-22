@@ -1,0 +1,654 @@
+import { existsSync, readFileSync } from 'node:fs';
+import type { AvailableInstallation } from '@botiverse/oar';
+import {
+  type OpencodeAuthProbeResult,
+  probeAntigravityLocalEmail,
+  probeAntigravityLocalPlan,
+  resolveOarHarnessRuntime,
+  runtimePrimaryStoreFile,
+  singleFlightRuntimeProbe,
+} from '@cairn/oar-runtime';
+import {
+  type AccountState,
+  accountSuspensionOf,
+  accountVendorSignsInOncePerRunner,
+  everyQuotaGroupHeld,
+  type MachineAccountEntry,
+  type MachineAccountUsage,
+  type MachineAccountUsageWindow,
+} from '@cairn/shared';
+import { accountDisplayName, accountIdIdentityOf, withoutLastIdentity } from './storage.js';
+import type {
+  ProbedUsageRecord,
+  RunnerAccountRuntime,
+  RunnerAccountVendor,
+  StateReason,
+  StoredAccountMeta,
+  StoredVendorState,
+} from './types.js';
+
+export function isAvailableInstallationSnapshot(inst: unknown): inst is AvailableInstallation {
+  return (
+    inst !== null &&
+    inst !== undefined &&
+    typeof inst === 'object' &&
+    'kind' in inst &&
+    inst.kind === 'available'
+  );
+}
+
+function usageWindowSortKey(window: MachineAccountUsageWindow): string {
+  const scopeName =
+    window.scope !== undefined && window.scope.kind !== 'account' ? window.scope.name : '';
+  return JSON.stringify([
+    window.id ?? '',
+    window.name,
+    window.scope?.kind ?? '',
+    scopeName,
+    window.durationMs ?? -1,
+    window.resetsAt ?? '',
+    window.usedPercent,
+  ]);
+}
+
+function compareUsageWindows(a: MachineAccountUsageWindow, b: MachineAccountUsageWindow): number {
+  const keyA = usageWindowSortKey(a);
+  const keyB = usageWindowSortKey(b);
+  return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+}
+
+function canonicalUsageFingerprint(input: {
+  readonly windows: readonly MachineAccountUsageWindow[];
+  readonly state: AccountState;
+  readonly plan: string | undefined;
+  readonly identity: string | undefined;
+}): string {
+  const sortedWindows = [...input.windows].sort(compareUsageWindows);
+  return JSON.stringify({
+    state: input.state,
+    plan: input.plan ?? null,
+    identity: input.identity ?? null,
+    windows: sortedWindows,
+  });
+}
+
+function cloneUsage(usage: MachineAccountUsage): MachineAccountUsage {
+  return {
+    windows: usage.windows.map((window) => ({
+      ...window,
+      ...(window.scope !== undefined ? { scope: { ...window.scope } } : {}),
+    })),
+    updatedAt: usage.updatedAt,
+  };
+}
+
+const AUTH_REJECTION =
+  /\b(401|403)\b|unauthori[sz]ed|unauthenticated|not (logged|signed) in|(authentication|login|sign-?in) required|credentials? (were |was )?(rejected|revoked|invalid|expired)|(token|session) (is |was |has )?(expired|revoked|invalid)/i;
+
+export function errorText(error: unknown): string {
+  const messages: string[] = [];
+  for (let cur: unknown = error; messages.length < 8 && cur !== undefined; ) {
+    if (cur instanceof Error) {
+      messages.push(cur.message);
+      cur = cur.cause;
+    } else {
+      if (typeof cur === 'string') messages.push(cur);
+      break;
+    }
+  }
+  return messages.join(' ');
+}
+
+export function isAuthRejection(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let cur: unknown = error; cur instanceof Error && !seen.has(cur); cur = cur.cause) {
+    seen.add(cur);
+    if (AUTH_REJECTION.test(cur.message)) return true;
+  }
+  return false;
+}
+
+const TIMEOUT_FAILURE = /timed? ?out|ETIMEDOUT|TimeoutError/i;
+const NETWORK_FAILURE =
+  /ECONN|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|fetch failed|network|socket/i;
+
+function failureReason(error: unknown): 'timeout' | 'network' | 'cli-crash' {
+  const messages: string[] = [];
+  for (let cur: unknown = error; cur instanceof Error && messages.length < 8; cur = cur.cause) {
+    messages.push(cur.message);
+  }
+  const text = messages.join(' ');
+  if (TIMEOUT_FAILURE.test(text)) return 'timeout';
+  if (NETWORK_FAILURE.test(text)) return 'network';
+  return 'cli-crash';
+}
+
+export async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  fallback: T,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise.catch(() => fallback),
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+const DEVIN_CLI_KEY_LINE = /^\s*windsurf_api_key\s*=\s*(?:"([^"]*)"|'([^']*)')\s*$/;
+
+export function holdsDevinCliKey(raw: string): boolean {
+  return raw.split(/\r?\n/).some((line) => {
+    const match = DEVIN_CLI_KEY_LINE.exec(line);
+    return (match?.[1] ?? match?.[2] ?? '').trim() !== '';
+  });
+}
+
+export function devinCredentialsPathForEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  const resolved = runtimePrimaryStoreFile(resolveOarHarnessRuntime('devin'), env);
+  if (resolved === null) {
+    throw new Error('devinRuntime credentials store did not resolve a file path');
+  }
+  return resolved;
+}
+
+export function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>): {
+  kind: 'logged_in' | 'logged_out';
+} {
+  const credPath = devinCredentialsPathForEnv(probeEnv);
+  if (!existsSync(credPath)) return { kind: 'logged_out' };
+  try {
+    return holdsDevinCliKey(readFileSync(credPath, 'utf8'))
+      ? { kind: 'logged_in' }
+      : { kind: 'logged_out' };
+  } catch {
+    return { kind: 'logged_out' };
+  }
+}
+
+export interface ProbeAccountContext {
+  readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
+  readonly disableHostProbes: boolean;
+  readonly probeTimeoutMs: number;
+  readonly usageProbeTimeoutMs: number;
+  readonly now: () => number;
+  readonly log: ((line: string) => void) | undefined;
+  readonly probeOpencodeAuth: (
+    installation: AvailableInstallation,
+    env: Record<string, string>,
+  ) => Promise<OpencodeAuthProbeResult>;
+  readonly vendors: Record<RunnerAccountVendor, StoredVendorState>;
+  readonly accountGenerations: Map<string, number>;
+  readonly lastProbedStates: Map<string, AccountState>;
+  readonly lastLoggedStates: Map<string, AccountState>;
+  readonly lastProbedUsage: Map<string, ProbedUsageRecord>;
+  readonly antigravityPlanCache: Map<string, { plan: string; expiresAt: number }>;
+  accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
+  saveState(): void;
+}
+
+export async function probeRunnerAccount(
+  ctx: ProbeAccountContext,
+  vendor: RunnerAccountVendor,
+  meta: StoredAccountMeta,
+  installation?: unknown,
+  prefetchedAuth?: unknown,
+): Promise<MachineAccountEntry> {
+  const accountKey = `${vendor}:${meta.id}`;
+  const startGen = (ctx.accountGenerations.get(accountKey) ?? 0) + 1;
+  ctx.accountGenerations.set(accountKey, startGen);
+  const isCurrentProbe = (): boolean => (ctx.accountGenerations.get(accountKey) ?? 0) === startGen;
+  const runtime = ctx.runtimes[vendor];
+  const probeEnv = ctx.accountCliEnv(vendor, meta.id);
+
+  const installFn = runtime.installation;
+  let inst = ctx.disableHostProbes ? null : installation;
+  if (!ctx.disableHostProbes && inst === undefined && typeof installFn === 'function') {
+    inst = await withTimeout(
+      singleFlightRuntimeProbe(runtime, 'installation', () =>
+        installFn.call(runtime, { timeoutMs: ctx.probeTimeoutMs }),
+      ),
+      ctx.probeTimeoutMs,
+      null,
+    );
+  }
+
+  const availableInst = isAvailableInstallationSnapshot(inst) ? inst : null;
+  const instAvailable = availableInst !== null;
+  const authStatusFn = runtime.authStatus;
+
+  const authBudgetMs =
+    typeof runtime.accountUsage === 'function' ? ctx.usageProbeTimeoutMs : ctx.probeTimeoutMs;
+
+  const authPromise =
+    prefetchedAuth !== undefined
+      ? Promise.resolve(prefetchedAuth)
+      : availableInst !== null && typeof authStatusFn === 'function'
+        ? withTimeout(
+            singleFlightRuntimeProbe(
+              runtime,
+              'authStatus',
+              () =>
+                authStatusFn.call(runtime, availableInst, {
+                  env: probeEnv,
+                  timeoutMs: authBudgetMs,
+                }),
+              { scopeKey: `account:${meta.id}`, maxInFlightMs: authBudgetMs },
+            ),
+            authBudgetMs,
+            null,
+          ).then((res) => {
+            if (vendor !== 'devin' || res !== null) return res;
+            const local = probeDevinLocalAuth(probeEnv);
+            return local.kind === 'logged_in' ? local : res;
+          })
+        : vendor === 'devin'
+          ? Promise.resolve(probeDevinLocalAuth(probeEnv))
+          : instAvailable && vendor === 'opencode'
+            ? withTimeout(
+                ctx.probeOpencodeAuth(inst as AvailableInstallation, probeEnv),
+                ctx.probeTimeoutMs,
+                null,
+              )
+            : Promise.resolve(null);
+
+  const probeFailures: unknown[] = [];
+  const noteFailure = (error: unknown): never => {
+    probeFailures.push(error);
+    throw error;
+  };
+  const usagePromise =
+    instAvailable && typeof runtime.accountUsage === 'function'
+      ? withTimeout(
+          (
+            runtime.accountUsage as unknown as (
+              installation: unknown,
+              opts?: { env?: Record<string, string>; timeoutMs?: number },
+            ) => Promise<unknown>
+          )(inst, { env: probeEnv, timeoutMs: ctx.usageProbeTimeoutMs }).catch(noteFailure),
+          ctx.usageProbeTimeoutMs,
+          null,
+        )
+      : Promise.resolve(null);
+
+  const [authRaw, usageRaw] = await Promise.all([authPromise, usagePromise]);
+  const nowMs = ctx.now();
+
+  let state: AccountState = 'unknown';
+  let reason: StateReason =
+    authRaw === null || authRaw === undefined
+      ? availableInst === null
+        ? 'no-cli'
+        : 'timeout'
+      : 'cli-crash';
+  let identity: string | undefined;
+  let idIdentity: string | undefined;
+  let plan: string | undefined;
+
+  const auth =
+    authRaw &&
+    typeof authRaw === 'object' &&
+    'kind' in authRaw &&
+    authRaw.kind === 'ok' &&
+    'value' in authRaw
+      ? authRaw.value
+      : authRaw;
+
+  if (auth && typeof auth === 'object' && 'kind' in auth) {
+    const a = auth as {
+      kind: string;
+      detail?: unknown;
+      account?: {
+        email?: string;
+        displayName?: string;
+        accountId?: string;
+        plan?: string;
+        expiresAt?: string;
+      };
+    };
+    if (a.kind === 'logged_in') {
+      state = 'signed-in';
+      reason = 'ok';
+      const rawId = a.account?.email ?? accountDisplayName(a.account);
+      if (typeof rawId === 'string' && rawId.trim() !== '') {
+        identity = rawId.trim().slice(0, 200);
+      }
+      idIdentity = accountIdIdentityOf(a.account);
+      if (typeof a.account?.plan === 'string' && a.account.plan.trim() !== '') {
+        plan = a.account.plan.trim().slice(0, 64);
+      }
+      if (typeof a.account?.expiresAt === 'string') {
+        const parsed = Date.parse(a.account.expiresAt);
+        if (Number.isFinite(parsed) && parsed <= nowMs) {
+          state = 'expired';
+          reason = 'expired';
+        }
+      }
+    } else if (a.kind === 'logged_out') {
+      state = 'signed-out';
+      reason = 'logged-out';
+    } else if (a.kind === 'unknown' && typeof a.detail === 'string') {
+      reason = failureReason(new Error(a.detail));
+      probeFailures.push(a.detail);
+    }
+    if (
+      a.kind === 'unknown' &&
+      typeof a.detail === 'string' &&
+      /unreadable.*credentials|corrupt.*credentials/i.test(a.detail)
+    ) {
+      state = 'signed-out';
+      reason = 'logged-out';
+    }
+  }
+
+  let probedWindows: MachineAccountUsageWindow[] | undefined;
+  if (usageRaw && typeof usageRaw === 'object') {
+    const u = usageRaw as {
+      kind?: string;
+      plan?: string;
+      email?: string;
+      rateLimited?: boolean;
+      windows?: Array<{
+        id?: string;
+        name?: string;
+        label?: string;
+        durationMs?: number;
+        scope?: { kind?: string; name?: string };
+        usedPercent?: number;
+        usedRatio?: number;
+        resetsAt?: string;
+      }>;
+    };
+    if (identity === undefined && typeof u.email === 'string' && u.email.trim() !== '') {
+      identity = u.email.trim().slice(0, 200);
+    }
+    if (plan === undefined && typeof u.plan === 'string' && u.plan.trim() !== '') {
+      plan = u.plan.trim().slice(0, 64);
+    }
+    if (u.rateLimited === true && state === 'signed-in') {
+      state = 'limited';
+      reason = 'limited';
+    }
+    if (Array.isArray(u.windows) && u.windows.length > 0) {
+      const windows = u.windows
+        .map((w) => {
+          const pct =
+            typeof w.usedPercent === 'number' && Number.isFinite(w.usedPercent)
+              ? w.usedPercent
+              : typeof w.usedRatio === 'number' && Number.isFinite(w.usedRatio)
+                ? Math.round(w.usedRatio * 1000) / 10
+                : null;
+          if (pct === null) return null;
+          const id =
+            typeof w.id === 'string' && w.id.trim() !== '' ? w.id.trim().slice(0, 64) : undefined;
+          const roundedDuration =
+            typeof w.durationMs === 'number' && Number.isFinite(w.durationMs)
+              ? Math.round(w.durationMs)
+              : 0;
+          const durationMs = roundedDuration > 0 ? roundedDuration : undefined;
+          const rawScope = w.scope;
+          const scope =
+            rawScope?.kind === 'account'
+              ? ({ kind: 'account' } as const)
+              : (rawScope?.kind === 'model' || rawScope?.kind === 'models') &&
+                  typeof rawScope.name === 'string' &&
+                  rawScope.name.trim() !== ''
+                ? ({ kind: rawScope.kind, name: rawScope.name.trim().slice(0, 64) } as const)
+                : undefined;
+          const trimmedName = typeof w.name === 'string' ? w.name.trim() : '';
+          const trimmedLabel = typeof w.label === 'string' ? w.label.trim() : '';
+          const name = (id ?? (trimmedName || trimmedLabel || 'window')).slice(0, 64);
+          return {
+            name,
+            ...(id !== undefined ? { id } : {}),
+            ...(durationMs !== undefined ? { durationMs } : {}),
+            ...(scope !== undefined ? { scope } : {}),
+            usedPercent: Math.max(0, Math.min(100, pct)),
+            ...(typeof w.resetsAt === 'string' && w.resetsAt.trim() !== ''
+              ? { resetsAt: w.resetsAt.trim().slice(0, 64) }
+              : {}),
+          };
+        })
+        .filter((w): w is NonNullable<typeof w> => w !== null)
+        .slice(0, 16);
+      if (windows.length > 0) {
+        probedWindows = windows;
+      }
+    }
+  }
+
+  if (
+    vendor === 'antigravity' &&
+    !ctx.disableHostProbes &&
+    state === 'signed-in' &&
+    identity === undefined
+  ) {
+    identity = probeAntigravityLocalEmail(probeEnv);
+  }
+
+  if (
+    vendor === 'antigravity' &&
+    !ctx.disableHostProbes &&
+    state === 'signed-in' &&
+    plan === undefined &&
+    instAvailable
+  ) {
+    const command = (inst as { command?: unknown }).command;
+    if (typeof command === 'string' && command.trim() !== '') {
+      const cacheKey = `${meta.id}:${identity ?? ''}`;
+      const cached = ctx.antigravityPlanCache.get(cacheKey);
+      if (cached !== undefined && cached.expiresAt > nowMs) {
+        plan = cached.plan;
+      } else {
+        const probedPlan = await probeAntigravityLocalPlan(command, probeEnv, {
+          timeoutMs: Math.min(ctx.probeTimeoutMs, 4_000),
+        });
+        if (probedPlan !== undefined) {
+          plan = probedPlan;
+          if (isCurrentProbe()) {
+            ctx.antigravityPlanCache.set(cacheKey, {
+              plan: probedPlan,
+              expiresAt: nowMs + 5 * 60_000,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (everyQuotaGroupHeld(meta, nowMs) && state === 'signed-in') {
+    state = 'limited';
+    reason = 'limited';
+  }
+
+  const listModelsFn = runtime.listModels;
+  if (state === 'signed-in' && availableInst !== null && typeof listModelsFn === 'function') {
+    const modelsRaw = await withTimeout(
+      singleFlightRuntimeProbe(
+        runtime,
+        'listModels',
+        () =>
+          listModelsFn.call(runtime, availableInst, {
+            env: probeEnv,
+            timeoutMs: ctx.probeTimeoutMs,
+          }),
+        { scopeKey: `account:${meta.id}`, maxInFlightMs: ctx.probeTimeoutMs },
+      ).catch((error: unknown) => {
+        probeFailures.push(error);
+        return isAuthRejection(error) ? { kind: 'unauthorized' as const } : null;
+      }),
+      ctx.probeTimeoutMs,
+      null,
+    );
+    if (modelsRaw !== null && modelsRaw !== undefined) {
+      if (Array.isArray(modelsRaw)) {
+        if (modelsRaw.length === 0) {
+          state = 'signed-out';
+          reason = 'empty-models';
+        }
+      } else if (typeof modelsRaw === 'object' && 'kind' in modelsRaw) {
+        const res = modelsRaw as { kind?: unknown; models?: unknown };
+        if (res.kind === 'ok' && Array.isArray(res.models)) {
+          if (res.models.length === 0) {
+            state = 'signed-out';
+            reason = 'empty-models';
+          }
+        } else if (
+          res.kind === 'error' ||
+          res.kind === 'auth_required' ||
+          res.kind === 'unauthorized' ||
+          res.kind === 'unauthenticated'
+        ) {
+          state = 'signed-out';
+          reason = res.kind === 'error' ? 'cli-crash' : 'auth-rejected';
+          probeFailures.push(JSON.stringify(res));
+        }
+      }
+    }
+  }
+
+  const seenSuspension = probeFailures
+    .map((failure) => accountSuspensionOf(vendor, errorText(failure)))
+    .find((found) => found !== null);
+  const suspended = seenSuspension ?? ctx.vendors[vendor].accounts[meta.id]?.suspended;
+  if (suspended !== undefined) {
+    state = 'suspended';
+    reason = 'suspended';
+  }
+
+  const currentProbe = isCurrentProbe();
+  if (currentProbe) {
+    const latestMeta = ctx.vendors[vendor].accounts[meta.id];
+    if (seenSuspension !== undefined && latestMeta !== undefined && !latestMeta.suspended) {
+      ctx.vendors[vendor] = {
+        ...ctx.vendors[vendor],
+        accounts: {
+          ...ctx.vendors[vendor].accounts,
+          [meta.id]: { ...latestMeta, suspended: seenSuspension },
+        },
+      };
+      ctx.saveState();
+      ctx.log?.(`[accounts] ${vendor} ${meta.id} disabled by its provider`);
+    }
+  }
+  if (currentProbe) {
+    const latestMeta = ctx.vendors[vendor].accounts[meta.id];
+    if (latestMeta !== undefined) {
+      if (state === 'signed-out') {
+        if (latestMeta.lastIdentity !== undefined || latestMeta.lastPlan !== undefined) {
+          const { lastIdentity: _li, lastPlan: _lp, ...cleaned } = latestMeta;
+          ctx.vendors[vendor] = {
+            ...ctx.vendors[vendor],
+            accounts: { ...ctx.vendors[vendor].accounts, [meta.id]: cleaned },
+          };
+          ctx.saveState();
+        }
+      } else {
+        const storedIdentity = accountDisplayName({
+          displayName: latestMeta.lastIdentity,
+          plan: plan ?? latestMeta.lastPlan,
+        });
+        if (identity === undefined) identity = storedIdentity ?? idIdentity;
+        if (plan === undefined) plan = latestMeta.lastPlan;
+        const nextIdentity =
+          identity !== undefined && identity.trim().toLowerCase() !== 'default'
+            ? identity
+            : storedIdentity !== undefined && storedIdentity.trim().toLowerCase() !== 'default'
+              ? storedIdentity
+              : identity;
+        const nextPlan = plan ?? latestMeta.lastPlan;
+        const shouldUpgradeLabel =
+          latestMeta.label.trim().toLowerCase() === 'default' &&
+          nextIdentity !== undefined &&
+          nextIdentity.trim() !== '' &&
+          nextIdentity.trim().toLowerCase() !== 'default';
+        const nextLabel = shouldUpgradeLabel ? nextIdentity : latestMeta.label;
+        if (
+          nextIdentity !== latestMeta.lastIdentity ||
+          nextPlan !== latestMeta.lastPlan ||
+          nextLabel !== latestMeta.label
+        ) {
+          ctx.vendors[vendor] = {
+            ...ctx.vendors[vendor],
+            accounts: {
+              ...ctx.vendors[vendor].accounts,
+              [meta.id]: {
+                ...withoutLastIdentity(latestMeta),
+                label: nextLabel,
+                ...(nextIdentity !== undefined ? { lastIdentity: nextIdentity } : {}),
+                ...(nextPlan !== undefined ? { lastPlan: nextPlan } : {}),
+              },
+            },
+          };
+          ctx.saveState();
+        }
+      }
+    }
+  }
+
+  if (identity === undefined) identity = idIdentity;
+
+  let usage: MachineAccountUsage | undefined;
+  if (probedWindows !== undefined && probedWindows.length > 0) {
+    const fingerprint = canonicalUsageFingerprint({
+      windows: probedWindows,
+      state,
+      plan,
+      identity,
+    });
+    const previous = currentProbe ? ctx.lastProbedUsage.get(accountKey) : undefined;
+    if (previous !== undefined && previous.fingerprint === fingerprint) {
+      usage = cloneUsage(previous.usage);
+    } else {
+      const fresh: MachineAccountUsage = {
+        windows: probedWindows,
+        updatedAt: Number.isFinite(nowMs) ? Math.max(0, Math.trunc(nowMs)) : 0,
+      };
+      if (currentProbe) {
+        ctx.lastProbedUsage.set(accountKey, { fingerprint, usage: cloneUsage(fresh) });
+      }
+      usage = fresh;
+    }
+  } else if (currentProbe) {
+    ctx.lastProbedUsage.delete(accountKey);
+  }
+
+  if (currentProbe) {
+    ctx.lastProbedStates.set(accountKey, state);
+    const previous = ctx.lastLoggedStates.get(accountKey);
+    if (previous !== state) {
+      ctx.lastLoggedStates.set(accountKey, state);
+      ctx.log?.(`[accounts] ${vendor} ${meta.id} ${previous ?? 'unseen'} -> ${state} (${reason})`);
+    }
+  }
+
+  const resolvedLabel = currentProbe
+    ? (ctx.vendors[vendor].accounts[meta.id]?.label ?? meta.label)
+    : meta.label;
+  return {
+    id: meta.id,
+    label: resolvedLabel,
+    ...(identity !== undefined ? { identity } : {}),
+    state,
+    ...(suspended?.appealUrl !== undefined ? { appealUrl: suspended.appealUrl } : {}),
+    ...(meta.system === true || accountVendorSignsInOncePerRunner(vendor)
+      ? { hostLogin: true as const }
+      : {}),
+    ...(plan !== undefined ? { plan } : {}),
+    ...(usage !== undefined ? { usage } : {}),
+    paused: meta.paused,
+    ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
+    ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
+    ...(meta.heldAt !== undefined ? { heldAt: meta.heldAt } : {}),
+    ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
+  };
+}

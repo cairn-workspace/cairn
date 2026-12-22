@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { probeAntigravityLocalEmail } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import { probeAntigravityLocalEmail } from '../src/runtime/oar/runner-accounts.js';
 
 const dirs: string[] = [];
 
