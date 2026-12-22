@@ -1,3 +1,4 @@
+import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/records/message";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
 import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
 import type { CairnMachine, CairnMessage, CairnTodo } from "../api/types";
@@ -148,8 +149,40 @@ export function turnFailureText(error: TurnErrorSource): { title: string; why: s
   };
 }
 
+export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineContent | null {
+  const obj = parseJsonObject(content);
+  if (!obj || obj.kind !== RUNNER_OFFLINE_KIND) return null;
+  if (typeof obj.machineId !== "string" || typeof obj.machineName !== "string") return null;
+  if (!Array.isArray(obj.todos)) return null;
+  const todos: RunnerOfflineContent["todos"] = [];
+  for (const raw of obj.todos) {
+    if (!raw || typeof raw !== "object") continue;
+    const t = raw as Record<string, unknown>;
+    if (typeof t.id !== "string" || typeof t.title !== "string") continue;
+    const st = t.state;
+    const state: RunnerOfflineContent["todos"][number]["state"] =
+      st === "waiting" || st === "started" || st === "moved" || st === "gone" ? st : "waiting";
+    todos.push({
+      id: t.id,
+      seqNum: typeof t.seqNum === "number" ? t.seqNum : 0,
+      title: t.title,
+      state,
+    });
+  }
+  return {
+    kind: RUNNER_OFFLINE_KIND,
+    machineId: obj.machineId,
+    machineName: obj.machineName,
+    lastSeenAt: typeof obj.lastSeenAt === "number" ? obj.lastSeenAt : 0,
+    todos,
+    backAt: typeof obj.backAt === "number" ? obj.backAt : null,
+    recoveredAt: typeof obj.recoveredAt === "number" ? obj.recoveredAt : null,
+  };
+}
+
 export function isPureSystemNoise(msg: CairnMessage): boolean {
   if (turnFailureOf(msg.content)) return false;
+  if (extractRunnerOfflineNotice(msg.content)) return false;
   if (msg.role === "system") return true;
   if (extractSystemEvent(msg.content) !== null) return true;
   return false;

@@ -186,7 +186,7 @@ function ConnectedRow(props: { app: ConnectedApp }) {
   );
 }
 
-function ComposioKeySheet() {
+export function ComposioKeySheet() {
   const key = signal("");
   const busy = signal(false);
   const close = () => {
@@ -282,7 +282,7 @@ function CustomAppSheet() {
   );
 }
 
-function GithubCodeSheet() {
+export function GithubCodeSheet() {
   return (
     <FormSheet
       testID="github-sheet"

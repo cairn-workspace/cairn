@@ -1,12 +1,19 @@
-import { signal, Text, View } from "nsh";
-import { AlertDialog, Button } from "nsh/base";
-import { fetchRunnerInstallRoutes } from "../api/cairn-client";
+import { openUrl, signal, Text, View } from "nsh";
+import { AlertDialog, Button, Input } from "nsh/base";
+import {
+  confirmMachineEnrollment,
+  fetchLanHosts,
+  fetchRunnerInstallRoutes,
+  fetchTailnetPeers,
+  type LanHostInfo,
+  startTailnetBootstrapJob,
+  type TailnetPeerInfo,
+} from "../api/cairn-client";
 import type { CairnMachine } from "../api/types";
 import { accountDisplay } from "../lib/accounts";
 import { deviceName, machineActivity, providerName } from "../lib/format";
-import { resolveRunnerInstallOrigin, type RunnerInstallOrigin } from "../lib/remote-url";
+import { collectRunnerInstallOrigins, type RunnerInstallCandidate } from "../lib/remote-url";
 import { linuxDistroLabel } from "../lib/system-icons";
-import { Input } from "nsh/base";
 import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/brand";
 import { MANAGED_UPDATE_RUNTIMES } from "../../../../packages/shared/src/records/model-source";
 import {
@@ -19,12 +26,14 @@ import {
   openSettings,
   removeMachine,
   renameMachineAccount,
+  showToast,
   updateAllMachineRuntimes,
   updateMachineRuntime,
 } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Icon, MachineMark, SourceMark } from "../ui/icons";
-import { MacButton, PopoverDetailRow, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
+import { SegmentButton } from "../ui/option-row";
+import { MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
 import { FormSheet, RowMenuButton, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
@@ -75,57 +84,109 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const updatingRuntime = signal("");
   const updatingAll = signal(false);
   const addOpen = signal(false);
+  const addTab = signal<"desktop" | "tailnet" | "cli">("desktop");
   const resolvingRoute = signal(false);
-  const resolvedOrigin = signal<RunnerInstallOrigin>({ origin: null, source: null, loopbackOnly: true });
+  const candidates = signal<RunnerInstallCandidate[]>([]);
+  const pickedOrigin = signal("");
+  const lanHosts = signal<LanHostInfo[]>([]);
+  const tailnetState = signal("");
+  const tailnetPeers = signal<TailnetPeerInfo[]>([]);
+  const tailnetLoading = signal(false);
+  const bootstrappingPeerId = signal("");
+  const approveCode = signal("");
+  const approvingCode = signal(false);
   const renameAcc = signal<{ hostId: string; vendor: string; accountId: string; initial: string } | null>(null);
   const renameValue = signal("");
 
+  const loadTailnet = (showSpinner = true) => {
+    const host = hostConfig();
+    if (!host) return;
+    if (showSpinner) tailnetLoading.set(true);
+    void fetchTailnetPeers(host)
+      .then((res) => {
+        tailnetState.set(res.state);
+        tailnetPeers.set(res.peers);
+      })
+      .catch(() => {
+        tailnetState.set("unavailable");
+        tailnetPeers.set([]);
+      })
+      .finally(() => tailnetLoading.set(false));
+  };
+
   const openAddMachine = () => {
-    const initial = resolveRunnerInstallOrigin({ hostUrl: hostConfig()?.url });
-    resolvedOrigin.set(initial);
+    const initial = collectRunnerInstallOrigins({ hostUrl: hostConfig()?.url });
+    candidates.set(initial);
+    pickedOrigin.set(initial[0]?.origin ?? "");
+    addTab.set("desktop");
+    approveCode.set("");
+    lanHosts.set([]);
     addOpen.set(true);
     const host = hostConfig();
     if (!host) return;
     resolvingRoute.set(true);
     void fetchRunnerInstallRoutes(host)
       .then((res) => {
-        resolvedOrigin.set(
-          resolveRunnerInstallOrigin({
-            hostUrl: host.url,
-            tailscale: res.tailscale
-              ? {
-                  state: (res.tailscale.state ?? "off") as "ready" | "off",
-                  url: res.tailscale.url ?? null,
-                }
-              : null,
-            routes: res.routes,
-          }),
-        );
+        const next = collectRunnerInstallOrigins({
+          hostUrl: host.url,
+          tailscale: res.tailscale
+            ? {
+                state: (res.tailscale.state ?? "off") as "ready" | "off",
+                url: res.tailscale.url ?? null,
+              }
+            : null,
+          routes: res.routes,
+        });
+        candidates.set(next);
+        if (!next.some((c) => c.origin === pickedOrigin())) {
+          pickedOrigin.set(next[0]?.origin ?? "");
+        }
       })
       .finally(() => resolvingRoute.set(false));
+    void fetchLanHosts(host).then((hosts) => lanHosts.set(hosts));
+    loadTailnet(false);
   };
 
-  const installOrigin = () => resolvedOrigin();
-  const installSourceLabel = () => {
-    switch (installOrigin().source) {
-      case "tailscale":
-      case "tailnet":
-        return "Tailscale 远程地址";
-      case "lan":
-        return "局域网地址";
-      case "host":
-        return "当前服务端地址";
-      default:
-        return "";
-    }
-  };
+  const activeCandidate = () =>
+    candidates().find((c) => c.origin === pickedOrigin()) ?? candidates()[0] ?? null;
+  const activeOrigin = () => activeCandidate()?.origin ?? "";
   const installCmd = () => {
-    const origin = installOrigin().origin;
+    const origin = activeOrigin();
     return origin ? `curl -fsSL ${origin}/install-runner.sh | sh` : "";
   };
   const startCmd = () => {
-    const origin = installOrigin().origin;
+    const origin = activeOrigin();
     return origin ? `${PUBLISHED_PACKAGES.cli.command} start --server ${origin}` : "";
+  };
+  const submitApproveCode = async () => {
+    const host = hostConfig();
+    const cleaned = approveCode().trim().toUpperCase();
+    if (!host || cleaned.replace(/[\s-]/g, "").length !== 8) return;
+    approvingCode.set(true);
+    try {
+      await confirmMachineEnrollment(host, { code: cleaned });
+      approveCode.set("");
+      showToast("已批准，执行机即将上线");
+      void connectAndBootstrap();
+    } catch (err) {
+      showToast(`批准失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      approvingCode.set(false);
+    }
+  };
+  const bootstrapPeer = async (peer: TailnetPeerInfo) => {
+    const host = hostConfig();
+    if (!host) return;
+    bootstrappingPeerId.set(peer.id);
+    try {
+      await startTailnetBootstrapJob(host, { peerId: peer.id });
+      showToast(`已开始接入 ${peer.name}`);
+      loadTailnet(false);
+    } catch (err) {
+      showToast(`接入失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      bootstrappingPeerId.set("");
+    }
   };
   const canUpdateRuntime = (runtime: string) =>
     (MANAGED_UPDATE_RUNTIMES as readonly string[]).includes(runtime);
@@ -491,70 +552,44 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
       <FormSheet
         testID="add-machine-sheet"
         open={addOpen()}
-        width={560}
-        icon={<Icon name="terminal" size={18} tone="fg" />}
-        title="添加执行机（安装 CLI）"
+        width={600}
+        icon={<Icon name="monitor" size={18} tone="fg" />}
+        title="添加执行机"
         confirm="完成"
         onConfirm={() => addOpen.set(false)}
         onClose={() => addOpen.set(false)}
       >
-        <View class="gap-2.5">
-          <If when={resolvingRoute() && !installOrigin().origin}>
+        <View class="gap-3">
+          <View class="flex-row items-center gap-1 rounded-[9px] bg-foreground/[0.06] p-1 self-start">
+            <SegmentButton
+              testID="add-machine-tab-desktop"
+              label="桌面端（免 CLI）"
+              selected={addTab() === "desktop"}
+              onPressDown={() => addTab.set("desktop")}
+            />
+            <SegmentButton
+              testID="add-machine-tab-tailnet"
+              label="Tailscale 一键接入"
+              selected={addTab() === "tailnet"}
+              onPressDown={() => addTab.set("tailnet")}
+            />
+            <SegmentButton
+              testID="add-machine-tab-cli"
+              label="命令行 CLI"
+              selected={addTab() === "cli"}
+              onPressDown={() => addTab.set("cli")}
+            />
+          </View>
+
+          <If when={addTab() !== "tailnet" && resolvingRoute() && candidates().length === 0}>
             <SheetCard>
               <View class="px-3.5 py-4">
-                <Text class="text-[12.5px] text-muted-foreground">正在检测可用的远程访问地址…</Text>
+                <Text class="text-[12.5px] text-muted-foreground">正在检测可用的访问地址…</Text>
               </View>
             </SheetCard>
           </If>
-          <If when={Boolean(installOrigin().origin)}>
-            <SheetCard>
-              <View class="gap-1.5 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
-                <View class="flex-row items-center justify-between">
-                  <Text class="text-[12px] font-medium text-muted-foreground">安装 CLI</Text>
-                  <Text testID="cli-install-source" class="text-[11px] text-muted-foreground">
-                    {installSourceLabel()}
-                  </Text>
-                </View>
-                <View class="flex-row items-center gap-2">
-                  <Text
-                    testID="cli-install-cmd"
-                    class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
-                    style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
-                  >
-                    {installCmd()}
-                  </Text>
-                  <CopyButton
-                    testID="copy-cli-install"
-                    text={installCmd}
-                    label="复制安装命令"
-                    copiedLabel="已复制安装命令"
-                  />
-                </View>
-              </View>
-              <View class="gap-1.5 px-3.5 py-2.5">
-                <Text class="text-[12px] font-medium text-muted-foreground">启动连接</Text>
-                <View class="flex-row items-center gap-2">
-                  <Text
-                    testID="cli-start-cmd"
-                    class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
-                    style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
-                  >
-                    {startCmd()}
-                  </Text>
-                  <CopyButton
-                    testID="copy-cli-start"
-                    text={startCmd}
-                    label="复制启动命令"
-                    copiedLabel="已复制启动命令"
-                  />
-                </View>
-              </View>
-            </SheetCard>
-            <Text class="px-1 text-[12px] text-muted-foreground">
-              在目标 Mac 或 Linux 终端执行以上命令后，本窗口会自动弹出配对确认。
-            </Text>
-          </If>
-          <If when={!resolvingRoute() && !installOrigin().origin}>
+
+          <If when={addTab() !== "tailnet" && !resolvingRoute() && candidates().length === 0}>
             <SheetCard>
               <View testID="add-machine-loopback-warning" class="gap-2.5 px-3.5 py-3">
                 <View class="flex-row items-start gap-2">
@@ -562,7 +597,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <View class="flex-1 gap-1">
                     <Text class="text-[13px] font-medium text-foreground">未检测到可用的远程地址</Text>
                     <Text class="text-[12px] text-muted-foreground">
-                      当前服务端仅绑定在本机回环地址（127.0.0.1），其他设备无法访问，已隐藏无效命令。请在「远程访问」中开启 Tailscale 或局域网地址后再添加执行机。
+                      当前服务端仅绑定在本机回环地址，其他设备无法访问，已隐藏无效命令。请在「远程访问」中开启 Tailscale 或局域网地址后再添加执行机。
                     </Text>
                   </View>
                 </View>
@@ -578,6 +613,231 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 </View>
               </View>
             </SheetCard>
+          </If>
+
+          <If when={addTab() !== "tailnet" && candidates().length > 1}>
+            <View class="flex-row items-center justify-between gap-2 px-0.5">
+              <Text class="text-[12px] text-muted-foreground">连接地址</Text>
+              <PopUpButton
+                testID="add-machine-origin-picker"
+                accessibilityLabel="选择连接地址"
+                value={activeCandidate()?.label ?? activeOrigin()}
+                items={() =>
+                  candidates().map((c) => ({
+                    label: `${c.label} · ${c.origin}`,
+                    checked: c.origin === activeOrigin(),
+                    onSelect: () => pickedOrigin.set(c.origin),
+                  }))
+                }
+              />
+            </View>
+          </If>
+
+          <If when={addTab() === "desktop" && Boolean(activeOrigin())}>
+            <View class="gap-2.5">
+              <SheetCard>
+                <View class="flex-row items-center justify-between gap-3 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
+                  <View class="flex-1 min-w-0 gap-0.5">
+                    <Text class="text-[12.5px] font-medium text-foreground">1. 在另一台电脑安装并打开 Cairn 桌面端</Text>
+                    <Text class="text-[12px] text-muted-foreground">支持 macOS、Windows 和 Linux，无需手动装命令行。</Text>
+                  </View>
+                  <MacButton
+                    testID="add-machine-download-desktop"
+                    label="下载桌面端"
+                    onPress={() => void openUrl("https://cairne.org/docs/install/")}
+                  />
+                </View>
+                <View class="gap-1.5 px-3.5 py-2.5">
+                  <View class="flex-row items-center justify-between">
+                    <Text class="text-[12.5px] font-medium text-foreground">2. 复制主机地址并登录</Text>
+                    <Text class="text-[11px] text-muted-foreground">{activeCandidate()?.label ?? ""}</Text>
+                  </View>
+                  <View class="flex-row items-center gap-2">
+                    <Text
+                      testID="desktop-server-url"
+                      class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
+                      style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
+                    >
+                      {activeOrigin()}
+                    </Text>
+                    <CopyButton
+                      testID="copy-desktop-url"
+                      text={activeOrigin}
+                      label="复制主机地址"
+                      copiedLabel="已复制主机地址"
+                    />
+                  </View>
+                  <Text class="text-[11.5px] text-muted-foreground">
+                    在目标桌面端选择「连接已有 Cairn 主机」粘贴该地址并登录，它会自动作为执行机上线。
+                  </Text>
+                </View>
+              </SheetCard>
+              <If when={lanHosts().length > 0}>
+                <SheetCard>
+                  <View class="px-3.5 py-2 border-b-[0.5px] border-hairline/70">
+                    <Text class="text-[11.5px] font-medium text-muted-foreground">局域网发现的 Cairn 主机</Text>
+                  </View>
+                  <Each of={lanHosts()} key={(h) => h.instanceId}>
+                    {(h) => (
+                      <View class="flex-row items-center gap-2.5 px-3.5 py-2 border-b-[0.5px] border-hairline/60 last:border-b-0">
+                        <Icon name="laptop" size={15} tone="muted" />
+                        <View class="flex-1 min-w-0">
+                          <Text class="text-[12.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                            {h().hostName}
+                          </Text>
+                          <Text class="text-[11.5px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
+                            {h().url}
+                          </Text>
+                        </View>
+                        <CopyButton
+                          testID={`copy-lan-${h().instanceId}`}
+                          text={() => h().url}
+                          label={`复制 ${h().hostName} 地址`}
+                          copiedLabel="已复制地址"
+                        />
+                      </View>
+                    )}
+                  </Each>
+                </SheetCard>
+              </If>
+            </View>
+          </If>
+
+          <If when={addTab() === "tailnet"}>
+            <SheetCard>
+              <View class="flex-row items-center justify-between px-3.5 py-2 border-b-[0.5px] border-hairline/70">
+                <Text class="text-[12px] font-medium text-muted-foreground">
+                  {tailnetPeers().length > 0 ? `在 Tailscale 中发现 ${tailnetPeers().length} 台设备` : "Tailscale 自动发现"}
+                </Text>
+                <RefreshButton
+                  testID="tailnet-refresh-btn"
+                  accessibilityLabel="刷新 Tailscale 设备"
+                  loading={tailnetLoading()}
+                  onPress={() => loadTailnet(true)}
+                />
+              </View>
+              <If when={tailnetPeers().length === 0}>
+                <View testID="tailnet-empty-state" class="px-3.5 py-5 gap-1.5 items-center">
+                  <Text class="text-[13px] font-medium text-foreground">
+                    {tailnetLoading() ? "正在扫描 Tailscale 设备…" : "暂未发现可直连的 Tailscale 设备"}
+                  </Text>
+                  <Text class="text-[12px] text-muted-foreground text-center">
+                    确保本机与目标机登录同一 Tailscale 账号并开启 Tailscale SSH；或切换到「桌面端」/「命令行 CLI」。
+                  </Text>
+                </View>
+              </If>
+              <Each of={tailnetPeers()} key={(p) => p.id}>
+                {(p) => {
+                  const canAdd = () => p().readiness === "ready" && p().enrolledMachineId === null;
+                  const badge = () =>
+                    p().enrolledMachineId !== null
+                      ? "已接入"
+                      : p().readiness === "ready"
+                        ? "可直接添加"
+                        : p().readiness === "needs-ssh"
+                          ? "需开启 SSH"
+                          : p().readiness === "offline"
+                            ? "离线"
+                            : "需手动安装";
+                  return (
+                    <View
+                      testID={`tailnet-peer-${p().id}`}
+                      class="flex-row items-center gap-2.5 px-3.5 py-2.5 border-b-[0.5px] border-hairline/60 last:border-b-0"
+                    >
+                      <Icon name={p().os === "linux" ? "server" : "laptop"} size={16} tone="muted" />
+                      <View class="flex-1 min-w-0 gap-0.5">
+                        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                          {p().name}
+                        </Text>
+                        <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                          {`${p().os} · ${badge()}`}
+                        </Text>
+                      </View>
+                      <If when={canAdd()}>
+                        <MacButton
+                          testID={`tailnet-add-${p().id}`}
+                          label="一键接入"
+                          busy={bootstrappingPeerId() === p().id}
+                          disabled={Boolean(bootstrappingPeerId())}
+                          onPress={() => void bootstrapPeer(p())}
+                        />
+                      </If>
+                    </View>
+                  );
+                }}
+              </Each>
+            </SheetCard>
+          </If>
+
+          <If when={addTab() === "cli" && Boolean(activeOrigin())}>
+            <View class="gap-2.5">
+              <SheetCard>
+                <View class="gap-1.5 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
+                  <View class="flex-row items-center justify-between">
+                    <Text class="text-[12px] font-medium text-muted-foreground">1. 安装 CLI（适用于无桌面 Linux / VPS）</Text>
+                    <Text testID="cli-install-source" class="text-[11px] text-muted-foreground">
+                      {activeCandidate()?.label ?? ""}
+                    </Text>
+                  </View>
+                  <View class="flex-row items-center gap-2">
+                    <Text
+                      testID="cli-install-cmd"
+                      class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
+                      style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
+                    >
+                      {installCmd()}
+                    </Text>
+                    <CopyButton
+                      testID="copy-cli-install"
+                      text={installCmd}
+                      label="复制安装命令"
+                      copiedLabel="已复制安装命令"
+                    />
+                  </View>
+                </View>
+                <View class="gap-1.5 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
+                  <Text class="text-[12px] font-medium text-muted-foreground">2. 启动执行机</Text>
+                  <View class="flex-row items-center gap-2">
+                    <Text
+                      testID="cli-start-cmd"
+                      class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
+                      style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
+                    >
+                      {startCmd()}
+                    </Text>
+                    <CopyButton
+                      testID="copy-cli-start"
+                      text={startCmd}
+                      label="复制启动命令"
+                      copiedLabel="已复制启动命令"
+                    />
+                  </View>
+                </View>
+                <View class="gap-1.5 px-3.5 py-2.5">
+                  <Text class="text-[12px] font-medium text-muted-foreground">3. 输入终端批准码（可选）</Text>
+                  <View class="flex-row items-center gap-2">
+                    <Input
+                      testID="cli-approve-code-input"
+                      value={approveCode()}
+                      onChange={(e) => approveCode.set(e.value.toUpperCase())}
+                      placeholder="XXXX-XXXX"
+                      class={`${SHEET_INPUT} font-mono flex-1`}
+                    />
+                    <MacButton
+                      testID="cli-approve-code-btn"
+                      label="批准"
+                      variant="primary"
+                      busy={approvingCode()}
+                      disabled={approveCode().replace(/[\s-]/g, "").length !== 8 || approvingCode()}
+                      onPress={() => void submitApproveCode()}
+                    />
+                  </View>
+                </View>
+              </SheetCard>
+              <Text class="px-1 text-[12px] text-muted-foreground">
+                脚本由当前 Cairn 服务端实时下发并指向同一地址，确保 Runner 版本与服务端协议完全匹配。
+              </Text>
+            </View>
           </If>
         </View>
       </FormSheet>

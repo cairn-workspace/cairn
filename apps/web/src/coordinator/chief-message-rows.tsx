@@ -600,7 +600,7 @@ function RunnerOfflineRow({ notice }: { notice: RunnerOfflineContent }) {
         {count('started') > 0
           ? t('{name} 已恢复，{n} 个任务已开工。', { name, n: count('started') })
           : t('{name} 已恢复。', { name })}
-        {queued > 0 && t('还有 {n} 个在排队。', { n: queued })}
+        {queued > 0 && t('还有 {n} 个待恢复。', { n: queued })}
         {moved > 0 && t('{n} 个已改到其他执行机。', { n: moved })}
       </CoordinatorSaid>
     );
