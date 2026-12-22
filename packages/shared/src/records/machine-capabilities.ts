@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { quotaRenewedSinceHold } from '../account-quota-scope.js';
 import { httpsUrlSchema } from '../external-url.js';
 import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
@@ -410,6 +411,7 @@ export const quotaGroupSchema = z.enum(QUOTA_GROUPS);
 export const quotaGroupHoldSchema = z.object({
   limitedUntil: z.number().int().nonnegative().optional(),
   cooldownUntil: z.number().int().nonnegative().optional(),
+  heldAt: z.number().int().nonnegative().optional(),
 });
 export type QuotaGroupHold = z.infer<typeof quotaGroupHoldSchema>;
 export const quotaGroupHoldsSchema = z.object({
@@ -431,6 +433,7 @@ export const machineAccountEntrySchema = z.object({
   paused: z.boolean(),
   limitedUntil: z.number().int().nonnegative().optional(),
   cooldownUntil: z.number().int().nonnegative().optional(),
+  heldAt: z.number().int().nonnegative().optional(),
   groupHolds: quotaGroupHoldsSchema.optional(),
 });
 export type MachineAccountEntry = z.infer<typeof machineAccountEntrySchema>;
@@ -648,23 +651,35 @@ function maxFutureHold(
   return prevFuture ?? repFuture;
 }
 
+function mergeHold(
+  previous: QuotaGroupHold | undefined,
+  reported: QuotaGroupHold | undefined,
+  usage: MachineAccountUsage | undefined,
+  group: QuotaGroup | null,
+  now: number,
+): QuotaGroupHold {
+  const limitedUntil = maxFutureHold(previous?.limitedUntil, reported?.limitedUntil, now);
+  const cooldownUntil = maxFutureHold(previous?.cooldownUntil, reported?.cooldownUntil, now);
+  if (limitedUntil === undefined && cooldownUntil === undefined) return {};
+  const heldAt = Math.max(previous?.heldAt ?? 0, reported?.heldAt ?? 0);
+  const hold: QuotaGroupHold = {
+    ...(limitedUntil !== undefined ? { limitedUntil } : {}),
+    ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
+    ...(heldAt > 0 ? { heldAt } : {}),
+  };
+  return quotaRenewedSinceHold(hold, usage, group, now) ? {} : hold;
+}
+
 function mergeGroupHolds(
   previous: QuotaGroupHolds | undefined,
   reported: QuotaGroupHolds | undefined,
+  usage: MachineAccountUsage | undefined,
   now: number,
 ): QuotaGroupHolds | undefined {
   const next: QuotaGroupHolds = {};
   for (const group of QUOTA_GROUPS) {
-    const prevHold = previous?.[group];
-    const repHold = reported?.[group];
-    const limitedUntil = maxFutureHold(prevHold?.limitedUntil, repHold?.limitedUntil, now);
-    const cooldownUntil = maxFutureHold(prevHold?.cooldownUntil, repHold?.cooldownUntil, now);
-    if (limitedUntil !== undefined || cooldownUntil !== undefined) {
-      next[group] = {
-        ...(limitedUntil !== undefined ? { limitedUntil } : {}),
-        ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
-      };
-    }
+    const hold = mergeHold(previous?.[group], reported?.[group], usage, group, now);
+    if (Object.keys(hold).length > 0) next[group] = hold;
   }
   return Object.keys(next).length > 0 ? next : undefined;
 }
@@ -692,19 +707,18 @@ function mergeReportedAccountEntry(
   if (prevIdentity !== '' && repIdentity !== '' && prevIdentity !== repIdentity) {
     return reported;
   }
-  const limitedUntil = maxFutureHold(previous.limitedUntil, reported.limitedUntil, now);
-  const cooldownUntil = maxFutureHold(previous.cooldownUntil, reported.cooldownUntil, now);
-  const groupHolds = mergeGroupHolds(previous.groupHolds, reported.groupHolds, now);
+  const hold = mergeHold(previous, reported, reported.usage, null, now);
+  const groupHolds = mergeGroupHolds(previous.groupHolds, reported.groupHolds, reported.usage, now);
   const {
     limitedUntil: _prevLimited,
     cooldownUntil: _prevCooldown,
+    heldAt: _prevHeldAt,
     groupHolds: _prevGroups,
     ...base
   } = reported;
   const merged: MachineAccountEntry = {
     ...base,
-    ...(limitedUntil !== undefined ? { limitedUntil } : {}),
-    ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
+    ...hold,
     ...(groupHolds !== undefined ? { groupHolds } : {}),
   };
   if (merged.state === 'signed-in' && everyModelFamilyQuotaGroupHeld(merged, now)) {

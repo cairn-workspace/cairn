@@ -197,7 +197,10 @@ describe('s234 concurrent per-task account isolation (daemon)', () => {
       quotaGroup: '3p',
     });
     const held = accounts.listVendorAccounts('antigravity')[0];
-    expect(held?.groupHolds).toEqual({ '3p': { limitedUntil: 5000, cooldownUntil: 6000 } });
+    expect(held?.groupHolds).toEqual({
+      '3p': { limitedUntil: 5000, cooldownUntil: 6000, heldAt: expect.any(Number) },
+    });
+    expect(held?.groupHolds?.['3p']?.heldAt).toBeGreaterThan(Date.now() - 60_000);
     expect(held?.limitedUntil).toBeUndefined();
 
     accounts.patchAccount('antigravity', 'acct-a', {
