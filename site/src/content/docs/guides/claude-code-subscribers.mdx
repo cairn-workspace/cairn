@@ -18,7 +18,7 @@ head:
     content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do Claude Code subscribers run parallel background tasks with Cairn on Mac?","acceptedAnswer":{"@type":"Answer","text":"Install the Cairn Mac desktop app, generate a subscription token with claude setup-token, add it under Settings -> Model -> Claude (Subscription), and verify that claude is installed on each Runner. Cairn then dispatches parallel tasks into isolated git worktrees without extra token markups."}}]}'
 ---
 
-Claude Code subscribers can use Cairn on macOS to dispatch multiple background coding tasks concurrently while keeping every change isolated in its own git worktree and task branch. You start with the Cairn Mac desktop app (`Cairn-<version>-mac-arm64.dmg` or `x64.dmg`), then add your `sk-ant-oat01-` subscription token once under **Settings -> Model** so every enrolled Runner can execute Claude Code tasks.
+Claude Code subscribers can use Cairn on macOS to dispatch multiple background coding tasks concurrently while keeping every change isolated in its own git worktree and task branch. You start with the Cairn Mac desktop app (`Cairn_<version>_aarch64.dmg`, then add your `sk-ant-oat01-` subscription token once under **Settings -> Model** so every enrolled Runner can execute Claude Code tasks.
 
 ## How Cairn differs from raw `claude` terminal tabs
 

@@ -1,4 +1,5 @@
 ---
+import { renderAgents } from '../lib/agents.mjs';
 import { manual } from '../lib/manual.mjs';
 import homeCss from '../styles/home.css?raw';
 import CloudflareBeacon from './CloudflareBeacon.astro';
@@ -35,7 +36,10 @@ const packagesPattern = /<div id="packages">[\s\S]*?<\/div>/;
 if (!packagesPattern.test(homeTemplate)) {
   throw new Error('home-template.html is missing the #packages container');
 }
+const directorySlot = '<div class="agent-directory"></div>';
+if (!homeTemplate.includes(directorySlot)) throw new Error('Missing the homepage agent directory');
 const renderedHome = homeTemplate
+  .replace(directorySlot, renderAgents(zh))
   .replace(packagesPattern, renderPackagesHtml(desktopPackages))
   .replace(
     /href="([^"]+)" data-cn="([^"]+)"/g,

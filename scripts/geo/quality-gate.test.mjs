@@ -851,7 +851,7 @@ test('homepage shows one static desktop preview below the existing introduction'
   );
   const preview = template.slice(
     template.indexOf('<section id="demo"'),
-    template.indexOf('<div class="band">'),
+    template.indexOf('<div class="stories wrap">'),
   );
   assert.equal((preview.match(/<figure\b/g) ?? []).length, 1);
   assert.doesNotMatch(preview, /<iframe|<button|class="folio"|id="beat"/);

@@ -5,7 +5,7 @@ description: 开源的 agent harness，越干越会干你的活，以及它的�
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-Cairn 是跑在你自己的机器上的开源 agent harness：macOS、Windows x64 和 Linux x64 都有桌面应用，也可以把服务端自托管到别的机器上。你在一个对话里跟 Coordinator 说要做什么；它给每件事开一个 thread，thread 在你自己的机器上、用你自己的模型订阅干活，只在需要你拍板的时候回来找你。用得越久，它越会干你的活。
+Cairn 是跑在你自己的机器上的开源 agent harness：macOS（Apple 芯片）和 Windows x64 有桌面应用，服务端也可以自托管到 Linux 等别的机器上。你在一个对话里跟 Coordinator 说要做什么；它给每件事开一个 thread，thread 在你自己的机器上、用你自己的模型订阅干活，只在需要你拍板的时候回来找你。用得越久，它越会干你的活。
 
 - **记住你纠正过的事。** 值得留下的纠正会变成记忆，之后相关的时候会被带回来；失败那一轮的教训会写进下一次重试。
 - **同一个错再犯，就加一道检查。** 同一个错第二次出现时，agent 会指回那条规则，提议建一个仓库检查任务；你不点头，它不会自己装。

@@ -110,7 +110,6 @@ const svg = (content) =>
   content +
   '</svg>';
 const arrow = svg('<path d="M4 12h16m-7-7 7 7-7 7"/>');
-const check = svg('<path d="m4 12 5 5L20 6"/>');
 const packages = [...document.querySelectorAll('.package')];
 const mobile =
   /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -243,7 +242,8 @@ let hold = false,
   last = 0,
   raf = 0;
 const names = ['Pi', 'Devin', 'Claude Code', 'Antigravity', 'Codex', 'OpenCode'];
-const agent = (i) => $('#catalog [data-name="' + names[i] + '"] .agent').cloneNode(true);
+const mark = (name) => $('#catalog [data-name="' + name + '"] .agent').cloneNode(true);
+const agent = (i) => mark(names[i]);
 const artView = $('.intro');
 
 const clamp = (x) => Math.max(0, Math.min(1, x));
@@ -325,19 +325,16 @@ function appear(el) {
       { duration: 280, easing: 'cubic-bezier(.2,.75,.3,1)' },
     );
 }
-let expanded = params.get('eco') === 'compact',
-  live = false;
-const find = $('#find');
 const ensemble = $('#ensemble');
 const voices = $('.voices');
 const cue = $('#cue');
-const roles = [4, 2, 5].map((i) => {
+const roles = ['Codex', 'Cairn', 'OpenCode'].map((name) => {
   const voice = document.createElement('div');
   const badge = document.createElement('div');
   const title = document.createElement('strong');
   const status = document.createElement('small');
-  badge.append(agent(i));
-  title.textContent = names[i];
+  badge.append(name === 'Cairn' ? $('footer .mark svg').cloneNode(true) : mark(name));
+  title.textContent = name;
   voice.append(badge, title, status);
   voices.append(voice);
   return { voice, status };
@@ -373,37 +370,37 @@ const parts = [
     0,
     0,
     -1,
-    ['Running', '测试中'],
-    ['Assigning', '委派测试'],
-    ['Review', '审查代码'],
-    ['Claude Code sends six checks to Codex.', 'Claude Code 把六项测试交给 Codex。'],
+    ['Fixing sign-in', '修登录问题'],
+    ['Two requests', '收到两件事'],
+    ['Up next', '等待派出'],
+    ['You ask for two things. Cairn opens a task for each.', '你说了两件事，Cairn 各开一个任务。'],
   ],
   [
     3000,
+    1,
+    1,
+    ['Fixing sign-in', '修登录问题'],
+    ['Two tasks out', '派出两个任务'],
+    ['Updating docs', '改使用文档'],
+    ['Codex and OpenCode work at the same time.', 'Codex 和 OpenCode 同时开工。'],
+  ],
+  [
+    6000,
     0,
     1,
-    ['4/6 · Limit', '4/6 · 限额'],
-    ['Receiving', '保留进度'],
-    ['Review', '审查代码'],
-    ['Codex returns four passes at its limit.', 'Codex 额度用完，交回四项通过记录。'],
+    ['Done', '已完成'],
+    ['1 of 2 back', '收到 1 份结果'],
+    ['Updating docs', '改使用文档'],
+    ['The fix comes back to your conversation.', '修好的改动先回到对话里。'],
   ],
   [
-    5600,
-    1,
-    1,
-    ['4/6', '通过 4 项'],
-    ['Reassigning', '转交余项'],
-    ['Running', '接手测试'],
-    ['OpenCode resumes at check five.', 'OpenCode 从第 5 项接着跑。'],
-  ],
-  [
-    8900,
+    9000,
     1,
     -1,
-    ['4/6', '通过 4 项'],
-    ['6/6 · Ready', '汇总 6/6'],
-    ['2/2', '通过 2 项'],
-    ['All six passed on the same branch.', '结果回到 Claude Code，六项全部通过。'],
+    ['Done', '已完成'],
+    ['Your call', '等你决定'],
+    ['Done', '已完成'],
+    ['Both are ready. You decide what to merge.', '两份都好了，合不合并由你决定。'],
   ],
 ];
 function score(force = false) {
@@ -419,9 +416,6 @@ function score(force = false) {
       voice.classList.toggle('sounding', i === (direction === 1 ? active + 1 : active) || still);
     });
     routes.forEach(({ route }, i) => route.classList.toggle('speaking', i === active || still));
-    each('#catalog>div', (n) =>
-      n.classList.toggle('featured', !still && n.dataset.name === names[[4, 2, 5, 2][step]]),
-    );
   }
   const p = clamp((scoreTime - time) / 2100);
   if (!force && p === 1 && routes[active].beam.style.opacity === '0') return;
@@ -430,118 +424,26 @@ function score(force = false) {
     beam.style.strokeDashoffset = 0.22 - (direction === 1 ? p : 1 - p) * 1.22;
   });
 }
-function access(n) {
-  return n.dataset.live === 'true'
-    ? L('Connected via Cairn Runner', '已接入 · 通过 Cairn Runner 调度')
-    : L('Planned integration', '规划接入');
-}
-const hint = $('#agentHint');
-function resetHint() {
-  hint.hidden = true;
-}
-function hintFor(n) {
-  hint.textContent = n.dataset.name + ' · ' + access(n);
-  hint.hidden = false;
-  const rect = n.getBoundingClientRect();
-  const parent = $('#agents').getBoundingClientRect();
-  const half = hint.offsetWidth / 2;
-  hint.style.left =
-    Math.min(parent.width - half, Math.max(half, rect.left - parent.left + rect.width / 2)) + 'px';
-  hint.style.top = rect.top - parent.top - 10 + 'px';
-}
-each('#catalog>div', (n) => {
-  n.tabIndex = 0;
-  n.setAttribute('role', 'img');
-  n.addEventListener('pointerenter', (e) => {
-    if (e.pointerType === 'mouse') hintFor(n);
-  });
-  n.addEventListener('pointerleave', (e) => {
-    if (e.pointerType === 'mouse') resetHint();
-  });
-  n.onfocus = () => hintFor(n);
-  n.onclick = () => hintFor(n);
-  n.onblur = resetHint;
-  n.onkeydown = (e) => {
-    if (e.key === 'Escape') resetHint();
-  };
-});
-document.addEventListener('pointerdown', (e) => {
-  if (!e.target.closest('#catalog>div')) resetHint();
-});
-window.addEventListener('resize', resetHint);
-function catalog() {
-  resetHint();
-  score(true);
-  const word = find.value.trim().toLowerCase();
-  let matches = 0;
-  each('#catalog>div', (n) => {
-    const ok = (!live || n.dataset.live === 'true') && n.dataset.name.toLowerCase().includes(word);
-    n.querySelector('small')?.remove();
-    if (ok && word) {
-      const state = document.createElement('small');
-      state.textContent =
-        n.dataset.live === 'true' ? L('Available', '已接入') : L('Planned', '规划中');
-      n.append(state);
-    }
-    n.setAttribute('aria-label', n.dataset.name + ' · ' + access(n));
-    n.hidden = !ok || (++matches > 16 && !expanded && !word);
-    if (!word && !live && n.dataset.live === 'true') {
-      const tick = document.createElement('small');
-      tick.className = 'live';
-      tick.innerHTML = check;
-      tick.title = L('Available now', '已接入');
-      n.append(tick);
-    }
-  });
-  $('#managed').setAttribute('aria-pressed', live);
-  find.placeholder = L('Find an agent', '搜索助手');
-  $('#managed').textContent = live ? L('Show all', '显示全部') : L('Available only', '仅看已接入');
-  $('#all').hidden = matches <= 16 || !!word;
-  $('#all').textContent = expanded
-    ? L('Show fewer', '收起')
-    : L('Explore all 50', '展开全部 50 个');
-  $('#count').textContent = word
-    ? matches
-      ? L(matches + ' matches', matches + ' 个结果')
-      : live
-        ? L(
-            'No match. Select “Show all” to include planned agents.',
-            '暂无匹配。点「显示全部」可查看规划中的助手。',
-          )
-        : L('No match. Try another name or explore ACP.', '没有找到，试试其他名称或了解 ACP 接入。')
-    : live
-      ? L('Six managed agents available today.', '目前可以直接调度这 6 个助手。')
-      : L(
-          '✓ 6 available today · 44 planned integrations',
-          '✓ 当前已接入 6 个 · 另有 44 个规划接入',
-        );
-}
-find.oninput = catalog;
-$('#managed').onclick = () => {
-  live = !live;
-  catalog();
-};
-$('#all').onclick = () => {
-  expanded = !expanded;
-  catalog();
-  if (!expanded) $('#agents').scrollIntoView();
-};
 function renderMotionControl() {
   root.classList.toggle('paused', hold || reduced.matches);
-  $('.skip-motion').hidden = reduced.matches;
-  $('.skip-motion').textContent = hold
-    ? L('Resume animations', '恢复页面动效')
-    : L('Pause animations', '暂停页面动效');
+  each('.skip-motion,.motion', (button) => {
+    button.hidden = reduced.matches;
+    button.textContent = hold
+      ? L('Resume animations', '恢复页面动效')
+      : L('Pause animations', '暂停页面动效');
+  });
 }
-$('.skip-motion').onclick = () => {
-  hold = !hold;
-  renderMotionControl();
-  schedule();
-};
+each('.skip-motion,.motion', (button) => {
+  button.onclick = () => {
+    hold = !hold;
+    renderMotionControl();
+    schedule();
+  };
+});
 install.addEventListener('close', schedule);
 
 function show() {
-  catalog();
+  score(true);
   targets();
   lettering(covers[coverIndex]);
   renderMotionControl();
