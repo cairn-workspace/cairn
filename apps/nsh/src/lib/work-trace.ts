@@ -7,6 +7,7 @@ import {
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
 import { unwrapCairnToolCall } from "../../../../packages/shared/src/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
+import { questionCardOf } from "./pending-question";
 
 type Data = Record<string, unknown>;
 export interface WorkStep {
@@ -570,9 +571,11 @@ export function placeCoordinatorWork(
   const before = new Map<string, PlacedWork>();
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
+  const hasCard = messages.some((m) => questionCardOf(m.content) !== null);
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
   for (const [step, span] of spans) {
     if (span.endedAt < firstShown) continue;
+    if (hasCard && step.title === "Ask a Question") continue;
     const next = step.status === "running" ? undefined : rows.find((row) => row.at > span.endedAt);
     const group = next ? before.get(next.id) : trailing;
     if (group) {
