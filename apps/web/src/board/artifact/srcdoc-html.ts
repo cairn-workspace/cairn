@@ -1,4 +1,4 @@
-import { PAGE_PREVIEW_CSP } from '@cairn/shared';
+import { PAGE_PREVIEW_CSP } from '@cairn/shared/brand';
 import { buildCommentBridgeScript } from '../../vendor-open-design/comment-bridge.js';
 import { buildSnapshotBridgeScript } from '../../vendor-open-design/snapshot-bridge.js';
 
@@ -19,6 +19,25 @@ export function injectBeforeBodyEnd(html: string, payload: string): string {
   let at = -1;
   for (const match of html.matchAll(BODY_CLOSE)) at = match.index;
   return at < 0 ? html + payload : html.slice(0, at) + payload + html.slice(at);
+}
+
+export const PREVIEW_OPEN_LINK_TYPE = 'od:preview-open-link';
+
+export function safePreviewOpenLinkUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.trim() === '') return null;
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'mailto:'
+    ) {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export const FRAME_SANDBOX = 'allow-scripts allow-forms allow-downloads';

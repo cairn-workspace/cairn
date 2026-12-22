@@ -1,3 +1,4 @@
+import { applySidebarProjectOrder } from '@cairn/shared/sidebar-project-order';
 import {
   fixtureProjects,
   setFixtureProjectArchived,
@@ -31,11 +32,7 @@ import { useKeyCommand } from '../keymap/keymap.js';
 import { useTypeToCompose } from '../overlay/hotkeys.js';
 import { useSearchState } from '../overlay/search-state.js';
 import type { FixtureSet, TodoRecord } from '../types/records.js';
-import {
-  applySidebarProjectOrder,
-  useSidebarProjectOrder,
-  writeSidebarProjectOrder,
-} from './sidebar-project-order.js';
+import { useSidebarProjectOrder, writeSidebarProjectOrder } from './sidebar-project-order.js';
 
 const SearchPanel = retryableLazy(
   () => import('../overlay/search-panel.js').then((m) => ({ default: m.SearchPanel })),

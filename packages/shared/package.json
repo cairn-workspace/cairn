@@ -10,6 +10,8 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./brand": "./src/brand.ts",
+    "./sidebar-project-order": "./src/sidebar-project-order.ts",
     "./desktop-shell": "./src/desktop-shell.ts",
     "./machine-display-name": "./src/machine-display-name.ts",
     "./temp-environment": "./src/node/temp-environment.ts",

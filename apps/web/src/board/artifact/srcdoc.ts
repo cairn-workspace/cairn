@@ -3,16 +3,20 @@ import {
   DEFAULT_DARK_PREVIEW_TOKENS,
   DEFAULT_LIGHT_PREVIEW_TOKENS,
   PREVIEW_HOST_TOKEN_MAP,
+  PREVIEW_OPEN_LINK_TYPE,
   PREVIEW_THEME_SYNC_TYPE,
   type PreviewThemeMode,
   type PreviewThemeSync,
+  safePreviewOpenLinkUrl,
 } from './srcdoc-html.js';
 
 export {
   designSrcdoc,
   FRAME_SANDBOX,
   injectBeforeBodyEnd,
+  PREVIEW_OPEN_LINK_TYPE,
   type PreviewThemeSync,
+  safePreviewOpenLinkUrl,
   withPreviewCsp,
 } from './srcdoc-html.js';
 
@@ -53,25 +57,6 @@ export function postPreviewThemeSync(
     );
   } catch (error) {
     console.debug('cairn: theme sync postMessage skipped', error);
-  }
-}
-
-export const PREVIEW_OPEN_LINK_TYPE = 'od:preview-open-link';
-
-export function safePreviewOpenLinkUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string' || raw.trim() === '') return null;
-  try {
-    const parsed = new URL(raw);
-    if (
-      parsed.protocol === 'http:' ||
-      parsed.protocol === 'https:' ||
-      parsed.protocol === 'mailto:'
-    ) {
-      return parsed.href;
-    }
-    return null;
-  } catch {
-    return null;
   }
 }
 
