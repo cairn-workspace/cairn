@@ -340,7 +340,7 @@ export function AppsSection() {
       <If when={Boolean(entry()?.error)}>
         <SettingsGroup>
           <SettingsRow label="读取失败" description={entry()?.error ?? ""}>
-            <MacButton size="sm" label="重试" onPress={() => void loadSettingsSection("apps")} />
+            <MacButton label="重试" onPress={() => void loadSettingsSection("apps")} />
           </SettingsRow>
         </SettingsGroup>
       </If>
@@ -390,7 +390,7 @@ export function AppsSection() {
           <If when={catalog().length > results().length}>
             <MacButton
               testID="apps-load-more-btn"
-              size="sm"
+             
               label="显示更多"
               onPress={() => visibleCount.update((n) => n + PAGE_SIZE)}
               class="mt-3 self-center"

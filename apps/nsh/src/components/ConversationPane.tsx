@@ -330,11 +330,11 @@ function TurnFailureRow(props: { message: CairnMessage; latest: boolean }) {
           <If when={props.latest}>
             <View class="flex-row items-center gap-2">
               <If when={v().swap}>
-                <MacButton testID="turn-failure-swap" size="sm" label="换模型" onPress={() => modelPickerOpen.set(true)} />
+                <MacButton testID="turn-failure-swap" label="换模型" onPress={() => modelPickerOpen.set(true)} />
               </If>
               <MacButton
                 testID="turn-failure-retry"
-                size="sm"
+               
                 label={retryingTurn() ? "重试中…" : "重试"}
                 disabled={retryingTurn()}
                 onPress={() => void retryLastTurn()}

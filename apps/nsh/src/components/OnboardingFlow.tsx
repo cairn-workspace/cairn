@@ -161,7 +161,6 @@ function ModelsStep() {
             <MacButton
               testID="onboard-sub-toggle"
               onPress={() => toggleSection("sub")}
-              size="sm"
               label={expanded() === "sub" ? "收起" : "查看"}
             />
           </View>
@@ -208,7 +207,6 @@ function ModelsStep() {
             <MacButton
               testID="onboard-api-toggle"
               onPress={() => toggleSection("api")}
-              size="sm"
               label={expanded() === "api" ? "收起" : "配置"}
             />
           </View>
@@ -288,7 +286,6 @@ function ModelsStep() {
             <MacButton
               testID="onboard-ollama-toggle"
               onPress={() => toggleSection("ollama")}
-              size="sm"
               label={expanded() === "ollama" ? "收起" : "检测"}
             />
           </View>
@@ -536,7 +533,6 @@ function PermissionsStep() {
           <If when={!perms().accessibility}>
             <MacButton
               onPress={() => void grantPane("accessibility", "辅助功能")}
-              size="sm"
               label="前往授权"
             />
           </If>
@@ -556,7 +552,6 @@ function PermissionsStep() {
           <If when={!perms().screenRecording}>
             <MacButton
               onPress={() => void grantPane("screen", "屏幕录制")}
-              size="sm"
               label="前往授权"
             />
           </If>
@@ -572,7 +567,6 @@ function PermissionsStep() {
           </View>
           <MacButton
             onPress={() => void grantPane("notifications", "通知")}
-            size="sm"
             label="去设置"
           />
         </View>
@@ -601,7 +595,6 @@ function PermissionsStep() {
           </View>
           <MacButton
             onPress={() => openSettings("machines")}
-            size="sm"
             label="查看状态"
           />
         </View>

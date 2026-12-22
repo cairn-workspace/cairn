@@ -307,10 +307,26 @@ const providerNames: Record<string, string> = {
   qoder: "Qoder",
   "minimax-code": "MiniMax Code",
   grok: "Grok",
+  xai: "Grok",
+  copilot: "GitHub Copilot",
+  "github-copilot": "GitHub Copilot",
   dsh: "DSH",
   anthropic: "Anthropic",
   openai: "OpenAI",
 };
+const effortNames: Record<string, string> = {
+  auto: "默认",
+  none: "关闭",
+  minimal: "最低",
+  low: "低",
+  medium: "中",
+  high: "高",
+  xhigh: "极高",
+  max: "最高",
+};
+
+export const effortName = (level: string | null) => effortNames[level ?? "auto"] ?? level ?? "默认";
+
 export function providerName(key: string, label?: string) {
   return providerNames[key] ?? label ?? key;
 }

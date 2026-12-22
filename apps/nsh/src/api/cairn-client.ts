@@ -315,12 +315,26 @@ export function startAccountLogin(
   teamId: string,
   hostId: string,
   vendor: string,
-  mode?: "import" | "replace",
+  options: { mode?: "import" | "replace"; accountId?: string } = {},
 ): Promise<{ loginId: string }> {
   return cairnFetch(host, `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/login`, {
     method: "POST",
-    body: mode ? { mode } : {},
+    body: options,
   });
+}
+
+export function deleteHostAccount(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  vendor: string,
+  accountId: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/${encodeURIComponent(accountId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export function pollAccountLogin(host: HostConfig, teamId: string, hostId: string, loginId: string): Promise<AccountLoginStatus> {

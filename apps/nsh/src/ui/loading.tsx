@@ -1,18 +1,20 @@
 import { Image, Text, token, View } from "nsh";
 
-function spinnerUri(): string {
-  const stroke = token("muted-foreground");
+type SpinnerTone = "muted-foreground" | "primary-foreground";
+
+function spinnerUri(tone: SpinnerTone): string {
+  const stroke = token(tone);
   return `data:image/svg+xml,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="${stroke}" stroke-width="1.75" stroke-linecap="round"><circle cx="8" cy="8" r="6" opacity="0.22"/><path d="M8 2a6 6 0 0 1 6 6"/></svg>`,
   )}`;
 }
 
-export function Spinner(props: { size?: number }) {
+export function Spinner(props: { size?: number; tone?: SpinnerTone }) {
   const side = () => props.size ?? 14;
   return (
     <Image
       testID="spinner"
-      src={spinnerUri()}
+      src={spinnerUri(props.tone ?? "muted-foreground")}
       style={{
         width: side(),
         height: side(),

@@ -426,7 +426,7 @@ function ComputerLiveTab(props: { tab: RightPanelTab }) {
             </Text>
             <MacButton
               testID="computer-live-control"
-              size="sm"
+             
               label={s().interactive ? "交还" : "接管"}
               disabled={switching()}
               onPress={() => void toggle()}
@@ -450,7 +450,7 @@ function ComputersTab() {
       <If when={computersFailed()}>
         <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
           <Text class="flex-1 text-[12px] text-muted-foreground">桌面和浏览器没有加载出来</Text>
-          <MacButton size="sm" label="重试" onPress={() => void loadComputers()} />
+          <MacButton label="重试" onPress={() => void loadComputers()} />
         </View>
       </If>
       <Each of={machines()} key={(m) => m.id}>
@@ -606,7 +606,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
           <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 2 }}>
             {problem()}
           </Text>
-          <MacButton testID="terminal-restart" size="sm" label={props.tab.machineId ? "重新连接" : "重新打开"} onPress={() => term && void start(term)} />
+          <MacButton testID="terminal-restart" label={props.tab.machineId ? "重新连接" : "重新打开"} onPress={() => term && void start(term)} />
         </View>
       </If>
     </View>
@@ -634,14 +634,13 @@ function MemoryEditor(props: { memory: CairnMemory; onDone: () => void }) {
       />
       <View class="flex-row items-center gap-1.5">
         <MacButton
-          size="sm"
+         
           label="删除"
-          variant="subtle"
           onPress={() => void removeMemory(props.memory.id).then((ok) => ok && props.onDone())}
         />
         <View class="flex-1" />
-        <MacButton size="sm" label="取消" onPress={props.onDone} />
-        <MacButton size="sm" variant="primary" label={saving() ? "保存中…" : "保存"} disabled={saving()} onPress={() => void save()} />
+        <MacButton label="取消" onPress={props.onDone} />
+        <MacButton variant="primary" label={saving() ? "保存中…" : "保存"} disabled={saving()} onPress={() => void save()} />
       </View>
     </View>
   );
