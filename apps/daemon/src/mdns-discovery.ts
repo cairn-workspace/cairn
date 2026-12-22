@@ -1,4 +1,5 @@
 import { type DiscoveredLanHost, parseDiscoveredLanHost } from '@cairn/shared';
+import { isMdnsEnabled } from '@cairn/shared/mdns-enabled';
 import { Bonjour, type Browser, type Service } from 'bonjour-service';
 
 export type { DiscoveredLanHost };
@@ -30,10 +31,7 @@ interface BonjourLike {
   destroy(): void;
 }
 
-export function isMdnsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.CAIRN_MDNS?.trim().toLowerCase();
-  return raw !== '0' && raw !== 'false' && raw !== 'off';
-}
+export { isMdnsEnabled };
 
 export function parseMdnsService(
   service: Pick<Service, 'name' | 'host' | 'port' | 'addresses' | 'referer' | 'txt'>,

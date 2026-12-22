@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
@@ -20,6 +19,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { redactSecrets } from '@cairn/shared';
+import { sha256Text } from '@cairn/shared/sha256-text';
 import { HttpError } from '../../lib/errors.js';
 
 export type MemoryScopeKind = 'team' | 'project' | 'agent';
@@ -148,10 +148,6 @@ export function redactMemorySecrets(text: string): {
     return '[REDACTED_PROMPT_INJECTION]';
   });
   return { value, count, promptInjectionsSanitized };
-}
-
-function sha256Text(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
 function safeSegment(value: string, label: string): string {

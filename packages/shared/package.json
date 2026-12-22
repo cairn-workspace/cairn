@@ -64,7 +64,9 @@
     "./vendor-open-design/comment-bridge": "./src/vendor-open-design/comment-bridge.ts",
     "./vendor-open-design/snapshot-bridge": "./src/vendor-open-design/snapshot-bridge.ts",
     "./icons/lobehub-mono": "./src/icons/lobehub-mono.ts",
-    "./icons/lobehub-brand-colors": "./src/icons/lobehub-brand-colors.ts"
+    "./icons/lobehub-brand-colors": "./src/icons/lobehub-brand-colors.ts",
+    "./sha256-text": "./src/node/sha256-text.ts",
+    "./mdns-enabled": "./src/node/mdns-enabled.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
