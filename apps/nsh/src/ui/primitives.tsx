@@ -13,6 +13,7 @@ import {
   shouldMovePopup,
 } from "./floating-primitives";
 import { FIELD_SHELL } from "./fields";
+import { dimmedBehind } from "./app-focus";
 import { EngineMark, hasEngineMark, Icon, Mark } from "./icons";
 import { Spinner } from "./loading";
 import { SegmentButton } from "./option-row";
@@ -214,7 +215,9 @@ export function GlassCircleButton(props: {
         }`}
         style={{ width: dim() - 8, height: dim() - 8 }}
       >
-        <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
+        <View class={dimmedBehind()}>
+          <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
+        </View>
       </View>
     </Button>
   );
@@ -245,7 +248,9 @@ export function GlassIconButton(props: {
         <Spinner size={14} />
       </If>
       <If when={!props.loading}>
-        <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
+        <View class={dimmedBehind()}>
+          <Icon name={props.icon} {...toolbarGlyph(props.icon)} tone="fg" />
+        </View>
       </If>
     </Button>
   );
@@ -254,7 +259,7 @@ export function GlassIconButton(props: {
 export function PanelToggleGlyph(props: { side: "left" | "right"; shown: AnimatedValue }) {
   const bar = () => (props.side === "left" ? { left: 6.5 } : { right: 6.5 });
   return (
-    <View style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center" }}>
+    <View class={dimmedBehind()} style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center" }}>
       <View class="border-[1.5px] border-foreground" style={{ width: 16, height: 16, borderRadius: 4, borderCurve: "continuous" }} />
       <View
         class="bg-foreground"

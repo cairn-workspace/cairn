@@ -41,7 +41,7 @@ test("cold-launch cairn://todo/<id> routes directly to the target task", async (
     },
   });
 
-  await app.waitFor("此任务尚未生成会话日志。");
+  await app.waitFor("还没有对话记录");
   expect(app.shows("Fix OAuth callback")).toBe(true);
   expect(app.shows("待确认")).toBe(true);
 });
@@ -96,14 +96,14 @@ test("runtime cairn:// chief, oauth-complete, oauth-error, and invalid links beh
   await app.openWithUrl(
     "cairn://oauth/complete?status=connected&kind=mcp-connector&connector=conn-1",
   );
-  await app.waitFor("MCP server connected");
+  await app.waitFor("MCP 服务 已连接");
   expect(bootstrapHits).toBeGreaterThan(beforeBootstrap);
   expect(connectorHits).toBeGreaterThan(0);
 
   await app.openWithUrl(
     "cairn://oauth/complete?status=error&kind=github-connection&reason=denied",
   );
-  await app.waitFor("GitHub authorization failed: Authorization was cancelled or denied.");
+  await app.waitFor("GitHub 没有连接成功：授权被取消或拒绝");
 });
 
 test("cairn://chief/<id> refreshes bootstrap when a newly created project chief is not cached yet", async () => {

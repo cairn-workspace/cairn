@@ -86,12 +86,12 @@ function sanitizeDetail(raw: string | null): string | null {
 
 export function authKindLabel(kind: DeepLinkAuthKind): string {
   if (kind === "github-connection") return "GitHub";
-  if (kind === "mcp-connector") return "MCP server";
-  return "Provider";
+  if (kind === "mcp-connector") return "MCP 服务";
+  return "模型服务商";
 }
 
 export function formatAuthDoneMessage(kind: DeepLinkAuthKind): string {
-  return `${authKindLabel(kind)} connected`;
+  return `${authKindLabel(kind)} 已连接`;
 }
 
 export function formatAuthErrorMessage(
@@ -103,24 +103,24 @@ export function formatAuthErrorMessage(
   let explanation: string;
   switch (reason) {
     case "denied":
-      explanation = "Authorization was cancelled or denied.";
+      explanation = "授权被取消或拒绝";
       break;
     case "state":
-      explanation = "Authorization session is invalid or expired. Please try again.";
+      explanation = "授权已过期，请重试";
       break;
     case "conflict":
-      explanation = "Connection conflicts with an existing configuration.";
+      explanation = "与已有的连接冲突";
       break;
     case "exchange":
-      explanation = "Token exchange failed. Please try again.";
+      explanation = "没有换到访问令牌，请重试";
       break;
     default:
-      explanation = "Authorization could not be completed.";
+      explanation = "授权没有完成，请重试";
       break;
   }
   return detail
-    ? `${label} authorization failed: ${explanation} (${detail})`
-    : `${label} authorization failed: ${explanation}`;
+    ? `${label} 没有连接成功：${explanation}（${detail}）`
+    : `${label} 没有连接成功：${explanation}`;
 }
 
 function parseRawSegments(pathname: string): string[] | null {

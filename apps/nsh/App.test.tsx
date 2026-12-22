@@ -828,7 +828,7 @@ test("typing after selecting reply text writes into a one-line composer above th
       "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
       "GET *api/conversations/*": {
         status: 200,
-        body: { messages: [{ id: "a1", role: "assistant", content: "这是一段可以被选中的助手回复文字" }] },
+        body: { messages: [{ id: "a1", role: "assistant", content: "这是一段可以被选中的助手回复文字，它写得足够长，会一直排到这一行的中间，好让拖动从文字上开始而不是空白处" }] },
       },
       "POST *api/conversations/*/messages": (req) => {
         sent.push(JSON.parse(String(req.body)));
@@ -836,8 +836,8 @@ test("typing after selecting reply text writes into a one-line composer above th
       },
     },
   });
-  await app.waitFor("text:这是一段可以被选中的助手回复文字");
-  await app.drag("text:这是一段可以被选中的助手回复文字", { x: 80 });
+  await app.waitFor("text:这是一段可以被选中的助手回复文字，它写得足够长，会一直排到这一行的中间，好让拖动从文字上开始而不是空白处");
+  await app.drag("text:这是一段可以被选中的助手回复文字，它写得足够长，会一直排到这一行的中间，好让拖动从文字上开始而不是空白处", { x: 80 });
   await app.waitFor("selection-comment-input");
   await app.keyboard.press("h");
   await app.keyboard.press("i");
@@ -931,7 +931,7 @@ test("a restart shows the last synced sidebar and conversation before the server
   });
   await second.waitFor("project-open-p2");
   await second.waitFor("text:上次同步的回复");
-  await second.waitFor("text:连不上服务端，正在显示上次同步的内容");
+  await second.waitFor("text:连不上服务器，正在显示上次同步的内容");
 });
 
 test("a message the owner sends passes the server's send contract", async () => {

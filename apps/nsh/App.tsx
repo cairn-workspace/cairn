@@ -1,10 +1,12 @@
+import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
+import { renameCurrentTask, stepTask } from "./src/ui/task-menu";
 import { cleanup, effect, keymap, lifecycle, mount, platform, signal, UrlScheme, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
-import { ConversationPane, focusComposer, modelPickerOpen } from "./src/components/ConversationPane";
+import { ConversationPane, copyConversation, focusComposer, modelPickerOpen } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { PairingView } from "./src/components/PairingView";
 import { MediaViewer } from "./src/components/MessageAttachments";
@@ -143,6 +145,9 @@ function Workspace() {
     "mod+0": resetZoom,
     "mod+n": startNewConversation,
     "mod+l": focusComposer,
+    "mod+alt+r": renameCurrentTask,
+    "mod+alt+up": () => stepTask(-1),
+    "mod+alt+down": () => stepTask(1),
     "mod+[": goBack,
     "mod+]": goForward,
     "mod+k": () => searchOpen.update((v) => !v),
@@ -256,6 +261,7 @@ function Workspace() {
       <ToastBanner />
 
       <CreateProjectSheet />
+      <RenameTaskSheet />
       <AccountLoginSheet window="main" />
       <MachineEnrollmentSheet />
       <ShortcutsSheet open={shortcutsOpen() && !settingsOpen()} onClose={() => shortcutsOpen.set(false)} />
@@ -348,6 +354,7 @@ function App() {
           { role: "paste" },
           { role: "selectAll" },
           { type: "separator" },
+          { label: "复制整段对话", onSelect: copyConversation },
           { label: "在对话中查找…", shortcut: "mod+f", onSelect: openFind },
           { label: "查找下一个", shortcut: "mod+g", onSelect: () => stepFind(1) },
           { label: "查找上一个", onSelect: () => stepFind(-1) },
@@ -379,6 +386,10 @@ function App() {
           { type: "separator" },
           { label: "后退", shortcut: "mod+[", onSelect: goBack },
           { label: "前进", shortcut: "mod+]", onSelect: goForward },
+          { type: "separator" },
+          { label: "上一个任务", shortcut: "mod+alt+up", onSelect: () => stepTask(-1) },
+          { label: "下一个任务", shortcut: "mod+alt+down", onSelect: () => stepTask(1) },
+          { label: "重命名任务…", shortcut: "mod+alt+r", onSelect: renameCurrentTask },
         ],
       },
       {
