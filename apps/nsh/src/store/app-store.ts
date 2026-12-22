@@ -184,11 +184,14 @@ import {
   mergeRecords,
   openRecordStream,
 } from "../lib/record-stream";
+import { isConflict, isLoginExpired } from "../lib/request-error";
 
 export const hostConfig = signal<HostConfig | null>(null);
 export const connectionState = signal<"idle" | "loading" | "connected" | "error">("idle");
 export const connectionError = signal<string | null>(null);
 export const needsPairing = signal(false);
+export const loginExpired = signal(false);
+export const reconnecting = signal(false);
 export const pairingBusy = signal(false);
 
 export const bootstrapData = signal<CairnBootstrap | null>(null);
@@ -360,7 +363,7 @@ async function loadWorkerRecords(host: HostConfig, id: string) {
     });
     workerStream = { sessionId: id, hostUrl: host.url, close: stream.close };
   } catch (err) {
-    if (request === recordRequest) oarError.set(err instanceof Error ? err.message : String(err));
+    if (request === recordRequest) oarError.set(errorText(err));
   } finally {
     if (request === recordRequest) oarLoading.set(false);
   }
@@ -541,7 +544,7 @@ export async function loadHandoffTargets(sessionId: string, offlineMachineId?: s
   } catch (err) {
     if (request !== handoffRequest || handoffSessionId !== sessionId) return;
     handoffTargetsError.set(
-      `读取可用执行机失败：${err instanceof Error ? err.message : String(err)}`,
+      `读取可用执行机失败：${errorText(err)}`,
     );
   } finally {
     if (request === handoffRequest) handoffTargetsLoading.set(false);
@@ -783,7 +786,7 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput): Pr
     void connectAndBootstrap();
     return true;
   } catch (err) {
-    showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`保存失败：${errorText(err)}`);
     return false;
   } finally {
     providerSaving.set(false);
@@ -803,7 +806,7 @@ export async function testTeamProvider(providerId: string, label: string, model?
     const latency = typeof res?.latencyMs === "number" ? `（${Math.round(res.latencyMs)} ms）` : "";
     showToast(`${label} 连接测试通过${latency}`);
   } catch (err) {
-    showToast(`测试失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`测试失败：${errorText(err)}`);
   }
 }
 
@@ -833,7 +836,7 @@ export async function testModelConnection(input: {
     showToast(`${input.label} 测试通过（${ms}）`);
     return { ok: true, text: ms };
   } catch (err) {
-    const text = err instanceof Error ? err.message : String(err);
+    const text = errorText(err);
     showToast(`${input.label} 测试失败：${text}`);
     return { ok: false, text };
   }
@@ -1152,7 +1155,7 @@ export async function toggleFavoriteModel(
     if (host === hostConfig() && teamId === bootstrapData()?.teamId) {
       bootstrapData.update((cur) => (cur ? { ...cur, topModels: previous } : cur));
     }
-    const moved = String(err).includes("409");
+    const moved = isConflict(err);
     if (moved) await refreshBootstrapQuiet();
     showToast(moved ? "别处刚改过常用模型，已同步最新状态，请再点一次" : "常用模型没有保存，请检查连接后再试");
     return false;
@@ -1599,7 +1602,7 @@ export async function chooseConversationModel(
     }
   } catch (err) {
     if (sameView(activeView(), v)) showModelChoice(previous);
-    showToast(`模型切换失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`模型切换失败：${errorText(err)}`);
   }
 }
 
@@ -1656,16 +1659,7 @@ export function currentConversationId(): string | null {
 }
 
 function errorText(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  const body = /^HTTP \d+: (.*)$/s.exec(raw)?.[1];
-  if (!body) return raw;
-  try {
-    const parsed = JSON.parse(body) as { error?: unknown; message?: unknown };
-    const text = parsed.error ?? parsed.message;
-    return typeof text === "string" ? text : raw;
-  } catch {
-    return raw;
-  }
+  return err instanceof Error ? err.message : String(err);
 }
 
 export async function createNewProject(
@@ -1690,7 +1684,7 @@ export async function createNewProject(
     await refreshBootstrapQuiet();
     return true;
   } catch (err) {
-    showToast(`创建项目失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`创建项目失败：${errorText(err)}`);
     return false;
   }
 }
@@ -1701,7 +1695,7 @@ export async function browseProjectFolder(): Promise<string | null> {
   try {
     return await pickLocalFolder(host);
   } catch (err) {
-    showToast(`打开文件夹选择器失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`打开文件夹选择器失败：${errorText(err)}`);
     return null;
   }
 }
@@ -2011,7 +2005,7 @@ export async function runTodoAction(
     }
     await refreshBootstrapQuiet();
   } catch (err) {
-    showToast(`操作失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`操作失败：${errorText(err)}`);
   }
 }
 
@@ -2038,7 +2032,7 @@ export async function stopActiveRun() {
       liveActivity.set("");
     }
   } catch (err) {
-    showToast(`停止失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`停止失败：${errorText(err)}`);
   }
 }
 
@@ -2050,7 +2044,7 @@ export async function retryActiveChief() {
   try {
     await retryChiefThread(host, teamId, tid);
   } catch (err) {
-    showToast(`重试失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`重试失败：${errorText(err)}`);
   }
 }
 
@@ -2971,7 +2965,7 @@ export async function approveMachineEnrollment(enrollId: string): Promise<boolea
     void refreshBootstrapQuiet();
     return true;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = errorText(err);
     enrollmentError.set(msg);
     showToast(msg);
     return false;
@@ -2993,7 +2987,7 @@ export async function denyMachineEnrollment(enrollId: string): Promise<boolean> 
     showToast("已拒绝这台电脑加入");
     return true;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = errorText(err);
     enrollmentError.set(msg);
     showToast(msg);
     return false;
@@ -3009,6 +3003,7 @@ export function dismissMachineEnrollment(enrollId: string) {
 }
 
 export async function signOutHost() {
+  stopRetrying();
   const activeHost = hostConfig();
   stopLiveStream();
   if (activeHost?.token) {
@@ -3085,9 +3080,48 @@ export function startAppUpdateChecks() {
   appUpdateTimer = setInterval(() => void checkAppUpdate(false), APP_UPDATE_CHECK_INTERVAL_MS);
 }
 
+const RETRY_FIRST_MS = 2000;
+const RETRY_LONGEST_MS = 30_000;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryMs = RETRY_FIRST_MS;
+
+function stopRetrying() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  retryMs = RETRY_FIRST_MS;
+}
+
+function retryLater() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => void reconnect(), retryMs);
+  retryMs = Math.min(retryMs * 2, RETRY_LONGEST_MS);
+}
+
+export async function reconnect() {
+  if (connectionState() !== "error" || loginExpired() || reconnecting()) return;
+  reconnecting.set(true);
+  await connect(hostConfig() ?? undefined);
+  reconnecting.set(false);
+}
+
+export function signInAgain() {
+  stopRetrying();
+  batch(() => {
+    connectionState.set("idle");
+    connectionError.set(null);
+    needsPairing.set(true);
+  });
+}
+
 export async function connectAndBootstrap(chosen?: HostConfig) {
+  stopRetrying();
+  loginExpired.set(false);
   connectionState.set("loading");
   connectionError.set(null);
+  await connect(chosen);
+}
+
+async function connect(chosen?: HostConfig) {
   try {
     const cfg = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
     if (!cfg) {
@@ -3112,10 +3146,12 @@ export async function connectAndBootstrap(chosen?: HostConfig) {
       }
     }
     const data = await fetchBootstrap(host);
+    stopRetrying();
     writeCachedBootstrap(host.url, data);
     batch(() => {
       setWorkspaceData(data);
       connectionState.set("connected");
+      connectionError.set(null);
       if (!selectedMachineId()) {
         const firstOnline = data.machines.find((m) => m.online) ?? data.machines[0];
         if (firstOnline) selectedMachineId.set(firstOnline.id);
@@ -3132,8 +3168,12 @@ export async function connectAndBootstrap(chosen?: HostConfig) {
     ensureLiveStream(cfg, data.teamId);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
   } catch (err) {
-    connectionState.set("error");
-    connectionError.set(err instanceof Error ? err.message : String(err));
+    batch(() => {
+      connectionState.set("error");
+      connectionError.set(errorText(err));
+      loginExpired.set(isLoginExpired(err));
+    });
+    if (!loginExpired()) retryLater();
   }
 }
 
@@ -3189,7 +3229,7 @@ export async function loadCurrentMessages() {
   } catch (err) {
     if (!cached) messages.set([]);
     activeRun.set(null);
-    messagesError.set(err instanceof Error ? err.message : String(err));
+    messagesError.set(errorText(err));
   } finally {
     messagesLoading.set(false);
   }
@@ -3232,7 +3272,7 @@ async function uploadPickedFile(file: File) {
       ),
     );
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = errorText(err);
     pendingAttachments.update((prev) =>
       prev.map((a) => (a.id === localId ? { ...a, uploading: false, error: msg } : a)),
     );
@@ -3255,7 +3295,7 @@ export async function pickAndUploadFiles() {
       await uploadPickedFile(item.file);
     }
   } catch (err) {
-    showToast(`选择文件失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`选择文件失败：${errorText(err)}`);
   }
 }
 
@@ -3266,7 +3306,7 @@ export async function pickAndUploadImages() {
       await uploadPickedFile(item.file);
     }
   } catch (err) {
-    showToast(`选择图片失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`选择图片失败：${errorText(err)}`);
   }
 }
 
@@ -3282,7 +3322,7 @@ export async function retryLastTurn() {
     await retryFailedTurns(host, teamId, threadId);
     await loadCurrentMessages();
   } catch (err) {
-    showToast(`重试失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`重试失败：${errorText(err)}`);
   } finally {
     retryingTurn.set(false);
   }
@@ -3349,7 +3389,7 @@ export async function submitMessage(raw: string): Promise<boolean> {
     }
     return true;
   } catch (err) {
-    showToast(`发送失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`发送失败：${errorText(err)}`);
     return false;
   } finally {
     sendingMessage.set(false);
@@ -3366,7 +3406,7 @@ export async function loadMemories() {
     const list = await fetchMemories(host, teamId);
     memories.set(list);
   } catch (err) {
-    memoriesError.set(err instanceof Error ? err.message : String(err));
+    memoriesError.set(errorText(err));
   } finally {
     memoriesLoading.set(false);
   }
@@ -3385,7 +3425,7 @@ export async function saveMemoryEdit(
     await loadMemories();
     return true;
   } catch (err) {
-    showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`保存失败：${errorText(err)}`);
     return false;
   }
 }
@@ -3399,7 +3439,7 @@ export async function removeMemory(memoryId: string): Promise<boolean> {
     await loadMemories();
     return true;
   } catch (err) {
-    showToast(`删除失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`删除失败：${errorText(err)}`);
     return false;
   }
 }
@@ -3453,7 +3493,7 @@ export async function launchComputerScreen(computerId: string, title?: string) {
       rightOpen.set(true);
     });
   } catch (err) {
-    showToast(`打不开画面：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`打不开画面：${errorText(err)}`);
   } finally {
     openingScreenId.set(null);
   }
@@ -3485,7 +3525,7 @@ export async function toggleComputerControl(computerId: string) {
       }));
     }
   } catch (err) {
-    showToast(`控制切换失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`控制切换失败：${errorText(err)}`);
   }
 }
 
@@ -3503,7 +3543,7 @@ export async function loadDailyUsage() {
     dailyUsage.set(daily);
     conversationUsage.set(convs);
   } catch (err) {
-    dailyUsageError.set(err instanceof Error ? err.message : String(err));
+    dailyUsageError.set(errorText(err));
   } finally {
     dailyUsageLoading.set(false);
   }
@@ -3548,7 +3588,7 @@ export async function loadSettingsSection(section: "apps" | "secrets" | "remote"
   } catch (err) {
     settingsCache.update((prev) => ({
       ...prev,
-      [section]: { loading: false, data: prev[section]?.data, error: err instanceof Error ? err.message : String(err) },
+      [section]: { loading: false, data: prev[section]?.data, error: errorText(err) },
     }));
   }
 }

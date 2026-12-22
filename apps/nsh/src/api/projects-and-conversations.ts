@@ -12,6 +12,7 @@ import type {
   HostConfig,
   ProjectBranchesResponse,
 } from "./types";
+import { requestError } from "../lib/request-error";
 import { cairnFetch, newClientMessageId } from "./http";
 
 export async function fetchMessages(
@@ -215,10 +216,7 @@ export async function uploadAttachment(
     },
     body: form,
   });
-  if (!upRes.ok) {
-    const body = await upRes.text().catch(() => "");
-    throw new Error(`上传失败 HTTP ${upRes.status}: ${body.slice(0, 140)}`);
-  }
+  if (!upRes.ok) throw requestError(upRes.status, await upRes.text().catch(() => ""));
   return {
     attachmentId: grant.attachmentId,
     key: grant.key,
@@ -239,7 +237,7 @@ export async function attachmentSource(
     `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(attachmentId)}${preview}`,
     { headers: { Authorization: `Bearer ${host.token}` }, redirect: "error" },
   );
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw requestError(res.status, "");
   const mime = res.headers.get("content-type")?.split(";")[0]?.trim() || fallbackMime;
   const bytes = Buffer.from(await res.arrayBuffer()).toString("base64");
   return `data:${mime};base64,${bytes}`;
@@ -253,7 +251,7 @@ async function fetchAttachment(host: HostConfig, attachmentId: string): Promise<
       redirect: "error",
     },
   );
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw requestError(res.status, "");
   return res;
 }
 
