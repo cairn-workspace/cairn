@@ -136,6 +136,10 @@ The UI and server should not invent divergent meanings for these actions. If a c
 
 Spawn node only through `nodeExecPath()` (`@cairn/shared/node-exec-path`), never the raw Node exec-path property: a package-manager upgrade deletes the versioned binary the process resolved to. `packages/shared/test/no-raw-exec-path.test.ts` enforces it.
 
+## Usage outside Cairn
+
+`src/usage/outside-usage.ts` is the only reader of what this machine's own Claude Code, Codex, OpenCode and Antigravity recorded. It runs as the hidden `usage-scan` command in its own lowest-priority process, never in the runner's event loop, leaves out every run under the runner's own directories, and reports only daily totals per tool, model and project name: full paths and conversation content never leave the machine (`test/outside-usage.test.ts`).
+
 ## Worker stream durability
 
 - The OAR lifecycle (`takeOarSeq`) is the only allocator of epoch-local oarSeqs; the record pump and the unacked spool both take theirs from it, and a restart resumes above every oarSeq still in the spool.
