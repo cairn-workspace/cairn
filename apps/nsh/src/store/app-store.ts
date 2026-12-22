@@ -61,6 +61,7 @@ import {
   fetchMemories,
   fetchMessages,
   fetchOarRecords,
+  fetchSelfMachineId,
   fetchSettingsSectionData,
   fetchDesignPages,
   fetchAttachmentBytes,
@@ -70,6 +71,7 @@ import {
   openComputerScreen,
   openMacPermissionPane,
   pairWithCode,
+  patchMachine,
   patchMemory,
   patchProject,
   pickLocalFolder,
@@ -1814,10 +1816,81 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>) {
     recentlyClosed.length = 0;
   }
   bootstrapData.set(data);
+  if (!data) selfMachineId.set(null);
+  else if (data.teamId && prior?.teamId !== data.teamId) void refreshSelfMachineId(data.teamId);
   const session = activeView().kind === "worker" ? currentTodo()?.oarSessionId : null;
   if (session && session !== workerSessionId) {
     closeHelper();
     void loadCurrentMessages();
+  }
+}
+
+export const selfMachineId = signal<string | null>(null);
+export const trayPopoverOpen = signal(false);
+export const trayPopoverAnchor = signal<{
+  origin: { x: number; y: number };
+  size: { width: number; height: number };
+} | null>(null);
+export const togglingMachineDispatch = signal(false);
+
+export function openTrayPopover(
+  bounds?: { origin: { x: number; y: number }; size: { width: number; height: number } } | null,
+) {
+  if (bounds !== undefined) trayPopoverAnchor.set(bounds);
+  trayPopoverOpen.set(true);
+}
+
+export function closeTrayPopover() {
+  trayPopoverOpen.set(false);
+}
+
+export function toggleTrayPopover(
+  bounds?: { origin: { x: number; y: number }; size: { width: number; height: number } } | null,
+) {
+  if (trayPopoverOpen()) {
+    closeTrayPopover();
+    return;
+  }
+  openTrayPopover(bounds);
+}
+
+async function refreshSelfMachineId(teamId: string) {
+  const host = hostConfig();
+  if (!host) return;
+  try {
+    const id = await fetchSelfMachineId(host, teamId);
+    if (bootstrapData()?.teamId === teamId) selfMachineId.set(id);
+  } catch {
+  }
+}
+
+export async function toggleMachineAcceptDispatch(machineId: string) {
+  if (togglingMachineDispatch()) return;
+  const host = hostConfig();
+  const data = bootstrapData();
+  if (!host || !data) return;
+  const target = data.machines.find((m) => m.id === machineId);
+  if (!target) return;
+  const prev = target.acceptsAutoDispatch !== false;
+  const next = !prev;
+  const patchList = (updated: Partial<typeof target>) => {
+    const cur = bootstrapData();
+    if (!cur) return;
+    bootstrapData.set({
+      ...cur,
+      machines: cur.machines.map((m) => (m.id === machineId ? { ...m, ...updated } : m)),
+    });
+  };
+  togglingMachineDispatch.set(true);
+  patchList({ acceptsAutoDispatch: next });
+  try {
+    const saved = await patchMachine(host, machineId, { acceptsAutoDispatch: next });
+    patchList({ ...saved, acceptsAutoDispatch: saved.acceptsAutoDispatch ?? next });
+  } catch {
+    patchList({ acceptsAutoDispatch: prev });
+    showToast("切换接单状态失败");
+  } finally {
+    togglingMachineDispatch.set(false);
   }
 }
 

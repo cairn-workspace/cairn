@@ -127,9 +127,30 @@ function EscapeDismiss(props: { onEscape: () => void }) {
   return null;
 }
 
+export function computeTrayPopoverOrigin(
+  anchor: FloatingRect | null,
+  size: { width: number; height: number },
+  displayBounds: FloatingRect | null,
+  margin = 10,
+): { x: number; y: number } {
+  const bounds = displayBounds;
+  const minX = bounds ? bounds.origin.x + margin : margin;
+  const maxX = bounds ? bounds.origin.x + bounds.size.width - margin : size.width + margin;
+  const minY = bounds ? bounds.origin.y + margin : margin;
+  const maxY = bounds ? bounds.origin.y + bounds.size.height - margin : size.height + margin;
+  const rawX = anchor
+    ? anchor.origin.x + (anchor.size.width - size.width) / 2
+    : maxX - size.width;
+  const rawY = anchor ? anchor.origin.y + anchor.size.height + 6 : minY + 6;
+  return {
+    x: Math.round(Math.max(minX, Math.min(rawX, Math.max(minX, maxX - size.width)))),
+    y: Math.round(Math.max(minY, Math.min(rawY, Math.max(minY, maxY - size.height)))),
+  };
+}
+
 export function FloatingWindow(props: {
   id: string;
-  parent: WindowRef;
+  parent?: WindowRef;
   open: boolean;
   width?: number;
   height?: number;
@@ -137,6 +158,7 @@ export function FloatingWindow(props: {
   focusable?: boolean;
   activate?: boolean;
   pointerEvents?: "auto" | "none" | "box-none";
+  closeOnBlur?: boolean;
   zoom?: number;
   visible?: boolean;
   onWindowRef?: (w: WindowRef) => void;
@@ -158,7 +180,7 @@ export function FloatingWindow(props: {
         id={props.id}
         kind="popup"
         level="floating"
-        parent={props.parent}
+        {...(props.parent ? { parent: props.parent } : {})}
         defaultPosition={props.defaultPosition}
         defaultSize={size()}
         frame="none"
@@ -169,7 +191,7 @@ export function FloatingWindow(props: {
         activate={props.activate ?? true}
         pointerEvents={props.pointerEvents ?? "auto"}
         closeOnEscape={false}
-        closeOnBlur={false}
+        closeOnBlur={props.closeOnBlur ?? false}
         taskbar={false}
         sizeToContent
         ref={(w) => props.onWindowRef?.(w)}

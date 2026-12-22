@@ -1,0 +1,203 @@
+import { ACCOUNT_VENDORS } from "../../../../packages/shared/src/records/runner-accounts";
+import type { CairnMachine, MachineAccountEntry, ProviderModelGroup } from "../api/types";
+import {
+  accountsOnHosts,
+  accountTitle,
+  accountVendorOf,
+  quotaLines,
+  repeatsEarlierAccount,
+  sourceOfVendor,
+} from "./accounts";
+import { deviceName, providerName } from "./format";
+
+export type TrayStatusTone = "running" | "waiting" | "error" | "neutral";
+
+export interface TrayProviderItem {
+  key: string;
+  label: string;
+  vendor: string | null;
+  tone: TrayStatusTone;
+  statusText: string;
+  modelCount: number;
+}
+
+export interface TrayMachineItem {
+  id: string;
+  machine: CairnMachine;
+  name: string;
+  isSelf: boolean;
+  isDefault: boolean;
+  tone: TrayStatusTone;
+  statusText: string;
+}
+
+export interface TrayAccountItem {
+  key: string;
+  vendor: string;
+  hostId: string;
+  hostLabel: string;
+  title: string;
+  tone: TrayStatusTone;
+  statusText: string;
+  repeated: boolean;
+}
+
+export interface TrayStatusModel {
+  providers: TrayProviderItem[];
+  machines: TrayMachineItem[];
+  onlineMachineCount: number;
+  accounts: TrayAccountItem[];
+  selfMachine: CairnMachine | null;
+}
+
+const SOLD_BY: Record<string, string> = { "opencode-go": "opencode" };
+const NEED_REAUTH_STATES = new Set(["expired", "logged-out", "needs-sign-in", "signed-out", "error"]);
+
+function accountStatusOf(account: MachineAccountEntry): { tone: TrayStatusTone; statusText: string } {
+  const state = account.state ?? "signed-in";
+  if (state === "limited") return { tone: "waiting", statusText: "额度用完" };
+  if (state === "expired" || state === "logged-out" || state === "needs-sign-in" || state === "signed-out") {
+    return { tone: "error", statusText: "需重新登录" };
+  }
+  if (state === "error") return { tone: "error", statusText: "异常" };
+  const lines = quotaLines(account);
+  if (lines.length > 0) {
+    const minLeft = Math.min(...lines.map((l) => l.left));
+    return { tone: minLeft < 15 ? "waiting" : "running", statusText: `剩 ${minLeft}%` };
+  }
+  return { tone: "running", statusText: "正常" };
+}
+
+function machineStatusOf(machine: CairnMachine): { tone: TrayStatusTone; statusText: string } {
+  if (!machine.online) {
+    return machine.starting ? { tone: "waiting", statusText: "启动中" } : { tone: "neutral", statusText: "离线" };
+  }
+  if (machine.acceptsAutoDispatch === false) return { tone: "waiting", statusText: "已暂停派单" };
+  const count = machine.running?.length ?? 0;
+  if (count > 0) return { tone: "running", statusText: `运行中 ${count}` };
+  return { tone: "running", statusText: "空闲" };
+}
+
+export function buildTrayStatus(input: {
+  catalog: readonly ProviderModelGroup[];
+  machines: readonly CairnMachine[];
+  hosts: readonly CairnMachine[];
+  selfMachineId: string | null;
+  defaultMachineId?: string | null;
+  serverHostId?: string;
+}): TrayStatusModel {
+  const serverHostId = input.serverHostId ?? "server";
+  const hostLabelOf = (host: CairnMachine) => (host.id === serverHostId ? "Cairn 服务器" : deviceName(host));
+
+  const accounts: TrayAccountItem[] = [];
+  const accountsByVendor = new Map<string, MachineAccountEntry[]>();
+  for (const vendor of ACCOUNT_VENDORS) {
+    const perHost = accountsOnHosts(input.hosts, vendor);
+    for (const entry of perHost) {
+      for (const acc of entry.slot.accounts) {
+        const list = accountsByVendor.get(vendor) ?? [];
+        list.push(acc);
+        accountsByVendor.set(vendor, list);
+        const status = accountStatusOf(acc);
+        accounts.push({
+          key: `${vendor}:${entry.host.id}:${acc.id}`,
+          vendor,
+          hostId: entry.host.id,
+          hostLabel: hostLabelOf(entry.host),
+          title: accountTitle(acc),
+          tone: status.tone,
+          statusText: status.statusText,
+          repeated: repeatsEarlierAccount(entry.slot.accounts, acc),
+        });
+      }
+    }
+  }
+
+  const providerMap = new Map<string, { key: string; label: string; vendor: string | null; runnable: boolean; modelCount: number }>();
+  const ensure = (key: string, label: string, runnable: boolean) => {
+    const existing = providerMap.get(key);
+    if (existing) {
+      existing.runnable = existing.runnable || runnable;
+      return existing;
+    }
+    const created = { key, label, vendor: accountVendorOf(key), runnable, modelCount: 0 };
+    providerMap.set(key, created);
+    return created;
+  };
+  for (const group of input.catalog) {
+    if (group.key === "favorites" || group.key === "auto") continue;
+    const rawKey = group.key;
+    const key = SOLD_BY[rawKey] ?? rawKey;
+    const label = key === rawKey ? providerName(rawKey, group.label) : providerName(key);
+    const runnable = group.runnable !== false && group.models.length > 0;
+    const vendor = accountVendorOf(key);
+    const hasAccounts = vendor ? (accountsByVendor.get(vendor)?.length ?? 0) > 0 : false;
+    if (!runnable && !hasAccounts && group.models.length === 0) continue;
+    const item = ensure(key, label, runnable);
+    if (group.runnable !== false) item.modelCount += group.models.length;
+  }
+  for (const vendor of ACCOUNT_VENDORS) {
+    if ((accountsByVendor.get(vendor)?.length ?? 0) === 0) continue;
+    if (![...providerMap.values()].some((p) => p.vendor === vendor)) {
+      ensure(sourceOfVendor(vendor), providerName(vendor), true);
+    }
+  }
+  const providers: TrayProviderItem[] = [...providerMap.values()].map((p) => {
+    const accs = p.vendor ? (accountsByVendor.get(p.vendor) ?? []) : [];
+    if (!p.runnable && accs.length === 0) {
+      return { key: p.key, label: p.label, vendor: p.vendor, tone: "neutral", statusText: "不可用", modelCount: 0 };
+    }
+    if (accs.length > 0) {
+      if (accs.every((a) => a.state === "limited")) {
+        return { key: p.key, label: p.label, vendor: p.vendor, tone: "waiting", statusText: "额度用完", modelCount: p.modelCount };
+      }
+      if (accs.every((a) => NEED_REAUTH_STATES.has(a.state ?? ""))) {
+        return { key: p.key, label: p.label, vendor: p.vendor, tone: "error", statusText: "需重新登录", modelCount: p.modelCount };
+      }
+    }
+    return {
+      key: p.key,
+      label: p.label,
+      vendor: p.vendor,
+      tone: p.modelCount > 0 || accs.length > 0 ? "running" : "neutral",
+      statusText: p.modelCount > 0 ? `${p.modelCount} 个模型` : accs.length > 0 ? "可用" : "不可用",
+      modelCount: p.modelCount,
+    };
+  });
+  providers.sort((a, b) => Number(Boolean(b.vendor)) - Number(Boolean(a.vendor)));
+
+  const selfMachine =
+    input.machines.find((m) => m.id === input.selfMachineId) ??
+    input.machines.find((m) => m.id === input.defaultMachineId) ??
+    input.machines.find((m) => m.kind === "local") ??
+    input.machines[0] ??
+    null;
+
+  const machines: TrayMachineItem[] = input.machines
+    .map((m) => {
+      const status = machineStatusOf(m);
+      return {
+        id: m.id,
+        machine: m,
+        name: deviceName(m),
+        isSelf: m.id === selfMachine?.id,
+        isDefault: m.id === input.defaultMachineId,
+        tone: status.tone,
+        statusText: status.statusText,
+      };
+    })
+    .sort((a, b) => {
+      if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
+      if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+      if (Boolean(a.machine.online) !== Boolean(b.machine.online)) return a.machine.online ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+
+  return {
+    providers,
+    machines,
+    onlineMachineCount: machines.filter((m) => m.machine.online).length,
+    accounts,
+    selfMachine,
+  };
+}
