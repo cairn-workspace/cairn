@@ -17,10 +17,7 @@ import {
 import { gitPrim, withGitNetRetries } from './git.js';
 import type { DaemonLogger } from './log.js';
 import {
-  CONV_DIR_PATTERN,
-  DEFAULT_DIRTY_RECLAIM_GRACE_MS,
   DEFAULT_ORPHAN_SWEEP_TTL_MS,
-  DEFAULT_UNPUSHED_RECLAIM_GRACE_MS,
   isReadonlyExportDir,
   KEEP_LOG_DEDUP_MS,
   localRepoUnreachableMessage,
@@ -42,10 +39,7 @@ import {
 import { commitWorktreeAll, mergeWorktreeDefaultBranch } from './workspace/setup-env.js';
 
 export {
-  CONV_DIR_PATTERN,
-  DEFAULT_DIRTY_RECLAIM_GRACE_MS,
   DEFAULT_ORPHAN_SWEEP_TTL_MS,
-  DEFAULT_UNPUSHED_RECLAIM_GRACE_MS,
   KEEP_LOG_DEDUP_MS,
   localRepoUnreachableMessage,
   type ReclaimArchivedProjectsInput,

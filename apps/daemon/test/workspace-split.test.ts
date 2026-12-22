@@ -23,9 +23,9 @@ describe('workspace responsibility split (#6220)', () => {
     expect(typeof workspace.WorkspaceManager).toBe('function');
     expect(typeof workspace.localRepoUnreachableMessage).toBe('function');
     expect(typeof workspace.repoLabel).toBe('function');
-    expect(workspace.CONV_DIR_PATTERN).toBeInstanceOf(RegExp);
-    expect(typeof workspace.DEFAULT_UNPUSHED_RECLAIM_GRACE_MS).toBe('number');
-    expect(typeof workspace.DEFAULT_DIRTY_RECLAIM_GRACE_MS).toBe('number');
+    expect(workspacePaths.CONV_DIR_PATTERN).toBeInstanceOf(RegExp);
+    expect(typeof workspacePaths.DEFAULT_UNPUSHED_RECLAIM_GRACE_MS).toBe('number');
+    expect(typeof workspacePaths.DEFAULT_DIRTY_RECLAIM_GRACE_MS).toBe('number');
     expect(typeof workspace.DEFAULT_ORPHAN_SWEEP_TTL_MS).toBe('number');
     expect(typeof workspace.KEEP_LOG_DEDUP_MS).toBe('number');
   });
