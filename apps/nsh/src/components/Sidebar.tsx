@@ -35,7 +35,7 @@ import {
   toggleGroupFold,
   toggleProjectFold,
   sidebarOpen,
-  sidebarWidth,
+  sidebarLaidWidth,
   toggleSidebar,
 } from "../store/app-store";
 import { archiveProject } from "../store/project-settings";
@@ -165,8 +165,8 @@ export function TopActionsCapsule() {
         style={{
           position: "absolute",
           top: 8,
-          left: sidebarOpen() ? sidebarWidth() - SIDEBAR_ACTIONS_INSET - 64 : COLLAPSED_ACTIONS_RIGHT - 36,
-          ...sidebarSlide.rider(sidebarWidth() - SIDEBAR_ACTIONS_INSET - COLLAPSED_ACTIONS_RIGHT),
+          left: sidebarOpen() ? sidebarLaidWidth() - SIDEBAR_ACTIONS_INSET - 64 : COLLAPSED_ACTIONS_RIGHT - 36,
+          ...sidebarSlide.rider(sidebarLaidWidth() - SIDEBAR_ACTIONS_INSET - COLLAPSED_ACTIONS_RIGHT),
         }}
       >
       <GlassPillGroup class="shrink-0">

@@ -20,7 +20,7 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
 import { cairnFetch } from "../api/cairn-client";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../lib/color-schemes";
-import { batch, computed, locale, Notifications, openUrl, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
+import { batch, computed, linkedSignal, locale, Notifications, openUrl, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
 import { mkdir, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
@@ -605,6 +605,7 @@ export const streamConnected = signal(false);
 
 export const sidebarOpen = signal(true);
 export const sidebarWidth = signal(252);
+export const sidebarLaidWidth = linkedSignal(() => sidebarWidth());
 export const foldedProjects = signal<Record<string, boolean>>({});
 export const foldedGroups = signal<Record<string, boolean>>({});
 export const sidebarGroupBy = signal<"project" | "status" | "group">("project");
