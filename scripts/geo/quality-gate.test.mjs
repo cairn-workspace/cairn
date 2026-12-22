@@ -735,13 +735,10 @@ test('site build script, prepush plan, single analytics beacon, robots, and EN/Z
   const template = readFileSync(join(repoRoot, 'site/src/components/home-template.html'), 'utf8');
   assert.match(homeAstro, /<style[^>]*set:html=\{homeCss\}/);
   assert.match(homeAstro, /apps\/web\/src\/styles\/shadcn\.css/);
-  const repoPattern = siteConfig.githubRepoSlug.replace('/', '\\/');
-  assert.match(
-    template,
-    new RegExp(
-      `data-system="mac-arm64"[^>]*href="https:\\/\\/github\\.com\\/${repoPattern}\\/releases\\/download\\/[^"]+\\.dmg"`,
-    ),
-  );
+  const macDownloadMatch = template.match(/data-system="mac-arm64"[^>]*href="([^"]+)"/);
+  assert.ok(macDownloadMatch);
+  assert.ok(macDownloadMatch[1].startsWith(`${siteConfig.githubRepoUrl}/releases/download/`));
+  assert.ok(macDownloadMatch[1].endsWith('.dmg'));
   assert.match(template, /href="\/docs\/install\/" data-cn="\/zh-cn\/docs\/install\/"/);
   assert.deepEqual(
     Array.from(template.matchAll(/data-surface="([^"]+)"/g), (match) => match[1]),
