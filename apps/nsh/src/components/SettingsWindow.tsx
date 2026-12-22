@@ -747,7 +747,7 @@ function SecretsSection() {
   return (
     <View class="gap-4">
       <SettingsGroup>
-        <View class="h-8 border-b-[0.5px] border-hairline flex-row items-center">
+        <View class="h-8 border-b-[0.5px] border-hairline flex-row items-center gap-3">
           <Text class="flex-1 text-[11px] font-medium text-muted-foreground">名称</Text>
           <Text class="w-24 text-[11px] font-medium text-muted-foreground">使用方式</Text>
           <Text class="w-24 text-right text-[11px] font-medium text-muted-foreground">类型</Text>

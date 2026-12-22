@@ -50,11 +50,11 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/integrations/mcp-package.ts:UVX_VALUE_FLAGS': 'constant lookup table',
   'apps/server/src/services/integrations/mcp-package.ts:DOCKER_VALUE_FLAGS':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-parser.ts:CAIRN_MANAGED_MCP_PROGRAMS':
+  'apps/server/src/services/integrations/mcp-paste-shell.ts:CAIRN_MANAGED_MCP_PROGRAMS':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-parser.ts:CURL_VALUE_FLAGS':
+  'apps/server/src/services/integrations/mcp-paste-formats.ts:CURL_VALUE_FLAGS':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-parser.ts:FORBIDDEN_INLINE_EXEC_FLAGS':
+  'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_INLINE_EXEC_FLAGS':
     'constant lookup table',
   'apps/server/src/services/memory/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
   'apps/server/src/services/providers/model-liveness.ts:catalogCache':
@@ -118,15 +118,15 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/integrations/connector-broker.ts:SENSITIVE_HEADER_NAMES':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-parser.ts:DIRECT_COMMAND_EXECUTABLES':
+  'apps/server/src/services/integrations/mcp-paste-shell.ts:DIRECT_COMMAND_EXECUTABLES':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-parser.ts:FORBIDDEN_SHELL_EXECUTABLES':
+  'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_EXECUTABLES':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-parser.ts:FORBIDDEN_SHELL_FLAGS':
+  'apps/server/src/services/integrations/mcp-paste-shell.ts:FORBIDDEN_SHELL_FLAGS':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-parser.ts:SENSITIVE_HEADER_KEYS':
+  'apps/server/src/services/integrations/mcp-paste-normalize.ts:SENSITIVE_HEADER_KEYS':
     'constant lookup table',
-  'apps/server/src/services/integrations/mcp-paste-parser.ts:SENSITIVE_QUERY_KEYS':
+  'apps/server/src/services/integrations/mcp-paste-normalize.ts:SENSITIVE_QUERY_KEYS':
     'constant lookup table',
   'apps/server/src/routes/message-files.ts:SANDBOXED_EXTS': 'constant lookup table',
   'apps/server/src/services/tasks/task-ship.ts:RUNNING_STATUSES': 'constant lookup table',

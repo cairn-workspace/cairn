@@ -11,7 +11,7 @@ const SCHEDULE = {
   prompt: "写今天的站会",
   enabled: true,
   at: null,
-  tz: "Asia/Shanghai",
+  tz: "Mars/Olympus",
   nextRunAt: null,
   lastRunAt: null,
   lastRunStatus: null,
@@ -150,7 +150,7 @@ test("an automation is created from a template, paused and listed in plain words
   const app = await start();
   await settings(app, "automations");
   await app.waitFor("automation-row-s1");
-  expect(app.texts().join(" ")).toContain("工作日 09:00 · Coordinator · 还没运行过");
+  expect(app.texts().join(" ")).toContain("工作日 09:00（Mars/Olympus 时间） · Coordinator · 等待触发");
   await app.nativeEvent("automation-toggle-s1", "change", { checked: false });
   await app.waitUntil(() => sent(app, "PATCH", "/api/schedules/s1").length === 1);
   expect(sent(app, "PATCH", "/api/schedules/s1")[0]).toEqual({ enabled: false });
@@ -163,6 +163,30 @@ test("an automation is created from a template, paused and listed in plain words
   expect(body.chiefThreadId).toBe("chief-1");
   expect(body.prompt.length > 10).toBe(true);
   await app.waitUntil(() => !app.shows("automation-sheet"));
+});
+
+test("an automation from another time zone lists, keeps its zone when edited, and explains a failure", async () => {
+  const app = await start({
+    "PUT *api/schedules/s1": { status: 200, body: SCHEDULE },
+    "GET *api/schedules*": {
+      status: 200,
+      body: [
+        { ...SCHEDULE, id: "s1", lastRunError: "没有在线的电脑", lastRunStatus: "failed" },
+        { ...SCHEDULE, id: "s2", kind: "once", cron: null, at: Date.now() + 86_400_000, prompt: "提醒我" },
+      ],
+    },
+  });
+  await settings(app, "automations");
+  await app.waitFor("automation-row-s2");
+  expect(app.shows("automations-load-error")).toBe(false);
+  expect(app.texts().join(" ")).toContain("上次失败：没有在线的电脑");
+  await app.press("text:写今天的站会");
+  await app.clear("automation-prompt");
+  await app.type("automation-prompt", "写今天的站会要点");
+  await app.press("automation-sheet-confirm");
+  await app.waitUntil(() => sent(app, "PUT", "/api/schedules/s1").length === 1);
+  const body = sent(app, "PUT", "/api/schedules/s1")[0];
+  expect([body.tz, body.cron]).toEqual(["Mars/Olympus", "0 9 * * 1-5"]);
 });
 
 test("the add button offers a form or a conversation, and a one-time run keeps its moment", async () => {
