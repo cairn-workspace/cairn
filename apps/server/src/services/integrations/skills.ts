@@ -7,9 +7,6 @@ import {
 } from './skills-discovery.js';
 
 export {
-  archivedSkillDirs,
-  assertAgentMayChangeSkill,
-  assertSkillWriteWithinUserSkillsRoot,
   createLocalSkill,
   type DeleteSkillOpts,
   deleteLocalSkill,
@@ -21,13 +18,11 @@ export {
 export {
   assertCairnWritable,
   type DiscoveredSkill,
-  discoverAgentSkills,
   invalidateSkillScanCache,
   type LocalSkill,
   listSkillFiles,
   pathsOverlap,
   readSkillFile,
-  realpathOfNearest,
   resolveLocalSkill,
   type ScannedLocalSkill,
   type SkillOrigin,

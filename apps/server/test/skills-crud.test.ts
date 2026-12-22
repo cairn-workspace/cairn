@@ -5,7 +5,6 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { skillState } from '../src/db/schema.js';
 import * as skills from '../src/services/integrations/skills.js';
 import {
-  assertAgentMayChangeSkill,
   createLocalSkill,
   deleteLocalSkill,
   rollbackLocalSkillCreate,
@@ -52,8 +51,6 @@ describe('skills split contract & skills-crud (#6219)', () => {
       'scanLocalSkills',
       'scanSkillsRoot',
       'sharedAgentSkillRoots',
-      'discoverAgentSkills',
-      'realpathOfNearest',
       'pathsOverlap',
       'assertCairnWritable',
       'resolveLocalSkill',
@@ -63,9 +60,6 @@ describe('skills split contract & skills-crud (#6219)', () => {
       'hashSkillDir',
       'verifySkillIntegrity',
       'SKILL_ARCHIVE_DIR',
-      'archivedSkillDirs',
-      'assertAgentMayChangeSkill',
-      'assertSkillWriteWithinUserSkillsRoot',
       'createLocalSkill',
       'rollbackLocalSkillCreate',
       'updateLocalSkill',
@@ -197,7 +191,22 @@ describe('skills split contract & skills-crud (#6219)', () => {
       })
       .run();
 
-    expect(() => assertAgentMayChangeSkill(s.db, 'lockable-skill')).toThrow();
+    expect(() =>
+      updateLocalSkill(
+        {
+          db: s.db,
+          skillsDir,
+          teamId: s.team.id,
+          actor: { type: 'agent' as const, id: 'worker-1' },
+        },
+        'lockable-skill',
+        {
+          name: 'lockable-skill',
+          description: 'Blocked',
+          files: [{ path: 'SKILL.md', content: skillMd('lockable-skill', 'Blocked') }],
+        },
+      ),
+    ).toThrow();
 
     const updated = updateLocalSkill(
       { db: s.db, skillsDir, teamId: s.team.id, actor },

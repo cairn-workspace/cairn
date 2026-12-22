@@ -198,7 +198,7 @@ function insertSkillAudit(
 
 export const SKILL_ARCHIVE_DIR = '.archive';
 
-export function archivedSkillDirs(db: Db, skillsDir: string): Map<string, string> {
+function archivedSkillDirs(db: Db, skillsDir: string): Map<string, string> {
   return new Map(
     db
       .select({ skillId: skillState.skillId, archivedDir: skillState.archivedDir })
@@ -260,7 +260,7 @@ function moveSkillState(db: Db, from: string, to: string): void {
     .run();
 }
 
-export function assertAgentMayChangeSkill(db: Db, skillId: string): void {
+function assertAgentMayChangeSkill(db: Db, skillId: string): void {
   const locked =
     db
       .select({ locked: skillState.locked })
@@ -275,10 +275,7 @@ export function assertAgentMayChangeSkill(db: Db, skillId: string): void {
   }
 }
 
-export function assertSkillWriteWithinUserSkillsRoot(
-  skillsDir: string,
-  targetPath: string,
-): string {
+function assertSkillWriteWithinUserSkillsRoot(skillsDir: string, targetPath: string): string {
   const root = realpathOfNearest(skillsDir);
   const resolved = realpathOfNearest(targetPath);
   if (!samePathOrInside(resolved, root)) {

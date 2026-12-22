@@ -512,8 +512,6 @@ export function discoverAgentSkills(opts: {
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-export { realpathOfNearest };
-
 export function pathsOverlap(a: string, b: string): boolean {
   try {
     const ra = realpathOfNearest(a, { onLoop: 'throw' });
