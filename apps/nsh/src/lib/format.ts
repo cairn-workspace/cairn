@@ -283,8 +283,7 @@ export function machineActivity(machine: CairnMachine) {
     return age ? `离线 · ${age}` : "离线";
   }
   const running = machine.running?.length ?? 0;
-  const queued = machine.queued?.length ?? 0;
-  return running || queued ? `运行中 ${running}    排队 ${queued}` : "空闲";
+  return running > 0 ? `运行中 ${running}` : "空闲";
 }
 
 export function deviceName(m?: CairnMachine) {

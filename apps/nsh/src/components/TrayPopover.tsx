@@ -114,43 +114,6 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
           style={{ borderCurve: "continuous" }}
         >
           <Scroll style={{ maxHeight: 520 }}>
-            <View testID="tray-section-providers" class="pb-1.5 border-b-[0.5px] border-hairline/70">
-              <SectionHeading label="服务商" meta={`${status().providers.length}`} />
-              <If
-                when={status().providers.length > 0}
-                else={
-                  <Text class="px-3 py-1.5 text-[12px] text-muted-foreground">暂无可用服务商</Text>
-                }
-              >
-                <Each of={status().providers} key={(p) => p.key}>
-                  {(p) => (
-                    <Button
-                      testID={`tray-provider-${p().key}`}
-                      onPress={() => openTarget("models")}
-                      style={{ borderCurve: "continuous" }}
-                      class="mx-1.5 h-8 flex-row items-center gap-2 rounded-[9px] px-2 hover:bg-foreground/[0.06] active:bg-foreground/[0.11]"
-                    >
-                      <SourceMark provider={p().key} size={15} />
-                      <Text class="flex-1 min-w-0 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                        {p().label}
-                      </Text>
-                      <View class="shrink-0 flex-row items-center gap-1.5">
-                        <If when={p().tone !== "running"}>
-                          <StatusDot testID={`tray-provider-dot-${p().key}`} tone={p().tone} size={6} />
-                        </If>
-                        <Text
-                          class={`text-[11.5px] ${toneColorClass(p().tone)}`}
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {p().statusText}
-                        </Text>
-                      </View>
-                    </Button>
-                  )}
-                </Each>
-              </If>
-            </View>
-
             <View testID="tray-section-machines" class="pb-1.5 border-b-[0.5px] border-hairline/70">
               <SectionHeading
                 label="执行机"
@@ -196,8 +159,11 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
               </If>
             </View>
 
-            <View testID="tray-section-accounts" class="pb-2">
-              <SectionHeading label="账号" meta={`${status().accounts.length}`} />
+            <View
+              testID="tray-section-accounts"
+              class={`pb-2 ${status().providers.length > 0 ? "border-b-[0.5px] border-hairline/70" : ""}`}
+            >
+              <SectionHeading label="订阅账号" meta={`${status().accounts.length}`} />
               <If
                 when={status().accounts.length > 0}
                 else={
@@ -235,6 +201,38 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
                 </Each>
               </If>
             </View>
+
+            <If when={status().providers.length > 0}>
+              <View testID="tray-section-providers" class="pb-1.5">
+                <SectionHeading label="API 服务商" meta={`${status().providers.length}`} />
+                <Each of={status().providers} key={(p) => p.key}>
+                  {(p) => (
+                    <Button
+                      testID={`tray-provider-${p().key}`}
+                      onPress={() => openTarget("models")}
+                      style={{ borderCurve: "continuous" }}
+                      class="mx-1.5 h-8 flex-row items-center gap-2 rounded-[9px] px-2 hover:bg-foreground/[0.06] active:bg-foreground/[0.11]"
+                    >
+                      <SourceMark provider={p().key} size={15} />
+                      <Text class="flex-1 min-w-0 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                        {p().label}
+                      </Text>
+                      <View class="shrink-0 flex-row items-center gap-1.5">
+                        <If when={p().tone !== "running"}>
+                          <StatusDot testID={`tray-provider-dot-${p().key}`} tone={p().tone} size={6} />
+                        </If>
+                        <Text
+                          class={`text-[11.5px] ${toneColorClass(p().tone)}`}
+                          style={{ numberOfLines: 1 }}
+                        >
+                          {p().statusText}
+                        </Text>
+                      </View>
+                    </Button>
+                  )}
+                </Each>
+              </View>
+            </If>
           </Scroll>
         </View>
 

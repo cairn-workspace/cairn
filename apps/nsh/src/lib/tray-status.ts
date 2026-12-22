@@ -49,7 +49,6 @@ export interface TrayStatusModel {
 }
 
 const SOLD_BY: Record<string, string> = { "opencode-go": "opencode" };
-const NEED_REAUTH_STATES = new Set(["expired", "logged-out", "needs-sign-in", "signed-out", "error"]);
 
 function accountStatusOf(account: MachineAccountEntry): { tone: TrayStatusTone; statusText: string } {
   const state = account.state ?? "signed-in";
@@ -140,29 +139,22 @@ export function buildTrayStatus(input: {
       ensure(sourceOfVendor(vendor), providerName(vendor), true);
     }
   }
-  const providers: TrayProviderItem[] = [...providerMap.values()].map((p) => {
-    const accs = p.vendor ? (accountsByVendor.get(p.vendor) ?? []) : [];
-    if (!p.runnable && accs.length === 0) {
-      return { key: p.key, label: p.label, vendor: p.vendor, tone: "neutral", statusText: "不可用", modelCount: 0 };
-    }
-    if (accs.length > 0) {
-      if (accs.every((a) => a.state === "limited")) {
-        return { key: p.key, label: p.label, vendor: p.vendor, tone: "waiting", statusText: "额度用完", modelCount: p.modelCount };
+  const providers: TrayProviderItem[] = [...providerMap.values()]
+    .filter((p) => p.vendor === null || (accountsByVendor.get(p.vendor)?.length ?? 0) === 0)
+    .map((p) => {
+      if (!p.runnable) {
+        return { key: p.key, label: p.label, vendor: p.vendor, tone: "neutral", statusText: "不可用", modelCount: 0 };
       }
-      if (accs.every((a) => NEED_REAUTH_STATES.has(a.state ?? ""))) {
-        return { key: p.key, label: p.label, vendor: p.vendor, tone: "error", statusText: "需重新登录", modelCount: p.modelCount };
-      }
-    }
-    return {
-      key: p.key,
-      label: p.label,
-      vendor: p.vendor,
-      tone: p.modelCount > 0 || accs.length > 0 ? "running" : "neutral",
-      statusText: p.modelCount > 0 ? `${p.modelCount} 个模型` : accs.length > 0 ? "可用" : "不可用",
-      modelCount: p.modelCount,
-    };
-  });
-  providers.sort((a, b) => Number(Boolean(b.vendor)) - Number(Boolean(a.vendor)));
+      return {
+        key: p.key,
+        label: p.label,
+        vendor: p.vendor,
+        tone: p.modelCount > 0 ? "running" : "neutral",
+        statusText: p.modelCount > 0 ? `${p.modelCount} 个模型` : "不可用",
+        modelCount: p.modelCount,
+      };
+    });
+  providers.sort((a, b) => Number(b.tone === "running") - Number(a.tone === "running"));
 
   const selfMachine =
     input.machines.find((m) => m.id === input.selfMachineId) ??

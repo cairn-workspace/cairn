@@ -968,6 +968,20 @@ export async function fetchSettingsSectionData(
   return { routes, devices };
 }
 
+export async function fetchRunnerInstallRoutes(host: HostConfig): Promise<{
+  tailscale: { state?: string; url?: string | null } | null;
+  routes: { kind: "lan" | "tailnet"; url: string }[];
+}> {
+  const [tailscale, routesRes] = await Promise.all([
+    cairnFetch<{ state?: string; url?: string | null }>(host, "/api/remote/tailscale").catch(() => null),
+    cairnFetch<{ routes?: { kind: "lan" | "tailnet"; url: string }[] }>(host, "/api/remote/routes").catch(() => null),
+  ]);
+  return {
+    tailscale,
+    routes: Array.isArray(routesRes?.routes) ? routesRes.routes : [],
+  };
+}
+
 export function fetchDailyUsage(
   host: HostConfig,
   teamId: string,
