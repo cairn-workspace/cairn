@@ -18,6 +18,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     title: "导航与搜索",
     items: [
       { label: "全局搜索 / 快速跳转", keys: ["⌘", "K"] },
+      { label: "在当前对话中查找", keys: ["⌘", "F"] },
+      { label: "下一个 / 上一个匹配", keys: ["⌘", "G / ⇧⌘G"] },
       { label: "新对话", keys: ["⌘", "N"] },
       { label: "聚焦主输入框", keys: ["⌘", "L"] },
       { label: "后退", keys: ["⌘", "["] },

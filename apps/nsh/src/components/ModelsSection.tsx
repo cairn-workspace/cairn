@@ -172,6 +172,7 @@ function DefaultModel() {
           <ModelPickerControl
             open={pickerOpen()}
             onOpenChange={(open) => pickerOpen.set(open)}
+            unset={!route()}
             selectedProvider={route()?.provider}
             selectedModelId={route()?.modelId}
             selectedLabel={label()}

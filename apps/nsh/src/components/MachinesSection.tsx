@@ -1,4 +1,4 @@
-import { openUrl, signal, Text, View } from "nsh";
+import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import {
   confirmMachineEnrollment,
@@ -33,7 +33,7 @@ import {
 import { CopyButton } from "../ui/copy-button";
 import { Icon, MachineMark, SourceMark } from "../ui/icons";
 import { SegmentButton } from "../ui/option-row";
-import { MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
+import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
 import { SHEET_INPUT } from "../ui/fields";
@@ -77,14 +77,39 @@ async function confirmRemoveMachine(machine: CairnMachine, onDone: () => void) {
   }
 }
 
+const addOpen = signal(false);
+const refreshing = signal(false);
+
+const refreshAll = async () => {
+  refreshing.set(true);
+  try {
+    await connectAndBootstrap();
+  } finally {
+    refreshing.set(false);
+  }
+};
+
+export function MachinesPageActions() {
+  return (
+    <GlassPillGroup>
+      <GlassIconButton
+        testID="machines-refresh"
+        icon="refresh"
+        accessibilityLabel="刷新执行机"
+        loading={refreshing()}
+        onPress={() => void refreshAll()}
+      />
+      <GlassIconButton testID="machines-add-btn" icon="plus" accessibilityLabel="添加执行机" onPress={() => addOpen.set(true)} />
+    </GlassPillGroup>
+  );
+}
+
 export function MachinesSection(props: { onManageAccounts: () => void }) {
   const list = () => bootstrapData()?.machines ?? [];
   const selectedId = signal("");
-  const refreshing = signal(false);
   const checkingUpdates = signal(false);
   const updatingRuntime = signal("");
   const updatingAll = signal(false);
-  const addOpen = signal(false);
   const addTab = signal<"desktop" | "tailnet" | "cli">("desktop");
   const resolvingRoute = signal(false);
   const candidates = signal<RunnerInstallCandidate[]>([]);
@@ -115,14 +140,13 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
       .finally(() => tailnetLoading.set(false));
   };
 
-  const openAddMachine = () => {
+  const prepareAdd = () => {
     const initial = collectRunnerInstallOrigins({ hostUrl: hostConfig()?.url });
     candidates.set(initial);
     pickedOrigin.set(initial[0]?.origin ?? "");
     addTab.set("desktop");
     approveCode.set("");
     lanHosts.set([]);
-    addOpen.set(true);
     const host = hostConfig();
     if (!host) return;
     resolvingRoute.set(true);
@@ -194,14 +218,10 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
 
   const selected = () => list().find((m) => m.id === selectedId()) ?? null;
 
-  const refreshAll = async () => {
-    refreshing.set(true);
-    try {
-      await connectAndBootstrap();
-    } finally {
-      refreshing.set(false);
-    }
-  };
+  effect(() => {
+    if (addOpen()) untracked(prepareAdd);
+  });
+  cleanup(() => addOpen.set(false));
 
   const runCheckUpdates = async (machineId: string) => {
     checkingUpdates.set(true);
@@ -245,25 +265,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   return (
     <View testID="settings-machines-section" class="gap-4">
       <If when={!selected()}>
-        <View class="flex-row items-center justify-between">
-          <Text class="text-[12px] text-muted-foreground">
-            {`${list().filter((m) => m.online).length}/${list().length} 台在线`}
-          </Text>
-          <View class="flex-row items-center gap-2">
-            <MacButton
-              testID="machines-add-btn"
-              label="添加执行机…"
-              onPress={openAddMachine}
-            />
-            <RefreshButton
-              testID="machines-refresh"
-              accessibilityLabel="刷新执行机"
-              loading={refreshing()}
-              onPress={() => void refreshAll()}
-            />
-          </View>
-        </View>
-
         <If when={!list().length}>
           <SettingsGroup>
             <View class="py-8 items-center gap-2.5">
@@ -274,14 +275,14 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 testID="machines-empty-add-btn"
                 label="添加执行机…"
                 variant="primary"
-                onPress={openAddMachine}
+                onPress={() => addOpen.set(true)}
               />
             </View>
           </SettingsGroup>
         </If>
 
         <If when={list().length > 0}>
-          <SettingsGroup>
+          <SettingsGroup title={`${list().filter((m) => m.online).length}/${list().length} 台在线`}>
             <Each of={list()} key={(m) => m.id}>
               {(m, index) => {
                 const spec = () => machineSpecLine(m());
@@ -348,13 +349,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
             <View testID={`machine-detail-${machine().id}`} class="gap-4">
               <View class="flex-row items-center gap-2.5">
                 <BackButton testID="machine-detail-back" label="执行机" onPress={() => selectedId.set("")} />
-                <View class="flex-1" />
-                <RefreshButton
-                  testID="machine-detail-refresh"
-                  accessibilityLabel="刷新执行机详情"
-                  loading={refreshing()}
-                  onPress={() => void refreshAll()}
-                />
               </View>
 
               <SettingsGroup>

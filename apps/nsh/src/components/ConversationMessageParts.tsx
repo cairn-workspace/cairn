@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import { Button, TextView } from "nsh/base";
+import { Button } from "nsh/base";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import type { CairnArtifact, CairnMessage } from "../api/types";
 import {
@@ -23,7 +23,9 @@ import { Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { StatusDot } from "../ui/primitives";
 import { NOTICE_CARD_STYLE } from "../ui/surface-tokens";
-import { AttachmentImage, ReplyFile, UserBubble } from "./MessageAttachments";
+import type { FindBlock } from "../lib/conversation-find";
+import { FindableText, markdownText, plainFindText } from "./ConversationFind";
+import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 const TEXTVIEW_MENU = [
@@ -44,11 +46,29 @@ function hasComplexMarkdown(text: string): boolean {
   );
 }
 
-function ReplyText(props: { text: string; msgId: string }) {
+const findKeyOf = (msgId: string, part: string) => `${msgId}:${part}`;
+
+export const userFindBlock = (id: string, text: string): FindBlock => ({
+  key: id,
+  text: plainFindText(userWords(text)),
+});
+
+export const replyFindBlocks = (id: string, text: string): FindBlock[] =>
+  splitReply(text).flatMap((part) =>
+    part.kind === "text"
+      ? [{
+          key: findKeyOf(id, part.key),
+          text: hasComplexMarkdown(part.text) ? markdownText(part.text) : plainFindText(part.text),
+        }]
+      : [],
+  );
+
+function ReplyText(props: { text: string; msgId: string; findKey: string }) {
   return (
     <View>
       <If when={hasComplexMarkdown(props.text)}>
-        <TextView
+        <FindableText
+          findKey={props.findKey}
           markdown={props.text}
           links="open"
           selectable
@@ -60,7 +80,7 @@ function ReplyText(props: { text: string; msgId: string }) {
         />
       </If>
       <If when={!hasComplexMarkdown(props.text)}>
-        <Text class="text-[15px] text-foreground leading-[24px]">{props.text}</Text>
+        <FindableText findKey={props.findKey} plain={props.text} class="text-[15px] text-foreground leading-[24px]" />
       </If>
     </View>
   );
@@ -72,7 +92,7 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
   const file = () => (props.part.kind === "file" ? props.part : null);
   return (
     <View>
-      <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} />}</If>
+      <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
     </View>
@@ -116,7 +136,7 @@ export function OarRecordRow(props: { item: TraceItem }) {
   return (
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
       <If when={it().kind === "user"}>
-        <UserBubble text={it().text} at={it().at} />
+        <UserBubble text={it().text} at={it().at} findKey={it().key} />
       </If>
 
       <If when={it().kind === "work"}>

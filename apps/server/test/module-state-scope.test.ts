@@ -73,9 +73,9 @@ const ALLOWED: Record<string, string> = {
     'bounded LRU stat-validated cache of OAR .jsonl stream tails keyed on resolved filesystem path',
   'apps/server/src/services/integrations/skill-source-store.ts:skillSourcesCache':
     'bounded LRU stat-validated cache of skill-sources.json files keyed on resolved filesystem path',
-  'apps/server/src/services/integrations/skills.ts:skillScanCache':
+  'apps/server/src/services/integrations/skills-discovery.ts:skillScanCache':
     'bounded LRU stat-validated cache of local skill directory scans keyed on resolved filesystem path',
-  'apps/server/src/services/integrations/skills.ts:skillHashCache':
+  'apps/server/src/services/integrations/skills-integrity.ts:skillHashCache':
     'bounded LRU stat-validated cache of skill directory content digests keyed on resolved filesystem path',
   'apps/server/src/services/notifications/push.ts:GONE_STATUSES': 'constant lookup table',
   'apps/server/src/services/tasks/thread-pr.ts:PASSING_CONCLUSIONS': 'constant lookup table',

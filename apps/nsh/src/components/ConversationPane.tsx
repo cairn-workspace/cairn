@@ -15,6 +15,7 @@ import {
 } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, modelButtonWidth } from "../lib/composer-layout";
+import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
 import {
   extractMessageText,
   extractRunnerOfflineNotice,
@@ -98,8 +99,11 @@ import {
   SendButton,
 } from "./ConversationComposer";
 import { ComposerPlusMenu, ConversationTopBar, HelperTrace } from "./ConversationMenus";
+import { ConversationFind, findBarRoom, LatestButton } from "./ConversationFind";
 import {
   AssistantReply,
+  replyFindBlocks,
+  userFindBlock,
   CoordinatorWork,
   ModelSwitchDivider,
   OarRecordRow,
@@ -171,6 +175,7 @@ export function ConversationPane() {
   let prevViewKey = "";
   let prevTailCount = 0;
   let prevHelperId: string | undefined;
+  const farFromLatest = signal(false);
   let pinned = true;
   let settling = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -204,6 +209,7 @@ export function ConversationPane() {
 
   const onTranscriptScroll = (e: ScrollEvent) => {
     const y = e.offset.y;
+    farFromLatest.set(screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1);
     const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
     if (atEnd === null) return;
     const movedUp = y < lastScroll.y - 1 && e.contentSize.height >= lastScroll.height;
@@ -289,6 +295,19 @@ export function ConversationPane() {
   };
   const groupedOar = () => groupOarRecords(oarRecords(), workerRunning());
 
+  const findBlocks = (): FindBlock[] => {
+    if (isOarView()) {
+      return groupedOar().flatMap((item) => {
+        if (item.kind === "user") return [userFindBlock(item.key, item.text)];
+        return item.kind === "assistant" ? replyFindBlocks(item.key, item.text) : [];
+      });
+    }
+    return visibleMessages().flatMap((m) => {
+      if (m.role === "user") return [userFindBlock(m.id, extractMessageText(m.content))];
+      return questionCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
+    });
+  };
+
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
   const taskAccount = computed(() =>
     resolveTaskAccountState({
@@ -364,8 +383,8 @@ export function ConversationPane() {
           scrollRef = ref;
         }}
         onScroll={onTranscriptScroll}
-        contentClass="w-full max-w-[880px] self-center px-10 pt-6 pb-5 gap-7"
-        contentStyle={follow.style}
+        contentClass="w-full max-w-[880px] self-center px-10 pb-5 gap-7"
+        contentStyle={{ ...follow.style, paddingTop: 24 + findBarRoom() }}
         style={stageMotion.style}
       >
         <If when={connectionState() === "loading" && !bootstrapData()}>
@@ -559,7 +578,7 @@ export function ConversationPane() {
                         {(notice) => <RunnerOfflineNoticeCard notice={notice()} />}
                       </If>
                       <If when={isUser()}>
-                        <UserBubble text={text()} at={msg().createdAt} />
+                        <UserBubble text={text()} at={msg().createdAt} findKey={msg().id} />
                       </If>
                       <If when={!isUser() && workSteps().length > 0}>
                         <WorkTraceDisclosure
@@ -654,10 +673,19 @@ export function ConversationPane() {
           style={{ height: Math.max(0, composerHeight() - 12) }}
         />
       </TopBarScroll>
+      <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
       <If when={!helperView()}>
         <SelectionCommentOverlay />
 
+        <LatestButton
+          shown={farFromLatest()}
+          bottom={composerHeight() + 8}
+          onPress={() => {
+            pinned = true;
+            scrollRef?.scrollToEnd({ animated: true });
+          }}
+        />
         <View
           onLayout={(e) => followDock(e.bounds.size.height)}
           style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}

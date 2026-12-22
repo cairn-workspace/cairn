@@ -15,11 +15,11 @@ import {
 } from '../src/services/integrations/skill-source-store.js';
 import {
   createLocalSkill,
-  discoverAgentSkills,
   hashSkillDir,
   updateLocalSkill,
   verifySkillIntegrity,
 } from '../src/services/integrations/skills.js';
+import { discoverAgentSkills } from '../src/services/integrations/skills-discovery.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;
