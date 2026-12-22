@@ -15,7 +15,7 @@ import { EngineMark, Icon } from "../ui/icons";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { MacButton, NativePopover, NativePressButton, StatusDot } from "../ui/primitives";
-import { OPTION_ROW } from "../ui/surface-tokens";
+import { NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
 
 function triggerTaskAccountLogin(state: TaskAccountState, onClose?: () => void) {
   if (!state.hostId || !state.vendor) return;
@@ -196,15 +196,18 @@ export function TaskAccountLimitNotice(props: {
     <If when={st().status !== "unsupported" && st().rateLimited}>
       <View
         testID="task-account-limit-notice"
-        style={{ borderCurve: "continuous" }}
-        class="w-full max-w-[820px] self-center rounded-[14px] border-[0.5px] border-status-waiting/35 bg-toolbar px-3.5 py-2.5 gap-2"
+        style={NOTICE_CARD_STYLE}
+        class="w-full max-w-[820px] self-center border-[0.5px] border-hairline bg-card px-4 py-3 gap-2.5"
       >
-        <View class="gap-0.5">
-          <Text class="text-[13px] font-medium text-foreground">
-            {st().switching
-              ? `${st().currentAccountLabel} 额度已用完，正在自动切换账号…`
-              : `${st().currentAccountLabel} 额度已用完，任务已暂停`}
-          </Text>
+        <View class="gap-1">
+          <View class="flex-row items-center gap-2">
+            <StatusDot tone="waiting" size={6} />
+            <Text class="text-[13px] font-medium text-foreground">
+              {st().switching
+                ? `${st().currentAccountLabel} 额度已用完，正在自动切换账号…`
+                : `${st().currentAccountLabel} 额度已用完，任务已暂停`}
+            </Text>
+          </View>
           <If when={st().status === "offline"}>
             <Text testID="task-account-limit-offline" class="text-[12px] text-muted-foreground">
               {st().hostName} 当前离线，无法切换账号，当前账号保持不变。

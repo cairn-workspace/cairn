@@ -41,6 +41,16 @@ const THUMB_SHADOW = "0 1px 4px #0000001a";
 const COMPOSER_SHADOW = "0 4px 12px #0000000d, 0 -8px 64px 8px #0000000d";
 export const ATTACHMENT_CARD_SHADOW = "0 2px 6px #0f172a0a, 0 12px 26px #0f172a17";
 export const ATTACHMENT_CARD_HOVER_SHADOW = "0 4px 10px #0f172a0f, 0 18px 34px #0f172a1f";
+export const NOTICE_CARD_STYLE: ViewStyle = {
+  borderRadius: 14,
+  borderCurve: "continuous",
+  boxShadow: "0 1px 4px #0000000a",
+};
+export const TOAST_GLOW_BG: Record<"ok" | "error" | "info", string> = {
+  ok: "linear-gradient(90deg, #10914c1f 0%, #10914c08 34%, #10914c00 68%)",
+  error: "linear-gradient(90deg, #dc26261c 0%, #dc262608 34%, #dc262600 68%)",
+  info: "linear-gradient(90deg, #0000000e 0%, #00000004 34%, #00000000 68%)",
+};
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   popover: isMac
@@ -49,11 +59,11 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   toast: isMac
     ? {
         glassEffect: "regular",
-        borderRadius: 16,
+        borderRadius: 18,
         borderCurve: "continuous",
-        boxShadow: "0 6px 20px #00000014",
+        boxShadow: "0 6px 24px #00000012, 0 1px 3px #00000008",
       }
-    : { borderRadius: 16, boxShadow: "0 6px 20px #00000014" },
+    : { borderRadius: 18, boxShadow: "0 6px 24px #00000012, 0 1px 3px #00000008" },
   tooltip: isMac
     ? { glassEffect: "regular", borderRadius: 14, borderCurve: "continuous" }
     : { borderRadius: 14 },

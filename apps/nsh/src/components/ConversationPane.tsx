@@ -132,10 +132,11 @@ import {
   glassCapsuleStyle,
   MacButton,
   StatusBadge,
+  StatusDot,
 } from "../ui/primitives";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { OptionDetail, OptionRow } from "../ui/option-row";
-import { FILL, OPTION_ROW } from "../ui/surface-tokens";
+import { FILL, NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { NativeTooltip } from "../ui/native-tooltip";
 
@@ -247,15 +248,25 @@ function OarRecordRow(props: { item: TraceItem }) {
       </If>
 
       <If when={it().kind === "error"}>
-        <View class="w-full max-w-[680px] rounded-xl border border-status-error/30 bg-status-error-soft p-3">
-          <Text class="text-[13.5px] font-medium text-status-error">{it().text}</Text>
+        <View
+          style={NOTICE_CARD_STYLE}
+          class="w-full max-w-[680px] flex-row items-center gap-2.5 border-[0.5px] border-hairline bg-card px-3.5 py-2.5"
+        >
+          <StatusDot tone="error" size={7} />
+          <Text class="flex-1 text-[13px] text-foreground">{it().text}</Text>
         </View>
       </If>
 
       <If when={it().kind === "question" || it().kind === "approval"}>
-        <View class="w-full max-w-[680px] rounded-xl border border-status-waiting/35 bg-status-waiting-soft p-3 gap-1">
-          <Text class="text-[13.5px] font-semibold text-status-waiting">{it().title || (it().kind === "approval" ? traceText().approval : traceText().question)}</Text>
-          <Text class="text-[13.5px] text-foreground">{it().text}</Text>
+        <View
+          style={NOTICE_CARD_STYLE}
+          class="w-full max-w-[680px] border-[0.5px] border-hairline bg-card px-3.5 py-2.5 gap-1"
+        >
+          <View class="flex-row items-center gap-2">
+            <StatusDot tone="waiting" size={6} />
+            <Text class="text-[13px] font-semibold text-foreground">{it().title || (it().kind === "approval" ? traceText().approval : traceText().question)}</Text>
+          </View>
+          <Text class="text-[13px] text-muted-foreground">{it().text}</Text>
         </View>
       </If>
     </View>
@@ -401,11 +412,11 @@ function SendButton(props: { testID: string; enabled: boolean; busy: boolean; on
       accessibilityLabel="发送消息"
       disabled={props.busy}
       onPress={props.onPress}
-      class={`h-8 w-8 rounded-full items-center justify-center shrink-0 ${
-        props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.065] opacity-65"
+      class={`h-[34px] w-[34px] rounded-full items-center justify-center shrink-0 ${
+        props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.11]"
       }`}
     >
-      <Icon name="arrow-up" size={16} tone={props.enabled ? "primary-fg" : "fg"} strokeWidth={1.9} />
+      <Icon name="arrow-up" size={21} tone={props.enabled ? "primary-fg" : "muted"} strokeWidth={1.75} />
     </Button>
   );
 }
@@ -497,14 +508,14 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
             onHover={warmAnchor}
             onPressDown={toggle}
             accessibilityLabel={open() ? "关闭操作菜单" : "添加附件或上下文"}
-            class="h-[30px] w-[30px] rounded-full items-center justify-center shrink-0"
+            class="h-[34px] w-[34px] rounded-full items-center justify-center shrink-0"
           >
             {measure}
             <View
               testID="composer-plus-glyph"
               style={{ transform: glyph.transform }}
             >
-              <Icon name="plus" size={16} tone="fg" strokeWidth={1.65} />
+              <Icon name="plus" size={22} tone="fg" strokeWidth={1.75} />
             </View>
           </NativePressButton>
         </NativeTooltip>
@@ -962,11 +973,17 @@ export function ConversationPane() {
         </If>
 
         <If when={connectionState() === "error"}>
-          <View class="rounded-xl border border-status-error/25 bg-status-error-soft p-4 gap-1.5">
-            <Text class="text-[14px] font-semibold text-status-error">
-              {bootstrapData() ? "连不上服务端，正在显示上次同步的内容" : "连接失败"}
-            </Text>
-            <Text class="text-[13px] text-foreground">{connectionError()}</Text>
+          <View
+            style={NOTICE_CARD_STYLE}
+            class="border-[0.5px] border-hairline bg-card px-4 py-3 gap-1.5"
+          >
+            <View class="flex-row items-center gap-2">
+              <StatusDot tone="error" size={7} />
+              <Text class="text-[13.5px] font-semibold text-foreground">
+                {bootstrapData() ? "连不上服务端，正在显示上次同步的内容" : "连接失败"}
+              </Text>
+            </View>
+            <Text class="text-[13px] text-muted-foreground">{connectionError()}</Text>
           </View>
         </If>
 
@@ -975,8 +992,12 @@ export function ConversationPane() {
             <SkeletonMessages label="正在加载任务执行记录" />
           </If>
           <If when={oarError()}>
-            <View class="rounded-xl border border-hairline bg-status-waiting-soft p-3">
-              <Text class="text-[13px] text-status-waiting">任务记录加载失败：{oarError()}</Text>
+            <View
+              style={NOTICE_CARD_STYLE}
+              class="flex-row items-center gap-2.5 border-[0.5px] border-hairline bg-card px-3.5 py-2.5"
+            >
+              <StatusDot tone="waiting" size={6} />
+              <Text class="flex-1 text-[13px] text-foreground">任务记录加载失败：{oarError()}</Text>
             </View>
           </If>
           <View
@@ -1047,8 +1068,12 @@ export function ConversationPane() {
           </If>
 
           <If when={messagesError()}>
-            <View class="rounded-xl border border-hairline bg-status-waiting-soft p-3">
-              <Text class="text-[13px] text-status-waiting">消息加载失败：{messagesError()}</Text>
+            <View
+              style={NOTICE_CARD_STYLE}
+              class="flex-row items-center gap-2.5 border-[0.5px] border-hairline bg-card px-3.5 py-2.5"
+            >
+              <StatusDot tone="waiting" size={6} />
+              <Text class="flex-1 text-[13px] text-foreground">消息加载失败：{messagesError()}</Text>
             </View>
           </If>
 
@@ -1122,14 +1147,18 @@ export function ConversationPane() {
                       {(notice) => (
                         <View
                           testID="chief-runner-offline"
-                          class="w-full max-w-[640px] rounded-xl border border-status-waiting/35 bg-status-waiting-soft p-3.5 gap-2"
+                          style={NOTICE_CARD_STYLE}
+                          class="w-full max-w-[640px] border-[0.5px] border-hairline bg-card px-4 py-3 gap-2"
                         >
-                          <View class="gap-0.5">
-                            <Text class="text-[13.5px] font-semibold text-status-waiting">
-                              {notice().backAt !== null
-                                ? `${notice().machineName} 已恢复在线`
-                                : `${notice().machineName} 已离线`}
-                            </Text>
+                          <View class="gap-1">
+                            <View class="flex-row items-center gap-2">
+                              <StatusDot tone={notice().backAt !== null ? "running" : "waiting"} size={7} />
+                              <Text class="text-[13.5px] font-semibold text-foreground">
+                                {notice().backAt !== null
+                                  ? `${notice().machineName} 已恢复在线`
+                                  : `${notice().machineName} 已离线`}
+                              </Text>
+                            </View>
                             <Text class="text-[12.5px] text-muted-foreground">
                               {notice().backAt !== null
                                 ? "已触发待恢复任务的续连检查。"

@@ -226,7 +226,7 @@ function ToolsStep() {
           class="h-8 rounded-full px-4 hover:bg-glass-pill items-center justify-center transition-colors"
         >
           <Text class="text-[13.5px] font-medium text-muted-foreground">
-            {showAll() ? "收起列表" : `查看全部（${allItems().length}）`}
+            {showAll() ? "收起列表" : "查看全部"}
           </Text>
         </Button>
       </If>
