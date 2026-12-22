@@ -48,19 +48,6 @@ import {
   type KeychainRunner,
   type MacosUnlockAdapter,
 } from '@cairn/shared/client-host/unlock';
-import {
-  createNshUpdaterClient,
-  type NshStageUpdateResult,
-  type NshUpdateCheckResult,
-  type NshUpdaterChannelConfig,
-  type NshUpdaterClient,
-  type NshUpdaterState,
-  resolveNshUpdaterPlatform,
-} from '@cairn/shared/client-host/updater-client';
-import type {
-  NshUpdaterChannel,
-  NshUpdaterPlatform,
-} from '@cairn/shared/client-host/updater-manifest';
 import { timingSafeTokenEqual } from '@cairn/shared/timing-safe';
 import { type DesktopHostPaths, resolveDesktopHostPaths } from './paths.js';
 
@@ -76,12 +63,6 @@ export interface DesktopHostServiceOptions {
   readonly macosUnlock?: MacosUnlockAdapter;
   readonly keychainRunner?: KeychainRunner;
   readonly discoverLan?: (timeoutMs?: number) => Promise<readonly DiscoveredLanHost[]>;
-  readonly updaterClient?: NshUpdaterClient;
-  readonly appVersion?: string;
-  readonly updaterChannel?: NshUpdaterChannel;
-  readonly updaterPlatform?: NshUpdaterPlatform;
-  readonly updaterBaseUrl?: string;
-  readonly updaterPublicKeyPem?: string;
 }
 
 export interface DesktopHostController {
@@ -142,18 +123,6 @@ export interface DesktopHostController {
   clearDeviceToken(origin: string, environmentId?: string | null): Promise<void>;
   discoverLan(timeoutMs?: number): Promise<readonly DiscoveredLanHost[]>;
   macosUnlock(): MacosUnlockAdapter;
-  updaterChannel(): NshUpdaterChannelConfig;
-  updaterState(): NshUpdaterState;
-  checkForUpdate(opts?: { allowDowngrade?: boolean }): Promise<NshUpdateCheckResult>;
-  stageUpdate(opts: {
-    manifest: unknown;
-    artifactBytes: Uint8Array;
-    publicKeyPem?: string;
-    allowDowngrade?: boolean;
-  }): NshStageUpdateResult;
-  recordUpdateBootAttempt(): { readonly rolledBack: boolean; readonly state: NshUpdaterState };
-  confirmUpdateTrialBoot(): NshUpdaterState;
-  rollbackUpdate(reason?: string): NshUpdaterState;
   reportNotificationDeliveryFailed(input: {
     origin?: string;
     teamId: string;
@@ -284,20 +253,6 @@ export function createDesktopHostController(
       ...(options.keychainRunner !== undefined ? { runner: options.keychainRunner } : {}),
     });
   const notifications = createNotificationDeliveryFailedDispatcher();
-  const updater =
-    options.updaterClient ??
-    createNshUpdaterClient({
-      stateFile: paths.updaterStateFile,
-      updatesDir: paths.updatesDir,
-      currentVersion: options.appVersion ?? process.env.CAIRN_NSH_APP_VERSION ?? '0.1.0',
-      channel: options.updaterChannel ?? 'preview',
-      platform: options.updaterPlatform ?? resolveNshUpdaterPlatform(platform),
-      ...(options.updaterBaseUrl !== undefined ? { baseUrl: options.updaterBaseUrl } : {}),
-      ...(options.updaterPublicKeyPem !== undefined
-        ? { publicKeyPem: options.updaterPublicKeyPem }
-        : {}),
-      fetchImpl,
-    });
   const listeners = new Set<(event: string, data: unknown) => void>();
 
   const emit = (event: string, data: unknown) => {
@@ -518,13 +473,6 @@ export function createDesktopHostController(
     discoverLan: async (timeoutMs) =>
       options.discoverLan ? options.discoverLan(timeoutMs) : mdns.discover(timeoutMs),
     macosUnlock: () => unlock,
-    updaterChannel: () => updater.getChannelConfig(),
-    updaterState: () => updater.getState(),
-    checkForUpdate: (opts) => updater.checkForUpdate(opts),
-    stageUpdate: (opts) => updater.stageUpdate(opts),
-    recordUpdateBootAttempt: () => updater.recordBootAttempt(),
-    confirmUpdateTrialBoot: () => updater.confirmTrialBoot(),
-    rollbackUpdate: (reason) => updater.rollbackUpdate(reason),
     reportNotificationDeliveryFailed: async (input) => {
       notifications.emit(input.deliveryId);
       const origin = resolveOrigin(input.origin);
@@ -762,66 +710,6 @@ export async function startDesktopHostServer(
           await controller.setRunnerEnabled(
             typeof body.enabled === 'boolean' ? body.enabled : undefined,
           ),
-        );
-        return;
-      }
-      if (method === 'GET' && path === '/host/update-channel') {
-        sendJson(res, 200, {
-          ...controller.updaterChannel(),
-          state: controller.updaterState(),
-        });
-        return;
-      }
-      if (method === 'POST' && path === '/host/update/check') {
-        const body = await readJsonBody(req);
-        sendJson(
-          res,
-          200,
-          await controller.checkForUpdate({
-            allowDowngrade: body.allowDowngrade === true,
-          }),
-        );
-        return;
-      }
-      if (method === 'POST' && path === '/host/update/stage') {
-        const body = await readJsonBody(req);
-        let artifactBytes: Uint8Array;
-        if (typeof body.artifactBase64 === 'string') {
-          artifactBytes = Buffer.from(body.artifactBase64, 'base64');
-        } else if (typeof body.artifactUrl === 'string' && body.artifactUrl.trim().length > 0) {
-          const download = await (options.fetchImpl ?? fetch)(body.artifactUrl.trim());
-          if (!download.ok) {
-            sendJson(res, 502, { ok: false, reason: 'download-failed', status: download.status });
-            return;
-          }
-          artifactBytes = new Uint8Array(await download.arrayBuffer());
-        } else {
-          sendJson(res, 400, { ok: false, reason: 'missing-artifact' });
-          return;
-        }
-        const staged = controller.stageUpdate({
-          manifest: body.manifest,
-          artifactBytes,
-          ...(typeof body.publicKeyPem === 'string' ? { publicKeyPem: body.publicKeyPem } : {}),
-          allowDowngrade: body.allowDowngrade === true,
-        });
-        sendJson(res, staged.ok ? 200 : 400, staged);
-        return;
-      }
-      if (method === 'POST' && path === '/host/update/boot-attempt') {
-        sendJson(res, 200, controller.recordUpdateBootAttempt());
-        return;
-      }
-      if (method === 'POST' && path === '/host/update/confirm') {
-        sendJson(res, 200, controller.confirmUpdateTrialBoot());
-        return;
-      }
-      if (method === 'POST' && path === '/host/update/rollback') {
-        const body = await readJsonBody(req);
-        sendJson(
-          res,
-          200,
-          controller.rollbackUpdate(typeof body.reason === 'string' ? body.reason : undefined),
         );
         return;
       }

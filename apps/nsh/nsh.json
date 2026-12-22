@@ -17,6 +17,10 @@
   "features": [
     "websocket"
   ],
+  "updater": {
+    "url": "https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json",
+    "publicKey": "GJtbMj3uFz3J9j/QX6oLoysYMmTMWGqeAVNJDzAR+zU="
+  },
   "capabilities": {
     "windows": {
       "kinds": [
