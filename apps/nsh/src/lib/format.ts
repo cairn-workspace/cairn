@@ -1,4 +1,5 @@
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
+import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
 import type { CairnMachine, CairnMessage, CairnTodo } from "../api/types";
 
 export function phaseTone(phase?: string | null): "running" | "waiting" | "error" | "done" {
@@ -126,7 +127,29 @@ export function extractSystemEvent(content: unknown): SystemEventView | null {
   return null;
 }
 
+export function turnFailureOf(content: unknown): TurnErrorSource | null {
+  const obj = parseJsonObject(content);
+  if (obj?.kind !== "chief_turn_error" || typeof obj.message !== "string") return null;
+  return { ...obj, message: obj.message };
+}
+
+export function turnFailureText(error: TurnErrorSource): { title: string; why: string; swap: boolean } {
+  const copy = turnErrorCopy(error, true);
+  const vars: Record<string, string> = { ...copy.vars, provider: (error.provider ? providerName(error.provider) : "") || "该服务商" };
+  const fill = (text: string) => text.replace(/\{(\w+)\}/g, (_, name: string) => vars[name] ?? "");
+  const usableAt = /next usable at (\S+)/.exec(error.message)?.[1];
+  const at = usableAt ? new Date(usableAt) : null;
+  const known = at !== null && !Number.isNaN(at.getTime());
+  const day = known && at.toDateString() !== new Date().toDateString() ? `${at.getMonth() + 1}/${at.getDate()} ` : "";
+  return {
+    title: fill(copy.title),
+    why: known ? `${day}${formatTimeShort(at.getTime())} 恢复。现在要用，可以换一个模型。` : fill(copy.why),
+    swap: copy.actions.includes("swap") || copy.actions.includes("pick"),
+  };
+}
+
 export function isPureSystemNoise(msg: CairnMessage): boolean {
+  if (turnFailureOf(msg.content)) return false;
   if (msg.role === "system") return true;
   if (extractSystemEvent(msg.content) !== null) return true;
   return false;

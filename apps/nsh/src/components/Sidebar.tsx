@@ -925,7 +925,7 @@ export function Sidebar() {
       macos={{
         backdrop: { material: "sidebar", blending: "behindWindow", state: "followsWindowActiveState" },
       }}
-      class={`flex-1 border-r border-sidebar-border ${platform.os === "macos" ? "bg-sidebar-tint" : "bg-sidebar"}`}
+      class={`flex-1 border-r-[0.5px] border-sidebar-border ${platform.os === "macos" ? "bg-sidebar-tint" : "bg-sidebar"}`}
     >
       <TitleBar class="h-[52px] w-full flex-row items-center pl-[96px] pr-2.5">
         <TopActionsCapsule />

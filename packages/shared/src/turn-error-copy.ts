@@ -1,12 +1,16 @@
-import type { ChiefTurnErrorContent } from '@cairn/shared';
-import {
-  ACCOUNT_VENDOR_NAMES,
-  runtimeUpdateRequired,
-  type TurnErrorKind,
-  turnErrorKind,
-} from '@cairn/shared';
+import { ACCOUNT_VENDOR_NAMES, type AccountVendor } from './records/runner-accounts.js';
+import { type TurnErrorKind, turnErrorKind } from './records/turn-error.js';
+import { runtimeUpdateRequired } from './task-failure.js';
 
-export type TurnErrorFacts = Omit<ChiefTurnErrorContent, 'kind'>;
+export interface TurnErrorSource {
+  message: string;
+  failureCode?: string | undefined;
+  provider?: string | undefined;
+  model?: string | undefined;
+  elapsedMs?: number | undefined;
+  waitMs?: number | undefined;
+  block?: { vendor: AccountVendor; machineName: string } | undefined;
+}
 
 export type TurnFailureAction =
   | 'sign-in'
@@ -30,12 +34,12 @@ export interface TurnErrorCopy {
 
 export type TurnRole = 'coordinator' | 'worker';
 
-export function messageWaits(error: TurnErrorFacts): boolean {
+export function messageWaits(error: TurnErrorSource): boolean {
   return error.message !== '';
 }
 
 export function turnErrorCopy(
-  error: TurnErrorFacts,
+  error: TurnErrorSource,
   onMac: boolean,
   role: TurnRole = 'coordinator',
 ): TurnErrorCopy {

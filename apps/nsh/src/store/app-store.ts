@@ -78,6 +78,7 @@ import {
   releaseComputerControl,
   retryChiefThread,
   newClientMessageId,
+  retryFailedTurns,
   sendConversationMessage,
   sendOarInput,
   sendTodoMessage,
@@ -2274,6 +2275,24 @@ export async function pickAndUploadImages() {
     }
   } catch (err) {
     showToast(`选择图片失败：${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+export const retryingTurn = signal(false);
+
+export async function retryLastTurn() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const threadId = currentConversationId();
+  if (!host || !teamId || !threadId || retryingTurn()) return;
+  retryingTurn.set(true);
+  try {
+    await retryFailedTurns(host, teamId, threadId);
+    await loadCurrentMessages();
+  } catch (err) {
+    showToast(`重试失败：${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    retryingTurn.set(false);
   }
 }
 

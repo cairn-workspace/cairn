@@ -41,11 +41,13 @@ import {
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { CopyButton } from "../ui/copy-button";
 
-import type { CairnArtifact } from "../api/types";
+import type { CairnArtifact, CairnMessage } from "../api/types";
 import {
   extractMessageText,
   extractQuestionBlock,
   isPureSystemNoise,
+  turnFailureOf,
+  turnFailureText,
   phaseLabel,
   phaseTone,
 } from "../lib/format";
@@ -106,6 +108,8 @@ import {
   showToast,
   sidebarOpen,
   stopActiveRun,
+  retryingTurn,
+  retryLastTurn,
   submitMessage,
   viewKeyOf,
   coordinatorRecords,
@@ -116,7 +120,8 @@ import {
   ContextRing,
   NativePopover,
   NativePressButton,
-    popupMenuAt,
+  popupMenuAt,
+  MacButton,
   glassCapsuleStyle,
   StatusBadge,
 } from "../ui/primitives";
@@ -305,6 +310,39 @@ function ModelSwitchDivider(props: { mark: ModelSwitchMark }) {
       </View>
       <View class="h-px w-[150px] bg-foreground/20" style={{ maskImage: SWITCH_RULE_RIGHT }} />
     </View>
+  );
+}
+
+function TurnFailureRow(props: { message: CairnMessage; latest: boolean }) {
+  const view = () => {
+    const facts = turnFailureOf(props.message.content);
+    return facts ? turnFailureText(facts) : null;
+  };
+  return (
+    <If when={view()}>
+      {(v) => (
+        <View testID="turn-failure" class="w-full max-w-[740px] gap-2.5">
+          <View class="gap-0.5">
+            <Text class="text-[14px] font-medium text-foreground">{v().title}</Text>
+            <Text class="text-[13px] leading-[19px] text-muted-foreground">{v().why}</Text>
+          </View>
+          <If when={props.latest}>
+            <View class="flex-row items-center gap-2">
+              <If when={v().swap}>
+                <MacButton testID="turn-failure-swap" size="sm" label="换模型" onPress={() => modelPickerOpen.set(true)} />
+              </If>
+              <MacButton
+                testID="turn-failure-retry"
+                size="sm"
+                label={retryingTurn() ? "重试中…" : "重试"}
+                disabled={retryingTurn()}
+                onPress={() => void retryLastTurn()}
+              />
+            </View>
+          </If>
+        </View>
+      )}
+    </If>
   );
 }
 
@@ -1258,6 +1296,7 @@ export function ConversationPane() {
                   <View class="gap-5">
                   <If when={coordinatorWork().before.get(msg().id)}>{(work) => <CoordinatorWork work={work()} />}</If>
                   <View class={isUser() ? "items-end" : "items-start gap-2"}>
+                    <TurnFailureRow message={msg()} latest={visibleMessages().at(-1)?.id === msg().id} />
                     <If when={isUser()}>
                       <UserBubble text={text()} at={msg().createdAt} />
                     </If>

@@ -5,6 +5,7 @@ import type {
   ChiefModelFallbackReason,
   ChiefPendingMessage,
   ChiefThread,
+  ChiefTurnErrorContent,
   StepActivity,
   StepQueueBlocked,
   StepQueueInfo,
@@ -84,7 +85,6 @@ import {
 import { activityLabel } from './activity.js';
 import { createChiefStreamMemo } from './chief-stream-cache.js';
 import { isStartingOwnerTurn, outageMachinesOf } from './chief-turn-state.js';
-import type { TurnErrorFacts } from './turn-error-copy.js';
 import { workerAttachItemOf } from './worker-attach-item.js';
 
 const FALLBACK_NOTE_TEXT: Record<ChiefModelFallbackReason, string> = {
@@ -429,13 +429,14 @@ export {
   toModelOptions,
 } from './mappers-resources.js';
 
+export type TurnErrorFacts = Omit<ChiefTurnErrorContent, 'kind'>;
+
 export type {
   TurnErrorCopy,
-  TurnErrorFacts,
   TurnFailureAction,
   TurnRole,
-} from './turn-error-copy.js';
-export { messageWaits, turnErrorCopy } from './turn-error-copy.js';
+} from '@cairn/shared';
+export { messageWaits, turnErrorCopy } from '@cairn/shared';
 
 export function chiefTurnErrorOfContent(content: unknown): TurnErrorFacts | null {
   if (typeof content !== 'string') return null;

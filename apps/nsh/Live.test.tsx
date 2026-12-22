@@ -516,3 +516,52 @@ test("steps from before the Coordinator reopened its session are still there", a
   );
   await app.waitUntil(() => app.count("coordinator-work") === 2);
 });
+
+const failedTurn = (id: string, message: string) => ({
+  id,
+  role: "system",
+  createdAt: Date.now(),
+  content: JSON.stringify({ kind: "chief_turn_error", message, provider: "antigravity", model: "Gemini Helium" }),
+});
+
+test("a turn that could not run says why under the message, and can be retried or moved to another model", async () => {
+  let retried = 0;
+  let answered = false;
+  const back = new Date(Date.now() + 60_000);
+  const app = await start({
+    "GET *api/conversations/*": () => ({
+      status: 200,
+      body: {
+        messages: [
+          { id: "u1", role: "user", content: "在吗" },
+          failedTurn("e1", `Coordinator quota exhausted on every account; next usable at ${back.toISOString()}`),
+          ...(answered ? [{ id: "a1", role: "assistant", content: "在的" }] : []),
+        ],
+      },
+    }),
+    "POST *chief/threads/coord-1/retry": () => {
+      retried += 1;
+      answered = true;
+      return { status: 200, body: {} };
+    },
+  });
+  await app.waitFor("Antigravity 的额度用完了");
+  const at = `${String(back.getHours()).padStart(2, "0")}:${String(back.getMinutes()).padStart(2, "0")} 恢复`;
+  expect(app.texts().some((text) => text.includes(at))).toBe(true);
+  await app.press("turn-failure-retry");
+  await app.waitFor("在的");
+  expect(retried).toBe(1);
+  expect(app.shows("turn-failure-retry")).toBe(false);
+  expect(app.shows("Antigravity 的额度用完了")).toBe(true);
+});
+
+test("a failed turn offers the model list", async () => {
+  const app = await start({
+    "GET *api/conversations/*": {
+      status: 200,
+      body: { messages: [failedTurn("e1", "Coordinator quota exhausted on every account")] },
+    },
+  });
+  await app.press("turn-failure-swap");
+  await app.waitFor("model-picker-search");
+});

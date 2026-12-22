@@ -113,6 +113,14 @@ export function newClientMessageId(): string {
   return `nsh-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export function retryFailedTurns(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/retry`,
+    { method: "POST" },
+  );
+}
+
 export function sendConversationMessage(
   host: HostConfig,
   conversationId: string,
