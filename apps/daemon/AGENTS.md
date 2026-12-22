@@ -146,3 +146,7 @@ Spawn node only through `nodeExecPath()` (`@cairn/shared/node-exec-path`), never
 - Acks go by the runner's own key (`ackThroughOarSeq`); the server's global sequence also counts server-owned records and never selects what to drop.
 - A spool belongs to its epoch, not to the snapshot: a restart replays the spool's records for the dispatched epoch even before the first ack.
 - The runner lock names the holder's pid and start token; a pid the OS recycled is not a holder. The supervisor waits for a live holder to exit instead of stopping.
+
+## Desktop host bridge
+
+- `@cairn/shared/client-host/*` is the single source of truth for sidecar lifecycle, host switching, keep-awake, presence, mDNS discovery, tray state, Keychain unlock, and notification delivery-failed contracts. `apps/daemon/src/desktop-host/service.ts` exposes those contracts as an authenticated loopback-only HTTP/SSE bridge (`cairn desktop-host`) for QuickJS clients (`apps/nsh`), with bearer token stored in `0o600` `desktop-host.runtime.json` and browser `Origin` headers rejected with `403`.

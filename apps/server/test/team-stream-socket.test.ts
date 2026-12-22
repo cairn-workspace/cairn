@@ -365,6 +365,21 @@ test('malformed, foreign-team, origin-less and non-GET upgrades are refused with
       headers: { ...base, ...key },
     }),
   ).toBe(401);
+  expect(
+    await upgradeStatus(port, {
+      path: `/api/teams/${s.team.id}/stream?ticket=bogus-ticket`,
+      method: 'GET',
+      headers: { ...base, ...key },
+    }),
+  ).toBe(401);
+  const noAuth = await boot(null);
+  expect(
+    await upgradeStatus(noAuth.port, {
+      path: `/api/teams/${noAuth.s.team.id}/stream?ticket=bogus-ticket`,
+      method: 'GET',
+      headers: { ...base, ...key },
+    }),
+  ).toBe(401);
 
   const { socket } = await connect(port, s.team.id, (await ticketOf(s, 'secret-token')).ticket);
   sockets.push(socket);

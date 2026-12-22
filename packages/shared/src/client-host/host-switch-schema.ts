@@ -178,16 +178,31 @@ export function validateRemoteHostInput(input: {
   return { ok: true, origin: urlRes.origin, label: urlRes.origin };
 }
 
+function slugifyAsciiHost(value: string): string {
+  const lower = value.toLowerCase();
+  let out = '';
+  let lastWasDash = true;
+  for (let i = 0; i < lower.length; i += 1) {
+    const code = lower.charCodeAt(i);
+    const isAsciiAlphaNum = (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+    if (isAsciiAlphaNum) {
+      out += lower[i];
+      lastWasDash = false;
+    } else if (!lastWasDash) {
+      out += '-';
+      lastWasDash = true;
+    }
+  }
+  return out.endsWith('-') ? out.slice(0, -1) : out;
+}
+
 export function slugForRemote(url: string, existing: readonly RemoteHost[]): string {
   let host = 'remote';
   try {
     const parsed = new URL(url);
     if (parsed.hostname !== '') host = parsed.hostname;
   } catch {}
-  const base = host
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+  const base = slugifyAsciiHost(host);
   const prefix = base === '' ? 'remote' : `remote-${base}`;
   let candidate = prefix;
   let n = 2;

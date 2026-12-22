@@ -59,6 +59,7 @@ import {
   saveLocalVncPassword,
   saveMacUnlockCredentials,
 } from './desktop/mac-vnc-credentials.js';
+import { startDesktopHostServer } from './desktop-host/service.js';
 import { realDoctorEnv, runDoctorCommand } from './doctor.js';
 import { createDaemonLogger, type DaemonLogger } from './log.js';
 import { RunnerAccess } from './machine-credential.js';
@@ -1446,6 +1447,23 @@ export function buildProgram(): Command {
         const ver = host.version ? ` v${host.version}` : '';
         process.stdout.write(`${host.hostName}  ${host.url}${ver}  (${host.instanceId})\n`);
       }
+    });
+
+  program
+    .command('desktop-host', { hidden: true })
+    .description('Start the authenticated loopback desktop host control service for native clients')
+    .option('--no-boot', 'Do not auto-boot the active host on startup')
+    .action(async (opts: { boot?: boolean }) => {
+      const handle = await startDesktopHostServer({ autoBoot: opts.boot !== false });
+      process.stdout.write(
+        `${JSON.stringify({ event: 'ready', url: handle.url, port: handle.port, token: handle.token })}\n`,
+      );
+      const shutdown = async () => {
+        await handle.close();
+        process.exit(0);
+      };
+      process.once('SIGINT', () => void shutdown());
+      process.once('SIGTERM', () => void shutdown());
     });
 
   return program;
