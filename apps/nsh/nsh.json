@@ -56,6 +56,7 @@
         "/usr/bin/script",
         "/bin/zsh",
         "/usr/bin/qlmanage",
+        "/usr/bin/caffeinate",
         "zsh",
         "env",
         "cua-driver",

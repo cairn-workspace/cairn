@@ -1583,3 +1583,71 @@ test("macOS 27 settings overhaul: floating share popover, master-detail models, 
   expect(app.texts().includes("stdio")).toBe(false);
   expect(app.texts().join(" ")).toContain("本机运行");
 });
+
+test("menu bar popover shows providers, machines and accounts with Runner, awake and settings actions only", async () => {
+  const patches: { path: string; body: Record<string, unknown> }[] = [];
+  const boot = {
+    ...MOCK_BOOTSTRAP,
+    machines: [
+      {
+        ...MOCK_BOOTSTRAP.machines[0],
+        acceptsAutoDispatch: true,
+        capabilities: {
+          ...MOCK_BOOTSTRAP.machines[0].capabilities,
+          osPlatform: "darwin",
+          accounts: {
+            codex: {
+              activeAccountId: "c1",
+              accounts: [
+                {
+                  id: "c1",
+                  identity: "ian@cairne.org",
+                  state: "signed-in",
+                  usage: { windows: [{ id: "w1", durationMs: 18000000, usedPercent: 0 }] },
+                },
+              ],
+            },
+          },
+        },
+      },
+      { id: "m-2", name: "tw-dev", online: true, acceptsAutoDispatch: false, capabilities: { osPlatform: "linux" } },
+    ],
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },
+      "GET *api/bootstrap": { status: 200, body: boot },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "PATCH *api/machines/*": (req) => {
+        const body = JSON.parse(String(req.body ?? "{}")) as Record<string, unknown>;
+        patches.push({ path: new URL(req.url).pathname, body });
+        return { status: 200, body: { ...boot.machines[0], ...body } };
+      },
+    },
+  });
+  await app.waitFor("composer-input");
+  await app.keyboard.press("mod+shift+s");
+  await app.waitFor("tray-popover");
+  expect(app.shows("tray-section-providers")).toBe(true);
+  expect(app.shows("tray-section-machines")).toBe(true);
+  expect(app.shows("tray-section-accounts")).toBe(true);
+  expect(app.shows("tray-runner-btn")).toBe(true);
+  expect(app.shows("tray-awake-btn")).toBe(true);
+  expect(app.shows("tray-settings-btn")).toBe(true);
+  expect(app.texts().join(" ")).not.toContain("New Thread");
+  expect(app.texts().join(" ")).not.toContain("Quit");
+  expect(app.texts().join(" ")).toContain("已暂停派单");
+  expect(app.texts().join(" ")).toContain("剩 100%");
+  await app.press("tray-runner-btn");
+  await app.waitUntil(() => patches.length === 1);
+  expect(patches[0]).toEqual({ path: "/api/machines/m1", body: { acceptsAutoDispatch: false } });
+  await app.waitUntil(() => app.texts().includes("已暂停"));
+  await app.press("tray-awake-btn");
+  await app.press("tray-awake-btn");
+  await app.press("tray-settings-btn");
+  await app.waitFor("settings-window");
+});
