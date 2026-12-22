@@ -1,16 +1,18 @@
+import { isRecord } from './record.js';
+
 const WHITESPACE_CHAR = /\s/u;
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
+function parseRecordLike(value: unknown): Record<string, unknown> | null {
+  if (isRecord(value)) {
+    return value;
   }
   if (typeof value === 'string') {
     const trimmed = value.trim();
     if (!trimmed.startsWith('{')) return null;
     try {
       const parsed = JSON.parse(trimmed) as unknown;
-      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
+      if (isRecord(parsed)) {
+        return parsed;
       }
     } catch {
       return null;
@@ -198,7 +200,7 @@ export function unwrapCairnToolCall<T extends { name: string; arguments: unknown
   let changed = name !== call.name;
 
   for (let depth = 0; depth < 3; depth++) {
-    const record = asRecord(args);
+    const record = parseRecordLike(args);
     if (isCallMcpToolName(name) && record !== null) {
       const serverName = record.ServerName ?? record.serverName ?? record.server_name;
       const toolName = record.ToolName ?? record.toolName ?? record.tool_name;
@@ -209,7 +211,7 @@ export function unwrapCairnToolCall<T extends { name: string; arguments: unknown
         toolName.trim() !== ''
       ) {
         name = normalizeCairnToolName(toolName);
-        args = asRecord(record.Arguments ?? record.arguments) ?? {};
+        args = parseRecordLike(record.Arguments ?? record.arguments) ?? {};
         changed = true;
         continue;
       }
@@ -218,7 +220,7 @@ export function unwrapCairnToolCall<T extends { name: string; arguments: unknown
       const innerName = record.name;
       if (typeof innerName === 'string' && innerName.trim() !== '') {
         name = normalizeCairnToolName(innerName);
-        args = asRecord(record.arguments) ?? {};
+        args = parseRecordLike(record.arguments) ?? {};
         changed = true;
         continue;
       }

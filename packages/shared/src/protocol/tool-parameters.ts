@@ -1,3 +1,5 @@
+import { isRecord } from '../record.js';
+
 const KNOWN_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'object', 'array', 'null']);
 const MAX_DEPTH = 32;
 const COMPOSITE_KEYS = ['anyOf', 'oneOf', 'allOf'] as const;
@@ -21,23 +23,19 @@ function resolveType(def: Record<string, unknown>): string {
   return 'string';
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function sanitizeNode(node: unknown, depth: number): Record<string, unknown> {
-  if (depth > MAX_DEPTH || !isPlainObject(node)) return { type: 'string' };
+  if (depth > MAX_DEPTH || !isRecord(node)) return { type: 'string' };
   for (const key of COMPOSITE_KEYS) {
     const branches = node[key];
     if (Array.isArray(branches)) {
-      const first = branches.find(isPlainObject);
+      const first = branches.find(isRecord);
       if (first !== undefined) return sanitizeNode(first, depth + 1);
     }
   }
   const type = resolveType(node);
   if (type === 'object') {
     const sanitized: Record<string, unknown> = { type: 'object' };
-    if (isPlainObject(node.properties)) {
+    if (isRecord(node.properties)) {
       sanitized.properties = Object.fromEntries(
         Object.entries(node.properties).map(([key, sub]) => [key, sanitizeNode(sub, depth + 1)]),
       );

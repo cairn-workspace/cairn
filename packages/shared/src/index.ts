@@ -65,6 +65,7 @@ export * from './provider-order.js';
 export * from './provider-schedules.js';
 export * from './public-url.js';
 export * from './qr-code.js';
+export * from './record.js';
 export * from './records/index.js';
 export * from './records/thread-search.js';
 export * from './remote-access.js';

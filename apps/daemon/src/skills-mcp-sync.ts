@@ -28,6 +28,7 @@ import {
 import {
   type GlobalInstructionsSyncStatus,
   type HarnessRuntime,
+  isRecord,
   type MachineDesiredGlobalInstructions,
   type MachineDiscoveredMcp,
   type MachineDiscoveredSkill,
@@ -75,10 +76,6 @@ function isSymlinkPermissionError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
   const code = (err as { code?: unknown }).code;
   return code === 'EPERM' || code === 'EACCES';
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function readExistingUtf8(filePath: string): string | undefined {
@@ -415,7 +412,7 @@ export function removeSkillEntryInRoot(root: string, slug: string): void {
 }
 
 function toStringRecord(val: unknown): Record<string, string> | undefined {
-  if (!isPlainObject(val)) return undefined;
+  if (!isRecord(val)) return undefined;
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(val)) {
     if (typeof v === 'string') out[k] = v;
@@ -469,9 +466,7 @@ function readManifest(homeDir: string): SyncManifest {
     return {
       skillSlugs: Array.isArray(parsed.skillSlugs) ? parsed.skillSlugs : [],
       mcpNames: Array.isArray(parsed.mcpNames) ? parsed.mcpNames : [],
-      ...(isPlainObject(parsed.skillHashes)
-        ? { skillHashes: toStringRecord(parsed.skillHashes) }
-        : {}),
+      ...(isRecord(parsed.skillHashes) ? { skillHashes: toStringRecord(parsed.skillHashes) } : {}),
       ...(typeof parsed.globalInstructionsBaseHash === 'string' &&
       parsed.globalInstructionsBaseHash.length > 0
         ? { globalInstructionsBaseHash: parsed.globalInstructionsBaseHash }
@@ -994,9 +989,9 @@ export async function discoverLocalSkillsAndMcp(
           continue;
         }
         const servers = parsedToml.mcp_servers;
-        if (!isPlainObject(servers)) continue;
+        if (!isRecord(servers)) continue;
         for (const [name, rawVal] of Object.entries(servers)) {
-          if (!isPlainObject(rawVal)) continue;
+          if (!isRecord(rawVal)) continue;
           if (rawVal.enabled === false) continue;
           if (managedMcp.has(name) || seenMcp.has(name)) continue;
           const cmd = typeof rawVal.command === 'string' ? rawVal.command : undefined;
@@ -1024,17 +1019,17 @@ export async function discoverLocalSkillsAndMcp(
       if (cfg.format === 'opencode-json') {
         const errors: JsoncParseError[] = [];
         const parsedJsonc = parseJsonc(rawText, errors, { allowTrailingComma: true });
-        if (errors.length > 0 || !isPlainObject(parsedJsonc)) continue;
+        if (errors.length > 0 || !isRecord(parsedJsonc)) continue;
         const mcpRoot = parsedJsonc.mcp;
-        if (!isPlainObject(mcpRoot)) continue;
+        if (!isRecord(mcpRoot)) continue;
         const serverMaps: Array<Record<string, unknown>> = [];
-        if (isPlainObject(mcpRoot.servers)) serverMaps.push(mcpRoot.servers);
+        if (isRecord(mcpRoot.servers)) serverMaps.push(mcpRoot.servers);
         serverMaps.push(mcpRoot);
         for (const mapObj of serverMaps) {
           for (const [name, rawEntry] of Object.entries(mapObj)) {
             if (mapObj === mcpRoot && name === 'servers') continue;
             if (managedMcp.has(name) || seenMcp.has(name)) continue;
-            if (!isPlainObject(rawEntry)) continue;
+            if (!isRecord(rawEntry)) continue;
             if (rawEntry.disabled === true || rawEntry.enabled === false) continue;
             const cmdArr =
               Array.isArray(rawEntry.command) && rawEntry.command.length > 0
@@ -1068,10 +1063,10 @@ export async function discoverLocalSkillsAndMcp(
         continue;
       }
       const serversObj = parsedJson.mcpServers;
-      if (!isPlainObject(serversObj)) continue;
+      if (!isRecord(serversObj)) continue;
       for (const [name, rawEntry] of Object.entries(serversObj)) {
         if (managedMcp.has(name) || seenMcp.has(name)) continue;
-        if (!isPlainObject(rawEntry)) continue;
+        if (!isRecord(rawEntry)) continue;
         const cmd = typeof rawEntry.command === 'string' ? rawEntry.command : undefined;
         const url = typeof rawEntry.url === 'string' ? rawEntry.url : undefined;
         if (!cmd && !url) continue;
