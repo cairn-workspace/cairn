@@ -143,7 +143,7 @@ test("several sent files fan out as three cards and open into a grid of all of t
   const app = await start(FILES, [SENT]);
   await app.waitFor("attachment-fan");
   expect(["message-image-a1", "reply-file-b1", "reply-file-c1"].every((id) => app.shows(id))).toBe(true);
-  expect(app.shows("reply-file-e1")).toBe(false);
+  expect(app.shows("attachment-grid")).toBe(false);
   await app.press("attachment-stack-toggle");
   await app.waitFor("attachment-grid");
   expect(["message-image-a1", "reply-file-b1", "reply-file-c1", "message-image-d1", "reply-file-e1"].every((id) => app.shows(id))).toBe(true);

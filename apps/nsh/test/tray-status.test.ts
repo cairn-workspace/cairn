@@ -28,6 +28,7 @@ test("buildTrayStatus merges opencode offers, reflects paused machines, and form
       running: [{ threadId: "t1", title: "build" }],
       capabilities: {
         osPlatform: "darwin",
+        hardware: { cpuCores: 12, memoryTotalMb: 32768, diskFreeMb: 215040 },
         accounts: {
           codex: {
             accounts: [
@@ -63,9 +64,9 @@ test("buildTrayStatus merges opencode offers, reflects paused machines, and form
   const accountVendors = new Set(status.accounts.map((a) => a.vendor));
   expect(status.providers.some((p) => p.vendor && accountVendors.has(p.vendor))).toBe(false);
   expect(status.selfMachine?.id).toBe("m-self");
-  expect(status.machines.map((m) => [m.id, m.isSelf, m.statusText])).toEqual([
-    ["m-self", true, "运行中 1"],
-    ["m-remote", false, "已暂停派单"],
+  expect(status.machines.map((m) => [m.id, m.isSelf, m.statusText, m.specText])).toEqual([
+    ["m-self", true, "运行中 1", "12 核 · 32 GB · 余 210 GB"],
+    ["m-remote", false, "已暂停派单", "Linux"],
   ]);
   expect(status.onlineMachineCount).toBe(2);
   expect(status.accounts.length).toBe(2);

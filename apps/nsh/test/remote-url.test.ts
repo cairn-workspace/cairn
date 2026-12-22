@@ -1,5 +1,9 @@
 import { expect, test } from "nsh/test";
-import { isLoopbackOrigin, resolveRunnerInstallOrigin } from "../src/lib/remote-url";
+import {
+  collectRunnerInstallOrigins,
+  isLoopbackOrigin,
+  resolveRunnerInstallOrigin,
+} from "../src/lib/remote-url";
 
 test("isLoopbackOrigin flags loopback and malformed URLs and accepts remote origins", () => {
   expect(isLoopbackOrigin("http://127.0.0.1:4310")).toBe(true);
@@ -13,7 +17,31 @@ test("isLoopbackOrigin flags loopback and malformed URLs and accepts remote orig
   expect(isLoopbackOrigin("https://mac-mini.tail1234.ts.net")).toBe(false);
 });
 
-test("resolveRunnerInstallOrigin prefers ready tailscale, then https route, then http route, then host", () => {
+test("collectRunnerInstallOrigins prefers public hostUrl over Tailscale and deduplicates all non-loopback routes", () => {
+  const candidates = collectRunnerInstallOrigins({
+    hostUrl: "https://cairn.example.com",
+    tailscale: { state: "ready", url: "https://mac-mini.tail1234.ts.net" },
+    routes: [
+      { kind: "tailnet", url: "https://mac-mini.tail1234.ts.net" },
+      { kind: "lan", url: "http://192.168.1.24:4310" },
+      { kind: "lan", url: "http://127.0.0.1:4310" },
+    ],
+  });
+  expect(candidates.map((c) => [c.source, c.origin])).toEqual([
+    ["host", "https://cairn.example.com"],
+    ["tailscale", "https://mac-mini.tail1234.ts.net"],
+    ["lan", "http://192.168.1.24:4310"],
+  ]);
+  expect(
+    resolveRunnerInstallOrigin({
+      hostUrl: "https://cairn.example.com",
+      tailscale: { state: "ready", url: "https://mac-mini.tail1234.ts.net" },
+      routes: [],
+    }),
+  ).toEqual({ origin: "https://cairn.example.com", source: "host", loopbackOnly: false });
+});
+
+test("resolveRunnerInstallOrigin falls back to ready tailscale then https/http routes when hostUrl is loopback", () => {
   expect(
     resolveRunnerInstallOrigin({
       hostUrl: "http://127.0.0.1:4310",
@@ -40,14 +68,6 @@ test("resolveRunnerInstallOrigin prefers ready tailscale, then https route, then
       routes: [{ kind: "lan", url: "http://192.168.1.24:4310" }],
     }),
   ).toEqual({ origin: "http://192.168.1.24:4310", source: "lan", loopbackOnly: false });
-
-  expect(
-    resolveRunnerInstallOrigin({
-      hostUrl: "https://cairn.example.com",
-      tailscale: null,
-      routes: [],
-    }),
-  ).toEqual({ origin: "https://cairn.example.com", source: "host", loopbackOnly: false });
 });
 
 test("resolveRunnerInstallOrigin never falls back to loopback host or loopback routes", () => {

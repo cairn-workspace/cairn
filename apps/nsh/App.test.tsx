@@ -1696,6 +1696,15 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "GET *api/remote/tailscale": { status: 200, body: { state: "ready", url: "https://mac-mini.tail-demo.ts.net", consentUrl: null } },
       "GET *api/remote/routes": { status: 200, body: { environmentId: "env-1", routes: [] } },
+      "GET *api/remote/lan/hosts": { status: 200, body: { hosts: [] } },
+      "GET *api/remote/tailnet/peers": {
+        status: 200,
+        body: {
+          state: "ready",
+          peers: [{ id: "peer-1", name: "ubuntu-box", os: "linux", readiness: "ready", enrolledMachineId: null }],
+        },
+      },
+      "POST *api/machine/enroll/confirm": { status: 200, body: { machine: { id: "m-new", name: "vps" } } },
       "GET *api/conversations/*": {
         status: 200,
         body: { messages: [{ id: "u1", role: "user", createdAt: Date.now(), content: "测试消息" }] },
@@ -1726,10 +1735,18 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
   expect(app.texts().join(" ")).not.toContain("排队");
   await app.press("machines-add-btn");
   await app.waitFor("add-machine-sheet");
+  await app.waitFor("desktop-server-url");
+  expect(app.texts().join(" ")).toContain("https://mac-mini.tail-demo.ts.net");
+  await app.press("add-machine-tab-tailnet");
+  await app.waitFor("tailnet-peer-peer-1");
+  await app.press("add-machine-tab-cli");
   await app.waitFor("cli-install-cmd");
   expect(app.texts().join(" ")).toContain("https://mac-mini.tail-demo.ts.net/install-runner.sh");
   expect(app.texts().join(" ")).toContain("cairn start --server https://mac-mini.tail-demo.ts.net");
   expect(app.texts().join(" ")).not.toContain("127.0.0.1");
+  await app.type("cli-approve-code-input", "ABCD-1234");
+  await app.press("cli-approve-code-btn");
+  await app.waitUntil(() => app.texts().join(" ").includes("已批准"));
   await app.press("add-machine-sheet-confirm");
   await app.waitFor("inspect-m1");
   await app.press("inspect-m1");
@@ -1761,10 +1778,47 @@ test("add-machine sheet hides loopback install commands and routes to remote set
   await app.waitFor("machines-add-btn");
   await app.press("machines-add-btn");
   await app.waitFor("add-machine-loopback-warning");
+  expect(app.shows("desktop-server-url")).toBe(false);
   expect(app.shows("cli-install-cmd")).toBe(false);
   expect(app.shows("cli-start-cmd")).toBe(false);
   await app.press("add-machine-open-remote");
   await app.waitUntil(() => app.texts().join(" ").includes("访问地址"));
+});
+
+test("coordinator renders runner_offline system notice card with clickable task chip", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 800,
+    network: {
+      "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: {
+          messages: [
+            {
+              id: "runner-offline-m1",
+              role: "system",
+              createdAt: Date.now() - 120_000,
+              content: JSON.stringify({
+                kind: "runner_offline",
+                machineId: "m1",
+                machineName: "Mac mini",
+                lastSeenAt: Date.now() - 300_000,
+                backAt: null,
+                recoveredAt: null,
+                todos: [{ id: "t1", seqNum: 5988, title: "双缓冲影子压缩", state: "waiting" }],
+              }),
+            },
+          ],
+        },
+      },
+    },
+  });
+  await app.waitFor("chief-runner-offline");
+  expect(app.texts().join(" ")).toContain("Mac mini 已离线");
+  expect(app.shows("runner-offline-todo-t1")).toBe(true);
 });
 
 test("settings search replaces local-pairing label, filters sections without touching main composer, and shortcuts sheet opens on ⌘/", async () => {

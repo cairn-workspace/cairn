@@ -55,6 +55,12 @@ describe('describeDispatchOutcome', () => {
       plain.summary.startsWith('a/x is unavailable, so this task uses the next top model b/y.'),
     ).toBe(true);
   });
+
+  test('parked_offline offers clear owner choices without jargon', () => {
+    const parked = describeDispatchOutcome({ status: 'parked_offline', machineName: null });
+    expect(parked.note).toContain('offer clear choices');
+    expect(parked.note).not.toContain('parked_offline');
+  });
 });
 
 describe('describeSteerOutcome', () => {

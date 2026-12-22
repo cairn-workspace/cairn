@@ -132,16 +132,23 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
                       testID={`tray-machine-${m().id}`}
                       onPress={() => openTarget("machines")}
                       style={{ borderCurve: "continuous" }}
-                      class="mx-1.5 h-8 flex-row items-center gap-2 rounded-[9px] px-2 hover:bg-foreground/[0.06] active:bg-foreground/[0.11]"
+                      class="mx-1.5 flex-row items-center gap-2 rounded-[9px] px-2 py-1.5 hover:bg-foreground/[0.06] active:bg-foreground/[0.11]"
                     >
                       <MachineMark machine={m().machine} size={16} />
-                      <View class="flex-1 min-w-0 flex-row items-center gap-1.5">
-                        <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                          {m().name}
-                        </Text>
-                        <If when={m().isSelf}>
-                          <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1 py-[1px] text-[10px] text-muted-foreground">
-                            本机
+                      <View class="flex-1 min-w-0">
+                        <View class="flex-row items-center gap-1.5">
+                          <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                            {m().name}
+                          </Text>
+                          <If when={m().isSelf}>
+                            <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1 py-[1px] text-[10px] text-muted-foreground">
+                              本机
+                            </Text>
+                          </If>
+                        </View>
+                        <If when={Boolean(m().specText)}>
+                          <Text class="text-[10.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                            {m().specText}
                           </Text>
                         </If>
                       </View>

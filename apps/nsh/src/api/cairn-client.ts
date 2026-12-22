@@ -993,6 +993,50 @@ export async function fetchRunnerInstallRoutes(host: HostConfig): Promise<{
   };
 }
 
+export interface TailnetPeerInfo {
+  id: string;
+  name: string;
+  os: string;
+  readiness: "ready" | "needs-ssh" | "offline" | "unsupported";
+  reason?: string;
+  lastSeen?: number | null;
+  enrolledMachineId: string | null;
+}
+
+export interface TailnetDiscoveryResult {
+  state: string;
+  peers: TailnetPeerInfo[];
+}
+
+export interface LanHostInfo {
+  instanceId: string;
+  hostName: string;
+  url: string;
+}
+
+export async function fetchTailnetPeers(host: HostConfig): Promise<TailnetDiscoveryResult> {
+  const res = await cairnFetch<{ state?: string; peers?: TailnetPeerInfo[] }>(host, "/api/remote/tailnet/peers");
+  return {
+    state: typeof res?.state === "string" ? res.state : "unknown",
+    peers: Array.isArray(res?.peers) ? res.peers : [],
+  };
+}
+
+export async function startTailnetBootstrapJob(
+  host: HostConfig,
+  body: { peerId: string; loginUser?: string },
+): Promise<{ id?: string; status?: string }> {
+  return cairnFetch<{ id?: string; status?: string }>(host, "/api/remote/tailnet/jobs", {
+    method: "POST",
+    body,
+  });
+}
+
+export async function fetchLanHosts(host: HostConfig): Promise<LanHostInfo[]> {
+  const res = await cairnFetch<{ hosts?: LanHostInfo[] }>(host, "/api/remote/lan/hosts").catch(() => null);
+  return Array.isArray(res?.hosts) ? res.hosts : [];
+}
+
 export function fetchDailyUsage(
   host: HostConfig,
   teamId: string,

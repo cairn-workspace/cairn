@@ -3,7 +3,7 @@
 ## Floating Surfaces, Press Feedback & Menus
 - Shadow, glass, popup windows and press fills come only from `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx`; `scripts/gates/nsh-surface-gate.test.mjs` fails on a one-off.
 - Compose every floating surface (`NativePopover`, `NativeTooltip`, search, sheets) from `FloatingWindow` + `FloatingSurface`. Glass draws its own rim: add no border to it on macOS.
-- Popups appear and disappear in one frame. `src/lib/window-animation.ts` turns off AppKit's own window zoom for the app; add no fade, slide or scale on top.
+- Popups appear and disappear in one frame. `src/lib/window-animation.ts` turns off AppKit's own window zoom for the app; add no fade, slide or scale on top. Expressive conversational UI (attachment stack spread/hover, media viewer) uses smooth cubic-bezier/spring motion, while functional chrome stays instant.
 - The composer is glass with the transcript scrolling beneath it: keep its dock free of any opaque background.
 - Menu-like rows use `OptionRow` / `OptionContent` / `OptionHeading`, and segmented choices use `SegmentButton`. Selection is one translucent fill (`FILL`, its selected value); never `bg-background`, which reads as a hole in dark mode.
 - Type size, icon size, row pitch and selection follow Raycast Agents; layout stays Cairn's own (the model picker keeps its two columns).
