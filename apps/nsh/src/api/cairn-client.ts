@@ -26,7 +26,9 @@ import type {
   ConnectAppResult,
   ConversationUsageResponse,
   CreateCronScheduleInput,
+  CairnProjectBranchesResponse,
   CreateProjectInput,
+  PatchProjectInput,
   DailyUsageResponse,
   HostConfig,
   OarHandoffResponse,
@@ -338,16 +340,7 @@ export function fetchProjectBranches(
 export function patchProject(
   host: HostConfig,
   projectId: string,
-  body: {
-    icon?: string | null;
-    color?: string | null;
-    group?: string | null;
-    description?: string | null;
-    baseBranch?: string | null;
-    modelOverrides?: {
-      coordinator?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
-    } | null;
-  },
+  body: PatchProjectInput,
 ): Promise<unknown> {
   return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}`, {
     method: "PATCH",
@@ -367,6 +360,24 @@ export function putTopModels(
     headers: { Origin: cleanOrigin },
     body: { models, updatedAt },
   });
+}
+
+export async function fetchProjectBranchNames(
+  host: HostConfig,
+  projectId: string,
+): Promise<CairnProjectBranchesResponse> {
+  const res = await cairnFetch<{
+    defaultBranch?: string | null;
+    branches?: Array<string | { name?: string }>;
+  }>(host, `/api/projects/${encodeURIComponent(projectId)}/branches`);
+  return {
+    defaultBranch: typeof res.defaultBranch === "string" ? res.defaultBranch : null,
+    branches: Array.isArray(res.branches)
+      ? res.branches
+          .map((b) => (typeof b === "string" ? b : typeof b?.name === "string" ? b.name : ""))
+          .filter((b) => b.trim().length > 0)
+      : [],
+  };
 }
 
 export async function pickLocalFolder(host: HostConfig): Promise<string | null> {

@@ -23,10 +23,13 @@ export interface CairnProject {
   icon?: string | null;
   color?: string | null;
   repoKind?: string | null;
-  archivedAt?: string | number | null;
-  baseBranch?: string | null;
+  repoName?: string | null;
   githubRepo?: string | null;
   localPath?: string | null;
+  archivedAt?: string | number | null;
+  baseBranch?: string | null;
+  landingMode?: "branch" | "main" | null;
+  shipInstruction?: string | null;
   localMachineId?: string | null;
   teamId?: string;
   modelOverrides?: {
@@ -42,6 +45,59 @@ export interface ProjectBranchEntry {
 export interface ProjectBranchesResponse {
   defaultBranch: string | null;
   branches: ProjectBranchEntry[];
+}
+
+export interface CairnProjectBranchesResponse {
+  defaultBranch: string | null;
+  branches: string[];
+}
+
+export interface PatchProjectInput {
+  icon?: string | null;
+  color?: string | null;
+  group?: string | null;
+  description?: string | null;
+  baseBranch?: string | null;
+  landingMode?: "branch" | "main";
+  githubRepo?: string;
+  localMachineId?: string | null;
+  shipInstruction?: string | null;
+  modelOverrides?: {
+    coordinator?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
+  } | null;
+}
+
+export interface CairnThreadPr {
+  buildId: string;
+  threadId: string;
+  projectId: string | null;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  state: "open" | "draft" | "merged" | "closed";
+  mergeState: "clean" | "behind" | "dirty" | "blocked" | "unstable" | "unknown";
+  additions: number;
+  deletions: number;
+  branch: string;
+  base: string;
+  checks: {
+    passed: number;
+    failed: number;
+    running: number;
+    total: number;
+    failedNames: string[];
+  };
+  head: string;
+  checksReadFor: string;
+  verdict: { result: "pass" | "block"; judgedHead: string } | null;
+  autoFix: boolean;
+  mergeWhenReady: boolean;
+  autoArchive: boolean;
+  dismissed: boolean;
+  blockedSince: number | null;
+  wakeRounds: number;
+  lastReadAt: number;
 }
 
 export interface CairnTodoExecution {
@@ -222,6 +278,7 @@ export interface CairnBootstrap {
   teams?: { id: string; name?: string | null }[];
   projects: CairnProject[];
   todos: CairnTodo[];
+  prs?: CairnThreadPr[];
   archivedTodos?: CairnTodo[];
   machines: CairnMachine[];
   chiefThreads: CairnChiefThread[];
@@ -468,8 +525,9 @@ export type SettingsSectionId =
   | "projects"
   | "models"
   | "machines"
-  | "skills"
   | "automations"
+  | "skills"
+  | "git"
   | "apps"
   | "im"
   | "remote"

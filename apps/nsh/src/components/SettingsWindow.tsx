@@ -84,6 +84,7 @@ import { ProjectsSection } from "./ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
 import { ShortcutsSheet } from "./ShortcutsSheet";
 import { AppsPageActions, AppsSection } from "./AppsSection";
+import { GitSection } from "./GitSection";
 import { AutomationsSection, newAutomation } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
@@ -113,6 +114,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: "集成与安全",
     items: [
+      { id: "git", label: "Git", icon: "git-branch", tone: "teal" },
       { id: "apps", label: "应用", icon: "plug", tone: "blue" },
       { id: "im", label: "聊天应用", icon: "message", tone: "green" },
       { id: "remote", label: "远程访问", icon: "globe", tone: "amber" },
@@ -130,6 +132,8 @@ function loadDataForSection(id: SettingsSectionId) {
     void loadSchedules();
   } else if (id === "models") {
     void loadServerAccounts();
+    void refreshBootstrapQuiet();
+  } else if (id === "git") {
     void refreshBootstrapQuiet();
   } else if (id === "apps" || id === "secrets" || id === "remote" || id === "im") {
     void loadSettingsSection(id);
@@ -825,6 +829,7 @@ function SecretsSection() {
 }
 
 const SEARCH_HINT: Partial<Record<SettingsSectionId, string>> = {
+  git: "搜索项目或仓库",
   apps: "搜索应用",
   automations: "搜索自动化",
   skills: "搜索技能",
@@ -1075,6 +1080,9 @@ export function SettingsWindow() {
               </If>
               <If when={activeId() === "skills"}>
                 <SkillsSection />
+              </If>
+              <If when={activeId() === "git"}>
+                <GitSection />
               </If>
               <If when={activeId() === "apps"}>
                 <AppsSection />

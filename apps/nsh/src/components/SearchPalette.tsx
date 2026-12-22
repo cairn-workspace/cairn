@@ -36,6 +36,7 @@ const ACTIONS: Record<string, () => void> = {
   computers: () => setRightTab("computers"),
   memory: () => setRightTab("memory"),
   settings: () => openSettings("account"),
+  "git-settings": () => openSettings("git"),
   onboarding: () => openOnboarding(),
 };
 

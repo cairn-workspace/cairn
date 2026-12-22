@@ -110,6 +110,7 @@ import {
   deleteHostAccount,
   deleteMachine,
   fetchHostAccounts,
+  fetchProjectBranchNames,
   triggerRuntimeUpdate,
   pollAccountLogin,
   renameHostAccount,
@@ -150,11 +151,13 @@ import type {
   CairnMessage,
   CairnOarSession,
   CairnProject,
+  CairnProjectBranchesResponse,
   CairnTodo,
   ComputerRecord,
   ComputerScreenResponse,
   ConversationUsageResponse,
   CreateProjectInput,
+  PatchProjectInput,
   DailyUsageResponse,
   HostConfig,
   ModelCatalogItem,
@@ -970,6 +973,69 @@ export async function updateProjectBaseBranch(
 export function openProjectSettings(projectId: string) {
   settingsProjectId.set(projectId);
   openSettings("projects");
+}
+
+export const projectBranches = signal<Record<string, CairnProjectBranchesResponse>>({});
+const loadingProjectBranches = new Set<string>();
+
+export async function loadProjectBranchNames(projectId: string) {
+  const host = hostConfig();
+  if (!host || loadingProjectBranches.has(projectId)) return;
+  loadingProjectBranches.add(projectId);
+  try {
+    const res = await fetchProjectBranchNames(host, projectId);
+    projectBranches.update((prev) => ({ ...prev, [projectId]: res }));
+  } catch {
+  } finally {
+    loadingProjectBranches.delete(projectId);
+  }
+}
+
+export async function updateProjectGitSettings(
+  projectId: string,
+  patch: PatchProjectInput,
+): Promise<boolean> {
+  const host = hostConfig();
+  if (!host) return false;
+  const previous = bootstrapData()?.projects.find((p) => p.id === projectId);
+  bootstrapData.update((data) =>
+    data
+      ? {
+          ...data,
+          projects: data.projects.map((p) => (p.id === projectId ? { ...p, ...patch } : p)),
+        }
+      : data,
+  );
+  try {
+    const updated = await patchProject(host, projectId, patch);
+    if (updated && typeof updated === "object") {
+      bootstrapData.update((data) =>
+        data
+          ? {
+              ...data,
+              projects: data.projects.map((p) =>
+                p.id === projectId ? { ...p, ...(updated as Partial<CairnProject>) } : p,
+              ),
+            }
+          : data,
+      );
+    }
+    showToast("Git 设置已保存");
+    return true;
+  } catch {
+    if (previous) {
+      bootstrapData.update((data) =>
+        data
+          ? {
+              ...data,
+              projects: data.projects.map((p) => (p.id === projectId ? previous : p)),
+            }
+          : data,
+      );
+    }
+    showToast("保存 Git 设置失败，请重试");
+    return false;
+  }
 }
 
 export function groupedProjects(): { name: string; projects: CairnProject[] }[] {
@@ -2706,6 +2772,8 @@ export function openSettings(section?: SettingsSectionId) {
     void loadDailyUsage();
   } else if (sec === "automations") {
     void loadSchedules();
+  } else if (sec === "git") {
+    void refreshBootstrapQuiet();
   } else if (sec === "apps" || sec === "secrets" || sec === "remote" || sec === "im") {
     void loadSettingsSection(sec);
   }
