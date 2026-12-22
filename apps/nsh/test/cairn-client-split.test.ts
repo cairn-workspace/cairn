@@ -42,7 +42,6 @@ test("preserves every public runtime export on cairn-client.ts", () => {
     "fetchOarRecords",
     "sendOarInput",
     "stopOarSession",
-    "shipOarSession",
     "fetchOarHandoffTargets",
     "handoffOarSession",
     "setOarModel",
