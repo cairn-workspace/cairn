@@ -899,7 +899,7 @@ export function ConversationPane() {
     }
     const count = view
       ? view.records.length
-      : messages().length + oarRecords().length + modelSwitchMarks().length + unechoedInputs().length;
+      : messages().length + oarRecords().length + coordinatorRecords().length + modelSwitchMarks().length + unechoedInputs().length;
     const streaming = liveStreamText().length;
     if (count === 0 && streaming === 0) return;
     const isInitial = prevTailCount === 0;
