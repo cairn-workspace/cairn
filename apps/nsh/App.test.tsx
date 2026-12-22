@@ -6,8 +6,20 @@ import { BRAND_REGISTRY } from "./src/ui/brand-registry";
 import { partitionMachineVendors } from "./src/lib/machine-popover";
 import { buildMcpDirectory } from "./src/lib/mcp-directory";
 import { presentDesktopDevices } from "./src/lib/paired-devices";
-import { usageGrid, usageSummary } from "./src/lib/usage-model";
-import { buildShareCardPayload, buildUsageShareCardHtml, dataUrlToPngBytes } from "./src/lib/usage-share-card";
+import {
+  dedupeImChannels,
+  formatConnectorTransport,
+  formatSecretDelivery,
+  formatSecretKind,
+  groupSkillsBySource,
+} from "./src/lib/settings-presenters";
+import { formatUsageCostSummary, usageGrid, usageSummary } from "./src/lib/usage-model";
+import {
+  buildShareCardPayload,
+  buildUsageShareCardHtml,
+  dataUrlToPngBytes,
+  maskPrivacyLabel,
+} from "./src/lib/usage-share-card";
 
 const MOCK_BOOTSTRAP = {
   teamId: "team-demo",
@@ -629,7 +641,24 @@ test("the menu bar icon counts what waits for the owner and lists it with the ma
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
       "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
-      "GET *api/oar/sessions/*/records*": { status: 200, body: { sessionId: "oar-1", latestGlobalSeq: 0, records: [] } },
+      "GET *api/oar/sessions/*/records*": {
+        status: 200,
+        body: {
+          sessionId: "oar-1",
+          latestGlobalSeq: 1,
+          records: [
+            {
+              sessionId: "oar-1",
+              runEpoch: 1,
+              oarSeq: 1,
+              globalSeq: 1,
+              at: 1797000000000,
+              kind: "user",
+              payload: { text: "等待回答的任务" },
+            },
+          ],
+        },
+      },
       "GET *api/todos/*": { status: 200, body: {} },
     },
   }).catch((err: { code?: string }) => {
@@ -1207,11 +1236,20 @@ test("usage 53-week model computes quantile heatmap, streaks, provider rollups, 
     "2026-12-21",
     { theme: "dark", hideProjectNames: true, rangeLabel: "过去一年", userName: "Ian" },
   );
-  expect(masked.userLabel).toBe(null);
-  expect(masked.topProjects[0]?.label).toBe("项目 A");
+  expect(maskPrivacyLabel("Ian")).toBe("I***");
+  expect(maskPrivacyLabel("AI")).toBe("***");
+  expect(maskPrivacyLabel("我")).toBe("***");
+  expect(maskPrivacyLabel("Cairn")).toBe("C***n");
+  expect(maskPrivacyLabel("SecretRepo")).toBe("S*****o");
+  expect(maskPrivacyLabel("xmon@cairne.org")).toBe("x***@***");
+  expect(masked.userLabel).toBe("I***");
+  expect(masked.topProjects[0]?.label).toBe("S*****o");
+  expect(summary.costCoverage).toBe("full");
   const html = buildUsageShareCardHtml(masked);
   expect(html).toContain('width="1600" height="1040"');
   expect(html).toContain("53 周活跃热力图");
+  expect(html).toContain("update-share-card");
+  expect(html).toContain("__updateShareCard");
 
   const validPngDataUrl =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -1282,4 +1320,179 @@ test("machine popover drills in without switching default machine and keeps unma
   await app.waitFor("place-set-default-m2");
   await app.press("place-set-default-m2");
   await app.waitFor("默认执行机");
+});
+
+test("partial usage cost hides misleading tiny totals on huge token volumes", () => {
+  const days: DailyUsageDay[] = [
+    { date: "2026-12-20", coordinator: 2_000_000_000, tasks: 2_200_000_000, input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0, cost: null },
+    { date: "2026-12-21", coordinator: 100_000, tasks: 100_000, input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0, cost: 0.08 },
+  ];
+  const summary = usageSummary(days, { today: "2026-12-21" });
+  expect(summary.costCoverage).toBe("partial");
+  expect(summary.pricedDays).toBe(1);
+  expect(formatUsageCostSummary(summary)).toEqual({ display: null, isPartial: true });
+  const card = buildShareCardPayload({ days }, "2026-12-21", {
+    theme: "light",
+    hideProjectNames: false,
+    rangeLabel: "过去一年",
+  });
+  expect(card.costText).toBe(null);
+});
+
+test("settings presenters dedupe IM channels, group skills, and translate technical terms", () => {
+  const channels = dedupeImChannels([
+    { id: "c1", platform: "slack", label: "Acme Workspace", status: "ready" },
+    { id: "c2", platform: "wechat", label: "wx-ian", status: "pending" },
+  ]);
+  expect(channels.map((c) => c.key)).toEqual(["slack", "wechat"]);
+  expect(channels[0]?.statusLabel).toBe("已连接");
+  expect(channels[1]?.statusLabel).toBe("待确认");
+
+  const groups = groupSkillsBySource([
+    { id: "s1", name: "diagnosing-bugs", description: "故障排查" },
+    { id: "s2", name: "repo-helper", description: "项目辅助", source: "workspace" },
+  ]);
+  expect(groups.map((g) => g.title)).toEqual(["项目技能", "已安装技能"]);
+  expect(formatSecretDelivery("plaintext")).toBe("环境直传");
+  expect(formatSecretDelivery("http")).toBe("HTTP 代理注入");
+  expect(formatSecretDelivery("env")).toBe("环境变量");
+  expect(formatSecretKind("secret")).toBe("加密凭据");
+  expect(formatSecretKind("env")).toBe("环境变量");
+  expect(formatSecretKind("plaintext")).toBe("普通配置");
+  expect(formatConnectorTransport("stdio")).toBe("本机运行");
+});
+
+test("macOS 27 settings overhaul: floating share popover, master-detail models, deduped IM, grouped skills, human secret labels, and sidebar waiting banner", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          ...MOCK_BOOTSTRAP,
+          modelSources: {
+            sources: [
+              ...MOCK_BOOTSTRAP.modelSources.sources,
+              { runtime: "grok", providerLabel: "Grok", runnable: false, models: [{ id: "grok-5", name: "Grok 5" }] },
+              { runtime: "empty-prov", providerLabel: "Empty", runnable: true, models: [] },
+            ],
+          },
+          skills: [
+            { id: "s1", name: "diagnosing-bugs", description: "这是一段非常长的故障排查技能描述，用来验证点击行后在浮窗里完整展开显示而不撑开主列表。" },
+          ],
+        },
+      },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions/*/records*": {
+        status: 200,
+        body: {
+          sessionId: "oar-1",
+          latestGlobalSeq: 1,
+          records: [
+            {
+              sessionId: "oar-1",
+              runEpoch: 1,
+              oarSeq: 1,
+              globalSeq: 1,
+              at: 1797000000000,
+              kind: "user",
+              payload: { text: "等待回答的任务" },
+            },
+          ],
+        },
+      },
+      "GET *api/teams/*/memories": { status: 200, body: [] },
+      "GET *api/teams/*/usage/conversations*": { status: 200, body: { conversations: [] } },
+      "GET *api/teams/*/usage/daily*": {
+        status: 200,
+        body: {
+          days: [
+            { date: "2026-12-20", coordinator: 2_000_000_000, tasks: 2_200_000_000, input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0, cost: null },
+            { date: "2026-12-21", coordinator: 100_000, tasks: 100_000, input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0, cost: 0.08 },
+          ],
+        },
+      },
+      "GET *api/teams/*/im/connections": {
+        status: 200,
+        body: {
+          connections: [
+            { id: "im-1", platform: "slack", accountLabel: "Acme HQ", status: "ready" },
+            { id: "im-2", platform: "wechat", accountLabel: "ian-wx", status: "ready" },
+          ],
+        },
+      },
+      "GET *api/teams/*/secrets": {
+        status: 200,
+        body: [
+          { id: "sec-1", name: "DEMO_FLAG", delivery: "plaintext", kind: "env" },
+          { id: "sec-2", name: "API_TOKEN", delivery: "http", kind: "secret" },
+        ],
+      },
+      "GET *api/teams/*/mcp-connectors": {
+        status: 200,
+        body: [{ id: "c1", label: "browsermcp", transport: "stdio", command: "npx browsermcp" }],
+      },
+    },
+  });
+
+  await app.waitFor("sidebar-waiting-banner");
+  expect(app.texts().join(" ")).toContain("1 个等你回答");
+  await app.press("sidebar-waiting-banner");
+  await app.waitFor("user-bubble");
+
+  await app.keyboard.press("mod+,");
+  await app.press("settings-nav-usage");
+  await app.waitFor("usage-heatmap-card");
+  await app.wait(80);
+  expect(app.texts().join(" ")).not.toContain("$0.08");
+  const cardYBefore = app.layout("usage-heatmap-card")!.y;
+  await app.press("usage-export-open-btn");
+  await app.waitFor("usage-share-popover");
+  expect(app.layout("usage-heatmap-card")!.y).toBe(cardYBefore);
+  await app.keyboard.press("escape");
+  await app.wait(160);
+
+  await app.press("settings-nav-models");
+  await app.waitFor("source-opencode-go");
+  expect(app.shows("source-grok")).toBe(false);
+  expect(app.shows("source-empty-prov")).toBe(false);
+  expect(app.shows("source-unavailable-toggle")).toBe(true);
+  await app.press("source-opencode-go");
+  await app.waitFor("id:route-model-opencode-go:deepseek-v4.1-flash");
+  await app.press("id:route-model-opencode-go:deepseek-v4.1-flash");
+  expect(app.shows("route-save")).toBe(true);
+  await app.press("route-cancel");
+
+  await app.press("settings-nav-im");
+  await app.waitFor("Acme HQ");
+  const imTexts = app.texts();
+  expect(imTexts.filter((t) => t === "Slack").length).toBe(1);
+  expect(imTexts.filter((t) => t === "微信").length).toBe(1);
+  expect(imTexts.some((t) => t.startsWith("已配置"))).toBe(false);
+
+  await app.press("settings-nav-skills");
+  await app.waitFor("diagnosing-bugs");
+  expect(app.texts().filter((t) => t === "已安装").length).toBe(0);
+  await app.press("skill-row-s1");
+  await app.waitFor("skill-detail-s1");
+
+  await app.press("settings-nav-secrets");
+  await app.waitFor("DEMO_FLAG");
+  const secJoined = app.texts().join(" ");
+  expect(secJoined).toContain("环境直传");
+  expect(secJoined).toContain("环境变量");
+  expect(secJoined).toContain("HTTP 代理注入");
+  expect(secJoined).toContain("加密凭据");
+  expect(app.texts().includes("plaintext")).toBe(false);
+  await app.press("secret-row-sec-1");
+  await app.waitFor("secret-detail-sec-1");
+  expect(app.texts().join(" ")).toContain("plaintext");
+  await app.keyboard.press("escape");
+
+  await app.press("settings-nav-apps");
+  await app.waitFor("browsermcp");
+  expect(app.texts().includes("stdio")).toBe(false);
+  expect(app.texts().join(" ")).toContain("本机运行");
 });

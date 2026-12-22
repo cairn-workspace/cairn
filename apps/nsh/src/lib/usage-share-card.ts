@@ -1,6 +1,6 @@
 import type { DailyUsageResponse } from "../api/types";
 import { formatCompactTokens } from "./format";
-import { USAGE_WEEKS, usageGrid, usageSummary } from "./usage-model";
+import { formatUsageCostSummary, USAGE_WEEKS, usageGrid, usageSummary } from "./usage-model";
 
 export interface ShareCardOptions {
   theme: "dark" | "light";
@@ -34,7 +34,18 @@ export interface ShareCardPayload {
   generatedDate: string;
 }
 
-const MASKED_PROJECT_LABELS = ["项目 A", "项目 B", "项目 C"];
+export function maskPrivacyLabel(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const atIdx = trimmed.indexOf("@");
+  if (atIdx > 0) {
+    return `${maskPrivacyLabel(trimmed.slice(0, atIdx))}@***`;
+  }
+  const chars = Array.from(trimmed);
+  if (chars.length <= 2) return "***";
+  if (chars.length <= 4) return `${chars[0]}***`;
+  return `${chars[0]}${"*".repeat(Math.min(5, chars.length - 2))}${chars[chars.length - 1]}`;
+}
 
 export function buildShareCardPayload(
   usage: DailyUsageResponse | null,
@@ -51,10 +62,10 @@ export function buildShareCardPayload(
 
   const dailyAvg = summary.usedDays > 0 ? Math.round(summary.total / summary.usedDays) : 0;
   const cacheHitPct = summary.cacheHit === null ? 0 : Math.round(summary.cacheHit * 100);
-  const costText =
-    summary.cost !== null && summary.cost > 0
-      ? `$${summary.cost >= 100 ? Math.round(summary.cost) : summary.cost.toFixed(2)}`
-      : null;
+  const costInfo = formatUsageCostSummary(summary);
+  const costText = costInfo.display
+    ? `${costInfo.isPartial ? "部分标价约 " : "按标价约 "}${costInfo.display}`
+    : null;
 
   const providerTotal = Math.max(
     1,
@@ -70,10 +81,15 @@ export function buildShareCardPayload(
     if (m !== null) monthLabels.push({ col, label: `${m}月` });
   });
 
+  const rawUserName = options.userName?.trim() || "";
   return {
     theme: options.theme,
     rangeLabel: options.rangeLabel,
-    userLabel: options.hideProjectNames ? null : options.userName?.trim() || null,
+    userLabel: rawUserName
+      ? options.hideProjectNames
+        ? maskPrivacyLabel(rawUserName)
+        : rawUserName
+      : null,
     totalText: formatCompactTokens(summary.total),
     costText,
     usedDays: summary.usedDays,
@@ -89,8 +105,8 @@ export function buildShareCardPayload(
       tokensText: formatCompactTokens(p.tokens),
       share: p.tokens / providerTotal,
     })),
-    topProjects: summary.projects.slice(0, 3).map((p, i) => ({
-      label: options.hideProjectNames ? (MASKED_PROJECT_LABELS[i] ?? `项目 ${i + 1}`) : p.name,
+    topProjects: summary.projects.slice(0, 3).map((p) => ({
+      label: options.hideProjectNames ? maskPrivacyLabel(p.name) : p.name,
       tokens: p.tokens,
       tokensText: formatCompactTokens(p.tokens),
       share: p.tokens / projectTotal,
@@ -148,13 +164,12 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
 <canvas id="card" width="1600" height="1040"></canvas>
 <script>
 (function() {
-  const DATA = ${safeJson};
+  let DATA = ${safeJson};
   const canvas = document.getElementById("card");
   const ctx = canvas.getContext("2d");
   const W = 1600, H = 1040;
-  const dark = DATA.theme === "dark";
 
-  const C = dark ? {
+  const DARK_PALETTE = {
     bg: "#111113",
     card: "#17171b",
     border: "rgba(255,255,255,0.10)",
@@ -166,7 +181,8 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
     barTrack: "rgba(255,255,255,0.08)",
     barFill: "#d4d4d8",
     heat: ["rgba(255,255,255,0.06)", "#444543", "#666765", "#8d8d8a", "#b9b8b4"]
-  } : {
+  };
+  const LIGHT_PALETTE = {
     bg: "#f7f7f9",
     card: "#ffffff",
     border: "rgba(0,0,0,0.09)",
@@ -187,7 +203,20 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
     ctx.roundRect(x, y, w, h, r);
   }
 
+  function truncateToWidth(text, maxW) {
+    if (ctx.measureText(text).width <= maxW) return text;
+    let out = text;
+    while (out.length > 1 && ctx.measureText(out + "…").width > maxW) {
+      out = out.slice(0, -1);
+    }
+    return out + "…";
+  }
+
   function render() {
+    const dark = DATA.theme === "dark";
+    const C = dark ? DARK_PALETTE : LIGHT_PALETTE;
+    document.documentElement.style.background = C.bg;
+    document.body.style.background = C.bg;
     ctx.fillStyle = C.bg;
     ctx.fillRect(0, 0, W, H);
 
@@ -241,7 +270,7 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
     const tokensLabelW = ctx.measureText("tokens").width;
 
     if (DATA.costText) {
-      const costStr = "按标价约 " + DATA.costText;
+      const costStr = String(DATA.costText);
       ctx.font = '500 22px ' + FONT;
       const cw = ctx.measureText(costStr).width + 32;
       const costX = PX + totalW + 18 + tokensLabelW + 22;
@@ -339,14 +368,16 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
       }
       items.forEach((it, idx) => {
         const y = ry + 48 + idx * 62;
-        ctx.fillStyle = C.fg;
-        ctx.font = '500 22px ' + FONT;
-        const name = it.label.length > 20 ? it.label.slice(0, 19) + "…" : it.label;
-        ctx.fillText(name, rx, y);
         const pct = Math.max(1, Math.round(it.share * 100));
         const valText = it.tokensText + "  ·  " + pct + "%";
         ctx.font = '500 20px ' + FONT;
         const vw = ctx.measureText(valText).width;
+        ctx.fillStyle = C.fg;
+        ctx.font = '500 22px ' + FONT;
+        const maxNameW = Math.max(120, rw - vw - 24);
+        const name = truncateToWidth(String(it.label), maxNameW);
+        ctx.fillText(name, rx, y);
+        ctx.font = '500 20px ' + FONT;
         ctx.fillStyle = C.sub;
         ctx.fillText(valText, rx + rw - vw, y);
         roundRect(rx, y + 14, rw, 10, 5);
@@ -378,6 +409,21 @@ export function buildUsageShareCardHtml(payload: ShareCardPayload): string {
       }
     } catch (e) {}
   }
+
+  window.__updateShareCard = function(next) {
+    if (!next) return;
+    DATA = next;
+    render();
+  };
+
+  window.addEventListener("message", function(ev) {
+    try {
+      const parsed = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
+      if (parsed && parsed.type === "update-share-card" && parsed.payload) {
+        window.__updateShareCard(parsed.payload);
+      }
+    } catch (e) {}
+  });
 
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(render).catch(render);

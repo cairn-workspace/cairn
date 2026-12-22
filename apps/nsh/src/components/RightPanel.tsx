@@ -78,6 +78,7 @@ import {
   GlassCircleButton,
   glassTrackStyle,
   GlassIconButton,
+  GlassPillGroup,
   KeyCap,
   MacButton,
   StatusDot,
@@ -152,7 +153,7 @@ function TasksTab() {
     <Scroll class="flex-1" contentClass="p-3 gap-2.5">
       <If when={sections().length === 0}>
         <View class="p-4 rounded-xl border border-hairline bg-card/80">
-          <Text class="text-[13.5px] text-muted-foreground">暂无活跃任务。</Text>
+          <Text class="text-[13px] text-muted-foreground">暂无活跃任务。</Text>
         </View>
       </If>
       <Each of={sections()} key={(s) => s.id}>
@@ -170,7 +171,7 @@ function TasksTab() {
               >
                 <Icon name={isFolded() ? "chevron-right" : "chevron-down"} size={14} tone="muted" />
                 <StatusDot tone={sec().tone} size={6} />
-                <Text class="text-[14px] font-semibold text-foreground">{sec().label}</Text>
+                <Text class="text-[13px] font-semibold text-foreground">{sec().label}</Text>
                 <Text class="text-[12px] text-muted-foreground">{sec().items.length}</Text>
               </Button>
               <If when={!isFolded()}>
@@ -269,7 +270,7 @@ function OutputsTab() {
   return (
     <Scroll class="flex-1" contentClass="p-3 gap-3">
       <View class="flex-row items-center justify-between px-1">
-        <Text class="text-[14px] font-semibold text-foreground">网页成果</Text>
+        <Text class="text-[13px] font-semibold text-foreground">网页成果</Text>
         <GlassIconButton
           icon="refresh"
           accessibilityLabel="刷新成果"
@@ -297,7 +298,7 @@ function OutputsTab() {
                 <Icon name="code" size={16} tone="muted" />
               </View>
               <View class="flex-1 min-w-0">
-                <Text class="text-[13.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                   {art().fileName}
                 </Text>
                 <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
@@ -319,7 +320,7 @@ function OutputPreviewTab(props: { tab: RightPanelTab }) {
       {(art) => (
         <View testID="outputs-webview-container" class="flex-1">
           <View class="h-9 px-3 border-b border-hairline bg-card/70 flex-row items-center justify-between gap-2">
-            <Text class="flex-1 text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
               {art().subtitle || art().title}
             </Text>
             <Text class="text-[12px] text-muted-foreground">离线预览</Text>
@@ -367,7 +368,7 @@ function ComputerLiveTab(props: { tab: RightPanelTab }) {
       {(s) => (
         <View testID="computer-live-container" class="flex-1">
           <View class="h-9 px-3 border-b border-hairline bg-card/75 flex-row items-center justify-between gap-2">
-            <Text class="flex-1 text-[12.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="flex-1 text-[12px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
               {s().title}
             </Text>
             <MacButton
@@ -409,9 +410,9 @@ function ComputersTab() {
   return (
     <Scroll class="flex-1" contentClass="p-3 gap-3">
       <View class="gap-2">
-        <Text class="px-2 text-[13px] text-muted-foreground">当前设备 · {machines().length}</Text>
+        <Text class="px-2 text-[12px] text-muted-foreground">当前设备 · {machines().length}</Text>
         <If when={!machines().length}>
-          <Text class="px-2 text-[14px] text-foreground">暂无执行机</Text>
+          <Text class="px-2 text-[13px] text-foreground">暂无执行机</Text>
         </If>
         <Each of={machines()} key={(m) => m.id}>
           {(m) => (
@@ -426,7 +427,7 @@ function ComputersTab() {
             >
               <Icon name={machineIconName(m())} size={17} tone="fg" />
               <View class="flex-1 min-w-0">
-                <Text class="text-[13.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                   {deviceName(m())}
                 </Text>
                 <Text class="text-[12px] text-muted-foreground">{machineActivity(m())}</Text>
@@ -442,7 +443,7 @@ function ComputersTab() {
 
       <View class="gap-2">
         <View class="flex-row items-center gap-2 px-2 border-t border-hairline pt-3">
-          <Text class="flex-1 text-[13px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="flex-1 text-[12px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
             {deviceName(active() ?? undefined)} · 远程会话
           </Text>
           <GlassIconButton
@@ -460,8 +461,8 @@ function ComputersTab() {
         <If when={!computersLoading() && !computersFailed() && !remoteComputers().length}>
           <View class="items-center gap-2 rounded-xl border border-hairline bg-card p-5">
             <Icon name="monitor" size={26} />
-            <Text class="text-[14px] font-medium text-foreground">暂无远程会话</Text>
-            <Text class="text-[13px] text-muted-foreground">打开桌面或浏览器后，会显示在这里。</Text>
+            <Text class="text-[13px] font-medium text-foreground">暂无远程会话</Text>
+            <Text class="text-[12px] text-muted-foreground">打开桌面或浏览器后，会显示在这里。</Text>
           </View>
         </If>
         <Each of={remoteComputers()} key={(c) => c.id}>
@@ -469,8 +470,8 @@ function ComputersTab() {
             <View class="flex-row items-center gap-3 px-3 py-3 bg-card border border-hairline rounded-xl">
               <Icon name={c().kind === "browser" ? "globe" : "monitor"} size={18} tone="fg" />
               <View class="flex-1 min-w-0 gap-1">
-                <Text class="text-[14px] font-medium text-foreground">{kinds[c().kind] ?? c().kind}</Text>
-                <Text class="text-[12.5px] text-muted-foreground">
+                <Text class="text-[13px] font-medium text-foreground">{kinds[c().kind] ?? c().kind}</Text>
+                <Text class="text-[12px] text-muted-foreground">
                   {active()?.online && c().machine?.online !== false
                     ? (states[c().state ?? ""] ?? "状态未知")
                     : "离线"}
@@ -685,7 +686,7 @@ function MemoryTab() {
   return (
     <Scroll class="flex-1" contentClass="p-3 gap-2">
       <View class="flex-row items-center justify-between px-1">
-        <Text class="text-[12.5px] font-semibold text-muted-foreground">记忆 {filtered().length}</Text>
+        <Text class="text-[12px] font-semibold text-muted-foreground">记忆 {filtered().length}</Text>
         <GlassIconButton
           icon="refresh"
           accessibilityLabel="刷新记忆"
@@ -710,7 +711,7 @@ function MemoryTab() {
         value={query()}
         onChange={(e) => query.set(e.value)}
         placeholder="搜索项目、标题和内容"
-        class="h-8 rounded-xl bg-muted px-3 text-[13.5px] text-foreground"
+        class="h-8 rounded-xl bg-muted px-3 text-[13px] text-foreground"
       />
       <If when={memories().length > 0 && !filtered().length}>
         <Text class="p-2 text-[13px] text-muted-foreground">没有匹配的记忆</Text>
@@ -732,7 +733,7 @@ function MemoryTab() {
                 class="flex-row items-center justify-between gap-2"
               >
                 <Text
-                  class="flex-1 text-[13.5px] font-medium text-foreground"
+                  class="flex-1 text-[13px] font-medium text-foreground"
                   style={{ numberOfLines: 1 }}
                 >
                   {m().title ?? m().name ?? m().path ?? m().id}
@@ -740,7 +741,7 @@ function MemoryTab() {
                 <Icon name={isEditing() ? "chevron-down" : "chevron-right"} size={14} />
               </Button>
               <View class="flex-row items-center gap-2">
-                <Text class="flex-1 text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                   {scope(m().projectId)}
                   {m().layer === "core" ? " · 自动注入" : ""}
                 </Text>
@@ -797,13 +798,13 @@ function MemoryTab() {
 }
 
 export function RightToolbar(props: { width: number }) {
-  const trackWidth = () => props.width - 20 - 60;
-  const compact = () => rightTabs().length * 84 > trackWidth() - 40;
-  const overflow = () => rightTabs().length > 1 && (rightTabs().length - 1) * 32 + 96 > trackWidth() - 40;
+  const trackWidth = () => props.width - 20 - 116;
+  const compact = () => rightTabs().length * 88 > trackWidth() - 24;
+  const overflow = () => rightTabs().length > 1 && (rightTabs().length - 1) * 32 + 96 > trackWidth() - 24;
   const visibleTabs = () => {
     const tabs = rightTabs();
     if (!overflow()) return tabs;
-    const count = Math.max(1, 1 + Math.floor((trackWidth() - 168) / 32));
+    const count = Math.max(1, 1 + Math.floor((trackWidth() - 128) / 32));
     const last = Math.max(
       count - 1,
       tabs.findIndex((t) => t.id === activeRightTabId()),
@@ -819,8 +820,10 @@ export function RightToolbar(props: { width: number }) {
     >
       <If when={rightOpen()}>
         <View
-          style={{ borderRadius: 999 }}
-          class="h-9 flex-1 min-w-0 flex-row items-center px-1 gap-0.5 overflow-hidden bg-muted/90 border border-hairline"
+          style={glassTrackStyle}
+          class={`h-9 flex-1 min-w-0 flex-row items-center px-1 gap-0.5 overflow-hidden ${
+            isMac ? "border-[0.5px] border-glass-border" : "bg-glass-surface border border-glass-border"
+          }`}
         >
           <View class="flex-1 flex-row items-center gap-0.5 min-w-0 overflow-hidden">
             <Each of={visibleTabs()} key={(t) => t.id}>
@@ -832,9 +835,9 @@ export function RightToolbar(props: { width: number }) {
                 return (
                   <View
                     testID={`right-pill-${tab().kind}`}
-                    class={`group h-7 ${iconOnly() ? "w-7 shrink-0" : "flex-1 min-w-0 max-w-[176px] px-1"} rounded-full flex-row items-center ${
+                    class={`group h-7 ${iconOnly() ? "w-7 shrink-0 justify-center" : "flex-1 min-w-0 max-w-[180px] px-1"} rounded-full flex-row items-center ${
                       isActive()
-                        ? "bg-background border-[0.5px] border-button-border shadow-sm"
+                        ? "bg-background border border-resize/55 shadow-sm"
                         : "hover:bg-foreground/[0.06]"
                     }`}
                   >
@@ -856,10 +859,10 @@ export function RightToolbar(props: { width: number }) {
                       onPress={() => activateRightTab(tab().id)}
                       class="flex-1 h-7 flex-row items-center justify-center gap-1.5 min-w-0"
                     >
-                      <Icon name={tabIconName(tab().kind)} size={15} tone={isActive() ? "fg" : "muted"} />
+                      <Icon name={tabIconName(tab().kind)} size={14} tone={isActive() ? "fg" : "muted"} />
                       <If when={!iconOnly()}>
                         <Text
-                          class={`min-w-0 shrink text-[13.5px] ${
+                          class={`min-w-0 shrink text-[13px] ${
                             isActive() ? "font-semibold text-foreground" : "font-medium text-muted-foreground"
                           }`}
                           style={{ numberOfLines: 1 }}
@@ -869,13 +872,15 @@ export function RightToolbar(props: { width: number }) {
                       </If>
                     </Button>
                     <If when={!iconOnly() && closable()}>
-                      <View class="w-5 shrink-0" />
+                      <View class="w-4 shrink-0" />
                     </If>
                   </View>
                 );
               }}
             </Each>
           </View>
+        </View>
+        <GlassPillGroup class="shrink-0">
           <If when={overflow()}>
             <GlassIconButton
               icon="chevron-down"
@@ -900,27 +905,34 @@ export function RightToolbar(props: { width: number }) {
             accessibilityLabel="新增右侧标签页"
             items={rightTabMenuItems}
             zoom={appZoom()}
-            class="h-7 w-7 rounded-full items-center justify-center shrink-0 hover:bg-sidebar-accent/55 active:bg-foreground/15"
+            class="h-8 w-8 rounded-full items-center justify-center shrink-0 hover:bg-sidebar-accent/55 active:bg-foreground/15"
           >
-            <Icon name="plus" size={16} tone="fg" />
+            <Icon name="plus" size={16} tone="fg" strokeWidth={2.2} />
           </NativeMenuButton>
-        </View>
+          <GlassIconButton
+            testID="right-expand-btn"
+            icon={rightExpanded() ? "minimize" : "maximize"}
+            accessibilityLabel={rightExpanded() ? "还原右侧面板" : "放大右侧面板"}
+            active={rightExpanded()}
+            onPress={() => toggleRightExpanded()}
+          />
+          <GlassIconButton
+            testID="right-close-btn"
+            icon="panel-right"
+            accessibilityLabel="收起右侧面板"
+            onPress={toggleRightPanel}
+          />
+        </GlassPillGroup>
+      </If>
+      <If when={!rightOpen()}>
         <GlassCircleButton
           size={36}
-          testID="right-expand-btn"
-          icon={rightExpanded() ? "minimize" : "maximize"}
-          accessibilityLabel={rightExpanded() ? "还原右侧面板" : "放大右侧面板"}
-          active={rightExpanded()}
-          onPress={() => toggleRightExpanded()}
+          testID="right-toggle-btn"
+          icon="panel-right"
+          accessibilityLabel="展开右侧面板"
+          onPress={toggleRightPanel}
         />
       </If>
-      <GlassCircleButton
-        size={36}
-        testID={rightOpen() ? "right-close-btn" : "right-toggle-btn"}
-        icon="panel-right"
-        accessibilityLabel={rightOpen() ? "收起右侧面板" : "展开右侧面板"}
-        onPress={toggleRightPanel}
-      />
     </View>
   );
 }

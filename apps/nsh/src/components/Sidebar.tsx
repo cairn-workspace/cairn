@@ -31,6 +31,7 @@ import {
   selectView,
   showToast,
   switchMachineAccount,
+  tasksBySection,
   todosForProject,
   toggleGroupFold,
   toggleProjectFold,
@@ -258,7 +259,7 @@ export function TopActionsCapsule() {
                     <View class="flex-1 min-w-0 gap-0.5">
                       <View class="flex-row items-center gap-1.5">
                         <Text
-                          class={`text-[13.5px] shrink ${isSelected() ? "font-medium text-foreground" : "font-normal text-foreground"}`}
+                          class={`text-[13px] shrink ${isSelected() ? "font-medium text-foreground" : "font-normal text-foreground"}`}
                           style={{ numberOfLines: 1 }}
                         >
                           {deviceName(m())}
@@ -268,7 +269,7 @@ export function TopActionsCapsule() {
                             class="rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] shrink-0"
                             style={{ borderCurve: "continuous" }}
                           >
-                            <Text class="text-[10.5px] font-medium text-muted-foreground">默认</Text>
+                            <Text class="text-[11px] font-medium text-muted-foreground">默认</Text>
                           </View>
                         </If>
                       </View>
@@ -338,14 +339,14 @@ export function TopActionsCapsule() {
                       <Icon name="chevron-left" size={14} tone="muted" />
                       <StatusDot tone={m().online ? "running" : "neutral"} size={6} />
                       <Text
-                        class="text-[13.5px] font-medium text-foreground flex-1"
+                        class="text-[13px] font-medium text-foreground flex-1"
                         style={{ numberOfLines: 1 }}
                       >
                         {deviceName(m())}
                       </Text>
                     </Button>
                     <If when={isDefault()}>
-                      <Text class="text-[11.5px] text-muted-foreground pr-1 shrink-0">默认执行机</Text>
+                      <Text class="text-[12px] text-muted-foreground pr-1 shrink-0">默认执行机</Text>
                     </If>
                     <If when={!isDefault()}>
                       <MacButton
@@ -359,12 +360,12 @@ export function TopActionsCapsule() {
                       />
                     </If>
                   </View>
-                  <Text class="px-2 text-[11.5px] text-muted-foreground">{metaLine()}</Text>
+                  <Text class="px-2 text-[12px] text-muted-foreground">{metaLine()}</Text>
                 </View>
 
                 <Scroll class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
-                    <Text class="py-4 text-center text-[12.5px] text-muted-foreground">
+                    <Text class="py-4 text-center text-[12px] text-muted-foreground">
                       此执行机暂无托管账号
                     </Text>
                   </If>
@@ -415,7 +416,7 @@ export function TopActionsCapsule() {
                                         {acc().identity ?? acc().label ?? acc().id}
                                       </Text>
                                       <Text
-                                        class="text-[11.5px] text-muted-foreground"
+                                        class="text-[12px] text-muted-foreground"
                                         style={{ numberOfLines: 1 }}
                                       >
                                         {acc().plan ||
@@ -442,7 +443,7 @@ export function TopActionsCapsule() {
                                       return (
                                         <View class="flex-row items-center gap-2 px-2 h-4">
                                           <Text
-                                            class="flex-1 text-[11.5px] text-muted-foreground"
+                                            class="flex-1 text-[11px] text-muted-foreground"
                                             style={{ numberOfLines: 1 }}
                                           >
                                             {quotaPeriod(w())}
@@ -453,7 +454,7 @@ export function TopActionsCapsule() {
                                               class={`h-1.5 rounded-full ${left() < 15 ? "bg-status-waiting" : "bg-primary"}`}
                                             />
                                           </View>
-                                          <Text class="w-11 text-right text-[11.5px] text-foreground">
+                                          <Text class="w-11 text-right text-[11px] text-foreground">
                                             剩 {left()}%
                                           </Text>
                                           <Text class="w-9 text-right text-[11px] text-muted-foreground">
@@ -503,7 +504,7 @@ export function TopActionsCapsule() {
                                   {providerName(entry()[0])}
                                 </Text>
                                 <Text
-                                  class="flex-1 text-right text-[11.5px] text-muted-foreground"
+                                  class="flex-1 text-right text-[11px] text-muted-foreground"
                                   style={{ numberOfLines: 1 }}
                                 >
                                   {entry()[1]?.detected?.identity ?? ""}
@@ -526,7 +527,7 @@ export function TopActionsCapsule() {
                   class="h-8 flex-row items-center gap-2 rounded-[9px] px-2 border-t-[0.5px] border-foreground/[0.08] hover:bg-foreground/[0.05]"
                 >
                   <Icon name="settings" size={13.5} tone="muted" />
-                  <Text class="text-[12.5px] text-foreground">管理执行机与账号…</Text>
+                  <Text class="text-[12px] text-foreground">管理执行机与账号…</Text>
                 </Button>
               </View>
             );
@@ -683,7 +684,7 @@ function CreateProjectPopover() {
     >
       <View testID="create-project-popover" class="gap-3 p-3.5">
         <View class="flex-row items-center justify-between">
-          <Text class="text-[14px] font-semibold text-foreground">新建项目</Text>
+          <Text class="text-[13px] font-semibold text-foreground">新建项目</Text>
           <Button
             accessibilityLabel="关闭"
             onPress={() => createProjectOpen.set(false)}
@@ -712,7 +713,7 @@ function CreateProjectPopover() {
                   }`}
                 >
                   <Text
-                    class={`text-[12.5px] ${
+                    class={`text-[12px] ${
                       repoKind() === opt().id ? "font-semibold text-foreground" : "text-muted-foreground"
                     }`}
                   >
@@ -741,7 +742,7 @@ function CreateProjectPopover() {
                 class="flex-row items-center gap-1 rounded px-1.5 py-0.5 hover:bg-sidebar-accent/55"
               >
                 <Icon name="monitor" size={13} tone="muted" />
-                <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                   {deviceName(machines().find((m) => m.id === effectiveMachineId()))}
                 </Text>
               </Button>
@@ -790,7 +791,7 @@ function CreateProjectPopover() {
             placeholder="项目名称…"
             submitBehavior="submit"
             onSubmit={() => void submit()}
-            class="h-8 rounded-lg border border-hairline bg-background px-2.5 text-[13.5px] text-foreground"
+            class="h-8 rounded-lg border border-hairline bg-background px-2.5 text-[13px] text-foreground"
           />
         </View>
 
@@ -862,6 +863,7 @@ function ProjectRow(props: {
   icon?: string | null;
   group: string;
   nextId: string | null;
+  hasWaiting?: boolean;
 }) {
   const hovered = signal(false);
   const dropEdge = signal<"before" | "after" | null>(null);
@@ -918,7 +920,7 @@ function ProjectRow(props: {
         dragPreview={
           <View class="h-8 flex-row items-center gap-1.5 rounded-[10px] bg-sidebar-accent px-2.5 shadow-lg">
             <Icon name={projectIconName(props.icon, props.name)} size={15.5} tone="fg" />
-            <Text class="text-[14px] text-sidebar-accent-foreground">{props.name}</Text>
+            <Text class="text-[13px] text-sidebar-accent-foreground">{props.name}</Text>
           </View>
         }
         canDrop={(value) => projectDragOf(value)?.id !== undefined && projectDragOf(value)?.id !== props.projectId}
@@ -970,7 +972,7 @@ function ProjectRow(props: {
           class="flex-1 h-7 justify-center"
         >
           <Text
-            class={`text-[14px] ${
+            class={`text-[13px] ${
               isSelected() ? "font-semibold text-sidebar-accent-foreground" : "text-sidebar-foreground"
             }`}
             style={{ numberOfLines: 1 }}
@@ -978,6 +980,9 @@ function ProjectRow(props: {
             {props.name}
           </Text>
         </Button>
+        <If when={props.hasWaiting}>
+          <StatusDot tone="waiting" size={6} />
+        </If>
         <If when={workers().length > 0}>
           <Text class="text-[12px] text-muted-foreground pr-1.5">{workers().length}</Text>
         </If>
@@ -1100,7 +1105,7 @@ function AccountMenu() {
           {userName().slice(0, 1).toUpperCase()}
         </Text>
       </View>
-      <Text class="shrink min-w-0 text-[14px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="shrink min-w-0 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
         {userName()}
       </Text>
     </Button>
@@ -1124,6 +1129,13 @@ function UsageButton() {
 
 export function Sidebar() {
   const isCoord = () => activeView().kind === "coordinator";
+  const waitingTodos = () => tasksBySection().find((s) => s.id === "needs_input")?.items ?? [];
+  const waitingProjectIds = () =>
+    new Set(
+      waitingTodos()
+        .map((t) => t.projectId)
+        .filter((id): id is string => Boolean(id)),
+    );
 
   return (
     <View
@@ -1137,7 +1149,7 @@ export function Sidebar() {
         <TopActionsCapsule />
       </TitleBar>
 
-      <Scroll class="flex-1" contentClass="px-2 pt-1.5 pb-3 gap-2.5">
+      <Scroll class="flex-1" contentClass="px-2 pt-1.5 pb-3 gap-2">
         <Button
           testID="nav-coordinator"
           onPressDown={() => selectView({ kind: "coordinator" })}
@@ -1148,7 +1160,7 @@ export function Sidebar() {
         >
           <CairnMark size={16} tone="fg" />
           <Text
-            class={`flex-1 text-[14px] ${
+            class={`flex-1 text-[13px] ${
               isCoord() ? "font-semibold text-sidebar-accent-foreground" : "text-sidebar-foreground"
             }`}
           >
@@ -1158,6 +1170,28 @@ export function Sidebar() {
             <StatusDot tone="error" size={6} />
           </If>
         </Button>
+
+        <If when={waitingTodos().length > 0}>
+          <Button
+            testID="sidebar-waiting-banner"
+            onPressDown={() => {
+              const first = waitingTodos()[0];
+              if (first) selectView({ kind: "worker", todoId: first.id, projectId: first.projectId ?? null });
+            }}
+            onPress={() => {
+              const first = waitingTodos()[0];
+              if (first) selectView({ kind: "worker", todoId: first.id, projectId: first.projectId ?? null });
+            }}
+            style={{ borderCurve: "continuous" }}
+            class="h-8 flex-row items-center gap-2 rounded-[10px] bg-status-waiting-soft border-[0.5px] border-status-waiting/25 px-2.5 hover:bg-status-waiting-soft/80"
+          >
+            <StatusDot tone="waiting" size={6} />
+            <Text class="flex-1 text-[12px] font-medium text-status-waiting" style={{ numberOfLines: 1 }}>
+              {waitingTodos().length} 个等你回答
+            </Text>
+            <Icon name="chevron-right" size={12} tone="waiting" />
+          </Button>
+        </If>
 
         <Each of={groupedProjects()} key={(g) => g.name}>
           {(group) => {
@@ -1194,6 +1228,7 @@ export function Sidebar() {
                           icon={p().icon}
                           group={group().name}
                           nextId={group().projects[idx() + 1]?.id ?? null}
+                          hasWaiting={waitingProjectIds().has(p().id)}
                         />
                       )}
                     </Each>

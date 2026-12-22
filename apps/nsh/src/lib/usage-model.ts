@@ -53,6 +53,8 @@ export interface UsageSummary {
   cacheHit: number | null;
   tasksRun: number;
   cost: number | null;
+  pricedDays: number;
+  costCoverage: "none" | "partial" | "full";
   currentStreak: number;
   longestStreak: number;
   models: UsageModelRank[];
@@ -265,13 +267,31 @@ export function usageSummary(
     .map(([id, entry]) => ({ id, name: entry.name, tokens: entry.tokens }))
     .sort((a, b) => b.tokens - a.tokens);
 
-  const hasCost = days.some((d) => typeof d.cost === "number");
-  const cost = hasCost ? sum((d) => d.cost ?? 0) : null;
+  const activeDays = days.filter((d) => dayTotal(d) > 0);
+  const pricedActiveDays = activeDays.filter(
+    (d) => typeof d.cost === "number" && Number.isFinite(d.cost),
+  );
+  const rawCost = pricedActiveDays.length > 0 ? sum((d) => d.cost ?? 0) : null;
+  const total = coordinator + tasks;
+  const impliedUsdPerMillion = rawCost !== null && total > 0 ? rawCost / (total / 1_000_000) : 0;
+  let cost: number | null = null;
+  let costCoverage: UsageSummary["costCoverage"] = "none";
+  if (rawCost !== null && rawCost > 0) {
+    cost = rawCost;
+    if (
+      pricedActiveDays.length < activeDays.length ||
+      (total >= 1_000_000 && impliedUsdPerMillion < 0.005)
+    ) {
+      costCoverage = "partial";
+    } else {
+      costCoverage = "full";
+    }
+  }
   const streaks = computeStreaks(days, meta?.today);
 
   return {
-    usedDays: days.filter((d) => dayTotal(d) > 0).length,
-    total: coordinator + tasks,
+    usedDays: activeDays.length,
+    total,
     coordinator,
     tasks,
     input,
@@ -281,10 +301,31 @@ export function usageSummary(
     cacheHit,
     tasksRun: todoSet.size,
     cost,
+    pricedDays: pricedActiveDays.length,
+    costCoverage,
     currentStreak: streaks.current,
     longestStreak: streaks.longest,
     models,
     providers,
     projects,
   };
+}
+
+function formatUsdValue(n: number): string {
+  return `$${n >= 100 ? Math.round(n) : n.toFixed(2)}`;
+}
+
+export function formatUsageCostSummary(
+  summary: Pick<UsageSummary, "total" | "cost" | "costCoverage">,
+): { display: string | null; isPartial: boolean } {
+  if (summary.costCoverage === "none" || summary.cost === null || !Number.isFinite(summary.cost) || summary.cost <= 0) {
+    return { display: null, isPartial: false };
+  }
+  if (summary.costCoverage === "full") {
+    return { display: formatUsdValue(summary.cost), isPartial: false };
+  }
+  if (summary.total >= 1_000_000 && summary.cost / (summary.total / 1_000_000) < 0.005) {
+    return { display: null, isPartial: true };
+  }
+  return { display: formatUsdValue(summary.cost), isPartial: true };
 }

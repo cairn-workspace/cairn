@@ -1,5 +1,5 @@
 import type { ContextMenuEvent, JSX, ViewStyle } from "nsh";
-import { effect, Image, platform, signal, Text, token, View } from "nsh";
+import { colorScheme, effect, Image, platform, signal, Text, token, View } from "nsh";
 import type { ViewRef } from "nsh";
 import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 import { Button } from "nsh/base";
@@ -200,14 +200,171 @@ export function GlassPillGroup(props: { children?: JSX.Element; class?: string }
   );
 }
 
+export type SettingsBadgeTone =
+  | "slate"
+  | "blue"
+  | "green"
+  | "amber"
+  | "purple"
+  | "indigo"
+  | "rose"
+  | "teal";
+
+const BADGE_BG: Record<SettingsBadgeTone, { light: string; dark: string }> = {
+  slate: { light: "#6e6e73", dark: "#636366" },
+  blue: { light: "#0a84ff", dark: "#0a84ff" },
+  green: { light: "#30b95a", dark: "#30d158" },
+  amber: { light: "#e58a00", dark: "#ff9f0a" },
+  purple: { light: "#9b51e0", dark: "#bf5af2" },
+  indigo: { light: "#5856d6", dark: "#5e5ce6" },
+  rose: { light: "#e0485e", dark: "#ff375f" },
+  teal: { light: "#15a3b0", dark: "#40cbe0" },
+};
+
+export function SettingsIconBadge(props: {
+  icon: string;
+  tone?: SettingsBadgeTone;
+  size?: number;
+}) {
+  const s = () => props.size ?? 24;
+  const radius = () => Math.round(s() * 0.28);
+  const iconSize = () => Math.round(s() * 0.58);
+  const bg = () => {
+    const t = BADGE_BG[props.tone ?? "slate"];
+    return colorScheme() === "dark" ? t.dark : t.light;
+  };
+  return (
+    <View
+      class="items-center justify-center shrink-0"
+      style={{
+        width: s(),
+        height: s(),
+        borderRadius: radius(),
+        borderCurve: "continuous",
+        backgroundColor: bg(),
+      }}
+    >
+      <Icon name={props.icon} size={iconSize()} tone="primary-fg" strokeWidth={2.1} />
+    </View>
+  );
+}
+
+export function SettingsHeroCard(props: {
+  icon: string;
+  tone?: SettingsBadgeTone;
+  title: string;
+  description: string;
+  trailing?: JSX.Element;
+}) {
+  return (
+    <View
+      class="rounded-[16px] border-[0.5px] border-hairline bg-card px-5 py-4 flex-row items-center gap-4"
+      style={{ borderCurve: "continuous" }}
+    >
+      <SettingsIconBadge icon={props.icon} tone={props.tone} size={44} />
+      <View class="flex-1 min-w-0 gap-1">
+        <Text class="text-[16px] font-semibold text-foreground leading-[22px]">
+          {props.title}
+        </Text>
+        <Text class="text-[12px] text-muted-foreground leading-[16px]">
+          {props.description}
+        </Text>
+      </View>
+      <If when={props.trailing}>
+        <View class="shrink-0">{props.trailing}</View>
+      </If>
+    </View>
+  );
+}
+
+export function NavHistoryPill(props: {
+  canBack: boolean;
+  canForward: boolean;
+  onBack: () => void;
+  onForward: () => void;
+}) {
+  const surfaceClass = isMac ? "bg-transparent" : "border border-glass-border bg-glass-surface";
+  return (
+    <View
+      testID="settings-history-pill"
+      style={SURFACE_PRESETS.navPill}
+      class={`h-8 flex-row items-center px-0.5 ${surfaceClass}`}
+    >
+      <Button
+        testID="settings-history-back"
+        accessibilityLabel="后退"
+        disabled={!props.canBack}
+        onPressDown={props.onBack}
+        class={`h-7 w-8 rounded-full items-center justify-center ${
+          props.canBack ? "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]" : "opacity-35"
+        }`}
+      >
+        <Icon name="chevron-left" size={14} tone="fg" strokeWidth={2.2} />
+      </Button>
+      <View class="h-3.5 w-[0.5px] bg-foreground/[0.12]" />
+      <Button
+        testID="settings-history-forward"
+        accessibilityLabel="前进"
+        disabled={!props.canForward}
+        onPressDown={props.onForward}
+        class={`h-7 w-8 rounded-full items-center justify-center ${
+          props.canForward ? "hover:bg-foreground/[0.06] active:bg-foreground/[0.12]" : "opacity-35"
+        }`}
+      >
+        <Icon name="chevron-right" size={14} tone="fg" strokeWidth={2.2} />
+      </Button>
+    </View>
+  );
+}
+
+export function PopoverPrimaryPill(props: {
+  label: string;
+  icon?: string;
+  disabled?: boolean;
+  testID?: string;
+  onPress: () => void;
+}) {
+  return (
+    <Button
+      testID={props.testID}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      class={`h-9 w-full rounded-full bg-primary flex-row items-center justify-center gap-1.5 px-4 ${
+        props.disabled ? "opacity-45" : "hover:bg-primary/90 active:bg-primary/75"
+      }`}
+    >
+      <If when={props.icon}>
+        <Icon name={props.icon!} size={14} tone="primary-fg" strokeWidth={2.1} />
+      </If>
+      <Text class="text-[13px] font-medium text-primary-foreground" style={{ numberOfLines: 1 }}>
+        {props.label}
+      </Text>
+    </Button>
+  );
+}
+
+export function PopoverDetailRow(props: { label: string; value: string; mono?: boolean }) {
+  return (
+    <View class="flex-row items-start justify-between gap-3 py-1.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
+      <Text class="text-[12px] text-muted-foreground shrink-0">{props.label}</Text>
+      <Text
+        class={`text-[12px] text-foreground flex-1 text-right ${props.mono ? "font-mono" : ""}`}
+        style={{ userSelect: "text" }}
+      >
+        {props.value}
+      </Text>
+    </View>
+  );
+}
+
 export function SettingsGroup(props: { title?: string; children?: JSX.Element }) {
   return (
     <View class="gap-1.5">
       <If when={props.title}>
-        <Text class="px-1 text-[12px] font-medium text-muted-foreground">{props.title}</Text>
+        <Text class="px-1.5 text-[12px] font-medium text-muted-foreground">{props.title}</Text>
       </If>
       <View
-        class="rounded-[12px] border-[0.5px] border-hairline bg-card px-3.5 overflow-hidden"
+        class="rounded-[16px] border-[0.5px] border-hairline bg-card px-4 overflow-hidden"
         style={{ borderCurve: "continuous" }}
       >
         {props.children}
@@ -216,16 +373,28 @@ export function SettingsGroup(props: { title?: string; children?: JSX.Element })
   );
 }
 
-export function SettingsRow(props: { label: string; description?: string; children?: JSX.Element }) {
+export function SettingsRow(props: {
+  label: string;
+  description?: string;
+  iconBadge?: JSX.Element;
+  disclosure?: boolean;
+  children?: JSX.Element;
+}) {
   return (
-    <View class="min-h-[46px] flex-row items-center gap-4 py-2 border-b-[0.5px] border-hairline last:border-b-0">
+    <View class="min-h-[46px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0">
+      <If when={props.iconBadge}>{props.iconBadge}</If>
       <View class="flex-1 min-w-0 gap-0.5">
-        <Text class="text-[13.5px] font-normal text-foreground">{props.label}</Text>
+        <Text class="text-[13px] font-normal text-foreground">{props.label}</Text>
         <If when={props.description}>
           <Text class="text-[12px] text-muted-foreground">{props.description}</Text>
         </If>
       </View>
-      <View class="shrink-0 max-w-[60%] items-end">{props.children}</View>
+      <View class="shrink-0 max-w-[60%] flex-row items-center gap-1.5 justify-end">
+        {props.children}
+        <If when={props.disclosure}>
+          <Icon name="chevron-right" size={13} tone="muted" />
+        </If>
+      </View>
     </View>
   );
 }
@@ -238,7 +407,7 @@ export function SegmentedControl(props: {
 }) {
   return (
     <View
-      class="h-7 flex-row rounded-[8px] bg-foreground/[0.06] p-[2px] gap-0.5"
+      class="h-7 flex-row rounded-[9px] bg-foreground/[0.06] p-[2px] gap-0.5"
       style={{ borderCurve: "continuous" }}
     >
       <Each of={props.options} key={(o) => o.id}>
@@ -249,13 +418,13 @@ export function SegmentedControl(props: {
             onPressDown={() => props.onChange(opt().id)}
             onPress={() => props.onChange(opt().id)}
             style={{ borderCurve: "continuous" }}
-            class={`h-6 px-2.5 rounded-[6px] items-center justify-center ${
+            class={`h-6 px-2.5 rounded-[7px] items-center justify-center ${
               props.value === opt().id
                 ? "bg-background border-[0.5px] border-foreground/[0.09] shadow-xs"
                 : "border-[0.5px] border-transparent hover:bg-foreground/[0.04]"
             }`}
           >
-            <Text class={`text-[12.5px] ${props.value === opt().id ? "font-medium text-foreground" : "text-muted-foreground"}`}>
+            <Text class={`text-[12px] ${props.value === opt().id ? "font-medium text-foreground" : "text-muted-foreground"}`}>
               {opt().label}
             </Text>
           </Button>
@@ -334,13 +503,13 @@ export function BranchLineRow(props: {
       </If>
       <View class="flex-1 min-w-0 gap-0.5">
         <Text
-          class={`${props.subtitle ? "text-[14px] font-medium" : "text-[13.5px]"} ${props.active ? "font-medium text-sidebar-accent-foreground" : "text-foreground"}`}
+          class={`${props.subtitle ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "font-medium text-sidebar-accent-foreground" : "text-foreground"}`}
           style={{ numberOfLines: 1 }}
         >
           {props.title}
         </Text>
         <If when={props.subtitle}>
-          <Text class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
             {props.subtitle}
           </Text>
         </If>
@@ -440,7 +609,7 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
     >
       <Image src={ringSvgUri()} style={{ width: 16, height: 16 }} />
       <If when={nearCompaction()}>
-        <Text class="text-[12.5px] font-medium text-status-waiting">{pct()}%</Text>
+        <Text class="text-[12px] font-medium text-status-waiting">{pct()}%</Text>
       </If>
     </NativeMenuButton>
   );
@@ -531,7 +700,7 @@ export function NativePopover(props: {
   estimatedHeight?: number;
   fixedHeight?: number;
   placement: "top" | "bottom";
-  align: "start" | "end";
+  align: "start" | "center" | "end";
   offset: number;
   placeAgainst?: () => ViewRef | undefined;
   holdOpen?: boolean;
