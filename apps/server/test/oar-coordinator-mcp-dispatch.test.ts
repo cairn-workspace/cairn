@@ -1,0 +1,226 @@
+import { eq } from 'drizzle-orm';
+import { describe, expect, test } from 'vitest';
+import { todo } from '../src/db/schema.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import {
+  createCoordinatorDispatchRuntime,
+  handleDispatchTask,
+  supersedePriorFailedTodos,
+} from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
+import { createTodo } from '../src/services/tasks/todos.js';
+import { bootServer, insertMachine, postProject } from './helpers.js';
+
+describe('oar-coordinator-mcp-dispatch', () => {
+  test('supersedes matching failed todos by title without self-superseding or touching unrelated todos', async () => {
+    const srv = await bootServer();
+    try {
+      const projectId = await postProject(srv.app);
+      const failedMatch = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Retry worker build',
+        spec: 'first attempt',
+        createdBy: null,
+        ownerId: null,
+      });
+      srv.db.update(todo).set({ phase: 'failed' }).where(eq(todo.id, failedMatch.id)).run();
+
+      const failedOther = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Unrelated task',
+        spec: 'other',
+        createdBy: null,
+        ownerId: null,
+      });
+      srv.db.update(todo).set({ phase: 'failed' }).where(eq(todo.id, failedOther.id)).run();
+
+      const retryTodo = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: '  retry   worker build ',
+        spec: 'second attempt',
+        createdBy: null,
+        ownerId: null,
+      });
+      srv.db.update(todo).set({ phase: 'failed' }).where(eq(todo.id, retryTodo.id)).run();
+
+      const superseded = supersedePriorFailedTodos(
+        { db: srv.db, teamId: srv.team.id, hub: srv.hub, user: srv.user },
+        { newTodoId: retryTodo.id, projectId, title: retryTodo.title },
+      );
+
+      expect(superseded).toEqual([failedMatch.id]);
+      const selfRow = srv.db.select().from(todo).where(eq(todo.id, retryTodo.id)).get();
+      expect(selfRow?.supersededBy).toBeNull();
+      const otherRow = srv.db.select().from(todo).where(eq(todo.id, failedOther.id)).get();
+      expect(otherRow?.supersededBy).toBeNull();
+    } finally {
+      srv.dispose();
+    }
+  });
+
+  test('supersedes explicitSourceTodoId for failed or stopped todos and skips done, missing, or self refs', async () => {
+    const srv = await bootServer();
+    try {
+      const projectId = await postProject(srv.app);
+      const failedExplicit = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Original failed title',
+        spec: 'failed',
+        createdBy: null,
+        ownerId: null,
+      });
+      srv.db.update(todo).set({ phase: 'failed' }).where(eq(todo.id, failedExplicit.id)).run();
+
+      const stoppedExplicit = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Original stopped title',
+        spec: 'stopped',
+        createdBy: null,
+        ownerId: null,
+      });
+      srv.db.update(todo).set({ phase: 'stopped' }).where(eq(todo.id, stoppedExplicit.id)).run();
+
+      const doneTodo = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Completed title',
+        spec: 'done',
+        createdBy: null,
+        ownerId: null,
+      });
+      srv.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, doneTodo.id)).run();
+
+      const replacement = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Fresh replacement title',
+        spec: 'replacement',
+        createdBy: null,
+        ownerId: null,
+      });
+
+      expect(
+        supersedePriorFailedTodos(
+          { db: srv.db, teamId: srv.team.id, hub: srv.hub, user: srv.user },
+          {
+            newTodoId: replacement.id,
+            projectId,
+            title: replacement.title,
+            explicitSourceTodoId: failedExplicit.id,
+          },
+        ),
+      ).toEqual([failedExplicit.id]);
+
+      expect(
+        supersedePriorFailedTodos(
+          { db: srv.db, teamId: srv.team.id, hub: srv.hub, user: srv.user },
+          {
+            newTodoId: replacement.id,
+            projectId,
+            title: replacement.title,
+            explicitSourceTodoId: stoppedExplicit.id,
+          },
+        ),
+      ).toEqual([stoppedExplicit.id]);
+
+      expect(
+        supersedePriorFailedTodos(
+          { db: srv.db, teamId: srv.team.id, hub: srv.hub, user: srv.user },
+          {
+            newTodoId: replacement.id,
+            projectId,
+            title: replacement.title,
+            explicitSourceTodoId: doneTodo.id,
+          },
+        ),
+      ).toEqual([]);
+
+      expect(
+        supersedePriorFailedTodos(
+          { db: srv.db, teamId: srv.team.id, hub: srv.hub, user: srv.user },
+          {
+            newTodoId: replacement.id,
+            projectId,
+            title: replacement.title,
+            explicitSourceTodoId: replacement.id,
+          },
+        ),
+      ).toEqual([]);
+
+      expect(
+        supersedePriorFailedTodos(
+          { db: srv.db, teamId: srv.team.id, hub: srv.hub, user: srv.user },
+          {
+            newTodoId: replacement.id,
+            projectId,
+            title: replacement.title,
+            explicitSourceTodoId: 'todo-nonexistent',
+          },
+        ),
+      ).toEqual([]);
+    } finally {
+      srv.dispose();
+    }
+  });
+
+  test('handleDispatchTask derives placeholder title for new tasks and links existing targetTodoId', async () => {
+    const srv = bootServer();
+    try {
+      const projectId = await postProject(srv.app);
+      const machineId = insertMachine(srv, { name: 'dispatch-unit-runner' });
+      const releaseMachine = srv.machineHub.subscribeMachine(srv.team.id, machineId, () => {});
+      const deps = {
+        db: srv.db,
+        store: oarStreamStoreOf(srv.ctx),
+        machineHub: srv.machineHub,
+        secretBox: srv.secretBox,
+        hub: srv.hub,
+        user: srv.user,
+        teamId: srv.team.id,
+        sessionId: 'coord-session-dispatch-unit',
+        attachmentsDir: srv.attachmentsDir,
+      };
+      const runtime = createCoordinatorDispatchRuntime(deps);
+
+      const createdRes = (await handleDispatchTask(deps, runtime, {
+        prompt: 'Inspect disk usage and report summary',
+        projectId,
+        machineId,
+      })) as Record<string, unknown>;
+      expect(createdRes.todoId).toEqual(expect.any(String));
+      expect(createdRes.workerSessionId).toEqual(expect.any(String));
+      const createdRow = srv.db
+        .select()
+        .from(todo)
+        .where(eq(todo.id, String(createdRes.todoId)))
+        .get();
+      expect(createdRow?.title).toContain('Inspect disk usage');
+      expect(createdRow?.phase).toBe('building');
+      expect(createdRow?.latestBuildId).toBe(createdRes.workerSessionId);
+
+      const existing = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Pre-existing queued todo',
+        spec: 'Run existing spec',
+        createdBy: null,
+        ownerId: null,
+      });
+      const linkedRes = (await handleDispatchTask(deps, runtime, {
+        todoId: existing.id,
+        machineId,
+      })) as Record<string, unknown>;
+      expect(linkedRes.todoId).toBe(existing.id);
+      const linkedRow = srv.db.select().from(todo).where(eq(todo.id, existing.id)).get();
+      expect(linkedRow?.latestBuildId).toBe(linkedRes.workerSessionId);
+      expect(linkedRow?.phase).toBe('building');
+      releaseMachine();
+    } finally {
+      srv.dispose();
+    }
+  });
+});
