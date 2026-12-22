@@ -137,28 +137,31 @@ export function RowMenuButton(props: { testID?: string; accessibilityLabel: stri
   );
 }
 
-export const SHEET_FRAME = {
+const SHEET_FRAME = {
   width: 520,
   borderRadius: 22,
   borderCurve: "continuous",
   boxShadow: "0 0 0 0.5px #0000001f, 0 24px 64px #00000038",
 } as const;
 
-export const SHEET_CLASS =
+const SHEET_CLASS =
   "self-center my-auto border-[0.5px] border-foreground/[0.08] bg-background p-5 dark:border-foreground/[0.16] dark:bg-popover";
 
 export function FormSheet(props: {
   testID: string;
   open: boolean;
-  icon: JSX.Element;
+  icon?: JSX.Element;
   title: string;
+  headerAccessory?: JSX.Element;
   width?: number;
-  confirm: string;
+  closeOnBackdropPress?: boolean;
+  confirm?: string;
   busy?: boolean;
   disabled?: boolean;
   settled?: boolean;
-  onConfirm: () => void;
+  onConfirm?: () => void;
   onClose: () => void;
+  footer?: JSX.Element;
   children?: JSX.Element;
 }) {
   return (
@@ -167,7 +170,7 @@ export function FormSheet(props: {
       open={props.open}
       animation="fade"
       accessibilityLabel={props.title}
-      closeOnBackdropPress={false}
+      closeOnBackdropPress={props.closeOnBackdropPress ?? false}
       onOpenChange={(e) => {
         if (!e.open) props.onClose();
       }}
@@ -175,24 +178,32 @@ export function FormSheet(props: {
       style={props.width ? { ...SHEET_FRAME, width: props.width } : SHEET_FRAME}
       class={SHEET_CLASS}
     >
-      <View class="flex-row items-center gap-3 pb-4">
-        {props.icon}
-        <Text class="text-[15px] font-medium text-foreground">{props.title}</Text>
+      <View class="flex-row items-center justify-between gap-3 pb-4">
+        <View class="flex-row items-center gap-3">
+          <If when={props.icon}>{props.icon}</If>
+          <Text class="text-[15px] font-medium text-foreground">{props.title}</Text>
+        </View>
+        <If when={props.headerAccessory}>{props.headerAccessory}</If>
       </View>
       {props.children}
-      <View class="flex-row items-center justify-end gap-2 pt-5">
-        <If when={!props.settled}>
-          <MacButton testID={`${props.testID}-cancel`} label="取消" onPress={props.onClose} />
-        </If>
-        <MacButton
-          testID={`${props.testID}-confirm`}
-          label={props.confirm}
-          variant="primary"
-          busy={props.busy}
-          disabled={props.disabled && !props.busy}
-          onPress={props.onConfirm}
-        />
-      </View>
+      <If when={props.footer !== undefined}>{props.footer}</If>
+      <If when={props.footer === undefined}>
+        <View class="flex-row items-center justify-end gap-2 pt-5">
+          <If when={!props.settled}>
+            <MacButton testID={`${props.testID}-cancel`} label="取消" onPress={props.onClose} />
+          </If>
+          <If when={Boolean(props.confirm)}>
+            <MacButton
+              testID={`${props.testID}-confirm`}
+              label={props.confirm ?? ""}
+              variant="primary"
+              busy={props.busy}
+              disabled={props.disabled && !props.busy}
+              onPress={() => props.onConfirm?.()}
+            />
+          </If>
+        </View>
+      </If>
     </Dialog>
   );
 }
