@@ -131,7 +131,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
           </Text>
           <PagerButton testID="question-next" icon="chevron-right" label="下一个问题" disabled={props.session.step() === total() - 1} onPress={() => props.session.goTo(props.session.step() + 1)} />
         </If>
-        <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-right"} label={open() ? "收起问题" : "展开问题"} disabled={false} onPress={() => open.set(!open())} />
+        <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? "收起问题" : "展开问题"} disabled={false} onPress={() => open.set(!open())} />
       </View>
       <Text
         testID="question-text"

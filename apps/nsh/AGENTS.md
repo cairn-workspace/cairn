@@ -21,7 +21,7 @@
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.
 - Search is nsh `Command` inside `FloatingWindow`; its items come from `src/lib/search-items.ts`.
 
-- Rows and plain buttons light up with `FILL.idle`; a control that already has a fill goes to `hover:bg-foreground/[0.12]`. The gate lists every allowed hover.
+- Rows and plain buttons light up with the idle `FILL`; a control that already has a fill goes to `hover:bg-foreground/[0.12]`. The gate lists every allowed hover.
 
 ## Native Controls, Forms & References
 - On macOS a control is the system's own whenever AppKit has one that looks at least as good; how it looks decides, and packaging or CI cost never does. Switch, spinner, scroller, date field and sheet live in the app's crate (`native/src/macos.rs`), are declared in `src/ui/native-controls.tsx`, and are used through `ToggleSwitch`, `Spinner`, `AppScroll`, `MomentField` and `AppSheet`, which also hold the drawn version for other platforms.

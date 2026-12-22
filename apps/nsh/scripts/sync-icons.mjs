@@ -14,6 +14,7 @@ const LUCIDE_MAP = {
   "compose": "square-pen",
   "chevron-down": "chevron-down",
   "chevron-right": "chevron-right",
+  "chevron-up": "chevron-up",
   "chevron-left": "chevron-left",
   "chevrons-up-down": "chevrons-up-down",
   "folder": "folder",
