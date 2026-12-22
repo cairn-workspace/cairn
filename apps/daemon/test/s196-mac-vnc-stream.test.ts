@@ -1,7 +1,7 @@
 import { createDecipheriv, createHash } from 'node:crypto';
 import { createServer, type Server, type Socket } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
-import { connectDesktopScreen } from '../src/desktop/desktop-stream.js';
+import { connectDesktopScreen } from '../src/desktop/desktop-stream-transport.js';
 import {
   connectMacVncStream,
   desEncryptBlock,

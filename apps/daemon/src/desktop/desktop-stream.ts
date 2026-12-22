@@ -54,41 +54,8 @@ import { type MacLockscreenState, probeMacLockscreen } from './mac-lockscreen.js
 import { hasMacUnlockCredentials } from './mac-vnc-credentials.js';
 
 export { writeSystemClipboard } from './desktop-stream-input.js';
-export {
-  compareSemver,
-  isOutdatedCuaDriverVersion,
-  missingMacPermissionsDetail,
-  parseCuaPermissionsStatus,
-  probeDesktop,
-  probeMacScreenSharingPort,
-  readMacAppGrantTarget,
-  resolveCuaDriverBinary,
-  resolveMacNextStep,
-} from './desktop-stream-probe.js';
-export {
-  connectDesktopScreen,
-  createWarmDesktopStreamPool,
-} from './desktop-stream-transport.js';
-export {
-  CUA_DRIVER_INSTALL_COMMAND,
-  CUA_DRIVER_MIN_SELF_CHECK_VERSION,
-  CUA_DRIVER_RELEASES,
-  CUA_DRIVER_VERSION,
-  type CuaReleaseAsset,
-  cuaInstallStagingParent,
-  cuaReleaseFor,
-  DEFAULT_WARM_VNC_IDLE_TTL_MS,
-  type DesktopController,
-  type DesktopControllerOptions,
-  type DesktopStreamDeps,
-  type DesktopToolDriverResolution,
-  MACOS_ACCESSIBILITY_SETTINGS_URL,
-  MACOS_SCREEN_RECORDING_SETTINGS_URL,
-  type MacDesktopPermissions,
-  type MacScreenSharingStatus,
-  shouldAutoInstallLinuxCuaDriver,
-  type WarmDesktopStreamPool,
-} from './desktop-stream-types.js';
+export { probeDesktop, resolveCuaDriverBinary } from './desktop-stream-probe.js';
+export type { DesktopController, DesktopControllerOptions } from './desktop-stream-types.js';
 
 const execFileAsync = promisify(execFile);
 
