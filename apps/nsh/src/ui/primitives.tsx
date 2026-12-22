@@ -438,7 +438,7 @@ export function SegmentedControl(props: {
     props.onChange(id);
   };
   return (
-    <View class="relative h-7 flex-row items-center gap-0.5">
+    <View class="relative h-8 flex-row items-center gap-0.5">
       <If when={chosen()}>
         {(span) => (
           <View
@@ -446,8 +446,8 @@ export function SegmentedControl(props: {
               fill = ref ?? undefined;
             }}
             testID={props.testIDPrefix ? `${props.testIDPrefix}-fill` : undefined}
-            style={{ position: "absolute", top: 2, left: span().left, width: span().width, borderCurve: "continuous" }}
-            class={`h-6 rounded-[7px] ${FILL.selected}`}
+            style={{ position: "absolute", top: 0, left: span().left, width: span().width, borderCurve: "continuous" }}
+            class={`h-8 rounded-[10px] ${FILL.selected}`}
           />
         )}
       </If>

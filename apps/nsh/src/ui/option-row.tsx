@@ -77,7 +77,7 @@ export function SegmentButton(props: {
         if (e.pressedButton) props.onDragOver?.();
       }}
       style={{ borderCurve: "continuous" }}
-      class={`h-6 px-2.5 rounded-[7px] items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
+      class={`${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-[7px] px-2.5"} items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
     >
       <Text
         class={`text-[12px] ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
