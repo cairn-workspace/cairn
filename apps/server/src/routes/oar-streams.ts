@@ -1619,7 +1619,11 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
             ? { maxRunningHelpers: ctx.maxRunningHelpers }
             : {}),
         });
-        if (promoted.promotedHelperIds.length > 0 || promoted.cancelledHelperIds.length > 0) {
+        if (
+          promoted.promotedHelperIds.length > 0 ||
+          promoted.cancelledHelperIds.length > 0 ||
+          row.queuedAt !== null
+        ) {
           notifyHelperSlotChange(ctx.db, helper.machineId);
         }
       }

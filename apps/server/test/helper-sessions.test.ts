@@ -331,4 +331,25 @@ describe('helper sessions a Runner reports', () => {
     const { records } = (await read.json()) as { records: Array<{ payload: { text: string } }> };
     expect(records.map((r) => r.payload.text)).toEqual(['zero', 'one', 'two']);
   });
+
+  test('reporting terminal status on a queued helper clears queuedAt and wakes wait-slot as cancelled', async () => {
+    const { s, token } = boot();
+    const parent = await startWorker(s, token);
+    const ids: string[] = [];
+    for (let i = 1; i <= 5; i++) {
+      ids.push(await startHelper(s, token, parent, `qt-${i}`));
+    }
+    expect(rowOf(s, ids[4]!)?.queuedAt).not.toBeNull();
+    const startedAt = Date.now();
+    const waitFifth = post(s, token, `/api/machine/oar/sessions/${ids[4]!}/wait-slot`, {
+      timeoutMs: 2_000,
+    });
+    expect((await report(s, token, ids[4]!, 'interrupted')).status).toBe(200);
+    const fifthRes = await waitFifth;
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(fifthRes.status).toBe(200);
+    expect(await fifthRes.json()).toMatchObject({ status: 'cancelled' });
+    expect(rowOf(s, ids[4]!)?.status).toBe('interrupted');
+    expect(rowOf(s, ids[4]!)?.queuedAt).toBeNull();
+  });
 });

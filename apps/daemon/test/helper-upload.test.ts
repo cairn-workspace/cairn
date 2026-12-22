@@ -435,4 +435,67 @@ describe('a helper is uploaded as a session of its own', () => {
     expect(JSON.stringify(ordered)).toContain('backfill-answer');
     await crew.closeAll();
   });
+
+  test('reports terminal status on pre-upload spawn failure, queued stop, and mid-turn runtime exit', async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'cairn-helper-leak-'));
+    dirs.push(cwd);
+    const reported: Array<{ sessionId: string; status: string }> = [];
+    const reportHelperStatus = (sessionId: string, status: 'failed' | 'interrupted') => {
+      reported.push({ sessionId, status });
+    };
+
+    const refusingCrew = new HelperCrewManager({
+      parentSessionId: 'worker-1',
+      parentCwd: cwd,
+      registerHelper: async () => ({ sessionId: 'hs_refused', queued: false }),
+      reportHelperStatus,
+      createSubagents: () => ({
+        spawn: async () => ({ kind: 'refused', code: 'spawn_denied', reason: 'denied' }),
+        get: () => undefined,
+        list: () => [],
+        onReport: () => () => {},
+        close: async () => {},
+      }),
+    });
+    const refused = await refusingCrew.callHelper({
+      runtime: 'codex',
+      task: 'fail spawn',
+      name: 'refused',
+    });
+    expect(refused.ok).toBe(false);
+    expect(reported).toContainEqual({ sessionId: 'hs_refused', status: 'failed' });
+
+    const queuedCrew = new HelperCrewManager({
+      parentSessionId: 'worker-1',
+      parentCwd: cwd,
+      registerHelper: async () => ({ sessionId: 'hs_queued', queued: true }),
+      waitHelperSlot: (_id, signal) =>
+        new Promise((resolve) => {
+          signal.addEventListener('abort', () => resolve('cancelled'), { once: true });
+        }),
+      reportHelperStatus,
+    });
+    const queuedRes = await queuedCrew.callHelper({
+      runtime: 'codex',
+      task: 'wait in queue',
+      name: 'queued-1',
+    });
+    expect(queuedRes.ok).toBe(true);
+    await queuedCrew.stopHelper('queued-1');
+    expect(reported).toContainEqual({ sessionId: 'hs_queued', status: 'interrupted' });
+    await queuedCrew.closeAll();
+
+    const crashServer = createServer();
+    const {
+      crew: crashCrew,
+      call: crashCall,
+      settled: crashSettled,
+    } = startCrew(crashServer, (scripted) => scripted.exit(1));
+    await crashCall();
+    await crashCrew.waitHelpers(['scout'], 5_000);
+    await vi.waitFor(() => expect(crashServer.statuses()).toEqual(['needs_attention']));
+    await crashCrew.closeAll();
+    await crashSettled();
+    expect(crashServer.statuses()).toEqual(['needs_attention', 'failed']);
+  });
 });

@@ -917,6 +917,7 @@ export class OarStreamStore implements RecordStream {
         status: nextStatus,
         runtimeSessionId: input.runtimeSessionId ?? row.runtimeSessionId,
         ...(settledTurn ? { dispatchLossCount: 0 } : {}),
+        ...(terminal ? { queuedAt: null } : {}),
         closedAt: terminal
           ? (row.closedAt ?? now)
           : input.status === 'active'
