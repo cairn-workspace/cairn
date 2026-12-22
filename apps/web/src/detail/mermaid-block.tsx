@@ -1,4 +1,4 @@
-import { type DesignPageRecord, replyDiagramFileName } from '@cairn/shared';
+import { type DesignPageRecord, DRAWN_DIAGRAM_TYPES, replyDiagramFileName } from '@cairn/shared';
 import { cn } from 'cn';
 import type * as PeleLazy from 'pele/lazy';
 import { type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from 'react';
@@ -11,8 +11,6 @@ import { MIN_ZOOM, usePinchZoom, type Zoom } from '../board/artifact/viewers/zoo
 import { type OpenFile, OpenFileContext } from '../board/file-pane.js';
 import { useI18n } from '../i18n/provider.js';
 import { FullscreenButton } from './fullscreen-button.js';
-
-const DRAWN_TYPES = new Set(['flowchart', 'sequence', 'state']);
 
 type Pele = typeof PeleLazy;
 type Failure = 'unsupported' | 'syntax' | 'limit' | 'load';
@@ -31,7 +29,7 @@ function loadPele(): Promise<Pele> {
 function drawnType(pele: Pele, text: string): PeleLazy.DiagramType | null {
   try {
     const type = pele.detectType(text);
-    return type !== null && DRAWN_TYPES.has(type) ? type : null;
+    return type !== null && DRAWN_DIAGRAM_TYPES.has(type) ? type : null;
   } catch {
     return null;
   }

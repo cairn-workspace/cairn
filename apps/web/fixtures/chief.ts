@@ -795,6 +795,16 @@ const CHIEF_MERMAID_BROKEN = [
   '```',
 ].join('\n');
 
+const CHIEF_MERMAID_UNSUPPORTED = [
+  '数据包：',
+  '',
+  '```mermaid',
+  'packet-beta',
+  '  0-15: "Source Port"',
+  '  16-31: "Destination Port"',
+  '```',
+].join('\n');
+
 const CHIEF_MERMAID_GANTT = [
   '排期：',
   '',
@@ -803,6 +813,18 @@ const CHIEF_MERMAID_GANTT = [
   '  title 发布排期',
   '  section 开发',
   '  写代码 :a1, 2026-11-01, 5d',
+  '  联调 :a2, after a1, 3d',
+  '```',
+].join('\n');
+
+const CHIEF_MERMAID_PIE = [
+  '来源：',
+  '',
+  '```mermaid',
+  'pie title 访问来源',
+  '  "搜索" : 46',
+  '  "直接访问" : 28',
+  '  "社交媒体" : 26',
   '```',
 ].join('\n');
 
@@ -828,7 +850,9 @@ export const chiefMermaid: FixtureSet = {
       mermaidReply('mermaid-state', CHIEF_MERMAID_STATE, 3),
       mermaidReply('mermaid-long', CHIEF_MERMAID_LONG, 4),
       mermaidReply('mermaid-broken', CHIEF_MERMAID_BROKEN, 5),
-      mermaidReply('mermaid-gantt', CHIEF_MERMAID_GANTT, 6),
+      mermaidReply('mermaid-unsupported', CHIEF_MERMAID_UNSUPPORTED, 6),
+      mermaidReply('mermaid-gantt', CHIEF_MERMAID_GANTT, 7),
+      mermaidReply('mermaid-pie', CHIEF_MERMAID_PIE, 8),
     ],
   },
 };

@@ -1,6 +1,7 @@
-import { cleanup, effect, openUrl, signal, Text, token, View, WebView } from "nsh";
+import { cleanup, colorScheme, effect, openUrl, signal, Text, token, View, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { type Drawing, diagramDocument, drawDiagram, fitDrawing } from "../lib/diagram";
+import { projectColorValue } from "../lib/project-colors";
 import type { MessageFile } from "../lib/message-attachments";
 import {
   LIVE_PAGE_HEIGHT,
@@ -125,6 +126,8 @@ export function LivePage(props: { part: MessageFile }) {
   );
 }
 
+const DIAGRAM_SERIES = ["slate", "amber", "moss", "rose", "plum", "teal", "gray"] as const;
+
 const diagramColors = () => ({
   background: token("background"),
   foreground: token("foreground"),
@@ -132,6 +135,7 @@ const diagramColors = () => ({
   surface: token("card"),
   border: token("muted-foreground"),
   danger: token("destructive"),
+  series: DIAGRAM_SERIES.map((name) => projectColorValue(name, colorScheme() === "dark")!),
 });
 
 const DIAGRAM_PADDING = 20;
