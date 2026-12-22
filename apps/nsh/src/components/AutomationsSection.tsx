@@ -41,6 +41,7 @@ import { FieldNote, FooterFact, NumberField, SHEET_TEXTAREA, ToggleChip } from "
 import { MacButton, PopUpButton, SegmentedControl, SettingsGroup, SettingsRow, SettingsIconBadge } from "../ui/primitives";
 import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetHeading, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
+import { phrase } from "../lib/phrase";
 
 interface Draft {
   id?: string;
@@ -336,7 +337,7 @@ function AutomationSheet() {
         </View>
       </SheetCard>
       <Text testID="automation-summary" class="px-3.5 pt-2.5 text-[12px] text-muted-foreground">
-        {upcoming() === null ? "选一个以后的时间" : `${describeCadence(cadence())}${cadence().every !== "once" && current().zone ? `（${current().zone} 时间）` : ""}，在 ${projectName()} 运行`}
+        {upcoming() === null ? "选一个以后的时间" : phrase`${describeCadence(cadence())}${cadence().every !== "once" && current().zone ? `（${current().zone} 时间）` : ""}，在 ${projectName()} 运行`}
       </Text>
     </FormSheet>
   );
