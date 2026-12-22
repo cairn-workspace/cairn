@@ -184,6 +184,8 @@ function describe(name: string): [string, WorkStep["icon"]] {
       return [name || "Tool", name.startsWith("git") ? "git-branch" : "plug"];
   }
 }
+const COMMAND_REPORT = /^Command exited with code (-?\d+)\.(?:\s*\n\s*Command output:[ \t]*(?:\n|$)|\s*$)/;
+
 function tool(
   steps: WorkStep[],
   calls: Map<string, WorkStep>,
@@ -245,7 +247,10 @@ function tool(
   if (input != null && display(input) !== "{}") s.input = fileInput(s.title, a) ?? askedInput(a) ?? display(input);
   if (output != null) s.detail = display(output);
   const status = str(p.status, p.stage, p.result);
-  const code = p.exitCode ?? obj(output).exitCode ?? obj(output).exit_code;
+  const report = s.title === "Run Command" ? COMMAND_REPORT.exec(s.detail) : null;
+  if (report) s.detail = s.detail.slice(report[0].length);
+  const code =
+    p.exitCode ?? obj(output).exitCode ?? obj(output).exit_code ?? (report ? Number(report[1]) : undefined);
   if (
     p.isError === true ||
     p.result === "failed" ||

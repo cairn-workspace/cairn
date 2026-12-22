@@ -330,3 +330,16 @@ test("a shell command splits into the program, its arguments and its operators",
     ["program", "ls"],
   ]);
 });
+
+test("the runtime's own wording around a command's output is left out, its exit code kept", () => {
+  const shown = (output: string, tool = "run_command") => {
+    const step = groupOarRecords([
+      { ...ran(1, tool, { CommandLine: "ls" }), payload: { ...ran(1, tool, { CommandLine: "ls" }).payload, output } },
+    ])[0].steps?.[0];
+    return [step?.status, step?.exitCode, step?.detail];
+  };
+  expect(shown("Command exited with code 0.\n\nCommand output:\nfile\n")).toEqual(["done", undefined, "file\n"]);
+  expect(shown("Command exited with code 2.\n\nCommand output:\nno such file")).toEqual(["failed", 2, "no such file"]);
+  expect(shown("Command exited with code 0.")).toEqual(["done", undefined, ""]);
+  expect(shown("Command exited with code 2.", "view_file")).toEqual(["done", undefined, "Command exited with code 2."]);
+});
