@@ -5,7 +5,7 @@ import trayIcon from "./assets/tray.svg";
 import { ConversationPane, focusComposer, modelPickerOpen } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { PairingView } from "./src/components/PairingView";
-import { ImageViewer } from "./src/components/MessageAttachments";
+import { MediaViewer } from "./src/components/MessageAttachments";
 import { RightPanel, RightToolbar } from "./src/components/RightPanel";
 import { SearchPalette } from "./src/components/SearchPalette";
 import { SettingsWindow } from "./src/components/SettingsWindow";
@@ -200,7 +200,7 @@ function Workspace() {
         <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? 232 : 0)} />
       </If>
 
-      <ImageViewer width={rootSize().width} height={rootSize().height} />
+      <MediaViewer width={rootSize().width} height={rootSize().height} />
 
       <SearchPalette onNewConversation={startNewConversation} />
 

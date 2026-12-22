@@ -17,7 +17,7 @@
 ## Composer, Attachments & Right Panel
 - The message box is `ComposerEditor` (`src/ui/composer-editor.tsx`, nsh `RichEditor`): only lists form while typing, everything else stays plain text, and `composerDocText` turns the document back into the Markdown that is sent. Enter sends, Shift+Enter continues.
 - The model button always shows model and effort; when space runs out the box grows a row instead.
-- Pictures, quotes and files in messages render only through `src/components/MessageAttachments.tsx`. Ask the server for a resized picture only for JPEG: resizing drops transparency to black.
+- Pictures, videos, quotes and files render only through `src/components/MessageAttachments.tsx`, in messages and waiting in the composer; opening one goes through `openAttachment`. Ask the server for a resized picture only for JPEG: resizing drops transparency to black.
 - ⌘T opens the `new-tab` page; "+" opens the menu. Both list `RIGHT_TAB_DEFS`. What a machine offers, and why it does not, comes from `src/lib/machine-surfaces.ts`.
 
 ## Two-Tier Icon Registry

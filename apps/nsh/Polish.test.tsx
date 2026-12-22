@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import type { RichNodeJSON } from "nsh/base";
 import { composerDocText } from "./src/lib/composer-doc";
-import { fitImage, fitImageRow } from "./src/lib/image-layout";
+import { fitImage } from "./src/lib/image-layout";
 import { folderProjectName, mergeLocalUsage, parseLocalUsage } from "./src/lib/local-usage";
 import { machineSurfaces } from "./src/lib/machine-surfaces";
 import { splitMessageAttachments, splitQuote } from "./src/lib/message-attachments";
@@ -130,9 +130,81 @@ test("a picture keeps its own shape, asks for the original and opens full size; 
   await app.waitFor("方案.pdf");
   expect(app.shows("reply-file-doc1")).toBe(true);
   await app.press("message-image-shot1");
-  await app.waitFor("image-viewer");
+  await app.waitFor("media-viewer");
   await app.keyboard.press("escape");
-  await app.waitUntil(() => !app.shows("image-viewer"));
+  await app.waitUntil(() => !app.shows("media-viewer"));
+});
+
+const FIVE = ["a1.png", "b1.md", "c1.html", "d1.png", "e1.mp4"];
+const SENT = { id: "u1", role: "user", createdAt: new Date(2026, 11, 21, 9, 5).getTime(), content: `看看\n\n${FIVE.map((f) => `![${f}](attachment:team-demo/${f})`).join("\n")}` };
+const FILES = { "GET *api/attachments/*": { status: 200, headers: { "content-type": "image/png" }, body: WIDE_PNG } };
+
+test("several sent files fan out as three cards and open into a grid of all of them", async () => {
+  const app = await start(FILES, [SENT]);
+  await app.waitFor("attachment-fan");
+  expect(["message-image-a1", "reply-file-b1", "reply-file-c1"].every((id) => app.shows(id))).toBe(true);
+  expect(app.shows("reply-file-e1")).toBe(false);
+  await app.press("attachment-stack-toggle");
+  await app.waitFor("attachment-grid");
+  expect(["message-image-a1", "reply-file-b1", "reply-file-c1", "message-image-d1", "reply-file-e1"].every((id) => app.shows(id))).toBe(true);
+  expect(app.layout("reply-file-c1")!.y < app.layout("reply-file-e1")!.y).toBe(true);
+  await app.press("attachment-stack-toggle");
+  await app.waitFor("attachment-fan");
+});
+
+test("a sent message offers its time and a copy without the attachment tokens", async () => {
+  const app = await start(FILES, [SENT]);
+  await app.waitFor("copy-message");
+  await app.waitFor("text:09:05");
+  await app.press("copy-message");
+  await app.waitUntil(() => app.clipboard() === "看看");
+});
+
+test("a video plays in the viewer, beside the pictures sent with it; space closes it", async () => {
+  const app = await start(FILES, [SENT]);
+  await app.waitFor("attachment-stack-toggle");
+  await app.press("attachment-stack-toggle");
+  await app.waitFor("reply-file-e1");
+  await app.press("reply-file-e1");
+  await app.waitFor("viewer-video");
+  await app.press("media-viewer-right");
+  await app.waitUntil(() => app.shows("media-viewer") && !app.shows("viewer-video"));
+  await app.keyboard.press("space");
+  await app.waitUntil(() => !app.shows("media-viewer"));
+});
+
+test("files waiting to be sent sit inside the composer with their type, and each can be removed", async () => {
+  let n = 0;
+  const app = await start({
+    ...FILES,
+    "POST *api/uploads/grant": () => {
+      n += 1;
+      return { status: 200, body: { uploadUrl: "/up", grant: "g", key: `team-demo/x${n}.bin`, attachmentId: `x${n}` } };
+    },
+    "POST *up/upload": { status: 200, body: {} },
+  });
+  await app.waitFor("composer-input");
+  app.onPick(() => [{ name: "笔记.md", data: new Uint8Array([104]) }, { name: "演示.mp4", data: new Uint8Array([104]) }]);
+  await app.press("composer-plus-btn");
+  await app.press("文件");
+  await app.waitFor("text:MP4");
+  const bar = app.layout("composer-bar")!;
+  const row = app.layout("pending-attachments")!;
+  expect(row.y >= bar.y && row.y + row.height <= bar.y + bar.height).toBe(true);
+  expect(app.texts().includes("Markdown")).toBe(true);
+  await app.press("移除 笔记.md");
+  await app.waitUntil(() => !app.texts().includes("笔记.md"));
+  expect(app.texts().includes("演示.mp4")).toBe(true);
+});
+
+test("a task the Coordinator dispatched shows as a step in its conversation", async () => {
+  const call = { id: "dispatch-w1", name: "dispatch_task", arguments: { title: "修复登录" }, result: { id: "t1" }, startedAt: 1000, endedAt: 4000 };
+  const app = await start({}, [
+    { id: "u1", role: "user", content: "去修登录" },
+    { id: "dispatch-call-w1", role: "assistant", content: { kind: "toolcall", call } },
+  ]);
+  await app.waitFor("chief-work-group");
+  expect(app.count("assistant-bubble")).toBe(0);
 });
 
 test("a quoted question shows the quote beside a bar, without the Markdown sign", async () => {
@@ -180,19 +252,15 @@ test("a search field clears with its button", async () => {
   expect(app.value("memory-search")).toBe("");
 });
 
-test("pictures scale down whole and rows share one height", () => {
+test("pictures scale down whole and never up", () => {
   expect(fitImage({ width: 2000, height: 1000 }, { width: 420, height: 320 })).toEqual({ width: 420, height: 210 });
   expect(fitImage({ width: 40, height: 30 }, { width: 420, height: 320 })).toEqual({ width: 40, height: 30 });
-  const row = fitImageRow([{ width: 100, height: 100 }, { width: 300, height: 100 }], { width: 520, height: 168, gap: 6 });
-  expect(row[0]!.height).toBe(row[1]!.height);
-  expect(row[0]!.width + row[1]!.width + 6 <= 520).toBe(true);
 });
 
-test("messages split into text, pictures, files and quote", () => {
+test("messages split into text, attachments in the order sent, and quote", () => {
   const parts = splitMessageAttachments("看\n\n![a.png](attachment:t/a1.png)\n![b.html](attachment:t/b1.html)");
   expect(parts.text).toBe("看");
-  expect(parts.images.map((i) => i.attachmentId)).toEqual(["a1"]);
-  expect(parts.files.map((f) => f.ext)).toEqual(["html"]);
+  expect(parts.attachments.map((a) => [a.kind, a.attachmentId])).toEqual([["image", "a1"], ["file", "b1"]]);
   expect(splitQuote("> 甲\n> 乙\n\n问")).toEqual({ quote: "甲\n乙", body: "问" });
   expect(splitQuote("没有引用")).toEqual({ quote: null, body: "没有引用" });
 });

@@ -21,7 +21,7 @@ import {
 import { Button, Input, TextView, TitleBar } from "nsh/base";
 import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { LoadingLine, SkeletonMessages, Spinner } from "../ui/loading";
-import { AttachmentImage, QuoteBlock, ReplyFile, UserBubble } from "./MessageAttachments";
+import { AttachmentImage, PendingAttachments, QuoteBlock, ReplyFile, UserBubble } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth } from "../lib/composer-layout";
 import { type ReplyPart, splitReply } from "../lib/message-attachments";
@@ -41,7 +41,6 @@ import type { CairnArtifact } from "../api/types";
 import {
   extractMessageText,
   extractQuestionBlock,
-  formatBytes,
   isPureSystemNoise,
   phaseLabel,
   phaseTone,
@@ -69,7 +68,6 @@ import {
   loadEarlierRecords,
   hasEarlierRecords,
   earlierLoading,
-  openReplyFile,
   messages,
   messagesError,
   messagesLoading,
@@ -203,7 +201,7 @@ function OarRecordRow(props: { item: TraceItem }) {
   return (
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
       <If when={it().kind === "user"}>
-        <UserBubble text={it().text} />
+        <UserBubble text={it().text} at={it().at} />
       </If>
 
       <If when={it().kind === "work"}>
@@ -1230,7 +1228,7 @@ export function ConversationPane() {
                   <View class="gap-5">
                   <View class={isUser() ? "items-end" : "items-start gap-2"}>
                     <If when={isUser()}>
-                      <UserBubble text={text()} />
+                      <UserBubble text={text()} at={msg().createdAt} />
                     </If>
                     <If when={!isUser() && workSteps().length > 0}>
                       <WorkTraceDisclosure testID="chief-work-group" steps={workSteps()} state={chiefWorkState(msg().id, workSteps())} durationMs={messageDuration(msg().content)} />
@@ -1410,45 +1408,6 @@ export function ConversationPane() {
             </View>
           )}
         </If>
-        <If when={pendingAttachments().length > 0}>
-          <View class="w-full max-w-[820px] self-center flex-row flex-wrap gap-1.5">
-            <Each of={pendingAttachments()} key={(a) => a.id}>
-              {(att) => (
-                <View class="h-8 rounded-full border-[0.5px] border-toolbar-ring bg-toolbar pl-3 pr-1.5 flex-row items-center gap-1.5">
-                  <If when={att().uploading}>
-                    <Spinner size={13} />
-                  </If>
-                  <If when={!att().uploading}>
-                    <Icon
-                      name={att().mimeType.startsWith("image/") ? "image" : "file"}
-                      size={14}
-                      tone={att().error ? "error" : "muted"}
-                    />
-                  </If>
-                  <Text
-                    class={`text-[12.5px] max-w-[160px] ${
-                      att().error ? "text-status-error" : "text-foreground"
-                    }`}
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {att().fileName}
-                  </Text>
-                  <Text class="text-[11.5px] text-muted-foreground">
-                    {att().uploading ? "上传中…" : att().error ? "失败" : formatBytes(att().sizeBytes)}
-                  </Text>
-                  <Button
-                    accessibilityLabel={`移除 ${att().fileName}`}
-                    onPress={() => removePendingAttachment(att().id)}
-                    class="h-5 w-5 rounded-full items-center justify-center hover:bg-foreground/[0.08] active:bg-foreground/15"
-                  >
-                    <Icon name="close" size={12} tone="muted" />
-                  </Button>
-                </View>
-              )}
-            </Each>
-          </View>
-        </If>
-
         <View
           class="w-full max-w-[820px] self-center"
           onLayout={(e) => composerWidth.set(e.bounds.size.width)}
@@ -1462,6 +1421,11 @@ export function ConversationPane() {
             style={composerExpanded() ? undefined : { borderRadius: 999 }}
             class={composerExpanded() ? "px-2 pt-1.5 pb-2 gap-1" : "h-[46px] flex-row items-center gap-1 px-2"}
           >
+            <If when={pendingAttachments().length > 0}>
+              <View class="px-0.5 pt-0.5">
+                <PendingAttachments files={pendingAttachments()} />
+              </View>
+            </If>
             <If when={!composerExpanded()}>
               <ComposerPlusMenu popupWidth={composerWidth()} composer={() => composerBarRef} />
             </If>

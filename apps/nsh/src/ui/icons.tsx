@@ -129,6 +129,16 @@ export function Icon(props: {
   return <Image src={uri()} style={{ width: s(), height: s() }} />;
 }
 
+export function DocumentShape(props: { height: number }) {
+  const uri = () => {
+    const tone = resolveToneColor("muted");
+    return svgUri(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 44"><path d="M5 0H22L34 12V39A5 5 0 0 1 29 44H5A5 5 0 0 1 0 39V5A5 5 0 0 1 5 0Z" fill="${tone}" fill-opacity="0.45"/><path d="M22 0L34 12H26A4 4 0 0 1 22 8Z" fill="${tone}" fill-opacity="0.4"/></svg>`,
+    );
+  };
+  return <Image src={uri()} style={{ width: (props.height * 34) / 44, height: props.height }} />;
+}
+
 export function CairnMark(props: { size?: number; tone?: BrandToneKey }) {
   const uri = () => {
     const stroke = resolveToneColor(props.tone ?? "fg");

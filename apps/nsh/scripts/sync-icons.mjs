@@ -74,6 +74,8 @@ const LUCIDE_MAP = {
   "calendar": "calendar",
   "external-link": "external-link",
   "lock": "lock",
+  "play": "play",
+  "grid": "layout-grid",
 };
 
 function lucideBody(fileName) {

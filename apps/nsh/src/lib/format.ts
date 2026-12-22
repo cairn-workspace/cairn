@@ -74,6 +74,7 @@ export function extractSystemEvent(content: unknown): SystemEventView | null {
   if (!obj) return null;
 
   const kind = typeof obj.kind === "string" ? obj.kind : "";
+  if (kind === "toolcall") return null;
   if (kind === "oar_quota_wait") {
     const state = typeof obj.state === "string" ? obj.state : "updated";
     const quota =

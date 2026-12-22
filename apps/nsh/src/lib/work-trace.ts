@@ -302,7 +302,13 @@ function ownerWordsOfReply(text: string, streaming: boolean): string {
 export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
   const steps: WorkStep[] = [];
   const calls = new Map<string, WorkStep>();
-  const parts = Array.isArray(msg.content) ? msg.content : obj(msg.content).parts;
+  const stored = obj(msg.content);
+  if (stored.kind === "toolcall") {
+    const call = obj(stored.call);
+    tool(steps, calls, { ...call, status: call.isError === true ? "failed" : "completed" }, msg.id, msg.id);
+    return steps;
+  }
+  const parts = Array.isArray(msg.content) ? msg.content : stored.parts;
   if (!Array.isArray(parts)) return steps;
   const lastCall = parts.reduce(
     (idx, b, i) => (["toolCall", "tool_call", "tool_use"].includes(str(obj(b).type)) ? i : idx),
@@ -319,8 +325,9 @@ export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
   return steps;
 }
 export function messageDuration(content: unknown) {
-  if (!Array.isArray(content)) return undefined;
-  const times = content
+  const call = obj(obj(content).call);
+  const parts = Array.isArray(content) ? content : [call];
+  const times = parts
     .flatMap((part) => [obj(part).startedAt, obj(part).endedAt])
     .filter((x): x is number => typeof x === "number" && Number.isFinite(x));
   return times.length > 1 ? Math.max(...times) - Math.min(...times) : undefined;

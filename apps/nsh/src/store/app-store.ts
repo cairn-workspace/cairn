@@ -10,7 +10,7 @@ import { mkdir, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
 import { type LocalUsageRow, scanLocalUsage } from "../lib/local-usage";
-import { isPageFile, isTextFile, type MessageImage, textPreviewHtml } from "../lib/message-attachments";
+import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../lib/message-attachments";
 import { isAvailable, Menu, Window, type MenuItem } from "nsh/desktop";
 import { promptForUpdate, shellInfo } from "nsh/updater";
 import {
@@ -1370,13 +1370,37 @@ export async function openArtifact(artifact: CairnArtifact, index?: number) {
   }
 }
 
-async function quickLook(host: HostConfig, file: { attachmentId: string; label: string; ext: string }) {
+type StoredFile = { attachmentId: string; label: string; ext: string };
+
+const localFiles = new Map<string, Promise<string>>();
+
+async function downloadAttachment(host: HostConfig, file: StoredFile): Promise<string> {
   const folder = `${homedir()}/Library/Caches/dev.cairn.nsh/files/${file.attachmentId.replace(/[^\w-]/g, "_")}`;
   const stem = file.label.replace(/\.[^.]*$/, "").replace(/[^\p{L}\p{N} ._-]/gu, "_").replace(/^\.+/, "").slice(0, 80) || "file";
   const path = `${folder}/${stem}.${file.ext}`;
   await mkdir(folder, { recursive: true });
   await writeFile(path, await fetchAttachmentBytes(host, file.attachmentId));
-  spawn("/usr/bin/qlmanage", ["-p", path]);
+  return path;
+}
+
+export function localCopyOf(host: HostConfig, file: StoredFile): Promise<string> {
+  const known = localFiles.get(file.attachmentId);
+  if (known) return known;
+  const copy = downloadAttachment(host, file);
+  localFiles.set(file.attachmentId, copy);
+  copy.catch(() => localFiles.delete(file.attachmentId));
+  return copy;
+}
+
+export async function openInDefaultApp(item: Attachment) {
+  const host = hostConfig();
+  if (!host) return;
+  const ext = item.kind === "file" ? item.ext : (item.mime.split("/")[1] ?? "png").replace("jpeg", "jpg").replace("svg+xml", "svg");
+  try {
+    spawn("/bin/zsh", ["-c", 'exec /usr/bin/open -- "$1"', "open", await localCopyOf(host, { attachmentId: item.attachmentId, label: item.label, ext })]);
+  } catch {
+    showToast("无法打开文件，请重试");
+  }
 }
 
 export async function openReplyFile(file: { attachmentId: string; label: string; ext: string }) {
@@ -1393,16 +1417,18 @@ export async function openReplyFile(file: { attachmentId: string; label: string;
       openOutputPreview({ artifact, id: artifact.id, title: file.label, subtitle: file.label, html });
       return;
     }
-    await quickLook(host, file);
+    spawn("/usr/bin/qlmanage", ["-p", await localCopyOf(host, file)]);
   } catch {
     showToast("无法打开文件，请重试");
   }
 }
 
-export const imageViewer = signal<{ images: readonly MessageImage[]; index: number } | null>(null);
+export const mediaViewer = signal<{ items: readonly Attachment[]; index: number } | null>(null);
 
-export function openImageViewer(images: readonly MessageImage[], attachmentId: string) {
-  imageViewer.set({ images, index: Math.max(0, images.findIndex((i) => i.attachmentId === attachmentId)) });
+export async function openAttachment(item: Attachment, among: readonly Attachment[] = [item]) {
+  if (item.kind === "file" && !opensInViewer(item)) return openReplyFile(item);
+  const items = among.filter(opensInViewer);
+  mediaViewer.set({ items, index: Math.max(0, items.findIndex((i) => i.attachmentId === item.attachmentId)) });
 }
 
 function openOutputPreview(item: OutputPreviewItem, index?: number) {

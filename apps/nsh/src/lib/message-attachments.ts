@@ -18,9 +18,20 @@ export interface MessageFile {
   ext: string;
 }
 
-export function splitMessageAttachments(text: string): { text: string; images: MessageImage[]; files: MessageFile[] } {
+export type Attachment = ({ kind: "image"; key: string } & MessageImage) | MessageFile;
+
+type AttachmentRef = ReturnType<typeof parseAttachmentTokenLines>[number];
+
+function attachmentOf({ attachmentId, label, ext }: AttachmentRef, index: number): Attachment {
+  const key = `${attachmentId}-${index}`;
+  return isImageAttachmentExt(ext)
+    ? { kind: "image", key, attachmentId, label, mime: INLINE_IMAGE_MIME_BY_EXT[ext] ?? `image/${ext}` }
+    : { kind: "file", key, attachmentId, label, ext };
+}
+
+export function splitMessageAttachments(text: string): { text: string; attachments: Attachment[] } {
   const refs = parseAttachmentTokenLines(text);
-  if (refs.length === 0) return { text, images: [], files: [] };
+  if (refs.length === 0) return { text, attachments: [] };
   const tokenLines = new Set(refs.map((ref) => ref.line));
   const rest = text
     .split("\n")
@@ -28,19 +39,7 @@ export function splitMessageAttachments(text: string): { text: string; images: M
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  return {
-    text: rest,
-    images: refs
-      .filter((ref) => isImageAttachmentExt(ref.ext))
-      .map((ref) => ({
-        attachmentId: ref.attachmentId,
-        label: ref.label,
-        mime: INLINE_IMAGE_MIME_BY_EXT[ref.ext] ?? `image/${ref.ext}`,
-      })),
-    files: refs
-      .filter((ref) => !isImageAttachmentExt(ref.ext))
-      .map((ref, i) => ({ kind: "file", key: `${ref.attachmentId}-${i}`, attachmentId: ref.attachmentId, label: ref.label, ext: ref.ext })),
-  };
+  return { text: rest, attachments: refs.map(attachmentOf) };
 }
 
 export function splitQuote(text: string): { quote: string | null; body: string } {
@@ -64,10 +63,25 @@ export function isTextFile(ext: string): boolean {
   return TEXT_EXTS.has(ext);
 }
 
+const VIDEO_EXTS = new Set(["mp4", "mov", "m4v"]);
+
+export function isVideoFile(ext: string): boolean {
+  return VIDEO_EXTS.has(ext);
+}
+
+export function opensInViewer(item: Attachment): boolean {
+  return item.kind === "image" || isVideoFile(item.ext);
+}
+
+export function fileTypeName(ext: string): string {
+  if (isPageFile(ext)) return "HTML";
+  if (ext === "md") return "Markdown";
+  return ext.toUpperCase();
+}
+
 export function fileKindLabel(ext: string): string {
-  if (isPageFile(ext)) return "网页 · 在右侧打开";
-  if (isTextFile(ext)) return `${ext.toUpperCase()} · 在右侧打开`;
-  return `${ext.toUpperCase()} · 快速查看`;
+  if (isVideoFile(ext)) return `视频 · ${fileTypeName(ext)}`;
+  return `${fileTypeName(ext)} · ${isPageFile(ext) || isTextFile(ext) ? "在右侧打开" : "快速查看"}`;
 }
 
 export function textPreviewHtml(text: string): string {
@@ -75,10 +89,7 @@ export function textPreviewHtml(text: string): string {
   return `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{margin:0;padding:16px 18px;font:12.5px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}</style><body>${escaped}</body>`;
 }
 
-export type ReplyPart =
-  | { kind: "text"; key: string; text: string }
-  | ({ kind: "image"; key: string } & MessageImage)
-  | MessageFile;
+export type ReplyPart = { kind: "text"; key: string; text: string } | Attachment;
 
 export function splitReply(text: string): ReplyPart[] {
   const refs = new Map(parseAttachmentTokenLines(text).map((ref) => [ref.line, ref]));
@@ -96,13 +107,7 @@ export function splitReply(text: string): ReplyPart[] {
       continue;
     }
     flush();
-    const { attachmentId, label, ext } = ref;
-    const key = `${attachmentId}-${parts.length}`;
-    parts.push(
-      isImageAttachmentExt(ext)
-        ? { kind: "image", key, attachmentId, label, mime: INLINE_IMAGE_MIME_BY_EXT[ext] ?? `image/${ext}` }
-        : { kind: "file", key, attachmentId, label, ext },
-    );
+    parts.push(attachmentOf(ref, parts.length));
   }
   flush();
   return parts;

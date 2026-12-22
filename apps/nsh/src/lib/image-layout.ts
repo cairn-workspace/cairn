@@ -9,14 +9,3 @@ export function fitImage(natural: Size | null, max: Size): Size {
   const scale = Math.min(1, max.width / natural.width, max.height / natural.height);
   return { width: Math.max(1, Math.round(natural.width * scale)), height: Math.max(1, Math.round(natural.height * scale)) };
 }
-
-export function fitImageRow(
-  naturals: readonly (Size | null)[],
-  row: { width: number; height: number; gap: number },
-): Size[] {
-  const ratios = naturals.map((n) => (n && n.height > 0 ? Math.min(3, Math.max(0.5, n.width / n.height)) : 1.4));
-  const space = row.width - row.gap * (ratios.length - 1);
-  const fitted = space / ratios.reduce((sum, r) => sum + r, 0);
-  const height = Math.floor(Math.max(96, Math.min(row.height, fitted)));
-  return ratios.map((r) => ({ width: Math.floor(height * r), height }));
-}
