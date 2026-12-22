@@ -8,12 +8,12 @@ import {
   describeSchedule,
   parseCadence,
 } from "../src/lib/automation-cadence";
-import { LUCIDE_ICONS } from "../src/ui/lucide-registry";
+import { GLYPHS } from "../src/ui/glyph-registry";
 
 test("a cadence survives the trip through cron", () => {
   for (const t of AUTOMATION_TEMPLATES) {
     expect(cadenceCron(parseCadence(cadenceCron(t.cadence))!)).toBe(cadenceCron(t.cadence));
-    expect(LUCIDE_ICONS[t.icon] === undefined).toBe(false);
+    expect(GLYPHS[t.icon] === undefined).toBe(false);
   }
   expect(cadenceCron(DEFAULT_CADENCE)).toBe("0 9 * * 1-5");
   expect(cadenceCron({ ...DEFAULT_CADENCE, every: "hours", hours: 2, days: [0, 1, 2, 3, 4, 5, 6] })).toBe("0 */2 * * *");

@@ -20,7 +20,7 @@ export function SearchField(props: {
       style={SURFACE_PRESETS.capsule}
       class={`${props.compact ? "h-7 gap-1.5 px-2" : "h-8 gap-2 px-2.5"} flex-row items-center ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >
-      <Icon name="search" size={14} tone="muted" />
+      <Icon name="search" size={16} tone="muted" />
       <Input
         testID={props.testID}
         value={props.value}
@@ -36,9 +36,9 @@ export function SearchField(props: {
           testID={props.testID ? `${props.testID}-clear` : undefined}
           accessibilityLabel="清除搜索"
           onPress={() => props.onChange("")}
-          class="h-3.5 w-3.5 items-center justify-center rounded-full bg-muted-foreground hover:bg-foreground/80"
+          class="h-5 w-5 items-center justify-center rounded-full opacity-70 hover:opacity-100"
         >
-          <Icon name="close" size={8} tone="field" strokeWidth={3.2} />
+          <Icon name="clear" />
         </Button>
       </If>
     </View>

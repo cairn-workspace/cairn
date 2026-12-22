@@ -1,14 +1,23 @@
 import type { NotificationRecord } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import type { AppContext } from '../src/context.js';
+import { pushDigestItem, todo } from '../src/db/schema.js';
 import {
   notificationDeepLink,
   notificationDisplayText,
   notificationHref,
 } from '../src/services/notifications/notification-router.js';
+import {
+  buildPushPayload,
+  isSilencedTodoPush,
+  retireTodoPushState,
+} from '../src/services/notifications/push.js';
 import { completeMcpOAuthRelay } from '../src/services/providers/oauth.js';
+import { entityIdFromHref } from '../src/services/tasks/thread-presence.js';
+import { createTodo } from '../src/services/tasks/todos.js';
 import { githubAuthFake } from './fakes/github-auth.js';
-import { bootServer } from './helpers.js';
+import { bootServer, postProject } from './helpers.js';
 
 const CLIENT = { clientId: 'cid-test', clientSecret: 'cs-test' };
 const ORIGIN = 'http://localhost:8787';
@@ -209,5 +218,98 @@ describe('notification-router cairn:// deep-link contract', () => {
     const nativeTask = notificationDisplayText(task, 'en', { target: 'native' });
     expect(nativeTask.href).toBe('cairn://todo/todo-99');
     expect(nativeTask.deepLink).toBe('cairn://todo/todo-99');
+  });
+
+  test('publishes oauth_callback realtime events and includes sanitized error detail in cairn:// link', async () => {
+    const { s, gh } = bootGithub();
+    const received: object[] = [];
+    const unsub = s.hub.subscribe(s.team.id, {
+      send: async (payload: object) => {
+        received.push(payload);
+      },
+    });
+    try {
+      const okState = await authorizeGithub(s);
+      const code = gh.issueAuthCode(undefined, { scope: 'read:user,repo' });
+      const okRes = await s.app.request(
+        `/api/oauth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(okState)}`,
+        { redirect: 'manual' },
+      );
+      expect(okRes.status).toBe(200);
+
+      const errState = await authorizeGithub(s);
+      const errRes = await s.app.request(
+        `/api/oauth/callback?error=access_denied&error_description=${encodeURIComponent('User denied org access')}&state=${encodeURIComponent(errState)}`,
+        { redirect: 'manual' },
+      );
+      expect(errRes.status).toBe(400);
+      const errHtml = await errRes.text();
+      expect(errHtml).toContain('detail=access_denied%3A+User+denied+org+access');
+
+      expect(received).toContainEqual({
+        type: 'oauth_callback',
+        status: 'connected',
+        kind: 'github-connection',
+      });
+      expect(received).toContainEqual({
+        type: 'oauth_callback',
+        status: 'error',
+        kind: 'github-connection',
+        reason: 'denied',
+        detail: 'access_denied: User denied org access',
+      });
+    } finally {
+      unsub();
+      s.dispose();
+    }
+  });
+
+  test('push payload, silencing, digest retirement, and presence handle cairn:// deep links', async () => {
+    const raw = buildPushPayload('https://cairn.example', {
+      title: 'Done',
+      body: 'Task finished',
+      href: 'cairn://todo/todo-42',
+      tag: 'u1:todo-42',
+    });
+    const parsed = JSON.parse(raw) as { notification: { navigate: string } };
+    expect(parsed.notification.navigate).toBe('cairn://todo/todo-42');
+
+    expect(entityIdFromHref('cairn://todo/todo-42')).toBe('todo-42');
+    expect(entityIdFromHref('cairn://chief/chief-99')).toBe('chief-99');
+    expect(entityIdFromHref('cairn://coordinator/coord-7')).toBe('coord-7');
+
+    const { s } = bootGithub();
+    try {
+      const now = Date.now();
+      const projectId = await postProject(s.app);
+      const record = createTodo(s.svc, {
+        teamId: s.team.id,
+        projectId,
+        title: 'Archived task',
+        spec: '',
+        createdBy: s.user.id,
+        ownerId: s.user.id,
+      });
+      s.db.update(todo).set({ archivedAt: now }).where(eq(todo.id, record.id)).run();
+      const nativeHref = `cairn://todo/${record.id}`;
+      expect(isSilencedTodoPush(s.db, s.team.id, nativeHref)).toBe(true);
+
+      s.db
+        .insert(pushDigestItem)
+        .values({
+          id: 'dig-dl-1',
+          userId: s.user.id,
+          teamId: s.team.id,
+          title: 'Archived task',
+          body: 'Done',
+          href: nativeHref,
+          createdAt: now,
+        })
+        .run();
+      retireTodoPushState(s.db, s.team.id, [record.id]);
+      expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
+    } finally {
+      s.dispose();
+    }
   });
 });

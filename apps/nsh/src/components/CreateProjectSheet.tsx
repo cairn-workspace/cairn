@@ -13,7 +13,8 @@ import {
 import { Icon } from "../ui/icons";
 import { NativePopover, PopUpButton, SettingsIconBadge } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
-import { FormSheet, SHEET_FIELD, SHEET_INPUT, SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
+import { FieldFrame, SHEET_INPUT } from "../ui/fields";
+import { FormSheet, SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
 import { AppScroll } from "../ui/app-scroll";
 
@@ -54,7 +55,7 @@ function IconGrid(props: { icons: readonly ProjectIcon[]; selected: ProjectIcon;
             onPress={() => props.onPick(name())}
             class={`h-9 w-9 items-center justify-center rounded-[9px] ${props.selected === name() ? FILL.selected : FILL.idle}`}
           >
-            <Icon name={name()} size={17} tone="fg" color={props.tint} />
+            <Icon name={name()} size={16} tone="fg" color={props.tint} />
           </Button>
         )}
       </Each>
@@ -95,8 +96,8 @@ function IconPicker(props: {
           class={`relative h-6 flex-row items-center gap-1 rounded-[6px] px-1.5 ${FILL.idle}`}
         >
           {measure}
-          <Icon name={props.icon} size={15} tone="fg" color={tint()} />
-          <Icon name="chevron-down" size={11} tone="muted" />
+          <Icon name={props.icon} size={16} tone="fg" color={tint()} />
+          <Icon name="chevron-down" size={16} tone="muted" />
         </Button>
       )}
     >
@@ -209,7 +210,7 @@ export function CreateProjectSheet() {
     <FormSheet
       testID="create-project-sheet"
       open={createProjectOpen()}
-      icon={<SettingsIconBadge icon="folder" tone="blue" size={24} />}
+      icon={<SettingsIconBadge icon="folder" size={24} />}
       title="新建项目"
       confirm={saving() ? "创建中…" : "创建项目"}
       busy={saving()}
@@ -219,10 +220,7 @@ export function CreateProjectSheet() {
     >
       <SheetCard>
         <SheetRow label="名称与图标">
-          <View
-            style={{ width: 280 }}
-            class={`flex-row items-center pl-3 pr-1 ${SHEET_FIELD}`}
-          >
+          <FieldFrame width={280} class="pr-1">
             <Input
               testID="project-name"
               autoFocus
@@ -234,13 +232,13 @@ export function CreateProjectSheet() {
             />
             <View class="mx-1 h-3.5 w-px bg-hairline" />
             <IconPicker icon={icon()} color={color()} onIcon={(next) => icon.set(next)} onColor={(next) => color.set(next)} />
-          </View>
+          </FieldFrame>
         </SheetRow>
         <SheetRow label="代码位置">
           <PopUpButton
             testID="project-source"
             accessibilityLabel="代码位置"
-            look="plain"
+            look="field"
             value={SOURCE_LABELS[source()]}
             items={() =>
               (["none", "local", "github"] as const).map((id) => ({
@@ -256,7 +254,7 @@ export function CreateProjectSheet() {
             <PopUpButton
               testID="project-machine"
               accessibilityLabel="电脑"
-              look="plain"
+              look="field"
               value={deviceName(machine())}
               items={() =>
                 machines().map((m) => ({

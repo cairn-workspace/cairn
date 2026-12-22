@@ -2,6 +2,7 @@ import { expect, test } from "nsh/test";
 import {
   formatAuthErrorMessage,
   parseDeepLink,
+  parseOAuthCallbackEvent,
   routeDeepLink,
   type DeepLinkHandlers,
 } from "../src/lib/deep-link";
@@ -187,4 +188,40 @@ test("routes valid deep links to matching handlers and ignores invalid URLs", as
     "auth-error:providers:conflict:true",
     "rejected:invalid-scheme",
   ]);
+});
+
+test("parses realtime oauth_callback events into auth-done and auth-error routes", () => {
+  expect(
+    parseOAuthCallbackEvent({
+      type: "oauth_callback",
+      status: "connected",
+      kind: "mcp-connector",
+      connectorId: "conn-9",
+    }),
+  ).toEqual({
+    kind: "auth-done",
+    authKind: "mcp-connector",
+    connectorId: "conn-9",
+  });
+
+  const errRoute = parseOAuthCallbackEvent({
+    type: "oauth_callback",
+    status: "error",
+    kind: "github-connection",
+    reason: "denied",
+    detail: "access_denied: User cancelled",
+  });
+  expect(errRoute).toEqual({
+    kind: "auth-error",
+    authKind: "github-connection",
+    reason: "denied",
+    message:
+      "GitHub authorization failed: Authorization was cancelled or denied. (access_denied: User cancelled)",
+  });
+
+  expect(parseOAuthCallbackEvent({ type: "other", status: "connected" })).toBeNull();
+  expect(parseOAuthCallbackEvent({ type: "oauth_callback", status: "bogus" })).toBeNull();
+  expect(
+    parseOAuthCallbackEvent({ type: "oauth_callback", status: "connected", kind: "unknown" }),
+  ).toBeNull();
 });

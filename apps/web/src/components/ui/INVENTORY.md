@@ -2,16 +2,7 @@
 
 > Primitive manifest for `apps/web/src/components/ui/`. Component choice lives in `apps/web/DESIGN.md` ("Which component to use"); visual specimens live at `/design.html`.
 
-## 1. Retired old track
-
-`src/ui/` was deleted in #952 and must stay absent. All primitives land in `src/components/ui/` (shadcn + Base UI) or `src/overlay/`.
-
-<!-- inventory:old-track-frozen -->
-```text
-```
-<!-- /inventory:old-track-frozen -->
-
-## 2. Primitives (36)
+## Primitives
 
 <!-- inventory:new-track -->
 ```text

@@ -70,14 +70,15 @@ import {
   NativePopover,
   NavHistoryPill,
   PopoverDetailRow,
-  type SettingsBadgeTone,
   SettingsGroup,
   SettingsIconBadge,
   SettingsPressRow,
   SettingsRow,
   StatusDot,
 } from "../ui/primitives";
-import { HeaderSearch, RowMenuButton, SHEET_INPUT, ToggleSwitch } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import type { BadgeGlyph } from "../ui/badge-glyphs";
+import { HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { AccountLoginSheet } from "./AccountLoginSheet";
 import { MachinesSection } from "./MachinesSection";
@@ -93,34 +94,34 @@ import { ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { FILL } from "../ui/surface-tokens";
 
-type NavItem = { id: SettingsSectionId; label: string; icon: string; tone: SettingsBadgeTone };
+type NavItem = { id: SettingsSectionId; label: string; icon: BadgeGlyph };
 
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: "常规",
     items: [
-      { id: "general", label: "通用", icon: "settings", tone: "slate" },
-      { id: "projects", label: "项目", icon: "folder-git", tone: "blue" },
-      { id: "usage", label: "用量", icon: "bar-chart", tone: "blue" },
+      { id: "general", label: "通用", icon: "settings" },
+      { id: "projects", label: "项目", icon: "folder" },
+      { id: "usage", label: "用量", icon: "bar-chart" },
     ],
   },
   {
     title: "AI 与执行",
     items: [
-      { id: "models", label: "模型与账号", icon: "sparkles", tone: "indigo" },
-      { id: "machines", label: "执行机", icon: "monitor", tone: "teal" },
-      { id: "automations", label: "自动化", icon: "clock", tone: "purple" },
-      { id: "skills", label: "技能", icon: "layers", tone: "indigo" },
+      { id: "models", label: "模型与账号", icon: "models" },
+      { id: "machines", label: "执行机", icon: "monitor" },
+      { id: "automations", label: "自动化", icon: "clock" },
+      { id: "skills", label: "技能", icon: "layers" },
     ],
   },
   {
     title: "集成与安全",
     items: [
-      { id: "git", label: "Git", icon: "git-branch", tone: "teal" },
-      { id: "apps", label: "应用", icon: "plug", tone: "blue" },
-      { id: "im", label: "聊天应用", icon: "message", tone: "green" },
-      { id: "remote", label: "远程访问", icon: "globe", tone: "amber" },
-      { id: "secrets", label: "密钥", icon: "key", tone: "rose" },
+      { id: "git", label: "Git", icon: "git-branch" },
+      { id: "apps", label: "应用", icon: "plug" },
+      { id: "im", label: "聊天应用", icon: "message" },
+      { id: "remote", label: "远程访问", icon: "globe" },
+      { id: "secrets", label: "密钥", icon: "key" },
     ],
   },
 ];
@@ -683,7 +684,7 @@ function RemoteSection() {
             onPress={() => showWebSessions.update((v) => !v)}
             class="flex-row items-center gap-1.5 px-1.5 py-0.5 self-start"
           >
-            <Icon name={showWebSessions() ? "chevron-down" : "chevron-right"} size={12} tone="muted" />
+            <Icon name={showWebSessions() ? "chevron-down" : "chevron-right"} size={16} tone="muted" />
             <Text class="text-[12px] text-muted-foreground">
               其他网页会话 · {presented().webSessions.length}
             </Text>
@@ -786,7 +787,7 @@ function SecretsSection() {
                       {formatSecretKind(r().kind)}
                     </Text>
                     <View class="w-5 items-end">
-                      <Icon name="chevron-right" size={13} tone="muted" />
+                      <Icon name="chevron-right" size={16} tone="muted" />
                     </View>
                   </SettingsPressRow>
                 )}
@@ -1007,9 +1008,6 @@ export function SettingsWindow() {
               <Each of={filteredNavGroups()} key={(g) => g.title}>
                 {(group) => (
                   <View class="gap-0.5">
-                    <Text class="px-2.5 pb-1 text-[11px] font-semibold text-muted-foreground">
-                      {group().title}
-                    </Text>
                     <Each of={group().items} key={(s) => s.id}>
                       {(sec) => {
                         const active = () => activeId() === sec().id;
@@ -1023,10 +1021,10 @@ export function SettingsWindow() {
                               active() ? FILL.selected : "hover:bg-foreground/[0.055]"
                             }`}
                           >
-                            <SettingsIconBadge icon={sec().icon} tone={sec().tone} size={22} />
+                            <SettingsIconBadge icon={sec().icon} size={22} />
                             <Text
                               class={`text-[13px] ${
-                                active() ? "font-semibold text-foreground" : "text-sidebar-foreground"
+                                "text-foreground"
                               }`}
                             >
                               {sec().label}

@@ -64,6 +64,29 @@ describe('checking a stdio MCP server gives the owner a reason they can act on',
     });
   });
 
+  test('a server that stops reading on its way out still says how it exited', async () => {
+    const leaving = script(
+      'leaving.cjs',
+      `const fs = require('node:fs');
+const buffer = Buffer.alloc(65536);
+const msg = JSON.parse(buffer.toString('utf8', 0, fs.readSync(0, buffer)));
+fs.closeSync(0);
+fs.writeSync(1, JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'leaving', version: '1' } } }) + '\\n');
+setTimeout(() => {
+  fs.writeSync(2, 'error: licence expired\\n');
+  process.exit(3);
+}, 300);`,
+    );
+    const result = await probeStdioMcpServer({
+      slug: 'leaving',
+      command: process.execPath,
+      args: [leaving],
+    });
+    expect(result.ok === false && result.reason).toContain(
+      'exited with code 3: error: licence expired',
+    );
+  });
+
   test('a working server reports its tools', async () => {
     const server = script(
       'ok.cjs',

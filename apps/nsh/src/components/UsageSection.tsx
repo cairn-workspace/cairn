@@ -256,7 +256,7 @@ export function UsageSection() {
           mark: () => <ModelMark provider={m.provider} modelId={m.key} size={15} />,
         }));
       case "projects":
-        return s.projects.map((p) => ({ id: p.id, label: p.name, tokens: p.tokens, mark: () => <Icon name="folder" size={15} tone="muted" /> }));
+        return s.projects.map((p) => ({ id: p.id, label: p.name, tokens: p.tokens, mark: () => <Icon name="folder" size={16} tone="muted" /> }));
       case "providers":
         return s.providers.map((p) => ({ id: p.provider, label: p.label, tokens: p.tokens, mark: () => <SourceMark provider={p.provider} size={15} /> }));
       case "machines":
@@ -271,7 +271,7 @@ export function UsageSection() {
       case "conversations":
         return (conversationUsage()?.conversations ?? []).map((c) => ({
           id: c.id, label: c.title || "未命名会话", note: c.kind === "coordinator" ? "主对话" : "任务", tokens: c.tokens,
-          mark: () => <Icon name="message" size={15} tone="muted" />,
+          mark: () => <Icon name="message" size={16} tone="muted" />,
         }));
     }
   };

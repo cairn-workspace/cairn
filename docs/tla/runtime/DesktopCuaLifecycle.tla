@@ -2,7 +2,6 @@
 \* Formal lifecycle model for Cairn's cua-driver installation, macOS TCC preservation,
 \* Linux auto-provisioning, and server presence reconciliation
 \* (apps/daemon/src/desktop/desktop-stream.ts + machine-oar-runner.ts).
-\* Paseo reference: getpaseo/paseo@e1fe6d020fbc4176fcebe05dcebcc4888aea8943
 
 EXTENDS Integers
 

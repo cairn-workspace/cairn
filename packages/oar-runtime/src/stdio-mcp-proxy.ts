@@ -34,6 +34,7 @@ export interface LazyStdioMcpOptions {
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 60_000;
 const DEFAULT_CALL_TIMEOUT_MS = 120_000;
+const EXIT_REPORT_WAIT_MS = 2_000;
 const STDERR_TAIL_CHARS = 4_000;
 const REASON_MAX_CHARS = 400;
 const ANSI_ESCAPE_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
@@ -143,7 +144,30 @@ export class DetachedStdioTransport implements Transport {
     });
   }
 
-  send(message: JSONRPCMessage): Promise<void> {
+  async send(message: JSONRPCMessage): Promise<void> {
+    const child = this.child;
+    try {
+      await this.write(message);
+    } catch (err) {
+      if (child) await this.exitReported(child);
+      throw err;
+    }
+  }
+
+  private exitReported(child: ChildProcess): Promise<void> {
+    if (this.child !== child) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        child.off('close', done);
+        resolve();
+      };
+      const timer = setTimeout(done, EXIT_REPORT_WAIT_MS);
+      child.once('close', done);
+    });
+  }
+
+  private write(message: JSONRPCMessage): Promise<void> {
     return new Promise((resolve, reject) => {
       const stdin = this.child?.stdin;
       if (!stdin || stdin.destroyed || stdin.writableEnded) {

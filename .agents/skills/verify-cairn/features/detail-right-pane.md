@@ -22,7 +22,6 @@ The detail route `/app/todo/:id` is a three-pane abutting layout: 240 sidebar | 
 - Right-pane view switching: the pane-head type-picker button (showing `方案▾`/`变更▾` on the document surface, the section name ▾ on section surfaces) -> a listbox row click.
 - Driving (`vp.mjs list detail-right-pane` lists all cases and usage):
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive detail-right-pane detail-css-live`: the detail page's three columns and right-pane live CSS surface; also needs a real daemon (see the preconditions below); also needs a stub LLM.
-  - Cases judged stale and refusing to run without `--force` (the refusal prints the reason): `vp.mjs drive detail-right-pane three-pane` (the selectors it reads are no longer in apps/web/src).
 
 ## Driving it with verify-cairn
 
@@ -30,8 +29,7 @@ Preconditions:
 
 1. `launch.mjs` brings the isolated stack up, `doctor.mjs` fully PASS. **No daemon needed** — the structural surfaces are unrelated to step execution (without a daemon the build stays queued, enough to drive all views).
 
-- **How to run.** `node <skill>/scripts/drive-detail-pane.mjs` (self-contained seed: the API directly creates provider/agent/project/todo, verifies the fresh surface first, then POSTs a build to verify the thread surface).
-- **Truth.** All checks green: the fresh surface's left-center abutment + no right column + the header single icon, the thread surface's three-column geometry (240/488/abutting), the tab group's non-existence, the 4-row listbox, the branch section's live discriminant (retired: the branch section no longer renders in apps/web/src, so the `three-pane` case is stale in vp-registry), zero `.dlg` modals across the whole run, the API's `todo.latestBuildId` + SQLite todo/build rows dual truth; screenshots 01-06.
+- **Truth.** The fixture surface covers the detail layout.
 - **The fixture surface** (the r7-16/17b/23 scenario frozen surfaces + the composer card geometry) belongs to the apps/web e2e `detail-3pane.spec.ts`, not this harness.
 
 ## Gotchas

@@ -1,5 +1,5 @@
 import { cleanup, effect, keymap, lifecycle, mount, platform, signal, UrlScheme, View } from "nsh";
-import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
+import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
@@ -17,6 +17,8 @@ import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
 import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
+import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
+import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
 import { ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
@@ -93,7 +95,11 @@ function closeTabOrWindow() {
   else if (isAvailable) Menu.perform("close");
 }
 
+const DIVIDER_PX = 1;
+
 function Workspace() {
+  sidebarSlide.follow();
+  rightSlide.follow();
   void turnOffAutomaticWindowAnimation();
   void loadSystemIcons();
   void connectAndBootstrap();
@@ -182,46 +188,62 @@ function Workspace() {
       </If>
 
       <If when={!needsPairing() && !onboardingOpen()}>
-        <ResizablePanelGroup
-          axis="horizontal"
-          handleClass="w-[2px] bg-transparent group-hover:bg-resize/40 group-active:bg-resize group-focus-visible:bg-resize transition-colors duration-100"
-          handleAccessibilityLabel="调整面板宽度"
-          class="flex-1"
-        >
-          <ResizablePanel
-            visible={sidebarOpen()}
-            size={sidebarWidth()}
-            minSize={232}
-            maxSize={380}
-            onResize={(e) => sidebarWidth.set(e.size)}
+        <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
+          <ResizablePanelGroup
+            axis="horizontal"
+            handleClass="w-[2px] bg-transparent group-hover:bg-resize/40 group-active:bg-resize group-focus-visible:bg-resize transition-colors duration-100"
+            handleAccessibilityLabel="调整面板宽度"
+            class="flex-1"
           >
-            <Sidebar />
-          </ResizablePanel>
+            <ResizablePanel
+              visible={sidebarSlide.mounted()}
+              size={sidebarWidth()}
+              minSize={232}
+              maxSize={380}
+              onResize={(e) => sidebarWidth.set(e.size)}
+              style={{ zIndex: sidebarSlide.moving() ? 1 : 0, overflow: "visible" }}
+            >
+              <SlidingPanel slide={sidebarSlide} side="left" width={sidebarWidth()}>
+                <Sidebar />
+              </SlidingPanel>
+            </ResizablePanel>
 
-          <ResizablePanel visible={!rightExpanded()} minSize={360}>
-            <ConversationPane />
-          </ResizablePanel>
+            <ResizablePanel visible={!rightExpanded()} minSize={360} style={{ overflow: "visible" }}>
+              <View
+                class="flex-1"
+                style={{
+                  marginLeft: sidebarSlide.leaving() ? -(sidebarWidth() + DIVIDER_PX) : 0,
+                  marginRight: rightSlide.leaving() ? -(railWidth() + DIVIDER_PX) : 0,
+                }}
+              >
+                <ConversationPane />
+              </View>
+            </ResizablePanel>
 
-          <ResizablePanel
-            visible={rightOpen()}
-            size={rightExpanded() ? undefined : rightWidth()}
-            minSize={280}
-            maxSize={rightExpanded() ? undefined : 680}
-            onResize={(e) => {
-              if (!rightExpanded()) rightWidth.set(e.size);
-            }}
-          >
-            <RightPanel onWidth={(width) => railWidth.set(width)} />
-          </ResizablePanel>
-        </ResizablePanelGroup>
-        <If when={!sidebarOpen()}>
-          <TitleBar
-            class="h-[52px] flex-row items-center pl-[96px] pr-2"
-            style={{ position: "absolute", top: 0, left: 0 }}
-          >
-            <TopActionsCapsule />
-          </TitleBar>
-        </If>
+            <ResizablePanel
+              visible={rightSlide.mounted()}
+              size={rightExpanded() ? undefined : rightWidth()}
+              minSize={280}
+              maxSize={rightExpanded() ? undefined : 680}
+              onResize={(e) => {
+                if (!rightExpanded()) rightWidth.set(e.size);
+              }}
+              style={{ zIndex: rightSlide.moving() ? 1 : 0, overflow: "visible" }}
+            >
+              <View
+                class="flex-1"
+                onLayout={(e) => {
+                  if (e.bounds.size.width > 0) railWidth.set(e.bounds.size.width);
+                }}
+              >
+                <SlidingPanel slide={rightSlide} side="right" width={railWidth()}>
+                  <RightPanel />
+                </SlidingPanel>
+              </View>
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        </View>
+        <TopActionsCapsule />
         <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? 232 : 0)} />
       </If>
 

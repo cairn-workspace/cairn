@@ -338,7 +338,7 @@ function PermissionsStep() {
         onPress={() => void refreshMacPerms()}
         class={`h-8 rounded-lg px-3.5 flex-row items-center gap-1.5 border border-glass-border bg-glass-surface ${FILL.idle} active:bg-foreground/[0.14]`}
       >
-        <Icon name="refresh" size={15} tone="muted" />
+        <Icon name="refresh" size={16} tone="muted" />
         <Text class="text-[13px] font-medium text-foreground">
           {macPermsChecking() ? "检测中…" : "重新检测系统授权"}
         </Text>
@@ -379,7 +379,7 @@ function PreviewStep() {
               <Image src={previewWork} style={{ width: "100%", height: 92, objectFit: "contain" }} />
             </View>
             <View class="px-3.5 py-2 flex-row items-center gap-2 border-t border-onboard-divider">
-              <Icon name="box" size={15} tone="brand-claude" />
+              <Icon name="box" size={16} tone="brand-claude" />
               <Text class="text-[13px] font-medium text-foreground">Outputs（Make）产物</Text>
             </View>
           </View>
@@ -387,7 +387,7 @@ function PreviewStep() {
           <View class="flex-1 rounded-2xl border border-glass-border bg-onboard-card p-3.5 justify-between">
             <View class="flex-row items-center justify-between">
               <View class="flex-row items-center gap-1.5">
-                <Icon name="terminal" size={15} tone="running" />
+                <Icon name="terminal" size={16} tone="running" />
                 <Text class="text-[13px] font-medium text-foreground">原生终端与零常驻 WebView</Text>
               </View>
               <StatusDot tone="running" size={6} />
@@ -487,7 +487,7 @@ export function OnboardingFlow() {
               style={{ ...glassCapsuleStyle, width: 42, height: 42 }}
               class={`${surfaceShellClass("capsule")} items-center justify-center ${FILL.idle} active:bg-foreground/[0.14]`}
             >
-              <Icon name="chevron-left" size={18} tone="fg" />
+              <Icon name="chevron-left" size={16} tone="fg" />
             </Button>
           </If>
         </View>
@@ -518,7 +518,7 @@ export function OnboardingFlow() {
             class={`h-10 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
           >
             <Text class="text-[14px] font-medium text-foreground">{isLast() ? "进入 Cairn" : "继续"}</Text>
-            <Icon name="return" size={15} tone="muted" />
+            <Icon name="return" size={16} tone="muted" />
           </Button>
         </View>
       </View>

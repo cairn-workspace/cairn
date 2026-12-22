@@ -11,7 +11,7 @@ import {
 import { InlineError } from "../ui/feedback";
 import { CairnMark, Icon } from "../ui/icons";
 import { MacButton, SectionCard } from "../ui/primitives";
-import { SHEET_INPUT } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
 
 type AuthMode = "password" | "code" | "token";
 

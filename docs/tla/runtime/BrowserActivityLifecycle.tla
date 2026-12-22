@@ -1,7 +1,6 @@
 ---- MODULE BrowserActivityLifecycle ----
 \* Formal lifecycle model for Cairn browser:<chiefId> live tool activity leases
 \* (apps/server/src/services/agent-browser-computer.ts).
-\* Paseo reference: getpaseo/paseo@e1fe6d020fbc4176fcebe05dcebcc4888aea8943
 
 EXTENDS Integers
 

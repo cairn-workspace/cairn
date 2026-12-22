@@ -1,0 +1,131 @@
+import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
+import { PHASE_VALUES } from "../../packages/shared/src/phase";
+import type { CairnMessage, CairnTodo } from "./src/api/types";
+import { phaseLabel } from "./src/lib/format";
+import { placeStartedTasks } from "./src/lib/started-tasks";
+import { open } from "./test/open-app";
+
+const todo = (id: string, title: string, over: Record<string, unknown> = {}) => ({
+  id, title, projectId: "p1", section: "running", phase: "building", seqNum: 1, oarSessionId: `oar-${id}`, execution: { runtime: "claude" }, ...over,
+});
+const say = (id: string, role: string, content: unknown, at: number) => ({ id, role, content, createdAt: at });
+const made = (id: string, result: unknown, at: number, over: Record<string, unknown> = {}) =>
+  say(id, "assistant", { kind: "toolcall", call: { id, name: "dispatch_task", arguments: { title: id }, result, startedAt: at - 1, endedAt: at, ...over } }, at);
+const rec = (sessionId: string, globalSeq: number, kind: string, payload: Record<string, unknown>) => ({
+  sessionId, runEpoch: 1, oarSeq: globalSeq, globalSeq, at: 1000 * globalSeq, kind, payload,
+});
+const bash = (sessionId: string, seq: number, command: string) =>
+  rec(sessionId, seq, "tool", { tool: "bash", callId: `c${seq}`, stage: "started", input: { command } });
+const page = (...records: ReturnType<typeof rec>[]): StubResponse => ({
+  status: 200, body: { records, summary: {}, latestGlobalSeq: records.at(-1)?.globalSeq ?? 0 },
+});
+const sse = (parts: { body: string; delay?: number }[]): StubResponse => ({
+  status: 200, headers: { "content-type": "text/event-stream" }, body: ": open\n\n", parts, open: true,
+});
+const frame = (record: ReturnType<typeof rec>) =>
+  `data: ${JSON.stringify({ type: "records", sessionId: record.sessionId, records: [record] })}\nid: ${record.globalSeq}\n\n`;
+const ASK = say("u", "user", "登录和更新日志一起做", 1000);
+const PLAN = say("a", "assistant", "分成两个任务做。", 2000);
+const TWO = [ASK, PLAN, made("d1", { id: "t1" }, 3000), made("d2", { id: "t2" }, 4000)];
+
+type Route = StubResponse | ((req: StubRequest) => StubResponse);
+const start = (messages: unknown[], todos: unknown[], network: Record<string, Route> = {}) =>
+  open("./App.tsx", {
+    platform: "macos", width: 1280, height: 820,
+    network: {
+      ...network,
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
+          projects: [{ id: "p1", name: "cairn", icon: "cloud", group: "项目", baseBranch: "main" }],
+          todos, machines: [],
+          chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
+          coordinatorChief: { threadId: "coord-1", chief: {} },
+        },
+      },
+      "GET *api/conversations/*": { status: 200, body: { messages } },
+      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
+      "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
+      "GET *api/oar/sessions/*/records*": page(),
+      "GET *api/oar/sessions/*/events*": sse([]),
+    },
+  });
+
+test("tasks started in one step form one group where they were started, before the next reply", async () => {
+  const app = await start([...TWO, say("b", "assistant", "都派出去了。", 5000)], [todo("t1", "修复登录"), todo("t2", "写更新日志", { execution: { runtime: "codex" } })]);
+  await app.waitFor("started-task-t2");
+  expect(app.count("task-group")).toBe(1);
+  expect(app.shows("chief-work-group")).toBe(false);
+  const y = app.layout("task-group")!.y;
+  const plan = app.layout("text:分成两个任务做。")!;
+  expect(y - plan.y - plan.height).toBeLessThan(24);
+  expect(y < app.layout("text:都派出去了。")!.y).toBe(true);
+});
+
+test("a running task shows the step it is on and follows it live", async () => {
+  const app = await start(TWO, [todo("t1", "修复登录"), todo("t2", "写更新日志", { phase: "queued" })], {
+    "GET *api/oar/sessions/oar-t1/records*": page(bash("oar-t1", 1, "pnpm test auth")),
+    "GET *api/oar/sessions/oar-t1/events*": sse([{ body: frame(bash("oar-t1", 2, "git diff --stat")), delay: 300 }]),
+  });
+  await app.waitFor("text:运行命令 pnpm test auth");
+  await app.waitFor("text:运行命令 git diff --stat");
+  expect(app.texts()).toContain("排队中 · #1");
+  expect(app.shows("task-ring-turning") && app.shows("task-ring-still")).toBe(true);
+});
+
+test("each task is a row of its own with the same shape in every state", async () => {
+  const phases = ["building", "queued", "waiting_merge", "failed", "done", "stopped"];
+  const ids = phases.map((_, i) => `t${i}`);
+  const app = await start(
+    [ASK, PLAN, ...ids.map((id, i) => made(`d${i}`, { id }, 3000 + i))],
+    phases.map((phase, i) => todo(`t${i}`, `任务 ${phase}`, { phase, seqNum: i + 1 })),
+  );
+  await app.waitFor("started-task-t5");
+  const rows = ids.map((id) => app.layout(`started-task-${id}`)!);
+  for (const [i, row] of rows.entries()) {
+    expect([row.width, row.height]).toEqual([361, 55]);
+    if (i > 0) expect(row.y - rows[i - 1]!.y).toBe(61);
+    const sign = app.layout(`task-state-${ids[i]}`)!;
+    expect([row.x + row.width - sign.x - sign.width, sign.y - row.y]).toEqual([12, 9]);
+  }
+  expect(app.count("task-ring-turning")).toBe(1);
+  for (const sign of ["task-ring-still", "task-help", "task-x-circle", "task-check-circle", "task-minus-circle"]) expect([sign, app.shows(sign)]).toEqual([sign, true]);
+});
+
+test("each row says what the task needs from the owner, and opens the task", async () => {
+  const app = await start(TWO, [
+    todo("t1", "修复登录", { phase: "waiting_merge", hasChanges: true, seqNum: 12 }),
+    todo("t2", "写更新日志", { phase: "done" }),
+  ]);
+  await app.waitFor("text:待确认 · #12 · 有改动");
+  expect(app.texts()).toContain("已完成 · #1");
+  expect(app.shows("task-help") && app.shows("task-check-circle")).toBe(true);
+  await app.press("started-task-t1");
+  await app.waitUntil(() => !app.shows("task-group"));
+  expect(app.texts()).toContain("修复登录");
+});
+
+test("only tasks that were really created and still exist are listed, each once", () => {
+  const todos = [todo("t1", "甲"), todo("t2", "乙", { archivedAt: 9 }), todo("t3", "丙")] as CairnTodo[];
+  const placed = placeStartedTasks(
+    [
+      made("d1", { content: [{ type: "text", text: '{"id":"t1"}' }] }, 1),
+      made("d1-again", { id: "t1" }, 2),
+      made("d2", { id: "t2" }, 3),
+      made("gone", { id: "t9" }, 4),
+      made("failed", { id: "t3" }, 5, { isError: true }),
+      made("other-tool", { id: "t3" }, 6, { name: "inspect_task" }),
+      say("b", "assistant", "好了", 7),
+      made("late", { id: "t3" }, 8, { name: "create_todo" }),
+    ] as CairnMessage[],
+    todos,
+  );
+  expect([...placed.before].map(([id, tasks]) => [id, tasks.map((t) => t.id)])).toEqual([["b", ["t1"]]]);
+  expect(placed.trailing.map((t) => t.id)).toEqual(["t3"]);
+});
+
+test("every task phase has a label in Chinese", () => {
+  for (const phase of PHASE_VALUES) expect([phase, /^[\u4e00-\u9fff]+$/.test(phaseLabel(phase))]).toEqual([phase, true]);
+});

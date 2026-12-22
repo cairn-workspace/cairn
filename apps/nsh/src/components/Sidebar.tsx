@@ -1,5 +1,5 @@
 import { Clipboard, colorScheme, platform, signal, Text, View } from "nsh";
-import { AlertDialog, Button } from "nsh/base";
+import { Button } from "nsh/base";
 import type {
   CairnMachine,
   MachineAccountEntry,
@@ -24,7 +24,6 @@ import {
   openOnboarding,
   openProjectSettings,
   openSettings,
-  runTodoAction,
   searchOpen,
   selectedMachineId,
   moveSidebarProject,
@@ -36,6 +35,7 @@ import {
   toggleGroupFold,
   toggleProjectFold,
   sidebarOpen,
+  sidebarWidth,
   toggleSidebar,
 } from "../store/app-store";
 import {
@@ -47,18 +47,20 @@ import {
   projectIconName,
 } from "../ui/icons";
 import {
+  PanelToggleButton,
+  TOOLBAR_BUTTON,
   BranchLineRow,
   NativePopover,
   NativePressButton,
-  GlassCircleButton,
   TOOLBAR_ICON_SIZE,
-  TOOLBAR_ICON_STROKE,
   GlassIconButton,
   GlassPillGroup,
   MacButton,
   StatusDot,
 } from "../ui/primitives";
+import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
+import { openTaskMenu } from "../ui/task-menu";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { addAccount, QuotaRow } from "./AccountParts";
@@ -118,19 +120,9 @@ function machineQuietSummary(m: CairnMachine): { text: string; attention: boolea
   return { text: machineActivity(m), attention: false };
 }
 
-async function confirmAndDeleteTodo(todoId: string, title: string) {
-  const res = await AlertDialog.show({
-    title: "删除任务",
-    description: `确定要永久删除「${title}」吗？此操作无法撤销。`,
-    actions: [
-      { id: "cancel", label: "取消", role: "cancel" },
-      { id: "delete", label: "删除", role: "destructive" },
-    ],
-  });
-  if (res.action === "delete") {
-    void runTodoAction(todoId, "delete");
-  }
-}
+const SIDEBAR_TOGGLE_LEFT = 90;
+const SIDEBAR_ACTIONS_INSET = 10;
+export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 
 export function TopActionsCapsule() {
   const open = signal(false);
@@ -154,17 +146,27 @@ export function TopActionsCapsule() {
   };
 
   return (
-    <View class={`flex-row items-center gap-1.5 ${sidebarOpen() ? "flex-1" : "shrink-0"}`}>
-      <GlassCircleButton
-        size={36}
-        testID={sidebarOpen() ? "sidebar-collapse-btn" : "sidebar-expand-btn"}
-        icon="sidebar-left"
-        accessibilityLabel={sidebarOpen() ? "收起侧边栏" : "展开侧边栏"}
-        onPress={toggleSidebar}
-      />
-      <If when={sidebarOpen()}>
-        <View class="flex-1" />
-      </If>
+    <>
+      <View style={{ position: "absolute", top: 8, left: SIDEBAR_TOGGLE_LEFT }}>
+        <GlassPillGroup>
+          <PanelToggleButton
+            side="left"
+            shown={sidebarSlide.shown}
+            testID={sidebarOpen() ? "sidebar-collapse-btn" : "sidebar-expand-btn"}
+            accessibilityLabel={sidebarOpen() ? "收起侧边栏" : "展开侧边栏"}
+            onPress={toggleSidebar}
+          />
+        </GlassPillGroup>
+      </View>
+      <View
+        testID="sidebar-actions"
+        style={{
+          position: "absolute",
+          top: 8,
+          left: sidebarOpen() ? sidebarWidth() - SIDEBAR_ACTIONS_INSET - 64 : COLLAPSED_ACTIONS_RIGHT - 36,
+          ...sidebarSlide.rider(sidebarWidth() - SIDEBAR_ACTIONS_INSET - COLLAPSED_ACTIONS_RIGHT),
+        }}
+      >
       <GlassPillGroup class="shrink-0">
       <NativePopover
         testID="place-popover-window"
@@ -190,14 +192,14 @@ export function TopActionsCapsule() {
             onHover={warmAnchor}
             onPressDown={toggle}
             accessibilityLabel="查看执行机与账号"
-            class="h-8 w-8 rounded-full items-center justify-center shrink-0"
+            class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center shrink-0`}
           >
             {measure}
             <View class="relative items-center justify-center">
               <Icon
                 name={machineIconName(active())}
                 size={TOOLBAR_ICON_SIZE}
-                strokeWidth={TOOLBAR_ICON_STROKE}
+               
                 tone={active()?.online ? "fg" : "muted"}
               />
               <If when={anyAttention()}>
@@ -276,7 +278,7 @@ export function TopActionsCapsule() {
                         </Text>
                       </View>
                     </View>
-                    <Icon name="chevron-right" size={13} tone="muted" />
+                    <Icon name="chevron-right" size={16} tone="muted" />
                   </Button>
                 );
               }}
@@ -327,7 +329,7 @@ export function TopActionsCapsule() {
                       style={{ borderCurve: "continuous" }}
                       class="flex-1 min-w-0 flex-row items-center gap-1 rounded-[8px] px-1.5 h-7 hover:bg-foreground/[0.055]"
                     >
-                      <Icon name="chevron-left" size={14} tone="muted" />
+                      <Icon name="chevron-left" size={16} tone="muted" />
                       <StatusDot tone={m().online ? "running" : "neutral"} size={6} />
                       <Text
                         class="text-[13px] font-medium text-foreground flex-1"
@@ -378,7 +380,7 @@ export function TopActionsCapsule() {
                                 onPress={() => signIn(m(), vendor())}
                                 class="h-5 w-5 items-center justify-center rounded-md hover:bg-foreground/[0.055]"
                               >
-                                <Icon name="plus" size={12.5} tone="muted" />
+                                <Icon name="plus" size={12} tone="muted" />
                               </Button>
                             </If>
                           </View>
@@ -424,7 +426,7 @@ export function TopActionsCapsule() {
                                       </Text>
                                     </View>
                                     <If when={isCurrent()}>
-                                      <Icon name="check" size={13} tone="fg" />
+                                      <Icon name="check" size={16} tone="fg" />
                                     </If>
                                   </Button>
                                   <View class="px-2">
@@ -451,7 +453,7 @@ export function TopActionsCapsule() {
                       >
                         <Icon
                           name={unmanagedOpen() ? "chevron-down" : "chevron-right"}
-                          size={12.5}
+                          size={16}
                           tone="muted"
                         />
                         <Text class="text-[12px] text-muted-foreground">
@@ -535,7 +537,8 @@ export function TopActionsCapsule() {
           />
         </If>
       </GlassPillGroup>
-    </View>
+      </View>
+    </>
   );
 }
 
@@ -607,7 +610,7 @@ function ProjectRow(props: {
         onContextMenu={(e) => openProjectContextMenu(e.pagePosition)}
         preview={
           <View class={`h-8 flex-row items-center gap-1.5 rounded-[10px] bg-sidebar-accent px-2.5 ${ELEVATION.floating}`}>
-            <Icon name={projectIconName(props.icon, props.name)} size={15.5} tone="fg" color={projectColorValue(props.color, colorScheme() === "dark")} />
+            <Icon name={projectIconName(props.icon, props.name)} size={16} tone="fg" color={projectColorValue(props.color, colorScheme() === "dark")} />
             <Text class="text-[13px] text-sidebar-accent-foreground">{props.name}</Text>
           </View>
         }
@@ -632,7 +635,7 @@ function ProjectRow(props: {
                   : "chevron-down"
                 : projectIconName(props.icon, props.name)
             }
-            size={15.5}
+            size={16}
             tone={isSelected() ? "fg" : "muted"}
             color={hovered() ? undefined : projectColorValue(props.color, colorScheme() === "dark")}
            
@@ -681,51 +684,7 @@ function ProjectRow(props: {
                   onPress={() =>
                     selectView({ kind: "worker", todoId: w().id, projectId: props.projectId })
                   }
-                  onContextMenu={(e) =>
-                    openNativeMenu(
-                      [
-                        {
-                          label: "打开任务详情",
-                          symbol: "arrow.up.right.square",
-                          onSelect: () =>
-                            selectView({ kind: "worker", todoId: w().id, projectId: props.projectId }),
-                        },
-                        {
-                          label: "停止并完成",
-                          symbol: "checkmark.circle",
-                          onSelect: () => void runTodoAction(w().id, "stop-and-done"),
-                        },
-                        {
-                          label: "归档任务",
-                          symbol: "archivebox",
-                          onSelect: () => void runTodoAction(w().id, "archive"),
-                        },
-                        { type: "separator" },
-                        {
-                          label: "复制任务标题",
-                          symbol: "doc.on.doc",
-                          onSelect: () => {
-                            void Clipboard.writeText(w().title);
-                          },
-                        },
-                        {
-                          label: "复制任务 ID",
-                          symbol: "number",
-                          onSelect: () => {
-                            void Clipboard.writeText(w().id);
-                          },
-                        },
-                        { type: "separator" },
-                        {
-                          label: "删除任务…",
-                          symbol: "trash",
-                          destructive: true,
-                          onSelect: () => void confirmAndDeleteTodo(w().id, w().title),
-                        },
-                      ],
-                      e.pagePosition,
-                    )
-                  }
+                  onContextMenu={(e) => openTaskMenu(w(), e)}
                 />
               );
             }}
@@ -792,7 +751,7 @@ function UsageButton() {
         onPress={() => openSettings("usage")}
         class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
       >
-        <Icon name="bar-chart" size={17} tone="muted" />
+        <Icon name="bar-chart" size={16} tone="muted" />
       </NativePressButton>
     </NativeTooltip>
   );
@@ -816,9 +775,7 @@ export function Sidebar() {
       }}
       class={`flex-1 border-r-[0.5px] border-sidebar-border ${platform.os === "macos" ? "bg-sidebar-tint" : "bg-sidebar"}`}
     >
-      <TopBar class="flex-row items-center pl-[96px] pr-2.5">
-        <TopActionsCapsule />
-      </TopBar>
+      <TopBar />
 
       <TopBarScroll contentClass="px-2 pt-1.5 pb-3 gap-2">
         <Button
@@ -861,7 +818,7 @@ export function Sidebar() {
                     class="flex-1 flex-row items-center gap-1"
                   >
                     <Text class="text-[12px] font-semibold text-muted-foreground">{group().name}</Text>
-                    <Icon name={gFolded() ? "chevron-right" : "chevron-down"} size={11.5} tone="muted" />
+                    <Icon name={gFolded() ? "chevron-right" : "chevron-down"} size={16} tone="muted" />
                   </Button>
                   <If when={group().name === "项目"}>
                     <Button
@@ -870,7 +827,7 @@ export function Sidebar() {
                       accessibilityLabel="新建项目"
                       class="h-5 w-5 rounded-md items-center justify-center hover:bg-foreground/[0.055]"
                     >
-                      <Icon name="plus" size={12.5} tone="muted" />
+                      <Icon name="plus" size={12} tone="muted" />
                     </Button>
                   </If>
                 </View>

@@ -17,7 +17,6 @@ Pressing `C` on any shell page (outside input state) opens the new-task dialog �
 - Driving (`vp.mjs list hotkeys` lists all cases and usage):
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive hotkeys hotkeys-chain`: C opens the new task, Space summons the chief, input-state guards.
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive hotkeys newtask-key-c`: the new key C opens the dialog, the old key N does not (positive-negative pairs).
-  - Cases judged stale and refusing to run without `--force` (the refusal prints the reason): `vp.mjs drive hotkeys chief-new-thread-key` (agent creation without machineId, 400 since the home-machine binding rule).
 
 ## Driving it with verify-cairn
 
@@ -29,11 +28,8 @@ Preconditions:
 
 - **Key-dedicated test (XMON-41).** Run `node <skill>/scripts/drive-newtask-key.mjs [old key]`. Positive-negative pairs run against the same page state: c opens (`.new-task-dialog` + `.new-task-spec` focused) / the old key `n` x5 never opens once, one pair per each of the three render paths (board page / project page / schedules global), plus the input-state guard (`c` enters the box without opening a surface), the sidebar row-click entry, and the full chain "c opens the surface -> save -> API + SQLite dual rows". The old-commit stack takes `--expect=old` to invert expectations, proving the "same scenario" set did not drift with the key change.
 
-- **Drawer N-key dedicated test (#645).** Run `node <skill>/scripts/drive-chief-new-thread-key.mjs`. Depends on a fresh DB (sending creates a thread, re-verification = relaunch). Chain: bare N x3 does not open while closed -> ⌘J opens the drawer with the focus on the composer -> pressing n with the composer focused enters the draft (guard) -> seeding (providers/agents/PATCH chief, not the path under test) + reload -> send creates a thread and lands the thread view -> badge rest-hidden/hover-floats-N/`aria-keyshortcuts` -> pressing n with the composer focused in the thread view still goes to the typist -> after blur, bare N lands the new-theme view (the stream folds, the hero appears, the chip returns to `新主题`) -> N also closes the switcher popover when it is open -> after ⌘J closes the drawer, bare N x3 no longer triggers. The fixture surface cannot pin these (onNewThread is live-only, the fixture-surface button is inert with zero DOM change on trigger), the e2e hotkeys.spec only pins the badge and the closed-state negative. Evidence `01-before-n-thread-view.png` / `02-hint-hover.png` / `03-after-n-hero.png` + `result.json`.
-
 ## Gotchas
 
 - **The first hotkey press may land before hydration** (the listener registers in a passive effect): the probe's `pressUntil` re-presses until the target is visible; both keys are open-only (not toggles), re-pressing is idempotent.
-- **OverlayMount's mounted lags open by one frame** (`useOverlayMount` sets mounted only in an effect): a popup's "focus after open" attached only to the `[open]` effect finds the node not yet existing on a fresh open = the focus silently lost. The family rule = the ref callback carries the first focus + the `[open]` effect catches the retained-mount reopen (SearchPanel attachInput precedent; #389 brought NewTaskDialog/ChiefDrawer under the same rule).
 - The fixture-surface regression (guards / badge / two paths) lives in `apps/web/e2e/hotkeys.spec.ts`, not through this probe.
 - **`.kbd-hint`'s visibility flipped on the first frame of the transition** (historical note: before `.kbd-hint` retired, a single `isVisible()` within the 120ms `transition-[opacity,visibility]` after hover read hidden at progress 0, the #645 probe measured one FAIL); floating-out assertions always go through `waitFor({ state: 'visible' })` (= the retry rule of e2e `expect().toBeVisible()`) — equally applicable under the registry Tooltip form (both the tooltip mount and the entry animation happen in async frames).

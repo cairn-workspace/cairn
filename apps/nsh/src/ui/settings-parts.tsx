@@ -2,10 +2,10 @@ import { cleanup, type InputRef, type JSX, keymap, LayoutAnimation, signal, Text
 import { Button, Input, Switch } from "nsh/base";
 import { Icon } from "./icons";
 import { Spinner } from "./loading";
-import { CONTROL_FILL, MacButton, TOOLBAR_ICON_SIZE, TOOLBAR_ICON_STROKE } from "./primitives";
+import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
 import { AppSheet } from "./app-sheet";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
-import { FILL, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
+import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 function EscapeKey(props: { onEscape: () => void }) {
   cleanup(keymap.bind({ escape: props.onEscape }, { when: "always" }));
@@ -54,8 +54,8 @@ export function HeaderSearch(props: {
       >
         <Icon
           name="search"
-          size={open() ? 15 : TOOLBAR_ICON_SIZE}
-          strokeWidth={TOOLBAR_ICON_STROKE}
+          size={open() ? 16 : TOOLBAR_ICON_SIZE}
+         
           tone={open() ? "muted" : "fg"}
         />
       </Button>
@@ -86,9 +86,9 @@ export function HeaderSearch(props: {
               props.onChange("");
               input?.focus();
             }}
-            class="mr-2.5 h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-muted-foreground hover:bg-foreground/80"
+            class="mr-2 h-5 w-5 shrink-0 items-center justify-center rounded-full opacity-70 hover:opacity-100"
           >
-            <Icon name="close" size={8} tone="field" strokeWidth={3.2} />
+            <Icon name="clear" />
           </Button>
         </If>
       </If>
@@ -135,7 +135,7 @@ export function ToggleSwitch(props: ToggleProps) {
     <NativeSwitch
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
-      class="h-5 w-11 shrink-0"
+      class="h-4 w-9 shrink-0"
       checked={props.checked}
       disabled={props.disabled ?? false}
       onChange={(e) => props.onChange(e.checked)}
@@ -151,7 +151,7 @@ export function RowMenuButton(props: { testID?: string; accessibilityLabel: stri
       onPress={props.onPress}
       class={`h-6 w-6 shrink-0 items-center justify-center rounded-[7px] ${FILL.idle} active:bg-foreground/[0.14]`}
     >
-      <Icon name="ellipsis-vertical" size={14} tone="muted" strokeWidth={2.4} />
+      <Icon name="ellipsis-vertical" size={16} tone="muted" />
     </Button>
   );
 }
@@ -174,7 +174,7 @@ export function SheetButton(props: {
       onPress={props.onPress}
       class={`h-[30px] flex-row items-center gap-2 rounded-full ${props.keys ? "pl-3.5 pr-1" : "px-3.5"} ${
         live()
-          ? "bg-primary hover:bg-primary/90 active:bg-primary/75"
+          ? `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`
           : props.disabled
             ? "bg-foreground/[0.05]"
             : CONTROL_FILL
@@ -184,7 +184,7 @@ export function SheetButton(props: {
         {props.label}
       </Text>
       <If when={props.keys}>
-        <View class={`h-[22px] min-w-[34px] items-center justify-center rounded-full px-2 ${live() ? "bg-white/20" : "bg-foreground/[0.06]"}`}>
+        <View class={`h-[22px] min-w-[34px] items-center justify-center rounded-full px-2 ${live() ? "bg-white/20" : "border border-foreground/20"}`}>
           <If when={props.busy}>
             <Spinner size={12} tone="primary-foreground" />
           </If>
@@ -207,6 +207,7 @@ export function FormSheet(props: {
   open: boolean;
   icon?: JSX.Element;
   title: string;
+  named?: boolean;
   headerAccessory?: JSX.Element;
   width?: number;
   closeOnBackdropPress?: boolean;
@@ -236,7 +237,7 @@ export function FormSheet(props: {
       />
       <View class="flex-row items-center gap-3 pb-4">
         <If when={props.icon}>{props.icon}</If>
-        <Text class="flex-1 text-[16px] text-muted-foreground">{props.title}</Text>
+        <Text class={`flex-1 text-[16px] ${props.named ? "text-foreground" : "text-muted-foreground"}`}>{props.title}</Text>
         <If when={props.headerAccessory}>{props.headerAccessory}</If>
       </View>
       {props.children}
@@ -295,9 +296,6 @@ export function SheetCard(props: { children?: JSX.Element }) {
   );
 }
 
-export const SHEET_FIELD = "h-[34px] rounded-[11px] border border-foreground/[0.16] bg-field";
-export const SHEET_INPUT = `${SHEET_FIELD} px-3 text-[13px] text-foreground focus:border-foreground/40`;
-
 export function CardGrid(props: { children?: JSX.Element }) {
   return (
     <View class="flex-row flex-wrap overflow-hidden rounded-[16px] bg-card px-3.5" style={{ borderCurve: "continuous" }}>
@@ -328,7 +326,7 @@ export function SectionHeader(props: { title: string; detail?: string; action?: 
             class={`-my-1 -mr-1.5 h-6 flex-row items-center gap-1 rounded-[7px] px-1.5 ${FILL.idle}`}
           >
             <Text class="text-[12px] text-foreground">{action().label}</Text>
-            <Icon name="chevron-right" size={12} tone="fg" />
+            <Icon name="chevron-right" size={16} tone="fg" />
           </Button>
         )}
       </If>

@@ -1,7 +1,5 @@
 [
-  ".agents/skills/verify-cairn/",
-  ".agents/skills/verify-merge-gate/",
-  ".agents/skills/verify-step-claim/",
+  ".agents/skills/",
   ".github/workflows/ci.yml",
   ".github/workflows/runner-release.yml",
   "AGENTS.md",
@@ -26,7 +24,7 @@
   "apps/web/vitest.config.ts",
   "biome.json",
   "deploy",
-  "docs/*",
+  "docs/",
   "docs/tla/",
   "docs/verify",
   "eval/",

@@ -1,4 +1,5 @@
-import { obj, str, type WorkStep } from "./work-trace";
+import type { OarStreamRecord } from "../api/types";
+import { groupOarRecords, obj, str, type WorkStep } from "./work-trace";
 
 export type TraceLocale = "zh" | "en";
 
@@ -179,6 +180,13 @@ export function groupTitle(steps: WorkStep[], active: boolean, locale: TraceLoca
   }
   if (n === 1) return [toolTitle(first.title, locale), first.command].filter(Boolean).join(" ");
   return text.counted([...new Set(steps.map((s) => toolTitle(s.title, locale)))].join(" · "), n);
+}
+
+export function latestStep(records: OarStreamRecord[], locale: TraceLocale): string {
+  const step = groupOarRecords(records, true).findLast((item) => item.kind === "work")?.steps?.at(-1);
+  if (!step) return "";
+  if (step.kind === "thinking") return TRACE_TEXT[locale].thinking;
+  return [toolTitle(step.title, locale), step.command?.replace(/\s+/g, " ").slice(0, 120)].filter(Boolean).join(" ");
 }
 
 export function activityLabel(raw: unknown, locale: TraceLocale) {

@@ -86,7 +86,7 @@ impl Toggle {
     fn new(context: ComponentContext) -> Self {
         let mtm = main_thread();
         let control = NSSwitch::new(mtm);
-        control.setControlSize(NSControlSize::Small);
+        control.setControlSize(NSControlSize::Mini);
         report_size(&control, &context);
         let action = {
             let source = control.clone();
@@ -324,6 +324,7 @@ impl NativeComponent for ScrollBar {
 }
 
 struct SheetIvars {
+    ready: Cell<bool>,
     parent: RefCell<Option<Retained<NSWindow>>>,
 }
 
@@ -342,15 +343,13 @@ define_class!(
             if let Some(window) = self.window().filter(|window| !window.isVisible()) {
                 window.setAlphaValue(0.0);
             }
-            unsafe {
-                let _: () = msg_send![self, performSelector: sel!(present), withObject: None::<&AnyObject>, afterDelay: 0.0f64];
-            }
+            self.present_soon();
         }
 
         #[unsafe(method(present))]
         fn present(&self) {
             let Some(window) = self.window() else { return };
-            if self.ivars().parent.borrow().is_some() {
+            if !self.ivars().ready.get() || self.ivars().parent.borrow().is_some() {
                 return;
             }
             let Some(parent) = window.parentWindow() else {
@@ -366,11 +365,19 @@ define_class!(
     }
 );
 
+impl SheetAnchor {
+    fn present_soon(&self) {
+        unsafe {
+            let _: () = msg_send![self, performSelector: sel!(present), withObject: None::<&AnyObject>, afterDelay: 0.0f64];
+        }
+    }
+}
+
 struct Sheet(Retained<SheetAnchor>);
 
 impl Sheet {
     fn new() -> Self {
-        let this = SheetAnchor::alloc(main_thread()).set_ivars(SheetIvars { parent: RefCell::new(None) });
+        let this = SheetAnchor::alloc(main_thread()).set_ivars(SheetIvars { ready: Cell::new(false), parent: RefCell::new(None) });
         Sheet(unsafe { msg_send![super(this), init] })
     }
 }
@@ -380,7 +387,12 @@ impl NativeComponent for Sheet {
         Retained::into_super(self.0.clone())
     }
 
-    fn set_prop(&mut self, _name: &str, _value: Option<&JsonValue>) {}
+    fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        if name == "ready" && value.and_then(JsonValue::as_bool) == Some(true) {
+            self.0.ivars().ready.set(true);
+            self.0.present_soon();
+        }
+    }
 }
 
 impl Drop for Sheet {

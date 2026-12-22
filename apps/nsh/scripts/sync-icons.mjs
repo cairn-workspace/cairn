@@ -3,94 +3,155 @@ import { fileURLToPath } from "node:url";
 import { pathToFileURL } from "node:url";
 
 const ICON_MODULES = process.env.ICON_MODULES_DIR ?? fileURLToPath(new URL("../../../node_modules", import.meta.url));
+const RAYCAST_ICONS = "@raycast/icons@0.4.7";
+const RAYCAST_DIR = process.env.RAYCAST_ICONS_DIR;
+if (!RAYCAST_DIR) {
+  throw new Error(`Set RAYCAST_ICONS_DIR to the unpacked tarball of \`npm pack ${RAYCAST_ICONS}\` (its package folder)`);
+}
+const RAYCAST_SOURCE = readFileSync(`${RAYCAST_DIR}/dist/icons.cjs.development.js`, "utf8");
+const RAYCAST_GRID = 16;
+const LUCIDE_GRID = 24;
+const STROKE = 1.5;
 const LUCIDE_DIR = `${ICON_MODULES}/lucide-react/dist/esm/icons`;
 const SIMPLE_ICONS = await import(pathToFileURL(`${ICON_MODULES}/simple-icons/index.mjs`).href);
 
+const RAYCAST_MAP = {
+  "clear": "XMarkCircleFilled",
+  "back": "ChevronLeft",
+  "forward": "ChevronRight",
+  "bar-chart": "BarChart",
+  "chart-column": "BarChart",
+  "sidebar-left": "AppWindowSidebarLeft",
+  "panel-right": "AppWindowSidebarRight",
+  "search": "MagnifyingGlass",
+  "chevron-down": "ChevronDownSmall",
+  "chevron-right": "ChevronRightSmall",
+  "chevron-up": "ChevronUpSmall",
+  "chevron-left": "ChevronLeftSmall",
+  "chevrons-up-down": "ChevronUpDown",
+  "folder": "Folder",
+  "layers": "Layers",
+  "monitor": "Desktop",
+  "settings": "Cog",
+  "plus": "Plus",
+  "arrow-up": "ArrowUp",
+  "arrow-left": "ArrowLeft",
+  "maximize": "ArrowsExpand",
+  "minimize": "ArrowsContract",
+  "check": "Check",
+  "close": "Xmark",
+  "sparkles": "Stars",
+  "terminal": "Terminal",
+  "plug": "Plug",
+  "message": "SpeechBubble",
+  "help": "QuestionMarkCircle",
+  "check-circle": "CheckCircle",
+  "x-circle": "XMarkCircle",
+  "minus-circle": "MinusCircle",
+  "hourglass": "Hourglass",
+  "globe": "Globe01",
+  "key": "Key",
+  "user": "Person",
+  "shield": "Shield01",
+  "shield-check": "Shield01",
+  "eye": "Eye",
+  "eye-off": "EyeDisabled",
+  "bell": "Bell",
+  "box": "Box",
+  "package": "Box",
+  "cloud": "Cloud",
+  "coffee": "MugSteam",
+  "compass": "Compass",
+  "code": "Code",
+  "rocket": "Rocket",
+  "zap": "Bolt",
+  "book-open": "Book",
+  "hash": "Hashtag",
+  "star": "Star",
+  "heart": "Heart",
+  "cpu": "ComputerChip",
+  "wrench": "WrenchScrewdriver",
+  "copy": "CopyClipboard",
+  "quote": "QuoteBlock",
+  "paperclip": "Paperclip",
+  "image": "Image",
+  "file": "BlankDocument",
+  "trash": "Trash",
+  "trash-2": "Trash",
+  "log-out": "Logout",
+  "download": "Download",
+  "calendar": "Calendar",
+  "external-link": "ArrowNe",
+  "lock": "Lock",
+  "play": "Play",
+  "pause": "Pause",
+  "grid": "AppWindowGrid2X2",
+  "leaf": "Leaf",
+  "mountain": "Mountain",
+  "smartphone": "Mobile",
+  "pen-tool": "FountainTip",
+  "bug": "Bug",
+  "music": "Music",
+  "camera": "Camera",
+  "map": "Map",
+  "hard-drive": "HardDrive",
+  "keyboard": "Keyboard",
+  "rss": "Rss",
+  "gauge": "Gauge",
+  "dna": "Dna",
+  "droplet": "Raindrop",
+  "wind": "Wind",
+  "snowflake": "Snowflake",
+  "sun": "Sun",
+  "moon": "Moon",
+  "tree-pine": "Tree",
+  "bird": "Bird",
+  "anchor": "Anchor",
+  "sailboat": "Boat",
+  "plane": "Airplane",
+  "car": "Car",
+  "bike": "Bike",
+  "map-pin": "Pin",
+  "flag": "Flag",
+  "trophy": "Trophy",
+  "medal": "Rosette",
+  "target": "BullsEye",
+  "lightbulb": "LightBulb",
+  "gamepad-2": "GameController",
+  "umbrella": "Umbrella",
+  "film": "FilmStrip",
+  "headphones": "Headphones",
+  "clock": "Clock",
+  "list-filter": "Filter",
+  "filter": "Filter",
+  "ellipsis-vertical": "EllipsisVertical",
+  "list-checks": "CheckList",
+  "eraser": "Eraser",
+  "info": "Info01",
+  "mail": "Envelope",
+  "activity": "Heartbeat",
+};
+
 const LUCIDE_MAP = {
-  "bar-chart": "chart-column",
-  "sidebar-left": "panel-left",
-  "panel-right": "panel-right",
-  "search": "search",
+  "refresh": "refresh-cw",
+  "refresh-cw": "refresh-cw",
   "compose": "square-pen",
-  "chevron-down": "chevron-down",
-  "chevron-right": "chevron-right",
-  "chevron-up": "chevron-up",
-  "chevron-left": "chevron-left",
-  "chevrons-up-down": "chevrons-up-down",
-  "folder": "folder",
-  "layers": "layers",
-  "monitor": "monitor",
+  "network": "network",
+  "memory-stick": "memory-stick",
+  "palette": "palette",
+  "file-text": "file-text",
   "laptop": "laptop",
   "server": "server",
-  "settings": "settings",
-  "refresh": "refresh-cw",
-  "plus": "plus",
-  "arrow-up": "arrow-up",
-  "arrow-left": "arrow-left",
   "return": "corner-down-left",
-  "maximize": "maximize-2",
-  "minimize": "minimize-2",
-  "check": "check",
-  "close": "x",
-  "sparkles": "sparkles",
-  "terminal": "square-terminal",
-  "plug": "plug",
-  "message": "message-circle",
-  "help": "circle-question-mark",
-  "hourglass": "hourglass",
-  "globe": "globe",
-  "key": "key-round",
-  "user": "user",
-  "shield": "shield-check",
-  "eye": "eye",
-  "eye-off": "eye-off",
-  "bell": "bell",
   "pointer": "mouse-pointer-2",
   "accessibility": "accessibility",
-  "box": "box",
   "sliders": "sliders-horizontal",
-  "cloud": "cloud",
-  "coffee": "coffee",
-  "compass": "compass",
-  "code": "code-xml",
   "database": "database",
   "flask": "flask-conical",
-  "rocket": "rocket",
-  "zap": "zap",
-  "book-open": "book-open",
-  "hash": "hash",
-  "star": "star",
-  "heart": "heart",
-  "cpu": "cpu",
   "git-branch": "git-branch",
-  "wrench": "wrench",
   "flame": "flame",
-  "palette": "palette",
-  "copy": "copy",
-  "quote": "quote",
-  "paperclip": "paperclip",
-  "image": "image",
-  "file": "file",
-  "trash": "trash",
-  "log-out": "log-out",
-  "download": "download",
   "share": "share-2",
-  "calendar": "calendar",
-  "external-link": "external-link",
-  "lock": "lock",
-  "play": "play",
-  "grid": "layout-grid",
   "flask-conical": "flask-conical",
-  "leaf": "leaf",
-  "mountain": "mountain",
-  "chart-column": "chart-column",
-  "smartphone": "smartphone",
-  "pen-tool": "pen-tool",
-  "bug": "bug",
-  "package": "package",
-  "music": "music",
-  "camera": "camera",
-  "map": "map",
   "graduation-cap": "graduation-cap",
   "git-fork": "git-fork",
   "git-merge": "git-merge",
@@ -99,73 +160,51 @@ const LUCIDE_MAP = {
   "file-code": "file-code",
   "folder-git": "folder-git",
   "container": "container",
-  "hard-drive": "hard-drive",
-  "keyboard": "keyboard",
   "circuit-board": "circuit-board",
-  "memory-stick": "memory-stick",
-  "network": "network",
-  "rss": "rss",
   "webhook": "webhook",
   "workflow": "workflow",
-  "activity": "activity",
-  "gauge": "gauge",
   "atom": "atom",
   "microscope": "microscope",
-  "dna": "dna",
   "brain": "brain",
   "orbit": "orbit",
-  "droplet": "droplet",
   "waves": "waves",
-  "wind": "wind",
-  "snowflake": "snowflake",
-  "sun": "sun",
-  "moon": "moon",
-  "tree-pine": "tree-pine",
   "sprout": "sprout",
-  "bird": "bird",
   "cat": "cat",
   "dog": "dog",
   "fish": "fish",
-  "anchor": "anchor",
-  "sailboat": "sailboat",
-  "plane": "plane",
-  "car": "car",
-  "bike": "bike",
-  "map-pin": "map-pin",
-  "flag": "flag",
-  "trophy": "trophy",
-  "medal": "medal",
-  "target": "target",
-  "lightbulb": "lightbulb",
   "puzzle": "puzzle",
-  "gamepad-2": "gamepad-2",
   "dices": "dices",
   "ghost": "ghost",
   "bot": "bot",
   "magnet": "magnet",
-  "umbrella": "umbrella",
-  "film": "film",
-  "headphones": "headphones",
   "guitar": "guitar",
   "clapperboard": "clapperboard",
   "aperture": "aperture",
   "castle": "castle",
-  "clock": "clock",
-  "list-filter": "list-filter",
-  "filter": "filter",
-  "pause": "pause",
-  "ellipsis-vertical": "ellipsis-vertical",
   "git-pull-request": "git-pull-request",
   "folder-open": "folder-open",
-  "list-checks": "list-checks",
-  "shield-check": "shield-check",
   "send": "send",
-  "eraser": "eraser",
-  "refresh-cw": "refresh-cw",
-  "info": "info",
-  "trash-2": "trash-2",
-  "mail": "mail",
 };
+
+function element(tag, attrs, children = "") {
+  const serialized = Object.entries(attrs)
+    .filter(([name]) => name !== "key" && name !== "style")
+    .map(([name, value]) => `${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${String(value)}"`)
+    .join(" ");
+  return `<${tag} ${serialized}>${children}</${tag}>`;
+}
+
+function raycastBody(component) {
+  const start = RAYCAST_SOURCE.indexOf(`var Svg${component} = function`);
+  if (start < 0) throw new Error(`Cannot find Raycast icon: ${component}`);
+  const source = RAYCAST_SOURCE.slice(start, RAYCAST_SOURCE.indexOf("\n};\n", start));
+  const root = source.slice(source.indexOf("React.createElement"), source.lastIndexOf(";"));
+  const React = {
+    createElement: (tag, attrs, ...children) =>
+      tag === "svg" ? children.join("") : element(tag, attrs, children.join("")),
+  };
+  return Function("React", "props", `"use strict"; return (${root});`)(React, {});
+}
 
 function lucideBody(fileName) {
   const src = readFileSync(`${LUCIDE_DIR}/${fileName}.mjs`, "utf8");
@@ -174,20 +213,15 @@ function lucideBody(fileName) {
   const match = src.match(/node:\s*(\[\s*\[[\s\S]*?\]\s*\])/);
   if (!match) throw new Error(`Cannot parse Lucide icon: ${fileName}`);
   const nodes = Function(`"use strict"; return (${match[1]});`)();
-  return nodes
-    .map(([tag, attrs]) => {
-      const serialized = Object.entries(attrs)
-        .filter(([k]) => k !== "key")
-        .map(([k, v]) => `${k}="${String(v)}"`)
-        .join(" ");
-      return `<${tag} ${serialized}/>`;
-    })
-    .join("");
+  return nodes.map(([tag, attrs]) => element(tag, attrs)).join("");
 }
 
-const lucideOut = {};
+const lucideStroke = (STROKE * LUCIDE_GRID) / RAYCAST_GRID;
+const glyphs = {};
+for (const [key, component] of Object.entries(RAYCAST_MAP)) glyphs[key] = raycastBody(component);
 for (const [key, fileName] of Object.entries(LUCIDE_MAP)) {
-  lucideOut[key] = lucideBody(fileName);
+  glyphs[key] =
+    `<g transform="scale(${RAYCAST_GRID / LUCIDE_GRID})" fill="none" stroke="currentColor" stroke-width="${lucideStroke}" stroke-linecap="round" stroke-linejoin="round">${lucideBody(fileName)}</g>`;
 }
 
 const SIMPLE_MAP = {
@@ -302,10 +336,14 @@ brandsOut.context7 = {
   dark: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 5 18 18" fill="#2DD4BF">${CONTEXT7_PATHS.map((d) => `<path d="${d}"/>`).join("")}</svg>`),
 };
 
-const lucidePath = fileURLToPath(new URL("../src/ui/lucide-registry.ts", import.meta.url));
+glyphs["plus-20"] =
+  '<path stroke="currentColor" stroke-linecap="round" stroke-width="1.2" d="M8 2.6v10.8M13.4 8H2.6"></path>';
+
+const glyphPath = fileURLToPath(new URL("../src/ui/glyph-registry.ts", import.meta.url));
 writeFileSync(
-  lucidePath,
-  `export const LUCIDE_ICONS: Record<string, string> = ${JSON.stringify(lucideOut, null, 2)};\n`,
+  glyphPath,
+  `export const GLYPHS: Record<string, string> = ${JSON.stringify(glyphs, null, 2)};
+`,
 );
 
 const brandPath = fileURLToPath(new URL("../src/ui/brand-registry.ts", import.meta.url));
@@ -314,4 +352,4 @@ writeFileSync(
   `export const BRAND_REGISTRY: Record<string, { light: string; dark: string }> = ${JSON.stringify(brandsOut, null, 2)};\n`,
 );
 
-console.log(`lucide=${Object.keys(lucideOut).length} brands=${Object.keys(brandsOut).length}`);
+console.log(`raycast=${Object.keys(RAYCAST_MAP).length} lucide=${Object.keys(LUCIDE_MAP).length} brands=${Object.keys(brandsOut).length}`);

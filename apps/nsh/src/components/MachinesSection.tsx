@@ -36,7 +36,8 @@ import { SegmentButton } from "../ui/option-row";
 import { MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
-import { FormSheet, RowMenuButton, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import { FormSheet, RowMenuButton, SheetCard, SheetRow } from "../ui/settings-parts";
 
 function machineSpecLine(machine: CairnMachine): string {
   const cap = machine.capabilities;
@@ -266,7 +267,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         <If when={!list().length}>
           <SettingsGroup>
             <View class="py-8 items-center gap-2.5">
-              <Icon name="monitor" size={22} tone="muted" />
+              <Icon name="monitor" size={20} tone="muted" />
               <Text class="text-[13px] font-medium text-foreground">暂无执行机</Text>
               <Text class="text-[12px] text-muted-foreground">在目标设备上安装并运行 CLI，配对后将显示在这里。</Text>
               <MacButton
@@ -325,7 +326,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         ])
                       }
                     />
-                    <Icon name="chevron-right" size={14} tone="muted" strokeWidth={1.9} />
+                    <Icon name="chevron-right" size={16} tone="muted" />
                   </SettingsPressRow>
                 );
               }}
@@ -680,7 +681,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <Each of={lanHosts()} key={(h) => h.instanceId}>
                     {(h) => (
                       <View class="flex-row items-center gap-2.5 px-3.5 py-2 border-b-[0.5px] border-hairline/60 last:border-b-0">
-                        <Icon name="laptop" size={15} tone="muted" />
+                        <Icon name="laptop" size={16} tone="muted" />
                         <View class="flex-1 min-w-0">
                           <Text class="text-[12.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                             {h().hostName}

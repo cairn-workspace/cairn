@@ -36,6 +36,7 @@ import { InlineError } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { MomentField, nextFullHour } from "../ui/moment-field";
+import { FieldNote, FooterFact, NumberField, SHEET_TEXTAREA, ToggleChip } from "../ui/fields";
 import { MacButton, PopUpButton, SegmentedControl, SettingsGroup, SettingsRow, SettingsIconBadge } from "../ui/primitives";
 import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetHeading, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
@@ -116,7 +117,7 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
         onPress={() => editAutomation(s())}
         class={`min-w-0 flex-1 flex-row items-center gap-3 ${s().enabled ? "" : "opacity-60"}`}
       >
-        <SettingsIconBadge icon="clock" tone="purple" size={22} />
+        <SettingsIconBadge icon="clock" size={22} />
         <View class="min-w-0 flex-1 gap-0.5">
           <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
             {automationTitle(s().prompt) || where()}
@@ -163,7 +164,7 @@ function TemplateGrid(props: { templates: readonly AutomationTemplate[] }) {
             class={`group h-[54px] flex-row items-center gap-3 ${gridCellClass(index(), props.templates.length)}`}
           >
             <View class="h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-brand-linear/[0.14]">
-              <Icon name={t().icon} size={15} tone="brand-linear" />
+              <Icon name={t().icon} size={16} tone="brand-linear" />
             </View>
             <View class="min-w-0 flex-1 gap-0.5">
               <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
@@ -174,7 +175,7 @@ function TemplateGrid(props: { templates: readonly AutomationTemplate[] }) {
               </Text>
             </View>
             <View class="opacity-0 group-hover:opacity-100">
-              <Icon name="plus" size={14} tone="muted" />
+              <Icon name="plus" size={16} tone="muted" />
             </View>
           </Button>
         )}
@@ -207,12 +208,6 @@ function AutomationSheet() {
     saving.set(false);
     if (saved) draft.set(null);
   };
-  const stepItems = () =>
-    HOUR_STEPS.map((hours) => ({
-      label: hours === 1 ? "1 小时" : `${hours} 小时`,
-      checked: hours === cadence().hours,
-      onSelect: () => patchCadence({ hours }),
-    }));
   const chooseEvery = (every: string) => {
     if (every === "once") patchCadence({ every: "once", at: cadence().at ?? nextFullHour() });
     if (every === "hours") patchCadence({ every: "hours", minute: 0 });
@@ -224,18 +219,15 @@ function AutomationSheet() {
     <FormSheet
       testID="automation-sheet"
       open={draft() !== null}
-      icon={<SettingsIconBadge icon="clock" tone="purple" size={24} />}
+      icon={<SettingsIconBadge icon="clock" size={24} />}
       title={current().id ? "编辑自动化" : "新建自动化"}
       confirm={saving() ? "保存中…" : current().id ? "保存" : "创建"}
       busy={saving()}
       disabled={current().prompt.trim().length === 0 || upcoming() === null}
       footer={
-        <View class="flex-row items-center gap-1.5">
-          <Icon name="clock" size={13} tone="muted" />
-          <Text testID="automation-next" class="text-[12px] text-muted-foreground">
-            {upcoming() === null ? "选一个以后的时间" : `下次运行 ${momentLabel(upcoming()!)}`}
-          </Text>
-        </View>
+        <If when={cadence().every === "once" ? null : upcoming()}>
+          {(at) => <FooterFact testID="automation-next" icon="clock" label="下次运行" value={momentLabel(at())} />}
+        </If>
       }
       onConfirm={() => void submit()}
       onClose={() => draft.set(null)}
@@ -246,7 +238,7 @@ function AutomationSheet() {
             testID="automation-project"
             accessibilityLabel="在哪里运行"
             look="plain"
-            icon={<Icon name={current().projectId === null ? "message" : "folder"} size={14} tone="fg" />}
+            icon={<Icon name={current().projectId === null ? "message" : "folder"} size={16} tone="fg" />}
             value={projectName()}
             disabled={Boolean(current().todoId)}
             items={() => [
@@ -269,7 +261,7 @@ function AutomationSheet() {
         onChange={(e) => patch({ prompt: e.value })}
         placeholder="到时间后要做什么？"
         style={{ borderCurve: "continuous" }}
-        class="min-h-[88px] max-h-[200px] rounded-[12px] border border-foreground/[0.16] bg-field px-3 py-2.5 text-[13px] leading-[19px] text-foreground focus:border-foreground/40"
+        class={`min-h-[88px] max-h-[200px] ${SHEET_TEXTAREA}`}
       />
       <SheetHeading label="什么时候">
         <SegmentedControl
@@ -294,34 +286,30 @@ function AutomationSheet() {
             <View class="flex-1 flex-row items-center gap-1">
               <Each of={[...WEEK_ORDER]} key={(d) => d}>
                 {(day) => (
-                  <Button
+                  <ToggleChip
                     testID={`automation-day-${day()}`}
                     accessibilityLabel={`星期${DAY_LABELS[day()]}`}
+                    label={DAY_LABELS[day()]!}
                     selected={cadence().days.includes(day())}
                     onPress={() => toggleDay(day())}
-                    style={{ borderCurve: "continuous" }}
-                    class={`h-[30px] w-[30px] items-center justify-center rounded-[9px] ${cadence().days.includes(day()) ? FILL.selected : FILL.idle}`}
-                  >
-                    <Text class={`text-[12px] ${cadence().days.includes(day()) ? "font-medium text-foreground" : "text-muted-foreground"}`}>
-                      {DAY_LABELS[day()]}
-                    </Text>
-                  </Button>
+                  />
                 )}
               </Each>
             </View>
             <If when={cadence().every === "hours"}>
-              <Text class="text-[12px] text-muted-foreground">每隔</Text>
-              <PopUpButton
+              <FieldNote text="每隔" />
+              <NumberField
                 testID="automation-step"
-                accessibilityLabel="选择间隔"
-                look="field"
-                icon={<Icon name="hourglass" size={14} tone="fg" />}
-                value={`${cadence().hours} 小时`}
-                items={stepItems}
+                accessibilityLabel="间隔几小时"
+                icon="hourglass"
+                value={cadence().hours}
+                steps={HOUR_STEPS}
+                onChange={(hours) => patchCadence({ hours })}
               />
+              <FieldNote text="小时" />
             </If>
             <If when={cadence().every === "time"}>
-              <Text class="text-[12px] text-muted-foreground">时间</Text>
+              <FieldNote text="时间" />
               <MomentField
                 testID="automation-time"
                 value={new Date(2026, 0, 5, cadence().hour, cadence().minute).getTime()}
@@ -332,7 +320,7 @@ function AutomationSheet() {
         </View>
       </SheetCard>
       <Text testID="automation-summary" class="px-3.5 pt-2.5 text-[12px] text-muted-foreground">
-        {`${describeCadence(cadence())}，在 ${projectName()} 运行`}
+        {upcoming() === null ? "选一个以后的时间" : `${describeCadence(cadence())}，在 ${projectName()} 运行`}
       </Text>
     </FormSheet>
   );

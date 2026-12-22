@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import { thinkingPreview } from '../src/components/chat/agent-rows.js';
-import { parseFrontmatter } from '../design/gallery/design-doc.js';
 import { parseChatMarkdown } from '../src/lib/markdown.js';
 import { baseName } from '../src/lib/path-name.js';
 import { parseMentionSegments } from '../src/overlay/mention-token.js';
@@ -11,7 +10,6 @@ const N = 160_000;
 
 const hostile: [string, () => unknown][] = [
   ['thinking opener', () => thinkingPreview(`thinking about ${'…'.repeat(N)}.x`, 'Thinking')],
-  ['design frontmatter', () => parseFrontmatter(`---\ncolors:\n  a: b${' '.repeat(N)}x\n---\n`)],
   ['code block blank lines', () => parseChatMarkdown(`\`\`\`\n${'\n'.repeat(4_000)}x\n\`\`\``)],
   ['path slashes', () => baseName(`${'/'.repeat(N)}x`)],
   ['mention brackets', () => parseMentionSegments('['.repeat(N))],

@@ -18,7 +18,7 @@ export function InlineError(props: {
       style={{ borderCurve: "continuous" }}
       class={`flex-row items-center gap-2 rounded-lg bg-status-error-soft px-3 py-2 ${props.class ?? ""}`.trim()}
     >
-      <Icon name="info" size={14} tone="error" />
+      <Icon name="info" size={16} tone="error" />
       <View class="min-w-0 flex-1 gap-0.5">
         <Text class="text-[12.5px] leading-[18px] text-status-error">{props.message}</Text>
         <If when={Boolean(props.detail)}>

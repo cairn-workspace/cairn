@@ -79,27 +79,19 @@ cairn web-tools agent-reach add <channel>
 
 Enabling reuses an existing installation or installs the official GitHub release, never the unrelated `agent-reach` package on PyPI. It does not run global setup, log in, import cookies, or enable all channels. Follow the requested channel's doctor/add instructions: for example, GitHub may need `gh auth login`; social platforms may need their own browser login or explicitly supplied cookies, and some services need their own API key. There is no single Cairn login that authenticates every channel. Use `cairn web-tools agent-reach --disable` and restart to turn off its doctor reporting and agent skill discovery again. Existing tools, skills, settings and credentials are never uninstalled or deleted.
 
-For the Mac app, use its bundled Runner from Terminal, rather than installing a second CLI. With Cairn in `/Applications`, enable it with:
-
-```sh
-CAIRN_HOME="$HOME/Library/Application Support/@cairn/desktop/runner" \
-ELECTRON_RUN_AS_NODE=1 /Applications/Cairn.app/Contents/MacOS/Cairn \
-  /Applications/Cairn.app/Contents/Resources/runner/dist/cli.mjs web-tools agent-reach --enable
-```
-
-Quit and reopen the app. The same command prefix with `web-tools agent-reach doctor`, `web-tools agent-reach add <channel>` or `web-tools agent-reach --disable` manages that Runner. Adjust the app path if it is installed elsewhere. Agents use the private commands directly; terminal users can also prepend `${CAIRN_HOME}-web-tools/scrapling/bin` to their PATH to run Scrapling themselves.
+For the Mac app, use its bundled `cairn` CLI from Terminal rather than installing a second copy, then quit and reopen the app. Agents use the private commands directly; terminal users can also prepend `${CAIRN_HOME}-web-tools/scrapling/bin` to their PATH to run Scrapling themselves.
 
 ## Use your Claude subscription on your machines
 
 Set the subscription up once on the server; every machine you enroll then runs Claude Code tasks with it, without a `claude` login on each machine. Cairn stores the token encrypted on your own server and hands it only to your own machines for the official Claude Code to use.
 
 1. **Install the Claude Code CLI on every machine that runs Claude Code tasks.** The daemon looks for `claude` on `PATH` (or `CAIRN_CLAUDE_BIN`) and logs `claude binary: not found` when it is missing.
-2. **Enroll the machine** as in the section above. Wait until its log shows `claude binary: <path>`. If the machine's runtime list under **Settings → Runners** shows Claude Code as not installed, check that `claude` is on the daemon's `PATH`. A daemon older than the detection fix in #4795 also needs a `~/.claude/settings.json` that lists a model; without it an unpinned task never goes to that machine, so update the daemon or pin the task.
+2. **Enroll the machine** as in the section above. Wait until its log shows `claude binary: <path>`. If the machine's runtime list under **Settings → Runners** shows Claude Code as not installed, check that `claude` is on the daemon's `PATH`.
 3. **Create the token.** On any computer where you are signed in to your Claude subscription, run `claude setup-token` and copy the `sk-ant-oat01-…` value it prints.
 4. **Add it under Settings → Model.** Click **Add provider**, pick **Claude** (tagged Subscription), give it a name, paste the token, optionally set the expiry date, and save. The token cannot be viewed afterwards. Then press **Verify** (the server checks the token directly against the Anthropic account API): a good token shows ok, a revoked one shows an authentication failure.
-5. **Choose the runtime and model.** Review the Coordinator model in the confirmation screen, or change Coordinator and task model rules under **Settings → Model**. A usable Claude Code subscription and installed runtime offer Claude Code with `claude-sonnet-5-5` for tasks; saved rules take precedence. This does not change an existing ChatGPT/pi setup automatically. The task’s steps appear in the task conversation.
+5. **Choose the runtime and model.** Review the Coordinator model in the confirmation screen, or change Coordinator and task model rules under **Settings → Model**. A usable Claude Code subscription and installed runtime offer Claude Code models for tasks; saved rules take precedence. This does not change an existing setup automatically. The task’s execution appears in the task conversation.
 
-Places a newcomer gets stuck: a machine that does not have `claude` on the daemon's `PATH`, whose Runner entry then shows Claude Code as not detected; and a token that is not in the `sk-ant-oat01-` format, which is rejected as an invalid credential. Merely signing in with `claude` on a Runner does not replace this per-team subscription token. For a ChatGPT subscription, use the in-app device login instead; with only ChatGPT connected on a fresh installation, Coordinator selects GPT-6.1 Sol and tasks run through pi.
+Places a newcomer gets stuck: a machine that does not have `claude` on the daemon's `PATH`, whose Runner entry then shows Claude Code as not detected; and a token that is not in the `sk-ant-oat01-` format, which is rejected as an invalid credential. Merely signing in with `claude` on a Runner does not replace this per-team subscription token. For a ChatGPT subscription, use the in-app device login instead; tasks run through any configured runtime available on your Runner.
 
 ## Run the server in Docker
 

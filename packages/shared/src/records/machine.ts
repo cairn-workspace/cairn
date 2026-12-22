@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { harnessDriftEntrySchema } from '../harness-desired-state.js';
 import { claudeLoginSchema } from './claude-login.js';
-import { epochMs, recordId } from './common.js';
+import { epochMs, recordId, roleNoteSchema, roleTagsSchema } from './common.js';
 import { machineCapabilitiesSchema, machineStrainReasonSchema } from './machine-capabilities.js';
 import { MODEL_SOURCE_RUNTIMES, type ModelSourceRuntime } from './model-source.js';
 
@@ -67,6 +67,8 @@ export const machineRecordSchema = z.object({
   harnessDrift: z.array(harnessDriftEntrySchema).optional(),
   claudeLogin: claudeLoginSchema.optional(),
   syncHealth: machineSyncHealthSchema.nullish(),
+  roleNote: z.string().nullable().optional(),
+  tags: z.array(z.string()).optional(),
 });
 export type MachineRecord = z.infer<typeof machineRecordSchema>;
 
@@ -89,5 +91,7 @@ export const patchMachineBodySchema = z.object({
   enabledRuntimes: z.array(z.enum(MACHINE_RUNTIMES)).optional(),
   isDefault: z.literal(true).optional(),
   acceptsAutoDispatch: z.boolean().optional(),
+  roleNote: roleNoteSchema.nullable().optional(),
+  tags: roleTagsSchema.optional(),
 });
 export type PatchMachineBody = z.infer<typeof patchMachineBodySchema>;

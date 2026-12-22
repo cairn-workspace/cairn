@@ -1,3 +1,4 @@
+import { currentWindow } from "nsh/desktop";
 import {
   cleanup,
   Clipboard,
@@ -19,10 +20,12 @@ import {
   type ScrollEvent,
   type ScrollRef,
   computed,
+  reduceMotion,
 } from "nsh";
 import { Button, Input, TextView } from "nsh/base";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
+import { REVEAL_MS, Reveal } from "../ui/reveal";
 import { createQuestionSession, QuestionActions, QuestionPanel, QuestionReceipt, type QuestionSession } from "./QuestionPanel";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
 import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
@@ -30,6 +33,7 @@ import { LoadingLine, SkeletonMessages } from "../ui/loading";
 import { SearchField } from "../ui/search-field";
 import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
+import { endInView } from "../lib/transcript-follow";
 import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth } from "../lib/composer-layout";
 import { type ReplyPart, splitReply } from "../lib/message-attachments";
 import {
@@ -45,6 +49,8 @@ import {
   type TraceItem,
 } from "../lib/work-trace";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { placeStartedTasks } from "../lib/started-tasks";
+import { TaskGroup } from "./TaskGroup";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { MachineHandoffBanner } from "./MachineHandoffBanner";
@@ -105,6 +111,7 @@ import {
   recentModels,
   retryActiveChief,
   rightOpen,
+  rightWidth,
   runTodoAction,
   conversationContext,
   selectedModelChoice,
@@ -117,12 +124,14 @@ import {
   setRightTab,
   settingsCache,
   sidebarOpen,
+  sidebarWidth,
   stopActiveRun,
   retryingTurn,
   retryLastTurn,
   submitMessage,
   viewKeyOf,
   coordinatorRecords,
+  followTaskSteps,
 } from "../store/app-store";
 import { Icon, ModelMark } from "../ui/icons";
 import { effortDisplayLabel, ModelPickerControl } from "./ModelPickerControl";
@@ -135,6 +144,8 @@ import {
   StatusBadge,
   StatusDot,
 } from "../ui/primitives";
+import { rightSlide, sidebarSlide } from "../ui/panel-slide";
+import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { FILL, NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
@@ -208,20 +219,22 @@ function CoordinatorWork(props: { work: PlacedWork }) {
   );
 }
 
-function AssistantReply(props: { text: string; msgId: string }) {
+function AssistantReply(props: { text: string; msgId: string; startsTasks?: boolean }) {
   return (
     <View testID="assistant-bubble" class="group max-w-full pr-6 gap-3">
       <Each of={splitReply(props.text)} key={(part) => part.key}>
         {(part) => <ReplyPartView part={part()} msgId={props.msgId} />}
       </Each>
-      <CopyButton
-        testID="copy-reply"
-        text={() => renderAttachmentTokensToLabels(props.text)}
-        label={traceText().copyReply}
-        copiedLabel={traceText().copied}
-        revealOnHover
-        class="-ml-1 -mt-1.5"
-      />
+      <If when={!props.startsTasks}>
+        <CopyButton
+          testID="copy-reply"
+          text={() => renderAttachmentTokensToLabels(props.text)}
+          label={traceText().copyReply}
+          copiedLabel={traceText().copied}
+          revealOnHover
+          class="-ml-1 -mt-1.5"
+        />
+      </If>
     </View>
   );
 }
@@ -417,7 +430,7 @@ function SendButton(props: { testID: string; enabled: boolean; busy: boolean; on
         props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.11]"
       }`}
     >
-      <Icon name="arrow-up" size={21} tone={props.enabled ? "primary-fg" : "muted"} strokeWidth={1.75} />
+      <Icon name="arrow-up" size={20} tone={props.enabled ? "primary-fg" : "muted"} />
     </Button>
   );
 }
@@ -430,12 +443,16 @@ interface ComposerAction {
   run: () => void;
 }
 
+const RIGHT_TOGGLE_ROOM = 42;
+const TITLE_GAP = 8;
+const collapsedTitleRoom = () => COLLAPSED_ACTIONS_RIGHT - currentWindow().titleBar().left - TITLE_GAP;
+
 function ArrowKeys(props: { onMove: (by: number) => void }) {
   cleanup(keymap.bind({ up: () => props.onMove(-1), down: () => props.onMove(1) }, { when: "always" }));
   return null;
 }
 
-function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef | undefined }) {
+function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; composer: () => ViewRef | undefined }) {
   const open = signal(false);
   const query = signal("");
   const highlighted = signal(0);
@@ -516,7 +533,7 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
               testID="composer-plus-glyph"
               style={{ transform: glyph.transform }}
             >
-              <Icon name="plus" size={22} tone="fg" strokeWidth={1.75} />
+              <Icon name="plus-20" size={20} tone={props.quiet ? "muted" : "fg"} />
             </View>
           </NativePressButton>
         </NativeTooltip>
@@ -605,7 +622,7 @@ function HelperTrace() {
           onPress={closeHelper}
           class="self-start flex-row gap-1 items-center"
         >
-          <Icon name="chevron-left" size={12} tone="muted" />
+          <Icon name="chevron-left" size={16} tone="muted" />
           <Text class="text-[14px] text-muted-foreground">
             {traceText().helperBack}　/　{traceText().helper} · {h()?.session.runtime} · {helperState(h()?.session.status)}
           </Text>
@@ -694,7 +711,7 @@ function ThreadTitleMenu(props: { title: string }) {
       <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
         {props.title}
       </Text>
-      <Icon name="chevron-down" size={11.5} tone="muted" />
+      <Icon name="chevron-down" size={16} tone="muted" />
     </Button>
   );
 }
@@ -832,7 +849,8 @@ export function ConversationPane() {
 
   const onTranscriptScroll = (e: ScrollEvent) => {
     const y = e.offset.y;
-    const atEnd = y + e.size.height >= e.contentSize.height - 48;
+    const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
+    if (atEnd === null) return;
     const movedUp = y < lastScroll.y - 1 && e.contentSize.height >= lastScroll.height;
     lastScroll = { y, height: e.contentSize.height };
     if (movedUp) settling = false;
@@ -880,10 +898,33 @@ export function ConversationPane() {
       coordinatorRunning(),
     ),
   );
+  const startedTasks = computed(() =>
+    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? []),
+  );
+  const startsTasks = (id: string) => {
+    const shown = visibleMessages();
+    const next = shown[shown.findIndex((m) => m.id === id) + 1];
+    return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
+  };
+  const runningTaskSessions = computed(
+    () =>
+      [...startedTasks().before.values(), startedTasks().trailing]
+        .flat()
+        .flatMap((t) => (t.oarSessionId && phaseTone(t.phase) === "running" ? [t.oarSessionId] : []))
+        .sort(),
+    { equals: (a, b) => a.join() === b.join() },
+  );
+  effect(() => {
+    followTaskSteps(activeView().kind === "worker" ? [] : runningTaskSessions());
+  });
+  cleanup(() => followTaskSteps([]));
   const coveredSince = () => coordinatorRecords()[0]?.at ?? Number.POSITIVE_INFINITY;
   const visibleMessages = () =>
     messages().filter(
-      (m) => !isPureSystemNoise(m) && !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
+      (m) =>
+        !isPureSystemNoise(m) &&
+        !startedTasks().calls.has(m.id) &&
+        !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
     );
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
     if (steps.some((s) => s.status === "stopped")) return "stopped";
@@ -912,6 +953,18 @@ export function ConversationPane() {
   const question = computed(() => {
     const card = pendingCard();
     return card ? createQuestionSession(card) : null;
+  });
+  const cardShown = signal<QuestionSession | null>(null);
+  const follow = createMotion({ initial: { translateY: 0 } });
+  const followDock = (height: number) => {
+    const moved = height - composerHeight();
+    composerHeight.set(height);
+    if (!cardShown() || !pinned || moved === 0 || reduceMotion()) return;
+    void follow.play({ keyframes: { translateY: [moved, 0] }, duration: REVEAL_MS, easing: "easeOut" });
+  };
+  effect(() => {
+    const session = question();
+    if (session) cardShown.set(session);
   });
   const answerWithDraft = (session: QuestionSession) => {
     if (session.submit(draft())) {
@@ -954,11 +1007,14 @@ export function ConversationPane() {
   };
 
   return (
-    <View testID="conversation-pane" class="flex-1 bg-background overflow-hidden" onLayout={(e) => paneWidth.set(e.bounds.size.width)}>
+    <View testID="conversation-pane" class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`} onLayout={(e) => paneWidth.set(e.bounds.size.width)}>
       <TopBar>
         <View class="flex-1 flex-row items-center justify-between gap-2 px-3">
-          <View class="flex-row items-center gap-2 flex-1 min-w-0">
-            <If when={!sidebarOpen()}><View class="w-[84px] shrink-0" /></If>
+          <View
+            class="flex-row items-center gap-2 flex-1 min-w-0"
+            style={sidebarSlide.rider(sidebarWidth() - COLLAPSED_ACTIONS_RIGHT)}
+          >
+            <If when={!sidebarOpen()}><View class="shrink-0" style={{ width: collapsedTitleRoom() }} /></If>
             <ThreadTitleMenu title={headerTitle()} />
             <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
               <StatusBadge
@@ -967,7 +1023,7 @@ export function ConversationPane() {
               />
             </If>
           </View>
-          <View class="flex-row items-center gap-1.5 shrink-0">
+          <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>
             <If when={activeView().kind === "worker" && !helperView() && currentTodo()?.hasChanges}>
               <Button
                 style={glassCapsuleStyle}
@@ -998,6 +1054,7 @@ export function ConversationPane() {
         }}
         onScroll={onTranscriptScroll}
         contentClass="w-full max-w-[880px] self-center px-10 pt-6 pb-5 gap-7"
+        contentStyle={follow.style}
         style={stageMotion.style}
       >
         <If when={connectionState() === "loading" && !bootstrapData()}>
@@ -1173,6 +1230,7 @@ export function ConversationPane() {
                 return (
                   <View class="gap-5">
                   <If when={coordinatorWork().before.get(msg().id)}>{(work) => <CoordinatorWork work={work()} />}</If>
+                  <If when={startedTasks().before.get(msg().id)}>{(tasks) => <TaskGroup tasks={tasks()} />}</If>
                   <View class={isUser() ? "items-end" : "items-start gap-2"}>
                     <TurnFailureRow message={msg()} latest={visibleMessages().at(-1)?.id === msg().id} />
                     <If when={offlineNotice()}>
@@ -1249,7 +1307,7 @@ export function ConversationPane() {
                           )
                         }
                       >
-                        <AssistantReply text={text()} msgId={msg().id} />
+                        <AssistantReply text={text()} msgId={msg().id} startsTasks={startsTasks(msg().id)} />
                       </View>
                     </If>
                   </View>
@@ -1262,6 +1320,9 @@ export function ConversationPane() {
             </Each>
 
             <If when={coordinatorWork().trailing}>{(work) => <CoordinatorWork work={work()} />}</If>
+            <If when={startedTasks().trailing.length > 0}>
+              <TaskGroup tasks={startedTasks().trailing} />
+            </If>
             <If when={(liveActivity() && coordinatorWork().trailing?.state !== "active") || liveStreamThinking() || liveStreamText().length > 0}>
               <View testID="assistant-streaming" class="w-full max-w-[740px] gap-1.5">
                 <If when={liveActivity() || (liveStreamThinking() && !liveStreamText())}>
@@ -1327,7 +1388,7 @@ export function ConversationPane() {
       </If>
 
       <View
-        onLayout={(e) => composerHeight.set(e.bounds.size.height)}
+        onLayout={(e) => followDock(e.bounds.size.height)}
         style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
         class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
       >
@@ -1338,11 +1399,13 @@ export function ConversationPane() {
           class="w-full max-w-[820px] self-center"
           onLayout={(e) => composerWidth.set(e.bounds.size.width)}
         >
-          <If when={question()}>
+          <If when={cardShown()}>
             {(session) => (
-              <View class="pb-2">
-                <QuestionPanel session={session()} typing={draft().trim().length > 0} />
-              </View>
+              <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
+                <View class="pb-2">
+                  <QuestionPanel session={session()} typing={draft().trim().length > 0} live={question() !== null} />
+                </View>
+              </Reveal>
             )}
           </If>
           <FloatingSurface
@@ -1361,7 +1424,7 @@ export function ConversationPane() {
                   style={{ borderCurve: "continuous" }}
                   class="self-start max-w-full flex-row items-center gap-1.5 rounded-[12px] bg-foreground/[0.06] py-1 pl-2.5 pr-1"
                 >
-                  <Icon name="quote" size={13} tone="muted" />
+                  <Icon name="quote" size={16} tone="muted" />
                   <Text class="min-w-0 shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {q().text}
                   </Text>
@@ -1382,7 +1445,7 @@ export function ConversationPane() {
               </View>
             </If>
             <If when={!composerExpanded()}>
-              <ComposerPlusMenu popupWidth={composerWidth()} composer={() => composerBarRef} />
+              <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
             </If>
             <ComposerEditor
               testID="composer-input"
@@ -1393,7 +1456,7 @@ export function ConversationPane() {
             />
             <View class={`flex-row items-center gap-0.5 ${composerExpanded() ? "" : "shrink-0"}`}>
               <If when={composerExpanded()}>
-                <ComposerPlusMenu popupWidth={composerWidth()} composer={() => composerBarRef} />
+                <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
                 <View class="flex-1" />
               </If>
               <If when={question()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>
