@@ -6,6 +6,7 @@ import {
   prPanelListSchema,
   type SkillSourceStatus,
   skillRecordSchema,
+  type TasksQuery,
   type TodoRecord,
   type TodoSection,
   tasksQuerySchema,
@@ -45,7 +46,7 @@ import { readTopModels } from '../providers/top-models.js';
 import { includingArchived } from '../tasks/active-records.js';
 import { listTasks } from '../tasks/tasks.js';
 import { listThreadPrs } from '../tasks/thread-pr.js';
-import { toTodoRecords } from '../tasks/todos.js';
+import { isActiveTodoSection, toTodoRecords } from '../tasks/todos.js';
 
 export function listTeamProjects(
   ctx: AppContext,
@@ -222,10 +223,66 @@ function normalizeProviderOrder(stored: unknown): string[] | null {
   return Array.isArray(stored) && stored.every((key) => typeof key === 'string') ? stored : null;
 }
 
+export type BootstrapMode = 'full' | 'skeleton';
+
+type TodoTaskEntry = Extract<TasksQuery['entries'][number], { kind: 'todo' }>;
+
+function trimTodoForSkeleton(record: TodoRecord): TodoRecord {
+  const { request: _request, decisions: _decisions, ...rest } = record;
+  return {
+    ...rest,
+    spec: '',
+    buildHistory: [],
+  };
+}
+
+function trimTodoTaskEntryForSkeleton(entry: TodoTaskEntry): TodoTaskEntry {
+  const { request: _request, decisions: _decisions, ...rest } = entry;
+  return {
+    ...rest,
+    spec: '',
+    buildHistory: [],
+  };
+}
+
+function summarizeMachineCapabilities(
+  capabilities: MachineRecord['capabilities'],
+): MachineRecord['capabilities'] {
+  if (capabilities == null) return capabilities;
+  return {
+    ...(capabilities.osPlatform !== undefined ? { osPlatform: capabilities.osPlatform } : {}),
+    ...(capabilities.osDistribution !== undefined
+      ? { osDistribution: capabilities.osDistribution }
+      : {}),
+    ...(capabilities.arch !== undefined ? { arch: capabilities.arch } : {}),
+    ...(capabilities.computerName !== undefined ? { computerName: capabilities.computerName } : {}),
+    ...(capabilities.hostname !== undefined ? { hostname: capabilities.hostname } : {}),
+    ...(capabilities.hardware !== undefined ? { hardware: capabilities.hardware } : {}),
+    ...(capabilities.executor !== undefined ? { executor: capabilities.executor } : {}),
+    ...(capabilities.ownBrowser !== undefined ? { ownBrowser: capabilities.ownBrowser } : {}),
+    ...(capabilities.computerKind !== undefined ? { computerKind: capabilities.computerKind } : {}),
+    ...(capabilities.runnerProtocolVersion !== undefined
+      ? { runnerProtocolVersion: capabilities.runnerProtocolVersion }
+      : {}),
+    ...(capabilities.runnerReleaseVersion !== undefined
+      ? { runnerReleaseVersion: capabilities.runnerReleaseVersion }
+      : {}),
+    ...(capabilities.runnerAutoUpdate !== undefined
+      ? { runnerAutoUpdate: capabilities.runnerAutoUpdate }
+      : {}),
+    ...(capabilities.workspaceDisk !== undefined
+      ? { workspaceDisk: capabilities.workspaceDisk }
+      : {}),
+    mcpServers: [],
+    skills: [],
+  };
+}
+
 export async function buildBootstrapPayload(
   ctx: AppContext,
-  opts: { teamId: string; origin: string },
+  opts: { teamId: string; origin: string; mode?: BootstrapMode },
 ) {
+  const skeleton = opts.mode === 'skeleton';
   const now = nowMs();
   const svc = {
     ...svcOf(ctx),
@@ -306,20 +363,41 @@ export async function buildBootstrapPayload(
   }
   const chiefThreads = listChiefThreads(svc, teamId);
   const coordinatorThread = globalCoordinatorThread(chiefThreads);
+  const rawTasks = tasksQuerySchema.parse(
+    listTasks(svc, teamId, {
+      sectionedOnly: true,
+      now,
+      precomputed: { rows: allTodoRows, recordsById, archivedProjectIds, routingSnapshot },
+    }),
+  );
+  const responseTodos = skeleton
+    ? todos.filter((record) => isActiveTodoSection(record.section)).map(trimTodoForSkeleton)
+    : todos;
+  const responseArchivedTodos = skeleton ? [] : archivedTodos;
+  const responseTasks: TasksQuery = skeleton
+    ? {
+        entries: rawTasks.entries.flatMap<TasksQuery['entries'][number]>((entry) => {
+          if (entry.kind === 'question') return [entry];
+          if (!isActiveTodoSection(entry.section)) return [];
+          return [trimTodoTaskEntryForSkeleton(entry)];
+        }),
+      }
+    : rawTasks;
+  const rawMachines = listTeamMachines(ctx, teamId, activeMachines);
+  const responseMachines = skeleton
+    ? rawMachines.map((record) => ({
+        ...record,
+        capabilities: summarizeMachineCapabilities(record.capabilities),
+      }))
+    : rawMachines;
   return {
     user: ctx.user,
     teams,
     teamId,
     projects,
-    todos,
-    archivedTodos,
-    tasks: tasksQuerySchema.parse(
-      listTasks(svc, teamId, {
-        sectionedOnly: true,
-        now,
-        precomputed: { rows: allTodoRows, recordsById, archivedProjectIds, routingSnapshot },
-      }),
-    ),
+    todos: responseTodos,
+    archivedTodos: responseArchivedTodos,
+    tasks: responseTasks,
     chief: chiefThreadEnvelope(svc, teamId, undefined, routingSnapshot),
     chiefThreads,
     coordinatorChief:
@@ -329,7 +407,7 @@ export async function buildBootstrapPayload(
             threadId: coordinatorThread.id,
             chief: chiefThreadEnvelope(svc, teamId, coordinatorThread.id, routingSnapshot),
           },
-    machines: listTeamMachines(ctx, teamId, activeMachines),
+    machines: responseMachines,
     providers: {
       ...getProvidersEnvelope(keysvc, teamId, { providers: teamProviders, providerOrder }),
       canTestConnection: true as boolean,

@@ -4,6 +4,7 @@ import type {
   TaskRequest,
   TodoOutputKind,
   TodoRecord,
+  TodoSection,
   TodoSourceKind,
   TurnOrigin,
 } from '@cairn/shared';
@@ -140,9 +141,25 @@ export function setTodoArchived(deps: TodoDeps, id: string, archived: boolean): 
   return record;
 }
 
+export type TodoSectionFilter = TodoSection | 'active';
+
+export function isActiveTodoSection(section: TodoSection | null | undefined): boolean {
+  return (
+    section === 'needs_input' ||
+    section === 'working' ||
+    section === 'up_next' ||
+    section === 'failed'
+  );
+}
+
 export function listTodos(
   deps: TodoDeps,
-  filter: { teamId?: string; projectId?: string; archived?: boolean } = {},
+  filter: {
+    teamId?: string;
+    projectId?: string;
+    archived?: boolean;
+    section?: TodoSectionFilter;
+  } = {},
 ): TodoRecord[] {
   const conds = [
     filter.archived === true ? isNotNull(todo.archivedAt) : isNull(todo.archivedAt),
@@ -155,7 +172,15 @@ export function listTodos(
     .where(and(...conds, includingArchived()))
     .orderBy(asc(todo.seqNum))
     .all();
-  return toTodoRecords(deps, rows);
+  const records = toTodoRecords(deps, rows);
+  if (filter.section === undefined) return records;
+  if (filter.section === 'active') {
+    return records.filter((record) => isActiveTodoSection(record.section));
+  }
+  if (filter.section === 'resolved') {
+    return records.filter((record) => !isActiveTodoSection(record.section));
+  }
+  return records.filter((record) => record.section === filter.section);
 }
 
 export function createTodo(
