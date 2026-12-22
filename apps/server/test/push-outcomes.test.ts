@@ -200,6 +200,9 @@ test('test route returns an id before provider settlement and status is owner sc
   expect(await (await req(s.app, 'GET', `${path}/${id}`)).json()).toMatchObject({
     alertStatus: 'pending',
   });
+  expect(s.db.select().from(pushDelivery).where(eq(pushDelivery.id, id)).get()?.message?.href).toBe(
+    'cairn://chief',
+  );
   expect((await req(s.app, 'GET', `${path}/missing`)).status).toBe(404);
   s.db.update(pushDelivery).set({ userId: 'other' }).where(eq(pushDelivery.id, id)).run();
   expect((await req(s.app, 'GET', `${path}/${id}`)).status).toBe(404);

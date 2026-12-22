@@ -2577,6 +2577,23 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
     selectView(projectId ? { kind: "project", projectId } : { kind: "coordinator" });
     return;
   }
+  if (route.kind === "machine-authorize") {
+    batch(() => {
+      dismissedEnrollmentIds.update((prev) => {
+        if (!prev[route.enrollId]) return prev;
+        const next = { ...prev };
+        delete next[route.enrollId];
+        return next;
+      });
+      prioritizedEnrollmentId.set(route.enrollId);
+    });
+    await refreshPendingMachineEnrollments();
+    if (!pendingMachineEnrollments().some((entry) => entry.enrollId === route.enrollId)) {
+      prioritizedEnrollmentId.set(null);
+      showToast("Enrollment request not found or expired");
+    }
+    return;
+  }
   await applyAuthOutcomeRoute(route);
 }
 
@@ -2890,12 +2907,20 @@ export async function pairAndConnect(
 
 export const pendingMachineEnrollments = signal<PendingMachineEnrollment[]>([]);
 const dismissedEnrollmentIds = signal<Record<string, true>>({});
+const prioritizedEnrollmentId = signal<string | null>(null);
 export const enrollmentActionBusy = signal(false);
 export const enrollmentError = signal<string | null>(null);
 
-export const activePendingEnrollment = computed(
-  () => pendingMachineEnrollments().find((entry) => !dismissedEnrollmentIds()[entry.enrollId]) ?? null,
-);
+export const activePendingEnrollment = computed(() => {
+  const list = pendingMachineEnrollments();
+  const dismissed = dismissedEnrollmentIds();
+  const prioritized = prioritizedEnrollmentId();
+  if (prioritized && !dismissed[prioritized]) {
+    const match = list.find((entry) => entry.enrollId === prioritized);
+    if (match) return match;
+  }
+  return list.find((entry) => !dismissed[entry.enrollId]) ?? null;
+});
 
 export async function refreshPendingMachineEnrollments(
   hostArg?: HostConfig | null,
@@ -2929,6 +2954,7 @@ export async function approveMachineEnrollment(enrollId: string): Promise<boolea
   try {
     await confirmMachineEnrollment(host, { enrollId });
     pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
+    if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
     showToast("Executor machine authorized");
     void refreshBootstrapQuiet();
     return true;
@@ -2951,6 +2977,7 @@ export async function denyMachineEnrollment(enrollId: string): Promise<boolean> 
   try {
     await rejectMachineEnrollment(host, teamId, enrollId);
     pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
+    if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
     showToast("Executor machine request denied");
     return true;
   } catch (err) {
@@ -2965,6 +2992,7 @@ export async function denyMachineEnrollment(enrollId: string): Promise<boolean> 
 
 export function dismissMachineEnrollment(enrollId: string) {
   enrollmentError.set(null);
+  if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
   dismissedEnrollmentIds.update((prev) => ({ ...prev, [enrollId]: true }));
 }
 
