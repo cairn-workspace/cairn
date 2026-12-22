@@ -97,8 +97,7 @@ function present(panel) {
     axis(trigger.y + trigger.height / 2, bounds.y, bounds.height);
 }
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const install = $('#install'),
-  app = $('#window');
+const install = $('#install');
 const L = (a, b) => (en() ? a : b);
 const say = (pair) => L(...pair);
 const svg = (content) =>
@@ -258,19 +257,7 @@ function group(name, fn) {
     };
   });
 }
-const beats = [
-  ['Cairn routes each request to one agent.', 'Cairn 分派任务，三个助手各接一件。'],
-  ['Two quick answers. Claude Code keeps working.', '车次和 CI 直接返回，Claude Code 继续写代码。'],
-  [
-    'Claude Code delegates three steps on the same branch.',
-    'Claude Code 保留上下文，委派三个子任务。',
-  ],
-  ['Codex reached its limit after four checks.', '跑完第 4 项，Codex 额度用完了。'],
-  ['Claude Code gives the last two checks to OpenCode.', 'Claude Code 把剩下两项交给 OpenCode。'],
-  ['Claude Code returns the branch for review.', 'Claude Code 汇总结果，分支等你检查。'],
-];
-let stage = 0,
-  hold = false,
+let   hold = false,
   last = 0,
   raf = 0;
 const names = ['Pi', 'Devin', 'Claude Code', 'Antigravity', 'Codex', 'OpenCode'];
@@ -278,9 +265,7 @@ const agent = (i) => $('#catalog [data-name="' + names[i] + '"] .agent').cloneNo
 const artView = $('.intro');
 
 const clamp = (x) => Math.max(0, Math.min(1, x));
-const cast = [[0, 1, 2], [0, 1], [3, 4, 5], [4], [4, 5], [2]];
-let coverTime = 0,
-  started = false;
+let coverTime = 0;
 const stanzas = [...document.querySelectorAll('h1 .stanza')];
 const letterforms = [...document.querySelectorAll('h1 .letters path')];
 letterforms.forEach((el) => el.setAttribute('pathLength', '1'));
@@ -301,7 +286,7 @@ for (const line of stanzas) {
     n.replaceWith(frag);
   }
 }
-const covers = [cast[0], cast[2], [4, 2, 5]];
+const covers = [[0, 1, 2], [3, 4, 5], [4, 2, 5]];
 let coverIndex = 0,
   initialized = false;
 function lettering(group) {
@@ -333,20 +318,14 @@ function lettering(group) {
       ),
     );
   }
-  if (stage === 0 || stage === 2)
-    for (const el of letterforms)
-      el.animate(
-        [
-          { strokeDasharray: '1 1', strokeDashoffset: '1' },
-          { strokeDasharray: '1 1', strokeDashoffset: '0' },
-        ],
-        { duration: 950, easing: 'ease-out' },
-      );
-}
-function artBeat() {
-  $('.folio').textContent = '0' + (stage + 1) + ' / 06';
-  $('.cast').replaceChildren(...cast[stage].map(agent));
-  lettering(!started && !reduced.matches ? covers[coverIndex] : cast[stage]);
+  for (const el of letterforms)
+    el.animate(
+      [
+        { strokeDasharray: '1 1', strokeDashoffset: '1' },
+        { strokeDasharray: '1 1', strokeDashoffset: '0' },
+      ],
+      { duration: 950, easing: 'ease-out' },
+    );
 }
 function transfer() {
   const r = artView.getBoundingClientRect();
@@ -565,105 +544,33 @@ $('#all').onclick = () => {
   catalog();
   if (!expanded) $('#agents').scrollIntoView();
 };
-const modeB = params.get('try') === 'route';
-const views = [...document.querySelectorAll('[data-surface]')].map((el) => ({
-  el,
-  kind: el.dataset.surface,
-  time: 0,
-  manual: false,
-  reading: false,
-  hover: false,
-  ready: false,
-  locked: false,
-  tab: 0,
-  prev: '',
-}));
-const [story, setup, remote] = views;
-let cycle = 0;
-const events = [
-  [0, { stage: 0, tasks: 0, train: false, ci: false, lines: 0, count: 0 }],
-  [560, { tasks: 1 }],
-  [1060, { tasks: 2 }],
-  [1610, { tasks: 3 }],
-  [3000, { train: true }],
-  [3770, { stage: 1, ci: true }],
-  [4570, { lines: 1 }],
-  [5150, { lines: 2 }],
-  [5670, { lines: 3 }],
-  [6460, { lines: 4 }],
-  [7060, { lines: 5 }],
-  [8950, { stage: 2 }],
-  [9850, { count: 1 }],
-  [10750, { count: 2 }],
-  [11850, { count: 3 }],
-  [13200, { stage: 3, count: 4 }],
-  [16050, { stage: 4 }],
-  [17600, { count: 5 }],
-  [19300, { count: 6 }],
-  [20700, { stage: 5 }],
-];
-const snapshots = [];
-for (const [at, patch] of events) snapshots.push({ ...snapshots.at(-1), ...patch, at });
-function stateOf(view) {
-  const t = view.time;
-  if (view === story) {
-    const event = snapshots.findLast((step) => step.at <= (reduced.matches ? Infinity : t));
-    return {
-      ...event,
-      cycle,
-      task: view.task,
-      variant: modeB ? 'b' : 'a',
-      take: view.take ?? 5,
-      review: view.review,
-      busy: !!view.reviewing && t < view.reviewing && !hold && !reduced.matches,
-    };
-  }
-  const config = view === setup;
-  const duration = config ? 6200 : 9050;
-  const tab =
-    view.manual || reduced.matches ? view.tab : Math.floor(t / duration) % (config ? 3 : 2);
-  const at = view.manual || reduced.matches ? duration : t % duration;
-  return {
-    tab,
-    sent: view.undone ? 0 : [1750, 2210, 2670].filter((ms) => at >= ms).length,
-    turn: [700, 1950, 3810, 4630, 6050].filter((ms) => at >= ms).length,
-  };
+const setup = $('[data-surface="setup"]');
+const configDuration = 6200;
+let elapsed = 0;
+let activeTab = null;
+let undone = false;
+let reading = false;
+let hovering = false;
+let ready = false;
+let previous = '';
+function configTab() {
+  return activeTab ?? (reduced.matches ? 0 : Math.floor(elapsed / configDuration) % 3);
 }
-function render(view, force = false) {
-  const data = stateOf(view);
-  if (view === story) {
-    if (force || stage !== data.stage) {
-      stage = data.stage;
-      cast[4] = [4, data.take];
-      cast[5] = [data.review ?? 2];
-      artBeat();
-      const desc =
-        data.review != null
-          ? L(
-              names[data.review] + ' reviews the draft.',
-              '由 ' + names[data.review] + ' 复查离线草稿。',
-            )
-          : say(beats[stage]).replace('OpenCode', names[data.take]);
-      $('.caption').style.setProperty('--step', String((stage + 1) / 6));
-      $('#beat').textContent = desc;
-      appear($('#beat'));
-    }
-    if (view.manual && !view.locked && data.stage === 5 && !data.busy) view.locked = true;
-  }
-  if (!view.ready) return;
-  const key = view === story ? data.at : data.tab + '-' + (view === setup ? data.sent : data.turn);
-  if (!force && view.prev === key && (!view.reviewing || data.busy)) return;
-  if (!data.busy) view.reviewing = 0;
-  view.prev = key;
-  if (view !== story) selected(view === setup ? 'config' : 'chat', data.tab);
-  view.el.contentWindow.presentState({
-    ...data,
-    kind: view.kind,
-    manual: view.manual,
-    reading: view.reading,
+function renderSetup(force = false) {
+  if (!ready) return;
+  const tab = configTab();
+  const at = activeTab !== null || reduced.matches ? configDuration : elapsed % configDuration;
+  const sent = undone ? 0 : [1750, 2210, 2670].filter((ms) => at >= ms).length;
+  const key = tab + '-' + sent;
+  if (!force && previous === key) return;
+  previous = key;
+  selected('config', tab);
+  setup.contentWindow.presentState({
+    tab,
+    sent,
+    manual: activeTab !== null,
     lang: root.lang,
     light: theme() === 'light',
-    reduced: reduced.matches,
     static: hold || reduced.matches,
   });
 }
@@ -673,107 +580,41 @@ function renderAll() {
   $('.skip-motion').textContent = hold
     ? L('Resume animations', '恢复页面动效')
     : L('Pause animations', '暂停页面动效');
-  for (const view of views) render(view, true);
+  renderSetup(true);
 }
-function choose(view, action, value) {
-  if (action === 'pause') {
-    hold = !hold;
-    renderAll();
-    schedule();
-    return;
-  }
-  if (action === 'reset') {
-    Object.assign(story, {
-      time: 0,
-      manual: false,
-      review: null,
-      reviewing: 0,
-      take: 5,
-      task: null,
-      locked: false,
-    });
-    cycle++;
-  } else if (action === 'task') {
-    view.hover = false;
-    view.reading = false;
-    view.task = value;
-    view.locked = true;
-  } else if (action === 'back') {
-    view.task = null;
-    view.hover = false;
-    view.reading = false;
-    view.locked = view.manual && view.time >= 20700 && !view.reviewing;
-  } else if (action === 'review' || action === 'take') {
-    const review = action === 'review';
-    Object.assign(story, {
-      hover: false,
-      reading: false,
-      task: null,
-      manual: true,
-      review: review ? value : null,
-      reviewing: review ? 21900 : 0,
-      take: review ? 5 : value,
-      time: review ? 20700 : 16050,
-      locked: false,
-    });
-  } else {
-    const stateTab = stateOf(view).tab;
-    view.manual = view.locked = true;
-    view.tab = action === 'tab' ? value : stateTab;
-    view.undone = action === 'undo';
-  }
-  render(view, true);
-  watchWindow();
+function chooseConfig(tab, undo = false) {
+  activeTab = tab;
+  undone = undo;
+  renderSetup(true);
   schedule();
 }
-for (const view of views) {
-  const frame = view.el;
-  frame.addEventListener('intent', ({ detail }) => choose(view, detail.action, detail.value));
-  frame.addEventListener('ready', () => {
-    view.ready = true;
-    const doc = frame.contentDocument;
-    let timer;
-    doc.addEventListener('pointerover', (e) => {
-      if (
-        e.pointerType !== 'mouse' ||
-        !e.target.closest(
-          '[data-slot=task-row],[data-testid=chief-task-ref],.receipt button,.stream pre',
-        )
-      )
-        return;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        view.hover = !!doc.querySelector(
-          '[data-slot=task-row]:hover,[data-testid=chief-task-ref]:hover,.receipt button:hover,.stream pre:hover',
-        );
-        schedule();
-      }, 200);
-    });
-    doc.addEventListener('pointerout', () => {
-      clearTimeout(timer);
-      view.hover = false;
-      schedule();
-    });
-    function reading() {
-      view.reading =
-        !!doc.getSelection()?.toString() ||
-        !!doc.activeElement?.matches(
-          '[data-slot=task-row]:focus-visible,[data-testid=chief-task-ref]:focus-visible,.receipt button:focus-visible',
-        );
-      schedule();
-    }
-    doc.addEventListener('focusin', reading);
-    doc.addEventListener('focusout', () => queueMicrotask(reading));
-    doc.addEventListener('selectionchange', reading);
-    doc.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && view.task != null) choose(view, 'back');
-    });
-    render(view, true);
+setup.addEventListener('intent', ({ detail }) => chooseConfig(configTab(), detail.action === 'undo'));
+setup.addEventListener('ready', () => {
+  ready = true;
+  const doc = setup.contentDocument;
+  doc.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse' || !e.target.closest('.receipt button')) return;
+    hovering = true;
     schedule();
   });
-}
-function mount(view) {
-  view.el.srcdoc =
+  doc.addEventListener('pointerout', () => {
+    if (!hovering) return;
+    hovering = false;
+    schedule();
+  });
+  function checkReading() {
+    reading =
+      !!doc.getSelection()?.toString() || !!doc.activeElement?.matches('.receipt button:focus-visible');
+    schedule();
+  }
+  doc.addEventListener('focusin', checkReading);
+  doc.addEventListener('focusout', () => queueMicrotask(checkReading));
+  doc.addEventListener('selectionchange', checkReading);
+  renderSetup(true);
+  schedule();
+});
+function mountSetup() {
+  setup.srcdoc =
     '<!doctype html><html lang="' +
     root.lang +
     '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/home-demo/product.css"><script defer src="/home-demo/render.js"></script></head><body><svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs id="symbols"></defs></svg><div id="root"></div></body></html>';
@@ -783,20 +624,24 @@ const near = new IntersectionObserver(
     for (const e of entries)
       if (e.isIntersecting) {
         near.unobserve(e.target);
-        mount(views.find((v) => v.el === e.target));
+        mountSetup();
       }
   },
   { rootMargin: '480px' },
 );
-for (const v of views) near.observe(v.el);
-group('config', (i) => choose(setup, 'tab', i));
-group('chat', (i) => choose(remote, 'tab', i));
-$('.skip-motion').onclick = () => choose(story, 'pause');
+near.observe(setup);
+group('config', (i) => chooseConfig(i));
+$('.skip-motion').onclick = () => {
+  hold = !hold;
+  renderAll();
+  schedule();
+};
 install.addEventListener('close', schedule);
 
 function show() {
   catalog();
   targets();
+  lettering(covers[coverIndex]);
   renderAll();
 }
 each('nav a', (a) => (a.onclick = closeNav));
@@ -811,21 +656,12 @@ function tick(now) {
   const dt = last ? Math.min(now - last, 100) : 0;
   last = now;
   let running = false;
-  for (const view of views) {
-    if (!view.ready || !visible.has(view.el) || view.locked || view.reading || view.hover) continue;
-    if (view === story && !started) {
-      started = true;
-      artBeat();
-    }
-    view.time += dt;
-    if (view === story && !view.manual && view.time >= 28000) {
-      view.time = 0;
-      cycle++;
-    }
+  if (ready && visible.has(setup) && activeTab === null && !reading && !hovering) {
+    elapsed += dt;
     running = true;
-    render(view);
+    renderSetup();
   }
-  if (!started && visible.has(artView)) {
+  if (visible.has(artView)) {
     running = true;
     coverTime += dt;
     if (coverTime >= 3300) {
@@ -856,22 +692,7 @@ const watch = new IntersectionObserver(
   },
   { threshold: [0, 0.3] },
 );
-for (const el of [artView, ensemble, setup.el, remote.el]) watch.observe(el);
-function watchWindow() {
-  const bounds = app.getBoundingClientRect();
-  const top = header.getBoundingClientRect().bottom;
-  const portion = Math.max(0, Math.min(innerHeight, bounds.bottom) - Math.max(top, bounds.top));
-  const threshold = started ? 0.45 : 0.68;
-  const inFocus = started || bounds.top <= Math.max(top + 200, innerHeight * 0.48);
-  const ready =
-    (story.manual && portion > 0) ||
-    (inFocus && portion >= Math.min(innerHeight - top, bounds.height) * threshold);
-  if (visible.has(app) === ready) return;
-  if (ready) visible.add(app);
-  else visible.delete(app);
-  schedule();
-}
-new ResizeObserver(watchWindow).observe(app);
+for (const el of [artView, ensemble, setup]) watch.observe(el);
 document.addEventListener('visibilitychange', schedule);
 addEventListener('resize', scrollEffects);
 let staticView = reduced.matches;
@@ -892,7 +713,6 @@ const sections = [...document.querySelectorAll('nav a[href^="#"]')].map((a) => [
 const mode = root.dataset.scroll;
 const local = mode === 'local';
 function scrollEffects() {
-  watchWindow();
   transfer();
   let anchor = null;
   for (const [a, el] of sections)
@@ -923,7 +743,7 @@ if (local) {
     { rootMargin: '0px 0px -3% 0px' },
   );
   each(
-    '.chapter .copy,.chapter .guideTop,.chapter.center h2,.chapter .setting,.chapter .exchange,.guides a',
+    '.chapter .copy,.chapter .guideTop,.chapter.center h2,.chapter .setting,.guides a',
     (n) => reveal.observe(n),
   );
 }

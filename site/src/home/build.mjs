@@ -5,7 +5,6 @@ const here = import.meta.dirname;
 const web = resolve(here, '../../../apps/web');
 const fromWeb = createRequire(resolve(web, 'package.json'));
 const { build } = await import(pathToFileURL(fromWeb.resolve('vite')));
-const bridge = resolve(here, 'bridge.jsx');
 process.chdir(web);
 await build({
   root: web,
@@ -17,10 +16,6 @@ await build({
     alias: [
       { find: '@', replacement: resolve(web, 'src') },
       { find: /^cn$/, replacement: resolve(web, 'src/lib/cn.ts') },
-      {
-        find: /^(\.\.\/)+(api\/(hooks|provider|connection-state)|detail\/segments|i18n\/provider|board\/thread-link)\.js$/,
-        replacement: bridge,
-      },
     ],
   },
   build: {
