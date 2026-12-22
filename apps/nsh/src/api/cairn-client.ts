@@ -14,6 +14,7 @@ import type {
   CairnMachine,
   CairnMemory,
   CairnMessage,
+  CairnOarSession,
   CairnSchedule,
   ComputerRecord,
   ComputerScreenResponse,
@@ -245,6 +246,28 @@ export function setOarModel(
     body: {
       model: model ? { ...model, thinkingLevel: model.thinkingLevel ?? null } : null,
     },
+  });
+}
+
+export async function fetchOarSession(
+  host: HostConfig,
+  sessionId: string,
+): Promise<CairnOarSession | null> {
+  const res = await cairnFetch<{ session?: CairnOarSession | null }>(
+    host,
+    `/api/oar/sessions/${encodeURIComponent(sessionId)}`,
+  );
+  return res.session ?? null;
+}
+
+export function switchOarSessionAccount(
+  host: HostConfig,
+  sessionId: string,
+  accountId: string,
+): Promise<{ ok: true; restarted: boolean; session: CairnOarSession }> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/account`, {
+    method: "PUT",
+    body: { accountId },
   });
 }
 

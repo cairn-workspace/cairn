@@ -1,0 +1,191 @@
+import {
+  ACCOUNT_SWITCH_EVENT,
+  ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER,
+  type AccountSwitchRecord,
+  accountSwitchRecordSchema,
+  isAccountVendor,
+  isQuotaOrRateLimitError,
+} from "../../../../packages/shared/src/records/runner-accounts";
+import type {
+  CairnMachine,
+  CairnOarSession,
+  CairnTodo,
+  MachineAccountEntry,
+  MachineVendorAccounts,
+  OarStreamRecord,
+} from "../api/types";
+import { deviceName, providerName } from "./format";
+
+export type TaskAccountStatus = "unsupported" | "offline" | "no-other-account" | "switchable";
+
+export interface TaskAccountState {
+  status: TaskAccountStatus;
+  sessionId: string | null;
+  hostId: string | null;
+  hostName: string;
+  host: CairnMachine | null;
+  online: boolean;
+  vendor: string | null;
+  vendorLabel: string;
+  slot: MachineVendorAccounts | null;
+  currentAccountId: string | null;
+  currentAccountLabel: string;
+  accounts: MachineAccountEntry[];
+  otherAccounts: MachineAccountEntry[];
+  canSignIn: boolean;
+  rateLimited: boolean;
+  switching: boolean;
+  latestSwitch: AccountSwitchRecord | null;
+}
+
+const ONE_ACCOUNT_VENDORS: readonly string[] = ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER;
+
+export function accountSwitchRecordOf(rec: OarStreamRecord): AccountSwitchRecord | null {
+  if (rec.kind !== "lifecycle") return null;
+  const payload = rec.payload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  if (payload.event !== ACCOUNT_SWITCH_EVENT) return null;
+  return accountSwitchRecordSchema.safeParse(payload).data ?? null;
+}
+
+export function latestAccountSwitch(records: readonly OarStreamRecord[]): AccountSwitchRecord | null {
+  let latest: AccountSwitchRecord | null = null;
+  for (const rec of records) {
+    const parsed = accountSwitchRecordOf(rec);
+    if (parsed) latest = parsed;
+  }
+  return latest;
+}
+
+export function isSessionRateLimited(
+  session: CairnOarSession | null,
+  records: readonly OarStreamRecord[],
+): boolean {
+  if (session?.status === "rate_limited") return true;
+  let unsettled = false;
+  for (const rec of records) {
+    const sw = accountSwitchRecordOf(rec);
+    if (sw?.state === "switched") {
+      unsettled = false;
+    } else if (
+      rec.kind === "lifecycle" &&
+      (rec.payload?.event === "turn_started" || rec.payload?.event === "turn_active")
+    ) {
+      unsettled = false;
+    } else if (rec.kind === "assistant") {
+      unsettled = false;
+    } else if (rec.kind === "error" && isQuotaOrRateLimitError(rec.payload)) {
+      unsettled = true;
+    }
+  }
+  return unsettled;
+}
+
+export function accountDisplayName(
+  account: Pick<MachineAccountEntry, "id" | "label" | "identity"> | null | undefined,
+  fallbackId?: string | null,
+): string {
+  const label = account?.label?.trim();
+  if (label) return label;
+  const identity = account?.identity?.trim();
+  if (identity) return identity;
+  return account?.id ?? fallbackId ?? "";
+}
+
+export function accountLoginModeFor(
+  vendor: string,
+  slot: MachineVendorAccounts | null | undefined,
+): "import" | "replace" | undefined {
+  if (slot?.detected) return "import";
+  if (slot?.accounts?.length && ONE_ACCOUNT_VENDORS.includes(vendor)) return "replace";
+  return undefined;
+}
+
+export function resolveTaskAccountState(input: {
+  session: CairnOarSession | null;
+  todo: CairnTodo | null;
+  machines: readonly CairnMachine[];
+  serverHost: CairnMachine | null;
+  records: readonly OarStreamRecord[];
+}): TaskAccountState {
+  const sessionId = input.session?.id ?? input.todo?.oarSessionId ?? null;
+  const runtime = input.session?.runtime ?? input.todo?.execution?.runtime ?? null;
+  const vendor =
+    input.session?.account?.vendor ?? (isAccountVendor(runtime) ? runtime : null);
+  const vendorLabel = vendor ? providerName(vendor) : "";
+  const latestSwitch = latestAccountSwitch(input.records);
+  const rateLimited = isSessionRateLimited(input.session, input.records);
+  const switching = latestSwitch?.state === "switching";
+
+  if (!sessionId || !vendor) {
+    return {
+      status: "unsupported",
+      sessionId,
+      hostId: null,
+      hostName: "",
+      host: null,
+      online: false,
+      vendor: null,
+      vendorLabel: "",
+      slot: null,
+      currentAccountId: null,
+      currentAccountLabel: "",
+      accounts: [],
+      otherAccounts: [],
+      canSignIn: false,
+      rateLimited: false,
+      switching: false,
+      latestSwitch,
+    };
+  }
+
+  const hostId = input.session?.machineId ?? input.todo?.execution?.machineId ?? null;
+  const hosts = input.serverHost ? [...input.machines, input.serverHost] : [...input.machines];
+  const host = hostId ? (hosts.find((m) => m.id === hostId) ?? null) : null;
+  const hostName = host ? deviceName(host) : (hostId ?? "执行机");
+  const online = Boolean(host?.online);
+  const slot = host?.capabilities?.accounts?.[vendor] ?? null;
+  const accounts = slot?.accounts ?? [];
+
+  const currentAccountId =
+    latestSwitch?.state === "switched" && latestSwitch.toAccountId
+      ? latestSwitch.toAccountId
+      : (input.session?.account?.accountId ?? slot?.activeAccountId ?? null);
+
+  const currentEntry = currentAccountId
+    ? (accounts.find((a) => a.id === currentAccountId) ?? null)
+    : null;
+  const currentAccountLabel = accountDisplayName(currentEntry, currentAccountId) || vendorLabel;
+  const otherAccounts = accounts.filter((a) => a.id !== currentAccountId);
+  const canSignIn = Boolean(host && online && (slot?.detected || slot?.canSignIn !== false));
+
+  let status: TaskAccountStatus;
+  if (!host || !online) {
+    status = "offline";
+  } else if (otherAccounts.length > 0) {
+    status = "switchable";
+  } else {
+    status = "no-other-account";
+  }
+
+  return {
+    status,
+    sessionId,
+    hostId,
+    hostName,
+    host,
+    online,
+    vendor,
+    vendorLabel,
+    slot,
+    currentAccountId,
+    currentAccountLabel,
+    accounts,
+    otherAccounts,
+    canSignIn,
+    rateLimited,
+    switching,
+    latestSwitch,
+  };
+}
+

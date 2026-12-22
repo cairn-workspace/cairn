@@ -61,7 +61,9 @@ import {
   fetchMemories,
   fetchMessages,
   fetchOarRecords,
+  fetchOarSession,
   fetchSelfMachineId,
+  switchOarSessionAccount,
   fetchSettingsSectionData,
   fetchDesignPages,
   fetchAttachmentBytes,
@@ -132,6 +134,7 @@ import type {
   CairnMachine,
   CairnMemory,
   CairnMessage,
+  CairnOarSession,
   CairnProject,
   CairnTodo,
   ComputerRecord,
@@ -204,6 +207,7 @@ function closeWorkerStream() {
   workerStream?.close();
   workerStream = null;
   oarReconnecting.set(false);
+  currentOarSession.set(null);
 }
 
 export function closeHelper() {
@@ -283,21 +287,38 @@ function receiveWorkerRecords(host: HostConfig, records: OarStreamRecord[]) {
     if (agents.size !== nativeAgents().length) nativeAgents.set([...agents.values()]);
     dropEchoedInputs(records);
   });
-  if (changesSessionStatus(records)) scheduleChildrenRefresh(host);
+  if (changesSessionStatus(records)) {
+    scheduleChildrenRefresh(host);
+    const activeSid = currentTodo()?.oarSessionId;
+    if (activeSid) {
+      void fetchOarSession(host, activeSid)
+        .then((session) => {
+          if (session && currentTodo()?.oarSessionId === activeSid) currentOarSession.set(session);
+        })
+        .catch(() => {});
+    }
+  }
 }
 
 async function loadWorkerRecords(host: HostConfig, id: string) {
   const request = ++recordRequest;
   if (workerStream && (workerStream.sessionId !== id || workerStream.hostUrl !== host.url))
     closeWorkerStream();
-  if (workerSessionId !== id) oarRecords.set([]);
+  if (workerSessionId !== id) {
+    oarRecords.set([]);
+    currentOarSession.set(null);
+  }
   workerSessionId = id;
   void loadChildren(host, id, request);
   oarLoading.set(oarRecords().length === 0);
   oarError.set(null);
   try {
-    const res = await fetchOarRecords(host, id, 200);
+    const [res, sessionMeta] = await Promise.all([
+      fetchOarRecords(host, id, 200),
+      fetchOarSession(host, id).catch(() => null),
+    ]);
     if (request !== recordRequest || currentTodo()?.oarSessionId !== id) return;
+    if (sessionMeta) currentOarSession.set(sessionMeta);
     batch(() => {
       nativeAgents.set(res.nativeAgents);
       oarRecords.set(joinNewestPage(oarRecords(), res.records));
@@ -404,6 +425,8 @@ async function loadChildren(host: HostConfig, parent: string, request: number, q
   }
 }
 
+export const currentOarSession = signal<CairnOarSession | null>(null);
+export const switchingSessionAccount = signal<string | null>(null);
 export const oarRecords = signal<OarStreamRecord[]>([]);
 export const oarLoading = signal(false);
 export const oarError = signal<string | null>(null);
@@ -1455,6 +1478,29 @@ export async function reorderMachineAccounts(
 }
 
 export type LoginSheetWindow = "main" | "settings";
+
+export async function switchTaskSessionAccount(
+  sessionId: string,
+  accountId: string,
+  label?: string,
+): Promise<boolean> {
+  const host = hostConfig();
+  if (!host || switchingSessionAccount()) return false;
+  switchingSessionAccount.set(accountId);
+  try {
+    const res = await switchOarSessionAccount(host, sessionId, accountId);
+    if (currentTodo()?.oarSessionId === sessionId) currentOarSession.set(res.session);
+    const target = label?.trim() || accountId;
+    showToast(res.restarted ? `已切换到 ${target}，正在原工作区继续任务` : `已切换到 ${target}`);
+    void refreshBootstrapQuiet();
+    return true;
+  } catch (err) {
+    showToast(`切换账号失败：${errorText(err)}`);
+    return false;
+  } finally {
+    switchingSessionAccount.set(null);
+  }
+}
 
 export interface AccountLogin {
   hostId: string;

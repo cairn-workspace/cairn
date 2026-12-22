@@ -527,6 +527,21 @@ export type ConnectAppResult =
   | { status: "authorize"; url: string; code?: string; attemptId?: string }
   | { status: "needs-composio-key" };
 
+export interface CairnOarSessionAccount {
+  vendor: string;
+  accountId: string;
+}
+
+export interface CairnOarSession {
+  id: string;
+  kind?: string;
+  runtime: string;
+  status: string;
+  machineId?: string | null;
+  account?: CairnOarSessionAccount | null;
+  runEpoch?: number;
+}
+
 export interface AccountLoginStatus {
   state: "starting" | "open-url" | "enter-code" | "scan" | "completed" | "failed" | "cancelled";
   url?: string;
