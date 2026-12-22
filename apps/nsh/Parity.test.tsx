@@ -418,22 +418,22 @@ test("each provider is listed once, under the name it is used by, and only when 
   for (const part of ["OpenCode · 1", "OpenCode Go · 1", "Open One", "Go One"]) expect(texts).toContain(part);
 });
 
-test("a second copy of a login is pointed out and left in place, beside its machine's own icon", async () => {
+test("account rows show inline plan badges beside the machine icon with no duplicate-login warning banner", async () => {
   const app = await startCatalog();
   await settings(app, "models");
   await app.press("source-codex");
-  await app.waitFor("account-repeated-x2");
-  expect(app.shows("account-repeated-x1")).toBe(false);
-  expect(app.shows("account-mini-x2")).toBe(true);
+  await app.waitFor("account-plan-x1");
+  expect(app.texts().join(" ")).not.toContain("重复登录，可以移除");
   expect(app.shows("device-mark-mac-mini")).toBe(true);
 });
 
-test("a pop-up button is as wide as what it shows", async () => {
+test("default model uses the unified picker without a separate effort row and keeps the split card height fixed", async () => {
   const app = await startCatalog();
   await settings(app, "models");
   await app.waitFor("route-model");
-  expect(app.layout("route-effort")!.width < 160).toBe(true);
-  expect(app.layout("route-model")!.width < 120).toBe(true);
+  expect(app.shows("route-effort")).toBe(false);
+  expect(app.layout("models-split-card")!.height).toBe(460);
+  expect(app.layout("route-model")!.width < 200).toBe(true);
 });
 
 test("a provider is added from the accounts page with the same three choices as the first run", async () => {

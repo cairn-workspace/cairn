@@ -1,4 +1,10 @@
-import { accountIdentityKey, isAccountVendor } from "../../../../packages/shared/src/records/runner-accounts";
+import {
+  ACCOUNT_VENDOR_NAMES,
+  type AccountVendor,
+  accountVendorReportsQuota,
+  idOfAccountIdIdentity,
+  isAccountVendor,
+} from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow, MachineVendorAccounts } from "../api/types";
 import { formatTimeShort } from "./format";
 
@@ -36,15 +42,44 @@ export const canSignIn = (host: CairnMachine, vendor: string) => {
   return Boolean(host.online && slot && (slot.detected || slot.canSignIn !== false));
 };
 
-export const accountTitle = (account: MachineAccountEntry) => account.identity ?? account.label ?? account.id;
-
-const signInKey = (account: MachineAccountEntry) =>
-  `${accountIdentityKey({ id: account.id, identity: account.identity, label: account.label ?? "" })} ${account.plan ?? ""}`;
-
-export function repeatsEarlierAccount(accounts: readonly MachineAccountEntry[], account: MachineAccountEntry): boolean {
-  const first = accounts.find((a) => signInKey(a) === signInKey(account));
-  return first !== undefined && first.id !== account.id;
+export interface AccountDisplay {
+  primary: string;
+  secondary: string | null;
+  supportsQuota: boolean;
 }
+
+export function accountDisplay(account: MachineAccountEntry, vendor?: string): AccountDisplay {
+  const resolvedVendor = vendor && isAccountVendor(vendor) ? (vendor as AccountVendor) : null;
+  const vendorLabel = resolvedVendor ? ACCOUNT_VENDOR_NAMES[resolvedVendor] : null;
+  const rawIdentity = account.identity?.trim() ?? "";
+  const isRawId = rawIdentity.length > 0 && idOfAccountIdIdentity(rawIdentity) !== null;
+  const cleanIdentity = rawIdentity.length > 0 && !isRawId ? rawIdentity : null;
+  const rawLabel = account.label?.trim() ?? "";
+  const isCustomLabel =
+    rawLabel.length > 0 &&
+    rawLabel !== account.id &&
+    rawLabel !== rawIdentity &&
+    (!cleanIdentity || rawLabel !== vendorLabel);
+  const supportsQuota = resolvedVendor ? accountVendorReportsQuota(resolvedVendor) : true;
+  if (isCustomLabel) {
+    return {
+      primary: rawLabel,
+      secondary: cleanIdentity,
+      supportsQuota,
+    };
+  }
+  if (cleanIdentity) {
+    return { primary: cleanIdentity, secondary: null, supportsQuota };
+  }
+  return {
+    primary: rawLabel || vendorLabel || account.id,
+    secondary: null,
+    supportsQuota,
+  };
+}
+
+export const accountTitle = (account: MachineAccountEntry, vendor?: string) =>
+  accountDisplay(account, vendor).primary;
 
 const STATE_TEXT: Record<string, string> = {
   limited: "额度用尽",

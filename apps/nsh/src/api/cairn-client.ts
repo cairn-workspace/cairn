@@ -316,11 +316,51 @@ export function startAccountLogin(
   teamId: string,
   hostId: string,
   vendor: string,
-  options: { mode?: "import" | "replace"; accountId?: string } = {},
+  options: { mode?: "import" | "replace"; accountId?: string; label?: string } = {},
 ): Promise<{ loginId: string }> {
   return cairnFetch(host, `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/login`, {
     method: "POST",
     body: options,
+  });
+}
+
+export function renameHostAccount(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  vendor: string,
+  accountId: string,
+  label: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/${encodeURIComponent(accountId)}`,
+    { method: "PATCH", body: { label } },
+  );
+}
+
+export function reorderHostAccounts(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  vendor: string,
+  accountIds: readonly string[],
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/order`,
+    { method: "PUT", body: { accountIds: [...accountIds] } },
+  );
+}
+
+export function saveProviderOrder(
+  host: HostConfig,
+  teamId: string,
+  order: readonly string[],
+): Promise<{ order: string[] }> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/provider-order`, {
+    method: "PUT",
+    body: { order: [...order] },
   });
 }
 
@@ -837,11 +877,29 @@ export function releaseComputerControl(
   );
 }
 
-export function testProvider(host: HostConfig, teamId: string, providerId: string): Promise<unknown> {
+export function testProvider(
+  host: HostConfig,
+  teamId: string,
+  providerId: string,
+  model?: string,
+): Promise<{ ok?: boolean; status?: string; latencyMs?: number | null; error?: string | null; reason?: string | null }> {
   return cairnFetch(
     host,
     `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(providerId)}/test`,
-    { method: "POST", body: {} },
+    { method: "POST", body: model ? { model } : {} },
+  );
+}
+
+export function testSubscriptionModel(
+  host: HostConfig,
+  teamId: string,
+  vendor: string,
+  model: string,
+): Promise<{ ok?: boolean; status?: string; latencyMs?: number | null; error?: string | null; reason?: string | null }> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/subscription-models/${encodeURIComponent(vendor)}/test`,
+    { method: "POST", body: { model } },
   );
 }
 

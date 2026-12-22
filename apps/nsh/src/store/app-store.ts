@@ -88,6 +88,9 @@ import {
   deleteHostAccount,
   fetchHostAccounts,
   pollAccountLogin,
+  renameHostAccount,
+  reorderHostAccounts,
+  saveProviderOrder,
   setActiveMachineAccount,
   startAccountLogin,
   submitAccountLoginCode,
@@ -100,6 +103,7 @@ import {
   stopChiefThread,
   stopOarSession,
   testProvider,
+  testSubscriptionModel,
   uploadAttachment,
   type CreateProviderInput,
   type MacPermissionStatus,
@@ -611,16 +615,73 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput): Pr
   }
 }
 
-export async function testTeamProvider(providerId: string, label: string) {
+export async function testTeamProvider(providerId: string, label: string, model?: string) {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) return;
   try {
-    await testProvider(host, teamId, providerId);
-    showToast(`${label} 连接测试通过`);
+    const res = await testProvider(host, teamId, providerId, model);
+    if (res?.ok === false || res?.status === "failed") {
+      showToast(`${label} 测试失败：${res?.reason ?? res?.error ?? "未知错误"}`);
+      return;
+    }
+    const latency = typeof res?.latencyMs === "number" ? `（${Math.round(res.latencyMs)} ms）` : "";
+    showToast(`${label} 连接测试通过${latency}`);
   } catch (err) {
     showToast(`测试失败：${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+export async function testModelConnection(input: {
+  providerKey: string;
+  providerId?: string;
+  subscriptionVendor?: string | null;
+  modelId: string;
+  label: string;
+}): Promise<{ ok: boolean; text: string }> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return { ok: false, text: "未连接服务端" };
+  try {
+    const res = input.providerId
+      ? await testProvider(host, teamId, input.providerId, input.modelId)
+      : input.subscriptionVendor
+        ? await testSubscriptionModel(host, teamId, input.subscriptionVendor, input.modelId)
+        : null;
+    if (!res) return { ok: false, text: "暂不支持测试" };
+    if (res.ok === false || res.status === "failed") {
+      const text = res.reason ?? res.error ?? "测试失败";
+      showToast(`${input.label} 测试失败：${text}`);
+      return { ok: false, text };
+    }
+    const ms = typeof res.latencyMs === "number" ? `${Math.round(res.latencyMs)} ms` : "可用";
+    showToast(`${input.label} 测试通过（${ms}）`);
+    return { ok: true, text: ms };
+  } catch (err) {
+    const text = err instanceof Error ? err.message : String(err);
+    showToast(`${input.label} 测试失败：${text}`);
+    return { ok: false, text };
+  }
+}
+
+export const providerOrderOverride = signal<string[] | null>(null);
+
+export async function reorderProviders(nextOrder: readonly string[]) {
+  const prev = providerOrderOverride() ?? bootstrapData()?.providerOrder ?? bootstrapData()?.providers?.providerOrder ?? null;
+  providerOrderOverride.set([...nextOrder]);
+  const ok = await withHost("服务商排序未保存", async (host, teamId) => {
+    await saveProviderOrder(host, teamId, nextOrder);
+    bootstrapData.update((boot) =>
+      boot
+        ? {
+            ...boot,
+            providerOrder: [...nextOrder],
+            providers: boot.providers ? { ...boot.providers, providerOrder: [...nextOrder] } : boot.providers,
+          }
+        : boot,
+    );
+  });
+  if (!ok) providerOrderOverride.set(prev ? [...prev] : null);
 }
 
 const ONBOARD_KEY = "cairn.nsh.onboarding.done";
@@ -847,8 +908,19 @@ export function modelCatalog(): ProviderModelGroup[] {
     if (!item.modelId) return;
     if (seen.has(dedupeKey)) {
       const idx = g.models.findIndex((m) => m.provider === item.provider && m.modelId === item.modelId);
-      if (idx >= 0 && g.models[idx].runnable === false && item.runnable === true && fromSource)
-        g.models[idx] = item;
+      if (idx >= 0) {
+        const cur = g.models[idx];
+        const mergedThinking =
+          cur.thinkingLevels && cur.thinkingLevels.length > 0
+            ? cur.thinkingLevels
+            : item.thinkingLevels;
+        const mergedDefault = cur.thinkingDefault ?? item.thinkingDefault;
+        if (cur.runnable === false && item.runnable === true && fromSource) {
+          g.models[idx] = { ...item, thinkingLevels: mergedThinking, thinkingDefault: mergedDefault };
+        } else if (mergedThinking !== cur.thinkingLevels || mergedDefault !== cur.thinkingDefault) {
+          g.models[idx] = { ...cur, thinkingLevels: mergedThinking, thinkingDefault: mergedDefault };
+        }
+      }
       return;
     }
     seen.add(dedupeKey);
@@ -946,6 +1018,22 @@ export function modelCatalog(): ProviderModelGroup[] {
       provider: "auto",
       label: "自动路由",
       runnable: true,
+    });
+  }
+
+  const savedOrder =
+    providerOrderOverride() ??
+    boot?.providerOrder ??
+    boot?.providers?.providerOrder ??
+    [];
+  if (savedOrder.length > 0) {
+    const rank = new Map(savedOrder.map((k, idx) => [k, idx]));
+    groups.sort((a, b) => {
+      if (a.key === "favorites") return -1;
+      if (b.key === "favorites") return 1;
+      const ra = rank.get(a.key) ?? Number.MAX_SAFE_INTEGER;
+      const rb = rank.get(b.key) ?? Number.MAX_SAFE_INTEGER;
+      return ra - rb;
     });
   }
 
@@ -1297,6 +1385,33 @@ export async function switchMachineAccount(hostId: string, vendor: string, accou
 export async function dropMachineAccount(hostId: string, vendor: string, accountId: string, label: string) {
   await withHost("移除账号失败", async (host, teamId) => {
     await deleteHostAccount(host, teamId, hostId, vendor, accountId);
+    showToast(`已移除 ${label}`);
+    await refreshAccounts(hostId);
+  });
+}
+
+export async function renameMachineAccount(
+  hostId: string,
+  vendor: string,
+  accountId: string,
+  label: string,
+): Promise<boolean> {
+  const clean = label.trim();
+  if (!clean) return false;
+  return withHost("重命名失败", async (host, teamId) => {
+    await renameHostAccount(host, teamId, hostId, vendor, accountId, clean);
+    showToast(`已重命名为 ${clean}`);
+    await refreshAccounts(hostId);
+  });
+}
+
+export async function reorderMachineAccounts(
+  hostId: string,
+  vendor: string,
+  accountIds: readonly string[],
+): Promise<boolean> {
+  return withHost("账号排序未保存", async (host, teamId) => {
+    await reorderHostAccounts(host, teamId, hostId, vendor, accountIds);
     await refreshAccounts(hostId);
   });
 }
@@ -1310,6 +1425,7 @@ export interface AccountLogin {
   window: LoginSheetWindow;
   mode?: "import" | "replace";
   accountId?: string;
+  label?: string;
   loginId?: string;
   heldBefore: readonly string[];
   checkingCode?: boolean;
@@ -1317,7 +1433,7 @@ export interface AccountLogin {
   status: AccountLoginStatus;
 }
 
-type LoginTarget = Pick<AccountLogin, "hostId" | "hostName" | "vendor" | "window" | "mode" | "accountId">;
+type LoginTarget = Pick<AccountLogin, "hostId" | "hostName" | "vendor" | "window" | "mode" | "accountId" | "label">;
 
 export const accountLogin = signal<AccountLogin | null>(null);
 
@@ -1330,7 +1446,7 @@ export async function beginAccountLogin(target: LoginTarget) {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) return;
-  const { hostId, hostName, vendor, window, mode, accountId } = target;
+  const { hostId, hostName, vendor, window, mode, accountId, label } = target;
   accountLogin.set({
     hostId,
     hostName,
@@ -1338,11 +1454,16 @@ export async function beginAccountLogin(target: LoginTarget) {
     window,
     mode,
     accountId,
+    label,
     heldBefore: accountsHeld(hostId, vendor).map((a) => a.id),
     status: { state: "starting" },
   });
   try {
-    const { loginId } = await startAccountLogin(host, teamId, hostId, vendor, { mode, accountId });
+    const { loginId } = await startAccountLogin(host, teamId, hostId, vendor, {
+      mode,
+      accountId,
+      ...(label ? { label } : {}),
+    });
     const current = accountLogin();
     if (!current || current.loginId || current.status.state !== "starting") {
       await cancelAccountLogin(host, teamId, hostId, loginId);

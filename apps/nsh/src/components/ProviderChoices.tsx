@@ -1,5 +1,13 @@
-import { type JSX, LayoutAnimation, signal, Text, View } from "nsh";
+import { type JSX, LayoutAnimation, Scroll, signal, Text, View } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
+import {
+  PROVIDER_PRESET_GROUP,
+  PROVIDER_PRESET_IDS,
+  PROVIDER_PRESET_LABELS,
+  PROVIDER_PRESET_META,
+  type PresetGroup,
+  type ProviderApi,
+} from "../../../../packages/shared/src/records/provider-preset-meta";
 import { ACCOUNT_VENDORS } from "../../../../packages/shared/src/records/runner-accounts";
 import { sourceOfVendor } from "../lib/accounts";
 import { providerName } from "../lib/format";
@@ -12,16 +20,52 @@ import {
   saveProviderFromOnboarding,
 } from "../store/app-store";
 import { BrandMark, Icon, SourceMark } from "../ui/icons";
-import { MacButton } from "../ui/primitives";
-import { FILL } from "../ui/surface-tokens";
+import { MacButton, SegmentedControl } from "../ui/primitives";
 import { SHEET_CLASS, SHEET_FRAME, SHEET_INPUT, SheetCard } from "../ui/settings-parts";
+import { FILL } from "../ui/surface-tokens";
 import { signInItems } from "./AccountParts";
 
-const API_PRESETS = [
-  { id: "anthropic", label: "Anthropic", api: "anthropic-messages" as const, baseUrl: "https://api.anthropic.com" },
-  { id: "openai", label: "OpenAI", api: "openai-responses" as const, baseUrl: "https://api.openai.com/v1" },
-  { id: "openrouter", label: "OpenRouter", api: "openai-completions" as const, baseUrl: "https://openrouter.ai/api/v1" },
-  { id: "deepseek", label: "DeepSeek", api: "openai-completions" as const, baseUrl: "https://api.deepseek.com/v1" },
+interface ApiPresetOption {
+  id: string;
+  label: string;
+  group: PresetGroup | "custom";
+  api: ProviderApi;
+  baseUrl: string;
+  picks: readonly string[];
+}
+
+const API_PRESETS: readonly ApiPresetOption[] = [
+  ...PROVIDER_PRESET_IDS.flatMap((id): ApiPresetOption[] => {
+    const meta = PROVIDER_PRESET_META[id];
+    if (!meta) return [];
+    return [
+      {
+        id,
+        label: PROVIDER_PRESET_LABELS[id],
+        group: PROVIDER_PRESET_GROUP[id],
+        api: meta.api,
+        baseUrl: meta.baseUrl,
+        picks: meta.picks,
+      },
+    ];
+  }).sort((a, b) => a.label.localeCompare(b.label, "en")),
+  {
+    id: "custom",
+    label: "自定义兼容接口",
+    group: "custom",
+    api: "openai-completions",
+    baseUrl: "https://api.example.com/v1",
+    picks: [],
+  },
+];
+
+const GROUP_FILTERS: readonly { id: "all" | PresetGroup | "custom"; label: string }[] = [
+  { id: "all", label: "全部" },
+  { id: "vendor", label: "直连厂商" },
+  { id: "subscription", label: "套餐" },
+  { id: "gateway", label: "网关" },
+  { id: "inference", label: "推理平台" },
+  { id: "cloud", label: "云平台" },
 ];
 
 type ChoiceId = "subscription" | "api" | "ollama";
@@ -61,66 +105,143 @@ function Choice(props: {
 }
 
 function Subscriptions(props: { window: LoginSheetWindow; onStart: () => void }) {
-  const offered = () =>
-    ACCOUNT_VENDORS.filter((vendor) => signInItems(vendor, props.window).some((item) => !item.disabled));
+  const readyMap = (vendor: string) => signInItems(vendor, props.window).some((item) => !item.disabled);
+  const anyReady = () => ACCOUNT_VENDORS.some((vendor) => readyMap(vendor));
   return (
     <>
-      <If when={offered().length === 0}>
-        <Text class="text-[12px] text-muted-foreground">没有在线的执行机可以登录账号</Text>
-      </If>
       <View class="flex-row flex-wrap gap-1.5">
-        <Each of={offered()} key={(vendor) => vendor}>
-          {(vendor) => (
-            <Button
-              testID={`provider-vendor-${vendor()}`}
-              onPress={() => openNativeMenu(signInItems(vendor(), props.window, props.onStart))}
-              style={{ borderCurve: "continuous" }}
-              class="h-8 flex-row items-center gap-2 rounded-[8px] bg-foreground/[0.06] px-2.5 hover:bg-foreground/[0.1] active:bg-foreground/[0.15]"
-            >
-              <SourceMark provider={sourceOfVendor(vendor())} size={15} />
-              <Text class="text-[13px] text-foreground">{providerName(vendor())}</Text>
-            </Button>
-          )}
+        <Each of={ACCOUNT_VENDORS} key={(vendor) => vendor}>
+          {(vendor) => {
+            const ready = () => readyMap(vendor());
+            return (
+              <Button
+                testID={`provider-vendor-${vendor()}`}
+                disabled={!ready()}
+                onPress={() => openNativeMenu(signInItems(vendor(), props.window, props.onStart))}
+                style={{ borderCurve: "continuous" }}
+                class={`h-8 flex-row items-center gap-2 rounded-[8px] px-2.5 ${
+                  ready()
+                    ? "bg-foreground/[0.06] hover:bg-foreground/[0.1] active:bg-foreground/[0.15]"
+                    : "bg-foreground/[0.03] opacity-45"
+                }`}
+              >
+                <SourceMark provider={sourceOfVendor(vendor())} size={15} />
+                <Text class="text-[13px] text-foreground">{providerName(vendor())}</Text>
+              </Button>
+            );
+          }}
         </Each>
       </View>
+      <If when={!anyReady()}>
+        <Text class="text-[11.5px] text-muted-foreground">没有在线的执行机可以登录账号，先在执行机安装并启动 Runner</Text>
+      </If>
+      <If when={anyReady()}>
+        <Text class="text-[11.5px] text-muted-foreground">灰显的服务商需先在在线执行机安装对应 CLI 后即可登录</Text>
+      </If>
     </>
   );
 }
 
 function ApiKey(props: { onDone: () => void }) {
   const presetId = signal("anthropic");
+  const filterGroup = signal<"all" | PresetGroup | "custom">("all");
+  const query = signal("");
+  const customLabel = signal("");
+  const customApi = signal<ProviderApi>("openai-completions");
   const key = signal("");
   const baseUrl = signal("");
+
   const preset = () => API_PRESETS.find((p) => p.id === presetId()) ?? API_PRESETS[0];
+  const filtered = () => {
+    const g = filterGroup();
+    const q = query().trim().toLowerCase();
+    return API_PRESETS.filter((p) => {
+      if (g !== "all" && p.group !== g && p.group !== "custom") return false;
+      if (!q) return true;
+      return `${p.label} ${p.id} ${p.baseUrl}`.toLowerCase().includes(q);
+    });
+  };
   const save = async () => {
-    const { id, label, api, baseUrl: usual } = preset();
+    const chosen = preset();
+    const label = chosen.id === "custom" ? customLabel().trim() || "自定义服务商" : chosen.label;
+    const providerId =
+      chosen.id === "custom"
+        ? label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "custom"
+        : chosen.id;
     const saved = await saveProviderFromOnboarding({
-      providerId: id,
+      providerId,
       label,
-      baseUrl: baseUrl().trim() || usual,
-      api,
+      baseUrl: baseUrl().trim() || chosen.baseUrl,
+      api: chosen.id === "custom" ? customApi() : chosen.api,
       apiKey: key().trim(),
+      ...(chosen.picks.length > 0 ? { models: chosen.picks.map((id) => ({ id, label: id })) } : {}),
     });
     if (saved) props.onDone();
   };
   return (
     <>
-      <View class="flex-row flex-wrap gap-1">
-        <Each of={API_PRESETS} key={(p) => p.id}>
-          {(p) => (
-            <Button
-              testID={`provider-preset-${p().id}`}
-              selected={presetId() === p().id}
-              onPress={() => presetId.set(p().id)}
-              style={{ borderCurve: "continuous" }}
-              class={`h-8 flex-row items-center gap-2 rounded-[8px] px-2.5 ${presetId() === p().id ? FILL.selected : FILL.idle}`}
-            >
-              <SourceMark provider={p().id} size={15} />
-              <Text class="text-[13px] text-foreground">{p().label}</Text>
-            </Button>
-          )}
-        </Each>
+      <SegmentedControl
+        testIDPrefix="provider-group"
+        value={filterGroup()}
+        options={GROUP_FILTERS}
+        onChange={(id) => filterGroup.set(id as "all" | PresetGroup | "custom")}
+      />
+      <Input
+        testID="provider-preset-search"
+        value={query()}
+        onChange={(e) => query.set(e.value)}
+        placeholder={`搜索 ${API_PRESETS.length} 个服务商预设…`}
+        class={SHEET_INPUT}
+      />
+      <View
+        class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
+        style={{ height: 156, borderCurve: "continuous" }}
+      >
+        <Scroll class="flex-1" fadingEdgeLength={{ start: 0, end: 14 }} contentClass="p-1.5 flex-row flex-wrap gap-1">
+          <Each of={filtered()} key={(p) => p.id}>
+            {(p) => (
+              <Button
+                testID={`provider-preset-${p().id}`}
+                selected={presetId() === p().id}
+                onPress={() => {
+                  presetId.set(p().id);
+                  baseUrl.set("");
+                }}
+                style={{ borderCurve: "continuous" }}
+                class={`h-7 flex-row items-center gap-1.5 rounded-[7px] px-2 ${
+                  presetId() === p().id
+                    ? "bg-foreground/[0.13] border border-foreground/[0.22]"
+                    : `${FILL.idle} border border-transparent`
+                }`}
+              >
+                <SourceMark provider={p().id} size={13} />
+                <Text class="text-[12px] text-foreground">{p().label}</Text>
+              </Button>
+            )}
+          </Each>
+        </Scroll>
       </View>
+      <If when={preset().id === "custom"}>
+        <View class="gap-2">
+          <Input
+            testID="provider-custom-label"
+            value={customLabel()}
+            onChange={(e) => customLabel.set(e.value)}
+            placeholder="名称（例如：公司网关）"
+            class={SHEET_INPUT}
+          />
+          <SegmentedControl
+            testIDPrefix="provider-custom-api"
+            value={customApi()}
+            options={[
+              { id: "openai-completions", label: "OpenAI 兼容" },
+              { id: "openai-responses", label: "Responses" },
+              { id: "anthropic-messages", label: "Anthropic" },
+            ]}
+            onChange={(id) => customApi.set(id as ProviderApi)}
+          />
+        </View>
+      </If>
       <Input
         testID="provider-api-key"
         value={key()}
@@ -219,7 +340,7 @@ export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () =
         id="subscription"
         icon={<Icon name="user" size={20} tone="fg" />}
         title="订阅账号"
-        detail="登录 Claude、Codex 等账号，用它的订阅额度"
+        detail="登录 Claude、Codex、Antigravity、CodeBuddy、豆包等全部 9 个服务商"
         open={open() === "subscription"}
         onToggle={() => toggle("subscription")}
       >
@@ -229,7 +350,7 @@ export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () =
         id="api"
         icon={<Icon name="key" size={20} tone="fg" />}
         title="API Key"
-        detail="填服务商给的密钥，按用量付费"
+        detail={`支持 ${API_PRESETS.length - 1} 个服务商预设与自定义兼容接口，按用量付费`}
         open={open() === "api"}
         onToggle={() => toggle("api")}
       >
@@ -261,7 +382,7 @@ export function AddProviderSheet(props: { open: boolean; onClose: () => void }) 
         if (!e.open) props.onClose();
       }}
       backdropClass="bg-black/20"
-      style={SHEET_FRAME}
+      style={{ ...SHEET_FRAME, width: 580 }}
       class={SHEET_CLASS}
     >
       <Text class="pb-4 text-[15px] font-medium text-foreground">添加服务商</Text>

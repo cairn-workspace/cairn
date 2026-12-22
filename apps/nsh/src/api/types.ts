@@ -107,6 +107,7 @@ export interface CairnMachine {
     computerName?: string;
     hostname?: string;
     osPlatform?: string;
+    osDistribution?: string;
     desktop?: { ready: boolean; reason?: string; screenLocked?: boolean };
     arch?: string;
     hardware?: { cpuCores: number; memoryTotalMb?: number; diskFreeMb: number };
@@ -223,7 +224,9 @@ export interface CairnBootstrap {
   providers?: {
     presets?: unknown[];
     providers?: CairnProvider[];
+    providerOrder?: string[] | null;
   } | null;
+  providerOrder?: string[] | null;
   modelSources?: {
     sources?: CairnModelSource[];
   } | null;

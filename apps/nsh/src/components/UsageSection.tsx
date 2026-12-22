@@ -567,7 +567,7 @@ export function UsageSection() {
             {breakdown() === "conversations" ? "只含 Cairn 里的会话，过去一年" : breakdown() === "machines" ? `只含 Cairn 之外，${shownRange().title}` : shownRange().title}
           </Text>
         </View>
-        <View>
+        <Scroll style={{ height: 300 }}>
           <If when={firstLoad()}>
             <SkeletonRows label="正在读取用量" />
           </If>
@@ -579,7 +579,7 @@ export function UsageSection() {
               <BreakdownRow label={row().label} note={row().note} tokens={row().tokens} peak={Math.max(...shownRows().map((r) => r.tokens))} mark={row().mark?.()} />
             )}
           </Each>
-        </View>
+        </Scroll>
       </View>
     </View>
   );

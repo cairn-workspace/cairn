@@ -1,11 +1,10 @@
 import { ACCOUNT_VENDORS } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ProviderModelGroup } from "../api/types";
 import {
+  accountDisplay,
   accountsOnHosts,
-  accountTitle,
   accountVendorOf,
   quotaLines,
-  repeatsEarlierAccount,
   sourceOfVendor,
 } from "./accounts";
 import { deviceName, providerName } from "./format";
@@ -39,7 +38,6 @@ export interface TrayAccountItem {
   title: string;
   tone: TrayStatusTone;
   statusText: string;
-  repeated: boolean;
 }
 
 export interface TrayStatusModel {
@@ -98,16 +96,16 @@ export function buildTrayStatus(input: {
         const list = accountsByVendor.get(vendor) ?? [];
         list.push(acc);
         accountsByVendor.set(vendor, list);
+        const info = accountDisplay(acc, vendor);
         const status = accountStatusOf(acc);
         accounts.push({
           key: `${vendor}:${entry.host.id}:${acc.id}`,
           vendor,
           hostId: entry.host.id,
           hostLabel: hostLabelOf(entry.host),
-          title: accountTitle(acc),
+          title: info.primary,
           tone: status.tone,
           statusText: status.statusText,
-          repeated: repeatsEarlierAccount(entry.slot.accounts, acc),
         });
       }
     }
