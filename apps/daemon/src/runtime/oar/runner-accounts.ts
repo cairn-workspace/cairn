@@ -39,8 +39,8 @@ import {
   type AccountLoginMode,
   type AccountState,
   type AccountSuspension,
-  accountIdIdentity,
   accountIdentityKey,
+  accountIdIdentity,
   accountSuspensionOf,
   accountVendorSignsInOncePerRunner,
   accountVendorSignsOutOnRemoval,
@@ -1964,7 +1964,13 @@ export class RunnerAccountsManager {
       const entry = await this.probeAccount(vendor, meta, installation);
       if (entry.state !== 'signed-in' && entry.state !== 'limited') continue;
       const held = entry.identity ?? meta.lastIdentity ?? meta.label;
-      if (accountIdentityKey({ id: meta.id, identity: entry.identity ?? meta.lastIdentity, label: held }) !== targetKey) {
+      if (
+        accountIdentityKey({
+          id: meta.id,
+          identity: entry.identity ?? meta.lastIdentity,
+          label: held,
+        }) !== targetKey
+      ) {
         continue;
       }
       const heldPlan = entry.plan ?? meta.lastPlan;
