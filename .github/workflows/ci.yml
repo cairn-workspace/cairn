@@ -177,6 +177,8 @@ jobs:
         env:
           PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
         run: node scripts/gates/perf-budget-ratchet.mjs
+      - name: Native client surface and local usage gates
+        run: node --test scripts/gates/nsh-surface-gate.test.mjs scripts/gates/nsh-local-usage.test.mjs
       - name: OAR zero-stale scan (strict)
         run: pnpm check:oar-zero-stale
       - name: OAR boundary gate
@@ -253,7 +255,7 @@ jobs:
       - name: Test-selection and isolation tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/testing/e2e-affected.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/perf-budget-ratchet.test.mjs scripts/gates/allowlist-commit-gate.test.mjs scripts/gates/lessons-freeze-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs scripts/gates/nsh-surface-gate.test.mjs scripts/gates/nsh-local-usage.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/testing/e2e-affected.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/perf-budget-ratchet.test.mjs scripts/gates/allowlist-commit-gate.test.mjs scripts/gates/lessons-freeze-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs
       - name: Every ops test read is inside the change filter
         run: node scripts/testing/ops-test-inputs.mjs check "$RUNNER_TEMP/ops-test-trace"
 
