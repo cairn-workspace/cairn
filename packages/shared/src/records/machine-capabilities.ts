@@ -744,6 +744,9 @@ export function mergeReportedCapabilities(
   if (next.osPlatform === undefined && previous?.osPlatform !== undefined) {
     next = { ...next, osPlatform: previous.osPlatform };
   }
+  if (next.osDistribution === undefined && previous?.osDistribution !== undefined) {
+    next = { ...next, osDistribution: previous.osDistribution };
+  }
   if (next.hardware === undefined && previous?.hardware !== undefined) {
     next = { ...next, hardware: previous.hardware };
   }

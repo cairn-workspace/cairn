@@ -265,18 +265,37 @@ export function SystemIcon(props: { name: SystemIconName; size: number; fallback
   );
 }
 
-export function DeviceMark(props: { name: string; osPlatform?: string | null; size: number; dimmed?: boolean }) {
-  const kind = () => deviceKind(props.name, props.osPlatform);
+const SYSTEM_DEVICE_KINDS: ReadonlySet<DeviceKind> = new Set([
+  "mac-mini",
+  "mac-studio",
+  "mac-pro",
+  "macbook-air",
+  "macbook-pro",
+  "imac",
+  "mac",
+  "iphone",
+  "ipad",
+]);
+
+export function DeviceMark(props: {
+  name: string;
+  osPlatform?: string | null;
+  osDistribution?: string | null;
+  size: number;
+  dimmed?: boolean;
+}) {
+  const kind = () => deviceKind(props.name, props.osPlatform, props.osDistribution);
   const drawnBySystem = (): SystemIconName | null => {
     const found = kind();
-    return found && found !== "android" && found !== "linux" && found !== "windows" ? found : null;
+    return found && SYSTEM_DEVICE_KINDS.has(found) ? (found as SystemIconName) : null;
   };
   const brand = () => {
     const found = kind();
     if (found === "windows") return BRAND_MARK_URIS.microsoft;
-    return found === "linux" || found === "android" ? BRAND_REGISTRY[found] : null;
+    if (!found) return null;
+    return BRAND_REGISTRY[found] ?? null;
   };
-  const glyph = () => DEVICE_GLYPH[kind() ?? "mac"] ?? "monitor";
+  const glyph = () => DEVICE_GLYPH[kind() ?? "mac"] ?? (props.osPlatform === "linux" ? "server" : "monitor");
   return (
     <View
       testID={`device-mark-${kind() ?? "unknown"}`}
@@ -305,6 +324,7 @@ export function MachineMark(props: { machine?: CairnMachine | null; size: number
     <DeviceMark
       name={[cap()?.computerName, props.machine?.name, props.machine?.hostname].filter(Boolean).join(" ")}
       osPlatform={props.machine?.kind === "server" ? "linux" : cap()?.osPlatform}
+      osDistribution={cap()?.osDistribution}
       size={props.size}
       dimmed={props.machine?.online === false}
     />

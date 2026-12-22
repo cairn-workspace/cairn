@@ -59,7 +59,7 @@ function runner(host: Login) {
     const store = join(home, 'accounts', 'claude');
     return existsSync(store) ? readdirSync(store).filter((name) => name.startsWith('acct_')) : [];
   };
-  return { mgr, stores, signIn, folders };
+  return { home, mgr, stores, signIn, folders };
 }
 
 describe('signing in to an account the machine already holds', () => {
@@ -110,14 +110,17 @@ describe('signing in to an account the machine already holds', () => {
     expect(mgr.listVendorAccounts('claude')).toHaveLength(3);
   });
 
-  it('leaves a pair from an older runner for the owner to sort out', async () => {
-    const { mgr } = runner({ email: 'ian@example.com' });
+  it('deduplicates a managed copy that matches the host login on snapshot', async () => {
+    const { home, mgr, stores, folders } = runner({ email: 'ian@example.com' });
     const system = await mgr.importHostLogin('claude');
     mgr.ensureAccount('claude', 'acct_copy', 'ian@example.com');
+    stores.set(join(home, 'accounts', 'claude', 'acct_copy'), { email: 'ian@example.com' });
 
-    await mgr.snapshot();
+    const snap = await mgr.snapshot();
 
-    expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual([system, 'acct_copy']);
+    expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual([system]);
     expect(mgr.listVendorAccounts('claude').filter((a) => a.system)).toHaveLength(1);
+    expect(snap.claude?.accounts.map((a) => a.id)).toEqual([system]);
+    expect(folders()).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@ import {
   agentRecordSchema,
   antigravityReportSchema,
   machineCapabilitiesSchema,
+  mergeReportedCapabilities,
   machineEnrollBodySchema,
   machineHardwareSchema,
   machinePresenceBodySchema,
@@ -625,6 +626,12 @@ describe('Runner OS platform', () => {
       expect(parseReportedCapabilities({ ...base, osDistribution })).toEqual(base);
     }
     expect(parseReportedCapabilities(base)).toEqual(base);
+    expect(
+      mergeReportedCapabilities(
+        { ...base, osDistribution: 'ubuntu' },
+        { ...base },
+      ).osDistribution,
+    ).toBe('ubuntu');
   });
 
   it('maps Node platform names, with Windows as its own value', () => {
