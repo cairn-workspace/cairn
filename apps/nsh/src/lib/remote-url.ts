@@ -1,6 +1,12 @@
 import type { RemoteRoute, TailscaleAccess } from "../../../../packages/shared/src/remote-access";
 
-export type RunnerInstallOriginSource = "tailscale" | "tailnet" | "lan" | "host";
+export type RunnerInstallOriginSource = "host" | "tailscale" | "tailnet" | "lan";
+
+export interface RunnerInstallCandidate {
+  origin: string;
+  source: RunnerInstallOriginSource;
+  label: string;
+}
 
 export type RunnerInstallOrigin =
   | { origin: string; source: RunnerInstallOriginSource; loopbackOnly: false }
@@ -35,17 +41,28 @@ function normalizeOrigin(rawUrl: string): string | null {
   }
 }
 
-export function resolveRunnerInstallOrigin(input: {
+export function collectRunnerInstallOrigins(input: {
   hostUrl?: string | null;
   tailscale?: Pick<TailscaleAccess, "state" | "url"> | null;
   routes?: readonly Pick<RemoteRoute, "kind" | "url">[] | null;
-}): RunnerInstallOrigin {
-  if (input.tailscale?.state === "ready" && input.tailscale.url && !isLoopbackOrigin(input.tailscale.url)) {
-    const origin = normalizeOrigin(input.tailscale.url);
-    if (origin) return { origin, source: "tailscale", loopbackOnly: false };
+}): RunnerInstallCandidate[] {
+  const out: RunnerInstallCandidate[] = [];
+  const seen = new Set<string>();
+  const push = (rawUrl: string | null | undefined, source: RunnerInstallOriginSource, label: string) => {
+    if (!rawUrl || isLoopbackOrigin(rawUrl)) return;
+    const origin = normalizeOrigin(rawUrl);
+    if (!origin || seen.has(origin)) return;
+    seen.add(origin);
+    out.push({ origin, source, label });
+  };
+
+  push(input.hostUrl, "host", "当前服务端地址（直连/公网）");
+
+  if (input.tailscale?.state === "ready") {
+    push(input.tailscale.url, "tailscale", "Tailscale 远程地址");
   }
 
-  const usable = (input.routes ?? [])
+  const usableRoutes = (input.routes ?? [])
     .filter((r) => !isLoopbackOrigin(r.url))
     .map((r) => {
       const origin = normalizeOrigin(r.url);
@@ -53,16 +70,28 @@ export function resolveRunnerInstallOrigin(input: {
     })
     .filter((r): r is { kind: "lan" | "tailnet"; origin: string; isHttps: boolean } => r !== null);
 
-  const pick = (isHttps: boolean, kind: "tailnet" | "lan") =>
-    usable.find((r) => r.isHttps === isHttps && r.kind === kind);
-
-  const best = pick(true, "tailnet") ?? pick(true, "lan") ?? pick(false, "tailnet") ?? pick(false, "lan");
-  if (best) return { origin: best.origin, source: best.kind, loopbackOnly: false };
-
-  if (input.hostUrl && !isLoopbackOrigin(input.hostUrl)) {
-    const origin = normalizeOrigin(input.hostUrl);
-    if (origin) return { origin, source: "host", loopbackOnly: false };
+  for (const r of usableRoutes.filter((x) => x.isHttps && x.kind === "tailnet")) {
+    push(r.origin, "tailnet", "Tailscale HTTPS 地址");
+  }
+  for (const r of usableRoutes.filter((x) => x.isHttps && x.kind === "lan")) {
+    push(r.origin, "lan", "局域网 HTTPS 地址");
+  }
+  for (const r of usableRoutes.filter((x) => !x.isHttps && x.kind === "tailnet")) {
+    push(r.origin, "tailnet", "Tailscale 地址");
+  }
+  for (const r of usableRoutes.filter((x) => !x.isHttps && x.kind === "lan")) {
+    push(r.origin, "lan", "局域网地址");
   }
 
+  return out;
+}
+
+export function resolveRunnerInstallOrigin(input: {
+  hostUrl?: string | null;
+  tailscale?: Pick<TailscaleAccess, "state" | "url"> | null;
+  routes?: readonly Pick<RemoteRoute, "kind" | "url">[] | null;
+}): RunnerInstallOrigin {
+  const first = collectRunnerInstallOrigins(input)[0];
+  if (first) return { origin: first.origin, source: first.source, loopbackOnly: false };
   return { origin: null, source: null, loopbackOnly: true };
 }

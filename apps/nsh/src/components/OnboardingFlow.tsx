@@ -13,50 +13,35 @@ import {
   token,
   View,
 } from "nsh";
-import { Button, Input, TitleBar } from "nsh/base";
+import { Button, TitleBar } from "nsh/base";
 import previewMain from "../../assets/preview-main.png";
 import appIcon from "../../assets/icon.png";
 import cuaDriverIcon from "../../assets/cua-driver.png";
 import previewWork from "../../assets/preview-work.png";
 import { openMacPermissionPane } from "../api/cairn-client";
 import {
+  addApp,
   closeOnboarding,
-  connectedMcpIds,
+  composioToolkits,
+  connectingAppId,
+  loadSettingsSection,
   macPerms,
   macPermsChecking,
   onboardingStep,
   openSettings,
   refreshMacPerms,
+  settingsCache,
   showToast,
 } from "../store/app-store";
+import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry } from "../lib/mcp-directory";
 import { AppBrandTile, BrandMark, Icon, SourceMark, SystemIcon } from "../ui/icons";
+import { SearchField } from "../ui/search-field";
 import { glassCapsuleStyle, MacButton, StatusBadge, StatusDot } from "../ui/primitives";
+import { ComposioKeySheet, GithubCodeSheet } from "./AppsSection";
 import { ProviderChoices } from "./ProviderChoices";
-import { SHEET_INPUT } from "../ui/settings-parts";
 import { ELEVATION, FILL, surfaceShellClass } from "../ui/surface-tokens";
 
 const STEPS = ["models", "tools", "permissions", "preview"] as const;
-
-const MCP_CATALOG = [
-  { id: "github", name: "GitHub", desc: "PR 与评审", placeholder: "https://api.githubcopilot.com/mcp/" },
-  { id: "linear", name: "Linear", desc: "需求与迭代", placeholder: "https://mcp.linear.app/mcp" },
-  { id: "notion", name: "Notion", desc: "文档与知识库", placeholder: "https://mcp.notion.com/mcp" },
-  { id: "slack", name: "Slack", desc: "私聊与通知", placeholder: "Slack 应用凭据（Settings → 聊天应用）" },
-  { id: "sentry", name: "Sentry", desc: "线上错误追踪", placeholder: "https://mcp.sentry.dev/mcp" },
-  { id: "vercel", name: "Vercel", desc: "部署与日志", placeholder: "https://mcp.vercel.com" },
-  { id: "supabase", name: "Supabase", desc: "数据库与 Auth", placeholder: "https://mcp.supabase.com/mcp" },
-  { id: "cloudflare", name: "Cloudflare", desc: "Workers 与 DNS", placeholder: "https://bindings.mcp.cloudflare.com/mcp" },
-  { id: "stripe", name: "Stripe", desc: "账单与支付", placeholder: "https://mcp.stripe.com" },
-  { id: "posthog", name: "PostHog", desc: "行为分析", placeholder: "https://mcp.posthog.com/mcp" },
-  { id: "datadog", name: "Datadog", desc: "指标与监控", placeholder: "https://mcp.datadoghq.com" },
-  { id: "figma", name: "Figma", desc: "设计稿标注", placeholder: "https://mcp.figma.com/mcp" },
-  { id: "huggingface", name: "Hugging Face", desc: "模型与数据集", placeholder: "https://huggingface.co/mcp" },
-  { id: "google", name: "Google Workspace", desc: "邮件与日历", placeholder: "通过 OAuth 接入" },
-  { id: "playwright", name: "Playwright", desc: "浏览器自动化", placeholder: "npx @playwright/mcp@latest" },
-  { id: "postgres", name: "Postgres", desc: "只读 SQL 查询", placeholder: "postgresql://user@localhost/db" },
-  { id: "context7", name: "Context7", desc: "最新框架文档", placeholder: "https://mcp.context7.com/mcp" },
-  { id: "jira", name: "Jira", desc: "研发流程管理", placeholder: "https://mcp.atlassian.com/v1/mcp" },
-];
 
 function StepHero(props: { title: string; detail: string; children?: JSX.Element }) {
   return (
@@ -105,17 +90,38 @@ function ModelsStep() {
 
 function ToolsStep() {
   const showAll = signal(false);
-  const activeToolId = signal<string | null>(null);
-  const customUrl = signal("");
+  const query = signal("");
+  effect(() => {
+    void loadSettingsSection("apps");
+  });
 
-  const visibleItems = () => (showAll() ? MCP_CATALOG : MCP_CATALOG.slice(0, 12));
+  const connected = () => {
+    const data = settingsCache().apps?.data;
+    const list = Array.isArray(data) ? data : ((data as { connectors?: unknown[] } | undefined)?.connectors ?? []);
+    return list.map((item, i) => {
+      const r = item as Record<string, unknown>;
+      return {
+        id: String(r.id ?? i),
+        catalogId: typeof r.catalogId === "string" ? r.catalogId : undefined,
+        slug: String(r.slug ?? r.label ?? "").toLowerCase(),
+        title: String(r.label ?? r.slug ?? "MCP"),
+      };
+    });
+  };
+  const connectedIds = () =>
+    new Set(connected().flatMap((c) => [c.catalogId, c.slug].filter((v): v is string => Boolean(v))));
+  const allItems = () =>
+    buildMcpDirectory(connected(), { query: query().trim(), category: "all", composio: composioToolkits() });
+  const visibleItems = () => {
+    const list = allItems();
+    return showAll() || query().trim().length > 0 ? list.slice(0, 36) : list.slice(0, 12);
+  };
   const rowStarts = () => {
     const out: number[] = [];
     const total = visibleItems().length;
     for (let i = 0; i < total; i += 3) out.push(i);
     return out;
   };
-  const selectedTool = () => MCP_CATALOG.find((t) => t.id === activeToolId()) ?? null;
   const fadeGradient = () => `linear-gradient(to bottom, transparent 0%, ${token("onboard-bg")} 92%)`;
 
   const toggleAll = () => {
@@ -124,10 +130,10 @@ function ToolsStep() {
   };
 
   return (
-    <View class="w-full max-w-[820px] items-center gap-4 px-2">
+    <View testID="onboarding-tools-step" class="w-full max-w-[820px] items-center gap-4 px-2">
       <StepHero
         title="接入常用工具"
-        detail="通过 MCP 让 Coordinator 和 Worker 直接操作代码库、文档、监控与消息通道。"
+        detail="直接复用应用目录（MCP 与 Composio），让 Coordinator 和 Worker 操作你的真实工具。"
       >
         <Each of={HERO_TOOLS} key={(id) => id}>
           {(id) => (
@@ -138,91 +144,57 @@ function ToolsStep() {
         </Each>
       </StepHero>
 
-      <If when={selectedTool()}>
-        {(tool) => (
-          <View class="w-full rounded-2xl border border-brand-mcp/30 bg-onboard-card px-4 py-3 flex-row items-center gap-3">
-            <AppBrandTile slug={tool().id} name={tool().name} size={32} />
-            <View class="flex-1 gap-1">
-              <Text class="text-[14px] font-semibold text-foreground">配置 {tool().name}</Text>
-              <Input
-                value={customUrl()}
-                onChange={(e) => customUrl.set(e.value)}
-                placeholder={tool().placeholder}
-                class={SHEET_INPUT}
-              />
-            </View>
-            <MacButton
-              testID="onboard-tool-save"
-              label="保存"
-              variant="primary"
-              onPress={() => {
-                connectedMcpIds.update((prev) => ({ ...prev, [tool().id]: true }));
-                LayoutAnimation.easeInEaseOut();
-                activeToolId.set(null);
-                customUrl.set("");
-              }}
-            />
-            <Button
-              onPress={() => {
-                LayoutAnimation.easeInEaseOut();
-                activeToolId.set(null);
-              }}
-              class="h-8 w-8 rounded-full hover:bg-glass-pill items-center justify-center"
-            >
-              <Icon name="close" size={16} tone="muted" />
-            </Button>
-          </View>
-        )}
-      </If>
+      <View class="w-full max-w-[420px]">
+        <SearchField
+          testID="onboard-tools-search"
+          value={query()}
+          onChange={(v) => query.set(v)}
+          placeholder="搜索应用或 MCP 工具…"
+        />
+      </View>
 
       <View class="w-full" style={{ position: "relative" }}>
         <Scroll
           class="w-full"
-          style={showAll() ? { maxHeight: 336 } : undefined}
+          style={showAll() || query().trim().length > 0 ? { maxHeight: 336 } : undefined}
           contentClass={showAll() ? "gap-0 pb-10" : "gap-0"}
         >
+          <If when={visibleItems().length === 0}>
+            <View class="py-8 items-center">
+              <Text class="text-[13px] text-muted-foreground">没有匹配的应用，也可以在进入后去「设置 → 应用」添加自定义 MCP。</Text>
+            </View>
+          </If>
           <Each of={rowStarts()} key={(i) => String(i)}>
             {(start) => (
               <View class="flex-row gap-5 border-b border-onboard-divider py-3">
-                <Each of={visibleItems().slice(start(), start() + 3)} key={(t) => t.id}>
+                <Each of={visibleItems().slice(start(), start() + 3)} key={(t) => `${t.source}:${t.id}`}>
                   {(tool) => {
-                    const isAdded = () => Boolean(connectedMcpIds()[tool().id]);
+                    const isAdded = () => connectedIds().has(tool().id) || connectedIds().has(tool().name.toLowerCase());
+                    const busy = () => connectingAppId() === tool().id;
                     return (
-                      <View class="flex-1 flex-row items-center gap-2.5">
-                        <AppBrandTile slug={tool().id} name={tool().name} size={32} />
-                        <View class="flex-1">
+                      <View class="flex-1 flex-row items-center gap-2.5 min-w-0">
+                        <AppBrandTile slug={tool().id} name={tool().name} logoUrl={tool().logoUrl} size={32} />
+                        <View class="flex-1 min-w-0">
                           <Text class="text-[14px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                             {tool().name}
                           </Text>
                           <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                            {tool().desc}
+                            {tool().description || tool().categories.map((c) => CATEGORY_LABELS[c]).join(" · ")}
                           </Text>
                         </View>
-                        <Button
+                        <MacButton
                           testID={`mcp-add-${tool().id}`}
+                          label={isAdded() ? "已添加" : "添加"}
+                          busy={busy()}
+                          disabled={connectingAppId().length > 0 && !busy()}
                           onPress={() => {
                             if (isAdded()) {
                               openSettings("apps");
                               return;
                             }
-                            LayoutAnimation.easeInEaseOut();
-                            customUrl.set("");
-                            activeToolId.set(tool().id);
+                            void addApp(tool() as DirectoryAppEntry);
                           }}
-                          class={`h-7 rounded-lg px-2.5 items-center justify-center border active:bg-foreground/[0.14] ${
-                            isAdded()
-                              ? "bg-status-running-soft border-status-running/30"
-                              : "bg-glass-pill border-glass-border hover:bg-sidebar-accent"
-                          }`}
-                        >
-                          <Text
-                            class={`text-[12.5px] font-medium ${
-                              isAdded() ? "text-status-running" : "text-foreground"
-                            }`}
-                          >
-                            {isAdded() ? "已添加" : "添加"}
-                          </Text>
-                        </Button>
+                        />
                       </View>
                     );
                   }}
@@ -247,15 +219,20 @@ function ToolsStep() {
         </If>
       </View>
 
-      <Button
-        testID="mcp-show-all-btn"
-        onPress={toggleAll}
-        class="h-8 rounded-full px-4 hover:bg-glass-pill items-center justify-center transition-colors"
-      >
-        <Text class="text-[13.5px] font-medium text-muted-foreground">
-          {showAll() ? "收起列表" : `查看全部（${MCP_CATALOG.length}）`}
-        </Text>
-      </Button>
+      <If when={allItems().length > 12 && query().trim().length === 0}>
+        <Button
+          testID="mcp-show-all-btn"
+          onPress={toggleAll}
+          class="h-8 rounded-full px-4 hover:bg-glass-pill items-center justify-center transition-colors"
+        >
+          <Text class="text-[13.5px] font-medium text-muted-foreground">
+            {showAll() ? "收起列表" : `查看全部（${allItems().length}）`}
+          </Text>
+        </Button>
+      </If>
+
+      <ComposioKeySheet />
+      <GithubCodeSheet />
     </View>
   );
 }

@@ -361,7 +361,7 @@ test('the Coordinator names a runner that came back the way the 电脑 tab names
   await page.goto('/app?pane=machines');
   await expect(rows(page)).toHaveText(['工作室的 Mac mini']);
   await expect(page.getByTestId('chief-runner-offline')).toHaveText(
-    '工作室的 Mac mini 已恢复。还有 1 个在排队。',
+    '工作室的 Mac mini 已恢复。还有 1 个待恢复。',
   );
 });
 

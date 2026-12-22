@@ -1550,7 +1550,7 @@ export const EN: Record<string, string> = {
   '已停止，没有建任务。': 'Stopped. No task was created.',
   '已停止。停之前已经建了任务': 'Stopped. A task was already created before the stop:',
   '{name} 已恢复，{n} 个任务已开工。': '{name} is back. {n#1 task|# tasks} started.',
-  '还有 {n} 个在排队。': ' {n#1 task is|# tasks are} still queued.',
+  '还有 {n} 个待恢复。': ' {n#1 task is|# tasks are} waiting to resume.',
   '{n} 个已改到其他执行机。': ' {n#1 task|# tasks} moved to another Runner.',
   '{name} 离线了。': '{name} is offline.',
   '{name} 从未连接。': '{name} has never connected.',

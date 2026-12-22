@@ -8,6 +8,7 @@ import {
   sourceOfVendor,
 } from "./accounts";
 import { deviceName, providerName } from "./format";
+import { linuxDistroLabel } from "./system-icons";
 
 export type TrayStatusTone = "running" | "waiting" | "error" | "neutral";
 
@@ -24,6 +25,7 @@ export interface TrayMachineItem {
   id: string;
   machine: CairnMachine;
   name: string;
+  specText: string;
   isSelf: boolean;
   isDefault: boolean;
   tone: TrayStatusTone;
@@ -63,6 +65,21 @@ function accountStatusOf(account: MachineAccountEntry): { tone: TrayStatusTone; 
     return { tone: minLeft < 15 ? "waiting" : "running", statusText: `剩 ${minLeft}%` };
   }
   return { tone: "running", statusText: "正常" };
+}
+
+function machineSpecText(machine: CairnMachine): string {
+  const cap = machine.capabilities;
+  const hw = cap?.hardware;
+  const parts = [
+    hw?.cpuCores ? `${hw.cpuCores} 核` : "",
+    hw?.memoryTotalMb ? `${Math.max(1, Math.round(hw.memoryTotalMb / 1024))} GB` : "",
+    hw?.diskFreeMb !== undefined ? `余 ${Number((hw.diskFreeMb / 1024).toFixed(0))} GB` : "",
+  ].filter(Boolean);
+  if (parts.length > 0) return parts.join(" · ");
+  if (cap?.osPlatform === "darwin") return "macOS";
+  if (cap?.osPlatform === "linux") return linuxDistroLabel(cap?.osDistribution);
+  if (cap?.osPlatform === "windows") return "Windows";
+  return "";
 }
 
 function machineStatusOf(machine: CairnMachine): { tone: TrayStatusTone; statusText: string } {
@@ -170,6 +187,7 @@ export function buildTrayStatus(input: {
         id: m.id,
         machine: m,
         name: deviceName(m),
+        specText: machineSpecText(m),
         isSelf: m.id === selfMachine?.id,
         isDefault: m.id === input.defaultMachineId,
         tone: status.tone,

@@ -52,6 +52,8 @@ import type { CairnArtifact, CairnMessage } from "../api/types";
 import {
   extractMessageText,
   extractQuestionBlock,
+  extractRunnerOfflineNotice,
+  formatRelativeAge,
   isPureSystemNoise,
   turnFailureOf,
   turnFailureText,
@@ -400,10 +402,10 @@ function SendButton(props: { testID: string; enabled: boolean; busy: boolean; on
       disabled={props.busy}
       onPress={props.onPress}
       class={`h-8 w-8 rounded-full items-center justify-center shrink-0 ${
-        props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.09] opacity-60"
+        props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.065] opacity-65"
       }`}
     >
-      <Icon name="arrow-up" size={20} tone={props.enabled ? "primary-fg" : "fg"} strokeWidth={2.5} />
+      <Icon name="arrow-up" size={16} tone={props.enabled ? "primary-fg" : "fg"} strokeWidth={1.9} />
     </Button>
   );
 }
@@ -502,7 +504,7 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
               testID="composer-plus-glyph"
               style={{ transform: glyph.transform }}
             >
-              <Icon name="plus" size={19} tone="fg" />
+              <Icon name="plus" size={16} tone="fg" strokeWidth={1.65} />
             </View>
           </NativePressButton>
         </NativeTooltip>
@@ -1110,11 +1112,48 @@ export function ConversationPane() {
                 const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
                 const workSteps = () => extractMessageWorkSteps(msg());
                 const qBlock = () => extractQuestionBlock(msg());
+                const offlineNotice = () => extractRunnerOfflineNotice(msg().content);
                 return (
                   <View class="gap-5">
                   <If when={coordinatorWork().before.get(msg().id)}>{(work) => <CoordinatorWork work={work()} />}</If>
                   <View class={isUser() ? "items-end" : "items-start gap-2"}>
                     <TurnFailureRow message={msg()} latest={visibleMessages().at(-1)?.id === msg().id} />
+                    <If when={offlineNotice()}>
+                      {(notice) => (
+                        <View
+                          testID="chief-runner-offline"
+                          class="w-full max-w-[640px] rounded-xl border border-status-waiting/35 bg-status-waiting-soft p-3.5 gap-2"
+                        >
+                          <View class="gap-0.5">
+                            <Text class="text-[13.5px] font-semibold text-status-waiting">
+                              {notice().backAt !== null
+                                ? `${notice().machineName} 已恢复在线`
+                                : `${notice().machineName} 已离线`}
+                            </Text>
+                            <Text class="text-[12.5px] text-muted-foreground">
+                              {notice().backAt !== null
+                                ? "已触发待恢复任务的续连检查。"
+                                : notice().lastSeenAt > 0
+                                  ? `最后在线 ${formatRelativeAge(notice().lastSeenAt)} · ${notice().todos.filter((t) => t.state === "waiting").length} 个任务等待恢复`
+                                  : "尚未连接到服务端"}
+                            </Text>
+                          </View>
+                          <If when={notice().todos.length > 0}>
+                            <View class="flex-row flex-wrap gap-1.5">
+                              <Each of={notice().todos} key={(t) => t.id}>
+                                {(t) => (
+                                  <MacButton
+                                    testID={`runner-offline-todo-${t().id}`}
+                                    label={`${t().title}${t().state === "moved" ? "（已改派）" : ""}`}
+                                    onPress={() => selectView({ kind: "worker", todoId: t().id, projectId: null })}
+                                  />
+                                )}
+                              </Each>
+                            </View>
+                          </If>
+                        </View>
+                      )}
+                    </If>
                     <If when={isUser()}>
                       <UserBubble text={text()} at={msg().createdAt} />
                     </If>
