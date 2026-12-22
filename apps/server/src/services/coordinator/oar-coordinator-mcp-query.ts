@@ -780,7 +780,7 @@ export async function handleAskUser(
       : mergeCardOf(runtime.dispatchDeps, {
           sessionId: mergeSessionId,
           question: asked.question,
-          locale: resolveCoordinatorUser(deps)?.locale ?? 'zh',
+          locale: resolveCoordinatorUser(deps).locale ?? 'zh',
         });
   const questionDeps = {
     db: deps.db,
