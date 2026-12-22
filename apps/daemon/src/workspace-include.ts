@@ -266,3 +266,52 @@ export function archiveWorktreeMetadata(params: {
   renameSync(tmpPath, targetPath);
   return targetPath;
 }
+
+const DEFAULT_DIRTY_PATCH_MAX_BYTES = 2 * 1024 * 1024;
+
+export function saveDirtyWorktreePatch(params: {
+  workspacesRoot: string;
+  conversationId: string;
+  diffText: string;
+  untrackedPaths: readonly string[];
+  maxBytes?: number;
+}): string {
+  const id = params.conversationId;
+  if (
+    !id ||
+    id === '.' ||
+    id === '..' ||
+    id.includes('/') ||
+    id.includes('\\') ||
+    id.includes('\0')
+  ) {
+    throw new Error(`invalid conversationId for dirty worktree patch: ${id}`);
+  }
+  const archiveDir = join(params.workspacesRoot, ARCHIVE_DIR_NAME);
+  if (!isSafeRelativePath(archiveDir, `${id}.patch`)) {
+    throw new Error(`invalid conversationId for dirty worktree patch: ${id}`);
+  }
+  mkdirSync(archiveDir, { recursive: true });
+  const maxBytes = params.maxBytes ?? DEFAULT_DIRTY_PATCH_MAX_BYTES;
+  const header = [
+    `# Dirty worktree backup for ${id}`,
+    '## Dirty paths',
+    ...params.untrackedPaths.map((p) => `- ${p}`),
+    '## git diff HEAD',
+    '',
+  ].join('\n');
+  const full = `${header}${params.diffText}`;
+  const fullBuf = Buffer.from(full, 'utf8');
+  const content =
+    fullBuf.length <= maxBytes
+      ? fullBuf
+      : Buffer.concat([
+          fullBuf.subarray(0, maxBytes),
+          Buffer.from('\n...<truncated by cairn dirty reclaim>\n', 'utf8'),
+        ]);
+  const targetPath = join(archiveDir, `${id}.patch`);
+  const tmpPath = `${targetPath}.tmp-${process.pid}`;
+  writeFileSync(tmpPath, content);
+  renameSync(tmpPath, targetPath);
+  return targetPath;
+}

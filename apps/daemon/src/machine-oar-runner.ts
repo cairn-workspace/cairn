@@ -1,7 +1,7 @@
 import { execFileSync, spawn as spawnChild } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { cpus, freemem, hostname, loadavg, totalmem } from 'node:os';
+import { cpus, hostname, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
 import type { FailureClass } from '@botiverse/oar';
 import {
@@ -70,6 +70,7 @@ import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll
 import type { MachineToolService } from './machine-tools/service.js';
 import { createStdioMcpChecker, type StdioMcpChecker } from './mcp-checks.js';
 import { withRunnerProgram } from './mcp-programs.js';
+import { probeAvailableMemoryMb } from './memory-probe.js';
 import {
   formatOarGithubPrepareError,
   type OarSessionGitCredential,
@@ -373,10 +374,7 @@ export function buildOarRunnerPresenceCapabilities(
     hardware: {
       cpuCores: Math.max(1, env.cpuCores ?? cpus().length),
       memoryTotalMb: Math.max(0, env.memoryTotalMb ?? Math.round(totalmem() / (1024 * 1024))),
-      memoryAvailableMb: Math.max(
-        0,
-        env.memoryAvailableMb ?? Math.round(freemem() / (1024 * 1024)),
-      ),
+      memoryAvailableMb: Math.max(0, env.memoryAvailableMb ?? probeAvailableMemoryMb()),
       loadAvg1: Math.max(0, env.loadAvg1 ?? loadavg()[0] ?? 0),
       diskFreeMb: input.disk.freeMb,
     },
