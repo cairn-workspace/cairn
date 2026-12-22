@@ -38,6 +38,7 @@ Rules of thumb:
 ## Rules that apply everywhere
 
 - Never force push, use `--no-verify`, bypass hooks, run `git reset --hard`, `git clean`, `git stash`, or `git checkout .`, kill another lane's processes, or commit verification evidence or secrets. Stage explicit paths only.
+- Track every non-trivial task, bug, or follow-up as a GitHub issue in this repository before implementing (no Roadmap project board required), and reference the issue number in the commit and PR.
 - To discard or rewind a scratch worktree, remove it with `git worktree remove --force <path>` and add a fresh worktree at the commit you want.
 - Commit as `xiechimon <157263579+xiechimon@users.noreply.github.com>` from an isolated worktree. Skip postinstall scripts unless authorized.
 - Ship on `main` through the merge queue (`docs/ops/landing.md`): run the focused tests for your change, then `node scripts/ops/landing/land.mjs` (it rebases onto `origin/main`, opens a pull request, enables auto-merge and waits for the queue to report MERGED; direct pushes to `main` are refused), then verify production read-only with `node scripts/ops/verify/agent-passage.mjs health --target prod --expect-sha <merge commit> --wait-deploy` (`docs/ops/production-checks.md`). The queue's `ci` run is the one full run; there is no preflight.
