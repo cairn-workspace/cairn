@@ -1,9 +1,15 @@
 import type { RichNodeJSON } from "nsh/base";
 import { type Mention, mentionPieces, mentionToken } from "./mentions";
 
+const mentionOf = (attrs: RichNodeJSON["attrs"]): Mention => ({
+  kind: String(attrs?.kind) as Mention["kind"],
+  id: String(attrs?.id),
+  label: String(attrs?.label),
+});
+
 const nodeText = (node: RichNodeJSON) => {
   if (node.type === "hardBreak") return "\n";
-  return node.type === "mention" ? mentionToken(node.attrs as unknown as Mention) : (node.text ?? "");
+  return node.type === "mention" ? mentionToken(mentionOf(node.attrs)) : (node.text ?? "");
 };
 
 function inlineText(node: RichNodeJSON): string {
