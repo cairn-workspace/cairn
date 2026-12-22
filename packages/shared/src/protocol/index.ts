@@ -26,6 +26,7 @@ export * from './subagent.js';
 export * from './tool-parameters.js';
 export * from './tool-result.js';
 export * from './worker-hand-back.js';
+export * from './worker-stale-memory.js';
 export * from './workspace-file.js';
 export * from './workspace-sync.js';
 export * from './workspace-test-merge.js';

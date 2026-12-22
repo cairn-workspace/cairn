@@ -30,10 +30,14 @@ import {
   type AutoDreamSignal,
   type AutoDreamSnapshotRecord,
   type AutoDreamUndoResult,
+  type AutoDreamZombieReminder,
   createDefaultFileChecker,
+  createDefaultZombieChecker,
   extractFileReferences,
+  extractZombieReferences,
   formatIsoDateUtc,
   listAutoDreamSnapshots,
+  type MemoryZombieReference,
   normalizeRelativeDates,
   preserveProtectedLines,
   recordAutoDreamSnapshot,
@@ -70,8 +74,11 @@ export {
   type AutoDreamSignal,
   type AutoDreamSnapshotRecord,
   type AutoDreamUndoResult,
+  type AutoDreamZombieReminder,
   extractFileReferences,
+  extractZombieReferences,
   listAutoDreamSnapshots,
+  type MemoryZombieReference,
   normalizeRelativeDates,
   undoAutoDreamSnapshot,
 };
@@ -626,6 +633,7 @@ export interface AutoDreamAsyncResult extends AutoDreamResult {
   readonly fallbackReason?: string;
   readonly datesNormalized: number;
   readonly deadRefsPruned: number;
+  readonly zombieReminders: AutoDreamZombieReminder[];
   readonly oversizedTopicsSplit: string[];
   readonly snapshotId: string | null;
   readonly phases: AutoDreamPhaseTrace[];
@@ -642,6 +650,8 @@ export interface AutoDreamAsyncOptions {
   readonly model?: AutoDreamModelHint;
   readonly workspaceRoot?: string;
   readonly fileExists?: (refPath: string) => boolean;
+  readonly symbolExists?: (refPath: string, symbol: string) => boolean;
+  readonly flagExists?: (flag: string) => boolean;
   readonly consolidationRunner?: AutoDreamConsolidationRunner;
 }
 
@@ -713,25 +723,36 @@ function consolidateDocumentSemanticDeterministic(
   now: number,
   maxLines: number,
   maxBytes: number,
-  fileExists: ((refPath: string) => boolean) | null,
-): ConsolidatedDocument & { datesNormalized: number; deadRefsPruned: number } {
+  zombieExists: ((ref: MemoryZombieReference) => boolean) | null,
+): ConsolidatedDocument & {
+  datesNormalized: number;
+  deadRefsPruned: number;
+  zombieReminders: AutoDreamZombieReminder[];
+} {
   const rawLines = splitMemoryLines(doc.content);
   if (rawLines.length > 0 && rawLines[rawLines.length - 1] === '') rawLines.pop();
 
   let datesNormalized = 0;
   let deadRefsPruned = 0;
   const prunedDead: string[] = [];
+  const zombieReminders: AutoDreamZombieReminder[] = [];
   const preprocessed: string[] = [];
 
   for (const line of rawLines) {
     const structural = isStructuralLine(line);
     const isProtected = !structural && protectedHashes.has(lineHash(line));
-    if (!structural && !isProtected && fileExists !== null) {
-      const refs = extractFileReferences(line);
-      if (refs.some((refPath) => !fileExists(refPath))) {
-        deadRefsPruned += 1;
-        prunedDead.push(line);
-        continue;
+    if (!structural && zombieExists !== null) {
+      const deadRefs = extractZombieReferences(line)
+        .filter((ref) => !zombieExists(ref))
+        .map((ref) => ref.raw);
+      if (deadRefs.length > 0) {
+        if (isProtected) {
+          zombieReminders.push({ relPath: doc.relPath, line, deadRefs });
+        } else {
+          deadRefsPruned += 1;
+          prunedDead.push(line);
+          continue;
+        }
       }
     }
     if (!structural && !isProtected) {
@@ -756,6 +777,7 @@ function consolidateDocumentSemanticDeterministic(
     prunedLines: [...prunedDead, ...base.prunedLines],
     datesNormalized,
     deadRefsPruned,
+    zombieReminders,
   };
 }
 
@@ -779,6 +801,7 @@ function emptySkippedAsyncResult(
     fallbackUsed: false,
     datesNormalized: 0,
     deadRefsPruned: 0,
+    zombieReminders: [],
     oversizedTopicsSplit: [],
     snapshotId: null,
     phases: [],
@@ -862,6 +885,12 @@ export async function maybeRunAutoDreamAsync(
 
     const p2Start = Date.now();
     const fileExists = createDefaultFileChecker(files, options.workspaceRoot, options.fileExists);
+    const zombieExists = createDefaultZombieChecker(files, {
+      ...(options.workspaceRoot !== undefined ? { workspaceRoot: options.workspaceRoot } : {}),
+      ...(options.fileExists !== undefined ? { fileExists: options.fileExists } : {}),
+      ...(options.symbolExists !== undefined ? { symbolExists: options.symbolExists } : {}),
+      ...(options.flagExists !== undefined ? { flagExists: options.flagExists } : {}),
+    });
     const relativeDateHits: Array<{ relPath: string; line: string }> = [];
     const deadFileRefs: Array<{ relPath: string; refPath: string; line: string }> = [];
     const oversizedTopics: Array<{ relPath: string; bytes: number }> = [];
@@ -971,6 +1000,7 @@ export async function maybeRunAutoDreamAsync(
       }
     }
 
+    const zombieReminders: AutoDreamZombieReminder[] = [];
     if (mode !== 'semantic') {
       for (const file of files) {
         const protectedHashes = protectedByPath.get(file.relPath)?.hashes ?? new Set<string>();
@@ -980,8 +1010,9 @@ export async function maybeRunAutoDreamAsync(
           now,
           maxIndexLines,
           maxIndexBytes,
-          fileExists,
+          zombieExists,
         );
+        zombieReminders.push(...det.zombieReminders);
         candidateByPath.set(file.relPath, {
           content: det.content,
           prunedLines: det.prunedLines,
@@ -1157,6 +1188,7 @@ export async function maybeRunAutoDreamAsync(
       ...(fallbackReason !== undefined ? { fallbackReason } : {}),
       datesNormalized,
       deadRefsPruned,
+      zombieReminders,
       oversizedTopicsSplit,
       snapshotId: snapshotRecord?.id ?? null,
       phases,

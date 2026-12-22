@@ -1,3 +1,10 @@
+import {
+  classifyFences,
+  type LabeledField,
+  parseLabeledFields,
+  unwrapMarkdown,
+} from './worker-line-markers.js';
+
 export type WorkerHandBackScope = 'whole' | 'part';
 
 export interface WorkerHandBack {
@@ -10,67 +17,10 @@ const MAX_FIELD_CHARS = 500;
 const LABEL_AT = /(?:^|\s)(HAND_BACK_FOLLOW_UP|HAND_BACK_SCOPE|HAND_BACK)\s*[:：]/g;
 const STARTS_WITH_LABEL = /^(?:HAND_BACK_FOLLOW_UP|HAND_BACK_SCOPE|HAND_BACK)\s*[:：]/;
 
-interface HandBackLine {
-  readonly label: 'HAND_BACK' | 'HAND_BACK_FOLLOW_UP' | 'HAND_BACK_SCOPE';
-  readonly value: string;
-}
+type HandBackLabel = 'HAND_BACK' | 'HAND_BACK_FOLLOW_UP' | 'HAND_BACK_SCOPE';
 
-function unwrapMarkdown(line: string): string {
-  return line
-    .trim()
-    .replace(/^(?:>\s*)+/, '')
-    .replace(/^[-*•]\s+/, '')
-    .replace(/[*`]/g, '')
-    .trim();
-}
-
-function handBackFields(line: string): HandBackLine[] | null {
-  const unwrapped = unwrapMarkdown(line);
-  if (!STARTS_WITH_LABEL.test(unwrapped)) return null;
-  const marks = [...unwrapped.matchAll(LABEL_AT)];
-  const fields: HandBackLine[] = [];
-  marks.forEach((mark, index) => {
-    const valueStart = (mark.index ?? 0) + mark[0].length;
-    const valueEnd =
-      index + 1 < marks.length ? (marks[index + 1]?.index ?? unwrapped.length) : unwrapped.length;
-    fields.push({
-      label: mark[1] as HandBackLine['label'],
-      value: unwrapped.slice(valueStart, valueEnd).trim(),
-    });
-  });
-  return fields;
-}
-
-interface TextLine {
-  readonly text: string;
-  readonly inFence: boolean;
-}
-
-function classifyFences(text: string): TextLine[] {
-  const out: TextLine[] = [];
-  let fence: { marker: '`' | '~'; length: number } | null = null;
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
-    if (match !== null) {
-      const seq = match[1] ?? '';
-      const marker = seq[0] === '~' ? '~' : '`';
-      const length = seq.length;
-      const rest = match[2] ?? '';
-      if (fence === null) {
-        if (marker === '~' || !rest.includes('`')) {
-          fence = { marker, length };
-          out.push({ text: line, inFence: true });
-          continue;
-        }
-      } else if (fence.marker === marker && length >= fence.length && rest.trim() === '') {
-        fence = null;
-        out.push({ text: line, inFence: true });
-        continue;
-      }
-    }
-    out.push({ text: line, inFence: fence !== null });
-  }
-  return out;
+function handBackFields(line: string): LabeledField<HandBackLabel>[] | null {
+  return parseLabeledFields<HandBackLabel>(line, STARTS_WITH_LABEL, LABEL_AT);
 }
 
 export function linesOutsideCodeFences(text: string): string[] {
