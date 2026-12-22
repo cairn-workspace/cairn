@@ -48,7 +48,7 @@ export function describeDispatchOutcome(input: DispatchOutcomeInput): {
         : 'Waiting because no computer is currently online; the task will start automatically as soon as one reconnects.';
       return {
         summary,
-        note: `${summary} Briefly tell the owner and end your turn now. ${PLAIN_REPORT_REMINDER}`,
+        note: `${summary} Briefly tell the owner and offer clear choices (wait for reconnect, or save/cancel for now), then end your turn. ${PLAIN_REPORT_REMINDER}`,
       };
     }
     case 'rate_limited': {

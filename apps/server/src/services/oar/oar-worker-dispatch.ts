@@ -954,7 +954,25 @@ function tryWorkerDispatchRunner(
   if (requestedMachineId !== undefined) {
     const runner = ownerMachine(deps, requestedMachineId);
     if (!runner.online || !deps.machineHub.isConnected(runner.id)) {
-      throw new HttpError(409, 'Runner is offline.');
+      const alternatives = deps.db
+        .select()
+        .from(machine)
+        .where(eq(machine.teamId, deps.teamId))
+        .orderBy(asc(machine.id))
+        .all()
+        .filter(
+          (m) =>
+            m.id !== runner.id &&
+            m.online &&
+            deps.machineHub.isConnected(m.id) &&
+            m.acceptsAutoDispatch !== false,
+        )
+        .map((m) => machineRowDisplayName(m));
+      const altSuffix =
+        alternatives.length > 0
+          ? ` Online alternatives: ${alternatives.join(', ')}. Ask the owner via ask_user whether to run on an online machine or wait.`
+          : ' No other online runner is connected. Ask the owner via ask_user whether to wait for reconnect or save for later.';
+      throw new HttpError(409, `Runner "${machineRowDisplayName(runner)}" is offline.${altSuffix}`);
     }
     if (runnerOutOfWindow(runner.capabilities, MIN_SUPPORTED_RUNNER_PROTOCOL)) {
       throw runnerOutOfWindowError([runner]);

@@ -1,4 +1,4 @@
-import { cleanup, createMotion, Easing, effect, Image, keymap, LayoutAnimation, reduceMotion, Scroll, signal, Text, Video, View, WebView } from "nsh";
+import { cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, Scroll, signal, Text, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../api/cairn-client";
 import type { PendingAttachment } from "../api/types";
@@ -11,7 +11,7 @@ import { hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pag
 import { CopyButton } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
 import { Skeleton, Spinner } from "../ui/loading";
-import { ELEVATION } from "../ui/surface-tokens";
+import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW } from "../ui/surface-tokens";
 import { traceText } from "./WorkTrace";
 
 type Pixels = { width: number; height: number };
@@ -103,7 +103,12 @@ const FAN = [
   { left: 192, top: 10, angle: 5 },
 ];
 
-function AttachmentCard(props: { item: Attachment; among: readonly Attachment[]; raised?: boolean }) {
+function AttachmentCard(props: {
+  item: Attachment;
+  among: readonly Attachment[];
+  raised?: boolean;
+  hovered?: boolean;
+}) {
   const image = () => (props.item.kind === "image" ? props.item : null);
   const file = () => (props.item.kind === "file" ? props.item : null);
   const opening = signal(false);
@@ -118,8 +123,19 @@ function AttachmentCard(props: { item: Attachment; among: readonly Attachment[];
       testID={`${image() ? "message-image" : "reply-file"}-${props.item.attachmentId}`}
       accessibilityLabel={image() ? `查看 ${props.item.label}` : `打开 ${props.item.label}`}
       onPress={() => void open()}
-      style={{ ...CARD, borderRadius: 12, borderCurve: "continuous" }}
-      class={`bg-background ${props.raised ? ELEVATION.floating : ""}`}
+      style={{
+        ...CARD,
+        borderRadius: 14,
+        borderCurve: "continuous",
+        boxShadow: props.hovered
+          ? ATTACHMENT_CARD_HOVER_SHADOW
+          : props.raised
+            ? ATTACHMENT_CARD_SHADOW
+            : undefined,
+        transitionProperty: "box-shadow",
+        transitionDuration: reduceMotion() ? "0ms" : "240ms",
+      }}
+      class="bg-background"
     >
       <If when={image()}>{(value) => <LoadedImage outlined image={value()} radius={12} box={() => CARD} />}</If>
       <If when={file()}>
@@ -239,37 +255,141 @@ export function OutputCard(props: { output: Output; among: readonly Output[]; wi
   );
 }
 
+const FAN_HOVER_DELTA = [
+  { dx: -12, dy: -5, angle: -8, scale: 1 },
+  { dx: 0, dy: -8, angle: 0, scale: 1.02 },
+  { dx: 12, dy: -5, angle: 8, scale: 1 },
+];
+
+const STACK_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+
 function AttachmentStack(props: { items: readonly Attachment[] }) {
   const spread = signal(false);
-  const fanned = () => props.items.slice(0, FAN.length);
+  const hovered = signal(false);
+  const fannedCount = () => Math.min(props.items.length, FAN.length);
+  const fanWidth = () => FAN[Math.max(0, fannedCount() - 1)]!.left + CARD.width + 16;
+  const fanHeight = () => CARD.height + 24;
+  const cols = () => Math.min(3, Math.max(1, props.items.length));
+  const rows = () => Math.max(1, Math.ceil(props.items.length / 3));
+  const gridWidth = () => cols() * CARD.width + (cols() - 1) * CARD_GAP;
+  const gridHeight = () => rows() * CARD.height + (rows() - 1) * CARD_GAP;
+  const canvasWidth = () => (spread() ? gridWidth() : fanWidth());
+  const canvasHeight = () => (spread() ? gridHeight() : fanHeight());
+
+  const cardPose = (index: number) => {
+    if (spread()) {
+      const col = index % 3;
+      const row = Math.floor(index / 3);
+      const rowCount = Math.min(3, props.items.length - row * 3);
+      const rowWidth = rowCount * CARD.width + (rowCount - 1) * CARD_GAP;
+      const left = gridWidth() - rowWidth + col * (CARD.width + CARD_GAP);
+      const top = row * (CARD.height + CARD_GAP);
+      return { left, top, angle: 0, scale: 1, opacity: 1, zIndex: index + 1 };
+    }
+    if (index < FAN.length) {
+      const base = FAN[index]!;
+      const delta = hovered() ? FAN_HOVER_DELTA[index]! : { dx: 0, dy: 0, angle: base.angle, scale: 1 };
+      return {
+        left: base.left + delta.dx,
+        top: base.top + delta.dy,
+        angle: hovered() ? delta.angle : base.angle,
+        scale: delta.scale,
+        opacity: 1,
+        zIndex: index + 1,
+      };
+    }
+    const anchor = FAN[FAN.length - 1]!;
+    return {
+      left: anchor.left,
+      top: anchor.top + 6,
+      angle: anchor.angle,
+      scale: 0.92,
+      opacity: 0,
+      zIndex: 0,
+    };
+  };
+
+  let canvasEl: ViewRef | undefined;
+  const animateCanvas = (ms: number) => {
+    if (!reduceMotion()) {
+      canvasEl?.animateLayout({ type: "bezier", duration: ms, bezier: [0.22, 1, 0.36, 1] });
+    }
+  };
+
   const toggle = () => {
-    if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
+    animateCanvas(320);
+    hovered.set(false);
     spread.update((v) => !v);
   };
+  const duration = () => (reduceMotion() ? "0ms" : "320ms");
+
   return (
     <View testID="attachment-stack" class="items-end gap-2">
-      <Button testID="attachment-stack-toggle" onPress={toggle} class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.06] active:bg-foreground/[0.1]">
-        <Text class="text-[12.5px] text-muted-foreground">{spread() ? "收起" : `显示全部 ${props.items.length} 个`}</Text>
+      <Button
+        testID="attachment-stack-toggle"
+        onPress={toggle}
+        class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.06] active:bg-foreground/[0.1]"
+      >
+        <Text class="text-[12.5px] text-muted-foreground">
+          {spread() ? "收起" : `显示全部 ${props.items.length} 个`}
+        </Text>
         <Icon name={spread() ? "layers" : "grid"} size={13} tone="muted" />
       </Button>
-      <If when={!spread()}>
-        <View testID="attachment-fan" style={{ width: FAN[fanned().length - 1]!.left + CARD.width + 8, height: CARD.height + 20 }}>
-          <Each of={fanned()} key={(item) => item.key}>
-            {(item, index) => (
-              <View style={{ position: "absolute", left: FAN[index()]!.left, top: FAN[index()]!.top, transform: `rotate(${FAN[index()]!.angle}deg)` }}>
-                <AttachmentCard raised item={item()} among={props.items} />
+      <View
+        ref={(el) => {
+          canvasEl = el;
+        }}
+        testID="attachment-stack-canvas"
+        onMouseEnter={() => {
+          if (!spread()) {
+            animateCanvas(200);
+            hovered.set(true);
+          }
+        }}
+        onMouseLeave={() => {
+          animateCanvas(200);
+          hovered.set(false);
+        }}
+        style={{
+          position: "relative",
+          width: canvasWidth(),
+          height: canvasHeight(),
+        }}
+      >
+        <View
+          testID={spread() ? "attachment-grid" : "attachment-fan"}
+          style={{ position: "absolute", top: 0, left: 0, width: 1, height: 1, pointerEvents: "none" }}
+        />
+        <Each of={props.items} key={(item) => item.key}>
+          {(item, index) => {
+            const pose = () => cardPose(index());
+            const interactive = () => spread() || index() < FAN.length;
+            return (
+              <View
+                style={{
+                  position: "absolute",
+                  left: pose().left,
+                  top: pose().top,
+                  opacity: pose().opacity,
+                  zIndex: pose().zIndex,
+                  pointerEvents: interactive() ? "auto" : "none",
+                  transform: `rotate(${pose().angle}deg) scale(${pose().scale})`,
+                  transitionProperty: "opacity, transform",
+                  transitionDuration: duration(),
+                  transitionTimingFunction: STACK_EASE,
+                }}
+              >
+                <AttachmentCard
+                  raised
+                  hovered={!spread() && hovered()}
+                  item={item()}
+                  among={props.items}
+                />
               </View>
-            )}
-          </Each>
-        </View>
-      </If>
-      <If when={spread()}>
-        <View testID="attachment-grid" class="flex-row flex-wrap justify-end" style={{ gap: CARD_GAP, maxWidth: CARD.width * 3 + CARD_GAP * 2 }}>
-          <Each of={props.items} key={(item) => item.key}>
-            {(item) => <AttachmentCard item={item()} among={props.items} />}
-          </Each>
-        </View>
-      </If>
+            );
+          }}
+        </Each>
+      </View>
     </View>
   );
 }
