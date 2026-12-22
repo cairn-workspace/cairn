@@ -24,6 +24,7 @@ import {
 } from "nsh";
 import { Button, Input, TextView } from "nsh/base";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
+import { mentionsAsText } from "../lib/mentions";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
 import { REVEAL_MS, Reveal } from "../ui/reveal";
 import { createQuestionSession, QuestionActions, QuestionPanel, QuestionReceipt, type QuestionSession } from "./QuestionPanel";
@@ -32,6 +33,7 @@ import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from
 import { LoadingLine, SkeletonMessages } from "../ui/loading";
 import { SearchField } from "../ui/search-field";
 import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
+import { ComposerSuggestionPanel, createComposerSuggestions, mentionIcon } from "./ComposerSuggestions";
 import { ConversationFind, FindableText, findBarRoom, LatestButton, markdownText, plainFindText } from "./ConversationFind";
 import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
@@ -734,9 +736,11 @@ export function ConversationPane() {
   const composer = createComposerEditor(
     () => void sendDraft(),
     (next) => draftManager.edit(untracked(currentDraftScope), next),
+    mentionIcon,
   );
   composerSession = composer;
   const draft = composer.text;
+  const suggestions = createComposerSuggestions(composer.editor, { running: () => isRunningNow(), quiet: () => question() !== null, pickModel: () => modelPickerOpen.set(true) });
   effect(() => {
     const scope = currentDraftScope();
     const host = hostConfig();
@@ -772,7 +776,7 @@ export function ConversationPane() {
   const composerPlaceholder = () => question() ? (question()!.card.questions[question()!.step()]!.options.length > 0 ? "输入你的回答，或选上面一项…" : "输入你的回答…") : (narrow() ? "发送消息…" : "发送消息，@ 提及工具或 / 输入命令…");
   const composerExpanded = () =>
     composerNeedsTwoRows({
-      draft: draft(),
+      draft: mentionsAsText(draft()),
       placeholder: composerPlaceholder(),
       composerWidth: composerWidth(),
       controlsWidth: COMPOSER_CONTROLS_PX + modelButtonWidth(selectedModelLabel(), effortDisplayLabel(selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null)),
@@ -1393,6 +1397,7 @@ export function ConversationPane() {
         )}
       </If>
 
+      <ComposerSuggestionPanel suggestions={suggestions} bottom={composerHeight() + 2} />
       <LatestButton
         shown={farFromLatest()}
         bottom={composerHeight() + 8}
