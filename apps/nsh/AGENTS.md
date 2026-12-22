@@ -10,7 +10,15 @@
 - Buttons that open popovers or act immediately use `NativePressButton` (`onPressDown`).
 - Every visible copy button is `CopyButton` (`src/ui/copy-button.tsx`): it turns into a checkmark for a moment and shows no toast. Only menu items confirm a copy with a toast.
 - Work traces render only through `WorkTraceDisclosure` (`src/components/WorkTrace.tsx`), and assistant replies, Coordinator's and workers', only through `AssistantReply`.
+- Toolbar controls are solid `toolbar` shells from `surface-tokens.ts` with its one faint shadow, not glass. The right tabs sit in the `track` preset.
+- Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.
 - Search is nsh `Command` inside `FloatingWindow`; its items come from `src/lib/search-items.ts`.
+
+## Composer, Attachments & Right Panel
+- The message box is `ComposerEditor` (`src/ui/composer-editor.tsx`, nsh `RichEditor`): only lists form while typing, everything else stays plain text, and `composerDocText` turns the document back into the Markdown that is sent. Enter sends, Shift+Enter continues.
+- The model button always shows model and effort; when space runs out the box grows a row instead.
+- Pictures, quotes and files in messages render only through `src/components/MessageAttachments.tsx`. Ask the server for a resized picture only for JPEG: resizing drops transparency to black.
+- ⌘T opens the `new-tab` page; "+" opens the menu. Both list `RIGHT_TAB_DEFS`. What a machine offers, and why it does not, comes from `src/lib/machine-surfaces.ts`.
 
 ## Two-Tier Icon Registry
 - Source of truth: `apps/nsh/scripts/sync-icons.mjs` generates `src/ui/lucide-registry.ts` (UI strokes from `lucide-react`) and `src/ui/brand-registry.ts` (brand vectors from `simple-icons` plus official 4-color Slack).
@@ -19,8 +27,9 @@
 
 ## Shared Domain Reuse
 - Usage analytics (`src/lib/usage-model.ts`) mirrors `packages/shared/src/records/daily-usage.ts` and `apps/web/src/usage/usage-model.ts` (`days=371`, 53-week quantile binning, neutral graphite `heat-0..heat-4` tokens).
+- Usage outside Cairn is read on this Mac by `src/lib/local-usage.ts` from the Claude Code, Codex and OpenCode logs, skips Cairn's own workspaces, and is never uploaded; `scripts/gates/nsh-local-usage.test.mjs` runs the scan on fixtures.
 - Connector catalog (`src/lib/mcp-directory.ts`) federates native + `packages/shared` remote MCP + Composio 2,175+ toolkits (`${host.url}/data/composio/toolkits.json` with bundled fallback), deduplicated and paginated (`PAGE_SIZE = 40`).
 
 ## Gates
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).
-- Run `nsh check` and `nsh test App.test.tsx` after edits.
+- Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.

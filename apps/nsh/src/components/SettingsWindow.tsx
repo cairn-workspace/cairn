@@ -1,18 +1,14 @@
-import { writeFile } from "fs/promises";
 import {
   type ScrollRef,
-  type WebViewRef,
   Clipboard,
   computed,
-  effect,
   Scroll,
   signal,
   Text,
   View,
-  WebView,
 } from "nsh";
 import { Button, Input, TitleBar } from "nsh/base";
-import { pickSavePath, Window } from "nsh/desktop";
+import { Window } from "nsh/desktop";
 import type { CairnSkill, ModelCatalogItem, SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { deviceName, formatCompactTokens, formatRelativeAge, machineActivity, providerName } from "../lib/format";
@@ -32,22 +28,6 @@ import {
   type ImChannelRow,
 } from "../lib/settings-presenters";
 import {
-  filterDaysByRange,
-  formatUsageCostSummary,
-  localDay,
-  USAGE_WEEKS,
-  type UsageCell,
-  type UsageRange,
-  usageGrid,
-  usageSummary,
-} from "../lib/usage-model";
-import {
-  buildShareCardPayload,
-  buildUsageShareCardHtml,
-  dataUrlToPngBytes,
-  parseShareCardPngMessage,
-} from "../lib/usage-share-card";
-import {
   appZoom,
   appearanceMode,
   applyAppearance,
@@ -58,10 +38,6 @@ import {
   colorSchemeId,
   composioToolkits,
   connectAndBootstrap,
-  conversationUsage,
-  dailyUsage,
-  dailyUsageError,
-  dailyUsageLoading,
   getAppVersionInfo,
   hostConfig,
   loadDailyUsage,
@@ -80,6 +56,9 @@ import {
   testTeamProvider,
 } from "../store/app-store";
 import { AppBrandTile, Icon, machineIconName, ModelMark, SourceMark } from "../ui/icons";
+import { CopyButton } from "../ui/copy-button";
+import { SkeletonRows } from "../ui/loading";
+import { SearchField } from "../ui/search-field";
 import { TooltipZoom } from "../ui/native-tooltip";
 import {
   MacButton,
@@ -94,7 +73,7 @@ import {
   SettingsRow,
   StatusDot,
 } from "../ui/primitives";
-import { ELEVATION, HEATMAP_BG_CLASSES } from "../ui/surface-tokens";
+import { UsageSection } from "./UsageSection";
 
 type NavItem = { id: SettingsSectionId; label: string; icon: string; tone: SettingsBadgeTone };
 
@@ -293,611 +272,6 @@ function GeneralSection() {
           <MacButton testID="reopen-onboarding-btn" size="sm" label="重新体验" onPress={() => openOnboarding()} />
         </SettingsRow>
       </SettingsGroup>
-    </View>
-  );
-}
-
-function formatUsd(n: number | null): string {
-  if (n === null || !Number.isFinite(n) || n <= 0) return "";
-  return `$${n >= 100 ? Math.round(n) : n.toFixed(2)}`;
-}
-
-function pctLabel(share: number): string {
-  if (share <= 0) return "0%";
-  if (share < 0.005) return "<1%";
-  return `${Math.round(share * 100)}%`;
-}
-
-function UsageSection() {
-  const range = signal<UsageRange>("year");
-  const hoveredCell = signal<UsageCell | null>(null);
-  const selectedDate = signal<string | null>(null);
-  const shareOpen = signal(false);
-  const shareTheme = signal<"dark" | "light">("dark");
-  const hideProjects = signal(true);
-  const initialShareHtml = signal("");
-  const pngDataUrl = signal<string | null>(null);
-  const savingPng = signal(false);
-  let shareWebView: WebViewRef | undefined;
-
-  const today = () => localDay();
-  const rawDays = () => dailyUsage()?.days ?? [];
-  const filteredDays = () => filterDaysByRange(rawDays(), today(), range());
-  const shownWeeks = () => (range() === "30d" ? 5 : range() === "90d" ? 13 : USAGE_WEEKS);
-  const grid = () => usageGrid(rawDays(), today(), shownWeeks());
-  const knownProjects = () => [
-    ...(dailyUsage()?.projects ?? []),
-    ...(bootstrapData()?.projects ?? []).map((p) => ({ id: p.id, name: p.name })),
-  ];
-  const summary = () =>
-    usageSummary(filteredDays(), {
-      models: dailyUsage()?.models,
-      projects: knownProjects(),
-      today: today(),
-    });
-  const costInfo = () => formatUsageCostSummary(summary());
-  const activeDay = () => {
-    const sel = selectedDate();
-    if (!sel) return null;
-    for (const w of grid().weeks) {
-      for (const c of w) if (c.date === sel) return c;
-    }
-    return null;
-  };
-  const focusCell = () => hoveredCell() ?? activeDay();
-  const rangeLabel = () => (range() === "30d" ? "近 30 天" : range() === "90d" ? "近 90 天" : "过去一年");
-  const cellSize = () => (shownWeeks() >= 50 ? 9.5 : shownWeeks() >= 13 ? 13 : 16);
-  const cellGap = () => (shownWeeks() >= 50 ? 2 : 3);
-  const dailyAvg = () =>
-    summary().usedDays > 0 ? Math.round(summary().total / summary().usedDays) : 0;
-  const totalCostNote = () => {
-    const info = costInfo();
-    const coordPct = summary().total > 0 ? pctLabel(summary().coordinator / summary().total) : "0%";
-    if (info.display && !info.isPartial) return `标价 ${info.display} · 主对话 ${coordPct}`;
-    if (info.display && info.isPartial) return `部分标价 ${info.display} · 主对话 ${coordPct}`;
-    if (info.isPartial) return `仅部分有标价 · 主对话 ${coordPct}`;
-    return `主对话 ${coordPct}`;
-  };
-  const readoutText = () => {
-    const c = focusCell();
-    if (!c) {
-      const monthPrefix = today().slice(0, 7);
-      const monthDays = rawDays().filter((d) => d.date.startsWith(monthPrefix));
-      const mTotal = monthDays.reduce((a, d) => a + (d.coordinator ?? 0) + (d.tasks ?? 0), 0);
-      const mCoord = monthDays.reduce((a, d) => a + (d.coordinator ?? 0), 0);
-      const mTask = monthDays.reduce((a, d) => a + (d.tasks ?? 0), 0);
-      return `本月 · ${formatCompactTokens(mTotal)} token · 主对话 ${formatCompactTokens(mCoord)} · 任务 ${formatCompactTokens(mTask)}`;
-    }
-    if (!c.day || c.total === 0) return `${c.date} · 没有用量`;
-    const costStr = formatUsd(c.day.cost ?? null);
-    return [
-      c.date,
-      `${formatCompactTokens(c.total)} token`,
-      `主对话 ${formatCompactTokens(c.day.coordinator)}`,
-      `任务 ${formatCompactTokens(c.day.tasks)}`,
-      costStr ? `约 ${costStr}` : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  };
-
-  const tokenMixParts = () => [
-    { label: "输入", value: summary().input, cls: HEATMAP_BG_CLASSES[4] },
-    { label: "输出", value: summary().output, cls: HEATMAP_BG_CLASSES[3] },
-    { label: "缓存读取", value: summary().cacheRead, cls: HEATMAP_BG_CLASSES[2] },
-    { label: "缓存写入", value: summary().cacheWrite, cls: HEATMAP_BG_CLASSES[1] },
-  ];
-
-  const topConversations = () => (conversationUsage()?.conversations ?? []).slice(0, 8);
-  const maxModelTokens = () => Math.max(1, ...(summary().models.slice(0, 6).map((m) => m.tokens)));
-  const maxProviderTokens = () => Math.max(1, ...(summary().providers.slice(0, 5).map((p) => p.tokens)));
-  const maxProjectTokens = () => Math.max(1, ...(summary().projects.slice(0, 5).map((p) => p.tokens)));
-
-  const sharePayload = () =>
-    buildShareCardPayload(
-      {
-        days: rawDays(),
-        models: dailyUsage()?.models,
-        projects: knownProjects(),
-      },
-      today(),
-      {
-        theme: shareTheme(),
-        hideProjectNames: hideProjects(),
-        rangeLabel: "过去一年",
-        userName: bootstrapData()?.user?.displayName ?? bootstrapData()?.user?.name ?? undefined,
-      },
-    );
-
-  const pushShareUpdate = () => {
-    if (!shareOpen() || !shareWebView) return;
-    shareWebView.postMessage(
-      JSON.stringify({
-        type: "update-share-card",
-        payload: sharePayload(),
-      }),
-    );
-  };
-
-  effect(() => {
-    shareTheme();
-    hideProjects();
-    rawDays();
-    if (shareOpen()) {
-      pushShareUpdate();
-    }
-  });
-
-  const openSharePopover = () => {
-    if (shareOpen()) {
-      shareOpen.set(false);
-      return;
-    }
-    initialShareHtml.set(buildUsageShareCardHtml(sharePayload()));
-    pngDataUrl.set(null);
-    shareOpen.set(true);
-  };
-
-  const copySharePng = async () => {
-    const url = pngDataUrl();
-    if (!url) {
-      showToast("分享图仍在渲染，请稍候");
-      return;
-    }
-    try {
-      await Clipboard.writeImage(url);
-      showToast("已复制高清分享图到剪贴板");
-    } catch (err) {
-      showToast(`复制失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  };
-
-  const saveSharePng = async () => {
-    const url = pngDataUrl();
-    if (!url) {
-      showToast("分享图仍在渲染，请稍候");
-      return;
-    }
-    savingPng.set(true);
-    try {
-      const target = await pickSavePath({
-        fileName: `cairn-usage-${today()}.png`,
-        title: "导出用量分享图",
-        buttonLabel: "保存 PNG",
-        filters: [{ name: "PNG 图片", extensions: ["png"] }],
-      });
-      if (!target) return;
-      const bytes = dataUrlToPngBytes(url);
-      await writeFile(target, bytes);
-      showToast(`已保存 PNG：${target.split("/").pop() ?? target}`);
-    } catch (err) {
-      showToast(`保存失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      savingPng.set(false);
-    }
-  };
-
-  return (
-    <View testID="settings-usage-section" class="gap-4">
-      <View class="flex-row items-center justify-between gap-2">
-        <SegmentedControl
-          testIDPrefix="usage-range"
-          value={range()}
-          options={[
-            { id: "30d", label: "近 30 天" },
-            { id: "90d", label: "近 90 天" },
-            { id: "year", label: "过去一年" },
-          ]}
-          onChange={(id) => {
-            range.set(id as UsageRange);
-            hoveredCell.set(null);
-            selectedDate.set(null);
-          }}
-        />
-        <View class="flex-row items-center gap-2">
-          <NativePopover
-            testID="usage-share-popover"
-            open={shareOpen()}
-            onOpenChange={(next) => {
-              shareOpen.set(next);
-              if (!next) shareWebView = undefined;
-            }}
-            holdOpen={savingPng()}
-            zoom={1}
-            width={540}
-            estimatedHeight={468}
-            placement="bottom"
-            align="end"
-            offset={8}
-            trigger={({ measure }) => (
-              <View class="relative">
-                {measure}
-                <MacButton
-                  testID="usage-export-open-btn"
-                  size="sm"
-                  variant={shareOpen() ? "primary" : "default"}
-                  label="导出分享图…"
-                  onPress={openSharePopover}
-                />
-              </View>
-            )}
-          >
-            <View class="p-4 gap-3">
-              <View class="flex-row items-center justify-between gap-2">
-                <SegmentedControl
-                  testIDPrefix="usage-share-theme"
-                  value={shareTheme()}
-                  options={[
-                    { id: "dark", label: "深色" },
-                    { id: "light", label: "浅色" },
-                  ]}
-                  onChange={(id) => {
-                    shareTheme.set(id as "dark" | "light");
-                  }}
-                />
-                <Button
-                  testID="usage-share-privacy-toggle"
-                  onPressDown={() => hideProjects.update((v) => !v)}
-                  style={{ borderCurve: "continuous" }}
-                  class={`h-7 px-3 rounded-[9px] border-[0.5px] items-center justify-center ${
-                    hideProjects()
-                      ? "bg-foreground/[0.09] border-foreground/[0.14]"
-                      : "bg-transparent border-hairline hover:bg-foreground/[0.04]"
-                  }`}
-                >
-                  <Text class="text-[12px] font-medium text-foreground">
-                    {hideProjects() ? "星号打码已开启" : "星号打码"}
-                  </Text>
-                </Button>
-              </View>
-
-              <View
-                class="w-full rounded-[12px] overflow-hidden border-[0.5px] border-hairline"
-                style={{ height: 336, borderCurve: "continuous" }}
-              >
-                <WebView
-                  testID="usage-share-webview"
-                  ref={(r) => {
-                    shareWebView = r;
-                  }}
-                  html={initialShareHtml()}
-                  allowNavigation={[]}
-                  incognito
-                  onLoad={() => pushShareUpdate()}
-                  onMessage={(e) => {
-                    const url = parseShareCardPngMessage(e.data);
-                    if (url) pngDataUrl.set(url);
-                  }}
-                  class="flex-1"
-                />
-              </View>
-
-              <View class="flex-row items-center gap-2">
-                <Button
-                  testID="usage-export-copy-png"
-                  disabled={!pngDataUrl()}
-                  onPress={() => void copySharePng()}
-                  class={`h-9 rounded-full px-4 border-[0.5px] border-button-border bg-button ${ELEVATION.control} items-center justify-center shrink-0 ${
-                    !pngDataUrl() ? "opacity-45" : "active:bg-button-active"
-                  }`}
-                >
-                  <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                    复制图片
-                  </Text>
-                </Button>
-                <View class="flex-1">
-                  <PopoverPrimaryPill
-                    testID="usage-export-save-png"
-                    icon="download"
-                    label={savingPng() ? "保存中…" : "保存 PNG…"}
-                    disabled={!pngDataUrl() || savingPng()}
-                    onPress={() => void saveSharePng()}
-                  />
-                </View>
-              </View>
-            </View>
-          </NativePopover>
-          <MacButton size="sm" label="刷新" onPress={() => void loadDailyUsage()} />
-        </View>
-      </View>
-
-      <View
-        testID="usage-heatmap-card"
-        class="rounded-[16px] border-[0.5px] border-hairline bg-card overflow-hidden"
-        style={{ borderCurve: "continuous" }}
-      >
-        <View class="p-4 gap-3">
-          <View class="flex-row items-center justify-between gap-2">
-            <View class="flex-1 min-w-0 gap-0.5">
-              <Text class="text-[13px] font-medium text-foreground">活跃热力图</Text>
-              <Text testID="usage-readout" class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {readoutText()}
-              </Text>
-            </View>
-            <View class="flex-row items-center gap-1 shrink-0">
-              <Text class="text-[11px] text-muted-foreground pr-0.5">少</Text>
-              <Each of={HEATMAP_BG_CLASSES} key={(cls) => cls}>
-                {(cls) => (
-                  <View
-                    class={`rounded-[2.5px] ${cls()}`}
-                    style={{ width: 9.5, height: 9.5 }}
-                  />
-                )}
-              </Each>
-              <Text class="text-[11px] text-muted-foreground pl-0.5">多</Text>
-            </View>
-          </View>
-
-          <If when={dailyUsageLoading() && rawDays().length === 0}>
-            <Text class="py-10 text-center text-[13px] text-muted-foreground">正在读取用量…</Text>
-          </If>
-          <If when={Boolean(dailyUsageError())}>
-            <Text class="py-6 text-[13px] text-status-error">读取失败：{dailyUsageError()}</Text>
-          </If>
-          <If when={!dailyUsageError() && (rawDays().length > 0 || !dailyUsageLoading())}>
-            <Scroll horizontal contentClass="pb-0.5">
-              <View testID="usage-heatmap-grid" class="flex-row gap-1.5">
-                <View class="pt-[15px]" style={{ gap: cellGap() }}>
-                  <Each of={["一", "", "三", "", "五", "", ""]} key={(l, i) => `${i}:${l}`}>
-                    {(label) => (
-                      <View
-                        class="items-end justify-center pr-0.5"
-                        style={{ height: cellSize(), width: 16 }}
-                      >
-                        <Text class="text-[11px] text-muted-foreground">{label()}</Text>
-                      </View>
-                    )}
-                  </Each>
-                </View>
-                <View class="gap-1">
-                  <View
-                    class="relative"
-                    style={{
-                      height: 14,
-                      width: grid().weeks.length * (cellSize() + cellGap()),
-                    }}
-                  >
-                    <Each of={grid().monthStarts} key={(_, i) => String(i)}>
-                      {(m, idx) => (
-                        <If when={m() !== null}>
-                          <Text
-                            class="text-[11px] text-muted-foreground"
-                            style={{
-                              position: "absolute",
-                              left: idx() * (cellSize() + cellGap()),
-                              top: 0,
-                              width: 32,
-                              numberOfLines: 1,
-                            }}
-                          >
-                            {m()}月
-                          </Text>
-                        </If>
-                      )}
-                    </Each>
-                  </View>
-                  <View class="flex-row" style={{ gap: cellGap() }}>
-                    <Each of={grid().weeks} key={(w, i) => w[0]?.date ?? String(i)}>
-                      {(week) => (
-                        <View style={{ gap: cellGap() }}>
-                          <Each of={week()} key={(c) => c.date}>
-                            {(c) => (
-                              <Button
-                                disabled={c().future}
-                                accessibilityLabel={`${c().date} ${formatCompactTokens(c().total)}`}
-                                onMouseEnter={() => {
-                                  if (!c().future) hoveredCell.set(c());
-                                }}
-                                onMouseLeave={() => hoveredCell.set(null)}
-                                onPressDown={() => {
-                                  if (c().future) return;
-                                  selectedDate.set(selectedDate() === c().date ? null : c().date);
-                                }}
-                                class={`${
-                                  c().future ? "bg-transparent" : HEATMAP_BG_CLASSES[c().level]
-                                } ${
-                                  selectedDate() === c().date ? "border border-foreground" : ""
-                                }`}
-                                style={{
-                                  width: cellSize(),
-                                  height: cellSize(),
-                                  borderRadius: 2.5,
-                                }}
-                              />
-                            )}
-                          </Each>
-                        </View>
-                      )}
-                    </Each>
-                  </View>
-                </View>
-              </View>
-            </Scroll>
-          </If>
-        </View>
-
-        <View class="flex-row border-t-[0.5px] border-hairline">
-          <View class="flex-1 p-3.5 gap-1 border-r-[0.5px] border-hairline">
-            <Text class="text-[12px] text-muted-foreground">{rangeLabel()}总用量</Text>
-            <Text class="text-[22px] font-semibold text-foreground leading-[26px]">
-              {formatCompactTokens(summary().total)}
-            </Text>
-            <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {totalCostNote()}
-            </Text>
-          </View>
-          <View class="flex-1 p-3.5 gap-1 border-r-[0.5px] border-hairline">
-            <Text class="text-[12px] text-muted-foreground">活跃天数</Text>
-            <Text class="text-[22px] font-semibold text-foreground leading-[26px]">
-              {summary().usedDays} 天
-            </Text>
-            <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              最长连续 {summary().longestStreak} 天
-            </Text>
-          </View>
-          <View class="flex-1 p-3.5 gap-1 border-r-[0.5px] border-hairline">
-            <Text class="text-[12px] text-muted-foreground">活跃日均</Text>
-            <Text class="text-[22px] font-semibold text-foreground leading-[26px]">
-              {formatCompactTokens(dailyAvg())}
-            </Text>
-            <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              共运行 {summary().tasksRun} 个任务
-            </Text>
-          </View>
-          <View class="flex-1 p-3.5 gap-1">
-            <Text class="text-[12px] text-muted-foreground">缓存命中率</Text>
-            <Text class="text-[22px] font-semibold text-foreground leading-[26px]">
-              {summary().cacheHit === null ? "0%" : pctLabel(summary().cacheHit!)}
-            </Text>
-            <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              读取 {formatCompactTokens(summary().cacheRead)}
-            </Text>
-          </View>
-        </View>
-
-        <View class="border-t-[0.5px] border-hairline px-4 py-3 gap-2">
-          <View class="h-1.5 flex-row gap-[1px] rounded-full overflow-hidden bg-heat-0">
-            <Each of={tokenMixParts()} key={(p) => p.label}>
-              {(p) => (
-                <If when={p().value > 0}>
-                  <View class={p().cls} style={{ flexGrow: p().value }} />
-                </If>
-              )}
-            </Each>
-          </View>
-          <View class="flex-row flex-wrap gap-x-4 gap-y-1">
-            <Each of={tokenMixParts()} key={(p) => p.label}>
-              {(p) => (
-                <View class="flex-row items-center gap-1.5">
-                  <View class={`h-2 w-2 rounded-[2px] ${p().cls}`} />
-                  <Text class="text-[12px] text-muted-foreground">{p().label}</Text>
-                  <Text class="text-[12px] font-medium text-foreground">{formatCompactTokens(p().value)}</Text>
-                </View>
-              )}
-            </Each>
-          </View>
-        </View>
-      </View>
-
-      <View class="flex-row gap-3">
-        <View
-          testID="usage-rank-projects"
-          class="flex-1 rounded-[16px] border-[0.5px] border-hairline bg-card p-4 gap-2.5"
-          style={{ borderCurve: "continuous" }}
-        >
-          <Text class="text-[13px] font-medium text-foreground">按项目</Text>
-          <If when={summary().projects.length === 0}>
-            <Text class="py-3 text-[12px] text-muted-foreground">暂无项目用量记录</Text>
-          </If>
-          <Each of={summary().projects.slice(0, 5)} key={(p) => p.id}>
-            {(p) => (
-              <View class="gap-1">
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text class="text-[12px] text-foreground flex-1" style={{ numberOfLines: 1 }}>
-                    {p().name}
-                  </Text>
-                  <Text class="text-[12px] text-muted-foreground">{formatCompactTokens(p().tokens)}</Text>
-                </View>
-                <View class="h-1 rounded-full bg-heat-0 overflow-hidden">
-                  <View
-                    class="h-1 rounded-full bg-heat-3"
-                    style={{ width: `${Math.max(4, Math.round((p().tokens / maxProjectTokens()) * 100))}%` }}
-                  />
-                </View>
-              </View>
-            )}
-          </Each>
-        </View>
-
-        <View
-          testID="usage-rank-providers"
-          class="flex-1 rounded-[16px] border-[0.5px] border-hairline bg-card p-4 gap-2.5"
-          style={{ borderCurve: "continuous" }}
-        >
-          <Text class="text-[13px] font-medium text-foreground">按服务商</Text>
-          <If when={summary().providers.length === 0}>
-            <Text class="py-3 text-[12px] text-muted-foreground">暂无服务商用量记录</Text>
-          </If>
-          <Each of={summary().providers.slice(0, 5)} key={(p) => p.provider}>
-            {(p) => (
-              <View class="gap-1">
-                <View class="flex-row items-center gap-2">
-                  <SourceMark provider={p().provider} size={13} />
-                  <Text class="text-[12px] text-foreground flex-1" style={{ numberOfLines: 1 }}>
-                    {p().label}
-                  </Text>
-                  <Text class="text-[12px] text-muted-foreground">{formatCompactTokens(p().tokens)}</Text>
-                </View>
-                <View class="h-1 rounded-full bg-heat-0 overflow-hidden">
-                  <View
-                    class="h-1 rounded-full bg-heat-3"
-                    style={{ width: `${Math.max(4, Math.round((p().tokens / maxProviderTokens()) * 100))}%` }}
-                  />
-                </View>
-              </View>
-            )}
-          </Each>
-        </View>
-      </View>
-
-      <View
-        testID="usage-rank-models"
-        class="rounded-[16px] border-[0.5px] border-hairline bg-card p-4 gap-2.5"
-        style={{ borderCurve: "continuous" }}
-      >
-        <Text class="text-[13px] font-medium text-foreground">按模型</Text>
-        <If when={summary().models.length === 0}>
-          <Text class="py-3 text-[12px] text-muted-foreground">暂无模型用量记录</Text>
-        </If>
-        <Each of={summary().models.slice(0, 6)} key={(m) => m.key}>
-          {(m) => (
-            <View class="gap-1">
-              <View class="flex-row items-center gap-2">
-                <ModelMark provider={m().provider} modelId={m().key} size={14} />
-                <Text class="text-[12px] text-foreground flex-1" style={{ numberOfLines: 1 }}>
-                  {m().name}
-                </Text>
-                <Text class="text-[11px] text-muted-foreground">{providerName(m().provider)}</Text>
-                <Text class="w-14 text-right text-[12px] text-foreground">{formatCompactTokens(m().tokens)}</Text>
-              </View>
-              <View class="h-1 rounded-full bg-heat-0 overflow-hidden">
-                <View
-                  class="h-1 rounded-full bg-heat-2"
-                  style={{ width: `${Math.max(4, Math.round((m().tokens / maxModelTokens()) * 100))}%` }}
-                />
-              </View>
-            </View>
-          )}
-        </Each>
-      </View>
-
-      <If when={topConversations().length > 0}>
-        <View
-          testID="usage-rank-conversations"
-          class="rounded-[16px] border-[0.5px] border-hairline bg-card px-4 py-2.5 overflow-hidden"
-          style={{ borderCurve: "continuous" }}
-        >
-          <Text class="py-1.5 text-[13px] font-medium text-foreground">高频会话</Text>
-          <Each of={topConversations()} key={(c) => c.id}>
-            {(c) => (
-              <View class="min-h-[40px] flex-row items-center gap-2.5 py-1.5 border-t-[0.5px] border-hairline">
-                <Text class="flex-1 text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
-                  {c().title || "未命名会话"}
-                </Text>
-                <Text class="text-[11px] text-muted-foreground rounded-[6px] bg-foreground/[0.05] px-1.5 py-0.5">
-                  {c().kind === "coordinator" ? "主对话" : "任务"}
-                </Text>
-                <If when={c().cost !== null && c().cost! > 0}>
-                  <Text class="w-12 text-right text-[11px] text-muted-foreground">{formatUsd(c().cost)}</Text>
-                </If>
-                <Text class="w-14 text-right text-[12px] font-medium text-foreground">
-                  {formatCompactTokens(c().tokens)}
-                </Text>
-              </View>
-            )}
-          </Each>
-        </View>
-      </If>
     </View>
   );
 }
@@ -1127,24 +501,7 @@ function ModelsSection(props: { scrollToRoute: () => void }) {
         style={{ borderCurve: "continuous" }}
       >
         <View class="p-3 border-b-[0.5px] border-hairline">
-          <View
-            class="h-8 flex-row items-center gap-2 rounded-[9px] bg-foreground/[0.05] px-2.5"
-            style={{ borderCurve: "continuous" }}
-          >
-            <Icon name="search" size={14} tone="muted" />
-            <Input
-              testID="catalog-search"
-              value={query()}
-              onChange={(e) => query.set(e.value)}
-              placeholder="搜索模型或服务商…"
-              class="flex-1 h-7 text-[13px] text-foreground"
-            />
-            <If when={Boolean(query())}>
-              <Button testID="catalog-clear" accessibilityLabel="清除搜索" onPress={() => query.set("")}>
-                <Icon name="close" size={13} tone="muted" />
-              </Button>
-            </If>
-          </View>
+          <SearchField testID="catalog-search" value={query()} onChange={(v) => query.set(v)} placeholder="搜索模型或服务商" />
         </View>
 
         <If when={Boolean(filter())}>
@@ -1464,7 +821,7 @@ function MachinesSection() {
                     <Button
                       testID={`inspect-${m().id}`}
                       onPress={toggle}
-                      class="relative flex-row items-center gap-3 py-3 border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.02]"
+                      class="relative flex-row items-center gap-3 py-3 border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.045]"
                     >
                       {measure}
                       <View class="relative items-center justify-center shrink-0" style={{ width: 20, height: 20 }}>
@@ -1589,22 +946,11 @@ function SkillsSection() {
 
   return (
     <View class="gap-4">
-      <View
-        class="h-8 flex-row items-center gap-2 rounded-[9px] bg-foreground/[0.05] px-2.5"
-        style={{ borderCurve: "continuous" }}
-      >
-        <Icon name="search" size={14} tone="muted" />
-        <Input
-          value={query()}
-          onChange={(e) => query.set(e.value)}
-          placeholder="搜索已安装技能…"
-          class="flex-1 h-7 text-[13px] text-foreground"
-        />
-      </View>
+      <SearchField testID="skills-search" value={query()} onChange={(v) => query.set(v)} placeholder="搜索已安装技能" />
 
       <If when={filteredSkills().length === 0}>
         <SettingsGroup>
-          <Text class="py-8 text-center text-[13px] text-muted-foreground">没有匹配的技能</Text>
+          <Text class="py-8 text-center text-[13px] text-muted-foreground">{query().trim() ? "没有匹配的技能" : "还没有安装技能"}</Text>
         </SettingsGroup>
       </If>
 
@@ -1633,7 +979,7 @@ function SkillsSection() {
                       <Button
                         testID={`skill-row-${sid()}`}
                         onPress={toggle}
-                        class="relative flex-row items-center gap-3 py-2.5 border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.02]"
+                        class="relative flex-row items-center gap-3 py-2.5 border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.045]"
                       >
                         {measure}
                         <Icon name="terminal" size={15} tone="muted" />
@@ -1728,22 +1074,15 @@ function AppsSection() {
 
   return (
     <View testID="settings-apps-section" class="gap-4">
-      <View
-        class="h-8 flex-row items-center gap-2 rounded-[9px] bg-foreground/[0.05] px-2.5"
-        style={{ borderCurve: "continuous" }}
-      >
-        <Icon name="search" size={14} tone="muted" />
-        <Input
-          testID="apps-catalog-search"
-          value={query()}
-          onChange={(e) => {
-            query.set(e.value);
-            resetPaging();
-          }}
-          placeholder="搜索 2,175+ 应用与连接器…"
-          class="flex-1 h-7 text-[13px] text-foreground"
-        />
-      </View>
+      <SearchField
+        testID="apps-catalog-search"
+        value={query()}
+        onChange={(v) => {
+          query.set(v);
+          resetPaging();
+        }}
+        placeholder="搜索 2,175+ 应用与连接器"
+      />
 
       <View class="flex-row flex-wrap items-center gap-1.5">
         <Each of={INLINE_CATEGORIES} key={(c) => c}>
@@ -1821,7 +1160,7 @@ function AppsSection() {
       <If when={category() === "all"}>
         <SettingsGroup title={`已连接 · ${filteredConnected().length}`}>
           <If when={entry()?.loading && connected().length === 0}>
-            <Text class="py-6 text-[13px] text-muted-foreground">正在读取已连接应用…</Text>
+            <SkeletonRows label="正在读取已连接应用" />
           </If>
           <If when={!entry()?.loading && filteredConnected().length === 0}>
             <Text class="py-6 text-[13px] text-muted-foreground">暂无已连接应用</Text>
@@ -1847,7 +1186,7 @@ function AppsSection() {
                     <Button
                       testID={`app-row-${c().id}`}
                       onPress={toggle}
-                      class="relative min-h-[50px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.02]"
+                      class="relative min-h-[50px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.045]"
                     >
                       {measure}
                       <AppBrandTile slug={c().slug} name={c().title} size={30} />
@@ -2101,14 +1440,7 @@ function RemoteSection() {
         <Each of={routes()} key={(r) => `${r.label}:${r.url}`}>
           {(r) => (
             <SettingsRow label={r().url} description={r().label}>
-              <MacButton
-                size="sm"
-                label="复制"
-                onPress={() => {
-                  void Clipboard.writeText(r().url);
-                  showToast("已复制地址");
-                }}
-              />
+              <CopyButton testID={`copy-route-${r().label}`} text={() => r().url} label="复制地址" copiedLabel="已复制地址" />
             </SettingsRow>
           )}
         </Each>
@@ -2116,7 +1448,7 @@ function RemoteSection() {
 
       <SettingsGroup title={`已配对设备 · ${presented().devices.length}`}>
         <If when={entry()?.loading && presented().devices.length === 0}>
-          <SettingsRow label="正在读取设备…" />
+          <SkeletonRows label="正在读取设备" count={2} />
         </If>
         <If when={!entry()?.loading && presented().devices.length === 0}>
           <SettingsRow label="暂无其他设备" description="生成配对码即可绑定新的 Mac">
@@ -2200,18 +1532,7 @@ function SecretsSection() {
   return (
     <View class="gap-4">
       <View class="flex-row items-center gap-2.5">
-        <View
-          class="flex-1 h-8 flex-row items-center gap-2 rounded-[9px] bg-foreground/[0.05] px-2.5"
-          style={{ borderCurve: "continuous" }}
-        >
-          <Icon name="search" size={14} tone="muted" />
-          <Input
-            value={query()}
-            onChange={(e) => query.set(e.value)}
-            placeholder="搜索密钥名称…"
-            class="flex-1 h-7 text-[13px] text-foreground"
-          />
-        </View>
+        <SearchField testID="secrets-search" class="flex-1" value={query()} onChange={(v) => query.set(v)} placeholder="搜索密钥名称" />
         <MacButton
           size="sm"
           label="新增密钥"
@@ -2227,7 +1548,7 @@ function SecretsSection() {
           <View class="w-5" />
         </View>
         <If when={entry()?.loading && rows().length === 0}>
-          <Text class="py-8 text-center text-[13px] text-muted-foreground">正在读取密钥…</Text>
+          <SkeletonRows label="正在读取密钥" icon={false} />
         </If>
         <If when={Boolean(entry()?.error)}>
           <View class="py-4 flex-row items-center justify-between">
@@ -2263,7 +1584,7 @@ function SecretsSection() {
                   <Button
                     testID={`secret-row-${r().id}`}
                     onPress={toggle}
-                    class="relative h-11 flex-row items-center border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.02]"
+                    class="relative h-11 flex-row items-center border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.045]"
                   >
                     {measure}
                     <Text class="flex-1 text-[13px] font-mono text-foreground" style={{ numberOfLines: 1 }}>

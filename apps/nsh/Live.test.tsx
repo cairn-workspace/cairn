@@ -427,7 +427,8 @@ test("a report attached to a reply opens in the preview panel", async () => {
   await app.press("worker-row-t1");
   await app.waitFor("验收报告");
   await app.press("reply-file-oar-9");
-  await app.waitFor("close-output-preview-btn");
+  await app.waitFor("sandbox-webview");
+  expect(app.shows("关闭 验收报告")).toBe(true);
 });
 
 test("copying turns the button into a checkmark for a moment, without a toast", async () => {

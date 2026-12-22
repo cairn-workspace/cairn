@@ -577,13 +577,14 @@ export async function fetchDesignPages(
     }));
 }
 
-export async function fetchAttachmentDataUri(
+export async function attachmentSource(
   host: HostConfig,
   attachmentId: string,
   fallbackMime: string,
 ): Promise<string> {
+  const preview = fallbackMime === "image/jpeg" ? "?w=960" : "";
   const res = await fetch(
-    `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(attachmentId)}?w=960`,
+    `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(attachmentId)}${preview}`,
     { headers: { Authorization: `Bearer ${host.token}` }, redirect: "error" },
   );
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -592,7 +593,7 @@ export async function fetchAttachmentDataUri(
   return `data:${mime};base64,${bytes}`;
 }
 
-export async function fetchAttachmentHtml(host: HostConfig, attachmentId: string): Promise<string> {
+async function fetchAttachment(host: HostConfig, attachmentId: string): Promise<Response> {
   const res = await fetch(
     `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(attachmentId)}`,
     {
@@ -601,7 +602,15 @@ export async function fetchAttachmentHtml(host: HostConfig, attachmentId: string
     },
   );
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.text();
+  return res;
+}
+
+export async function fetchAttachmentText(host: HostConfig, attachmentId: string): Promise<string> {
+  return (await fetchAttachment(host, attachmentId)).text();
+}
+
+export async function fetchAttachmentBytes(host: HostConfig, attachmentId: string): Promise<Uint8Array> {
+  return new Uint8Array(await (await fetchAttachment(host, attachmentId)).arrayBuffer());
 }
 
 export async function fetchSettingsSectionData(

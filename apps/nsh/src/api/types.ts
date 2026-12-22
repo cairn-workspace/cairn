@@ -106,6 +106,7 @@ export interface CairnMachine {
     computerName?: string;
     hostname?: string;
     osPlatform?: string;
+    desktop?: { ready: boolean; reason?: string; screenLocked?: boolean };
     arch?: string;
     hardware?: { cpuCores: number; memoryTotalMb?: number; diskFreeMb: number };
     runtimes?: { runtime: string; installState: string; version?: string; authState: string }[];
@@ -311,6 +312,7 @@ export interface DailyUsageDay {
   date: string;
   coordinator: number;
   tasks: number;
+  outside?: number;
   input: number;
   output: number;
   cacheRead: number;
@@ -365,6 +367,7 @@ export interface ComputerRecord {
   kind: string;
   scopeKey?: string;
   state?: string;
+  activity?: { title?: string | null; url?: string | null } | null;
   machine?: {
     id: string;
     name?: string | null;
@@ -379,7 +382,7 @@ export type ActiveView =
 
 export type RightTabId = "tasks" | "outputs" | "computers" | "terminal" | "memory";
 
-export type RightPanelTabKind = RightTabId | "output-preview" | "computer-live";
+export type RightPanelTabKind = RightTabId | "output-preview" | "computer-live" | "new-tab";
 
 export interface RightPanelTab {
   id: string;

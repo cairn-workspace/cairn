@@ -46,6 +46,7 @@ export interface UsageSummary {
   total: number;
   coordinator: number;
   tasks: number;
+  outside: number;
   input: number;
   output: number;
   cacheRead: number;
@@ -87,7 +88,7 @@ export function mondayIndex(date: string): number {
 }
 
 export function dayTotal(day: DailyUsageDay): number {
-  return (day.coordinator ?? 0) + (day.tasks ?? 0);
+  return (day.coordinator ?? 0) + (day.tasks ?? 0) + (day.outside ?? 0);
 }
 
 function levelsFor(totals: number[]): (total: number) => UsageCell["level"] {
@@ -134,6 +135,24 @@ export function usageGrid(
   }
 
   return { from, days: windowDays, weeks, monthStarts };
+}
+
+export interface UsageBar {
+  date: string;
+  coordinator: number;
+  tasks: number;
+  outside: number;
+  total: number;
+}
+
+export function usageBars(days: readonly DailyUsageDay[], today: string, span: number): UsageBar[] {
+  const byDate = new Map(days.map((d) => [d.date, d]));
+  return Array.from({ length: span }, (_, i) => {
+    const date = shiftDay(today, i - span + 1);
+    const day = byDate.get(date);
+    const [coordinator, tasks, outside] = [day?.coordinator ?? 0, day?.tasks ?? 0, day?.outside ?? 0];
+    return { date, coordinator, tasks, outside, total: coordinator + tasks + outside };
+  });
 }
 
 export function filterDaysByRange(
@@ -203,6 +222,7 @@ export function usageSummary(
 
   const coordinator = sum((d) => d.coordinator ?? 0);
   const tasks = sum((d) => d.tasks ?? 0);
+  const outside = sum((d) => d.outside ?? 0);
   const input = sum((d) => d.input ?? 0);
   const output = sum((d) => d.output ?? 0);
   const cacheRead = sum((d) => d.cacheRead ?? 0);
@@ -272,13 +292,14 @@ export function usageSummary(
     (d) => typeof d.cost === "number" && Number.isFinite(d.cost),
   );
   const rawCost = pricedActiveDays.length > 0 ? sum((d) => d.cost ?? 0) : null;
-  const total = coordinator + tasks;
+  const total = coordinator + tasks + outside;
   const impliedUsdPerMillion = rawCost !== null && total > 0 ? rawCost / (total / 1_000_000) : 0;
   let cost: number | null = null;
   let costCoverage: UsageSummary["costCoverage"] = "none";
   if (rawCost !== null && rawCost > 0) {
     cost = rawCost;
     if (
+      outside > 0 ||
       pricedActiveDays.length < activeDays.length ||
       (total >= 1_000_000 && impliedUsdPerMillion < 0.005)
     ) {
@@ -294,6 +315,7 @@ export function usageSummary(
     total,
     coordinator,
     tasks,
+    outside,
     input,
     output,
     cacheRead,

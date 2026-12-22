@@ -6,6 +6,11 @@ import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCac
 import { cairnFetch } from "../api/cairn-client";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../lib/color-schemes";
 import { batch, LayoutAnimation, locale, Notifications, openUrl, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
+import { mkdir, writeFile } from "fs/promises";
+import { homedir } from "os";
+import { spawn } from "process";
+import { type LocalUsageRow, scanLocalUsage } from "../lib/local-usage";
+import { isPageFile, isTextFile, type MessageImage, textPreviewHtml } from "../lib/message-attachments";
 import { isAvailable, Menu, Window, type MenuItem } from "nsh/desktop";
 import { promptForUpdate, shellInfo } from "nsh/updater";
 import {
@@ -29,7 +34,8 @@ import {
   fetchOarRecords,
   fetchSettingsSectionData,
   fetchDesignPages,
-  fetchAttachmentHtml,
+  fetchAttachmentBytes,
+  fetchAttachmentText,
   followStreamConversations,
   loadLocalHostConfig,
   openComputerScreen,
@@ -319,14 +325,6 @@ export function activeRightTabObj(): RightPanelTab | null {
   return list.find((t) => t.id === id) ?? list[0] ?? null;
 }
 
-export function activeRightTab(): RightTabId {
-  const tab = activeRightTabObj();
-  if (!tab) return "tasks";
-  if (tab.kind === "output-preview") return "outputs";
-  if (tab.kind === "computer-live") return "computers";
-  return tab.kind;
-}
-
 
 export const pendingAttachments = signal<PendingAttachment[]>([]);
 export const computerScreenSessions = signal<
@@ -362,6 +360,8 @@ export const computersLoading = signal(false);
 export const activeComputerScreenUrl = signal<string | null>(null);
 
 export const dailyUsage = signal<DailyUsageResponse | null>(null);
+export const localUsage = signal<LocalUsageRow[]>([]);
+export const localUsageState = signal<"idle" | "loading" | "ready" | "failed">("idle");
 export const dailyUsageLoading = signal(false);
 export const dailyUsageError = signal<string | null>(null);
 export const conversationUsage = signal<ConversationUsageResponse | null>(null);
@@ -1207,29 +1207,47 @@ export function activateRightTab(tabId: string) {
     rightOpen.set(true);
     activeRightTabId.set(tabId);
   });
-  if (hit.kind !== "output-preview" && hit.kind !== "computer-live") {
+  if (hit.kind !== "output-preview" && hit.kind !== "computer-live" && hit.kind !== "new-tab") {
     hydrateRightTabData(hit.kind);
   }
 }
 
-export function addRightTab(tab: RightTabId) {
+export function addRightTab(tab: RightTabId, machine?: { id: string; name: string }) {
   animateLayout();
-  const existing = rightTabs().find((t) => t.kind === tab);
-  if (existing && tab !== "terminal") {
+  const tabs = rightTabs();
+  const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
+  const existing = tabs.find((t) => t.kind === tab && t.machineId === machine?.id);
+  if (existing && (tab !== "terminal" || machine)) {
+    if (chooser) rightTabs.set(tabs.filter((t) => t.id !== chooser.id));
     activateRightTab(existing.id);
     return;
   }
-  const id = nextRightTabId(tab);
-  const label =
-    tab === "terminal" && rightTabs().some((t) => t.kind === "terminal")
-      ? `终端 ${rightTabs().filter((t) => t.kind === "terminal").length + 1}`
-      : RIGHT_TAB_LABELS[tab];
+  const locals = tabs.filter((t) => t.kind === "terminal" && !t.machineId).length;
+  const title = machine ? machine.name : tab === "terminal" && locals > 0 ? `终端 ${locals + 1}` : RIGHT_TAB_LABELS[tab];
+  const next: RightPanelTab = { id: nextRightTabId(tab), kind: tab, title, machineId: machine?.id };
   batch(() => {
-    rightTabs.update((prev) => [...prev, { id, kind: tab, title: label }]);
-    activeRightTabId.set(id);
+    rightTabs.set(chooser ? tabs.map((t) => (t.id === chooser.id ? next : t)) : [...tabs, next]);
+    activeRightTabId.set(next.id);
     rightOpen.set(true);
   });
   hydrateRightTabData(tab);
+}
+
+export function openNewTab() {
+  const existing = rightTabs().find((t) => t.kind === "new-tab");
+  if (existing) activateRightTab(existing.id);
+  else insertRightTab({ id: nextRightTabId("new"), kind: "new-tab", title: "新标签页" });
+}
+
+export function moveRightTab(id: string, beforeId: string | null) {
+  const tabs = rightTabs();
+  const moving = tabs.find((t) => t.id === id);
+  if (!moving || id === beforeId) return;
+  const rest = tabs.filter((t) => t.id !== id);
+  const at = beforeId ? rest.findIndex((t) => t.id === beforeId) : rest.length;
+  if (at < 0) return;
+  animateLayout();
+  rightTabs.set([...rest.slice(0, at), moving, ...rest.slice(at)]);
 }
 
 export function setRightTab(tab: RightTabId) {
@@ -1258,7 +1276,7 @@ export function selectRightTabNumber(number: number) {
   if (tab) activateRightTab(tab.id);
 }
 
-type ClosedTab = { index: number; kind: RightPanelTab["kind"]; title: string; artifact?: CairnArtifact };
+type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact };
 const recentlyClosed: ClosedTab[] = [];
 
 export function restoreRightTab() {
@@ -1270,7 +1288,7 @@ export function restoreRightTab() {
   }
   const kind = last.kind === "computer-live" ? "computers" : last.kind === "output-preview" ? "outputs" : last.kind;
   const title = kind === last.kind ? last.title : RIGHT_TAB_LABELS[kind as RightTabId];
-  insertRightTab({ id: nextRightTabId(kind), kind, title }, last.index);
+  insertRightTab({ id: nextRightTabId(kind), kind, title, machineId: last.machineId }, last.index);
   hydrateRightTabData(kind);
 }
 
@@ -1279,7 +1297,9 @@ export function closeRightTab(tabId: string) {
   const idx = list.findIndex((t) => t.id === tabId);
   if (idx < 0) return;
   const closing = list[idx];
-  recentlyClosed.push({ index: idx, kind: closing.kind, title: closing.title, artifact: closing.outputItem?.artifact });
+  if (closing.kind !== "new-tab") {
+    recentlyClosed.push({ index: idx, kind: closing.kind, title: closing.title, machineId: closing.machineId, artifact: closing.outputItem?.artifact });
+  }
   if (recentlyClosed.length > 25) recentlyClosed.shift();
   const nextList = list.filter((t) => t.id !== tabId);
   animateLayout();
@@ -1336,7 +1356,7 @@ export async function openArtifact(artifact: CairnArtifact, index?: number) {
   const view = activeView();
   if (!host) return;
   try {
-    const html = await fetchAttachmentHtml(host, artifact.attachmentId);
+    const html = await fetchAttachmentText(host, artifact.attachmentId);
     if (hostConfig() !== host || activeView() !== view) return;
     openOutputPreview({
       artifact,
@@ -1350,15 +1370,39 @@ export async function openArtifact(artifact: CairnArtifact, index?: number) {
   }
 }
 
+async function quickLook(host: HostConfig, file: { attachmentId: string; label: string; ext: string }) {
+  const folder = `${homedir()}/Library/Caches/dev.cairn.nsh/files/${file.attachmentId.replace(/[^\w-]/g, "_")}`;
+  const stem = file.label.replace(/\.[^.]*$/, "").replace(/[^\p{L}\p{N} ._-]/gu, "_").replace(/^\.+/, "").slice(0, 80) || "file";
+  const path = `${folder}/${stem}.${file.ext}`;
+  await mkdir(folder, { recursive: true });
+  await writeFile(path, await fetchAttachmentBytes(host, file.attachmentId));
+  spawn("/usr/bin/qlmanage", ["-p", path]);
+}
+
 export async function openReplyFile(file: { attachmentId: string; label: string; ext: string }) {
-  if (/^html?$/.test(file.ext)) {
-    await openArtifact({ id: file.attachmentId, attachmentId: file.attachmentId, fileName: file.label, seq: 0 });
+  const artifact = { id: file.attachmentId, attachmentId: file.attachmentId, fileName: file.label, seq: 0 };
+  if (isPageFile(file.ext)) {
+    await openArtifact(artifact);
     return;
   }
   const host = hostConfig();
   if (!host) return;
-  const url = `${host.url.replace(/\/+$/, "")}/api/attachments/${encodeURIComponent(file.attachmentId)}`;
-  await openUrl(url).catch(() => showToast("无法打开文件"));
+  try {
+    if (isTextFile(file.ext)) {
+      const html = textPreviewHtml(await fetchAttachmentText(host, file.attachmentId));
+      openOutputPreview({ artifact, id: artifact.id, title: file.label, subtitle: file.label, html });
+      return;
+    }
+    await quickLook(host, file);
+  } catch {
+    showToast("无法打开文件，请重试");
+  }
+}
+
+export const imageViewer = signal<{ images: readonly MessageImage[]; index: number } | null>(null);
+
+export function openImageViewer(images: readonly MessageImage[], attachmentId: string) {
+  imageViewer.set({ images, index: Math.max(0, images.findIndex((i) => i.attachmentId === attachmentId)) });
 }
 
 function openOutputPreview(item: OutputPreviewItem, index?: number) {
@@ -1636,7 +1680,7 @@ function showView(view: ActiveView) {
   });
   syncFollowedConversation();
   void loadCurrentMessages();
-  if (activeRightTab() === "outputs") {
+  if (rightTabs().some((t) => t.kind === "outputs" || t.kind === "output-preview")) {
     void loadArtifactsForActiveView();
   }
 }
@@ -1914,6 +1958,10 @@ async function uploadPickedFile(file: File) {
   }
 }
 
+export async function uploadPastedFiles(paste: { files: readonly { name: string; mime: string; data: Uint8Array }[] }) {
+  for (const file of paste.files) await uploadPickedFile(new File([file.data], file.name, { type: file.mime }));
+}
+
 export async function pickAndUploadFiles() {
   try {
     const picked = await Picker.pickFiles({ multiple: true, maxSize: 32 * 1024 * 1024 });
@@ -2075,10 +2123,15 @@ export async function loadComputers() {
   }
 }
 
+export const openingScreenId = signal<string | null>(null);
+
 export async function launchComputerScreen(computerId: string, title?: string) {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return;
+  if (!host || !teamId || openingScreenId()) return;
+  const open = rightTabs().find((t) => t.kind === "computer-live" && t.computerId === computerId);
+  if (open && computerScreenSessions()[computerId]) return activateRightTab(open.id);
+  openingScreenId.set(computerId);
   try {
     const info = await openComputerScreen(host, teamId, computerId, "view");
     const clean = host.url.replace(/\/+$/, "");
@@ -2103,9 +2156,10 @@ export async function launchComputerScreen(computerId: string, title?: string) {
       activeRightTabId.set(tabId);
       rightOpen.set(true);
     });
-    showToast("已连接远端画面通道");
   } catch (err) {
-    showToast(`画面通道打开失败：${err instanceof Error ? err.message : String(err)}`);
+    showToast(`打不开画面：${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    openingScreenId.set(null);
   }
 }
 
@@ -2124,7 +2178,6 @@ export async function toggleComputerControl(computerId: string) {
         ...prev,
         [computerId]: { ...cur, info, wsUrl, leaseId: null, interactive: false },
       }));
-      showToast("已释放远端控制权");
     } else {
       const lease = await acquireComputerControl(host, teamId, computerId);
       const info = await openComputerScreen(host, teamId, computerId, "control", lease.leaseId);
@@ -2134,14 +2187,24 @@ export async function toggleComputerControl(computerId: string) {
         ...prev,
         [computerId]: { ...cur, info, wsUrl, leaseId: lease.leaseId, interactive: true },
       }));
-      showToast("已接管远端控制");
     }
   } catch (err) {
     showToast(`控制切换失败：${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
+async function loadLocalUsage() {
+  localUsageState.set("loading");
+  try {
+    localUsage.set(await scanLocalUsage());
+    localUsageState.set("ready");
+  } catch {
+    localUsageState.set("failed");
+  }
+}
+
 export async function loadDailyUsage() {
+  void loadLocalUsage();
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) return;

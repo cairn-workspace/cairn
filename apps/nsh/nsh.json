@@ -55,6 +55,8 @@
       "execute": [
         "/usr/bin/script",
         "/bin/zsh",
+        "/usr/bin/perl",
+        "/usr/bin/qlmanage",
         "zsh",
         "env",
         "cua-driver",

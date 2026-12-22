@@ -11,7 +11,6 @@ import {
   signal,
   Text,
   View,
-  type InputRef,
   keymap,
   type Bounds,
   type ViewRef,
@@ -20,10 +19,12 @@ import {
   type ScrollRef,
 } from "nsh";
 import { Button, Input, TextView, TitleBar } from "nsh/base";
-import { fetchAttachmentDataUri } from "../api/cairn-client";
+import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
+import { LoadingLine, SkeletonMessages, Spinner } from "../ui/loading";
+import { AttachmentImage, QuoteBlock, ReplyFile, UserBubble } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
-import { composerNeedsTwoRows } from "../lib/composer-layout";
-import { type MessageImage, type ReplyPart, splitMessageAttachments, splitReply } from "../lib/message-attachments";
+import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth } from "../lib/composer-layout";
+import { type ReplyPart, splitReply } from "../lib/message-attachments";
 import {
   extractMessageWorkSteps,
   type WorkStep,
@@ -83,6 +84,7 @@ import {
   openSettings,
   pendingAttachments,
   pickAndUploadFiles,
+  uploadPastedFiles,
   pickAndUploadImages,
   pickableModelGroups,
   quotedSnippet,
@@ -111,10 +113,8 @@ import {
   ContextRing,
   NativePopover,
   NativePressButton,
-  NativeMenuButton,
-  popupMenuAt,
+    popupMenuAt,
   glassCapsuleStyle,
-  glassTrackStyle,
   StatusBadge,
 } from "../ui/primitives";
 import { FloatingSurface } from "../ui/floating-primitives";
@@ -170,36 +170,11 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
   const text = () => (props.part.kind === "text" ? props.part.text : null);
   const image = () => (props.part.kind === "image" ? props.part : null);
   const file = () => (props.part.kind === "file" ? props.part : null);
-  const opening = signal(false);
-  const openFile = async (value: Extract<ReplyPart, { kind: "file" }>) => {
-    if (opening()) return;
-    opening.set(true);
-    await openReplyFile(value);
-    opening.set(false);
-  };
   return (
     <View>
       <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} />}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
-      <If when={file()}>
-        {(value) => (
-          <Button
-            testID={`reply-file-${value().attachmentId}`}
-            onPress={() => void openFile(value())}
-            class="max-w-[540px] self-start flex-row items-center gap-3 rounded-xl border border-hairline bg-card/60 p-2 pr-4 hover:bg-sidebar-accent/55 active:bg-foreground/[0.1]"
-          >
-            <View class="h-10 w-10 rounded-lg bg-muted/80 items-center justify-center shrink-0">
-              <Icon name={/^html?$/.test(value().ext) ? "code" : "file"} size={16} tone="muted" />
-            </View>
-            <View class="shrink min-w-0">
-              <Text class="text-[14px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                {value().label}
-              </Text>
-              <Text class="text-[12.5px] text-muted-foreground">{opening() ? "正在打开…" : value().ext.toUpperCase()}</Text>
-            </View>
-          </Button>
-        )}
-      </If>
+      <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
     </View>
   );
 }
@@ -405,7 +380,7 @@ const MODEL_PICKER = {
   footerHeight: 80,
 } as const;
 
-function ModelPickerPopover(props: { compact: boolean }) {
+function ModelPickerPopover() {
   const query = signal("");
   const activeKey = signal<string>("__recent__");
   const groups = () => pickableModelGroups();
@@ -499,7 +474,7 @@ function ModelPickerPopover(props: { compact: boolean }) {
             onHover={warmAnchor}
             onPressDown={toggle}
             accessibilityLabel={`切换模型与推理强度，${selectedModelLabel()}，${effortDisplayLabel(activeEffort())}`}
-            class="h-[30px] rounded-full px-2.5 flex-row items-center gap-1.5 shrink-0"
+            class="h-[30px] min-w-0 shrink rounded-full px-2.5 flex-row items-center gap-1.5"
           >
             {measure}
             <ModelMark
@@ -507,13 +482,10 @@ function ModelPickerPopover(props: { compact: boolean }) {
               modelId={selectedModelChoice()?.modelId ?? selectedModelLabel()}
               size={15}
             />
-            <If when={!props.compact}>
-              <Text class="text-[13.5px] font-medium text-foreground max-w-[160px]" style={{ numberOfLines: 1 }}>
-                {selectedModelLabel()}
-              </Text>
-              <Text class="text-[13px] text-muted-foreground">·</Text>
-              <Text class="text-[13px] text-muted-foreground">{effortDisplayLabel(activeEffort())}</Text>
-            </If>
+            <Text class="min-w-0 shrink text-[13.5px] font-medium text-foreground" style={{ numberOfLines: 1, maxWidth: MODEL_LABEL_MAX_PX }}>
+              {selectedModelLabel()}
+            </Text>
+            <Text class="shrink-0 text-[13.5px] text-muted-foreground">{effortDisplayLabel(activeEffort())}</Text>
           </NativePressButton>
         </NativeTooltip>
       )}
@@ -625,9 +597,17 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
   const open = signal(false);
   const query = signal("");
   const highlighted = signal(0);
+  const glyph = createMotion();
+  let glyphOpen = false;
   effect(() => {
     void query();
     highlighted.set(0);
+  });
+  effect(() => {
+    const next = open();
+    if (next === glyphOpen) return;
+    glyphOpen = next;
+    void glyph.play({ duration: 160, easing: Easing.out(Easing.cubic), keyframes: { rotate: next ? [0, 45] : [45, 0] } });
   });
   const move = (by: number) => {
     const count = actions().length;
@@ -692,7 +672,7 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
             {measure}
             <View
               testID="composer-plus-glyph"
-              style={{ transform: open() ? "rotate(45deg)" : "rotate(0deg)", transitionProperty: "transform", transitionDuration: "180ms", transitionTimingFunction: "spring(420, 30)" }}
+              style={{ transform: glyph.transform }}
             >
               <Icon name="plus" size={19} tone="fg" />
             </View>
@@ -791,7 +771,7 @@ function HelperTrace() {
           <Text class="text-[14px] text-status-error">{h()?.error}</Text>
         </If>
         <If when={h()?.loading}>
-          <Text class="text-[14px] text-muted-foreground">正在读取助手会话…</Text>
+          <SkeletonMessages label="正在读取助手会话" />
         </If>
         <If when={!h()?.loading && !h()?.error && !h()?.records.length}>
           <Text class="text-[14px] text-muted-foreground">暂无执行记录</Text>
@@ -878,67 +858,19 @@ function ThreadTitleMenu(props: { title: string }) {
   );
 }
 
-function AttachmentImage(props: { image: MessageImage }) {
-  const src = signal<string | null>(null);
-  const failed = signal(false);
-  effect(() => {
-    const host = hostConfig();
-    const image = props.image;
-    if (!host) return;
-    let live = true;
-    fetchAttachmentDataUri(host, image.attachmentId, image.mime)
-      .then((uri) => live && src.set(uri))
-      .catch(() => live && failed.set(true));
-    cleanup(() => {
-      live = false;
-    });
-  });
-  return (
-    <View
-      testID={`message-image-${props.image.attachmentId}`}
-      class="h-[180px] w-[260px] overflow-hidden rounded-[14px] border border-hairline bg-muted/40 items-center justify-center"
-    >
-      <If when={src()}>
-        {(uri) => <Image src={uri()} accessibilityLabel={props.image.label} style={{ width: 260, height: 180, objectFit: "contain" }} />}
-      </If>
-      <If when={!src()}>
-        <Text class="text-[12.5px] text-muted-foreground">{failed() ? `无法加载 ${props.image.label}` : "正在加载图片…"}</Text>
-      </If>
-    </View>
-  );
-}
-
-function UserBubble(props: { text: string }) {
-  const parts = () => splitMessageAttachments(props.text);
-  return (
-    <View class="items-end gap-1.5 max-w-[76%]">
-      <If when={parts().images.length > 0}>
-        <View class="flex-row flex-wrap justify-end gap-1.5">
-          <Each of={parts().images} key={(img) => img.attachmentId}>
-            {(img) => <AttachmentImage image={img()} />}
-          </Each>
-        </View>
-      </If>
-      <If when={parts().text.length > 0 || parts().images.length === 0}>
-        <View testID="user-bubble" class="rounded-[20px] bg-bubble-user px-4 py-2.5">
-          <Text class="text-[15px] text-bubble-user-foreground leading-[24px]">{parts().text || "(空消息)"}</Text>
-        </View>
-      </If>
-    </View>
-  );
-}
-
-let composerInputRef: InputRef | undefined;
+let composerSession: ComposerEditorSession | undefined;
 
 export function focusComposer() {
-  composerInputRef?.focus();
+  composerSession?.editor.focus();
 }
 
 export function ConversationPane() {
   const paneWidth = signal(640);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
-  const draft = signal("");
+  const composer = createComposerEditor(() => void sendDraft());
+  composerSession = composer;
+  const draft = composer.text;
   const composerWidth = signal(720);
   let composerBarRef: ViewRef | undefined;
   const switchMarksAfter = (visibleId: string | null) => {
@@ -957,7 +889,7 @@ export function ConversationPane() {
       draft: draft(),
       placeholder: composerPlaceholder(),
       composerWidth: composerWidth(),
-      controlsWidth: narrow() ? 230 : 340,
+      controlsWidth: COMPOSER_CONTROLS_PX + modelButtonWidth(selectedModelLabel(), effortDisplayLabel(selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null)),
       attachments: pendingAttachments().length,
     });
   let scrollRef: ScrollRef | undefined;
@@ -1080,7 +1012,7 @@ export function ConversationPane() {
     pinned = true;
     const ok = await submitMessage(body);
     if (ok) {
-      draft.set("");
+      composer.setText("");
       quotedSnippet.set(null);
     }
   };
@@ -1109,9 +1041,6 @@ export function ConversationPane() {
                 label={phaseLabel(currentTodo()?.phase)}
                 tone={phaseTone(currentTodo()?.phase)}
               />
-            </If>
-            <If when={activeView().kind === "project" && currentProject()?.baseBranch}>
-              <StatusBadge label={currentProject()?.baseBranch ?? ""} tone="neutral" />
             </If>
           </View>
           <View class="flex-row items-center gap-1.5 shrink-0">
@@ -1146,10 +1075,7 @@ export function ConversationPane() {
         style={{ ...stageMotion.style, maskImage: TOP_EDGE_FADE }}
       >
         <If when={connectionState() === "loading" && !bootstrapData()}>
-          <View class="rounded-xl border border-hairline bg-card/80 p-4 gap-1">
-            <Text class="text-[14px] font-medium text-foreground">正在连接 Cairn 服务端…</Text>
-            <Text class="text-[13px] text-muted-foreground">读取本机配对配置并拉取真实会话与任务。</Text>
-          </View>
+          <LoadingLine testID="connecting" label="正在连接 Cairn…" />
         </If>
 
         <If when={connectionState() === "error"}>
@@ -1163,7 +1089,7 @@ export function ConversationPane() {
 
         <If when={isOarView()}>
           <If when={oarLoading()}>
-            <Text class="text-[13px] text-muted-foreground">正在加载任务执行记录…</Text>
+            <SkeletonMessages label="正在加载任务执行记录" />
           </If>
           <If when={oarError()}>
             <View class="rounded-xl border border-hairline bg-status-waiting-soft p-3">
@@ -1233,7 +1159,7 @@ export function ConversationPane() {
 
         <If when={!isOarView()}>
           <If when={messagesLoading()}>
-            <Text class="text-[13px] text-muted-foreground">正在加载对话记录…</Text>
+            <SkeletonMessages label="正在加载对话记录" />
           </If>
 
           <If when={messagesError()}>
@@ -1244,7 +1170,7 @@ export function ConversationPane() {
 
           <If
             when={
-              !messagesLoading() && visibleMessages().length === 0 && connectionState() === "connected"
+              !messagesLoading() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker"
             }
           >
             <View class="py-12 gap-3.5">
@@ -1257,7 +1183,7 @@ export function ConversationPane() {
                 <Each of={["梳理今日待办", "检查在线执行机状态", "总结最近任务进展"]}>
                   {(prompt) => (
                     <Button
-                      onPress={() => draft.set(prompt())}
+                      onPress={() => composer.setText(prompt())}
                       class="h-8 rounded-lg border border-glass-border bg-glass-pill px-3 items-center justify-center hover:bg-sidebar-accent active:bg-foreground/[0.14]"
                     >
                       <Text class="text-[13.5px] text-foreground">{prompt()}</Text>
@@ -1416,7 +1342,12 @@ export function ConversationPane() {
           </View>
         </If>
 
-        <View style={{ height: composerHeight() + 20 }} />
+        <View
+          onLayout={() => {
+            if (pinned) scrollRef?.scrollToEnd({ animated: false });
+          }}
+          style={{ height: Math.max(0, composerHeight() - 12) }}
+        />
       </Scroll>
 
       <If when={!helperView()}>
@@ -1426,28 +1357,28 @@ export function ConversationPane() {
             selComment.set("");
             commentTarget.set(null);
           }}>
-            <FloatingSurface
-              preset="bar"
-              testID="selection-comment"
-              width={380}
-              class="h-11 flex-row items-center gap-2 pl-4 pr-1.5"
-            >
-              <Input
-                testID="selection-comment-input"
-                autoFocus
-                value={selComment()}
-                onChange={(e) => selComment.set(e.value)}
-                placeholder="针对选中内容追问…"
-                submitBehavior="submit"
-                onSubmit={() => void sendSelectionComment()}
-                class="flex-1 text-[14px] text-foreground"
-              />
-              <SendButton
-                testID="selection-comment-send"
-                enabled={selComment().trim().length > 0}
-                busy={sendingMessage()}
-                onPress={() => void sendSelectionComment()}
-              />
+            <FloatingSurface preset="popover" testID="selection-comment" width={360} class="gap-1.5 p-2">
+              <View class="px-2 pt-1.5">
+                <QuoteBlock text={sel().text} lines={2} />
+              </View>
+              <View class="flex-row items-center gap-2 pl-2">
+                <Input
+                  testID="selection-comment-input"
+                  autoFocus
+                  value={selComment()}
+                  onChange={(e) => selComment.set(e.value)}
+                  placeholder="针对这段话提问"
+                  submitBehavior="submit"
+                  onSubmit={() => void sendSelectionComment()}
+                  class="flex-1 text-[14px] text-foreground"
+                />
+                <SendButton
+                  testID="selection-comment-send"
+                  enabled={selComment().trim().length > 0}
+                  busy={sendingMessage()}
+                  onPress={() => void sendSelectionComment()}
+                />
+              </View>
             </FloatingSurface>
           </Overlay>
         )}
@@ -1462,17 +1393,17 @@ export function ConversationPane() {
           {(q) => (
             <View
               testID="composer-quote"
-              class="mx-1 h-8 flex-row items-center gap-2 rounded-[10px] border border-hairline bg-card/85 pl-2.5 pr-1"
+              style={{ borderCurve: "continuous" }}
+              class="w-full max-w-[820px] self-center flex-row items-center gap-2 rounded-[14px] border-[0.5px] border-toolbar-ring bg-toolbar py-2 pl-3 pr-1.5"
             >
-              <Icon name="quote" size={12.5} tone="muted" />
-              <Text class="flex-1 text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {q().text}
-              </Text>
+              <View class="flex-1 min-w-0">
+                <QuoteBlock text={q().text} lines={2} />
+              </View>
               <Button
                 testID="composer-quote-clear"
                 accessibilityLabel="取消引用"
                 onPress={() => quotedSnippet.set(null)}
-                class="h-6 w-6 rounded-full items-center justify-center hover:bg-sidebar-accent active:bg-foreground/15"
+                class="h-6 w-6 rounded-full items-center justify-center hover:bg-foreground/[0.07] active:bg-foreground/15"
               >
                 <Icon name="close" size={13} tone="muted" />
               </Button>
@@ -1480,15 +1411,20 @@ export function ConversationPane() {
           )}
         </If>
         <If when={pendingAttachments().length > 0}>
-          <View class="flex-row flex-wrap gap-1.5 px-1">
+          <View class="w-full max-w-[820px] self-center flex-row flex-wrap gap-1.5">
             <Each of={pendingAttachments()} key={(a) => a.id}>
               {(att) => (
-                <View class="h-7 rounded-full border border-hairline bg-card/85 pl-2.5 pr-1 flex-row items-center gap-1.5">
-                  <Icon
-                    name={att().mimeType.startsWith("image/") ? "image" : "paperclip"}
-                    size={14}
-                    tone={att().error ? "error" : "muted"}
-                  />
+                <View class="h-8 rounded-full border-[0.5px] border-toolbar-ring bg-toolbar pl-3 pr-1.5 flex-row items-center gap-1.5">
+                  <If when={att().uploading}>
+                    <Spinner size={13} />
+                  </If>
+                  <If when={!att().uploading}>
+                    <Icon
+                      name={att().mimeType.startsWith("image/") ? "image" : "file"}
+                      size={14}
+                      tone={att().error ? "error" : "muted"}
+                    />
+                  </If>
                   <Text
                     class={`text-[12.5px] max-w-[160px] ${
                       att().error ? "text-status-error" : "text-foreground"
@@ -1503,7 +1439,7 @@ export function ConversationPane() {
                   <Button
                     accessibilityLabel={`移除 ${att().fileName}`}
                     onPress={() => removePendingAttachment(att().id)}
-                    class="h-5 w-5 rounded-full items-center justify-center hover:bg-muted"
+                    class="h-5 w-5 rounded-full items-center justify-center hover:bg-foreground/[0.08] active:bg-foreground/15"
                   >
                     <Icon name="close" size={12} tone="muted" />
                   </Button>
@@ -1529,29 +1465,19 @@ export function ConversationPane() {
             <If when={!composerExpanded()}>
               <ComposerPlusMenu popupWidth={composerWidth()} composer={() => composerBarRef} />
             </If>
-            <Input
+            <ComposerEditor
               testID="composer-input"
-              ref={(ref) => {
-                composerInputRef = ref;
-              }}
-              value={draft()}
-              onChange={(e) => draft.set(e.value)}
+              session={composer}
               placeholder={composerPlaceholder()}
-              multiline
-              submitBehavior="submit"
-              onSubmit={() => void sendDraft()}
-              class={
-                composerExpanded()
-                  ? "min-h-[40px] max-h-[220px] px-2.5 pt-2 text-[15px] leading-[22px] text-foreground"
-                  : "flex-1 min-w-0 px-1.5 text-[15px] leading-[22px] text-foreground"
-              }
+              onPasteFiles={(paste) => void uploadPastedFiles(paste)}
+              class={composerExpanded() ? "mx-2.5 mt-2" : "mx-1.5 min-w-0 flex-1"}
             />
             <View class={`flex-row items-center gap-0.5 ${composerExpanded() ? "" : "shrink-0"}`}>
               <If when={composerExpanded()}>
                 <ComposerPlusMenu popupWidth={composerWidth()} composer={() => composerBarRef} />
                 <View class="flex-1" />
               </If>
-              <ModelPickerPopover compact={narrow()} />
+              <ModelPickerPopover />
               <ContextRing context={contextInfo()} zoom={appZoom()} />
               <If when={isRunningNow() && !canSend()}>
                 <Button

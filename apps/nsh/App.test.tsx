@@ -457,7 +457,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.waitFor("sandbox-webview");
   expect(app.shows("right-pill-output-preview")).toBe(true);
   expect(app.shows("sandbox-webview")).toBe(true);
-  await app.press("close-output-preview-btn");
+  await app.press("关闭 report.html");
   expect(app.shows("sandbox-webview")).toBe(false);
   expect(app.shows("right-pill-output-preview")).toBe(false);
   expect(app.shows("right-pill-tasks")).toBe(true);
@@ -467,12 +467,10 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.waitFor("screen-desk");
   expect(app.shows("screen-other")).toBe(false);
   expect(app.shows("screen-browser")).toBe(false);
-  expect(app.texts().join(" ")).toContain("已停止");
-  expect(app.texts().join(" ")).toContain("当前设备");
   await app.keyboard.press("alt+shift+mod+m");
   expect(app.shows("memory-search")).toBe(true);
   await app.waitFor("架构共识");
-  expect(app.texts().join(" ")).toContain("cairn · 自动注入");
+  expect(app.texts().join(" ")).toContain("自动注入");
   await app.type("memory-search", "WebView");
   expect(app.texts().join(" ")).toContain("架构共识");
   await app.type("memory-search", "000");
@@ -567,7 +565,7 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.keyboard.press("escape");
   await app.press("展开右侧面板");
   await app.keyboard.press("alt+shift+mod+o");
-  await app.waitFor("加载失败，请刷新重试");
+  await app.waitFor("成果没有加载出来");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-models");
   expect(app.texts().join(" ")).toContain("需检查");
@@ -624,9 +622,10 @@ test("right tabs use browser shortcuts from the composer, and ⌘T offers the ta
   const key = (binding: string) => app.keyboard.press(binding);
   const active = (kind: string) => app.viewStyle(`right-pill-${kind}`)?.backgroundColor !== undefined;
   await key("mod+t");
-  await app.waitUntil(() => app.menu() !== null);
-  expect(app.menu()?.map((m) => m.label)).toEqual(["任务", "成果", "电脑", "终端", "记忆"]);
-  await app.chooseMenuItem("记忆");
+  expect(app.menu()).toBe(null);
+  expect(active("new-tab")).toBe(true);
+  await app.press("new-tab-option-memory");
+  expect(app.shows("right-pill-new-tab")).toBe(false);
   expect(app.shows("memory-search")).toBe(true);
   await key("mod+1");
   await key("mod+w");
@@ -634,7 +633,7 @@ test("right tabs use browser shortcuts from the composer, and ⌘T offers the ta
   await key("mod+shift+t");
   expect(app.shows("right-pill-tasks")).toBe(true);
   await key("mod+t");
-  await app.chooseMenuItem("终端");
+  await app.press("new-tab-option-terminal");
   expect(active("terminal")).toBe(true);
   await key("mod+1");
   expect(active("tasks")).toBe(true);
@@ -647,7 +646,7 @@ test("right tabs use browser shortcuts from the composer, and ⌘T offers the ta
   }
   for (let i = 0; i < 7; i++) {
     await app.press("right-newtab-btn");
-    await app.chooseMenuItem("终端");
+    await app.press("right-newtab-option-terminal");
   }
   expect(app.shows("right-tab-list")).toBe(true);
   await key("mod+k");
@@ -1137,10 +1136,11 @@ test("the model picker lists only usable providers, puts recently used models on
   await app.keyboard.press("escape");
 
   await app.press("context-ring-trigger");
-  await app.wait(NATIVE_MENU_SETTLE_MS);
-  await app.waitUntil(() => app.menu() !== null);
-  expect(app.menu()?.map((m) => m.label)).toEqual(["上下文用量 4%", "已用 39.5K / 960K", "367K 时自动无感压缩"]);
-  await app.closeMenu();
+  await app.waitFor("上下文已用 4%");
+  expect(app.menu()).toBe(null);
+  expect(app.texts()).toContain("39.5K / 960K");
+  expect(app.texts().join(" ")).toContain("会自动压缩");
+  await app.keyboard.press("escape");
   expect(app.storage()["cairn.recent-models"]).toContain("deepseek-v4.1-flash");
 });
 
@@ -1535,13 +1535,13 @@ test("macOS 27 settings overhaul: floating share popover, master-detail models, 
 
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-usage");
-  await app.waitFor("usage-heatmap-card");
+  await app.waitFor("usage-chart-card");
   await app.wait(80);
   expect(app.texts().join(" ")).not.toContain("$0.08");
-  const cardYBefore = app.layout("usage-heatmap-card")!.y;
+  const cardYBefore = app.layout("usage-chart-card")!.y;
   await app.press("usage-export-open-btn");
   await app.waitFor("usage-share-popover");
-  expect(app.layout("usage-heatmap-card")!.y).toBe(cardYBefore);
+  expect(app.layout("usage-chart-card")!.y).toBe(cardYBefore);
   await app.keyboard.press("escape");
   await app.wait(160);
 

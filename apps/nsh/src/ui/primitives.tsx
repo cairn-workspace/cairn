@@ -14,7 +14,7 @@ import {
 } from "./floating-primitives";
 import { EngineMark, hasEngineMark, Icon } from "./icons";
 import { SegmentButton } from "./option-row";
-import { ELEVATION, SURFACE_PRESETS } from "./surface-tokens";
+import { ELEVATION, FILL, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 export { NativePressButton };
 
@@ -23,8 +23,6 @@ export type Tone = "neutral" | "accent" | "running" | "waiting" | "done" | "erro
 const isMac = platform.os === "macos";
 
 export const glassCapsuleStyle: ViewStyle = SURFACE_PRESETS.capsule;
-
-export const glassTrackStyle: ViewStyle = SURFACE_PRESETS.bar;
 
 export const glassCardStyle: ViewStyle = SURFACE_PRESETS.popover;
 
@@ -57,7 +55,7 @@ export function MacButton(props: {
       case "subtle":
         return "bg-transparent border-transparent hover:bg-glass-pill active:bg-foreground/15";
       default:
-        return `bg-button border-button-border ${ELEVATION.control} active:bg-button-active`;
+        return `bg-button border-button-border ${ELEVATION.control} hover:bg-foreground/[0.05] active:bg-button-active`;
     }
   };
   const textTone = () => {
@@ -130,10 +128,6 @@ export function StatusBadge(props: { label: string; tone?: Tone }) {
   );
 }
 
-const glassSurfaceClass = isMac
-  ? "bg-transparent hover:bg-sidebar-accent/40 active:bg-foreground/15"
-  : "border border-glass-border bg-glass-surface hover:bg-sidebar-accent/70 active:bg-foreground/15";
-
 export const TOOLBAR_ICON_SIZE = 18;
 export const TOOLBAR_ICON_STROKE = 2.25;
 
@@ -152,11 +146,16 @@ export function GlassCircleButton(props: {
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
       style={{ ...glassCapsuleStyle, width: dim(), height: dim() }}
-      class={`items-center justify-center shrink-0 transition-all duration-150 ${
-        props.active ? "bg-sidebar-accent/65" : glassSurfaceClass
-      }`}
+      class={`group items-center justify-center shrink-0 ${surfaceShellClass("capsule")}`}
     >
-      <Icon name={props.icon} size={TOOLBAR_ICON_SIZE} strokeWidth={TOOLBAR_ICON_STROKE} tone="fg" />
+      <View
+        class={`items-center justify-center rounded-full group-active:bg-foreground/15 ${
+          props.active ? FILL.selected : "group-hover:bg-foreground/[0.055]"
+        }`}
+        style={{ width: dim() - 6, height: dim() - 6 }}
+      >
+        <Icon name={props.icon} size={TOOLBAR_ICON_SIZE} strokeWidth={TOOLBAR_ICON_STROKE} tone="fg" />
+      </View>
     </Button>
   );
 }
@@ -173,9 +172,7 @@ export function GlassIconButton(props: {
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
       onPress={props.onPress}
-      class={`h-8 w-8 rounded-full items-center justify-center active:bg-foreground/15 transition-colors duration-100 shrink-0 ${
-        props.active ? "bg-sidebar-accent/80" : "hover:bg-sidebar-accent/55"
-      }`}
+      class={`h-8 w-8 rounded-full items-center justify-center active:bg-foreground/15 shrink-0 ${props.active ? FILL.selected : FILL.idle}`}
     >
       <Icon name={props.icon} size={TOOLBAR_ICON_SIZE} strokeWidth={TOOLBAR_ICON_STROKE} tone="fg" />
     </Button>
@@ -183,11 +180,10 @@ export function GlassIconButton(props: {
 }
 
 export function GlassPillGroup(props: { children?: JSX.Element; class?: string }) {
-  const surfaceClass = isMac ? "bg-transparent" : "border border-glass-border bg-glass-surface";
   return (
     <View
       style={glassCapsuleStyle}
-      class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceClass} ${props.class ?? ""}`}
+      class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >
       {props.children}
     </View>
@@ -249,12 +245,11 @@ export function NavHistoryPill(props: {
   onBack: () => void;
   onForward: () => void;
 }) {
-  const surfaceClass = isMac ? "bg-transparent" : "border border-glass-border bg-glass-surface";
   return (
     <View
       testID="settings-history-pill"
       style={SURFACE_PRESETS.navPill}
-      class={`h-8 flex-row items-center px-0.5 ${surfaceClass}`}
+      class={`h-8 flex-row items-center px-0.5 ${surfaceShellClass("navPill")}`}
     >
       <Button
         testID="settings-history-back"
@@ -424,16 +419,18 @@ export function BranchLineRow(props: {
   const showDotOverlay = () =>
     props.tone === "running" || props.tone === "waiting" || props.tone === "error";
   return (
+    <View class="flex-row items-center pl-1">
+    <Image src={treeConnectorUri(props.isLast, height())} style={{ width: 20, height: height() }} />
     <Button
       testID={props.testID}
       onPressDown={props.onPress}
       onPress={props.onPress}
       onContextMenu={props.onContextMenu}
-      class={`flex-row items-center gap-1.5 rounded-lg pr-2 pl-1 ${
-        props.active ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/55"
+      style={{ height: height() - 2, borderCurve: "continuous" }}
+      class={`flex-1 min-w-0 flex-row items-center gap-2 rounded-[10px] pl-1.5 pr-2 ${
+        props.active ? FILL.selected : FILL.idle
       }`}
     >
-      <Image src={treeConnectorUri(props.isLast, height())} style={{ width: 20, height: height() }} />
       <If when={hasEngineMark(props.runtime)}>
         <View class="relative items-center justify-center shrink-0" style={{ width: 16, height: 16 }}>
           <EngineMark runtime={props.runtime} size={15} />
@@ -468,6 +465,7 @@ export function BranchLineRow(props: {
         </If>
       </View>
     </Button>
+    </View>
   );
 }
 
@@ -516,55 +514,69 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
   const nearCompaction = () => pct() >= 75 || (compactAt() > 0 && tokens() >= compactAt() * 0.9);
 
   const ringSvgUri = () => {
-    const size = 24;
-    const stroke = 2.8;
-    const r = (size - stroke) / 2;
-    const c = size / 2;
-    const p = Math.max(0, Math.min(100, pct()));
-    const arcColor = nearCompaction() ? token("status-waiting") : token("muted-foreground");
-    const trackColor = token("muted-foreground");
-    let tick = "";
-    if (compactAt() > 0 && maxWin() > 0 && compactAt() < maxWin()) {
-      const angle = (compactAt() / maxWin()) * Math.PI * 2 - Math.PI / 2;
-      const x1 = (c + (r - 2.6) * Math.cos(angle)).toFixed(2);
-      const y1 = (c + (r - 2.6) * Math.sin(angle)).toFixed(2);
-      const x2 = (c + (r + 2.6) * Math.cos(angle)).toFixed(2);
-      const y2 = (c + (r + 2.6) * Math.sin(angle)).toFixed(2);
-      tick = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${trackColor}" stroke-width="1.6" stroke-linecap="round"/>`;
-    }
-    const arc =
-      p > 0
-        ? `<circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${arcColor}" stroke-width="${stroke}" stroke-linecap="round" pathLength="100" stroke-dasharray="${p} 100" transform="rotate(-90 ${c} ${c})"/>`
+    const track = token("muted-foreground");
+    const arc = nearCompaction() ? token("status-waiting") : token("foreground");
+    const filled =
+      pct() > 0
+        ? `<circle cx="9" cy="9" r="7" stroke="${arc}" pathLength="100" stroke-dasharray="${pct()} 100" stroke-linecap="round" transform="rotate(-90 9 9)"/>`
         : "";
     return `data:image/svg+xml,${encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}"><circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${trackColor}" stroke-width="${stroke}" opacity="0.28"/>${arc}${tick}</svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke-width="2"><circle cx="9" cy="9" r="7" stroke="${track}" opacity="0.3"/>${filled}</svg>`,
     )}`;
   };
 
+  const open = signal(false);
+  const known = () => maxWin() > 0;
+  const compactPct = () => (known() && compactAt() > 0 && compactAt() < maxWin() ? (compactAt() / maxWin()) * 100 : null);
+
   return (
-    <NativeMenuButton
-      testID="context-ring-trigger"
-      accessibilityLabel={`上下文已用 ${pct()}%（${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}）`}
-      items={() => [
-        { label: `上下文用量 ${pct()}%`, disabled: true },
-        {
-          label:
-            maxWin() > 0
-              ? `已用 ${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}`
-              : "等待服务端上报上下文用量",
-          disabled: true,
-        },
-        compactAt() > 0 && { label: `${formatCompactTokens(compactAt())} 时自动无感压缩`, disabled: true },
-      ]}
+    <NativePopover
+      testID="context-usage"
+      open={open()}
+      onOpenChange={(next) => open.set(next)}
       zoom={props.zoom}
-      above
-      class="h-[30px] rounded-full px-1.5 flex-row items-center gap-1 hover:bg-foreground/[0.06] active:bg-foreground/[0.12] shrink-0"
+      width={264}
+      estimatedHeight={compactPct() === null ? 62 : 88}
+      placement="top"
+      align="end"
+      offset={10}
+      trigger={({ measure, toggle, warmAnchor }) => (
+        <NativePressButton
+          testID="context-ring-trigger"
+          accessibilityLabel={`上下文已用 ${pct()}%（${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}）`}
+          active={open()}
+          onHover={warmAnchor}
+          onPressDown={toggle}
+          class="h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full"
+        >
+          {measure}
+          <Image src={ringSvgUri()} style={{ width: 18, height: 18 }} />
+        </NativePressButton>
+      )}
     >
-      <Image src={ringSvgUri()} style={{ width: 16, height: 16 }} />
-      <If when={nearCompaction()}>
-        <Text class="text-[12px] font-medium text-status-waiting">{pct()}%</Text>
-      </If>
-    </NativeMenuButton>
+      <View class="gap-2.5 px-4 py-3.5">
+        <View class="flex-row items-baseline gap-2">
+          <Text class="flex-1 text-[13px] font-medium text-foreground">{known() ? `上下文已用 ${pct()}%` : "上下文"}</Text>
+          <Text class="text-[12px] text-muted-foreground">
+            {known() ? `${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}` : "发出消息后显示"}
+          </Text>
+        </View>
+        <View class="relative h-1.5 rounded-full bg-foreground/[0.1]">
+          <View
+            class={`h-1.5 rounded-full ${nearCompaction() ? "bg-status-waiting" : "bg-foreground"}`}
+            style={{ width: `${pct()}%`, minWidth: pct() > 0 ? 6 : 0 }}
+          />
+          <If when={compactPct() !== null}>
+            <View class="w-[2px] rounded-full bg-muted-foreground" style={{ position: "absolute", top: -3, bottom: -3, left: `${compactPct() ?? 0}%` }} />
+          </If>
+        </View>
+        <If when={compactPct() !== null}>
+          <Text class="text-[12px] text-muted-foreground">
+            {tokens() < compactAt() ? `再用 ${formatCompactTokens(compactAt() - tokens())} 会自动压缩，对话不中断` : "下一轮会自动压缩，对话不中断"}
+          </Text>
+        </If>
+      </View>
+    </NativePopover>
   );
 }
 

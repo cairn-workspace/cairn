@@ -41,7 +41,10 @@ export type SurfacePreset =
   | "card"
   | "control"
   | "capsule"
-  | "navPill";
+  | "navPill"
+  | "track";
+
+const TOOLBAR_SHADOW = "0 1px 2px #0000000a, 0 2px 8px #0000000a";
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   popover: isMac
@@ -66,12 +69,9 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   control: isMac
     ? { borderRadius: 9, borderCurve: "continuous" }
     : { borderRadius: 9 },
-  capsule: isMac
-    ? { glassEffect: "regular interactive", borderRadius: 999 }
-    : { borderRadius: 999 },
-  navPill: isMac
-    ? { glassEffect: "regular interactive", borderRadius: 999 }
-    : { borderRadius: 999 },
+  capsule: { borderRadius: 999, boxShadow: TOOLBAR_SHADOW },
+  navPill: { borderRadius: 999, boxShadow: TOOLBAR_SHADOW },
+  track: { borderRadius: 999 },
 };
 
 export function surfaceShellClass(preset: SurfacePreset): string {
@@ -90,7 +90,9 @@ export function surfaceShellClass(preset: SurfacePreset): string {
       return "border-[0.5px] border-hairline bg-background";
     case "capsule":
     case "navPill":
-      return isMac ? "bg-transparent" : "border border-glass-border bg-glass-surface";
+      return "bg-toolbar border-[0.5px] border-toolbar-ring";
+    case "track":
+      return "bg-toolbar-track";
   }
 }
 

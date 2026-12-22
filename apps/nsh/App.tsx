@@ -5,7 +5,8 @@ import trayIcon from "./assets/tray.svg";
 import { ConversationPane, focusComposer, modelPickerOpen } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { PairingView } from "./src/components/PairingView";
-import { openRightTabPicker, RightPanel, RightToolbar } from "./src/components/RightPanel";
+import { ImageViewer } from "./src/components/MessageAttachments";
+import { RightPanel, RightToolbar } from "./src/components/RightPanel";
 import { SearchPalette } from "./src/components/SearchPalette";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
@@ -35,6 +36,7 @@ import {
   resetZoom,
   stepZoom,
   needsPairing,
+  openNewTab,
   onboardingOpen,
   openSettings,
   openOnboarding,
@@ -81,12 +83,13 @@ function Workspace() {
   void loadRecentModels();
 
   const railWidth = signal(rightWidth());
+  const rootSize = signal({ width: 1280, height: 820 });
   effect(() => {
     if (needsPairing() || onboardingOpen() || searchOpen()) return;
     const next = () => switchRightTab(1);
     const previous = () => switchRightTab(-1);
     const bindings: Record<string, () => void> = {
-      "mod+t": openRightTabPicker,
+      "mod+t": openNewTab,
       "mod+shift+t": restoreRightTab,
       "mod+shift+a": () => searchOpen.set("tabs"),
       "ctrl+shift+`": () => setRightTab("terminal"),
@@ -130,6 +133,7 @@ function Workspace() {
     <View
       testID="workspace-root"
       class="flex-1"
+      onLayout={(e) => rootSize.set(e.bounds.size)}
       style={
         appZoom() === 1
           ? undefined
@@ -195,6 +199,8 @@ function Workspace() {
         </If>
         <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? 232 : 0)} />
       </If>
+
+      <ImageViewer width={rootSize().width} height={rootSize().height} />
 
       <SearchPalette onNewConversation={startNewConversation} />
 

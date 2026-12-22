@@ -950,7 +950,7 @@ function ProjectRow(props: {
           testID={`project-fold-${props.projectId}`}
           accessibilityLabel={folded() ? `展开 ${props.name}` : `折叠 ${props.name}`}
           onPress={() => toggleProjectFold(props.projectId)}
-          class="h-6 w-6 rounded-md items-center justify-center hover:bg-sidebar-accent"
+          class="h-6 w-6 items-center justify-center"
         >
           <Icon
             name={

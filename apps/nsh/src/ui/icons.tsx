@@ -13,6 +13,8 @@ export type BrandToneKey =
   | "primary-fg"
   | "accent"
   | "accent-fg"
+  | "field"
+  | "viewer"
   | "running"
   | "waiting"
   | "error"
@@ -50,6 +52,8 @@ function resolveToneColor(tone: BrandToneKey): string {
     case "primary-fg": return token("primary-foreground");
     case "accent": return token("accent");
     case "accent-fg": return token("accent-foreground");
+    case "field": return token("field");
+    case "viewer": return "#ffffff";
     case "running": return token("status-running");
     case "waiting": return token("status-waiting");
     case "error": return token("status-error");

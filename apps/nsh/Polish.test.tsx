@@ -1,0 +1,220 @@
+import { expect, open, test } from "nsh/test";
+import type { RichNodeJSON } from "nsh/base";
+import { composerDocText } from "./src/lib/composer-doc";
+import { fitImage, fitImageRow } from "./src/lib/image-layout";
+import { folderProjectName, mergeLocalUsage, parseLocalUsage } from "./src/lib/local-usage";
+import { machineSurfaces } from "./src/lib/machine-surfaces";
+import { splitMessageAttachments, splitQuote } from "./src/lib/message-attachments";
+import { usageSummary } from "./src/lib/usage-model";
+
+const WIDE_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAYAAAD5PA/NAAAADklEQVR42mP8z8DwHwMSAAwCAgCNiQIGAAAAAElFTkSuQmCC";
+
+const machine = (id: string, name: string, desktop: { ready: boolean; reason?: string }) => ({
+  id, name, displayName: name, online: true, vendors: [], capabilities: { osPlatform: "darwin", desktop },
+});
+
+const BOOT = {
+  teamId: "team-demo",
+  user: { id: "u1", name: "Alex Chen" },
+  projects: [{ id: "p1", name: "cairn", baseBranch: "main" }],
+  machines: [machine("m1", "Mac mini", { ready: true }), machine("m2", "Air", { ready: false, reason: "needs-permission" })],
+  todos: [
+    { id: "t1", title: "第一件事", projectId: "p1", section: "needs_input", phase: "waiting", seqNum: 1 },
+    { id: "t2", title: "第二件事", projectId: "p1", section: "needs_input", phase: "waiting", seqNum: 2 },
+  ],
+  chiefThreads: [{ id: "thread-p1", projectId: "p1" }],
+  coordinatorChief: { threadId: "coord-1", chief: { conversationId: "coord-1" } },
+};
+
+const start = (network: Record<string, unknown> = {}, messages: unknown[] = []) =>
+  open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
+      "GET *api/bootstrap": { status: 200, body: BOOT },
+      "GET *api/conversations/*": { status: 200, body: { messages } },
+      ...network,
+    } as never,
+  });
+
+const text = (value: string) => ({ type: "paragraph", content: [{ type: "text", text: value }] });
+const list = (type: string, ...items: RichNodeJSON[][]): RichNodeJSON => ({ type, content: items.map((content) => ({ type: "listItem", content })) });
+
+test("typing 1. and a space starts a list, Shift+Enter continues it and Backspace on the empty item leaves it", async () => {
+  const sent: string[] = [];
+  const app = await start({
+    "POST *": (request: { body?: string | null }) => {
+      sent.push(String(request.body ?? ""));
+      return { status: 200, body: {} };
+    },
+  });
+  await app.waitFor("composer-input");
+  await app.type("composer-input", "1.");
+  expect(app.value("composer-input")).toBe("1.");
+  await app.type("composer-input", " ");
+  expect(app.value("composer-input")).toBe("");
+  expect(app.texts()).toContain("1.");
+  await app.type("composer-input", "第一");
+  await app.keyboard.press("shift+enter");
+  expect(app.texts()).toContain("2.");
+  await app.type("composer-input", "x");
+  await app.keyboard.press("backspace");
+  expect(app.texts()).toContain("2.");
+  await app.keyboard.press("backspace");
+  expect(app.texts().includes("2.")).toBe(false);
+  await app.type("composer-input", "正文 a_b*c");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sent.some((body) => body.includes("第一")));
+  expect(sent.join("")).toContain("1. 第一\\n\\n正文 a_b*c");
+  await app.waitUntil(() => app.value("composer-input") === "");
+});
+
+test("the composer sends its lists as Markdown and everything else exactly as typed", () => {
+  expect(composerDocText({ type: "doc", content: [text("a_b *c*"), text("# 不是标题")] })).toBe("a_b *c*\n# 不是标题");
+  expect(composerDocText({ type: "doc", content: [text("要做："), list("orderedList", [text("一")], [text("二"), list("bulletList", [text("细节")])]), text("完")] })).toBe(
+    "要做：\n1. 一\n2. 二\n   - 细节\n\n完",
+  );
+});
+
+test("the model button reads name then effort with no dot, and keeps both when the window is narrow", async () => {
+  const app = await start();
+  await app.waitFor("model-picker-trigger");
+  const inButton = () => app.texts().filter((t) => t === "·").length;
+  expect(inButton()).toBe(0);
+  const width = app.layout("model-picker-trigger")!.width;
+  await app.press("right-toggle-btn");
+  await app.setViewport(920, 600);
+  expect(app.layout("model-picker-trigger")!.width).toBe(width);
+});
+
+test("dragging a right tab onto another one reorders them", async () => {
+  const app = await start();
+  await app.waitFor("right-toggle-btn");
+  await app.press("right-toggle-btn");
+  await app.keyboard.press("alt+shift+mod+o");
+  await app.keyboard.press("alt+shift+mod+m");
+  await app.wait(250);
+  const x = (kind: string) => app.layout(`right-pill-${kind}`)!.x;
+  expect(x("tasks") < x("outputs") && x("outputs") < x("memory")).toBe(true);
+  const held = app.layout("right-pill-memory")!;
+  await app.drag("right-pill-memory", { x: x("tasks") + 6 - (held.x + held.width / 2) });
+  expect(x("memory") < x("tasks") && x("tasks") < x("outputs")).toBe(true);
+});
+
+test("a task row's highlight stays clear of the tree line and of the row beside it", async () => {
+  const app = await start();
+  await app.waitFor("right-toggle-btn");
+  await app.press("right-toggle-btn");
+  const first = app.layout("task-row-t1")!;
+  const second = app.layout("task-row-t2")!;
+  const [upper, lower] = first.y < second.y ? [first, second] : [second, first];
+  expect(lower.y - (upper.y + upper.height) >= 2).toBe(true);
+});
+
+test("a picture keeps its own shape, asks for the original and opens full size; Escape closes it", async () => {
+  const asked: string[] = [];
+  const app = await start(
+    {
+      "GET *api/attachments/shot1*": (request: { url: string }) => {
+        asked.push(request.url);
+        return { status: 200, headers: { "content-type": "image/png" }, body: WIDE_PNG };
+      },
+    },
+    [{ id: "u1", role: "user", content: "看图\n\n![shot.png](attachment:team-demo/shot1.png)\n\n![方案.pdf](attachment:team-demo/doc1.pdf)" }],
+  );
+  await app.waitFor("message-image-shot1");
+  await app.waitUntil(() => asked.length > 0);
+  expect(asked[0]!.includes("w=960")).toBe(false);
+  await app.waitFor("方案.pdf");
+  expect(app.shows("reply-file-doc1")).toBe(true);
+  await app.press("message-image-shot1");
+  await app.waitFor("image-viewer");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("image-viewer"));
+});
+
+test("a quoted question shows the quote beside a bar, without the Markdown sign", async () => {
+  const app = await start({}, [{ id: "u1", role: "user", content: "> 本机终端\n\n这是什么" }]);
+  await app.waitFor("这是什么");
+  expect(app.shows("quote-block")).toBe(true);
+  expect(app.texts()).toContain("本机终端");
+  expect(app.texts().some((t) => t.startsWith(">"))).toBe(false);
+});
+
+test("computers list each machine once with what it can open, and why not when it cannot", async () => {
+  const app = await start({
+    "GET *api/computers*": {
+      status: 200,
+      body: {
+        computers: [
+          { id: "d1", kind: "desktop", state: "running", machine: { id: "m1", name: "Mac mini", online: true } },
+          { id: "d2", kind: "desktop", state: "running", machine: { id: "m2", name: "Air", online: true } },
+        ],
+      },
+    },
+  });
+  await app.waitFor("right-toggle-btn");
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("screen-d1");
+  expect(app.count("computer-machine-m1")).toBe(1);
+  expect(app.texts()).toContain("等待系统授权");
+  expect(app.shows("machine-terminal-m2")).toBe(true);
+});
+
+test("a project conversation has no branch badge", async () => {
+  const app = await start();
+  await app.waitFor("project-open-p1");
+  await app.press("project-open-p1");
+  await app.waitFor("composer-input");
+  expect(app.texts().includes("main")).toBe(false);
+});
+
+test("a search field clears with its button", async () => {
+  const app = await start();
+  await app.waitFor("right-toggle-btn");
+  await app.keyboard.press("alt+shift+mod+m");
+  await app.type("memory-search", "没有这条");
+  await app.press("memory-search-clear");
+  expect(app.value("memory-search")).toBe("");
+});
+
+test("pictures scale down whole and rows share one height", () => {
+  expect(fitImage({ width: 2000, height: 1000 }, { width: 420, height: 320 })).toEqual({ width: 420, height: 210 });
+  expect(fitImage({ width: 40, height: 30 }, { width: 420, height: 320 })).toEqual({ width: 40, height: 30 });
+  const row = fitImageRow([{ width: 100, height: 100 }, { width: 300, height: 100 }], { width: 520, height: 168, gap: 6 });
+  expect(row[0]!.height).toBe(row[1]!.height);
+  expect(row[0]!.width + row[1]!.width + 6 <= 520).toBe(true);
+});
+
+test("messages split into text, pictures, files and quote", () => {
+  const parts = splitMessageAttachments("看\n\n![a.png](attachment:t/a1.png)\n![b.html](attachment:t/b1.html)");
+  expect(parts.text).toBe("看");
+  expect(parts.images.map((i) => i.attachmentId)).toEqual(["a1"]);
+  expect(parts.files.map((f) => f.ext)).toEqual(["html"]);
+  expect(splitQuote("> 甲\n> 乙\n\n问")).toEqual({ quote: "甲\n乙", body: "问" });
+  expect(splitQuote("没有引用")).toEqual({ quote: null, body: "没有引用" });
+});
+
+test("usage from outside Cairn joins the day, its model and the project of the same name", () => {
+  const rows = parseLocalUsage(
+    "claude\t2026-12-20\tclaude-opus-5-5\t/Users/a/Code/cairn-worktrees/x\t1\t2\t3\t4\nbroken line\ncodex\t2026-12-21\tgpt-6.3-astra\t/Users/a\t5\t0\t0\t0\n",
+  );
+  expect(rows.length).toBe(2);
+  expect(folderProjectName("/Users/a/Code/cairn")).toBe("cairn");
+  expect(folderProjectName("/Users/a/mt/runs/mac-cc66eb8291a573536d0817354f1a076666718fe1-49249")).toBe("未归属目录");
+  const merged = mergeLocalUsage(
+    { days: [{ date: "2026-12-20", coordinator: 10, tasks: 20, input: 30, output: 0, cacheRead: 0, cacheWrite: 0, models: { "anthropic:claude-opus-5-5": 30 }, projects: { p1: 20 }, todos: [], cost: null }] },
+    rows,
+    [{ id: "p1", name: "Cairn" }],
+  );
+  const summary = usageSummary(merged.days, { models: merged.models, projects: merged.projects, today: "2026-12-21" });
+  expect([summary.total, summary.outside, summary.usedDays]).toEqual([45, 15, 2]);
+  expect(summary.models[0]!.tokens).toBe(40);
+  expect(summary.projects.find((p) => p.id === "p1")!.tokens).toBe(30);
+});
+
+test("an offline machine offers nothing to open", () => {
+  expect(machineSurfaces({ id: "m", name: "M", online: false } as never, [])).toEqual([]);
+});
