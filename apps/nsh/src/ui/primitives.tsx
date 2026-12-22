@@ -111,7 +111,7 @@ export function PopUpButton(props: {
   );
 }
 
-export function StatusDot(props: { tone: Tone; size?: number }) {
+export function StatusDot(props: { tone: Tone; size?: number; testID?: string }) {
   const bg = () => {
     switch (props.tone) {
       case "running":
@@ -128,7 +128,7 @@ export function StatusDot(props: { tone: Tone; size?: number }) {
     }
   };
   const s = () => props.size ?? 7;
-  return <View class={`rounded-full shrink-0 ${bg()}`} style={{ width: s(), height: s() }} />;
+  return <View testID={props.testID} class={`rounded-full shrink-0 ${bg()}`} style={{ width: s(), height: s() }} />;
 }
 
 export function StatusBadge(props: { label: string; tone?: Tone }) {

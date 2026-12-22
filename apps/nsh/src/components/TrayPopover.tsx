@@ -135,7 +135,9 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
                         {p().label}
                       </Text>
                       <View class="shrink-0 flex-row items-center gap-1.5">
-                        <StatusDot tone={p().tone} size={6} />
+                        <If when={p().tone !== "running"}>
+                          <StatusDot testID={`tray-provider-dot-${p().key}`} tone={p().tone} size={6} />
+                        </If>
                         <Text
                           class={`text-[11.5px] ${toneColorClass(p().tone)}`}
                           style={{ numberOfLines: 1 }}
