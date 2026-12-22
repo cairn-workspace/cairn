@@ -55,3 +55,30 @@ test("a diagram is drawn and opens on the right, one that cannot be drawn shows 
   await app.press("diagram-open");
   await app.waitFor("sandbox-webview");
 });
+
+test("every action of the open conversation in the palette does what it says", async () => {
+  const app = await start([said("m1", "第一条"), said("m2", "**第二条**\n\n```mermaid\nflowchart LR\n A --> B\n```")]);
+  const picked: string[] = [];
+  app.onPick((request) => {
+    picked.push(request.kind);
+    return null;
+  });
+  const run = async (action: string) => {
+    await app.keyboard.press("mod+k");
+    await app.waitFor(action);
+    await app.press(action);
+  };
+  await app.waitFor("diagram-block");
+  await run("复制最新回复");
+  await app.waitUntil(() => (app.clipboard() ?? "").startsWith("**第二条**"));
+  await run("复制整段对话");
+  await app.waitUntil(() => (app.clipboard() ?? "").includes("第一条"));
+  await app.press("diagram-copy");
+  await app.waitUntil(() => app.clipboard() === "flowchart LR\n A --> B");
+  await run("添加文件…");
+  await app.waitUntil(() => picked.length === 1);
+  await run("在对话中查找…");
+  await app.waitFor("find-input");
+  await run("查看用量");
+  await app.waitFor("usage-refresh");
+});
