@@ -15,7 +15,6 @@ The client does **no splitting at all**: after each segment persists in real tim
 
 - Open the Coordinator surface (Cmd+J) and send a line; sealed body segments appear as they persist. Thinking and tool internals remain available in the transcript/run surfaces rather than as standalone Coordinator rows.
 - Driving: `vp.mjs list chief-segments` lists usage:
-  - `vp.mjs drive chief-segments compress-model-select`: the compression-model selector already deleted with #1259/#1260.
   - `vp.mjs drive chief-segments segment-sealing`: live wire/DB/SSE sealing probe; use a fresh stack because it writes the global Coordinator thread.
   - `vp.mjs drive chief-segments stream-catchup`: live SSE catch-up probe; use a fresh stack because it writes the global Coordinator thread.
 

@@ -14,7 +14,6 @@ A task starts from the Coordinator conversation: the drawer has no add field (th
 - The Coordinator composer (`chief-composer-input` inside `home-c`) creates tasks through a Coordinator turn, which needs an agent. Without a model, save through the todos API and check the drawer.
 - Driving (`vp.mjs list board-new-task` lists all cases and usage):
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive board-new-task new-task`: seeds one project, saves a task through `POST /api/projects/:id/todos` with `start: false`, opens the drawer and its `接下来` fold: row in `up_next` + API + SQLite.
-  - Cases judged stale and refusing to run without `--force` (the refusal prints the reason): `vp.mjs drive board-new-task board` (the board-title element it waits for was deleted with #1375).
 
 ## Driving it with verify-cairn
 

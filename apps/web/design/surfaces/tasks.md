@@ -1,6 +1,6 @@
 # Tasks panel and task thread
 
-The drawer's Details tab (opened with the drawer toggle) and the Worker view it opens. Reference shots: t3code and Amp and the Claude Duet frames in Claude.ai and Claude Duet.
+The drawer's Details tab (opened with the drawer toggle) and the Worker view it opens.
 
 ## Rules
 

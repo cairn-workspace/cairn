@@ -411,6 +411,9 @@ describe('V42 one delete-confirm title', () => {
         .filter(({ title }) => /^(?:确定)?(?:删除|移除|撤销)/.test(title))
         .map(({ index, title }) => `${path}:${lineOf(text, index)}: <AlertDialogShell> ${title}`),
     ]);
-    expect(hits).toEqual([]);
+    expect(
+      hits,
+      'V42: use <DeleteConfirm> with title matching 删除/移除/撤销 + 对象 + ？ (no spaces, names, or consequences in title)',
+    ).toEqual([]);
   });
 });

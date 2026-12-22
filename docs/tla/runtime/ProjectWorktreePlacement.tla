@@ -1,7 +1,6 @@
 ---- MODULE ProjectWorktreePlacement ----
 \* Formal placement model for Cairn OAR worker dispatch
 \* (apps/server/src/services/oar-worker-dispatch.ts + apps/daemon/src/machine-oar-runner.ts).
-\* Paseo reference: getpaseo/paseo@e1fe6d020fbc4176fcebe05dcebcc4888aea8943
 
 EXTENDS Integers
 

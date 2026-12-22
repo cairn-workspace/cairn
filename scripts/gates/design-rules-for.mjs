@@ -13,8 +13,10 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '../..');
 const ENTRY = 'apps/web/DESIGN.md';
-const SURFACES_DIR = 'apps/web/design/surfaces';
+const FOUNDATION_FILE = 'apps/web/design/surfaces/foundation.md';
+const ALWAYS_KEEP_IDS = new Set(['T5']);
 const RULE_HEADING = '## Rules';
+const SURFACES_DIR = 'apps/web/design/surfaces';
 const ROW = /^\| ([A-Z]+\d+) \|/;
 const RULE_ID = /^[A-Z]+\d+$/;
 
@@ -38,7 +40,13 @@ export function parseRuleSection(text) {
   const rows = section
     .split('\n')
     .filter((line) => ROW.test(line))
-    .map((line) => ({ id: ROW.exec(line)[1], line: line.trimEnd() }));
+    .map((line) => {
+      const cells = line
+        .replace(/^\||\|$/g, '')
+        .split('|')
+        .map((cell) => cell.trim());
+      return { id: ROW.exec(line)[1], line: line.trimEnd(), check: cells[2] ?? '' };
+    });
   return { scope, rows };
 }
 
@@ -54,11 +62,18 @@ export function normalizePath(arg) {
   return path.replace(/^\.\//, '');
 }
 
-export function selectBlocks(paths, root = ROOT) {
+export function selectBlocks(paths, root = ROOT, { all = false } = {}) {
   const inputs = paths.map(normalizePath);
-  return loadBlocks(root).filter((block) =>
-    block.scope.some((prefix) => inputs.some((path) => path.startsWith(prefix))),
-  );
+  return loadBlocks(root)
+    .filter((block) => block.scope.some((prefix) => inputs.some((path) => path.startsWith(prefix))))
+    .map((block) => {
+      if (all || block.file !== FOUNDATION_FILE) return block;
+      const rows = block.rows.filter(
+        (row) => row.check === 'H' || row.check.startsWith('H ') || ALWAYS_KEEP_IDS.has(row.id),
+      );
+      return { ...block, rows };
+    })
+    .filter((block) => block.rows.length > 0);
 }
 
 function prefixIsLive(prefix) {
@@ -92,27 +107,29 @@ const isMain =
   normalizePath(process.argv[1]) === normalizePath(fileURLToPath(import.meta.url));
 if (isMain) {
   const args = process.argv.slice(2);
-  if (args.includes('--ids')) {
+  const all = args.includes('--all');
+  const positional = args.filter((arg) => arg !== '--all');
+  if (positional.includes('--ids')) {
     for (const block of loadBlocks())
       for (const row of block.rows) console.log(`${row.id}\t${block.file}`);
-  } else if (args.length === 0) {
+  } else if (positional.length === 0) {
     console.error(
-      'usage: node scripts/gates/design-rules-for.mjs <repo-path…> | <rule-id…> | --ids',
+      'usage: node scripts/gates/design-rules-for.mjs [--all] <repo-path…> | <rule-id…> | --ids',
     );
     process.exit(1);
-  } else if (args.every((arg) => RULE_ID.test(arg))) {
-    const wanted = new Set(args);
+  } else if (positional.every((arg) => RULE_ID.test(arg))) {
+    const wanted = new Set(positional);
     for (const block of loadBlocks()) {
       const rows = block.rows.filter((row) => wanted.has(row.id));
       if (rows.length > 0) printBlocks([{ ...block, rows }]);
     }
   } else {
-    const blocks = selectBlocks(args);
+    const blocks = selectBlocks(positional, ROOT, { all });
     const count = blocks.reduce((sum, block) => sum + block.rows.length, 0);
     if (count === 0) {
-      console.log(`No design rules scoped to: ${args.map(normalizePath).join(', ')}`);
+      console.log(`No design rules scoped to: ${positional.map(normalizePath).join(', ')}`);
     } else {
-      console.log(`${count} design rules apply to: ${args.map(normalizePath).join(', ')}`);
+      console.log(`${count} design rules apply to: ${positional.map(normalizePath).join(', ')}`);
       printBlocks(blocks);
     }
   }

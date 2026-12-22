@@ -32,7 +32,7 @@ node .claude/skills/verify-cairn/scripts/vp.mjs capture </app/route> --name <lab
 node .claude/skills/verify-cairn/scripts/cleanup.mjs                      # stop owned stack & residual daemons, keep evidence
 ```
 
-Core probes (`scripts/drive.mjs`): `new-task`, `api-key` (`fresh-stack`), `search`, `theme`, `board` (`stale`).
+Core probes (`scripts/drive.mjs`): `new-task`, `api-key` (`fresh-stack`), `search`, `theme`.
 Real-daemon + stub-LLM cases pass `--server http://127.0.0.1:<serverPort>` explicitly so `cleanup.mjs` can reclaim residual daemons safely; never kill processes by generic name (`cli.ts start`, `tsx`).
 Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/github-emulator.md`) run via `vp.mjs drive`.
 
@@ -42,7 +42,6 @@ Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/git
 - State command, tested commit, surface (`live` vs `fixture`), provider mode (`stub` vs `real`), artifact paths, and limits. Fixture (`?scenario=`) or stub/mock-SSE runs never prove live/real-provider behavior and must never be reported as live LLM verification .
 - **Mechanism claims** require compiled or runtime artifacts, never source reads alone:
   - CSS/animation: `pnpm --filter @cairn/web build` -> grep `apps/web/dist/assets/*.css` + runtime `getAnimations()`.
-  - Shim/forwarding service: service log file (`/tmp/pi-shim*.log`).
   - Zero consumers: grep current tree including dynamic concatenations.
   - Wire/disk format: run both unit (`apps/daemon/test/`) and integration (`VITEST_PROJECT_SET=integration pnpm test`).
   - Shared schema: `packages/shared/test/snapshot.test.ts`.

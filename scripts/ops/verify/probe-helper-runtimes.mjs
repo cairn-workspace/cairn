@@ -1,7 +1,5 @@
 #!/usr/bin/env node
 /**
- * P0 probe for docs/design/hierarchical-workers-2026-12-12.md (§8 P0).
- *
  * Probes every built-in @botiverse/oar runtime on this host in a Runner-like
  * environment:
  *  - installation() (installed / version / via / command)

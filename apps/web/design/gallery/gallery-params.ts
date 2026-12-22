@@ -1,4 +1,4 @@
-import type { GalleryTheme } from './design-doc.js';
+export type GalleryTheme = 'light' | 'dark';
 
 export interface GalleryParams {
   only: string | null;

@@ -13,8 +13,7 @@ Users type feedback into the failed task's detail-page composer and send it -> t
 ## How to get to it (user POV)
 
 - The failed task's detail page (`/app/todo/:id`, phase=failed) -> composer input with feedback -> the send button.
-- Driving (`vp.mjs list failed-send` lists all cases and usage):
-  - `node .claude/skills/verify-cairn/scripts/vp.mjs drive failed-send restart-combo`: after a failed-task restart, the drifted restart combo does not display as a user bubble.
+- Driving (`vp.mjs list failed-send` lists all cases and usage): see below.
 
 ## Driving it with verify-cairn
 

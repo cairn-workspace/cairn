@@ -1,7 +1,6 @@
 ---- MODULE AgentBrowserProvisioning ----
 \* Formal lifecycle model for Cairn's managed agent-browser + Chrome provisioner
 \* (apps/daemon/src/backend/agent-browser-provisioner.ts).
-\* Paseo reference: getpaseo/paseo@e1fe6d020fbc4176fcebe05dcebcc4888aea8943
 
 EXTENDS Integers
 
