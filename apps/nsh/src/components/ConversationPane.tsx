@@ -219,20 +219,22 @@ function CoordinatorWork(props: { work: PlacedWork }) {
   );
 }
 
-function AssistantReply(props: { text: string; msgId: string }) {
+function AssistantReply(props: { text: string; msgId: string; startsTasks?: boolean }) {
   return (
     <View testID="assistant-bubble" class="group max-w-full pr-6 gap-3">
       <Each of={splitReply(props.text)} key={(part) => part.key}>
         {(part) => <ReplyPartView part={part()} msgId={props.msgId} />}
       </Each>
-      <CopyButton
-        testID="copy-reply"
-        text={() => renderAttachmentTokensToLabels(props.text)}
-        label={traceText().copyReply}
-        copiedLabel={traceText().copied}
-        revealOnHover
-        class="-ml-1 -mt-1.5"
-      />
+      <If when={!props.startsTasks}>
+        <CopyButton
+          testID="copy-reply"
+          text={() => renderAttachmentTokensToLabels(props.text)}
+          label={traceText().copyReply}
+          copiedLabel={traceText().copied}
+          revealOnHover
+          class="-ml-1 -mt-1.5"
+        />
+      </If>
     </View>
   );
 }
@@ -899,6 +901,11 @@ export function ConversationPane() {
   const startedTasks = computed(() =>
     placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? []),
   );
+  const startsTasks = (id: string) => {
+    const shown = visibleMessages();
+    const next = shown[shown.findIndex((m) => m.id === id) + 1];
+    return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
+  };
   const runningTaskSessions = computed(
     () =>
       [...startedTasks().before.values(), startedTasks().trailing]
@@ -1300,7 +1307,7 @@ export function ConversationPane() {
                           )
                         }
                       >
-                        <AssistantReply text={text()} msgId={msg().id} />
+                        <AssistantReply text={text()} msgId={msg().id} startsTasks={startsTasks(msg().id)} />
                       </View>
                     </If>
                   </View>
