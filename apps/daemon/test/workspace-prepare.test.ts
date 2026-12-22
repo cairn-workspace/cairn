@@ -140,7 +140,6 @@ describe('workspace/prepare', () => {
     expect(existsSync(join(res.cwd, 'CHANGELOG.md'))).toBe(true);
     expect(res.localBaseSyncFailure).toBeUndefined();
 
-    // Non-local (remote/git) repoKind path
     const remoteRes = await prepareWorktreeWorkspace(ctx, {
       projectId: 'proj-remote',
       conversationId: 'conv-remote',

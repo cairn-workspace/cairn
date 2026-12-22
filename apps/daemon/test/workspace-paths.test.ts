@@ -47,11 +47,9 @@ describe('workspace/paths', () => {
     expect(isReadonlyExportDir(dir)).toBe(false);
     expect(isBareish(dir)).toBe(false);
 
-    // Scratch dir (marker without .git)
     writeFileSync(join(dir, SCRATCH_MARKER), '1');
     expect(isScratchDir(dir)).toBe(true);
 
-    // Readonly export + project clone + bareish markers
     writeFileSync(join(dir, READONLY_EXPORT_MARKER), '1');
     mkdirSync(join(dir, 'repo'));
     writeFileSync(join(dir, 'HEAD'), 'ref: refs/heads/main\n');
@@ -59,12 +57,10 @@ describe('workspace/paths', () => {
     expect(isProjectCloneDir(dir)).toBe(true);
     expect(isBareish(dir)).toBe(true);
 
-    // .git directory makes it a worktree and no longer a scratch dir
     mkdirSync(join(dir, '.git'));
     expect(isWorktreeDir(dir)).toBe(true);
     expect(isScratchDir(dir)).toBe(false);
 
-    // .git file pointer
     const wtDir = makeTempDir();
     const targetGitDir = makeTempDir();
     writeFileSync(join(wtDir, '.git'), `gitdir: ${targetGitDir}\n`);
