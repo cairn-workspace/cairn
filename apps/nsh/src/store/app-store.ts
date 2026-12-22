@@ -16,7 +16,7 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
 import { cairnFetch } from "../api/cairn-client";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../lib/color-schemes";
-import { batch, computed, LayoutAnimation, locale, Notifications, openUrl, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
+import { batch, computed, LayoutAnimation, locale, Notifications, openUrl, Picker, platform, setColorScheme, setTheme, signal, Storage } from "nsh";
 import { mkdir, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
@@ -676,6 +676,8 @@ export async function loadLook() {
   if (known && known.id !== "graphite") {
     colorSchemeId.set(known.id);
     setTheme(colorSchemeTheme(known.id));
+  } else if (platform.os === "windows") {
+    setTheme(colorSchemeTheme("graphite"));
   }
 }
 

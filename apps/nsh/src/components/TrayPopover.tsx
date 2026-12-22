@@ -70,7 +70,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
               anchor.origin.y < d.bounds.origin.y + d.bounds.size.height,
           )
         : undefined) ?? list[0];
-    return computeTrayPopoverOrigin(anchor, { width: POPOVER_WIDTH, height: 560 }, target?.visibleBounds ?? null);
+    return computeTrayPopoverOrigin(anchor, { width: POPOVER_WIDTH, height: 616 }, target?.visibleBounds ?? null);
   };
 
   const openTarget = (section: "models" | "machines") => {

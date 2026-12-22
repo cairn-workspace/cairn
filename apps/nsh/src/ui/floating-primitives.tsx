@@ -141,7 +141,12 @@ export function computeTrayPopoverOrigin(
   const rawX = anchor
     ? anchor.origin.x + (anchor.size.width - size.width) / 2
     : maxX - size.width;
-  const rawY = anchor ? anchor.origin.y + anchor.size.height + 6 : minY + 6;
+  const trayAtBottom = Boolean(anchor && bounds && anchor.origin.y > bounds.origin.y + bounds.size.height / 2);
+  const rawY = !anchor
+    ? minY + 6
+    : trayAtBottom
+      ? anchor.origin.y - size.height - 6
+      : anchor.origin.y + anchor.size.height + 6;
   return {
     x: Math.round(Math.max(minX, Math.min(rawX, Math.max(minX, maxX - size.width)))),
     y: Math.round(Math.max(minY, Math.min(rawY, Math.max(minY, maxY - size.height)))),

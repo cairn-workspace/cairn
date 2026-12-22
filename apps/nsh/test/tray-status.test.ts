@@ -89,3 +89,10 @@ test("computeTrayPopoverOrigin centers under anchor and clamps within display", 
   const fallback = computeTrayPopoverOrigin(null, { width: 348, height: 420 }, display);
   expect(fallback).toEqual({ x: 1082, y: 16 });
 });
+
+test("a tray icon at the bottom of the screen opens its popover above it", () => {
+  const display = { origin: { x: 0, y: 0 }, size: { width: 1920, height: 1032 } };
+  const icon = { origin: { x: 1650, y: 980 }, size: { width: 24, height: 24 } };
+  const at = computeTrayPopoverOrigin(icon, { width: 348, height: 616 }, display);
+  expect(at.y + 616).toBeLessThanOrEqual(980);
+});
