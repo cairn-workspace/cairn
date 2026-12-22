@@ -176,7 +176,6 @@ describe('server PR AutoFix watcher (#6068)', () => {
     const deps = buildDepsFor(s, githubFetch);
     const watcher = createPrAutoFixWatcher(deps, { githubFetch });
 
-    // Sweep 1: detects CI failure, records threadPr state, and wakes worker session.
     const first = await watcher.sweep(1_700_000_000_000);
     expect(first.watched).toBe(1);
     expect(first.created).toBe(1);
@@ -218,13 +217,11 @@ describe('server PR AutoFix watcher (#6068)', () => {
     expect(followups).toHaveLength(1);
     expect(followups[0]?.text).toContain('server-tests');
 
-    // Sweep 2 on same commit & same failing check: deduplicated, no duplicate wake.
     const second = await watcher.sweep(1_700_000_060_000);
     expect(second.wakesDispatched).toBe(0);
     expect(second.wakesSkipped).toBe(1);
     expect(listThreadPrs(s.db, { teamId: s.team.id, threadId: todoId })[0]?.wakeRounds).toBe(1);
 
-    // Sweep 3 on a new pushed commit that still fails a check: wakes round 2.
     headSha = '2222222222222222222222222222222222222222';
     checkRuns = [
       {
@@ -290,11 +287,9 @@ describe('server PR AutoFix watcher (#6068)', () => {
     const deps = buildDepsFor(s, githubFetch);
     const watcher = createPrAutoFixWatcher(deps, { githubFetch });
 
-    // While checks are still running, do not wake.
     const runningSweep = await watcher.sweep(1_700_000_000_000);
     expect(runningSweep.wakesDispatched).toBe(0);
 
-    // Disable autoFix: completed failure updates checks but does not wake.
     updateThreadPrAutoFix(s.db, {
       teamId: s.team.id,
       buildId,
@@ -306,7 +301,6 @@ describe('server PR AutoFix watcher (#6068)', () => {
     expect(disabledSweep.wakesDispatched).toBe(0);
     expect(listThreadPrs(s.db, { teamId: s.team.id, threadId: todoId })[0]?.checks.failed).toBe(1);
 
-    // Re-enable autoFix at MAX_AUTOFIX_WAKE_ROUNDS: hits cap and auto-disables autoFix.
     s.db
       .update(threadPr)
       .set({ autoFix: true, wakeRounds: MAX_AUTOFIX_WAKE_ROUNDS })
@@ -317,7 +311,6 @@ describe('server PR AutoFix watcher (#6068)', () => {
     expect(cappedSweep.capsReached).toBe(1);
     expect(listThreadPrs(s.db, { teamId: s.team.id, threadId: todoId })[0]?.autoFix).toBe(false);
 
-    // Merging the PR transitions the task to done.
     state = 'closed';
     merged = true;
     await watcher.sweep(1_700_000_180_000);
