@@ -161,12 +161,14 @@ function readPlistString(plistXml: string, key: string): string | undefined {
   ).exec(plistXml);
   const raw = match?.[1]?.trim();
   if (raw === undefined || raw === '') return undefined;
-  return raw
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'");
+  const xmlEntities: Record<string, string> = {
+    '&lt;': '<',
+    '&gt;': '>',
+    '&quot;': '"',
+    '&apos;': "'",
+    '&amp;': '&',
+  };
+  return raw.replace(/&(lt|gt|quot|apos|amp);/g, (entity) => xmlEntities[entity] ?? entity);
 }
 
 export function readMacAppGrantTarget(binaryPath: string): MachineDesktopGrantTarget {
