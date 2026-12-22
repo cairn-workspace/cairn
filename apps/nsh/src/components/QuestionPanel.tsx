@@ -126,7 +126,13 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
         <Icon name="help" size={16} tone="fg" />
-        <Text class="flex-1 text-[13px] text-muted-foreground">需要你回答</Text>
+        <Text
+          testID="question-heading"
+          class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
+          style={{ numberOfLines: 1 }}
+        >
+          {open() ? "需要你回答" : prompt().question}
+        </Text>
         <If when={total() > 1}>
           <PagerButton testID="question-prev" icon="chevron-left" label="上一个问题" disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
           <Text testID="question-step" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
@@ -136,14 +142,10 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         </If>
         <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? "收起问题" : "展开问题"} disabled={false} onPress={() => open.set(!open())} />
       </View>
-      <Text
-        testID="question-text"
-        class="px-2 pb-2.5 pt-1 text-[15px] leading-[22px] text-foreground"
-        style={{ numberOfLines: open() ? undefined : 1 }}
-      >
-        {prompt().question}
-      </Text>
       <Reveal open={open()}>
+        <Text testID="question-text" class="px-2 pb-2.5 pt-1 text-[15px] leading-[22px] text-foreground">
+          {prompt().question}
+        </Text>
         <Each of={prompt().options} key={(o) => o.label}>
           {(option, index) => (
             <Button
@@ -167,7 +169,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
                 </View>
               </If>
               <If when={!prompt().multiSelect}>
-                <Text class="w-4 text-center text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{index() + 1}</Text>
+                <Text class="w-4 text-center text-[12px] text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>{index() + 1}</Text>
               </If>
               <Text class={`shrink-0 ${OPTION_ROW.label}`}>{option().label}</Text>
               <Text class={`min-w-0 flex-1 ${OPTION_ROW.detail}`} style={{ numberOfLines: 2 }}>

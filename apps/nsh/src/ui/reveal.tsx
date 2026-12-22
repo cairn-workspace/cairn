@@ -1,6 +1,6 @@
 import { createMotion, effect, type JSX, reduceMotion, signal, untracked, View, type ViewRef } from "nsh";
 
-const REVEAL_MS = 200;
+export const REVEAL_MS = 200;
 const REVEAL_LAYOUT = { type: "easeOut", duration: REVEAL_MS } as const;
 
 export function Reveal(props: { open: boolean; testID?: string; onClosed?: () => void; children?: JSX.Element }) {

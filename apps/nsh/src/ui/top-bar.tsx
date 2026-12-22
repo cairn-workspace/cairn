@@ -21,6 +21,7 @@ export function TopBarScroll(props: {
   ref?: ScrollProps["ref"];
   style?: ViewStyle;
   contentClass?: string;
+  contentStyle?: ViewStyle;
   onScroll?: ScrollProps["onScroll"];
   children?: JSX.Element;
 }) {
@@ -35,7 +36,7 @@ export function TopBarScroll(props: {
       contentClass="min-h-full"
     >
       <View class="w-full shrink-0" style={{ height: TOP_BAR_HEIGHT }} />
-      <View class={props.contentClass}>{props.children}</View>
+      <View class={props.contentClass} style={props.contentStyle}>{props.children}</View>
     </AppScroll>
   );
 }

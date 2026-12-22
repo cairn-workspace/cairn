@@ -19,11 +19,12 @@ import {
   type ScrollEvent,
   type ScrollRef,
   computed,
+  reduceMotion,
 } from "nsh";
 import { Button, Input, TextView } from "nsh/base";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
-import { Reveal } from "../ui/reveal";
+import { REVEAL_MS, Reveal } from "../ui/reveal";
 import { createQuestionSession, QuestionActions, QuestionPanel, QuestionReceipt, type QuestionSession } from "./QuestionPanel";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
 import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
@@ -915,6 +916,13 @@ export function ConversationPane() {
     return card ? createQuestionSession(card) : null;
   });
   const cardShown = signal<QuestionSession | null>(null);
+  const follow = createMotion({ initial: { translateY: 0 } });
+  const followDock = (height: number) => {
+    const moved = height - composerHeight();
+    composerHeight.set(height);
+    if (!cardShown() || !pinned || moved === 0 || reduceMotion()) return;
+    void follow.play({ keyframes: { translateY: [moved, 0] }, duration: REVEAL_MS, easing: "easeOut" });
+  };
   effect(() => {
     const session = question();
     if (session) cardShown.set(session);
@@ -1004,6 +1012,7 @@ export function ConversationPane() {
         }}
         onScroll={onTranscriptScroll}
         contentClass="w-full max-w-[880px] self-center px-10 pt-6 pb-5 gap-7"
+        contentStyle={follow.style}
         style={stageMotion.style}
       >
         <If when={connectionState() === "loading" && !bootstrapData()}>
@@ -1333,7 +1342,7 @@ export function ConversationPane() {
       </If>
 
       <View
-        onLayout={(e) => composerHeight.set(e.bounds.size.height)}
+        onLayout={(e) => followDock(e.bounds.size.height)}
         style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
         class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
       >
