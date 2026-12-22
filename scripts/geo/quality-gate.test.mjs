@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import siteConfig from '../../packages/shared/src/data/site-config.json' with { type: 'json' };
@@ -714,6 +714,32 @@ test('validateGeoSite rejects thin pages, invalid verifiedVersion format, and mi
   }
 });
 
+test('homepage shows one static desktop preview below the existing introduction', () => {
+  const template = readFileSync(
+    new URL('../../site/src/components/home-template.html', import.meta.url),
+    'utf8',
+  );
+  const preview = template.slice(
+    template.indexOf('<section id="demo"'),
+    template.indexOf('<div class="band">'),
+  );
+  assert.equal((preview.match(/<figure\b/g) ?? []).length, 1);
+  assert.doesNotMatch(preview, /<iframe|<button|class="folio"|id="beat"/);
+  const intro = template.match(/<section class="intro">([\s\S]*?)<\/section>/);
+  assert.ok(intro && intro.index < template.indexOf('<section id="demo"'));
+  assert.match(intro[1], /<h1>[\s\S]*?<\/h1>[\s\S]*?class="downloadPair"/);
+});
+
+test('public assets exclude mobile screenshots and phone composites', () => {
+  const images = readdirSync(new URL('../../site/public/img/', import.meta.url));
+  assert.deepEqual(
+    images.filter((name) =>
+      /^(?:ios-home|hero|work|report)-(?:zh|en)-(?:dark|light)(?:-1200)?\.webp$/.test(name),
+    ),
+    [],
+  );
+});
+
 test('site build script, prepush plan, single analytics beacon, robots, and EN/ZH sidebars wire GEO', () => {
   const repoRoot = resolve(import.meta.dirname, '../..');
   const sitePkg = JSON.parse(readFileSync(join(repoRoot, 'site/package.json'), 'utf8'));
@@ -742,7 +768,7 @@ test('site build script, prepush plan, single analytics beacon, robots, and EN/Z
   assert.match(template, /href="\/docs\/install\/" data-cn="\/zh-cn\/docs\/install\/"/);
   assert.deepEqual(
     Array.from(template.matchAll(/data-surface="([^"]+)"/g), (match) => match[1]),
-    ['story', 'setup', 'remote'],
+    ['setup'],
   );
   assert.equal((homeAstro.match(/<CloudflareBeacon \/>/g) ?? []).length, 1);
   const beacon = readFileSync(join(repoRoot, 'site/src/components/CloudflareBeacon.astro'), 'utf8');
