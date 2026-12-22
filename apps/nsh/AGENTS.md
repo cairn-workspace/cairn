@@ -12,14 +12,14 @@
 - Buttons that open popovers or act immediately use `NativePressButton` (`onPressDown`).
 - Every visible copy button is `CopyButton` (`src/ui/copy-button.tsx`): it turns into a checkmark for a moment and shows no toast. Only menu items confirm a copy with a toast.
 - A Coordinator conversation's steps come from its session records, placed between messages by `placeCoordinatorWork` (`src/lib/work-trace.ts`). Stored toolcall messages show only for the time before the loaded records.
-- Tasks the Coordinator started show in its conversation as one `TaskGroup` (`src/components/TaskGroup.tsx`) at the point where they were started, placed by `placeStartedTasks` (`src/lib/started-tasks.ts`); each task is a separate row (Raycast Agents' thread row: 361 × 55, 6 apart, sign on the title line) that updates in place. A running row's detail is the latest step of that task's own session (`followTaskSteps`), else its standing and number: show only what the server reported. Every task's right-click menu is `openTaskMenu` (`src/ui/task-menu.ts`).
+- Tasks the Coordinator started show in its conversation as one `TaskGroup` (`src/components/TaskGroup.tsx`) at the point where they were started, placed by `placeStartedTasks` (`src/lib/started-tasks.ts`); each task is a separate row that updates in place. A running row's detail is the latest step of that task's own session (`followTaskSteps`), else its standing and number: show only what the server reported. Every task's right-click menu is `openTaskMenu` (`src/ui/task-menu.ts`).
 - Work traces render only through `WorkTraceDisclosure` (`src/components/WorkTrace.tsx`), and assistant replies, Coordinator's and workers', only through `AssistantReply`.
 - Glass on macOS casts the system's own faint shadow, which is all Raycast Agents shows: add no `boxShadow` to a glass preset. The composer's wide glow is the one exception. Toolbar controls are `capsule` shells, the same on the left and the right of the window. The right tabs sit in the `track` preset.
 - A page under the 52 pt window bar is `TopBar` followed by `TopBarScroll` (`src/ui/top-bar.tsx`): the content scrolls beneath the bar and fades out there. Back links are `BackButton` and icon rows in a popover are `MenuActionRow`, from the same file.
 - Form controls come from `src/ui/fields.tsx`: text fields take `SHEET_INPUT`, a field with an icon or a neighbour is `FieldFrame`, a number is `NumberField` with its unit outside in `FieldNote`, an on/off choice in a row is `ToggleChip`, and a fact beside a sheet's buttons is `FooterFact`. In a form of fields a dropdown is `PopUpButton look="field"`.
 - Accounts live in Settings → 模型与账号 (`src/components/ModelsSection.tsx`), beside the models they pay for. The machine popover lists machines only and shares `src/components/AccountParts.tsx`.
 - A page that has not heard from the server shows `SkeletonRows`, never an empty or disconnected state.
-- The sidebar and the right panel open and close only through `src/ui/panel-slide.ts` (200 ms, Raycast Agents' two curves). The conversation takes its final layout at once, the panel slides over it, and whatever sits on the panel's edge (title, toolbar buttons, tabs) moves as its `rider`. Never call `animateLayout()` in a change that opens or closes a panel. The toggle button stays where it is.
+- The sidebar and the right panel open and close only through `src/ui/panel-slide.ts` (200 ms, Raycast Agents' two curves). The conversation takes its final layout at once, the panel slides over it, and whatever sits on the panel's edge (title, toolbar buttons, tabs) moves as its `rider`. Never call `animateLayout()` in a change that opens or closes a panel.
 - Buttons inside a toolbar capsule are `TOOLBAR_BUTTON` (28 pt in a 36 pt capsule): 4 pt on every side, no gap.
 - A form's `PopUpButton` is as wide as its value and sits at the right edge; the row's hint explains the value picked.
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.
@@ -61,7 +61,7 @@
 ## App Updates
 
 - The app updates itself through `nsh/updater` alone: `src/lib/app-update.ts` is the state machine and `src/store/app-store.ts` wires it to `checkForUpdate` / `downloadUpdate` / `installAndRestart` / `installOnQuit`.
-- UI reads `appUpdatePhase` / `appUpdateVersion` / `appUpdateNotes` / `appUpdateProgress` / `appUpdateError` / `appUpdateQuitArmed` and calls `checkAppUpdate` / `relaunchIntoUpdate` / `armUpdateOnQuit` / `cancelAppUpdateDownload` / `startAppUpdateChecks`; it imports no `nsh/updater` module and keeps no version, download or skip state of its own.
+- UI reads the `appUpdate*` signals and calls the update functions beside them; it imports no `nsh/updater` module and keeps no version, download or skip state of its own.
 - Checks and downloads run in the background; an update installs only when the user asks, or on quit after `armUpdateOnQuit()`. Nothing restarts on its own.
 - `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time, so the repository's `version` is not the released one.
 - Every platform the manifest lists updates the same way, so no platform branch in the app decides how updates work.
@@ -71,4 +71,5 @@
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.
 - CI runs `nsh check` and every `*.test.tsx` headless on Linux (job `native-client`, which also builds the Rust crate) with the nsh version and checksum pinned in `scripts/testing/install-nsh.mjs`; raise the pin in the change that adopts a new nsh.
+- Find in conversation: draw a new kind of message text with `FindableText` and list it in `findBlocks` (`ConversationPane.tsx`) under the same key.
 - UI visual acceptance and HTML report workflow: `ui-acceptance-report` skill (`~/.gemini/skills/ui-acceptance-report/SKILL.md`) — put reference screenshots (Raycast Agents) on the LEFT, keep only 2 comparison images per item with labels outside image frames, embed real MP4 `<video>` instead of GIFs, and include right-side textarea-only annotations with Copy/Export All placed at the bottom.
