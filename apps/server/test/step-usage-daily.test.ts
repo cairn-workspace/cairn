@@ -329,5 +329,9 @@ describe('GET /api/teams/:id/usage/daily', () => {
     expect((await req(H.s.app, 'GET', url('?days=0&tz=UTC'))).status).toBe(400);
     expect((await req(H.s.app, 'GET', url('?days=372&tz=UTC'))).status).toBe(400);
     expect((await req(H.s.app, 'GET', url('?days=7&tz=UTC', 'team-other'))).status).toBe(404);
+    const defaults = await req(H.s.app, 'GET', url(''));
+    expect(defaults.status).toBe(200);
+    const defaultDays = ((await defaults.json()) as { days: { coordinator: number }[] }).days;
+    expect(defaultDays.at(-1)?.coordinator).toBe(12);
   });
 });

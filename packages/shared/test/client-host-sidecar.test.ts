@@ -810,4 +810,49 @@ process.on('SIGTERM', () => {
       await manager.shutdownAll();
     }
   });
+
+  test('ensureLocalRunnerEnrolled reuses machine.json via device.json after pairing token is stripped', async () => {
+    const files = new Map<string, string>([
+      [
+        '/home/cairn/machine.json',
+        JSON.stringify({
+          machineId: 'm_local_1',
+          teamId: 't1',
+          serverUrl: 'http://127.0.0.1:41000',
+        }),
+      ],
+      ['/home/cairn/device.json', JSON.stringify({ publicKey: 'pk' })],
+    ]);
+    const calls: string[] = [];
+    const result = await ensureLocalRunnerEnrolled('http://127.0.0.1:52000', '/home/cairn', {
+      platform: 'linux',
+      fs: {
+        exists: (p) => files.has(p),
+        mkdir: () => {},
+        readText: (p) => files.get(p) ?? null,
+        writeTextPrivate: (p, c) => {
+          files.set(p, c);
+        },
+      },
+      http: {
+        async fetch(url) {
+          calls.push(url);
+          if (url.endsWith('/api/bootstrap')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ machines: [{ id: 'm_local_1' }] }),
+            };
+          }
+          return {
+            ok: false,
+            status: 409,
+            json: async () => ({ error: 'already enrolled' }),
+          };
+        },
+      },
+    });
+    expect(result).toEqual({ enrolled: true, reused: true });
+    expect(calls).toEqual(['http://127.0.0.1:52000/api/bootstrap']);
+  });
 });
