@@ -33,7 +33,6 @@ import { agentBrowserScopeOfScreen } from '@cairn/shared/agent-browser-session';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
 import { ensureDeviceKey } from '@cairn/shared/runner-credential';
 import { WebSocket } from 'undici';
-import { parseOsRelease } from './desktop/linux-desktop-install.js';
 import { createAgentBrowserManaged, createChromeManaged } from './backend/agent-browser-managed.js';
 import {
   applyVerifiedHarnessMetadata,
@@ -62,6 +61,7 @@ import {
   writeSystemClipboard,
 } from './desktop/desktop-stream.js';
 import { type LanDirectServer, startLanDirectServer } from './desktop/lan-direct-server.js';
+import { parseOsRelease } from './desktop/linux-desktop-install.js';
 import { commitEnv, runGit } from './git.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';

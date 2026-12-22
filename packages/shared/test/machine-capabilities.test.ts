@@ -3,13 +3,13 @@ import {
   agentRecordSchema,
   antigravityReportSchema,
   machineCapabilitiesSchema,
-  mergeReportedCapabilities,
   machineEnrollBodySchema,
   machineHardwareSchema,
   machinePresenceBodySchema,
   machineRecordSchema,
   machineStrain,
   machineStreamEventSchema,
+  mergeReportedCapabilities,
   osPlatformOf,
   parseReportedCapabilities,
   parseStoredCapabilities,
@@ -627,10 +627,7 @@ describe('Runner OS platform', () => {
     }
     expect(parseReportedCapabilities(base)).toEqual(base);
     expect(
-      mergeReportedCapabilities(
-        { ...base, osDistribution: 'ubuntu' },
-        { ...base },
-      ).osDistribution,
+      mergeReportedCapabilities({ ...base, osDistribution: 'ubuntu' }, { ...base }).osDistribution,
     ).toBe('ubuntu');
   });
 
