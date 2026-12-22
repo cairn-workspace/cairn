@@ -1,0 +1,361 @@
+import {
+  type GitReceipt,
+  gitReceiptOfStreamPayload,
+  type OarSessionStatus,
+  parseWorkerHandBack,
+  redactSecrets,
+  type StreamRecord,
+  stripWorkerHandBackLines,
+  type TaskShip,
+  type TodoRecord,
+} from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { chief, todo } from '../../db/schema.js';
+import { nowMs } from '../../lib/ids.js';
+import {
+  type ChiefDeps,
+  coordinatorThreadRow,
+  ensureChief,
+} from '../coordinator/coordinator-store.js';
+import { baseBranchOf, shipLandedOnBase } from '../coordinator/delivery-fact.js';
+import { getChiefThread } from '../coordinator/helpers.js';
+import { postThreadReport, removeChiefWatches } from '../coordinator/service.js';
+import { settleLandedWaitingMergeTodo } from '../projects/main-catch-up.js';
+import type { TeamStreamHub } from '../system/events.js';
+import { advanceMergeQueueOfSession, endMerge } from '../tasks/task-ship.js';
+import { getTodo } from '../tasks/todo-read.js';
+import type { OarStreamStore } from './oar-stream-store.js';
+import type { OarWorkerDispatchDeps } from './oar-worker-dispatch-deps.js';
+import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
+import { parseWorkerNeedsOwner } from './worker-hand-back.js';
+
+export const OAR_WORKER_RESULT_MAX_CHARS = 12_000;
+
+export function gitReceiptHasChanges(receipt: GitReceipt | null): boolean {
+  if (receipt === null || receipt.headSha === null) return false;
+  if (receipt.reason === 'no_changes' || receipt.reason === 'repo_missing') return false;
+  return receipt.ahead > 0 || receipt.files.length > 0;
+}
+
+export function latestGitReceiptEntry(
+  records: readonly StreamRecord[],
+): { receipt: GitReceipt; at: number } | null {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record?.kind !== 'tool') continue;
+    const receipt = gitReceiptOfStreamPayload(record.payload);
+    if (receipt !== null) return { receipt, at: record.at };
+  }
+  return null;
+}
+export function receiptLandedOnBase(
+  receipt: GitReceipt | null,
+  baseBranch: string,
+  hadChanges = false,
+): boolean {
+  if (receipt === null) return false;
+  if (receipt.ship !== undefined) return shipLandedOnBase(receipt.ship, baseBranch);
+  if (receipt.reason !== null && receipt.reason !== 'no_changes') return false;
+  if (receipt.branch === baseBranch && receipt.pushed) {
+    return receipt.ahead === 0 || receipt.detail?.includes(`merged into ${baseBranch}`) === true;
+  }
+  return receipt.ahead === 0 && receipt.headSha !== null && hadChanges;
+}
+
+export function hasUnmergedRepoChanges(input: {
+  latestReceipt: { receipt: GitReceipt; at: number } | null;
+  settledShip: TaskShip | null;
+  hasRecordedChanges: boolean;
+  baseBranch: string;
+}): boolean {
+  const { latestReceipt, settledShip, hasRecordedChanges, baseBranch } = input;
+  const receipt = latestReceipt?.receipt ?? null;
+  const receiptHasChanges = gitReceiptHasChanges(receipt);
+  if (!receiptHasChanges && !hasRecordedChanges) return false;
+  if (settledShip === null || !shipLandedOnBase(settledShip, baseBranch)) {
+    return !receiptLandedOnBase(receipt, baseBranch, hasRecordedChanges);
+  }
+  if (latestReceipt === null || latestReceipt.receipt.ship !== undefined) return false;
+  if (!receiptHasChanges) return false;
+  if (settledShip.headSha !== undefined && latestReceipt.receipt.headSha === settledShip.headSha) {
+    return false;
+  }
+  return latestReceipt.at > settledShip.at;
+}
+export function reconcileLandedWaitingMergeTodos(deps: {
+  db: Db;
+  store: OarStreamStore;
+  hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined;
+  teamId?: string;
+}): number {
+  const rows = deps.db
+    .select()
+    .from(todo)
+    .where(eq(todo.phase, 'waiting_merge'))
+    .all()
+    .filter(
+      (row) =>
+        row.archivedAt === null &&
+        row.hasChanges &&
+        row.latestBuildId !== null &&
+        (deps.teamId === undefined || row.teamId === deps.teamId),
+    );
+  let settled = 0;
+  for (const row of rows) {
+    const sessionId: string = row.latestBuildId as string;
+    const records = deps.store.readAll(sessionId);
+    const receipt = latestGitReceiptEntry(records)?.receipt ?? null;
+    const hadChanges =
+      row.hasChanges ||
+      records.some((record) => {
+        const receiptOfRecord = gitReceiptOfStreamPayload(record.payload);
+        return receiptOfRecord !== null && gitReceiptHasChanges(receiptOfRecord);
+      });
+    if (!receiptLandedOnBase(receipt, baseBranchOf(deps.db, row.projectId), hadChanges)) continue;
+    if (!settleLandedWaitingMergeTodo(deps, sessionId)) continue;
+    settled += 1;
+  }
+  return settled;
+}
+
+export function wakeUnlessQuiet(
+  deps: Pick<OarWorkerTodoSyncDeps, 'quietWakes'> &
+    Parameters<typeof enqueueCoalescedWorkerWake>[0],
+  threadId: string,
+  wake: Parameters<typeof enqueueCoalescedWorkerWake>[2],
+): { stepId?: string } {
+  if (deps.quietWakes === true) return {};
+  return enqueueCoalescedWorkerWake(deps, threadId, wake);
+}
+
+const HEAD_RATIO = 0.75;
+
+export interface OarWorkerTodoSyncDeps extends ChiefDeps {
+  store: OarStreamStore;
+  attachmentsDir?: string;
+  homeDir?: string | null;
+  dataDir?: string;
+  wakeCoalesceMs?: number;
+  dispatchDeps?: OarWorkerDispatchDeps;
+  quietWakes?: boolean;
+}
+
+export function endMergeTurn(deps: OarWorkerTodoSyncDeps, sessionId: string): void {
+  endMerge(deps, sessionId);
+  if (deps.dispatchDeps !== undefined) advanceMergeQueueOfSession(deps.dispatchDeps, sessionId);
+}
+
+export type OarWorkerTerminalStatus =
+  | 'active'
+  | 'completed'
+  | 'failed'
+  | 'rate_limited'
+  | 'interrupted'
+  | 'disposed';
+
+export function todoPhaseForWorkerSessionStatus(
+  status: OarSessionStatus,
+): 'building' | 'done' | 'failed' | 'stopped' | null {
+  switch (status) {
+    case 'active':
+      return 'building';
+    case 'completed':
+      return 'done';
+    case 'failed':
+    case 'rate_limited':
+    case 'interrupted':
+      return 'failed';
+    case 'disposed':
+      return 'stopped';
+    case 'opening':
+    case 'stopping':
+    case 'warm_idle':
+    case 'waiting_approval':
+    case 'waiting_question':
+    case 'needs_attention':
+    case 'parked_offline':
+      return null;
+  }
+}
+
+export function linkedTodo(db: Db, sessionId: string) {
+  return db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
+}
+
+export function joinAssistantText(records: readonly StreamRecord[]): string {
+  return records
+    .filter((record) => record.kind === 'assistant')
+    .map((record) => {
+      const payload = record.payload as { text?: unknown };
+      return typeof payload.text === 'string' ? payload.text : '';
+    })
+    .join('')
+    .trim();
+}
+
+export function recordsForEpoch(
+  records: readonly StreamRecord[],
+  targetRunEpoch?: number,
+): readonly StreamRecord[] {
+  if (targetRunEpoch !== undefined) {
+    return records.filter((rec) => rec.runEpoch === targetRunEpoch);
+  }
+  let maxEpoch = -Infinity;
+  for (const rec of records) {
+    if (rec.runEpoch > maxEpoch) maxEpoch = rec.runEpoch;
+  }
+  return Number.isFinite(maxEpoch) ? records.filter((rec) => rec.runEpoch === maxEpoch) : records;
+}
+
+export function latestTurnAssistantText(
+  records: readonly StreamRecord[],
+  targetRunEpoch?: number,
+): string | null {
+  const scoped = recordsForEpoch(records, targetRunEpoch);
+  if (scoped.length === 0) return null;
+  let lastUserBoundary = -1;
+  for (let i = 0; i < scoped.length; i += 1) {
+    if (scoped[i]?.kind === 'user') lastUserBoundary = i;
+  }
+  const turn = lastUserBoundary >= 0 ? scoped.slice(lastUserBoundary + 1) : scoped;
+  let lastToolBoundary = -1;
+  for (let i = 0; i < turn.length; i += 1) {
+    const rec = turn[i];
+    if (rec?.kind === 'tool' && gitReceiptOfStreamPayload(rec.payload) === null) {
+      lastToolBoundary = i;
+    }
+  }
+  const afterTool =
+    lastToolBoundary >= 0 ? joinAssistantText(turn.slice(lastToolBoundary + 1)) : '';
+  if (afterTool !== '') return afterTool;
+  const turnAll = joinAssistantText(turn);
+  return turnAll === '' ? null : turnAll;
+}
+
+export function workerTurnNeedsOwner(
+  records: readonly StreamRecord[],
+  targetRunEpoch?: number,
+): boolean {
+  const text = latestTurnAssistantText(records, targetRunEpoch);
+  if (parseWorkerHandBack(text)?.scope === 'whole') return false;
+  return parseWorkerNeedsOwner(text) !== null;
+}
+
+export function assistantTextOf(
+  records: readonly StreamRecord[],
+  targetRunEpoch?: number,
+): string | null {
+  return latestTurnAssistantText(records, targetRunEpoch);
+}
+
+export function bounded(text: string, sessionId?: string): string {
+  const redacted = String(redactSecrets(text).value).trim();
+  if (redacted.length <= OAR_WORKER_RESULT_MAX_CHARS) return redacted;
+  const headChars = Math.floor(OAR_WORKER_RESULT_MAX_CHARS * HEAD_RATIO);
+  const tailChars = OAR_WORKER_RESULT_MAX_CHARS - headChars;
+  const omitted = redacted.length - headChars - tailChars;
+  const hint = sessionId ? `; inspect_task sessionId=${sessionId} for full output` : '';
+  return `${redacted.slice(0, headChars)}\n…(truncated ${omitted} chars${hint})…\n${redacted.slice(-tailChars)}`;
+}
+
+export function failureTextOf(
+  records: readonly StreamRecord[],
+  sessionId?: string,
+  targetRunEpoch?: number,
+): string | null {
+  const scoped = recordsForEpoch(records, targetRunEpoch);
+  const error = [...scoped].reverse().find((record) => record.kind === 'error');
+  if (error !== undefined) {
+    const payload = error.payload as { reason?: unknown; event?: unknown };
+    for (const candidate of [payload.reason, payload.event]) {
+      if (typeof candidate === 'string' && candidate.trim() !== '') {
+        return bounded(candidate, sessionId);
+      }
+    }
+  }
+  const assistant = assistantTextOf(scoped, targetRunEpoch);
+  const visible = assistant === null ? '' : stripWorkerHandBackLines(assistant);
+  return visible === '' ? null : bounded(visible, sessionId);
+}
+
+export async function workerRecords(
+  deps: Pick<OarWorkerTodoSyncDeps, 'store'>,
+  sessionId: string,
+): Promise<StreamRecord[]> {
+  const page = await deps.store.read({ sessionId, viewKind: 'worker', limit: 1000 });
+  return page.records;
+}
+export function wakeThreadOf(
+  deps: ChiefDeps,
+  record: TodoRecord,
+  parentChiefThreadId?: string | null,
+): string {
+  for (const chiefRow of deps.db
+    .select()
+    .from(chief)
+    .where(eq(chief.teamId, record.teamId))
+    .all()) {
+    for (const watch of chiefRow.watches) {
+      if (watch.todoId === record.id && getChiefThread(deps, watch.threadId) !== undefined) {
+        return watch.threadId;
+      }
+    }
+  }
+  const parentThread =
+    parentChiefThreadId != null ? getChiefThread(deps, parentChiefThreadId) : undefined;
+  if (parentThread !== undefined && parentThread.archivedAt === null) {
+    return parentThread.id;
+  }
+  return coordinatorThreadRow(deps, ensureChief(deps, record.teamId)).id;
+}
+
+export interface SurfacedDeliverable {
+  readonly id: string;
+  readonly fileName: string;
+  readonly mimeType?: string | null;
+  readonly storageKey: string;
+}
+
+export interface SurfacedSessionAttachments {
+  readonly deliverables: SurfacedDeliverable[];
+  readonly latestCreatedAt: number | null;
+}
+
+export function ownerFollowupTextOf(
+  records: readonly StreamRecord[],
+  targetRunEpoch?: number,
+): string | null {
+  if (targetRunEpoch === undefined || targetRunEpoch <= 1) return null;
+  const scoped = recordsForEpoch(records, targetRunEpoch);
+  const texts = scoped
+    .filter((rec) => rec.kind === 'user')
+    .map((rec) => {
+      const payload = rec.payload as { text?: unknown };
+      return typeof payload.text === 'string' ? payload.text.trim() : '';
+    })
+    .filter((t) => t !== '');
+  if (texts.length === 0) return null;
+  return texts.join('\n');
+}
+
+export function directTerminalPhase(
+  deps: OarWorkerTodoSyncDeps,
+  record: TodoRecord,
+  to: 'needs_input' | 'waiting_merge' | 'done' | 'failed' | 'stopped',
+): TodoRecord | null {
+  const at = nowMs();
+  deps.db
+    .update(todo)
+    .set({ phase: to, phaseAt: at, lastRunAt: at, v: record.v + 1 })
+    .where(eq(todo.id, record.id))
+    .run();
+  const updated = getTodo(deps, record.id);
+  if (updated === null) return null;
+  deps.hub.publishTodoDoc(updated.teamId, updated);
+  if ((to === 'done' || to === 'failed') && deps.quietWakes !== true)
+    postThreadReport(deps, updated, to);
+  if (to !== 'waiting_merge' && to !== 'needs_input')
+    removeChiefWatches(deps, updated.teamId, [updated.id]);
+  return updated;
+}
