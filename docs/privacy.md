@@ -43,7 +43,7 @@ Data is sent to external services only when you connect an integration, enable a
   - **macOS desktop updates**: Cairn for Mac checks GitHub Releases for newer desktop versions and downloads update packages from GitHub.
   - **Coordinator browser on a Mac**: The Runner downloads its pinned Chrome for Testing from Google (`storage.googleapis.com`) and runs it without a window, in a profile separate from your own Chrome. Pages the Coordinator opens receive ordinary browser requests.
   - **Your own Chrome**: On a computer with Google Chrome or Chromium installed, only when you ask the Coordinator to use your own browser, the Runner starts the browser-control server bundled with Cairn, which talks on that computer to the companion extension you install from the Chrome Web Store and keeps its pairing in a folder in your home directory. Pages it opens use your Chrome profile and its signed-in sessions; nothing leaves that computer beyond the requests those pages make.
-  - **Optional web tools**: Running `cairn web-tools install` or enabling Agent Reach downloads packages from GitHub and PyPI only when you invoke those commands.
+  - **Optional web tools**: Running `cairn-runner web-tools install` or enabling Agent Reach downloads packages from GitHub and PyPI only when you invoke those commands.
 
 ## Where to ask
 

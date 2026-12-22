@@ -30,6 +30,13 @@ describe('client-host notification delivery-failed contract', () => {
     expect(normalizeDeliveryId('   ')).toBeNull();
     expect(normalizeDeliveryId(null)).toBeNull();
     expect(sanitizeNotificationHref('/app/tasks/1')).toBe('/app/tasks/1');
+    expect(sanitizeNotificationHref('cairn://chief')).toBe('cairn://chief');
+    expect(sanitizeNotificationHref('cairn://todo/t1')).toBe('cairn://todo/t1');
+    expect(sanitizeNotificationHref('cairn://machines/authorize?enroll=enr-1')).toBe(
+      'cairn://machines/authorize?enroll=enr-1',
+    );
+    expect(sanitizeNotificationHref('cairn://')).toBeNull();
+    expect(sanitizeNotificationHref('cairn://todo/t1\r\nInjected')).toBeNull();
     expect(sanitizeNotificationHref('https://evil.example/app')).toBeNull();
     expect(sanitizeNotificationHref('/app/tasks\r\nInjected')).toBeNull();
     expect(notificationIdentifier('  tag-1  ')).toBe('tag-1');

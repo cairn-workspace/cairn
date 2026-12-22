@@ -1274,8 +1274,8 @@ export const EN: Record<string, string> = {
   '有一台执行机请求接入当前 Cairn 主机。': 'A Runner is asking to connect to this Cairn host.',
   '正在连接执行机…': 'Connecting to the Runner…',
   '← 返回执行机': '← Back to Runners',
-  '授权未成功，请重试。仍然失败时，在执行机上重新运行 `cairn start`。':
-    'Authorization failed. Try again; if it still fails, run `cairn start` on the Runner again.',
+  '授权未成功，请重试。仍然失败时，在执行机上重新运行 `cairn-runner start`。':
+    'Authorization failed. Try again; if it still fails, run `cairn-runner start` on the Runner again.',
   确认授权: 'Authorize',
   '正在授权…': 'Authorizing…',
   '授权完成，执行机已注册。终端会自动连接，可以关闭这一页。':
@@ -1284,10 +1284,10 @@ export const EN: Record<string, string> = {
     'Authorized — {name} is registered as a Runner. The terminal connects by itself; you can close this page.',
   '名字是那台电脑自己报的。和终端里显示的一样才确认。':
     'That computer reports this name itself. Confirm only if its terminal shows the same name.',
-  '授权链接已过期。在执行机上重新运行 `cairn start` 获取新链接。':
-    'This authorization link has expired. Run `cairn start` on the Runner again for a new one.',
-  '授权请求已被拒绝。如需接入，请在执行机上重新运行 `cairn start` 获取新链接。':
-    'This authorization request was rejected. Run `cairn start` on the Runner again for a new link.',
+  '授权链接已过期。在执行机上重新运行 `cairn-runner start` 获取新链接。':
+    'This authorization link has expired. Run `cairn-runner start` on the Runner again for a new one.',
+  '授权请求已被拒绝。如需接入，请在执行机上重新运行 `cairn-runner start` 获取新链接。':
+    'This authorization request was rejected. Run `cairn-runner start` on the Runner again for a new link.',
   '浏览器授权注册 →': 'Browser authorization →',
 
   没有可引用的对象: 'Nothing to mention',
@@ -1335,8 +1335,8 @@ export const EN: Record<string, string> = {
     'Let this Agent add new skills to the team skill library.',
   '允许该 Agent 修改团队技能库中已有的技能。':
     'Let this Agent modify skills already in the team skill library.',
-  '任务执行时，该 Agent 可在需要密钥的执行步中按需取用团队密钥，每次取用都会留下记录；密钥不预置进 shell 环境。所在执行机需要 cairn CLI 0.1.28 及以上。':
-    'When running a task, this Agent can retrieve team secrets on demand in the execution steps that need them; every retrieval is recorded, and secrets are never preloaded into the shell environment. The Runner must have cairn CLI 0.1.28 or newer.',
+  '任务执行时，该 Agent 可在需要密钥的执行步中按需取用团队密钥，每次取用都会留下记录；密钥不预置进 shell 环境。所在执行机需要 cairn-runner CLI 0.1.28 及以上。':
+    'When running a task, this Agent can retrieve team secrets on demand in the execution steps that need them; every retrieval is recorded, and secrets are never preloaded into the shell environment. The Runner must have cairn-runner CLI 0.1.28 or newer.',
   '说明该 Agent 的常驻职责，可多行。该说明会注入它执行的每个任务的系统提示词，也会提供给 Coordinator 用于分派。':
     'Describe the Agent’s ongoing responsibility — multi-line OK. The text is injected into the system prompt of every task it runs and is given to the Coordinator for dispatch.',
   '该 Agent 执行任何任务时自动携带的团队技能，无需在消息中 @ 引用。':
@@ -1563,10 +1563,10 @@ export const EN: Record<string, string> = {
   '1. 电脑开着，没有休眠': '1. The computer is on and not asleep',
   '2. 能打开 Cairn 网页（网络和到服务器的线路正常）':
     '2. It can open the Cairn page (the network and the route to the server work)',
-  '3. 运行 `cairn status`，未在运行时运行 `cairn start`':
-    '3. Run `cairn status`; if it is not running, run `cairn start`',
-  '4. 仍然失败时运行 `cairn logs -f`，把最后几行发给 Coordinator 分析':
-    '4. If it still fails, run `cairn logs -f` and send the last lines to the Coordinator',
+  '3. 运行 `cairn-runner status`，未在运行时运行 `cairn-runner start`':
+    '3. Run `cairn-runner status`; if it is not running, run `cairn-runner start`',
+  '4. 仍然失败时运行 `cairn-runner logs -f`，把最后几行发给 Coordinator 分析':
+    '4. If it still fails, run `cairn-runner logs -f` and send the last lines to the Coordinator',
   移除: 'Remove',
   排队中的消息: 'Queued messages',
   '继续说，会直接打断': 'Keep typing to interrupt',

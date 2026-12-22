@@ -175,6 +175,8 @@ export function ConversationPane() {
   let settling = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let lastScroll = { y: 0, height: 0 };
+  let lastComposerHeight = 68;
+  let lastSpacerWidth = -1;
 
   const workerRunning = () =>
     activeView().kind === "worker" &&
@@ -435,7 +437,10 @@ export function ConversationPane() {
                 <TraceReconnecting />
               </If>
               <OutputsSummaryCard items={artifacts()} />
-              <MachineHandoffBanner />
+              <View class="w-full gap-1.5">
+                <MachineHandoffBanner />
+                <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
+              </View>
             </If>
             <HelperTrace />
           </View>
@@ -635,8 +640,16 @@ export function ConversationPane() {
         </If>
 
         <View
-          onLayout={() => {
-            if (pinned) scrollRef?.scrollToEnd({ animated: false });
+          onLayout={(e) => {
+            const ch = composerHeight();
+            const sw = e.bounds.size.width;
+            const composerResized = ch !== lastComposerHeight;
+            const widthResized = lastSpacerWidth >= 0 && sw !== lastSpacerWidth;
+            lastComposerHeight = ch;
+            lastSpacerWidth = sw;
+            if (pinned && (settling || isRunningNow() || composerResized || widthResized)) {
+              scrollRef?.scrollToEnd({ animated: false });
+            }
           }}
           style={{ height: Math.max(0, composerHeight() - 12) }}
         />
@@ -650,9 +663,6 @@ export function ConversationPane() {
           style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
           class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
         >
-          <If when={isOarView()}>
-            <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
-          </If>
           <View
             class="w-full max-w-[820px] self-center"
             onLayout={(e) => composerWidth.set(e.bounds.size.width)}

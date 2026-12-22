@@ -1,0 +1,58 @@
+import { effect } from "nsh";
+import { expect, test } from "nsh/test";
+import {
+  dismissToast,
+  pauseToastDismiss,
+  resumeToastDismiss,
+  showToast,
+  toastMessage,
+  toastState,
+} from "../src/lib/toast";
+
+test("showToast and dismissToast update toastState and toastMessage atomically", () => {
+  dismissToast();
+  const snapshots: Array<{ msg: string | null; stateMsg: string | null; hasAction: boolean }> = [];
+  effect(() => {
+    const msg = toastMessage();
+    const state = toastState();
+    snapshots.push({
+      msg,
+      stateMsg: state?.message ?? null,
+      hasAction: Boolean(state?.action),
+    });
+  });
+
+  showToast("A", { loading: true });
+  showToast("B", { tone: "ok", action: { label: "查看", onPress: () => {} } });
+  dismissToast();
+
+  for (const snap of snapshots) {
+    expect(snap.msg).toBe(snap.stateMsg);
+  }
+  expect(snapshots).toEqual([
+    { msg: null, stateMsg: null, hasAction: false },
+    { msg: "A", stateMsg: "A", hasAction: false },
+    { msg: "B", stateMsg: "B", hasAction: true },
+    { msg: null, stateMsg: null, hasAction: false },
+  ]);
+});
+
+test("loading suppresses auto-dismiss and hover pause freezes timer", async () => {
+  dismissToast();
+  showToast("加载中", { tone: "info", loading: true, durationMs: 40 });
+  await new Promise((r) => setTimeout(r, 100));
+  expect(toastMessage()).toBe("加载中");
+  expect(toastState()?.loading).toBe(true);
+
+  showToast("可暂停", { tone: "warn", durationMs: 50 });
+  pauseToastDismiss();
+  await new Promise((r) => setTimeout(r, 120));
+  expect(toastMessage()).toBe("可暂停");
+  expect(toastState()?.message).toBe("可暂停");
+
+  resumeToastDismiss();
+  expect(toastMessage()).toBe("可暂停");
+  dismissToast();
+  expect(toastMessage()).toBe(null);
+  expect(toastState()).toBe(null);
+});

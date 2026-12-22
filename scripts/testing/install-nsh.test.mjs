@@ -21,9 +21,15 @@ test('resolveNshTarget returns pinned v0.10.0 artifacts for supported platforms'
     sha256: 'e50753a0232b90156100cb08f211113f7cc736a37411e76653791b00cf420753',
     url: 'https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-macos-x86_64.tar.gz',
   });
+  assert.deepEqual(resolveNshTarget('win32', 'x64'), {
+    version: 'v0.10.0',
+    archive: 'nsh-windows-x86_64.zip',
+    sha256: '2afa06c3d2514c062a7b02d7acec1a3ff6bdd8a3187b9dc40cc804e23681c8d2',
+    url: 'https://github.com/longbridge/nsh/releases/download/v0.10.0/nsh-windows-x86_64.zip',
+  });
 });
 
 test('resolveNshTarget rejects unsupported platform and arch pairs', () => {
-  assert.throws(() => resolveNshTarget('win32', 'x64'), /win32 x64/);
+  assert.throws(() => resolveNshTarget('win32', 'arm64'), /win32 arm64/);
   assert.throws(() => resolveNshTarget('linux', 'arm64'), /linux arm64/);
 });

@@ -6,6 +6,7 @@ export type DeepLinkAuthErrorReason = "denied" | "state" | "exchange" | "conflic
 export type DeepLinkRoute =
   | { kind: "todo"; todoId: string }
   | { kind: "chief"; chiefId: string | null }
+  | { kind: "machine-authorize"; enrollId: string }
   | { kind: "auth-done"; authKind: DeepLinkAuthKind; connectorId: string | null }
   | {
       kind: "auth-error";
@@ -28,6 +29,7 @@ export type DeepLinkParseResult =
 export interface DeepLinkHandlers {
   onTodo: (todoId: string) => void | Promise<void>;
   onChief: (chiefId: string | null) => void | Promise<void>;
+  onMachineAuthorize: (enrollId: string) => void | Promise<void>;
   onAuthDone: (authKind: DeepLinkAuthKind, connectorId: string | null) => void | Promise<void>;
   onAuthError: (
     authKind: DeepLinkAuthKind,
@@ -187,6 +189,15 @@ export function parseDeepLink(rawUrl: string): DeepLinkParseResult {
     return { ok: true, route: { kind: "chief", chiefId } };
   }
 
+  if (host === "machines") {
+    if (segments.length !== 1 || segments[0].toLowerCase() !== "authorize") {
+      return { ok: false, code: "unsupported-route" };
+    }
+    const enrollId = validateId(parsed.searchParams.get("enroll"));
+    if (!enrollId) return { ok: false, code: "invalid-id" };
+    return { ok: true, route: { kind: "machine-authorize", enrollId } };
+  }
+
   if (host === "oauth" || host === "auth") {
     if (segments.length !== 1) return { ok: false, code: "unsupported-route" };
     const action = segments[0].toLowerCase();
@@ -295,6 +306,9 @@ export async function routeDeepLink(
       return true;
     case "chief":
       await handlers.onChief(route.chiefId);
+      return true;
+    case "machine-authorize":
+      await handlers.onMachineAuthorize(route.enrollId);
       return true;
     case "auth-done":
       await handlers.onAuthDone(route.authKind, route.connectorId);

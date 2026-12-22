@@ -1,4 +1,4 @@
-import { type JSX, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import type { CairnArtifact, CairnMessage } from "../api/types";
@@ -20,8 +20,9 @@ import {
 } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Icon, ModelMark } from "../ui/icons";
-import { MacButton, StatusDot } from "../ui/primitives";
-import { FILL, NOTICE_CARD_STYLE } from "../ui/surface-tokens";
+import { DividerAction, EventDivider } from "../ui/event-divider";
+import { StatusDot } from "../ui/primitives";
+import { NOTICE_CARD_STYLE } from "../ui/surface-tokens";
 import { AttachmentImage, ReplyFile, UserBubble } from "./MessageAttachments";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 
@@ -132,13 +133,11 @@ export function OarRecordRow(props: { item: TraceItem }) {
       </If>
 
       <If when={it().kind === "error"}>
-        <View
-          style={NOTICE_CARD_STYLE}
-          class="w-full max-w-[680px] flex-row items-center gap-2.5 border-[0.5px] border-hairline bg-card px-3.5 py-2.5"
-        >
-          <StatusDot tone="error" size={7} />
-          <Text class="flex-1 text-[13px] text-foreground">{it().text}</Text>
-        </View>
+        <EventDivider testID="oar-error-divider">
+          <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 2 }}>
+            {it().text}
+          </Text>
+        </EventDivider>
       </If>
 
       <If when={it().kind === "question" || it().kind === "approval"}>
@@ -190,39 +189,12 @@ export function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
   );
 }
 
-const SWITCH_RULE_LEFT = "linear-gradient(to right, transparent, black)";
-const SWITCH_RULE_RIGHT = "linear-gradient(to left, transparent, black)";
-
-export function EventDivider(props: { testID: string; children?: JSX.Element }) {
-  return (
-    <View testID={props.testID} class="w-full flex-row items-center justify-center gap-3 py-1">
-      <View class="h-px min-w-6 max-w-[150px] flex-1 bg-foreground/20" style={{ maskImage: SWITCH_RULE_LEFT }} />
-      <View class="shrink flex-row items-center gap-1.5">{props.children}</View>
-      <View class="h-px min-w-6 max-w-[150px] flex-1 bg-foreground/20" style={{ maskImage: SWITCH_RULE_RIGHT }} />
-    </View>
-  );
-}
-
 export function ModelSwitchDivider(props: { mark: ModelSwitchMark }) {
   return (
     <EventDivider testID={`model-switch-${props.mark.id}`}>
       <ModelMark provider={props.mark.provider} modelId={props.mark.modelId} size={16} />
       <Text class="text-[14px] text-muted-foreground">已切换到 {props.mark.label}</Text>
     </EventDivider>
-  );
-}
-
-export function DividerAction(props: { testID: string; label: string; disabled?: boolean; onPress: () => void }) {
-  return (
-    <Button
-      testID={props.testID}
-      disabled={props.disabled}
-      onPress={props.onPress}
-      style={{ borderCurve: "continuous" }}
-      class={`h-7 items-center justify-center rounded-[8px] px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
-    >
-      <Text class={`text-[14px] ${props.disabled ? "text-muted-foreground" : "text-foreground"}`}>{props.label}</Text>
-    </Button>
   );
 }
 
@@ -265,39 +237,30 @@ export function TurnFailureRow(props: { message: CairnMessage; latest: boolean; 
 export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<typeof extractRunnerOfflineNotice>> }) {
   const n = () => props.notice;
   return (
-    <View
-      testID="chief-runner-offline"
-      style={NOTICE_CARD_STYLE}
-      class="w-full max-w-[640px] border-[0.5px] border-hairline bg-card px-4 py-3 gap-2"
-    >
-      <View class="gap-1">
-        <View class="flex-row items-center gap-2">
-          <StatusDot tone={n().backAt !== null ? "running" : "waiting"} size={7} />
-          <Text class="text-[13.5px] font-semibold text-foreground">
-            {n().backAt !== null ? `${n().machineName} 已恢复在线` : `${n().machineName} 已离线`}
-          </Text>
-        </View>
-        <Text class="text-[12.5px] text-muted-foreground">
-          {n().backAt !== null
-            ? "已触发待恢复任务的续连检查。"
-            : n().lastSeenAt > 0
-              ? `最后在线 ${formatRelativeAge(n().lastSeenAt)} · ${n().todos.filter((t) => t.state === "waiting").length} 个任务等待恢复`
-              : "尚未连接到服务端"}
+    <View testID="chief-runner-offline" class="w-full gap-1">
+      <EventDivider testID="chief-runner-offline-divider">
+        <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {n().backAt !== null ? `${n().machineName} 已恢复在线` : `${n().machineName} 已离线`}
         </Text>
-      </View>
-      <If when={n().todos.length > 0}>
-        <View class="flex-row flex-wrap gap-1.5">
+        <If when={n().todos.length > 0}>
           <Each of={n().todos} key={(t) => t.id}>
             {(t) => (
-              <MacButton
+              <DividerAction
                 testID={`runner-offline-todo-${t().id}`}
                 label={`${t().title}${t().state === "moved" ? "（已改派）" : ""}`}
                 onPress={() => selectView({ kind: "worker", todoId: t().id, projectId: null })}
               />
             )}
           </Each>
-        </View>
-      </If>
+        </If>
+      </EventDivider>
+      <Text class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground">
+        {n().backAt !== null
+          ? "已触发待恢复任务的续连检查。"
+          : n().lastSeenAt > 0
+            ? `最后在线 ${formatRelativeAge(n().lastSeenAt)} · ${n().todos.filter((t) => t.state === "waiting").length} 个任务等待恢复`
+            : "尚未连接到服务端"}
+      </Text>
     </View>
   );
 }

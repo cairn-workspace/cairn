@@ -79,6 +79,7 @@ export function generateOwnerPassword(): string {
 export function runPasswordCommand(io: {
   env: NodeJS.ProcessEnv;
   writeOut(text: string): void;
+  command?: string;
 }): number {
   const home = resolve(io.env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName));
   const password = generateOwnerPassword();
