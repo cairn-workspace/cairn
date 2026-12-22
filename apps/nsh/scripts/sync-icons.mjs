@@ -33,8 +33,6 @@ const RAYCAST_MAP = {
   "layers": "Layers",
   "monitor": "Desktop",
   "settings": "Cog",
-  "refresh": "ArrowClockwise",
-  "refresh-cw": "ArrowClockwise",
   "plus": "Plus",
   "arrow-up": "ArrowUp",
   "arrow-left": "ArrowLeft",
@@ -132,6 +130,8 @@ const RAYCAST_MAP = {
 };
 
 const LUCIDE_MAP = {
+  "refresh": "refresh-cw",
+  "refresh-cw": "refresh-cw",
   "compose": "square-pen",
   "network": "network",
   "memory-stick": "memory-stick",
