@@ -120,13 +120,12 @@ test('llms.txt serves a document index whose public site links resolve', async (
   const index = await response.text();
   expect(index).toMatch(/^# Cairn\n/);
   expect(index).toContain('self-hosted');
-  const hostPattern = SITE_HOST.replace(/\./g, '\\.');
-  const links = [
-    ...index.matchAll(new RegExp(`\\]\\((https:\\/\\/${hostPattern}\\/[^)]*)\\)`, 'g')),
-  ];
+  const links = [...index.matchAll(/\]\((https:\/\/[^)\s]+)\)/g)]
+    .map(([, href]) => href!)
+    .filter((href) => new URL(href).host === SITE_HOST);
   expect(links.length).toBeGreaterThanOrEqual(2);
-  for (const [, href] of links) {
-    const target = new URL(href!);
+  for (const href of links) {
+    const target = new URL(href);
     const page = await fetch(`${baseUrl}${target.pathname}`);
     expect(page.status, href).toBe(200);
   }
