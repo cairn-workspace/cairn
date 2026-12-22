@@ -602,6 +602,7 @@ function syncMotion() {
   staticView = reduced.matches;
   hold = false;
   show();
+  schedule();
 }
 reduced.addEventListener('change', syncMotion);
 show();
