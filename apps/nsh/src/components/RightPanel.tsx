@@ -286,7 +286,7 @@ function OutputsTab() {
         <SkeletonRows label="正在加载成果" />
       </If>
       <If when={artifactStatus() === "failed"}>
-        <EmptyState title="网页没有加载出来" action={{ label: "重试", onPress: () => void loadArtifactsForActiveView() }} />
+        <EmptyState title="成果没有加载出来" action={{ label: "重试", onPress: () => void loadArtifactsForActiveView() }} />
       </If>
       <If when={artifactStatus() === "ready" && empty()}>
         <EmptyState title="还没有成果" detail="这个对话做出的网页、图片和文件会出现在这里。" />
