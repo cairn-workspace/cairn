@@ -2,6 +2,12 @@ import { activityLabel, resolveTraceLocale } from "../lib/trace-text";
 import { childrenOf, type ChildSession } from "../lib/work-trace";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../packages/shared/src/sidebar-project-order";
 import { providerName } from "../lib/format";
+import {
+  type DeepLinkAuthKind,
+  type DeepLinkRoute,
+  formatAuthDoneMessage,
+  parseDeepLink,
+} from "../lib/deep-link";
 import { notificationBanner, type NotificationRecordLike, notificationTarget } from "../lib/notification-banner";
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
 import { cairnFetch } from "../api/cairn-client";
@@ -1968,6 +1974,7 @@ let streamConnectionId: string | null = null;
 let streamRevision = 0;
 let teamRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let notifListenerBound = false;
+let pendingDeepLink: { route: DeepLinkRoute; onFocus?: () => void } | null = null;
 
 function setWorkspaceData(data: ReturnType<typeof bootstrapData>) {
   const prior = bootstrapData();
@@ -1981,6 +1988,11 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>) {
   if (session && session !== workerSessionId) {
     closeHelper();
     void loadCurrentMessages();
+  }
+  if (data && pendingDeepLink) {
+    const queued = pendingDeepLink;
+    pendingDeepLink = null;
+    void applyDeepLinkRoute(queued.route, queued.onFocus);
   }
 }
 
@@ -2122,6 +2134,70 @@ function openNotification(id: string) {
   }
   const projectId = bootstrapData()?.chiefThreads.find((t) => t.id === target.id)?.projectId;
   selectView(projectId ? { kind: "project", projectId } : { kind: "coordinator" });
+}
+
+function focusForDeepLink(onFocus?: () => void) {
+  if (onFocus) {
+    onFocus();
+    return;
+  }
+  Window.get("main")?.focus();
+}
+
+async function refreshAuthTarget(authKind: DeepLinkAuthKind) {
+  if (authKind === "github-connection") {
+    githubCode.set(null);
+    await Promise.all([refreshBootstrapQuiet(), loadSettingsSection("apps")]);
+    return;
+  }
+  if (authKind === "mcp-connector") {
+    await Promise.all([refreshBootstrapQuiet(), loadSettingsSection("apps")]);
+    return;
+  }
+  await Promise.all([refreshBootstrapQuiet(), loadServerAccounts()]);
+}
+
+async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): Promise<void> {
+  focusForDeepLink(onFocus);
+  if (route.kind === "todo") {
+    let todo = activeTodos().find((t) => t.id === route.todoId);
+    if (!todo) {
+      await refreshBootstrapQuiet();
+      todo = activeTodos().find((t) => t.id === route.todoId);
+    }
+    if (todo) {
+      selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
+      return;
+    }
+    showToast("Task not found");
+    return;
+  }
+  if (route.kind === "chief") {
+    const projectId = route.chiefId
+      ? bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId)?.projectId
+      : null;
+    selectView(projectId ? { kind: "project", projectId } : { kind: "coordinator" });
+    return;
+  }
+  if (route.kind === "auth-done") {
+    await refreshAuthTarget(route.authKind);
+    showToast(formatAuthDoneMessage(route.authKind));
+    return;
+  }
+  await refreshBootstrapQuiet();
+  showToast(route.message);
+}
+
+export async function handleDeepLink(rawUrl: string, onFocus?: () => void): Promise<boolean> {
+  const parsed = parseDeepLink(rawUrl);
+  if (!parsed.ok) return false;
+  if (!bootstrapData()) {
+    pendingDeepLink = { route: parsed.route, onFocus };
+    focusForDeepLink(onFocus);
+    return true;
+  }
+  await applyDeepLinkRoute(parsed.route, onFocus);
+  return true;
 }
 
 function showNotification(record: NotificationRecordLike | undefined) {

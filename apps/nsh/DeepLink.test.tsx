@@ -1,0 +1,107 @@
+import { expect, test } from "nsh/test";
+import { open } from "./test/open-app";
+
+const BOOTSTRAP = {
+  teamId: "team-demo",
+  user: { id: "u1", name: "Alex Chen", email: "alex@example.com" },
+  projects: [
+    { id: "p1", name: "cairn", icon: "cloud", group: "Projects", baseBranch: "main" },
+    { id: "p2", name: "offer", icon: "coffee", group: "Projects", baseBranch: "main" },
+  ],
+  todos: [
+    {
+      id: "t1",
+      title: "Fix OAuth callback",
+      projectId: "p1",
+      section: "needs_input",
+      phase: "waiting",
+      seqNum: 6045,
+      execution: { runtime: "codex", modelId: "gpt-5", provider: "codex" },
+    },
+  ],
+  machines: [],
+  chiefThreads: [
+    { id: "coord-1", title: "Coordinator" },
+    { id: "chief-p2", title: "offer", projectId: "p2" },
+  ],
+  coordinatorChief: { threadId: "coord-1", chief: {} },
+};
+
+test("cold-launch cairn://todo/<id> routes directly to the target task", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    urlScheme: "cairn://todo/t1",
+    network: {
+      "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *api/teams/team-demo/machine-enrollments": { status: 200, body: { enrollments: [] } },
+    },
+  });
+
+  await app.waitFor("此任务尚未生成会话日志。");
+  expect(app.shows("Fix OAuth callback")).toBe(true);
+  expect(app.shows("待确认")).toBe(true);
+});
+
+test("runtime cairn:// chief, oauth-complete, oauth-error, and invalid links behave safely", async () => {
+  let bootstrapHits = 0;
+  let connectorHits = 0;
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    network: {
+      "GET *api/bootstrap": () => {
+        bootstrapHits += 1;
+        return { status: 200, body: BOOTSTRAP };
+      },
+      "GET *api/conversations/chief-p2*": {
+        status: 200,
+        body: {
+          messages: [
+            {
+              id: "mp2",
+              role: "assistant",
+              content: "Project chief thread opened",
+              createdAt: 1,
+            },
+          ],
+        },
+      },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *api/teams/team-demo/machine-enrollments": { status: 200, body: { enrollments: [] } },
+      "GET *api/teams/team-demo/mcp-connectors": () => {
+        connectorHits += 1;
+        return { status: 200, body: { connectors: [] } };
+      },
+      "GET *api/teams/team-demo/github/connection": { status: 200, body: { connected: true } },
+      "GET *api/teams/team-demo/composio*": { status: 200, body: { connected: false, accounts: [] } },
+      "GET *data/composio/toolkits.json": { status: 200, body: [] },
+    },
+  });
+
+  await app.waitFor("workspace-root");
+  const beforeBootstrap = bootstrapHits;
+
+  await app.openWithUrl("cairn://chief/chief-p2");
+  await app.waitFor("Project chief thread opened");
+
+  await app.openWithUrl("cairn://todo/../etc/passwd");
+  expect(app.shows("Project chief thread opened")).toBe(true);
+
+  await app.openWithUrl(
+    "cairn://oauth/complete?status=connected&kind=mcp-connector&connector=conn-1",
+  );
+  await app.waitFor("MCP server connected");
+  expect(bootstrapHits).toBeGreaterThan(beforeBootstrap);
+  expect(connectorHits).toBeGreaterThan(0);
+
+  await app.openWithUrl(
+    "cairn://oauth/complete?status=error&kind=github-connection&reason=denied",
+  );
+  await app.waitFor("GitHub authorization failed: Authorization was cancelled or denied.");
+});
