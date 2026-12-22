@@ -81,7 +81,7 @@ jobs:
             runner: macos-15-intel
             nsh_arch: x86_64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -166,7 +166,7 @@ jobs:
     if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
     environment: desktop-release
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
