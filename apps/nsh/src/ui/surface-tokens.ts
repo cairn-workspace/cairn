@@ -2,14 +2,6 @@ import { platform, type ViewStyle } from "nsh";
 
 const isMac = platform.os === "macos";
 
-export const TYPE_SCALE = {
-  metric: "text-[22px] font-semibold leading-[26px]",
-  title: "text-[16px] font-semibold leading-[22px]",
-  body: "text-[13px] font-normal leading-[18px]",
-  sub: "text-[12px] font-normal leading-[16px]",
-  caption: "text-[11px] font-medium leading-[14px]",
-} as const;
-
 export const OPTION_ROW = {
   heightPx: 36,
   iconPx: 15,
@@ -114,14 +106,6 @@ export function surfaceShellClass(preset: SurfacePreset): string {
       return "bg-toolbar-track";
   }
 }
-
-export const HEATMAP_TOKEN_NAMES = [
-  "heat-0",
-  "heat-1",
-  "heat-2",
-  "heat-3",
-  "heat-4",
-] as const;
 
 export const HEATMAP_BG_CLASSES = [
   "bg-heat-0",

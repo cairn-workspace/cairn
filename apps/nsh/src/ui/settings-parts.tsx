@@ -219,8 +219,6 @@ export function SheetCard(props: { children?: JSX.Element }) {
   );
 }
 
-export const SHEET_CONTROL = `h-7 flex-row items-center justify-center gap-1.5 rounded-[7px] px-3 ${CONTROL_FILL}`;
-
 export const SHEET_INPUT = "h-7 rounded-[8px] border border-field-border bg-field px-2 text-[13px] text-foreground";
 
 export function CardGrid(props: { children?: JSX.Element }) {

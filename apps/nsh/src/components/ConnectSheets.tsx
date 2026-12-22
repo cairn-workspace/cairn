@@ -1,5 +1,5 @@
 import { Image, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import { encodeQr, qrPathData } from "../../../../packages/shared/src/qr-code";
 import {
   addSecret,
@@ -8,7 +8,6 @@ import {
   createPairingCode,
   globalInstructions,
   hostConfig,
-  openNativeMenu,
   openWechatLogin,
   pairingCode,
   secretBeingChanged,
@@ -18,9 +17,9 @@ import {
   wechatLogin,
 } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
-import { AppBrandTile, Icon } from "../ui/icons";
-import { SettingsIconBadge } from "../ui/primitives";
-import { FormSheet, SHEET_CONTROL, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { AppBrandTile } from "../ui/icons";
+import { PopUpButton, SettingsIconBadge } from "../ui/primitives";
+import { FormSheet, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
 
 const FIELD = { width: 250 };
 const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/;
@@ -94,23 +93,19 @@ function SecretSheet() {
           <Input testID="secret-value" masked value={value()} onChange={(e) => value.set(e.value)} class={SHEET_INPUT} style={FIELD} />
         </SheetRow>
         <SheetRow label="使用方式">
-          <Button
+          <PopUpButton
             testID="secret-delivery"
-            onPress={() =>
-              openNativeMenu(
-                (["plaintext", "http"] as const).map((id) => ({
-                  label: DELIVERY_LABELS[id],
-                  checked: delivery() === id,
-                  onSelect: () => delivery.set(id),
-                })),
-              )
+            accessibilityLabel="使用方式"
+            width={FIELD.width}
+            value={DELIVERY_LABELS[delivery()]}
+            items={() =>
+              (["plaintext", "http"] as const).map((id) => ({
+                label: DELIVERY_LABELS[id],
+                checked: delivery() === id,
+                onSelect: () => delivery.set(id),
+              }))
             }
-            class={SHEET_CONTROL}
-            style={FIELD}
-          >
-            <Text class="text-[13px] text-foreground">{DELIVERY_LABELS[delivery()]}</Text>
-            <Icon name="chevron-down" size={12} tone="muted" />
-          </Button>
+          />
         </SheetRow>
         <If when={delivery() === "http"}>
           <SheetRow label="网站">

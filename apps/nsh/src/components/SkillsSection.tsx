@@ -14,7 +14,7 @@ import {
   toggleSkill,
 } from "../store/app-store";
 import { MacButton, SettingsGroup, SettingsIconBadge, SettingsRow } from "../ui/primitives";
-import { FormSheet, RowMenuButton, SectionHeader, SHEET_CONTROL, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { FormSheet, RowMenuButton, SectionHeader, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
 
 export const importSkillOpen = signal(false);
 
@@ -123,17 +123,15 @@ function ImportSkillSheet() {
               class={SHEET_INPUT}
               style={{ width: 200 }}
             />
-            <Button
+            <MacButton
+              label="浏览"
               accessibilityLabel="选择文件夹"
               onPress={() =>
                 void browseProjectFolder().then((path) => {
                   if (path) source.set(path);
                 })
               }
-              class={SHEET_CONTROL}
-            >
-              <Text class="text-[13px] text-foreground">浏览</Text>
-            </Button>
+            />
           </View>
         </SheetRow>
       </SheetCard>

@@ -9,12 +9,11 @@ import {
   browseProjectFolder,
   createNewProject,
   createProjectOpen,
-  openNativeMenu,
 } from "../store/app-store";
 import { Icon } from "../ui/icons";
-import { NativePopover, SettingsIconBadge } from "../ui/primitives";
+import { MacButton, NativePopover, PopUpButton, SettingsIconBadge } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
-import { FormSheet, SHEET_CONTROL, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { FormSheet, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
 
 type Source = "none" | "local" | "github";
@@ -237,45 +236,35 @@ export function CreateProjectSheet() {
           </View>
         </SheetRow>
         <SheetRow label="代码位置">
-          <Button
+          <PopUpButton
             testID="project-source"
-            onPress={() =>
-              openNativeMenu(
-                (["none", "local", "github"] as const).map((id) => ({
-                  label: SOURCE_LABELS[id],
-                  checked: source() === id,
-                  onSelect: () => source.set(id),
-                })),
-              )
+            accessibilityLabel="代码位置"
+            width={240}
+            value={SOURCE_LABELS[source()]}
+            items={() =>
+              (["none", "local", "github"] as const).map((id) => ({
+                label: SOURCE_LABELS[id],
+                checked: source() === id,
+                onSelect: () => source.set(id),
+              }))
             }
-            style={{ width: 240 }}
-            class={SHEET_CONTROL}
-          >
-            <Text class="text-[13px] text-foreground">{SOURCE_LABELS[source()]}</Text>
-            <Icon name="chevron-down" size={12} tone="muted" />
-          </Button>
+          />
         </SheetRow>
         <If when={source() === "local" && machines().length > 1}>
           <SheetRow label="电脑">
-            <Button
+            <PopUpButton
               testID="project-machine"
-              onPress={() =>
-                openNativeMenu(
-                  machines().map((m) => ({
-                    label: deviceName(m),
-                    checked: machine()?.id === m.id,
-                    onSelect: () => machineId.set(m.id),
-                  })),
-                )
+              accessibilityLabel="电脑"
+              width={240}
+              value={deviceName(machine())}
+              items={() =>
+                machines().map((m) => ({
+                  label: deviceName(m),
+                  checked: machine()?.id === m.id,
+                  onSelect: () => machineId.set(m.id),
+                }))
               }
-              style={{ width: 240 }}
-              class={SHEET_CONTROL}
-            >
-              <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                {deviceName(machine())}
-              </Text>
-              <Icon name="chevron-down" size={12} tone="muted" />
-            </Button>
+            />
           </SheetRow>
         </If>
         <If when={source() === "local"}>
@@ -291,9 +280,7 @@ export function CreateProjectSheet() {
                 placeholder="/Users/you/Code/project"
                 class={`${SHEET_INPUT} min-w-0 flex-1`}
               />
-              <Button testID="project-browse" disabled={picking()} onPress={() => void browse()} class={SHEET_CONTROL}>
-                <Text class="text-[13px] text-foreground">浏览</Text>
-              </Button>
+              <MacButton testID="project-browse" label="浏览" disabled={picking()} onPress={() => void browse()} />
             </View>
           </SheetRow>
         </If>

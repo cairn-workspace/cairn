@@ -32,8 +32,8 @@ import {
 } from "../store/app-store";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
-import { MacButton, SettingsGroup, SettingsRow, SettingsIconBadge } from "../ui/primitives";
-import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SHEET_CONTROL, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
+import { MacButton, PopUpButton, SettingsGroup, SettingsRow, SettingsIconBadge } from "../ui/primitives";
+import { CardGrid, FormSheet, gridCellClass, RowMenuButton, SectionHeader, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
 
 interface Draft {
@@ -187,30 +187,24 @@ function AutomationSheet() {
     saving.set(false);
     if (saved) draft.set(null);
   };
-  const pickHour = () =>
-    openNativeMenu(
-      Array.from({ length: 24 }, (_, hour) => ({
-        label: clockLabel(hour, cadence().minute),
-        checked: hour === cadence().hour,
-        onSelect: () => patchCadence({ hour }),
-      })),
-    );
-  const pickMinute = () =>
-    openNativeMenu(
-      [0, 10, 15, 20, 30, 40, 45, 50].map((minute) => ({
-        label: `${String(minute).padStart(2, "0")} 分`,
-        checked: minute === cadence().minute,
-        onSelect: () => patchCadence({ minute }),
-      })),
-    );
-  const pickStep = () =>
-    openNativeMenu(
-      HOUR_STEPS.map((hours) => ({
-        label: hours === 1 ? "每小时" : `每 ${hours} 小时`,
-        checked: hours === cadence().hours,
-        onSelect: () => patchCadence({ hours }),
-      })),
-    );
+  const hourItems = () =>
+    Array.from({ length: 24 }, (_, hour) => ({
+      label: clockLabel(hour, cadence().minute),
+      checked: hour === cadence().hour,
+      onSelect: () => patchCadence({ hour }),
+    }));
+  const minuteItems = () =>
+    [0, 10, 15, 20, 30, 40, 45, 50].map((minute) => ({
+      label: `${String(minute).padStart(2, "0")} 分`,
+      checked: minute === cadence().minute,
+      onSelect: () => patchCadence({ minute }),
+    }));
+  const stepItems = () =>
+    HOUR_STEPS.map((hours) => ({
+      label: hours === 1 ? "每小时" : `每 ${hours} 小时`,
+      checked: hours === cadence().hours,
+      onSelect: () => patchCadence({ hours }),
+    }));
 
   return (
     <FormSheet
@@ -238,58 +232,39 @@ function AutomationSheet() {
         </View>
         <SheetCard>
           <SheetRow label="在哪里运行" hint="结果会发到这个对话">
-            <Button
+            <PopUpButton
               testID="automation-project"
-              onPress={() =>
-                openNativeMenu([
-                  { label: "Coordinator", checked: current().projectId === null, onSelect: () => patch({ projectId: null }) },
-                  ...projects().map((p) => ({
-                    label: p.name,
-                    checked: p.id === current().projectId,
-                    onSelect: () => patch({ projectId: p.id }),
-                  })),
-                ])
-              }
+              accessibilityLabel="在哪里运行"
+              value={projectName()}
               disabled={Boolean(current().todoId)}
-              class={SHEET_CONTROL}
-            >
-              <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                {projectName()}
-              </Text>
-              <Icon name="chevron-down" size={12} tone="muted" />
-            </Button>
+              items={() => [
+                { label: "Coordinator", checked: current().projectId === null, onSelect: () => patch({ projectId: null }) },
+                ...projects().map((p) => ({
+                  label: p.name,
+                  checked: p.id === current().projectId,
+                  onSelect: () => patch({ projectId: p.id }),
+                })),
+              ]}
+            />
           </SheetRow>
           <SheetRow label="频率">
             <View class="flex-row items-center gap-1.5">
-              <Button
+              <PopUpButton
                 testID="automation-every"
-                onPress={() =>
-                  openNativeMenu([
-                    { label: "固定时间", checked: cadence().every === "time", onSelect: () => patchCadence({ every: "time" }) },
-                    { label: "每隔几小时", checked: cadence().every === "hours", onSelect: () => patchCadence({ every: "hours", minute: 0 }) },
-                  ])
-                }
-                class={SHEET_CONTROL}
-              >
-                <Text class="text-[13px] text-foreground">{cadence().every === "time" ? "固定时间" : "每隔几小时"}</Text>
-                <Icon name="chevron-down" size={12} tone="muted" />
-              </Button>
+                accessibilityLabel="频率"
+                value={cadence().every === "time" ? "固定时间" : "每隔几小时"}
+                items={() => [
+                  { label: "固定时间", checked: cadence().every === "time", onSelect: () => patchCadence({ every: "time" }) },
+                  { label: "每隔几小时", checked: cadence().every === "hours", onSelect: () => patchCadence({ every: "hours", minute: 0 }) },
+                ]}
+              />
               <If when={cadence().every === "time"}>
-                <Button testID="automation-hour" accessibilityLabel="选择小时" onPress={pickHour} class={SHEET_CONTROL}>
-                  <Text class="text-[13px] text-foreground">{String(cadence().hour).padStart(2, "0")}</Text>
-                </Button>
+                <PopUpButton testID="automation-hour" accessibilityLabel="选择小时" value={String(cadence().hour).padStart(2, "0")} items={hourItems} />
                 <Text class="text-[13px] text-muted-foreground">:</Text>
-                <Button testID="automation-minute" accessibilityLabel="选择分钟" onPress={pickMinute} class={SHEET_CONTROL}>
-                  <Text class="text-[13px] text-foreground">{String(cadence().minute).padStart(2, "0")}</Text>
-                </Button>
+                <PopUpButton testID="automation-minute" accessibilityLabel="选择分钟" value={String(cadence().minute).padStart(2, "0")} items={minuteItems} />
               </If>
               <If when={cadence().every === "hours"}>
-                <Button testID="automation-step" accessibilityLabel="选择间隔" onPress={pickStep} class={SHEET_CONTROL}>
-                  <Text class="text-[13px] text-foreground">
-                    {cadence().hours === 1 ? "每小时" : `每 ${cadence().hours} 小时`}
-                  </Text>
-                  <Icon name="chevron-down" size={12} tone="muted" />
-                </Button>
+                <PopUpButton testID="automation-step" accessibilityLabel="选择间隔" value={cadence().hours === 1 ? "每小时" : `每 ${cadence().hours} 小时`} items={stepItems} />
               </If>
             </View>
           </SheetRow>

@@ -4,7 +4,7 @@ import type { ViewRef } from "nsh";
 import { currentWindow, Menu, type MenuItem, type WindowRef } from "nsh/desktop";
 import { Button } from "nsh/base";
 import type { CairnContextUsage } from "../api/types";
-import { formatCompactTokens, type SystemEventView } from "../lib/format";
+import { formatCompactTokens } from "../lib/format";
 import {
   computeAnchoredOrigin,
   FloatingSurface,
@@ -87,6 +87,7 @@ export function PopUpButton(props: {
   value: string;
   icon?: JSX.Element;
   disabled?: boolean;
+  width?: number;
   items: () => readonly (MenuItem | null | undefined | false)[];
 }) {
   return (
@@ -96,7 +97,7 @@ export function PopUpButton(props: {
       disabled={props.disabled}
       zoom={1}
       items={props.items}
-      style={{ borderCurve: "continuous", maxWidth: 260 }}
+      style={{ borderCurve: "continuous", maxWidth: 260, ...(props.width ? { width: props.width, justifyContent: "space-between" } : {}) }}
       class={`shrink-0 ${CONTROL_SHAPE} gap-1.5 pl-2.5 pr-1.5 ${props.disabled ? "bg-foreground/[0.05]" : CONTROL_FILL}`}
     >
       <If when={props.icon}>{props.icon}</If>
@@ -488,29 +489,6 @@ export function BranchLineRow(props: {
         </If>
       </View>
     </Button>
-    </View>
-  );
-}
-
-export function SystemEventPill(props: { event: SystemEventView }) {
-  const expanded = signal(false);
-  return (
-    <View class="w-full max-w-[680px] gap-1.5">
-      <Button
-        testID={`system-event-${props.event.kind}`}
-        onPress={() => expanded.update((v) => !v)}
-        class="self-start flex-row items-center gap-2 rounded-lg border border-hairline bg-muted/60 px-2.5 py-1 hover:bg-muted transition-colors"
-      >
-        <StatusDot tone={props.event.tone} size={6} />
-        <Text class="text-[13px] text-muted-foreground">{props.event.label}</Text>
-        <Icon name={expanded() ? "chevron-down" : "chevron-right"} size={14} tone="muted" />
-      </Button>
-      <If when={expanded()}>
-        <View class="rounded-lg border border-hairline bg-card/70 px-3 py-2 gap-1.5">
-          <Text class="text-[13px] text-foreground">{props.event.detail}</Text>
-          <Text class="text-[12px] text-muted-foreground font-mono">{props.event.raw}</Text>
-        </View>
-      </If>
     </View>
   );
 }
