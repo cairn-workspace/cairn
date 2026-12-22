@@ -715,6 +715,12 @@ export function evaluateHealth({
     }
   }
 
+  if (runnerFloor.protocol === null) {
+    const detail = 'deployed protocol floor could not be read';
+    checks.push({ id: 'runner-floor-readable', ok: false, detail });
+    errors.push(`Runner protocol floor unreadable: ${detail}`);
+  }
+
   for (const machine of machines) {
     if (machine?.capabilities == null) continue;
     const machineName = machine.name ?? machine.id ?? 'unknown';
@@ -724,27 +730,25 @@ export function evaluateHealth({
       runnerFloor.latestRelease === null
         ? null
         : compareRunnerVersions(release, runnerFloor.latestRelease);
-    const protocolShort = protocol < runnerFloor.protocol;
-    const stale =
-      protocolShort ||
-      (runnerFloor.latestRelease !== null &&
-        (release === null || releaseComparison === null || releaseComparison < 0));
+    const floorProtocol = runnerFloor.protocol;
+    const floorReadable = typeof floorProtocol === 'number';
+    const protocolShort = floorReadable && protocol < floorProtocol;
+    const releaseBehind =
+      runnerFloor.latestRelease !== null &&
+      (release === null || releaseComparison === null || releaseComparison < 0);
+    const stale = protocolShort || releaseBehind;
     const lagMs = runnerReleaseAgeMs(runnerFloor.latestPublishedAt, now);
     const catchingUp =
-      stale &&
-      !protocolShort &&
-      releaseComparison !== null &&
-      releaseComparison < 0 &&
-      lagMs !== null &&
-      lagMs < RUNNER_SELF_UPDATE_WINDOW_MS;
-    const baseDetail = `protocol=${protocol} release=${release ?? 'missing'} floor protocol=${runnerFloor.protocol} latestRelease=${runnerFloor.latestRelease ?? 'unknown'}`;
-    const lagNote =
-      stale && !protocolShort && releaseComparison !== null && releaseComparison < 0
-        ? runnerLagLabel(lagMs)
+      stale && releaseBehind && lagMs !== null && lagMs < RUNNER_SELF_UPDATE_WINDOW_MS;
+    const baseDetail = `protocol=${protocol} release=${release ?? 'missing'} floor protocol=${floorReadable ? floorProtocol : 'unknown'} latestRelease=${runnerFloor.latestRelease ?? 'unknown'}`;
+    const lagNote = stale && releaseBehind ? runnerLagLabel(lagMs) : '';
+    const floorNote =
+      protocolShort && !releaseBehind
+        ? `; published runner release ${runnerFloor.latestRelease} does not reach floor protocol ${floorProtocol}`
         : '';
     const detail = catchingUp
       ? `PENDING self-update (release published ${Math.floor(lagMs / 60_000)} min ago, window ${RUNNER_SELF_UPDATE_WINDOW_MS / 60_000} min): ${baseDetail}`
-      : `${baseDetail}${lagNote}`;
+      : `${baseDetail}${lagNote}${floorNote}`;
     checks.push({
       id: `runner-current:${machineName}`,
       ok: !stale || catchingUp,
@@ -753,6 +757,31 @@ export function evaluateHealth({
     });
     if (stale && !catchingUp) {
       errors.push(`Runner stale on ${machineName}: ${detail}`);
+    }
+
+    const autoUpdate = machine.capabilities.runnerAutoUpdate;
+    if (autoUpdate && machine.online !== false) {
+      const cannotConverge =
+        autoUpdate.supported !== true ||
+        autoUpdate.state === 'unsupported' ||
+        autoUpdate.state === 'rolled-back' ||
+        autoUpdate.state === 'failed';
+      const parts = [
+        `state=${autoUpdate.state ?? 'unknown'}`,
+        `supported=${autoUpdate.supported === true}`,
+      ];
+      if (autoUpdate.reason) parts.push(`reason=${autoUpdate.reason}`);
+      if (autoUpdate.failedVersion) parts.push(`failedVersion=${autoUpdate.failedVersion}`);
+      if (autoUpdate.restoredVersion) parts.push(`restoredVersion=${autoUpdate.restoredVersion}`);
+      const autoDetail = parts.join(' ');
+      checks.push({
+        id: `runner-self-update:${machineName}`,
+        ok: !cannotConverge,
+        detail: autoDetail,
+      });
+      if (cannotConverge) {
+        errors.push(`Runner ${machineName} cannot self-update: ${autoDetail}`);
+      }
     }
 
     const reclaimFailures = machine.capabilities.workspaceDisk?.reclaimFailures ?? 0;
@@ -1432,14 +1461,33 @@ async function readRunnerLatestVersion(env, fetchImpl) {
   return manifest?.version ?? null;
 }
 
-export function readRunnerProtocolFloor(repoRoot) {
-  for (const rel of [
+export function readRunnerProtocolFloor(
+  repoRoot,
+  { deployedSha = null, exec = execFileSync } = {},
+) {
+  const rels = [
     'packages/shared/src/records/runner-protocol.ts',
     'packages/shared/src/records/machine-capabilities.ts',
-  ]) {
+  ];
+  const protocolOf = (source) =>
+    /export\s+const\s+RUNNER_PROTOCOL_VERSION\s*=\s*(\d+)\s*;/.exec(source);
+  if (deployedSha) {
+    for (const rel of rels) {
+      try {
+        const match = protocolOf(
+          exec('git', ['-C', repoRoot, 'show', `${deployedSha}:${rel}`], {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+          }),
+        );
+        if (match) return Number.parseInt(match[1], 10);
+      } catch {}
+    }
+    return null;
+  }
+  for (const rel of rels) {
     try {
-      const source = readFileSync(join(repoRoot, rel), 'utf8');
-      const match = /export\s+const\s+RUNNER_PROTOCOL_VERSION\s*=\s*(\d+)\s*;/.exec(source);
+      const match = protocolOf(readFileSync(join(repoRoot, rel), 'utf8'));
       if (match) return Number.parseInt(match[1], 10);
     } catch {}
   }
@@ -1761,7 +1809,11 @@ export async function runHealth(client, opts, { now = Date.now } = {}) {
     deployAlignment,
     realMacRunner: opts.realMacRunner === true,
     runnerFloor: {
-      protocol: readRunnerProtocolFloor(client.repoRoot ?? REPO_ROOT),
+      protocol:
+        client.readDeployedProtocolFloor?.() ??
+        readRunnerProtocolFloor(client.repoRoot ?? REPO_ROOT, {
+          deployedSha: artifacts.deployedShaFile ?? deployApiSha ?? artifacts.localHeadSha ?? null,
+        }),
       latestRelease: runnerLatestRelease,
       latestPublishedAt: runnerLatestMeta?.publishedAt ?? null,
     },
