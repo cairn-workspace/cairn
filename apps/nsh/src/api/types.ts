@@ -1,3 +1,6 @@
+import type { QuotaWait } from "../../../../packages/shared/src/records/step";
+import type { TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
+import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
 export interface HostConfig {
   id: string;
   name: string;
@@ -126,6 +129,10 @@ export interface CairnTodo {
   sourceTodo?: string | null;
   sourceKind?: string | null;
   execution?: CairnTodoExecution | null;
+  ship?: TaskShip | null;
+  mergeConflict?: TaskMergeConflict | null;
+  waitingOn?: TodoWaitingOn | null;
+  quotaWait?: QuotaWait | null;
 }
 
 export interface MachineAccountWindow {

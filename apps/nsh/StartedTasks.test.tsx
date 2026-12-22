@@ -3,6 +3,7 @@ import { PHASE_VALUES } from "../../packages/shared/src/phase";
 import type { CairnMessage, CairnTodo } from "./src/api/types";
 import { phaseLabel } from "./src/lib/format";
 import { placeStartedTasks } from "./src/lib/started-tasks";
+import { taskStanding } from "./src/lib/task-standing";
 import { open } from "./test/open-app";
 
 const todo = (id: string, title: string, over: Record<string, unknown> = {}) => ({
@@ -71,7 +72,7 @@ test("a running task shows the step it is on and follows it live", async () => {
   });
   await app.waitFor("text:运行命令 pnpm test auth");
   await app.waitFor("text:运行命令 git diff --stat");
-  expect(app.texts()).toContain("排队中 · #1");
+  expect(app.texts()).toContain("准备开工");
   expect(app.shows("task-ring-turning") && app.shows("task-ring-still")).toBe(true);
 });
 
@@ -99,12 +100,32 @@ test("each row says what the task needs from the owner, and opens the task", asy
     todo("t1", "修复登录", { phase: "waiting_merge", hasChanges: true, seqNum: 12 }),
     todo("t2", "写更新日志", { phase: "done" }),
   ]);
-  await app.waitFor("text:待确认 · #12 · 有改动");
-  expect(app.texts()).toContain("已完成 · #1");
+  await app.waitFor("text:待确认 · 有改动");
+  expect(app.texts()).toContain("已完成");
   expect(app.shows("task-help") && app.shows("task-check-circle")).toBe(true);
   await app.press("started-task-t1");
   await app.waitUntil(() => !app.shows("task-group"));
   expect(app.texts()).toContain("修复登录");
+});
+
+test("each row carries the logo of the agent doing it", async () => {
+  const app = await start(TWO, [todo("t1", "修复登录"), todo("t2", "写更新日志", { execution: { runtime: "codex" } })]);
+  await app.waitFor("started-task-t2");
+  expect(app.shows("task-agent-claude") && app.shows("task-agent-codex")).toBe(true);
+});
+
+test("a task that is held up says by what, and never shows a bare queue or number", () => {
+  const says = (over: Record<string, unknown>) => taskStanding(todo("t", "任务", over) as CairnTodo);
+  const merging = (ship: Record<string, unknown>) => says({ phase: "waiting_merge", hasChanges: true, ship: { at: 1, ...ship } });
+  expect(says({ phase: "queued" })).toBe("准备开工");
+  expect(says({ phase: "queued", section: "up_next" })).toBe("等前置任务完成");
+  expect(says({ waitingOn: { on: "machine" } })).toBe("等待执行机上线");
+  expect(says({ quotaWait: { kind: "quota" } })).toBe("额度用完，等待恢复");
+  expect(merging({ state: "queued", ahead: 2 })).toBe("排队合并，前面还有 2 个");
+  expect(merging({ state: "queued", ahead: 0 })).toBe("排队合并");
+  expect(merging({ state: "shipping" })).toBe("正在合并");
+  expect(merging({ state: "failed" })).toBe("合并没成功");
+  for (const phase of PHASE_VALUES) expect([phase, /#|排队中/.test(says({ phase, seqNum: 14 }))]).toEqual([phase, false]);
 });
 
 test("only tasks that were really created and still exist are listed, each once", () => {
