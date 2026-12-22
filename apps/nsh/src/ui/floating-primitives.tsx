@@ -3,7 +3,7 @@ import { cleanup, effect, keymap, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
 import {
-  FLOATING_MOTION,
+  FILL,
   SURFACE_PRESETS,
   type SurfacePreset,
   surfaceShellClass,
@@ -88,91 +88,10 @@ export function computeAnchoredOrigin(input: AnchoredOriginInput): AnchoredOrigi
   };
 }
 
-export type PresencePhase = "closed" | "open" | "exiting";
-
-export function asymmetricPresenceStyle(
-  phase: PresencePhase,
-  exitMs: number = FLOATING_MOTION.exitMs,
-): ViewStyle {
-  if (phase === "open") {
-    return {
-      opacity: 1,
-      transitionProperty: "opacity",
-      transitionDuration: `${FLOATING_MOTION.enterMs}ms`,
-    };
-  }
-  if (phase === "exiting") {
-    return {
-      opacity: 0,
-      transitionProperty: "opacity",
-      transitionDuration: `${exitMs}ms`,
-      transitionTimingFunction: FLOATING_MOTION.exitEasing,
-    };
-  }
-  return {
-    opacity: 0,
-    transitionProperty: "opacity",
-    transitionDuration: `${FLOATING_MOTION.enterMs}ms`,
-  };
-}
-
-export interface AsymmetricPresence {
-  phase: () => PresencePhase;
-  mounted: () => boolean;
-  opacity: () => number;
-  transitionStyle: () => ViewStyle;
-  dispose: () => void;
-}
-
-export function createAsymmetricPresence(
-  isOpen: () => boolean,
-  exitMs: number = FLOATING_MOTION.exitMs,
-  unmountBufferMs: number = exitMs + 15,
-): AsymmetricPresence {
-  const phase = signal<PresencePhase>(isOpen() ? "open" : "closed");
-  let timer: ReturnType<typeof setTimeout> | null = null;
-
-  const cancelTimer = () => {
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-  };
-
-  const sync = (open: boolean) => {
-    if (open) {
-      cancelTimer();
-      phase.set("open");
-      return;
-    }
-    if (phase() === "open") {
-      phase.set("exiting");
-      cancelTimer();
-      timer = setTimeout(() => {
-        timer = null;
-        if (!isOpen()) phase.set("closed");
-      }, unmountBufferMs);
-    }
-  };
-
-  effect(() => {
-    sync(isOpen());
-  });
-
-  cleanup(cancelTimer);
-
-  return {
-    phase,
-    mounted: () => phase() !== "closed",
-    opacity: () => (phase() === "open" ? 1 : 0),
-    transitionStyle: () => asymmetricPresenceStyle(phase(), exitMs),
-    dispose: cancelTimer,
-  };
-}
-
 export function FloatingSurface(props: {
   preset: SurfacePreset;
   testID?: string;
+  surfaceRef?: (ref: ViewRef) => void;
   width?: number;
   maxWidth?: number;
   fixedHeight?: number;
@@ -186,6 +105,7 @@ export function FloatingSurface(props: {
   return (
     <View
       testID={props.testID}
+      ref={props.surfaceRef}
       onLayout={props.onLayout}
       class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
       style={[
@@ -223,9 +143,8 @@ export function FloatingWindow(props: {
   onFocusChange?: (e: { focused: boolean }) => void;
   onOpenChange?: (e: { open: boolean; reason: WindowCloseCause }) => void;
   onEscape?: () => void;
-  children?: JSX.Element | ((info: { phase: PresencePhase }) => JSX.Element);
+  children?: JSX.Element;
 }) {
-  const presence = createAsymmetricPresence(() => props.open);
   const z = () => (props.zoom && props.zoom > 0 ? props.zoom : 1);
 
   const size = () =>
@@ -233,14 +152,12 @@ export function FloatingWindow(props: {
       ? { width: Math.ceil(props.width * z()), height: Math.ceil(props.height * z()) }
       : undefined;
 
-  const isVisible = () => (props.visible ?? true) && presence.phase() === "open";
-
   return (
-    <If when={presence.mounted()}>
+    <If when={props.open}>
       <Window
         id={props.id}
         kind="popup"
-        level="normal"
+        level="floating"
         parent={props.parent}
         defaultPosition={props.defaultPosition}
         defaultSize={size()}
@@ -257,37 +174,20 @@ export function FloatingWindow(props: {
         sizeToContent
         ref={(w) => props.onWindowRef?.(w)}
         onFocusChange={props.onFocusChange}
-        onOpenChange={(e) => {
-          if (presence.phase() !== "exiting") props.onOpenChange?.(e);
-        }}
+        onOpenChange={props.onOpenChange}
       >
-        <If when={props.onEscape && presence.phase() === "open"}>
+        <If when={props.onEscape}>
           <EscapeDismiss onEscape={props.onEscape!} />
         </If>
         <View
           style={{
-            pointerEvents: presence.phase() === "exiting" ? "none" : undefined,
             alignItems: "flex-start",
             justifyContent: "flex-start",
+            opacity: (props.visible ?? true) ? 1 : 0,
             ...(size() ?? {}),
-            ...(isVisible()
-              ? {
-                  opacity: 1,
-                  transitionProperty: "opacity",
-                  transitionDuration: `${FLOATING_MOTION.enterMs}ms`,
-                }
-              : {
-                  opacity: 0,
-                  transitionProperty: "opacity",
-                  transitionDuration:
-                    presence.phase() === "exiting" ? `${FLOATING_MOTION.exitMs}ms` : "0ms",
-                  transitionTimingFunction: FLOATING_MOTION.exitEasing,
-                }),
           }}
         >
-          {typeof props.children === "function"
-            ? props.children({ phase: presence.phase() })
-            : props.children}
+          {props.children}
         </View>
       </Window>
     </If>
@@ -337,10 +237,10 @@ export function NativePressButton(props: {
       style={{ borderCurve: "continuous", ...props.style }}
       class={`${
         pressed()
-          ? "bg-foreground/[0.11]"
+          ? FILL.pressed
           : props.active
-            ? "bg-foreground/[0.08]"
-            : "hover:bg-foreground/[0.06]"
+            ? FILL.selected
+            : FILL.idle
       } ${props.class ?? ""}`}
     >
       {props.children}

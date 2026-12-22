@@ -10,6 +10,8 @@ import { SearchPalette } from "./src/components/SearchPalette";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TooltipZoom } from "./src/ui/native-tooltip";
+import { ELEVATION } from "./src/ui/surface-tokens";
+import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
 import {
   activeRightTabId,
@@ -60,6 +62,7 @@ function closeTabOrWindow() {
 }
 
 function Workspace() {
+  void turnOffAutomaticWindowAnimation();
   void connectAndBootstrap();
   void loadOnboardingFlag();
   void loadProjectOrder();
@@ -183,11 +186,11 @@ function Workspace() {
         <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? 232 : 0)} />
       </If>
 
-      <SearchPalette />
+      <SearchPalette onNewConversation={startNewConversation} />
 
       <If when={toastMessage()}>
         <View
-          class="rounded-lg bg-primary px-3.5 py-1.5 shadow-lg"
+          class={`rounded-lg bg-primary px-3.5 py-1.5 ${ELEVATION.floating}`}
           style={{ position: "absolute", bottom: 72, alignSelf: "center" }}
         >
           <Text class="text-[13px] font-medium text-primary-foreground">{toastMessage()}</Text>

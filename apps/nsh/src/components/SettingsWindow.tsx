@@ -90,12 +90,11 @@ import {
   SegmentedControl,
   type SettingsBadgeTone,
   SettingsGroup,
-  SettingsHeroCard,
   SettingsIconBadge,
   SettingsRow,
   StatusDot,
 } from "../ui/primitives";
-import { HEATMAP_BG_CLASSES } from "../ui/surface-tokens";
+import { ELEVATION, HEATMAP_BG_CLASSES } from "../ui/surface-tokens";
 
 type NavItem = { id: SettingsSectionId; label: string; icon: string; tone: SettingsBadgeTone };
 
@@ -150,13 +149,6 @@ function GeneralSection() {
 
   return (
     <View class="gap-5">
-      <SettingsHeroCard
-        icon="settings"
-        tone="slate"
-        title="通用"
-        description="管理服务器连接、外观主题、配色方案与界面缩放。"
-      />
-
       <SettingsGroup title="账号与连接">
         <View class="py-3 flex-row items-center gap-3.5">
           <View class="h-10 w-10 rounded-full bg-background border-[0.5px] border-hairline items-center justify-center shrink-0">
@@ -487,13 +479,6 @@ function UsageSection() {
 
   return (
     <View testID="settings-usage-section" class="gap-4">
-      <SettingsHeroCard
-        icon="bar-chart"
-        tone="blue"
-        title="用量"
-        description="追踪过去一年活跃热力图、缓存命中与各模型消耗分布。"
-      />
-
       <View class="flex-row items-center justify-between gap-2">
         <SegmentedControl
           testIDPrefix="usage-range"
@@ -592,7 +577,7 @@ function UsageSection() {
                   testID="usage-export-copy-png"
                   disabled={!pngDataUrl()}
                   onPress={() => void copySharePng()}
-                  class={`h-9 rounded-full px-4 border-[0.5px] border-button-border bg-button shadow-sm items-center justify-center shrink-0 ${
+                  class={`h-9 rounded-full px-4 border-[0.5px] border-button-border bg-button ${ELEVATION.control} items-center justify-center shrink-0 ${
                     !pngDataUrl() ? "opacity-45" : "active:bg-button-active"
                   }`}
                 >
@@ -1052,13 +1037,6 @@ function ModelsSection(props: { scrollToRoute: () => void }) {
 
   return (
     <View class="gap-4">
-      <SettingsHeroCard
-        icon="sparkles"
-        tone="indigo"
-        title="模型"
-        description="先确认当前使用的默认模型与会话路由，在下方按服务商浏览切换。"
-      />
-
       <SettingsGroup title="当前路由">
         <View class="min-h-[54px] flex-row items-center gap-3 py-2.5 border-b-[0.5px] border-hairline">
           <ModelIcon model={modelId()} provider={provider()} />
@@ -1429,13 +1407,12 @@ function MachinesSection() {
 
   return (
     <View class="gap-4">
-      <SettingsHeroCard
-        icon="monitor"
-        tone="teal"
-        title="执行机"
-        description={`${list().filter((m) => m.online).length}/${list().length} 台在线，点击设备查看运行环境与托管账号。`}
-        trailing={<MacButton size="sm" label="刷新" onPress={() => void connectAndBootstrap()} />}
-      />
+      <View class="flex-row items-center justify-between">
+        <Text class="text-[12px] text-muted-foreground">
+          {`${list().filter((m) => m.online).length}/${list().length} 台在线`}
+        </Text>
+        <MacButton size="sm" label="刷新" onPress={() => void connectAndBootstrap()} />
+      </View>
 
       <If when={!list().length}>
         <SettingsGroup>
@@ -1612,13 +1589,6 @@ function SkillsSection() {
 
   return (
     <View class="gap-4">
-      <SettingsHeroCard
-        icon="terminal"
-        tone="purple"
-        title="技能"
-        description={`共 ${allSkills().length} 个技能，按来源自动分组，点击查看完整说明。`}
-      />
-
       <View
         class="h-8 flex-row items-center gap-2 rounded-[9px] bg-foreground/[0.05] px-2.5"
         style={{ borderCurve: "continuous" }}
@@ -1758,13 +1728,6 @@ function AppsSection() {
 
   return (
     <View testID="settings-apps-section" class="gap-4">
-      <SettingsHeroCard
-        icon="plug"
-        tone="blue"
-        title="应用"
-        description="管理已连接的工具与服务，或浏览 2,175+ 可连接目录。"
-      />
-
       <View
         class="h-8 flex-row items-center gap-2 rounded-[9px] bg-foreground/[0.05] px-2.5"
         style={{ borderCurve: "continuous" }}
@@ -1992,13 +1955,6 @@ function ImSection() {
 
   return (
     <View class="gap-4">
-      <SettingsHeroCard
-        icon="message"
-        tone="green"
-        title="聊天应用"
-        description="绑定 Slack 或微信后，可直接在聊天应用里向 Cairn 下达任务并接收回复。"
-      />
-
       <If when={Boolean(entry()?.error)}>
         <SettingsGroup>
           <SettingsRow label="读取失败" description={entry()?.error ?? ""}>
@@ -2130,13 +2086,6 @@ function RemoteSection() {
 
   return (
     <View class="gap-4">
-      <SettingsHeroCard
-        icon="globe"
-        tone="amber"
-        title="远程访问"
-        description="查看局域网或 Tailscale 访问地址，管理已配对桌面设备。"
-      />
-
       <If when={Boolean(entry()?.error)}>
         <SettingsGroup>
           <SettingsRow label="读取失败" description={entry()?.error ?? ""}>
@@ -2250,13 +2199,6 @@ function SecretsSection() {
 
   return (
     <View class="gap-4">
-      <SettingsHeroCard
-        icon="key"
-        tone="rose"
-        title="密钥"
-        description="仅保存于服务端加密存储，客户端不回显明文；点击条目查看技术参数。"
-      />
-
       <View class="flex-row items-center gap-2.5">
         <View
           class="flex-1 h-8 flex-row items-center gap-2 rounded-[9px] bg-foreground/[0.05] px-2.5"

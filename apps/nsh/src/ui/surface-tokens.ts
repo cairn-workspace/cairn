@@ -2,13 +2,6 @@ import { platform, type ViewStyle } from "nsh";
 
 const isMac = platform.os === "macos";
 
-export const FLOATING_MOTION = {
-  enterMs: 0,
-  exitMs: 120,
-  exitUnmountBufferMs: 135,
-  exitEasing: "ease-out",
-} as const;
-
 export const TYPE_SCALE = {
   metric: "text-[22px] font-semibold leading-[26px]",
   title: "text-[16px] font-semibold leading-[22px]",
@@ -17,10 +10,33 @@ export const TYPE_SCALE = {
   caption: "text-[11px] font-medium leading-[14px]",
 } as const;
 
+export const OPTION_ROW = {
+  heightPx: 36,
+  iconPx: 15,
+  shape: "h-9 flex-row items-center rounded-[10px] px-2",
+  label: "text-[13.5px] font-normal text-foreground",
+  detail: "text-[12px] text-muted-foreground",
+  heading: "text-[11px] text-muted-foreground",
+} as const;
+
+export const FILL = {
+  selected: "bg-foreground/[0.1]",
+  idle: "hover:bg-foreground/[0.055]",
+  pressed: "bg-foreground/[0.14]",
+} as const;
+
+export const ELEVATION = {
+  control: "shadow-sm",
+  floating: "shadow-lg",
+  card: "shadow-xl",
+} as const;
+
 export type SurfacePreset =
   | "popover"
   | "tooltip"
   | "menu"
+  | "bar"
+  | "composer"
   | "sheet"
   | "card"
   | "control"
@@ -37,6 +53,10 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   menu: isMac
     ? { glassEffect: "regular", borderRadius: 14, borderCurve: "continuous" }
     : { borderRadius: 14 },
+  bar: isMac ? { glassEffect: "regular", borderRadius: 999 } : { borderRadius: 999 },
+  composer: isMac
+    ? { glassEffect: "regular", borderRadius: 22, borderCurve: "continuous" }
+    : { borderRadius: 22 },
   sheet: isMac
     ? { glassEffect: "regular", borderRadius: 22, borderCurve: "continuous" }
     : { borderRadius: 22 },
@@ -60,7 +80,10 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "tooltip":
     case "menu":
     case "sheet":
-      return `border-[0.5px] border-glass-border overflow-hidden ${isMac ? "" : "bg-popover/95"}`;
+      return isMac ? "overflow-hidden" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
+    case "bar":
+    case "composer":
+      return `${ELEVATION.floating} ${isMac ? "" : "border-[0.5px] border-glass-border bg-popover/95"}`;
     case "card":
       return "border-[0.5px] border-hairline bg-card overflow-hidden";
     case "control":

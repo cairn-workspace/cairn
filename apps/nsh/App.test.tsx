@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import type { DailyUsageDay } from "./src/api/types";
 import { computeTooltipBounds } from "./src/ui/native-tooltip";
-import { asymmetricPresenceStyle, shouldMovePopup } from "./src/ui/floating-primitives";
+import { shouldMovePopup } from "./src/ui/floating-primitives";
 import { BRAND_REGISTRY } from "./src/ui/brand-registry";
 import { partitionMachineVendors } from "./src/lib/machine-popover";
 import { buildMcpDirectory } from "./src/lib/mcp-directory";
@@ -651,15 +651,17 @@ test("right tabs use browser shortcuts from the composer, and ⌘T offers the ta
   }
   expect(app.shows("right-tab-list")).toBe(true);
   await key("mod+k");
-  await app.type("search-palette-input", "随便");
+  await app.type("搜索内容", "随便");
+  await key("escape");
+  expect(app.value("搜索内容")).toBe("");
   await key("escape");
   expect(app.shows("search-palette-overlay")).toBe(false);
   await key("mod+k");
-  await app.type("search-palette-input", "再试");
+  await app.type("搜索内容", "再试");
   await key("mod+k");
   expect(app.shows("search-palette-overlay")).toBe(false);
   await key("mod+shift+a");
-  await app.type("search-palette-input", "记忆");
+  await app.type("搜索内容", "记忆");
   await key("enter");
   expect(app.shows("memory-search")).toBe(true);
   expect(app.value("composer-input")).toBe("未发送");
@@ -1255,16 +1257,7 @@ test("brand registry ships official WeChat and 4-color Slack vectors", () => {
   expect(BRAND_REGISTRY.slack?.light).toContain("ECB22E");
 });
 
-test("floating asymmetric motion snaps in at 0ms and fades out over 120ms without jitter", () => {
-  const openStyle = asymmetricPresenceStyle("open");
-  expect(openStyle.opacity).toBe(1);
-  expect(openStyle.transitionDuration).toBe("0ms");
-
-  const exitStyle = asymmetricPresenceStyle("exiting");
-  expect(exitStyle.opacity).toBe(0);
-  expect(exitStyle.transitionDuration).toBe("120ms");
-  expect(exitStyle.transitionTimingFunction).toBe("ease-out");
-
+test("a popup only moves when its anchor moved by more than a point", () => {
   expect(shouldMovePopup({ x: 100, y: 200 }, { x: 101, y: 200 })).toBe(false);
   expect(shouldMovePopup({ x: 100, y: 200 }, { x: 100, y: 205 })).toBe(true);
 });
@@ -1462,7 +1455,7 @@ test("settings presenters dedupe IM channels, group skills, and translate techni
   expect(formatConnectorTransport("stdio")).toBe("本机运行");
 });
 
-test("macOS 27 settings overhaul: floating share popover, master-detail models, deduped IM, grouped skills, human secret labels, and sidebar waiting banner", async () => {
+test("macOS 27 settings overhaul: floating share popover, master-detail models, deduped IM, grouped skills, and human secret labels", async () => {
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1280,
@@ -1537,10 +1530,8 @@ test("macOS 27 settings overhaul: floating share popover, master-detail models, 
     },
   });
 
-  await app.waitFor("sidebar-waiting-banner");
-  expect(app.texts().join(" ")).toContain("1 个等你回答");
-  await app.press("sidebar-waiting-banner");
-  await app.waitFor("user-bubble");
+  await app.waitFor("project-row-p1");
+  expect(app.texts().join(" ")).not.toContain("个等你回答");
 
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-usage");

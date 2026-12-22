@@ -13,7 +13,8 @@ import {
   shouldMovePopup,
 } from "./floating-primitives";
 import { EngineMark, hasEngineMark, Icon } from "./icons";
-import { SURFACE_PRESETS } from "./surface-tokens";
+import { SegmentButton } from "./option-row";
+import { ELEVATION, SURFACE_PRESETS } from "./surface-tokens";
 
 export { NativePressButton };
 
@@ -23,14 +24,7 @@ const isMac = platform.os === "macos";
 
 export const glassCapsuleStyle: ViewStyle = SURFACE_PRESETS.capsule;
 
-export const glassTrackStyle: ViewStyle = isMac
-  ? {
-      glassEffect: "regular",
-      borderRadius: 999,
-    }
-  : {
-      borderRadius: 999,
-    };
+export const glassTrackStyle: ViewStyle = SURFACE_PRESETS.bar;
 
 export const glassCardStyle: ViewStyle = SURFACE_PRESETS.popover;
 
@@ -63,7 +57,7 @@ export function MacButton(props: {
       case "subtle":
         return "bg-transparent border-transparent hover:bg-glass-pill active:bg-foreground/15";
       default:
-        return "bg-button border-button-border shadow-sm active:bg-button-active";
+        return `bg-button border-button-border ${ELEVATION.control} active:bg-button-active`;
     }
   };
   const textTone = () => {
@@ -249,34 +243,6 @@ export function SettingsIconBadge(props: {
   );
 }
 
-export function SettingsHeroCard(props: {
-  icon: string;
-  tone?: SettingsBadgeTone;
-  title: string;
-  description: string;
-  trailing?: JSX.Element;
-}) {
-  return (
-    <View
-      class="rounded-[16px] border-[0.5px] border-hairline bg-card px-5 py-4 flex-row items-center gap-4"
-      style={{ borderCurve: "continuous" }}
-    >
-      <SettingsIconBadge icon={props.icon} tone={props.tone} size={44} />
-      <View class="flex-1 min-w-0 gap-1">
-        <Text class="text-[16px] font-semibold text-foreground leading-[22px]">
-          {props.title}
-        </Text>
-        <Text class="text-[12px] text-muted-foreground leading-[16px]">
-          {props.description}
-        </Text>
-      </View>
-      <If when={props.trailing}>
-        <View class="shrink-0">{props.trailing}</View>
-      </If>
-    </View>
-  );
-}
-
 export function NavHistoryPill(props: {
   canBack: boolean;
   canForward: boolean;
@@ -406,28 +372,15 @@ export function SegmentedControl(props: {
   onChange: (id: string) => void;
 }) {
   return (
-    <View
-      class="h-7 flex-row rounded-[9px] bg-foreground/[0.06] p-[2px] gap-0.5"
-      style={{ borderCurve: "continuous" }}
-    >
+    <View class="h-7 flex-row items-center gap-0.5">
       <Each of={props.options} key={(o) => o.id}>
         {(opt) => (
-          <Button
+          <SegmentButton
             testID={props.testIDPrefix ? `${props.testIDPrefix}-${opt().id}` : undefined}
+            label={opt().label}
             selected={props.value === opt().id}
             onPressDown={() => props.onChange(opt().id)}
-            onPress={() => props.onChange(opt().id)}
-            style={{ borderCurve: "continuous" }}
-            class={`h-6 px-2.5 rounded-[7px] items-center justify-center ${
-              props.value === opt().id
-                ? "bg-background border-[0.5px] border-foreground/[0.09] shadow-xs"
-                : "border-[0.5px] border-transparent hover:bg-foreground/[0.04]"
-            }`}
-          >
-            <Text class={`text-[12px] ${props.value === opt().id ? "font-medium text-foreground" : "text-muted-foreground"}`}>
-              {opt().label}
-            </Text>
-          </Button>
+          />
         )}
       </Each>
     </View>
@@ -614,11 +567,6 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
     </NativeMenuButton>
   );
 }
-
-export const composerSurfaceStyle: ViewStyle = { borderRadius: 22, borderCurve: "continuous" };
-
-export const composerSurfaceClass =
-  "border border-glass-border bg-composer-bg/95 shadow-md";
 
 const MENU_ROW_HEIGHT = 24;
 const MENU_SEPARATOR_HEIGHT = 11;
@@ -849,10 +797,9 @@ export function NativePopover(props: {
         }}
         onEscape={close}
       >
-        {({ phase }) => (
-          <FloatingSurface
+        <FloatingSurface
             preset="popover"
-            testID={phase === "open" ? props.testID : undefined}
+            testID={props.testID}
             width={props.width}
             fixedHeight={props.fixedHeight}
             zoom={props.zoom}
@@ -868,7 +815,6 @@ export function NativePopover(props: {
           >
             {props.children}
           </FloatingSurface>
-        )}
       </FloatingWindow>
     </>
   );

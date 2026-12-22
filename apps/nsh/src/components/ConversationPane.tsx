@@ -108,8 +108,6 @@ import { Icon, ModelMark, SourceMark } from "../ui/icons";
 import type { MenuItem } from "nsh/desktop";
 import {
   ContextRing,
-  composerSurfaceClass,
-  composerSurfaceStyle,
   NativePopover,
   NativePressButton,
   NativeMenuButton,
@@ -118,6 +116,9 @@ import {
   glassTrackStyle,
   StatusBadge,
 } from "../ui/primitives";
+import { FloatingSurface } from "../ui/floating-primitives";
+import { OptionDetail, OptionHeading, OptionRow, SegmentButton } from "../ui/option-row";
+import { OPTION_ROW } from "../ui/surface-tokens";
 import { NativeTooltip } from "../ui/native-tooltip";
 
 const isMac = platform.os === "macos";
@@ -450,7 +451,7 @@ function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
             <Button
               testID={`output-card-${art().id}`}
               onPress={() => void openArtifact(art())}
-              class="flex-row items-center gap-3 rounded-xl px-1.5 py-1.5 hover:bg-sidebar-accent/55 active:scale-[0.99] transition-all"
+              class="flex-row items-center gap-3 rounded-xl px-1.5 py-1.5 hover:bg-sidebar-accent/55 active:bg-foreground/[0.14]"
             >
               <View class="h-10 w-10 rounded-xl bg-muted/80 items-center justify-center shrink-0">
                 <Icon name="code" size={16} tone="muted" />
@@ -508,41 +509,19 @@ function ModelRow(props: {
   onPress: () => void;
 }) {
   return (
-    <Button
+    <OptionRow
       testID={props.testID}
+      icon={<ModelMark provider={props.provider} modelId={props.modelId} size={OPTION_ROW.iconPx} />}
+      label={props.label}
       selected={props.checked}
       onPress={props.onPress}
-      style={{ borderCurve: "continuous" }}
-      class={`h-9 flex-row items-center gap-2.5 rounded-[9px] px-2.5 ${
-        props.checked ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.055]"
-      }`}
-    >
-      <View class="w-[18px] items-center">
-        <ModelMark provider={props.provider} modelId={props.modelId} size={16} />
-      </View>
-      <Text
-        class={`flex-1 text-[13.5px] ${props.checked ? "font-medium text-foreground" : "font-normal text-foreground"}`}
-        style={{ numberOfLines: 1 }}
-      >
-        {props.label}
-      </Text>
-      <If when={props.checked}>
-        <Icon name="check" size={14} tone="fg" />
-      </If>
-    </Button>
+      trailing={
+        <If when={props.checked}>
+          <Icon name="check" size={14} tone="fg" />
+        </If>
+      }
+    />
   );
-}
-
-function PickerSectionTitle(props: { label: string }) {
-  return <Text class="px-2.5 pt-2.5 pb-1 text-[12.5px] text-muted-foreground">{props.label}</Text>;
-}
-
-function effortBarCount(level: string | null): number {
-  if (level === null) return 0;
-  if (level === "none" || level === "minimal" || level === "low") return 1;
-  if (level === "medium") return 2;
-  if (level === "high") return 3;
-  return 4;
 }
 
 function EffortRail(props: {
@@ -553,7 +532,6 @@ function EffortRail(props: {
   let lastWheelAt = 0;
   const stops = () => ["__auto__", ...props.levels];
   const activeStop = () => props.active ?? "__auto__";
-  const litBars = () => effortBarCount(props.active);
 
   const selectStop = (stop: string) => {
     const next = stop === "__auto__" ? null : stop;
@@ -579,67 +557,34 @@ function EffortRail(props: {
         lastWheelAt = now;
         stepBy(delta > 0 ? 1 : -1);
       }}
-      class="h-10 border-t-[0.5px] border-foreground/[0.08] px-3 flex-row items-center justify-between gap-2.5 bg-foreground/[0.02]"
+      class="h-10 border-t-[0.5px] border-foreground/[0.08] px-3 flex-row items-center justify-between gap-2.5"
     >
-      <View class="flex-row items-center gap-2 shrink-0">
-        <View class="flex-row items-end gap-[2px] h-[14px]">
-          <Each of={[5, 8, 11, 14]} key={(h) => String(h)}>
-            {(barH, idx) => (
-              <View
-                style={{ width: 2.5, height: barH(), borderRadius: 1.5 }}
-                class={
-                  activeStop() === "__auto__"
-                    ? "bg-foreground/35"
-                    : idx() < litBars()
-                      ? "bg-foreground/80"
-                      : "bg-foreground/[0.15]"
-                }
-              />
-            )}
-          </Each>
-        </View>
-        <Text class="text-[12px] font-medium text-muted-foreground">推理</Text>
-      </View>
+      <Text class="text-[12px] text-muted-foreground shrink-0">推理</Text>
 
-      <View
-        class="h-7 flex-row items-center rounded-[8px] bg-foreground/[0.06] p-[2px] gap-0.5"
-        style={{ borderCurve: "continuous" }}
-      >
+      <View class="flex-row items-center gap-0.5">
         <Each of={stops()} key={(s) => s}>
-          {(stop) => {
-            const selected = () => activeStop() === stop();
-            const label = () => (stop() === "__auto__" ? "Auto" : effortDisplayLabel(stop()));
-            const testId = () => (stop() === "__auto__" ? "effort-option-auto" : `effort-option-${stop()}`);
-            return (
-              <Button
-                testID={testId()}
-                selected={selected()}
-                onPressDown={() => selectStop(stop())}
-                onMouseMove={(e) => {
-                  if (e.pressedButton) selectStop(stop());
-                }}
-                style={{ borderCurve: "continuous" }}
-                class={`h-6 px-2 rounded-[6px] items-center justify-center ${
-                  selected()
-                    ? "bg-background/90 border-[0.5px] border-foreground/[0.1] shadow-xs"
-                    : "border-[0.5px] border-transparent hover:bg-foreground/[0.04]"
-                }`}
-              >
-                <Text
-                  class={`text-[12px] ${
-                    selected() ? "font-medium text-foreground" : "font-normal text-muted-foreground"
-                  }`}
-                >
-                  {label()}
-                </Text>
-              </Button>
-            );
-          }}
+          {(stop) => (
+            <SegmentButton
+              testID={stop() === "__auto__" ? "effort-option-auto" : `effort-option-${stop()}`}
+              label={stop() === "__auto__" ? "Auto" : effortDisplayLabel(stop())}
+              selected={activeStop() === stop()}
+              onPressDown={() => selectStop(stop())}
+              onDragOver={() => selectStop(stop())}
+            />
+          )}
         </Each>
       </View>
     </View>
   );
 }
+
+const MODEL_PICKER = {
+  width: 520,
+  providerWidth: 190,
+  minRows: 7,
+  maxRows: 10,
+  footerHeight: 80,
+} as const;
 
 function ModelPickerPopover(props: { compact: boolean }) {
   const query = signal("");
@@ -684,6 +629,13 @@ function ModelPickerPopover(props: { compact: boolean }) {
     return currentGroup()?.models ?? [];
   };
 
+  const searching = () => query().trim().length > 0;
+  const listHeight = () => {
+    const rows = groups().length + (recent().length > 0 ? 1 : 0);
+    const shown = Math.max(MODEL_PICKER.minRows, Math.min(MODEL_PICKER.maxRows, rows));
+    return shown * OPTION_ROW.heightPx + 16;
+  };
+
   const rightTitle = () => {
     if (query().trim().length > 0) return "搜索结果";
     if (resolvedKey() === "__recent__") return "最近使用";
@@ -709,9 +661,9 @@ function ModelPickerPopover(props: { compact: boolean }) {
           if (selProvider && groups().some((g) => g.key === selProvider)) activeKey.set(selProvider);
         }
       }}
-      width={488}
-      estimatedHeight={377}
-      fixedHeight={377}
+      width={MODEL_PICKER.width}
+      estimatedHeight={listHeight() + MODEL_PICKER.footerHeight}
+      fixedHeight={listHeight() + MODEL_PICKER.footerHeight}
       placement="top"
       align="end"
       offset={14}
@@ -748,89 +700,57 @@ function ModelPickerPopover(props: { compact: boolean }) {
       )}
     >
       <View class="w-full">
-        <View class="flex-row" style={{ height: 296 }}>
-          <View class="w-[158px] border-r-[0.5px] border-foreground/[0.08] bg-foreground/[0.03] shrink-0">
-            <Scroll class="flex-1" contentClass="p-1.5 gap-0.5">
+        <View class="flex-row" style={{ height: listHeight() }}>
+          <View class="border-r-[0.5px] border-foreground/[0.08] shrink-0" style={{ width: MODEL_PICKER.providerWidth }}>
+            <Scroll class="flex-1" contentClass="p-2">
               <If when={recent().length > 0}>
-                <Button
+                <OptionRow
                   testID="provider-tab-recent"
-                  onPressDown={() => activeKey.set("__recent__")}
-                  style={{ borderCurve: "continuous" }}
-                  class={`h-8 flex-row items-center gap-2 rounded-[9px] px-2 ${
-                    resolvedKey() === "__recent__" && query().trim().length === 0
-                      ? "bg-background/80 border-[0.5px] border-foreground/[0.08]"
-                      : "border-[0.5px] border-transparent hover:bg-foreground/[0.05]"
-                  }`}
-                >
-                  <Icon name="star" size={13.5} tone="muted" />
-                  <Text
-                    class={`flex-1 text-[13px] ${
-                      resolvedKey() === "__recent__" && query().trim().length === 0
-                        ? "font-medium text-foreground"
-                        : "font-normal text-foreground/85"
-                    }`}
-                    style={{ numberOfLines: 1 }}
-                  >
-                    最近使用
-                  </Text>
-                  <Text class="text-[11.5px] text-muted-foreground">{recent().length}</Text>
-                </Button>
-                <View class="mx-1.5 my-1 h-[0.5px] bg-foreground/[0.08]" />
+                  icon={<Icon name="star" size={OPTION_ROW.iconPx} tone="fg" />}
+                  label="最近使用"
+                  selected={resolvedKey() === "__recent__" && !searching()}
+                  onPressDown={() => {
+                    query.set("");
+                    activeKey.set("__recent__");
+                  }}
+                  trailing={<OptionDetail text={String(recent().length)} />}
+                />
               </If>
               <Each of={groups()} key={(g) => g.key}>
-                {(g) => {
-                  const selected = () => resolvedKey() === g().key && query().trim().length === 0;
-                  return (
-                    <Button
-                      testID={`model-provider-${g().key}`}
-                      onPressDown={() => {
-                        query.set("");
-                        activeKey.set(g().key);
-                      }}
-                      style={{ borderCurve: "continuous" }}
-                      class={`h-8 flex-row items-center gap-2 rounded-[9px] px-2 ${
-                        selected()
-                          ? "bg-background/80 border-[0.5px] border-foreground/[0.08]"
-                          : "border-[0.5px] border-transparent hover:bg-foreground/[0.05]"
-                      }`}
-                    >
-                      <SourceMark provider={g().key} size={14} />
-                      <Text
-                        class={`flex-1 text-[13px] ${selected() ? "font-medium text-foreground" : "font-normal text-foreground/85"}`}
-                        style={{ numberOfLines: 1 }}
-                      >
-                        {g().label}
-                      </Text>
-                      <Text class="text-[11.5px] text-muted-foreground">{g().models.length}</Text>
-                    </Button>
-                  );
-                }}
-              </Each>
-            </Scroll>
-          </View>
-          <View class="flex-1 min-w-0">
-            <View class="h-8 px-3 border-b-[0.5px] border-foreground/[0.07] flex-row items-center justify-between">
-              <Text class="text-[12px] font-medium text-muted-foreground">{rightTitle()}</Text>
-              <Text class="text-[11.5px] text-muted-foreground">{rightModels().length}</Text>
-            </View>
-            <Scroll class="flex-1" contentClass="p-1.5 gap-0.5">
-              <If when={rightModels().length === 0}>
-                <Text class="px-3 py-8 text-center text-[13px] text-muted-foreground">没有匹配的模型</Text>
-              </If>
-              <Each of={rightModels()} key={(m) => `${resolvedKey()}:${m.provider}:${m.modelId}`}>
-                {(m) => (
-                  <ModelRow
-                    testID={`model-option-${m().modelId}`}
-                    provider={m().provider}
-                    modelId={m().modelId}
-                    label={m().label}
-                    checked={isCurrent(m().provider, m().modelId, m().label)}
-                    onPress={() => choose(m())}
+                {(g) => (
+                  <OptionRow
+                    testID={`model-provider-${g().key}`}
+                    icon={<SourceMark provider={g().key} size={OPTION_ROW.iconPx} />}
+                    label={g().label}
+                    selected={resolvedKey() === g().key && !searching()}
+                    onPressDown={() => {
+                      query.set("");
+                      activeKey.set(g().key);
+                    }}
+                    trailing={<OptionDetail text={String(g().models.length)} />}
                   />
                 )}
               </Each>
             </Scroll>
           </View>
+          <Scroll class="flex-1 min-w-0" contentClass="p-2 pt-1">
+            <OptionHeading label={rightTitle()} />
+            <If when={rightModels().length === 0}>
+              <Text class="px-3 py-8 text-center text-[13px] text-muted-foreground">没有匹配的模型</Text>
+            </If>
+            <Each of={rightModels()} key={(m) => `${resolvedKey()}:${m.provider}:${m.modelId}`}>
+              {(m) => (
+                <ModelRow
+                  testID={`model-option-${m().modelId}`}
+                  provider={m().provider}
+                  modelId={m().modelId}
+                  label={m().label}
+                  checked={isCurrent(m().provider, m().modelId, m().label)}
+                  onPress={() => choose(m())}
+                />
+              )}
+            </Each>
+          </Scroll>
         </View>
         <EffortRail
           levels={levels()}
@@ -850,25 +770,6 @@ function ModelPickerPopover(props: { compact: boolean }) {
         </View>
       </View>
     </NativePopover>
-  );
-}
-
-function ComposerSurface(props: {
-  testID?: string;
-  class?: string;
-  radius?: number;
-  ref?: (ref: ViewRef) => void;
-  children?: JSX.Element;
-}) {
-  return (
-    <View
-      testID={props.testID}
-      ref={props.ref}
-      style={{ ...composerSurfaceStyle, borderRadius: props.radius ?? 22 }}
-      class={`${composerSurfaceClass} ${props.class ?? ""}`}
-    >
-      {props.children}
-    </View>
   );
 }
 
@@ -895,13 +796,6 @@ interface ComposerAction {
   hint?: string;
   run: () => void;
 }
-
-const COMPOSER_ACTION_TILES: Record<string, string> = {
-  files: "#3b82f6",
-  images: "#a855f7",
-  computers: "#14b8a6",
-  mcp: "#64748b",
-};
 
 function ArrowKeys(props: { onMove: (by: number) => void }) {
   cleanup(keymap.bind({ up: () => props.onMove(-1), down: () => props.onMove(1) }, { when: "always" }));
@@ -962,7 +856,7 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
         if (!next) query.set("");
       }}
       width={props.popupWidth}
-      estimatedHeight={217}
+      estimatedHeight={201}
       placement="top"
       align="start"
       offset={10}
@@ -989,36 +883,29 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
     >
       <View testID="composer-plus-popover-body" class="w-full">
         <ArrowKeys onMove={move} />
-        <View class="p-1.5">
+        <View class="p-2">
           <If when={actions().length === 0}>
             <Text class="px-3 py-4 text-[13.5px] text-muted-foreground">没有匹配的操作</Text>
           </If>
           <Each of={actions()} key={(a) => a.id}>
             {(a, index) => (
-              <Button
+              <OptionRow
                 testID={`composer-action-${a().id}`}
+                icon={<Icon name={a().icon} size={OPTION_ROW.iconPx} tone="fg" />}
+                label={a().label}
                 selected={highlighted() === index()}
                 onPress={() => run(a())}
                 onMouseMove={() => highlighted.set(index())}
-                class={`h-10 flex-row items-center gap-3 rounded-[10px] px-2.5 active:bg-foreground/[0.1] ${
-                  highlighted() === index() ? "bg-foreground/[0.07]" : ""
-                }`}
-              >
-                <View
-                  class="h-[22px] w-[22px] rounded-[6px] items-center justify-center"
-                  style={{ backgroundColor: COMPOSER_ACTION_TILES[a().id] }}
-                >
-                  <Icon name={a().icon} size={13} tone="primary-fg" />
-                </View>
-                <Text class="flex-1 text-[14.5px] text-foreground">{a().label}</Text>
-                <If when={a().hint}>
-                  <Text class="text-[13px] text-muted-foreground">{a().hint}</Text>
-                </If>
-              </Button>
+                trailing={
+                  <If when={a().hint}>
+                    <OptionDetail text={a().hint ?? ""} />
+                  </If>
+                }
+              />
             )}
           </Each>
         </View>
-        <View class="h-11 justify-center border-t border-hairline px-4">
+        <View class="h-10 justify-center border-t-[0.5px] border-foreground/[0.08] px-4">
           <Input
             testID="composer-plus-search"
             autoFocus
@@ -1545,7 +1432,7 @@ export function ConversationPane() {
                   {(prompt) => (
                     <Button
                       onPress={() => draft.set(prompt())}
-                      class="h-8 rounded-lg border border-glass-border bg-glass-pill px-3 items-center justify-center hover:bg-sidebar-accent active:scale-[0.97] transition-all duration-150"
+                      class="h-8 rounded-lg border border-glass-border bg-glass-pill px-3 items-center justify-center hover:bg-sidebar-accent active:bg-foreground/[0.14]"
                     >
                       <Text class="text-[13.5px] text-foreground">{prompt()}</Text>
                     </Button>
@@ -1616,7 +1503,7 @@ export function ConversationPane() {
                                     void submitMessage(opt().label);
                                   }
                                 }}
-                                class="flex-row items-center gap-2.5 rounded-lg border border-hairline bg-background px-3 py-2 hover:bg-muted active:scale-[0.99] transition-all duration-150"
+                                class="flex-row items-center gap-2.5 rounded-lg border border-hairline bg-background px-3 py-2 hover:bg-muted active:bg-foreground/[0.14]"
                               >
                                 <View class="h-5 w-5 rounded bg-muted items-center justify-center">
                                   <Text class="text-[12px] font-semibold text-muted-foreground">
@@ -1729,9 +1616,11 @@ export function ConversationPane() {
             selComment.set("");
             commentTarget.set(null);
           }}>
-            <View
+            <FloatingSurface
+              preset="bar"
               testID="selection-comment"
-              class="h-11 w-[380px] rounded-full border border-border bg-popover shadow-lg flex-row items-center gap-2 pl-4 pr-1.5"
+              width={380}
+              class="h-11 flex-row items-center gap-2 pl-4 pr-1.5"
             >
               <Input
                 testID="selection-comment-input"
@@ -1749,7 +1638,7 @@ export function ConversationPane() {
                 busy={sendingMessage()}
                 onPress={() => void sendSelectionComment()}
               />
-            </View>
+            </FloatingSurface>
           </Overlay>
         )}
       </If>
@@ -1757,7 +1646,7 @@ export function ConversationPane() {
       <View
         onLayout={(e) => composerHeight.set(e.bounds.size.height)}
         style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
-        class={`bg-background pb-3 pt-2 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
+        class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
       >
         <If when={quotedSnippet()}>
           {(q) => (
@@ -1818,12 +1707,13 @@ export function ConversationPane() {
           class="w-full max-w-[820px] self-center"
           onLayout={(e) => composerWidth.set(e.bounds.size.width)}
         >
-          <ComposerSurface
+          <FloatingSurface
+            preset="composer"
             testID="composer-bar"
-            ref={(r) => {
+            surfaceRef={(r) => {
               composerBarRef = r;
             }}
-            radius={composerExpanded() ? 22 : 999}
+            style={composerExpanded() ? undefined : { borderRadius: 999 }}
             class={composerExpanded() ? "px-2 pt-1.5 pb-2 gap-1" : "h-[46px] flex-row items-center gap-1 px-2"}
           >
             <If when={!composerExpanded()}>
@@ -1867,7 +1757,7 @@ export function ConversationPane() {
                 <SendButton testID="composer-send-btn" enabled={canSend()} busy={sendingMessage()} onPress={() => void sendDraft()} />
               </If>
             </View>
-          </ComposerSurface>
+          </FloatingSurface>
         </View>
       </View>
       </If>

@@ -83,6 +83,7 @@ import {
   MacButton,
   StatusDot,
 } from "../ui/primitives";
+import { FILL } from "../ui/surface-tokens";
 
 const isMac = platform.os === "macos";
 
@@ -822,7 +823,7 @@ export function RightToolbar(props: { width: number }) {
         <View
           style={glassTrackStyle}
           class={`h-9 flex-1 min-w-0 flex-row items-center px-1 gap-0.5 overflow-hidden ${
-            isMac ? "border-[0.5px] border-glass-border" : "bg-glass-surface border border-glass-border"
+            isMac ? "" : "bg-glass-surface border border-glass-border"
           }`}
         >
           <View class="flex-1 flex-row items-center gap-0.5 min-w-0 overflow-hidden">
@@ -836,9 +837,7 @@ export function RightToolbar(props: { width: number }) {
                   <View
                     testID={`right-pill-${tab().kind}`}
                     class={`group h-7 ${iconOnly() ? "w-7 shrink-0 justify-center" : "flex-1 min-w-0 max-w-[180px] px-1"} rounded-full flex-row items-center ${
-                      isActive()
-                        ? "bg-background border border-resize/55 shadow-sm"
-                        : "hover:bg-foreground/[0.06]"
+                      isActive() ? FILL.selected : FILL.idle
                     }`}
                   >
                     <If when={!iconOnly() && closable()}>

@@ -1,13 +1,14 @@
 # Cairn Native macOS (`apps/nsh`) Rules
 
-## Floating Surfaces & Asymmetric Motion
-- Source of truth: `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx`.
-- Every floating surface (`NativePopover`, `NativeTooltip`, menus, sheets) composes from `SURFACE_PRESETS`, `FloatingSurface`, `FloatingWindow`, `createAsymmetricPresence`, and `computeAnchoredOrigin`. Never hand-roll a one-off `<Window kind="popup">` or duplicate glass/corner/shadow literals.
-- Match Apple `NSMenu` asymmetric motion exactly:
-  - Open: `0ms` snap-in, zero slide, zero scale, zero Y-jump (`defaultSize` + `defaultPosition` + `shouldMovePopup` threshold `> 1pt`).
-  - Close: `120ms` pure opacity fade-out (`ease-out`), interruptible if re-opened mid-fade.
-  - Handle Escape via `EscapeDismiss` (`keymap.bind`) with `closeOnEscape={false}` so Escape triggers the same `120ms` fade-out.
-- Tactile buttons that open popovers or act immediately use `NativePressButton` (`onPressDown`).
+## Floating Surfaces, Press Feedback & Menus
+- Shadow, glass, popup windows and press fills come only from `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx`; `scripts/gates/nsh-surface-gate.test.mjs` fails on a one-off.
+- Compose every floating surface (`NativePopover`, `NativeTooltip`, search, sheets) from `FloatingWindow` + `FloatingSurface`. Glass draws its own rim: add no border to it on macOS.
+- Popups appear and disappear in one frame. `src/lib/window-animation.ts` turns off AppKit's own window zoom for the app; add no fade, slide or scale on top.
+- The composer is glass with the transcript scrolling beneath it: keep its dock free of any opaque background.
+- Menu-like rows use `OptionRow` / `OptionContent` / `OptionHeading`, and segmented choices use `SegmentButton`. Selection is one translucent fill (`FILL.selected`); never `bg-background`, which reads as a hole in dark mode.
+- Type size, icon size, row pitch and selection follow Raycast Agents; layout stays Cairn's own (the model picker keeps its two columns).
+- Buttons that open popovers or act immediately use `NativePressButton` (`onPressDown`).
+- Search is nsh `Command` inside `FloatingWindow`; its items come from `src/lib/search-items.ts`.
 
 ## Two-Tier Icon Registry
 - Source of truth: `scripts/sync-icons.mjs` generates `src/ui/lucide-registry.ts` (UI strokes from `lucide-react`) and `src/ui/brand-registry.ts` (brand vectors from `simple-icons` plus official 4-color Slack).

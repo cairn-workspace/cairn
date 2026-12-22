@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const APP = join(dirname(fileURLToPath(import.meta.url)), '../../apps/nsh');
+const SHARED = new Set(['src/ui/surface-tokens.ts', 'src/ui/floating-primitives.tsx']);
+const HAND_DRAWN = [
+  ['shadow', /(?<![\w-])shadow-(?:xs|sm|md|lg|xl|2xl)\b/],
+  ['glass', /\bglassEffect\b/],
+  ['popup window', /kind="popup"/],
+  ['press scale', /\bactive:scale-/],
+];
+
+function violations(source) {
+  return HAND_DRAWN.filter(([, pattern]) => pattern.test(source)).map(([name]) => name);
+}
+
+function sources(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name.startsWith('.') || entry.name === 'target') return [];
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sources(path);
+    return /\.tsx?$/.test(entry.name) && !entry.name.includes('.test.') ? [path] : [];
+  });
+}
+
+test('shadow, glass, popup windows and press effects come from the shared nsh surfaces', () => {
+  const files = sources(APP);
+  assert.ok(files.length > 20);
+  const found = files
+    .map((path) => [relative(APP, path), violations(readFileSync(path, 'utf8'))])
+    .filter(([path, names]) => !SHARED.has(path) && names.length > 0);
+  assert.deepEqual(found, []);
+});
+
+test('the composer keeps its glass and nothing opaque sits behind it', () => {
+  const pane = readFileSync(join(APP, 'src/components/ConversationPane.tsx'), 'utf8');
+  const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
+  assert.match(tokens, /composer: isMac\s*\? \{ glassEffect: "regular"/);
+  const dock = pane.slice(
+    pane.indexOf('composerHeight.set('),
+    pane.indexOf('testID="composer-bar"'),
+  );
+  assert.ok(dock.length > 0);
+  assert.match(dock, /preset="composer"/);
+  assert.doesNotMatch(dock.slice(0, dock.indexOf('>') + 400), /bg-background/);
+});
+
+test('each hand-drawn effect is recognised', () => {
+  assert.deepEqual(violations('class="rounded-2xl shadow-2xl"'), ['shadow']);
+  assert.deepEqual(violations('style={{ glassEffect: "regular" }}'), ['glass']);
+  assert.deepEqual(violations('<Window kind="popup" />'), ['popup window']);
+  assert.deepEqual(violations('class="active:scale-[0.97]"'), ['press scale']);
+  assert.deepEqual(violations('class="bg-card"'), []);
+});

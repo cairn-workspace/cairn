@@ -32,7 +32,8 @@ import {
   showToast,
 } from "../store/app-store";
 import { BrandMark, Icon, ModelMark, AppBrandTile } from "../ui/icons";
-import { glassCapsuleStyle, StatusBadge, StatusDot } from "../ui/primitives";
+import { glassCapsuleStyle, MacButton, StatusBadge, StatusDot } from "../ui/primitives";
+import { ELEVATION, FILL, surfaceShellClass } from "../ui/surface-tokens";
 
 const STEPS = ["models", "tools", "permissions", "preview"] as const;
 
@@ -129,7 +130,7 @@ function ModelsStep() {
 
   return (
     <Scroll class="w-full max-w-[600px]" contentClass="items-center gap-5 py-4 px-2">
-      <View class="h-14 w-14 rounded-2xl border border-accent/30 bg-accent/15 items-center justify-center shadow-lg">
+      <View class={`h-14 w-14 rounded-2xl border border-accent/30 bg-accent/15 items-center justify-center ${ELEVATION.floating}`}>
         <Icon name="sparkles" size={26} tone="accent" />
       </View>
 
@@ -157,15 +158,12 @@ function ModelsStep() {
                 沿用本机已有 CLI 登录态与订阅额度
               </Text>
             </View>
-            <Button
+            <MacButton
               testID="onboard-sub-toggle"
               onPress={() => toggleSection("sub")}
-              class="h-7 rounded-lg bg-glass-pill border border-glass-border px-3 items-center justify-center hover:bg-sidebar-accent active:scale-[0.97] transition-all duration-150"
-            >
-              <Text class="text-[13.5px] font-medium text-foreground">
-                {expanded() === "sub" ? "收起" : "查看"}
-              </Text>
-            </Button>
+              size="sm"
+              label={expanded() === "sub" ? "收起" : "查看"}
+            />
           </View>
           <If when={expanded() === "sub"}>
             <View class="px-4 pb-4 pt-1 gap-2.5">
@@ -207,15 +205,12 @@ function ModelsStep() {
                 填入服务商密钥，直接写入 Cairn 服务端
               </Text>
             </View>
-            <Button
+            <MacButton
               testID="onboard-api-toggle"
               onPress={() => toggleSection("api")}
-              class="h-7 rounded-lg bg-glass-pill border border-glass-border px-3 items-center justify-center hover:bg-sidebar-accent active:scale-[0.97] transition-all duration-150"
-            >
-              <Text class="text-[13.5px] font-medium text-foreground">
-                {expanded() === "api" ? "收起" : "配置"}
-              </Text>
-            </Button>
+              size="sm"
+              label={expanded() === "api" ? "收起" : "配置"}
+            />
           </View>
           <If when={expanded() === "api"}>
             <View testID="onboard-api-form" class="px-4 pb-4 pt-1 gap-2.5">
@@ -259,7 +254,7 @@ function ModelsStep() {
                 <Button
                   disabled={providerSaving()}
                   onPress={() => void handleSaveApiKey()}
-                  class="h-8 rounded-lg bg-accent px-4 items-center justify-center active:scale-[0.97] transition-all duration-150"
+                  class="h-8 rounded-lg bg-accent px-4 items-center justify-center active:bg-accent/75"
                 >
                   <Text class="text-[13.5px] font-medium text-accent-foreground">
                     {providerSaving() ? "保存中…" : "保存并接入"}
@@ -290,15 +285,12 @@ function ModelsStep() {
                 直连本机 127.0.0.1:11434，完全离线运行开源模型
               </Text>
             </View>
-            <Button
+            <MacButton
               testID="onboard-ollama-toggle"
               onPress={() => toggleSection("ollama")}
-              class="h-7 rounded-lg bg-glass-pill border border-glass-border px-3 items-center justify-center hover:bg-sidebar-accent active:scale-[0.97] transition-all duration-150"
-            >
-              <Text class="text-[13.5px] font-medium text-foreground">
-                {expanded() === "ollama" ? "收起" : "检测"}
-              </Text>
-            </Button>
+              size="sm"
+              label={expanded() === "ollama" ? "收起" : "检测"}
+            />
           </View>
           <If when={expanded() === "ollama"}>
             <View testID="onboard-ollama-panel" class="px-4 pb-4 pt-1 gap-2.5">
@@ -373,7 +365,7 @@ function ToolsStep() {
 
   return (
     <View class="w-full max-w-[820px] items-center gap-4 px-2">
-      <View class="h-14 w-14 rounded-2xl border border-brand-mcp/35 bg-brand-mcp/15 items-center justify-center shadow-lg">
+      <View class={`h-14 w-14 rounded-2xl border border-brand-mcp/35 bg-brand-mcp/15 items-center justify-center ${ELEVATION.floating}`}>
         <BrandMark vendor="mcp" size={30} colored />
       </View>
 
@@ -456,7 +448,7 @@ function ToolsStep() {
                             customUrl.set("");
                             activeToolId.set(tool().id);
                           }}
-                          class={`h-7 rounded-lg px-2.5 items-center justify-center border active:scale-[0.96] transition-all duration-150 ${
+                          class={`h-7 rounded-lg px-2.5 items-center justify-center border active:bg-foreground/[0.14] ${
                             isAdded()
                               ? "bg-status-running-soft border-status-running/30"
                               : "bg-glass-pill border-glass-border hover:bg-sidebar-accent"
@@ -518,7 +510,7 @@ function PermissionsStep() {
 
   return (
     <Scroll class="w-full max-w-[600px]" contentClass="items-center gap-5 py-4 px-2">
-      <View class="h-14 w-14 rounded-2xl border border-accent/30 bg-accent/15 items-center justify-center shadow-lg">
+      <View class={`h-14 w-14 rounded-2xl border border-accent/30 bg-accent/15 items-center justify-center ${ELEVATION.floating}`}>
         <Icon name="shield" size={28} tone="accent" />
       </View>
 
@@ -542,12 +534,11 @@ function PermissionsStep() {
             <StatusBadge label="已授权" tone="running" />
           </If>
           <If when={!perms().accessibility}>
-            <Button
+            <MacButton
               onPress={() => void grantPane("accessibility", "辅助功能")}
-              class="h-7 rounded-lg bg-glass-pill border border-glass-border px-3 items-center justify-center hover:bg-sidebar-accent active:scale-[0.97] transition-all duration-150"
-            >
-              <Text class="text-[13px] font-medium text-foreground">前往授权</Text>
-            </Button>
+              size="sm"
+              label="前往授权"
+            />
           </If>
         </View>
 
@@ -563,12 +554,11 @@ function PermissionsStep() {
             <StatusBadge label="已授权" tone="running" />
           </If>
           <If when={!perms().screenRecording}>
-            <Button
+            <MacButton
               onPress={() => void grantPane("screen", "屏幕录制")}
-              class="h-7 rounded-lg bg-glass-pill border border-glass-border px-3 items-center justify-center hover:bg-sidebar-accent active:scale-[0.97] transition-all duration-150"
-            >
-              <Text class="text-[13px] font-medium text-foreground">前往授权</Text>
-            </Button>
+              size="sm"
+              label="前往授权"
+            />
           </If>
         </View>
 
@@ -580,12 +570,11 @@ function PermissionsStep() {
             <Text class="text-[14.5px] font-semibold text-foreground">系统通知（Notifications）</Text>
             <Text class="text-[12.5px] text-muted-foreground">Worker 完成或需要你拍板时第一时间提醒</Text>
           </View>
-          <Button
+          <MacButton
             onPress={() => void grantPane("notifications", "通知")}
-            class="h-7 rounded-lg bg-glass-pill border border-glass-border px-3 items-center justify-center hover:bg-sidebar-accent active:scale-[0.97] transition-all duration-150"
-          >
-            <Text class="text-[13px] font-medium text-foreground">去设置</Text>
-          </Button>
+            size="sm"
+            label="去设置"
+          />
         </View>
 
         <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
@@ -610,19 +599,18 @@ function PermissionsStep() {
             <Text class="text-[14.5px] font-semibold text-foreground">浏览器控制（内置浏览器 / Browser MCP）</Text>
             <Text class="text-[12.5px] text-muted-foreground">让 Coordinator 和 Worker 直接操作浏览器标签页，按需接管登录</Text>
           </View>
-          <Button
+          <MacButton
             onPress={() => openSettings("machines")}
-            class="h-7 rounded-lg bg-glass-pill border border-glass-border px-3 items-center justify-center hover:bg-sidebar-accent active:scale-[0.97] transition-all duration-150"
-          >
-            <Text class="text-[13px] font-medium text-foreground">查看状态</Text>
-          </Button>
+            size="sm"
+            label="查看状态"
+          />
         </View>
       </View>
 
       <Button
         testID="onboard-recheck-perms-btn"
         onPress={() => void refreshMacPerms()}
-        class="h-8 rounded-lg px-3.5 flex-row items-center gap-1.5 border border-glass-border bg-glass-surface hover:bg-sidebar-accent active:scale-[0.97] transition-all duration-150"
+        class={`h-8 rounded-lg px-3.5 flex-row items-center gap-1.5 border border-glass-border bg-glass-surface ${FILL.idle} active:bg-foreground/[0.14]`}
       >
         <Icon name="refresh" size={15} tone="muted" />
         <Text class="text-[13px] font-medium text-foreground">
@@ -646,7 +634,7 @@ function PreviewStep() {
       </View>
 
       <View class="flex-1 gap-3">
-        <View class="rounded-2xl border border-glass-border bg-onboard-card overflow-hidden shadow-xl">
+        <View class={`rounded-2xl border border-glass-border bg-onboard-card overflow-hidden ${ELEVATION.card}`}>
           <View class="bg-card items-center justify-center p-1.5">
             <Image src={previewMain} style={{ width: "100%", height: 270, objectFit: "contain" }} />
           </View>
@@ -772,7 +760,7 @@ export function OnboardingFlow() {
               accessibilityLabel="上一步"
               onPress={goBack}
               style={{ ...glassCapsuleStyle, width: 42, height: 42 }}
-              class="border border-glass-border bg-glass-surface items-center justify-center hover:bg-sidebar-accent active:scale-95 transition-transform"
+              class={`${surfaceShellClass("capsule")} items-center justify-center ${FILL.idle} active:bg-foreground/[0.14]`}
             >
               <Icon name="chevron-left" size={18} tone="fg" />
             </Button>
@@ -803,7 +791,7 @@ export function OnboardingFlow() {
               testID="onboard-skip-btn"
               onPress={goNext}
               style={glassCapsuleStyle}
-              class="h-10 flex-row items-center gap-2 border border-glass-border bg-glass-surface px-4 hover:bg-sidebar-accent active:scale-95 transition-transform"
+              class={`h-10 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-4 ${FILL.idle} active:bg-foreground/[0.14]`}
             >
               <Text class="text-[14px] font-medium text-foreground">继续</Text>
               <Icon name="return" size={15} tone="muted" />
@@ -814,7 +802,7 @@ export function OnboardingFlow() {
               testID="onboard-next-btn"
               onPress={goNext}
               style={glassCapsuleStyle}
-              class="h-10 flex-row items-center gap-2 border border-glass-border bg-glass-surface px-5 hover:bg-sidebar-accent active:scale-95 transition-transform"
+              class={`h-10 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
             >
               <Text class="text-[14px] font-medium text-foreground">
                 {isLast() ? "进入 Cairn" : "继续"}

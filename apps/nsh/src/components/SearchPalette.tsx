@@ -1,171 +1,194 @@
-import { cleanup, createMotion, Easing, effect, keymap, Scroll, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
-import { phaseLabel } from "../lib/format";
+import { cleanup, effect, keymap, signal, Text, View } from "nsh";
+import { Command } from "nsh/base";
+import { currentWindow } from "nsh/desktop";
+import {
+  buildSearchItems,
+  nextScope,
+  SEARCH_SCOPES,
+  type SearchItem,
+  type SearchScope,
+  type SearchTarget,
+} from "../lib/search-items";
 import {
   activateRightTab,
-  rightTabs,
   activeProjects,
   activeTodos,
+  appZoom,
   openOnboarding,
   openSettings,
+  rightTabs,
   searchOpen,
   selectView,
   setRightTab,
 } from "../store/app-store";
+import { FloatingSurface, FloatingWindow } from "../ui/floating-primitives";
 import { CairnMark, Icon } from "../ui/icons";
-import { glassPanelStyle, KeyCap } from "../ui/primitives";
+import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
+import { StatusDot } from "../ui/primitives";
+import { OPTION_ROW } from "../ui/surface-tokens";
 
-export function SearchPalette() {
+const PANEL_WIDTH = 560;
+const LIST_MAX_HEIGHT = 330;
+const TOP_RATIO = 0.16;
+
+const ACTIONS: Record<string, () => void> = {
+  terminal: () => setRightTab("terminal"),
+  computers: () => setRightTab("computers"),
+  memory: () => setRightTab("memory"),
+  settings: () => openSettings("account"),
+  onboarding: () => openOnboarding(),
+};
+
+function openTarget(target: SearchTarget, onNewConversation: () => void) {
+  switch (target.kind) {
+    case "coordinator":
+      return selectView({ kind: "coordinator" });
+    case "project":
+      return selectView({ kind: "project", projectId: target.projectId });
+    case "task":
+      return selectView({ kind: "worker", todoId: target.todoId, projectId: target.projectId });
+    case "tab":
+      return activateRightTab(target.tabId);
+    case "action":
+      return target.actionId === "new" ? onNewConversation() : ACTIONS[target.actionId]?.();
+  }
+}
+
+function SearchIcon(props: { item: SearchItem | undefined }) {
+  const name = () => props.item?.icon ?? "search";
+  return (
+    <>
+      <If when={props.item?.tone}>{(tone) => <StatusDot tone={tone()} size={7} />}</If>
+      <If when={!props.item?.tone && name() === "cairn"}>
+        <CairnMark size={OPTION_ROW.iconPx} tone="fg" />
+      </If>
+      <If when={!props.item?.tone && name() !== "cairn"}>
+        <Icon name={name()} size={OPTION_ROW.iconPx} tone="fg" />
+      </If>
+    </>
+  );
+}
+
+function SearchPanel(props: { onNewConversation: () => void }) {
   const query = signal("");
-  const cardMotion = createMotion({ initial: { opacity: 0, scale: 0.96, translateY: -8 } });
+  const scope = signal<SearchScope>("all");
+  const tabsOnly = () => searchOpen() === "tabs";
+  const close = () => searchOpen.set(false);
 
   effect(() => {
-    if (!searchOpen()) return;
-    const close = () => searchOpen.set(false);
-    cleanup(keymap.bind({ escape: close, "mod+k": close }, { when: "always" }));
+    if (tabsOnly()) return;
+    cleanup(
+      keymap.bind(
+        {
+          tab: () => scope.update((s) => nextScope(s, 1)),
+          "shift+tab": () => scope.update((s) => nextScope(s, -1)),
+        },
+        { when: "always", overFocused: true },
+      ),
+    );
   });
 
-  effect(() => {
-    if (searchOpen()) {
-      query.set("");
-      void cardMotion.play({
-        duration: 160,
-        easing: Easing.out(Easing.cubic),
-        keyframes: { opacity: [0, 1], scale: [0.96, 1], translateY: [-8, 0] },
-      });
-    }
-  });
+  const items = (): SearchItem[] =>
+    tabsOnly()
+      ? rightTabs().map((tab, i) => ({
+          id: tab.id,
+          label: tab.title,
+          group: "右侧标签页",
+          detail: String(i + 1),
+          icon: "layers",
+          keywords: [`标签页 ${i + 1}`],
+          target: { kind: "tab", tabId: tab.id },
+        }))
+      : buildSearchItems({
+          todos: activeTodos(),
+          projects: activeProjects(),
+          scope: scope(),
+          searching: query().trim().length > 0,
+        });
 
-  const results = () => {
-    const q = query().trim().toLowerCase();
-    if (searchOpen() === "tabs") {
-      return rightTabs().map((tab, i) => ({
-        id: tab.id, title: tab.title, subtitle: `标签页 ${i + 1}`, icon: "layers",
-        run: () => activateRightTab(tab.id),
-      })).filter((item) => item.title.toLowerCase().includes(q) || item.subtitle.includes(q));
-    }
-    const items: { id: string; title: string; subtitle: string; icon: string; run: () => void }[] = [
-      {
-        id: "coord",
-        title: "Coordinator",
-        subtitle: "主会话",
-        icon: "cairn",
-        run: () => selectView({ kind: "coordinator" }),
-      },
-      ...activeProjects().map((p) => ({
-        id: `proj-${p.id}`,
-        title: p.name,
-        subtitle: "项目总管",
-        icon: "folder",
-        run: () => selectView({ kind: "project", projectId: p.id }),
-      })),
-      ...activeTodos().slice(0, 20).map((t) => ({
-        id: `todo-${t.id}`,
-        title: t.title,
-        subtitle: phaseLabel(t.phase),
-        icon: "sparkles",
-        run: () => selectView({ kind: "worker", todoId: t.id, projectId: t.projectId }),
-      })),
-      {
-        id: "act-term",
-        title: "打开 Terminal 终端",
-        subtitle: "右侧面板",
-        icon: "terminal",
-        run: () => setRightTab("terminal"),
-      },
-      {
-        id: "act-settings",
-        title: "打开设置",
-        subtitle: "⌘ ,",
-        icon: "settings",
-        run: () => openSettings("account"),
-      },
-      {
-        id: "act-onboard",
-        title: "重新体验引导流程",
-        subtitle: "⌘ ⇧ G",
-        icon: "sparkles",
-        run: () => openOnboarding(),
-      },
-    ];
-    if (!q) return items.slice(0, 10);
-    return items
-      .filter((i) => i.title.toLowerCase().includes(q) || i.subtitle.toLowerCase().includes(q))
-      .slice(0, 12);
+  const itemOf = (id: string) => items().find((i) => i.id === id);
+
+  return (
+    <Command
+      testID="search-palette"
+      autoFocus
+      items={items().map(({ id, label, group, keywords, shortcut }) => ({ id, label, group, keywords, shortcut }))}
+      query={query()}
+      onQueryChange={(e) => query.set(e.query)}
+      onCancel={close}
+      onSelect={({ id }) => {
+        const chosen = itemOf(id);
+        close();
+        if (chosen) openTarget(chosen.target, props.onNewConversation);
+      }}
+      placeholder={tabsOnly() ? "搜索右侧标签页…" : "搜索任务、项目或操作…"}
+      accessibilityLabel="搜索结果"
+      searchAccessibilityLabel="搜索内容"
+      separator={false}
+      searchBarClass="h-12 px-4 flex-row items-center border-b-[0.5px] border-foreground/[0.08]"
+      searchClass="flex-1 text-[15px] text-foreground"
+      listClass="p-2"
+      listStyle={{ maxHeight: LIST_MAX_HEIGHT }}
+      itemClass={`${OPTION_ROW.shape} focus:bg-foreground/[0.1]`}
+      itemStyle={{ borderCurve: "continuous" }}
+      renderGroup={(g) => <OptionHeading label={g.heading} />}
+      renderItem={(entry) => (
+        <OptionContent
+          icon={<SearchIcon item={itemOf(entry.id)} />}
+          label={entry.label}
+          trailing={<OptionDetail text={entry.shortcutLabel || itemOf(entry.id)?.detail || ""} />}
+        />
+      )}
+      empty={<Text class="py-8 text-center text-[13px] text-muted-foreground">没有匹配的结果</Text>}
+      searchSuffix={
+        <If when={!tabsOnly()}>
+          <View testID="search-palette-scopes" class="flex-row items-center gap-0.5 shrink-0">
+            <Each of={SEARCH_SCOPES} key={(s) => s.id}>
+              {(s) => (
+                <SegmentButton
+                  testID={`search-scope-${s().id}`}
+                  label={s().label}
+                  selected={scope() === s().id}
+                  onPressDown={() => scope.set(s().id)}
+                />
+              )}
+            </Each>
+          </View>
+        </If>
+      }
+    />
+  );
+}
+
+export function SearchPalette(props: { onNewConversation: () => void }) {
+  const host = currentWindow();
+
+  const origin = () => {
+    const content = host.state()?.contentBounds;
+    if (!content) return undefined;
+    return {
+      x: Math.round(content.origin.x + (content.size.width - PANEL_WIDTH * appZoom()) / 2),
+      y: Math.round(content.origin.y + content.size.height * TOP_RATIO),
+    };
   };
 
   return (
-    <If when={searchOpen()}>
-      <View
-        testID="search-palette-overlay"
-        style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 40 }}
-        class="items-center pt-20"
-      >
-        <Button
-          accessibilityLabel="关闭搜索"
-          onPress={() => searchOpen.set(false)}
-          class="bg-black/30"
-          style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
-        />
-        <View
-          style={{ ...glassPanelStyle, ...cardMotion.style }}
-          class="w-[560px] max-h-[460px] rounded-2xl border border-glass-border bg-popover/75 shadow-2xl overflow-hidden"
-        >
-          <View class="h-12 px-3.5 border-b border-hairline flex-row items-center gap-2.5">
-            <Icon name="search" size={16} tone="muted" />
-            <Input
-              testID="search-palette-input"
-              autoFocus
-              value={query()}
-              onChange={(e) => query.set(e.value)}
-              placeholder={searchOpen() === "tabs" ? "搜索右侧标签页…" : "搜索项目、任务、会话或操作…"}
-              onSubmit={() => {
-                const first = results()[0];
-                if (searchOpen() === "tabs" && first) {
-                  searchOpen.set(false);
-                  first.run();
-                }
-              }}
-              class="flex-1 text-[15px] text-foreground"
-            />
-            <Button
-              testID="search-palette-close"
-              accessibilityLabel="关闭搜索面板"
-              onPress={() => searchOpen.set(false)}
-              class="active:scale-95 transition-transform"
-            >
-              <KeyCap label="Esc" />
-            </Button>
-          </View>
-          <Scroll class="max-h-[340px]" contentClass="p-1.5 gap-0.5">
-            <If when={results().length === 0}>
-              <Text class="px-3 py-6 text-center text-[14px] text-muted-foreground">未找到匹配项</Text>
-            </If>
-            <Each of={results()} key={(r) => r.id}>
-              {(item) => (
-                <Button
-                  onPress={() => {
-                    searchOpen.set(false);
-                    item().run();
-                  }}
-                  class="h-10 flex-row items-center gap-2.5 rounded-lg px-2.5 hover:bg-sidebar-accent active:scale-[0.99] transition-all duration-100"
-                >
-                  <If when={item().icon === "cairn"}>
-                    <CairnMark size={15} tone="fg" />
-                  </If>
-                  <If when={item().icon !== "cairn"}>
-                    <Icon name={item().icon} size={17} tone="muted" />
-                  </If>
-                  <Text class="flex-1 text-[14px] text-foreground" style={{ numberOfLines: 1 }}>
-                    {item().title}
-                  </Text>
-                  <Text class="text-[12.5px] text-muted-foreground shrink-0">{item().subtitle}</Text>
-                </Button>
-              )}
-            </Each>
-          </Scroll>
-        </View>
-      </View>
-    </If>
+    <FloatingWindow
+      id="search-palette"
+      parent={host}
+      open={searchOpen() !== false}
+      defaultPosition={origin()}
+      zoom={appZoom()}
+      onFocusChange={(e) => {
+        if (!e.focused) searchOpen.set(false);
+      }}
+      onOpenChange={(e) => {
+        if (!e.open) searchOpen.set(false);
+      }}
+    >
+      <FloatingSurface preset="popover" testID="search-palette-overlay" width={PANEL_WIDTH} zoom={appZoom()}>
+        <SearchPanel onNewConversation={props.onNewConversation} />
+      </FloatingSurface>
+    </FloatingWindow>
   );
 }

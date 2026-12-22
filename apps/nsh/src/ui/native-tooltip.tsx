@@ -241,10 +241,9 @@ export function NativeTooltip(props: {
           void place();
         }}
       >
-        {({ phase }) => (
-          <FloatingSurface
+        <FloatingSurface
             preset="tooltip"
-            testID={phase === "open" ? props.testID : undefined}
+            testID={props.testID}
             maxWidth={300}
             zoom={z()}
             onLayout={(e) => {
@@ -280,7 +279,6 @@ export function NativeTooltip(props: {
               </Each>
             </If>
           </FloatingSurface>
-        )}
       </FloatingWindow>
     </>
   );

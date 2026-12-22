@@ -20,7 +20,8 @@
         "popup"
       ],
       "levels": [
-        "normal"
+        "normal",
+        "floating"
       ],
       "max": 6,
       "overlay": true

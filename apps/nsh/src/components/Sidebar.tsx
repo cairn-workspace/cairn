@@ -57,6 +57,7 @@ import {
   MacButton,
   StatusDot,
 } from "../ui/primitives";
+import { ELEVATION } from "../ui/surface-tokens";
 import { NativeTooltip } from "../ui/native-tooltip";
 
 function activeAccountOf(slot?: MachineVendorAccounts): MachineAccountEntry | null {
@@ -918,7 +919,7 @@ function ProjectRow(props: {
         onContextMenu={(e) => openProjectContextMenu(e.pagePosition)}
         dragValue={{ kind: "project", id: props.projectId } satisfies ProjectDrag}
         dragPreview={
-          <View class="h-8 flex-row items-center gap-1.5 rounded-[10px] bg-sidebar-accent px-2.5 shadow-lg">
+          <View class={`h-8 flex-row items-center gap-1.5 rounded-[10px] bg-sidebar-accent px-2.5 ${ELEVATION.floating}`}>
             <Icon name={projectIconName(props.icon, props.name)} size={15.5} tone="fg" />
             <Text class="text-[13px] text-sidebar-accent-foreground">{props.name}</Text>
           </View>
@@ -1170,28 +1171,6 @@ export function Sidebar() {
             <StatusDot tone="error" size={6} />
           </If>
         </Button>
-
-        <If when={waitingTodos().length > 0}>
-          <Button
-            testID="sidebar-waiting-banner"
-            onPressDown={() => {
-              const first = waitingTodos()[0];
-              if (first) selectView({ kind: "worker", todoId: first.id, projectId: first.projectId ?? null });
-            }}
-            onPress={() => {
-              const first = waitingTodos()[0];
-              if (first) selectView({ kind: "worker", todoId: first.id, projectId: first.projectId ?? null });
-            }}
-            style={{ borderCurve: "continuous" }}
-            class="h-8 flex-row items-center gap-2 rounded-[10px] bg-status-waiting-soft border-[0.5px] border-status-waiting/25 px-2.5 hover:bg-status-waiting-soft/80"
-          >
-            <StatusDot tone="waiting" size={6} />
-            <Text class="flex-1 text-[12px] font-medium text-status-waiting" style={{ numberOfLines: 1 }}>
-              {waitingTodos().length} 个等你回答
-            </Text>
-            <Icon name="chevron-right" size={12} tone="waiting" />
-          </Button>
-        </If>
 
         <Each of={groupedProjects()} key={(g) => g.name}>
           {(group) => {
