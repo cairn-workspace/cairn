@@ -1,500 +1,67 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import {
-  type BigIntStats,
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
-import {
-  createPiProviderAuth,
-  type ProviderAuthStatus,
-  type ProviderLoginInteraction,
-  type ProviderLoginOptions,
-} from '@botiverse/oar';
-import {
-  type AccountLoginPayload,
-  type AccountState,
-  type AccountVendor,
-  type MachineAccountEntry,
-  type MachineAccountsCapabilities,
-  type MachineVendorAccounts,
-  PROVIDER_PRESET_LABELS,
-  type ProviderApi,
-  type ProviderModel,
+import { type BigIntStats, chmodSync, existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ProviderLoginInteraction } from '@botiverse/oar';
+import type {
+  AccountLoginPayload,
+  AccountState,
+  AccountVendor,
+  MachineAccountEntry,
+  MachineAccountsCapabilities,
+  MachineVendorAccounts,
+  ProviderApi,
 } from '@cairn/shared';
-import { isLoopbackHost } from '@cairn/shared/loopback';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { builtinModelIds } from '../providers/provider-catalog.js';
 import type { MachinePresenceFacet, TeamStreamHub } from '../system/events.js';
 
-export const SERVER_HOST_MACHINE_ID = 'server' as const;
-export const SERVER_HOST_VENDORS = ['codex', 'xai', 'copilot'] as const;
-export type ServerHostVendor = (typeof SERVER_HOST_VENDORS)[number];
-export type ServerPiProviderId = 'openai-codex' | 'xai' | 'github-copilot';
+import {
+  defaultPiProviderAuthFactory,
+  isTerminal,
+  toPayload,
+} from './server-host-accounts-auth.js';
 
-const SESSION_TTL_MS = 300_000;
-const TERMINAL_RETENTION_MS = 300_000;
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX_STARTS = 10;
-const JSON_CACHE_RACILY_CLEAN_MS = 20;
+import {
+  type CachedJsonFile,
+  ensureDir0700,
+  isStoredEntryConfigured,
+  normalizeVendorState,
+  parseOverrideModels,
+  readJsonRecord,
+  writeJsonAtomic0600,
+} from './server-host-accounts-store.js';
 
-interface ServerVendorCatalogEntry {
-  readonly piProviderId: ServerPiProviderId;
-  readonly label: string;
-  readonly baseUrl: string;
-  readonly api: ProviderApi;
-}
+import {
+  type ActiveServerPiProvider,
+  isServerHostMachineId,
+  JSON_CACHE_RACILY_CLEAN_MS,
+  type PersistedServerAccountsFile,
+  type PiProviderAuthFactory,
+  RATE_MAX_STARTS,
+  RATE_WINDOW_MS,
+  requireServerHostVendor,
+  SERVER_HOST_MACHINE_ID,
+  SERVER_HOST_VENDORS,
+  SERVER_VENDOR_CATALOG,
+  SESSION_TTL_MS,
+  type ServerAccountsManagerOptions,
+  type ServerHostVendor,
+  type ServerLoginSession,
+  type StoredAccountMeta,
+  type StoredVendorState,
+  serverVendorForPiProvider,
+  TERMINAL_RETENTION_MS,
+} from './server-host-accounts-types.js';
 
-const SERVER_VENDOR_CATALOG: Readonly<Record<ServerHostVendor, ServerVendorCatalogEntry>> = {
-  codex: {
-    piProviderId: 'openai-codex',
-    label: PROVIDER_PRESET_LABELS['openai-codex'],
-    baseUrl: 'https://chatgpt.com/backend-api',
-    api: 'openai-responses',
-  },
-  xai: {
-    piProviderId: 'xai',
-    label: PROVIDER_PRESET_LABELS.xai,
-    baseUrl: 'https://api.x.ai/v1',
-    api: 'openai-responses',
-  },
-  copilot: {
-    piProviderId: 'github-copilot',
-    label: PROVIDER_PRESET_LABELS['github-copilot'],
-    baseUrl: 'https://api.individual.githubcopilot.com',
-    api: 'openai-completions',
-  },
+export {
+  type ActiveServerPiProvider,
+  isServerHostMachineId,
+  type PiProviderAuthFactory,
+  requireServerHostVendor,
+  SERVER_HOST_MACHINE_ID,
+  serverVendorForPiProvider,
 };
-
-export function isServerHostMachineId(machineId: string): boolean {
-  return machineId === SERVER_HOST_MACHINE_ID;
-}
-
-export function isServerHostVendor(vendor: string): vendor is ServerHostVendor {
-  return (SERVER_HOST_VENDORS as readonly string[]).includes(vendor);
-}
-
-export function requireServerHostVendor(vendor: AccountVendor): ServerHostVendor {
-  if (!isServerHostVendor(vendor)) {
-    throw new HttpError(
-      400,
-      `Account vendor "${vendor}" is not supported on the Coordinator server host (supported: codex, xai, copilot).`,
-    );
-  }
-  return vendor;
-}
-
-export function serverVendorForPiProvider(providerId: string): ServerHostVendor | null {
-  switch (providerId) {
-    case 'openai-codex':
-      return 'codex';
-    case 'xai':
-      return 'xai';
-    case 'github-copilot':
-      return 'copilot';
-    default:
-      return null;
-  }
-}
-
-export interface MinimalPiProviderAuth {
-  status(providerId: string): Promise<ProviderAuthStatus>;
-  login(
-    providerId: string,
-    method: 'oauth' | 'api_key',
-    interaction: ProviderLoginInteraction,
-    options?: ProviderLoginOptions,
-  ): Promise<ProviderAuthStatus>;
-  logout(providerId: string): Promise<void>;
-}
-
-export type PiProviderAuthFactory = (paths: {
-  readonly authPath: string;
-  readonly modelsPath: string;
-}) => Promise<MinimalPiProviderAuth>;
-
-interface StoredAccountMeta {
-  readonly id: string;
-  readonly label: string;
-  readonly identity?: string;
-  readonly paused: boolean;
-  readonly limitedUntil?: number;
-  readonly cooldownUntil?: number;
-}
-
-interface StoredVendorState {
-  readonly activeAccountId: string | null;
-  readonly order: readonly string[];
-  readonly accounts: Readonly<Record<string, StoredAccountMeta>>;
-}
-
-interface PersistedServerAccountsFile {
-  readonly version: 1;
-  readonly deviceId: string;
-  readonly vendors: Record<ServerHostVendor, StoredVendorState>;
-}
-
-interface ServerLoginSession {
-  readonly loginId: string;
-  readonly teamId: string;
-  readonly vendor: ServerHostVendor;
-  state: AccountLoginPayload['state'];
-  url?: string;
-  userCode?: string;
-  accountId?: string;
-  error?: string;
-  ttlTimer: ReturnType<typeof setTimeout>;
-  readonly controller: AbortController;
-  submitCode?: (code: string) => void;
-  rejectCode?: (error: Error) => void;
-}
-
-export interface ActiveServerPiProvider {
-  readonly vendor: ServerHostVendor;
-  readonly accountId: string;
-  readonly accountLabel: string;
-  readonly providerId: ServerPiProviderId;
-  readonly providerLabel: string;
-  readonly baseUrl: string;
-  readonly api: ProviderApi;
-  readonly authHeader: boolean;
-  readonly models: readonly ProviderModel[];
-  readonly authEntry: Record<string, unknown>;
-  readonly modelsProviderOverride?: Record<string, unknown>;
-  readonly credentialFingerprint: string;
-}
-
-function ensureDir0700(dirPath: string): void {
-  mkdirSync(dirPath, { recursive: true, mode: 0o700 });
-  chmodSync(dirPath, 0o700);
-}
-
-function writeJsonAtomic0600(filePath: string, value: unknown): void {
-  ensureDir0700(dirname(filePath));
-  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}`;
-  writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(tmpPath, 0o600);
-  renameSync(tmpPath, filePath);
-}
-
-interface CachedJsonFile {
-  readonly ino: bigint;
-  readonly size: bigint;
-  readonly mtimeNs: bigint;
-  readonly ctimeNs: bigint;
-  readonly safeToReuse: boolean;
-  readonly record: Record<string, unknown>;
-}
-
-function readJsonRecord(filePath: string): Record<string, unknown> {
-  if (!existsSync(filePath)) return {};
-  try {
-    const raw = readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '');
-    const parsed = JSON.parse(raw) as unknown;
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Ignore missing or corrupt JSON files.
-  }
-  return {};
-}
-
-const LEGACY_SYSTEM_ACCOUNT_ID = 'system';
-
-function defaultVendorState(): StoredVendorState {
-  return {
-    activeAccountId: null,
-    order: [],
-    accounts: {},
-  };
-}
-
-function normalizeVendorState(
-  raw: StoredVendorState | undefined,
-  legacyMigrate?: {
-    vendor: ServerHostVendor;
-    rootDir: string;
-    now: number;
-  },
-): { state: StoredVendorState; migrated: boolean } {
-  const base = raw ?? defaultVendorState();
-  const accounts: Record<string, StoredAccountMeta> = {};
-  let migrated = false;
-  let legacySystemMeta: StoredAccountMeta | undefined;
-
-  if (base.accounts && typeof base.accounts === 'object') {
-    for (const [id, entry] of Object.entries(base.accounts)) {
-      if (!entry || typeof entry !== 'object') continue;
-      if (id === LEGACY_SYSTEM_ACCOUNT_ID) {
-        migrated = true;
-        legacySystemMeta = {
-          id,
-          label:
-            typeof entry.label === 'string' &&
-            entry.label.trim() !== '' &&
-            entry.label.trim() !== '系统默认'
-              ? entry.label.trim()
-              : '',
-          ...(typeof entry.identity === 'string' && entry.identity.trim() !== ''
-            ? { identity: entry.identity.trim() }
-            : {}),
-          paused: Boolean(entry.paused),
-          ...(typeof entry.limitedUntil === 'number' ? { limitedUntil: entry.limitedUntil } : {}),
-          ...(typeof entry.cooldownUntil === 'number'
-            ? { cooldownUntil: entry.cooldownUntil }
-            : {}),
-        };
-        continue;
-      }
-      accounts[id] = {
-        id,
-        label:
-          typeof entry.label === 'string' && entry.label.trim() !== '' ? entry.label.trim() : id,
-        ...(typeof entry.identity === 'string' && entry.identity.trim() !== ''
-          ? { identity: entry.identity.trim() }
-          : {}),
-        paused: Boolean(entry.paused),
-        ...(typeof entry.limitedUntil === 'number' ? { limitedUntil: entry.limitedUntil } : {}),
-        ...(typeof entry.cooldownUntil === 'number' ? { cooldownUntil: entry.cooldownUntil } : {}),
-      };
-    }
-  }
-
-  let migratedAccountId: string | null = null;
-  if (legacyMigrate !== undefined) {
-    const legacyDir = join(legacyMigrate.rootDir, legacyMigrate.vendor, LEGACY_SYSTEM_ACCOUNT_ID);
-    const legacyAuthPath = join(legacyDir, 'auth.json');
-    if (existsSync(legacyDir)) {
-      const piProviderId = SERVER_VENDOR_CATALOG[legacyMigrate.vendor].piProviderId;
-      const parsedAuth = readJsonRecord(legacyAuthPath);
-      if (isStoredEntryConfigured(parsedAuth[piProviderId], legacyMigrate.now)) {
-        const newId = `acct_${randomBytes(6).toString('hex')}`;
-        const newDir = join(legacyMigrate.rootDir, legacyMigrate.vendor, newId);
-        renameSync(legacyDir, newDir);
-        const label =
-          legacySystemMeta?.identity ||
-          legacySystemMeta?.label ||
-          SERVER_VENDOR_CATALOG[legacyMigrate.vendor].label;
-        accounts[newId] = {
-          id: newId,
-          label,
-          ...(legacySystemMeta?.identity !== undefined
-            ? { identity: legacySystemMeta.identity }
-            : {}),
-          paused: legacySystemMeta?.paused ?? false,
-          ...(legacySystemMeta?.limitedUntil !== undefined
-            ? { limitedUntil: legacySystemMeta.limitedUntil }
-            : {}),
-          ...(legacySystemMeta?.cooldownUntil !== undefined
-            ? { cooldownUntil: legacySystemMeta.cooldownUntil }
-            : {}),
-        };
-        migratedAccountId = newId;
-        migrated = true;
-      } else {
-        rmSync(legacyDir, { recursive: true, force: true });
-        migrated = true;
-      }
-    }
-  }
-
-  const seen = new Set<string>();
-  const order: string[] = [];
-  for (const id of [
-    ...(Array.isArray(base.order)
-      ? base.order.map((item) => (item === LEGACY_SYSTEM_ACCOUNT_ID ? migratedAccountId : item))
-      : []),
-    ...(migratedAccountId !== null ? [migratedAccountId] : []),
-    ...Object.keys(accounts),
-  ]) {
-    if (typeof id === 'string' && accounts[id] !== undefined && !seen.has(id)) {
-      seen.add(id);
-      order.push(id);
-    }
-  }
-  const rawActive =
-    base.activeAccountId === LEGACY_SYSTEM_ACCOUNT_ID ? migratedAccountId : base.activeAccountId;
-  const activeAccountId =
-    typeof rawActive === 'string' && accounts[rawActive] !== undefined
-      ? rawActive
-      : (order[0] ?? null);
-  return { state: { activeAccountId, order, accounts }, migrated };
-}
-
-function isTerminal(state: AccountLoginPayload['state']): boolean {
-  return state === 'completed' || state === 'failed' || state === 'cancelled';
-}
-
-function toPayload(s: ServerLoginSession): AccountLoginPayload {
-  return {
-    machineId: SERVER_HOST_MACHINE_ID,
-    vendor: s.vendor,
-    loginId: s.loginId,
-    state: s.state,
-    ...(s.url !== undefined ? { url: s.url } : {}),
-    ...(s.userCode !== undefined ? { userCode: s.userCode } : {}),
-    ...(s.accountId !== undefined ? { accountId: s.accountId } : {}),
-    ...(s.error !== undefined ? { error: s.error } : {}),
-  };
-}
-
-function loopbackTestRelayBaseUrl(): string | null {
-  const raw = process.env.CAIRN_TEST_PI_OAUTH_BASE_URL?.trim();
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw);
-    if (!isLoopbackHost(parsed.hostname)) return null;
-    return raw.replace(/\/+$/, '');
-  } catch {
-    return null;
-  }
-}
-
-async function defaultPiProviderAuthFactory(paths: {
-  readonly authPath: string;
-  readonly modelsPath: string;
-}): Promise<MinimalPiProviderAuth> {
-  const testRelayUrl = loopbackTestRelayBaseUrl();
-  if (testRelayUrl === null) {
-    return createPiProviderAuth({
-      authPath: paths.authPath,
-      modelsPath: paths.modelsPath,
-    });
-  }
-  return {
-    async status(providerId: string) {
-      const real = await createPiProviderAuth({
-        authPath: paths.authPath,
-        modelsPath: paths.modelsPath,
-      });
-      return real.status(providerId);
-    },
-    async logout(providerId: string) {
-      const real = await createPiProviderAuth({
-        authPath: paths.authPath,
-        modelsPath: paths.modelsPath,
-      });
-      await real.logout(providerId);
-    },
-    async login(providerId, method, interaction) {
-      const startRes = await fetch(`${testRelayUrl}/oauth/device`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ providerId, method }),
-        ...(interaction.signal !== undefined ? { signal: interaction.signal } : {}),
-      });
-      if (!startRes.ok) {
-        throw new Error(`Test OAuth device endpoint returned ${startRes.status}`);
-      }
-      const started = (await startRes.json()) as {
-        verificationUri: string;
-        userCode: string;
-      };
-      interaction.onEvent({
-        kind: 'device_code',
-        verificationUri: started.verificationUri,
-        userCode: started.userCode,
-      });
-      const code = await interaction.prompt({
-        kind: 'manual_code',
-        message: 'Enter verification code',
-        ...(interaction.signal !== undefined ? { signal: interaction.signal } : {}),
-      });
-      const tokenRes = await fetch(`${testRelayUrl}/oauth/token`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ providerId, code }),
-        ...(interaction.signal !== undefined ? { signal: interaction.signal } : {}),
-      });
-      if (!tokenRes.ok) {
-        const errBody = await tokenRes.text().catch(() => '');
-        throw new Error(`Test OAuth token exchange failed (${tokenRes.status}): ${errBody}`);
-      }
-      const token = (await tokenRes.json()) as {
-        access: string;
-        refresh?: string;
-        expires?: number;
-        label?: string;
-        providerOverride?: Record<string, unknown>;
-      };
-      const existingAuth = readJsonRecord(paths.authPath);
-      existingAuth[providerId] = {
-        type: 'oauth',
-        access: token.access,
-        refresh: token.refresh ?? 'loopback-refresh-token',
-        expires: token.expires ?? Date.now() + 3_600_000,
-      };
-      writeJsonAtomic0600(paths.authPath, existingAuth);
-      if (token.providerOverride !== undefined) {
-        const existingModels = readJsonRecord(paths.modelsPath);
-        const prevProviders =
-          existingModels.providers !== null &&
-          typeof existingModels.providers === 'object' &&
-          !Array.isArray(existingModels.providers)
-            ? (existingModels.providers as Record<string, unknown>)
-            : {};
-        writeJsonAtomic0600(paths.modelsPath, {
-          ...existingModels,
-          providers: {
-            ...prevProviders,
-            [providerId]: token.providerOverride,
-          },
-        });
-      }
-      const real = await createPiProviderAuth({
-        authPath: paths.authPath,
-        modelsPath: paths.modelsPath,
-      });
-      const status = await real.status(providerId);
-      return token.label !== undefined ? { ...status, label: token.label } : status;
-    },
-  };
-}
-
-function isStoredEntryConfigured(entry: unknown, now: number): entry is Record<string, unknown> {
-  if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return false;
-  const rec = entry as Record<string, unknown>;
-  if (rec.type === 'oauth') {
-    if (typeof rec.access !== 'string' || rec.access === '') return false;
-    const hasRefresh = typeof rec.refresh === 'string' && rec.refresh !== '';
-    if (!hasRefresh && typeof rec.expires === 'number' && rec.expires <= now) return false;
-    return true;
-  }
-  if (rec.type === 'api_key') {
-    return typeof rec.key === 'string' && rec.key !== '';
-  }
-  return false;
-}
-
-function parseOverrideModels(raw: unknown): ProviderModel[] | null {
-  if (!Array.isArray(raw) || raw.length === 0) return null;
-  const models: ProviderModel[] = [];
-  for (const item of raw) {
-    if (item === null || typeof item !== 'object') continue;
-    const m = item as Record<string, unknown>;
-    if (typeof m.id !== 'string' || m.id.trim() === '') continue;
-    const id = m.id.trim();
-    const name = typeof m.name === 'string' && m.name.trim() !== '' ? m.name.trim() : id;
-    models.push({ id, name });
-  }
-  return models.length > 0 ? models : null;
-}
-
-export interface ServerAccountsManagerOptions {
-  readonly dataDir: string;
-  readonly hub?: TeamStreamHub;
-  readonly piProviderAuthFactory?: PiProviderAuthFactory;
-  readonly onAccountsChanged?: () => void;
-  readonly now?: () => number;
-}
 
 export class ServerAccountsManager {
   private readonly rootDir: string;
