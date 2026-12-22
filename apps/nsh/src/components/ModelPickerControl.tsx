@@ -1,5 +1,4 @@
 import { Scroll, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
 import { MODEL_LABEL_MAX_PX } from "../lib/composer-layout";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-settings";
 import { modelCatalog, pickableModelGroups, recentModels } from "../store/app-store";
@@ -7,6 +6,7 @@ import { Icon, ModelMark, SourceMark } from "../ui/icons";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionHeading, OptionRow, SegmentButton } from "../ui/option-row";
 import { MacButton, NativePopover, NativePressButton } from "../ui/primitives";
+import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
 
 export function effortDisplayLabel(level?: string | null): string {
@@ -350,15 +350,13 @@ export function ModelPickerControl(props: {
           active={props.selectedEffort}
           onSelect={props.onChooseEffort}
         />
-        <View class="h-10 border-t-[0.5px] border-foreground/[0.08] px-3 flex-row items-center gap-2">
-          <Icon name="search" size={14} tone="muted" />
-          <Input
+        <View class="border-t-[0.5px] border-foreground/[0.08] px-2.5 py-1.5">
+          <SearchField
             testID="model-picker-search"
             autoFocus
             value={query()}
-            onChange={(e) => query.set(e.value)}
+            onChange={(v) => query.set(v)}
             placeholder="搜索模型或服务商…"
-            class="flex-1 text-[13.5px] text-foreground"
           />
         </View>
       </View>

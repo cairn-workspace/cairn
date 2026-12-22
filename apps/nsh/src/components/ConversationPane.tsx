@@ -25,6 +25,7 @@ import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
 import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { LoadingLine, SkeletonMessages } from "../ui/loading";
+import { SearchField } from "../ui/search-field";
 import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth } from "../lib/composer-layout";
@@ -531,19 +532,18 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
             )}
           </Each>
         </View>
-        <View class="h-10 justify-center border-t-[0.5px] border-foreground/[0.08] px-4">
-          <Input
+        <View class="border-t-[0.5px] border-foreground/[0.08] px-2.5 py-1.5">
+          <SearchField
             testID="composer-plus-search"
             autoFocus
             value={query()}
-            onChange={(e) => query.set(e.value)}
+            onChange={(v) => query.set(v)}
             onSubmit={() => {
               const chosen = actions()[highlighted()];
               if (chosen) run(chosen);
             }}
             submitBehavior="submit"
             placeholder="搜索操作…"
-            class="text-[14px] text-foreground"
           />
         </View>
       </View>
