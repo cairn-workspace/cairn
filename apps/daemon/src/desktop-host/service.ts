@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -61,6 +61,7 @@ import type {
   NshUpdaterChannel,
   NshUpdaterPlatform,
 } from '@cairn/shared/client-host/updater-manifest';
+import { timingSafeTokenEqual } from '@cairn/shared/timing-safe';
 import { type DesktopHostPaths, resolveDesktopHostPaths } from './paths.js';
 
 export interface DesktopHostServiceOptions {
@@ -201,9 +202,7 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
 
 function bearerMatches(header: string | undefined, expectedToken: string): boolean {
   if (typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
-  const supplied = Buffer.from(header.slice('Bearer '.length).trim(), 'utf8');
-  const expected = Buffer.from(expectedToken, 'utf8');
-  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+  return timingSafeTokenEqual(header.slice('Bearer '.length).trim(), expectedToken);
 }
 
 function writeRuntimeFile(

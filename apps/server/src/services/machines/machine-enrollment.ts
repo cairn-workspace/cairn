@@ -1,10 +1,11 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import {
   enrollDisplayName,
   MACHINE_ENROLL_TTL_MS,
   normalizeEnrollCode,
   type PendingMachineEnrollment,
 } from '@cairn/shared';
+import { timingSafeBytesEqual } from '@cairn/shared/timing-safe';
 import type { Db } from '../../db/client.js';
 import { sha256Hex } from '../../lib/crypto.js';
 import { HttpError } from '../../lib/errors.js';
@@ -44,9 +45,10 @@ function newCode(taken: ReadonlySet<string>): string {
 }
 
 function matchesPollSecret(expectedHash: string, provided: string): boolean {
-  const left = Buffer.from(expectedHash, 'hex');
-  const right = Buffer.from(sha256Hex(provided), 'hex');
-  return left.byteLength === right.byteLength && timingSafeEqual(left, right);
+  return timingSafeBytesEqual(
+    Buffer.from(expectedHash, 'hex'),
+    Buffer.from(sha256Hex(provided), 'hex'),
+  );
 }
 
 export function createEnrollment(

@@ -26,6 +26,7 @@
     "./prompt-cache-audit": "./src/node/prompt-cache-audit.ts",
     "./credential-profile": "./src/node/credential-profile.ts",
     "./owner-password": "./src/node/owner-password.ts",
+    "./timing-safe": "./src/node/timing-safe.ts",
     "./token-command": "./src/node/token-command.ts",
     "./local-api-command": "./src/node/local-api-command.ts",
     "./github-create-gate": "./src/node/github-create-gate.ts",

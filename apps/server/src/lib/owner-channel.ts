@@ -1,12 +1,11 @@
-import { timingSafeEqual } from 'node:crypto';
 import {
   ENV_VARS,
   OWNER_CHANNEL_HEADER,
   OWNER_CHANNEL_MESSAGE,
   OWNER_CHANNEL_READY,
 } from '@cairn/shared';
+import { timingSafeTokenEqual } from '@cairn/shared/timing-safe';
 import type { Context } from 'hono';
-import { sha256Hex } from './crypto.js';
 
 export interface OwnerChannel {
   key: string | null;
@@ -43,12 +42,6 @@ export function listenOwnerChannel(channel: OwnerChannel | undefined): void {
   parentPort.postMessage({ type: OWNER_CHANNEL_READY });
 }
 
-function matchesChannelKey(expected: string, provided: string): boolean {
-  const left = Buffer.from(sha256Hex(expected));
-  const right = Buffer.from(sha256Hex(provided));
-  return left.byteLength === right.byteLength && timingSafeEqual(left, right);
-}
-
 export function ownerChannelAdmits(
   c: Context,
   channel: OwnerChannel | undefined,
@@ -60,6 +53,6 @@ export function ownerChannelAdmits(
   if (c.get('callerAuth')?.via === 'tailnet') return null;
   if (channel.key === null) return c.json({ error: 'owner channel is not established' }, 503);
   const provided = c.req.header(OWNER_CHANNEL_HEADER);
-  if (provided !== undefined && matchesChannelKey(channel.key, provided)) return null;
+  if (provided !== undefined && timingSafeTokenEqual(channel.key, provided)) return null;
   return c.json({ error: 'owner channel required', code: 'owner-channel-required' }, 403);
 }
