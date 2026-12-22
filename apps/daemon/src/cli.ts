@@ -86,6 +86,7 @@ import {
   HelperCrewManager,
   type HelperOptionItem,
 } from './runtime/oar/helper-crew.js';
+import { uploadHelperSession } from './runtime/oar/helper-upload.js';
 import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
 import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
@@ -756,6 +757,10 @@ export function foregroundRunnerOptions(
         let helperCrew: HelperCrewManager | undefined;
         if (helpersEnabled) {
           const runtimesRegistry = createOarHarnessRegistry();
+          const reportHelperError = (error: unknown) =>
+            input.logger.machine(
+              `helper of ${worker.sessionId}: ${error instanceof Error ? error.message : String(error)}`,
+            );
           helperCrew = new HelperCrewManager({
             parentSessionId: worker.sessionId,
             parentCwd: worker.cwd,
@@ -763,6 +768,19 @@ export function foregroundRunnerOptions(
               cwd: worker.cwd,
               runtimes: runtimesRegistry,
             },
+            uploadHelper: (helper) =>
+              uploadHelperSession({
+                transport: credentialTransport,
+                parentSessionId: worker.sessionId,
+                parentRunEpoch: live.runEpoch(),
+                helperKey: randomUUID(),
+                runtime: helper.runtime,
+                workspaceMode: helper.workspaceMode === 'worktree' ? 'own' : 'shared',
+                session: helper.session,
+                onClosedByServer: helper.stop,
+                onError: reportHelperError,
+              }),
+            onError: reportHelperError,
             envForRuntime: (runtimeId) =>
               isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
             listOptions: async (): Promise<readonly HelperOptionItem[]> => {

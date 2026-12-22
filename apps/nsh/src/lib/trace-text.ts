@@ -55,6 +55,19 @@ const en = {
     compacting: "Compacting context",
   } as Record<string, string>,
   retrying: (n: string) => `Retrying · ${n}`,
+  helperBack: "Back to worker",
+  helper: "Helper",
+  helperStates: {
+    opening: "Starting",
+    active: "Working",
+    warm_idle: "Done",
+    completed: "Done",
+    needs_attention: "Failed",
+    failed: "Failed",
+    interrupted: "Stopped",
+    disposed: "Stopped",
+    parked_offline: "Computer offline",
+  } as Record<string, string>,
 };
 
 const zh: typeof en = {
@@ -122,6 +135,19 @@ const zh: typeof en = {
     compacting: "正在压缩上下文",
   },
   retrying: (n) => `正在重试 · ${n}`,
+  helperBack: "返回 Worker",
+  helper: "助手",
+  helperStates: {
+    opening: "正在启动",
+    active: "进行中",
+    warm_idle: "已完成",
+    completed: "已完成",
+    needs_attention: "失败",
+    failed: "失败",
+    interrupted: "已停止",
+    disposed: "已停止",
+    parked_offline: "电脑离线",
+  },
 };
 
 export const TRACE_TEXT: Record<TraceLocale, typeof en> = { zh, en };

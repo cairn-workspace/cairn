@@ -738,6 +738,8 @@ function ComposerPlusMenu(props: { popupWidth: number; composer: () => ViewRef |
   );
 }
 
+const helperState = (status = "") => traceText().helperStates[status] ?? status;
+
 function WorkerHelpersMenu() {
   const sessions = () => childrenOf(currentTodo()?.oarSessionId ?? "", helperSessions());
   return (
@@ -749,7 +751,7 @@ function WorkerHelpersMenu() {
         onPress={() =>
           openNativeMenu([
             ...sessions().map((h) => ({
-              label: h.runtime + " · " + h.status + " · " + h.id.slice(-6),
+              label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
               onSelect: () => void inspectHelper(h),
             })),
             ...nativeAgents().map((path) => ({ label: "内置 · " + path.join(" / "), disabled: true })),
@@ -778,7 +780,7 @@ function HelperTrace() {
         >
           <Icon name="chevron-left" size={12} tone="muted" />
           <Text class="text-[14px] text-muted-foreground">
-            返回 Worker　/　Helper · {h()?.session.runtime} · {h()?.session.status}
+            {traceText().helperBack}　/　{traceText().helper} · {h()?.session.runtime} · {helperState(h()?.session.status)}
           </Text>
         </Button>
         <If when={h()?.error}>

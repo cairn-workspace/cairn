@@ -51,6 +51,7 @@ import {
 } from '../tasks/task-ship.js';
 import { getTodo } from '../tasks/todo-read.js';
 import { setTodoPhase } from '../tasks/todos.js';
+import { reconcileHelperSessions } from './hierarchical-workers.js';
 import { isCoordinatorWatchedWorker } from './oar-control-plane-hooks.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
 import type { OarStreamStore } from './oar-stream-store.js';
@@ -1268,6 +1269,11 @@ export function reconcileOpeningWorkerSessions(
 ): void {
   expireStalledStops(deps.db);
   disposeWarmWorkersWithoutRunner(deps, scope);
+  for (const teamId of reconcileHelperSessions(deps.db, (machineId) =>
+    deps.machineHub.isConnected(machineId),
+  )) {
+    deps.hub?.publish?.(teamId, () => ({ type: 'session.updated' }));
+  }
   const reconciled = deps.store.reconcileOpeningSessions({
     kind: 'worker',
     isMachineConnected: (machineId) => deps.machineHub.isConnected(machineId),

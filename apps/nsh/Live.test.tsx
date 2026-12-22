@@ -194,9 +194,9 @@ test("an open helper keeps updating, and its status follows the server", async (
   await app.waitFor("show-helpers");
   await app.press("show-helpers");
   await app.waitUntil(() => app.menu() !== null);
-  await app.chooseMenuItem("pi · active · 123456");
+  await app.chooseMenuItem("pi · Working · 123456");
   await app.waitFor("助手已完成");
-  await app.waitUntil(() => app.texts().some((t) => t.includes("Helper · pi · completed")));
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Helper · pi · Done")));
   await app.press("close-helper");
   await app.waitFor("父任务");
   expect(app.shows("助手已完成")).toBe(false);

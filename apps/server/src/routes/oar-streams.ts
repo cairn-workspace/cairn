@@ -7,6 +7,7 @@ import {
   conversationModelBodySchema,
   type MachineOarWorkerControlAction,
   type MachineOarWorkerControlResultBody,
+  machineOarHelperRegisterBodySchema,
   machineOarSessionStatusBodySchema,
   machineOarWorkerControlEventSchema,
   machineOarWorkerControlResultBodySchema,
@@ -83,6 +84,7 @@ import { publishLinkedTodo } from '../services/machines/runner-offline.js';
 import {
   cascadeStopHelpersForParent,
   recordHelperReport,
+  registerHelperSession,
 } from '../services/oar/hierarchical-workers.js';
 import {
   closeOarWorkerCardsForSession,
@@ -725,6 +727,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const body = parseWith(streamCreateSessionRequestSchema, await jsonBody(c), 'body');
     if (body.teamId !== runner.teamId)
       throw new HttpError(403, 'machine cannot create a session for another team');
+    if (body.kind === 'helper') throw new HttpError(400, 'a helper registers under its worker');
     const created = await oarStreamStoreOf(ctx).createSession({
       teamId: runner.teamId,
       kind: body.kind,
@@ -738,6 +741,20 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     return c.json(streamCreateSessionResponseSchema.parse({ session: created }));
   });
 
+  app.post('/api/machine/oar/sessions/:id/helpers', async (c) => {
+    const parentSessionId = c.req.param('id');
+    const body = parseWith(machineOarHelperRegisterBodySchema, await jsonBody(c), 'body');
+    const { runner } = machineSession(ctx, c, parentSessionId);
+    const registered = registerHelperSession(ctx.db, {
+      ...body,
+      parentSessionId,
+      teamId: runner.teamId,
+      machineId: runner.id,
+    });
+    if (registered.created) ctx.hub.publish(runner.teamId, () => ({ type: 'session.updated' }));
+    return c.json(streamCreateSessionResponseSchema.parse({ session: registered.session }));
+  });
+
   app.post('/api/machine/oar/sessions/:id/append', async (c) => {
     const sessionId = c.req.param('id');
     const body = parseWith(streamAppendRequestSchema, await jsonBody(c), 'body');
@@ -746,6 +763,9 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     try {
       const { acceptedRecords, ...response } = await oarStreamStoreOf(ctx).append(body);
       const current = acceptedRecords.length > 0 ? sessionRow(ctx, sessionId) : undefined;
+      if (row.kind === 'helper' && current !== undefined && current.status !== row.status) {
+        ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
+      }
       if (
         row.kind === 'worker' &&
         row.status === 'parked_offline' &&
@@ -764,6 +784,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       }
       const recordsToProcess =
         current !== undefined &&
+        current.kind !== 'helper' &&
         current.status !== 'stopping' &&
         !isEndedOarSessionStatus(current.status)
           ? acceptedRecords
@@ -1494,6 +1515,15 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       allowStopping: true,
       reportedStatus: body.status,
     });
+    if (row.kind === 'helper') {
+      const helper = await oarStreamStoreOf(ctx).updateSessionStatus({
+        sessionId,
+        status: body.status,
+        ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
+      });
+      ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
+      return c.json(streamCreateSessionResponseSchema.parse({ session: helper }));
+    }
     if (body.workspace !== undefined) {
       const existingMeta = oarStreamStoreOf(ctx).readSessionMetadata(sessionId);
       oarStreamStoreOf(ctx).writeSessionMetadata(sessionId, {
@@ -1603,6 +1633,13 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       status: body.status,
       ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
     });
+    if (
+      updated.kind === 'worker' &&
+      ['failed', 'disposed', 'interrupted'].includes(updated.status) &&
+      cascadeStopHelpersForParent(ctx.db, updated.id).stoppedHelperIds.length > 0
+    ) {
+      ctx.hub.publish(updated.teamId, () => ({ type: 'session.updated' }));
+    }
     if (
       updated.kind === 'worker' &&
       row.status !== updated.status &&

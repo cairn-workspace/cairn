@@ -1679,7 +1679,8 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       }
       scheduleBootstrapRefresh();
     },
-    onTeamEvent: () => {
+    onTeamEvent: (event) => {
+      if (event.type === "session.updated") scheduleChildrenRefresh(host);
       scheduleBootstrapRefresh();
     },
   });
