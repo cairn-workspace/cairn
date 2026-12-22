@@ -5,7 +5,7 @@ import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
 } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { COORDINATOR_HELPER_BOUNDARY_NOTE } from '../src/services/oar/hierarchical-workers.js';
 import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
 import { markModelDead } from '../src/services/providers/model-liveness.js';

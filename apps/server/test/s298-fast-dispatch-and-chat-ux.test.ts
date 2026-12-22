@@ -25,7 +25,7 @@ import {
 import {
   COORDINATOR_PROTOCOL_PROMPT,
   defaultAppendSystemPromptLoader,
-} from '../src/services/coordinator/oar-coordinator-supervisor.js';
+} from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/services/coordinator/prompt-split.js';
 import { bootServer, insertMachine } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, notification } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
 import { wakeFacts } from '../src/services/coordinator/service.js';
 import { RECURRENCE_NEXT } from '../src/services/memory/memory-corrections.js';
