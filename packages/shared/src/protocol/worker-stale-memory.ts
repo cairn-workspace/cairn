@@ -1,3 +1,5 @@
+import { classifyFences, type LabeledField, parseLabeledFields } from './worker-line-markers.js';
+
 export interface WorkerStaleMemoryHint {
   readonly claim: string;
   readonly actual: string;
@@ -18,67 +20,8 @@ type StaleMemoryLabel =
   | 'STALE_MEMORY_ACTUAL'
   | 'STALE_MEMORY_EVIDENCE';
 
-interface StaleMemoryField {
-  readonly label: StaleMemoryLabel;
-  readonly value: string;
-}
-
-interface TextLine {
-  readonly text: string;
-  readonly inFence: boolean;
-}
-
-function unwrapMarkdown(line: string): string {
-  return line
-    .trim()
-    .replace(/^(?:>\s*)+/, '')
-    .replace(/^[-*•]\s+/, '')
-    .replace(/[*`]/g, '')
-    .trim();
-}
-
-function classifyFences(text: string): TextLine[] {
-  const out: TextLine[] = [];
-  let fence: { marker: '`' | '~'; length: number } | null = null;
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
-    if (match !== null) {
-      const seq = match[1] ?? '';
-      const marker = seq[0] === '~' ? '~' : '`';
-      const length = seq.length;
-      const rest = match[2] ?? '';
-      if (fence === null) {
-        if (marker === '~' || !rest.includes('`')) {
-          fence = { marker, length };
-          out.push({ text: line, inFence: true });
-          continue;
-        }
-      } else if (fence.marker === marker && length >= fence.length && rest.trim() === '') {
-        fence = null;
-        out.push({ text: line, inFence: true });
-        continue;
-      }
-    }
-    out.push({ text: line, inFence: fence !== null });
-  }
-  return out;
-}
-
-function staleMemoryFields(line: string): StaleMemoryField[] | null {
-  const unwrapped = unwrapMarkdown(line);
-  if (!STARTS_WITH_LABEL.test(unwrapped)) return null;
-  const marks = [...unwrapped.matchAll(LABEL_AT)];
-  const fields: StaleMemoryField[] = [];
-  marks.forEach((mark, index) => {
-    const valueStart = (mark.index ?? 0) + mark[0].length;
-    const valueEnd =
-      index + 1 < marks.length ? (marks[index + 1]?.index ?? unwrapped.length) : unwrapped.length;
-    fields.push({
-      label: mark[1] as StaleMemoryLabel,
-      value: unwrapped.slice(valueStart, valueEnd).trim(),
-    });
-  });
-  return fields;
+function staleMemoryFields(line: string): LabeledField<StaleMemoryLabel>[] | null {
+  return parseLabeledFields<StaleMemoryLabel>(line, STARTS_WITH_LABEL, LABEL_AT);
 }
 
 function clip(value: string): string {
