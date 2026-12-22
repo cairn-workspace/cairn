@@ -61,6 +61,7 @@ import {
 import { AppBrandTile, DeviceMark, Icon } from "../ui/icons";
 import { SearchField } from "../ui/search-field";
 import { CopyButton } from "../ui/copy-button";
+import { InlineError } from "../ui/feedback";
 import { SkeletonRows } from "../ui/loading";
 import { TooltipZoom } from "../ui/native-tooltip";
 import {
@@ -437,11 +438,12 @@ function ImSection() {
   return (
     <View class="gap-4">
       <If when={Boolean(entry()?.error)}>
-        <SettingsGroup>
-          <SettingsRow label="读取失败" description={entry()?.error ?? ""}>
-            <MacButton label="重试" onPress={() => void loadSettingsSection("im")} />
-          </SettingsRow>
-        </SettingsGroup>
+        <InlineError
+          testID="im-load-error"
+          message="读取失败"
+          detail={entry()?.error ?? ""}
+          onRetry={() => void loadSettingsSection("im")}
+        />
       </If>
 
       <If when={requests().length > 0}>
@@ -601,11 +603,12 @@ function RemoteSection() {
   return (
     <View class="gap-4">
       <If when={Boolean(entry()?.error)}>
-        <SettingsGroup>
-          <SettingsRow label="读取失败" description={entry()?.error ?? ""}>
-            <MacButton label="重试" onPress={() => void loadSettingsSection("remote")} />
-          </SettingsRow>
-        </SettingsGroup>
+        <InlineError
+          testID="remote-load-error"
+          message="读取失败"
+          detail={entry()?.error ?? ""}
+          onRetry={() => void loadSettingsSection("remote")}
+        />
       </If>
 
       <SettingsGroup title="访问地址">
@@ -739,10 +742,11 @@ function SecretsSection() {
           <SkeletonRows label="正在读取密钥" icon={false} />
         </If>
         <If when={Boolean(entry()?.error)}>
-          <View class="py-4 flex-row items-center justify-between">
-            <Text class="text-[13px] text-status-error">读取失败：{entry()?.error}</Text>
-            <MacButton label="重试" onPress={() => void loadSettingsSection("secrets")} />
-          </View>
+          <InlineError
+            testID="secrets-load-error"
+            message={`读取失败：${entry()?.error}`}
+            onRetry={() => void loadSettingsSection("secrets")}
+          />
         </If>
         <If when={Boolean(entry()?.data) && rows().length === 0}>
           <View class="py-10 items-center gap-1.5">

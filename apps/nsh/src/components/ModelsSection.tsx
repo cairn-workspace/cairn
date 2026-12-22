@@ -38,6 +38,7 @@ import {
   toggleFavoriteModel,
 } from "../store/app-store";
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
+import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
@@ -385,7 +386,7 @@ function VendorAccounts(props: { vendor: string }) {
         </If>
       </View>
       <If when={held().length === 0}>
-        <Text class="py-2 text-[12px] text-muted-foreground">还没有登录账号</Text>
+        <EmptyLine testID="models-empty-accounts" text="还没有登录账号" class="py-2" />
       </If>
       <Each of={held()} key={(h) => h.host.id}>
         {(h) => (
@@ -701,16 +702,19 @@ export function ModelsSection() {
           </View>
           <Scroll class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
             <If when={!current()}>
-              <Text class="py-8 text-center text-[13px] text-muted-foreground">
-                {filter() ? "没有匹配的模型或服务商" : "还没有服务商，先添加一个"}
-              </Text>
+              <EmptyLine
+                testID="models-empty-sources"
+                text={filter() ? "没有匹配的模型或服务商" : "还没有服务商，先添加一个"}
+                align="center"
+                class="py-8"
+              />
             </If>
             <If when={current()?.vendor}>{(vendor) => <VendorAccounts vendor={vendor()} />}</If>
             <If when={current()}>
               {(source) => (
                 <>
                   <If when={source().offers.length === 0}>
-                    <Text class="text-[12px] text-muted-foreground">还没有可用的模型</Text>
+                    <EmptyLine testID="models-empty-offers" text="还没有可用的模型" />
                   </If>
                   <Each of={source().offers} key={(o) => o.key}>
                     {(o) => <OfferModels offer={o()} titled={source().offers.length > 1} />}

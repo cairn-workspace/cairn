@@ -17,6 +17,7 @@ import {
   trayPopoverOpen,
 } from "../store/app-store";
 import { computeTrayPopoverOrigin, FloatingSurface, FloatingWindow } from "../ui/floating-primitives";
+import { EmptyLine } from "../ui/feedback";
 import { MachineMark, SfSymbol, SourceMark } from "../ui/icons";
 import { StatusDot } from "../ui/primitives";
 import { accountHosts } from "./AccountParts";
@@ -122,7 +123,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
               <If
                 when={status().machines.length > 0}
                 else={
-                  <Text class="px-3 py-1.5 text-[12px] text-muted-foreground">暂无已连接执行机</Text>
+                  <EmptyLine testID="tray-empty-machines" text="暂无已连接执行机" class="px-3" />
                 }
               >
                 <Each of={status().machines} key={(m) => m.id}>
@@ -167,7 +168,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
               <If
                 when={status().accounts.length > 0}
                 else={
-                  <Text class="px-3 py-1.5 text-[12px] text-muted-foreground">暂无已登录账号</Text>
+                  <EmptyLine testID="tray-empty-accounts" text="暂无已登录账号" class="px-3" />
                 }
               >
                 <Each of={status().accounts} key={(a) => a.key}>

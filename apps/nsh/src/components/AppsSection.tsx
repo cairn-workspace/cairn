@@ -17,6 +17,7 @@ import {
   settingsQuery,
   submitComposioKey,
 } from "../store/app-store";
+import { InlineError } from "../ui/feedback";
 import { AppBrandTile, Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
@@ -337,11 +338,12 @@ export function AppsSection() {
   return (
     <View testID="settings-apps-section" class="gap-5">
       <If when={Boolean(entry()?.error)}>
-        <SettingsGroup>
-          <SettingsRow label="读取失败" description={entry()?.error ?? ""}>
-            <MacButton label="重试" onPress={() => void loadSettingsSection("apps")} />
-          </SettingsRow>
-        </SettingsGroup>
+        <InlineError
+          testID="apps-load-error"
+          message="读取失败"
+          detail={entry()?.error ?? ""}
+          onRetry={() => void loadSettingsSection("apps")}
+        />
       </If>
       <If when={entry()?.loading && connectedApps().length === 0}>
         <SkeletonRows label="正在读取已连接应用" />

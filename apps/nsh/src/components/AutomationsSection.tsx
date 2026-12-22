@@ -30,6 +30,7 @@ import {
   settingsQuery,
   toggleAutomation,
 } from "../store/app-store";
+import { InlineError } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { MacButton, PopUpButton, SettingsGroup, SettingsRow, SettingsIconBadge } from "../ui/primitives";
@@ -315,11 +316,12 @@ export function AutomationsSection() {
         <SkeletonRows label="正在读取自动化" />
       </If>
       <If when={schedulesStatus() === "error"}>
-        <SettingsGroup>
-          <SettingsRow label="读取失败" description={schedulesError()}>
-            <MacButton label="重试" onPress={() => void loadSchedules()} />
-          </SettingsRow>
-        </SettingsGroup>
+        <InlineError
+          testID="automations-load-error"
+          message="读取失败"
+          detail={schedulesError()}
+          onRetry={() => void loadSchedules()}
+        />
       </If>
       <If when={mine().length > 0}>
         <View>

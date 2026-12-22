@@ -8,6 +8,7 @@ import {
   enrollmentActionBusy,
   enrollmentError,
 } from "../store/app-store";
+import { InlineError } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { MacButton } from "../ui/primitives";
 import { SheetCard, SheetRow } from "../ui/settings-parts";
@@ -57,10 +58,7 @@ export function MachineEnrollmentSheet() {
             </SheetCard>
 
             <If when={Boolean(enrollmentError())}>
-              <View class="flex-row items-start gap-2 rounded-lg bg-status-error-soft px-3 py-2">
-                <Icon name="close" size={14} tone="error" />
-                <Text class="flex-1 text-[12.5px] text-status-error">{enrollmentError()}</Text>
-              </View>
+              <InlineError testID="machine-enrollment-error" message={enrollmentError() ?? ""} />
             </If>
 
             <View class="flex-row items-center justify-between gap-2 pt-1">
