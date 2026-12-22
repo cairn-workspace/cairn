@@ -25,6 +25,8 @@ import {
 } from "../store/app-store";
 import { SkeletonRows } from "../ui/loading";
 import {
+  GlassIconButton,
+  GlassPillGroup,
   MacButton,
   NativePopover,
   PopUpButton,
@@ -111,7 +113,7 @@ function ProjectGitCard(props: { project: CairnProject; projectPrs: readonly Cai
   };
 
   return (
-    <View testID={`git-project-${props.project.id}`} class="py-3 gap-2">
+    <View testID={`git-project-${props.project.id}`} class="py-3 gap-2 border-b-[0.5px] border-hairline last:border-b-0">
       <View class="flex-row items-center justify-between gap-2">
         <View class="flex-1 min-w-0 gap-0.5">
           <View class="flex-row items-center gap-2">
@@ -339,6 +341,24 @@ function ProjectGitCard(props: { project: CairnProject; projectPrs: readonly Cai
   );
 }
 
+const refreshing = signal(false);
+
+export function GitPageActions() {
+  const refresh = async () => {
+    refreshing.set(true);
+    try {
+      await refreshBootstrapQuiet();
+    } finally {
+      refreshing.set(false);
+    }
+  };
+  return (
+    <GlassPillGroup>
+      <GlassIconButton testID="git-refresh" icon="refresh" accessibilityLabel="刷新 Git 状态" loading={refreshing()} onPress={() => void refresh()} />
+    </GlassPillGroup>
+  );
+}
+
 export function GitSection() {
   const data = () => bootstrapData();
   const query = () => settingsQuery();
@@ -366,25 +386,18 @@ export function GitSection() {
     <View class="gap-5">
       <If when={!data()}>
         <SettingsGroup title="Git 与 AutoFix">
-          <SkeletonRows count={4} label="加载 Git 与 AutoFix 设置" />
+          <SkeletonRows inGroup count={4} label="加载 Git 与 AutoFix 设置" />
         </SettingsGroup>
       </If>
 
       <If when={Boolean(data())}>
         <View class="gap-5">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-[12px] text-muted-foreground">
-              {`${activeProjects().filter((p) => Boolean(p.repoKind)).length} 个 Git 项目 · ${prs().length} 个任务 PR`}
-            </Text>
-            <MacButton label="刷新" onPress={() => void refreshBootstrapQuiet()} />
-          </View>
-
-          <SettingsGroup title="AutoFix 状态">
+          <SettingsGroup title={prs().length > 0 ? `AutoFix · ${prs().length} 个任务 PR` : "AutoFix"}>
             <View testID="git-autofix-summary" class="py-3 flex-row items-center gap-3">
               <View class="flex-1 min-w-0 gap-0.5">
                 <Text class="text-[13px] font-medium text-foreground">PR 检查失败自动修复</Text>
                 <Text class="text-[12px] text-muted-foreground">
-                  默认对任务 PR 开启检查监听与 Worker 自动修复，连续失败达到上限后自动暂停。
+                  任务的 PR 检查失败时自动修复，连续失败太多次会暂停。
                 </Text>
               </View>
               <StatusBadge label="默认开启" tone="running" />

@@ -578,7 +578,10 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.press("model-option-gemini-helium");
   await app.waitFor("别处刚改过默认模型，已显示最新的，请再选一次");
   expect(app.texts().join(" ")).toContain("未选择");
+  await app.press("settings-nav-git");
+  expect(app.shows("git-refresh")).toBe(true);
   await app.press("settings-nav-machines");
+  expect(app.shows("machines-refresh")).toBe(true);
   await app.press("inspect-idle");
   expect(app.shows("machine-detail-idle")).toBe(true);
 });
