@@ -689,7 +689,6 @@ export const macPerms = signal<MacPermissionStatus>({
   screenRecording: false,
   cuaInstalled: false,
 });
-export const macPermsChecking = signal(false);
 
 export const ollamaState = signal<OllamaProbeResult & { checking: boolean }>({
   checking: false,
@@ -757,13 +756,7 @@ export function openNativeMenu(
 }
 
 export async function refreshMacPerms() {
-  macPermsChecking.set(true);
-  try {
-    const status = await checkMacPermissions();
-    macPerms.set(status);
-  } finally {
-    macPermsChecking.set(false);
-  }
+  macPerms.set(await checkMacPermissions());
 }
 
 export async function detectOllama(url?: string) {
@@ -2127,7 +2120,7 @@ export function addRightTab(tab: RightTabId, machine?: { id: string; name: strin
 export function openNewTab() {
   const existing = rightTabs().find((t) => t.kind === "new-tab");
   if (existing) activateRightTab(existing.id);
-  else insertRightTab({ id: nextRightTabId("new"), kind: "new-tab", title: "新标签页" });
+  else insertRightTab({ id: nextRightTabId("new"), kind: "new-tab", title: "新建" });
 }
 
 export function moveRightTab(id: string, beforeId: string | null) {

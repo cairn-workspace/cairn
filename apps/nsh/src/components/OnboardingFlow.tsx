@@ -1,5 +1,6 @@
 import {
   cleanup,
+  colorScheme,
   createMotion,
   Easing,
   effect,
@@ -7,17 +8,18 @@ import {
   type JSX,
   keymap,
   LayoutAnimation,
+  lifecycle,
   Scroll,
   signal,
   Text,
   token,
+  untracked,
   View,
 } from "nsh";
 import { Button, TitleBar } from "nsh/base";
-import previewMain from "../../assets/preview-main.png";
-import appIcon from "../../assets/icon.png";
 import cuaDriverIcon from "../../assets/cua-driver.png";
-import previewWork from "../../assets/preview-work.png";
+import previewDark from "../../assets/preview-dark.png";
+import previewLight from "../../assets/preview-light.png";
 import { openMacPermissionPane } from "../api/cairn-client";
 import {
   addApp,
@@ -26,10 +28,12 @@ import {
   connectingAppId,
   loadSettingsSection,
   macPerms,
-  macPermsChecking,
+  notificationPermission,
   onboardingStep,
   openSettings,
   refreshMacPerms,
+  refreshNotificationPermission,
+  setBackgroundNotifications,
   settingsCache,
   showToast,
 } from "../store/app-store";
@@ -73,7 +77,7 @@ const HERO_TOOLS = ["github", "slack", "notion", "linear"] as const;
 function ModelsStep() {
   return (
     <AppScroll class="w-full max-w-[600px]" contentClass="items-center gap-6 py-4 px-2">
-      <StepHero title="接入你的模型" detail="订阅账号、API Key 或本机 Ollama 本地模型，任选其一即可开始。">
+      <StepHero title="接入你的模型" detail="用订阅账号、API Key 或这台电脑上的 Ollama，选一种就能开始。">
         <Each of={HERO_MODELS} key={(id) => id}>
           {(id) => (
             <HeroTile>
@@ -134,7 +138,7 @@ function ToolsStep() {
     <View testID="onboarding-tools-step" class="w-full max-w-[820px] items-center gap-4 px-2">
       <StepHero
         title="接入常用工具"
-        detail="直接复用应用目录（MCP 与 Composio），让 Coordinator 和 Worker 操作你的真实工具。"
+        detail="连接后，Cairn 可以在这些应用里查找和操作。以后也能在设置里添加。"
       >
         <Each of={HERO_TOOLS} key={(id) => id}>
           {(id) => (
@@ -162,7 +166,7 @@ function ToolsStep() {
         >
           <If when={visibleItems().length === 0}>
             <View class="py-8 items-center">
-              <Text class="text-[13px] text-muted-foreground">没有匹配的应用，也可以在进入后去「设置 → 应用」添加自定义 MCP。</Text>
+              <Text class="text-[13px] text-muted-foreground">没有匹配的应用。进入后可以在「设置 → 应用」里添加自己的 MCP。</Text>
             </View>
           </If>
           <Each of={rowStarts()} key={(i) => String(i)}>
@@ -238,167 +242,136 @@ function ToolsStep() {
   );
 }
 
+function PermissionRow(props: { icon: JSX.Element; title: string; detail: string; last?: boolean; children?: JSX.Element }) {
+  return (
+    <View class={`flex-row items-center gap-3 px-4 py-3.5 ${props.last ? "" : "border-b border-onboard-divider"}`}>
+      {props.icon}
+      <View class="flex-1 gap-0.5">
+        <Text class="text-[14.5px] font-semibold text-foreground">{props.title}</Text>
+        <Text class="text-[12.5px] text-muted-foreground">{props.detail}</Text>
+      </View>
+      {props.children}
+    </View>
+  );
+}
+
 function PermissionsStep() {
   const perms = () => macPerms();
-  const computerUseReady = () => perms().accessibility && perms().screenRecording;
+  const canOperate = () => perms().accessibility && perms().screenRecording;
+
+  effect(() => {
+    if (lifecycle() !== "active") return;
+    untracked(() => {
+      void refreshMacPerms();
+      void refreshNotificationPermission();
+    });
+  });
 
   const grantPane = async (pane: "accessibility" | "screen" | "notifications", label: string) => {
     const opened = await openMacPermissionPane(pane);
     if (!opened) showToast(`请手动在系统设置 → 隐私与安全性中开启「${label}」`);
   };
+  const askForNotifications = async () => {
+    if (notificationPermission() === "default") await setBackgroundNotifications(true);
+    else await grantPane("notifications", "通知");
+  };
 
   return (
     <AppScroll class="w-full max-w-[600px]" contentClass="items-center gap-5 py-4 px-2">
-      <StepHero
-        title="系统授权与跨应用协作"
-        detail="Computer Use 内置 cua-driver（仅授权给 Cairn 本身），屏幕感知与跨应用操作统一在此开启。"
-      >
+      <StepHero title="让 Cairn 操作这台 Mac" detail="点击、输入和看屏幕由 CuaDriver 执行，权限也开给它。用到时再开也可以。">
         <SystemIcon name="privacy" size={64} fallback="shield" />
       </StepHero>
 
       <View class="w-full rounded-2xl bg-onboard-card border border-onboard-divider overflow-hidden">
-        <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
-          <SystemIcon name="accessibility" size={36} fallback="accessibility" />
-          <View class="flex-1 gap-0.5">
-            <Text class="text-[14.5px] font-semibold text-foreground">辅助功能（Accessibility）</Text>
-            <Text class="text-[12.5px] text-muted-foreground">读取前台窗口元素树并执行精准点击与输入</Text>
-          </View>
+        <PermissionRow
+          icon={
+            <View
+              class="h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[9px] border-[0.5px] border-hairline bg-white"
+              style={{ borderCurve: "continuous" }}
+            >
+              <Image src={cuaDriverIcon} style={{ width: 35, height: 35 }} />
+            </View>
+          }
+          title="CuaDriver"
+          detail={perms().checked && !perms().cuaInstalled ? "这台 Mac 还没有安装，暂时不能操作其他应用" : "下面两项都打开后就能用"}
+        >
+          <If when={perms().checked}>
+            <StatusBadge
+              label={!perms().cuaInstalled ? "未安装" : canOperate() ? "可以使用" : "还差授权"}
+              tone={!perms().cuaInstalled ? "neutral" : canOperate() ? "running" : "waiting"}
+            />
+          </If>
+        </PermissionRow>
+        <PermissionRow
+          icon={<SystemIcon name="accessibility" size={36} fallback="accessibility" />}
+          title="辅助功能"
+          detail="点击和输入"
+        >
           <If when={perms().accessibility}>
             <StatusBadge label="已授权" tone="running" />
           </If>
           <If when={!perms().accessibility}>
             <MacButton
+              testID="onboard-grant-accessibility"
+              disabled={!perms().cuaInstalled}
               onPress={() => void grantPane("accessibility", "辅助功能")}
               label="前往授权"
             />
           </If>
-        </View>
-
-        <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
-          <SystemIcon name="screenshot" size={36} fallback="eye" />
-          <View class="flex-1 gap-0.5">
-            <Text class="text-[14.5px] font-semibold text-foreground">屏幕录制（Screen Recording）</Text>
-            <Text class="text-[12.5px] text-muted-foreground">截取窗口画面用于视觉验证与屏幕感知</Text>
-          </View>
+        </PermissionRow>
+        <PermissionRow
+          icon={<SystemIcon name="screenshot" size={36} fallback="eye" />}
+          title="屏幕录制"
+          detail="看到窗口里的内容"
+        >
           <If when={perms().screenRecording}>
             <StatusBadge label="已授权" tone="running" />
           </If>
           <If when={!perms().screenRecording}>
             <MacButton
+              testID="onboard-grant-screen"
+              disabled={!perms().cuaInstalled}
               onPress={() => void grantPane("screen", "屏幕录制")}
               label="前往授权"
             />
           </If>
-        </View>
-
-        <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
-          <SystemIcon name="notifications" size={36} fallback="bell" />
-          <View class="flex-1 gap-0.5">
-            <Text class="text-[14.5px] font-semibold text-foreground">系统通知（Notifications）</Text>
-            <Text class="text-[12.5px] text-muted-foreground">Worker 完成或需要你拍板时第一时间提醒</Text>
-          </View>
-          <MacButton
-            onPress={() => void grantPane("notifications", "通知")}
-            label="去设置"
-          />
-        </View>
-
-        <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
-          <View
-            class="h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[9px] border-[0.5px] border-hairline bg-white"
-            style={{ borderCurve: "continuous" }}
-          >
-            <Image src={cuaDriverIcon} style={{ width: 35, height: 35 }} />
-          </View>
-          <View class="flex-1 gap-0.5">
-            <Text class="text-[14.5px] font-semibold text-foreground">Computer Use（内置 cua-driver）</Text>
-            <Text class="text-[12.5px] text-muted-foreground">仅随 Cairn 宿主签名授权，无需单独给第三方脚本开权限</Text>
-          </View>
-          <StatusBadge
-            label={computerUseReady() ? "已就绪" : "待双授权"}
-            tone={computerUseReady() ? "running" : "waiting"}
-          />
-        </View>
-
-        <View class="flex-row items-center gap-3 px-4 py-3.5">
-          <SystemIcon name="safari" size={36} fallback="globe" />
-          <View class="flex-1 gap-0.5">
-            <Text class="text-[14.5px] font-semibold text-foreground">浏览器控制（内置浏览器 / Browser MCP）</Text>
-            <Text class="text-[12.5px] text-muted-foreground">让 Coordinator 和 Worker 直接操作浏览器标签页，按需接管登录</Text>
-          </View>
-          <MacButton
-            onPress={() => openSettings("machines")}
-            label="查看状态"
-          />
-        </View>
+        </PermissionRow>
+        <PermissionRow
+          last
+          icon={<SystemIcon name="notifications" size={36} fallback="bell" />}
+          title="通知"
+          detail="任务做完，或需要你决定时提醒你"
+        >
+          <If when={notificationPermission() === "granted"}>
+            <StatusBadge label="已授权" tone="running" />
+          </If>
+          <If when={notificationPermission() !== "granted"}>
+            <MacButton testID="onboard-grant-notifications" onPress={() => void askForNotifications()} label="前往授权" />
+          </If>
+        </PermissionRow>
       </View>
-
-      <Button
-        testID="onboard-recheck-perms-btn"
-        onPress={() => void refreshMacPerms()}
-        class={`h-8 rounded-lg px-3.5 flex-row items-center gap-1.5 border border-glass-border bg-glass-surface ${FILL.idle} active:bg-foreground/[0.14]`}
-      >
-        <Icon name="refresh" size={16} tone="muted" />
-        <Text class="text-[13px] font-medium text-foreground">
-          {macPermsChecking() ? "检测中…" : "重新检测系统授权"}
-        </Text>
-      </Button>
     </AppScroll>
   );
 }
 
 function PreviewStep() {
   return (
-    <View class="w-full max-w-[920px] flex-row items-center gap-8 px-4">
-      <View class="w-[240px] gap-3">
-        <Text class="text-[32px] font-semibold text-foreground" style={{ lineHeight: 39 }}>
-          准备好开始了吗
-        </Text>
-        <Text class="text-[14.5px] text-muted-foreground" style={{ lineHeight: 20 }}>
-          对话、产物预览、原生终端与执行机调度都在同一个轻量窗口中协同。
+    <AppScroll class="w-full max-w-[760px]" contentClass="items-center gap-6 pt-4 pb-10 px-10">
+      <View class="items-center gap-1.5">
+        <Text class="text-[30px] font-semibold text-foreground">可以开始了</Text>
+        <Text class="text-[14.5px] text-muted-foreground text-center">
+          把事情告诉 Coordinator。它会直接回答，或者派一个任务去做，做完再来找你。
         </Text>
       </View>
-
-      <View class="flex-1 gap-3">
-        <View class={`rounded-2xl border border-glass-border bg-onboard-card overflow-hidden ${ELEVATION.card}`}>
-          <View class="bg-card items-center justify-center p-1.5">
-            <Image src={previewMain} style={{ width: "100%", height: 270, objectFit: "contain" }} />
-          </View>
-          <View class="px-4 py-2.5 flex-row items-center justify-between border-t border-onboard-divider">
-            <View class="flex-row items-center gap-2">
-              <Icon name="monitor" size={16} tone="accent" />
-              <Text class="text-[13.5px] font-medium text-foreground">原生 macOS 27 工作台</Text>
-            </View>
-            <Text class="text-[12px] text-muted-foreground">本机实拍预览</Text>
-          </View>
-        </View>
-
-        <View class="flex-row gap-3">
-          <View class="flex-1 rounded-2xl border border-glass-border bg-onboard-card overflow-hidden">
-            <View class="bg-card items-center justify-center p-1">
-              <Image src={previewWork} style={{ width: "100%", height: 92, objectFit: "contain" }} />
-            </View>
-            <View class="px-3.5 py-2 flex-row items-center gap-2 border-t border-onboard-divider">
-              <Icon name="box" size={16} tone="brand-claude" />
-              <Text class="text-[13px] font-medium text-foreground">Outputs（Make）产物</Text>
-            </View>
-          </View>
-
-          <View class="flex-1 rounded-2xl border border-glass-border bg-onboard-card p-3.5 justify-between">
-            <View class="flex-row items-center justify-between">
-              <View class="flex-row items-center gap-1.5">
-                <Icon name="terminal" size={16} tone="running" />
-                <Text class="text-[13px] font-medium text-foreground">原生终端与零常驻 WebView</Text>
-              </View>
-              <StatusDot tone="running" size={6} />
-            </View>
-            <Text class="text-[12.5px] text-muted-foreground" style={{ lineHeight: 17 }}>
-              内置真实本机 zsh 终端；HTML 产物仅在预览时懒加载沙箱 WebView，离开即销毁释放内存。
-            </Text>
-          </View>
-        </View>
+      <View class={`overflow-hidden rounded-[14px] border border-onboard-divider ${ELEVATION.card}`}>
+        <Image
+          testID="onboard-preview"
+          accessibilityLabel="Cairn 主窗口"
+          src={colorScheme() === "dark" ? previewDark : previewLight}
+          style={{ width: 680, height: 436, objectFit: "cover" }}
+        />
       </View>
-    </View>
+    </AppScroll>
   );
 }
 
@@ -430,7 +403,6 @@ export function OnboardingFlow() {
     const clamped = Math.max(0, Math.min(STEPS.length - 1, target));
     if (clamped === step()) return;
     onboardingStep.set(clamped);
-    if (clamped === 2) void refreshMacPerms();
   };
 
   const goNext = () => {

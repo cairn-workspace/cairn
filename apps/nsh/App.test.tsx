@@ -568,7 +568,7 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.keyboard.press("escape");
   await app.press("展开右侧面板");
   await app.keyboard.press("alt+shift+mod+o");
-  await app.waitFor("网页没有加载出来");
+  await app.waitFor("成果没有加载出来");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-models");
   expect(app.texts().join(" ")).toContain("现在用不了，请换一个");
