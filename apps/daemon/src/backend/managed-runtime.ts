@@ -22,6 +22,7 @@ import {
   type ManagedUpdateRuntime,
   type RuntimeUpdateStatus,
 } from '@cairn/shared';
+import { isLoopbackHost } from '@cairn/shared/loopback';
 import {
   FIRST_RUN_VERSION_PROBE_TIMEOUT_MS,
   sha256File,
@@ -662,15 +663,6 @@ const VERSION_PATTERN = /(?<!\d)\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?/;
 function parseReportedVersion(stdout: string): string | null {
   const match = VERSION_PATTERN.exec(stdout);
   return match ? match[0] : null;
-}
-
-function isLoopbackHost(hostname: string): boolean {
-  return (
-    hostname === '127.0.0.1' ||
-    hostname === 'localhost' ||
-    hostname === '::1' ||
-    hostname === '[::1]'
-  );
 }
 
 function trustedHttpsUrl(url: string, host?: string, allowLoopbackHttp = false): boolean {

@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SecretBox } from '@cairn/shared';
-import { isLoopbackHost } from '@cairn/shared/loopback';
+import { isLoopbackUrl } from '@cairn/shared/loopback';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { provider } from '../../db/schema.js';
@@ -95,14 +95,6 @@ function mergeNoProxy(existing: string | undefined): string {
   entries.add('127.0.0.1');
   entries.add('localhost');
   return [...entries].join(',');
-}
-
-function isLoopbackUrl(rawUrl: string): boolean {
-  try {
-    return isLoopbackHost(new URL(rawUrl).hostname);
-  } catch {
-    return false;
-  }
 }
 
 function safeTeamDirSegment(teamId: string): string {
