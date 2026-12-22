@@ -4,6 +4,7 @@ import { lstat, open, realpath, stat } from 'node:fs/promises';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
+import { isWithinRoot } from '@cairn/shared/path-boundary';
 import type { Hono } from 'hono';
 
 const brotliAsync = promisify(brotliCompress);
@@ -112,10 +113,6 @@ function statMatches(entry: CachedStaticFile, st: BigIntStats): boolean {
     entry.mtimeNs === st.mtimeNs &&
     entry.ctimeNs === st.ctimeNs
   );
-}
-
-function isWithinRoot(target: string, root: string): boolean {
-  return target === root || target.startsWith(root + sep);
 }
 
 function incomingUrlOf(env: unknown): string | null {
@@ -476,10 +473,10 @@ export function registerStaticSpa(app: Hono, webDir: string, options?: StaticSpa
       }
       const rawCandidate = rawRel === '' ? indexFile : resolve(join(root, rawRel));
       if (
-        !isWithinRoot(rawCandidate, root) ||
+        !isWithinRoot(root, rawCandidate) ||
         API_PREFIXES.some((prefix) => `/${rawRel}`.startsWith(prefix)) ||
-        isWithinRoot(rawCandidate, apiDir) ||
-        isWithinRoot(rawCandidate, mpDir)
+        isWithinRoot(apiDir, rawCandidate) ||
+        isWithinRoot(mpDir, rawCandidate)
       ) {
         return c.json({ error: 'Not found' }, 404);
       }
@@ -504,9 +501,9 @@ export function registerStaticSpa(app: Hono, webDir: string, options?: StaticSpa
     }
     const candidate = rel === '' ? indexFile : resolve(join(root, rel));
     if (
-      !isWithinRoot(candidate, root) ||
-      isWithinRoot(candidate, apiDir) ||
-      isWithinRoot(candidate, mpDir)
+      !isWithinRoot(root, candidate) ||
+      isWithinRoot(apiDir, candidate) ||
+      isWithinRoot(mpDir, candidate)
     ) {
       return c.json({ error: 'Not found' }, 404);
     }
@@ -523,7 +520,7 @@ export function registerStaticSpa(app: Hono, webDir: string, options?: StaticSpa
 
     const realCandidate = await realpathSafe(candidate);
     if (realCandidate !== null) {
-      if (!isWithinRoot(realCandidate, realRoot)) {
+      if (!isWithinRoot(realRoot, realCandidate)) {
         evictKey(candidate);
         return c.json({ error: 'Not found' }, 404);
       }
@@ -532,7 +529,7 @@ export function registerStaticSpa(app: Hono, webDir: string, options?: StaticSpa
         filePath = join(candidate, 'index.html');
         const realDirIndex = await realpathSafe(filePath);
         if (realDirIndex !== null) {
-          if (!isWithinRoot(realDirIndex, realRoot)) {
+          if (!isWithinRoot(realRoot, realDirIndex)) {
             evictKey(filePath);
             return c.json({ error: 'Not found' }, 404);
           }
@@ -548,7 +545,7 @@ export function registerStaticSpa(app: Hono, webDir: string, options?: StaticSpa
       }
     } else {
       let cur = candidate;
-      while (cur !== root && isWithinRoot(cur, root)) {
+      while (isWithinRoot(root, cur, { allowRoot: false })) {
         const curLstat = await lstatBigInt(cur);
         if (curLstat !== null) {
           const realAncestor = await realpathSafe(cur);
@@ -559,7 +556,7 @@ export function registerStaticSpa(app: Hono, webDir: string, options?: StaticSpa
             }
             break;
           }
-          if (!isWithinRoot(realAncestor, realRoot)) {
+          if (!isWithinRoot(realRoot, realAncestor)) {
             evictKey(candidate);
             return c.json({ error: 'Not found' }, 404);
           }
@@ -577,7 +574,7 @@ export function registerStaticSpa(app: Hono, webDir: string, options?: StaticSpa
         return c.json({ error: 'Not found' }, 404);
       }
       const realIndex = await realpathSafe(indexFile);
-      if (realIndex === null || !isWithinRoot(realIndex, realRoot)) {
+      if (realIndex === null || !isWithinRoot(realRoot, realIndex)) {
         evictKey(indexFile);
         return c.json({ error: 'Not found' }, 404);
       }

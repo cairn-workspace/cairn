@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { WorktreeArchiveSummary } from '@cairn/shared';
+import { isWithinRoot } from '@cairn/shared/path-boundary';
 
 const WORKTREE_INCLUDE_FILENAME = '.worktreeinclude';
 const ARCHIVE_DIR_NAME = '.archived';
@@ -113,24 +114,13 @@ function walkFiles(dir: string, root: string, out: string[]): void {
   }
 }
 
-function isWithinRoot(rootPath: string, candidatePath: string): boolean {
-  const rel = relative(rootPath, candidatePath);
-  return (
-    rel !== '' &&
-    rel !== '..' &&
-    !rel.startsWith('../') &&
-    !rel.startsWith('..\\') &&
-    !isAbsolute(rel)
-  );
-}
-
 function isSafeRelativePath(rootDir: string, rel: string): boolean {
   if (!rel || rel.includes('\0') || isAbsolute(rel)) return false;
   const normalized = rel.replace(/\\/g, '/').replace(/\/+$/, '');
   if (normalized === '.git' || normalized.startsWith('.git/')) return false;
   const rootResolved = resolve(rootDir);
   const resolved = resolve(rootResolved, normalized);
-  return isWithinRoot(rootResolved, resolved);
+  return isWithinRoot(rootResolved, resolved, { allowRoot: false });
 }
 
 function isAncestorRealPathContained(rootReal: string, targetPath: string): boolean {
@@ -142,7 +132,7 @@ function isAncestorRealPathContained(rootReal: string, targetPath: string): bool
   }
   try {
     const cursorReal = realpathSync(cursor);
-    return cursorReal === rootReal || isWithinRoot(rootReal, cursorReal);
+    return isWithinRoot(rootReal, cursorReal);
   } catch {
     return false;
   }
@@ -177,7 +167,7 @@ export function copyWorktreeIncludes(params: {
     const dest = join(params.targetDir, relPath);
     if (existsSync(dest)) continue;
     try {
-      if (!isWithinRoot(sourceReal, realpathSync(src))) continue;
+      if (!isWithinRoot(sourceReal, realpathSync(src), { allowRoot: false })) continue;
     } catch {
       continue;
     }
@@ -210,7 +200,7 @@ export function linkSharedDirectories(params: {
     if (!existsSync(src) || existsSync(dest)) continue;
     try {
       if (!statSync(src).isDirectory()) continue;
-      if (!isWithinRoot(sourceReal, realpathSync(src))) continue;
+      if (!isWithinRoot(sourceReal, realpathSync(src), { allowRoot: false })) continue;
     } catch {
       continue;
     }
