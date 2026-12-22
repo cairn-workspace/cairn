@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { nshUpdaterManifestUrl, stampNshRelease } from './nsh-stamp-release.mjs';
 
 const BASE = {
@@ -38,4 +40,13 @@ test('rejects a non-semver version, a non-positive build and a channel or repo t
   assert.throws(() => nshUpdaterManifestUrl({ repo: 'o/r', channel: '../evil' }));
   assert.throws(() => nshUpdaterManifestUrl({ repo: 'o/r', channel: 'preview/../x' }));
   assert.throws(() => nshUpdaterManifestUrl({ repo: 'not-a-repo', channel: 'preview' }));
+});
+
+test('resolves its own script path with fileURLToPath so Windows drive letters work', () => {
+  const source = readFileSync(
+    fileURLToPath(new URL('./nsh-stamp-release.mjs', import.meta.url)),
+    'utf8',
+  );
+  assert.match(source, /fileURLToPath\(import\.meta\.url\)/);
+  assert.doesNotMatch(source, /new URL\(import\.meta\.url\)\.pathname/);
 });
