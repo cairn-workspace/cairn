@@ -190,6 +190,45 @@ const FLAGSHIP_ORDER = [
   "wechat",
 ];
 
+const FLAGSHIP_DESCRIPTIONS: Record<string, string> = {
+  gmail: "收发和搜索邮件",
+  googlecalendar: "日程与提醒",
+  googledrive: "文件存储与共享",
+  slack: "团队频道与消息",
+  googledocs: "在线文档",
+  googlesheets: "在线表格",
+  outlook: "邮件、日历与联系人",
+  figma: "界面设计稿",
+  zoom: "视频会议",
+  dropbox: "文件同步与共享",
+  atlassian: "Jira 事项与 Confluence 页面",
+  jira: "缺陷、事项与敏捷项目",
+  stripe: "收款与订阅",
+  vercel: "网站部署与托管",
+  canva: "海报、演示与社交图片",
+  airtable: "表格式数据库",
+  hubspot: "客户、销售与营销",
+  asana: "任务与项目",
+  clickup: "任务、文档与目标",
+  miro: "在线白板",
+  gitlab: "代码仓库与流水线",
+  posthog: "产品数据分析",
+  intercom: "在线客服与消息",
+  zapier: "连接应用的自动化流程",
+  discord: "社区聊天与语音",
+  telegram: "聊天与机器人",
+};
+
+export function describeApp(id: string, name: string, raw: string): string {
+  const known = FLAGSHIP_DESCRIPTIONS[normalizeAppKey(id)] ?? FLAGSHIP_DESCRIPTIONS[normalizeAppKey(name)];
+  if (known) return known;
+  const text = raw.trim();
+  const lead = `${name} is `.toLowerCase();
+  if (!text.toLowerCase().startsWith(lead)) return text;
+  const rest = text.slice(lead.length).replace(/^(?:an?|the)\s+/i, "");
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 const FLAGSHIP_RANK = new Map(FLAGSHIP_ORDER.map((k, i) => [k, i]));
 
 const SOURCE_PRIORITY: Record<DirectoryAppEntry["source"], number> = {
@@ -340,7 +379,7 @@ export function mergeDirectoryCatalog(
       id: r.id,
       key,
       name: r.name,
-      description: r.description,
+      description: describeApp(r.id, r.name, r.description),
       url: r.url,
       categories: normalizeCategories(r.categories ?? []),
       auth: r.auth ?? "oauth",
@@ -360,7 +399,7 @@ export function mergeDirectoryCatalog(
       id: t.slug,
       key,
       name: t.name || t.slug,
-      description: t.description ?? "",
+      description: describeApp(t.slug, t.name, t.description ?? ""),
       url: "",
       categories: normalizeCategories([t.category, t.name]),
       auth: Array.isArray(t.auth) ? (t.auth[0] ?? "oauth") : (t.auth ?? "oauth"),
