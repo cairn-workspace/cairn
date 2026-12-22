@@ -1,6 +1,6 @@
 import { detectType, render } from "pele";
+import { DRAWN_DIAGRAM_TYPES } from "../../../../packages/shared/src/records/reply-diagram";
 
-const DRAWN_TYPES = new Set(["flowchart", "sequence", "state"]);
 
 export interface DiagramColors {
   background: string;
@@ -9,6 +9,7 @@ export interface DiagramColors {
   surface: string;
   border: string;
   danger: string;
+  series: readonly string[];
 }
 
 export interface Drawing {
@@ -20,7 +21,7 @@ export interface Drawing {
 export function drawDiagram(source: string, maxWidth: number): Drawing | null {
   try {
     const type = detectType(source);
-    if (type === null || !DRAWN_TYPES.has(type)) return null;
+    if (type === null || !DRAWN_DIAGRAM_TYPES.has(type)) return null;
     const { svg, width, height } = render(source, { maxWidth });
     return { svg, width, height };
   } catch {
@@ -44,6 +45,7 @@ export function diagramDocument({ svg, width }: Drawing, colors: DiagramColors, 
     ["error", colors.danger],
     ["font", "-apple-system, 'PingFang SC', 'Segoe UI', 'Microsoft YaHei UI', sans-serif"],
     ["radius", "8px"],
+    ...colors.series.map((color, i) => [`series-${i + 1}`, color]),
   ]
     .map(([name, value]) => `--pele-${name}:${value}`)
     .join(";");

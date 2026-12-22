@@ -1,3 +1,19 @@
+export const DRAWN_DIAGRAM_TYPES: ReadonlySet<string> = new Set([
+  'flowchart',
+  'sequence',
+  'state',
+  'class',
+  'er',
+  'gantt',
+  'pie',
+  'mindmap',
+  'timeline',
+  'xychart',
+  'quadrantChart',
+  'gitGraph',
+  'journey',
+]);
+
 const FENCE_LINE = /^(\s*)(`{3,}|~{3,})(.*)$/;
 
 function dedent(lines: readonly string[]): string[] {
