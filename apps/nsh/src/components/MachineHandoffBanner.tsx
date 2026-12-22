@@ -15,7 +15,8 @@ import {
   resetHandoffState,
   runMachineHandoff,
 } from "../store/app-store";
-import { MacButton } from "../ui/primitives";
+import { MacButton, StatusDot } from "../ui/primitives";
+import { NOTICE_CARD_STYLE } from "../ui/surface-tokens";
 
 export function MachineHandoffBanner() {
   const offlineMachine = () =>
@@ -38,15 +39,19 @@ export function MachineHandoffBanner() {
       {(machine) => (
         <View
           testID="machine-handoff-banner"
-          class="rounded-xl border border-status-waiting/35 bg-status-waiting-soft p-3.5 gap-2.5"
+          style={NOTICE_CARD_STYLE}
+          class="border-[0.5px] border-hairline bg-card px-4 py-3 gap-2.5"
         >
-          <View class="gap-0.5">
-            <Text
-              testID="machine-handoff-title"
-              class="text-[13.5px] font-semibold text-status-waiting"
-            >
-              原执行机「{deviceName(machine())}」已离线
-            </Text>
+          <View class="gap-1">
+            <View class="flex-row items-center gap-2">
+              <StatusDot tone="waiting" size={7} />
+              <Text
+                testID="machine-handoff-title"
+                class="text-[13.5px] font-semibold text-foreground"
+              >
+                原执行机「{deviceName(machine())}」已离线
+              </Text>
+            </View>
             <Text class="text-[12.5px] text-muted-foreground">
               {handoffTargetsLoading() && handoffTargets().length === 0
                 ? "正在查找可用的在线执行机…"
@@ -66,7 +71,7 @@ export function MachineHandoffBanner() {
                         ? `正在换到 ${target().name}…`
                         : `换到 ${target().name} 继续`
                     }
-                    variant={handoffTargets().length === 1 ? "primary" : "default"}
+                    variant="default"
                     disabled={handoffBusyMachineId() !== null}
                     busy={handoffBusyMachineId() === target().machineId}
                     onPress={() => {

@@ -338,7 +338,7 @@ export function AutomationsSection() {
           <SectionHeader
             title="推荐"
             action={{
-              label: `查看全部 ${AUTOMATION_TEMPLATES.length} 个`,
+              label: "查看全部",
               testID: "automation-see-all",
               onPress: () => showAllTemplates.set(true),
             }}

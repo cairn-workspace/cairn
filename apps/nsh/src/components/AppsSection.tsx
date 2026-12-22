@@ -367,7 +367,7 @@ export function AppsSection() {
                 action={
                   s().total > s().apps.length
                     ? {
-                        label: `查看全部 ${s().total} 个`,
+                        label: "查看全部",
                         testID: `apps-see-all-${s().id}`,
                         onPress: () => appsCategory.set(s().id as DirectoryCategory),
                       }
