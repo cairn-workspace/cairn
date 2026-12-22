@@ -2,13 +2,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { defaultGitExec } from '../src/runtime/oar/helper-crew/git-workspace.js';
 import {
-  buildHelperHostTools,
-  defaultGitExec,
-  HelperCrewManager,
   MAX_HELPER_DEPTH,
   SHARED_READONLY_HELPER_CONSTRAINT,
-} from '../src/runtime/oar/helper-crew.js';
+} from '../src/runtime/oar/helper-crew/types.js';
+import { buildHelperHostTools, HelperCrewManager } from '../src/runtime/oar/helper-crew.js';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const OAR_DIR = path.resolve(TEST_DIR, '../src/runtime/oar');
