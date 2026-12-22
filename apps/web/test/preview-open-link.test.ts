@@ -1,10 +1,10 @@
 import { expect, test, vi } from 'vitest';
+import { handlePreviewOpenLinkMessage } from '../src/board/artifact/srcdoc.js';
 import {
-  handlePreviewOpenLinkMessage,
+  buildPreviewSandboxShim,
   PREVIEW_OPEN_LINK_TYPE,
   safePreviewOpenLinkUrl,
-} from '../src/board/artifact/srcdoc.js';
-import { buildPreviewSandboxShim } from '../src/board/artifact/srcdoc-html.js';
+} from '../src/board/artifact/srcdoc-html.js';
 
 test('external artifact links are relayed to the host instead of opened inside the sandbox', () => {
   const shim = buildPreviewSandboxShim();

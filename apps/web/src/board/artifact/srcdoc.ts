@@ -14,9 +14,7 @@ export {
   designSrcdoc,
   FRAME_SANDBOX,
   injectBeforeBodyEnd,
-  PREVIEW_OPEN_LINK_TYPE,
   type PreviewThemeSync,
-  safePreviewOpenLinkUrl,
   withPreviewCsp,
 } from './srcdoc-html.js';
 
