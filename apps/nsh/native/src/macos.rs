@@ -86,7 +86,7 @@ impl Toggle {
     fn new(context: ComponentContext) -> Self {
         let mtm = main_thread();
         let control = NSSwitch::new(mtm);
-        control.setControlSize(NSControlSize::Small);
+        control.setControlSize(NSControlSize::Mini);
         report_size(&control, &context);
         let action = {
             let source = control.clone();

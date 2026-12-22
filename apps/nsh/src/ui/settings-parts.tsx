@@ -135,7 +135,7 @@ export function ToggleSwitch(props: ToggleProps) {
     <NativeSwitch
       testID={props.testID}
       accessibilityLabel={props.accessibilityLabel}
-      class="h-5 w-11 shrink-0"
+      class="h-4 w-9 shrink-0"
       checked={props.checked}
       disabled={props.disabled ?? false}
       onChange={(e) => props.onChange(e.checked)}
