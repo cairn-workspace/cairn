@@ -956,7 +956,7 @@ export function SettingsWindow() {
       titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } }}
     >
       <TooltipZoom.Provider value={() => 1}>
-        <View testID="settings-window" class="flex-1 flex-row bg-background">
+        <View testID="settings-window" class="flex-1 flex-row">
           <View
             macos={{
               backdrop: {
