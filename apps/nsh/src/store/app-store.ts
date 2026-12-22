@@ -1,6 +1,7 @@
 import { deviceZone } from "../lib/automation-cadence";
 import type { QuestionAnswer } from "../lib/pending-question";
 import { activityLabel, latestStep, resolveTraceLocale } from "../lib/trace-text";
+import { animateLayout } from "../lib/animate-layout";
 import { showToast, toastMessage } from "../lib/toast";
 export { showToast, toastMessage };
 import { childrenOf, type ChildSession } from "../lib/work-trace";
@@ -19,7 +20,7 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
 import { cairnFetch } from "../api/cairn-client";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../lib/color-schemes";
-import { batch, computed, LayoutAnimation, locale, Notifications, openUrl, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
+import { batch, computed, locale, Notifications, openUrl, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
 import { mkdir, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
@@ -731,19 +732,6 @@ export async function loadLook() {
   if (known && known.id !== "graphite") {
     colorSchemeId.set(known.id);
     setTheme(colorSchemeTheme(known.id));
-  }
-}
-
-export function animateLayout() {
-  try {
-    LayoutAnimation.configureNext({
-      duration: 300,
-      update: { type: "spring", springDamping: 0.96 },
-      create: { type: "easeOut", property: "opacity", duration: 180 },
-      delete: { type: "easeIn", property: "opacity", duration: 140 },
-    });
-  } catch {
-    LayoutAnimation.easeInEaseOut();
   }
 }
 

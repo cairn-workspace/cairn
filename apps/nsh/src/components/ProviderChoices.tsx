@@ -1,4 +1,5 @@
-import { type JSX, LayoutAnimation, signal, Text, View } from "nsh";
+import { type JSX, signal, Text, View } from "nsh";
+import { animateLayout } from "../lib/animate-layout";
 import { Button, Input } from "nsh/base";
 import {
   PROVIDER_PRESET_GROUP,
@@ -403,7 +404,7 @@ function Ollama(props: { onDone: () => void }) {
 export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () => void }) {
   const open = signal<ChoiceId | null>(null);
   const show = (next: ChoiceId | null) => {
-    LayoutAnimation.easeInEaseOut();
+    animateLayout("ease");
     open.set(next);
     if (next === "ollama") void detectOllama(ollamaState().url);
   };
