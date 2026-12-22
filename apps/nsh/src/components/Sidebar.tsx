@@ -1,5 +1,5 @@
 import { Clipboard, colorScheme, platform, signal, Text, View } from "nsh";
-import { AlertDialog, Button } from "nsh/base";
+import { Button } from "nsh/base";
 import type {
   CairnMachine,
   MachineAccountEntry,
@@ -24,7 +24,6 @@ import {
   openOnboarding,
   openProjectSettings,
   openSettings,
-  runTodoAction,
   searchOpen,
   selectedMachineId,
   moveSidebarProject,
@@ -61,6 +60,7 @@ import {
 } from "../ui/primitives";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
+import { openTaskMenu } from "../ui/task-menu";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { addAccount, QuotaRow } from "./AccountParts";
@@ -118,20 +118,6 @@ function machineQuietSummary(m: CairnMachine): { text: string; attention: boolea
     }
   }
   return { text: machineActivity(m), attention: false };
-}
-
-async function confirmAndDeleteTodo(todoId: string, title: string) {
-  const res = await AlertDialog.show({
-    title: "删除任务",
-    description: `确定要永久删除「${title}」吗？此操作无法撤销。`,
-    actions: [
-      { id: "cancel", label: "取消", role: "cancel" },
-      { id: "delete", label: "删除", role: "destructive" },
-    ],
-  });
-  if (res.action === "delete") {
-    void runTodoAction(todoId, "delete");
-  }
 }
 
 const SIDEBAR_TOGGLE_LEFT = 90;
@@ -698,51 +684,7 @@ function ProjectRow(props: {
                   onPress={() =>
                     selectView({ kind: "worker", todoId: w().id, projectId: props.projectId })
                   }
-                  onContextMenu={(e) =>
-                    openNativeMenu(
-                      [
-                        {
-                          label: "打开任务详情",
-                          symbol: "arrow.up.right.square",
-                          onSelect: () =>
-                            selectView({ kind: "worker", todoId: w().id, projectId: props.projectId }),
-                        },
-                        {
-                          label: "停止并完成",
-                          symbol: "checkmark.circle",
-                          onSelect: () => void runTodoAction(w().id, "stop-and-done"),
-                        },
-                        {
-                          label: "归档任务",
-                          symbol: "archivebox",
-                          onSelect: () => void runTodoAction(w().id, "archive"),
-                        },
-                        { type: "separator" },
-                        {
-                          label: "复制任务标题",
-                          symbol: "doc.on.doc",
-                          onSelect: () => {
-                            void Clipboard.writeText(w().title);
-                          },
-                        },
-                        {
-                          label: "复制任务 ID",
-                          symbol: "number",
-                          onSelect: () => {
-                            void Clipboard.writeText(w().id);
-                          },
-                        },
-                        { type: "separator" },
-                        {
-                          label: "删除任务…",
-                          symbol: "trash",
-                          destructive: true,
-                          onSelect: () => void confirmAndDeleteTodo(w().id, w().title),
-                        },
-                      ],
-                      e.pagePosition,
-                    )
-                  }
+                  onContextMenu={(e) => openTaskMenu(w(), e)}
                 />
               );
             }}

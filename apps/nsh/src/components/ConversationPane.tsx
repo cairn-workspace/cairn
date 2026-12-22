@@ -49,6 +49,8 @@ import {
   type TraceItem,
 } from "../lib/work-trace";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { placeStartedTasks } from "../lib/started-tasks";
+import { TaskGroup } from "./TaskGroup";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { MachineHandoffBanner } from "./MachineHandoffBanner";
@@ -129,6 +131,7 @@ import {
   submitMessage,
   viewKeyOf,
   coordinatorRecords,
+  followTaskSteps,
 } from "../store/app-store";
 import { Icon, ModelMark } from "../ui/icons";
 import { effortDisplayLabel, ModelPickerControl } from "./ModelPickerControl";
@@ -893,10 +896,28 @@ export function ConversationPane() {
       coordinatorRunning(),
     ),
   );
+  const startedTasks = computed(() =>
+    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? []),
+  );
+  const runningTaskSessions = computed(
+    () =>
+      [...startedTasks().before.values(), startedTasks().trailing]
+        .flat()
+        .flatMap((t) => (t.oarSessionId && phaseTone(t.phase) === "running" ? [t.oarSessionId] : []))
+        .sort(),
+    { equals: (a, b) => a.join() === b.join() },
+  );
+  effect(() => {
+    followTaskSteps(activeView().kind === "worker" ? [] : runningTaskSessions());
+  });
+  cleanup(() => followTaskSteps([]));
   const coveredSince = () => coordinatorRecords()[0]?.at ?? Number.POSITIVE_INFINITY;
   const visibleMessages = () =>
     messages().filter(
-      (m) => !isPureSystemNoise(m) && !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
+      (m) =>
+        !isPureSystemNoise(m) &&
+        !startedTasks().calls.has(m.id) &&
+        !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
     );
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
     if (steps.some((s) => s.status === "stopped")) return "stopped";
@@ -1202,6 +1223,7 @@ export function ConversationPane() {
                 return (
                   <View class="gap-5">
                   <If when={coordinatorWork().before.get(msg().id)}>{(work) => <CoordinatorWork work={work()} />}</If>
+                  <If when={startedTasks().before.get(msg().id)}>{(tasks) => <TaskGroup tasks={tasks()} />}</If>
                   <View class={isUser() ? "items-end" : "items-start gap-2"}>
                     <TurnFailureRow message={msg()} latest={visibleMessages().at(-1)?.id === msg().id} />
                     <If when={offlineNotice()}>
@@ -1291,6 +1313,9 @@ export function ConversationPane() {
             </Each>
 
             <If when={coordinatorWork().trailing}>{(work) => <CoordinatorWork work={work()} />}</If>
+            <If when={startedTasks().trailing.length > 0}>
+              <TaskGroup tasks={startedTasks().trailing} />
+            </If>
             <If when={(liveActivity() && coordinatorWork().trailing?.state !== "active") || liveStreamThinking() || liveStreamText().length > 0}>
               <View testID="assistant-streaming" class="w-full max-w-[740px] gap-1.5">
                 <If when={liveActivity() || (liveStreamThinking() && !liveStreamText())}>
