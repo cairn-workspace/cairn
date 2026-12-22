@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { groupPairedDevices } from "./paired-devices";
+import { groupPairedDevices } from "../src/lib/paired-devices";
 
 const DAY = 24 * 3600 * 1000;
 const now = 100 * DAY;

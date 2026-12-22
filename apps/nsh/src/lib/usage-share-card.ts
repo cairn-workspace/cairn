@@ -48,7 +48,7 @@ export function maskPrivacyLabel(raw: string): string {
 }
 
 export function buildShareCardPayload(
-  usage: DailyUsageResponse | null,
+  usage: Omit<DailyUsageResponse, "machines"> | null,
   today: string,
   options: ShareCardOptions,
 ): ShareCardPayload {

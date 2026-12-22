@@ -29,9 +29,10 @@
 
 ## Shared Domain Reuse
 - Usage analytics (`src/lib/usage-model.ts`) mirrors `packages/shared/src/records/daily-usage.ts` and `apps/web/src/usage/usage-model.ts` (`days=371`, 53-week quantile binning, neutral graphite `heat-0..heat-4` tokens).
-- Usage outside Cairn is read on this Mac by `src/lib/local-usage.ts` from the Claude Code, Codex and OpenCode logs, skips Cairn's own workspaces, and is never uploaded; `scripts/gates/nsh-local-usage.test.mjs` runs the scan on fixtures.
+- Usage outside Cairn comes from the server's daily usage (`outside`, `machines`), which every runner reports; the client never reads local agent logs.
 - Connector catalog (`src/lib/mcp-directory.ts`) federates native + `packages/shared` remote MCP + Composio 2,175+ toolkits (`${host.url}/data/composio/toolkits.json` with bundled fallback), deduplicated and paginated (`PAGE_SIZE = 40`).
 
 ## Gates
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.
+- CI runs `nsh check` and every `*.test.tsx` headless on Linux (job `native-client`) with the nsh version and checksum pinned in `scripts/testing/install-nsh.mjs`; raise the pin in the change that adopts a new nsh.

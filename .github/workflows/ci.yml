@@ -28,6 +28,7 @@ jobs:
       heavy: ${{ steps.classify.outputs.heavy }}
       ops-tests: ${{ steps.classify.outputs.ops-tests }}
       browser-matrix: ${{ steps.classify.outputs.browser-matrix }}
+      native-client: ${{ steps.classify.outputs.native-client }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -55,6 +56,11 @@ jobs:
           has_code=false
           if printf '%s\n' "$changed" | grep -qEv '^(docs/|.+\.(md|mdx)$)'; then
             has_code=true
+          fi
+
+          native_client=false
+          if [ "$changed" = package.json ] || printf '%s\n' "$changed" | grep -qE '^(apps/nsh/|packages/shared/|scripts/testing/install-nsh\.mjs$|\.github/workflows/ci\.yml$)'; then
+            native_client=true
           fi
 
           needs_integration=false
@@ -121,6 +127,7 @@ jobs:
           printf 'heavy=%s\n' "$heavy" >> "$GITHUB_OUTPUT"
           printf 'ops-tests=%s\n' "$ops_tests" >> "$GITHUB_OUTPUT"
           printf 'browser-matrix=%s\n' "$browser_matrix" >> "$GITHUB_OUTPUT"
+          printf 'native-client=%s\n' "$native_client" >> "$GITHUB_OUTPUT"
 
   verify-core:
     needs: changes
@@ -176,8 +183,8 @@ jobs:
         env:
           PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
         run: node scripts/gates/perf-budget-ratchet.mjs
-      - name: Native client surface and local usage gates
-        run: node --test scripts/gates/nsh-surface-gate.test.mjs scripts/gates/nsh-local-usage.test.mjs
+      - name: Native client surface gate
+        run: node --test scripts/gates/nsh-surface-gate.test.mjs
       - name: OAR zero-stale scan (strict)
         run: pnpm check:oar-zero-stale
       - name: OAR boundary gate
@@ -370,8 +377,28 @@ jobs:
       - name: Pack smoke
         run: scripts/release/pack-smoke.sh
 
+  native-client:
+    needs: changes
+    if: needs.changes.outputs.native-client == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - name: Type check
+        run: nsh check
+        working-directory: apps/nsh
+      - name: Headless tests
+        run: nsh test --jobs 2 < /dev/null
+        working-directory: apps/nsh
+
   check:
-    needs: [changes, verify-core, ops-tests, vitest-light, vitest-integration, browser-tests, pack-smoke]
+    needs: [changes, verify-core, ops-tests, vitest-light, vitest-integration, browser-tests, pack-smoke, native-client]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -384,6 +411,8 @@ jobs:
           VITEST_INTEGRATION_RESULT: ${{ needs.vitest-integration.result }}
           BROWSER_TESTS_RESULT: ${{ needs.browser-tests.result }}
           PACK_SMOKE_RESULT: ${{ needs.pack-smoke.result }}
+          NATIVE_CLIENT_RESULT: ${{ needs.native-client.result }}
+          NATIVE_CLIENT_ENABLED: ${{ needs.changes.outputs.native-client }}
           HAS_CODE: ${{ needs.changes.outputs.has-code }}
           NEEDS_INTEGRATION: ${{ needs.changes.outputs.needs-integration }}
           OPS_TESTS_ENABLED: ${{ needs.changes.outputs.ops-tests }}
@@ -399,12 +428,13 @@ jobs:
               ;;
           esac
           [ "$VERIFY_CORE_RESULT" = success ]
+          case "$NATIVE_CLIENT_RESULT/$NATIVE_CLIENT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           if [ "$EVENT_NAME" = pull_request ]; then
             case "$VITEST_LIGHT_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
             for result in "$OPS_TESTS_RESULT" "$VITEST_INTEGRATION_RESULT" "$BROWSER_TESTS_RESULT" "$PACK_SMOKE_RESULT"; do
               [ "$result" = skipped ]
             done
-            echo "pull request: verify-core + vitest-light only; the merge queue runs the full suite on the SHA that lands"
+            echo "pull request: verify-core + vitest-light + native-client only; the merge queue runs the full suite on the SHA that lands"
             exit 0
           fi
           case "$HAS_CODE/$E2E_TIER" in true/full | true/affected | true/none | false/*) ;; *) exit 1 ;; esac

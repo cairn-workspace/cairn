@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { OUTPUT_PREVIEW_BRIDGE, outputPreviewDocument, outputPreviewLinkFromMessage } from "./output-preview";
+import { OUTPUT_PREVIEW_BRIDGE, outputPreviewDocument, outputPreviewLinkFromMessage } from "../src/lib/output-preview";
 
 test("the output preview document refuses every network load and keeps the page's own content", () => {
   const doc = outputPreviewDocument("<!doctype html><html><body><img src=\"https://tracker.example/p.gif\"><a href=\"https://example.com\" target=\"_blank\">x</a></body></html>");

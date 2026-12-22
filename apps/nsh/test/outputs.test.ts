@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { collectOutputs, replyTexts } from "./outputs";
+import { collectOutputs, replyTexts } from "../src/lib/outputs";
 
 const file = (label: string, id: string) => `![${label}](attachment:t/${id}.${label.split(".").pop()})`;
 

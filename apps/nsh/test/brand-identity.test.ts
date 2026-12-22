@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { engineBrand, modelBrand, sourceBrand } from "./brand-identity";
+import { engineBrand, modelBrand, sourceBrand } from "../src/lib/brand-identity";
 
 test("a model shows its own family's mark, whichever provider serves it, as the web app does", () => {
   expect(modelBrand({ provider: "opencode-go", modelId: "claude-haiku-5-5" })).toEqual({ kind: "mark", key: "claude" });

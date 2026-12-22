@@ -162,7 +162,7 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   assert.match(ci, /browser-tests:\n[\s\S]*if: needs\.changes\.outputs\.heavy == 'true'/);
 });
 
-test('merge invariant: a non-draft pull request gets verify-core and vitest-light only, while merge_group respects classified e2e_tier', () => {
+test('merge invariant: a non-draft pull request gets verify-core and vitest-light, plus native-client when it touches the native client, while merge_group respects classified e2e_tier', () => {
   const ci = read('.github/workflows/ci.yml');
   assert.match(
     ci,
@@ -195,8 +195,17 @@ test('merge invariant: a non-draft pull request gets verify-core and vitest-ligh
     checkBlock,
     /case "\$HAS_CODE\/\$E2E_TIER" in true\/full \| true\/affected \| true\/none \| false\/\*/,
   );
-  assert.match(checkBlock, /pull request: verify-core \+ vitest-light only/);
+  assert.match(checkBlock, /pull request: verify-core \+ vitest-light \+ native-client only/);
   assert.match(checkBlock, /\[ "\$result" = skipped \]/);
+  assert.match(ci, /grep -qE '\^\(apps\/nsh\/\|packages\/shared\/\|/);
+  const nativeBlock = ci.split('\n  native-client:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(nativeBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
+  assert.match(nativeBlock, /run: nsh check\n[\s\S]*run: nsh test /);
+  assert.match(checkBlock, /needs: \[[^\]]*native-client\]/);
+  assert.match(
+    checkBlock,
+    /case "\$NATIVE_CLIENT_RESULT\/\$NATIVE_CLIENT_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+  );
   const lightBlock = ci.split('\n  vitest-light:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
   assert.match(lightBlock, /if: needs\.changes\.outputs\.has-code != 'false'/);
 });

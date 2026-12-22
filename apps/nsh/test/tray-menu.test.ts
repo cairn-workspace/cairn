@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import type { CairnTodo } from "../api/types";
-import { TRAY_MAX_ROWS, trayMenuItems, trayWaitingCount } from "./tray-menu";
+import type { CairnTodo } from "../src/api/types";
+import { TRAY_MAX_ROWS, trayMenuItems, trayWaitingCount } from "../src/lib/tray-menu";
 
 const todo = (id: string): CairnTodo => ({ id, title: `任务 ${id}` });
 

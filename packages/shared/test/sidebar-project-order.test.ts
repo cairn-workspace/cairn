@@ -1,41 +1,23 @@
-import { describe, expect, it } from 'vitest';
+import { expect, test } from 'vitest';
 import { applySidebarProjectOrder } from '../src/sidebar-project-order.js';
 
-const ids = (items: { id: string }[]) => items.map((item) => item.id);
-const projects = ['a', 'b', 'c', 'd'].map((id) => ({ id }));
+const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+const ordered = (order: string[]) => applySidebarProjectOrder(items, order).map((item) => item.id);
 
-describe('applySidebarProjectOrder', () => {
-  it('follows the saved order', () => {
-    expect(ids(applySidebarProjectOrder(projects, ['d', 'b', 'a', 'c']))).toEqual([
-      'd',
-      'b',
-      'a',
-      'c',
-    ]);
-  });
+test('dragged projects come first in their saved order, the rest keep theirs', () => {
+  expect(ordered(['c', 'a'])).toEqual(['c', 'a', 'b', 'd']);
+  expect(ordered(['d', 'c', 'b', 'a'])).toEqual(['d', 'c', 'b', 'a']);
+});
 
-  it('puts projects missing from the saved order last, in the order they came', () => {
-    expect(ids(applySidebarProjectOrder(projects, ['c']))).toEqual(['c', 'a', 'b', 'd']);
-    expect(ids(applySidebarProjectOrder(projects, ['d', 'b']))).toEqual(['d', 'b', 'a', 'c']);
-  });
+test('no saved order, or one naming only removed projects, changes nothing', () => {
+  expect(ordered([])).toEqual(['a', 'b', 'c', 'd']);
+  expect(ordered(['gone'])).toEqual(['a', 'b', 'c', 'd']);
+  expect(applySidebarProjectOrder([{ id: 'a' }], ['b', 'a'])).toEqual([{ id: 'a' }]);
+});
 
-  it('ignores saved ids of projects that are gone', () => {
-    expect(ids(applySidebarProjectOrder(projects, ['gone', 'b', 'a']))).toEqual([
-      'b',
-      'a',
-      'c',
-      'd',
-    ]);
-  });
-
-  it('returns a new list and leaves the given one as it was', () => {
-    for (const order of [[], ['b', 'a']]) {
-      const given = projects.slice(0, 2);
-      expect(applySidebarProjectOrder(given, order)).not.toBe(given);
-      expect(ids(given)).toEqual(['a', 'b']);
-    }
-    const one = [{ id: 'a' }];
-    expect(applySidebarProjectOrder(one, ['a'])).toEqual(one);
-    expect(applySidebarProjectOrder(one, ['a'])).not.toBe(one);
-  });
+test('the given list is left as it was', () => {
+  const given = [{ id: 'a' }, { id: 'b' }];
+  applySidebarProjectOrder(given, ['b']);
+  applySidebarProjectOrder(given, []).pop();
+  expect(given.map((item) => item.id)).toEqual(['a', 'b']);
 });

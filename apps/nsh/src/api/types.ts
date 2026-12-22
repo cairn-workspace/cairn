@@ -312,13 +312,14 @@ export interface DailyUsageDay {
   date: string;
   coordinator: number;
   tasks: number;
-  outside?: number;
+  outside: number;
   input: number;
   output: number;
   cacheRead: number;
   cacheWrite: number;
   models?: Record<string, number>;
   projects?: Record<string, number>;
+  machines: Record<string, number>;
   todos?: string[];
   cost?: number | null;
 }
@@ -338,6 +339,7 @@ export interface DailyUsageResponse {
   days: DailyUsageDay[];
   models?: DailyUsageModel[];
   projects?: DailyUsageProject[];
+  machines: { id: string; name: string }[];
 }
 
 export interface ConversationUsageModel {
