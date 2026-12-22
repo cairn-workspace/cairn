@@ -1,6 +1,6 @@
 ---
 title: Keep a Cairn Linux Runner Online Across Reboots with systemd
-description: cairn start installs the Linux Runner as a systemd user service with lingering, so it survives SSH logouts, reboots and crashes; cairn stop keeps it off.
+description: cairn-runner start installs the Linux Runner as a systemd user service with lingering, so it survives SSH logouts, reboots and crashes; cairn-runner stop keeps it off.
 geo:
   questionId: en-howto-systemd-runner
   template: how-to
@@ -16,16 +16,16 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Keep a Cairn Linux Runner Online with systemd","step":[{"@type":"HowToStep","name":"Install the Runner","text":"Install the Runner with the release install script."},{"@type":"HowToStep","name":"Run cairn start once","text":"cairn start --server <url> installs and starts the systemd user service cairn-daemon.service and enables lingering."},{"@type":"HowToStep","name":"Check it","text":"cairn status shows the service and that it starts after a reboot."}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Keep a Cairn Linux Runner Online with systemd","step":[{"@type":"HowToStep","name":"Install the Runner","text":"Install the Runner with the release install script."},{"@type":"HowToStep","name":"Run cairn-runner start once","text":"cairn-runner start --server <url> installs and starts the systemd user service cairn-daemon.service and enables lingering."},{"@type":"HowToStep","name":"Check it","text":"cairn-runner status shows the service and that it starts after a reboot."}]}'
 ---
 
-On Linux, the first `cairn start` installs the Runner as a systemd user service and enables lingering, so it stays online across SSH disconnects, reboots and crashes. There is no unit file to write.
+On Linux, the first `cairn-runner start` installs the Runner as a systemd user service and enables lingering, so it stays online across SSH disconnects, reboots and crashes. There is no unit file to write.
 
 ## Step 1: Install and start
 
 ```sh
 curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
-cairn start --server http://127.0.0.1:8787
+cairn-runner start --server http://127.0.0.1:8787
 ```
 
 It prints `Started as systemd user service cairn-daemon.service (pid …); it comes back by itself after a reboot, logout or crash.` Approve the printed link in Cairn (or set `CAIRN_API_KEY=<cairn_...>` and pass `--team <teamId>` on a headless VPS). Credentials are saved in `~/.cairn/machine.json`.
@@ -33,20 +33,20 @@ It prints `Started as systemd user service cairn-daemon.service (pid …); it co
 ## Step 2: Check it
 
 ```sh
-cairn status
-cairn doctor
+cairn-runner status
+cairn-runner doctor
 ```
 
-`cairn status` shows `Service: cairn-daemon.service (active, starts after a reboot)`. If `cairn start` said lingering was refused, run the `sudo loginctl enable-linger <user>` command it printed so the Runner also starts at boot before anyone logs in. A Runner started by an older version moves under the service with `cairn restart`.
+`cairn-runner status` shows `Service: cairn-daemon.service (active, starts after a reboot)`. If `cairn-runner start` said lingering was refused, run the `sudo loginctl enable-linger <user>` command it printed so the Runner also starts at boot before anyone logs in. A Runner started by an older version moves under the service with `cairn-runner restart`.
 
 ## Stop, change, uninstall
 
-- `cairn restart` applies changed options such as `--server`.
-- `cairn stop` stops and disables the service and deletes its unit file; the Runner stays off, also after a reboot, until `cairn start`. Then delete `~/.cairn-runner` and `~/.local/bin/cairn` to uninstall.
+- `cairn-runner restart` applies changed options such as `--server`.
+- `cairn-runner stop` stops and disables the service and deletes its unit file; the Runner stays off, also after a reboot, until `cairn-runner start`. Then delete `~/.cairn-runner` and `~/.local/bin/cairn-runner` to uninstall.
 - A `cairn-daemon.service` you wrote yourself is used as is and never rewritten or deleted.
 
 ## Without systemd
 
-In most containers and in WSL without systemd there is no user manager: `cairn start` runs a plain background process and warns that it will not come back after a reboot. Run `cairn start --foreground` under your own process manager (pm2, a container restart policy) instead. Inspect logs with `cairn logs -f`; the service reads `PATH` and proxy settings from the shell that ran `cairn start` and from your login shell, so run `cairn start` again after changing them.
+In most containers and in WSL without systemd there is no user manager: `cairn-runner start` runs a plain background process and warns that it will not come back after a reboot. Run `cairn-runner start --foreground` under your own process manager (pm2, a container restart policy) instead. Inspect logs with `cairn-runner logs -f`; the service reads `PATH` and proxy settings from the shell that ran `cairn-runner start` and from your login shell, so run `cairn-runner start` again after changing them.
 
 Written with AI assistance from the Cairn source, verified on 2026-12-03 against desktop-v0.1.790.

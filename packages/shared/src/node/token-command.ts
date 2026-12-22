@@ -14,7 +14,10 @@ export interface TokenCommandIo {
   writeOut(text: string): void;
 }
 
-export function runTokenCommand(opts: { rotate: boolean }, io: TokenCommandIo): number {
+export function runTokenCommand(
+  opts: { rotate: boolean; command: string },
+  io: TokenCommandIo,
+): number {
   const home = resolve(io.env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName));
   const filePath = join(home, ACCESS_TOKEN_FILE_NAME);
   const rawEnvToken = io.env[ENV_VARS.token];
@@ -46,7 +49,7 @@ export function runTokenCommand(opts: { rotate: boolean }, io: TokenCommandIo): 
   const token = envToken ?? fileToken;
   if (token === null) {
     io.writeOut(
-      `No access token found yet. The server creates ${filePath} on its first start; to create it now, set ${ENV_VARS.token} or run \`cairn token --rotate\`.\n`,
+      `No access token found yet. The server creates ${filePath} on its first start; to create it now, set ${ENV_VARS.token} or run \`${opts.command} token --rotate\`.\n`,
     );
     return 0;
   }
@@ -55,7 +58,7 @@ export function runTokenCommand(opts: { rotate: boolean }, io: TokenCommandIo): 
     envToken !== null ? `(from environment variable ${ENV_VARS.token})\n` : `(from ${filePath})\n`,
   );
   io.writeOut(
-    'This token is for this machine only. Browsers on this computer or your Tailscale network open as the owner; other browsers sign in with the server password (`cairn password`), never with this token.\n',
+    `This token is for this machine only. Browsers on this computer or your Tailscale network open as the owner; other browsers sign in with the server password (\`${opts.command} password\`), never with this token.\n`,
   );
   return 0;
 }

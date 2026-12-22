@@ -222,7 +222,7 @@ export function MachineAuthorizePage() {
                   title={failed}
                 >
                   {withCodeSpans(
-                    t('授权未成功，请重试。仍然失败时，在执行机上重新运行 `cairn start`。'),
+                    t('授权未成功，请重试。仍然失败时，在执行机上重新运行 `cairn-runner start`。'),
                   )}
                 </p>
               )}
@@ -240,13 +240,17 @@ export function MachineAuthorizePage() {
           {phase === 'rejected' && (
             <p className={`${DESC_CLASS} [&_code]:whitespace-nowrap`}>
               {withCodeSpans(
-                t('授权请求已被拒绝。如需接入，请在执行机上重新运行 `cairn start` 获取新链接。'),
+                t(
+                  '授权请求已被拒绝。如需接入，请在执行机上重新运行 `cairn-runner start` 获取新链接。',
+                ),
               )}
             </p>
           )}
           {phase === 'expired' && (
             <p className={`${DESC_CLASS} [&_code]:whitespace-nowrap`}>
-              {withCodeSpans(t('授权链接已过期。在执行机上重新运行 `cairn start` 获取新链接。'))}
+              {withCodeSpans(
+                t('授权链接已过期。在执行机上重新运行 `cairn-runner start` 获取新链接。'),
+              )}
             </p>
           )}
         </Card>

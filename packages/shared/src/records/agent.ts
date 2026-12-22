@@ -47,7 +47,7 @@ export function filterAgentTools(tools: string[]): string[] {
 
 export const AGENT_PERMISSION_COPY = {
   secrets: fill(UI_SHARED['agent.permission.secrets'].zh, {
-    binary: BRAND.cliCommandName,
+    binary: BRAND.runnerCommandName,
     version: SECRET_MIN_CLI_VERSION,
   }),
   responsibility: UI_SHARED['agent.permission.responsibility'].zh,

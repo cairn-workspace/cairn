@@ -90,10 +90,10 @@ pnpm start
 
 ```sh
 curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
-cairn start --server http://127.0.0.1:8787
+cairn-runner start --server http://127.0.0.1:8787
 ```
 
-在打开着 Cairn 的浏览器里访问输出的配对链接即可批准上线。Linux 上 `cairn start` 会在注销与重启后自动拉起（详见[上手指南](./docs/getting-started.md#keep-the-daemon-running-on-linux)）。
+在打开着 Cairn 的浏览器里访问输出的配对链接即可批准上线。Linux 上 `cairn-runner start` 会在注销与重启后自动拉起（详见[上手指南](./docs/getting-started.md#keep-the-daemon-running-on-linux)）。
 
 ### 三分钟跑起第一件事
 

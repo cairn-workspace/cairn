@@ -61,7 +61,7 @@ export function setupProxy(
   if (proxy) {
     installed = build();
     setGlobalDispatcher(installed);
-    logger.raw(`[${BRAND.cliCommandName}] Proxy: ${proxy}`);
+    logger.raw(`[${BRAND.runnerCommandName}] Proxy: ${proxy}`);
   }
   return {
     reset() {
