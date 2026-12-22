@@ -1,3 +1,4 @@
+import { deviceZone } from "../lib/automation-cadence";
 import type { QuestionAnswer } from "../lib/pending-question";
 import { activityLabel, latestStep, resolveTraceLocale } from "../lib/trace-text";
 import { showToast, toastMessage } from "../lib/toast";
@@ -3633,6 +3634,7 @@ export interface AutomationDraft {
   projectId: string | null;
   prompt: string;
   cron?: string;
+  tz?: string;
   at?: number;
 }
 
@@ -3641,7 +3643,7 @@ export async function saveAutomation(draft: AutomationDraft): Promise<boolean> {
     const base = {
       ...(draft.at === undefined ? { kind: "cron" as const, cron: draft.cron } : { kind: "once" as const, at: draft.at }),
       projectId: draft.projectId,
-      tz: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+      tz: draft.tz ?? deviceZone(),
       prompt: draft.prompt.trim(),
     };
     if (draft.id && draft.todoId) return updateSchedule(host, draft.id, { ...base, todoId: draft.todoId });
