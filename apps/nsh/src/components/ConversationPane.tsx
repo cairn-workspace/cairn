@@ -250,8 +250,7 @@ function OarRecordRow(props: { item: TraceItem }) {
 
       <If when={it().kind === "error"}>
         <EventDivider testID="oar-error-divider">
-          <StatusDot tone="error" size={6} />
-          <Text class="shrink text-[13.5px] text-muted-foreground" style={{ numberOfLines: 2 }}>
+          <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 2 }}>
             {it().text}
           </Text>
         </EventDivider>
@@ -1013,8 +1012,10 @@ export function ConversationPane() {
                 <TraceReconnecting />
               </If>
               <OutputsSummaryCard items={artifacts()} />
-              <MachineHandoffBanner />
-              <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
+              <View class="w-full gap-1.5">
+                <MachineHandoffBanner />
+                <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
+              </View>
             </If>
             <HelperTrace />
           </View>
@@ -1119,10 +1120,9 @@ export function ConversationPane() {
                     <TurnFailureRow message={msg()} latest={visibleMessages().at(-1)?.id === msg().id} />
                     <If when={offlineNotice()}>
                       {(notice) => (
-                        <View testID="chief-runner-offline" class="w-full gap-1 py-1">
+                        <View testID="chief-runner-offline" class="w-full gap-1">
                           <EventDivider testID="chief-runner-offline-divider">
-                            <StatusDot tone={notice().backAt !== null ? "running" : "waiting"} size={6} />
-                            <Text class="shrink text-[13.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                            <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                               {notice().backAt !== null
                                 ? `${notice().machineName} 已恢复在线`
                                 : `${notice().machineName} 已离线`}
@@ -1139,7 +1139,7 @@ export function ConversationPane() {
                               </Each>
                             </If>
                           </EventDivider>
-                          <Text class="self-center max-w-[560px] text-center text-[12px] leading-[18px] text-muted-foreground">
+                          <Text class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground">
                             {notice().backAt !== null
                               ? "已触发待恢复任务的续连检查。"
                               : notice().lastSeenAt > 0

@@ -195,10 +195,9 @@ export function TaskAccountLimitNotice(props: {
 
   return (
     <If when={st().status !== "unsupported" && st().rateLimited}>
-      <View testID="task-account-limit-notice" class="w-full gap-1 py-1">
+      <View testID="task-account-limit-notice" class="w-full gap-1">
         <EventDivider testID="task-account-limit-divider">
-          <StatusDot tone="waiting" size={6} />
-          <Text class="shrink text-[13.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
             {st().switching
               ? `${st().currentAccountLabel} 额度已用完，正在自动切换账号…`
               : `${st().currentAccountLabel} 额度已用完，任务已暂停`}
@@ -237,7 +236,7 @@ export function TaskAccountLimitNotice(props: {
         <If when={st().status === "offline"}>
           <Text
             testID="task-account-limit-offline"
-            class="self-center max-w-[560px] text-center text-[12px] leading-[18px] text-muted-foreground"
+            class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground"
           >
             {st().hostName} 当前离线，无法切换账号，当前账号保持不变。
           </Text>
@@ -245,7 +244,7 @@ export function TaskAccountLimitNotice(props: {
         <If when={st().status === "no-other-account"}>
           <Text
             testID="task-account-limit-no-account"
-            class="self-center max-w-[560px] text-center text-[12px] leading-[18px] text-muted-foreground"
+            class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground"
           >
             {st().hostName} 上暂无其他可用的 {st().vendorLabel} 账号，可先在这台机器上登录新账号或切换模型。
           </Text>

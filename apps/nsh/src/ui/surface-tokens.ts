@@ -46,23 +46,51 @@ export const NOTICE_CARD_STYLE: ViewStyle = {
   borderCurve: "continuous",
   boxShadow: "0 1px 4px #0000000a",
 };
-export const TOAST_GLOW_BG: Record<"ok" | "error" | "info", string> = {
-  ok: "linear-gradient(180deg, #e0ece7 0%, #e4eeea 18%, #edf3f1 36%, #f8faf9 52%, #fdfdfd 66%, #fdfdfd 100%)",
-  error: "linear-gradient(180deg, #f2e4e4 0%, #f5eaea 18%, #f9f2f2 36%, #fcf9f9 52%, #fdfdfd 66%, #fdfdfd 100%)",
-  info: "linear-gradient(180deg, #e7eaec 0%, #edf0f2 18%, #f4f5f6 36%, #fafbfb 52%, #fdfdfd 66%, #fdfdfd 100%)",
+export const LUMINOUS_PILL_STYLE: ViewStyle = isMac
+  ? {
+      borderRadius: 15,
+      borderCurve: "continuous",
+      boxShadow: "inset 0 1px 0 #ffffffd9, 0 5px 18px #0000000c, 0 1px 2px #00000006",
+    }
+  : { borderRadius: 15, boxShadow: "inset 0 1px 0 #ffffffd9, 0 5px 18px #0000000c, 0 1px 2px #00000006" };
+
+export interface LuminousPillPalette {
+  bg: string;
+  topGlow: string;
+  dot: string;
+  dotHalo: string;
+  border: string;
+}
+
+export const LUMINOUS_PILL_TONES: Record<"ok" | "error" | "info", LuminousPillPalette> = {
+  ok: {
+    bg: "linear-gradient(180deg, #e5efeb 0%, #f0f5f3 32%, #fdfdfd 62%, #fdfdfd 100%)",
+    topGlow: "#0d7a5842",
+    dot: "#036a4f",
+    dotHalo: "#036a4f2c",
+    border: "border-[0.5px] border-[#d3dcd8]",
+  },
+  error: {
+    bg: "linear-gradient(180deg, #f3e6e6 0%, #f9f2f2 34%, #fdfdfd 66%, #fdfdfd 100%)",
+    topGlow: "#b91c1c38",
+    dot: "#b91c1c",
+    dotHalo: "#b91c1c28",
+    border: "border-[0.5px] border-[#e2d1d1]",
+  },
+  info: {
+    bg: "linear-gradient(180deg, #e8eaec 0%, #f3f4f5 34%, #fdfdfd 66%, #fdfdfd 100%)",
+    topGlow: "#52525b26",
+    dot: "#52525b",
+    dotHalo: "#52525b1e",
+    border: "border-[0.5px] border-[#dbdddf]",
+  },
 };
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   popover: isMac
     ? { glassEffect: "regular", borderRadius: 20, borderCurve: "continuous" }
     : { borderRadius: 20 },
-  toast: isMac
-    ? {
-        borderRadius: 15,
-        borderCurve: "continuous",
-        boxShadow: "inset 0 1px 0 #ffffffcc, 0 5px 18px #0000000c, 0 1px 2px #00000006",
-      }
-    : { borderRadius: 15, boxShadow: "inset 0 1px 0 #ffffffcc, 0 5px 18px #0000000c, 0 1px 2px #00000006" },
+  toast: LUMINOUS_PILL_STYLE,
   tooltip: isMac
     ? { glassEffect: "regular", borderRadius: 14, borderCurve: "continuous" }
     : { borderRadius: 14 },

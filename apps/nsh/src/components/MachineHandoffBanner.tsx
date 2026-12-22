@@ -16,7 +16,6 @@ import {
   runMachineHandoff,
 } from "../store/app-store";
 import { DividerAction, EventDivider } from "../ui/event-divider";
-import { StatusDot } from "../ui/primitives";
 
 export function MachineHandoffBanner() {
   const offlineMachine = () =>
@@ -37,12 +36,11 @@ export function MachineHandoffBanner() {
   return (
     <If when={offlineMachine()}>
       {(machine) => (
-        <View testID="machine-handoff-banner" class="w-full gap-1 py-1">
+        <View testID="machine-handoff-banner" class="w-full gap-1">
           <EventDivider testID="machine-handoff-divider">
-            <StatusDot tone="waiting" size={6} />
             <Text
               testID="machine-handoff-title"
-              class="shrink text-[13.5px] text-muted-foreground"
+              class="shrink text-[13px] text-muted-foreground"
               style={{ numberOfLines: 1 }}
             >
               原执行机「{deviceName(machine())}」已离线
@@ -70,7 +68,7 @@ export function MachineHandoffBanner() {
             </If>
           </EventDivider>
           <If when={handoffTargets().length === 0}>
-            <Text class="self-center max-w-[560px] text-center text-[12px] leading-[18px] text-muted-foreground">
+            <Text class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground">
               {handoffTargetsLoading()
                 ? "正在查找可用的在线执行机…"
                 : "暂无其他可用的在线执行机"}
@@ -79,7 +77,7 @@ export function MachineHandoffBanner() {
           <If when={handoffError() || handoffTargetsError()}>
             <Text
               testID="machine-handoff-error"
-              class="self-center max-w-[560px] text-center text-[12px] leading-[18px] text-status-error"
+              class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-status-error"
             >
               {handoffError() || handoffTargetsError()}
             </Text>
