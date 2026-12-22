@@ -201,7 +201,7 @@ function Workspace() {
         </ResizablePanelGroup>
         <If when={!sidebarOpen()}>
           <TitleBar
-            class="h-[52px] flex-row items-center pl-[90px] pr-2"
+            class="h-[52px] flex-row items-center pl-[96px] pr-2"
             style={{ position: "absolute", top: 0, left: 0 }}
           >
             <TopActionsCapsule />

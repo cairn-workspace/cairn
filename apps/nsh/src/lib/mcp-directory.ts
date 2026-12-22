@@ -63,7 +63,7 @@ export const MORE_CATEGORIES: readonly DirectoryCategory[] = [
 
 export const CATEGORY_LABELS: Record<DirectoryFilterCategory, string> = {
   all: "全部",
-  credentials: "密码管理",
+  credentials: "安全与密码",
   productivity: "效率",
   communication: "沟通",
   design: "设计",

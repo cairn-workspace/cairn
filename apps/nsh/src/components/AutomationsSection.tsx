@@ -318,7 +318,7 @@ function AutomationSheet() {
           </SheetRow>
         </SheetCard>
         <Text testID="automation-summary" class="px-1 text-[12px] text-muted-foreground">
-          {`${describeCadence(cadence())}在 ${projectName()} 运行${cadence().days.length === EVERY_DAY.length ? "" : "，其他日子不运行"}`}
+          {`${describeCadence(cadence())} 在 ${projectName()} 运行${cadence().days.length === EVERY_DAY.length ? "" : "，其他日子不运行"}`}
         </Text>
       </View>
     </FormSheet>

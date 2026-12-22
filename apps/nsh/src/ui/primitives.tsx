@@ -234,7 +234,7 @@ export function SettingsIconBadge(props: {
         backgroundColor: bg(),
       }}
     >
-      <Icon name={props.icon} size={iconSize()} tone="primary-fg" strokeWidth={2.1} />
+      <Icon name={props.icon} size={iconSize()} color="#ffffff" strokeWidth={2.1} />
     </View>
   );
 }

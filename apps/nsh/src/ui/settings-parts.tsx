@@ -167,7 +167,7 @@ export function FormSheet(props: {
         borderCurve: "continuous",
         boxShadow: "0 0 0 0.5px #0000001f, 0 24px 64px #00000038",
       }}
-      class="self-center my-auto bg-background p-5"
+      class="self-center my-auto border-[0.5px] border-foreground/[0.08] bg-background p-5 dark:border-foreground/[0.16] dark:bg-popover"
     >
       <View class="flex-row items-center gap-3 pb-4">
         {props.icon}
