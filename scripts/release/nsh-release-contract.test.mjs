@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const read = (path) => readFileSync(join(ROOT, path), 'utf8');
+
+const RETIRED_PATHS = [
+  'scripts/release/nsh-updater-manifest.mjs',
+  'packages/shared/src/client-host/updater-manifest.ts',
+  'packages/shared/src/node/client-host/updater-client.ts',
+  'packages/shared/src/node/client-host/updater-publisher.ts',
+  'packages/shared/test/client-host-updater-client.test.ts',
+  'packages/shared/test/client-host-updater-manifest.test.ts',
+  'packages/shared/test/client-host-updater-publisher.test.ts',
+];
+
+test('the nsh release publishes one signed updater manifest for both macOS architectures', () => {
+  const workflow = read('.github/workflows/nsh-mac-build.yml');
+  assert.match(workflow, /nsh update-manifest/);
+  assert.match(workflow, /latest\.json\.sig/);
+  assert.match(workflow, /nsh_arch: arm64/);
+  assert.match(workflow, /nsh_arch: x86_64/);
+  assert.match(workflow, /nsh-stamp-release\.mjs/);
+  assert.doesNotMatch(workflow, /nsh-updater-manifest\.mjs/);
+  assert.doesNotMatch(workflow, /\.nshpkg/);
+});
+
+test('the app trusts one updater source with the release public key', () => {
+  const config = JSON.parse(read('apps/nsh/nsh.json'));
+  assert.match(config.updater.publicKey, /^[A-Za-z0-9+/]{43}=$/);
+  assert.match(config.updater.url, /\/releases\/download\/nsh-[a-z0-9-]+\/latest\.json$/);
+});
+
+test('the retired desktop-host updater chain is gone', () => {
+  for (const path of RETIRED_PATHS) {
+    assert.equal(existsSync(join(ROOT, path)), false, `${path} should be retired`);
+  }
+  assert.doesNotMatch(read('packages/shared/package.json'), /client-host\/updater/);
+  assert.doesNotMatch(read('apps/daemon/src/desktop-host/service.ts'), /\/host\/update/);
+  assert.doesNotMatch(read('apps/daemon/src/desktop-host/paths.ts'), /updaterStateFile|updatesDir/);
+});

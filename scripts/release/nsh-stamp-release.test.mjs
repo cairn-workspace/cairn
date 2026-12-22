@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { nshUpdaterManifestUrl, stampNshRelease } from './nsh-stamp-release.mjs';
+
+const BASE = {
+  name: 'Cairn',
+  id: 'dev.cairn.nsh',
+  version: '0.1.0',
+  build: 1,
+  updater: { publicKey: 'PUB' },
+};
+
+test('stamps the release version, build and channel manifest url, keeping the public key', () => {
+  const next = stampNshRelease(BASE, {
+    version: '0.1.9112',
+    build: '9112',
+    repo: 'cairn-workspace/cairn',
+    channel: 'preview',
+  });
+  assert.equal(next.version, '0.1.9112');
+  assert.equal(next.build, 9112);
+  assert.equal(next.updater.publicKey, 'PUB');
+  assert.equal(
+    next.updater.url,
+    'https://github.com/cairn-workspace/cairn/releases/download/nsh-preview/latest.json',
+  );
+  assert.equal(BASE.version, '0.1.0');
+  assert.equal(BASE.updater.url, undefined);
+});
+
+test('rejects a non-semver version, a non-positive build and a channel or repo that is not a slug', () => {
+  assert.throws(() =>
+    stampNshRelease(BASE, { version: '0.1', build: '1', repo: 'o/r', channel: 'preview' }),
+  );
+  assert.throws(() =>
+    stampNshRelease(BASE, { version: '0.1.1', build: '0', repo: 'o/r', channel: 'preview' }),
+  );
+  assert.throws(() => nshUpdaterManifestUrl({ repo: 'o/r', channel: '../evil' }));
+  assert.throws(() => nshUpdaterManifestUrl({ repo: 'o/r', channel: 'preview/../x' }));
+  assert.throws(() => nshUpdaterManifestUrl({ repo: 'not-a-repo', channel: 'preview' }));
+});
