@@ -3,6 +3,7 @@ import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
+import { openFind, stepFind } from "./src/components/ConversationFind";
 import { ConversationPane, focusComposer, modelPickerOpen } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { PairingView } from "./src/components/PairingView";
@@ -118,6 +119,7 @@ function Workspace() {
     const next = () => switchRightTab(1);
     const previous = () => switchRightTab(-1);
     const bindings: Record<string, () => void> = {
+      "mod+f": openFind,
       "mod+t": openNewTab,
       "mod+shift+t": restoreRightTab,
       "mod+shift+a": () => searchOpen.set("tabs"),
@@ -345,6 +347,10 @@ function App() {
           { role: "copy" },
           { role: "paste" },
           { role: "selectAll" },
+          { type: "separator" },
+          { label: "在对话中查找…", shortcut: "mod+f", onSelect: openFind },
+          { label: "查找下一个", shortcut: "mod+g", onSelect: () => stepFind(1) },
+          { label: "查找上一个", onSelect: () => stepFind(-1) },
         ],
       },
       {

@@ -71,4 +71,5 @@
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.
 - CI runs `nsh check` and every `*.test.tsx` headless on Linux (job `native-client`, which also builds the Rust crate) with the nsh version and checksum pinned in `scripts/testing/install-nsh.mjs`; raise the pin in the change that adopts a new nsh.
+- Find in conversation: `findBlocks` in `ConversationPane.tsx` lists the texts ⌘F searches. A new kind of message text is drawn with `FindableText` and added to that list under the same key, or its matches are counted but never shown.
 - UI visual acceptance and HTML report workflow: `ui-acceptance-report` skill (`~/.gemini/skills/ui-acceptance-report/SKILL.md`) — put reference screenshots (Raycast Agents) on the LEFT, keep only 2 comparison images per item with labels outside image frames, embed real MP4 `<video>` instead of GIFs, and include right-side textarea-only annotations with Copy/Export All placed at the bottom.

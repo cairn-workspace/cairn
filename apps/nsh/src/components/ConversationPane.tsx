@@ -31,7 +31,9 @@ import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts"
 import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { LoadingLine, SkeletonMessages } from "../ui/loading";
 import { SearchField } from "../ui/search-field";
-import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble } from "./MessageAttachments";
+import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
+import { ConversationFind, FindableText, findBarRoom, LatestButton, markdownText, plainFindText } from "./ConversationFind";
+import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { endInView } from "../lib/transcript-follow";
 import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth } from "../lib/composer-layout";
@@ -174,11 +176,23 @@ function hasComplexMarkdown(text: string): boolean {
   );
 }
 
-function ReplyText(props: { text: string; msgId: string }) {
+const findKeyOf = (msgId: string, part: string) => `${msgId}:${part}`;
+
+const userFindBlock = (id: string, text: string): FindBlock => ({ key: id, text: plainFindText(userWords(text)) });
+
+const replyFindBlocks = (id: string, text: string): FindBlock[] =>
+  splitReply(text).flatMap((part) =>
+    part.kind === "text"
+      ? [{ key: findKeyOf(id, part.key), text: hasComplexMarkdown(part.text) ? markdownText(part.text) : plainFindText(part.text) }]
+      : [],
+  );
+
+function ReplyText(props: { text: string; msgId: string; findKey: string }) {
   return (
     <View>
       <If when={hasComplexMarkdown(props.text)}>
-        <TextView
+        <FindableText
+          findKey={props.findKey}
           markdown={props.text}
           links="open"
           selectable
@@ -190,7 +204,7 @@ function ReplyText(props: { text: string; msgId: string }) {
         />
       </If>
       <If when={!hasComplexMarkdown(props.text)}>
-        <Text class="text-[15px] text-foreground leading-[24px]">{props.text}</Text>
+        <FindableText findKey={props.findKey} plain={props.text} class="text-[15px] text-foreground leading-[24px]" />
       </If>
     </View>
   );
@@ -202,7 +216,7 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
   const file = () => (props.part.kind === "file" ? props.part : null);
   return (
     <View>
-      <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} />}</If>
+      <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
     </View>
@@ -246,7 +260,7 @@ function OarRecordRow(props: { item: TraceItem }) {
   return (
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
       <If when={it().kind === "user"}>
-        <UserBubble text={it().text} at={it().at} />
+        <UserBubble text={it().text} at={it().at} findKey={it().key} />
       </If>
 
       <If when={it().kind === "work"}>
@@ -789,6 +803,7 @@ export function ConversationPane() {
   let prevViewKey = "";
   let prevTailCount = 0;
   let prevHelperId: string | undefined;
+  const farFromLatest = signal(false);
   let pinned = true;
   let settling = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -823,6 +838,7 @@ export function ConversationPane() {
 
   const onTranscriptScroll = (e: ScrollEvent) => {
     const y = e.offset.y;
+    farFromLatest.set(screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1);
     const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
     if (atEnd === null) return;
     const movedUp = y < lastScroll.y - 1 && e.contentSize.height >= lastScroll.height;
@@ -906,6 +922,19 @@ export function ConversationPane() {
     return undefined;
   };
   const groupedOar = () => groupOarRecords(oarRecords(), workerRunning());
+
+  const findBlocks = (): FindBlock[] => {
+    if (isOarView()) {
+      return groupedOar().flatMap((item) => {
+        if (item.kind === "user") return [userFindBlock(item.key, item.text)];
+        return item.kind === "assistant" ? replyFindBlocks(item.key, item.text) : [];
+      });
+    }
+    return visibleMessages().flatMap((m) => {
+      if (m.role === "user") return [userFindBlock(m.id, extractMessageText(m.content))];
+      return questionCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
+    });
+  };
 
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
   const taskAccount = computed(() =>
@@ -1027,8 +1056,8 @@ export function ConversationPane() {
           scrollRef = ref;
         }}
         onScroll={onTranscriptScroll}
-        contentClass="w-full max-w-[880px] self-center px-10 pt-6 pb-5 gap-7"
-        contentStyle={follow.style}
+        contentClass="w-full max-w-[880px] self-center px-10 pb-5 gap-7"
+        contentStyle={{ ...follow.style, paddingTop: 24 + findBarRoom() }}
         style={stageMotion.style}
       >
         <If when={connectionState() === "loading" && !bootstrapData()}>
@@ -1242,7 +1271,7 @@ export function ConversationPane() {
                       )}
                     </If>
                     <If when={isUser()}>
-                      <UserBubble text={text()} at={msg().createdAt} />
+                      <UserBubble text={text()} at={msg().createdAt} findKey={msg().id} />
                     </If>
                     <If when={!isUser() && workSteps().length > 0}>
                       <WorkTraceDisclosure testID="chief-work-group" steps={workSteps()} state={chiefWorkState(msg().id, workSteps())} durationMs={messageDuration(msg().content)} />
@@ -1327,6 +1356,7 @@ export function ConversationPane() {
           style={{ height: Math.max(0, composerHeight() - 12) }}
         />
       </TopBarScroll>
+      <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
       <If when={!helperView()}>
       <If when={commentTarget()?.pageBounds ? commentTarget() : null}>
@@ -1363,6 +1393,14 @@ export function ConversationPane() {
         )}
       </If>
 
+      <LatestButton
+        shown={farFromLatest()}
+        bottom={composerHeight() + 8}
+        onPress={() => {
+          pinned = true;
+          scrollRef?.scrollToEnd({ animated: true });
+        }}
+      />
       <View
         onLayout={(e) => followDock(e.bounds.size.height)}
         style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
