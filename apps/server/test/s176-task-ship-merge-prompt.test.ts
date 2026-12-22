@@ -7,7 +7,7 @@ import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordi
 import {
   COORDINATOR_PROTOCOL_PROMPT,
   defaultAppendSystemPromptLoader,
-} from '../src/services/coordinator/oar-coordinator-supervisor.js';
+} from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import * as taskShip from '../src/services/tasks/task-ship.js';
 import { bootServer, req } from './helpers.js';

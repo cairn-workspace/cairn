@@ -1,0 +1,933 @@
+import { isContextOverflowError, outputLimitStop, type RawEvent } from '@cairn/oar-runtime';
+import { classifyQuietNoop, isAcpHistoryOnlySessionError, type StepActivity } from '@cairn/shared';
+import { otlpTraceIdOfStep } from '@cairn/shared/otel';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import { chiefMessage, chiefTurnUsage, coordinatorInput } from '../../../db/schema.js';
+import { HttpError } from '../../../lib/errors.js';
+import { newRecordId, nowMs } from '../../../lib/ids.js';
+import {
+  type CoordinatorTurnSpanRecord,
+  emitCoordinatorTurnSpans,
+  emitLangfuseScore,
+} from '../../../runtime-otel.js';
+import { markSessionMemoryDelivered } from '../../memory/memory-prefix-cache.js';
+import { writeTurnLockFile } from '../../oar/oar-pi-turn-lock-extension.js';
+import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../../providers/quota-classifier.js';
+import { settleCoordinatorQuotaFailure } from '../coordinator-account-switch.js';
+import { consumeCoordinatorInput, inputRequestId } from '../coordinator-inputs.js';
+import { normalizeTeamCoordinatorTaskLinks } from '../coordinator-task-links.js';
+import {
+  type ExtractedProviderFailure,
+  extractProviderFailureFromError,
+  recordCoordinatorProviderFailure,
+} from '../oar-coordinator-runtime.js';
+import { restrictedTurnKind } from '../report-turn.js';
+import { classifyTtftBucket } from '../ttft-metrics.js';
+import {
+  applyReadyShadowSwap,
+  compactAfterOverflow,
+  scheduleBackgroundCompaction,
+  schedulePreTtlIdleCompaction,
+} from './compaction.js';
+import {
+  composeTurnPrompt,
+  coordinatorAccountsExhaustedMessage,
+  formatTurnPrompt,
+  isThinkingSignatureMismatchError,
+} from './prompts.js';
+import {
+  clearBackgroundCompactionTimer,
+  clearIdleCompactionTimer,
+  recordCoordinatorUsage,
+  reopenFreshSession,
+  selectAccount,
+} from './session-lifecycle.js';
+import type {
+  CoordinatorTurnInput,
+  CoordinatorTurnResult,
+  ManagedThreadSession,
+  SupervisorState,
+} from './types.js';
+import { COORDINATOR_MEMORY_FLUSH_PROMPT } from './types.js';
+
+export async function executeTurn(
+  state: SupervisorState,
+  managed: ManagedThreadSession,
+  input: CoordinatorTurnInput,
+  timing?: { readonly coldOpen: boolean; readonly sessionOpenMs: number },
+): Promise<CoordinatorTurnResult> {
+  clearIdleCompactionTimer(state, managed);
+  clearBackgroundCompactionTimer(state, managed);
+  let suppressTextStream = input.suppressTextStream === true;
+  const promptText = formatTurnPrompt(input);
+  const provider = input.provider ?? managed.runtime;
+  const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
+  let assistantText = '';
+  const sealedSegments: string[] = [];
+  let segmentIndex = 0;
+  let maxSealedAt: number | null = null;
+  let minNextCreatedAt = 0;
+  let sawToolCall = false;
+  let pendingParagraphBreak = false;
+  let lastActivityKey: string | null = null;
+  const activeTools = new Map<string, string>();
+  let terminalStatus: 'completed' | 'failed' | 'aborted' | undefined;
+  let terminalError: string | undefined;
+  let interruptDeliveriesInFlight = 0;
+  let interruptAbortedPreSteerTurn = false;
+  const interruptReplacementRef: {
+    current: {
+      promptText: string;
+      startedAt: number;
+      madeProgress: boolean;
+      retried: boolean;
+    } | null;
+  } = { current: null };
+  let retrySpuriousInterruptAbortPrompt: string | null = null;
+
+  const activityStepId = input.messageId ?? managed.threadId;
+  const turnSegmentPrefix = input.messageId ?? `${managed.threadId}-${newRecordId()}`;
+  const normalizeActivityTool = (raw: string): string => {
+    const stripped = raw
+      .replace(/^mcp__(?:(?!__).)+__/i, '')
+      .replace(/^cairn:/i, '')
+      .trim();
+    return stripped === '' ? raw : stripped;
+  };
+  const isHarnessInlineQuestionTool = (raw: string): boolean => {
+    if (/^mcp__/i.test(raw)) return false;
+    const normalized = normalizeActivityTool(raw).toLowerCase();
+    return normalized === 'ask_question' || normalized === 'askuserquestion';
+  };
+  const publishActivity = (
+    phase: StepActivity['phase'],
+    tool?: string,
+    resetLive = false,
+  ): void => {
+    if (suppressTextStream) return;
+    const key = `${phase}:${tool ?? ''}`;
+    if (!resetLive && lastActivityKey === key) return;
+    lastActivityKey = key;
+    state.deps.convHub?.publishActivity(managed.threadId, {
+      stepId: activityStepId,
+      phase,
+      ...(tool !== undefined ? { tool } : {}),
+      ...(resetLive ? { resetLive: true } : {}),
+      at: Date.now(),
+    });
+  };
+  const shouldSuppressNonUserFragment = (trimmed: string): boolean =>
+    input.kind !== 'user' &&
+    (!/[\p{L}\p{N}]/u.test(trimmed) ||
+      classifyQuietNoop({ text: trimmed, isDirectUserTurn: false }).suppress);
+  const sealInterimText = (createdAt: number, idSuffix: string): boolean => {
+    if (suppressTextStream) return false;
+    const trimmed = assistantText.trim();
+    if (trimmed === '') return false;
+    if (shouldSuppressNonUserFragment(trimmed)) {
+      assistantText = '';
+      sawToolCall = false;
+      pendingParagraphBreak = false;
+      lastActivityKey = null;
+      publishActivity('awaiting_model', undefined, true);
+      return false;
+    }
+    const sealedId = `chief-msg-${turnSegmentPrefix}-${idSuffix}`;
+    const sealedText = normalizeTeamCoordinatorTaskLinks(
+      state.deps.db,
+      managed.teamId,
+      trimmed,
+      input.projectId ?? managed.projectId,
+    );
+    const sealedContent = [{ type: 'text', text: sealedText }];
+    state.deps.db
+      .insert(chiefMessage)
+      .values({
+        id: sealedId,
+        threadId: managed.threadId,
+        role: 'assistant',
+        content: sealedContent,
+        createdAt,
+        projectId: input.projectId ?? null,
+      })
+      .onConflictDoNothing()
+      .run();
+    state.deps.convHub?.publishMessage(managed.threadId, {
+      id: sealedId,
+      role: 'assistant',
+      content: sealedContent,
+      createdAt,
+      projectId: input.projectId ?? null,
+    });
+    sealedSegments.push(sealedText);
+    maxSealedAt = maxSealedAt === null ? createdAt : Math.max(maxSealedAt, createdAt);
+    minNextCreatedAt = Math.max(minNextCreatedAt, createdAt);
+    assistantText = '';
+    sawToolCall = false;
+    pendingParagraphBreak = false;
+    lastActivityKey = null;
+    return true;
+  };
+
+  let turnStartAt = Date.now();
+  const compactingAtTurnStart =
+    managed.compactDue || managed.shadowCompactDue || managed.shadowCompaction !== null;
+  let firstTokenAt: number | undefined;
+  let firstTextAt: number | undefined;
+  let recordedTtft = false;
+  let turnUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const toolOrder: string[] = [];
+  const toolCalls = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      arguments: unknown;
+      inputText: string;
+      result: unknown;
+      isError: boolean;
+      startAt: number;
+      endAt: number;
+    }
+  >();
+
+  let resolveDone!: () => void;
+  let done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+  const resetTurn = (): void => {
+    assistantText = '';
+    sealedSegments.length = 0;
+    segmentIndex = 0;
+    maxSealedAt = null;
+    minNextCreatedAt = 0;
+    sawToolCall = false;
+    pendingParagraphBreak = false;
+    lastActivityKey = null;
+    activeTools.clear();
+    terminalStatus = undefined;
+    terminalError = undefined;
+    interruptDeliveriesInFlight = 0;
+    interruptAbortedPreSteerTurn = false;
+    interruptReplacementRef.current = null;
+    retrySpuriousInterruptAbortPrompt = null;
+    turnStartAt = Date.now();
+    firstTokenAt = undefined;
+    firstTextAt = undefined;
+    recordedTtft = false;
+    turnUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    toolOrder.length = 0;
+    toolCalls.clear();
+    done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+  };
+
+  const onRaw = (record: RawEvent): void => {
+    const outputLimitReason = outputLimitStop(record);
+    if (outputLimitReason !== undefined) {
+      terminalStatus ??= 'failed';
+      terminalError ??= outputLimitReason;
+      resolveDone();
+      void managed.live.abort().catch(() => undefined);
+      return;
+    }
+    if (record.kind === 'frame' && record.agentPath.length === 0) {
+      for (const event of record.body.events) {
+        if (event.kind === 'text_delta') {
+          if (interruptReplacementRef.current !== null) {
+            interruptReplacementRef.current.madeProgress = true;
+          }
+          const now = Date.now();
+          firstTokenAt ??= now;
+          firstTextAt ??= now;
+          if (sawToolCall && suppressTextStream) {
+            assistantText = '';
+            sawToolCall = false;
+          }
+          let delta = event.text;
+          if (assistantText === '') {
+            delta = delta.replace(/^(?:\r?\n)+/, '');
+            if (delta === '') continue;
+          } else if (pendingParagraphBreak) {
+            const cleaned = delta.replace(/^(?:\r?\n)+/, '');
+            if (cleaned === '') continue;
+            delta = `\n\n${cleaned}`;
+            pendingParagraphBreak = false;
+          }
+          publishActivity('responding');
+          assistantText += delta;
+          if (!suppressTextStream) {
+            state.deps.convHub?.publishTextDelta(managed.threadId, delta);
+          }
+        } else if (event.kind === 'tool_call_started') {
+          if (interruptReplacementRef.current !== null) {
+            interruptReplacementRef.current.madeProgress = true;
+          }
+          if (isHarnessInlineQuestionTool(event.tool)) {
+            if (assistantText.trim() !== '') {
+              assistantText = assistantText.replace(/(?:\r?\n)+$/, '');
+              pendingParagraphBreak = true;
+            }
+          } else {
+            if (sealInterimText(Math.max(nowMs(), minNextCreatedAt), `seg-${segmentIndex}`)) {
+              segmentIndex += 1;
+            }
+            pendingParagraphBreak = false;
+          }
+          sawToolCall = true;
+          const toolName = normalizeActivityTool(event.tool);
+          activeTools.set(event.callId, toolName);
+          publishActivity('tool', toolName);
+          const now = Date.now();
+          const existing = toolCalls.get(event.callId);
+          state.subdirAgentsTracker.recordToolCall(
+            managed.threadId,
+            managed.cwd,
+            toolName,
+            'input' in event ? Reflect.get(event, 'input') : undefined,
+          );
+          if (existing === undefined) {
+            toolCalls.set(event.callId, {
+              id: event.callId,
+              name: toolName,
+              arguments: 'input' in event ? (event as { input?: unknown }).input : undefined,
+              inputText: '',
+              result: undefined,
+              isError: false,
+              startAt: now,
+              endAt: now,
+            });
+            toolOrder.push(event.callId);
+          }
+        } else if (event.kind === 'tool_call_input_delta') {
+          const entry = toolCalls.get(event.callId);
+          if (entry !== undefined && typeof event.delta === 'string') {
+            entry.inputText += event.delta;
+          }
+        } else if (event.kind === 'tool_call_input') {
+          const entry = toolCalls.get(event.callId);
+          if (entry !== undefined) {
+            entry.arguments = event.input;
+            state.subdirAgentsTracker.recordToolCall(
+              managed.threadId,
+              managed.cwd,
+              entry.name,
+              event.input,
+            );
+          }
+        } else if (event.kind === 'tool_call_ended') {
+          sawToolCall = true;
+          activeTools.delete(event.callId);
+          const entry = toolCalls.get(event.callId);
+          if (entry !== undefined) {
+            entry.endAt = Math.max(entry.startAt, Date.now());
+            entry.result =
+              'content' in event && event.content !== undefined
+                ? event.content
+                : 'output' in event
+                  ? (event as { output?: unknown }).output
+                  : event.result;
+            entry.isError =
+              event.result === 'failed' ||
+              ('exitCode' in event && typeof event.exitCode === 'number' && event.exitCode !== 0);
+          }
+          const remainingTool = [...activeTools.values()].at(-1);
+          if (remainingTool !== undefined) {
+            publishActivity('tool', remainingTool);
+          } else {
+            publishActivity('awaiting_model');
+          }
+        } else if (event.kind === 'reasoning') {
+          if (interruptReplacementRef.current !== null) {
+            interruptReplacementRef.current.madeProgress = true;
+          }
+          firstTokenAt ??= Date.now();
+          publishActivity('thinking');
+          if (!suppressTextStream && event.content.kind === 'text') {
+            state.deps.convHub?.publishThinkingDelta(managed.threadId, event.content.text);
+          }
+        } else if (event.kind === 'usage') {
+          const ttftMs =
+            firstTokenAt !== undefined ? Math.max(0, firstTokenAt - turnStartAt) : null;
+          if (ttftMs !== null) recordedTtft = true;
+          const delta = recordCoordinatorUsage(state, managed, input, event.usage, ttftMs);
+          if (delta !== null) {
+            turnUsage = {
+              input: turnUsage.input + delta.input,
+              output: turnUsage.output + delta.output,
+              cacheRead: turnUsage.cacheRead + delta.cacheRead,
+              cacheWrite: turnUsage.cacheWrite + delta.cacheWrite,
+            };
+          }
+        } else if (event.kind === 'turn_ended') {
+          const trimmedAssistant = assistantText.trim();
+          if (
+            trimmedAssistant !== '' &&
+            ((suppressTextStream && sawToolCall && /[；;：:，,、]\s*$/.test(trimmedAssistant)) ||
+              (input.kind !== 'user' && !/[\p{L}\p{N}]/u.test(trimmedAssistant)))
+          ) {
+            assistantText = '';
+          }
+          if (event.outcome.kind === 'aborted' && !turnAbortController.signal.aborted) {
+            if (interruptDeliveriesInFlight > 0) {
+              interruptAbortedPreSteerTurn = true;
+              activeTools.clear();
+              continue;
+            }
+            if (
+              interruptReplacementRef.current !== null &&
+              !interruptReplacementRef.current.madeProgress &&
+              !interruptReplacementRef.current.retried &&
+              Date.now() - interruptReplacementRef.current.startedAt < 2_000
+            ) {
+              interruptReplacementRef.current.retried = true;
+              retrySpuriousInterruptAbortPrompt = interruptReplacementRef.current.promptText;
+              activeTools.clear();
+              resolveDone();
+              continue;
+            }
+          }
+          if (event.outcome.kind === 'completed') {
+            terminalStatus ??= 'completed';
+          } else if (event.outcome.kind === 'aborted') {
+            terminalStatus ??= 'aborted';
+          } else {
+            terminalStatus ??= 'failed';
+            terminalError ??= `${event.outcome.failure}: ${event.outcome.reason}`;
+          }
+          resolveDone();
+        } else if (event.kind === 'input_dropped') {
+          terminalStatus ??= 'failed';
+          terminalError ??= event.reason;
+          resolveDone();
+        }
+      }
+    } else if (record.kind === 'response') {
+      if (record.body.kind === 'rejected') {
+        terminalStatus ??= 'failed';
+        terminalError ??= `${record.body.code}: ${record.body.reason}`;
+        resolveDone();
+      } else if (record.body.kind === 'exited' || record.body.kind === 'released') {
+        terminalStatus ??= 'failed';
+        terminalError ??= record.body.reason ?? `runtime ${record.body.kind}`;
+        resolveDone();
+      }
+    }
+  };
+
+  let quotaFailure: ExtractedProviderFailure | undefined;
+  const onFailure = (evidence: ExtractedProviderFailure): void => {
+    if (isQuotaOrRateLimitError(evidence)) quotaFailure = evidence;
+    if (
+      isThinkingSignatureMismatchError(evidence.reason ?? undefined) ||
+      isContextOverflowError(evidence.reason ?? undefined)
+    ) {
+      return;
+    }
+    if (state.deps.stateMachine) {
+      recordCoordinatorProviderFailure({
+        stateMachine: state.deps.stateMachine,
+        provider,
+        credentialFingerprint,
+        evidence,
+      });
+    }
+  };
+
+  managed.rawEventListeners.add(onRaw);
+  managed.providerFailureListeners.add(onFailure);
+
+  const turnAbortController = new AbortController();
+  managed.turnAbortControllerRef.current = turnAbortController;
+  managed.inFlight = {
+    messageId: input.messageId,
+    abort: (reason) => {
+      turnAbortController.abort(reason);
+      if (terminalStatus === undefined) {
+        terminalStatus = 'aborted';
+        terminalError = reason;
+        resolveDone();
+      }
+    },
+    sealPreSteerText: (createdAt, steerId) => sealInterimText(createdAt, `steer-${steerId}`),
+    unsuppressStream: () => {
+      if (!suppressTextStream) return;
+      suppressTextStream = false;
+      assistantText = '';
+      sawToolCall = false;
+      pendingParagraphBreak = false;
+      lastActivityKey = null;
+    },
+    maxSealedAt: () => maxSealedAt,
+    noteMinNextCreatedAt: (at) => {
+      minNextCreatedAt = Math.max(minNextCreatedAt, at);
+    },
+    refreshActivity: () => {
+      lastActivityKey = null;
+      const activeTool = [...activeTools.values()].at(-1);
+      if (activeTool !== undefined) publishActivity('tool', activeTool);
+      else publishActivity('awaiting_model');
+    },
+    beginInterruptDelivery: () => {
+      interruptDeliveriesInFlight += 1;
+    },
+    endInterruptDelivery: (outcome) => {
+      interruptDeliveriesInFlight = Math.max(0, interruptDeliveriesInFlight - 1);
+      if (outcome.landed === 'prompted') {
+        interruptAbortedPreSteerTurn = false;
+        terminalStatus = undefined;
+        terminalError = undefined;
+        interruptReplacementRef.current = {
+          promptText: outcome.promptText ?? '',
+          startedAt: Date.now(),
+          madeProgress: false,
+          retried: false,
+        };
+      } else if (
+        interruptDeliveriesInFlight === 0 &&
+        interruptAbortedPreSteerTurn &&
+        outcome.landed === 'rejected' &&
+        !turnAbortController.signal.aborted
+      ) {
+        interruptAbortedPreSteerTurn = false;
+        terminalStatus ??= 'failed';
+        terminalError ??= 'interrupt steer delivery rejected after abort';
+        resolveDone();
+      }
+    },
+  };
+  const activeOpening = state.openingTurns.get(managed.threadId);
+  if (activeOpening !== undefined) {
+    state.openingTurns.delete(managed.threadId);
+    activeOpening.resolveDone();
+  }
+  const ownerMessageIds = input.ownerMessageIds ?? [];
+  managed.turnPromptRef.current = input.prompt;
+  managed.turnOwnerMessageIdsRef.current = ownerMessageIds;
+  managed.turnIdRef.current = input.messageId ?? `${managed.threadId}-${newRecordId()}`;
+  managed.turnProjectIdRef.current = input.projectId ?? managed.projectId ?? null;
+  if (managed.turnLockFile !== undefined) {
+    const restricted = restrictedTurnKind(state.deps.db, input.prompt);
+    writeTurnLockFile(managed.turnLockFile, restricted !== null ? `locked:${restricted}` : 'open');
+  }
+
+  try {
+    const coldOpenSteerNotes: string[] = [];
+    if (input.messageId !== undefined) {
+      const coldSteers = state.deps.db
+        .select()
+        .from(coordinatorInput)
+        .where(
+          and(
+            eq(coordinatorInput.threadId, managed.threadId),
+            eq(coordinatorInput.stepId, input.messageId),
+            eq(coordinatorInput.kind, 'steer'),
+            eq(coordinatorInput.state, 'pending'),
+          ),
+        )
+        .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
+        .all();
+      if (coldSteers.length > 0) {
+        const mergedOwners = new Set(managed.turnOwnerMessageIdsRef.current);
+        let hasNewOwners = false;
+        for (const steerRow of coldSteers) {
+          try {
+            consumeCoordinatorInput(state.deps.db, inputRequestId(steerRow));
+          } catch (error) {
+            if (error instanceof HttpError && error.status === 409) continue;
+            throw error;
+          }
+          coldOpenSteerNotes.push(steerRow.content);
+          for (const oid of steerRow.ownerMessageIds ?? []) {
+            mergedOwners.add(oid);
+            hasNewOwners = true;
+          }
+        }
+        if (hasNewOwners) {
+          managed.turnOwnerMessageIdsRef.current = [...mergedOwners];
+          managed.inFlight?.unsuppressStream?.();
+          state.deps.hub?.publish(managed.teamId, () => ({ type: 'chief.updated' }));
+        }
+      }
+    }
+    const combinedPromptText =
+      coldOpenSteerNotes.length > 0
+        ? `${promptText}\n\n${coldOpenSteerNotes.join('\n\n')}`
+        : promptText;
+    const isHandoff = managed.pendingHandoff;
+    managed.pendingHandoff = false;
+    const initial = composeTurnPrompt(state, managed, combinedPromptText, {
+      isHandoff,
+      includeMemoryTail: true,
+    });
+    let nextPrompt = initial.text;
+    const poolAtStart =
+      managed.runtime === 'pi'
+        ? null
+        : selectAccount(state, managed.teamId, managed.runtime, managed.model);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt === 0 && poolAtStart?.kind === 'exhausted') {
+        terminalStatus = 'failed';
+        terminalError = coordinatorAccountsExhaustedMessage(poolAtStart);
+        break;
+      }
+      publishActivity('awaiting_model');
+      const outcome = await managed.live.prompt(nextPrompt);
+      if (outcome.kind !== 'rejected' && input.messageId !== undefined) {
+        const stepIdForSteer = input.messageId;
+        queueMicrotask(() => {
+          if (state.ops.hasActiveTurn(managed.threadId)) {
+            void state.ops.deliverPendingSteers(managed.threadId, stepIdForSteer).catch(() => {});
+          }
+        });
+      }
+      if (attempt === 0 && initial.memoryCurrent !== null && outcome.kind !== 'rejected') {
+        markSessionMemoryDelivered(managed.threadId, initial.memoryCurrent, state.deps.db);
+      }
+      if (outcome.kind === 'rejected') {
+        terminalStatus = 'failed';
+        terminalError = `${outcome.code}: ${outcome.reason}`;
+        if (
+          attempt === 0 &&
+          (isThinkingSignatureMismatchError(terminalError) || isContextOverflowError(terminalError))
+        ) {
+          // Fall through to self-healing below.
+        } else if (state.deps.stateMachine) {
+          recordCoordinatorProviderFailure({
+            stateMachine: state.deps.stateMachine,
+            provider,
+            credentialFingerprint,
+            evidence: { failure: outcome.code, reason: outcome.reason },
+          });
+        }
+        resolveDone();
+      }
+      await done;
+      await managed.live.waitForIdle();
+      while (retrySpuriousInterruptAbortPrompt !== null && !turnAbortController.signal.aborted) {
+        const resendPrompt = retrySpuriousInterruptAbortPrompt;
+        retrySpuriousInterruptAbortPrompt = null;
+        const retryDelayMs = state.deps.spuriousInterruptAbortRetryDelayMs ?? 150;
+        if (retryDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+        }
+        if (turnAbortController.signal.aborted) break;
+        terminalStatus = undefined;
+        terminalError = undefined;
+        done = new Promise<void>((resolve) => {
+          resolveDone = resolve;
+        });
+        if (interruptReplacementRef.current !== null) {
+          interruptReplacementRef.current.startedAt = Date.now();
+        }
+        publishActivity('awaiting_model');
+        const resendOutcome = await managed.live.prompt(resendPrompt);
+        if (resendOutcome.kind === 'rejected') {
+          terminalStatus = 'failed';
+          terminalError = `${resendOutcome.code}: ${resendOutcome.reason}`;
+          resolveDone();
+        }
+        await done;
+        await managed.live.waitForIdle();
+      }
+
+      if (
+        attempt === 0 &&
+        terminalStatus === 'failed' &&
+        sealedSegments.length === 0 &&
+        assistantText.trim() === '' &&
+        quotaFailure !== undefined &&
+        managed.accountId !== undefined &&
+        state.deps.hub !== undefined &&
+        state.deps.user !== undefined
+      ) {
+        const settled = settleCoordinatorQuotaFailure(
+          {
+            db: state.deps.db,
+            hub: state.deps.hub,
+            machineHub: state.deps.machineHub,
+            user: state.deps.user,
+            ...(state.deps.logger !== undefined ? { logger: state.deps.logger } : {}),
+          },
+          {
+            teamId: managed.teamId,
+            runtime: managed.runtime,
+            fromAccountId: managed.accountId,
+            model: managed.model,
+            resetsAt: quotaResetsAtOf(quotaFailure),
+          },
+        );
+        if (settled.kind === 'switched') {
+          await reopenFreshSession(state, managed);
+          resetTurn();
+          quotaFailure = undefined;
+          nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
+            isHandoff: true,
+            includeMemoryTail: false,
+          }).text;
+          continue;
+        }
+        terminalError = coordinatorAccountsExhaustedMessage(settled);
+      }
+      if (
+        attempt === 0 &&
+        terminalStatus === 'failed' &&
+        sealedSegments.length === 0 &&
+        assistantText.trim() === '' &&
+        isContextOverflowError(terminalError)
+      ) {
+        const route = await compactAfterOverflow(state, managed);
+        resetTurn();
+        if (route === 'handoff') {
+          nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
+            isHandoff: true,
+            includeMemoryTail: false,
+          }).text;
+        }
+        continue;
+      }
+      if (
+        attempt === 0 &&
+        terminalStatus === 'failed' &&
+        sealedSegments.length === 0 &&
+        assistantText.trim() === '' &&
+        isThinkingSignatureMismatchError(terminalError)
+      ) {
+        state.deps.logger?.warn?.(
+          {
+            event: 'oar_coordinator_thinking_mismatch_handoff',
+            sessionId: managed.sessionId,
+            threadId: managed.threadId,
+            previousRuntimeSessionId: managed.live.runtimeSessionId,
+          },
+          'Anthropic thinking signature mismatch on resumed session; opening fresh native session with bounded handoff',
+        );
+        if (input.messageId !== undefined) {
+          emitLangfuseScore({
+            traceId: otlpTraceIdOfStep({
+              kind: 'chief',
+              buildId: managed.threadId,
+              stepId: input.messageId,
+            }),
+            name: 'turn_retry',
+            value: 0,
+            ...(terminalError !== undefined ? { comment: terminalError } : {}),
+          });
+        }
+        await reopenFreshSession(state, managed);
+        resetTurn();
+        nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
+          isHandoff: true,
+          includeMemoryTail: false,
+        }).text;
+        continue;
+      }
+      if (
+        attempt === 0 &&
+        terminalStatus === 'failed' &&
+        sealedSegments.length === 0 &&
+        assistantText.trim() === '' &&
+        isAcpHistoryOnlySessionError(terminalError)
+      ) {
+        state.deps.logger?.warn?.(
+          {
+            event: 'oar_coordinator_history_only_handoff',
+            sessionId: managed.sessionId,
+            threadId: managed.threadId,
+            previousRuntimeSessionId: managed.live.runtimeSessionId,
+          },
+          'ACP session became history-only after unconfirmed stop; opening fresh native session with bounded handoff',
+        );
+        await reopenFreshSession(state, managed);
+        resetTurn();
+        nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
+          isHandoff: true,
+          includeMemoryTail: false,
+        }).text;
+        continue;
+      }
+      break;
+    }
+
+    const finalStatus = terminalStatus ?? 'completed';
+    if (finalStatus === 'failed' && isAcpHistoryOnlySessionError(terminalError)) {
+      await reopenFreshSession(state, managed).catch((error: unknown) => {
+        state.deps.logger?.warn?.(
+          {
+            event: 'oar_coordinator_history_only_reset_failed',
+            sessionId: managed.sessionId,
+            threadId: managed.threadId,
+            error,
+          },
+          'Failed to reset history-only coordinator session after failed turn',
+        );
+      });
+    }
+    const finalAssistantText = assistantText.trim();
+    const measuredTtftMs =
+      firstTokenAt !== undefined ? Math.max(0, firstTokenAt - turnStartAt) : null;
+    if (!recordedTtft && measuredTtftMs !== null) {
+      const usageStepId = input.messageId ?? `${managed.sessionId}:${managed.live.runEpoch}`;
+      try {
+        state.deps.db
+          .update(chiefTurnUsage)
+          .set({ ttftMs: sql`coalesce(${chiefTurnUsage.ttftMs}, ${measuredTtftMs})` })
+          .where(
+            and(
+              eq(chiefTurnUsage.stepId, usageStepId),
+              eq(chiefTurnUsage.threadId, managed.threadId),
+            ),
+          )
+          .run();
+      } catch {}
+    }
+    const ttftBucket = classifyTtftBucket({
+      coldOpen: timing?.coldOpen ?? false,
+      compacting: compactingAtTurnStart,
+    });
+    if (measuredTtftMs !== null) {
+      state.ttftMetrics.record({ bucket: ttftBucket, ttftMs: measuredTtftMs });
+    }
+    state.deps.logger?.info?.(
+      {
+        event: 'oar_coordinator_turn_timing',
+        threadId: managed.threadId,
+        sessionId: managed.sessionId,
+        kind: input.kind,
+        runtime: managed.runtime,
+        ...(managed.model !== undefined ? { model: managed.model } : {}),
+        ...(managed.effort !== undefined ? { effort: managed.effort } : {}),
+        coldOpen: timing?.coldOpen ?? false,
+        ttftBucket,
+        sessionOpenMs: timing?.sessionOpenMs ?? 0,
+        ttftMs: measuredTtftMs,
+        firstTextMs: firstTextAt !== undefined ? Math.max(0, firstTextAt - turnStartAt) : null,
+        totalMs: Math.max(0, Date.now() - turnStartAt),
+        toolCount: toolOrder.length,
+        status: finalStatus,
+      },
+      'completed OAR coordinator turn',
+    );
+    if (input.messageId !== undefined) {
+      try {
+        const fullModel = (managed.model ?? managed.runtime).trim();
+        const slash = fullModel.indexOf('/');
+        const otelProvider =
+          slash > 0 && slash < fullModel.length - 1 ? fullModel.slice(0, slash) : provider;
+        const otelModel =
+          slash > 0 && slash < fullModel.length - 1 ? fullModel.slice(slash + 1) : fullModel;
+        const combinedOutput = [
+          ...sealedSegments,
+          ...(finalAssistantText !== '' ? [finalAssistantText] : []),
+        ].join('\n\n');
+        const records: CoordinatorTurnSpanRecord[] = [
+          {
+            kind: 'chat',
+            input: nextPrompt,
+            output: combinedOutput,
+            at: turnStartAt,
+            endAt: Math.max(turnStartAt, Date.now()),
+            ...(firstTokenAt !== undefined ? { firstTokenAt } : {}),
+            provider: otelProvider,
+            model: otelModel,
+            finishReason: finalStatus,
+            usage: turnUsage,
+            ...(terminalError !== undefined ? { errorMessage: terminalError } : {}),
+          },
+        ];
+        for (const callId of toolOrder) {
+          const entry = toolCalls.get(callId);
+          if (entry === undefined) continue;
+          let parsedArgs = entry.arguments;
+          if (parsedArgs === undefined && entry.inputText !== '') {
+            try {
+              parsedArgs = JSON.parse(entry.inputText) as unknown;
+            } catch {
+              parsedArgs = entry.inputText;
+            }
+          }
+          records.push({
+            kind: 'tool',
+            id: entry.id,
+            name: entry.name,
+            arguments: parsedArgs,
+            result: entry.result,
+            isError: entry.isError,
+            startAt: entry.startAt,
+            endAt: entry.endAt,
+          });
+        }
+        emitCoordinatorTurnSpans(
+          {
+            threadId: managed.threadId,
+            stepId: input.messageId,
+            provider: otelProvider,
+            model: otelModel,
+          },
+          records,
+          state.deps.env,
+        );
+      } catch {}
+    }
+    if (
+      finalStatus === 'completed' &&
+      input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT &&
+      managed.shadowCompaction !== null
+    ) {
+      managed.shadowCompaction.incrementalTurns.push({
+        prompt: promptText,
+        assistantText: finalAssistantText,
+        completedAt: nowMs(),
+      });
+    }
+    return {
+      sessionId: managed.sessionId,
+      runtimeSessionId: managed.live.runtimeSessionId,
+      runEpoch: managed.live.runEpoch,
+      status: finalStatus,
+      assistantText: finalAssistantText,
+      ...(sealedSegments.length > 0 ? { sealedSegments: [...sealedSegments] } : {}),
+      ...(minNextCreatedAt > 0 ? { minReplyCreatedAt: minNextCreatedAt } : {}),
+      ...(terminalError !== undefined ? { error: terminalError } : {}),
+    };
+  } catch (error) {
+    if (state.deps.stateMachine) {
+      recordCoordinatorProviderFailure({
+        stateMachine: state.deps.stateMachine,
+        provider,
+        credentialFingerprint,
+        evidence: extractProviderFailureFromError(error),
+      });
+    }
+    throw error;
+  } finally {
+    // Keep turnPromptRef.current latched until the next turn starts so late post-abort MCP calls still fail closed.
+    if (managed.turnAbortControllerRef.current === turnAbortController) {
+      managed.turnAbortControllerRef.current = null;
+    }
+    managed.rawEventListeners.delete(onRaw);
+    managed.providerFailureListeners.delete(onFailure);
+    managed.inFlight = null;
+    if (managed.shadowCompaction?.state === 'ready' && !managed.processingQueue) {
+      applyReadyShadowSwap(state, managed);
+    } else if (
+      managed.shadowCompactDue &&
+      managed.shadowCompaction === null &&
+      input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT
+    ) {
+      scheduleBackgroundCompaction(state, managed);
+    } else if (
+      managed.queue.length === 0 &&
+      !managed.processingQueue &&
+      input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT
+    ) {
+      if (managed.compactDue) {
+        scheduleBackgroundCompaction(state, managed);
+      } else {
+        schedulePreTtlIdleCompaction(state, managed);
+      }
+    }
+    void state.ops.drainQueue(managed);
+  }
+}

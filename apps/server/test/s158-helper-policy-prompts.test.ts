@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   COORDINATOR_PROTOCOL_PROMPT,
   defaultAppendSystemPromptLoader,
-} from '../src/services/coordinator/oar-coordinator-supervisor.js';
+} from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { assertCoordinatorStablePrefix } from '../src/services/coordinator/prompt-split.js';
 import {
   buildWorkerHelperInstructions,
