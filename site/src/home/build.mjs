@@ -19,7 +19,7 @@ await build({
     ],
   },
   build: {
-    outDir: resolve(here, '../../public/home-demo'),
+    outDir: resolve(here, 'generated'),
     emptyOutDir: true,
     rolldownOptions: {
       onLog(level, log, emit) {
