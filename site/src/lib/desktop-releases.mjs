@@ -1,5 +1,7 @@
-const REPO = 'xiechimon/cairn';
-const RELEASE_TAG = 'desktop-preview';
+import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
+
+const REPO = siteConfig.githubRepoSlug;
+const RELEASE_TAG = siteConfig.desktopReleaseTag;
 const RELEASE_API_URL = `https://api.github.com/repos/${REPO}/releases/tags/${RELEASE_TAG}`;
 
 const RELEASE_PAGE_URL = `https://github.com/${REPO}/releases/tag/${RELEASE_TAG}`;

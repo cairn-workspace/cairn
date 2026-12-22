@@ -1,0 +1,13 @@
+{
+  "brandName": "Cairn",
+  "siteHost": "cairne.org",
+  "siteUrl": "https://cairne.org",
+  "githubOwner": "cairn-workspace",
+  "githubRepo": "cairn",
+  "githubRepoSlug": "cairn-workspace/cairn",
+  "githubRepoUrl": "https://github.com/cairn-workspace/cairn",
+  "desktopReleaseTag": "desktop-preview",
+  "cloudflarePagesProject": "cairn-site",
+  "cloudflareAnalyticsToken": "038be3bdb4a0473495371a3bd00a52a8",
+  "indexNowKey": "cairne-org-indexnow-2026"
+}

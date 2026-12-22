@@ -1,34 +1,34 @@
 # Cairn
 
-> Cairn is an open-source personal assistant for people who write code. Start with the free Mac desktop app (`Cairn-<version>-mac-arm64.dmg` or `x64.dmg` in GitHub Releases), which bundles the server, local pi Runner, and owner sign-in. Self-hosting from source (`pnpm start`) or with Docker on Linux and headless servers is the advanced path. Agents run on your own machines using your model subscriptions or API keys. Today there is no hosted service; an official paid hosted service, Cairn Cloud, is planned and not available yet. Self-hosting and the Mac desktop app stay free with full functionality.
+> Cairn is an open-source personal assistant for people who write code. Start with the free Mac desktop app (`Cairn_<version>_aarch64.dmg` in GitHub Releases), which bundles the server, local pi Runner, and owner sign-in. Self-hosting from source (`pnpm start`) or with Docker on Linux and headless servers is the advanced path. Agents run on your own machines using your model subscriptions or API keys. Today there is no hosted service; an official paid hosted service, Cairn Cloud, is planned and not available yet. Self-hosting and the Mac desktop app stay free with full functionality.
 
 - License: Apache-2.0
-- Primary install (Mac app first): https://github.com/xiechimon/cairn/releases/latest
-- Advanced self-hosted server: Docker, or `pnpm start` from a source checkout (Node.js 22 or 24)
-- Source: https://github.com/xiechimon/cairn
+- Primary install (Mac app first): https://github.com/cairn-workspace/cairn/releases/latest
+- Advanced self-hosted server: Docker, or `pnpm start` from a source checkout (Node.js 24)
+- Source: https://github.com/cairn-workspace/cairn
 
 The Mac desktop app bundles the web app, Coordinator, SQLite database, and local pi Runner. Extra machines join as Runners installed from the GitHub release archive. A model source (ChatGPT/Codex subscription, Claude Code subscription, or provider API key) is required. Agents ask before irreversible actions such as deleting data, payments, changing credentials, or publishing. Mail, calendar, and job search are planned, not shipped.
 
 ## English documentation
 
-- [Overview](https://cairn.xmon.me/docs/intro/): What Cairn is, its three pieces, and who it is for.
-- [Install](https://cairn.xmon.me/docs/install/): Mac desktop app setup first, plus the advanced self-hosted server path.
-- [Connect a model](https://cairn.xmon.me/docs/models/): Subscriptions, API keys, and compatible endpoints.
-- [Connect a Runner](https://cairn.xmon.me/docs/runner/): Machine enrollment and keeping extra Runners online.
-- [Your first task](https://cairn.xmon.me/docs/first-task/): Create a project and follow a task to a result.
-- [FAQ](https://cairn.xmon.me/docs/faq/): Cost, privacy, limitations, and troubleshooting.
-- [Guides](https://cairn.xmon.me/guides/): Workflow hubs, Q&A, comparisons, and troubleshooting guides.
+- [Overview](https://cairne.org/docs/intro/): What Cairn is, its three pieces, and who it is for.
+- [Install](https://cairne.org/docs/install/): Mac desktop app setup first, plus the advanced self-hosted server path.
+- [Connect a model](https://cairne.org/docs/models/): Subscriptions, API keys, and compatible endpoints.
+- [Connect a Runner](https://cairne.org/docs/runner/): Machine enrollment and keeping extra Runners online.
+- [Your first task](https://cairne.org/docs/first-task/): Create a project and follow a task to a result.
+- [FAQ](https://cairne.org/docs/faq/): Cost, privacy, limitations, and troubleshooting.
+- [Guides](https://cairne.org/guides/): Workflow hubs, Q&A, comparisons, and troubleshooting guides.
 
 ## Chinese documentation
 
-- [Overview in Chinese](https://cairn.xmon.me/zh-cn/docs/intro/): Product scope and architecture.
-- [Install in Chinese](https://cairn.xmon.me/zh-cn/docs/install/): Mac desktop app first, plus advanced self-hosted setup.
-- [Models in Chinese](https://cairn.xmon.me/zh-cn/docs/models/): Model source setup.
-- [Runners in Chinese](https://cairn.xmon.me/zh-cn/docs/runner/): Runner enrollment and operation.
-- [First task in Chinese](https://cairn.xmon.me/zh-cn/docs/first-task/): Getting started with a project.
-- [FAQ in Chinese](https://cairn.xmon.me/zh-cn/docs/faq/): Common questions and troubleshooting.
-- [Chinese guides](https://cairn.xmon.me/zh-cn/guides/): Chinese community-sourced Q&A, setups, and comparisons.
+- [Overview in Chinese](https://cairne.org/zh-cn/docs/intro/): Product scope and architecture.
+- [Install in Chinese](https://cairne.org/zh-cn/docs/install/): Mac desktop app first, plus advanced self-hosted setup.
+- [Models in Chinese](https://cairne.org/zh-cn/docs/models/): Model source setup.
+- [Runners in Chinese](https://cairne.org/zh-cn/docs/runner/): Runner enrollment and operation.
+- [First task in Chinese](https://cairne.org/zh-cn/docs/first-task/): Getting started with a project.
+- [FAQ in Chinese](https://cairne.org/zh-cn/docs/faq/): Common questions and troubleshooting.
+- [Chinese guides](https://cairne.org/zh-cn/guides/): Chinese community-sourced Q&A, setups, and comparisons.
 
 ## Source
 
-- [GitHub repository](https://github.com/xiechimon/cairn): Source code, Apache-2.0 license, and issue tracker.
+- [GitHub repository](https://github.com/cairn-workspace/cairn): Source code, Apache-2.0 license, and issue tracker.

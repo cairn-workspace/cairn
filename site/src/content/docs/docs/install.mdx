@@ -9,11 +9,11 @@ The desktop app is the recommended starting point: it bundles the web app, Coord
 
 ## Desktop app (recommended)
 
-On **macOS (Apple silicon)**, download the latest `.dmg` from the [preview release](https://github.com/xiechimon/cairn/releases/tag/desktop-preview). Drag Cairn to Applications and open it. It is not notarized: if macOS blocks it, use System Settings → Privacy & Security → Open Anyway (on macOS 14 and earlier, right-click the app and choose Open). The app starts its server and pi Runner and signs you in as the owner. Node.js, a separate pi installation and the Codex CLI are not required. Continue with [Connect a model](/docs/models/).
+On **macOS (Apple silicon)**, download the latest `.dmg` from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview). Drag Cairn to Applications and open it. It is not notarized: if macOS blocks it, use System Settings → Privacy & Security → Open Anyway (on macOS 14 and earlier, right-click the app and choose Open). The app starts its server and pi Runner and signs you in as the owner. Node.js, a separate pi installation and the Codex CLI are not required. Continue with [Connect a model](/docs/models/).
 
-On **Windows x64**, download the `_x64_en-US.msi` installer from the [preview release](https://github.com/xiechimon/cairn/releases/tag/desktop-preview) and run it (you can choose a custom installation directory during setup). It starts its own server and Runner, signs you in as the owner, and updates itself in place.
+On **Windows x64**, download the `_x64_en-US.msi` installer from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview) and run it (you can choose a custom installation directory during setup). It starts its own server and Runner, signs you in as the owner, and updates itself in place.
 
-On **Linux**, prebuilt desktop packages are currently paused while the preview channel focuses on macOS and Windows. You can build [`apps/tauri`](https://github.com/xiechimon/cairn/tree/main/apps/tauri) from source if you need a graphical desktop client, or use the standalone server / Docker route below for headless hosts.
+On **Linux**, prebuilt desktop packages are currently paused while the preview channel focuses on macOS and Windows. You can build [`apps/tauri`](https://github.com/cairn-workspace/cairn/tree/main/apps/tauri) from source if you need a graphical desktop client, or use the standalone server / Docker route below for headless hosts.
 
 ## Advanced: self-hosted server requirements
 
@@ -27,7 +27,7 @@ On **Linux**, prebuilt desktop packages are currently paused while the preview c
 1. Run Cairn from source (needs Node.js 22.19+, pnpm and Git):
 
    ```sh
-   git clone https://github.com/xiechimon/cairn.git
+   git clone https://github.com/cairn-workspace/cairn.git
    cd cairn
    pnpm install --frozen-lockfile --ignore-scripts
    pnpm start
@@ -59,7 +59,7 @@ On **Linux**, prebuilt desktop packages are currently paused while the preview c
 
 The interface follows your browser's language. The first-run wizard shows **Connect models**, then **Confirm settings** for Coordinator (tasks default to the Coordinator model). Follow [Connect a model](/docs/models/), then confirm the selection. A separate npm install also needs [a Runner](/docs/runner/) online.
 
-On macOS and Windows the paired npm browser is not an owner session: it cannot yet add model connections or approve Runners. Use the owner-token API as described in [getting started](https://github.com/xiechimon/cairn/blob/main/docs/getting-started.md#run-the-server), or use the desktop app for owner access. Do not interpret browser pairing as completion of model setup.
+On macOS and Windows the paired npm browser is not an owner session: it cannot yet add model connections or approve Runners. Use the owner-token API as described in [getting started](https://github.com/cairn-workspace/cairn/blob/main/docs/getting-started.md#run-the-server), or use the desktop app for owner access. Do not interpret browser pairing as completion of model setup.
 
 <Aside type="caution">
 The server listens on `127.0.0.1` only and always requires a token for non-browser clients. Do not bind it to a public address without a token; see [Run it in Docker](#run-it-in-docker) and [Reach it from your phone](#reach-it-from-your-phone).
@@ -79,21 +79,21 @@ docker run -d --name cairn -v cairn-data:/data \
   -e CAIRN_TOKEN="$(openssl rand -hex 32)" -p 8787:8787 cairn
 ```
 
-Build from a checkout of the [repository](https://github.com/xiechimon/cairn). Terminate TLS in front of the container, since the token travels in a header. Back up the whole `/data` volume.
+Build from a checkout of the [repository](https://github.com/cairn-workspace/cairn). Terminate TLS in front of the container, since the token travels in a header. Back up the whole `/data` volume.
 
 ## Reach it from your phone
 
-Put [Tailscale Serve](https://github.com/xiechimon/cairn/blob/main/docs/deploy/tailscale-mobile.md) in front of the loopback server. It makes Cairn reachable on your private tailnet without a public address; each new device still signs in with a one-time pairing code from `Remote access` in settings. HTTPS through Serve also lets iOS add Cairn to the home screen and receive push.
+Put [Tailscale Serve](https://github.com/cairn-workspace/cairn/blob/main/docs/deploy/tailscale-mobile.md) in front of the loopback server. It makes Cairn reachable on your private tailnet without a public address; each new device still signs in with a one-time pairing code from `Remote access` in settings. HTTPS through Serve also lets iOS add Cairn to the home screen and receive push.
 
 ## Build from source
 
 Requires Node.js 22.19 or later and pnpm (for example through `corepack enable`):
 
 ```sh
-git clone https://github.com/xiechimon/cairn
+git clone https://github.com/cairn-workspace/cairn
 cd cairn
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm start
 ```
 
-`pnpm start` builds the web UI and starts the server hosting it on the same origin. Every server and Runner environment variable is listed in [configuration.md](https://github.com/xiechimon/cairn/blob/main/docs/configuration.md).
+`pnpm start` builds the web UI and starts the server hosting it on the same origin. Every server and Runner environment variable is listed in [configuration.md](https://github.com/cairn-workspace/cairn/blob/main/docs/configuration.md).

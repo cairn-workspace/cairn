@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import siteConfig from '../../packages/shared/src/data/site-config.json' with { type: 'json' };
 
-export const INDEXNOW_HOST = 'cairn.xmon.me';
-export const INDEXNOW_KEY = 'cairn-xmon-me-indexnow-2026';
+export const INDEXNOW_HOST = siteConfig.siteHost;
+export const INDEXNOW_KEY = siteConfig.indexNowKey;
 const DEFAULT_DEDUP_WINDOW_MS = 86_400_000;
 
 export function extractUrlsFromSitemap(xml) {
