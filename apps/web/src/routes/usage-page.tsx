@@ -1,4 +1,4 @@
-import type { ConversationUsageEntry, DailyUsage } from '@cairn/shared';
+import { type ConversationUsageEntry, type DailyUsage, dailyUsageTotal } from '@cairn/shared';
 import { resolveScenario } from '@fixtures/scenario.js';
 import { cn } from 'cn';
 import { ChartColumn, TriangleAlert } from 'lucide-react';
@@ -90,9 +90,10 @@ function Stats({ summary, days }: { summary: UsageSummary; days: number }) {
   const { t } = useI18n();
   const splitNote =
     summary.total > 0
-      ? t('Coordinator {a} · 任务 {b}', {
+      ? t('Coordinator {a} · 任务 {b} · Cairn 之外 {c}', {
           a: percent(summary.coordinator / summary.total),
           b: percent(summary.tasks / summary.total),
+          c: percent(summary.outside / summary.total),
         })
       : t('没有用量');
   const totalNote =
@@ -162,6 +163,7 @@ interface MonthTotals {
   total: number;
   coordinator: number;
   tasks: number;
+  outside: number;
 }
 
 function Readout({ cell, month }: { cell: UsageCell | null; month: MonthTotals }) {
@@ -174,6 +176,7 @@ function Readout({ cell, month }: { cell: UsageCell | null; month: MonthTotals }
           `${formatTokens(month.total)} token`,
           `Coordinator ${formatTokens(month.coordinator)}`,
           `${t('任务')} ${formatTokens(month.tasks)}`,
+          `${t('Cairn 之外')} ${formatTokens(month.outside)}`,
         ].join(' · ')
       : cell.day === null || cell.total === 0
         ? `${labels.day(cell.date)} · ${t('没有用量')}`
@@ -182,6 +185,7 @@ function Readout({ cell, month }: { cell: UsageCell | null; month: MonthTotals }
             `${formatTokens(cell.total)} token`,
             `Coordinator ${formatTokens(cell.day.coordinator)}`,
             `${t('任务')} ${formatTokens(cell.day.tasks)}`,
+            `${t('Cairn 之外')} ${formatTokens(cell.day.outside)}`,
           ].join(' · ');
   return (
     <p
@@ -483,6 +487,7 @@ function Year({
     total: monthCells.reduce((sum, c) => sum + c.total, 0),
     coordinator: monthCells.reduce((sum, c) => sum + (c.day?.coordinator ?? 0), 0),
     tasks: monthCells.reduce((sum, c) => sum + (c.day?.tasks ?? 0), 0),
+    outside: monthCells.reduce((sum, c) => sum + (c.day?.outside ?? 0), 0),
   };
   return (
     <section data-testid="usage-year" className="flex min-w-0 flex-col gap-3 px-4 pt-3.5 pb-3">
@@ -600,7 +605,7 @@ function UsageBody({
   const scoped = picked === null ? yearSummary : usageSummary(picked);
   const models = new Map(usage.models.map((model) => [model.key, model]));
   const projects = new Map(usage.projects.map((project) => [project.id, project.name]));
-  const usedDates = yearDays.filter((day) => day.coordinator + day.tasks > 0);
+  const usedDates = yearDays.filter((day) => dailyUsageTotal(day) > 0);
   return (
     <div className="flex flex-col gap-6 px-7 pt-7 pb-8 max-sm:gap-5 max-sm:px-4 max-sm:pt-5">
       <div data-slot="usage-card" className={cn('min-w-0 overflow-hidden', CARD_CLS)}>
@@ -657,7 +662,7 @@ function UsageBody({
             total={scoped.projects.reduce((sum, [, tokens]) => sum + tokens, 0)}
             rows={scoped.projects.map(([id, tokens]) => ({
               id,
-              name: projects.get(id) ?? t('已删除的项目'),
+              name: id === 'folder:' ? t('未归属目录') : (projects.get(id) ?? t('已删除的项目')),
               tokens,
             }))}
           />
@@ -682,7 +687,9 @@ export function UsagePage() {
   const conversationQuery = useConversationUsage(teamId, live);
   const conversations =
     (live ? conversationQuery.data : fixture.conversationUsage)?.conversations ?? [];
-  const usage = live ? query.data : (fixture.dailyUsage ?? { days: [], models: [], projects: [] });
+  const usage = live
+    ? query.data
+    : (fixture.dailyUsage ?? { days: [], models: [], projects: [], machines: [] });
   const failed = live && usage === undefined && (instance.isError || query.isError);
   const wasDisconnectedRef = useRef(false);
   useEffect(() => {

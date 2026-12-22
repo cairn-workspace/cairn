@@ -1,4 +1,4 @@
-import { DAILY_USAGE_MAX_DAYS, type DailyUsageDay, localDay } from '@cairn/shared';
+import { DAILY_USAGE_MAX_DAYS, type DailyUsageDay, dailyUsageTotal, localDay } from '@cairn/shared';
 import { cacheHitShare } from '../api/mappers.js';
 
 export { localDay };
@@ -28,6 +28,7 @@ export interface UsageSummary {
   total: number;
   coordinator: number;
   tasks: number;
+  outside: number;
   input: number;
   output: number;
   cacheRead: number;
@@ -61,8 +62,6 @@ function levelsFor(totals: number[]): (total: number) => UsageCell['level'] {
   return (total) => (total <= 0 ? 0 : total <= low ? 1 : total <= mid ? 2 : total <= high ? 3 : 4);
 }
 
-const dayTotal = (day: DailyUsageDay) => day.coordinator + day.tasks;
-
 export function usageGrid(
   days: readonly DailyUsageDay[],
   today: string,
@@ -72,7 +71,7 @@ export function usageGrid(
   const from = shiftDay(today, -(windowDays - 1));
   const shown = days.filter((day) => day.date >= from && day.date <= today);
   const byDate = new Map(shown.map((day) => [day.date, day]));
-  const level = levelsFor(shown.map(dayTotal));
+  const level = levelsFor(shown.map(dailyUsageTotal));
   const weeks: UsageCell[][] = [];
   const monthStarts: (number | null)[] = [];
   let lastMonth = -1;
@@ -81,7 +80,7 @@ export function usageGrid(
     for (let d = 0; d < 7; d++) {
       const date = shiftDay(from, w * 7 + d);
       const day = byDate.get(date) ?? null;
-      const total = day === null ? 0 : dayTotal(day);
+      const total = day === null ? 0 : dailyUsageTotal(day);
       week.push({ date, weekday: d, future: date > today, day, total, level: level(total) });
     }
     const [, month, dayOfMonth] = parts(shiftDay(from, w * 7));
@@ -105,14 +104,16 @@ export function usageSummary(days: readonly DailyUsageDay[]): UsageSummary {
     days.reduce((total, day) => total + pick(day), 0);
   const coordinator = sum((day) => day.coordinator);
   const tasks = sum((day) => day.tasks);
+  const outside = sum((day) => day.outside);
   const input = sum((day) => day.input);
   const cacheRead = sum((day) => day.cacheRead);
   const cacheWrite = sum((day) => day.cacheWrite);
   return {
-    usedDays: days.filter((day) => dayTotal(day) > 0).length,
-    total: coordinator + tasks,
+    usedDays: days.filter((day) => dailyUsageTotal(day) > 0).length,
+    total: coordinator + tasks + outside,
     coordinator,
     tasks,
+    outside,
     input,
     output: sum((day) => day.output),
     cacheRead,
