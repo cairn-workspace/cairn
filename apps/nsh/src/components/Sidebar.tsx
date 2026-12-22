@@ -58,6 +58,7 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import { ELEVATION } from "../ui/surface-tokens";
+import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { addAccount, QuotaRow } from "./AccountParts";
 import { NativeTooltip } from "../ui/native-tooltip";
 
@@ -544,12 +545,7 @@ export function TopActionsCapsule() {
   );
 }
 
-type ProjectDrag = { kind: "project"; id: string };
-
-function projectDragOf(value: unknown): ProjectDrag | null {
-  const v = value as Partial<ProjectDrag> | null;
-  return v?.kind === "project" && typeof v.id === "string" ? (v as ProjectDrag) : null;
-}
+const SIDEBAR_PROJECT_DRAG_GROUP = "sidebar-project";
 
 function ProjectRow(props: {
   projectId: string;
@@ -561,7 +557,6 @@ function ProjectRow(props: {
   hasWaiting?: boolean;
 }) {
   const hovered = signal(false);
-  const dropEdge = signal<"before" | "after" | null>(null);
   const folded = () => Boolean(foldedProjects()[props.projectId]);
   const isSelected = () => {
     const v = activeView();
@@ -604,40 +599,26 @@ function ProjectRow(props: {
 
   return (
     <View class="gap-0.5">
-      <View
+      <ReorderableRow
+        group={SIDEBAR_PROJECT_DRAG_GROUP}
+        id={props.projectId}
         testID={`project-row-${props.projectId}`}
         onMouseEnter={() => hovered.set(true)}
         onMouseLeave={() => hovered.set(false)}
         onContextMenu={(e) => openProjectContextMenu(e.pagePosition)}
-        dragValue={{ kind: "project", id: props.projectId } satisfies ProjectDrag}
-        dragPreview={
+        preview={
           <View class={`h-8 flex-row items-center gap-1.5 rounded-[10px] bg-sidebar-accent px-2.5 ${ELEVATION.floating}`}>
             <Icon name={projectIconName(props.icon, props.name)} size={15.5} tone="fg" color={projectColorValue(props.color, colorScheme() === "dark")} />
             <Text class="text-[13px] text-sidebar-accent-foreground">{props.name}</Text>
           </View>
         }
-        canDrop={(value) => projectDragOf(value)?.id !== undefined && projectDragOf(value)?.id !== props.projectId}
-        onDragOver={(e) => dropEdge.set(e.y < e.height / 2 ? "before" : "after")}
-        onDragLeave={() => dropEdge.set(null)}
-        onDrop={(e) => {
-          const drag = projectDragOf(e.value);
-          dropEdge.set(null);
-          if (!drag) return;
-          const before = e.y < e.height / 2;
-          moveSidebarProject(drag.id, { group: props.group, beforeId: before ? props.projectId : props.nextId });
+        onReorder={(draggedId, _targetId, edge) => {
+          moveSidebarProject(draggedId, { group: props.group, beforeId: edge === "before" ? props.projectId : props.nextId });
         }}
-        class={`h-8 flex-row items-center rounded-[10px] px-1.5 gap-1 data-dragging:opacity-40 ${
+        class={`h-8 flex-row items-center rounded-[10px] px-1.5 gap-1 ${
           isSelected() ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/55"
         }`}
       >
-        <If when={dropEdge()}>
-          {(edge) => (
-            <View
-              class="h-[2px] rounded-full bg-resize"
-              style={{ position: "absolute", left: 8, right: 8, ...(edge() === "before" ? { top: -1 } : { bottom: -1 }) }}
-            />
-          )}
-        </If>
         <Button
           testID={`project-fold-${props.projectId}`}
           accessibilityLabel={folded() ? `展开 ${props.name}` : `折叠 ${props.name}`}
@@ -680,7 +661,7 @@ function ProjectRow(props: {
         <If when={workers().length > 0}>
           <Text class="text-[12px] text-muted-foreground pr-1.5">{workers().length}</Text>
         </If>
-      </View>
+      </ReorderableRow>
 
       <If when={!folded() && workers().length > 0}>
         <View class="pl-2 gap-0">
@@ -869,9 +850,9 @@ export function Sidebar() {
               <View class="gap-0.5">
                 <View
                   testID={`project-group-${group().name}`}
-                  canDrop={(value) => projectDragOf(value) !== null}
+                  canDrop={(value) => reorderDragOf(value, SIDEBAR_PROJECT_DRAG_GROUP) !== null}
                   onDrop={(e) => {
-                    const drag = projectDragOf(e.value);
+                    const drag = reorderDragOf(e.value, SIDEBAR_PROJECT_DRAG_GROUP);
                     if (drag) moveSidebarProject(drag.id, { group: group().name, beforeId: null });
                   }}
                   class="flex-row items-center justify-between px-2 py-1 gap-1 rounded-[8px] data-drag-over:bg-sidebar-accent/55"

@@ -1,11 +1,12 @@
 import { Image, openUrl, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { accountTitle, quotaLines } from "../lib/accounts";
+import { accountDisplay, quotaLines } from "../lib/accounts";
 import { providerName } from "../lib/format";
 import {
   accountLogin,
   beginAccountLogin,
   type LoginSheetWindow,
+  renameMachineAccount,
   sendAccountLoginCode,
   stopAccountLogin,
 } from "../store/app-store";
@@ -33,6 +34,7 @@ const OUTCOME = {
 
 export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const code = signal("");
+  const customLabel = signal("");
   const login = () => {
     const current = accountLogin();
     return current?.window === props.window ? current : null;
@@ -55,13 +57,21 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
 
   const close = () => {
     code.set("");
+    customLabel.set("");
     void stopAccountLogin();
   };
   const proceed = () => {
     const current = login();
     if (!current) return;
-    if (outcome()) return close();
-    if (failed()) return void beginAccountLogin(current);
+    if (outcome()) {
+      const nextLabel = customLabel().trim();
+      const targetAccountId = outcome()?.account?.id ?? status()?.accountId;
+      if (nextLabel && targetAccountId) {
+        void renameMachineAccount(current.hostId, current.vendor, targetAccountId, nextLabel);
+      }
+      return close();
+    }
+    if (failed()) return void beginAccountLogin({ ...current, label: customLabel().trim() || undefined });
     if (asksCode() && code().trim()) void sendAccountLoginCode(code().trim());
   };
 
@@ -82,6 +92,16 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
         <SheetRow label="保存在">
           <Text class="text-[13px] text-muted-foreground">{login()?.hostName ?? ""}</Text>
         </SheetRow>
+        <SheetRow label="备注名称" hint="可选，例如：工作号、个人号">
+          <Input
+            testID="account-login-label"
+            value={customLabel()}
+            onChange={(e) => customLabel.set(e.value)}
+            placeholder="留空则显示邮箱或默认名"
+            class={SHEET_INPUT}
+            style={{ width: 210 }}
+          />
+        </SheetRow>
         <View class="gap-3 py-3" style={{ minHeight: 140 }}>
           <View class="min-h-[19px] flex-row items-center gap-2">
             <If when={spins()}>
@@ -100,19 +120,31 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
             </Text>
           </View>
           <If when={outcome()}>
-            {(result) => (
-              <View testID="account-login-outcome" class="gap-1.5">
-                <Text class="text-[13px] font-medium text-foreground">
-                  {result().account ? accountTitle(result().account!) : "额度稍后会显示在账号列表里"}
-                </Text>
-                <If when={result().account?.plan}>
-                  <Text class="text-[12px] text-muted-foreground">{result().account?.plan}</Text>
-                </If>
-                <Each of={result().account ? quotaLines(result().account!) : []} key={(q) => q.id}>
-                  {(q) => <QuotaRow line={q()} barWidth={96} />}
-                </Each>
-              </View>
-            )}
+            {(result) => {
+              const info = () => (result().account ? accountDisplay(result().account!, vendor()) : null);
+              return (
+                <View testID="account-login-outcome" class="gap-1.5">
+                  <View class="flex-row items-center gap-1.5">
+                    <Text class="text-[13px] font-medium text-foreground">
+                      {info()?.primary ?? "额度稍后会显示在账号列表里"}
+                    </Text>
+                    <If when={info()?.secondary}>
+                      {(sec) => <Text class="text-[12px] text-muted-foreground">{sec()}</Text>}
+                    </If>
+                    <If when={result().account?.plan}>
+                      {(plan) => (
+                        <Text class="rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
+                          {plan()}
+                        </Text>
+                      )}
+                    </If>
+                  </View>
+                  <Each of={result().account ? quotaLines(result().account!) : []} key={(q) => q.id}>
+                    {(q) => <QuotaRow line={q()} barWidth={96} />}
+                  </Each>
+                </View>
+              );
+            }}
           </If>
           <If when={status()?.userCode}>
             {(userCode) => (

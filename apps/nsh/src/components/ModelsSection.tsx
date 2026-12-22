@@ -1,35 +1,42 @@
-import { computed, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
-import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
+import { computed, Scroll, signal, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
 import { ACCOUNT_VENDORS } from "../../../../packages/shared/src/records/runner-accounts";
+import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
 import {
+  accountDisplay,
   accountsOnHosts,
-  accountTitle,
   accountTrouble,
   accountVendorOf,
-  repeatsEarlierAccount,
   quotaLines,
   sourceOfVendor,
 } from "../lib/accounts";
-import { effortName, providerName } from "../lib/format";
+import { providerName } from "../lib/format";
 import {
   beginAccountLogin,
   bootstrapData,
   catalogLabel,
   modelCatalog,
   openNativeMenu,
+  providerOrderOverride,
   refreshBootstrapQuiet,
+  renameMachineAccount,
+  reorderMachineAccounts,
+  reorderProviders,
   saveCoordinator,
   SERVER_HOST_ID,
   settingsQuery,
   showToast,
   switchMachineAccount,
-  testTeamProvider,
+  testModelConnection,
 } from "../store/app-store";
+import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
-import { MacButton, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primitives";
-import { RowMenuButton } from "../ui/settings-parts";
+import { Spinner } from "../ui/loading";
+import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
+import { FormSheet, RowMenuButton, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { ELEVATION } from "../ui/surface-tokens";
 import { accountHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
+import { ModelPickerControl } from "./ModelPickerControl";
 import { AddProviderSheet } from "./ProviderChoices";
 
 interface Offer {
@@ -64,30 +71,49 @@ const sources = computed<Source[]>(() => {
   }
   for (const vendor of ACCOUNT_VENDORS) {
     if (accountsOnHosts(accountHosts(), vendor).length === 0) continue;
-    if (![...byKey.values()].some((s) => s.vendor === vendor)) sourceOf(sourceOfVendor(vendor), providerName(vendor));
+    if (![...byKey.values()].some((s) => s.vendor === vendor)) {
+      sourceOf(sourceOfVendor(vendor), providerName(vendor));
+    }
   }
   const listed = [...byKey.values()];
+  const savedOrder =
+    providerOrderOverride() ??
+    bootstrapData()?.providerOrder ??
+    bootstrapData()?.providers?.providerOrder ??
+    [];
+  if (savedOrder.length > 0) {
+    const rank = new Map(savedOrder.map((k, idx) => [k, idx]));
+    return [...listed].sort((a, b) => {
+      const ra = rank.get(a.key);
+      const rb = rank.get(b.key);
+      if (ra !== undefined || rb !== undefined) {
+        return (ra ?? Number.MAX_SAFE_INTEGER) - (rb ?? Number.MAX_SAFE_INTEGER);
+      }
+      return Number(Boolean(b.vendor)) - Number(Boolean(a.vendor));
+    });
+  }
   return [...listed.filter((s) => s.vendor), ...listed.filter((s) => !s.vendor)];
 });
 
 type Route = { provider: string; modelId: string; level: string | null };
 
 function DefaultModel() {
+  const pickerOpen = signal(false);
   const pending = signal<Route | null>(null);
   const settings = () => bootstrapData()?.routingSettings;
   const rule = () => settings()?.rules.find((r) => r.use === "coordinator");
   const saved = (): Route | null => {
     const to = rule() ?? settings()?.coordinatorDefault;
-    return to?.provider && to.modelId ? { provider: to.provider, modelId: to.modelId, level: rule()?.thinkingLevel ?? null } : null;
+    return to?.provider && to.modelId
+      ? { provider: to.provider, modelId: to.modelId, level: rule()?.thinkingLevel ?? null }
+      : null;
   };
   const route = () => pending() ?? saved();
-  const groups = () => modelCatalog().filter((g) => g.key !== "favorites" && g.key !== "auto" && g.runnable !== false);
-  const favorites = () => modelCatalog().find((g) => g.key === "favorites")?.models ?? [];
   const entry = () =>
-    groups()
+    modelCatalog()
+      .filter((g) => g.key !== "favorites" && g.key !== "auto")
       .flatMap((g) => g.models)
       .find((m) => m.provider === route()?.provider && m.modelId === route()?.modelId);
-  const levels = () => (entry()?.thinkingLevels ?? []).filter((level) => level !== "auto");
   const label = () => {
     const to = route();
     return to?.modelId ? (entry()?.label ?? catalogLabel(to.provider, to.modelId)) : "未选择";
@@ -106,56 +132,95 @@ function DefaultModel() {
       pending.set(null);
     }
   };
-  const item = (m: ModelCatalogItem) => ({
-    label: m.label,
-    checked: m.provider === route()?.provider && m.modelId === route()?.modelId,
-    disabled: m.runnable === false,
-    onSelect: () => void save({ provider: m.provider, modelId: m.modelId, level: null }),
-  });
-  const modelItems = () => {
-    const pickable = favorites().filter((f) =>
-      groups().some((g) => g.models.some((m) => m.provider === f.provider && m.modelId === f.modelId && m.runnable !== false)),
-    );
-    return [
-      ...pickable.map((f) => ({ ...item(f), label: `${f.label}（${providerName(f.provider)}）` })),
-      pickable.length > 0 && { type: "separator" as const },
-      ...groups()
-        .filter((g) => g.models.length > 0)
-        .map((g) => ({ label: providerName(g.key, g.label), submenu: g.models.map(item) })),
-    ];
-  };
   const trouble = () => settings()?.ruleIssues?.some((issue) => issue.use === "coordinator") === true;
 
   return (
     <SettingsGroup title="默认模型">
-      <SettingsRow label="模型" description={trouble() ? "现在用不了，请换一个" : "没有单独选过模型的主对话用它"}>
-        <PopUpButton
-          testID="route-model"
-          accessibilityLabel="默认模型"
-          value={label()}
-          icon={<ModelMark provider={route()?.provider} modelId={route()?.modelId ?? ""} size={15} />}
-          items={modelItems}
-        />
-      </SettingsRow>
-      <SettingsRow label="思考强度">
-        <PopUpButton
-          testID="route-effort"
-          accessibilityLabel="思考强度"
-          disabled={levels().length === 0}
-          value={levels().length === 0 ? "这个模型不能调" : effortName(route()?.level ?? null)}
-          items={() =>
-            [null, ...levels()].map((level) => ({
-              label: effortName(level),
-              checked: (route()?.level ?? null) === level,
-              onSelect: () => {
-                const to = route();
-                if (to) void save({ ...to, level });
-              },
-            }))
-          }
+      <SettingsRow
+        label="模型与推理"
+        description={trouble() ? "现在用不了，请换一个" : "未单独选过模型的主对话默认使用它"}
+      >
+        <ModelPickerControl
+          open={pickerOpen()}
+          onOpenChange={(open) => pickerOpen.set(open)}
+          selectedProvider={route()?.provider}
+          selectedModelId={route()?.modelId}
+          selectedLabel={label()}
+          selectedEffort={route()?.level ?? null}
+          thinkingLevels={entry()?.thinkingLevels}
+          placement="bottom"
+          align="end"
+          zoom={1}
+          offset={8}
+          popoverTestID="default-model-picker"
+          triggerTestID="route-model"
+          onChooseModel={(m) => {
+            void save({ provider: m.provider, modelId: m.modelId, level: m.thinkingDefault ?? null });
+          }}
+          onChooseEffort={(level) => {
+            const to = route();
+            if (to) void save({ ...to, level });
+          }}
         />
       </SettingsRow>
     </SettingsGroup>
+  );
+}
+
+interface RenameTarget {
+  hostId: string;
+  vendor: string;
+  accountId: string;
+  initial: string;
+}
+
+const renameTarget = signal<RenameTarget | null>(null);
+
+function RenameAccountSheet() {
+  const value = signal("");
+  const busy = signal(false);
+  const target = () => renameTarget();
+  const close = () => {
+    value.set("");
+    renameTarget.set(null);
+  };
+  const submit = async () => {
+    const t = target();
+    if (!t) return;
+    const next = (value().trim() || t.initial).trim();
+    if (!next) return;
+    busy.set(true);
+    const ok = await renameMachineAccount(t.hostId, t.vendor, t.accountId, next);
+    busy.set(false);
+    if (ok) close();
+  };
+  return (
+    <FormSheet
+      testID="account-rename-sheet"
+      open={target() !== null}
+      icon={<Icon name="user" size={18} tone="fg" />}
+      title="重命名账号"
+      confirm="保存"
+      busy={busy()}
+      disabled={!(value().trim() || target()?.initial?.trim())}
+      onConfirm={() => void submit()}
+      onClose={close}
+    >
+      <SheetCard>
+        <SheetRow label="账号名称" hint="重命名后原邮箱会显示在名称右侧">
+          <Input
+            testID="account-rename-input"
+            autoFocus
+            value={value()}
+            onChange={(e) => value.set(e.value)}
+            onSubmit={() => void submit()}
+            placeholder={target()?.initial ?? "输入名称"}
+            class={SHEET_INPUT}
+            style={{ width: 220 }}
+          />
+        </SheetRow>
+      </SheetCard>
+    </FormSheet>
   );
 }
 
@@ -164,32 +229,63 @@ function AccountRow(props: {
   vendor: string;
   account: MachineAccountEntry;
   current: boolean;
-  repeated: boolean;
+  canReorder: boolean;
+  onReorder: (draggedId: string, targetId: string, edge: "before" | "after") => void;
 }) {
-  const detail = () =>
-    [
-      accountTrouble(props.account) ?? props.account.plan,
-      props.account.hostLogin ? "这台机器上原本就登录着的账号" : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+  const info = () => accountDisplay(props.account, props.vendor);
+  const trouble = () => accountTrouble(props.account);
+  const quotas = () => quotaLines(props.account);
   return (
-    <View testID={`account-${props.host.id}-${props.account.id}`} class="gap-1 border-b-[0.5px] border-hairline py-2 last:border-b-0">
+    <ReorderableRow
+      group={`account-order:${props.host.id}:${props.vendor}`}
+      id={props.account.id}
+      disabled={!props.canReorder || !props.host.online}
+      indicatorInset={4}
+      testID={`account-${props.host.id}-${props.account.id}`}
+      preview={
+        <View class={`h-8 flex-row items-center gap-2 rounded-[8px] bg-card px-2.5 ${ELEVATION.floating}`}>
+          <SourceMark provider={props.vendor} size={14} />
+          <Text class="text-[13px] text-foreground">{info().primary}</Text>
+        </View>
+      }
+      onReorder={props.onReorder}
+      class="gap-1 border-b-[0.5px] border-hairline py-2 last:border-b-0"
+    >
       <View class="min-h-[30px] flex-row items-center gap-2">
-        <View class="min-w-0 flex-1">
-          <View class="flex-row items-center gap-1.5">
+        <View class="min-w-0 flex-1 gap-0.5">
+          <View class="flex-row items-center gap-1.5 min-w-0">
             <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-              {accountTitle(props.account)}
+              {info().primary}
             </Text>
-            <If when={props.repeated}>
-              <Text testID={`account-repeated-${props.account.id}`} class="shrink-0 text-[11px] text-status-waiting">
-                重复登录，可以移除
+            <If when={info().secondary}>
+              {(sec) => (
+                <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  {sec()}
+                </Text>
+              )}
+            </If>
+            <If when={props.account.hostLogin}>
+              <Text class="shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
+                本机
               </Text>
             </If>
+            <If when={props.account.plan}>
+              {(plan) => (
+                <Text
+                  testID={`account-plan-${props.account.id}`}
+                  class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[10.5px] text-foreground/80"
+                >
+                  {plan()}
+                </Text>
+              )}
+            </If>
           </View>
-          <If when={detail()}>
-            <Text class={`text-[11px] ${accountTrouble(props.account) ? "text-status-waiting" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
-              {detail()}
+          <If when={trouble() || (!info().supportsQuota && quotas().length === 0)}>
+            <Text
+              class={`text-[11px] ${trouble() ? "text-status-waiting" : "text-muted-foreground"}`}
+              style={{ numberOfLines: 1 }}
+            >
+              {trouble() ?? "不支持额度查询"}
             </Text>
           </If>
         </View>
@@ -201,14 +297,25 @@ function AccountRow(props: {
             testID={`account-use-${props.account.id}`}
             label="使用"
             disabled={!props.host.online}
-            onPress={() => void switchMachineAccount(props.host.id, props.vendor, props.account.id, accountTitle(props.account))}
+            onPress={() => void switchMachineAccount(props.host.id, props.vendor, props.account.id, info().primary)}
           />
         </If>
         <RowMenuButton
           testID={`account-menu-${props.account.id}`}
-          accessibilityLabel={`${accountTitle(props.account)} 的更多操作`}
+          accessibilityLabel={`${info().primary} 的更多操作`}
           onPress={() =>
             openNativeMenu([
+              {
+                label: "重命名…",
+                disabled: !props.host.online,
+                onSelect: () =>
+                  renameTarget.set({
+                    hostId: props.host.id,
+                    vendor: props.vendor,
+                    accountId: props.account.id,
+                    initial: info().primary,
+                  }),
+              },
               {
                 label: "重新登录…",
                 disabled: !props.host.online,
@@ -224,6 +331,7 @@ function AccountRow(props: {
               { type: "separator" },
               {
                 label: "移除…",
+                destructive: true,
                 disabled: !props.host.online,
                 onSelect: () => void removeAccount(props.host, props.vendor, props.account),
               },
@@ -231,10 +339,10 @@ function AccountRow(props: {
           }
         />
       </View>
-      <Each of={quotaLines(props.account)} key={(q) => q.id}>
+      <Each of={quotas()} key={(q) => q.id}>
         {(q) => <QuotaRow line={q()} barWidth={72} />}
       </Each>
-    </View>
+    </ReorderableRow>
   );
 }
 
@@ -272,8 +380,13 @@ function VendorAccounts(props: { vendor: string }) {
                     host={h().host}
                     vendor={props.vendor}
                     account={a()}
-                    repeated={repeatsEarlierAccount(h().slot.accounts, a())}
+                    canReorder={h().slot.accounts.length > 1}
                     current={h().slot.activeAccountId === a().id || h().slot.accounts.length === 1}
+                    onReorder={(draggedId, targetId, edge) => {
+                      const ids = h().slot.accounts.map((item) => item.id);
+                      const nextIds = reorderIds(ids, draggedId, targetId, edge);
+                      void reorderMachineAccounts(h().host.id, props.vendor, nextIds);
+                    }}
                   />
                 )}
               </Each>
@@ -300,38 +413,102 @@ function VendorAccounts(props: { vendor: string }) {
   );
 }
 
-function SourceRow(props: { source: Source; active: boolean; onPick: () => void }) {
+function SourceRow(props: {
+  source: Source;
+  active: boolean;
+  canReorder: boolean;
+  onPick: () => void;
+  onReorder: (draggedId: string, targetId: string, edge: "before" | "after") => void;
+}) {
   return (
-    <Button
-      testID={`source-${props.source.key}`}
-      selected={props.active}
-      onPressDown={props.onPick}
-      onPress={props.onPick}
-      style={{ borderCurve: "continuous" }}
-      class={`h-8 flex-row items-center gap-2 rounded-[8px] px-2.5 ${
-        props.active ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.04]"
-      }`}
+    <ReorderableRow
+      group="provider-order"
+      id={props.source.key}
+      disabled={!props.canReorder}
+      indicatorInset={6}
+      preview={
+        <View class={`h-8 flex-row items-center gap-2 rounded-[8px] bg-card px-2.5 ${ELEVATION.floating}`}>
+          <SourceMark provider={props.source.key} size={15} />
+          <Text class="text-[13px] text-foreground">{props.source.label}</Text>
+        </View>
+      }
+      onReorder={props.onReorder}
     >
-      <SourceMark provider={props.source.key} size={15} />
-      <Text
-        class="min-w-0 flex-1 text-[13px] text-foreground"
-        style={{ numberOfLines: 1 }}
+      <Button
+        testID={`source-${props.source.key}`}
+        selected={props.active}
+        onPressDown={props.onPick}
+        onPress={props.onPick}
+        style={{ borderCurve: "continuous" }}
+        class={`h-8 w-full flex-row items-center gap-2 rounded-[8px] px-2.5 ${
+          props.active ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.04]"
+        }`}
       >
-        {props.source.label}
-      </Text>
-    </Button>
+        <SourceMark provider={props.source.key} size={15} />
+        <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+          {props.source.label}
+        </Text>
+      </Button>
+    </ReorderableRow>
   );
 }
 
-function ModelLine(props: { model: ModelCatalogItem }) {
+function ModelLine(props: {
+  model: ModelCatalogItem;
+  providerKey: string;
+  providerId?: string;
+  subscriptionVendor?: string | null;
+}) {
+  const testing = signal(false);
+  const result = signal<{ ok: boolean; text: string } | null>(null);
+  const canTest = () => Boolean(props.providerId || props.subscriptionVendor) && props.model.runnable !== false;
+
+  const runTest = async () => {
+    testing.set(true);
+    result.set(null);
+    const out = await testModelConnection({
+      providerKey: props.providerKey,
+      providerId: props.providerId,
+      subscriptionVendor: props.subscriptionVendor,
+      modelId: props.model.modelId,
+      label: props.model.label,
+    });
+    result.set(out);
+    testing.set(false);
+  };
+
   return (
-    <View class="h-8 flex-row items-center gap-2.5">
+    <View class="group h-8 flex-row items-center gap-2">
       <ModelMark provider={props.model.provider} modelId={props.model.modelId} size={15} />
       <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
         {props.model.label}
       </Text>
+      <If when={result()}>
+        {(res) => (
+          <Text class={`shrink-0 text-[11px] ${res().ok ? "text-status-running" : "text-status-error"}`}>
+            {res().ok ? res().text : "失败"}
+          </Text>
+        )}
+      </If>
       <If when={props.model.runnable === false}>
-        <Text class="text-[11px] text-muted-foreground">不可用</Text>
+        <Text class="shrink-0 text-[11px] text-muted-foreground">不可用</Text>
+      </If>
+      <If when={canTest()}>
+        <Button
+          testID={`model-test-${props.model.modelId}`}
+          disabled={testing()}
+          onPress={() => void runTest()}
+          class={`h-6 shrink-0 items-center justify-center rounded-[6px] px-2 bg-foreground/[0.06] hover:bg-foreground/[0.12] ${
+            testing() || result() ? "" : "opacity-0 group-hover:opacity-100"
+          }`}
+        >
+          <If when={testing()}>
+            <Spinner size={11} />
+          </If>
+          <If when={!testing()}>
+            <Text class="text-[11px] text-foreground">测试</Text>
+          </If>
+        </Button>
       </If>
     </View>
   );
@@ -340,28 +517,30 @@ function ModelLine(props: { model: ModelCatalogItem }) {
 function OfferModels(props: { offer: Offer; titled: boolean }) {
   const endpoint = () =>
     (bootstrapData()?.providers?.providers ?? []).find((p) => (p.providerId ?? p.id) === props.offer.key) ?? null;
+  const vendor = () => accountVendorOf(props.offer.key);
   return (
     <View class="gap-0.5">
       <View class="min-h-7 flex-row items-center gap-2">
         <Text class="text-[12px] font-medium text-muted-foreground">
           {props.titled ? props.offer.label : "模型"} · {props.offer.models.length}
         </Text>
-        <If when={endpoint()}>
-          {(provider) => (
-            <>
-              <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {provider().baseUrl ?? ""}
-              </Text>
-              <MacButton
-                label="测试连接"
-                onPress={() => void testTeamProvider(provider().id!, props.offer.label)}
-              />
-            </>
+        <If when={endpoint()?.baseUrl}>
+          {(url) => (
+            <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {url()}
+            </Text>
           )}
         </If>
       </View>
       <Each of={props.offer.models} key={(m) => m.id}>
-        {(m) => <ModelLine model={m()} />}
+        {(m) => (
+          <ModelLine
+            model={m()}
+            providerKey={props.offer.key}
+            providerId={endpoint()?.id}
+            subscriptionVendor={!endpoint()?.id ? vendor() : null}
+          />
+        )}
       </Each>
     </View>
   );
@@ -373,36 +552,62 @@ export function ModelsSection() {
   const filter = () => settingsQuery().trim().toLowerCase();
   const shown = computed(() =>
     sources().flatMap((s) => {
-      const matches = (m: ModelCatalogItem) => `${s.label} ${s.key} ${m.label} ${m.modelId}`.toLowerCase().includes(filter());
-      const offers = s.offers.map((o) => ({ ...o, models: o.models.filter(matches) })).filter((o) => o.models.length > 0);
-      return !filter() || offers.length > 0 || s.label.toLowerCase().includes(filter()) ? [{ ...s, offers }] : [];
+      const matches = (m: ModelCatalogItem) =>
+        `${s.label} ${s.key} ${m.label} ${m.modelId}`.toLowerCase().includes(filter());
+      const offers = s.offers
+        .map((o) => ({ ...o, models: o.models.filter(matches) }))
+        .filter((o) => o.models.length > 0);
+      return !filter() || offers.length > 0 || s.label.toLowerCase().includes(filter())
+        ? [{ ...s, offers }]
+        : [];
     }),
   );
   const current = () => shown().find((s) => s.key === picked()) ?? shown()[0] ?? null;
+  const canReorderProviders = () => !filter() && sources().length > 1;
 
   return (
     <View class="gap-5">
       <DefaultModel />
       <View class="gap-1.5">
         <Text class="px-3.5 text-[13px] font-medium text-foreground">账号与模型</Text>
-        <View class="min-h-[380px] flex-row overflow-hidden rounded-[16px] bg-card" style={{ borderCurve: "continuous" }}>
-          <View class="w-[184px] shrink-0 justify-between gap-2 border-r-[0.5px] border-hairline p-2">
-            <View class="gap-0.5">
+        <View
+          testID="models-split-card"
+          class="flex-row overflow-hidden rounded-[16px] bg-card"
+          style={{ height: 460, borderCurve: "continuous" }}
+        >
+          <View class="w-[188px] shrink-0 border-r-[0.5px] border-hairline p-2 gap-1.5">
+            <Scroll class="flex-1" contentClass="gap-0.5">
               <Each of={shown()} key={(s) => s.key}>
-                {(s) => <SourceRow source={s()} active={current()?.key === s().key} onPick={() => picked.set(s().key)} />}
+                {(s) => (
+                  <SourceRow
+                    source={s()}
+                    active={current()?.key === s().key}
+                    canReorder={canReorderProviders()}
+                    onPick={() => picked.set(s().key)}
+                    onReorder={(draggedId, targetId, edge) => {
+                      const next = reorderIds(
+                        sources().map((item) => item.key),
+                        draggedId,
+                        targetId,
+                        edge,
+                      );
+                      void reorderProviders(next);
+                    }}
+                  />
+                )}
               </Each>
-            </View>
+            </Scroll>
             <Button
               testID="provider-add"
               onPress={() => adding.set(true)}
               style={{ borderCurve: "continuous" }}
-              class="h-8 flex-row items-center gap-2 rounded-[8px] px-2.5 hover:bg-foreground/[0.04] active:bg-foreground/[0.08]"
+              class="h-8 shrink-0 flex-row items-center gap-2 rounded-[8px] border-t-[0.5px] border-hairline/70 px-2.5 pt-1 hover:bg-foreground/[0.04] active:bg-foreground/[0.08]"
             >
               <Icon name="plus" size={15} tone="muted" />
               <Text class="text-[13px] text-foreground">添加服务商…</Text>
             </Button>
           </View>
-          <View class="min-w-0 flex-1 gap-3 p-3.5">
+          <Scroll class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
             <If when={!current()}>
               <Text class="py-8 text-center text-[13px] text-muted-foreground">
                 {filter() ? "没有匹配的模型或服务商" : "还没有服务商，先添加一个"}
@@ -421,10 +626,11 @@ export function ModelsSection() {
                 </>
               )}
             </If>
-          </View>
+          </Scroll>
         </View>
       </View>
       <AddProviderSheet open={adding()} onClose={() => adding.set(false)} />
+      <RenameAccountSheet />
     </View>
   );
 }

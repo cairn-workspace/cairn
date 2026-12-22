@@ -1,6 +1,6 @@
 import { execFileSync, spawn as spawnChild } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { cpus, freemem, hostname, loadavg, totalmem } from 'node:os';
 import { join } from 'node:path';
 import type { FailureClass } from '@botiverse/oar';
@@ -61,6 +61,7 @@ import {
   writeSystemClipboard,
 } from './desktop/desktop-stream.js';
 import { type LanDirectServer, startLanDirectServer } from './desktop/lan-direct-server.js';
+import { parseOsRelease } from './desktop/linux-desktop-install.js';
 import { commitEnv, runGit } from './git.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
@@ -324,9 +325,25 @@ export function probeComputerName(
   }
 }
 
+const OS_DISTRIBUTION_PATTERN = /^[a-z0-9._-]+$/;
+
+export function probeOsDistribution(
+  platform: string = process.platform,
+  readRelease: () => string = () => readFileSync('/etc/os-release', 'utf8'),
+): string | undefined {
+  if (platform !== 'linux') return undefined;
+  try {
+    const id = parseOsRelease(readRelease()).id.trim().toLowerCase();
+    return id.length >= 1 && id.length <= 64 && OS_DISTRIBUTION_PATTERN.test(id) ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function buildOarRunnerPresenceCapabilities(
   input: {
     readonly computerName?: string | undefined;
+    readonly osDistribution?: string | undefined;
     readonly disk: MachineWorkspaceDisk;
     readonly runtimes: OarPresenceCapabilities;
     readonly release: OarRunnerRelease;
@@ -345,9 +362,11 @@ export function buildOarRunnerPresenceCapabilities(
     readonly loadAvg1?: number;
   } = {},
 ): MachineCapabilities {
+  const osPlatform = osPlatformOf(env.platform ?? process.platform);
   return {
     mcpServers: [],
-    osPlatform: osPlatformOf(env.platform ?? process.platform),
+    osPlatform,
+    ...(input.osDistribution !== undefined ? { osDistribution: input.osDistribution } : {}),
     arch: archOf(env.arch ?? process.arch),
     hostname: env.host ?? hostname(),
     ...(input.computerName !== undefined ? { computerName: input.computerName } : {}),
@@ -552,6 +571,7 @@ export async function connectOarMachineRunner(
   const presenceTimeoutMs = options.presenceTimeoutMs ?? DEFAULT_PRESENCE_TIMEOUT_MS;
   const bootId = randomUUID();
   const computerName = probeComputerName();
+  const osDistribution = probeOsDistribution();
   type DispatcherRef = {
     abort: (ev: { type: 'oar.worker.abort'; sessionId: string; runEpoch: number }) => void;
     heldSessions?: () => Array<{
@@ -910,6 +930,7 @@ export async function connectOarMachineRunner(
           cliVersion: DAEMON_VERSION,
           capabilities: buildOarRunnerPresenceCapabilities({
             computerName,
+            osDistribution,
             disk,
             runtimes: enrichedRuntimes,
             release: options.release,

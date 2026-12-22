@@ -39,6 +39,7 @@ import {
   type AccountLoginMode,
   type AccountState,
   type AccountSuspension,
+  accountIdentityKey,
   accountIdIdentity,
   accountSuspensionOf,
   accountVendorSignsInOncePerRunner,
@@ -1956,18 +1957,82 @@ export class RunnerAccountsManager {
     });
     const signedIn = result.kind === 'logged_in' ? result.account : undefined;
     const identity = signedIn?.email?.trim() || probed.identity;
-    if (identity === undefined || !identity.includes('@')) return null;
+    if (identity === undefined || identity.trim() === '') return null;
     const plan = signedIn?.plan?.trim() || probed.plan;
+    const targetKey = accountIdentityKey({ id: '', identity, label: identity });
     for (const meta of this.listVendorAccounts(vendor)) {
       const entry = await this.probeAccount(vendor, meta, installation);
       if (entry.state !== 'signed-in' && entry.state !== 'limited') continue;
       const held = entry.identity ?? meta.lastIdentity ?? meta.label;
-      if (!sameIdentity(held, identity)) continue;
+      if (
+        accountIdentityKey({
+          id: meta.id,
+          identity: entry.identity ?? meta.lastIdentity,
+          label: held,
+        }) !== targetKey
+      ) {
+        continue;
+      }
       const heldPlan = entry.plan ?? meta.lastPlan;
       if (plan !== undefined && heldPlan !== undefined && plan !== heldPlan) continue;
       return meta.id;
     }
     return null;
+  }
+
+  private deduplicateVendorAccounts(
+    vendor: RunnerAccountVendor,
+    entries: readonly MachineAccountEntry[],
+  ): readonly MachineAccountEntry[] {
+    const cur = this.vendors[vendor];
+    const groups = new Map<string, MachineAccountEntry[]>();
+    for (const entry of entries) {
+      if (entry.state !== 'signed-in' && entry.state !== 'limited') continue;
+      const meta = cur.accounts[entry.id];
+      if (meta === undefined) continue;
+      const rawIdentity = entry.identity?.trim() || meta.lastIdentity?.trim();
+      if (rawIdentity === undefined || rawIdentity === '') continue;
+      const key = `${accountIdentityKey({ id: entry.id, identity: rawIdentity, label: entry.label })} ${entry.plan ?? meta.lastPlan ?? ''}`;
+      const list = groups.get(key) ?? [];
+      list.push(entry);
+      groups.set(key, list);
+    }
+    const dropped = new Set<string>();
+    const winnerFor = new Map<string, string>();
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const winner = list.find((e) => cur.accounts[e.id]?.system === true) ?? list[0];
+      if (winner === undefined) continue;
+      for (const entry of list) {
+        if (entry.id !== winner.id) {
+          dropped.add(entry.id);
+          winnerFor.set(entry.id, winner.id);
+        }
+      }
+    }
+    if (dropped.size === 0) return entries;
+    const nextAccounts = { ...cur.accounts };
+    for (const id of dropped) {
+      delete nextAccounts[id];
+      removeAccountDirInsideStore(this.home, vendor, id);
+      this.resetAccountProbeCache(vendor, id);
+    }
+    const nextOrder = cur.order.filter((id) => !dropped.has(id));
+    const remappedActive =
+      cur.activeAccountId !== null && dropped.has(cur.activeAccountId)
+        ? (winnerFor.get(cur.activeAccountId) ?? nextOrder[0] ?? null)
+        : cur.activeAccountId;
+    this.vendors[vendor] = {
+      activeAccountId:
+        remappedActive !== null && nextAccounts[remappedActive] !== undefined
+          ? remappedActive
+          : (nextOrder[0] ?? null),
+      order: nextOrder,
+      accounts: nextAccounts,
+    };
+    this.saveState();
+    this.notifyChange();
+    return entries.filter((entry) => !dropped.has(entry.id));
   }
 
   submitLoginCode(loginId: string, code: string): boolean {
@@ -2260,13 +2325,14 @@ export class RunnerAccountsManager {
         await this.migrateCopiesToSystemLogin(vendor, inst);
         const detected = await this.detectHostLogin(vendor, inst);
         const cur = this.vendors[vendor];
-        const entries = await Promise.all(
+        const probedEntries = await Promise.all(
           cur.order
             .map((id) => cur.accounts[id])
             .filter((m): m is StoredAccountMeta => m !== undefined)
             .map((meta) => this.probeAccount(vendor, meta, inst)),
         );
-        let activeAccountId = cur.activeAccountId;
+        const entries = this.deduplicateVendorAccounts(vendor, probedEntries);
+        let activeAccountId = this.vendors[vendor].activeAccountId;
         const activeEntry =
           activeAccountId !== null
             ? entries.find((entry) => entry.id === activeAccountId)
@@ -2296,7 +2362,7 @@ export class RunnerAccountsManager {
                 }
               : {}),
           },
-        ] as const;
+        ] as [RunnerAccountVendor, MachineVendorAccounts];
       }),
     );
     const out: Partial<Record<RunnerAccountVendor, MachineVendorAccounts>> = {};

@@ -491,10 +491,13 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.shows("models-search-open")).toBe(true);
   const below = app.layout("source-opencode")!.y;
   await app.press("route-model");
-  await app.chooseMenuItem("OpenCode Go > DeepSeek V4.1 Flash");
+  await app.waitFor("default-model-picker");
+  await app.press("model-provider-opencode-go");
+  await app.press("model-option-deepseek-v4.1-flash");
   await app.waitFor("DeepSeek V4.1 Flash");
-  await app.press("route-effort");
-  await app.chooseMenuItem("高");
+  await app.press("route-model");
+  await app.waitFor("effort-option-max");
+  await app.press("effort-option-max");
   await app.waitUntil(() => app.requests().filter((r) => r.url.endsWith("/routing-rules/coordinator")).length === 2);
   expect(app.layout("source-opencode")!.y).toBe(below);
   await app.press("source-opencode");
@@ -570,7 +573,9 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.press("settings-nav-models");
   expect(app.texts().join(" ")).toContain("现在用不了，请换一个");
   await app.press("route-model");
-  await app.chooseMenuItem("Gemini Helium（Antigravity）");
+  await app.waitFor("default-model-picker");
+  await app.press("model-provider-antigravity");
+  await app.press("model-option-gemini-helium");
   await app.waitFor("别处刚改过默认模型，已显示最新的，请再选一次");
   expect(app.texts().join(" ")).toContain("未选择");
   await app.press("settings-nav-machines");
