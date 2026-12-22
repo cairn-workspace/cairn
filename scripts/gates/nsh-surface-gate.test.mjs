@@ -108,6 +108,17 @@ test('buttons have one skin', () => {
   );
 });
 
+test('dialogs share the FormSheet shell', () => {
+  const own = sources(APP).filter(
+    (path) =>
+      !path.endsWith('src/ui/settings-parts.tsx') && /<Dialog\b/.test(readFileSync(path, 'utf8')),
+  );
+  assert.deepEqual(
+    own.map((path) => relative(APP, path)),
+    [],
+  );
+});
+
 test('each hand-drawn effect is recognised', () => {
   assert.deepEqual(violations('class="rounded-2xl shadow-2xl"'), ['shadow']);
   assert.deepEqual(violations('style={{ glassEffect: "regular" }}'), ['glass']);

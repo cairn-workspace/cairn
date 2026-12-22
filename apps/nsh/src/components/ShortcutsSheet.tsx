@@ -1,7 +1,6 @@
 import { Scroll, Text, View } from "nsh";
-import { Dialog } from "nsh/base";
 import { KeyCap, MacButton } from "../ui/primitives";
-import { SHEET_CLASS, SHEET_FRAME, SheetCard } from "../ui/settings-parts";
+import { FormSheet, SheetCard } from "../ui/settings-parts";
 
 interface ShortcutItem {
   label: string;
@@ -59,22 +58,20 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
 
 export function ShortcutsSheet(props: { open: boolean; onClose: () => void }) {
   return (
-    <Dialog
+    <FormSheet
       testID="shortcuts-sheet"
       open={props.open}
-      animation="fade"
-      accessibilityLabel="键盘快捷键"
-      onOpenChange={(e) => {
-        if (!e.open) props.onClose();
-      }}
-      backdropClass="bg-black/20"
-      style={{ ...SHEET_FRAME, width: 540 }}
-      class={SHEET_CLASS}
+      width={540}
+      closeOnBackdropPress
+      title="键盘快捷键"
+      headerAccessory={<Text class="text-[12px] text-muted-foreground">按 ⌘/ 随时打开</Text>}
+      onClose={props.onClose}
+      footer={
+        <View class="flex-row justify-end pt-4">
+          <MacButton testID="shortcuts-sheet-close" label="完成" variant="primary" onPress={props.onClose} />
+        </View>
+      }
     >
-      <View class="flex-row items-center justify-between pb-3">
-        <Text class="text-[15px] font-medium text-foreground">键盘快捷键</Text>
-        <Text class="text-[12px] text-muted-foreground">按 ⌘/ 随时打开</Text>
-      </View>
       <Scroll style={{ maxHeight: 440 }} contentClass="gap-4 pr-1">
         <Each of={SHORTCUT_GROUPS} key={(g) => g.title}>
           {(group) => (
@@ -98,9 +95,6 @@ export function ShortcutsSheet(props: { open: boolean; onClose: () => void }) {
           )}
         </Each>
       </Scroll>
-      <View class="flex-row justify-end pt-4">
-        <MacButton testID="shortcuts-sheet-close" label="完成" variant="primary" onPress={props.onClose} />
-      </View>
-    </Dialog>
+    </FormSheet>
   );
 }

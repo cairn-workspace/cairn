@@ -1,5 +1,5 @@
 import { type JSX, LayoutAnimation, Scroll, signal, Text, View } from "nsh";
-import { Button, Dialog, Input } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import {
   PROVIDER_PRESET_GROUP,
   PROVIDER_PRESET_IDS,
@@ -24,7 +24,7 @@ import {
 import { BrandMark, Icon, SourceMark } from "../ui/icons";
 import { MacButton, SegmentedControl } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
-import { SHEET_CLASS, SHEET_FRAME, SHEET_INPUT, SheetCard } from "../ui/settings-parts";
+import { FormSheet, SHEET_INPUT, SheetCard } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
 import { signInItems } from "./AccountParts";
 
@@ -449,23 +449,20 @@ export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () =
 
 export function AddProviderSheet(props: { open: boolean; onClose: () => void }) {
   return (
-    <Dialog
+    <FormSheet
       testID="provider-sheet"
       open={props.open}
-      animation="fade"
-      accessibilityLabel="添加服务商"
-      onOpenChange={(e) => {
-        if (!e.open) props.onClose();
-      }}
-      backdropClass="bg-black/20"
-      style={{ ...SHEET_FRAME, width: 580 }}
-      class={SHEET_CLASS}
+      width={580}
+      closeOnBackdropPress
+      title="添加服务商"
+      onClose={props.onClose}
+      footer={
+        <View class="flex-row justify-end pt-5">
+          <MacButton testID="provider-sheet-close" label="取消" onPress={props.onClose} />
+        </View>
+      }
     >
-      <Text class="pb-4 text-[15px] font-medium text-foreground">添加服务商</Text>
       <ProviderChoices window="settings" onDone={props.onClose} />
-      <View class="flex-row justify-end pt-5">
-        <MacButton testID="provider-sheet-close" label="取消" onPress={props.onClose} />
-      </View>
-    </Dialog>
+    </FormSheet>
   );
 }
