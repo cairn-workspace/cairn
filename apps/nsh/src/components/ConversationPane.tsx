@@ -20,6 +20,7 @@ import {
   type JSX,
   type ViewRef,
   Overlay,
+  type ScrollEvent,
   type ScrollRef,
 } from "nsh";
 import { Button, Collapsible, Input, TextView, TitleBar } from "nsh/base";
@@ -51,7 +52,7 @@ import {
   appZoom,
   hostConfig,
   activeRun,
-  helperSessions, nativeAgents, helperView, inspectHelper, liveActivity,
+  helperSessions, nativeAgents, helperView, inspectHelper, closeHelper, liveActivity, oarReconnecting, pendingInputs,
   activeView,
   answerQuestion,
   artifacts,
@@ -912,7 +913,7 @@ function HelperTrace() {
       <View class="gap-3 w-full" testID="helper-inspector">
         <Button
           testID="close-helper"
-          onPress={() => helperView.set(null)}
+          onPress={closeHelper}
           class="self-start flex-row gap-1 items-center"
         >
           <Icon name="chevron-left" size={12} tone="muted" />
@@ -935,8 +936,19 @@ function HelperTrace() {
         >
           {(item) => <OarRecordRow item={item()} />}
         </Each>
+        <If when={h()?.reconnecting}>
+          <TraceReconnecting />
+        </If>
       </View>
     </If>
+  );
+}
+
+function TraceReconnecting() {
+  return (
+    <Text testID="trace-reconnecting" class="text-[13px] text-muted-foreground">
+      实时更新已中断，正在重连…
+    </Text>
   );
 }
 
@@ -1114,8 +1126,20 @@ export function ConversationPane() {
   const stageMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
   let prevViewKey = "";
   let prevTailCount = 0;
+  let prevHelperId: string | undefined;
+  let pinned = true;
+  let settling = false;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastScroll = { y: 0, height: 0 };
 
+  const workerRunning = () =>
+    activeView().kind === "worker" &&
+    Boolean(currentTodo()?.oarSessionId) &&
+    phaseTone(currentTodo()?.phase) === "running";
+  const unechoedInputs = () =>
+    pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId);
   const isRunningNow = () =>
+    workerRunning() ||
     Boolean(activeRun()) || liveStreamText().length > 0 || liveStreamThinking();
 
   effect(() => {
@@ -1125,6 +1149,7 @@ export function ConversationPane() {
     if (key === prevViewKey) return;
     prevViewKey = key;
     prevTailCount = 0;
+    pinned = true;
     void stageMotion.play({
       duration: 180,
       easing: Easing.out(Easing.cubic),
@@ -1132,17 +1157,38 @@ export function ConversationPane() {
     });
   });
 
+  const onTranscriptScroll = (e: ScrollEvent) => {
+    const y = e.offset.y;
+    const atEnd = y + e.size.height >= e.contentSize.height - 48;
+    const movedUp = y < lastScroll.y - 1 && e.contentSize.height >= lastScroll.height;
+    lastScroll = { y, height: e.contentSize.height };
+    if (movedUp) settling = false;
+    if (atEnd) settling = false;
+    if (!settling) pinned = atEnd;
+  };
   effect(() => {
-    const count = helperView()?.records.length ?? (messages().length + oarRecords().length + modelSwitchMarks().length);
+    const view = helperView();
+    if (view?.session.id !== prevHelperId) {
+      prevHelperId = view?.session.id;
+      prevTailCount = 0;
+      pinned = true;
+    }
+    const count = view
+      ? view.records.length
+      : messages().length + oarRecords().length + modelSwitchMarks().length + unechoedInputs().length;
     const streaming = liveStreamText().length;
     if (count === 0 && streaming === 0) return;
     const isInitial = prevTailCount === 0;
     prevTailCount = count + streaming;
+    if (!pinned) return;
+    settling = true;
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      settling = false;
+    }, 700);
     setTimeout(() => {
-      try {
-        scrollRef?.scrollToEnd({ animated: !isInitial });
-      } catch {
-      }
+      if (!pinned) return;
+      scrollRef?.scrollToEnd({ animated: !isInitial });
     }, 60);
   });
 
@@ -1163,7 +1209,7 @@ export function ConversationPane() {
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
     return undefined;
   };
-  const groupedOar = () => groupOarRecords(oarRecords(), phaseTone(currentTodo()?.phase) === "running");
+  const groupedOar = () => groupOarRecords(oarRecords(), workerRunning());
 
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
   const canSend = () =>
@@ -1174,6 +1220,7 @@ export function ConversationPane() {
     if (!canSend() || sendingMessage()) return;
     const quote = quotedSnippet();
     const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${draft()}` : draft();
+    pinned = true;
     const ok = await submitMessage(body);
     if (ok) {
       draft.set("");
@@ -1236,6 +1283,7 @@ export function ConversationPane() {
         ref={(ref) => {
           scrollRef = ref;
         }}
+        onScroll={onTranscriptScroll}
         class="flex-1"
         contentClass="w-full max-w-[880px] self-center px-10 pt-6 pb-5 gap-7"
         style={{ ...stageMotion.style, maskImage: TOP_EDGE_FADE }}
@@ -1278,6 +1326,16 @@ export function ConversationPane() {
               <Each of={groupedOar()} key={(item) => item.key}>
                 {(item) => <OarRecordRow item={item()} />}
               </Each>
+              <Each of={unechoedInputs()} key={(p) => p.id}>
+                {(p) => (
+                  <View class="items-end">
+                    <UserBubble text={p().text} />
+                  </View>
+                )}
+              </Each>
+              <If when={oarReconnecting()}>
+                <TraceReconnecting />
+              </If>
               <OutputsSummaryCard items={artifacts()} />
             </If>
             <HelperTrace />

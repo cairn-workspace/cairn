@@ -1,0 +1,334 @@
+import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
+
+const todo = (id: string, oarSessionId: string, title: string) => ({
+  id,
+  title,
+  projectId: "p1",
+  section: "needs_input",
+  phase: "running",
+  seqNum: 1,
+  oarSessionId,
+});
+const BOOTSTRAP = {
+  teamId: "team-demo",
+  user: { id: "u1", name: "Alex Chen", email: "alex@example.com" },
+  projects: [{ id: "p1", name: "cairn", icon: "cloud", group: "项目", baseBranch: "main" }],
+  todos: [todo("t1", "oar-1", "任务甲"), todo("t2", "oar-2", "任务乙")],
+  machines: [],
+  chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
+  coordinatorChief: { threadId: "coord-1", chief: {} },
+};
+const rec = (sessionId: string, globalSeq: number, kind: string, payload: Record<string, unknown>) => ({
+  sessionId,
+  runEpoch: 1,
+  oarSeq: globalSeq,
+  globalSeq,
+  at: 1000 + globalSeq * 1000,
+  kind,
+  payload,
+});
+type Rec = ReturnType<typeof rec>;
+const frame = (...records: Rec[]) =>
+  `data: ${JSON.stringify({ type: "records", sessionId: records[0].sessionId, records })}\nid: ${records[records.length - 1].globalSeq}\n\n`;
+const page = (...records: Rec[]): StubResponse => ({
+  status: 200,
+  body: { records, summary: {}, latestGlobalSeq: records[records.length - 1]?.globalSeq ?? 0 },
+});
+const sse = (parts: { body: string; delay?: number }[], stay = true): StubResponse => ({
+  status: 200,
+  headers: { "content-type": "text/event-stream" },
+  body: ": open\n\n",
+  parts,
+  open: stay,
+});
+type Route = StubResponse | ((req: StubRequest) => StubResponse);
+const start = (network: Record<string, Route>, height = 820) =>
+  open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height,
+    network: {
+      "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
+      ...network,
+    },
+  });
+
+test("an open worker keeps updating without a reload and settles when its turn ends", async () => {
+  const seen: StubRequest[] = [];
+  let reads = 0;
+  const app = await start({
+    "GET *api/oar/sessions/oar-1/records*": () => {
+      reads += 1;
+      return page(
+        rec("oar-1", 1, "user", { text: "查目录" }),
+        rec("oar-1", 2, "tool", { tool: "bash", callId: "a", stage: "started", command: "pwd" }),
+      );
+    },
+    "GET *api/oar/sessions/oar-1/events*": (req) => {
+      seen.push(req);
+      return sse([
+        {
+          delay: 300,
+          body: frame(rec("oar-1", 3, "tool", { callId: "a", stage: "ended", result: "ok", content: "/live" })),
+        },
+        {
+          delay: 300,
+          body: frame(
+            rec("oar-1", 4, "assistant", { text: "目录" }),
+            rec("oar-1", 5, "assistant", { text: "已核对" }),
+            rec("oar-1", 6, "lifecycle", { event: "turn_ended" }),
+          ),
+        },
+      ]);
+    },
+  });
+  await app.waitFor("worker-row-t1");
+  await app.press("worker-row-t1");
+  await app.waitFor("目录已核对");
+  expect(app.shows("Worked for 2s")).toBe(true);
+  expect(reads).toBe(1);
+  expect(seen.length).toBe(1);
+  expect(seen[0].url).toContain("afterSeq=2");
+});
+
+test("a dropped stream resumes from its last record and never counts a replayed one twice", async () => {
+  const cursors: string[] = [];
+  const app = await start({
+    "GET *api/oar/sessions/oar-1/records*": page(rec("oar-1", 1, "assistant", { text: "一" })),
+    "GET *api/oar/sessions/oar-1/events*": (req) => {
+      cursors.push(/afterSeq=(\d+)/.exec(req.url)?.[1] ?? "");
+      return cursors.length === 1
+        ? sse([{ delay: 100, body: frame(rec("oar-1", 2, "assistant", { text: "二" })) }], false)
+        : sse([
+            {
+              delay: 100,
+              body: frame(
+                rec("oar-1", 2, "assistant", { text: "二" }),
+                rec("oar-1", 3, "assistant", { text: "三" }),
+              ),
+            },
+          ]);
+    },
+  });
+  await app.waitFor("worker-row-t1");
+  await app.press("worker-row-t1");
+  await app.waitFor("一二三");
+  expect(cursors).toEqual(["1", "2"]);
+  expect(app.shows("trace-reconnecting")).toBe(false);
+});
+
+test("a stream left behind by switching tasks writes nothing into the next one", async () => {
+  const app = await start({
+    "GET *api/oar/sessions/oar-1/records*": page(rec("oar-1", 1, "assistant", { text: "甲记录" })),
+    "GET *api/oar/sessions/oar-2/records*": page(rec("oar-2", 1, "assistant", { text: "乙记录" })),
+    "GET *api/oar/sessions/oar-1/events*": sse([
+      { delay: 800, body: frame(rec("oar-1", 2, "error", { message: "甲迟到" })) },
+    ]),
+    "GET *api/oar/sessions/oar-2/events*": sse([
+      { delay: 1200, body: frame(rec("oar-2", 2, "error", { message: "乙更新" })) },
+    ]),
+  });
+  await app.waitFor("worker-row-t1");
+  await app.press("worker-row-t1");
+  await app.waitFor("甲记录");
+  await app.press("worker-row-t2");
+  await app.waitFor("乙更新");
+  expect(app.shows("乙记录")).toBe(true);
+  expect(app.shows("甲迟到")).toBe(false);
+  expect(app.shows("甲记录")).toBe(false);
+});
+
+test("an expired cursor reloads the session's records from the server", async () => {
+  let reads = 0;
+  let streams = 0;
+  const app = await start({
+    "GET *api/oar/sessions/oar-1/records*": () => {
+      reads += 1;
+      return reads === 1
+        ? page(rec("oar-1", 9, "assistant", { text: "旧记录" }))
+        : page(rec("oar-1", 1, "assistant", { text: "重建后的记录" }));
+    },
+    "GET *api/oar/sessions/oar-1/events*": () => {
+      streams += 1;
+      return streams === 1 ? { status: 410, body: { error: "cursor_expired" } } : sse([]);
+    },
+  });
+  await app.waitFor("worker-row-t1");
+  await app.press("worker-row-t1");
+  await app.waitFor("重建后的记录");
+  expect(app.shows("旧记录")).toBe(false);
+});
+
+test("an open helper keeps updating, and its status follows the server", async () => {
+  let status = "active";
+  const helper = { id: "agent-123456", parentSessionId: "oar-1", kind: "helper", runtime: "pi" };
+  const app = await start({
+    "GET *api/oar/sessions?kind=helper*": () => ({
+      status: 200,
+      body: { sessions: [{ ...helper, status }] },
+    }),
+    "GET *api/oar/sessions/oar-1/records*": page(rec("oar-1", 1, "assistant", { text: "父任务" })),
+    "GET *api/oar/sessions/oar-1/events*": sse([]),
+    "GET *api/oar/sessions/agent-123456/records*": page(
+      rec(helper.id, 1, "tool", { tool: "bash", callId: "b", stage: "started", command: "pwd" }),
+    ),
+    "GET *api/oar/sessions/agent-123456/events*": () => {
+      status = "completed";
+      return sse([
+        {
+          delay: 200,
+          body: frame(
+            rec(helper.id, 2, "tool", { callId: "b", stage: "ended", result: "ok", content: "/helper" }),
+            rec(helper.id, 3, "assistant", { text: "助手已完成" }),
+            rec(helper.id, 4, "lifecycle", { event: "turn_ended" }),
+          ),
+        },
+      ]);
+    },
+  });
+  await app.waitFor("worker-row-t1");
+  await app.press("worker-row-t1");
+  await app.waitFor("show-helpers");
+  await app.press("show-helpers");
+  await app.waitUntil(() => app.menu() !== null);
+  await app.chooseMenuItem("pi · active · 123456");
+  await app.waitFor("助手已完成");
+  await app.waitUntil(() => app.texts().some((t) => t.includes("Helper · pi · completed")));
+  await app.press("close-helper");
+  await app.waitFor("父任务");
+  expect(app.shows("助手已完成")).toBe(false);
+});
+
+test("a message sent to a running worker shows once, before and after the worker echoes it", async () => {
+  let clientMessageId = "";
+  let streams = 0;
+  const app = await start({
+    "GET *api/oar/sessions/oar-1/records*": page(rec("oar-1", 1, "assistant", { text: "进行中" })),
+    "POST *api/oar/sessions/oar-1/input": (req) => {
+      clientMessageId = JSON.parse(String(req.body)).clientMessageId;
+      return { status: 200, body: {} };
+    },
+    "GET *api/oar/sessions/oar-1/events*": () => {
+      streams += 1;
+      if (streams === 1) return sse([{ delay: 1500, body: ": bye\n\n" }], false);
+      return sse([
+        { delay: 100, body: frame(rec("oar-1", 2, "assistant", { text: "，继续" })) },
+        {
+          delay: 100,
+          body: frame(
+            rec("oar-1", 3, "user", { text: "补充说明", clientMessageId }),
+            rec("oar-1", 4, "assistant", { text: "收到补充" }),
+          ),
+        },
+      ]);
+    },
+  });
+  await app.waitFor("worker-row-t1");
+  await app.press("worker-row-t1");
+  await app.waitFor("进行中");
+  expect(app.shows("composer-stop-btn")).toBe(true);
+  await app.type("composer-input", "补充说明");
+  await app.press("composer-send-btn");
+  await app.waitFor("text:补充说明");
+  expect(app.count("user-bubble")).toBe(1);
+  await app.waitFor("收到补充");
+  expect(app.shows("进行中，继续")).toBe(true);
+  expect(app.count("user-bubble")).toBe(1);
+});
+
+test("live records follow the end of the transcript, but leave an owner reading earlier rows in place", async () => {
+  const rows = Array.from({ length: 24 }, (_, i) =>
+    rec("oar-1", i + 1, "error", { message: `第 ${i} 条：${"用来撑高的内容。".repeat(12)}` }),
+  );
+  const app = await start(
+    {
+      "GET *api/oar/sessions/oar-1/records*": page(...rows),
+      "GET *api/oar/sessions/oar-1/events*": sse([
+        { delay: 1500, body: frame(rec("oar-1", 25, "error", { message: "跟随到底" })) },
+        { delay: 3000, body: frame(rec("oar-1", 26, "error", { message: "不要打断" })) },
+      ]),
+    },
+    600,
+  );
+  await app.waitFor("worker-row-t1");
+  await app.press("worker-row-t1");
+  await app.waitFor("text:跟随到底");
+  await app.wait(700);
+  expect(app.layout("text:跟随到底")?.clipped).toBe(false);
+  await app.scroll("conversation-scroll", -3000);
+  await app.waitFor("text:不要打断");
+  await app.wait(700);
+  expect(app.layout("text:不要打断")?.clipped).toBe(true);
+});
+
+test("stopping, failing and waiting each settle the live trace without a reload", async () => {
+  let phase = "running";
+  let stops = 0;
+  const app = await start({
+    "GET *api/bootstrap": () => ({
+      status: 200,
+      body: { ...BOOTSTRAP, todos: [{ ...BOOTSTRAP.todos[0], phase }, BOOTSTRAP.todos[1]] },
+    }),
+    "GET *api/oar/sessions/oar-1/records*": page(
+      rec("oar-1", 1, "tool", { tool: "bash", callId: "a", stage: "started", command: "sleep 9" }),
+    ),
+    "GET *api/oar/sessions/oar-1/events*": sse([
+      {
+        delay: 1500,
+        body: frame(
+          rec("oar-1", 2, "lifecycle", { event: "abort_requested" }),
+          rec("oar-1", 3, "tool", { callId: "a", stage: "ended", status: "cancelled" }),
+          rec("oar-1", 4, "lifecycle", { event: "turn_ended", outcome: "cancelled" }),
+        ),
+      },
+    ]),
+    "POST *api/oar/sessions/oar-1/stop": () => {
+      stops += 1;
+      phase = "failed";
+      return { status: 200, body: {} };
+    },
+    "GET *api/oar/sessions/oar-2/records*": page(
+      rec("oar-2", 1, "tool", { tool: "bash", callId: "a", stage: "started", command: "make" }),
+    ),
+    "GET *api/oar/sessions/oar-2/events*": sse([
+      { delay: 200, body: frame(rec("oar-2", 2, "question", { question: "用哪个分支？" })) },
+      { delay: 200, body: frame(rec("oar-2", 3, "error", { message: "额度用尽" })) },
+    ]),
+  });
+  await app.waitFor("worker-row-t1");
+  await app.press("worker-row-t1");
+  await app.waitFor("Running command");
+  await app.press("composer-stop-btn");
+  expect(stops).toBe(1);
+  await app.waitFor("Attempted to run commands");
+  expect(app.shows("Running command")).toBe(false);
+  await app.press("worker-row-t2");
+  await app.waitFor("额度用尽");
+  expect(app.shows("用哪个分支？")).toBe(true);
+  expect(app.shows("Running command")).toBe(false);
+});
+
+test("long streamed output stays collapsible while records keep arriving", async () => {
+  const output = Array.from({ length: 120 }, (_, i) => `line ${i}`).join("\n");
+  const app = await start({
+    "GET *api/oar/sessions/oar-1/records*": page(
+      rec("oar-1", 1, "tool", { tool: "bash", callId: "a", stage: "started", command: "seq" }),
+    ),
+    "GET *api/oar/sessions/oar-1/events*": sse([
+      { delay: 100, body: frame(rec("oar-1", 2, "tool", { callId: "a", stage: "ended", result: "ok", content: output })) },
+      ...Array.from({ length: 80 }, (_, i) => ({
+        delay: 30,
+        body: frame(rec("oar-1", i + 3, "tool", { tool: "bash", callId: `c${i}`, stage: "ended", result: "ok", command: `echo ${i}` })),
+      })),
+    ]),
+  });
+  await app.waitFor("worker-row-t1");
+  await app.press("worker-row-t1");
+  await app.waitFor("trace-group");
+  for (let i = 0; i < 5; i += 1) await app.press("trace-group");
+  await app.waitFor("Ran 81 commands");
+  expect(app.count("work-tool-row")).toBe(81);
+  expect(app.count("trace-group")).toBe(1);
+});
