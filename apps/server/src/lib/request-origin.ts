@@ -1,6 +1,7 @@
 import type { IncomingMessage } from 'node:http';
 import { isIP } from 'node:net';
 import { TLSSocket } from 'node:tls';
+import { isLoopbackHost } from '@cairn/shared/loopback';
 import type { Http2Bindings, HttpBindings } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import type { Context } from 'hono';
@@ -50,7 +51,7 @@ export function normalizePeerAddress(raw: string): string {
 
 export function isLoopbackAddress(address: string): boolean {
   const normalized = normalizePeerAddress(address);
-  return normalized === '::1' || normalized.startsWith('127.');
+  return isIP(normalized) !== 0 && isLoopbackHost(normalized);
 }
 
 export function isLoopbackHostHeader(host: string | undefined): boolean {
@@ -58,7 +59,7 @@ export function isLoopbackHostHeader(host: string | undefined): boolean {
   const parsed = URL.parse(`http://${host.trim()}`);
   if (parsed === null) return false;
   const hostname = normalizePeerAddress(parsed.hostname);
-  return hostname === 'localhost' || isLoopbackAddress(hostname);
+  return isLoopbackHost(hostname);
 }
 
 function peerAddressOf(c: Context): string | undefined {

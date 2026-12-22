@@ -7,6 +7,7 @@ import {
   type MachineOarWorkerCredentialRequest,
   type MachineOarWorkerCredentialResponse,
 } from '@cairn/shared';
+import { isLoopbackUrl } from '@cairn/shared/loopback';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import { hasEnvKey, readEnvValue } from '@cairn/shared/shell-env';
 import {
@@ -26,15 +27,6 @@ export interface RuntimeEnvResolverOptions {
   readonly fetchCredential: FetchOarWorkerCredential;
   readonly accounts?: RunnerAccountsManager;
   readonly platform?: NodeJS.Platform;
-}
-
-function isLoopbackUrl(rawUrl: string): boolean {
-  try {
-    const host = new URL(rawUrl).hostname;
-    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
-  } catch {
-    return false;
-  }
 }
 
 function mergeNoProxy(existing: string | undefined): string {

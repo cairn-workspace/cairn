@@ -10,6 +10,7 @@ import {
   type SecretBox,
   uiText,
 } from '@cairn/shared';
+import { isLoopbackHost } from '@cairn/shared/loopback';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
@@ -88,11 +89,6 @@ function pruneMaps(now: number): void {
 export function dropBrowserSecretGrants(): void {
   dispatchSecretGrants.clear();
   callRedactionValues.clear();
-}
-
-function isLoopbackHost(hostname: string): boolean {
-  const bare = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  return bare === '127.0.0.1' || bare === 'localhost' || bare === '::1';
 }
 
 export function normalizeBrowserSecretOrigin(raw: unknown): string | null {
