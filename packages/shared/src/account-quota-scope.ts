@@ -1,8 +1,10 @@
 import type {
   AccountVendor,
   MachineAccountEntry,
+  MachineAccountUsage,
   MachineAccountUsageWindow,
   QuotaGroup,
+  QuotaGroupHold,
 } from './records/machine-capabilities.js';
 
 export type AntigravityQuotaGroup = QuotaGroup;
@@ -76,6 +78,41 @@ export function activeQuotaHoldUntil(
     if (typeof held === 'number' && held > now) times.push(held);
   }
   return times.length === 0 ? undefined : Math.max(...times);
+}
+
+const RESET_MATCH_MS = 10 * 60_000;
+
+function windowStartedAt(window: MachineAccountUsageWindow, readAt: number): number | undefined {
+  if (window.resetsAt === undefined) return window.usedPercent === 0 ? readAt : undefined;
+  const resetsAt = Date.parse(window.resetsAt);
+  if (!Number.isFinite(resetsAt) || window.durationMs === undefined) return undefined;
+  return resetsAt - window.durationMs;
+}
+
+export function quotaRenewedSinceHold(
+  hold: QuotaGroupHold,
+  usage: MachineAccountUsage | undefined,
+  group: QuotaGroup | null,
+  now: number,
+): boolean {
+  const { heldAt } = hold;
+  if (heldAt === undefined || usage === undefined || usage.updatedAt <= heldAt) return false;
+  const until = Math.max(hold.limitedUntil ?? 0, hold.cooldownUntil ?? 0);
+  const windows = usage.windows.filter(
+    (window) => group === null || antigravityQuotaGroupOfWindow(window) === group,
+  );
+  let renewed = false;
+  for (const window of windows) {
+    const resetsAt = window.resetsAt === undefined ? Number.NaN : Date.parse(window.resetsAt);
+    if (window.usedPercent >= 100 && !(resetsAt <= now)) return false;
+    const startedAt = windowStartedAt(window, usage.updatedAt);
+    if (startedAt !== undefined && startedAt > heldAt) {
+      if ((window.durationMs ?? 0) >= until - heldAt) renewed = true;
+    } else if (Math.abs(resetsAt - until) <= RESET_MATCH_MS) {
+      return false;
+    }
+  }
+  return renewed;
 }
 
 export function everyQuotaGroupHeld(
