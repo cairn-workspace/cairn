@@ -63,7 +63,10 @@ test('every page scrolls under one shared top bar, whose fade lives in one file'
   const own = pages.filter((path) =>
     /<TitleBar class="h-\[52px\] w-full|_EDGE_FADE\b/.test(readFileSync(path, 'utf8')),
   );
-  assert.deepEqual(own.map((path) => relative(APP, path)), []);
+  assert.deepEqual(
+    own.map((path) => relative(APP, path)),
+    [],
+  );
   for (const page of ['ConversationPane', 'Sidebar', 'SettingsWindow', 'RightPanel']) {
     assert.match(readFileSync(join(APP, `src/components/${page}.tsx`), 'utf8'), /<TopBarScroll/);
   }
@@ -71,9 +74,14 @@ test('every page scrolls under one shared top bar, whose fade lives in one file'
 
 test('text fields share one skin', () => {
   const own = sources(APP).filter((path) =>
-    /<Input\b(?:(?!\/>)[\s\S])*?class="[^"]*\bborder\b[^"]*\bbg-background\b/.test(readFileSync(path, 'utf8')),
+    /<Input\b(?:(?!\/>)[\s\S])*?class="[^"]*\bborder\b[^"]*\bbg-background\b/.test(
+      readFileSync(path, 'utf8'),
+    ),
   );
-  assert.deepEqual(own.map((path) => relative(APP, path)), []);
+  assert.deepEqual(
+    own.map((path) => relative(APP, path)),
+    [],
+  );
 });
 
 test('buttons have one skin', () => {
