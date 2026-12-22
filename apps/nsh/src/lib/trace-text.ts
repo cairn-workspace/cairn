@@ -36,6 +36,8 @@ const en = {
   reading: (n: number) => `Reading ${plural(n, "file")}`,
   read: (n: number) => `Read ${plural(n, "file")}`,
   counted: (names: string, n: number) => `${names} (${n})`,
+  loadEarlier: "Load earlier records",
+  loadingEarlier: "Loading earlier records…",
   tools: {} as Record<string, string>,
   activity: {
     dispatch_task: "Dispatching a task",
@@ -78,6 +80,8 @@ const zh: typeof en = {
   reading: (n) => `正在读 ${n} 个文件`,
   read: (n) => `读了 ${n} 个文件`,
   counted: (names, n) => `${names}（${n}）`,
+  loadEarlier: "查看更早的记录",
+  loadingEarlier: "正在读取更早的记录…",
   tools: {
     "Run Command": "运行命令",
     Search: "搜索",
@@ -85,6 +89,9 @@ const zh: typeof en = {
     Read: "读取",
     Write: "写入",
     Edit: "编辑",
+    "Open Web Page": "打开网页",
+    "Search the Web": "搜索网页",
+    "Attach File": "上传附件",
     "Dispatch Worker": "派发 Worker",
     "Call Helper": "调用助手",
     "Wait for Helpers": "等待助手",

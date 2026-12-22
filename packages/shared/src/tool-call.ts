@@ -1,5 +1,3 @@
-import type { ToolCallRecord } from './agent-backend.js';
-
 const WHITESPACE_CHAR = /\s/u;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -194,9 +192,7 @@ export function normalizeCairnToolName(name: string): string {
   return current;
 }
 
-export function unwrapCairnToolCall<T extends Pick<ToolCallRecord, 'name' | 'arguments'>>(
-  call: T,
-): T {
+export function unwrapCairnToolCall<T extends { name: string; arguments: unknown }>(call: T): T {
   let name = normalizeCairnToolName(call.name);
   let args: unknown = call.arguments;
   let changed = name !== call.name;

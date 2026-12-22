@@ -393,3 +393,39 @@ test("the trace speaks the language the owner chose for the account, and switche
   await app.waitFor("Running 2 commands");
   expect(app.shows("Run Command")).toBe(true);
 });
+
+test("earlier records of a long session load on request, back to its first message", async () => {
+  const asked: string[] = [];
+  const app = await start({
+    "GET *api/oar/sessions/oar-1/records*": (req) => {
+      const before = new URL(req.url).searchParams.get("beforeSeq");
+      if (before) asked.push(before);
+      return before
+        ? page(rec("oar-1", 1, "user", { control: "prompt", text: "最初的要求" }), rec("oar-1", 2, "assistant", { text: "第一次回复" }))
+        : page(rec("oar-1", 3, "user", { control: "prompt", text: "后来的要求" }), rec("oar-1", 4, "assistant", { text: "最近的回复" }));
+    },
+    "GET *api/oar/sessions/oar-1/events*": sse([]),
+  });
+  await app.press("worker-row-t1");
+  await app.waitFor("最近的回复");
+  expect(app.shows("最初的要求")).toBe(false);
+  await app.press("load-earlier-records");
+  await app.waitFor("最初的要求");
+  expect(app.shows("最近的回复")).toBe(true);
+  expect(app.shows("load-earlier-records")).toBe(false);
+  expect(asked).toEqual(["3"]);
+});
+
+test("a report attached to a reply opens in the preview panel", async () => {
+  const app = await start({
+    "GET *api/oar/sessions/oar-1/records*": page(
+      rec("oar-1", 1, "assistant", { text: "报告如下：\n\n![验收报告](attachment:team/oar-9.html)" }),
+    ),
+    "GET *api/oar/sessions/oar-1/events*": sse([]),
+    "GET *api/attachments/oar-9*": { status: 200, headers: { "content-type": "text/html" }, body: "<h1>ok</h1>" },
+  });
+  await app.press("worker-row-t1");
+  await app.waitFor("验收报告");
+  await app.press("reply-file-oar-9");
+  await app.waitFor("close-output-preview-btn");
+});

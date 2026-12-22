@@ -172,12 +172,13 @@ export async function fetchOarRecords(
   host: HostConfig,
   sessionId: string,
   limit = 100,
+  beforeSeq?: number,
 ): Promise<{ records: OarStreamRecord[]; nativeAgents: string[][]; latestGlobalSeq: number }> {
   const data = await cairnFetch<{
     records?: OarStreamRecord[];
     summary?: { subagentPaths?: string[][] };
     latestGlobalSeq?: number;
-  }>(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/records?viewKind=worker&limit=${limit}`);
+  }>(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/records?viewKind=worker&limit=${limit}${beforeSeq ? `&beforeSeq=${beforeSeq}` : ""}`);
   return {
     nativeAgents: Array.isArray(data.summary?.subagentPaths)
       ? data.summary.subagentPaths.filter(
