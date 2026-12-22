@@ -9,11 +9,11 @@ import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
 ## 桌面应用（macOS、Windows）
 
-**macOS（Apple 芯片）**：从 [preview 发布页](https://github.com/xiechimon/cairn/releases/tag/desktop-preview) 下载最新的 `_aarch64.dmg`，拖进「应用程序」再打开。应用还没有公证；被拦时到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 14 及更早：右键应用选「打开」）。它会启动服务端和 pi Runner，并以 owner 身份登录。不需要 Node.js、单独安装 pi 或 Codex CLI。接着看[接入模型](/zh-cn/docs/models/)。
+**macOS（Apple 芯片）**：从 [preview 发布页](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview) 下载最新的 `_aarch64.dmg`，拖进「应用程序」再打开。应用还没有公证；被拦时到「系统设置 → 隐私与安全性」点「仍要打开」（macOS 14 及更早：右键应用选「打开」）。它会启动服务端和 pi Runner，并以 owner 身份登录。不需要 Node.js、单独安装 pi 或 Codex CLI。接着看[接入模型](/zh-cn/docs/models/)。
 
-**Windows x64**：从同一 [preview 发布页](https://github.com/xiechimon/cairn/releases/tag/desktop-preview) 下载 `_x64_en-US.msi` 安装包并运行（安装向导支持自定义安装目录）。它自带服务端和 Runner、自动登录本机，并原地自动更新。
+**Windows x64**：从同一 [preview 发布页](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview) 下载 `_x64_en-US.msi` 安装包并运行（安装向导支持自定义安装目录）。它自带服务端和 Runner、自动登录本机，并原地自动更新。
 
-**Linux**：桌面预编译包目前暂停维护（预览通道优先保障 macOS 和 Windows）；如需图形桌面端可从 [`apps/tauri`](https://github.com/xiechimon/cairn/tree/main/apps/tauri) 源码构建，无图形界面的 Linux 服务端用下面的 npm 或 Docker 路线。
+**Linux**：桌面预编译包目前暂停维护（预览通道优先保障 macOS 和 Windows）；如需图形桌面端可从 [`apps/tauri`](https://github.com/cairn-workspace/cairn/tree/main/apps/tauri) 源码构建，无图形界面的 Linux 服务端用下面的 npm 或 Docker 路线。
 
 ## 进阶：独立服务端运行环境
 
@@ -27,7 +27,7 @@ import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 1. 从源码跑起来（需要 Node.js 22.19+、pnpm 和 Git）：
 
    ```sh
-   git clone https://github.com/xiechimon/cairn.git
+   git clone https://github.com/cairn-workspace/cairn.git
    cd cairn
    pnpm install --frozen-lockfile --ignore-scripts
    pnpm start
@@ -59,7 +59,7 @@ import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
 界面跟随浏览器语言。首次向导依次显示 **接入模型** 和 **确认设置**（核对 Coordinator 模型，任务默认复用该模型）。按[接入模型](/zh-cn/docs/models/)操作后确认选择。独立的 npm 安装还要[连接 Runner](/zh-cn/docs/runner/) 并确认其在线。
 
-macOS 和 Windows 的 npm 浏览器配对不是 owner 会话，目前不能添加模型连接或批准 Runner。按[上手指南](https://github.com/xiechimon/cairn/blob/main/docs/getting-started.md#run-the-server)用 owner-token API，或改用自带 owner 登录的桌面应用。浏览器配对成功不等于模型设置完成。
+macOS 和 Windows 的 npm 浏览器配对不是 owner 会话，目前不能添加模型连接或批准 Runner。按[上手指南](https://github.com/cairn-workspace/cairn/blob/main/docs/getting-started.md#run-the-server)用 owner-token API，或改用自带 owner 登录的桌面应用。浏览器配对成功不等于模型设置完成。
 
 <Aside type="caution">
 服务端只监听 `127.0.0.1`，非浏览器的客户端一律要带令牌。不要在没有令牌的情况下把它绑到公网地址；见下面的 [用 Docker 跑](#用-docker-跑) 和 [在手机上访问](#在手机上访问)。
@@ -79,21 +79,21 @@ docker run -d --name cairn -v cairn-data:/data \
   -e CAIRN_TOKEN="$(openssl rand -hex 32)" -p 8787:8787 cairn
 ```
 
-在[仓库](https://github.com/xiechimon/cairn)的检出目录里构建。前面要有 TLS 终结，因为令牌放在请求头里。备份整个 `/data` 卷。
+在[仓库](https://github.com/cairn-workspace/cairn)的检出目录里构建。前面要有 TLS 终结，因为令牌放在请求头里。备份整个 `/data` 卷。
 
 ## 在手机上访问
 
-在本机回环的服务端前面挂 [Tailscale Serve](https://github.com/xiechimon/cairn/blob/main/docs/deploy/tailscale-mobile.md)。这样 Cairn 只在你的私有 tailnet 里可达，不用公网地址；每台新设备仍要用设置里 `远程访问` 生成的一次性配对码登录。走 Serve 的 HTTPS 之后，iOS 还能把 Cairn 添加到主屏幕、收推送。
+在本机回环的服务端前面挂 [Tailscale Serve](https://github.com/cairn-workspace/cairn/blob/main/docs/deploy/tailscale-mobile.md)。这样 Cairn 只在你的私有 tailnet 里可达，不用公网地址；每台新设备仍要用设置里 `远程访问` 生成的一次性配对码登录。走 Serve 的 HTTPS 之后，iOS 还能把 Cairn 添加到主屏幕、收推送。
 
 ## 从源码构建
 
 需要 Node.js 22.19 或更高，以及 pnpm（比如用 `corepack enable`）：
 
 ```sh
-git clone https://github.com/xiechimon/cairn
+git clone https://github.com/cairn-workspace/cairn
 cd cairn
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm start
 ```
 
-`pnpm start` 会构建网页并启动同源托管它的服务端。服务端和 Runner 的全部环境变量见 [configuration.md](https://github.com/xiechimon/cairn/blob/main/docs/configuration.md)。
+`pnpm start` 会构建网页并启动同源托管它的服务端。服务端和 Runner 的全部环境变量见 [configuration.md](https://github.com/cairn-workspace/cairn/blob/main/docs/configuration.md)。

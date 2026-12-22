@@ -4,6 +4,7 @@ import CloudflareBeacon from './CloudflareBeacon.astro';
 import tokens from '../../../apps/web/src/styles/shadcn.css?raw';
 import homeTemplate from './home-template.html?raw';
 import { fetchDesktopPackages, renderPackagesHtml } from '../lib/desktop-releases.mjs';
+import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
 import type { Lang } from './copy';
 
 interface Props {
@@ -12,7 +13,7 @@ interface Props {
 
 const { lang } = Astro.props;
 const zh = lang === 'zh';
-const site = 'https://cairn.xmon.me';
+const site = siteConfig.siteUrl;
 const home = zh ? '/zh-cn/' : '/';
 const canonical = `${site}${home}`;
 const meta = zh

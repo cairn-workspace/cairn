@@ -42,7 +42,7 @@ const project = (id: string, name: string, description: string) => ({
 });
 const PROJECTS = [
   project('proj-1', 'cairn', 'Cairn 本体：服务端、网页、daemon'),
-  project('proj-2', 'cairn-site', '官网 cairn.xmon.me'),
+  project('proj-2', 'cairn-site', '官网 cairne.org'),
   project('proj-3', 'radar-digest', '每日信息雷达摘要'),
 ];
 const todo = (over: Record<string, unknown>) => ({

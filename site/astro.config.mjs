@@ -1,10 +1,11 @@
 import starlight from '@astrojs/starlight';
 import { defineConfig, passthroughImageService } from 'astro/config';
+import siteConfig from '../packages/shared/src/data/site-config.json' with { type: 'json' };
 
 const docs = (slug) => ({ slug: `docs/${slug}` });
 
 export default defineConfig({
-  site: 'https://cairn.xmon.me',
+  site: siteConfig.siteUrl,
   redirects: {
     '/docs': '/docs/intro/',
     '/zh-cn/docs': '/zh-cn/docs/intro/',
@@ -14,7 +15,7 @@ export default defineConfig({
   image: { service: passthroughImageService() },
   integrations: [
     starlight({
-      title: 'Cairn',
+      title: siteConfig.brandName,
       description:
         'An open-source personal assistant for people who write code. Start with the Mac desktop app; self-host on Linux or headless servers as the advanced path. Agents work on your own hardware with your own subscriptions and wait for your yes on anything irreversible.',
       favicon: '/logo.svg',
@@ -23,8 +24,8 @@ export default defineConfig({
         root: { label: 'English', lang: 'en' },
         'zh-cn': { label: '简体中文', lang: 'zh-CN' },
       },
-      social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/xiechimon/cairn' }],
-      editLink: { baseUrl: 'https://github.com/xiechimon/cairn/edit/main/site/' },
+      social: [{ icon: 'github', label: 'GitHub', href: siteConfig.githubRepoUrl }],
+      editLink: { baseUrl: `${siteConfig.githubRepoUrl}/edit/main/site/` },
       sidebar: [
         {
           label: 'Start here',
@@ -66,14 +67,17 @@ export default defineConfig({
         },
       },
       head: [
-        { tag: 'meta', attrs: { property: 'og:image', content: 'https://cairn.xmon.me/img/share-card-en.png' } },
+        {
+          tag: 'meta',
+          attrs: { property: 'og:image', content: `${siteConfig.siteUrl}/img/share-card-en.png` },
+        },
         { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
         {
           tag: 'script',
           attrs: {
             defer: true,
             src: 'https://static.cloudflareinsights.com/beacon.min.js',
-            'data-cf-beacon': '{"token":"a2f5ef9618404d5ea00a0820a8a1fba3"}',
+            'data-cf-beacon': JSON.stringify({ token: siteConfig.cloudflareAnalyticsToken }),
           },
         },
       ],
