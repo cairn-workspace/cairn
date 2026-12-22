@@ -74,7 +74,6 @@ import {
   isPureSystemNoise,
   turnFailureOf,
   turnFailureText,
-  phaseLabel,
   phaseTone,
 } from "../lib/format";
 import {
@@ -163,7 +162,7 @@ import { OptionDetail, OptionRow } from "../ui/option-row";
 import { FILL, NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { NativeTooltip } from "../ui/native-tooltip";
-import { taskTone, withLatinSpaces } from "../lib/task-standing";
+import { taskStanding, taskTone, withLatinSpaces } from "../lib/task-standing";
 
 const isMac = platform.os === "macos";
 
@@ -1079,7 +1078,7 @@ export function ConversationPane() {
             <ThreadTitleMenu title={headerTitle()} />
             <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
               <StatusBadge
-                label={phaseLabel(currentTodo()?.phase)}
+                label={taskStanding(currentTodo()!)}
                 tone={taskTone(currentTodo())}
               />
             </If>

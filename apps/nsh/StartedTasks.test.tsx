@@ -7,7 +7,7 @@ import { taskStanding, taskTone, withLatinSpaces } from "./src/lib/task-standing
 import { open } from "./test/open-app";
 
 const todo = (id: string, title: string, over: Record<string, unknown> = {}) => ({
-  id, title, projectId: "p1", section: "running", phase: "building", seqNum: 1, oarSessionId: `oar-${id}`, execution: { runtime: "claude" }, ...over,
+  id, title, projectId: "p1", section: "working", phase: "building", seqNum: 1, oarSessionId: `oar-${id}`, execution: { runtime: "claude" }, ...over,
 });
 const say = (id: string, role: string, content: unknown, at: number) => ({ id, role, content, createdAt: at });
 const made = (id: string, result: unknown, at: number, over: Record<string, unknown> = {}) =>
@@ -140,6 +140,23 @@ test("a task that is held up says by what, and never shows a bare queue or numbe
   expect(merging({ state: "shipping" })).toBe("正在合并");
   expect(merging({ state: "failed" })).toBe("合并没成功");
   for (const phase of PHASE_VALUES) expect([phase, /#|排队中/.test(says({ phase, seqNum: 14 }))]).toEqual([phase, false]);
+});
+
+test("the task panel and the open task say the same as the row in the conversation", async () => {
+  const app = await start(TWO, [
+    todo("t1", "修复登录", { phase: "queued", seqNum: 14 }),
+    todo("t2", "写更新日志", { phase: "waiting_merge", hasChanges: true, ship: { state: "queued", ahead: 2, at: 1 } }),
+  ]);
+  await app.waitFor("started-task-t2");
+  await app.press("right-toggle-btn");
+  await app.waitFor("task-row-t2");
+  const times = (text: string) => app.texts().filter((shown) => shown.replace("\u200e", "") === text).length;
+  expect(times("准备开工")).toBe(2);
+  expect(times("排队合并，前面还有 2 个")).toBe(2);
+  expect(app.texts().some((shown) => shown.includes("#14"))).toBe(false);
+  await app.press("task-row-t2");
+  await app.waitUntil(() => !app.shows("started-task-t2"));
+  expect(times("排队合并，前面还有 2 个")).toBe(2);
 });
 
 test("only tasks that were really created and still exist are listed, each once", () => {
