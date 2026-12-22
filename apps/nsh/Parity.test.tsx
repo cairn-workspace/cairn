@@ -23,8 +23,9 @@ const SCHEDULE = {
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
-const start = (network: Network = {}) =>
+const start = (network: Network = {}, modules?: OpenOptions["modules"]) =>
   open("./App.tsx", {
+    modules,
     platform: "macos",
     width: 1280,
     height: 820,
@@ -524,10 +525,46 @@ test("a machine row fills the card edge to edge, with the picture of its own sys
   expect(app.shows("device-mark-linux")).toBe(true);
 });
 
+const firstRun = async (app: Awaited<ReturnType<typeof start>>) => {
+  await settings(app, "general");
+  await app.press("reopen-onboarding-btn");
+};
+
+test("permissions granted in System Settings show as soon as the window is back", async () => {
+  let granted = false;
+  const app = await start(
+    {},
+    {
+      process: {
+        run: () => ({ code: 0, stdout: JSON.stringify({ accessibility: true, screen_recording: granted }), stderr: "" }),
+      },
+    },
+  );
+  await firstRun(app);
+  await app.press("onboard-next-btn");
+  await app.press("onboard-next-btn");
+  await app.waitFor("text:还差授权");
+  expect(app.shows("onboard-grant-accessibility")).toBe(false);
+  expect(app.enabled("onboard-grant-screen")).toBe(true);
+  await app.setLifecycle("background");
+  granted = true;
+  await app.setLifecycle("active");
+  await app.waitFor("text:可以使用");
+  expect(app.shows("onboard-grant-screen")).toBe(false);
+});
+
+test("without the driver installed, first run says so and asks for nothing", async () => {
+  const app = await start({}, { process: { run: () => ({ code: 127, stdout: "", stderr: "command not found" }) } });
+  await firstRun(app);
+  await app.press("onboard-next-btn");
+  await app.press("onboard-next-btn");
+  await app.waitFor("text:未安装");
+  expect(app.enabled("onboard-grant-screen")).toBe(false);
+});
+
 test("the first-run button keeps its size and entering says nothing", async () => {
   const app = await start();
-  await app.waitFor("new-project-btn");
-  await app.keyboard.press("mod+shift+g");
+  await firstRun(app);
   await app.waitFor("onboard-next-btn");
   const width = app.layout("onboard-next-btn")!.width;
   expect(app.shows("provider-choice-api")).toBe(true);

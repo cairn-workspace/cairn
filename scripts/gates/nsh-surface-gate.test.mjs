@@ -178,3 +178,11 @@ test('vertical scrolling goes through AppScroll, which carries the system scroll
     .map(([path]) => path);
   assert.deepEqual(offenders, []);
 });
+
+test("the shipped client names nobody's home folder", () => {
+  const shipped = [...sources(APP), join(APP, 'nsh.json')];
+  const offenders = shipped
+    .filter((path) => /\/Users\/(?!you\/)[a-z]/i.test(readFileSync(path, 'utf8')))
+    .map((path) => relative(APP, path));
+  assert.deepEqual(offenders, []);
+});
