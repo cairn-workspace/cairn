@@ -1298,7 +1298,7 @@ export function buildProgram(): Command {
         const pending = readPendingApproval(paths);
         if (pending !== null) {
           const suffix = pending.name !== undefined ? machineNameSuffix(pending.name) : '';
-          process.stdout.write(`Approve this machine in a browser: ${pending.url}${suffix}\n`);
+          process.stdout.write(`Approve this machine in Cairn: ${pending.url}${suffix}\n`);
           if (pending.code !== undefined) {
             process.stdout.write(`Approval code: ${pending.code}\n`);
           }
@@ -1648,7 +1648,7 @@ async function printEnrollmentUrl(
   );
   if (pending !== null) {
     process.stdout.write(
-      `Approve this machine in a browser: ${pending.url}${machineNameSuffix(name)}\n`,
+      `Approve this machine in Cairn: ${pending.url}${machineNameSuffix(name)}\n`,
     );
     if (pending.code !== undefined) {
       process.stdout.write(`Or enter approval code ${pending.code} in Add Runner.\n`);

@@ -73,7 +73,7 @@ describe('cairn start / restart / status enrollment output', () => {
     });
     const text = out.join('');
     expect(text).toContain(
-      `Approve this machine in a browser: http://10.0.0.5:8787/enroll/e1 (machine name: ${hostname()})`,
+      `Approve this machine in Cairn: http://10.0.0.5:8787/enroll/e1 (machine name: ${hostname()})`,
     );
     expect(text).toContain('Or enter approval code K7F3-Q9XM in Add Runner.');
   });
@@ -111,7 +111,7 @@ describe('cairn start / restart / status enrollment output', () => {
 
     const text = out.join('');
     expect(text).toContain(
-      `Approve this machine in a browser: http://127.0.0.1:8787/app/machines/authorize?enroll=e2 (machine name: ${hostname()})`,
+      `Approve this machine in Cairn: http://127.0.0.1:8787/app/machines/authorize?enroll=e2 (machine name: ${hostname()})`,
     );
     expect(text).toContain('Or enter approval code PRCS-HQND in Add Runner.');
   });
