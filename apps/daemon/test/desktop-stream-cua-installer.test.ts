@@ -2,13 +2,13 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createDesktopController } from '../src/desktop/desktop-stream.js';
+import { parseCuaPermissionsStatus } from '../src/desktop/desktop-stream-probe.js';
 import {
   CUA_DRIVER_VERSION,
-  createDesktopController,
   cuaInstallStagingParent,
-  parseCuaPermissionsStatus,
   shouldAutoInstallLinuxCuaDriver,
-} from '../src/desktop/desktop-stream.js';
+} from '../src/desktop/desktop-stream-types.js';
 
 function mulberry32(seed: number): () => number {
   let t = seed >>> 0;

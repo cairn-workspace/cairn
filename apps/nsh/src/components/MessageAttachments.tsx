@@ -300,41 +300,45 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
     }
     const anchor = FAN[FAN.length - 1]!;
     return {
-      left: anchor.left,
-      top: anchor.top + 6,
+      left: anchor.left - 10,
+      top: anchor.top + 8,
       angle: anchor.angle,
-      scale: 0.92,
+      scale: 0.88,
       opacity: 0,
       zIndex: 0,
     };
   };
 
   let canvasEl: ViewRef | undefined;
-  const animateCanvas = (ms: number) => {
+  const animateCanvas = (spring: { stiffness: number; damping: number; mass: number }) => {
     if (!reduceMotion()) {
-      canvasEl?.animateLayout({ type: "bezier", duration: ms, bezier: [0.22, 1, 0.36, 1] });
+      canvasEl?.animateLayout({ type: "spring", ...spring });
     }
   };
 
   const toggle = () => {
-    animateCanvas(320);
+    animateCanvas({ stiffness: 320, damping: 32, mass: 1 });
     hovered.set(false);
     spread.update((v) => !v);
   };
   const duration = () => (reduceMotion() ? "0ms" : "320ms");
 
   return (
-    <View testID="attachment-stack" class="items-end gap-2">
-      <Button
-        testID="attachment-stack-toggle"
-        onPress={toggle}
-        class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-      >
-        <Text class="text-[12.5px] text-muted-foreground">
-          {spread() ? "收起" : `显示全部 ${props.items.length} 个`}
-        </Text>
-        <Icon name={spread() ? "layers" : "grid"} size={16} tone="muted" />
-      </Button>
+    <View testID="attachment-stack" class="w-full items-end gap-2">
+      <View class="w-full flex-row justify-end">
+        <View style={{ minWidth: 112 }} class="flex-row justify-end">
+          <Button
+            testID="attachment-stack-toggle"
+            onPress={toggle}
+            class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+          >
+            <Text class="text-[12.5px] text-muted-foreground">
+              {spread() ? "收起" : `显示全部 ${props.items.length} 个`}
+            </Text>
+            <Icon name={spread() ? "layers" : "grid"} size={16} tone="muted" />
+          </Button>
+        </View>
+      </View>
       <View
         ref={(el) => {
           canvasEl = el;
@@ -342,12 +346,12 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
         testID="attachment-stack-canvas"
         onMouseEnter={() => {
           if (!spread()) {
-            animateCanvas(200);
+            animateCanvas({ stiffness: 380, damping: 34, mass: 0.9 });
             hovered.set(true);
           }
         }}
         onMouseLeave={() => {
-          animateCanvas(200);
+          animateCanvas({ stiffness: 380, damping: 34, mass: 0.9 });
           hovered.set(false);
         }}
         style={{

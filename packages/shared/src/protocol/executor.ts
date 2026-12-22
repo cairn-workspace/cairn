@@ -29,7 +29,7 @@ export const CLI_START_OPTIONS = [
   '--workspaces-dir',
 ] as const;
 
-export const WORKSPACES_DIR_GUARD_CANON = `if that drive is unmounted ${BRAND.cliCommandName} refuses to start instead of cloning onto the boot disk`;
+export const WORKSPACES_DIR_GUARD_CANON = `if that drive is unmounted ${BRAND.runnerCommandName} refuses to start instead of cloning onto the boot disk`;
 
 export const DAEMON_LOG_PREFIXES = [
   'supervisor',
@@ -135,7 +135,7 @@ export const RELAY_TOOLS = ['push_credential', 'open_repo'] as const;
 
 export const PROXY_ENV_VARS = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY'] as const;
 
-export const PROXY_PROBE_LOG_CANON = `[${BRAND.cliCommandName}] Proxy: <url>`;
+export const PROXY_PROBE_LOG_CANON = `[${BRAND.runnerCommandName}] Proxy: <url>`;
 
 export const STEP_LIFECYCLE_LOG_LINES = [
   'claim step=<id>',

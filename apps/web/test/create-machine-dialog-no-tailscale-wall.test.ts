@@ -86,7 +86,7 @@ describe('UI-02 manual runner pairing without Tailscale wall', () => {
     for (const tailscale of ['not-installed', 'not-connected', 'off']) {
       const html = renderMachineAuthorize(`?scenario=06&tailscale=${tailscale}`);
       expect(html).toContain(installCommand('http://127.0.0.1:8787'));
-      expect(html).toContain('cairn start --server http://127.0.0.1:8787');
+      expect(html).toContain('cairn-runner start --server http://127.0.0.1:8787');
       expect(html).toContain('placeholder="XXXX-XXXX"');
       expect(html).not.toContain('先在执行机页的「添加执行机」里用 Tailscale 连通这台电脑');
     }

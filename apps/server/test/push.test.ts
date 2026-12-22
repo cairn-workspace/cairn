@@ -720,7 +720,7 @@ describe('delivery: only decisions push immediately', () => {
       expect(payload.notification.body).toContain(questions[0]?.question);
       expect(payload.notification.body).toContain('方案 A');
       expect(payload.notification.body).toContain('方案 B');
-      expect(payload.notification.navigate).toContain('/app?chief=chief-thread-1');
+      expect(payload.notification.navigate).toBe('cairn://chief/chief-thread-1');
       const again = createOrGetQuestion(
         { db: s.db, hub: s.hub, user: s.user, vapidKeys: s.vapidKeys },
         { threadId: 'chief-thread-1', requestId: 'ask-q1', questions, askedFor: [] },
@@ -965,9 +965,10 @@ describe('digest sweep job', () => {
       await sweepPushDigest(s.db, vapid);
       expect(send).toHaveBeenCalledTimes(2);
       const payload = JSON.parse(String(send.mock.calls[0]?.[1] ?? '{}')) as {
-        notification: { title: string; body: string; tag: string };
+        notification: { title: string; body: string; tag: string; navigate: string };
       };
       expect(payload.notification.tag).toBe(`${s.user.id}:digest`);
+      expect(payload.notification.navigate).toBe('cairn://chief');
       expect(payload.notification.body).toContain('写周报');
       expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
       send.mockClear();

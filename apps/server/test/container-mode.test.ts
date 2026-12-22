@@ -153,7 +153,7 @@ describe('container mode: CAIRN_REQUIRE_TOKEN', () => {
     });
     expect(output).toContain(TOKEN);
     expect(output).not.toContain('#token=');
-    expect(output).toContain('cairn password');
+    expect(output).toContain('cairn-runner password');
     expect(
       (
         await fetch(`http://127.0.0.1:${booted.port}/api/user/me`, {

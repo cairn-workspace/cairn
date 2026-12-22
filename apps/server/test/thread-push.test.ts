@@ -135,8 +135,8 @@ describe('human attention push', () => {
     setTodoPhase(s.svc, s.record.id, phase);
     setTodoPhase(s.svc, s.record.id, phase);
     expect(send).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(String(send.mock.calls[0]?.[1])).notification.navigate).toContain(
-      `/app/todo/${s.record.id}`,
+    expect(JSON.parse(String(send.mock.calls[0]?.[1])).notification.navigate).toBe(
+      `cairn://todo/${s.record.id}`,
     );
   });
 

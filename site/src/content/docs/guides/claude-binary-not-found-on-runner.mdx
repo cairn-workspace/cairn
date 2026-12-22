@@ -1,6 +1,6 @@
 ---
 title: "Fix 'claude binary: not found' on a Cairn Runner"
-description: Resolve claude binary not found in Cairn Runner logs by putting the claude CLI on the daemon PATH or setting CAIRN_CLAUDE_BIN, then verifying with cairn doctor.
+description: Resolve claude binary not found in Cairn Runner logs by putting the claude CLI on the daemon PATH or setting CAIRN_CLAUDE_BIN, then verifying with cairn-runner doctor.
 geo:
   questionId: en-ts-claude-not-found
   template: troubleshoot
@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do I fix claude binary: not found on a Cairn Runner?","acceptedAnswer":{"@type":"Answer","text":"Install the Claude Code CLI on the Runner host, verify its path is visible on the daemon PATH (or set CAIRN_CLAUDE_BIN), restart the Runner (or quit and reopen the Cairn Mac app), and confirm detection with cairn doctor or Settings -> Runners."}}]}'
+    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do I fix claude binary: not found on a Cairn Runner?","acceptedAnswer":{"@type":"Answer","text":"Install the Claude Code CLI on the Runner host, verify its path is visible on the daemon PATH (or set CAIRN_CLAUDE_BIN), restart the Runner (or quit and reopen the Cairn Mac app), and confirm detection with cairn-runner doctor or Settings -> Runners."}}]}'
 ---
 
 When Cairn logs `claude binary: not found` or **Settings -> Runners** lists Claude Code as unavailable, the Runner cannot find an executable `claude` binary on its daemon `PATH`. Install the Claude Code CLI on that machine (or expose its install folder via `PATH` / `CAIRN_CLAUDE_BIN`), then restart the Runner so capabilities refresh.
@@ -32,7 +32,7 @@ When Cairn logs `claude binary: not found` or **Settings -> Runners** lists Clau
    - Set `CAIRN_CLAUDE_BIN` to the exact binary path on CLI Runners, or ensure the systemd unit `Environment=PATH=...` includes the directory containing `claude`.
 3. **Restart and verify:**
    - On Mac desktop: quit Cairn from the menu bar and reopen it, then check **Settings -> Runners**.
-   - On a CLI Runner: run `cairn restart && cairn doctor` and check `cairn logs -f` for `claude binary: <path>`.
+   - On a CLI Runner: run `cairn-runner restart && cairn-runner doctor` and check `cairn-runner logs -f` for `claude binary: <path>`.
 
 Remember that bundled **pi** runs ChatGPT and API-key tasks without `claude`; only Claude Code tasks require the `claude` CLI ([Claude token setup](/guides/setup-claude-code-subscription-token/)).
 

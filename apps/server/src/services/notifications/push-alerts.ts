@@ -4,7 +4,13 @@ import type { Db } from '../../db/client.js';
 import { pushDelivery } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { KeyedWakeup } from '../../lib/wait-signal.js';
-import { type PushMessage, type PushOutcome, sendPushToUser, type VapidKeys } from './push.js';
+import {
+  CAIRN_NATIVE_HOME_LINK,
+  type PushMessage,
+  type PushOutcome,
+  sendPushToUser,
+  type VapidKeys,
+} from './push.js';
 
 export const pushAlertWakeups = new KeyedWakeup();
 
@@ -170,7 +176,7 @@ export async function sweepPendingPushAlerts(
         row.message ?? {
           title: 'Alert recovery',
           body: 'Pending alert recovered after restart',
-          href: '/app',
+          href: CAIRN_NATIVE_HOME_LINK,
           tag: row.id,
         },
         fallback,

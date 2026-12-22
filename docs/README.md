@@ -18,6 +18,7 @@ This tree is intentionally small. It documents the current system for users and 
 - `ops/database-backup.md` — backup and restore
 - `ops/desktop-signing.md` — desktop signing key recovery
 - `ops/nsh-macos-install.md` — native macOS app installation (ad-hoc signed)
+- `ops/nsh-windows-install.md` — native Windows app installation (unsigned / SmartScreen)
 - `security/agent-isolation.md` — agent isolation and prompt-injection threat model
 - `tla/README.md` — TLA+ formal verification models (`runtime/`, `merge-gate/`, `step-claim/`)
 

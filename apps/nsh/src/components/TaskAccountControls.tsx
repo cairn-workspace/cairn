@@ -15,7 +15,8 @@ import { EngineMark, Icon } from "../ui/icons";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { MacButton, NativePopover, NativePressButton, StatusDot } from "../ui/primitives";
-import { NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
+import { DividerAction, EventDivider } from "../ui/event-divider";
+import { OPTION_ROW } from "../ui/surface-tokens";
 
 function triggerTaskAccountLogin(state: TaskAccountState, onClose?: () => void) {
   if (!state.hostId || !state.vendor) return;
@@ -194,43 +195,33 @@ export function TaskAccountLimitNotice(props: {
 
   return (
     <If when={st().status !== "unsupported" && st().rateLimited}>
-      <View
-        testID="task-account-limit-notice"
-        style={NOTICE_CARD_STYLE}
-        class="w-full max-w-[820px] self-center border-[0.5px] border-hairline bg-card px-4 py-3 gap-2.5"
-      >
-        <View class="gap-1">
-          <View class="flex-row items-center gap-2">
-            <StatusDot tone="waiting" size={6} />
-            <Text class="text-[13px] font-medium text-foreground">
-              {st().switching
-                ? `${st().currentAccountLabel} 额度已用完，正在自动切换账号…`
-                : `${st().currentAccountLabel} 额度已用完，任务已暂停`}
-            </Text>
-          </View>
-          <If when={st().status === "offline"}>
-            <Text testID="task-account-limit-offline" class="text-[12px] text-muted-foreground">
-              {st().hostName} 当前离线，无法切换账号，当前账号保持不变。
-            </Text>
-          </If>
-          <If when={st().status === "no-other-account"}>
-            <Text testID="task-account-limit-no-account" class="text-[12px] text-muted-foreground">
-              {st().hostName} 上暂无其他可用的 {st().vendorLabel} 账号，可先在这台机器上登录新账号或切换模型。
-            </Text>
-          </If>
-          <If when={st().status === "switchable"}>
-            <Text class="text-[12px] text-muted-foreground">
-              选择 {st().hostName} 上的其他 {st().vendorLabel} 账号，在原工作区直接继续：
-            </Text>
-          </If>
-        </View>
-        <View class="flex-row flex-wrap items-center gap-1.5">
+      <View testID="task-account-limit-notice" class="w-full gap-1">
+        <EventDivider testID="task-account-limit-divider">
+          <Text
+            testID={
+              st().status === "offline"
+                ? "task-account-limit-offline"
+                : st().status === "no-other-account"
+                  ? "task-account-limit-no-account"
+                  : undefined
+            }
+            class="shrink text-[13px] text-muted-foreground"
+            style={{ numberOfLines: 1 }}
+          >
+            {st().switching
+              ? `${st().currentAccountLabel} 额度已用完，正在自动切换账号…`
+              : st().status === "offline"
+                ? `${st().currentAccountLabel} 额度已用完（${st().hostName} 离线，无法切换账号）`
+                : st().status === "no-other-account"
+                  ? `${st().currentAccountLabel} 额度已用完（${st().hostName} 暂无其他可用账号）`
+                  : `${st().currentAccountLabel} 额度已用完，任务已暂停`}
+          </Text>
           <If when={st().status === "switchable"}>
             <Each of={st().otherAccounts} key={(a) => a.id}>
               {(acc) => {
                 const label = () => accountDisplayName(acc());
                 return (
-                  <MacButton
+                  <DividerAction
                     testID={`task-account-limit-switch-${acc().id}`}
                     label={busyId() === acc().id ? "切换中…" : `换到 ${label()} 继续`}
                     disabled={busyId() !== null}
@@ -244,18 +235,18 @@ export function TaskAccountLimitNotice(props: {
             </Each>
           </If>
           <If when={st().status === "no-other-account" && st().canSignIn}>
-            <MacButton
+            <DividerAction
               testID="task-account-limit-login"
-              label="在这台机器上登录账号"
+              label="登录新账号"
               onPress={() => triggerTaskAccountLogin(st())}
             />
           </If>
-          <MacButton
+          <DividerAction
             testID="task-account-limit-model"
             label="换模型"
             onPress={props.onOpenModelPicker}
           />
-        </View>
+        </EventDivider>
       </View>
     </If>
   );

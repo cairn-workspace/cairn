@@ -395,7 +395,7 @@ export function writeServiceFile(path: string, content: string): void {
 export const systemdManager: ServiceManager = {
   noun: 'systemd user service',
   returns: 'starts after a reboot',
-  logsHint: (unit) => `\`${BRAND.cliCommandName} logs\` and \`journalctl --user -u ${unit}\``,
+  logsHint: (unit) => `\`${BRAND.runnerCommandName} logs\` and \`journalctl --user -u ${unit}\``,
   install: installRunnerService,
   remove: removeRunnerService,
   status: runnerServiceStatus,
