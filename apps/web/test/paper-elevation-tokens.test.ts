@@ -1,18 +1,16 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readShadcnCss } from './read-shadcn-css.js';
 import { describe, expect, test } from 'vitest';
 
-const SHADCN_CSS = resolve(import.meta.dirname, '../src/styles/shadcn.css');
 
 describe('elevation, Rex edge and crisp hairline tokens', () => {
   test('enables non-zero top edge highlight in light theme and binds the L1 rest --e1 to --top', () => {
-    const css = readFileSync(SHADCN_CSS, 'utf8');
+    const css = readShadcnCss();
     expect(css).toMatch(/\.light\s*\{[\s\S]*--top:\s*inset 0 1px 0 rgb\(255 255 255 \/ 0\.78\);/);
     expect(css).toContain('--e1: var(--top),');
   });
 
   test('draws Rex edges: the sheet a 5% outside hairline, a 0 4 12 shadow and a white rim top and bottom; dark a darker outline with a lighter inner rim', () => {
-    const css = readFileSync(SHADCN_CSS, 'utf8');
+    const css = readShadcnCss();
     const dark = css.slice(css.indexOf(':root {'), css.indexOf('\n.light {'));
     const light = css.slice(css.indexOf('\n.light {'));
     const value = (block: string, name: string) =>
@@ -36,13 +34,13 @@ describe('elevation, Rex edge and crisp hairline tokens', () => {
   });
 
   test('every menu, popover, select, toast and dialog draws the Rex popover edge by its one name; the composer rests at L1', () => {
-    const css = readFileSync(SHADCN_CSS, 'utf8');
+    const css = readShadcnCss();
     expect(css).not.toMatch(/--(?:shadow-popover|dialog-shadow|shadow-composer):/);
     expect(css).toContain('--composer-fill: var(--popover);');
   });
 
   test('keeps --hairline at 1px without retina half-pixel downscaling', () => {
-    const css = readFileSync(SHADCN_CSS, 'utf8');
+    const css = readShadcnCss();
     expect(css).toContain('--hairline: 1px;');
     expect(css).not.toContain('min-resolution: 2dppx');
     expect(css).not.toContain('min-resolution: 3dppx');

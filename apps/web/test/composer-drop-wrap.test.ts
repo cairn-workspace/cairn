@@ -1,7 +1,8 @@
+import { readShadcnCss } from './read-shadcn-css.js';
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
-const tokens = readFileSync(new URL('../src/styles/shadcn.css', import.meta.url), 'utf8');
+const tokens = readShadcnCss();
 const themes = {
   dark: tokens.slice(tokens.indexOf(':root {'), tokens.indexOf('\n.light {')),
   light: tokens.slice(tokens.indexOf('\n.light {')),

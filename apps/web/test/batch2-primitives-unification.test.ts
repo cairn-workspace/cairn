@@ -1,3 +1,4 @@
+import { readShadcnCss } from './read-shadcn-css.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -195,7 +196,7 @@ describe('P1-01: unified dropdown and select trigger skins', () => {
 
 describe('P1-02: running indicator convergence and semantic StatusChip', () => {
   test('shadcn.css defines opaque --tint-running in dark and light and registers --color-tint-running', () => {
-    const shadcn = readSrc('styles/shadcn.css');
+    const shadcn = readShadcnCss();
     expect(shadcn).toContain('--color-tint-running: var(--tint-running);');
     expect(shadcn).toContain('--tint-running: #162b1c;');
     expect(shadcn).toContain('--tint-running: #e3f3e8;');
@@ -266,7 +267,7 @@ describe('P1-02: running indicator convergence and semantic StatusChip', () => {
 
 describe('P1-03: core primitives, z-index ladder, touch targets, switch, toaster, segmented, and tooltip', () => {
   test('z-index ladder strictly orders tooltip > popover > alert > dialog > panel-max', () => {
-    const shadcn = readSrc('styles/shadcn.css');
+    const shadcn = readShadcnCss();
     const zOf = (name: string) => {
       const m = shadcn.match(new RegExp(`--${name}:\\s*(\\d+);`));
       return Number(m?.[1] ?? Number.NaN);

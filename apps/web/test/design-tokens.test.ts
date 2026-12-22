@@ -1,3 +1,4 @@
+import { readShadcnCss } from './read-shadcn-css.js';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -122,7 +123,7 @@ function relativeLuminance(hex: string): number {
 
 describe('CSS tokens, keyframes, and light surfaces', () => {
   test('a hex pair repeated across both themes is a listed role split, otherwise an alias', () => {
-    const css = readFileSync(new URL('../src/styles/shadcn.css', import.meta.url), 'utf8');
+    const css = readShadcnCss();
     const dark = hexTokens(css.slice(css.indexOf(':root {'), css.indexOf('\n.light {')));
     const light = hexTokens(css.slice(css.indexOf('\n.light {')));
     const groups = new Map<string, string[]>();
@@ -140,7 +141,7 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
   });
 
   test('keeps the Rex light layers: window, a whiter sheet on it, cards and composers above the sheet', () => {
-    const shadcn = readFileSync(join(WEB_ROOT, 'src/styles/shadcn.css'), 'utf8');
+    const shadcn = readShadcnCss();
     const lightBlock = /\.light\s*\{([\s\S]*?)\n\}/.exec(shadcn)?.[1] ?? '';
     const designDoc = parseFrontmatter(readFileSync(join(WEB_ROOT, 'DESIGN.md'), 'utf8'));
 
@@ -252,7 +253,7 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
   });
 
   test('keeps D2-N1 pure neutral dark charcoal layers without cool blue cast (B - R <= 0)', () => {
-    const shadcn = readFileSync(join(WEB_ROOT, 'src/styles/shadcn.css'), 'utf8');
+    const shadcn = readShadcnCss();
     const darkBlock = shadcn.slice(shadcn.indexOf(':root {'), shadcn.indexOf('\n.light {'));
     const designDoc = parseFrontmatter(readFileSync(join(WEB_ROOT, 'DESIGN.md'), 'utf8')) as {
       'colors-dark'?: Record<string, string>;

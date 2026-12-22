@@ -1,3 +1,4 @@
+import { readShadcnCss } from './read-shadcn-css.js';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { createElement } from 'react';
@@ -10,7 +11,7 @@ import { trackPointerFocus } from '../src/pointer-focus.js';
 
 const WEB = join(import.meta.dirname, '..');
 const SRC = join(WEB, 'src');
-const SHADCN_CSS = readFileSync(join(SRC, 'styles', 'shadcn.css'), 'utf8');
+const SHADCN_CSS = readShadcnCss();
 const APP_CSS = readFileSync(join(SRC, 'styles', 'app.css'), 'utf8');
 
 function walk(dir: string): string[] {
