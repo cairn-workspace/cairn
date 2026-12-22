@@ -607,7 +607,7 @@ it('keeps a valid host-permissions report and drops a malformed one without losi
 
 describe('Runner OS platform', () => {
   it('preserves optional distribution IDs and drops malformed metadata without losing capabilities', () => {
-    const base = { mcpServers: ['figma'], skills: ['deploy'], osPlatform: 'linux' } as const;
+    const base = { mcpServers: ['figma'], skills: ['deploy'], osPlatform: 'linux' as const };
     for (const osDistribution of ['arch', 'ubuntu', 'opensuse-tumbleweed', 'a'.repeat(64)]) {
       const report = { ...base, osDistribution };
       expect(parseReportedCapabilities(report)).toEqual(report);

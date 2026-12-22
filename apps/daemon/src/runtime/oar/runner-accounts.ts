@@ -2362,7 +2362,7 @@ export class RunnerAccountsManager {
                 }
               : {}),
           },
-        ] as const;
+        ] as [RunnerAccountVendor, MachineVendorAccounts];
       }),
     );
     const out: Partial<Record<RunnerAccountVendor, MachineVendorAccounts>> = {};
