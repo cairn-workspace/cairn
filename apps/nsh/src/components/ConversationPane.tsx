@@ -1,773 +1,133 @@
-import { currentWindow } from "nsh/desktop";
 import {
-  cleanup,
   Clipboard,
-  untracked,
+  computed,
   createMotion,
   Easing,
   effect,
-  type JSX,
-  platform,
-  Scroll,
-  signal,
-  Storage,
-  Text,
-  View,
-  keymap,
-  type Bounds,
-  type ViewRef,
-  Overlay,
+  reduceMotion,
   type ScrollEvent,
   type ScrollRef,
-  computed,
-  reduceMotion,
+  signal,
+  Text,
+  View,
+  type ViewRef,
 } from "nsh";
-import { Button, Input, TextView } from "nsh/base";
-import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
-import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
-import { REVEAL_MS, Reveal } from "../ui/reveal";
-import { createQuestionSession, QuestionActions, QuestionPanel, QuestionReceipt, type QuestionSession } from "./QuestionPanel";
-import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
-import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
-import { LoadingLine, SkeletonMessages } from "../ui/loading";
-import { SearchField } from "../ui/search-field";
-import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble } from "./MessageAttachments";
-import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
-import { endInView } from "../lib/transcript-follow";
-import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth } from "../lib/composer-layout";
-import { type ReplyPart, splitReply } from "../lib/message-attachments";
-import {
-  extractMessageWorkSteps,
-  type WorkStep,
-  messageDuration,
-  visibleReply,
-  childrenOf,
-  groupOarRecords,
-  isStoredCall,
-  type PlacedWork,
-  placeCoordinatorWork,
-  type TraceItem,
-} from "../lib/work-trace";
-import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
-import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
-import { resolveTaskAccountState } from "../lib/task-account";
-import { MachineHandoffBanner } from "./MachineHandoffBanner";
-import { CopyButton } from "../ui/copy-button";
-
-import type { CairnArtifact, CairnMessage } from "../api/types";
+import { Button, TextView } from "nsh/base";
+import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, modelButtonWidth } from "../lib/composer-layout";
 import {
   extractMessageText,
   extractRunnerOfflineNotice,
-  formatRelativeAge,
   isPureSystemNoise,
-  turnFailureOf,
-  turnFailureText,
-  phaseLabel,
   phaseTone,
 } from "../lib/format";
+import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
+import { resolveTaskAccountState } from "../lib/task-account";
+import { endInView } from "../lib/transcript-follow";
 import {
-  appZoom,
+  extractMessageWorkSteps,
+  groupOarRecords,
+  isStoredCall,
+  messageDuration,
+  placeCoordinatorWork,
+  type TraceItem,
+  visibleReply,
+  type WorkStep,
+} from "../lib/work-trace";
+import {
   activeRun,
-  helperSessions, nativeAgents, helperView, inspectHelper, closeHelper, liveActivity, oarReconnecting, pendingInputs,
   activeView,
-  coordinatorDraft,
+  appZoom,
   artifacts,
   bootstrapData,
-  hostConfig,
-  chooseConversationModel,
-  chooseThinkingLevel,
   connectionError,
   connectionState,
+  conversationContext,
+  coordinatorRecords,
   currentConversationId,
   currentModelMeta,
   currentOarSession,
   currentProject,
   currentTodo,
+  earlierLoading,
+  hasEarlierRecords,
+  helperView,
+  liveActivity,
   liveStreamText,
   liveStreamThinking,
-  loadCurrentMessages,
   loadEarlierRecords,
-  hasEarlierRecords,
-  earlierLoading,
   messages,
   messagesError,
   messagesLoading,
-  type ModelSwitchMark,
   modelSwitchMarks,
   oarError,
   oarLoading,
+  oarReconnecting,
   oarRecords,
   openNativeMenu,
-  openArtifact,
-  openSettings,
   pendingAttachments,
-  pickAndUploadFiles,
-  uploadPastedFiles,
-  pickAndUploadImages,
-  pickableModelGroups,
+  pendingInputs,
   quotedSnippet,
-  recentModels,
-  retryActiveChief,
-  rightOpen,
-  rightWidth,
-  runTodoAction,
-  conversationContext,
-  selectedModelChoice,
   selectedModelLabel,
   selectedThinkingLevel,
   selectionQuote,
-  selectView,
   sendingMessage,
   serverAccountHost,
-  setRightTab,
-  settingsCache,
-  sidebarOpen,
-  sidebarWidth,
   stopActiveRun,
-  retryingTurn,
-  retryLastTurn,
   submitMessage,
+  uploadPastedFiles,
   viewKeyOf,
-  coordinatorRecords,
 } from "../store/app-store";
-import { Icon, ModelMark } from "../ui/icons";
-import { effortDisplayLabel, ModelPickerControl } from "./ModelPickerControl";
-import {
-  ContextRing,
-  NativePopover,
-  NativePressButton,
-  glassCapsuleStyle,
-  MacButton,
-  StatusBadge,
-  StatusDot,
-} from "../ui/primitives";
-import { rightSlide, sidebarSlide } from "../ui/panel-slide";
-import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
+import { ComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { OptionDetail, OptionRow } from "../ui/option-row";
-import { FILL, NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
-import { TopBar, TopBarScroll } from "../ui/top-bar";
-import { NativeTooltip } from "../ui/native-tooltip";
+import { LoadingLine, SkeletonMessages } from "../ui/loading";
+import { sidebarSlide } from "../ui/panel-slide";
+import { ContextRing, MacButton, StatusDot } from "../ui/primitives";
+import { REVEAL_MS, Reveal } from "../ui/reveal";
+import { NOTICE_CARD_STYLE } from "../ui/surface-tokens";
+import { TopBarScroll } from "../ui/top-bar";
+import {
+  ComposerQuoteChip,
+  createManagedComposer,
+  focusComposer,
+  ModelPickerPopover,
+  modelPickerOpen,
+  SelectionCommentOverlay,
+  SendButton,
+} from "./ConversationComposer";
+import { ComposerPlusMenu, ConversationTopBar, HelperTrace } from "./ConversationMenus";
+import {
+  AssistantReply,
+  CoordinatorWork,
+  ModelSwitchDivider,
+  OarRecordRow,
+  OutputsSummaryCard,
+  RunnerOfflineNoticeCard,
+  TurnFailureRow,
+} from "./ConversationMessageParts";
+import { MachineHandoffBanner } from "./MachineHandoffBanner";
+import { PendingAttachments, UserBubble } from "./MessageAttachments";
+import { effortDisplayLabel } from "./ModelPickerControl";
+import {
+  createQuestionSession,
+  QuestionActions,
+  QuestionPanel,
+  QuestionReceipt,
+  type QuestionSession,
+} from "./QuestionPanel";
+import { TaskAccountLimitNotice } from "./TaskAccountControls";
+import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
-const isMac = platform.os === "macos";
-
-
-const TEXTVIEW_MENU = [
-  { id: "copy", label: "复制" },
-  { id: "quote", label: "引用追问" },
-] as const;
-
-function hasComplexMarkdown(text: string): boolean {
-  return (
-    text.includes("```") ||
-    text.includes("\n|") ||
-    /^#{1,6}\s/m.test(text) ||
-    /^\s*[-*+]\s/m.test(text) ||
-    /^\s*\d+\.\s/m.test(text) ||
-    /\[[^\]]+\]\([^)]+\)/.test(text) ||
-    text.includes("**") ||
-    text.includes("`")
-  );
-}
-
-function ReplyText(props: { text: string; msgId: string }) {
-  return (
-    <View>
-      <If when={hasComplexMarkdown(props.text)}>
-        <TextView
-          markdown={props.text}
-          links="open"
-          selectable
-          contextMenu={[...TEXTVIEW_MENU]}
-          onContextMenuSelect={(e) => {
-            if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: props.text.slice(0, 200) });
-          }}
-          class="text-[15px] text-foreground leading-[24px]"
-        />
-      </If>
-      <If when={!hasComplexMarkdown(props.text)}>
-        <Text class="text-[15px] text-foreground leading-[24px]">{props.text}</Text>
-      </If>
-    </View>
-  );
-}
-
-function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
-  const text = () => (props.part.kind === "text" ? props.part.text : null);
-  const image = () => (props.part.kind === "image" ? props.part : null);
-  const file = () => (props.part.kind === "file" ? props.part : null);
-  return (
-    <View>
-      <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} />}</If>
-      <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
-      <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
-    </View>
-  );
-}
-
-function CoordinatorWork(props: { work: PlacedWork }) {
-  return (
-    <WorkTraceDisclosure
-      testID="coordinator-work"
-      steps={props.work.steps}
-      state={props.work.state}
-      durationMs={props.work.durationMs}
-    />
-  );
-}
-
-function AssistantReply(props: { text: string; msgId: string }) {
-  return (
-    <View testID="assistant-bubble" class="group max-w-full pr-6 gap-3">
-      <Each of={splitReply(props.text)} key={(part) => part.key}>
-        {(part) => <ReplyPartView part={part()} msgId={props.msgId} />}
-      </Each>
-      <CopyButton
-        testID="copy-reply"
-        text={() => renderAttachmentTokensToLabels(props.text)}
-        label={traceText().copyReply}
-        copiedLabel={traceText().copied}
-        revealOnHover
-        class="-ml-1 -mt-1.5"
-      />
-    </View>
-  );
-}
-
-function OarRecordRow(props: { item: TraceItem }) {
-  const it = () => props.item;
-
-  return (
-    <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
-      <If when={it().kind === "user"}>
-        <UserBubble text={it().text} at={it().at} />
-      </If>
-
-      <If when={it().kind === "work"}>
-        <WorkTraceDisclosure
-          testID="oar-work-group"
-          steps={it().steps ?? []}
-          durationMs={it().durationMs}
-          state={it().state}
-        />
-      </If>
-
-      <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} />
-      </If>
-
-      <If when={it().kind === "error"}>
-        <View
-          style={NOTICE_CARD_STYLE}
-          class="w-full max-w-[680px] flex-row items-center gap-2.5 border-[0.5px] border-hairline bg-card px-3.5 py-2.5"
-        >
-          <StatusDot tone="error" size={7} />
-          <Text class="flex-1 text-[13px] text-foreground">{it().text}</Text>
-        </View>
-      </If>
-
-      <If when={it().kind === "question" || it().kind === "approval"}>
-        <View
-          style={NOTICE_CARD_STYLE}
-          class="w-full max-w-[680px] border-[0.5px] border-hairline bg-card px-3.5 py-2.5 gap-1"
-        >
-          <View class="flex-row items-center gap-2">
-            <StatusDot tone="waiting" size={6} />
-            <Text class="text-[13px] font-semibold text-foreground">{it().title || (it().kind === "approval" ? traceText().approval : traceText().question)}</Text>
-          </View>
-          <Text class="text-[13px] text-muted-foreground">{it().text}</Text>
-        </View>
-      </If>
-    </View>
-  );
-}
-
-function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
-  return (
-    <If when={props.items.length > 0}>
-      <View class="w-full max-w-[540px] rounded-2xl border border-hairline bg-card/60 p-3 gap-2">
-        <Text class="text-[13px] font-semibold text-muted-foreground px-1">网页成果</Text>
-        <Each of={props.items.slice(0, 4)} key={(a) => a.id}>
-          {(art) => (
-            <Button
-              testID={`output-card-${art().id}`}
-              onPress={() => void openArtifact(art())}
-              class="flex-row items-center gap-3 rounded-xl px-1.5 py-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-            >
-              <View class="h-10 w-10 rounded-xl bg-muted/80 items-center justify-center shrink-0">
-                <Icon name="code" size={16} tone="muted" />
-              </View>
-              <View class="flex-1 min-w-0">
-                <Text class="text-[14px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                  {art().fileName}
-                </Text>
-                <Text class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  版本 {art().seq}
-                </Text>
-              </View>
-            </Button>
-          )}
-        </Each>
-      </View>
-    </If>
-  );
-}
-
-export const modelPickerOpen = signal(false);
-
-const SWITCH_RULE_LEFT = "linear-gradient(to right, transparent, black)";
-const SWITCH_RULE_RIGHT = "linear-gradient(to left, transparent, black)";
-
-function EventDivider(props: { testID: string; children?: JSX.Element }) {
-  return (
-    <View testID={props.testID} class="w-full flex-row items-center justify-center gap-3 py-1">
-      <View class="h-px min-w-6 max-w-[150px] flex-1 bg-foreground/20" style={{ maskImage: SWITCH_RULE_LEFT }} />
-      <View class="shrink flex-row items-center gap-1.5">{props.children}</View>
-      <View class="h-px min-w-6 max-w-[150px] flex-1 bg-foreground/20" style={{ maskImage: SWITCH_RULE_RIGHT }} />
-    </View>
-  );
-}
-
-function ModelSwitchDivider(props: { mark: ModelSwitchMark }) {
-  return (
-    <EventDivider testID={`model-switch-${props.mark.id}`}>
-      <ModelMark provider={props.mark.provider} modelId={props.mark.modelId} size={16} />
-      <Text class="text-[14px] text-muted-foreground">已切换到 {props.mark.label}</Text>
-    </EventDivider>
-  );
-}
-
-function DividerAction(props: { testID: string; label: string; disabled?: boolean; onPress: () => void }) {
-  return (
-    <Button
-      testID={props.testID}
-      disabled={props.disabled}
-      onPress={props.onPress}
-      style={{ borderCurve: "continuous" }}
-      class={`h-7 items-center justify-center rounded-[8px] px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
-    >
-      <Text class={`text-[14px] ${props.disabled ? "text-muted-foreground" : "text-foreground"}`}>{props.label}</Text>
-    </Button>
-  );
-}
-
-function TurnFailureRow(props: { message: CairnMessage; latest: boolean }) {
-  const view = () => {
-    const facts = turnFailureOf(props.message.content);
-    return facts ? turnFailureText(facts) : null;
-  };
-  return (
-    <If when={view()}>
-      {(v) => (
-        <View class="w-full gap-1">
-          <EventDivider testID="turn-failure">
-            <Text class="shrink text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {v().title}
-            </Text>
-            <If when={props.latest}>
-              <If when={v().swap}>
-                <DividerAction testID="turn-failure-swap" label="换模型" onPress={() => modelPickerOpen.set(true)} />
-              </If>
-              <DividerAction
-                testID="turn-failure-retry"
-                label={retryingTurn() ? "重试中…" : "重试"}
-                disabled={retryingTurn()}
-                onPress={() => void retryLastTurn()}
-              />
-            </If>
-          </EventDivider>
-          <If when={v().why}>
-            <Text class="self-center max-w-[560px] text-center text-[12px] leading-[18px] text-muted-foreground">
-              {v().why}
-            </Text>
-          </If>
-        </View>
-      )}
-    </If>
-  );
-}
-
-function ModelPickerPopover() {
-  const activeEffort = () => selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null;
-  return (
-    <ModelPickerControl
-      open={modelPickerOpen()}
-      onOpenChange={(open) => modelPickerOpen.set(open)}
-      selectedProvider={selectedModelChoice()?.provider}
-      selectedModelId={selectedModelChoice()?.modelId}
-      selectedLabel={selectedModelLabel()}
-      selectedEffort={activeEffort()}
-      thinkingLevels={currentModelMeta()?.thinkingLevels}
-      placement="top"
-      align="end"
-      zoom={appZoom()}
-      offset={14}
-      popoverTestID="model-picker-browser"
-      triggerTestID="model-picker-trigger"
-      onChooseModel={(m) => {
-        void chooseConversationModel(m.provider, m.modelId, m.label, m.thinkingDefault ?? null);
-      }}
-      onChooseEffort={(lv) => {
-        void chooseThinkingLevel(lv);
-      }}
-    />
-  );
-}
-
-function SendButton(props: { testID: string; enabled: boolean; busy: boolean; onPress: () => void }) {
-  return (
-    <Button
-      testID={props.testID}
-      accessibilityLabel="发送消息"
-      disabled={props.busy}
-      onPress={props.onPress}
-      class={`h-[34px] w-[34px] rounded-full items-center justify-center shrink-0 ${
-        props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.11]"
-      }`}
-    >
-      <Icon name="arrow-up" size={20} tone={props.enabled ? "primary-fg" : "muted"} />
-    </Button>
-  );
-}
-
-interface ComposerAction {
-  id: string;
-  label: string;
-  icon: string;
-  hint?: string;
-  run: () => void;
-}
-
-const RIGHT_TOGGLE_ROOM = 42;
-const TITLE_GAP = 8;
-const collapsedTitleRoom = () => COLLAPSED_ACTIONS_RIGHT - currentWindow().titleBar().left - TITLE_GAP;
-
-function ArrowKeys(props: { onMove: (by: number) => void }) {
-  cleanup(keymap.bind({ up: () => props.onMove(-1), down: () => props.onMove(1) }, { when: "always" }));
-  return null;
-}
-
-function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; composer: () => ViewRef | undefined }) {
-  const open = signal(false);
-  const query = signal("");
-  const highlighted = signal(0);
-  const glyph = createMotion();
-  let glyphOpen = false;
-  effect(() => {
-    void query();
-    highlighted.set(0);
-  });
-  effect(() => {
-    const next = open();
-    if (next === glyphOpen) return;
-    glyphOpen = next;
-    void glyph.play({ duration: 160, easing: Easing.out(Easing.cubic), keyframes: { rotate: next ? [0, 45] : [45, 0] } });
-  });
-  const move = (by: number) => {
-    const count = actions().length;
-    if (count > 0) highlighted.set((untracked(highlighted) + by + count) % count);
-  };
-
-  const mcpCount = () => {
-    const raw = settingsCache().apps?.data;
-    if (!raw) return 0;
-    const arr = Array.isArray(raw) ? raw : ((raw as { connectors?: unknown[] }).connectors ?? []);
-    return arr.length;
-  };
-
-  const actions = (): ComposerAction[] => {
-    const list: ComposerAction[] = [
-      { id: "files", label: "文件", icon: "file", run: () => void pickAndUploadFiles() },
-      { id: "images", label: "图片", icon: "image", run: () => void pickAndUploadImages() },
-      { id: "computers", label: "远程桌面与浏览器", icon: "monitor", run: () => setRightTab("computers") },
-      {
-        id: "mcp",
-        label: "MCP 连接器",
-        icon: "plug",
-        hint: mcpCount() > 0 ? `${mcpCount()} 个已接入` : "去设置",
-        run: () => openSettings("apps"),
-      },
-    ];
-    const q = query().trim().toLowerCase();
-    return q ? list.filter((a) => `${a.label} ${a.hint ?? ""}`.toLowerCase().includes(q)) : list;
-  };
-
-  const run = (a: ComposerAction) => {
-    open.set(false);
-    query.set("");
-    a.run();
-  };
-
-  return (
-    <NativePopover
-      testID="composer-plus-popover"
-      zoom={appZoom()}
-      placeAgainst={props.composer}
-      open={open()}
-      onOpenChange={(next) => {
-        open.set(next);
-        if (!next) query.set("");
-      }}
-      width={props.popupWidth}
-      estimatedHeight={201}
-      placement="top"
-      align="start"
-      offset={10}
-      trigger={({ measure, toggle, warmAnchor }) => (
-        <NativeTooltip text="添加" disabled={open()} testID="tooltip-composer-plus">
-          <NativePressButton
-            testID="composer-plus-btn"
-            active={open()}
-            onHover={warmAnchor}
-            onPressDown={toggle}
-            accessibilityLabel={open() ? "关闭操作菜单" : "添加附件或上下文"}
-            class="h-[34px] w-[34px] rounded-full items-center justify-center shrink-0"
-          >
-            {measure}
-            <View
-              testID="composer-plus-glyph"
-              style={{ transform: glyph.transform }}
-            >
-              <Icon name="plus-20" size={20} tone={props.quiet ? "muted" : "fg"} />
-            </View>
-          </NativePressButton>
-        </NativeTooltip>
-      )}
-    >
-      <View testID="composer-plus-popover-body" class="w-full">
-        <ArrowKeys onMove={move} />
-        <View class="p-2">
-          <If when={actions().length === 0}>
-            <Text class="px-3 py-4 text-[13.5px] text-muted-foreground">没有匹配的操作</Text>
-          </If>
-          <Each of={actions()} key={(a) => a.id}>
-            {(a, index) => (
-              <OptionRow
-                testID={`composer-action-${a().id}`}
-                icon={<Icon name={a().icon} size={OPTION_ROW.iconPx} tone="fg" />}
-                label={a().label}
-                selected={highlighted() === index()}
-                onPress={() => run(a())}
-                onMouseMove={() => highlighted.set(index())}
-                trailing={
-                  <If when={a().hint}>
-                    <OptionDetail text={a().hint ?? ""} />
-                  </If>
-                }
-              />
-            )}
-          </Each>
-        </View>
-        <View class="border-t-[0.5px] border-foreground/[0.08] px-2.5 py-1.5">
-          <SearchField
-            testID="composer-plus-search"
-            autoFocus
-            value={query()}
-            onChange={(v) => query.set(v)}
-            onSubmit={() => {
-              const chosen = actions()[highlighted()];
-              if (chosen) run(chosen);
-            }}
-            submitBehavior="submit"
-            placeholder="搜索操作…"
-          />
-        </View>
-      </View>
-    </NativePopover>
-  );
-}
-
-const helperState = (status = "") => traceText().helperStates[status] ?? status;
-
-function WorkerHelpersMenu() {
-  const sessions = () => childrenOf(currentTodo()?.oarSessionId ?? "", helperSessions());
-  return (
-    <If when={sessions().length > 0 || nativeAgents().length > 0}>
-      <Button
-        testID="show-helpers"
-        style={glassCapsuleStyle}
-        class="h-7 px-2.5 flex-row items-center gap-1 hover:bg-foreground/[0.055]"
-        onPress={() =>
-          openNativeMenu([
-            ...sessions().map((h) => ({
-              label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
-              onSelect: () => void inspectHelper(h),
-            })),
-            ...nativeAgents().map((path) => ({ label: "内置 · " + path.join(" / "), disabled: true })),
-          ])
-        }
-      >
-        <Text class="text-[12.5px] font-medium text-muted-foreground">
-          {[
-            "助手 " + sessions().length,
-            ...(nativeAgents().length ? ["内置 " + nativeAgents().length] : []),
-          ].join(" · ")}
-        </Text>
-      </Button>
-    </If>
-  );
-}
-function HelperTrace() {
-  const h = () => helperView();
-  return (
-    <If when={h()}>
-      <View class="gap-3 w-full" testID="helper-inspector">
-        <Button
-          testID="close-helper"
-          onPress={closeHelper}
-          class="self-start flex-row gap-1 items-center"
-        >
-          <Icon name="chevron-left" size={16} tone="muted" />
-          <Text class="text-[14px] text-muted-foreground">
-            {traceText().helperBack}　/　{traceText().helper} · {h()?.session.runtime} · {helperState(h()?.session.status)}
-          </Text>
-        </Button>
-        <If when={h()?.error}>
-          <Text class="text-[14px] text-status-error">{h()?.error}</Text>
-        </If>
-        <If when={h()?.loading}>
-          <SkeletonMessages label="正在读取助手会话" />
-        </If>
-        <If when={!h()?.loading && !h()?.error && !h()?.records.length}>
-          <Text class="text-[14px] text-muted-foreground">暂无执行记录</Text>
-        </If>
-        <Each
-          of={groupOarRecords(h()?.records ?? [], h()?.session.status === "active")}
-          key={(r) => r.key}
-        >
-          {(item) => <OarRecordRow item={item()} />}
-        </Each>
-        <If when={h()?.reconnecting}>
-          <TraceReconnecting />
-        </If>
-      </View>
-    </If>
-  );
-}
-
-function ThreadTitleMenu(props: { title: string }) {
-  return (
-    <Button
-      testID="thread-title-trigger"
-      onPress={() => {
-        const v = activeView();
-        const convId = currentConversationId();
-        const project = currentProject();
-        const todo = currentTodo();
-        openNativeMenu([
-          {
-            label: "刷新对话",
-            symbol: "arrow.clockwise",
-            onSelect: () => {
-              void loadCurrentMessages();
-            },
-          },
-          v.kind !== "worker"
-            ? {
-                label: "重试本轮",
-                symbol: "arrow.triangle.2.circlepath",
-                onSelect: () => void retryActiveChief(),
-              }
-            : false,
-          v.kind === "worker" && todo?.oarSessionId
-            ? {
-                label: "交付",
-                symbol: "paperplane",
-                onSelect: () => void runTodoAction(todo.id, "ship"),
-              }
-            : false,
-          v.kind === "worker" && todo
-            ? {
-                label: "归档任务",
-                symbol: "archivebox",
-                onSelect: () => void runTodoAction(todo.id, "archive"),
-              }
-            : false,
-          convId || todo?.oarSessionId
-            ? {
-                label: "复制会话 ID",
-                symbol: "doc.on.doc",
-                onSelect: () => {
-                  void Clipboard.writeText(todo?.oarSessionId ?? convId ?? "");
-                },
-              }
-            : false,
-          project
-            ? {
-                label: "打开所属项目",
-                symbol: "folder",
-                onSelect: () => selectView({ kind: "project", projectId: project.id }),
-              }
-            : false,
-        ]);
-      }}
-      class="h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100"
-    >
-      <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-        {props.title}
-      </Text>
-      <Icon name="chevron-down" size={16} tone="muted" />
-    </Button>
-  );
-}
-
-let composerSession: ComposerEditorSession | undefined;
-
-export function focusComposer() {
-  composerSession?.editor.focus();
-}
+export { focusComposer, modelPickerOpen } from "./ConversationComposer";
 
 export function ConversationPane() {
   const paneWidth = signal(640);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
-  const currentDraftScope = () => draftScopeForView(activeView());
-  const draftManager = new ComposerDraftManager({
-    storage: Storage,
-    transport: () => {
-      const host = hostConfig();
-      const teamId = bootstrapData()?.teamId;
-      if (!host || !teamId) return null;
-      return {
-        load: (scope) => fetchComposerDraft(host, teamId, scope),
-        save: (scope, content) => saveComposerDraft(host, teamId, scope, content),
-      };
-    },
-    onDraft: (scope, content) => {
-      if (untracked(currentDraftScope) !== scope) return;
-      if (untracked(composer.text) === content) return;
-      composer.setText(content);
-    },
-  });
-  cleanup(() => draftManager.dispose());
-  const composer = createComposerEditor(
-    () => void sendDraft(),
-    (next) => draftManager.edit(untracked(currentDraftScope), next),
-  );
-  composerSession = composer;
+  const { composer, draftManager, currentDraftScope } = createManagedComposer(() => void sendDraft());
   const draft = composer.text;
-  effect(() => {
-    const scope = currentDraftScope();
-    const host = hostConfig();
-    const teamId = bootstrapData()?.teamId;
-    void host;
-    void teamId;
-    void draftManager.activate(scope);
-  });
-  effect(() => {
-    const seed = coordinatorDraft();
-    if (seed === null || currentDraftScope() !== "chief") return;
-    void draftManager.activate("chief").then(() => {
-      if (untracked(coordinatorDraft) !== seed) return;
-      coordinatorDraft.set(null);
-      const text = [untracked(composer.text).trim(), seed].filter(Boolean).join("\n\n");
-      composer.setText(text);
-      draftManager.edit("chief", text);
-      focusComposer();
-    });
-  });
   const composerWidth = signal(720);
   let composerBarRef: ViewRef | undefined;
+
   const switchMarksAfter = (visibleId: string | null) => {
     const key = viewKeyOf(activeView());
     const all = messages();
@@ -778,36 +138,31 @@ export function ConversationPane() {
     };
     return modelSwitchMarks().filter((m) => m.viewKey === key && anchorOf(m.afterMessageId) === visibleId);
   };
-  const composerPlaceholder = () => question() ? (question()!.card.questions[question()!.step()]!.options.length > 0 ? "输入你的回答，或选上面一项…" : "输入你的回答…") : (narrow() ? "发送消息…" : "发送消息，@ 提及工具或 / 输入命令…");
+
+  const composerPlaceholder = () =>
+    question()
+      ? question()!.card.questions[question()!.step()]!.options.length > 0
+        ? "输入你的回答，或选上面一项…"
+        : "输入你的回答…"
+      : narrow()
+        ? "发送消息…"
+        : "发送消息，@ 提及工具或 / 输入命令…";
+
   const composerExpanded = () =>
     composerNeedsTwoRows({
       draft: draft(),
       placeholder: composerPlaceholder(),
       composerWidth: composerWidth(),
-      controlsWidth: COMPOSER_CONTROLS_PX + modelButtonWidth(selectedModelLabel(), effortDisplayLabel(selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null)),
+      controlsWidth:
+        COMPOSER_CONTROLS_PX +
+        modelButtonWidth(
+          selectedModelLabel(),
+          effortDisplayLabel(selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null),
+        ),
       attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
     });
-  let scrollRef: ScrollRef | undefined;
 
-  const selComment = signal("");
-  const commentTarget = signal<{ text: string; pageBounds?: Bounds } | null>(null);
-  effect(() => {
-    const sel = selectionQuote();
-    if (sel) {
-      commentTarget.set(sel);
-      cleanup(
-        keymap.bind(
-          "mod+c",
-          () => {
-            if (untracked(selComment).length === 0) void Clipboard.writeText(sel.text);
-          },
-          { when: "always", passThrough: true },
-        ),
-      );
-      return;
-    }
-    if (untracked(selComment).trim().length === 0) commentTarget.set(null);
-  });
+  let scrollRef: ScrollRef | undefined;
   const stageMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
   let prevViewKey = "";
   let prevTailCount = 0;
@@ -824,8 +179,7 @@ export function ConversationPane() {
   const unechoedInputs = () =>
     pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId);
   const isRunningNow = () =>
-    workerRunning() ||
-    Boolean(activeRun()) || liveStreamText().length > 0 || liveStreamThinking();
+    workerRunning() || Boolean(activeRun()) || liveStreamText().length > 0 || liveStreamThinking();
 
   effect(() => {
     const v = activeView();
@@ -852,6 +206,7 @@ export function ConversationPane() {
     if (atEnd) settling = false;
     if (!settling) pinned = atEnd;
   };
+
   effect(() => {
     const view = helperView();
     if (view?.session.id !== prevHelperId) {
@@ -966,58 +321,13 @@ export function ConversationPane() {
     }
   };
 
-  const sendSelectionComment = async () => {
-    const target = commentTarget();
-    const note = selComment().trim();
-    if (!target || !note || sendingMessage()) return;
-    const ok = await submitMessage(`> ${target.text.replace(/\n/g, "\n> ")}\n\n${note}`);
-    if (ok) {
-      selComment.set("");
-      commentTarget.set(null);
-      selectionQuote.set(null);
-    }
-  };
-
   return (
-    <View testID="conversation-pane" class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`} onLayout={(e) => paneWidth.set(e.bounds.size.width)}>
-      <TopBar>
-        <View class="flex-1 flex-row items-center justify-between gap-2 px-3">
-          <View
-            class="flex-row items-center gap-2 flex-1 min-w-0"
-            style={sidebarSlide.rider(sidebarWidth() - COLLAPSED_ACTIONS_RIGHT)}
-          >
-            <If when={!sidebarOpen()}><View class="shrink-0" style={{ width: collapsedTitleRoom() }} /></If>
-            <ThreadTitleMenu title={headerTitle()} />
-            <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
-              <StatusBadge
-                label={phaseLabel(currentTodo()?.phase)}
-                tone={phaseTone(currentTodo()?.phase)}
-              />
-            </If>
-          </View>
-          <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>
-            <If when={activeView().kind === "worker" && !helperView() && currentTodo()?.hasChanges}>
-              <Button
-                style={glassCapsuleStyle}
-                onPress={() => {
-                  const id = currentTodo()?.id;
-                  if (id) void runTodoAction(id, "ship");
-                }}
-                class="h-7 px-2.5 items-center justify-center hover:bg-foreground/[0.055]"
-              >
-                <Text class="text-[12.5px] font-medium text-foreground">交付</Text>
-              </Button>
-            </If>
-            <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
-              <TaskAccountPopover state={taskAccount} />
-            </If>
-            <If when={activeView().kind === "worker" && currentTodo()}>
-              <WorkerHelpersMenu />
-            </If>
-            <If when={!rightOpen()}><View class="w-9 shrink-0" /></If>
-          </View>
-        </View>
-      </TopBar>
+    <View
+      testID="conversation-pane"
+      class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`}
+      onLayout={(e) => paneWidth.set(e.bounds.size.width)}
+    >
+      <ConversationTopBar title={headerTitle} taskAccount={taskAccount} />
 
       <TopBarScroll
         testID="conversation-scroll"
@@ -1034,10 +344,7 @@ export function ConversationPane() {
         </If>
 
         <If when={connectionState() === "error"}>
-          <View
-            style={NOTICE_CARD_STYLE}
-            class="border-[0.5px] border-hairline bg-card px-4 py-3 gap-1.5"
-          >
+          <View style={NOTICE_CARD_STYLE} class="border-[0.5px] border-hairline bg-card px-4 py-3 gap-1.5">
             <View class="flex-row items-center gap-2">
               <StatusDot tone="error" size={7} />
               <Text class="text-[13.5px] font-semibold text-foreground">
@@ -1140,7 +447,10 @@ export function ConversationPane() {
 
           <If
             when={
-              !messagesLoading() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker"
+              !messagesLoading() &&
+              visibleMessages().length === 0 &&
+              connectionState() === "connected" &&
+              activeView().kind !== "worker"
             }
           >
             <View class="py-12 gap-3.5">
@@ -1201,97 +511,76 @@ export function ConversationPane() {
                 const offlineNotice = () => extractRunnerOfflineNotice(msg().content);
                 return (
                   <View class="gap-5">
-                  <If when={coordinatorWork().before.get(msg().id)}>{(work) => <CoordinatorWork work={work()} />}</If>
-                  <View class={isUser() ? "items-end" : "items-start gap-2"}>
-                    <TurnFailureRow message={msg()} latest={visibleMessages().at(-1)?.id === msg().id} />
-                    <If when={offlineNotice()}>
-                      {(notice) => (
+                    <If when={coordinatorWork().before.get(msg().id)}>
+                      {(work) => <CoordinatorWork work={work()} />}
+                    </If>
+                    <View class={isUser() ? "items-end" : "items-start gap-2"}>
+                      <TurnFailureRow
+                        message={msg()}
+                        latest={visibleMessages().at(-1)?.id === msg().id}
+                        onSwapModel={() => modelPickerOpen.set(true)}
+                      />
+                      <If when={offlineNotice()}>
+                        {(notice) => <RunnerOfflineNoticeCard notice={notice()} />}
+                      </If>
+                      <If when={isUser()}>
+                        <UserBubble text={text()} at={msg().createdAt} />
+                      </If>
+                      <If when={!isUser() && workSteps().length > 0}>
+                        <WorkTraceDisclosure
+                          testID="chief-work-group"
+                          steps={workSteps()}
+                          state={chiefWorkState(msg().id, workSteps())}
+                          durationMs={messageDuration(msg().content)}
+                        />
+                      </If>
+                      <If when={qBlock()}>{(card) => <QuestionReceipt card={card()} />}</If>
+                      <If when={!isUser() && !qBlock() && text().length > 0}>
                         <View
-                          testID="chief-runner-offline"
-                          style={NOTICE_CARD_STYLE}
-                          class="w-full max-w-[640px] border-[0.5px] border-hairline bg-card px-4 py-3 gap-2"
+                          class="max-w-full"
+                          onContextMenu={(e) =>
+                            openNativeMenu(
+                              [
+                                {
+                                  label: "复制全文",
+                                  symbol: "doc.on.doc",
+                                  onSelect: () => {
+                                    void Clipboard.writeText(text());
+                                  },
+                                },
+                                {
+                                  label: "引用追问",
+                                  symbol: "quote.bubble",
+                                  onSelect: () => {
+                                    quotedSnippet.set({ msgId: msg().id, text: text().slice(0, 200) });
+                                    focusComposer();
+                                  },
+                                },
+                              ],
+                              e.pagePosition,
+                            )
+                          }
                         >
-                          <View class="gap-1">
-                            <View class="flex-row items-center gap-2">
-                              <StatusDot tone={notice().backAt !== null ? "running" : "waiting"} size={7} />
-                              <Text class="text-[13.5px] font-semibold text-foreground">
-                                {notice().backAt !== null
-                                  ? `${notice().machineName} 已恢复在线`
-                                  : `${notice().machineName} 已离线`}
-                              </Text>
-                            </View>
-                            <Text class="text-[12.5px] text-muted-foreground">
-                              {notice().backAt !== null
-                                ? "已触发待恢复任务的续连检查。"
-                                : notice().lastSeenAt > 0
-                                  ? `最后在线 ${formatRelativeAge(notice().lastSeenAt)} · ${notice().todos.filter((t) => t.state === "waiting").length} 个任务等待恢复`
-                                  : "尚未连接到服务端"}
-                            </Text>
-                          </View>
-                          <If when={notice().todos.length > 0}>
-                            <View class="flex-row flex-wrap gap-1.5">
-                              <Each of={notice().todos} key={(t) => t.id}>
-                                {(t) => (
-                                  <MacButton
-                                    testID={`runner-offline-todo-${t().id}`}
-                                    label={`${t().title}${t().state === "moved" ? "（已改派）" : ""}`}
-                                    onPress={() => selectView({ kind: "worker", todoId: t().id, projectId: null })}
-                                  />
-                                )}
-                              </Each>
-                            </View>
-                          </If>
+                          <AssistantReply text={text()} msgId={msg().id} />
                         </View>
-                      )}
-                    </If>
-                    <If when={isUser()}>
-                      <UserBubble text={text()} at={msg().createdAt} />
-                    </If>
-                    <If when={!isUser() && workSteps().length > 0}>
-                      <WorkTraceDisclosure testID="chief-work-group" steps={workSteps()} state={chiefWorkState(msg().id, workSteps())} durationMs={messageDuration(msg().content)} />
-                    </If>
-                    <If when={qBlock()}>{(card) => <QuestionReceipt card={card()} />}</If>
-                    <If when={!isUser() && !qBlock() && text().length > 0}>
-                      <View
-                        class="max-w-full"
-                        onContextMenu={(e) =>
-                          openNativeMenu(
-                            [
-                              {
-                                label: "复制全文",
-                                symbol: "doc.on.doc",
-                                onSelect: () => {
-                                  void Clipboard.writeText(text());
-                                },
-                              },
-                              {
-                                label: "引用追问",
-                                symbol: "quote.bubble",
-                                onSelect: () =>
-                                  {
-                                  quotedSnippet.set({ msgId: msg().id, text: text().slice(0, 200) });
-                                  focusComposer();
-                                },
-                              },
-                            ],
-                            e.pagePosition,
-                          )
-                        }
-                      >
-                        <AssistantReply text={text()} msgId={msg().id} />
-                      </View>
-                    </If>
-                  </View>
-                  <Each of={switchMarksAfter(msg().id)} key={(m) => m.id}>
-                    {(mark) => <ModelSwitchDivider mark={mark()} />}
-                  </Each>
+                      </If>
+                    </View>
+                    <Each of={switchMarksAfter(msg().id)} key={(m) => m.id}>
+                      {(mark) => <ModelSwitchDivider mark={mark()} />}
+                    </Each>
                   </View>
                 );
               }}
             </Each>
 
             <If when={coordinatorWork().trailing}>{(work) => <CoordinatorWork work={work()} />}</If>
-            <If when={(liveActivity() && coordinatorWork().trailing?.state !== "active") || liveStreamThinking() || liveStreamText().length > 0}>
+            <If
+              when={
+                (liveActivity() && coordinatorWork().trailing?.state !== "active") ||
+                liveStreamThinking() ||
+                liveStreamText().length > 0
+              }
+            >
               <View testID="assistant-streaming" class="w-full max-w-[740px] gap-1.5">
                 <If when={liveActivity() || (liveStreamThinking() && !liveStreamText())}>
                   <Text class="text-[13.5px] text-muted-foreground" style={{ numberOfLines: 2 }}>
@@ -1321,134 +610,90 @@ export function ConversationPane() {
       </TopBarScroll>
 
       <If when={!helperView()}>
-      <If when={commentTarget()?.pageBounds ? commentTarget() : null}>
-        {(sel) => (
-          <Overlay anchor={sel().pageBounds} placement="top" offset={6} onCancel={() => {
-            selComment.set("");
-            commentTarget.set(null);
-          }}>
-            <FloatingSurface
-              preset="composer"
-              testID="selection-comment"
-              width={400}
-              style={{ borderRadius: 999 }}
-              class="h-[46px] flex-row items-center gap-1 pl-4 pr-2"
-            >
-              <Input
-                testID="selection-comment-input"
-                autoFocus
-                value={selComment()}
-                onChange={(e) => selComment.set(e.value)}
-                placeholder="针对这段话提问"
-                submitBehavior="submit"
-                onSubmit={() => void sendSelectionComment()}
-                class="min-w-0 flex-1 text-[15px] text-foreground"
-              />
-              <SendButton
-                testID="selection-comment-send"
-                enabled={selComment().trim().length > 0}
-                busy={sendingMessage()}
-                onPress={() => void sendSelectionComment()}
-              />
-            </FloatingSurface>
-          </Overlay>
-        )}
-      </If>
+        <SelectionCommentOverlay />
 
-      <View
-        onLayout={(e) => followDock(e.bounds.size.height)}
-        style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
-        class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
-      >
-        <If when={isOarView()}>
-          <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
-        </If>
         <View
-          class="w-full max-w-[820px] self-center"
-          onLayout={(e) => composerWidth.set(e.bounds.size.width)}
+          onLayout={(e) => followDock(e.bounds.size.height)}
+          style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
+          class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
         >
-          <If when={cardShown()}>
-            {(session) => (
-              <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
-                <View class="pb-2">
-                  <QuestionPanel session={session()} typing={draft().trim().length > 0} live={question() !== null} />
-                </View>
-              </Reveal>
-            )}
+          <If when={isOarView()}>
+            <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
           </If>
-          <FloatingSurface
-            preset="composer"
-            testID="composer-bar"
-            surfaceRef={(r) => {
-              composerBarRef = r;
-            }}
-            style={composerExpanded() ? undefined : { borderRadius: 999 }}
-            class={composerExpanded() ? "px-2 pt-1.5 pb-2 gap-1" : "h-[46px] flex-row items-center gap-1 px-2"}
+          <View
+            class="w-full max-w-[820px] self-center"
+            onLayout={(e) => composerWidth.set(e.bounds.size.width)}
           >
-            <If when={quotedSnippet()}>
-              {(q) => (
-                <View
-                  testID="composer-quote"
-                  style={{ borderCurve: "continuous" }}
-                  class="self-start max-w-full flex-row items-center gap-1.5 rounded-[12px] bg-foreground/[0.06] py-1 pl-2.5 pr-1"
-                >
-                  <Icon name="quote" size={16} tone="muted" />
-                  <Text class="min-w-0 shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {q().text}
-                  </Text>
-                  <Button
-                    testID="composer-quote-clear"
-                    accessibilityLabel="取消引用"
-                    onPress={() => quotedSnippet.set(null)}
-                    class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
-                  >
-                    <Icon name="close" size={12} tone="muted" />
-                  </Button>
-                </View>
+            <If when={cardShown()}>
+              {(session) => (
+                <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
+                  <View class="pb-2">
+                    <QuestionPanel session={session()} typing={draft().trim().length > 0} live={question() !== null} />
+                  </View>
+                </Reveal>
               )}
             </If>
-            <If when={pendingAttachments().length > 0}>
-              <View class="px-0.5 pt-0.5">
-                <PendingAttachments files={pendingAttachments()} />
-              </View>
-            </If>
-            <If when={!composerExpanded()}>
-              <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
-            </If>
-            <ComposerEditor
-              testID="composer-input"
-              session={composer}
-              placeholder={composerPlaceholder()}
-              onPasteFiles={(paste) => void uploadPastedFiles(paste)}
-              class={composerExpanded() ? "mx-2.5 mt-2" : "mx-1.5 min-w-0 flex-1"}
-            />
-            <View class={`flex-row items-center gap-0.5 ${composerExpanded() ? "" : "shrink-0"}`}>
-              <If when={composerExpanded()}>
+            <FloatingSurface
+              preset="composer"
+              testID="composer-bar"
+              surfaceRef={(r) => {
+                composerBarRef = r;
+              }}
+              style={composerExpanded() ? undefined : { borderRadius: 999 }}
+              class={composerExpanded() ? "px-2 pt-1.5 pb-2 gap-1" : "h-[46px] flex-row items-center gap-1 px-2"}
+            >
+              <ComposerQuoteChip />
+              <If when={pendingAttachments().length > 0}>
+                <View class="px-0.5 pt-0.5">
+                  <PendingAttachments files={pendingAttachments()} />
+                </View>
+              </If>
+              <If when={!composerExpanded()}>
                 <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
-                <View class="flex-1" />
               </If>
-              <If when={question()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>
-              <If when={!question()}>
-              <ModelPickerPopover />
-              <If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If>
-              <If when={isRunningNow() && !canSend()}>
-                <Button
-                  testID="composer-stop-btn"
-                  accessibilityLabel="停止运行"
-                  onPress={() => void stopActiveRun()}
-                  class="h-8 w-8 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
-                >
-                  <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
-                </Button>
-              </If>
-              <If when={!isRunningNow() || canSend()}>
-                <SendButton testID="composer-send-btn" enabled={canSend()} busy={sendingMessage()} onPress={() => void sendDraft()} />
-              </If>
-              </If>
-            </View>
-          </FloatingSurface>
+              <ComposerEditor
+                testID="composer-input"
+                session={composer}
+                placeholder={composerPlaceholder()}
+                onPasteFiles={(paste) => void uploadPastedFiles(paste)}
+                class={composerExpanded() ? "mx-2.5 mt-2" : "mx-1.5 min-w-0 flex-1"}
+              />
+              <View class={`flex-row items-center gap-0.5 ${composerExpanded() ? "" : "shrink-0"}`}>
+                <If when={composerExpanded()}>
+                  <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
+                  <View class="flex-1" />
+                </If>
+                <If when={question()}>
+                  {(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}
+                </If>
+                <If when={!question()}>
+                  <ModelPickerPopover />
+                  <If when={conversationContext()}>
+                    {(context) => <ContextRing context={context()} zoom={appZoom()} />}
+                  </If>
+                  <If when={isRunningNow() && !canSend()}>
+                    <Button
+                      testID="composer-stop-btn"
+                      accessibilityLabel="停止运行"
+                      onPress={() => void stopActiveRun()}
+                      class="h-8 w-8 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
+                    >
+                      <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
+                    </Button>
+                  </If>
+                  <If when={!isRunningNow() || canSend()}>
+                    <SendButton
+                      testID="composer-send-btn"
+                      enabled={canSend()}
+                      busy={sendingMessage()}
+                      onPress={() => void sendDraft()}
+                    />
+                  </If>
+                </If>
+              </View>
+            </FloatingSurface>
+          </View>
         </View>
-      </View>
       </If>
     </View>
   );
