@@ -17,6 +17,7 @@ import { isAvailableInstallationSnapshot, withTimeout } from './probe.js';
 import { isHostLogin, removeAccountDirInsideStore } from './storage.js';
 import type {
   ActiveLoginEntry,
+  HostLoginProbeResult,
   RunnerAccountRuntime,
   RunnerAccountVendor,
   StartRunnerLoginOptions,
@@ -58,14 +59,7 @@ export interface LoginFlowContext {
     vendor: RunnerAccountVendor,
     installation?: unknown,
     account?: { env: Record<string, string>; scopeKey: string },
-  ): Promise<{
-    loggedIn: boolean;
-    signedOut?: boolean;
-    reason?: string;
-    identity?: string;
-    plan?: string;
-    authRaw?: unknown;
-  }>;
+  ): Promise<HostLoginProbeResult>;
   importHostLogin(vendor: RunnerAccountVendor): Promise<string | null>;
   cancelLogin(loginId: string): boolean;
   saveState(): void;

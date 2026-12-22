@@ -24,6 +24,7 @@ import {
 } from './storage.js';
 import {
   HOST_LOGIN_RETRY_MS,
+  type HostLoginProbeResult,
   RUNNER_ACCOUNT_VENDORS,
   type RunnerAccountRuntime,
   type RunnerAccountVendor,
@@ -67,14 +68,7 @@ export interface HostLoginContext {
     vendor: RunnerAccountVendor,
     installation?: unknown,
     account?: { env: Record<string, string>; scopeKey: string },
-  ): Promise<{
-    loggedIn: boolean;
-    signedOut?: boolean;
-    reason?: string;
-    identity?: string;
-    plan?: string;
-    authRaw?: unknown;
-  }>;
+  ): Promise<HostLoginProbeResult>;
   detectHostLogin(
     vendor: RunnerAccountVendor,
     installation?: unknown,

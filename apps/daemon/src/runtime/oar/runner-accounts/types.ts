@@ -3,8 +3,6 @@ import {
   claudeRuntime,
   doubaoRuntime,
   type OpencodeAuthProbeResult,
-  probeAntigravityLocalEmail,
-  probeAntigravityLocalPlan,
   resolveOarHarnessRuntime,
   runtimeSecretEnvKeys,
 } from '@cairn/oar-runtime';
@@ -117,7 +115,14 @@ export interface ActiveLoginEntry {
   rejectCode?: (err: Error) => void;
 }
 
-export { probeAntigravityLocalEmail, probeAntigravityLocalPlan };
+export interface HostLoginProbeResult {
+  loggedIn: boolean;
+  signedOut?: boolean;
+  reason?: string;
+  identity?: string;
+  plan?: string;
+  authRaw?: unknown;
+}
 
 export function isRunnerAccountVendor(vendor: string): vendor is RunnerAccountVendor {
   return (RUNNER_ACCOUNT_VENDORS as readonly string[]).includes(vendor);
