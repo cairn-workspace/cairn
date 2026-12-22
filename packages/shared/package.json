@@ -48,6 +48,7 @@
     "./runner-serving": "./src/node/runner-serving.ts",
     "./runner-lock": "./src/node/runner-lock.ts",
     "./realpath-nearest": "./src/node/realpath-nearest.ts",
+    "./path-boundary": "./src/node/path-boundary.ts",
     "./shell-env": "./src/node/shell-env.ts",
     "./plain-folder-path": "./src/node/plain-folder-path.ts",
     "./trash": "./src/node/trash.ts",

@@ -1,5 +1,6 @@
 import { and, eq, lt } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
+import { teamUserWhere } from '../../db/owner-where.js';
 import { composerDraft } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 
@@ -19,11 +20,7 @@ export interface DraftSnapshot {
 }
 
 function ownerWhere(owner: DraftOwner) {
-  return and(
-    eq(composerDraft.teamId, owner.teamId),
-    eq(composerDraft.userId, owner.userId),
-    eq(composerDraft.scope, owner.scope),
-  );
+  return and(teamUserWhere(composerDraft, owner), eq(composerDraft.scope, owner.scope));
 }
 
 export function readComposerDraft(db: Db, owner: DraftOwner): DraftSnapshot {

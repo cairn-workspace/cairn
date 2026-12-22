@@ -6,6 +6,7 @@ import {
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull, max } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
+import { teamUserWhere } from '../../db/owner-where.js';
 import { artifactNote, designVersion } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
@@ -18,7 +19,7 @@ export interface NoteOwner {
 type NoteRow = typeof artifactNote.$inferSelect;
 
 function ownerWhere(owner: NoteOwner) {
-  return and(eq(artifactNote.teamId, owner.teamId), eq(artifactNote.userId, owner.userId));
+  return teamUserWhere(artifactNote, owner);
 }
 
 function imageKeyOf(teamId: string, token: string): string {

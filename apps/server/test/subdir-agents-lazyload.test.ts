@@ -206,3 +206,17 @@ describe('subdir agents session tracker and tool-path extractor (#5989)', () => 
     expect(d2).toContain('Server subdir rule');
   });
 });
+
+describe('subdir agents path boundary regression (#6112)', () => {
+  test('loads AGENTS.md inside a legitimate double-dot-prefixed subdirectory', () => {
+    const root = makeWorkspace();
+    mkdirSync(join(root, '..config'), { recursive: true });
+    writeFileSync(join(root, '..config/AGENTS.md'), 'Double-dot dir rule');
+
+    const tracker = createSubdirAgentsSessionTracker();
+    const delta = tracker.recordToolCall('t-dot', root, 'read_file', {
+      path: '..config/settings.json',
+    });
+    expect(delta).toContain('Double-dot dir rule');
+  });
+});

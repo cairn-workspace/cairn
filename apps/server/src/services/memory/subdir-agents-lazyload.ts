@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isWithinRoot } from '@cairn/shared/path-boundary';
 
 export const SUBDIR_INSTRUCTION_FILENAMES = ['AGENTS.md', 'CLAUDE.md'] as const;
 export const DEFAULT_MAX_SUBDIR_INSTRUCTION_BYTES = 32 * 1024;
@@ -34,11 +35,6 @@ function safeRealpath(path: string): string {
   } catch {
     return resolve(path);
   }
-}
-
-function isWithinRoot(rootPath: string, candidatePath: string): boolean {
-  const rel = relative(rootPath, candidatePath);
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
 function sanitizeBoundaryContent(content: string): string {
@@ -110,9 +106,8 @@ export function createSubdirAgentsLazyLoader(opts: {
         ? resolvedTarget
         : dirname(resolvedTarget);
     const canonicalDir = existsSync(targetDir) ? safeRealpath(targetDir) : targetDir;
-    if (!isWithinRoot(rootPath, canonicalDir)) return [];
+    if (!isWithinRoot(rootPath, canonicalDir, { allowRoot: false })) return [];
     const relDir = relative(rootPath, canonicalDir);
-    if (relDir === '' || relDir.startsWith('..') || isAbsolute(relDir)) return [];
 
     const segments = relDir.split(sep).filter((segment) => segment.length > 0 && segment !== '.');
     const dirs: string[] = [];
