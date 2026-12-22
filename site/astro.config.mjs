@@ -2,8 +2,6 @@ import starlight from '@astrojs/starlight';
 import { defineConfig, passthroughImageService } from 'astro/config';
 import siteConfig from '../packages/shared/src/data/site-config.json' with { type: 'json' };
 
-const docs = (slug) => ({ slug: `docs/${slug}` });
-
 export default defineConfig({
   site: siteConfig.siteUrl,
   redirects: {
@@ -26,30 +24,8 @@ export default defineConfig({
       },
       social: [{ icon: 'github', label: 'GitHub', href: siteConfig.githubRepoUrl }],
       editLink: { baseUrl: `${siteConfig.githubRepoUrl}/edit/main/site/` },
-      sidebar: [
-        {
-          label: 'Start here',
-          translations: { 'zh-CN': '开始' },
-          items: [docs('intro'), docs('install'), docs('models'), docs('runner'), docs('first-task')],
-        },
-        {
-          label: 'Guides',
-          translations: { 'zh-CN': '专题指南' },
-          items: [
-            { slug: 'guides' },
-            { slug: 'guides/claude-code-subscribers' },
-            { slug: 'guides/chatgpt-codex-subscribers' },
-            { slug: 'guides/mac-mini-always-on-runner' },
-            { slug: 'guides/multi-machine-linux-vps-runners' },
-            { slug: 'guides/privacy-local-first-developers' },
-          ],
-        },
-        {
-          label: 'Help',
-          translations: { 'zh-CN': '帮助' },
-          items: [docs('faq')],
-        },
-      ],
+      sidebar: [],
+      routeMiddleware: './src/lib/manual-sidebar.mjs',
       components: {
         SiteTitle: './src/components/SiteTitle.astro',
       },
