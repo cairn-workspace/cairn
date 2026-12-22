@@ -28,7 +28,7 @@ import { mentionsAsText } from "../lib/mentions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { EmptyLine } from "../ui/feedback";
 import { dimmedBehind } from "../ui/app-focus";
-import { renamingTask } from "../ui/task-menu";
+import { copyThreadLink, renamingTask } from "../ui/task-menu";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
 import { REVEAL_MS, Reveal } from "../ui/reveal";
 import { createQuestionSession, QuestionActions, QuestionPanel, QuestionReceipt, type QuestionSession } from "./QuestionPanel";
@@ -714,6 +714,7 @@ function ThreadTitleMenu(props: { title: string }) {
               }
             : false,
           v.kind === "worker" && todo ? { label: "重命名任务…", symbol: "pencil", onSelect: () => renamingTask.set(todo) } : false,
+          { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink(v) },
           { label: "复制整段对话", symbol: "doc.on.doc", onSelect: copyConversation },
           convId || todo?.oarSessionId
             ? {

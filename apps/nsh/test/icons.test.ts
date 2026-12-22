@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { BADGE_NAMES, badgeSvg } from "../src/ui/badge-glyphs";
+import { CONVERSATION_ACTIONS, SEARCH_ACTIONS } from "../src/lib/search-items";
 import { GLYPHS } from "../src/ui/glyph-registry";
 
 test("every icon is drawn on one 16 grid with one stroke weight", () => {
@@ -21,4 +22,9 @@ test("settings badges share one palette and one light", () => {
   const faces = new Set(BADGE_NAMES.map((name) => badgeSvg(name).match(/id="face".*?<\/linearGradient>/)?.[0]));
   expect(faces.size <= 7).toBe(true);
   expect(BADGE_NAMES.filter((name) => !badgeSvg(name).includes("feDropShadow"))).toEqual([]);
+});
+
+test("every palette command has an icon of its own", () => {
+  const missing = [...CONVERSATION_ACTIONS, ...SEARCH_ACTIONS].filter((action) => !GLYPHS[action.icon]);
+  expect(missing.map((action) => action.icon)).toEqual([]);
 });

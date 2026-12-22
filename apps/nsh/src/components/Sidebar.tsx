@@ -62,7 +62,7 @@ import {
 } from "../ui/primitives";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
-import { openTaskMenu } from "../ui/task-menu";
+import { copyThreadLink, openTaskMenu } from "../ui/task-menu";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { addAccount, QuotaRow } from "./AccountParts";
@@ -582,6 +582,11 @@ function ProjectRow(props: {
           onSelect: () => toggleProjectFold(props.projectId),
         },
         { type: "separator" },
+        {
+          label: "复制链接",
+          symbol: "link",
+          onSelect: () => copyThreadLink({ kind: "project", projectId: props.projectId }),
+        },
         {
           label: "复制项目 ID",
           symbol: "doc.on.doc",
