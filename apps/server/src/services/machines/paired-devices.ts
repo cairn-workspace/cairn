@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import {
   DEVICE_TOKEN_PREFIX,
   maskDeviceToken,
@@ -7,6 +7,7 @@ import {
   PAIRING_CODE_TTL_MS,
   type PairedDevice,
 } from '@cairn/shared';
+import { timingSafeBytesEqual } from '@cairn/shared/timing-safe';
 import { and, asc, count, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { Db } from '../../db/client.js';
@@ -252,11 +253,7 @@ export function redeemPairingGrant(db: Db, code: string, now = nowMs()): boolean
     .all();
   let matchedId: string | null = null;
   for (const row of active) {
-    const candidateHash = Buffer.from(row.codeHash, 'hex');
-    if (
-      candidateHash.byteLength === providedHash.byteLength &&
-      timingSafeEqual(candidateHash, providedHash)
-    ) {
+    if (timingSafeBytesEqual(Buffer.from(row.codeHash, 'hex'), providedHash)) {
       matchedId = row.id;
     }
   }

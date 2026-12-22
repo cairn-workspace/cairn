@@ -1,4 +1,5 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac } from 'node:crypto';
+import { timingSafeBytesEqual } from '@cairn/shared/timing-safe';
 import type { KeySecretBox } from './secret-box.js';
 
 export const ATTACHMENT_GRANT_TTL_MS = 5 * 60 * 1000;
@@ -63,7 +64,7 @@ export function verifyAttachmentGrant(
   const sig = token.slice(sep + 1);
   const expected = createHmac('sha256', hmacKey(secretBox)).update(head).digest();
   const provided = b64urlDecode(sig);
-  if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+  if (!timingSafeBytesEqual(provided, expected)) {
     throw new AttachmentGrantError('grant signature mismatch', 401);
   }
   let payload: unknown;

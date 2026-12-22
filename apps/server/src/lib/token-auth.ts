@@ -1,10 +1,10 @@
-import { timingSafeEqual } from 'node:crypto';
 import {
   BROWSER_AUTH_HEADER,
   BROWSER_SESSION_PATH,
   isBrowserAuthExempt,
   OWNER_PASSWORD_PATH,
 } from '@cairn/shared';
+import { timingSafeTokenEqual } from '@cairn/shared/timing-safe';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { AUTH_COOKIE, type ResolvedBrowserSession } from '../services/machines/browser-session.js';
 import {
@@ -12,7 +12,6 @@ import {
   ambientFetchSiteAllowed,
   ambientOwnerOf,
 } from './ambient-owner.js';
-import { sha256Hex } from './crypto.js';
 import { type OwnerChannel, ownerChannelAdmits } from './owner-channel.js';
 import { requestOrigin } from './request-origin.js';
 
@@ -36,15 +35,11 @@ const SIGN_IN_CONFIG_PATH = '/api/auth/clerk/config';
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 function makeVerifier(token: string): (provided: string) => boolean {
-  const expected = Buffer.from(sha256Hex(token));
-  return (provided) => {
-    const actual = Buffer.from(sha256Hex(provided));
-    return actual.byteLength === expected.byteLength && timingSafeEqual(actual, expected);
-  };
+  return (provided) => timingSafeTokenEqual(token, provided);
 }
 
 export function matchesAuthToken(expected: string, provided: string): boolean {
-  return makeVerifier(expected)(provided);
+  return timingSafeTokenEqual(expected, provided);
 }
 
 export interface TokenAuthOptions extends AmbientOwnerOptions {

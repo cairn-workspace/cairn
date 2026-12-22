@@ -1,10 +1,11 @@
-import { createHmac, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
+import { createHmac, createPublicKey, randomBytes, verify } from 'node:crypto';
 import {
   MACHINE_ACCESS_TOKEN_PREFIX,
   MACHINE_CREDENTIAL_SIGNATURE_PURPOSE,
   MACHINE_DEVICE_KEY_PATTERN,
   MACHINE_ENROLL_CHALLENGE_SUBJECT,
 } from '@cairn/shared';
+import { timingSafeBytesEqual } from '@cairn/shared/timing-safe';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine } from '../../db/schema.js';
@@ -33,8 +34,7 @@ function mac(box: KeySecretBox, ...parts: string[]): Buffer {
 }
 
 function sameMac(expected: Buffer, provided: string): boolean {
-  const given = Buffer.from(provided, 'base64url');
-  return given.length === expected.length && timingSafeEqual(given, expected);
+  return timingSafeBytesEqual(Buffer.from(provided, 'base64url'), expected);
 }
 
 export function isMachineAccessToken(token: string): boolean {

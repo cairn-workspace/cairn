@@ -1,9 +1,10 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scryptSync } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { BRAND, ENV_VARS } from '../brand.js';
 import { OWNER_PASSWORD_MIN_CHARS } from '../remote-access.js';
+import { timingSafeBytesEqual } from './timing-safe.js';
 
 export const OWNER_PASSWORD_FILE_NAME = 'owner-password.json';
 
@@ -68,7 +69,7 @@ export function verifyOwnerPassword(homeDir: string, password: string): boolean 
   const actual = scryptSync(password, Buffer.from(stored.salt, 'base64'), expected.byteLength, {
     N: stored.cost,
   });
-  return actual.byteLength === expected.byteLength && timingSafeEqual(actual, expected);
+  return timingSafeBytesEqual(actual, expected);
 }
 
 export function generateOwnerPassword(): string {

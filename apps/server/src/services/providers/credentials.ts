@@ -1,5 +1,6 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { BRAND, maskApiKey } from '@cairn/shared';
+import { timingSafeBytesEqual } from '@cairn/shared/timing-safe';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { apiKey, session, todo } from '../../db/schema.js';
@@ -78,10 +79,8 @@ export function resolveGitAuth(db: Db, secretHash: Buffer): ResolvedGitAuth | nu
       .from(apiKey)
       .where(eq(apiKey.gitAccess, true))
       .all();
-    const row = rows.find(
-      (candidate) =>
-        candidate.keyHash.length === secretHash.byteLength &&
-        timingSafeEqual(Buffer.from(candidate.keyHash), secretHash),
+    const row = rows.find((candidate) =>
+      timingSafeBytesEqual(Buffer.from(candidate.keyHash), secretHash),
     );
     if (row === undefined) return null;
     const stepId = stepIdOfGitKey(row.name);
