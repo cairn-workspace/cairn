@@ -558,3 +558,17 @@ export interface PendingMachineEnrollment {
   createdAt: number;
   expiresAt: number;
 }
+
+export interface OarHandoffTarget {
+  machineId: string;
+  name: string;
+}
+
+export interface OarHandoffResponse {
+  sessionId: string;
+  runEpoch: number;
+  machineId: string;
+  status: string;
+  summaryKind?: string;
+  brief?: string;
+}

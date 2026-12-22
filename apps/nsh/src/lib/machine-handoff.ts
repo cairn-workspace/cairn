@@ -1,0 +1,44 @@
+import type { CairnMachine, CairnTodo, OarHandoffTarget } from "../api/types";
+
+export function isTerminalTodoPhase(phase?: string | null): boolean {
+  const normalized = (phase ?? "").toLowerCase();
+  return (
+    normalized.includes("done") ||
+    normalized.includes("complete") ||
+    normalized.includes("merged") ||
+    normalized.includes("landed")
+  );
+}
+
+export function findOfflineWorkerMachine(
+  todo: CairnTodo | null,
+  machines: readonly CairnMachine[],
+): CairnMachine | null {
+  if (!todo?.oarSessionId || todo.archivedAt || isTerminalTodoPhase(todo.phase)) return null;
+  const machineId = todo.execution?.machineId;
+  if (!machineId) return null;
+  const found = machines.find((machine) => machine.id === machineId);
+  if (!found || found.online) return null;
+  return found;
+}
+
+export function normalizeHandoffTargets(
+  targets: readonly OarHandoffTarget[],
+  excludeMachineId?: string | null,
+): OarHandoffTarget[] {
+  const seen = new Set<string>();
+  const result: OarHandoffTarget[] = [];
+  for (const target of targets) {
+    const id = typeof target.machineId === "string" ? target.machineId.trim() : "";
+    const name = typeof target.name === "string" ? target.name.trim() : "";
+    if (!id || !name || id === excludeMachineId || seen.has(id)) continue;
+    seen.add(id);
+    result.push({ machineId: id, name });
+  }
+  return result;
+}
+
+export function formatHandoffError(targetName: string, err: unknown): string {
+  const detail = err instanceof Error ? err.message.trim() : typeof err === "string" ? err.trim() : "";
+  return detail ? `换到 ${targetName} 失败：${detail}` : `换到 ${targetName} 失败，请重试`;
+}

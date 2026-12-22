@@ -25,6 +25,8 @@ import type {
   CreateProjectInput,
   DailyUsageResponse,
   HostConfig,
+  OarHandoffResponse,
+  OarHandoffTarget,
   OarStreamRecord,
   PtyTokenResponse,
 } from "./types";
@@ -234,6 +236,32 @@ export function shipOarSession(host: HostConfig, sessionId: string): Promise<unk
     method: "POST",
     body: {},
   });
+}
+
+export async function fetchOarHandoffTargets(
+  host: HostConfig,
+  sessionId: string,
+): Promise<OarHandoffTarget[]> {
+  const data = await cairnFetch<{ targets?: OarHandoffTarget[] }>(
+    host,
+    `/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff-targets`,
+  );
+  return Array.isArray(data?.targets) ? data.targets : [];
+}
+
+export function handoffOarSession(
+  host: HostConfig,
+  sessionId: string,
+  body: { machineId: string; accountId?: string },
+): Promise<OarHandoffResponse> {
+  return cairnFetch<OarHandoffResponse>(
+    host,
+    `/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff`,
+    {
+      method: "POST",
+      body,
+    },
+  );
 }
 
 export function setOarModel(

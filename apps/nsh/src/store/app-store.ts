@@ -8,6 +8,7 @@ import {
   formatAuthDoneMessage,
   parseDeepLink,
 } from "../lib/deep-link";
+import { formatHandoffError, normalizeHandoffTargets } from "../lib/machine-handoff";
 import { notificationBanner, type NotificationRecordLike, notificationTarget } from "../lib/notification-banner";
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
 import { cairnFetch } from "../api/cairn-client";
@@ -66,8 +67,10 @@ import {
   fetchDailyUsage,
   fetchMemories,
   fetchMessages,
+  fetchOarHandoffTargets,
   fetchOarRecords,
   fetchOarSession,
+  handoffOarSession,
   fetchSelfMachineId,
   switchOarSessionAccount,
   fetchSettingsSectionData,
@@ -150,6 +153,7 @@ import type {
   DailyUsageResponse,
   HostConfig,
   ModelCatalogItem,
+  OarHandoffTarget,
   OarStreamRecord,
   OutputPreviewItem,
   PendingAttachment,
@@ -437,6 +441,81 @@ export const oarRecords = signal<OarStreamRecord[]>([]);
 export const oarLoading = signal(false);
 export const oarError = signal<string | null>(null);
 export const earlierLoading = signal(false);
+export const handoffTargets = signal<OarHandoffTarget[]>([]);
+export const handoffTargetsLoading = signal(false);
+export const handoffTargetsError = signal<string | null>(null);
+export const handoffBusyMachineId = signal<string | null>(null);
+export const handoffError = signal<string | null>(null);
+let handoffSessionId: string | null = null;
+let handoffRequest = 0;
+
+export function resetHandoffState() {
+  handoffRequest += 1;
+  handoffSessionId = null;
+  batch(() => {
+    handoffTargets.set([]);
+    handoffTargetsLoading.set(false);
+    handoffTargetsError.set(null);
+    handoffBusyMachineId.set(null);
+    handoffError.set(null);
+  });
+}
+
+export async function loadHandoffTargets(sessionId: string, offlineMachineId?: string | null) {
+  const host = hostConfig();
+  if (!host || !sessionId) return;
+  const request = ++handoffRequest;
+  const switchedSession = handoffSessionId !== sessionId;
+  handoffSessionId = sessionId;
+  batch(() => {
+    if (switchedSession) {
+      handoffTargets.set([]);
+      handoffError.set(null);
+      handoffBusyMachineId.set(null);
+    }
+    handoffTargetsLoading.set(true);
+    handoffTargetsError.set(null);
+  });
+  try {
+    const raw = await fetchOarHandoffTargets(host, sessionId);
+    if (request !== handoffRequest || handoffSessionId !== sessionId) return;
+    handoffTargets.set(normalizeHandoffTargets(raw, offlineMachineId));
+  } catch (err) {
+    if (request !== handoffRequest || handoffSessionId !== sessionId) return;
+    handoffTargetsError.set(
+      `读取可用执行机失败：${err instanceof Error ? err.message : String(err)}`,
+    );
+  } finally {
+    if (request === handoffRequest) handoffTargetsLoading.set(false);
+  }
+}
+
+export async function runMachineHandoff(
+  sessionId: string,
+  target: OarHandoffTarget,
+): Promise<boolean> {
+  const host = hostConfig();
+  if (!host || !sessionId || handoffBusyMachineId() !== null) return false;
+  handoffBusyMachineId.set(target.machineId);
+  handoffError.set(null);
+  try {
+    await handoffOarSession(host, sessionId, { machineId: target.machineId });
+    handoffBusyMachineId.set(null);
+    showToast(`已换到 ${target.name} 继续`);
+    await refreshBootstrapQuiet();
+    if (currentTodo()?.oarSessionId === sessionId) {
+      await loadWorkerRecords(host, sessionId);
+    }
+    return true;
+  } catch (err) {
+    const message = formatHandoffError(target.name, err);
+    handoffBusyMachineId.set(null);
+    handoffError.set(message);
+    showToast(message);
+    void loadHandoffTargets(sessionId, currentTodo()?.execution?.machineId);
+    return false;
+  }
+}
 export const hasEarlierRecords = () => (oarRecords()[0]?.globalSeq ?? 1) > 1;
 
 export async function loadEarlierRecords() {
