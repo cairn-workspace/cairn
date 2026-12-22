@@ -10,6 +10,7 @@ import {
 } from "../store/app-store";
 import { CairnMark, Icon } from "../ui/icons";
 import { MacButton, SectionCard } from "../ui/primitives";
+import { SHEET_INPUT } from "../ui/settings-parts";
 
 type AuthMode = "password" | "code" | "token";
 
@@ -19,7 +20,6 @@ const MODES: readonly { id: AuthMode; testID: string; label: string }[] = [
   { id: "token", testID: "pairing-mode-token", label: "Device Token" },
 ];
 
-const INPUT_CLS = "h-9 rounded-lg border border-hairline bg-background px-3 text-[14px] text-foreground";
 
 export function PairingView() {
   const mode = signal<AuthMode>("password");
@@ -93,7 +93,7 @@ export function PairingView() {
                 value={serverUrl()}
                 onChange={(e) => serverUrl.set(e.value)}
                 placeholder="https://cairn.example.com"
-                class={INPUT_CLS}
+                class={SHEET_INPUT}
               />
             </View>
 
@@ -108,7 +108,7 @@ export function PairingView() {
                   placeholder="Enter server owner password"
                   submitBehavior="submit"
                   onSubmit={() => void submitPassword()}
-                  class={INPUT_CLS}
+                  class={SHEET_INPUT}
                 />
               </View>
               <View class="gap-1.5">
@@ -118,7 +118,7 @@ export function PairingView() {
                   value={deviceName()}
                   onChange={(e) => deviceName.set(e.value)}
                   placeholder="Cairn macOS"
-                  class={INPUT_CLS}
+                  class={SHEET_INPUT}
                 />
               </View>
             </If>
@@ -133,7 +133,7 @@ export function PairingView() {
                   placeholder="Run cairn pair on the server to get a code"
                   submitBehavior="submit"
                   onSubmit={() => void submitPair()}
-                  class={INPUT_CLS}
+                  class={SHEET_INPUT}
                 />
               </View>
               <View class="gap-1.5">
@@ -142,7 +142,7 @@ export function PairingView() {
                   value={deviceName()}
                   onChange={(e) => deviceName.set(e.value)}
                   placeholder="Cairn macOS"
-                  class={INPUT_CLS}
+                  class={SHEET_INPUT}
                 />
               </View>
             </If>
@@ -158,7 +158,7 @@ export function PairingView() {
                   placeholder="Paste device token"
                   submitBehavior="submit"
                   onSubmit={() => void submitToken()}
-                  class={INPUT_CLS}
+                  class={SHEET_INPUT}
                 />
               </View>
             </If>

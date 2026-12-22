@@ -1,5 +1,5 @@
 import { Clipboard, colorScheme, platform, Scroll, signal, Text, View } from "nsh";
-import { AlertDialog, Button, TitleBar } from "nsh/base";
+import { AlertDialog, Button } from "nsh/base";
 import type {
   CairnMachine,
   MachineAccountEntry,
@@ -59,6 +59,7 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import { ELEVATION } from "../ui/surface-tokens";
+import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { addAccount, QuotaRow } from "./AccountParts";
 import { NativeTooltip } from "../ui/native-tooltip";
@@ -281,18 +282,15 @@ export function TopActionsCapsule() {
             <If when={machines().length > 0}>
               <View class="h-[0.5px] bg-foreground/[0.08] my-1 mx-1" />
             </If>
-            <Button
+            <MenuActionRow
               testID="place-connect-more-btn"
+              icon="settings"
+              label="管理执行机…"
               onPress={() => {
                 open.set(false);
                 openSettings("machines");
               }}
-              style={{ borderCurve: "continuous" }}
-              class="h-8 flex-row items-center gap-2 rounded-[9px] px-2.5 hover:bg-foreground/[0.055]"
-            >
-              <Icon name="settings" size={14} tone="muted" />
-              <Text class="text-[13px] text-foreground">管理执行机…</Text>
-            </Button>
+            />
           </View>
         </If>
 
@@ -495,8 +493,10 @@ export function TopActionsCapsule() {
                 </Scroll>
 
                 <If when={m().online && signInOptions(m()).length > 0}>
-                  <Button
+                  <MenuActionRow
                     testID="account-add"
+                    icon="plus"
+                    label="添加账号…"
                     onPress={() =>
                       openNativeMenu(
                         signInOptions(m()).map(({ vendor, slot }) => ({
@@ -507,25 +507,18 @@ export function TopActionsCapsule() {
                         })),
                       )
                     }
-                    style={{ borderCurve: "continuous" }}
-                    class="h-8 flex-row items-center gap-2 rounded-[9px] px-2 hover:bg-foreground/[0.05]"
-                  >
-                    <Icon name="plus" size={13.5} tone="muted" />
-                    <Text class="text-[12px] text-foreground">添加账号…</Text>
-                  </Button>
+                  />
                 </If>
-                <Button
+                <MenuActionRow
                   testID="place-manage-accounts"
+                  icon="settings"
+                  label="管理账号…"
+                  class="border-t-[0.5px] border-foreground/[0.08]"
                   onPress={() => {
                     open.set(false);
                     openSettings("models");
                   }}
-                  style={{ borderCurve: "continuous" }}
-                  class="h-8 flex-row items-center gap-2 rounded-[9px] px-2 border-t-[0.5px] border-foreground/[0.08] hover:bg-foreground/[0.05]"
-                >
-                  <Icon name="settings" size={13.5} tone="muted" />
-                  <Text class="text-[12px] text-foreground">管理账号…</Text>
-                </Button>
+                />
               </View>
             );
           }}
@@ -823,11 +816,11 @@ export function Sidebar() {
       }}
       class={`flex-1 border-r-[0.5px] border-sidebar-border ${platform.os === "macos" ? "bg-sidebar-tint" : "bg-sidebar"}`}
     >
-      <TitleBar class="h-[52px] w-full flex-row items-center pl-[96px] pr-2.5">
+      <TopBar class="flex-row items-center pl-[96px] pr-2.5">
         <TopActionsCapsule />
-      </TitleBar>
+      </TopBar>
 
-      <Scroll class="flex-1" contentClass="px-2 pt-1.5 pb-3 gap-2">
+      <TopBarScroll contentClass="px-2 pt-1.5 pb-3 gap-2">
         <Button
           testID="nav-coordinator"
           onPressDown={() => selectView({ kind: "coordinator" })}
@@ -905,7 +898,7 @@ export function Sidebar() {
             );
           }}
         </Each>
-      </Scroll>
+      </TopBarScroll>
 
       <View class="px-2.5 py-2.5 flex-row items-center gap-2">
         <View class="flex-1 min-w-0 flex-row">

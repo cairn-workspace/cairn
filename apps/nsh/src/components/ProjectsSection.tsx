@@ -10,6 +10,7 @@ import {
 } from "../store/app-store";
 import { Icon, projectIconName } from "../ui/icons";
 import { SettingsGroup, SettingsPressRow, SettingsRow } from "../ui/primitives";
+import { BackButton } from "../ui/top-bar";
 import { EmptyState } from "../ui/search-field";
 import { ProjectBaseBranchPicker } from "./ProjectBaseBranchPicker";
 
@@ -90,15 +91,7 @@ export function ProjectsSection() {
         {(project) => (
           <View testID={`project-settings-detail-${project().id}`} class="gap-4">
             <View class="flex-row items-center gap-2.5">
-              <Button
-                testID="project-settings-back"
-                onPress={() => settingsProjectId.set("")}
-                style={{ borderCurve: "continuous" }}
-                class="h-7 flex-row items-center gap-1 rounded-[8px] px-2 hover:bg-foreground/[0.06] active:bg-foreground/[0.11]"
-              >
-                <Icon name="chevron-left" size={16} tone="fg" strokeWidth={1.75} />
-                <Text class="text-[13px] text-foreground">项目</Text>
-              </Button>
+              <BackButton testID="project-settings-back" label="项目" onPress={() => settingsProjectId.set("")} />
               <View class="flex-1 min-w-0 flex-row items-center gap-2">
                 <Icon
                   name={projectIconName(project().icon, project().name)}
