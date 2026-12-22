@@ -63,7 +63,7 @@ test("fresh client signs in with owner password, approves a pending machine enro
   await app.press("pairing-mode-password");
   await app.type("pairing-url-input", "https://cairn.test");
   await app.type("pairing-password-input", "correct-horse-battery-staple");
-  await app.press("pairing-password-submit-btn");
+  await app.press("pairing-submit-btn");
 
   await app.waitFor("machine-enrollment-sheet");
   expect(passwordReqs.length).toBe(1);
@@ -75,7 +75,7 @@ test("fresh client signs in with owner password, approves a pending machine enro
   expect(app.shows("ABCD-EFGH")).toBe(true);
 
   await app.press("machine-enrollment-approve-btn");
-  await app.waitFor("Executor machine authorized");
+  await app.waitFor("已允许这台电脑加入");
   expect(confirmReqs.length).toBe(1);
   expect(confirmReqs[0].headers.authorization).toBe("Bearer cairn_dev_fresh");
   expect(JSON.parse(confirmReqs[0].body ?? "")).toEqual({ enrollId: "enr-1" });
@@ -130,7 +130,7 @@ test("denying a pending machine enrollment calls reject endpoint and dismisses t
   await app.waitFor("machine-enrollment-sheet");
   expect(app.shows("WXYZ-1234")).toBe(true);
   await app.press("machine-enrollment-deny-btn");
-  await app.waitFor("Executor machine request denied");
+  await app.waitFor("已拒绝这台电脑加入");
   expect(rejectReqs.length).toBe(1);
   expect(rejectReqs[0].headers.authorization).toBe("Bearer cairn_dev_existing");
 });
@@ -149,8 +149,9 @@ test("wrong owner password surfaces server error and stays on sign-in screen", a
   await app.waitFor("pairing-view");
   await app.type("pairing-url-input", "https://cairn.test");
   await app.type("pairing-password-input", "bad-secret");
-  await app.press("pairing-password-submit-btn");
-  await app.waitFor("Sign-in failed HTTP 401: wrong password");
+  await app.press("pairing-submit-btn");
+  await app.waitFor("密码不对，请重新输入。");
+  expect(app.count("text:密码不对，请重新输入。")).toBe(1);
   expect(app.shows("pairing-view")).toBe(true);
 });
 
@@ -179,4 +180,58 @@ test("sign out still clears local credentials when server revoke fails", async (
   await app.press("sign-out-host-btn");
   await app.waitFor("pairing-view");
   expect(app.shows("pairing-view")).toBe(true);
+});
+
+const signedIn = {
+  "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "cairn_dev_ok", name: "test" }),
+};
+
+test("the sign-in page keeps its height in every way to sign in, and Enter goes to the field that is still empty", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1106,
+    height: 728,
+    storage: {},
+    network: { "POST *api/remote/pair": { status: 401, body: { error: "pairing code is invalid or expired" } } },
+  });
+  await app.waitFor("pairing-view");
+  const top = () => app.layout("pairing-url-input")!.y;
+  const before = top();
+  await app.press("pairing-mode-token");
+  expect(top()).toBe(before);
+  expect(app.count("pairing-device-input")).toBe(0);
+  await app.press("pairing-mode-code");
+  expect(top()).toBe(before);
+  await app.type("pairing-url-input", "cairn.test");
+  await app.keyboard.press("enter");
+  expect(app.requests().length).toBe(0);
+  await app.type("pairing-code-input", "ABCD-1234");
+  await app.keyboard.press("enter");
+  await app.waitFor("text:配对码不对或已过期，请在服务器上重新生成。");
+  expect(app.requests().at(-1)?.url).toBe("https://cairn.test/api/remote/pair");
+  expect(top()).toBe(before);
+});
+
+test("an address nobody answers at is named, and a token is checked before it replaces the current server", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: signedIn,
+    network: {
+      "GET https://cairn.test/api/bootstrap": { status: 200, body: BOOTSTRAP },
+      "GET https://other.test/api/bootstrap": { status: 401, body: { error: "Unauthorized" } },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+    },
+  });
+  await app.waitFor("Coordinator");
+  await app.keyboard.press("mod+,");
+  await app.press("settings-nav-general");
+  await app.press("text:切换服务器");
+  await app.type("switch-server-url", "other.test");
+  await app.type("switch-server-token", "old");
+  await app.press("switch-server-connect");
+  await app.waitFor("text:这个设备令牌已失效，请换一个或用密码登录。");
+  expect(app.storage()["cairn.host.v1"]).toContain("https://cairn.test");
 });

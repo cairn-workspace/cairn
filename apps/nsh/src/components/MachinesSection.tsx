@@ -592,7 +592,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <View class="flex-1 gap-1">
                     <Text class="text-[13px] font-medium text-foreground">未检测到可用的远程地址</Text>
                     <Text class="text-[12px] text-muted-foreground">
-                      当前服务端仅绑定在本机回环地址，其他设备无法访问，已隐藏无效命令。请在「远程访问」中开启 Tailscale 或局域网地址后再添加执行机。
+                      当前服务器仅绑定在本机回环地址，其他设备无法访问，已隐藏无效命令。请在「远程访问」中开启 Tailscale 或局域网地址后再添加执行机。
                     </Text>
                   </View>
                 </View>
@@ -644,7 +644,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 </View>
                 <View class="gap-1.5 px-3.5 py-2.5">
                   <View class="flex-row items-center justify-between">
-                    <Text class="text-[12.5px] font-medium text-foreground">2. 复制主机地址并登录</Text>
+                    <Text class="text-[12.5px] font-medium text-foreground">2. 复制服务器地址并登录</Text>
                     <Text class="text-[11px] text-muted-foreground">{activeCandidate()?.label ?? ""}</Text>
                   </View>
                   <View class="flex-row items-center gap-2">
@@ -658,19 +658,19 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     <CopyButton
                       testID="copy-desktop-url"
                       text={activeOrigin}
-                      label="复制主机地址"
-                      copiedLabel="已复制主机地址"
+                      label="复制服务器地址"
+                      copiedLabel="已复制服务器地址"
                     />
                   </View>
                   <Text class="text-[11.5px] text-muted-foreground">
-                    在目标桌面端选择「连接已有 Cairn 主机」粘贴该地址并登录，它会自动作为执行机上线。
+                    在那台电脑的 Cairn 登录页填入这个地址并登录，它会自动作为执行机上线。
                   </Text>
                 </View>
               </SheetCard>
               <If when={lanHosts().length > 0}>
                 <SheetCard>
                   <View class="px-3.5 py-2 border-b-[0.5px] border-hairline/70">
-                    <Text class="text-[11.5px] font-medium text-muted-foreground">局域网发现的 Cairn 主机</Text>
+                    <Text class="text-[11.5px] font-medium text-muted-foreground">局域网发现的 Cairn 服务器</Text>
                   </View>
                   <Each of={lanHosts()} key={(h) => h.instanceId}>
                     {(h) => (
@@ -830,7 +830,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 </View>
               </SheetCard>
               <Text class="px-1 text-[12px] text-muted-foreground">
-                脚本由当前 Cairn 服务端实时下发并指向同一地址，确保 Runner 版本与服务端协议完全匹配。
+                脚本由当前 Cairn 服务器实时下发并指向同一地址，确保 Runner 版本与服务器协议完全匹配。
               </Text>
             </View>
           </If>

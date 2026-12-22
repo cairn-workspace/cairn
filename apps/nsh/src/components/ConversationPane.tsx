@@ -1136,7 +1136,7 @@ export function ConversationPane() {
             <View class="flex-row items-center gap-2">
               <StatusDot tone="error" size={7} />
               <Text class="text-[13.5px] font-semibold text-foreground">
-                {bootstrapData() ? "连不上服务端，正在显示上次同步的内容" : "连接失败"}
+                {bootstrapData() ? "连不上服务器，正在显示上次同步的内容" : "连接失败"}
               </Text>
             </View>
             <Text class="text-[13px] text-muted-foreground">{connectionError()}</Text>
@@ -1307,7 +1307,7 @@ export function ConversationPane() {
                               ? "已触发待恢复任务的续连检查。"
                               : notice().lastSeenAt > 0
                                 ? `最后在线 ${formatRelativeAge(notice().lastSeenAt)} · ${notice().todos.filter((t) => t.state === "waiting").length} 个任务等待恢复`
-                                : "尚未连接到服务端"}
+                                : "尚未连接到服务器"}
                           </Text>
                         </View>
                       )}

@@ -94,6 +94,7 @@ import {
   patchMachine,
   rejectMachineEnrollment,
   signInWithPassword,
+  signInWithToken,
   signOutDevice,
   patchMemory,
   fetchProjectBranches,
@@ -773,7 +774,7 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput): Pr
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) {
-    showToast("请先连接 Cairn 服务端后再保存服务商");
+    showToast("请先连接 Cairn 服务器后再保存服务商");
     return false;
   }
   providerSaving.set(true);
@@ -815,7 +816,7 @@ export async function testModelConnection(input: {
 }): Promise<{ ok: boolean; text: string }> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return { ok: false, text: "未连接服务端" };
+  if (!host || !teamId) return { ok: false, text: "未连接服务器" };
   try {
     const res = input.providerId
       ? await testProvider(host, teamId, input.providerId, input.modelId)
@@ -983,7 +984,7 @@ function setProjectGroupLocally(projectId: string, group: string | null) {
 
 export async function loadProjectBranches(projectId: string): Promise<ProjectBranchesResponse> {
   const host = hostConfig();
-  if (!host) throw new Error("未连接到服务端");
+  if (!host) throw new Error("未连接到服务器");
   try {
     return await fetchProjectBranches(host, projectId);
   } catch (err) {
@@ -996,7 +997,7 @@ export async function updateProjectBaseBranch(
   baseBranch: string | null,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const host = hostConfig();
-  if (!host) return { ok: false, error: "未连接到服务端" };
+  if (!host) return { ok: false, error: "未连接到服务器" };
   try {
     await patchProject(host, projectId, { baseBranch });
     bootstrapData.update((data) =>
@@ -1124,7 +1125,7 @@ export async function toggleFavoriteModel(
   const data = bootstrapData();
   const teamId = data?.teamId;
   if (!host || !teamId) {
-    showToast("请先连接主机");
+    showToast("请先连接服务器");
     return false;
   }
   const previous = data.topModels ?? null;
@@ -1161,7 +1162,7 @@ export async function toggleFavoriteModel(
 export async function resetProjectModelOverride(projectId: string): Promise<boolean> {
   const host = hostConfig();
   if (!host) {
-    showToast("请先连接主机");
+    showToast("请先连接服务器");
     return false;
   }
   try {
@@ -1202,7 +1203,7 @@ export async function saveCoordinator(
 ) {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) throw new Error("请先连接主机");
+  if (!host || !teamId) throw new Error("请先连接服务器");
   const saved = await cairnFetch<NonNullable<CairnBootstrap["routingSettings"]>["rules"][number]>(
     host,
     `/api/teams/${encodeURIComponent(teamId)}/routing-rules/coordinator`,
@@ -2003,7 +2004,7 @@ export async function runTodoAction(
     } else if (action === "ship") {
       const todo = activeTodos().find((t) => t.id === todoId);
       if (!todo?.oarSessionId) {
-        showToast("当前任务没有可交付的 OAR 会话");
+        showToast("这个任务还没有可以交付的改动");
         return;
       }
       await shipOarSession(host, todo.oarSessionId);
@@ -2567,7 +2568,7 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
       selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
       return;
     }
-    showToast("Task not found");
+    showToast("找不到这个任务，它可能已被删除");
     return;
   }
   if (route.kind === "chief") {
@@ -2595,7 +2596,7 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
     await refreshPendingMachineEnrollments();
     if (!pendingMachineEnrollments().some((entry) => entry.enrollId === route.enrollId)) {
       prioritizedEnrollmentId.set(null);
-      showToast("Enrollment request not found or expired");
+      showToast("这个加入请求已过期，请在那台电脑上重新发起");
     }
     return;
   }
@@ -2887,27 +2888,33 @@ async function loadSavedHost(): Promise<HostConfig | null> {
   }
 }
 
-export async function pairAndConnect(
-  serverUrl: string,
-  code: string,
-  deviceName?: string,
-): Promise<boolean> {
+async function connectWith(request: () => Promise<HostConfig>): Promise<boolean> {
   pairingBusy.set(true);
   connectionError.set(null);
   try {
-    const cfg = await pairWithCode(serverUrl, code, deviceName);
+    const cfg = await request();
     await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
     needsPairing.set(false);
-    await connectAndBootstrap({ url: cfg.url, token: cfg.token, cfg });
+    await connectAndBootstrap(cfg);
     return true;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    connectionError.set(msg);
-    showToast(msg);
+    connectionError.set(errorText(err));
     return false;
   } finally {
     pairingBusy.set(false);
   }
+}
+
+export function pairAndConnect(serverUrl: string, code: string, deviceName: string): Promise<boolean> {
+  return connectWith(() => pairWithCode(serverUrl, code, deviceName));
+}
+
+export function tokenAndConnect(serverUrl: string, token: string): Promise<boolean> {
+  return connectWith(() => signInWithToken(serverUrl, token));
+}
+
+export function signInAndConnect(serverUrl: string, password: string, deviceName: string): Promise<boolean> {
+  return connectWith(() => signInWithPassword(serverUrl, password, deviceName));
 }
 
 export const pendingMachineEnrollments = signal<PendingMachineEnrollment[]>([]);
@@ -2960,7 +2967,7 @@ export async function approveMachineEnrollment(enrollId: string): Promise<boolea
     await confirmMachineEnrollment(host, { enrollId });
     pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
     if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
-    showToast("Executor machine authorized");
+    showToast("已允许这台电脑加入");
     void refreshBootstrapQuiet();
     return true;
   } catch (err) {
@@ -2983,7 +2990,7 @@ export async function denyMachineEnrollment(enrollId: string): Promise<boolean> 
     await rejectMachineEnrollment(host, teamId, enrollId);
     pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
     if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
-    showToast("Executor machine request denied");
+    showToast("已拒绝这台电脑加入");
     return true;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -2999,29 +3006,6 @@ export function dismissMachineEnrollment(enrollId: string) {
   enrollmentError.set(null);
   if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
   dismissedEnrollmentIds.update((prev) => ({ ...prev, [enrollId]: true }));
-}
-
-export async function signInAndConnect(
-  serverUrl: string,
-  password: string,
-  deviceName?: string,
-): Promise<boolean> {
-  pairingBusy.set(true);
-  connectionError.set(null);
-  try {
-    const cfg = await signInWithPassword(serverUrl, password, deviceName);
-    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
-    needsPairing.set(false);
-    await connectAndBootstrap({ url: cfg.url, token: cfg.token, cfg });
-    return true;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    connectionError.set(msg);
-    showToast(msg);
-    return false;
-  } finally {
-    pairingBusy.set(false);
-  }
 }
 
 export async function signOutHost() {
@@ -3101,25 +3085,11 @@ export function startAppUpdateChecks() {
   appUpdateTimer = setInterval(() => void checkAppUpdate(false), APP_UPDATE_CHECK_INTERVAL_MS);
 }
 
-export async function connectAndBootstrap(manual?: { url: string; token: string; cfg?: HostConfig }) {
+export async function connectAndBootstrap(chosen?: HostConfig) {
   connectionState.set("loading");
   connectionError.set(null);
   try {
-    let cfg: HostConfig | null = null;
-    if (manual?.cfg) {
-      cfg = manual.cfg;
-    } else if (manual && manual.url.trim() && manual.token.trim()) {
-      cfg = {
-        id: "manual",
-        name: manual.url.trim(),
-        url: manual.url.trim().replace(/\/+$/, ""),
-        token: manual.token.trim(),
-        source: "manual",
-      };
-      await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
-    } else {
-      cfg = (await loadSavedHost()) ?? (await loadLocalHostConfig());
-    }
+    const cfg = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
     if (!cfg) {
       batch(() => {
         connectionState.set("idle");
@@ -3232,7 +3202,7 @@ export function removePendingAttachment(id: string) {
 async function uploadPickedFile(file: File) {
   const host = hostConfig();
   if (!host) {
-    showToast("请先连接 Cairn 服务端");
+    showToast("请先连接 Cairn 服务器");
     return;
   }
   const localId = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
