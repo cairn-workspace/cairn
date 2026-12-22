@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { escapeRegExp } from '@cairn/shared';
 import { PhotonImage } from '@silvia-odwyer/photon/photon_rs.js';
 import { imageSize } from 'image-size';
 import { describe, expect, it } from 'vitest';
@@ -508,5 +509,20 @@ describe('coordinator attachment tool', () => {
     await expect(otherTool.invoke({ attachmentId: attached.id })).rejects.toMatchObject({
       status: 403,
     });
+  });
+  it('reuses shared escapeRegExp and safely escapes regex metacharacters', () => {
+    const special = 'att.[a+b]*(c?^$){1}|\\d';
+    const regex = new RegExp(`^${escapeRegExp(special)}$`);
+    expect(regex.test(special)).toBe(true);
+    expect(regex.test('attXa+b*(c?^$){1}|\\d')).toBe(false);
+
+    const source = readFileSync(
+      resolve(import.meta.dirname, '../src/services/coordinator/coordinator-attachment-tool.ts'),
+      'utf8',
+    );
+    expect(source).not.toMatch(/function\s+escapeRegExp\b/);
+    expect(source).toMatch(
+      /import\s*\{[^}]*\bescapeRegExp\b[^}]*\}\s*from\s*['"]@cairn\/shared['"]/,
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { escapeRegExp } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { todo } from '../../db/schema.js';
@@ -39,10 +40,6 @@ const DELIMITER_PAIRS: ReadonlyArray<readonly [string, string]> = [
 
 function cleanTitle(raw: string): string {
   return raw.replace(/[\r\n]+/g, ' ').trim();
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function isDistinctiveBareTitle(title: string): boolean {
