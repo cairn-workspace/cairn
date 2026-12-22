@@ -138,7 +138,7 @@ Spawn node only through `nodeExecPath()` (`@cairn/shared/node-exec-path`), never
 
 ## Usage outside Cairn
 
-`src/usage/outside-usage.ts` is the only reader of what this machine's own Claude Code, Codex, OpenCode and Antigravity recorded. It runs as the hidden `usage-scan` command in its own lowest-priority process, never in the runner's event loop, leaves out every run under the runner's own directories, and reports only daily totals per tool, model and project name: full paths and conversation content never leave the machine (`test/outside-usage.test.ts`).
+`packages/oar-runtime/src/usage/outside-usage.ts` is the only reader of what this machine's own Claude Code, Codex, OpenCode and Antigravity recorded. The runner runs it as the hidden `usage-scan` command in its own lowest-priority process, never in the runner's event loop, leaves out every run under the runner's own directories, and reports only daily totals per tool, model and project name: full paths and conversation content never leave the machine (`packages/oar-runtime/test/outside-usage.test.ts`).
 
 ## Worker stream durability
 

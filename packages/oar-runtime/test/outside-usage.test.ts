@@ -2,14 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { OutsideUsageRow } from '@cairn/shared';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 import { scanOutsideUsage, usageProjectName } from '../src/usage/outside-usage.js';
-import {
-  OUTSIDE_USAGE_FIRST_DELAY_MS,
-  OUTSIDE_USAGE_INTERVAL_MS,
-  startOutsideUsageReports,
-} from '../src/usage/outside-usage-reports.js';
 
 const AT = new Date(2026, 11, 19, 12).getTime();
 const ISO = new Date(AT).toISOString();
@@ -18,7 +12,6 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'outside-usage-'));
 });
 afterEach(() => {
-  vi.useRealTimers();
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -182,41 +175,4 @@ test('a folder inside a repository or its linked checkout is named after the rep
   expect(usageProjectName(join(home, 'code/site/apps/web'), home)).toBe('site');
   expect(usageProjectName(join(home, 'trees/fix-header/src'), home)).toBe('site');
   expect(usageProjectName('', home)).toBe('');
-});
-
-test('the full history is sent once and kept for the next try when the server is unreachable', async () => {
-  vi.useFakeTimers({ now: AT });
-  const stop = new AbortController();
-  const row = { tool: 'claude', date: '2026-12-19' } as OutsideUsageRow;
-  const scans: number[] = [];
-  const sent: number[] = [];
-  let up = false;
-  startOutsideUsageReports({
-    scan: async (since) => {
-      scans.push(Math.round((AT - since) / 86_400_000));
-      return [row];
-    },
-    report: async (rows) => {
-      if (!up) throw new Error('offline');
-      sent.push(rows.length);
-    },
-    signal: stop.signal,
-    log: () => {},
-  });
-  await vi.advanceTimersByTimeAsync(OUTSIDE_USAGE_FIRST_DELAY_MS);
-  expect([scans, sent]).toEqual([[371], []]);
-  up = true;
-  await vi.advanceTimersByTimeAsync(OUTSIDE_USAGE_INTERVAL_MS);
-  expect([scans, sent]).toEqual([
-    [371, 2],
-    [1, 1],
-  ]);
-  await vi.advanceTimersByTimeAsync(OUTSIDE_USAGE_INTERVAL_MS);
-  expect([scans, sent]).toEqual([
-    [371, 2, 2],
-    [1, 1],
-  ]);
-  stop.abort();
-  await vi.advanceTimersByTimeAsync(OUTSIDE_USAGE_INTERVAL_MS * 3);
-  expect(scans).toHaveLength(3);
 });

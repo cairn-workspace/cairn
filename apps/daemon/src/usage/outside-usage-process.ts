@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { homedir, setPriority } from 'node:os';
 import { promisify } from 'node:util';
+import { scanOutsideUsage } from '@cairn/oar-runtime/outside-usage';
 import { type OutsideUsageRow, outsideUsageRowSchema } from '@cairn/shared';
 import { z } from 'zod';
-import { scanOutsideUsage } from './outside-usage.js';
 
 export const OUTSIDE_USAGE_COMMAND = 'usage-scan';
 const LOWEST_PRIORITY = 19;
