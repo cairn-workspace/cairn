@@ -59,7 +59,9 @@ test("tasks started in one step form one group where they were started, before t
   expect(app.count("task-group")).toBe(1);
   expect(app.shows("chief-work-group")).toBe(false);
   const y = app.layout("task-group")!.y;
-  expect(app.layout("text:分成两个任务做。")!.y < y && y < app.layout("text:都派出去了。")!.y).toBe(true);
+  const plan = app.layout("text:分成两个任务做。")!;
+  expect(y - plan.y - plan.height).toBeLessThan(24);
+  expect(y < app.layout("text:都派出去了。")!.y).toBe(true);
 });
 
 test("a running task shows the step it is on and follows it live", async () => {
@@ -69,7 +71,27 @@ test("a running task shows the step it is on and follows it live", async () => {
   });
   await app.waitFor("text:运行命令 pnpm test auth");
   await app.waitFor("text:运行命令 git diff --stat");
-  expect(app.texts()).toContain("排队中");
+  expect(app.texts()).toContain("排队中 · #1");
+  expect(app.shows("task-ring-turning") && app.shows("task-ring-still")).toBe(true);
+});
+
+test("each task is a row of its own with the same shape in every state", async () => {
+  const phases = ["building", "queued", "waiting_merge", "failed", "done", "stopped"];
+  const ids = phases.map((_, i) => `t${i}`);
+  const app = await start(
+    [ASK, PLAN, ...ids.map((id, i) => made(`d${i}`, { id }, 3000 + i))],
+    phases.map((phase, i) => todo(`t${i}`, `任务 ${phase}`, { phase, seqNum: i + 1 })),
+  );
+  await app.waitFor("started-task-t5");
+  const rows = ids.map((id) => app.layout(`started-task-${id}`)!);
+  for (const [i, row] of rows.entries()) {
+    expect([row.width, row.height]).toEqual([361, 55]);
+    if (i > 0) expect(row.y - rows[i - 1]!.y).toBe(61);
+    const sign = app.layout(`task-state-${ids[i]}`)!;
+    expect([row.x + row.width - sign.x - sign.width, sign.y - row.y]).toEqual([12, 9]);
+  }
+  expect(app.count("task-ring-turning")).toBe(1);
+  for (const sign of ["task-ring-still", "task-help", "task-x-circle", "task-check-circle", "task-minus-circle"]) expect([sign, app.shows(sign)]).toEqual([sign, true]);
 });
 
 test("each row says what the task needs from the owner, and opens the task", async () => {
@@ -77,9 +99,9 @@ test("each row says what the task needs from the owner, and opens the task", asy
     todo("t1", "修复登录", { phase: "waiting_merge", hasChanges: true, seqNum: 12 }),
     todo("t2", "写更新日志", { phase: "done" }),
   ]);
-  await app.waitFor("text:#12 · 有改动");
-  expect(app.texts()).toContain("待确认");
-  expect(app.texts()).toContain("已完成");
+  await app.waitFor("text:待确认 · #12 · 有改动");
+  expect(app.texts()).toContain("已完成 · #1");
+  expect(app.shows("task-help") && app.shows("task-check-circle")).toBe(true);
   await app.press("started-task-t1");
   await app.waitUntil(() => !app.shows("task-group"));
   expect(app.texts()).toContain("修复登录");
