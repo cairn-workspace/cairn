@@ -752,6 +752,24 @@ test('remote work has one inline pixel drawing and mentions browser access witho
   assert.doesNotMatch(html, /#setup|id="setup"|<iframe|data-config/);
 });
 
+test('parallel work, scheduled runs and remote review each have a localized animated scene', () => {
+  const template = readHome();
+  const css = readFileSync(new URL('../../site/src/styles/home.css', import.meta.url), 'utf8');
+  for (const id of ['parallel', 'routine', 'remote']) {
+    const scene = template.split(`id="${id}"`)[1]?.split('</section>')[0];
+    assert.ok(scene, id);
+    for (const lang of ['zh-CN', 'en']) {
+      assert.match(scene, new RegExp(`<h2>.*lang="${lang}"`));
+      assert.match(scene, new RegExp(`<p>.*lang="${lang}"`));
+    }
+    assert.match(scene, /<svg [^>]*shape-rendering="crispEdges"[^>]*aria-hidden="true"/);
+    const motion = scene.match(/class="(pixel-[a-z-]+)"/);
+    assert.ok(motion && new RegExp(`[.]${motion[1]}(?:,|[{])`).test(css), id);
+    assert.ok(template.indexOf(`id="${id}"`) < template.indexOf('class="faqs"'));
+  }
+  assert.match(css, /\.story[^{}]*\{animation-play-state:paused/);
+});
+
 test('the download finale has a canvas and keeps actions outside the decoration', () => {
   const html = readHome();
   const at = html.indexOf('wrap start"');
