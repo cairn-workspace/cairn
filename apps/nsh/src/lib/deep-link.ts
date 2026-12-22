@@ -250,6 +250,35 @@ export function parseDeepLink(rawUrl: string): DeepLinkParseResult {
   return { ok: false, code: "unsupported-route" };
 }
 
+export function parseOAuthCallbackEvent(
+  event: Record<string, unknown>,
+): Extract<DeepLinkRoute, { kind: "auth-done" | "auth-error" }> | null {
+  if (event.type !== "oauth_callback") return null;
+  const rawStatus = typeof event.status === "string" ? event.status.toLowerCase() : null;
+  if (rawStatus !== "connected" && rawStatus !== "error") return null;
+  const rawKind = typeof event.kind === "string" ? event.kind.toLowerCase() : "providers";
+  if (!isAuthKind(rawKind)) return null;
+  if (rawStatus === "connected") {
+    const rawConnector = typeof event.connectorId === "string" ? event.connectorId : null;
+    if (rawConnector !== null && rawConnector !== "") {
+      const connectorId = validateId(rawConnector);
+      if (!connectorId) return null;
+      return { kind: "auth-done", authKind: rawKind, connectorId };
+    }
+    return { kind: "auth-done", authKind: rawKind, connectorId: null };
+  }
+  const rawReason = typeof event.reason === "string" ? event.reason.toLowerCase() : null;
+  const reason: DeepLinkAuthErrorReason =
+    rawReason !== null && isAuthReason(rawReason) ? rawReason : "unknown";
+  const detail = sanitizeDetail(typeof event.detail === "string" ? event.detail : null);
+  return {
+    kind: "auth-error",
+    authKind: rawKind,
+    reason,
+    message: formatAuthErrorMessage(rawKind, reason, detail),
+  };
+}
+
 export async function routeDeepLink(
   rawUrl: string,
   handlers: DeepLinkHandlers,

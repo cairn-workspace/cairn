@@ -10,6 +10,7 @@ import {
   type DeepLinkRoute,
   formatAuthDoneMessage,
   parseDeepLink,
+  parseOAuthCallbackEvent,
 } from "../lib/deep-link";
 import { formatHandoffError, normalizeHandoffTargets } from "../lib/machine-handoff";
 import { toggleFavoriteModelList } from "../lib/model-settings";
@@ -2564,12 +2565,23 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
     return;
   }
   if (route.kind === "chief") {
-    const projectId = route.chiefId
-      ? bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId)?.projectId
-      : null;
+    let thread = route.chiefId
+      ? bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId)
+      : undefined;
+    if (route.chiefId && !thread) {
+      await refreshBootstrapQuiet();
+      thread = bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId);
+    }
+    const projectId = thread?.projectId ?? null;
     selectView(projectId ? { kind: "project", projectId } : { kind: "coordinator" });
     return;
   }
+  await applyAuthOutcomeRoute(route);
+}
+
+async function applyAuthOutcomeRoute(
+  route: Extract<DeepLinkRoute, { kind: "auth-done" | "auth-error" }>,
+): Promise<void> {
   if (route.kind === "auth-done") {
     await refreshAuthTarget(route.authKind);
     showToast(formatAuthDoneMessage(route.authKind));
@@ -2691,6 +2703,11 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     onTeamEvent: (event) => {
       if (event.type === "session.updated") scheduleChildrenRefresh(host);
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
+      const oauthOutcome = parseOAuthCallbackEvent(event);
+      if (oauthOutcome) {
+        void applyAuthOutcomeRoute(oauthOutcome);
+        return;
+      }
       scheduleBootstrapRefresh();
     },
   });

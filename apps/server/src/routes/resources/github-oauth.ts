@@ -10,6 +10,7 @@ import {
   isGithubAppUserToken,
 } from '../../lib/github.js';
 import {
+  formatOAuthProviderDetail,
   type OAuthCallbackPageInput,
   oauthCallbackHeaders,
   renderOAuthCallbackHtml,
@@ -46,22 +47,45 @@ export function createGithubOAuthResourceRoutes(ctx: AppContext) {
       const code = c.req.query('code');
       if (code !== undefined && code !== '') registerSecretValue(code);
       const state = c.req.query('state') ?? '';
-      const completionPage = (input: OAuthCallbackPageInput) => {
+      const completionPage = (input: OAuthCallbackPageInput, teamId?: string) => {
+        if (teamId !== undefined && teamId !== '') {
+          const detail =
+            input.status === 'error'
+              ? formatOAuthProviderDetail(input.providerError, input.providerErrorDescription)
+              : null;
+          ctx.hub.publish(teamId, () => ({
+            type: 'oauth_callback',
+            status: input.status,
+            kind: input.kind ?? 'providers',
+            ...(input.status === 'connected' &&
+            input.connectorId !== undefined &&
+            input.connectorId !== ''
+              ? { connectorId: input.connectorId }
+              : {}),
+            ...(input.status === 'error' && input.reason !== undefined
+              ? { reason: input.reason }
+              : {}),
+            ...(input.status === 'error' && detail !== null ? { detail } : {}),
+          }));
+        }
         const status = input.status === 'connected' ? 200 : 400;
         return c.html(renderOAuthCallbackHtml(input), status, oauthCallbackHeaders(input));
       };
       const badStateLanding = (err: OAuthFlowError) =>
-        completionPage({ status: 'error', kind: err.kind, reason: 'state' });
+        completionPage({ status: 'error', kind: err.kind, reason: 'state' }, err.teamId);
       if (c.req.query('error') !== undefined || code === undefined || code === '') {
         try {
-          const { kind } = abortOAuthCallback(oauthDeps(), state);
-          return completionPage({
-            status: 'error',
-            kind,
-            reason: 'denied',
-            providerError: c.req.query('error'),
-            providerErrorDescription: c.req.query('error_description'),
-          });
+          const { kind, teamId } = abortOAuthCallback(oauthDeps(), state);
+          return completionPage(
+            {
+              status: 'error',
+              kind,
+              reason: 'denied',
+              providerError: c.req.query('error'),
+              providerErrorDescription: c.req.query('error_description'),
+            },
+            teamId,
+          );
         } catch (err) {
           if (err instanceof OAuthFlowError && err.reason === 'bad-state') {
             return badStateLanding(err);
@@ -76,19 +100,28 @@ export function createGithubOAuthResourceRoutes(ctx: AppContext) {
           iss: c.req.query('iss'),
           createdBy: ctx.user.id,
         });
-        if (outcome.kind === 'github-connection') adoptGithubProfile(ctx, ctx.team.id);
-        return completionPage({
-          status: 'connected',
-          kind: outcome.kind,
-          ...(outcome.kind === 'mcp-connector' ? { connectorId: outcome.connectorId } : {}),
-        });
+        if (outcome.kind === 'github-connection') adoptGithubProfile(ctx, outcome.teamId);
+        return completionPage(
+          {
+            status: 'connected',
+            kind: outcome.kind,
+            ...(outcome.kind === 'mcp-connector' ? { connectorId: outcome.connectorId } : {}),
+          },
+          outcome.teamId,
+        );
       } catch (err) {
         if (err instanceof OAuthFlowError) {
           if (err.reason === 'exchange-failed' && err.origin !== undefined) {
-            return completionPage({ status: 'error', kind: err.kind, reason: 'exchange' });
+            return completionPage(
+              { status: 'error', kind: err.kind, reason: 'exchange' },
+              err.teamId,
+            );
           }
           if (err.reason === 'conflict' && err.origin !== undefined) {
-            return completionPage({ status: 'error', kind: err.kind, reason: 'conflict' });
+            return completionPage(
+              { status: 'error', kind: err.kind, reason: 'conflict' },
+              err.teamId,
+            );
           }
           if (err.reason === 'bad-state') return badStateLanding(err);
         }
