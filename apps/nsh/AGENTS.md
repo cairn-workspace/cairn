@@ -33,3 +33,4 @@
 ## Gates
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).
 - Run `nsh check` and `nsh test` on each `*.test.tsx` after edits.
+- CI runs `nsh check` and every `*.test.tsx` headless on Linux (job `native-client`) with the nsh version and checksum pinned in `scripts/testing/install-nsh.mjs`; raise the pin in the change that adopts a new nsh.

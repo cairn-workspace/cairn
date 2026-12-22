@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { composerNeedsTwoRows } from "./composer-layout";
+import { composerNeedsTwoRows } from "../src/lib/composer-layout";
 
 const wide = { placeholder: "发送消息，@ 提及工具或 / 输入命令…", composerWidth: 800, controlsWidth: 340, attachments: 0 };
 
