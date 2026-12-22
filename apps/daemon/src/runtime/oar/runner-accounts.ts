@@ -101,6 +101,7 @@ export interface StoredAccountMeta {
   readonly paused: boolean;
   readonly limitedUntil?: number;
   readonly cooldownUntil?: number;
+  readonly heldAt?: number;
   readonly groupHolds?: QuotaGroupHolds;
   readonly lastIdentity?: string;
   readonly lastPlan?: string;
@@ -241,6 +242,7 @@ function normalizeVendorState(raw: StoredVendorState | undefined): {
       paused: meta.paused === true,
       ...(typeof meta.limitedUntil === 'number' ? { limitedUntil: meta.limitedUntil } : {}),
       ...(typeof meta.cooldownUntil === 'number' ? { cooldownUntil: meta.cooldownUntil } : {}),
+      ...(typeof meta.heldAt === 'number' ? { heldAt: meta.heldAt } : {}),
       ...(quotaGroupHoldsSchema.safeParse(meta.groupHolds).success && meta.groupHolds !== undefined
         ? { groupHolds: meta.groupHolds }
         : {}),
@@ -288,16 +290,23 @@ function patchedQuotaHolds(
     cooldownUntil?: number | null;
     quotaGroup?: QuotaGroup;
   },
-): Pick<StoredAccountMeta, 'limitedUntil' | 'cooldownUntil' | 'groupHolds'> {
+  now: number,
+): Pick<StoredAccountMeta, 'limitedUntil' | 'cooldownUntil' | 'heldAt' | 'groupHolds'> {
   const apply = (current: number | undefined, incoming: number | null | undefined) =>
     incoming === null ? undefined : (incoming ?? current);
   const group = patch.quotaGroup;
   const target = group === undefined ? existing : (existing.groupHolds?.[group] ?? {});
   const limitedUntil = apply(target.limitedUntil, patch.limitedUntil);
   const cooldownUntil = apply(target.cooldownUntil, patch.cooldownUntil);
+  const setsHold =
+    typeof patch.limitedUntil === 'number' || typeof patch.cooldownUntil === 'number';
+  const heldAt = setsHold ? now : target.heldAt;
   const hold = {
     ...(limitedUntil !== undefined ? { limitedUntil } : {}),
     ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
+    ...(heldAt !== undefined && (limitedUntil !== undefined || cooldownUntil !== undefined)
+      ? { heldAt }
+      : {}),
   };
   if (group === undefined) {
     return {
@@ -311,6 +320,7 @@ function patchedQuotaHolds(
   return {
     ...(existing.limitedUntil !== undefined ? { limitedUntil: existing.limitedUntil } : {}),
     ...(existing.cooldownUntil !== undefined ? { cooldownUntil: existing.cooldownUntil } : {}),
+    ...(existing.heldAt !== undefined ? { heldAt: existing.heldAt } : {}),
     ...(Object.keys(groupHolds).length > 0 ? { groupHolds } : {}),
   };
 }
@@ -773,7 +783,7 @@ export class RunnerAccountsManager {
     if (existing === undefined) {
       throw new Error(`Account ${accountId} not found for vendor ${vendor}`);
     }
-    const holds = patchedQuotaHolds(existing, patch);
+    const holds = patchedQuotaHolds(existing, patch, Date.now());
     const next: StoredAccountMeta = {
       id: existing.id,
       label:
@@ -1636,6 +1646,7 @@ export class RunnerAccountsManager {
       paused: meta.paused,
       ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
       ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
+      ...(meta.heldAt !== undefined ? { heldAt: meta.heldAt } : {}),
       ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
     };
   }
