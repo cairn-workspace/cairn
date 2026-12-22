@@ -12,6 +12,7 @@ import { CopyButton } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
 import { Skeleton, Spinner } from "../ui/loading";
 import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW } from "../ui/surface-tokens";
+import { FindableText } from "./ConversationFind";
 import { traceText } from "./WorkTrace";
 
 type Pixels = { width: number; height: number };
@@ -539,7 +540,11 @@ export function ReplyFile(props: { part: MessageFile; align?: "start" | "end" })
   );
 }
 
-export function UserBubble(props: { text: string; at?: string | number | null }) {
+const wordsOf = (body: string) => body || "(空消息)";
+
+export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(text).text).body);
+
+export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string }) {
   const parts = () => splitMessageAttachments(props.text);
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
@@ -563,7 +568,7 @@ export function UserBubble(props: { text: string; at?: string | number | null })
         <View testID="user-bubble" class="gap-2 rounded-[18px] bg-bubble-user px-3.5 py-2.5" style={{ borderCurve: "continuous" }}>
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={quote()} />}</If>
           <If when={quoted().body.length > 0 || !quoted().quote}>
-            <Text class="text-[15px] text-bubble-user-foreground leading-[23px]">{quoted().body || "(空消息)"}</Text>
+            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class="text-[15px] text-bubble-user-foreground leading-[23px]" />
           </If>
         </View>
       </If>
