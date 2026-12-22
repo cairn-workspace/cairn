@@ -49,30 +49,37 @@ export function LuminousPill(props: {
 }) {
   const palette = () => LUMINOUS_PILL_TONES[props.tone];
   const hovered = signal(false);
+  const prevTone = signal<LuminousPillTone | null>(null);
   const sweepMotion = createMotion({ initial: { opacity: 0, translateX: 0, rotate: 16 } });
-  const glowBreath = createMotion({ initial: { opacity: 0.78, scaleX: 1, scaleY: 1 } });
-  const dotBreath = createMotion({ initial: { opacity: 1, scale: 1 } });
-  const hoverMotion = createMotion({ initial: { translateY: 0 } });
-  const hoverSheen = createMotion({ initial: { opacity: 0 } });
+  const glowBreath = createMotion({ initial: { opacity: 0.42 } });
+  const dotBreath = createMotion({ initial: { opacity: 1, scale: 0.92 } });
+  const toneMotion = createMotion({ initial: { opacity: 1 } });
   const actionMotion = createMotion({ initial: { opacity: 1, translateX: 0, scale: 1 } });
+  let lastTone: LuminousPillTone = props.tone;
+  let toneSeq = 0;
   let hadAction = Boolean(props.action);
 
   effect(() => {
-    const isHovered = hovered();
+    const next = props.tone;
+    if (next === lastTone) return;
+    const from = lastTone;
+    lastTone = next;
+    const id = ++toneSeq;
     if (reduceMotion()) {
-      hoverMotion.reset();
-      hoverSheen.opacity.set(isHovered ? 1 : 0);
+      prevTone.set(null);
+      toneMotion.reset();
       return;
     }
-    void hoverMotion.play({
-      spring: { stiffness: 420, damping: 32, mass: 1 },
-      keyframes: { translateY: [isHovered ? -1.5 : 0] },
-    });
-    void hoverSheen.play({
-      duration: 160,
-      easing: Easing.out(Easing.cubic),
-      keyframes: { opacity: [isHovered ? 1 : 0] },
-    });
+    prevTone.set(from);
+    void toneMotion
+      .play({
+        duration: 420,
+        easing: Easing.inOut(Easing.cubic),
+        keyframes: { opacity: [0, 1] },
+      })
+      .then((res) => {
+        if (id === toneSeq && res.finished) prevTone.set(null);
+      });
   });
 
   effect(() => {
@@ -92,47 +99,34 @@ export function LuminousPill(props: {
   effect(() => {
     const active = Boolean(props.loading);
     if (reduceMotion()) {
-      glowBreath.reset();
-      dotBreath.reset();
+      glowBreath.opacity.set(0.75);
+      dotBreath.opacity.set(1);
+      dotBreath.scale.set(1);
       return;
     }
-    const loop = active
-      ? Animated.loop(
-          Animated.sequence([
-            Animated.parallel([
-              Animated.timing(glowBreath.opacity, { toValue: 1, duration: 760, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(glowBreath.scaleX, { toValue: 1.14, duration: 760, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(glowBreath.scaleY, { toValue: 1.32, duration: 760, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(dotBreath.opacity, { toValue: 0.38, duration: 760, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(dotBreath.scale, { toValue: 1.85, duration: 760, easing: Easing.inOut(Easing.sin) }),
-            ]),
-            Animated.parallel([
-              Animated.timing(glowBreath.opacity, { toValue: 0.28, duration: 760, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(glowBreath.scaleX, { toValue: 0.86, duration: 760, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(glowBreath.scaleY, { toValue: 0.82, duration: 760, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(dotBreath.opacity, { toValue: 1, duration: 760, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(dotBreath.scale, { toValue: 0.84, duration: 760, easing: Easing.inOut(Easing.sin) }),
-            ]),
-          ]),
-        )
-      : Animated.loop(
-          Animated.sequence([
-            Animated.parallel([
-              Animated.timing(glowBreath.opacity, { toValue: 1, duration: 1650, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(glowBreath.scaleX, { toValue: 1.08, duration: 1650, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(glowBreath.scaleY, { toValue: 1.16, duration: 1650, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(dotBreath.opacity, { toValue: 0.78, duration: 1650, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(dotBreath.scale, { toValue: 1.26, duration: 1650, easing: Easing.inOut(Easing.sin) }),
-            ]),
-            Animated.parallel([
-              Animated.timing(glowBreath.opacity, { toValue: 0.5, duration: 1650, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(glowBreath.scaleX, { toValue: 0.93, duration: 1650, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(glowBreath.scaleY, { toValue: 0.9, duration: 1650, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(dotBreath.opacity, { toValue: 1, duration: 1650, easing: Easing.inOut(Easing.sin) }),
-              Animated.timing(dotBreath.scale, { toValue: 0.94, duration: 1650, easing: Easing.inOut(Easing.sin) }),
-            ]),
-          ]),
-        );
+    const lowGlow = active ? 0.38 : 0.6;
+    const lowDotOpacity = active ? 0.52 : 0.84;
+    const lowScale = active ? 0.9 : 0.95;
+    const highScale = active ? 1.38 : 1.12;
+    const halfMs = active ? 880 : 1850;
+    glowBreath.opacity.set(lowGlow);
+    dotBreath.opacity.set(1);
+    dotBreath.scale.set(lowScale);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.parallel([
+          Animated.timing(glowBreath.opacity, { toValue: 1, duration: halfMs, easing: Easing.inOut(Easing.sin) }),
+          Animated.timing(dotBreath.opacity, { toValue: lowDotOpacity, duration: halfMs, easing: Easing.inOut(Easing.sin) }),
+          Animated.timing(dotBreath.scale, { toValue: highScale, duration: halfMs, easing: Easing.inOut(Easing.sin) }),
+        ]),
+        Animated.parallel([
+          Animated.timing(glowBreath.opacity, { toValue: lowGlow, duration: halfMs, easing: Easing.inOut(Easing.sin) }),
+          Animated.timing(dotBreath.opacity, { toValue: 1, duration: halfMs, easing: Easing.inOut(Easing.sin) }),
+          Animated.timing(dotBreath.scale, { toValue: lowScale, duration: halfMs, easing: Easing.inOut(Easing.sin) }),
+        ]),
+      ]),
+      { resetBeforeIteration: false },
+    );
     void loop.start();
     cleanup(() => {
       loop.stop();
@@ -182,52 +176,92 @@ export function LuminousPill(props: {
       }}
       style={[
         hovered() ? LUMINOUS_PILL_HOVER_STYLE : LUMINOUS_PILL_STYLE,
-        { backgroundImage: palette().bg, height: 45 },
-        hoverMotion.style,
+        { height: 45 },
         props.style,
       ]}
       class={`flex-row items-center gap-3 pl-[18px] ${props.action ? "pr-[7px]" : "pr-[22px]"} ${hovered() ? palette().hoverBorder : palette().border} ${surfaceShellClass("toast")} ${props.class ?? ""}`}
     >
-      <View
-        style={{
-          position: "absolute",
-          top: -15,
-          left: 22,
-          right: 22,
-          height: 32,
-          borderRadius: 999,
-          backgroundColor: palette().topGlow,
-          filter: "blur(13px)",
-          pointerEvents: "none",
-          ...glowBreath.style,
-        }}
-      />
-      <View
-        style={{
-          position: "absolute",
-          left: 5,
-          top: 6.5,
-          width: 32,
-          height: 32,
-          borderRadius: 16,
-          backgroundColor: palette().dotHalo,
-          filter: "blur(9px)",
-          pointerEvents: "none",
-          ...dotBreath.style,
-        }}
-      />
+      <If when={prevTone()}>
+        {(t) => (
+          <View
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              pointerEvents: "none",
+              backgroundImage: LUMINOUS_PILL_TONES[t()].bg,
+            }}
+          >
+            <View
+              style={{
+                position: "absolute",
+                top: -15,
+                left: 22,
+                right: 22,
+                height: 32,
+                borderRadius: 999,
+                backgroundColor: LUMINOUS_PILL_TONES[t()].topGlow,
+                filter: "blur(13px)",
+                opacity: 0.72,
+              }}
+            />
+            <View
+              style={{
+                position: "absolute",
+                left: 5,
+                top: 6.5,
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                backgroundColor: LUMINOUS_PILL_TONES[t()].dotHalo,
+                filter: "blur(9px)",
+                opacity: 0.8,
+              }}
+            />
+          </View>
+        )}
+      </If>
       <View
         style={{
           position: "absolute",
           top: 0,
           left: 0,
           right: 0,
-          height: 22,
-          backgroundImage: "linear-gradient(180deg, #ffffff70 0%, #ffffff00 100%)",
+          bottom: 0,
           pointerEvents: "none",
-          ...hoverSheen.style,
+          backgroundImage: palette().bg,
+          ...toneMotion.style,
         }}
-      />
+      >
+        <View
+          style={{
+            position: "absolute",
+            top: -15,
+            left: 22,
+            right: 22,
+            height: 32,
+            borderRadius: 999,
+            backgroundColor: palette().topGlow,
+            filter: "blur(13px)",
+            opacity: glowBreath.opacity,
+          }}
+        />
+        <View
+          style={{
+            position: "absolute",
+            left: 5,
+            top: 6.5,
+            width: 32,
+            height: 32,
+            borderRadius: 16,
+            backgroundColor: palette().dotHalo,
+            filter: "blur(9px)",
+            ...dotBreath.style,
+          }}
+        />
+      </View>
       <View
         style={{
           position: "absolute",
@@ -270,7 +304,7 @@ export function LuminousPill(props: {
               style={LUMINOUS_PILL_ACTION_STYLE}
               hoverStyle={LUMINOUS_PILL_ACTION_HOVER_STYLE}
               activeStyle={LUMINOUS_PILL_ACTION_ACTIVE_STYLE}
-              class="shrink-0 items-center justify-center border-[0.5px] border-black/[0.13] px-3 hover:border-black/[0.3] active:border-black/[0.28]"
+              class="shrink-0 items-center justify-center border-[0.5px] border-black/[0.12] px-3 hover:border-black/[0.18] active:border-black/[0.21]"
             >
               <Text class="text-[13px] font-medium text-foreground">{act().label}</Text>
             </Button>

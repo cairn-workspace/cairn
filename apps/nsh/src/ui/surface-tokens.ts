@@ -58,33 +58,33 @@ export const LUMINOUS_PILL_HOVER_STYLE: ViewStyle = isMac
   ? {
       borderRadius: 15,
       borderCurve: "continuous",
-      boxShadow: "inset 0 1px 0 #fffffffa, 0 8px 24px #00000015, 0 2px 5px #0000000c",
+      boxShadow: "inset 0 1px 0 #ffffffeb, 0 6px 20px #00000010, 0 1px 3px #00000008",
     }
-  : { borderRadius: 15, boxShadow: "inset 0 1px 0 #fffffffa, 0 8px 24px #00000015, 0 2px 5px #0000000c" };
+  : { borderRadius: 15, boxShadow: "inset 0 1px 0 #ffffffeb, 0 6px 20px #00000010, 0 1px 3px #00000008" };
 
 export const LUMINOUS_PILL_ACTION_STYLE: ViewStyle = isMac
   ? {
       height: 31,
       borderRadius: 8,
       borderCurve: "continuous",
-      backgroundImage: "linear-gradient(180deg, #ffffff 0%, #f6f6f4 100%)",
-      boxShadow: "inset 0 1px 0 #ffffff, 0 1px 2.5px #00000014, 0 0.5px 1px #0000000d",
+      backgroundImage: "linear-gradient(180deg, #ffffff 0%, #f7f7f5 100%)",
+      boxShadow: "inset 0 1px 0 #ffffff, 0 1px 2px #00000011, 0 0.5px 1px #0000000a",
     }
   : {
       height: 31,
       borderRadius: 8,
-      backgroundImage: "linear-gradient(180deg, #ffffff 0%, #f6f6f4 100%)",
-      boxShadow: "inset 0 1px 0 #ffffff, 0 1px 2.5px #00000014, 0 0.5px 1px #0000000d",
+      backgroundImage: "linear-gradient(180deg, #ffffff 0%, #f7f7f5 100%)",
+      boxShadow: "inset 0 1px 0 #ffffff, 0 1px 2px #00000011, 0 0.5px 1px #0000000a",
     };
 
 export const LUMINOUS_PILL_ACTION_HOVER_STYLE: ViewStyle = {
-  backgroundImage: "linear-gradient(180deg, #ffffff 0%, #e7e5e0 100%)",
-  boxShadow: "inset 0 1px 0 #ffffff, 0 2.5px 8px #00000024, 0 0.5px 1.5px #00000018",
+  backgroundImage: "linear-gradient(180deg, #ffffff 0%, #f1f0ee 100%)",
+  boxShadow: "inset 0 1px 0 #ffffff, 0 1.5px 3.5px #00000015, 0 0.5px 1px #0000000d",
 };
 
 export const LUMINOUS_PILL_ACTION_ACTIVE_STYLE: ViewStyle = {
-  backgroundImage: "linear-gradient(180deg, #eaeae7 0%, #f3f3f0 100%)",
-  boxShadow: "inset 0 1px 1.5px #00000018",
+  backgroundImage: "linear-gradient(180deg, #eeeeec 0%, #f5f5f3 100%)",
+  boxShadow: "inset 0 1px 1.5px #00000014",
 };
 
 export interface LuminousPillPalette {
@@ -98,36 +98,36 @@ export interface LuminousPillPalette {
 
 export const LUMINOUS_PILL_TONES: Record<"ok" | "info" | "warn" | "error", LuminousPillPalette> = {
   ok: {
-    bg: "linear-gradient(180deg, #eceae5 0%, #f5f4f1 34%, #fdfdfd 68%, #fdfdfd 100%)",
-    topGlow: "#615e575e",
+    bg: "linear-gradient(180deg, #edeae5 0%, #f1efeb 14%, #f5f4f1 30%, #f9f9f8 48%, #fcfcfc 70%, #fdfdfd 100%)",
+    topGlow: "#615e5756",
     dot: "#3f3f3c",
-    dotHalo: "#3f3f3c3a",
+    dotHalo: "#3f3f3c36",
     border: "border-[0.5px] border-[#d6d3cd]",
-    hoverBorder: "border-[0.5px] border-[#b8b3ab]",
+    hoverBorder: "border-[0.5px] border-[#c8c4bd]",
   },
   info: {
-    bg: "linear-gradient(180deg, #e7edf4 0%, #f3f6fa 34%, #fdfdfd 68%, #fdfdfd 100%)",
-    topGlow: "#3b6ea564",
+    bg: "linear-gradient(180deg, #e8eef5 0%, #eef2f8 14%, #f3f6fa 30%, #f8fafc 48%, #fcfdfe 70%, #fdfdfd 100%)",
+    topGlow: "#3b6ea558",
     dot: "#355d8a",
-    dotHalo: "#3b6ea548",
+    dotHalo: "#3b6ea540",
     border: "border-[0.5px] border-[#cfd8e3]",
-    hoverBorder: "border-[0.5px] border-[#a5b8ce]",
+    hoverBorder: "border-[0.5px] border-[#bcc9d9]",
   },
   warn: {
-    bg: "linear-gradient(180deg, #f4ece0 0%, #faf5ee 36%, #fdfdfd 70%, #fdfdfd 100%)",
-    topGlow: "#b453095c",
+    bg: "linear-gradient(180deg, #f4ece0 0%, #f7f1e7 14%, #faf5ee 30%, #fcf9f5 48%, #fefdfc 70%, #fdfdfd 100%)",
+    topGlow: "#b4530954",
     dot: "#92400e",
-    dotHalo: "#b4530942",
+    dotHalo: "#b453093c",
     border: "border-[0.5px] border-[#e0d2bc]",
-    hoverBorder: "border-[0.5px] border-[#c8b08c]",
+    hoverBorder: "border-[0.5px] border-[#d4c2a6]",
   },
   error: {
-    bg: "linear-gradient(180deg, #f4e8e8 0%, #f9f3f3 36%, #fdfdfd 70%, #fdfdfd 100%)",
-    topGlow: "#b91c1c56",
+    bg: "linear-gradient(180deg, #f4e8e8 0%, #f7eeee 14%, #f9f3f3 30%, #fcf8f8 48%, #fefcfc 70%, #fdfdfd 100%)",
+    topGlow: "#b91c1c50",
     dot: "#991b1b",
-    dotHalo: "#b91c1c40",
+    dotHalo: "#b91c1c3a",
     border: "border-[0.5px] border-[#dfc9c9]",
-    hoverBorder: "border-[0.5px] border-[#c8a2a2]",
+    hoverBorder: "border-[0.5px] border-[#d3b7b7]",
   },
 };
 
