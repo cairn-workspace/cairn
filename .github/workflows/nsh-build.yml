@@ -220,7 +220,7 @@ jobs:
           PKG_OUT="dist/nsh-release/pkg"
           rm -rf dist/nsh-release
           mkdir -p "$PKG_OUT"
-          nsh package apps/nsh --target windows --arch x86_64 --out "$PKG_OUT"
+          nsh package apps/nsh --target windows --out "$PKG_OUT"
           UPDATE_ARCHIVE=$(find "$PKG_OUT" -maxdepth 1 -name "Cairn-${BUILD_VERSION}-windows-*.zip" | head -n 1)
           test -n "$UPDATE_ARCHIVE"
           cp "$UPDATE_ARCHIVE" "dist/nsh-release/$(basename "$UPDATE_ARCHIVE")"
@@ -250,6 +250,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
+          package-manager-cache: false
 
       - name: Install nsh (sha256-verified)
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"

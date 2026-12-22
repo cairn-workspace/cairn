@@ -6,11 +6,11 @@ import {
   createMcpConnector,
   type McpConnectorDeps,
   openConnectorHeaders,
-  openStdioEnv,
   stdioMcpServerSpecs,
-  stepConnectorEndpoints,
   updateMcpConnector,
 } from '../src/services/integrations/mcp-servers.js';
+import { stepConnectorEndpoints } from '../src/services/integrations/mcp-servers-runtime.js';
+import { openStdioEnv } from '../src/services/integrations/mcp-servers-store.js';
 import { buildMachineSyncBundle } from '../src/services/integrations/skills-sync.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 

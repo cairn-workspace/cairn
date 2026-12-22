@@ -14,6 +14,8 @@ import { BackButton } from "../ui/top-bar";
 import { EmptyState } from "../ui/search-field";
 import { ProjectBaseBranchPicker } from "./ProjectBaseBranchPicker";
 
+const hasRepo = (p: CairnProject) => Boolean(p.githubRepo || p.localPath || p.repoKind);
+
 function projectSubtitle(project: CairnProject): string {
   if (project.githubRepo) return project.githubRepo;
   if (project.localPath) return project.localPath;
@@ -49,7 +51,7 @@ export function ProjectsSection() {
         </If>
 
         <If when={filtered().length > 0}>
-          <SettingsGroup title="项目列表">
+          <SettingsGroup>
             <Each of={filtered()} key={(p) => p.id}>
               {(p, index) => (
                 <SettingsPressRow
@@ -73,12 +75,14 @@ export function ProjectsSection() {
                       {projectSubtitle(p())}
                     </Text>
                   </View>
-                  <View class="shrink-0 flex-row items-center gap-1.5">
-                    <Icon name="git-branch" size={12} tone="muted" />
-                    <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                      {formatBaseBranchTriggerLabel(p().baseBranch)}
-                    </Text>
-                  </View>
+                  <If when={hasRepo(p())}>
+                    <View class="shrink-0 flex-row items-center gap-1.5">
+                      <Icon name="git-branch" size={12} tone="muted" />
+                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {formatBaseBranchTriggerLabel(p().baseBranch)}
+                      </Text>
+                    </View>
+                  </If>
                   <Icon name="chevron-right" size={16} tone="muted" />
                 </SettingsPressRow>
               )}

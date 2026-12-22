@@ -2,6 +2,7 @@ import { computed, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { ACCOUNT_VENDORS } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
+import { isConflict } from "../lib/request-error";
 import {
   accountDisplay,
   accountsOnHosts,
@@ -136,7 +137,7 @@ function DefaultModel() {
     try {
       await saveCoordinator(next.provider, next.modelId, next.level, rule()?.updatedAt);
     } catch (err) {
-      const moved = String(err).includes("409");
+      const moved = isConflict(err);
       if (moved) await refreshBootstrapQuiet();
       showToast(moved ? "别处刚改过默认模型，已显示最新的，请再选一次" : "默认模型没有保存，请检查连接后再试");
     } finally {
@@ -297,7 +298,7 @@ function AccountRow(props: {
             </If>
             <If when={props.account.hostLogin}>
               <Text class="shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
-                本机
+                原有登录
               </Text>
             </If>
             <If when={props.account.plan}>

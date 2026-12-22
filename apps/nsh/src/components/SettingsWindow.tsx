@@ -27,9 +27,11 @@ import {
   bootstrapData,
   checkAppUpdate,
   colorSchemeId,
-  connectAndBootstrap,
+  connectionError,
   getAppVersionInfo,
   hostConfig,
+  pairingBusy,
+  tokenAndConnect,
   loadDailyUsage,
   loadSchedules,
   loadServerAccounts,
@@ -230,9 +232,17 @@ function ThemeCards() {
 function GeneralSection() {
   const user = () => bootstrapData()?.user;
   const name = () => user()?.displayName ?? user()?.name ?? "Cairn";
-  const manualUrl = signal(hostConfig()?.url ?? "");
+  const manualUrl = signal("");
   const manualToken = signal("");
   const switchOpen = signal(false);
+  const switchError = signal<string | null>(null);
+  const switchServer = async () => {
+    switchError.set(null);
+    const token = manualToken();
+    manualToken.set("");
+    if (await tokenAndConnect(manualUrl(), token)) switchOpen.set(false);
+    else switchError.set(connectionError());
+  };
   const scalePercent = () => `${Math.round(appZoom() * 100)}%`;
 
   return (
@@ -252,14 +262,17 @@ function GeneralSection() {
               </Text>
             </View>
             <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {user()?.email ?? hostConfig()?.url ?? "未连接服务端"}
+              {user()?.email ?? hostConfig()?.url ?? "未连接服务器"}
             </Text>
           </View>
           <View class="flex-row items-center gap-2 shrink-0">
             <NativePopover
               testID="switch-server-popover"
               open={switchOpen()}
-              onOpenChange={(next) => switchOpen.set(next)}
+              onOpenChange={(next) => {
+                switchError.set(null);
+                switchOpen.set(next);
+              }}
               zoom={1}
               width={340}
               estimatedHeight={220}
@@ -281,36 +294,36 @@ function GeneralSection() {
                 <View class="gap-0.5">
                   <Text class="text-[13px] font-semibold text-foreground">连接其他服务器</Text>
                   <Text class="text-[12px] text-muted-foreground">
-                    输入服务端地址与可选设备令牌，切换后立即刷新。
+                    输入服务器地址和设备令牌，切换后立即刷新。
                   </Text>
                 </View>
                 <View class="gap-2">
                   <Input
+                    testID="switch-server-url"
                     value={manualUrl()}
                     onChange={(e) => manualUrl.set(e.value)}
-                    placeholder="https://your-cairn-server"
+                    placeholder="cairn.example.com"
                     class={SHEET_INPUT}
                   />
                   <Input
+                    testID="switch-server-token"
                     value={manualToken()}
                     onChange={(e) => manualToken.set(e.value)}
                     masked
-                    placeholder="Device Token（可选，不写入日志）"
+                    placeholder="设备令牌"
                     class={SHEET_INPUT}
                   />
                 </View>
+                <If when={switchError()}>
+                  {(message) => <InlineError testID="switch-server-error" message={message()} />}
+                </If>
                 <MacButton
+                  testID="switch-server-connect"
                   variant="primary"
                   label="连接"
-                  onPress={() => {
-                    if (!manualUrl().trim() || !manualToken().trim()) {
-                      void connectAndBootstrap();
-                    } else {
-                      void connectAndBootstrap({ url: manualUrl(), token: manualToken() });
-                      manualToken.set("");
-                    }
-                    switchOpen.set(false);
-                  }}
+                  busy={pairingBusy()}
+                  disabled={!manualUrl().trim() || !manualToken().trim()}
+                  onPress={() => void switchServer()}
                 />
               </View>
             </NativePopover>
@@ -583,7 +596,7 @@ function RemoteSection() {
         }
       }
     }
-    if (list.length === 0 && hostConfig()?.url) list.push({ label: "当前服务端", url: hostConfig()!.url });
+    if (list.length === 0 && hostConfig()?.url) list.push({ label: "当前服务器", url: hostConfig()!.url });
     return list;
   };
 
@@ -734,7 +747,7 @@ function SecretsSection() {
   return (
     <View class="gap-4">
       <SettingsGroup>
-        <View class="h-8 border-b-[0.5px] border-hairline flex-row items-center">
+        <View class="h-8 border-b-[0.5px] border-hairline flex-row items-center gap-3">
           <Text class="flex-1 text-[11px] font-medium text-muted-foreground">名称</Text>
           <Text class="w-24 text-[11px] font-medium text-muted-foreground">使用方式</Text>
           <Text class="w-24 text-right text-[11px] font-medium text-muted-foreground">类型</Text>
@@ -754,7 +767,7 @@ function SecretsSection() {
           <View class="py-10 items-center gap-1.5">
             <Icon name="key" size={18} tone="muted" />
             <Text class="text-[13px] text-foreground">暂无密钥</Text>
-            <Text class="text-[12px] text-muted-foreground">仅保存于服务端加密存储，客户端不回显明文</Text>
+            <Text class="text-[12px] text-muted-foreground">仅保存于服务器加密存储，客户端不回显明文</Text>
           </View>
         </If>
         <Each of={rows()} key={(r) => r.id}>

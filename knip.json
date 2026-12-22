@@ -92,6 +92,9 @@
     "apps/daemon/src/backend/repo-cache-backfill.ts": [
       "files"
     ],
+    "apps/daemon/src/git.ts": [
+      "exports"
+    ],
     "apps/daemon/src/local-merge.ts": [
       "files"
     ],
@@ -103,6 +106,9 @@
     ],
     "apps/daemon/src/github-push-probe.ts": [
       "files"
+    ],
+    "apps/daemon/src/oar-git-receipt.ts": [
+      "exports"
     ],
     "apps/daemon/src/process-tree.ts": [
       "files"
@@ -348,6 +354,15 @@
       "exports"
     ],
     "apps/web/src/lib/path-name.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/schedules/schedule-cadence.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/schedules/schedule-dispatch.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/schedules/schedule-history.ts": [
       "exports"
     ]
   }

@@ -37,11 +37,21 @@ export interface SearchAction {
   keywords: string[];
 }
 
+export const CONVERSATION_ACTIONS: readonly (SearchAction & { taskOnly?: boolean })[] = [
+  { id: "copy-reply", label: "复制最新回复", icon: "copy", keywords: ["copy", "reply", "response"] },
+  { id: "copy-conversation", label: "复制整段对话", icon: "copy", keywords: ["copy", "thread", "conversation"] },
+  { id: "add-files", label: "添加文件…", icon: "paperclip", keywords: ["file", "attach"] },
+  { id: "rename", label: "重命名任务…", icon: "compose", shortcut: "mod+alt+r", keywords: ["rename", "title"], taskOnly: true },
+  { id: "model", label: "切换模型…", icon: "box", shortcut: "mod+shift+m", keywords: ["model", "effort"] },
+  { id: "find", label: "在对话中查找…", icon: "search", shortcut: "mod+f", keywords: ["find", "search"] },
+];
+
 export const SEARCH_ACTIONS: readonly SearchAction[] = [
   { id: "new", label: "新对话", icon: "plus", shortcut: "mod+n", keywords: ["new", "chat"] },
   { id: "terminal", label: "打开终端", icon: "terminal", shortcut: "ctrl+shift+`", keywords: ["terminal", "shell"] },
   { id: "computers", label: "打开远程桌面与浏览器", icon: "monitor", keywords: ["computer", "browser", "desktop"] },
   { id: "memory", label: "打开记忆", icon: "layers", keywords: ["memory"] },
+  { id: "usage", label: "查看用量", icon: "bar-chart", keywords: ["usage", "quota"] },
   { id: "settings", label: "打开设置", icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
   { id: "git-settings", label: "打开 Git 与 AutoFix 设置", icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
   { id: "onboarding", label: "重新体验引导流程", icon: "sparkles", shortcut: "mod+shift+g", keywords: ["onboarding", "guide"] },
@@ -68,6 +78,7 @@ export function buildSearchItems(input: {
   projects: readonly CairnProject[];
   scope: SearchScope;
   searching: boolean;
+  inTask: boolean;
 }): SearchItem[] {
   const projectName = new Map(input.projects.map((p) => [p.id, p.name]));
   const byRecency = [...input.todos].sort((a, b) => lastActive(b) - lastActive(a));
@@ -117,18 +128,20 @@ export function buildSearchItems(input: {
     ),
   ];
 
-  const actions = SEARCH_ACTIONS.map(
-    (a): SearchItem => ({
-      id: `action:${a.id}`,
-      label: a.label,
-      group: "操作",
-      detail: "",
-      shortcut: a.shortcut,
-      icon: a.icon,
-      keywords: a.keywords,
-      target: { kind: "action", actionId: a.id },
-    }),
-  );
+  const action = (a: SearchAction, group: string): SearchItem => ({
+    id: `action:${a.id}`,
+    label: a.label,
+    group,
+    detail: "",
+    shortcut: a.shortcut,
+    icon: a.icon,
+    keywords: a.keywords,
+    target: { kind: "action", actionId: a.id },
+  });
+  const actions = [
+    ...CONVERSATION_ACTIONS.filter((a) => input.inTask || !a.taskOnly).map((a) => action(a, "当前对话")),
+    ...SEARCH_ACTIONS.map((a) => action(a, "操作")),
+  ];
 
   if (input.scope === "tasks") return [...waiting, ...rest];
   if (input.scope === "projects") return projects;

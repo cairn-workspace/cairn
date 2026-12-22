@@ -12,14 +12,14 @@ import {
 import {
   checkMcpConnector,
   createMcpConnector,
-  createPublicOAuthFetch,
   type GithubAppRegistration,
   hydrateMissingConnectorTools,
   type McpConnectorDeps,
   refreshMcpConnectorToken,
-  stepConnectorEndpoints,
   updateMcpConnector,
 } from '../src/services/integrations/mcp-servers.js';
+import { stepConnectorEndpoints } from '../src/services/integrations/mcp-servers-runtime.js';
+import { createPublicOAuthFetch } from '../src/services/integrations/mcp-servers-store.js';
 import { githubAuthFake } from './fakes/github-auth.js';
 import { bootServer, req } from './helpers.js';
 
