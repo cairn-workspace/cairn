@@ -13,6 +13,8 @@ import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet"
 import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
+import { TrayPopover } from "./src/components/TrayPopover";
+import { disposeKeepAwake } from "./src/lib/keep-awake";
 import { TooltipZoom } from "./src/ui/native-tooltip";
 import { ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
@@ -60,6 +62,7 @@ import {
   toggleRightPanel,
   tasksBySection,
   toggleSidebar,
+  toggleTrayPopover,
 } from "./src/store/app-store";
 
 const isMac = platform.os === "macos";
@@ -129,6 +132,7 @@ function Workspace() {
     "mod+]": goForward,
     "mod+k": () => searchOpen.update((v) => !v),
     "mod+shift+m": () => modelPickerOpen.update((v) => !v),
+    "mod+shift+s": () => toggleTrayPopover(null),
     "mod+shift+g": () => openOnboarding(),
     "mod+\\": () => toggleSidebar(),
     "mod+.": () => toggleRightPanel(),
@@ -250,6 +254,7 @@ function syncTray() {
     icon: trayIcon,
     tooltip: waiting > 0 ? `Cairn · ${waiting} 项待你回答` : "Cairn",
     title: waiting > 0 ? [{ text: String(waiting) }] : undefined,
+    onClick: (event) => toggleTrayPopover(event.bounds),
     menu: trayMenuItems(
       {
         sections,
@@ -314,6 +319,7 @@ function App() {
         submenu: [
           { label: "切换侧边栏", shortcut: "mod+\\", onSelect: () => toggleSidebar() },
           { label: "切换右侧面板", shortcut: "mod+.", onSelect: () => toggleRightPanel() },
+          { label: "状态面板", shortcut: "mod+shift+s", onSelect: () => toggleTrayPopover(null) },
           { label: "搜索…", shortcut: "mod+k", onSelect: () => searchOpen.update((v) => !v) },
           { type: "separator" },
           { label: "展开全部项目", onSelect: () => foldAllProjects(false) },
@@ -348,21 +354,25 @@ function App() {
     );
   }
   refreshOnReturn();
+  cleanup(disposeKeepAwake);
   if (isAvailable) effect(syncTray);
   return (
-    <Window
-      id="main"
-      open={mainWindowOpen()}
-      onOpenChange={(e) => mainWindowOpen.set(e.open)}
-      title="Cairn"
-      restoreBounds
-      defaultSize={{ width: 1280, height: 820 }}
-      minSize={{ width: 920, height: 600 }}
-      backdrop={isMac ? "sidebar" : "none"}
-      titleBar={isMac ? { style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } } : undefined}
-    >
-      <Workspace />
-    </Window>
+    <>
+      <Window
+        id="main"
+        open={mainWindowOpen()}
+        onOpenChange={(e) => mainWindowOpen.set(e.open)}
+        title="Cairn"
+        restoreBounds
+        defaultSize={{ width: 1280, height: 820 }}
+        minSize={{ width: 920, height: 600 }}
+        backdrop={isMac ? "sidebar" : "none"}
+        titleBar={isMac ? { style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } } : undefined}
+      >
+        <Workspace />
+      </Window>
+      <TrayPopover onShowMain={showMainWindow} />
+    </>
   );
 }
 
