@@ -18,7 +18,7 @@ import {
 
 const RETRY_BASE_MS = 200;
 const RETRY_CAP_MS = 5_000;
-const CLOSED_BY_SERVER = new Set(['session_closed', 'session_not_found', 'stale_run_epoch']);
+const CLOSED_BY_SERVER = ['session_closed', 'session_not_found', 'stale_run_epoch'];
 
 export interface HelperUploadTransport {
   post<T>(path: string, body: unknown): Promise<T>;
@@ -62,7 +62,7 @@ export function uploadHelperSession(options: HelperUploadOptions): HelperUpload 
     if (closed) return;
     closed = true;
     const code = responseErrorCodeOf(error);
-    if (code !== undefined && CLOSED_BY_SERVER.has(code)) options.onClosedByServer();
+    if (code !== undefined && CLOSED_BY_SERVER.includes(code)) options.onClosedByServer();
     else options.onError?.(error);
   };
 

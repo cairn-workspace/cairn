@@ -1,4 +1,5 @@
-import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
+import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
+import { open } from "./test/open-app";
 
 const todo = (id: string, oarSessionId: string, title: string) => ({
   id,

@@ -1,4 +1,5 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+import { open } from "./test/open-app";
 import type { DailyUsageDay } from "./src/api/types";
 import { computeTooltipBounds } from "./src/ui/native-tooltip";
 import { shouldMovePopup } from "./src/ui/floating-primitives";

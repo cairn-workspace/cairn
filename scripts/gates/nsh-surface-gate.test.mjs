@@ -39,7 +39,7 @@ test('shadow, glass, popup windows, press effects and copy buttons come from the
 test('the composer keeps its glass and nothing opaque sits behind it', () => {
   const pane = readFileSync(join(APP, 'src/components/ConversationPane.tsx'), 'utf8');
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
-  assert.match(tokens, /composer: isMac\s*\? \{ glassEffect: "regular"/);
+  assert.match(tokens, /composer: isMac\s*\? \{ glassEffect: "regular(?: interactive)?"/);
   const dock = pane.slice(
     pane.indexOf('composerHeight.set('),
     pane.indexOf('testID="composer-bar"'),

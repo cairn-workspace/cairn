@@ -1245,6 +1245,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/sessions/{id}/helpers',
+    reason: '[design] OAR runner registration of a Helper session under its owned Worker session',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/sessions/{id}/append',
     reason: '[design] OAR runner append of epoch-scoped stream records for its owned session',
   },
