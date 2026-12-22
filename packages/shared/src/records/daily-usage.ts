@@ -13,20 +13,47 @@ export const dailyUsageQuerySchema = z.object({
 
 const tokens = z.number().int().nonnegative();
 
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const outsideUsageRowSchema = z.object({
+  tool: z.string().min(1).max(40),
+  date,
+  model: z.string().min(1).max(200),
+  project: z.string().max(200),
+  input: tokens,
+  output: tokens,
+  cacheRead: tokens,
+  cacheWrite: tokens,
+});
+export type OutsideUsageRow = z.infer<typeof outsideUsageRowSchema>;
+
+export const machineOutsideUsageBodySchema = z.object({
+  rows: z.array(outsideUsageRowSchema).max(50_000),
+});
+export type MachineOutsideUsageBody = z.infer<typeof machineOutsideUsageBodySchema>;
+
 export const dailyUsageDaySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date,
   coordinator: tokens,
   tasks: tokens,
+  outside: tokens,
   input: tokens,
   output: tokens,
   cacheRead: tokens,
   cacheWrite: tokens,
   models: z.record(z.string(), tokens),
   projects: z.record(z.string(), tokens),
+  machines: z.record(z.string(), tokens),
   todos: z.array(z.string()),
   cost: z.number().nonnegative().nullable(),
 });
 export type DailyUsageDay = z.infer<typeof dailyUsageDaySchema>;
+
+export function dailyUsageTotal(
+  day: Pick<DailyUsageDay, 'coordinator' | 'tasks' | 'outside'>,
+): number {
+  return day.coordinator + day.tasks + day.outside;
+}
 
 export const dailyUsageModelSchema = z.object({
   key: z.string(),
@@ -39,5 +66,6 @@ export const dailyUsageSchema = z.object({
   days: z.array(dailyUsageDaySchema),
   models: z.array(dailyUsageModelSchema),
   projects: z.array(z.object({ id: z.string(), name: z.string() })),
+  machines: z.array(z.object({ id: z.string(), name: z.string() })),
 });
 export type DailyUsage = z.infer<typeof dailyUsageSchema>;

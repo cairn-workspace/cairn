@@ -118,6 +118,10 @@ import {
 } from './skills-mcp-sync.js';
 import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
 import { createTaskSleepPrevention } from './task-sleep-prevention.js';
+import {
+  type OutsideUsageReportsOptions,
+  startOutsideUsageReports,
+} from './usage/outside-usage-reports.js';
 import { DAEMON_VERSION } from './version.js';
 import { DEFAULT_ORPHAN_SWEEP_TTL_MS, WorkspaceManager } from './workspace.js';
 import {
@@ -182,6 +186,7 @@ export interface OarMachineRunnerOptions {
   readonly presenceIntervalMs?: number;
   readonly presenceTimeoutMs?: number;
   readonly skillsSyncHomeDir?: string;
+  readonly scanOutsideUsage?: OutsideUsageReportsOptions['scan'];
   readonly mcpChecker?: StdioMcpChecker;
   readonly diskFloorMb?: number;
   readonly measureDisk?: () => WorkspaceDiskReading | null;
@@ -1414,6 +1419,16 @@ export async function connectOarMachineRunner(
       if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
     },
   });
+  const { scanOutsideUsage } = options;
+  const { client } = authenticated;
+  if (scanOutsideUsage !== undefined && client.outsideUsage !== undefined) {
+    startOutsideUsageReports({
+      scan: scanOutsideUsage,
+      report: (rows, signal) => client.outsideUsage?.(rows, signal) ?? Promise.resolve(),
+      signal: provisionSignal,
+      log: (line) => options.logger.machine(line),
+    });
+  }
   const stream = startOarWorkerMachineStream({
     client: authenticated.client,
     signal: options.signal,

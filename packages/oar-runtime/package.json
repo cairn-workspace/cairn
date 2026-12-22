@@ -22,6 +22,7 @@
     "./runtimes": "./src/runtimes.ts",
     "./stream-mapper": "./src/stream-mapper.ts",
     "./session-options": "./src/session-options.ts",
+    "./outside-usage": "./src/usage/outside-usage.ts",
     "./stdio-mcp-proxy": "./src/stdio-mcp-proxy.ts"
   },
   "scripts": {

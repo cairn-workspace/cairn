@@ -1327,6 +1327,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/outside-usage',
+    reason: '[design] runner report of agent usage outside Cairn, by day, tool, model and project',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/offline',
     reason:
       '[design] #4596 Runner goodbye on clean shutdown: ends only the caller machine connection named by connectionId (docs/design/runner-offline-grace.md)',

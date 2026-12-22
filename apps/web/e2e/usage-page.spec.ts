@@ -9,12 +9,14 @@ const day = (date: string, coordinator: number, tasks: number, models: Record<st
   date,
   coordinator,
   tasks,
+  outside: 0,
   input: Math.round((coordinator + tasks) * 0.2),
   output: 0,
   cacheRead: Math.round((coordinator + tasks) * 0.8),
   cacheWrite: 0,
   models,
   projects: tasks > 0 ? { p1: tasks } : {},
+  machines: {},
   todos: tasks > 0 ? ['todo-1'] : [],
   cost: null,
 });
@@ -37,13 +39,17 @@ test.describe('live', () => {
       return json({
         days: [
           day('2026-11-15', 4000, 0, { 'cc/haiku': 4000 }),
-          day('2026-11-16', 612000, 248000, { 'cc/haiku': 612000, 'gw/big': 248000 }),
+          {
+            ...day('2026-11-16', 612000, 248000, { 'cc/haiku': 612000, 'gw/big': 248000 }),
+            outside: 100000,
+          },
         ],
         models: [
           { key: 'cc/haiku', name: 'claude-haiku-5-5', provider: 'Claude Code' },
           { key: 'gw/big', name: 'Big Model', provider: 'Gateway' },
         ],
         projects: [{ id: 'p1', name: 'cairn' }],
+        machines: [],
       });
     });
     await page.goto('/app/usage');
@@ -51,13 +57,15 @@ test.describe('live', () => {
     await expect.poll(() => asked.at(-1)?.get('tz')).toBe('Asia/Shanghai');
     expect(asked.at(-1)?.get('days')).toBe('371');
     const stats = page.getByTestId('usage-stats');
-    await expect(stats).toContainText('Past year864k token');
-    await expect(stats).toContainText('Coordinator 71% · Tasks 29%');
+    await expect(stats).toContainText('Past year964k token');
+    await expect(stats).toContainText('Coordinator 64% · Tasks 26% · Outside Cairn 10%');
     await expect(stats).toContainText('80%');
     await expect(page.locator('[data-testid="usage-heatmap"] [data-day]')).toHaveCount(365);
     await expect(page.getByTestId('usage-legend')).toHaveText('LessMore');
     await expect(page.getByTestId('usage-since')).toHaveText('Started 11/15');
-    await expect(readout(page)).toHaveText('This month · 864k token · Coordinator 616k · Tasks 248k');
+    await expect(readout(page)).toHaveText(
+      'This month · 964k token · Coordinator 616k · Tasks 248k · Outside Cairn 100k',
+    );
     await expect(page.getByTestId('usage-current-month')).toBeVisible();
     const card = (await page.getByTestId('usage-year').boundingBox())!;
     const frame = (await page.getByTestId('usage-heatmap-frame').boundingBox())!;
@@ -67,7 +75,7 @@ test.describe('live', () => {
 
     await cell(page, '2026-11-16').hover();
     await expect(readout(page)).toHaveText(
-      'Mon, November 16 · 860k token · Coordinator 612k · Tasks 248k',
+      'Mon, November 16 · 960k token · Coordinator 612k · Tasks 248k · Outside Cairn 100k',
     );
     await expect(page.getByTestId('usage-models')).toContainText('Big ModelGateway');
     await expect(page.getByTestId('usage-projects')).toContainText('cairn248k100%');
@@ -77,14 +85,14 @@ test.describe('live', () => {
     await expect(page.getByTestId('usage-models')).not.toContainText('Big Model');
     await expect(page.getByTestId('usage-projects')).toHaveCount(0);
     await page.mouse.move(0, 0);
-    await expect(readout(page)).toHaveText('Sun, November 15 · 4k token · Coordinator 4k · Tasks 0');
+    await expect(readout(page)).toHaveText('Sun, November 15 · 4k token · Coordinator 4k · Tasks 0 · Outside Cairn 0');
 
     await page.keyboard.press('ArrowDown');
     await expect(cell(page, '2026-11-16')).toBeFocused();
     await expect(cell(page, '2026-11-16')).toHaveAttribute('aria-pressed', 'true');
     await cell(page, '2026-11-16').click();
     await expect(cell(page, '2026-11-16')).toHaveAttribute('aria-pressed', 'false');
-    await expect(stats).toContainText('864k token');
+    await expect(stats).toContainText('964k token');
   });
 
   test('the current month outline runs in the gaps around its days', async ({ page }) => {
@@ -96,6 +104,7 @@ test.describe('live', () => {
             days: [day('2026-11-02', 4000, 0, { 'cc/haiku': 4000 })],
             models: [{ key: 'cc/haiku', name: 'claude-haiku-5-5', provider: 'Claude Code' }],
             projects: [],
+            machines: [],
           })
         : undefined,
     );
@@ -143,6 +152,7 @@ test.describe('heatmap outline under a transformed ancestor', () => {
             days: [day('2026-11-02', 4000, 0, { 'cc/haiku': 4000 })],
             models: [{ key: 'cc/haiku', name: 'claude-haiku-5-5', provider: 'Claude Code' }],
             projects: [],
+            machines: [],
           })
         : undefined,
     );

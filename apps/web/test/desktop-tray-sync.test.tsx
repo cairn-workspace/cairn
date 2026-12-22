@@ -13,7 +13,7 @@ const NOW = Date.now();
 const harness = vi.hoisted(() => ({
   tasks: { entries: [] } as unknown,
   machines: [] as unknown[],
-  usage: { days: [{ date: '2026-12-15', coordinator: 800, tasks: 400 }] } as unknown,
+  usage: { days: [{ date: '2026-12-15', coordinator: 800, tasks: 400, outside: 0 }] } as unknown,
   threads: [] as unknown[],
 }));
 
@@ -129,7 +129,7 @@ describe('useDesktopTraySync', () => {
     await flushMicrotasks();
     harness.tasks = { entries: [] };
     harness.machines = [];
-    harness.usage = { days: [{ date: '2026-12-15', coordinator: 800, tasks: 400 }] };
+    harness.usage = { days: [{ date: '2026-12-15', coordinator: 800, tasks: 400, outside: 0 }] };
     harness.threads = [];
     vi.unstubAllGlobals();
     vi.restoreAllMocks();

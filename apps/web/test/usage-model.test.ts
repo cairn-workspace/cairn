@@ -7,12 +7,14 @@ const day = (date: string, over: Partial<DailyUsageDay> = {}): DailyUsageDay => 
   date,
   coordinator: 0,
   tasks: 0,
+  outside: 0,
   input: 0,
   output: 0,
   cacheRead: 0,
   cacheWrite: 0,
   models: {},
   projects: {},
+  machines: {},
   todos: [],
   cost: null,
   ...over,
@@ -46,10 +48,12 @@ describe('usageSummary', () => {
       day('2026-11-04', { coordinator: 200, cost: 1 }),
       day('2026-11-05'),
       day('2026-11-11', { coordinator: 300, cacheRead: 90, input: 10, cost: 1 }),
-      day('2026-11-17', { tasks: 200, cost: null }),
+      day('2026-11-17', { tasks: 200, outside: 50, cost: null }),
+      day('2026-11-18', { outside: 50 }),
     ]);
-    expect(summary.usedDays).toBe(3);
-    expect(summary.total).toBe(700);
+    expect(summary.usedDays).toBe(4);
+    expect(summary.total).toBe(800);
+    expect(summary.outside).toBe(100);
     expect(summary.cacheHit).toBeCloseTo(0.9);
     expect(summary.cost).toBe(2);
   });

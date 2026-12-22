@@ -1,5 +1,6 @@
 import {
   type DailyUsage,
+  dailyUsageTotal,
   isRegisteredMachine,
   isStalled,
   type MachineCapabilities,
@@ -307,7 +308,7 @@ export interface TrayUsage {
 
 export function trayUsage(usage: DailyUsage | undefined): TrayUsage | null {
   const today = usage?.days.at(-1);
-  const total = today === undefined ? 0 : today.coordinator + today.tasks;
+  const total = today === undefined ? 0 : dailyUsageTotal(today);
   if (total === 0) return null;
   return { tokens: formatTokens(total) };
 }

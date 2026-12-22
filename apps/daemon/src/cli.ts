@@ -131,6 +131,11 @@ import {
   startRunner,
   stopRunner,
 } from './supervisor.js';
+import {
+  OUTSIDE_USAGE_COMMAND,
+  runOutsideUsageScan,
+  scanOutsideUsageInProcess,
+} from './usage/outside-usage-process.js';
 import { DAEMON_VERSION } from './version.js';
 import {
   activateWebTools,
@@ -696,6 +701,17 @@ export function foregroundRunnerOptions(
           },
         }
       : {}),
+    scanOutsideUsage: (since, signal) =>
+      scanOutsideUsageInProcess({
+        command: {
+          command: nodeExecPath(),
+          args: nodeCliArgv(process.argv[1] ?? '', [OUTSIDE_USAGE_COMMAND]),
+        },
+        cairnDirs: [input.paths.home, input.paths.workspacesDir],
+        since,
+        signal,
+        log: (line) => input.logger.machine(line),
+      }),
     probeCapabilities:
       input.probeCapabilities ??
       createOarPresenceCapabilitiesCollector({
@@ -1110,6 +1126,14 @@ export function buildProgram(): Command {
     .requiredOption('--socket <path>', 'runner host-tools Unix socket path')
     .action(async (opts: { socket: string }) => {
       await runStdioMcpBridge({ socketPath: opts.socket });
+    });
+
+  program
+    .command(OUTSIDE_USAGE_COMMAND, { hidden: true })
+    .requiredOption('--since <ms>', 'count records from this time on', Number)
+    .option('--cairn-dir <path...>', 'directories whose runs Cairn already counts')
+    .action(async (opts: { since: number; cairnDir?: string[] }) => {
+      await runOutsideUsageScan({ since: opts.since, cairnDirs: opts.cairnDir ?? [] });
     });
 
   program
