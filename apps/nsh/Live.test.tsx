@@ -492,6 +492,29 @@ test("the Coordinator's conversation shows every step between the replies it led
   expect(app.layout("text:先看看现状。")!.y < y && y < app.layout("text:已派发。")!.y).toBe(true);
 });
 
+test("the newest message stays in view when the Coordinator's past steps arrive after it", async () => {
+  const turns = Array.from({ length: 12 }, (_, i) => [
+    say(`u${i}`, "user", `问题 ${i}`, i * 10_000 + 1000),
+    say(`a${i}`, "assistant", `回答 ${i}`, i * 10_000 + 9000),
+  ]).flat();
+  const steps = Array.from({ length: 12 }, (_, i) => [
+    step("co-1", i * 10 + 1, `c${i}`, "started", "bash", { command: "git status" }),
+    step("co-1", i * 10 + 5, `c${i}`, "ended", "bash", { command: "git status" }, "ok"),
+  ]).flat();
+  const app = await start(
+    coordinatorNetwork(turns, [chief("co-1")], {
+      "GET *api/oar/sessions/co-1/records*": { ...page(...steps), delay: 2500 },
+    }),
+  );
+  await app.waitFor("text:回答 11");
+  await app.wait(1200);
+  const before = app.layout("text:回答 11")!.y;
+  expect(app.shows("coordinator-work")).toBe(false);
+  await app.waitFor("coordinator-work");
+  await app.wait(1000);
+  expect(Math.abs(app.layout("text:回答 11")!.y - before) < 4).toBe(true);
+});
+
 test("a running Coordinator step appears as it happens", async () => {
   const app = await start(
     coordinatorNetwork([say("u", "user", "查一下", 1000)], [chief("co-1")], {
