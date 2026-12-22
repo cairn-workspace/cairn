@@ -927,10 +927,10 @@ export function RightPanel() {
   return (
     <View
       testID="right-panel"
-      class="flex-1 bg-panel border-l-[0.5px] border-border"
+      class={`flex-1 border-l-[0.5px] border-border ${rightSlide.leaving() ? "" : "bg-panel"}`}
     >
       <TopBar />
-      <View class="flex-1">
+      <View class="flex-1" style={{ opacity: rightSlide.leaving() ? 0 : 1 }}>
         <If when={kindIs("new-tab")}>
           <NewTabPage />
         </If>
