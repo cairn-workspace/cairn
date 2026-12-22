@@ -1,4 +1,4 @@
-import { cleanup, effect, keymap, mount, platform, signal, Text, View } from "nsh";
+import { cleanup, effect, keymap, lifecycle, mount, platform, signal, Text, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup, TitleBar } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
@@ -31,6 +31,7 @@ import {
   loadProjectOrder,
   goBack,
   goForward,
+  refreshBootstrapQuiet,
   resetZoom,
   stepZoom,
   needsPairing,
@@ -52,6 +53,15 @@ import {
 } from "./src/store/app-store";
 
 const isMac = platform.os === "macos";
+
+function refreshOnReturn() {
+  let away = false;
+  effect(() => {
+    const state = lifecycle();
+    if (state === "active" && away) void refreshBootstrapQuiet();
+    away = state !== "active";
+  });
+}
 
 function closeTabOrWindow() {
   const focusedId = focusedWindow()?.id;
@@ -320,6 +330,7 @@ function App() {
       Application.on("reopen", showMainWindow),
     );
   }
+  refreshOnReturn();
   if (isAvailable) effect(syncTray);
   return (
     <Window

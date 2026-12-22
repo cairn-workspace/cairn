@@ -252,15 +252,6 @@ export function formatRelativeAge(ts?: string | number | null): string {
   return `${Math.floor(diffSec / 86400)} 天前`;
 }
 
-export function formatDurationShort(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return "";
-  const sec = Math.max(1, Math.round(ms / 1000));
-  if (sec < 60) return `${sec}s`;
-  const min = Math.floor(sec / 60);
-  const rem = sec % 60;
-  return rem > 0 ? `${min}m ${rem}s` : `${min}m`;
-}
-
 export function machineActivity(machine: CairnMachine) {
   if (!machine.online) {
     if (machine.starting) return "启动中";

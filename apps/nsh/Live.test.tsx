@@ -369,3 +369,27 @@ test("an outage that lasts tells the owner, and the notice leaves once updates a
   down = false;
   await app.waitUntil(() => !app.shows("trace-reconnecting"), { timeout: 12000 });
 });
+
+test("the trace speaks the language the owner chose for the account, and switches with it", async () => {
+  let locale = "zh";
+  const app = await start({
+    "GET *api/bootstrap": () => ({ status: 200, body: { ...BOOTSTRAP, user: { ...BOOTSTRAP.user, locale } } }),
+    "GET *api/oar/sessions/oar-1/records*": page(
+      rec("oar-1", 1, "tool", { tool: "bash", callId: "a", stage: "started", command: "ls" }),
+      rec("oar-1", 2, "tool", { callId: "a", stage: "ended", result: "ok" }),
+      rec("oar-1", 3, "tool", { tool: "bash", callId: "b", stage: "started", command: "sleep 9" }),
+    ),
+    "GET *api/oar/sessions/oar-1/events*": sse([]),
+  });
+  await app.press("worker-row-t1");
+  await app.waitFor("正在运行 2 条命令");
+  await app.press("trace-group");
+  await app.waitFor("正在运行命令");
+  expect(app.shows("运行命令")).toBe(true);
+  expect(app.texts().filter((s) => /Run|Thinking|Worked/.test(s))).toEqual([]);
+  locale = "en";
+  await app.setLifecycle("inactive");
+  await app.setLifecycle("active");
+  await app.waitFor("Running 2 commands");
+  expect(app.shows("Run Command")).toBe(true);
+});

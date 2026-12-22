@@ -1,0 +1,147 @@
+import { obj, str, type WorkStep } from "./work-trace";
+
+export type TraceLocale = "zh" | "en";
+
+export function resolveTraceLocale(chosen: string | null | undefined, system: string): TraceLocale {
+  if (chosen === "zh" || chosen === "en") return chosen;
+  return system.toLowerCase().startsWith("zh") ? "zh" : "en";
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const en = {
+  thinking: "Thinking",
+  working: "Working",
+  worked: "Worked",
+  workedFor: (min: number, sec: number) =>
+    "Worked for " + [min ? `${min}m` : "", sec ? `${sec}s` : ""].filter(Boolean).join(" "),
+  workFailed: "Work failed",
+  attempted: "Attempted to run commands",
+  stopped: "Command stopped",
+  failure: "Failure",
+  waitingOutput: "Waiting for output",
+  noOutput: "No output",
+  expand: "Expand",
+  collapse: "Collapse",
+  copyInput: "Copy input",
+  inputCopied: "Input copied",
+  reconnecting: "Live updates interrupted, reconnecting…",
+  approval: "Waiting for approval",
+  question: "Waiting for an answer",
+  runningOne: "Running command",
+  running: (n: number) => (n === 1 ? "Running command" : `Running ${n} commands`),
+  ran: (n: number) => (n === 1 ? "Ran a command" : `Ran ${n} commands`),
+  searching: (n: number) => `Searching ${plural(n, "location")}`,
+  searched: (n: number) => `Searched ${plural(n, "time")}`,
+  reading: (n: number) => `Reading ${plural(n, "file")}`,
+  read: (n: number) => `Read ${plural(n, "file")}`,
+  counted: (names: string, n: number) => `${names} (${n})`,
+  tools: {} as Record<string, string>,
+  activity: {
+    dispatch_task: "Dispatching a task",
+    inspect_task: "Checking task progress",
+    call_helper: "Starting a helper",
+    read_repo_file: "Reading a file",
+    memory_search: "Searching memory",
+    list_repo_tree: "Looking through the project",
+    preparing: "Preparing the workspace",
+    starting: "Connecting to the model",
+    awaiting_model: "Waiting for the model",
+    compacting: "Compacting context",
+  } as Record<string, string>,
+  retrying: (n: string) => `Retrying · ${n}`,
+};
+
+const zh: typeof en = {
+  thinking: "思考中",
+  working: "处理中",
+  worked: "已处理",
+  workedFor: (min, sec) => "用时 " + [min ? `${min} 分` : "", sec ? `${sec} 秒` : ""].filter(Boolean).join(" "),
+  workFailed: "处理失败",
+  attempted: "尝试运行命令",
+  stopped: "命令已停止",
+  failure: "失败",
+  waitingOutput: "等待输出",
+  noOutput: "暂无可用输出",
+  expand: "展开",
+  collapse: "收起",
+  copyInput: "复制输入",
+  inputCopied: "已复制输入",
+  reconnecting: "实时更新已中断，正在重连…",
+  approval: "等待审批",
+  question: "等待答复",
+  runningOne: "正在运行命令",
+  running: (n) => `正在运行 ${n} 条命令`,
+  ran: (n) => `运行了 ${n} 条命令`,
+  searching: (n) => `正在搜索 ${n} 处`,
+  searched: (n) => `搜索 ${n} 次`,
+  reading: (n) => `正在读 ${n} 个文件`,
+  read: (n) => `读了 ${n} 个文件`,
+  counted: (names, n) => `${names}（${n}）`,
+  tools: {
+    "Run Command": "运行命令",
+    Search: "搜索",
+    "Find Files": "查找文件",
+    Read: "读取",
+    Write: "写入",
+    Edit: "编辑",
+    "Dispatch Worker": "派发 Worker",
+    "Call Helper": "调用助手",
+    "Wait for Helpers": "等待助手",
+    Tool: "工具",
+  },
+  activity: {
+    dispatch_task: "正在派发任务",
+    inspect_task: "正在查看任务进度",
+    call_helper: "正在安排助手",
+    read_repo_file: "正在读取文件",
+    memory_search: "正在查找记忆",
+    list_repo_tree: "正在查看项目目录",
+    preparing: "准备工作区",
+    starting: "连接模型",
+    awaiting_model: "等待模型响应",
+    compacting: "正在压缩上下文",
+  },
+  retrying: (n) => `正在重试 · ${n}`,
+};
+
+export const TRACE_TEXT: Record<TraceLocale, typeof en> = { zh, en };
+
+export function toolTitle(title: string, locale: TraceLocale): string {
+  return TRACE_TEXT[locale].tools[title] ?? title;
+}
+
+export function turnTitle(failed: boolean, durationMs: number, locale: TraceLocale): string {
+  const text = TRACE_TEXT[locale];
+  if (failed) return text.workFailed;
+  if (!Number.isFinite(durationMs) || durationMs <= 0) return text.worked;
+  const sec = Math.max(1, Math.round(durationMs / 1000));
+  return text.workedFor(Math.floor(sec / 60), sec % 60);
+}
+
+export function groupTitle(steps: WorkStep[], active: boolean, locale: TraceLocale): string {
+  const text = TRACE_TEXT[locale];
+  const first = steps[0];
+  const n = steps.length;
+  if (!first) return text.thinking;
+  if (n === 1 && first.description) return first.description;
+  if (steps.every((s) => s.status === "stopped")) return text.stopped;
+  const running = active && steps.some((s) => s.status === "running");
+  if (steps.every((s) => s.title === first.title)) {
+    if (first.title === "Run Command") return running ? text.running(n) : text.ran(n);
+    if (first.title === "Search") return running ? text.searching(n) : text.searched(n);
+    if (first.title === "Read") return running ? text.reading(n) : text.read(n);
+  }
+  if (n === 1) return [toolTitle(first.title, locale), first.command].filter(Boolean).join(" ");
+  return text.counted([...new Set(steps.map((s) => toolTitle(s.title, locale)))].join(" · "), n);
+}
+
+export function activityLabel(raw: unknown, locale: TraceLocale) {
+  const p = obj(raw);
+  const text = TRACE_TEXT[locale];
+  const phase = str(p.phase);
+  if (phase === "tool") return str(p.detail, text.activity[str(p.tool)], p.tool, text.working);
+  if (phase === "thinking") return text.thinking;
+  if (phase === "retrying") return text.retrying(String(p.attempt ?? 1));
+  return ["preparing", "starting", "awaiting_model", "compacting"].includes(phase) ? text.activity[phase] : "";
+}
