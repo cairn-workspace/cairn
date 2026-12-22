@@ -2352,6 +2352,11 @@ function openOutputPreview(item: OutputPreviewItem, index?: number) {
   insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
 }
 
+export function openDiagram(source: string, html: string) {
+  const id = `diagram:${source}`;
+  openOutputPreview({ artifact: { id, attachmentId: "", fileName: "图表", seq: 0 }, id, title: "图表", subtitle: "图表", html });
+}
+
 export function toggleProjectFold(projectId: string) {
   animateLayout();
   foldedProjects.update((prev) => ({ ...prev, [projectId]: !prev[projectId] }));

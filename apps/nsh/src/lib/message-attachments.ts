@@ -89,15 +89,42 @@ export function textPreviewHtml(text: string): string {
   return `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{margin:0;padding:16px 18px;font:12.5px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}</style><body>${escaped}</body>`;
 }
 
-export type ReplyPart = { kind: "text"; key: string; text: string } | Attachment;
+export type ReplyPart = { kind: "text"; key: string; text: string } | { kind: "diagram"; key: string; source: string } | Attachment;
+
+const DIAGRAM_FENCE = /^```mermaid[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gm;
+
+function splitDiagrams(text: string): ({ source: string } | { text: string })[] {
+  const pieces: ({ source: string } | { text: string })[] = [];
+  let from = 0;
+  for (const match of text.matchAll(DIAGRAM_FENCE)) {
+    pieces.push({ text: text.slice(from, match.index) }, { source: match[1] ?? "" });
+    from = match.index + match[0].length;
+  }
+  pieces.push({ text: text.slice(from) });
+  return pieces;
+}
+
+export function newestLivePage(replies: readonly string[]): string | null {
+  for (const text of [...replies].reverse()) {
+    const pages = splitReply(text).flatMap((part) => (part.kind === "file" && isPageFile(part.ext) ? [part.attachmentId] : []));
+    if (pages.length > 0) return pages.length === 1 ? pages[0]! : null;
+  }
+  return null;
+}
 
 export function splitReply(text: string): ReplyPart[] {
   const refs = new Map(parseAttachmentTokenLines(text).map((ref) => [ref.line, ref]));
   const parts: ReplyPart[] = [];
   let words: string[] = [];
   const flush = () => {
-    const joined = words.join("\n").replace(/^\s*\n|\s+$/g, "");
-    if (joined.trim()) parts.push({ kind: "text", key: `text-${parts.length}`, text: joined });
+    for (const piece of splitDiagrams(words.join("\n"))) {
+      if ("source" in piece) {
+        parts.push({ kind: "diagram", key: `diagram-${parts.length}`, source: piece.source });
+        continue;
+      }
+      const joined = piece.text.replace(/^\s*\n|\s+$/g, "");
+      if (joined.trim()) parts.push({ kind: "text", key: `text-${parts.length}`, text: joined });
+    }
     words = [];
   };
   for (const line of text.split("\n")) {

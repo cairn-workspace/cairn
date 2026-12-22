@@ -1,6 +1,6 @@
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
-import { cleanup, openUrl, signal, Text, View, WebView } from "nsh";
+import { cleanup, signal, Text, View, WebView } from "nsh";
 import { Button, Input, Terminal, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
@@ -8,7 +8,6 @@ import type { CairnMemory, RightPanelTab, RightPanelTabKind, RightTabId } from "
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
 import { machineSurfaces, orderMachines } from "../lib/machine-surfaces";
-import { OUTPUT_PREVIEW_BRIDGE, outputPreviewDocument, outputPreviewLinkFromMessage } from "../lib/output-preview";
 import { deviceName, formatRelativeAge, machineActivity, phaseTone, todoSummarySubtitle } from "../lib/format";
 import {
   RIGHT_TAB_LABELS,
@@ -52,6 +51,7 @@ import {
   toggleRightPanel,
 } from "../store/app-store";
 import { OutputCard } from "./MessageAttachments";
+import { PageView } from "./LiveBlocks";
 import { dimmedBehind } from "../ui/app-focus";
 import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
@@ -308,19 +308,7 @@ function OutputPreviewTab(props: { tab: RightPanelTab }) {
     <If when={props.tab.outputItem}>
       {(art) => (
         <View testID="outputs-webview-container" class="flex-1">
-          <WebView
-            testID="sandbox-webview"
-            html={outputPreviewDocument(art().html)}
-            allowNavigation={[]}
-            incognito
-            injectedJavaScriptBeforeContentLoaded={OUTPUT_PREVIEW_BRIDGE}
-            onLoad={() => loaded.set(true)}
-            onMessage={(e) => {
-              const url = outputPreviewLinkFromMessage(e.data);
-              if (url) void openUrl(url).catch(() => showToast("无法打开链接"));
-            }}
-            class="flex-1"
-          />
+          <PageView testID="sandbox-webview" html={art().html} onLoad={() => loaded.set(true)} />
           <If when={!loaded()}>
             <View class="items-center justify-center bg-panel" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
               <Spinner size={18} />
