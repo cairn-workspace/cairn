@@ -111,8 +111,6 @@ export function ToastBanner() {
     <If when={shown()}>
       {(item) => (
         <View
-          onMouseEnter={pauseToastDismiss}
-          onMouseLeave={resumeToastDismiss}
           style={{
             position: "absolute",
             top: 14,
@@ -131,6 +129,8 @@ export function ToastBanner() {
             sweepKey={sweepKey()}
             action={item().action}
             accessibilityLabel={item().message}
+            onMouseEnter={pauseToastDismiss}
+            onMouseLeave={resumeToastDismiss}
             onPress={() => {
               if (activeToast()) dismissToast();
             }}
