@@ -35,7 +35,7 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: 'node_modules|dist|^apps/server/web/|\\.d\\.[cm]?ts$' },
-    exclude: { path: '^apps/server/web/|\\.d\\.[cm]?ts$' },
+    exclude: { path: '^apps/server/web/|^apps/nsh/\\.nsh/|\\.d\\.[cm]?ts$' },
     tsPreCompilationDeps: true,
     parser: 'swc',
     enhancedResolveOptions: {
