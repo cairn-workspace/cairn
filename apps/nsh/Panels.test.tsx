@@ -121,3 +121,31 @@ test("a form's pop-up is as wide as its value", async () => {
   expect(app.texts()).toContain("只加到指定网站的请求里");
   expect(app.shows("secret-origin")).toBe(true);
 });
+
+test("the transcript stays at its end through every way of resizing it", async () => {
+  const messages = Array.from({ length: 16 }, (_, i) => ({
+    id: `m${i}`,
+    role: i % 2 ? "assistant" : "user",
+    content: i === 15 ? "最后一条" : `第 ${i} 条：${"用来撑高的内容，窗口变窄时会换行。".repeat(12)}`,
+    createdAt: 1_790_000_000_000 + i * 1000,
+  }));
+  const app = await start({ "GET *api/conversations/*": { status: 200, body: { messages } } });
+  await app.waitFor("text:最后一条");
+  await app.wait(900);
+  const atEnd = (step: string) => expect([step, app.layout("text:最后一条")?.clipped]).toEqual([step, false]);
+  atEnd("start");
+  for (const id of ["right-toggle-btn", "right-expand-btn", "sidebar-collapse-btn", "right-close-btn", "right-toggle-btn", "sidebar-expand-btn", "right-close-btn"]) {
+    await app.press(id);
+    await app.wait(400);
+    if (id !== "right-expand-btn" && id !== "sidebar-collapse-btn") atEnd(id);
+  }
+  await app.setViewport(920, 600);
+  await app.wait(400);
+  atEnd("smaller window");
+  await app.press("right-toggle-btn");
+  await app.wait(400);
+  atEnd("smaller window with the panel");
+  await app.keyboard.press("mod+plus");
+  await app.wait(400);
+  atEnd("zoomed");
+});

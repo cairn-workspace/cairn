@@ -33,6 +33,7 @@ import { LoadingLine, SkeletonMessages } from "../ui/loading";
 import { SearchField } from "../ui/search-field";
 import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
+import { endInView } from "../lib/transcript-follow";
 import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth } from "../lib/composer-layout";
 import { type ReplyPart, splitReply } from "../lib/message-attachments";
 import {
@@ -843,7 +844,8 @@ export function ConversationPane() {
 
   const onTranscriptScroll = (e: ScrollEvent) => {
     const y = e.offset.y;
-    const atEnd = y + e.size.height >= e.contentSize.height - 48;
+    const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
+    if (atEnd === null) return;
     const movedUp = y < lastScroll.y - 1 && e.contentSize.height >= lastScroll.height;
     lastScroll = { y, height: e.contentSize.height };
     if (movedUp) settling = false;
