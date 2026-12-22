@@ -1,0 +1,128 @@
+import type { AvailableInstallation, Runtime } from '@botiverse/oar';
+import {
+  claudeRuntime,
+  doubaoRuntime,
+  type OpencodeAuthProbeResult,
+  probeAntigravityLocalEmail,
+  probeAntigravityLocalPlan,
+  resolveOarHarnessRuntime,
+  runtimeSecretEnvKeys,
+} from '@cairn/oar-runtime';
+import {
+  type AccountLoginMode,
+  type AccountSuspension,
+  type MachineAccountLoginEventBody,
+  type MachineAccountUsage,
+  OAR_RUNNER_ACCOUNT_VENDORS,
+  type OarManagedHarnessRuntime,
+  type OarRunnerAccountVendor,
+  type QuotaGroupHolds,
+} from '@cairn/shared';
+import type { SessionlessRuntime } from '../sessionless.js';
+
+export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login' | 'logout'>>;
+
+export function defaultRunnerAccountRuntime(vendor: RunnerAccountVendor): RunnerAccountRuntime {
+  if (vendor === 'doubao') return doubaoRuntime;
+  return resolveOarHarnessRuntime(
+    vendor as OarManagedHarnessRuntime,
+  ) as unknown as RunnerAccountRuntime;
+}
+
+export const RUNNER_ACCOUNT_VENDORS: readonly OarRunnerAccountVendor[] = OAR_RUNNER_ACCOUNT_VENDORS;
+export type RunnerAccountVendor = OarRunnerAccountVendor;
+
+export const CLAUDE_STRIPPED_ENV_KEYS: readonly string[] = runtimeSecretEnvKeys(claudeRuntime);
+export const CODEBUDDY_STRIPPED_ENV_KEYS: readonly string[] = runtimeSecretEnvKeys(
+  resolveOarHarnessRuntime('codebuddy'),
+);
+
+export interface StoredAccountMeta {
+  readonly id: string;
+  readonly label: string;
+  readonly paused: boolean;
+  readonly limitedUntil?: number;
+  readonly cooldownUntil?: number;
+  readonly heldAt?: number;
+  readonly groupHolds?: QuotaGroupHolds;
+  readonly lastIdentity?: string;
+  readonly lastPlan?: string;
+  readonly system?: true;
+  readonly suspended?: AccountSuspension;
+}
+
+export interface StoredVendorState {
+  readonly activeAccountId: string | null;
+  readonly order: readonly string[];
+  readonly accounts: Record<string, StoredAccountMeta>;
+}
+
+export interface PersistedAccountsFile {
+  readonly version: 1;
+  readonly vendors: Partial<Record<RunnerAccountVendor, StoredVendorState>>;
+}
+
+export interface RunnerAccountsManagerOptions {
+  readonly home: string;
+  readonly hostHome?: string;
+  readonly runtimes?: Partial<Record<RunnerAccountVendor, RunnerAccountRuntime>>;
+  readonly probeOpencodeAuth?: (
+    installation: AvailableInstallation,
+    env: Record<string, string>,
+  ) => Promise<OpencodeAuthProbeResult>;
+  readonly disableHostProbes?: boolean;
+  readonly probeTimeoutMs?: number;
+  readonly usageProbeTimeoutMs?: number;
+  readonly platform?: NodeJS.Platform;
+  readonly now?: () => number;
+  readonly log?: (line: string) => void;
+}
+
+export const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;
+export const ACCOUNT_LOGOUT_TIMEOUT_MS = 60_000;
+export const HOST_LOGIN_RETRY_MS = 30_000;
+
+export interface ProbedUsageRecord {
+  readonly fingerprint: string;
+  readonly usage: MachineAccountUsage;
+}
+
+export type StateReason =
+  | 'ok'
+  | 'expired'
+  | 'limited'
+  | 'logged-out'
+  | 'auth-rejected'
+  | 'empty-models'
+  | 'timeout'
+  | 'network'
+  | 'cli-crash'
+  | 'no-cli'
+  | 'suspended';
+
+export interface StartRunnerLoginOptions {
+  readonly loginId: string;
+  readonly vendor: RunnerAccountVendor;
+  readonly label?: string;
+  readonly accountId?: string;
+  readonly mode?: AccountLoginMode;
+  readonly onEvent: (event: MachineAccountLoginEventBody) => void | Promise<void>;
+}
+
+export interface ActiveLoginEntry {
+  readonly vendor: RunnerAccountVendor;
+  readonly controller: AbortController;
+  readonly ended: Promise<void>;
+  submitCode?: (code: string) => void;
+  rejectCode?: (err: Error) => void;
+}
+
+export { probeAntigravityLocalEmail, probeAntigravityLocalPlan };
+
+export function isRunnerAccountVendor(vendor: string): vendor is RunnerAccountVendor {
+  return (RUNNER_ACCOUNT_VENDORS as readonly string[]).includes(vendor);
+}
+
+export class AccountStillSignedInError extends Error {
+  override readonly name = 'AccountStillSignedInError';
+}
