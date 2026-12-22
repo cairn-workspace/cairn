@@ -7,6 +7,14 @@ import {
   conversationModelBodySchema,
   type MachineOarWorkerControlAction,
   type MachineOarWorkerControlResultBody,
+  machineOarHelperAdmitRequestSchema,
+  machineOarHelperAdmitResponseSchema,
+  machineOarHelperReopenRequestSchema,
+  machineOarHelperReopenResponseSchema,
+  machineOarHelperReportRequestSchema,
+  machineOarHelperReportResponseSchema,
+  machineOarHelperWaitSlotRequestSchema,
+  machineOarHelperWaitSlotResponseSchema,
   machineOarSessionStatusBodySchema,
   machineOarWorkerControlEventSchema,
   machineOarWorkerControlResultBodySchema,
@@ -81,8 +89,14 @@ import {
 import { switchOarSessionAccount } from '../services/machines/machine-accounts.js';
 import { publishLinkedTodo } from '../services/machines/runner-offline.js';
 import {
+  admitOrQueueHelper,
   cascadeStopHelpersForParent,
+  notifyHelperSlotChange,
+  promoteNextQueuedHelper,
   recordHelperReport,
+  reopenHelperSessionForTurn,
+  resolveMaxRunningHelpers,
+  waitForHelperSlotChange,
 } from '../services/oar/hierarchical-workers.js';
 import {
   closeOarWorkerCardsForSession,
@@ -738,6 +752,236 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     return c.json(streamCreateSessionResponseSchema.parse({ session: created }));
   });
 
+  app.post('/api/machine/oar/helpers/admit', async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(machineOarHelperAdmitRequestSchema, await jsonBody(c), 'body');
+    const parentRow = sessionRow(ctx, body.parentSessionId);
+    if (!parentRow || parentRow.teamId !== runner.teamId || parentRow.machineId !== runner.id) {
+      return c.json(
+        machineOarHelperAdmitResponseSchema.parse({
+          outcome: 'rejected',
+          code: 'parent_not_found',
+          reason: `parent session ${body.parentSessionId} was not found`,
+        }),
+      );
+    }
+    if (parentRow.kind !== 'helper') {
+      admitOarSessionWrite(parentRow, body.parentRunEpoch);
+    }
+    const result = admitOrQueueHelper(ctx.db, {
+      teamId: runner.teamId,
+      parentSessionId: body.parentSessionId,
+      machineId: runner.id,
+      runtime: body.runtime,
+      workspaceMode: body.workspaceMode,
+      maxRunningHelpers: resolveMaxRunningHelpers(ctx.maxRunningHelpers),
+      isMeteredApiKey: body.isMeteredApiKey === true,
+      meteredApproved: body.meteredApproved === true,
+      ...(body.model !== undefined ? { model: body.model } : {}),
+    });
+    if (result.outcome === 'rejected') {
+      return c.json(machineOarHelperAdmitResponseSchema.parse(result));
+    }
+    const createdRow = sessionRow(ctx, result.helperSessionId);
+    if (!createdRow) throw new HttpError(500, 'helper session row missing after admission');
+    const store = oarStreamStoreOf(ctx);
+    store.writeSessionMetadata(createdRow.id, {
+      ...(body.task !== undefined ? { prompt: body.task } : {}),
+      ...(body.model !== undefined ? { model: body.model } : {}),
+      projectId: parentRow.projectId ?? null,
+    });
+    ctx.hub.publish(runner.teamId, () => ({ type: 'session.updated' }));
+    if (result.outcome === 'admitted') {
+      return c.json(
+        machineOarHelperAdmitResponseSchema.parse({
+          outcome: 'admitted',
+          helperSessionId: result.helperSessionId,
+          state: 'active',
+          runEpoch: createdRow.runEpoch,
+          session: withOarSessionAccount(store, createdRow),
+        }),
+      );
+    }
+    return c.json(
+      machineOarHelperAdmitResponseSchema.parse({
+        outcome: 'queued',
+        helperSessionId: result.helperSessionId,
+        state: 'queued',
+        position: result.position,
+        runEpoch: createdRow.runEpoch,
+        session: withOarSessionAccount(store, createdRow),
+      }),
+    );
+  });
+
+  app.post('/api/machine/oar/helpers/:id/wait-slot', async (c) => {
+    const sessionId = c.req.param('id');
+    const body = parseWith(
+      machineOarHelperWaitSlotRequestSchema,
+      (await jsonBody(c)) ?? {},
+      'body',
+    );
+    const { row, runner } = machineSession(ctx, c, sessionId);
+    if (row.kind !== 'helper') throw new HttpError(400, 'session is not a helper');
+    const timeoutMs = body.timeoutMs ?? 20_000;
+    const deadline = Date.now() + timeoutMs;
+    const inspect = (current: typeof row) => {
+      if (current.status === 'active' && current.queuedAt === null) {
+        return machineOarHelperWaitSlotResponseSchema.parse({
+          status: 'admitted',
+          sessionStatus: current.status,
+        });
+      }
+      if (
+        current.status === 'stopping' ||
+        isEndedOarSessionStatus(current.status) ||
+        current.status === 'interrupted' ||
+        current.status === 'disposed'
+      ) {
+        return machineOarHelperWaitSlotResponseSchema.parse({
+          status: 'cancelled',
+          sessionStatus: current.status,
+        });
+      }
+      return null;
+    };
+    const immediate = inspect(row);
+    if (immediate !== null) return c.json(immediate);
+    while (!c.req.raw.signal.aborted) {
+      const promoted = promoteNextQueuedHelper(ctx.db, {
+        teamId: runner.teamId,
+        machineId: runner.id,
+        ...(ctx.maxRunningHelpers !== undefined
+          ? { maxRunningHelpers: ctx.maxRunningHelpers }
+          : {}),
+      });
+      if (promoted.promotedHelperIds.length > 0 || promoted.cancelledHelperIds.length > 0) {
+        notifyHelperSlotChange(runner.id);
+        ctx.hub.publish(runner.teamId, () => ({ type: 'session.updated' }));
+      }
+      const fresh = sessionRow(ctx, sessionId);
+      if (!fresh) {
+        return c.json(machineOarHelperWaitSlotResponseSchema.parse({ status: 'cancelled' }));
+      }
+      const ready = inspect(fresh);
+      if (ready !== null) return c.json(ready);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        return c.json(
+          machineOarHelperWaitSlotResponseSchema.parse({
+            status: 'queued',
+            sessionStatus: fresh.status,
+          }),
+        );
+      }
+      await waitForHelperSlotChange(runner.id, remaining, c.req.raw.signal);
+    }
+    const last = sessionRow(ctx, sessionId);
+    return c.json(
+      machineOarHelperWaitSlotResponseSchema.parse({
+        status: last ? 'queued' : 'cancelled',
+        ...(last ? { sessionStatus: last.status } : {}),
+      }),
+    );
+  });
+
+  app.post('/api/machine/oar/helpers/:id/reopen', async (c) => {
+    const sessionId = c.req.param('id');
+    const body = parseWith(machineOarHelperReopenRequestSchema, await jsonBody(c), 'body');
+    const { row, runner } = machineSession(ctx, c, sessionId);
+    if (row.kind !== 'helper') throw new HttpError(400, 'session is not a helper');
+    const parentRow = sessionRow(ctx, body.parentSessionId);
+    if (!parentRow || parentRow.teamId !== runner.teamId || parentRow.machineId !== runner.id) {
+      throw new HttpError(404, `parent session ${body.parentSessionId} not found`, undefined, {
+        code: 'session_not_found',
+      });
+    }
+    admitOarSessionWrite(parentRow, body.parentRunEpoch);
+    const reopened = reopenHelperSessionForTurn(ctx.db, {
+      teamId: runner.teamId,
+      machineId: runner.id,
+      helperSessionId: sessionId,
+      parentSessionId: body.parentSessionId,
+    });
+    if (!reopened) {
+      throw new HttpError(409, 'helper session cannot be reopened', undefined, {
+        code: 'session_closed',
+      });
+    }
+    ctx.hub.publish(runner.teamId, () => ({ type: 'session.updated' }));
+    return c.json(
+      machineOarHelperReopenResponseSchema.parse({
+        ok: true,
+        runEpoch: reopened.runEpoch,
+        session: withOarSessionAccount(oarStreamStoreOf(ctx), reopened),
+      }),
+    );
+  });
+
+  app.post('/api/machine/oar/helpers/:id/report', async (c) => {
+    const sessionId = c.req.param('id');
+    const body = parseWith(machineOarHelperReportRequestSchema, await jsonBody(c), 'body');
+    const { row, runner } = machineSession(ctx, c, sessionId);
+    if (row.kind !== 'helper') throw new HttpError(400, 'session is not a helper');
+    if (row.parentSessionId !== body.parentSessionId) {
+      throw new HttpError(409, 'helper parentSessionId mismatch');
+    }
+    const recorded = recordHelperReport(ctx.db, {
+      teamId: runner.teamId,
+      helperSessionId: sessionId,
+      parentSessionId: body.parentSessionId,
+      turn: body.turn,
+      outcome: body.outcome,
+      summary: body.summary,
+      ...(body.branch !== undefined ? { branch: body.branch } : {}),
+      ...(body.headSha !== undefined ? { headSha: body.headSha } : {}),
+      ...(body.diffstat !== undefined ? { diffstat: body.diffstat } : {}),
+      ...(body.sharedWrite !== undefined ? { sharedWrite: body.sharedWrite } : {}),
+    });
+    const terminalStatus =
+      body.outcome === 'completed'
+        ? 'completed'
+        : body.outcome === 'aborted'
+          ? 'interrupted'
+          : body.outcome === 'rate_limited'
+            ? 'rate_limited'
+            : 'failed';
+    const store = oarStreamStoreOf(ctx);
+    const alreadySettled =
+      row.status === 'interrupted' ||
+      row.status === 'disposed' ||
+      row.status === 'completed' ||
+      row.status === 'failed';
+    const updated =
+      alreadySettled && row.runEpoch === body.runEpoch
+        ? row
+        : row.runEpoch === body.runEpoch
+          ? await store.updateSessionStatus({
+              sessionId,
+              status: terminalStatus,
+              ...(body.runtimeSessionId !== undefined
+                ? { runtimeSessionId: body.runtimeSessionId }
+                : {}),
+            })
+          : row;
+    promoteNextQueuedHelper(ctx.db, {
+      teamId: runner.teamId,
+      machineId: runner.id,
+      ...(ctx.maxRunningHelpers !== undefined ? { maxRunningHelpers: ctx.maxRunningHelpers } : {}),
+    });
+    notifyHelperSlotChange(runner.id);
+    ctx.hub.publish(runner.teamId, () => ({ type: 'session.updated' }));
+    return c.json(
+      machineOarHelperReportResponseSchema.parse({
+        reportId: recorded.reportId,
+        duplicate: recorded.duplicate,
+        deliveryState: recorded.deliveryState,
+        shouldDeliverToParent: recorded.shouldDeliverToParent,
+        session: withOarSessionAccount(store, updated),
+      }),
+    );
+  });
+
   app.post('/api/machine/oar/sessions/:id/append', async (c) => {
     const sessionId = c.req.param('id');
     const body = parseWith(streamAppendRequestSchema, await jsonBody(c), 'body');
@@ -747,19 +991,23 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       const { acceptedRecords, ...response } = await oarStreamStoreOf(ctx).append(body);
       const current = acceptedRecords.length > 0 ? sessionRow(ctx, sessionId) : undefined;
       if (
-        row.kind === 'worker' &&
+        (row.kind === 'worker' || row.kind === 'helper') &&
         row.status === 'parked_offline' &&
         current?.status === 'active'
       ) {
-        publishLinkedTodo(ctx, sessionId);
+        if (row.kind === 'worker') {
+          publishLinkedTodo(ctx, sessionId);
+        }
         ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
-        try {
-          await drainOarSessionFollowups(oarWorkerDispatchOf(ctx), sessionId);
-        } catch (error) {
-          ctx.logger?.warn(
-            { err: error, sessionId },
-            'OAR follow-up drain after unpark append failed',
-          );
+        if (row.kind === 'worker') {
+          try {
+            await drainOarSessionFollowups(oarWorkerDispatchOf(ctx), sessionId);
+          } catch (error) {
+            ctx.logger?.warn(
+              { err: error, sessionId },
+              'OAR follow-up drain after unpark append failed',
+            );
+          }
         }
       }
       const recordsToProcess =
@@ -1510,6 +1758,18 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         status: 'disposed',
         ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
       });
+      const cascade = cascadeStopHelpersForParent(ctx.db, stopped.id);
+      if (cascade.stoppedHelperIds.length > 0 && stopped.machineId !== null) {
+        promoteNextQueuedHelper(ctx.db, {
+          teamId: stopped.teamId,
+          machineId: stopped.machineId,
+          ...(ctx.maxRunningHelpers !== undefined
+            ? { maxRunningHelpers: ctx.maxRunningHelpers }
+            : {}),
+        });
+        notifyHelperSlotChange(stopped.machineId);
+        ctx.hub.publish(stopped.teamId, () => ({ type: 'session.updated' }));
+      }
       closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), stopped.id);
       if (stopped.kind === 'worker') {
         settleOarWorkerTodoStopped(
@@ -1603,6 +1863,47 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       status: body.status,
       ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
     });
+    if (updated.kind === 'helper' && row.status !== updated.status) {
+      if (
+        updated.status === 'completed' ||
+        updated.status === 'failed' ||
+        updated.status === 'disposed' ||
+        updated.status === 'interrupted'
+      ) {
+        if (updated.machineId !== null) {
+          promoteNextQueuedHelper(ctx.db, {
+            teamId: updated.teamId,
+            machineId: updated.machineId,
+            ...(ctx.maxRunningHelpers !== undefined
+              ? { maxRunningHelpers: ctx.maxRunningHelpers }
+              : {}),
+          });
+          notifyHelperSlotChange(updated.machineId);
+        }
+      }
+      ctx.hub.publish(updated.teamId, () => ({ type: 'session.updated' }));
+    }
+    if (
+      updated.kind === 'worker' &&
+      row.status !== updated.status &&
+      (updated.status === 'completed' ||
+        updated.status === 'failed' ||
+        updated.status === 'disposed' ||
+        updated.status === 'interrupted')
+    ) {
+      const cascade = cascadeStopHelpersForParent(ctx.db, updated.id);
+      if (cascade.stoppedHelperIds.length > 0 && updated.machineId !== null) {
+        promoteNextQueuedHelper(ctx.db, {
+          teamId: updated.teamId,
+          machineId: updated.machineId,
+          ...(ctx.maxRunningHelpers !== undefined
+            ? { maxRunningHelpers: ctx.maxRunningHelpers }
+            : {}),
+        });
+        notifyHelperSlotChange(updated.machineId);
+        ctx.hub.publish(updated.teamId, () => ({ type: 'session.updated' }));
+      }
+    }
     if (
       updated.kind === 'worker' &&
       row.status !== updated.status &&
@@ -1955,6 +2256,9 @@ export function createOarStreamRoutes(ctx: AppContext) {
           teamId: ctx.team.id,
           ...(query.kind !== undefined ? { kind: query.kind } : {}),
           ...(query.status !== undefined ? { status: query.status } : {}),
+          ...(query.parentSessionId !== undefined
+            ? { parentSessionId: query.parentSessionId }
+            : {}),
           limit: query.limit,
         })
       ).map((s) => withOarSessionAccount(store, s));
@@ -2397,6 +2701,15 @@ export async function stopOarSessionByOwner(
     })
     .where(and(eq(session.id, sessionId), eq(session.teamId, ctx.team.id)))
     .run();
+  if (row.machineId !== null) {
+    promoteNextQueuedHelper(ctx.db, {
+      teamId: ctx.team.id,
+      machineId: row.machineId,
+      ...(ctx.maxRunningHelpers !== undefined ? { maxRunningHelpers: ctx.maxRunningHelpers } : {}),
+    });
+    notifyHelperSlotChange(row.machineId);
+  }
+  ctx.hub.publish(ctx.team.id, () => ({ type: 'session.updated' }));
   if (row.kind === 'helper' && row.parentSessionId !== null) {
     recordHelperReport(ctx.db, {
       teamId: ctx.team.id,

@@ -534,6 +534,7 @@ export interface ListOarSessionsInput {
   teamId: string;
   kind?: OarSessionKind;
   status?: OarSessionStatus;
+  parentSessionId?: string;
   limit?: number;
 }
 
@@ -809,6 +810,8 @@ export class OarStreamStore implements RecordStream {
     const filters = [eq(session.teamId, input.teamId)];
     if (input.kind !== undefined) filters.push(eq(session.kind, input.kind));
     if (input.status !== undefined) filters.push(eq(session.status, input.status));
+    if (input.parentSessionId !== undefined)
+      filters.push(eq(session.parentSessionId, input.parentSessionId));
     return this.deps.db
       .select()
       .from(session)

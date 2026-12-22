@@ -110,9 +110,28 @@ function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
     .select({ sessionRow: session, machineRow: machine })
     .from(session)
     .innerJoin(machine, eq(session.machineId, machine.id))
-    .where(eq(session.kind, 'worker'))
+    .where(inArray(session.kind, ['worker', 'helper']))
     .all();
   for (const { sessionRow, machineRow } of rows) {
+    if (sessionRow.kind === 'helper') {
+      if (
+        !machineRow.online &&
+        sessionRow.queuedAt === null &&
+        (sessionRow.status === 'opening' ||
+          sessionRow.status === 'active' ||
+          sessionRow.status === 'waiting_question')
+      ) {
+        const parked = deps.db
+          .update(session)
+          .set({ status: 'parked_offline', updatedAt: now })
+          .where(and(eq(session.id, sessionRow.id), eq(session.status, sessionRow.status)))
+          .run();
+        if (parked.changes === 1) {
+          deps.hub?.publish(sessionRow.teamId, () => ({ type: 'session.updated' }));
+        }
+      }
+      continue;
+    }
     // A warm worker lives in its runner's memory: offline means it is gone, not parked.
     if (sessionRow.status === 'warm_idle' && !machineRow.online) {
       deps.db

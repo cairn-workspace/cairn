@@ -101,7 +101,11 @@ import {
   workerToolsRefusal,
 } from '../tasks/dispatch-eligibility.js';
 import { leaveMergeQueue } from '../tasks/merge-queue.js';
-import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
+import {
+  DEFAULT_HELPER_POLICY,
+  notifyHelperSlotChange,
+  promoteNextQueuedHelper,
+} from './hierarchical-workers.js';
 import {
   QUESTION_ANSWER_FOLLOWUP_PREFIX,
   QUESTION_CANCEL_FOLLOWUP_PREFIX,
@@ -2945,6 +2949,59 @@ export function reconcileOarWorkerPresence(
         ]
       : [];
   });
+  const helperRows = deps.db
+    .select()
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, deps.teamId),
+        eq(session.kind, 'helper'),
+        eq(session.machineId, machineId),
+        inArray(session.status, ['opening', 'active', 'parked_offline', 'waiting_question']),
+      ),
+    )
+    .all();
+  let helperChanged = false;
+  for (const hRow of helperRows) {
+    const heldInfo = heldBySession.get(hRow.id);
+    if (heldInfo && heldInfo.runEpoch === hRow.runEpoch) {
+      if (hRow.status === 'parked_offline') {
+        const restored = deps.db
+          .update(session)
+          .set({ status: 'active', updatedAt: now })
+          .where(
+            and(
+              eq(session.id, hRow.id),
+              eq(session.runEpoch, hRow.runEpoch),
+              eq(session.status, 'parked_offline'),
+            ),
+          )
+          .run();
+        if (restored.changes === 1) helperChanged = true;
+      }
+      continue;
+    }
+    if (hRow.status === 'opening' && hRow.queuedAt !== null) continue;
+    if (bootChanged || hRow.status === 'parked_offline' || !heldInfo) {
+      const closed = deps.db
+        .update(session)
+        .set({
+          status: 'interrupted',
+          queuedAt: null,
+          closedAt: hRow.closedAt ?? now,
+          updatedAt: now,
+        })
+        .where(and(eq(session.id, hRow.id), eq(session.runEpoch, hRow.runEpoch)))
+        .run();
+      if (closed.changes === 1) helperChanged = true;
+    }
+  }
+  if (helperChanged) {
+    promoteNextQueuedHelper(deps.db, { teamId: deps.teamId, machineId, now });
+    notifyHelperSlotChange(machineId);
+    deps.hub?.publish?.(deps.teamId, () => ({ type: 'session.updated' }));
+  }
+
   const unparked = rows.flatMap((row) => {
     if (statusBefore.get(row.id) !== 'parked_offline') return [];
     const current = deps.db

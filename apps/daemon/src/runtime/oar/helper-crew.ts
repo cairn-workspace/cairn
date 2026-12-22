@@ -15,16 +15,36 @@ import {
 } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import type { RawEvent, Session } from '@botiverse/oar';
 import { createSubagents, type SpawnOptions, type SubagentsOptions } from '@botiverse/oar/agents';
 import {
   createOarHarnessRegistry,
   type HostToolDefinition,
+  isOarSessionCloseRejection,
+  mapOarRawEvent,
+  OarStreamRecordPump,
   type Runtime,
   UnsupportedOptionError,
   VERIFIER_READONLY_TOOLS,
   verifierDisallowedToolsForRuntime,
 } from '@cairn/oar-runtime';
-import type { HarnessRuntime } from '@cairn/shared';
+import type {
+  HarnessRuntime,
+  HelperReportOutcome,
+  MachineOarHelperAdmitRequest,
+  MachineOarHelperAdmitResponse,
+  MachineOarHelperReopenRequest,
+  MachineOarHelperReopenResponse,
+  MachineOarHelperReportRequest,
+  MachineOarHelperReportResponse,
+  MachineOarHelperWaitSlotResponse,
+  MachineOarSessionStatusBody,
+  HelperWorkspaceMode as SharedHelperWorkspaceMode,
+  StreamAppendRequest,
+  StreamAppendResponse,
+} from '@cairn/shared';
+import type { OarLifecycleStore } from './lifecycle-store.js';
+import type { OarUnackedSpool } from './worker-lifecycle.js';
 
 export const MAX_HELPER_DEPTH = 1;
 
@@ -94,7 +114,10 @@ export interface HelperSubagent {
   readonly id: string;
   readonly name?: string;
   readonly runtime: string;
-  readonly session?: { readonly id?: string };
+  readonly session?: {
+    readonly id?: string;
+    readonly rawEvents?: Session['rawEvents'];
+  };
   info(): HelperSubagentInfo;
   send(message: string, mode?: HelperSendMode): Promise<unknown>;
   interrupt(): Promise<unknown>;
@@ -149,6 +172,24 @@ export interface HelperCrewTransport {
     readonly machineId?: string;
   }): Promise<readonly HelperOptionItem[]>;
   postHelperReport?(report: HelperReportPayload): Promise<void>;
+  admitHelper?(input: MachineOarHelperAdmitRequest): Promise<MachineOarHelperAdmitResponse>;
+  waitHelperSlot?(
+    helperSessionId: string,
+    signal?: AbortSignal,
+  ): Promise<MachineOarHelperWaitSlotResponse>;
+  reopenHelperTurn?(
+    helperSessionId: string,
+    body: MachineOarHelperReopenRequest,
+  ): Promise<MachineOarHelperReopenResponse>;
+  appendHelperRecords?(
+    helperSessionId: string,
+    body: StreamAppendRequest,
+  ): Promise<StreamAppendResponse>;
+  reportHelperStatus?(helperSessionId: string, body: MachineOarSessionStatusBody): Promise<unknown>;
+  postHelperServerReport?(
+    helperSessionId: string,
+    body: MachineOarHelperReportRequest,
+  ): Promise<MachineOarHelperReportResponse>;
 }
 
 export interface CallHelperInput {
@@ -259,11 +300,13 @@ export interface HelperSummary {
 export interface HelperCrewManagerOptions {
   readonly parentSessionId: string;
   readonly parentCwd: string;
+  readonly parentRunEpoch?: () => number;
   readonly machineId?: string;
   readonly depth?: number;
   readonly maxDepth?: number;
   readonly worktreeRoot?: string;
   readonly transport?: HelperCrewTransport;
+  readonly lifecycleStore?: OarLifecycleStore;
   readonly helperOptions?: readonly HelperOptionItem[];
   readonly listOptions?: () => Promise<readonly HelperOptionItem[]> | readonly HelperOptionItem[];
   readonly admitHelper?: AdmitHelperFn;
@@ -277,9 +320,20 @@ export interface HelperCrewManagerOptions {
 
 interface TrackedHelper {
   readonly id: string;
+  agentId?: string;
   readonly name?: string;
   readonly runtime: string;
   sessionId: string;
+  serverSessionId?: string;
+  runtimeSessionId?: string;
+  runEpoch: number;
+  nextOarSeq: number;
+  lastRawSeq: number;
+  spool?: OarUnackedSpool;
+  pump?: OarStreamRecordPump;
+  unsubscribeRaw?: () => void;
+  pendingReport?: MachineOarHelperReportRequest;
+  queuedAbort?: AbortController;
   state: string;
   turns: number;
   activeTurn: boolean;
@@ -297,7 +351,22 @@ interface TrackedHelper {
 }
 
 const SHARED_READONLY_ENV_KEY = 'CAIRN_SHARED_READONLY_HELPER';
+const HELPER_SPAWN_TOKEN_ENV_KEY = 'CAIRN_HELPER_SPAWN_TOKEN';
 const DEFAULT_WAIT_HELPERS_TIMEOUT_MS = 120_000;
+
+function toSharedWorkspaceMode(mode: HelperWorkspaceMode): SharedHelperWorkspaceMode {
+  return mode === 'worktree' ? 'own' : 'shared';
+}
+
+function helperOutcomeOf(outcome: unknown): HelperReportOutcome {
+  if (outcome !== null && typeof outcome === 'object') {
+    const rec = outcome as { readonly kind?: unknown; readonly failure?: unknown };
+    if (rec.kind === 'completed') return 'completed';
+    if (rec.kind === 'aborted') return 'aborted';
+    if (rec.failure === 'quota' || rec.failure === 'rate_limited') return 'rate_limited';
+  }
+  return 'failed';
+}
 
 export async function defaultGitExec(args: readonly string[], cwd: string): Promise<GitExecResult> {
   return new Promise((resolve) => {
@@ -564,6 +633,7 @@ function isRejectedSendResult(
 function wrapRuntimesForReadOnlyHelpers(
   innerRuntimes: NonNullable<SubagentsOptions['runtimes']>,
   envForRuntime?: (runtime: string) => Readonly<Record<string, string>> | undefined,
+  onSessionOpened?: (token: string, session: Session) => void,
 ): NonNullable<SubagentsOptions['runtimes']> {
   return {
     get(id: string): Runtime | undefined {
@@ -574,6 +644,10 @@ function wrapRuntimesForReadOnlyHelpers(
         async session(installation, sessionOpts) {
           const rawEnv = sessionOpts.env;
           const isSharedReadOnly = rawEnv?.[SHARED_READONLY_ENV_KEY] === '1';
+          const spawnToken =
+            typeof rawEnv?.[HELPER_SPAWN_TOKEN_ENV_KEY] === 'string'
+              ? rawEnv[HELPER_SPAWN_TOKEN_ENV_KEY]
+              : undefined;
           const runtimeEnv = envForRuntime?.(id);
           const cleanedEnv: Record<string, string | null> | undefined =
             rawEnv !== undefined || runtimeEnv !== undefined
@@ -581,33 +655,41 @@ function wrapRuntimesForReadOnlyHelpers(
               : undefined;
           if (cleanedEnv !== undefined) {
             delete cleanedEnv[SHARED_READONLY_ENV_KEY];
+            delete cleanedEnv[HELPER_SPAWN_TOKEN_ENV_KEY];
           }
           const baseOpts = {
             ...sessionOpts,
             ...(cleanedEnv !== undefined ? { env: cleanedEnv } : {}),
           };
-          if (!isSharedReadOnly) {
-            return inner.session(installation, baseOpts);
-          }
-          const plan = verifierDisallowedToolsForRuntime(
-            id as HarnessRuntime,
-            VERIFIER_READONLY_TOOLS,
-            true,
-          );
-          if (plan.disallowedTools === undefined || plan.disallowedTools.length === 0) {
-            return inner.session(installation, baseOpts);
-          }
-          try {
-            return await inner.session(installation, {
-              ...baseOpts,
-              disallowedTools: plan.disallowedTools,
-            });
-          } catch (error) {
-            if (error instanceof UnsupportedOptionError && error.option === 'disallowedTools') {
+          const openWithPlan = async (): Promise<Session> => {
+            if (!isSharedReadOnly) {
               return inner.session(installation, baseOpts);
             }
-            throw error;
+            const plan = verifierDisallowedToolsForRuntime(
+              id as HarnessRuntime,
+              VERIFIER_READONLY_TOOLS,
+              true,
+            );
+            if (plan.disallowedTools === undefined || plan.disallowedTools.length === 0) {
+              return inner.session(installation, baseOpts);
+            }
+            try {
+              return await inner.session(installation, {
+                ...baseOpts,
+                disallowedTools: plan.disallowedTools,
+              });
+            } catch (error) {
+              if (error instanceof UnsupportedOptionError && error.option === 'disallowedTools') {
+                return inner.session(installation, baseOpts);
+              }
+              throw error;
+            }
+          };
+          const opened = await openWithPlan();
+          if (spawnToken !== undefined && onSessionOpened !== undefined) {
+            onSessionOpened(spawnToken, opened);
           }
+          return opened;
         },
       };
       return wrapped;
@@ -626,6 +708,8 @@ export class HelperCrewManager {
   private readonly subagents: HelperSubagents;
   private readonly gitExec: GitExec;
   private readonly transport?: HelperCrewTransport;
+  private readonly lifecycleStore?: OarLifecycleStore;
+  private readonly parentRunEpoch?: () => number;
   private readonly staticOptions?: readonly HelperOptionItem[];
   private readonly listOptionsCallback?: () =>
     | Promise<readonly HelperOptionItem[]>
@@ -634,6 +718,8 @@ export class HelperCrewManager {
   private readonly onReportCallback?: (report: HelperReportPayload) => Promise<void> | void;
   private readonly onErrorCallback?: (error: unknown) => void;
   private readonly helpers = new Map<string, TrackedHelper>();
+  private readonly agentToHelperId = new Map<string, string>();
+  private readonly pendingSessionHooks = new Map<string, (session: Session) => void>();
   private readonly earlyReports = new Map<string, HelperSubagentReport[]>();
   private readonly reportWaiters = new Set<() => void>();
   private readonly unsubscribeReport: () => void;
@@ -653,26 +739,407 @@ export class HelperCrewManager {
 
     if (options.machineId !== undefined) this.machineId = options.machineId;
     if (options.transport !== undefined) this.transport = options.transport;
+    if (options.lifecycleStore !== undefined) this.lifecycleStore = options.lifecycleStore;
+    if (options.parentRunEpoch !== undefined) this.parentRunEpoch = options.parentRunEpoch;
     if (options.helperOptions !== undefined) this.staticOptions = options.helperOptions;
     if (options.listOptions !== undefined) this.listOptionsCallback = options.listOptions;
     if (options.admitHelper !== undefined) this.admitHelperCallback = options.admitHelper;
     if (options.onReport !== undefined) this.onReportCallback = options.onReport;
     if (options.onError !== undefined) this.onErrorCallback = options.onError;
 
+    const serverAuthoritative = options.transport?.admitHelper !== undefined;
     this.subagents = options.createSubagents
       ? options.createSubagents()
       : createSubagents({
           maxDepth: MAX_HELPER_DEPTH,
           ...options.subagentsOptions,
+          ...(serverAuthoritative ? { maxRunning: Number.MAX_SAFE_INTEGER } : {}),
           runtimes: wrapRuntimesForReadOnlyHelpers(
             options.subagentsOptions?.runtimes ?? createOarHarnessRegistry(),
             options.envForRuntime,
+            (token, opened) => {
+              const hook = this.pendingSessionHooks.get(token);
+              if (hook) {
+                this.pendingSessionHooks.delete(token);
+                hook(opened);
+              }
+            },
           ),
         });
 
     this.unsubscribeReport = this.subagents.onReport((report) => {
       this.enqueueReport(report);
     });
+  }
+
+  private resolveParentRunEpoch(): number {
+    return this.parentRunEpoch?.() ?? 1;
+  }
+
+  private attachHelperStream(
+    record: TrackedHelper,
+    rawSession: Pick<Session, 'id' | 'rawEvents'>,
+  ): void {
+    const appendFn = this.transport?.appendHelperRecords;
+    if (!appendFn || !record.serverSessionId) return;
+    record.unsubscribeRaw?.();
+    const serverSessionId = record.serverSessionId;
+    const runEpoch = record.runEpoch;
+    record.runtimeSessionId = rawSession.id;
+    const spool = this.lifecycleStore?.unackedSpoolFor(serverSessionId);
+    if (spool) record.spool = spool;
+    const pump = new OarStreamRecordPump({
+      sessionId: serverSessionId,
+      runEpoch,
+      allocateOarSeq: () => record.nextOarSeq++,
+      append: async (req) => {
+        const res = await appendFn(serverSessionId, req);
+        if (spool) {
+          const remaining = pump.unackedRecords.filter((item) =>
+            req.records.every((sent) => sent.oarSeq !== item.oarSeq),
+          );
+          spool.trim(remaining.map((item) => ({ ...item, runEpoch, globalSeq: item.oarSeq + 1 })));
+        }
+        return res;
+      },
+      onTerminalFailure: (error) => {
+        if (isOarSessionCloseRejection(error)) {
+          spool?.discard();
+          void this.stopHelper(record.id, false).catch((stopErr) => {
+            this.onErrorCallback?.(stopErr);
+          });
+        } else {
+          this.onErrorCallback?.(error);
+        }
+      },
+    });
+    record.pump = pump;
+    const cursor =
+      record.lastRawSeq >= 0
+        ? { sessionId: rawSession.id, afterSeq: record.lastRawSeq }
+        : undefined;
+    record.unsubscribeRaw = rawSession.rawEvents((raw: RawEvent) => {
+      if (record.pump !== pump) return;
+      if (raw.seq <= record.lastRawSeq) return;
+      record.lastRawSeq = raw.seq;
+      const parts = mapOarRawEvent(raw);
+      if (parts.length === 0) return;
+      const stamped = parts.map((part) => ({ ...part, oarSeq: record.nextOarSeq++ }));
+      if (spool) {
+        spool.append(stamped.map((item) => ({ ...item, runEpoch, globalSeq: item.oarSeq + 1 })));
+      }
+      pump.enqueueStamped(stamped);
+    }, cursor);
+  }
+
+  private getAgentForRecord(record: TrackedHelper): HelperSubagent | undefined {
+    return this.subagents.get(record.agentId ?? record.id);
+  }
+
+  private findRecordByAgentOrId(id: string): TrackedHelper | undefined {
+    const direct = this.helpers.get(id);
+    if (direct) return direct;
+    const mapped = this.agentToHelperId.get(id);
+    return mapped ? this.helpers.get(mapped) : undefined;
+  }
+
+  private async launchAdmittedHelper(
+    record: TrackedHelper,
+    input: CallHelperInput,
+  ): Promise<CallHelperResult> {
+    const workspaceMode = record.workspaceMode;
+    let targetCwd = this.parentCwd;
+    let branch: string | undefined;
+    let worktreePath: string | undefined;
+    let baseHead: string | undefined;
+    let baselineSnapshot: GitSnapshot | undefined;
+
+    if (workspaceMode === 'shared') {
+      baselineSnapshot = await this.acquireSharedBaseline();
+    } else {
+      const created = await this.createWorktree(input.name);
+      if (!created.ok) {
+        record.state = 'failed';
+        record.activeTurn = false;
+        if (record.serverSessionId && this.transport?.reportHelperStatus) {
+          await this.transport
+            .reportHelperStatus(record.serverSessionId, {
+              sessionId: record.serverSessionId,
+              status: 'failed',
+              runEpoch: record.runEpoch,
+              error: { code: 'worktree_create_failed', message: created.error },
+            })
+            .catch(() => {});
+        }
+        this.notifyReportWaiters();
+        return {
+          ok: false,
+          refused: true,
+          code: 'worktree_create_failed',
+          reason: created.error,
+        };
+      }
+      targetCwd = created.worktreePath;
+      worktreePath = created.worktreePath;
+      branch = created.branch;
+      baseHead = created.baseHead;
+    }
+
+    (record as { cwd: string }).cwd = targetCwd;
+    record.hasSharedBaselineRef = workspaceMode === 'shared';
+    if (branch !== undefined) (record as { branch?: string }).branch = branch;
+    if (worktreePath !== undefined)
+      (record as { worktreePath?: string }).worktreePath = worktreePath;
+    if (baseHead !== undefined) (record as { baseHead?: string }).baseHead = baseHead;
+    if (baselineSnapshot !== undefined) record.baselineSnapshot = baselineSnapshot;
+
+    const disallowedPlan =
+      workspaceMode === 'shared'
+        ? verifierDisallowedToolsForRuntime(
+            input.runtime as HarnessRuntime,
+            VERIFIER_READONLY_TOOLS,
+            true,
+          )
+        : undefined;
+    const effectiveTask =
+      workspaceMode === 'shared'
+        ? `${SHARED_READONLY_HELPER_CONSTRAINT}\n\n${input.task}`
+        : input.task;
+
+    const spawnToken =
+      record.serverSessionId && this.transport?.appendHelperRecords
+        ? `sp_${randomUUID()}`
+        : undefined;
+    let attachedViaHook = false;
+    if (spawnToken !== undefined) {
+      this.pendingSessionHooks.set(spawnToken, (opened) => {
+        attachedViaHook = true;
+        this.attachHelperStream(record, opened);
+      });
+    }
+
+    const spawnOptions: HelperSpawnOptions = {
+      runtime: input.runtime,
+      task: effectiveTask,
+      cwd: targetCwd,
+      env: {
+        CAIRN_HELPER_DEPTH: String(this.depth + 1),
+        CAIRN_PARENT_SESSION_ID: this.parentSessionId,
+        ...(workspaceMode === 'shared' ? { [SHARED_READONLY_ENV_KEY]: '1' } : {}),
+        ...(spawnToken !== undefined ? { [HELPER_SPAWN_TOKEN_ENV_KEY]: spawnToken } : {}),
+      },
+      ...(disallowedPlan?.disallowedTools !== undefined
+        ? { disallowedTools: disallowedPlan.disallowedTools }
+        : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.model !== undefined ? { model: input.model } : {}),
+      ...(input.effort !== undefined ? { effort: input.effort } : {}),
+    };
+
+    let spawnResult: HelperSpawnResult;
+    try {
+      spawnResult = await this.subagents.spawn(spawnOptions);
+    } catch (error) {
+      if (spawnToken !== undefined) this.pendingSessionHooks.delete(spawnToken);
+      if (workspaceMode === 'shared' && record.hasSharedBaselineRef) {
+        record.hasSharedBaselineRef = false;
+        await this.releaseSharedBaseline(true);
+      }
+      if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
+      record.state = 'failed';
+      record.activeTurn = false;
+      if (record.serverSessionId && this.transport?.reportHelperStatus) {
+        await this.transport
+          .reportHelperStatus(record.serverSessionId, {
+            sessionId: record.serverSessionId,
+            status: 'failed',
+            runEpoch: record.runEpoch,
+            error: {
+              code: 'spawn_failed',
+              message: error instanceof Error ? error.message : String(error),
+            },
+          })
+          .catch(() => {});
+      }
+      this.notifyReportWaiters();
+      throw error;
+    }
+
+    if (spawnToken !== undefined) this.pendingSessionHooks.delete(spawnToken);
+    if (spawnResult.kind === 'refused') {
+      if (workspaceMode === 'shared' && record.hasSharedBaselineRef) {
+        record.hasSharedBaselineRef = false;
+        await this.releaseSharedBaseline(true);
+      }
+      if (worktreePath && branch) await this.cleanupWorktree(worktreePath, branch, true);
+      record.state = 'failed';
+      record.activeTurn = false;
+      if (record.serverSessionId && this.transport?.reportHelperStatus) {
+        await this.transport
+          .reportHelperStatus(record.serverSessionId, {
+            sessionId: record.serverSessionId,
+            status: 'failed',
+            runEpoch: record.runEpoch,
+            error: { code: spawnResult.code, message: spawnResult.reason },
+          })
+          .catch(() => {});
+      }
+      this.notifyReportWaiters();
+      return {
+        ok: false,
+        refused: true,
+        code: spawnResult.code,
+        reason: spawnResult.reason,
+      };
+    }
+
+    const agent = spawnResult.agent;
+    const info = agent.info();
+    record.agentId = agent.id;
+    this.agentToHelperId.set(agent.id, record.id);
+    if (record.serverSessionId === undefined) {
+      record.sessionId = info.sessionId ?? agent.session?.id ?? agent.id;
+    }
+    record.runtimeSessionId = info.sessionId ?? agent.session?.id ?? record.runtimeSessionId;
+    record.state = info.state ?? 'running';
+    record.turns = info.turns ?? record.turns;
+    const name = input.name ?? agent.name ?? info.name;
+    if (name !== undefined && record.name === undefined) {
+      (record as { name?: string }).name = name;
+    }
+    if (!attachedViaHook && agent.session?.rawEvents && record.serverSessionId) {
+      this.attachHelperStream(record, {
+        id: agent.session.id ?? info.sessionId ?? agent.id,
+        rawEvents: agent.session.rawEvents,
+      });
+    }
+
+    const bufferedReports = this.earlyReports.get(agent.id);
+    if (bufferedReports && bufferedReports.length > 0) {
+      this.earlyReports.delete(agent.id);
+      for (const buffered of bufferedReports) {
+        this.enqueueReport(buffered);
+      }
+    }
+
+    return {
+      ok: true,
+      helperId: record.id,
+      sessionId: record.sessionId,
+      state: record.state,
+      workspaceMode,
+      ...(branch !== undefined ? { branch } : {}),
+    };
+  }
+
+  private async waitAndStartQueuedHelper(
+    record: TrackedHelper,
+    input: CallHelperInput,
+    controller: AbortController,
+  ): Promise<void> {
+    const serverSessionId = record.serverSessionId;
+    const waitSlot = this.transport?.waitHelperSlot;
+    if (!serverSessionId || !waitSlot) return;
+    while (!this.closed && !controller.signal.aborted && record.state === 'queued') {
+      try {
+        const res = await waitSlot(serverSessionId, controller.signal);
+        if (controller.signal.aborted || this.closed || record.state !== 'queued') return;
+        if (res.status === 'cancelled') {
+          record.state = 'stopped';
+          record.activeTurn = false;
+          this.notifyReportWaiters();
+          return;
+        }
+        if (res.status === 'admitted') {
+          record.state = 'opening';
+          await this.launchAdmittedHelper(record, input);
+          return;
+        }
+      } catch (error) {
+        if (controller.signal.aborted || this.closed) return;
+        this.onErrorCallback?.(error);
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 1_000);
+          timer.unref?.();
+        });
+      }
+    }
+  }
+
+  heldHelperSessions(): Array<{
+    sessionId: string;
+    runEpoch: number;
+    phase: string;
+    terminal?: boolean;
+  }> {
+    const held: Array<{
+      sessionId: string;
+      runEpoch: number;
+      phase: string;
+      terminal?: boolean;
+    }> = [];
+    for (const record of this.helpers.values()) {
+      if (!record.serverSessionId) continue;
+      if (record.pendingReport !== undefined) {
+        held.push({
+          sessionId: record.serverSessionId,
+          runEpoch: record.runEpoch,
+          phase: 'terminal_pending',
+          terminal: true,
+        });
+        continue;
+      }
+      if (record.activeTurn && record.state !== 'stopped' && record.state !== 'closed') {
+        held.push({
+          sessionId: record.serverSessionId,
+          runEpoch: record.runEpoch,
+          phase: record.state === 'queued' || record.state === 'opening' ? 'opening' : 'active',
+        });
+      }
+    }
+    return held;
+  }
+
+  async flushPendingTerminals(): Promise<void> {
+    const postServerReport = this.transport?.postHelperServerReport;
+    for (const record of this.helpers.values()) {
+      if (!record.serverSessionId) continue;
+      if (
+        record.pump &&
+        record.pump.unackedRecords.length > 0 &&
+        record.pump.failure === undefined
+      ) {
+        try {
+          await record.pump.waitForIdle();
+        } catch (error) {
+          if (!isOarSessionCloseRejection(error)) this.onErrorCallback?.(error);
+        }
+      }
+      if (record.pendingReport && postServerReport) {
+        try {
+          await postServerReport(record.serverSessionId, record.pendingReport);
+          record.pendingReport = undefined;
+          record.spool?.discard();
+        } catch (error) {
+          if (isOarSessionCloseRejection(error)) {
+            record.pendingReport = undefined;
+            record.spool?.discard();
+          } else {
+            this.onErrorCallback?.(error);
+          }
+        }
+      }
+    }
+  }
+
+  async abortHelperBySessionId(sessionId: string): Promise<boolean> {
+    for (const record of this.helpers.values()) {
+      if (record.serverSessionId === sessionId || record.sessionId === sessionId) {
+        await this.stopHelper(record.id, false);
+        return true;
+      }
+    }
+    return false;
   }
 
   private enqueueReport(report: HelperSubagentReport): void {
@@ -786,6 +1253,58 @@ export class HelperCrewManager {
     }
 
     const workspaceMode: HelperWorkspaceMode = input.workspaceMode ?? 'shared';
+    if (this.transport?.admitHelper) {
+      const admission = await this.transport.admitHelper({
+        parentSessionId: this.parentSessionId,
+        parentRunEpoch: this.resolveParentRunEpoch(),
+        runtime: input.runtime as HarnessRuntime,
+        workspaceMode: toSharedWorkspaceMode(workspaceMode),
+        task: input.task,
+        ...(input.model !== undefined ? { model: input.model } : {}),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+      });
+      if (admission.outcome === 'rejected') {
+        return {
+          ok: false,
+          refused: true,
+          code: admission.code,
+          reason: admission.reason,
+        };
+      }
+      const record: TrackedHelper = {
+        id: admission.helperSessionId,
+        runtime: input.runtime,
+        sessionId: admission.helperSessionId,
+        serverSessionId: admission.helperSessionId,
+        runEpoch: admission.runEpoch,
+        nextOarSeq: 0,
+        lastRawSeq: -1,
+        state: admission.outcome === 'queued' ? 'queued' : 'opening',
+        turns: 0,
+        activeTurn: true,
+        workspaceMode,
+        cwd: this.parentCwd,
+        hasSharedBaselineRef: false,
+        sharedWrite: false,
+        worktreeCleaned: false,
+        ...(input.name !== undefined ? { name: input.name } : {}),
+      };
+      this.helpers.set(record.id, record);
+      if (admission.outcome === 'queued') {
+        const controller = new AbortController();
+        record.queuedAbort = controller;
+        void this.waitAndStartQueuedHelper(record, input, controller);
+        return {
+          ok: true,
+          helperId: record.id,
+          sessionId: record.sessionId,
+          state: 'queued',
+          workspaceMode,
+        };
+      }
+      return await this.launchAdmittedHelper(record, input);
+    }
+
     let targetCwd = this.parentCwd;
     let branch: string | undefined;
     let worktreePath: string | undefined;
@@ -868,8 +1387,12 @@ export class HelperCrewManager {
 
     this.helpers.set(agent.id, {
       id: agent.id,
+      agentId: agent.id,
       runtime: agent.runtime,
       sessionId,
+      runEpoch: 1,
+      nextOarSeq: 0,
+      lastRawSeq: -1,
       state,
       turns: info.turns ?? 0,
       activeTurn: true,
@@ -908,8 +1431,8 @@ export class HelperCrewManager {
     message: string,
     mode: HelperSendMode = 'followup',
   ): Promise<SendHelperResult> {
-    const agent = this.subagents.get(helperId);
-    const record = this.helpers.get(helperId);
+    const record = this.findRecordByAgentOrId(helperId);
+    const agent = record ? this.getAgentForRecord(record) : this.subagents.get(helperId);
     if (!agent || !record) {
       return { ok: false, helperId, mode, error: `Unknown helper: ${helperId}` };
     }
@@ -917,6 +1440,20 @@ export class HelperCrewManager {
     const prevActiveTurn = record.activeTurn;
     const prevBaseline = record.baselineSnapshot;
     let acquiredHere = false;
+    if (!record.activeTurn && record.serverSessionId && this.transport?.reopenHelperTurn) {
+      const reopened = await this.transport.reopenHelperTurn(record.serverSessionId, {
+        parentSessionId: this.parentSessionId,
+        parentRunEpoch: this.resolveParentRunEpoch(),
+      });
+      record.runEpoch = reopened.runEpoch;
+      record.nextOarSeq = 0;
+      if (agent.session?.rawEvents) {
+        this.attachHelperStream(record, {
+          id: agent.session.id ?? record.runtimeSessionId ?? agent.id,
+          rawEvents: agent.session.rawEvents,
+        });
+      }
+    }
     if (record.workspaceMode === 'shared' && !record.hasSharedBaselineRef) {
       record.baselineSnapshot = await this.acquireSharedBaseline();
       record.hasSharedBaselineRef = true;
@@ -971,8 +1508,8 @@ export class HelperCrewManager {
   }
 
   async answerHelper(helperId: string, answer: string): Promise<AnswerHelperResult> {
-    const agent = this.subagents.get(helperId);
-    const record = this.helpers.get(helperId);
+    const record = this.findRecordByAgentOrId(helperId);
+    const agent = record ? this.getAgentForRecord(record) : this.subagents.get(helperId);
     if (!agent || !record) {
       return { ok: false, helperId, answered: false, error: `Unknown helper: ${helperId}` };
     }
@@ -982,6 +1519,20 @@ export class HelperCrewManager {
     const prevPendingQuestion = record.pendingQuestion;
     delete record.pendingQuestion;
     let acquiredHere = false;
+    if (!record.activeTurn && record.serverSessionId && this.transport?.reopenHelperTurn) {
+      const reopened = await this.transport.reopenHelperTurn(record.serverSessionId, {
+        parentSessionId: this.parentSessionId,
+        parentRunEpoch: this.resolveParentRunEpoch(),
+      });
+      record.runEpoch = reopened.runEpoch;
+      record.nextOarSeq = 0;
+      if (agent.session?.rawEvents) {
+        this.attachHelperStream(record, {
+          id: agent.session.id ?? record.runtimeSessionId ?? agent.id,
+          rawEvents: agent.session.rawEvents,
+        });
+      }
+    }
     if (record.workspaceMode === 'shared' && !record.hasSharedBaselineRef) {
       record.baselineSnapshot = await this.acquireSharedBaseline();
       record.hasSharedBaselineRef = true;
@@ -1216,8 +1767,8 @@ export class HelperCrewManager {
   }
 
   async stopHelper(helperId: string, cleanupWorktree = false): Promise<StopHelperResult> {
-    const record = this.helpers.get(helperId);
-    const agent = this.subagents.get(helperId);
+    const record = this.findRecordByAgentOrId(helperId);
+    const agent = record ? this.getAgentForRecord(record) : this.subagents.get(helperId);
     if (!record && !agent) {
       return {
         ok: false,
@@ -1227,6 +1778,7 @@ export class HelperCrewManager {
         error: `Unknown helper: ${helperId}`,
       };
     }
+    record?.queuedAbort?.abort();
     if (agent) {
       try {
         await agent.interrupt();
@@ -1237,9 +1789,22 @@ export class HelperCrewManager {
     }
     let cleanedUp = false;
     if (record) {
+      record.pump?.fail(new Error('helper stopped'));
+      record.unsubscribeRaw?.();
+      delete record.unsubscribeRaw;
       record.state = 'stopped';
       record.activeTurn = false;
       delete record.pendingQuestion;
+      if (record.serverSessionId && this.transport?.reportHelperStatus) {
+        await this.transport
+          .reportHelperStatus(record.serverSessionId, {
+            sessionId: record.serverSessionId,
+            status: 'interrupted',
+            runEpoch: record.runEpoch,
+          })
+          .catch(() => {});
+      }
+      record.spool?.discard();
       if (record.workspaceMode === 'shared' && record.hasSharedBaselineRef) {
         record.hasSharedBaselineRef = false;
         const wrote = await this.releaseSharedBaseline(true);
@@ -1291,9 +1856,15 @@ export class HelperCrewManager {
     if (this.closed) return;
     this.closed = true;
     this.unsubscribeReport();
+    for (const record of this.helpers.values()) {
+      record.queuedAbort?.abort();
+    }
     this.notifyReportWaiters();
     await this.subagents.close();
     for (const record of this.helpers.values()) {
+      record.pump?.fail(new Error('helper stopped'));
+      record.unsubscribeRaw?.();
+      delete record.unsubscribeRaw;
       record.state = 'stopped';
       record.activeTurn = false;
       if (record.workspaceMode === 'shared' && record.hasSharedBaselineRef) {
@@ -1315,7 +1886,7 @@ export class HelperCrewManager {
   }
 
   private async handleSubagentReport(report: HelperSubagentReport): Promise<void> {
-    const record = this.helpers.get(report.id);
+    const record = this.findRecordByAgentOrId(report.id);
     if (!record) {
       const list = this.earlyReports.get(report.id) ?? [];
       list.push(report);
@@ -1329,7 +1900,10 @@ export class HelperCrewManager {
     let diffstat: string | undefined;
 
     record.turns = Math.max(record.turns, report.turn);
-    record.sessionId = report.sessionId;
+    record.runtimeSessionId = report.sessionId;
+    if (record.serverSessionId === undefined) {
+      record.sessionId = report.sessionId;
+    }
     if (record.state !== 'stopped') record.state = 'idle';
 
     try {
@@ -1353,9 +1927,9 @@ export class HelperCrewManager {
       this.onErrorCallback?.(error);
     } finally {
       record.latestReport = {
-        helperId: report.id,
+        helperId: record.id,
         runtime: report.runtime,
-        sessionId: report.sessionId,
+        sessionId: record.sessionId,
         state: record.state,
         turn: report.turn,
         outcome: report.outcome,
@@ -1371,11 +1945,48 @@ export class HelperCrewManager {
       record.activeTurn = false;
     }
 
+    if (record.serverSessionId) {
+      if (record.pump) {
+        try {
+          await record.pump.waitForIdle();
+        } catch (error) {
+          if (!isOarSessionCloseRejection(error)) this.onErrorCallback?.(error);
+        }
+      }
+      if (this.transport?.postHelperServerReport) {
+        const serverReport: MachineOarHelperReportRequest = {
+          parentSessionId: this.parentSessionId,
+          runEpoch: record.runEpoch,
+          turn: report.turn,
+          outcome: helperOutcomeOf(report.outcome),
+          summary: report.text,
+          sharedWrite,
+          ...(branch !== undefined ? { branch } : {}),
+          ...(headSha !== undefined ? { headSha } : {}),
+          ...(diffstat !== undefined ? { diffstat } : {}),
+          ...(report.sessionId !== '' ? { runtimeSessionId: report.sessionId } : {}),
+        };
+        try {
+          await this.transport.postHelperServerReport(record.serverSessionId, serverReport);
+          record.pendingReport = undefined;
+          record.spool?.discard();
+        } catch (error) {
+          if (isOarSessionCloseRejection(error)) {
+            record.pendingReport = undefined;
+            record.spool?.discard();
+          } else {
+            record.pendingReport = serverReport;
+            this.onErrorCallback?.(error);
+          }
+        }
+      }
+    }
+
     const payload: HelperReportPayload = {
       parentSessionId: this.parentSessionId,
-      helperId: report.id,
+      helperId: record.id,
       runtime: report.runtime,
-      sessionId: report.sessionId,
+      sessionId: record.sessionId,
       turn: report.turn,
       outcome: report.outcome,
       text: report.text,
@@ -1759,4 +2370,42 @@ export function buildHelperHostTools(manager: HelperCrewManager): readonly HostT
       invoke: () => ({ helpers: manager.listHelpers() }),
     },
   ];
+}
+
+const activeHelperCrews = new Set<HelperCrewManager>();
+
+export function registerActiveHelperCrew(crew: HelperCrewManager): () => void {
+  activeHelperCrews.add(crew);
+  return () => {
+    activeHelperCrews.delete(crew);
+  };
+}
+
+export function activeHelperHeldSessions(): Array<{
+  sessionId: string;
+  runEpoch: number;
+  phase: string;
+  terminal?: boolean;
+}> {
+  const held: Array<{
+    sessionId: string;
+    runEpoch: number;
+    phase: string;
+    terminal?: boolean;
+  }> = [];
+  for (const crew of activeHelperCrews) {
+    held.push(...crew.heldHelperSessions());
+  }
+  return held;
+}
+
+export async function flushActiveHelperTerminals(): Promise<void> {
+  await Promise.allSettled([...activeHelperCrews].map((crew) => crew.flushPendingTerminals()));
+}
+
+export async function abortActiveHelperBySessionId(sessionId: string): Promise<boolean> {
+  for (const crew of activeHelperCrews) {
+    if (await crew.abortHelperBySessionId(sessionId)) return true;
+  }
+  return false;
 }
