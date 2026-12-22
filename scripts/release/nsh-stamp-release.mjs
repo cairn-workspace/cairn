@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const SEMVER_RE = /^\d+\.\d+\.\d+$/;
@@ -54,7 +55,7 @@ function main() {
 
 if (
   process.argv[1] &&
-  realpathSync(process.argv[1]) === realpathSync(new URL(import.meta.url).pathname)
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 ) {
   main();
 }
