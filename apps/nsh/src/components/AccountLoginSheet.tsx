@@ -1,68 +1,119 @@
 import { Image, openUrl, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
+import { accountTitle, quotaLines } from "../lib/accounts";
 import { providerName } from "../lib/format";
-import { accountLogin, beginAccountLogin, sendAccountLoginCode, stopAccountLogin } from "../store/app-store";
+import {
+  accountLogin,
+  beginAccountLogin,
+  type LoginSheetWindow,
+  sendAccountLoginCode,
+  stopAccountLogin,
+} from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
-import { EngineMark } from "../ui/icons";
+import { EngineMark, Icon } from "../ui/icons";
+import { Spinner } from "../ui/loading";
 import { FormSheet, SHEET_INPUT, SheetCard, SheetRow } from "../ui/settings-parts";
+import { QuotaRow } from "./AccountParts";
 
-const STEP_TEXT = {
+const WAITING = {
   starting: "正在启动登录…",
   "open-url": "在打开的网页里完成登录，这里会自动继续。",
   "enter-code": "登录后网页会显示一段代码，粘贴到下面。",
   scan: "用手机 App 扫码并确认。",
-  completed: "登录完成，正在读取套餐和额度…",
+  completed: "登录成功，正在读取套餐和额度…",
+  failed: "",
   cancelled: "已取消",
 } as const;
 
-export function AccountLoginSheet() {
+const OUTCOME = {
+  added: "已添加",
+  "already-there": "重复登录：这台机器上已经有这个账号，没有再加一份。要加别的账号，请先在网页里换一个账号登录。",
+  "signed-in-again": "已重新登录",
+} as const;
+
+export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const code = signal("");
-  const sending = signal(false);
-  const state = () => accountLogin()?.status.state ?? "starting";
-  const status = () => accountLogin()?.status;
-  const vendor = () => accountLogin()?.vendor ?? "";
+  const login = () => {
+    const current = accountLogin();
+    return current?.window === props.window ? current : null;
+  };
+  const status = () => login()?.status;
+  const state = () => status()?.state ?? "starting";
+  const vendor = () => login()?.vendor ?? "";
+  const outcome = () => login()?.outcome ?? null;
+  const checking = () => login()?.checkingCode === true;
   const asksCode = () => state() === "enter-code";
   const failed = () => state() === "failed";
+  const spins = () => !outcome() && !failed() && (checking() || state() === "starting" || state() === "open-url" || state() === "completed");
+  const repeated = () => outcome()?.kind === "already-there";
+  const line = () => {
+    const result = outcome();
+    if (result) return OUTCOME[result.kind];
+    if (failed()) return `没有登录成功，账号没有变化。${status()?.error ?? ""}`;
+    return checking() ? "正在核对代码…" : WAITING[state()];
+  };
 
   const close = () => {
     code.set("");
     void stopAccountLogin();
   };
-  const proceed = async () => {
-    const login = accountLogin();
-    if (!login) return;
-    if (failed()) {
-      void beginAccountLogin({ hostId: login.hostId, hostName: login.hostName, vendor: login.vendor, mode: login.mode });
-      return;
-    }
-    if (!asksCode() || !code().trim() || sending()) return;
-    sending.set(true);
-    if (await sendAccountLoginCode(code().trim())) code.set("");
-    sending.set(false);
+  const proceed = () => {
+    const current = login();
+    if (!current) return;
+    if (outcome()) return close();
+    if (failed()) return void beginAccountLogin(current);
+    if (asksCode() && code().trim()) void sendAccountLoginCode(code().trim());
   };
 
   return (
     <FormSheet
       testID="account-login-sheet"
-      open={accountLogin() !== null}
+      open={login() !== null}
       icon={<EngineMark runtime={vendor()} size={22} />}
-      title={`添加 ${providerName(vendor())} 账号`}
-      confirm={failed() ? "重试" : asksCode() ? "继续" : "等待登录…"}
-      busy={sending()}
-      disabled={!failed() && !(asksCode() && code().trim().length > 0)}
-      onConfirm={() => void proceed()}
+      title={`${login()?.accountId ? "重新登录" : "添加"} ${providerName(vendor())} 账号`}
+      confirm={outcome() ? "完成" : failed() ? "重试" : "继续"}
+      busy={checking() || state() === "starting" || (state() === "completed" && !outcome())}
+      disabled={!outcome() && !failed() && !(asksCode() && code().trim().length > 0)}
+      settled={outcome() !== null}
+      onConfirm={proceed}
       onClose={close}
     >
       <SheetCard>
         <SheetRow label="保存在">
-          <Text class="text-[13px] text-muted-foreground">{accountLogin()?.hostName ?? ""}</Text>
+          <Text class="text-[13px] text-muted-foreground">{login()?.hostName ?? ""}</Text>
         </SheetRow>
-        <View class="gap-3 py-3">
-          <Text class={`text-[13px] leading-[19px] ${failed() ? "text-status-error" : "text-foreground"}`}>
-            {failed()
-              ? `没有登录成功，账号没有变化。${status()?.error ?? ""}`
-              : STEP_TEXT[state() as keyof typeof STEP_TEXT]}
-          </Text>
+        <View class="gap-3 py-3" style={{ minHeight: 140 }}>
+          <View class="min-h-[19px] flex-row items-center gap-2">
+            <If when={spins()}>
+              <Spinner size={14} />
+            </If>
+            <If when={outcome()}>
+              <Icon name={repeated() ? "info" : "check"} size={14} tone={repeated() ? "waiting" : "fg"} />
+            </If>
+            <Text
+              testID="account-login-line"
+              class={`min-w-0 flex-1 text-[13px] leading-[19px] ${
+                failed() ? "text-status-error" : repeated() ? "text-status-waiting" : "text-foreground"
+              }`}
+            >
+              {line()}
+            </Text>
+          </View>
+          <If when={outcome()}>
+            {(result) => (
+              <View testID="account-login-outcome" class="gap-1.5">
+                <Text class="text-[13px] font-medium text-foreground">
+                  {result().account ? accountTitle(result().account!) : "额度稍后会显示在账号列表里"}
+                </Text>
+                <If when={result().account?.plan}>
+                  <Text class="text-[12px] text-muted-foreground">{result().account?.plan}</Text>
+                </If>
+                <Each of={result().account ? quotaLines(result().account!) : []} key={(q) => q.id}>
+                  {(q) => <QuotaRow line={q()} barWidth={96} />}
+                </Each>
+              </View>
+            )}
+          </If>
           <If when={status()?.userCode}>
             {(userCode) => (
               <View class="flex-row items-center gap-2">
@@ -87,14 +138,15 @@ export function AccountLoginSheet() {
             <Input
               testID="account-login-code"
               autoFocus
+              disabled={checking()}
               value={code()}
               onChange={(e) => code.set(e.value)}
-              onSubmit={() => void proceed()}
+              onSubmit={proceed}
               placeholder="粘贴代码"
-              class={`${SHEET_INPUT} font-mono`}
+              class={`${SHEET_INPUT} font-mono ${checking() ? "opacity-60" : ""}`}
             />
           </If>
-          <If when={!failed() && status()?.url}>
+          <If when={(asksCode() || state() === "open-url") && status()?.url}>
             {(url) => (
               <View class="flex-row items-center gap-1.5">
                 <Button testID="account-login-open" onPress={() => void openUrl(String(url()))} class="hover:opacity-70">

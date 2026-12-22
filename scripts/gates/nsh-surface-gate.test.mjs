@@ -49,6 +49,27 @@ test('the composer keeps its glass and nothing opaque sits behind it', () => {
   assert.doesNotMatch(dock.slice(0, dock.indexOf('>') + 400), /bg-background/);
 });
 
+test('popovers, menus and sheets put a fill over their glass', () => {
+  const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
+  const cases = tokens.slice(tokens.indexOf('case "popover":'));
+  assert.match(
+    cases,
+    /^case "popover":\s*case "menu":\s*case "sheet":\s*return isMac \? "overflow-hidden bg-popover\/80"/,
+  );
+});
+
+test('buttons have one skin', () => {
+  const skins = sources(APP).filter((path) =>
+    /function (?!CopyButton|MacButton|PopUpButton)\w*(?:SheetButton|PrimaryButton|PrimaryPill)\b|\b(?:bg|border)-button\b/.test(
+      readFileSync(path, 'utf8'),
+    ),
+  );
+  assert.deepEqual(
+    skins.map((path) => relative(APP, path)),
+    [],
+  );
+});
+
 test('each hand-drawn effect is recognised', () => {
   assert.deepEqual(violations('class="rounded-2xl shadow-2xl"'), ['shadow']);
   assert.deepEqual(violations('style={{ glassEffect: "regular" }}'), ['glass']);

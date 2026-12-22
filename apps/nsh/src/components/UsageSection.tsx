@@ -29,11 +29,11 @@ import {
   loadDailyUsage,
   showToast,
 } from "../store/app-store";
-import { Icon, machineIconName, ModelMark, SourceMark } from "../ui/icons";
+import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { Skeleton, SkeletonRows, Spinner } from "../ui/loading";
-import { MacButton, NativePopover, PopoverPrimaryPill, SegmentedControl } from "../ui/primitives";
+import { MacButton, NativePopover, SegmentedControl } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
-import { ELEVATION, FILL, HEATMAP_BG_CLASSES } from "../ui/surface-tokens";
+import { FILL, HEATMAP_BG_CLASSES } from "../ui/surface-tokens";
 
 const CELL = 9.5;
 const CELL_GAP = 2;
@@ -258,7 +258,7 @@ export function UsageSection() {
       case "providers":
         return s.providers.map((p) => ({ id: p.provider, label: p.label, tokens: p.tokens, mark: () => <SourceMark provider={p.provider} size={15} /> }));
       case "machines":
-        return s.machines.map((m) => ({ id: m.id, label: machineName(m.id), tokens: m.tokens, mark: () => <Icon name={machineIconName(machineOf(m.id))} size={15} tone="muted" /> }));
+        return s.machines.map((m) => ({ id: m.id, label: machineName(m.id), tokens: m.tokens, mark: () => <MachineMark machine={machineOf(m.id)} size={18} /> }));
       case "kinds":
         return [
           { id: "input", label: "输入", tokens: s.input },
@@ -405,8 +405,7 @@ export function UsageSection() {
               {measure}
               <MacButton
                 testID="usage-export-open-btn"
-                size="sm"
-                variant={shareOpen() ? "primary" : "default"}
+               
                 label="分享图…"
                 onPress={openSharePopover}
               />
@@ -464,27 +463,21 @@ export function UsageSection() {
             </View>
 
             <View class="flex-row items-center gap-2">
-              <Button
+              <View class="flex-1" />
+              <MacButton
                 testID="usage-export-copy-png"
+                label="复制图片"
                 disabled={!pngDataUrl()}
                 onPress={() => void copySharePng()}
-                class={`h-9 rounded-full px-4 border-[0.5px] border-button-border bg-button ${ELEVATION.control} items-center justify-center shrink-0 ${
-                  pngDataUrl() ? "hover:bg-foreground/[0.05] active:bg-button-active" : "opacity-45"
-                }`}
-              >
-                <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                  复制图片
-                </Text>
-              </Button>
-              <View class="flex-1">
-                <PopoverPrimaryPill
-                  testID="usage-export-save-png"
-                  icon="download"
-                  label={savingPng() ? "保存中…" : "保存 PNG…"}
-                  disabled={!pngDataUrl() || savingPng()}
-                  onPress={() => void saveSharePng()}
-                />
-              </View>
+              />
+              <MacButton
+                testID="usage-export-save-png"
+                label="保存 PNG…"
+                variant="primary"
+                busy={savingPng()}
+                disabled={!pngDataUrl()}
+                onPress={() => void saveSharePng()}
+              />
             </View>
           </View>
         </NativePopover>
@@ -495,7 +488,7 @@ export function UsageSection() {
           <If when={dailyUsageError()}>
             <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
               <Text class="flex-1 text-[12px] text-muted-foreground">Cairn 的用量没有读出来：{dailyUsageError()}</Text>
-              <MacButton size="sm" label="重试" onPress={() => void loadDailyUsage()} />
+              <MacButton label="重试" onPress={() => void loadDailyUsage()} />
             </View>
           </If>
           <View class="flex-row items-end gap-4">

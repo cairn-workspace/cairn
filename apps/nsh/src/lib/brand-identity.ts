@@ -66,7 +66,7 @@ const PRESET_MARK: Record<string, string> = {
   nvidia: "nvidia",
   openai: "openai",
   opencode: "opencode",
-  "opencode-go": "opencodego",
+  "opencode-go": "opencode",
   openrouter: "openrouter",
   "qwen-token-plan": "qwen",
   "qwen-token-plan-cn": "qwen",
@@ -109,15 +109,16 @@ export function engineBrand(runtime: string | null | undefined): BrandRef {
   if (!norm) return { kind: "box" };
   const agent = acpAgentId(norm);
   if (agent === "doubao") return { kind: "harness", key: "doubao" };
-  if (agent === "claude-agent-acp") return { kind: "mark", key: "claude-code" };
+  if (agent === "claude-agent-acp") return { kind: "mark", key: "claude" };
   if (agent?.endsWith("-acp")) return { kind: "harness", key: agent.slice(0, -4) };
-  if (norm === "claude-code" || norm === "claude code") return { kind: "mark", key: "claude-code" };
+  if (norm === "claude" || norm === "claude-code" || norm === "claude code") return { kind: "mark", key: "claude" };
   if (norm === "devin") return { kind: "mark", key: "devin" };
   if (norm === "antigravity") return { kind: "mark", key: "antigravity" };
   if (norm === "gemini") return { kind: "mark", key: "gemini" };
   if (norm === "codex") return { kind: "mark", key: "openai" };
   if (norm === "pi" || norm === "cairn") return { kind: "mark", key: "pi" };
-  if (norm === "opencode-go") return { kind: "harness", key: "opencode" };
+  if (norm === "opencode" || norm === "opencode-go") return { kind: "mark", key: "opencode" };
+  if (norm === "minimax-code") return { kind: "mark", key: "minimax" };
   return { kind: "harness", key: norm };
 }
 
@@ -126,6 +127,6 @@ export function sourceBrand(provider: string | null | undefined, runtime?: strin
   const preset = key ? PRESET_MARK[key] : undefined;
   if (preset) return { kind: "mark", key: preset };
   if (key.startsWith("anthropic")) return { kind: "mark", key: "anthropic" };
-  if (key.startsWith("opencode")) return { kind: "harness", key: "opencode" };
+  if (key.startsWith("opencode")) return { kind: "mark", key: "opencode" };
   return engineBrand(provider && acpAgentId(provider) ? provider : (runtime ?? provider));
 }

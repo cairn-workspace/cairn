@@ -5,7 +5,7 @@ import {
   createMotion,
   Easing,
   effect,
-  Image,
+  type JSX,
   platform,
   Scroll,
   signal,
@@ -21,8 +21,8 @@ import {
 } from "nsh";
 import { Button, Input, TextView, TitleBar } from "nsh/base";
 import { ComposerEditor, type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
-import { LoadingLine, SkeletonMessages, Spinner } from "../ui/loading";
-import { AttachmentImage, PendingAttachments, QuoteBlock, ReplyFile, UserBubble } from "./MessageAttachments";
+import { LoadingLine, SkeletonMessages } from "../ui/loading";
+import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth } from "../lib/composer-layout";
 import { type ReplyPart, splitReply } from "../lib/message-attachments";
@@ -53,7 +53,6 @@ import {
 } from "../lib/format";
 import {
   appZoom,
-  hostConfig,
   activeRun,
   helperSessions, nativeAgents, helperView, inspectHelper, closeHelper, liveActivity, oarReconnecting, pendingInputs,
   activeView,
@@ -77,7 +76,6 @@ import {
   messages,
   messagesError,
   messagesLoading,
-  modelCatalog,
   type ModelSwitchMark,
   modelSwitchMarks,
   oarError,
@@ -93,7 +91,6 @@ import {
   pickableModelGroups,
   quotedSnippet,
   recentModels,
-  removePendingAttachment,
   retryActiveChief,
   rightOpen,
   runTodoAction,
@@ -106,7 +103,6 @@ import {
   sendingMessage,
   setRightTab,
   settingsCache,
-  showToast,
   sidebarOpen,
   stopActiveRun,
   retryingTurn,
@@ -116,19 +112,16 @@ import {
   coordinatorRecords,
 } from "../store/app-store";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
-import type { MenuItem } from "nsh/desktop";
 import {
   ContextRing,
   NativePopover,
   NativePressButton,
-  popupMenuAt,
-  MacButton,
   glassCapsuleStyle,
   StatusBadge,
 } from "../ui/primitives";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { OptionDetail, OptionHeading, OptionRow, SegmentButton } from "../ui/option-row";
-import { OPTION_ROW } from "../ui/surface-tokens";
+import { FILL, OPTION_ROW } from "../ui/surface-tokens";
 import { NativeTooltip } from "../ui/native-tooltip";
 
 const isMac = platform.os === "macos";
@@ -301,16 +294,36 @@ export const modelPickerOpen = signal(false);
 const SWITCH_RULE_LEFT = "linear-gradient(to right, transparent, black)";
 const SWITCH_RULE_RIGHT = "linear-gradient(to left, transparent, black)";
 
+function EventDivider(props: { testID: string; children?: JSX.Element }) {
+  return (
+    <View testID={props.testID} class="w-full flex-row items-center justify-center gap-3 py-1">
+      <View class="h-px min-w-6 max-w-[150px] flex-1 bg-foreground/20" style={{ maskImage: SWITCH_RULE_LEFT }} />
+      <View class="shrink flex-row items-center gap-1.5">{props.children}</View>
+      <View class="h-px min-w-6 max-w-[150px] flex-1 bg-foreground/20" style={{ maskImage: SWITCH_RULE_RIGHT }} />
+    </View>
+  );
+}
+
 function ModelSwitchDivider(props: { mark: ModelSwitchMark }) {
   return (
-    <View testID={`model-switch-${props.mark.id}`} class="w-full flex-row items-center justify-center gap-3 py-1">
-      <View class="h-px w-[150px] bg-foreground/20" style={{ maskImage: SWITCH_RULE_LEFT }} />
-      <View class="flex-row items-center gap-1.5">
-        <ModelMark provider={props.mark.provider} modelId={props.mark.modelId} size={16} />
-        <Text class="text-[14px] text-muted-foreground">已切换到 {props.mark.label}</Text>
-      </View>
-      <View class="h-px w-[150px] bg-foreground/20" style={{ maskImage: SWITCH_RULE_RIGHT }} />
-    </View>
+    <EventDivider testID={`model-switch-${props.mark.id}`}>
+      <ModelMark provider={props.mark.provider} modelId={props.mark.modelId} size={16} />
+      <Text class="text-[14px] text-muted-foreground">已切换到 {props.mark.label}</Text>
+    </EventDivider>
+  );
+}
+
+function DividerAction(props: { testID: string; label: string; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Button
+      testID={props.testID}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      style={{ borderCurve: "continuous" }}
+      class={`h-7 items-center justify-center rounded-[8px] px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
+    >
+      <Text class={`text-[14px] ${props.disabled ? "text-muted-foreground" : "text-foreground"}`}>{props.label}</Text>
+    </Button>
   );
 }
 
@@ -322,24 +335,27 @@ function TurnFailureRow(props: { message: CairnMessage; latest: boolean }) {
   return (
     <If when={view()}>
       {(v) => (
-        <View testID="turn-failure" class="w-full max-w-[740px] gap-2.5">
-          <View class="gap-0.5">
-            <Text class="text-[14px] font-medium text-foreground">{v().title}</Text>
-            <Text class="text-[13px] leading-[19px] text-muted-foreground">{v().why}</Text>
-          </View>
-          <If when={props.latest}>
-            <View class="flex-row items-center gap-2">
+        <View class="w-full gap-1">
+          <EventDivider testID="turn-failure">
+            <Text class="shrink text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {v().title}
+            </Text>
+            <If when={props.latest}>
               <If when={v().swap}>
-                <MacButton testID="turn-failure-swap" size="sm" label="换模型" onPress={() => modelPickerOpen.set(true)} />
+                <DividerAction testID="turn-failure-swap" label="换模型" onPress={() => modelPickerOpen.set(true)} />
               </If>
-              <MacButton
+              <DividerAction
                 testID="turn-failure-retry"
-                size="sm"
                 label={retryingTurn() ? "重试中…" : "重试"}
                 disabled={retryingTurn()}
                 onPress={() => void retryLastTurn()}
               />
-            </View>
+            </If>
+          </EventDivider>
+          <If when={v().why}>
+            <Text class="self-center max-w-[560px] text-center text-[12px] leading-[18px] text-muted-foreground">
+              {v().why}
+            </Text>
           </If>
         </View>
       )}
@@ -860,7 +876,6 @@ function ThreadTitleMenu(props: { title: string }) {
             symbol: "arrow.clockwise",
             onSelect: () => {
               void loadCurrentMessages();
-              showToast("已刷新对话");
             },
           },
           v.kind !== "worker"
@@ -890,7 +905,6 @@ function ThreadTitleMenu(props: { title: string }) {
                 symbol: "doc.on.doc",
                 onSelect: () => {
                   void Clipboard.writeText(todo?.oarSessionId ?? convId ?? "");
-                  showToast("已复制会话 ID");
                 },
               }
             : false,
@@ -945,7 +959,7 @@ export function ConversationPane() {
       placeholder: composerPlaceholder(),
       composerWidth: composerWidth(),
       controlsWidth: COMPOSER_CONTROLS_PX + modelButtonWidth(selectedModelLabel(), effortDisplayLabel(selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null)),
-      attachments: pendingAttachments().length,
+      attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
     });
   let scrollRef: ScrollRef | undefined;
 
@@ -1358,7 +1372,6 @@ export function ConversationPane() {
                                 symbol: "doc.on.doc",
                                 onSelect: () => {
                                   void Clipboard.writeText(text());
-                                  showToast("已复制内容");
                                 },
                               },
                               {
@@ -1424,28 +1437,29 @@ export function ConversationPane() {
             selComment.set("");
             commentTarget.set(null);
           }}>
-            <FloatingSurface preset="popover" testID="selection-comment" width={360} class="gap-1.5 p-2">
-              <View class="px-2 pt-1.5">
-                <QuoteBlock text={sel().text} lines={2} />
-              </View>
-              <View class="flex-row items-center gap-2 pl-2">
-                <Input
-                  testID="selection-comment-input"
-                  autoFocus
-                  value={selComment()}
-                  onChange={(e) => selComment.set(e.value)}
-                  placeholder="针对这段话提问"
-                  submitBehavior="submit"
-                  onSubmit={() => void sendSelectionComment()}
-                  class="flex-1 text-[14px] text-foreground"
-                />
-                <SendButton
-                  testID="selection-comment-send"
-                  enabled={selComment().trim().length > 0}
-                  busy={sendingMessage()}
-                  onPress={() => void sendSelectionComment()}
-                />
-              </View>
+            <FloatingSurface
+              preset="composer"
+              testID="selection-comment"
+              width={400}
+              style={{ borderRadius: 999 }}
+              class="h-[46px] flex-row items-center gap-1 pl-4 pr-2"
+            >
+              <Input
+                testID="selection-comment-input"
+                autoFocus
+                value={selComment()}
+                onChange={(e) => selComment.set(e.value)}
+                placeholder="针对这段话提问"
+                submitBehavior="submit"
+                onSubmit={() => void sendSelectionComment()}
+                class="min-w-0 flex-1 text-[15px] text-foreground"
+              />
+              <SendButton
+                testID="selection-comment-send"
+                enabled={selComment().trim().length > 0}
+                busy={sendingMessage()}
+                onPress={() => void sendSelectionComment()}
+              />
             </FloatingSurface>
           </Overlay>
         )}
@@ -1456,27 +1470,6 @@ export function ConversationPane() {
         style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
         class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
       >
-        <If when={quotedSnippet()}>
-          {(q) => (
-            <View
-              testID="composer-quote"
-              style={{ borderCurve: "continuous" }}
-              class="w-full max-w-[820px] self-center flex-row items-center gap-2 rounded-[14px] border-[0.5px] border-toolbar-ring bg-toolbar py-2 pl-3 pr-1.5"
-            >
-              <View class="flex-1 min-w-0">
-                <QuoteBlock text={q().text} lines={2} />
-              </View>
-              <Button
-                testID="composer-quote-clear"
-                accessibilityLabel="取消引用"
-                onPress={() => quotedSnippet.set(null)}
-                class="h-6 w-6 rounded-full items-center justify-center hover:bg-foreground/[0.07] active:bg-foreground/15"
-              >
-                <Icon name="close" size={13} tone="muted" />
-              </Button>
-            </View>
-          )}
-        </If>
         <View
           class="w-full max-w-[820px] self-center"
           onLayout={(e) => composerWidth.set(e.bounds.size.width)}
@@ -1490,6 +1483,28 @@ export function ConversationPane() {
             style={composerExpanded() ? undefined : { borderRadius: 999 }}
             class={composerExpanded() ? "px-2 pt-1.5 pb-2 gap-1" : "h-[46px] flex-row items-center gap-1 px-2"}
           >
+            <If when={quotedSnippet()}>
+              {(q) => (
+                <View
+                  testID="composer-quote"
+                  style={{ borderCurve: "continuous" }}
+                  class="self-start max-w-full flex-row items-center gap-1.5 rounded-[12px] bg-foreground/[0.06] py-1 pl-2.5 pr-1"
+                >
+                  <Icon name="quote" size={13} tone="muted" />
+                  <Text class="min-w-0 shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {q().text}
+                  </Text>
+                  <Button
+                    testID="composer-quote-clear"
+                    accessibilityLabel="取消引用"
+                    onPress={() => quotedSnippet.set(null)}
+                    class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/15`}
+                  >
+                    <Icon name="close" size={12} tone="muted" />
+                  </Button>
+                </View>
+              )}
+            </If>
             <If when={pendingAttachments().length > 0}>
               <View class="px-0.5 pt-0.5">
                 <PendingAttachments files={pendingAttachments()} />

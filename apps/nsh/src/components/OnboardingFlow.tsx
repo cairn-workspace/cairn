@@ -4,6 +4,7 @@ import {
   Easing,
   effect,
   Image,
+  type JSX,
   keymap,
   LayoutAnimation,
   Scroll,
@@ -14,25 +15,22 @@ import {
 } from "nsh";
 import { Button, Input, TitleBar } from "nsh/base";
 import previewMain from "../../assets/preview-main.png";
+import appIcon from "../../assets/icon.png";
 import previewWork from "../../assets/preview-work.png";
 import { openMacPermissionPane } from "../api/cairn-client";
 import {
-  bootstrapData,
   closeOnboarding,
   connectedMcpIds,
-  detectOllama,
   macPerms,
   macPermsChecking,
-  ollamaState,
   onboardingStep,
   openSettings,
-  providerSaving,
   refreshMacPerms,
-  saveProviderFromOnboarding,
   showToast,
 } from "../store/app-store";
-import { BrandMark, Icon, ModelMark, AppBrandTile } from "../ui/icons";
+import { AppBrandTile, BrandMark, Icon, SourceMark, SystemIcon } from "../ui/icons";
 import { glassCapsuleStyle, MacButton, StatusBadge, StatusDot } from "../ui/primitives";
+import { ProviderChoices } from "./ProviderChoices";
 import { ELEVATION, FILL, surfaceShellClass } from "../ui/surface-tokens";
 
 const STEPS = ["models", "tools", "permissions", "preview"] as const;
@@ -58,286 +56,46 @@ const MCP_CATALOG = [
   { id: "jira", name: "Jira", desc: "研发流程管理", placeholder: "https://mcp.atlassian.com/v1/mcp" },
 ];
 
-const API_PRESETS = [
-  { id: "anthropic", label: "Anthropic", api: "anthropic-messages" as const, baseUrl: "https://api.anthropic.com" },
-  { id: "openai", label: "OpenAI", api: "openai-responses" as const, baseUrl: "https://api.openai.com/v1" },
-  { id: "openrouter", label: "OpenRouter", api: "openai-completions" as const, baseUrl: "https://openrouter.ai/api/v1" },
-  { id: "deepseek", label: "DeepSeek", api: "openai-completions" as const, baseUrl: "https://api.deepseek.com/v1" },
-];
+function StepHero(props: { title: string; detail: string; children?: JSX.Element }) {
+  return (
+    <View class="items-center gap-4">
+      <View class="h-14 flex-row items-center justify-center gap-2.5">{props.children}</View>
+      <View class="items-center gap-1.5">
+        <Text class="text-[30px] font-semibold text-foreground">{props.title}</Text>
+        <Text class="text-[14.5px] text-muted-foreground text-center">{props.detail}</Text>
+      </View>
+    </View>
+  );
+}
+
+function HeroTile(props: { children?: JSX.Element }) {
+  return (
+    <View
+      class="h-14 w-14 items-center justify-center rounded-[14px] border-[0.5px] border-hairline bg-card"
+      style={{ borderCurve: "continuous" }}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+const HERO_MODELS = ["claude", "codex", "antigravity", "deepseek"] as const;
+const HERO_TOOLS = ["github", "slack", "notion", "linear"] as const;
 
 function ModelsStep() {
-  const expanded = signal<"sub" | "api" | "ollama" | null>(null);
-  const presetId = signal("anthropic");
-  const apiKey = signal("");
-  const customBaseUrl = signal("");
-  const ollamaUrl = signal(ollamaState().url);
-
-  const toggleSection = (next: "sub" | "api" | "ollama") => {
-    LayoutAnimation.easeInEaseOut();
-    const target = expanded() === next ? null : next;
-    expanded.set(target);
-    if (target === "ollama") void detectOllama(ollamaUrl());
-  };
-
-  const activePreset = () => API_PRESETS.find((p) => p.id === presetId()) ?? API_PRESETS[0];
-  const subCount = () => {
-    const boot = bootstrapData();
-    return (
-      (boot?.claudeSubscriptions?.length ?? 0) +
-      (boot?.antigravitySubscriptions?.length ?? 0) +
-      (boot?.devinSubscriptions?.length ?? 0)
-    );
-  };
-  const modelList = () => bootstrapData()?.topModels?.models ?? [];
-
-  const handleSaveApiKey = async () => {
-    const key = apiKey().trim();
-    if (!key) {
-      showToast("请先输入 API Key");
-      return;
-    }
-    const preset = activePreset();
-    const ok = await saveProviderFromOnboarding({
-      providerId: preset.id,
-      label: preset.label,
-      baseUrl: customBaseUrl().trim() || preset.baseUrl,
-      api: preset.api,
-      apiKey: key,
-    });
-    if (ok) {
-      apiKey.set("");
-      LayoutAnimation.easeInEaseOut();
-      expanded.set(null);
-    }
-  };
-
-  const handleConnectOllama = async () => {
-    const state = ollamaState();
-    const base = ollamaUrl().trim().replace(/\/+$/, "") || "http://127.0.0.1:11434";
-    const ok = await saveProviderFromOnboarding({
-      providerId: "ollama-local",
-      label: "Ollama 本地模型",
-      baseUrl: `${base}/v1`,
-      api: "openai-completions",
-      apiKey: "ollama",
-      models: state.models.slice(0, 12).map((id) => ({ id, label: id })),
-    });
-    if (ok) {
-      LayoutAnimation.easeInEaseOut();
-      expanded.set(null);
-    }
-  };
-
   return (
-    <Scroll class="w-full max-w-[600px]" contentClass="items-center gap-5 py-4 px-2">
-      <View class={`h-14 w-14 rounded-2xl border border-accent/30 bg-accent/15 items-center justify-center ${ELEVATION.floating}`}>
-        <Icon name="sparkles" size={26} tone="accent" />
-      </View>
-
-      <View class="items-center gap-1.5">
-        <Text class="text-[30px] font-semibold text-foreground">接入你的模型</Text>
-        <Text class="text-[14.5px] text-muted-foreground text-center">
-          订阅账号、API Key 或本机 Ollama 本地模型，任选其一即可开始。
-        </Text>
-      </View>
-
-      <View class="w-full rounded-2xl bg-onboard-card border border-onboard-divider overflow-hidden">
-        <View class="border-b border-onboard-divider">
-          <View class="flex-row items-center gap-3 px-4 py-3.5">
-            <View class="h-9 w-9 rounded-xl bg-accent-soft items-center justify-center">
-              <Icon name="sparkles" size={18} tone="accent" />
-            </View>
-            <View class="flex-1 gap-0.5">
-              <View class="flex-row items-center gap-2">
-                <Text class="text-[15px] font-semibold text-foreground">订阅账号</Text>
-                <If when={subCount() > 0}>
-                  <StatusBadge label={`已同步 ${subCount()} 个`} tone="running" />
-                </If>
-              </View>
-              <Text class="text-[13px] text-muted-foreground">
-                沿用本机已有 CLI 登录态与订阅额度
-              </Text>
-            </View>
-            <MacButton
-              testID="onboard-sub-toggle"
-              onPress={() => toggleSection("sub")}
-              size="sm"
-              label={expanded() === "sub" ? "收起" : "查看"}
-            />
-          </View>
-          <If when={expanded() === "sub"}>
-            <View class="px-4 pb-4 pt-1 gap-2.5">
-              <Text class="text-[13px] text-muted-foreground">
-                {modelList().length > 0
-                  ? `当前服务端已可用 ${modelList().length} 个模型：`
-                  : "未检测到服务端连接，完成引导后可在设置 → 模型中绑定订阅。"}
-              </Text>
-              <View class="flex-row flex-wrap gap-1.5">
-                <Each of={modelList().slice(0, 6)} key={(m) => m.id ?? m.label ?? ""}>
-                  {(m) => (
-                    <View class="rounded-full border border-hairline bg-glass-pill px-2.5 py-1 flex-row items-center gap-1.5">
-                      <ModelMark provider={m().provider} modelId={m().modelId ?? m().id ?? m().label ?? ""} size={13} />
-                      <Text class="text-[12.5px] text-foreground">{m().label ?? m().name ?? m().modelId}</Text>
-                    </View>
-                  )}
-                </Each>
-              </View>
-              <View class="flex-row gap-2 pt-1">
-                <Button
-                  onPress={() => openSettings("models")}
-                  class="h-7 rounded-full border border-glass-border bg-glass-surface px-3 items-center justify-center hover:bg-sidebar-accent"
-                >
-                  <Text class="text-[13px] text-foreground">打开完整模型路由</Text>
-                </Button>
-              </View>
-            </View>
-          </If>
-        </View>
-
-        <View class="border-b border-onboard-divider">
-          <View class="flex-row items-center gap-3 px-4 py-3.5">
-            <View class="h-9 w-9 rounded-xl bg-status-waiting-soft items-center justify-center">
-              <Icon name="key" size={17} tone="waiting" />
-            </View>
-            <View class="flex-1 gap-0.5">
-              <Text class="text-[15px] font-semibold text-foreground">API Key</Text>
-              <Text class="text-[13px] text-muted-foreground">
-                填入服务商密钥，直接写入 Cairn 服务端
-              </Text>
-            </View>
-            <MacButton
-              testID="onboard-api-toggle"
-              onPress={() => toggleSection("api")}
-              size="sm"
-              label={expanded() === "api" ? "收起" : "配置"}
-            />
-          </View>
-          <If when={expanded() === "api"}>
-            <View testID="onboard-api-form" class="px-4 pb-4 pt-1 gap-2.5">
-              <View class="flex-row flex-wrap gap-1.5">
-                <Each of={API_PRESETS} key={(p) => p.id}>
-                  {(p) => (
-                    <Button
-                      onPress={() => presetId.set(p().id)}
-                      class={`h-7 rounded-full px-3 items-center justify-center border ${
-                        presetId() === p().id
-                          ? "bg-primary border-primary"
-                          : "bg-glass-pill border-glass-border hover:bg-sidebar-accent"
-                      }`}
-                    >
-                      <Text
-                        class={`text-[13px] font-medium ${
-                          presetId() === p().id ? "text-primary-foreground" : "text-foreground"
-                        }`}
-                      >
-                        {p().label}
-                      </Text>
-                    </Button>
-                  )}
-                </Each>
-              </View>
-              <Input
-                testID="onboard-api-key-input"
-                value={apiKey()}
-                onChange={(e) => apiKey.set(e.value)}
-                masked
-                placeholder={`输入 ${activePreset().label} API Key`}
-                class="h-9 rounded-xl border border-hairline bg-background px-3 text-[13.5px] text-foreground"
-              />
-              <Input
-                value={customBaseUrl()}
-                onChange={(e) => customBaseUrl.set(e.value)}
-                placeholder={`可选 Base URL（默认 ${activePreset().baseUrl}）`}
-                class="h-9 rounded-xl border border-hairline bg-background px-3 text-[13.5px] text-foreground"
-              />
-              <View class="flex-row items-center gap-2">
-                <Button
-                  disabled={providerSaving()}
-                  onPress={() => void handleSaveApiKey()}
-                  class="h-8 rounded-lg bg-accent px-4 items-center justify-center active:bg-accent/75"
-                >
-                  <Text class="text-[13.5px] font-medium text-accent-foreground">
-                    {providerSaving() ? "保存中…" : "保存并接入"}
-                  </Text>
-                </Button>
-                <Text class="text-[12px] text-muted-foreground">密钥仅提交至服务端，不在本地落盘或回显</Text>
-              </View>
-            </View>
-          </If>
-        </View>
-
-        <View>
-          <View class="flex-row items-center gap-3 px-4 py-3.5">
-            <View class="h-9 w-9 rounded-xl bg-glass-pill border border-glass-border items-center justify-center">
-              <Icon name="server" size={17} tone="fg" />
-            </View>
-            <View class="flex-1 gap-0.5">
-              <View class="flex-row items-center gap-2">
-                <Text class="text-[15px] font-semibold text-foreground">Ollama 本地模型</Text>
-                <If when={ollamaState().reachable}>
-                  <StatusBadge label={`发现 ${ollamaState().models.length} 个模型`} tone="running" />
-                </If>
-                <If when={!ollamaState().reachable && !ollamaState().checking}>
-                  <StatusBadge label="未运行" tone="done" />
-                </If>
-              </View>
-              <Text class="text-[13px] text-muted-foreground">
-                直连本机 127.0.0.1:11434，完全离线运行开源模型
-              </Text>
-            </View>
-            <MacButton
-              testID="onboard-ollama-toggle"
-              onPress={() => toggleSection("ollama")}
-              size="sm"
-              label={expanded() === "ollama" ? "收起" : "检测"}
-            />
-          </View>
-          <If when={expanded() === "ollama"}>
-            <View testID="onboard-ollama-panel" class="px-4 pb-4 pt-1 gap-2.5">
-              <View class="flex-row items-center gap-2">
-                <Input
-                  value={ollamaUrl()}
-                  onChange={(e) => ollamaUrl.set(e.value)}
-                  placeholder="http://127.0.0.1:11434"
-                  class="flex-1 h-9 rounded-xl border border-hairline bg-background px-3 text-[13.5px] text-foreground"
-                />
-                <Button
-                  onPress={() => void detectOllama(ollamaUrl())}
-                  class="h-9 rounded-full border border-glass-border bg-glass-surface px-3.5 items-center justify-center hover:bg-sidebar-accent"
-                >
-                  <Text class="text-[13px] font-medium text-foreground">
-                    {ollamaState().checking ? "探测中…" : "重新检测"}
-                  </Text>
-                </Button>
-              </View>
-              <If when={ollamaState().reachable && ollamaState().models.length > 0}>
-                <View class="gap-2">
-                  <View class="flex-row flex-wrap gap-1.5">
-                    <Each of={ollamaState().models.slice(0, 8)} key={(m) => m}>
-                      {(m) => (
-                        <View class="rounded-full bg-status-running-soft px-2.5 py-0.5">
-                          <Text class="text-[12.5px] text-status-running">{m()}</Text>
-                        </View>
-                      )}
-                    </Each>
-                  </View>
-                  <Button
-                    disabled={providerSaving()}
-                    onPress={() => void handleConnectOllama()}
-                    class="self-start h-8 rounded-full bg-accent px-4 items-center justify-center"
-                  >
-                    <Text class="text-[13.5px] font-medium text-accent-foreground">一键接入 Ollama</Text>
-                  </Button>
-                </View>
-              </If>
-              <If when={!ollamaState().reachable && !ollamaState().checking}>
-                <Text class="text-[13px] text-muted-foreground">
-                  暂未探测到本机 Ollama（{ollamaState().error ?? "端口未监听"}）。启动 Ollama 后点「重新检测」即可自动发现模型。
-                </Text>
-              </If>
-            </View>
-          </If>
-        </View>
+    <Scroll class="w-full max-w-[600px]" contentClass="items-center gap-6 py-4 px-2">
+      <StepHero title="接入你的模型" detail="订阅账号、API Key 或本机 Ollama 本地模型，任选其一即可开始。">
+        <Each of={HERO_MODELS} key={(id) => id}>
+          {(id) => (
+            <HeroTile>
+              <SourceMark provider={id()} size={30} />
+            </HeroTile>
+          )}
+        </Each>
+      </StepHero>
+      <View class="w-full">
+        <ProviderChoices window="main" />
       </View>
     </Scroll>
   );
@@ -365,16 +123,18 @@ function ToolsStep() {
 
   return (
     <View class="w-full max-w-[820px] items-center gap-4 px-2">
-      <View class={`h-14 w-14 rounded-2xl border border-brand-mcp/35 bg-brand-mcp/15 items-center justify-center ${ELEVATION.floating}`}>
-        <BrandMark vendor="mcp" size={30} colored />
-      </View>
-
-      <View class="items-center gap-1">
-        <Text class="text-[30px] font-semibold text-foreground">接入常用工具</Text>
-        <Text class="text-[14.5px] text-muted-foreground text-center">
-          通过 MCP 让 Coordinator 和 Worker 直接操作代码库、文档、监控与消息通道。
-        </Text>
-      </View>
+      <StepHero
+        title="接入常用工具"
+        detail="通过 MCP 让 Coordinator 和 Worker 直接操作代码库、文档、监控与消息通道。"
+      >
+        <Each of={HERO_TOOLS} key={(id) => id}>
+          {(id) => (
+            <HeroTile>
+              <BrandMark vendor={id()} size={30} />
+            </HeroTile>
+          )}
+        </Each>
+      </StepHero>
 
       <If when={selectedTool()}>
         {(tool) => (
@@ -389,18 +149,17 @@ function ToolsStep() {
                 class="h-8 rounded-lg border border-hairline bg-background px-2.5 text-[13px] text-foreground"
               />
             </View>
-            <Button
+            <MacButton
+              testID="onboard-tool-save"
+              label="保存"
+              variant="primary"
               onPress={() => {
                 connectedMcpIds.update((prev) => ({ ...prev, [tool().id]: true }));
-                showToast(`已标记 ${tool().name}（可在设置 → 应用完成 OAuth 授权）`);
                 LayoutAnimation.easeInEaseOut();
                 activeToolId.set(null);
                 customUrl.set("");
               }}
-              class="h-8 rounded-full bg-accent px-3.5 items-center justify-center"
-            >
-              <Text class="text-[13px] font-medium text-accent-foreground">保存</Text>
-            </Button>
+            />
             <Button
               onPress={() => {
                 LayoutAnimation.easeInEaseOut();
@@ -505,27 +264,21 @@ function PermissionsStep() {
 
   const grantPane = async (pane: "accessibility" | "screen" | "notifications", label: string) => {
     const opened = await openMacPermissionPane(pane);
-    showToast(opened ? `已打开系统设置：${label}` : `请手动在系统设置 → 隐私与安全性中开启「${label}」`);
+    if (!opened) showToast(`请手动在系统设置 → 隐私与安全性中开启「${label}」`);
   };
 
   return (
     <Scroll class="w-full max-w-[600px]" contentClass="items-center gap-5 py-4 px-2">
-      <View class={`h-14 w-14 rounded-2xl border border-accent/30 bg-accent/15 items-center justify-center ${ELEVATION.floating}`}>
-        <Icon name="shield" size={28} tone="accent" />
-      </View>
-
-      <View class="items-center gap-1.5">
-        <Text class="text-[30px] font-semibold text-foreground">系统授权与跨应用协作</Text>
-        <Text class="text-[14.5px] text-muted-foreground text-center">
-          Computer Use 内置 cua-driver（仅授权给 Cairn 本身），屏幕感知与跨应用操作统一在此开启。
-        </Text>
-      </View>
+      <StepHero
+        title="系统授权与跨应用协作"
+        detail="Computer Use 内置 cua-driver（仅授权给 Cairn 本身），屏幕感知与跨应用操作统一在此开启。"
+      >
+        <SystemIcon name="privacy" size={64} fallback="shield" />
+      </StepHero>
 
       <View class="w-full rounded-2xl bg-onboard-card border border-onboard-divider overflow-hidden">
         <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
-          <View class="h-9 w-9 rounded-xl bg-accent-soft items-center justify-center">
-            <Icon name="accessibility" size={18} tone="accent" />
-          </View>
+          <SystemIcon name="accessibility" size={36} fallback="accessibility" />
           <View class="flex-1 gap-0.5">
             <Text class="text-[14.5px] font-semibold text-foreground">辅助功能（Accessibility）</Text>
             <Text class="text-[12.5px] text-muted-foreground">读取前台窗口元素树并执行精准点击与输入</Text>
@@ -536,16 +289,13 @@ function PermissionsStep() {
           <If when={!perms().accessibility}>
             <MacButton
               onPress={() => void grantPane("accessibility", "辅助功能")}
-              size="sm"
               label="前往授权"
             />
           </If>
         </View>
 
         <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
-          <View class="h-9 w-9 rounded-xl bg-brand-sentry/15 items-center justify-center">
-            <Icon name="eye" size={18} tone="brand-sentry" />
-          </View>
+          <SystemIcon name="screenshot" size={36} fallback="eye" />
           <View class="flex-1 gap-0.5">
             <Text class="text-[14.5px] font-semibold text-foreground">屏幕录制（Screen Recording）</Text>
             <Text class="text-[12.5px] text-muted-foreground">截取窗口画面用于视觉验证与屏幕感知</Text>
@@ -556,31 +306,25 @@ function PermissionsStep() {
           <If when={!perms().screenRecording}>
             <MacButton
               onPress={() => void grantPane("screen", "屏幕录制")}
-              size="sm"
               label="前往授权"
             />
           </If>
         </View>
 
         <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
-          <View class="h-9 w-9 rounded-xl bg-status-waiting-soft items-center justify-center">
-            <Icon name="bell" size={18} tone="waiting" />
-          </View>
+          <SystemIcon name="notifications" size={36} fallback="bell" />
           <View class="flex-1 gap-0.5">
             <Text class="text-[14.5px] font-semibold text-foreground">系统通知（Notifications）</Text>
             <Text class="text-[12.5px] text-muted-foreground">Worker 完成或需要你拍板时第一时间提醒</Text>
           </View>
           <MacButton
             onPress={() => void grantPane("notifications", "通知")}
-            size="sm"
             label="去设置"
           />
         </View>
 
         <View class="flex-row items-center gap-3 px-4 py-3.5 border-b border-onboard-divider">
-          <View class="h-9 w-9 rounded-xl bg-brand-context7/15 items-center justify-center">
-            <Icon name="pointer" size={18} tone="brand-context7" />
-          </View>
+          <Image src={appIcon} style={{ width: 36, height: 36 }} />
           <View class="flex-1 gap-0.5">
             <Text class="text-[14.5px] font-semibold text-foreground">Computer Use（内置 cua-driver）</Text>
             <Text class="text-[12.5px] text-muted-foreground">仅随 Cairn 宿主签名授权，无需单独给第三方脚本开权限</Text>
@@ -592,16 +336,13 @@ function PermissionsStep() {
         </View>
 
         <View class="flex-row items-center gap-3 px-4 py-3.5">
-          <View class="h-9 w-9 rounded-xl bg-brand-google/15 items-center justify-center">
-            <Icon name="globe" size={18} tone="brand-google" />
-          </View>
+          <SystemIcon name="safari" size={36} fallback="globe" />
           <View class="flex-1 gap-0.5">
             <Text class="text-[14.5px] font-semibold text-foreground">浏览器控制（内置浏览器 / Browser MCP）</Text>
             <Text class="text-[12.5px] text-muted-foreground">让 Coordinator 和 Worker 直接操作浏览器标签页，按需接管登录</Text>
           </View>
           <MacButton
             onPress={() => openSettings("machines")}
-            size="sm"
             label="查看状态"
           />
         </View>
@@ -710,7 +451,6 @@ export function OnboardingFlow() {
   const goNext = () => {
     if (isLast()) {
       closeOnboarding(true);
-      showToast("已进入 Cairn 工作台");
       return;
     }
     jumpTo(step() + 1);
@@ -786,30 +526,15 @@ export function OnboardingFlow() {
         </View>
 
         <View class="w-40 items-end">
-          <If when={isFirst()}>
-            <Button
-              testID="onboard-skip-btn"
-              onPress={goNext}
-              style={glassCapsuleStyle}
-              class={`h-10 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-4 ${FILL.idle} active:bg-foreground/[0.14]`}
-            >
-              <Text class="text-[14px] font-medium text-foreground">继续</Text>
-              <Icon name="return" size={15} tone="muted" />
-            </Button>
-          </If>
-          <If when={!isFirst()}>
-            <Button
-              testID="onboard-next-btn"
-              onPress={goNext}
-              style={glassCapsuleStyle}
-              class={`h-10 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
-            >
-              <Text class="text-[14px] font-medium text-foreground">
-                {isLast() ? "进入 Cairn" : "继续"}
-              </Text>
-              <Icon name="return" size={15} tone="muted" />
-            </Button>
-          </If>
+          <Button
+            testID="onboard-next-btn"
+            onPress={goNext}
+            style={glassCapsuleStyle}
+            class={`h-10 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
+          >
+            <Text class="text-[14px] font-medium text-foreground">{isLast() ? "进入 Cairn" : "继续"}</Text>
+            <Icon name="return" size={15} tone="muted" />
+          </Button>
         </View>
       </View>
     </View>

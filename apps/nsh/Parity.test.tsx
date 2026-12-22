@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect, type OpenOptions, test } from "nsh/test";
 import { open } from "./test/open-app";
 
 const SCHEDULE = {
@@ -21,7 +21,9 @@ const SCHEDULE = {
   thread: { title: "Coordinator", projectName: "Coordinator" },
 };
 
-const start = () =>
+type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
+
+const start = (network: Network = {}) =>
   open("./App.tsx", {
     platform: "macos",
     width: 1280,
@@ -108,8 +110,11 @@ const start = () =>
       "GET *mcp-connectors": { status: 200, body: [] },
       "POST *mcp-connectors": { status: 201, body: { id: "c1" } },
       "POST *mcp-connectors/oauth/start": { status: 200, body: { authorizationUrl: "https://linear.app/authorize" } },
+      ...network,
     },
   });
+
+const SERVER_ACCOUNTS = "/api/teams/team-demo/machines/server/accounts";
 
 const sent = (app: Awaited<ReturnType<typeof start>>, method: string, path: string) =>
   app
@@ -251,24 +256,90 @@ test("the global instructions open with what the server holds and save the edit"
   expect(sent(app, "PUT", "/api/teams/team-demo/global-instructions")[0]).toEqual({ content: "先看测试，再动手" });
 });
 
-test("the accounts the main conversation uses are listed, switched and added from the machine popover", async () => {
+test("accounts are used, removed and added next to their models, server ones included", async () => {
+  const app = await start();
+  await settings(app, "models");
+  await app.waitFor("source-antigravity");
+  await app.press("source-antigravity");
+  await app.waitFor("account-server-a2");
+  await app.press("account-use-a2");
+  await app.waitUntil(() => sent(app, "PUT", `${SERVER_ACCOUNTS}/antigravity/active`).length === 1);
+  expect(sent(app, "PUT", `${SERVER_ACCOUNTS}/antigravity/active`)[0]).toEqual({ accountId: "a2" });
+
+  await app.press("account-menu-a2");
+  await app.chooseMenuItem("重新登录…");
+  await app.waitUntil(() => sent(app, "POST", `${SERVER_ACCOUNTS}/antigravity/login`).length === 1);
+  expect(sent(app, "POST", `${SERVER_ACCOUNTS}/antigravity/login`)[0]).toEqual({ accountId: "a2" });
+  await app.press("account-login-sheet-cancel");
+
+  await app.press("account-add");
+  await app.chooseMenuItem("Cairn 服务器");
+  await app.waitFor("account-login-code");
+  expect(app.openedUrls()).toEqual(["https://accounts.google.com/o/oauth2", "https://accounts.google.com/o/oauth2"]);
+  await app.press("account-login-sheet-cancel");
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/logins/L1/cancel")));
+});
+
+test("the machine popover lists machines only", async () => {
   const app = await start();
   await app.waitFor("place-menu-trigger");
   await app.press("place-menu-trigger");
-  await app.waitFor("place-option-server");
-  await app.press("place-option-server");
-  await app.press("two@x.dev");
-  await app.waitUntil(() => sent(app, "PUT", "/api/teams/team-demo/machines/server/accounts/antigravity/active").length === 1);
-  expect(sent(app, "PUT", "/api/teams/team-demo/machines/server/accounts/antigravity/active")[0]).toEqual({ accountId: "a2" });
+  await app.waitFor("place-option-m1");
+  expect(app.shows("place-option-server")).toBe(false);
+});
+
+test("a login says what it is doing at every step and ends by showing the account", async () => {
+  let polls = 0;
+  let codeSent = false;
+  const app = await start({
+    "POST *machines/server/accounts/logins/L1/code": () => {
+      codeSent = true;
+      return { status: 200, body: { ok: true } };
+    },
+    "GET *machines/server/accounts/logins/L1": () => {
+      if (codeSent) polls += 1;
+      return polls < 2
+        ? { status: 200, body: { state: "enter-code", url: "https://accounts.google.com/o/oauth2" } }
+        : { status: 200, body: { state: "completed", accountId: "a1" } };
+    },
+  });
+  await settings(app, "models");
+  await app.press("source-antigravity");
+  await app.waitFor("account-server-a1");
   await app.press("account-add");
-  await app.chooseMenuItem("Antigravity");
+  await app.chooseMenuItem("Cairn 服务器");
   await app.waitFor("account-login-code");
-  expect(app.openedUrls()).toEqual(["https://accounts.google.com/o/oauth2"]);
   await app.type("account-login-code", "4/abc");
   await app.press("account-login-sheet-confirm");
-  await app.waitUntil(() => sent(app, "POST", "/api/teams/team-demo/machines/server/accounts/logins/L1/code").length === 1);
-  await app.press("account-login-sheet-cancel");
-  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/logins/L1/cancel")));
+  await app.waitFor("正在核对代码…");
+  expect(app.shows("spinner")).toBe(true);
+  await app.waitFor("account-login-outcome");
+  expect(app.shows("account-login-sheet")).toBe(true);
+  expect(app.texts().join(" ")).toContain("重复登录：");
+  expect(app.texts().join(" ")).toContain("one@x.dev");
+  await app.press("account-login-sheet-confirm");
+  await app.waitUntil(() => !app.shows("account-login-sheet"));
+});
+
+test("chat apps wait for the server before saying they are not connected", async () => {
+  let meanwhile: { waiting: boolean; offersConnect: boolean; text: string } | undefined;
+  const app = await start({
+    "GET *im/connections": async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      meanwhile ??= {
+        waiting: app.shows("正在读取聊天应用"),
+        offersConnect: app.shows("im-connect-slack"),
+        text: app.texts().join(" "),
+      };
+      return { status: 200, body: { connections: [] } };
+    },
+  });
+  await settings(app, "im");
+  await app.waitFor("im-connect-slack");
+  expect(meanwhile?.waiting).toBe(true);
+  expect(meanwhile?.offersConnect).toBe(false);
+  expect(meanwhile?.text).not.toContain("未连接");
+  expect(app.shows("正在读取聊天应用")).toBe(false);
 });
 
 test("a login found on a machine is imported in one press", async () => {
@@ -280,5 +351,140 @@ test("a login found on a machine is imported in one press", async () => {
   await app.press("account-import-codex");
   await app.waitUntil(() => sent(app, "POST", "/api/teams/team-demo/machines/m1/accounts/codex/login").length === 1);
   expect(sent(app, "POST", "/api/teams/team-demo/machines/m1/accounts/codex/login")[0]).toEqual({ mode: "import" });
-  await app.waitFor("已添加 Codex 账号");
+  await app.waitFor("account-login-outcome");
+  expect(app.texts().join(" ")).toContain("已添加");
+});
+
+const machine = (id: string, name: string, osPlatform: string, accounts: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  kind: "local",
+  online: true,
+  capabilities: { osPlatform, computerName: name, accounts },
+});
+
+const catalogBody = {
+  teamId: "team-demo",
+  user: { id: "u1", name: "Alex Chen" },
+  projects: [],
+  todos: [],
+  machines: [
+    machine("mini", "Office Mac mini", "darwin", {
+      codex: {
+        activeAccountId: "x1",
+        canSignIn: true,
+        accounts: [
+          { id: "x1", identity: "me@x.dev", plan: "pro", state: "signed-in" },
+          { id: "x2", identity: "Me@x.dev", plan: "pro", state: "signed-in" },
+        ],
+      },
+    }),
+    machine("box", "tw-box", "linux"),
+  ],
+  chiefThreads: [{ id: "chief-1", projectId: null }],
+  coordinatorChief: { threadId: "chief-1" },
+  providers: { providers: [{ id: "row1", providerId: "opencode-go", label: "OpenCode Go", baseUrl: "https://o.dev/v1" }] },
+  modelSources: {
+    sources: [
+      { provider: "opencode-go", providerLabel: "OpenCode Go", runtime: "pi", runnable: true, models: [{ id: "g1", name: "Go One" }] },
+      { provider: "codex", runtime: "codex", runnable: true, models: [{ id: "gpt-6", name: "GPT-6" }] },
+      { provider: "opencode", runtime: "opencode", runnable: true, models: [{ id: "o1", name: "Open One" }] },
+      { provider: "grok", runtime: "grok", runnable: false, models: [{ id: "grok-5", name: "Grok 5" }] },
+      { provider: "fx", runtime: "fx", runnable: true, models: [] },
+    ],
+  },
+  modelRouting: {
+    connections: [
+      { id: "row1", vendor: "openai", kind: "api-key", models: ["g1"], available: true },
+      { id: "claude:mini", vendor: "anthropic", kind: "subscription", models: ["claude-opus-5-6"], available: true },
+    ],
+  },
+};
+
+const startCatalog = (network: Network = {}) =>
+  start({ "GET *api/bootstrap": { status: 200, body: catalogBody }, ...network });
+
+test("each provider is listed once, under the name it is used by, and only when it has something to use", async () => {
+  const app = await startCatalog();
+  await settings(app, "models");
+  await app.waitFor("source-codex");
+  for (const key of ["source-openai", "source-anthropic", "source-opencode-go", "source-grok", "source-fx"]) {
+    expect(app.shows(key)).toBe(false);
+  }
+  expect(app.shows("source-claude")).toBe(true);
+  expect(app.shows("现在用不了")).toBe(false);
+  await app.press("source-opencode");
+  const texts = app.texts().join(" ");
+  for (const part of ["OpenCode · 1", "OpenCode Go · 1", "Open One", "Go One"]) expect(texts).toContain(part);
+});
+
+test("a second copy of a login is pointed out and left in place, beside its machine's own icon", async () => {
+  const app = await startCatalog();
+  await settings(app, "models");
+  await app.press("source-codex");
+  await app.waitFor("account-repeated-x2");
+  expect(app.shows("account-repeated-x1")).toBe(false);
+  expect(app.shows("account-mini-x2")).toBe(true);
+  expect(app.shows("device-mark-mac-mini")).toBe(true);
+});
+
+test("a pop-up button is as wide as what it shows", async () => {
+  const app = await startCatalog();
+  await settings(app, "models");
+  await app.waitFor("route-model");
+  expect(app.layout("route-effort")!.width < 160).toBe(true);
+  expect(app.layout("route-model")!.width < 120).toBe(true);
+});
+
+test("a provider is added from the accounts page with the same three choices as the first run", async () => {
+  const app = await startCatalog({
+    "POST *api/teams/team-demo/providers": { status: 201, body: { id: "new" } },
+    "POST *machines/mini/accounts/codex/login": { status: 202, body: { loginId: "L9" } },
+    "GET *machines/mini/accounts/logins/L9": { status: 200, body: { state: "open-url" } },
+  });
+  await settings(app, "models");
+  await app.press("provider-add");
+  for (const id of ["subscription", "api", "ollama"]) expect(app.shows(`provider-choice-${id}`)).toBe(true);
+  await app.press("provider-choice-api");
+  await app.press("provider-preset-deepseek");
+  expect(app.enabled("provider-api-save")).toBe(false);
+  await app.type("provider-api-key", "sk-test");
+  await app.press("provider-api-save");
+  await app.waitUntil(() => sent(app, "POST", "/api/teams/team-demo/providers").length === 1);
+  expect(sent(app, "POST", "/api/teams/team-demo/providers")[0].providerId).toBe("deepseek");
+  await app.waitUntil(() => !app.shows("provider-sheet"));
+  await app.press("provider-add");
+  await app.press("provider-choice-subscription");
+  await app.press("provider-vendor-codex");
+  await app.chooseMenuItem("Office Mac mini");
+  await app.waitFor("account-login-sheet");
+  expect(app.shows("provider-sheet")).toBe(false);
+});
+
+test("a machine row fills the card edge to edge, with the picture of its own system", async () => {
+  const app = await startCatalog();
+  await settings(app, "machines");
+  await app.waitFor("inspect-mini");
+  const row = app.layout("inspect-mini")!;
+  const mark = app.layout("device-mark-mac-mini")!;
+  expect(mark.x - row.x >= 13).toBe(true);
+  expect(app.layout("inspect-box")!.width).toBe(row.width);
+  expect(app.shows("device-mark-linux")).toBe(true);
+});
+
+test("the first-run button keeps its size and entering says nothing", async () => {
+  const app = await start();
+  await app.waitFor("new-project-btn");
+  await app.keyboard.press("mod+shift+g");
+  await app.waitFor("onboard-next-btn");
+  const width = app.layout("onboard-next-btn")!.width;
+  expect(app.shows("provider-choice-api")).toBe(true);
+  await app.press("onboard-next-btn");
+  await app.waitFor("onboard-back-btn");
+  expect(app.layout("onboard-next-btn")!.width).toBe(width);
+  await app.press("onboard-next-btn");
+  await app.press("onboard-next-btn");
+  await app.press("onboard-next-btn");
+  await app.waitUntil(() => !app.shows("onboarding-overlay"));
+  expect(app.texts().some((t) => t.includes("已进入"))).toBe(false);
 });

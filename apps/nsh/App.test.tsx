@@ -489,18 +489,16 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.texts().join(" ")).toContain("Gemini Helium");
   expect(app.texts().join(" ")).not.toContain("gemini-helium");
   expect(app.shows("models-search-open")).toBe(true);
-  await app.press("route-edit");
-  await app.press("route-cancel");
-  await app.press("route-edit");
-  await app.press("source-opencode-go");
-  await app.press("id:route-model-opencode-go:deepseek-v4.1-flash");
-  await app.press("route-level-high");
-  await app.press("route-save");
-  await app.waitFor("route-edit");
+  const below = app.layout("source-opencode")!.y;
+  await app.press("route-model");
+  await app.chooseMenuItem("OpenCode Go > DeepSeek V4.1 Flash");
+  await app.waitFor("DeepSeek V4.1 Flash");
+  await app.press("route-effort");
+  await app.chooseMenuItem("高");
+  await app.waitUntil(() => app.requests().filter((r) => r.url.endsWith("/routing-rules/coordinator")).length === 2);
+  expect(app.layout("source-opencode")!.y).toBe(below);
+  await app.press("source-opencode");
   expect(app.texts().join(" ")).toContain("DeepSeek V4.1 Flash");
-  await app.press("source-opencode-go");
-  expect(app.texts().join(" ")).toContain("DeepSeek V4.1 Flash");
-  await app.press("source-opencode-go");
   await app.press("models-search-open");
   await app.type("models-search-input", "DEEPSEEK");
   expect(app.texts().join(" ")).toContain("DeepSeek V4.1 Flash");
@@ -570,13 +568,11 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.waitFor("网页没有加载出来");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-models");
-  expect(app.texts().join(" ")).toContain("需检查");
-  await app.press("route-edit");
-  await app.press("id:favorite-fav:antigravity:gemini-helium");
-  await app.press("route-save");
-  await app.waitFor("路由已被更新，请取消后重新选择。");
-  await app.press("route-cancel");
-  expect(app.texts().join(" ")).toContain("未配置模型");
+  expect(app.texts().join(" ")).toContain("现在用不了，请换一个");
+  await app.press("route-model");
+  await app.chooseMenuItem("Gemini Helium（Antigravity）");
+  await app.waitFor("别处刚改过默认模型，已显示最新的，请再选一次");
+  expect(app.texts().join(" ")).toContain("未选择");
   await app.press("settings-nav-machines");
   await app.press("inspect-idle");
   expect(app.shows("machine-detail-idle")).toBe(true);
@@ -813,7 +809,7 @@ test("dragging projects in the sidebar reorders them and moving one into another
   expect(y("p1") > y("p3")).toBe(true);
 });
 
-test("typing after selecting reply text writes into the floating glass comment above the selection, sent quoting it", async () => {
+test("typing after selecting reply text writes into a one-line composer above the selection, sent quoting it", async () => {
   const sent: { content: string }[] = [];
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -838,6 +834,8 @@ test("typing after selecting reply text writes into the floating glass comment a
   await app.keyboard.press("h");
   await app.keyboard.press("i");
   expect(app.value("selection-comment-input")).toBe("hi");
+  expect(app.shows("quote-block")).toBe(false);
+  expect(app.layout("selection-comment")!.height).toBe(app.layout("composer-bar")!.height);
   expect(app.value("composer-input")).toBe("");
   await app.press("selection-comment-send");
   await app.waitUntil(() => sent.length === 1);
@@ -1549,15 +1547,10 @@ test("macOS 27 settings overhaul: floating share popover, master-detail models, 
   await app.wait(160);
 
   await app.press("settings-nav-models");
-  await app.waitFor("source-opencode-go");
+  await app.waitFor("source-opencode");
   expect(app.shows("source-grok")).toBe(false);
-  expect(app.shows("source-empty-prov")).toBe(false);
-  expect(app.shows("source-unavailable-toggle")).toBe(true);
-  await app.press("source-opencode-go");
-  await app.waitFor("id:route-model-opencode-go:deepseek-v4.1-flash");
-  await app.press("id:route-model-opencode-go:deepseek-v4.1-flash");
-  expect(app.shows("route-save")).toBe(true);
-  await app.press("route-cancel");
+  await app.press("source-opencode");
+  await app.waitFor("DeepSeek V4.1 Flash");
 
   await app.press("settings-nav-im");
   await app.waitFor("Acme HQ");

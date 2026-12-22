@@ -1876,6 +1876,14 @@ export class RunnerAccountsManager {
           label?.trim() ||
           result.account?.email?.trim() ||
           (accountVendorSignsInOncePerRunner(vendor) ? ACCOUNT_VENDOR_NAMES[vendor] : undefined);
+        const twinId = isFresh
+          ? await this.signedInTwinOf(vendor, targetAccountId, result, inst)
+          : null;
+        if (twinId !== null) {
+          cleanupFreshDir();
+          await emit({ loginId, vendor, state: 'completed', accountId: twinId });
+          return;
+        }
         if (isFresh) {
           this.ensureAccount(vendor, targetAccountId, resolvedLabel);
         } else {
@@ -1936,6 +1944,32 @@ export class RunnerAccountsManager {
     }
   }
 
+  private async signedInTwinOf(
+    vendor: RunnerAccountVendor,
+    freshId: string,
+    result: LoginResult,
+    installation: unknown,
+  ): Promise<string | null> {
+    const probed = await this.probeHostLogin(vendor, installation, {
+      env: this.accountCliEnv(vendor, freshId),
+      scopeKey: `account:${freshId}`,
+    });
+    const signedIn = result.kind === 'logged_in' ? result.account : undefined;
+    const identity = signedIn?.email?.trim() || probed.identity;
+    if (identity === undefined || !identity.includes('@')) return null;
+    const plan = signedIn?.plan?.trim() || probed.plan;
+    for (const meta of this.listVendorAccounts(vendor)) {
+      const entry = await this.probeAccount(vendor, meta, installation);
+      if (entry.state !== 'signed-in' && entry.state !== 'limited') continue;
+      const held = entry.identity ?? meta.lastIdentity ?? meta.label;
+      if (!sameIdentity(held, identity)) continue;
+      const heldPlan = entry.plan ?? meta.lastPlan;
+      if (plan !== undefined && heldPlan !== undefined && plan !== heldPlan) continue;
+      return meta.id;
+    }
+    return null;
+  }
+
   submitLoginCode(loginId: string, code: string): boolean {
     const entry = this.activeLogins.get(loginId);
     if (entry?.submitCode === undefined) return false;
@@ -1979,27 +2013,28 @@ export class RunnerAccountsManager {
     if (copies.length === 0) return;
     const host = await this.probeHostLogin(vendor, installation);
     if (!host.loggedIn) return;
-    for (const meta of copies) {
-      if (isHostLogin(vendor, host.identity, meta)) {
-        this.adoptAccountAsSystemLogin(vendor, meta.id);
-      }
-    }
+    if (accounts.some((m) => m.system === true)) return;
+    const copy = copies.find((meta) => isHostLogin(vendor, host.identity, meta));
+    if (copy !== undefined) this.adoptAccountAsSystemLogin(vendor, copy.id);
   }
 
   private async probeHostLogin(
     vendor: RunnerAccountVendor,
     installation?: unknown,
+    account?: { env: Record<string, string>; scopeKey: string },
   ): Promise<{
     loggedIn: boolean;
     signedOut?: boolean;
     reason?: string;
     identity?: string;
+    plan?: string;
     authRaw?: unknown;
   }> {
     if (this.disableHostProbes) return { loggedIn: false };
     ensureStandardCliPathsInEnv(process.env, { platform: this.platform });
     const runtime = this.runtimes[vendor];
-    const probeEnv: Record<string, string> = baseVendorProbeEnv(vendor, process.env, this.platform);
+    const probeEnv: Record<string, string> =
+      account?.env ?? baseVendorProbeEnv(vendor, process.env, this.platform);
 
     const installFn = runtime.installation;
     let inst = installation;
@@ -2020,11 +2055,17 @@ export class RunnerAccountsManager {
     const authRaw: unknown =
       availableInst !== null && typeof authStatusFn === 'function'
         ? await withTimeout(
-            singleFlightRuntimeProbe(runtime, 'authStatus', () =>
-              authStatusFn.call(runtime, availableInst, {
-                env: probeEnv,
-                timeoutMs: authBudgetMs,
-              }),
+            singleFlightRuntimeProbe(
+              runtime,
+              'authStatus',
+              () =>
+                authStatusFn.call(runtime, availableInst, {
+                  env: probeEnv,
+                  timeoutMs: authBudgetMs,
+                }),
+              account !== undefined
+                ? { scopeKey: account.scopeKey, maxInFlightMs: authBudgetMs }
+                : undefined,
             ).catch(() => null),
             authBudgetMs,
             null,
@@ -2075,7 +2116,9 @@ export class RunnerAccountsManager {
     }
 
     const authAccount = (
-      auth as { account?: { email?: string; displayName?: string; accountId?: string } }
+      auth as {
+        account?: { email?: string; displayName?: string; accountId?: string; plan?: string };
+      }
     ).account;
     let identity = authAccount?.email?.trim() || accountDisplayName(authAccount) || undefined;
     if (identity === undefined && vendor === 'antigravity') {
@@ -2095,7 +2138,13 @@ export class RunnerAccountsManager {
         }
       }
     }
-    return { loggedIn: true, identity: identity ?? accountIdIdentityOf(authAccount), authRaw };
+    const plan = authAccount?.plan?.trim();
+    return {
+      loggedIn: true,
+      identity: identity ?? accountIdIdentityOf(authAccount),
+      ...(plan ? { plan } : {}),
+      authRaw,
+    };
   }
 
   private async detectHostLogin(

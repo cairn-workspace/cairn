@@ -546,14 +546,20 @@ test("a turn that could not run says why under the message, and can be retried o
       return { status: 200, body: {} };
     },
   });
-  await app.waitFor("Antigravity 的额度用完了");
+  await app.waitFor("turn-failure");
   const at = `${String(back.getHours()).padStart(2, "0")}:${String(back.getMinutes()).padStart(2, "0")} 恢复`;
   expect(app.texts().some((text) => text.includes(at))).toBe(true);
+  const line = app.layout("turn-failure")!;
+  for (const action of ["turn-failure-swap", "turn-failure-retry"]) {
+    const at = app.layout(action)!;
+    expect(at.y >= line.y && at.y + at.height <= line.y + line.height).toBe(true);
+  }
   await app.press("turn-failure-retry");
   await app.waitFor("在的");
   expect(retried).toBe(1);
   expect(app.shows("turn-failure-retry")).toBe(false);
-  expect(app.shows("Antigravity 的额度用完了")).toBe(true);
+  expect(app.texts().join(" ")).toContain("Antigravity 的额度用完了，");
+  expect(app.texts().join(" ")).not.toContain("现在要用");
 });
 
 test("a failed turn offers the model list", async () => {

@@ -142,8 +142,8 @@ export function turnFailureText(error: TurnErrorSource): { title: string; why: s
   const known = at !== null && !Number.isNaN(at.getTime());
   const day = known && at.toDateString() !== new Date().toDateString() ? `${at.getMonth() + 1}/${at.getDate()} ` : "";
   return {
-    title: fill(copy.title),
-    why: known ? `${day}${formatTimeShort(at.getTime())} 恢复。现在要用，可以换一个模型。` : fill(copy.why),
+    title: known ? `${fill(copy.title)}，${day}${formatTimeShort(at.getTime())} 恢复` : fill(copy.title),
+    why: known ? "" : fill(copy.why),
     swap: copy.actions.includes("swap") || copy.actions.includes("pick"),
   };
 }
@@ -307,10 +307,26 @@ const providerNames: Record<string, string> = {
   qoder: "Qoder",
   "minimax-code": "MiniMax Code",
   grok: "Grok",
+  xai: "Grok",
+  copilot: "GitHub Copilot",
+  "github-copilot": "GitHub Copilot",
   dsh: "DSH",
   anthropic: "Anthropic",
   openai: "OpenAI",
 };
+const effortNames: Record<string, string> = {
+  auto: "默认",
+  none: "关闭",
+  minimal: "最低",
+  low: "低",
+  medium: "中",
+  high: "高",
+  xhigh: "极高",
+  max: "最高",
+};
+
+export const effortName = (level: string | null) => effortNames[level ?? "auto"] ?? level ?? "默认";
+
 export function providerName(key: string, label?: string) {
   return providerNames[key] ?? label ?? key;
 }

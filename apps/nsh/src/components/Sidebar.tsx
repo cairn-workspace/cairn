@@ -1,14 +1,13 @@
 import { Clipboard, colorScheme, platform, Scroll, signal, Text, View } from "nsh";
 import { AlertDialog, Button, TitleBar } from "nsh/base";
-import { ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER } from "../../../../packages/shared/src/records/runner-accounts";
 import type {
   CairnMachine,
-  MachineAccountWindow,
   MachineAccountEntry,
   MachineVendorAccounts,
 } from "../api/types";
 import { projectColorValue } from "../lib/project-colors";
 import { deviceName, machineActivity, phaseTone, providerName } from "../lib/format";
+import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
   appZoom,
@@ -29,12 +28,7 @@ import {
   selectedMachineId,
   moveSidebarProject,
   selectView,
-  showToast,
-  beginAccountLogin,
-  loadServerAccounts,
   refreshBootstrapQuiet,
-  SERVER_HOST_ID,
-  serverAccountHost,
   switchMachineAccount,
   tasksBySection,
   todosForProject,
@@ -48,6 +42,7 @@ import {
   EngineMark,
   Icon,
   machineIconName,
+  MachineMark,
   projectIconName,
 } from "../ui/icons";
 import {
@@ -63,6 +58,7 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import { ELEVATION } from "../ui/surface-tokens";
+import { addAccount, QuotaRow } from "./AccountParts";
 import { NativeTooltip } from "../ui/native-tooltip";
 
 function activeAccountOf(slot?: MachineVendorAccounts): MachineAccountEntry | null {
@@ -117,21 +113,6 @@ function machineQuietSummary(m: CairnMachine): { text: string; attention: boolea
   return { text: machineActivity(m), attention: false };
 }
 
-function quotaPeriod(w: MachineAccountWindow) {
-  const scope = w.scope?.name?.replace(/ models$/i, "").replace("Claude and GPT", "Claude / GPT");
-  const period =
-    w.durationMs === 604800000 ? "每周" : w.durationMs === 18000000 ? "5 小时" : (w.name ?? "额度");
-  return scope ? scope + " · " + period : period;
-}
-
-function quotaReset(w: MachineAccountWindow) {
-  if (!w.resetsAt) return "";
-  const date = new Date(w.resetsAt);
-  if (!Number.isFinite(date.getTime())) return "";
-  if (w.durationMs === 604800000) return `${date.getMonth() + 1}/${date.getDate()}`;
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
-
 async function confirmAndDeleteTodo(todoId: string, title: string) {
   const res = await AlertDialog.show({
     title: "删除任务",
@@ -146,8 +127,6 @@ async function confirmAndDeleteTodo(todoId: string, title: string) {
   }
 }
 
-const ONE_ACCOUNT_VENDORS: readonly string[] = ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER;
-
 export function TopActionsCapsule() {
   const open = signal(false);
   const drillMachineId = signal<string | null>(null);
@@ -155,33 +134,10 @@ export function TopActionsCapsule() {
   const machines = () => bootstrapData()?.machines ?? [];
   const active = () => currentMachine();
   const anyAttention = () => machines().some((m) => machineNeedsAttention(m));
-  const hosts = () => {
-    const server = serverAccountHost();
-    return server ? [...machines(), server] : machines();
-  };
-  const drilledMachine = () => hosts().find((m) => m.id === drillMachineId()) ?? null;
-  const addAccount = (host: CairnMachine, vendor: string, slot?: MachineVendorAccounts) => {
-    const held = slot?.accounts?.[0];
-    const target = { hostId: host.id, hostName: deviceName(host), vendor };
+  const drilledMachine = () => machines().find((m) => m.id === drillMachineId()) ?? null;
+  const signIn = (host: CairnMachine, vendor: string) => {
     open.set(false);
-    if (slot?.detected) {
-      void beginAccountLogin({ ...target, mode: "import" });
-      return;
-    }
-    if (!held || !ONE_ACCOUNT_VENDORS.includes(vendor)) {
-      void beginAccountLogin(target);
-      return;
-    }
-    void AlertDialog.show({
-      title: `替换 ${providerName(vendor)} 账号？`,
-      description: `${deviceName(host)} 只能登录一个 ${providerName(vendor)} 账号，${held.identity ?? held.label ?? "现在的账号"} 会先退出。`,
-      actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "replace", label: "替换", role: "destructive" },
-      ],
-    }).then((answer) => {
-      if (answer.action === "replace") void beginAccountLogin({ ...target, mode: "replace" });
-    });
+    void addAccount(host, vendor, "main");
   };
   const signInOptions = (host: CairnMachine) =>
     Object.entries(host.capabilities?.accounts ?? {}).flatMap(([vendor, slot]) =>
@@ -211,10 +167,7 @@ export function TopActionsCapsule() {
         open={open()}
         onOpenChange={(next) => {
           open.set(next);
-          if (next) {
-            void loadServerAccounts();
-            void refreshBootstrapQuiet();
-          }
+          if (next) void refreshBootstrapQuiet();
           if (!next) {
             drillMachineId.set(null);
             unmanagedOpen.set(false);
@@ -261,13 +214,12 @@ export function TopActionsCapsule() {
                 {machines().filter((m) => m.online).length}/{machines().length} 在线
               </Text>
             </View>
-            <Each of={hosts()} key={(m) => m.id}>
+            <Each of={machines()} key={(m) => m.id}>
               {(m) => {
                 const isSelected = () => active()?.id === m().id;
                 const summary = () => machineQuietSummary(m());
                 const runningCount = () => m().running?.length ?? 0;
                 const line2 = () => {
-                  if (m().id === SERVER_HOST_ID && partitionMachineVendors(m()).managed.length === 0) return "还没有账号";
                   const base = summary().text;
                   if (m().online && runningCount() > 0 && !summary().attention && !base.includes("运行中")) {
                     return `运行中 ${runningCount()} · ${base}`;
@@ -286,15 +238,8 @@ export function TopActionsCapsule() {
                         : "hover:bg-foreground/[0.055] border-[0.5px] border-transparent"
                     }`}
                   >
-                    <View
-                      style={{ borderCurve: "continuous" }}
-                      class="relative h-8 w-8 rounded-[9px] bg-foreground/[0.055] border-[0.5px] border-foreground/[0.06] items-center justify-center shrink-0"
-                    >
-                      <Icon
-                        name={machineIconName(m())}
-                        size={16}
-                        tone={m().online ? "fg" : "muted"}
-                      />
+                    <View class="relative h-8 w-8 items-center justify-center shrink-0">
+                      <MachineMark machine={m()} size={30} />
                       <View
                         class={`h-[7px] w-[7px] rounded-full border border-background ${m().online ? "bg-status-running" : "bg-muted-foreground/45"}`}
                         style={{ position: "absolute", right: -1, bottom: -1 }}
@@ -354,7 +299,6 @@ export function TopActionsCapsule() {
             const parts = () => partitionMachineVendors(m());
             const isDefault = () => active()?.id === m().id;
             const metaLine = () => {
-              if (m().id === SERVER_HOST_ID) return "主对话直接用 Codex、Grok 或 Copilot 时，用这里的账号";
               const bits: string[] = [];
               const os = m().capabilities?.osPlatform;
               const arch = m().capabilities?.arch;
@@ -393,14 +337,13 @@ export function TopActionsCapsule() {
                     <If when={isDefault()}>
                       <Text class="text-[12px] text-muted-foreground pr-1 shrink-0">默认执行机</Text>
                     </If>
-                    <If when={!isDefault() && m().id !== SERVER_HOST_ID}>
+                    <If when={!isDefault()}>
                       <MacButton
-                        size="sm"
+                       
                         testID={`place-set-default-${m().id}`}
                         label="设为默认"
                         onPress={() => {
                           selectedMachineId.set(m().id);
-                          showToast(`已将「${deviceName(m())}」设为默认执行机`);
                         }}
                       />
                     </If>
@@ -411,7 +354,7 @@ export function TopActionsCapsule() {
                 <Scroll class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
                     <Text class="py-4 text-center text-[12px] text-muted-foreground">
-                      {m().id === SERVER_HOST_ID ? "还没有账号" : "此执行机暂无托管账号"}
+                      这台执行机还没有账号
                     </Text>
                   </If>
                   <Each of={parts().managed} key={(entry) => entry[0]}>
@@ -432,7 +375,7 @@ export function TopActionsCapsule() {
                               <Button
                                 testID={`account-add-${vendor()}`}
                                 accessibilityLabel={`再添加一个 ${providerName(vendor())} 账号`}
-                                onPress={() => addAccount(m(), vendor(), slot())}
+                                onPress={() => signIn(m(), vendor())}
                                 class="h-5 w-5 items-center justify-center rounded-md hover:bg-foreground/[0.07]"
                               >
                                 <Icon name="plus" size={12.5} tone="muted" />
@@ -442,10 +385,6 @@ export function TopActionsCapsule() {
                           <Each of={slot()?.accounts ?? []} key={(a) => a.id}>
                             {(acc) => {
                               const isCurrent = () => slot()?.activeAccountId === acc().id;
-                              const windows = () =>
-                                (acc().usage?.windows ?? []).filter(
-                                  (w) => typeof w.usedPercent === "number",
-                                );
                               return (
                                 <View class="gap-1">
                                   <Button
@@ -488,37 +427,11 @@ export function TopActionsCapsule() {
                                       <Icon name="check" size={13} tone="fg" />
                                     </If>
                                   </Button>
-                                  <Each of={windows()} key={(w, i) => w.id ?? w.name ?? String(i)}>
-                                    {(w) => {
-                                      const left = () =>
-                                        Math.max(
-                                          0,
-                                          Math.min(100, Math.round(100 - (w().usedPercent ?? 0))),
-                                        );
-                                      return (
-                                        <View class="flex-row items-center gap-2 px-2 h-4">
-                                          <Text
-                                            class="flex-1 text-[11px] text-muted-foreground"
-                                            style={{ numberOfLines: 1 }}
-                                          >
-                                            {quotaPeriod(w())}
-                                          </Text>
-                                          <View class="w-16 h-1.5 rounded-full bg-muted overflow-hidden">
-                                            <View
-                                              style={{ width: (64 * left()) / 100 }}
-                                              class={`h-1.5 rounded-full ${left() < 15 ? "bg-status-waiting" : "bg-primary"}`}
-                                            />
-                                          </View>
-                                          <Text class="w-11 text-right text-[11px] text-foreground">
-                                            剩 {left()}%
-                                          </Text>
-                                          <Text class="w-9 text-right text-[11px] text-muted-foreground">
-                                            {quotaReset(w())}
-                                          </Text>
-                                        </View>
-                                      );
-                                    }}
-                                  </Each>
+                                  <View class="px-2">
+                                    <Each of={quotaLines(acc())} key={(q) => q.id}>
+                                      {(q) => <QuotaRow line={q()} />}
+                                    </Each>
+                                  </View>
                                 </View>
                               );
                             }}
@@ -566,9 +479,9 @@ export function TopActionsCapsule() {
                                 </Text>
                                 <MacButton
                                   testID={`account-import-${entry()[0]}`}
-                                  size="sm"
+                                 
                                   label="导入"
-                                  onPress={() => addAccount(m(), entry()[0], entry()[1])}
+                                  onPress={() => signIn(m(), entry()[0])}
                                 />
                               </View>
                             )}
@@ -588,7 +501,7 @@ export function TopActionsCapsule() {
                           label: slot.detected?.identity
                             ? `${providerName(vendor)}（导入 ${slot.detected.identity}）`
                             : providerName(vendor),
-                          onSelect: () => addAccount(m(), vendor, slot),
+                          onSelect: () => signIn(m(), vendor),
                         })),
                       )
                     }
@@ -600,15 +513,16 @@ export function TopActionsCapsule() {
                   </Button>
                 </If>
                 <Button
+                  testID="place-manage-accounts"
                   onPress={() => {
                     open.set(false);
-                    openSettings("machines");
+                    openSettings("models");
                   }}
                   style={{ borderCurve: "continuous" }}
                   class="h-8 flex-row items-center gap-2 rounded-[9px] px-2 border-t-[0.5px] border-foreground/[0.08] hover:bg-foreground/[0.05]"
                 >
                   <Icon name="settings" size={13.5} tone="muted" />
-                  <Text class="text-[12px] text-foreground">管理执行机与账号…</Text>
+                  <Text class="text-[12px] text-foreground">管理账号…</Text>
                 </Button>
               </View>
             );
@@ -674,7 +588,6 @@ function ProjectRow(props: {
           symbol: "doc.on.doc",
           onSelect: () => {
             void Clipboard.writeText(props.projectId);
-            showToast("已复制项目 ID");
           },
         },
         {
@@ -682,7 +595,6 @@ function ProjectRow(props: {
           symbol: "arrow.clockwise",
           onSelect: () => {
             void connectAndBootstrap();
-            showToast("正在刷新数据…");
           },
         },
       ],
@@ -814,7 +726,6 @@ function ProjectRow(props: {
                           symbol: "doc.on.doc",
                           onSelect: () => {
                             void Clipboard.writeText(w().title);
-                            showToast("已复制任务标题");
                           },
                         },
                         {
@@ -822,7 +733,6 @@ function ProjectRow(props: {
                           symbol: "number",
                           onSelect: () => {
                             void Clipboard.writeText(w().id);
-                            showToast("已复制任务 ID");
                           },
                         },
                         { type: "separator" },
@@ -875,7 +785,6 @@ function AccountMenu() {
             symbol: "arrow.clockwise",
             onSelect: () => {
               void connectAndBootstrap();
-              showToast("正在刷新数据…");
             },
           },
         ])

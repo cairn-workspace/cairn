@@ -12,8 +12,11 @@ test("a model shows its own family's mark, whichever provider serves it, as the 
 
 test("Codex the runtime is OpenAI's mark and a provider preset wins over its runtime", () => {
   expect(engineBrand("codex")).toEqual({ kind: "mark", key: "openai" });
-  expect(engineBrand("claude")).toEqual({ kind: "harness", key: "claude" });
+  expect(engineBrand("claude")).toEqual({ kind: "mark", key: "claude" });
+  expect(engineBrand("claude-code")).toEqual({ kind: "mark", key: "claude" });
+  expect(engineBrand("opencode")).toEqual({ kind: "mark", key: "opencode" });
+  expect(engineBrand("minimax-code")).toEqual({ kind: "mark", key: "minimax" });
   expect(engineBrand("antigravity")).toEqual({ kind: "mark", key: "antigravity" });
-  expect(sourceBrand("opencode-go", "pi")).toEqual({ kind: "mark", key: "opencodego" });
+  expect(sourceBrand("opencode-go", "pi")).toEqual({ kind: "mark", key: "opencode" });
   expect(sourceBrand("openai-codex")).toEqual({ kind: "mark", key: "openai" });
 });

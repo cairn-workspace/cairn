@@ -2,6 +2,7 @@ import type { CairnMachine } from "../api/types";
 import { colorScheme, Image, type ImageAsset, signal, Text, token, View } from "nsh";
 import doubaoMark from "../../assets/doubao.png";
 import { type BrandRef, engineBrand, modelBrand, sourceBrand } from "../lib/brand-identity";
+import { deviceKind, type DeviceKind, type SystemIconName, systemIcons } from "../lib/system-icons";
 import { BRAND_MARK_URIS } from "./brand-marks";
 import { BRAND_REGISTRY } from "./brand-registry";
 import { HARNESS_BRAND_URIS } from "./harness-icons";
@@ -239,6 +240,75 @@ export function machineIconName(machine?: CairnMachine | null): string {
   if (k.includes("macbook") || k.includes("laptop")) return "laptop";
   if (k.includes("linux") || k.includes("server") || k.includes("cloud") || k.includes("vps")) return "server";
   return "monitor";
+}
+
+const DEVICE_GLYPH: Partial<Record<DeviceKind, string>> = {
+  "macbook-air": "laptop",
+  "macbook-pro": "laptop",
+  iphone: "smartphone",
+  ipad: "smartphone",
+  android: "smartphone",
+  linux: "server",
+};
+
+export function SystemIcon(props: { name: SystemIconName; size: number; fallback: string }) {
+  const src = () => systemIcons()[props.name];
+  return (
+    <>
+      <If when={src()}>{(uri) => <Image src={uri()} style={{ width: props.size, height: props.size }} />}</If>
+      <If when={!src()}>
+        <View class="items-center justify-center" style={{ width: props.size, height: props.size }}>
+          <Icon name={props.fallback} size={Math.round(props.size * 0.75)} tone="muted" />
+        </View>
+      </If>
+    </>
+  );
+}
+
+export function DeviceMark(props: { name: string; osPlatform?: string | null; size: number; dimmed?: boolean }) {
+  const kind = () => deviceKind(props.name, props.osPlatform);
+  const drawnBySystem = (): SystemIconName | null => {
+    const found = kind();
+    return found && found !== "android" && found !== "linux" && found !== "windows" ? found : null;
+  };
+  const brand = () => {
+    const found = kind();
+    if (found === "windows") return BRAND_MARK_URIS.microsoft;
+    return found === "linux" || found === "android" ? BRAND_REGISTRY[found] : null;
+  };
+  const glyph = () => DEVICE_GLYPH[kind() ?? "mac"] ?? "monitor";
+  return (
+    <View
+      testID={`device-mark-${kind() ?? "unknown"}`}
+      class={`shrink-0 items-center justify-center ${props.dimmed ? "opacity-50" : ""}`}
+      style={{ width: props.size, height: props.size }}
+    >
+      <If when={drawnBySystem()}>{(name) => <SystemIcon name={name()} size={props.size} fallback={glyph()} />}</If>
+      <If when={brand()}>
+        {(mark) => (
+          <Image
+            src={colorScheme() === "dark" ? mark().dark : mark().light}
+            style={{ width: Math.round(props.size * 0.8), height: Math.round(props.size * 0.8) }}
+          />
+        )}
+      </If>
+      <If when={!kind()}>
+        <Icon name={glyph()} size={Math.round(props.size * 0.75)} tone="muted" />
+      </If>
+    </View>
+  );
+}
+
+export function MachineMark(props: { machine?: CairnMachine | null; size: number }) {
+  const cap = () => props.machine?.capabilities;
+  return (
+    <DeviceMark
+      name={[cap()?.computerName, props.machine?.name, props.machine?.hostname].filter(Boolean).join(" ")}
+      osPlatform={props.machine?.kind === "server" ? "linux" : cap()?.osPlatform}
+      size={props.size}
+      dimmed={props.machine?.online === false}
+    />
+  );
 }
 
 export function projectIconName(icon?: string | null, name?: string | null): string {

@@ -1,6 +1,5 @@
 import {
   type ScrollRef,
-  computed,
   Scroll,
   signal,
   Text,
@@ -8,7 +7,7 @@ import {
 } from "nsh";
 import { AlertDialog, Button, Input, TitleBar } from "nsh/base";
 import { Window } from "nsh/desktop";
-import type { ModelCatalogItem, SettingsSectionId } from "../api/types";
+import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { deviceName, formatRelativeAge, machineActivity, providerName } from "../lib/format";
 import { presentDesktopDevices } from "../lib/paired-devices";
@@ -26,7 +25,6 @@ import {
   applyAppearance,
   applyColorScheme,
   bootstrapData,
-  catalogLabel,
   checkAppUpdate,
   colorSchemeId,
   connectAndBootstrap,
@@ -34,15 +32,14 @@ import {
   hostConfig,
   loadDailyUsage,
   loadSchedules,
+  loadServerAccounts,
   loadSettingsSection,
+  refreshBootstrapQuiet,
   notificationPermission,
   openNotificationSettings,
   setBackgroundNotifications,
   settingsQuery,
-  modelCatalog,
   openOnboarding,
-  saveCoordinator,
-  coordinatorModelChoice,
   settingsCache,
   settingsOpen,
   settingsSection,
@@ -59,9 +56,8 @@ import {
   secretBeingChanged,
   secretFormOpen,
   slackFormOpen,
-  testTeamProvider,
 } from "../store/app-store";
-import { AppBrandTile, Icon, machineIconName, ModelMark, SourceMark } from "../ui/icons";
+import { AppBrandTile, DeviceMark, Icon, MachineMark, SourceMark } from "../ui/icons";
 import { CopyButton } from "../ui/copy-button";
 import { SkeletonRows } from "../ui/loading";
 import { TooltipZoom } from "../ui/native-tooltip";
@@ -71,15 +67,16 @@ import {
   NativePopover,
   NavHistoryPill,
   PopoverDetailRow,
-  PopoverPrimaryPill,
-  SegmentedControl,
   type SettingsBadgeTone,
   SettingsGroup,
   SettingsIconBadge,
+  SettingsPressRow,
   SettingsRow,
   StatusDot,
 } from "../ui/primitives";
 import { HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
+import { AccountLoginSheet } from "./AccountLoginSheet";
+import { ModelsSection } from "./ModelsSection";
 import { AppsPageActions, AppsSection } from "./AppsSection";
 import { AutomationsSection, newAutomation } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
@@ -100,7 +97,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: "AI 与执行",
     items: [
-      { id: "models", label: "模型", icon: "sparkles", tone: "indigo" },
+      { id: "models", label: "模型与账号", icon: "sparkles", tone: "indigo" },
       { id: "machines", label: "执行机", icon: "monitor", tone: "teal" },
       { id: "automations", label: "自动化", icon: "clock", tone: "purple" },
       { id: "skills", label: "技能", icon: "layers", tone: "indigo" },
@@ -124,6 +121,9 @@ function loadDataForSection(id: SettingsSectionId) {
     void loadDailyUsage();
   } else if (id === "automations") {
     void loadSchedules();
+  } else if (id === "models") {
+    void loadServerAccounts();
+    void refreshBootstrapQuiet();
   } else if (id === "apps" || id === "secrets" || id === "remote" || id === "im") {
     void loadSettingsSection(id);
   }
@@ -256,8 +256,7 @@ function GeneralSection() {
                 <View class="relative">
                   {measure}
                   <MacButton
-                    size="sm"
-                    variant="subtle"
+                   
                     label="切换服务器"
                     onPress={toggle}
                   />
@@ -286,8 +285,9 @@ function GeneralSection() {
                     class="h-8 rounded-[9px] border-[0.5px] border-hairline bg-background px-2.5 text-[13px] text-foreground"
                   />
                 </View>
-                <PopoverPrimaryPill
-                  label="连接并刷新"
+                <MacButton
+                  variant="primary"
+                  label="连接"
                   onPress={() => {
                     if (!manualUrl().trim() || !manualToken().trim()) {
                       void connectAndBootstrap();
@@ -302,7 +302,7 @@ function GeneralSection() {
             </NativePopover>
             <MacButton
               testID="sign-out-host-btn"
-              size="sm"
+             
               label="退出"
               onPress={() => void signOutHost()}
             />
@@ -340,9 +340,9 @@ function GeneralSection() {
         </SettingsRow>
         <SettingsRow label="界面缩放" description="整个窗口等比缩放，也支持 ⌘+ / ⌘− / ⌘0。">
           <View class="flex-row items-center gap-1.5">
-            <MacButton size="sm" label="−" onPress={() => stepZoom(-1)} />
+            <MacButton label="−" onPress={() => stepZoom(-1)} />
             <Text class="w-12 text-center text-[13px] text-foreground">{scalePercent()}</Text>
-            <MacButton size="sm" label="+" onPress={() => stepZoom(1)} />
+            <MacButton label="+" onPress={() => stepZoom(1)} />
           </View>
         </SettingsRow>
       </SettingsGroup>
@@ -358,7 +358,7 @@ function GeneralSection() {
         </SettingsRow>
         <If when={backgroundNotifications() && notificationPermission() === "denied"}>
           <SettingsRow label="系统设置里关闭了 Cairn 的通知">
-            <MacButton size="sm" label="打开系统设置" onPress={() => void openNotificationSettings()} />
+            <MacButton label="打开系统设置" onPress={() => void openNotificationSettings()} />
           </SettingsRow>
         </If>
       </SettingsGroup>
@@ -367,495 +367,18 @@ function GeneralSection() {
         <SettingsRow label="当前版本" description={`Runtime ${getAppVersionInfo().nshVersion}`}>
           <View class="flex-row items-center gap-2">
             <Text class="text-[13px] text-muted-foreground">{getAppVersionInfo().version ?? "0.1.0"}</Text>
-            <MacButton testID="check-update-btn" size="sm" label="检查更新…" onPress={() => void checkAppUpdate(false)} />
+            <MacButton testID="check-update-btn" label="检查更新…" onPress={() => void checkAppUpdate(false)} />
           </View>
         </SettingsRow>
         <SettingsRow label="引导流程" description="重新查看首次启动的模型、工具与权限引导。">
-          <MacButton testID="reopen-onboarding-btn" size="sm" label="重新体验" onPress={() => openOnboarding()} />
+          <MacButton testID="reopen-onboarding-btn" label="重新体验" onPress={() => openOnboarding()} />
         </SettingsRow>
       </SettingsGroup>
     </View>
   );
 }
 
-const effortLabels: Record<string, string> = {
-  auto: "默认",
-  none: "关闭",
-  minimal: "最低",
-  low: "低",
-  medium: "中",
-  high: "高",
-  xhigh: "极高",
-  max: "最高",
-};
-
-function ModelIcon(props: { model: string; provider: string }) {
-  return <ModelMark provider={props.provider} modelId={props.model} size={16} />;
-}
-
-function ProviderIcon(props: { provider: string; size: number }) {
-  return <SourceMark provider={props.provider} size={props.size} />;
-}
-
-function ModelsSection(props: { scrollToRoute: () => void }) {
-  const catalog = computed(() => modelCatalog());
-  const groups = computed(() => catalog().filter((g) => g.key !== "favorites" && g.key !== "auto"));
-  const settings = () => bootstrapData()?.routingSettings;
-  const rule = () => settings()?.rules.find((r) => r.use === "coordinator");
-  const destination = () => rule() ?? settings()?.coordinatorDefault;
-  const runnableGroups = computed(() => {
-    const destProv = destination()?.provider ?? "";
-    return groups()
-      .filter((g) => g.runnable !== false && g.models.length > 0)
-      .sort((a, b) => (a.key === destProv ? -1 : b.key === destProv ? 1 : 0));
-  });
-  const unavailableGroups = computed(() =>
-    groups().filter((g) => g.runnable === false || g.models.length === 0),
-  );
-  const customProviders = () => bootstrapData()?.providers?.providers ?? [];
-  const selectedKey = signal("");
-  const showUnavailable = signal(false);
-  const filter = () => settingsQuery().trim().toLowerCase();
-  const favorites = () => catalog().find((g) => g.key === "favorites")?.models ?? [];
-  const searchResults = computed(() =>
-    groups()
-      .map((g) => ({
-        ...g,
-        models: g.models.filter((m) =>
-          [g.label, g.key, m.label, m.modelId].join(" ").toLowerCase().includes(filter()),
-        ),
-      }))
-      .filter((g) => g.models.length > 0 || (g.label.toLowerCase().includes(filter()) && !filter())),
-  );
-  const issue = () => settings()?.ruleIssues?.find((i) => i.use === "coordinator");
-  const machine = () => bootstrapData()?.machines.find((m) => m.id === rule()?.machineId);
-  const editing = signal(false);
-  const saving = signal(false);
-  const error = signal("");
-  const version = signal<number | undefined>(undefined);
-  const draft = signal<{ provider: string; modelId: string; level: string | null } | null>(null);
-  const selected = () => draft() ?? destination();
-  const provider = () => selected()?.provider ?? "";
-  const modelId = () => selected()?.modelId ?? "";
-  const entry = computed(() =>
-    groups()
-      .find((g) => g.key === provider())
-      ?.models.find((m) => m.modelId === modelId()),
-  );
-  const level = () => (draft() ? draft()!.level : (rule()?.thinkingLevel ?? null));
-
-  const effectiveKey = () => {
-    const cur = selectedKey();
-    if (cur === "favorites" && favorites().length > 0) return "favorites";
-    if (cur && groups().some((g) => g.key === cur)) return cur;
-    const destProv = destination()?.provider;
-    if (destProv && runnableGroups().some((g) => g.key === destProv)) return destProv;
-    if (favorites().length > 0) return "favorites";
-    return runnableGroups()[0]?.key ?? groups()[0]?.key ?? "";
-  };
-
-  const activeGroup = computed(() => groups().find((g) => g.key === effectiveKey()) ?? null);
-  const activeCustom = computed(() => {
-    const k = effectiveKey();
-    return customProviders().find((p) => (p.providerId ?? p.id) === k) ?? null;
-  });
-
-  const reset = () => {
-    editing.set(false);
-    draft.set(null);
-    settingsQuery.set("");
-    error.set("");
-  };
-  const begin = () => {
-    version.set(rule()?.updatedAt);
-    draft.set({ provider: provider(), modelId: modelId(), level: level() });
-    settingsQuery.set("");
-    error.set("");
-    editing.set(true);
-    if (!provider() && favorites().length > 0) {
-      selectedKey.set("favorites");
-    }
-  };
-  const pick = (model: ModelCatalogItem) => {
-    if (!editing()) {
-      version.set(rule()?.updatedAt);
-      editing.set(true);
-    }
-    draft.set({ provider: model.provider, modelId: model.modelId, level: null });
-    error.set("");
-    props.scrollToRoute();
-  };
-  const save = async () => {
-    if (!draft() || saving() || !entry() || entry()?.runnable === false) return;
-    saving.set(true);
-    try {
-      await saveCoordinator(provider(), modelId(), level(), version());
-      reset();
-    } catch (e) {
-      error.set(
-        String(e).includes("409")
-          ? "路由已被更新，请取消后重新选择。"
-          : "路由保存失败，请检查连接后重试。",
-      );
-    } finally {
-      saving.set(false);
-    }
-  };
-  const routeInfo = () =>
-    [
-      providerName(provider()),
-      rule()?.machineId ? (machine() ? deviceName(machine()) : "指定设备不可用") : "自动选择执行机",
-      editing() ? "" : `思考 ${effortLabels[level() ?? "auto"] ?? level()}`,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-
-  return (
-    <View class="gap-4">
-      <SettingsGroup title="当前路由">
-        <View class="min-h-[54px] flex-row items-center gap-3 py-2.5 border-b-[0.5px] border-hairline">
-          <ModelIcon model={modelId()} provider={provider()} />
-          <View class="flex-1 min-w-0 gap-0.5">
-            <View class="flex-row items-center gap-2">
-              <Text class="text-[13px] font-medium text-foreground">主对话默认模型</Text>
-              <If when={Boolean(issue()) && !editing()}>
-                <Text class="text-[11px] font-medium text-status-waiting">需检查</Text>
-              </If>
-            </View>
-            <If when={Boolean(modelId())}>
-              <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {routeInfo()}
-              </Text>
-            </If>
-          </View>
-          <Text class="text-[13px] font-semibold text-foreground max-w-[180px]" style={{ numberOfLines: 1 }}>
-            {entry()?.label ||
-              catalogLabel(provider(), modelId()) ||
-              (settings() ? "未配置模型" : "路由不可用")}
-          </Text>
-          <If when={!editing()}>
-            <MacButton size="sm" testID="route-edit" label="更改" onPress={begin} />
-          </If>
-        </View>
-
-        <If when={editing()}>
-          <View class="py-3 gap-2.5">
-            <If when={Boolean(entry()?.thinkingLevels?.length)}>
-              <View class="flex-row items-center justify-between gap-2">
-                <Text class="text-[12px] text-muted-foreground">思考强度</Text>
-                <SegmentedControl
-                  testIDPrefix="route-level"
-                  value={level() ?? "auto"}
-                  options={["auto", ...(entry()?.thinkingLevels ?? []).filter((v) => v !== "auto")].map((v) => ({
-                    id: v,
-                    label: effortLabels[v] ?? v,
-                  }))}
-                  onChange={(v) =>
-                    draft.update((d) => (d ? { ...d, level: v === "auto" ? null : v } : d))
-                  }
-                />
-              </View>
-            </If>
-            <If when={Boolean(error())}>
-              <Text class="text-status-error text-[12px]">{error()}</Text>
-            </If>
-            <View class="flex-row items-center gap-2">
-              <Text class="flex-1 text-[12px] text-muted-foreground">
-                在下方选择目标模型后点击保存
-              </Text>
-              <MacButton size="sm" testID="route-cancel" label="取消" disabled={saving()} onPress={reset} />
-              <MacButton
-                size="sm"
-                testID="route-save"
-                variant="primary"
-                label={saving() ? "保存中…" : "保存"}
-                disabled={
-                  !entry() ||
-                  entry()?.runnable === false ||
-                  saving() ||
-                  (provider() === rule()?.provider &&
-                    modelId() === rule()?.modelId &&
-                    level() === rule()?.thinkingLevel)
-                }
-                onPress={() => void save()}
-              />
-            </View>
-          </View>
-        </If>
-
-        <If when={!editing()}>
-          <View class="min-h-[44px] flex-row items-center gap-2.5 py-2">
-            <Text class="flex-1 text-[13px] text-muted-foreground">当前主对话会话</Text>
-            <ModelIcon
-              model={coordinatorModelChoice()?.modelId ?? ""}
-              provider={coordinatorModelChoice()?.provider ?? ""}
-            />
-            <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-              {coordinatorModelChoice()?.label ?? "自动路由"}
-            </Text>
-          </View>
-        </If>
-      </SettingsGroup>
-
-      <View
-        class="rounded-[16px] bg-card overflow-hidden"
-        style={{ borderCurve: "continuous" }}
-      >
-        <If when={Boolean(filter())}>
-          <View class="p-2 gap-1">
-            <If when={searchResults().length === 0}>
-              <Text class="py-8 text-center text-[13px] text-muted-foreground">
-                没有匹配的模型或服务商
-              </Text>
-            </If>
-            <Each of={searchResults()} key={(g) => g.key}>
-              {(g) => (
-                <View class="gap-0.5 pb-1.5">
-                  <View class="flex-row items-center gap-2 px-2.5 pt-1.5 pb-1">
-                    <ProviderIcon provider={g().key} size={13} />
-                    <Text class="text-[12px] font-medium text-muted-foreground flex-1">
-                      {g().label}
-                    </Text>
-                    <If when={g().runnable === false}>
-                      <Text class="text-[11px] text-muted-foreground">不可用</Text>
-                    </If>
-                  </View>
-                  <Each of={g().models} key={(m) => m.id}>
-                    {(m) => {
-                      const chosen = () => m().provider === provider() && m().modelId === modelId();
-                      return (
-                        <Button
-                          testID={`route-model-${m().id}`}
-                          disabled={saving() || m().runnable === false}
-                          onPress={() => pick(m())}
-                          style={{ borderCurve: "continuous" }}
-                          class={`h-9 rounded-[9px] px-2.5 flex-row items-center gap-2.5 ${
-                            chosen() ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.04]"
-                          }`}
-                        >
-                          <ModelIcon model={m().modelId} provider={m().provider} />
-                          <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                            {m().label}
-                          </Text>
-                          <If when={m().runnable === false}>
-                            <Text class="text-[11px] text-muted-foreground">不可用</Text>
-                          </If>
-                          <If when={chosen()}>
-                            <Icon name="check" size={13} tone="fg" />
-                          </If>
-                        </Button>
-                      );
-                    }}
-                  </Each>
-                </View>
-              )}
-            </Each>
-          </View>
-        </If>
-
-        <If when={!filter()}>
-          <View class="flex-row min-h-[340px]">
-            <View class="w-[196px] border-r-[0.5px] border-hairline p-2 gap-0.5 shrink-0">
-              <If when={favorites().length > 0}>
-                <Button
-                  testID="source-favorites"
-                  onPressDown={() => selectedKey.set("favorites")}
-                  onPress={() => selectedKey.set("favorites")}
-                  style={{ borderCurve: "continuous" }}
-                  class={`h-9 px-2.5 rounded-[9px] flex-row items-center gap-2 ${
-                    effectiveKey() === "favorites" ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.04]"
-                  }`}
-                >
-                  <Icon name="star" size={14} tone={effectiveKey() === "favorites" ? "fg" : "muted"} />
-                  <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                    常用模型
-                  </Text>
-                  <Text class="text-[11px] text-muted-foreground">{favorites().length}</Text>
-                </Button>
-              </If>
-
-              <Each of={runnableGroups()} key={(g) => g.key}>
-                {(g) => {
-                  const active = () => effectiveKey() === g().key;
-                  const isCurrent = () => provider() === g().key;
-                  return (
-                    <Button
-                      testID={`source-${g().key}`}
-                      onPressDown={() => selectedKey.set(g().key)}
-                      onPress={() => selectedKey.set(g().key)}
-                      style={{ borderCurve: "continuous" }}
-                      class={`h-9 px-2.5 rounded-[9px] flex-row items-center gap-2 ${
-                        active() ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.04]"
-                      }`}
-                    >
-                      <ProviderIcon provider={g().key} size={14} />
-                      <Text class={`flex-1 text-[13px] ${active() ? "font-medium text-foreground" : "text-foreground"}`} style={{ numberOfLines: 1 }}>
-                        {g().label}
-                      </Text>
-                      <If when={isCurrent()}>
-                        <StatusDot tone="running" size={5} />
-                      </If>
-                      <Text class="text-[11px] text-muted-foreground">{g().models.length}</Text>
-                    </Button>
-                  );
-                }}
-              </Each>
-
-              <If when={unavailableGroups().length > 0}>
-                <View class="pt-2 mt-1 border-t-[0.5px] border-hairline gap-0.5">
-                  <Button
-                    testID="source-unavailable-toggle"
-                    onPressDown={() => showUnavailable.update((v) => !v)}
-                    onPress={() => showUnavailable.update((v) => !v)}
-                    style={{ borderCurve: "continuous" }}
-                    class="h-8 px-2 rounded-[8px] flex-row items-center gap-1.5 hover:bg-foreground/[0.04]"
-                  >
-                    <Icon name={showUnavailable() ? "chevron-down" : "chevron-right"} size={12} tone="muted" />
-                    <Text class="text-[12px] text-muted-foreground flex-1">
-                      不可用
-                    </Text>
-                    <Text class="text-[11px] text-muted-foreground">{unavailableGroups().length}</Text>
-                  </Button>
-                  <If when={showUnavailable()}>
-                    <Each of={unavailableGroups()} key={(g) => g.key}>
-                      {(g) => {
-                        const active = () => effectiveKey() === g().key;
-                        return (
-                          <Button
-                            testID={`source-${g().key}`}
-                            onPressDown={() => selectedKey.set(g().key)}
-                            onPress={() => selectedKey.set(g().key)}
-                            style={{ borderCurve: "continuous" }}
-                            class={`h-8 px-2.5 rounded-[8px] flex-row items-center gap-2 opacity-70 ${
-                              active() ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.04]"
-                            }`}
-                          >
-                            <ProviderIcon provider={g().key} size={13} />
-                            <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                              {g().label}
-                            </Text>
-                            <Text class="text-[11px] text-muted-foreground">{g().models.length}</Text>
-                          </Button>
-                        );
-                      }}
-                    </Each>
-                  </If>
-                </View>
-              </If>
-            </View>
-
-            <View class="flex-1 min-w-0 p-3 gap-2">
-              <If when={effectiveKey() === "favorites"}>
-                <View class="flex-row items-center justify-between px-1.5 pb-1 border-b-[0.5px] border-hairline">
-                  <Text class="text-[13px] font-semibold text-foreground">常用模型</Text>
-                  <Text class="text-[12px] text-muted-foreground">{favorites().length} 个</Text>
-                </View>
-                <View class="gap-0.5">
-                  <Each of={favorites()} key={(m) => m.id}>
-                    {(m) => {
-                      const match = () =>
-                        groups()
-                          .find((g) => g.key === m().provider)
-                          ?.models.find((item) => item.modelId === m().modelId);
-                      const chosen = () => m().provider === provider() && m().modelId === modelId();
-                      return (
-                        <Button
-                          testID={`favorite-${m().id}`}
-                          disabled={saving() || !match() || match()?.runnable === false}
-                          onPress={() => pick(m())}
-                          style={{ borderCurve: "continuous" }}
-                          class={`h-9 rounded-[9px] px-2.5 flex-row items-center gap-2.5 ${
-                            chosen() ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.04]"
-                          }`}
-                        >
-                          <ModelIcon model={m().modelId} provider={m().provider} />
-                          <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                            {m().label}
-                          </Text>
-                          <If when={chosen()}>
-                            <Icon name="check" tone="fg" size={13} />
-                          </If>
-                          <Text class="text-[12px] text-muted-foreground">{providerName(m().provider)}</Text>
-                        </Button>
-                      );
-                    }}
-                  </Each>
-                </View>
-              </If>
-
-              <If when={effectiveKey() !== "favorites" ? activeGroup() : null}>
-                {(g) => (
-                  <View class="gap-2">
-                    <View class="flex-row items-center justify-between gap-2 px-1.5 pb-1.5 border-b-[0.5px] border-hairline">
-                      <View class="flex-row items-center gap-2 flex-1 min-w-0">
-                        <ProviderIcon provider={g().key} size={15} />
-                        <Text class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                          {g().label}
-                        </Text>
-                        <If when={g().runnable === false}>
-                          <Text class="text-[11px] text-muted-foreground">当前不可用</Text>
-                        </If>
-                      </View>
-                      <If when={Boolean(activeCustom()?.id)}>
-                        <MacButton
-                          size="sm"
-                          label="测试连接"
-                          onPress={() =>
-                            void testTeamProvider(
-                              activeCustom()!.id!,
-                              activeCustom()!.label ?? activeCustom()!.name ?? g().label,
-                            )
-                          }
-                        />
-                      </If>
-                      <Text class="text-[12px] text-muted-foreground shrink-0">{g().models.length} 个</Text>
-                    </View>
-                    <If when={Boolean(activeCustom()?.baseUrl)}>
-                      <Text class="px-1.5 text-[11px] text-muted-foreground font-mono" style={{ numberOfLines: 1 }}>
-                        {activeCustom()!.baseUrl}
-                      </Text>
-                    </If>
-                    <View class="gap-0.5">
-                      <Each of={g().models} key={(m) => m.id}>
-                        {(m) => {
-                          const chosen = () => m().provider === provider() && m().modelId === modelId();
-                          return (
-                            <Button
-                              testID={`route-model-${m().id}`}
-                              disabled={saving() || m().runnable === false}
-                              onPress={() => pick(m())}
-                              style={{ borderCurve: "continuous" }}
-                              class={`h-9 rounded-[9px] px-2.5 flex-row items-center gap-2.5 ${
-                                chosen() ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.04]"
-                              }`}
-                            >
-                              <ModelIcon model={m().modelId} provider={m().provider} />
-                              <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                                {m().label}
-                              </Text>
-                              <If when={m().runnable === false}>
-                                <Text class="text-[11px] text-muted-foreground">不可用</Text>
-                              </If>
-                              <If when={chosen()}>
-                                <Icon name="check" size={13} tone="fg" />
-                              </If>
-                            </Button>
-                          );
-                        }}
-                      </Each>
-                    </View>
-                  </View>
-                )}
-              </If>
-            </View>
-          </View>
-        </If>
-      </View>
-    </View>
-  );
-}
-
-function MachinesSection() {
+function MachinesSection(props: { onManageAccounts: () => void }) {
   const list = () => bootstrapData()?.machines ?? [];
   const inspectedId = signal("");
 
@@ -865,7 +388,7 @@ function MachinesSection() {
         <Text class="text-[12px] text-muted-foreground">
           {`${list().filter((m) => m.online).length}/${list().length} 台在线`}
         </Text>
-        <MacButton size="sm" label="刷新" onPress={() => void connectAndBootstrap()} />
+        <MacButton label="刷新" onPress={() => void connectAndBootstrap()} />
       </View>
 
       <If when={!list().length}>
@@ -881,7 +404,7 @@ function MachinesSection() {
       <If when={list().length > 0}>
         <SettingsGroup>
           <Each of={list()} key={(m) => m.id}>
-            {(m) => {
+            {(m, index) => {
               const cap = () => m().capabilities;
               const hardware = () => cap()?.hardware;
               const installed = () => (cap()?.runtimes ?? []).filter((r) => r.installState === "available");
@@ -915,19 +438,9 @@ function MachinesSection() {
                   align="end"
                   offset={6}
                   trigger={({ measure, toggle }) => (
-                    <Button
-                      testID={`inspect-${m().id}`}
-                      onPress={toggle}
-                      class="relative flex-row items-center gap-3 py-3 border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.045]"
-                    >
+                    <SettingsPressRow testID={`inspect-${m().id}`} last={index() === list().length - 1} onPress={toggle}>
                       {measure}
-                      <View class="relative items-center justify-center shrink-0" style={{ width: 20, height: 20 }}>
-                        <Icon name={machineIconName(m())} size={18} tone={m().online ? "fg" : "muted"} />
-                        <View
-                          class={`h-2 w-2 rounded-full border border-card ${m().online ? "bg-status-running" : m().starting ? "bg-status-waiting" : "bg-muted-foreground/45"}`}
-                          style={{ position: "absolute", right: -2, bottom: -1 }}
-                        />
-                      </View>
+                      <MachineMark machine={m()} size={30} />
                       <View class="flex-1 min-w-0 gap-0.5">
                         <View class="flex-row items-center gap-2">
                           <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
@@ -941,11 +454,14 @@ function MachinesSection() {
                           {specLine() || m().hostname || m().id}
                         </Text>
                       </View>
-                      <Text class="text-[12px] text-muted-foreground shrink-0">
-                        {m().online ? machineActivity(m()) : m().starting ? "启动中" : "离线"}
-                      </Text>
+                      <View class="shrink-0 flex-row items-center gap-1.5">
+                        <StatusDot tone={m().online ? "running" : m().starting ? "waiting" : "neutral"} size={7} />
+                        <Text class="text-[12px] text-muted-foreground">
+                          {m().online ? machineActivity(m()) : m().starting ? "启动中" : "离线"}
+                        </Text>
+                      </View>
                       <Icon name="chevron-right" size={13} tone="muted" />
-                    </Button>
+                    </SettingsPressRow>
                   )}
                 >
                   <View class="p-4 gap-3">
@@ -979,7 +495,7 @@ function MachinesSection() {
                         <Each of={installed()} key={(r) => r.runtime}>
                           {(r) => (
                             <View class="h-8 flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
-                              <ProviderIcon provider={r().runtime} size={14} />
+                              <SourceMark provider={r().runtime} size={14} />
                               <Text class="flex-1 text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
                                 {providerName(r().runtime)}
                               </Text>
@@ -1000,11 +516,21 @@ function MachinesSection() {
                     </If>
                     <If when={accounts().length > 0}>
                       <View class="gap-1">
-                        <Text class="text-[12px] font-medium text-muted-foreground">托管账号</Text>
+                        <View class="flex-row items-center justify-between">
+                          <Text class="text-[12px] font-medium text-muted-foreground">账号</Text>
+                          <MacButton
+                            testID={`machine-accounts-${m().id}`}
+                            label="管理账号…"
+                            onPress={() => {
+                              inspectedId.set("");
+                              props.onManageAccounts();
+                            }}
+                          />
+                        </View>
                         <Each of={accounts()} key={(a) => `${a.vendor}:${a.account.id}`}>
                           {(a) => (
                             <View class="h-8 flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
-                              <ProviderIcon provider={a().vendor} size={14} />
+                              <SourceMark provider={a().vendor} size={14} />
                               <Text class="flex-1 text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
                                 {a().account.identity ?? a().account.id}
                               </Text>
@@ -1072,7 +598,7 @@ function ImSection() {
       <If when={Boolean(entry()?.error)}>
         <SettingsGroup>
           <SettingsRow label="读取失败" description={entry()?.error ?? ""}>
-            <MacButton size="sm" label="重试" onPress={() => void loadSettingsSection("im")} />
+            <MacButton label="重试" onPress={() => void loadSettingsSection("im")} />
           </SettingsRow>
         </SettingsGroup>
       </If>
@@ -1083,8 +609,8 @@ function ImSection() {
             {(r) => (
               <SettingsRow label={r().name} description={`来自${r().platform === "wechat" ? "微信" : "Slack"}`}>
                 <View class="flex-row gap-2">
-                  <MacButton size="sm" label="拒绝" onPress={() => void answerImRequest(r().id, "reject")} />
-                  <MacButton testID={`im-approve-${r().id}`} size="sm" label="允许" onPress={() => void answerImRequest(r().id, "approve")} />
+                  <MacButton label="拒绝" onPress={() => void answerImRequest(r().id, "reject")} />
+                  <MacButton testID={`im-approve-${r().id}`} label="允许" onPress={() => void answerImRequest(r().id, "approve")} />
                 </View>
               </SettingsRow>
             )}
@@ -1093,7 +619,10 @@ function ImSection() {
       </If>
 
       <SettingsGroup title="聊天通道">
-        <Each of={channels()} key={(ch) => ch.key}>
+        <If when={!entry()?.data && !entry()?.error}>
+          <SkeletonRows label="正在读取聊天应用" count={2} />
+        </If>
+        <Each of={entry()?.data ? channels() : []} key={(ch) => ch.key}>
           {(ch) => {
             const isOpen = () => managedKey() === ch().key;
             return (
@@ -1114,7 +643,7 @@ function ImSection() {
                 <If when={!ch().connected}>
                   <MacButton
                     testID={`im-connect-${ch().key}`}
-                    size="sm"
+                   
                     label="连接"
                     onPress={() => (ch().key === "wechat" ? void openWechatLogin() : slackFormOpen.set(true))}
                   />
@@ -1136,7 +665,7 @@ function ImSection() {
                     trigger={({ measure, toggle }) => (
                       <View class="relative">
                         {measure}
-                        <MacButton size="sm" label="管理" onPress={toggle} />
+                        <MacButton label="管理" onPress={toggle} />
                       </View>
                     )}
                   >
@@ -1155,11 +684,11 @@ function ImSection() {
                               <Text class="text-[11px] text-muted-foreground">{imStatusLabel(c().status)}</Text>
                             </View>
                             <If when={c().status !== "ready"}>
-                              <MacButton size="sm" label="重新连接" onPress={() => void retryIm(c().id)} />
+                              <MacButton label="重新连接" onPress={() => void retryIm(c().id)} />
                             </If>
                             <MacButton
                               testID={`im-remove-${c().id}`}
-                              size="sm"
+                             
                               label="断开"
                               onPress={() => {
                                 managedKey.set("");
@@ -1170,7 +699,7 @@ function ImSection() {
                         )}
                       </Each>
                       <MacButton
-                        size="sm"
+                       
                         label="再加一个账号"
                         onPress={() => {
                           managedKey.set("");
@@ -1233,16 +762,19 @@ function RemoteSection() {
       <If when={Boolean(entry()?.error)}>
         <SettingsGroup>
           <SettingsRow label="读取失败" description={entry()?.error ?? ""}>
-            <MacButton size="sm" label="重试" onPress={() => void loadSettingsSection("remote")} />
+            <MacButton label="重试" onPress={() => void loadSettingsSection("remote")} />
           </SettingsRow>
         </SettingsGroup>
       </If>
 
       <SettingsGroup title="访问地址">
-        <If when={routes().length === 0}>
+        <If when={!entry()?.data && !entry()?.error}>
+          <SkeletonRows label="正在读取地址" count={1} icon={false} />
+        </If>
+        <If when={Boolean(entry()?.data) && routes().length === 0}>
           <SettingsRow label="暂未检测到远程地址" description="连接局域网或开启 Tailscale 后自动显示" />
         </If>
-        <Each of={routes()} key={(r) => `${r.label}:${r.url}`}>
+        <Each of={entry()?.data ? routes() : []} key={(r) => `${r.label}:${r.url}`}>
           {(r) => (
             <SettingsRow label={r().url} description={r().label}>
               <CopyButton testID={`copy-route-${r().label}`} text={() => r().url} label="复制地址" copiedLabel="已复制地址" />
@@ -1252,16 +784,16 @@ function RemoteSection() {
       </SettingsGroup>
 
       <SettingsGroup title={`已配对设备 · ${presented().devices.length}`}>
-        <If when={entry()?.loading && presented().devices.length === 0}>
+        <If when={!entry()?.data && !entry()?.error}>
           <SkeletonRows label="正在读取设备" count={2} />
         </If>
-        <If when={!entry()?.loading && presented().devices.length === 0}>
+        <If when={Boolean(entry()?.data) && presented().devices.length === 0}>
           <SettingsRow label="暂无其他设备" description="点右上角的加号，添加另一台 Mac 或手机" />
         </If>
         <Each of={presented().devices} key={(d) => d.name}>
           {(d) => (
             <View class="min-h-[48px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0">
-              <Icon name={d().icon} size={16} tone={d().current ? "fg" : "muted"} />
+              <DeviceMark name={d().name} size={28} />
               <View class="flex-1 min-w-0 gap-0.5">
                 <Text class="text-[13px] font-normal text-foreground" style={{ numberOfLines: 1 }}>
                   {d().name}
@@ -1362,16 +894,16 @@ function SecretsSection() {
           <Text class="w-24 text-right text-[11px] font-medium text-muted-foreground">类型</Text>
           <View class="w-5" />
         </View>
-        <If when={entry()?.loading && rows().length === 0}>
+        <If when={!entry()?.data && !entry()?.error}>
           <SkeletonRows label="正在读取密钥" icon={false} />
         </If>
         <If when={Boolean(entry()?.error)}>
           <View class="py-4 flex-row items-center justify-between">
             <Text class="text-[13px] text-status-error">读取失败：{entry()?.error}</Text>
-            <MacButton size="sm" label="重试" onPress={() => void loadSettingsSection("secrets")} />
+            <MacButton label="重试" onPress={() => void loadSettingsSection("secrets")} />
           </View>
         </If>
-        <If when={!entry()?.loading && !entry()?.error && rows().length === 0}>
+        <If when={Boolean(entry()?.data) && rows().length === 0}>
           <View class="py-10 items-center gap-1.5">
             <Icon name="key" size={18} tone="muted" />
             <Text class="text-[13px] text-foreground">暂无密钥</Text>
@@ -1379,7 +911,7 @@ function SecretsSection() {
           </View>
         </If>
         <Each of={rows()} key={(r) => r.id}>
-          {(r) => {
+          {(r, index) => {
             const isOpen = () => inspectedId() === r().id;
             return (
               <NativePopover
@@ -1396,11 +928,7 @@ function SecretsSection() {
                 align="end"
                 offset={6}
                 trigger={({ measure, toggle }) => (
-                  <Button
-                    testID={`secret-row-${r().id}`}
-                    onPress={toggle}
-                    class="relative h-11 flex-row items-center border-b-[0.5px] border-hairline last:border-b-0 hover:bg-foreground/[0.045]"
-                  >
+                  <SettingsPressRow testID={`secret-row-${r().id}`} last={index() === rows().length - 1} onPress={toggle}>
                     {measure}
                     <Text class="flex-1 text-[13px] font-mono text-foreground" style={{ numberOfLines: 1 }}>
                       {r().name}
@@ -1414,7 +942,7 @@ function SecretsSection() {
                     <View class="w-5 items-end">
                       <Icon name="chevron-right" size={13} tone="muted" />
                     </View>
-                  </Button>
+                  </SettingsPressRow>
                 )}
               >
                 <View class="p-4 gap-2.5">
@@ -1432,7 +960,7 @@ function SecretsSection() {
                   <View class="flex-row justify-end gap-2">
                     <MacButton
                       testID="secret-delete"
-                      size="sm"
+                     
                       label="删除…"
                       onPress={() => {
                         inspectedId.set("");
@@ -1441,7 +969,7 @@ function SecretsSection() {
                     />
                     <MacButton
                       testID="secret-change"
-                      size="sm"
+                     
                       label="更换值…"
                       onPress={() => {
                         inspectedId.set("");
@@ -1668,10 +1196,10 @@ export function SettingsWindow() {
                 <UsageSection />
               </If>
               <If when={activeId() === "models"}>
-                <ModelsSection scrollToRoute={() => scroll?.scrollTo({ y: 0, animated: true })} />
+                <ModelsSection />
               </If>
               <If when={activeId() === "machines"}>
-                <MachinesSection />
+                <MachinesSection onManageAccounts={() => navigateTo("models")} />
               </If>
               <If when={activeId() === "automations"}>
                 <AutomationsSection />
@@ -1695,6 +1223,7 @@ export function SettingsWindow() {
           </View>
         </View>
         <ConnectSheets />
+        <AccountLoginSheet window="settings" />
         <ToastBanner />
       </TooltipZoom.Provider>
     </Window>

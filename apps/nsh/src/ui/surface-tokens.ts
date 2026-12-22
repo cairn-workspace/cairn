@@ -26,7 +26,6 @@ export const FILL = {
 } as const;
 
 export const ELEVATION = {
-  control: "shadow-sm",
   floating: "shadow-lg",
   card: "shadow-xl",
 } as const;
@@ -82,11 +81,12 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
 
 export function surfaceShellClass(preset: SurfacePreset): string {
   switch (preset) {
-    case "popover":
     case "tooltip":
+      return isMac ? "overflow-hidden" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
+    case "popover":
     case "menu":
     case "sheet":
-      return isMac ? "overflow-hidden" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
+      return isMac ? "overflow-hidden bg-popover/80" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
     case "composer":
       return isMac ? "" : "shadow-lg border-[0.5px] border-glass-border bg-popover/95";
     case "bar":

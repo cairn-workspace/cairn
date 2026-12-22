@@ -1,7 +1,7 @@
 import { cleanup, type InputRef, type JSX, keymap, LayoutAnimation, signal, Text, View } from "nsh";
 import { Button, Dialog, Input, Switch } from "nsh/base";
 import { Icon } from "./icons";
-import { TOOLBAR_ICON_SIZE, TOOLBAR_ICON_STROKE } from "./primitives";
+import { CONTROL_FILL, MacButton, TOOLBAR_ICON_SIZE, TOOLBAR_ICON_STROKE } from "./primitives";
 import { FILL, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
 function EscapeKey(props: { onEscape: () => void }) {
@@ -137,6 +137,16 @@ export function RowMenuButton(props: { testID?: string; accessibilityLabel: stri
   );
 }
 
+export const SHEET_FRAME = {
+  width: 520,
+  borderRadius: 22,
+  borderCurve: "continuous",
+  boxShadow: "0 0 0 0.5px #0000001f, 0 24px 64px #00000038",
+} as const;
+
+export const SHEET_CLASS =
+  "self-center my-auto border-[0.5px] border-foreground/[0.08] bg-background p-5 dark:border-foreground/[0.16] dark:bg-popover";
+
 export function FormSheet(props: {
   testID: string;
   open: boolean;
@@ -146,6 +156,7 @@ export function FormSheet(props: {
   confirm: string;
   busy?: boolean;
   disabled?: boolean;
+  settled?: boolean;
   onConfirm: () => void;
   onClose: () => void;
   children?: JSX.Element;
@@ -161,13 +172,8 @@ export function FormSheet(props: {
         if (!e.open) props.onClose();
       }}
       backdropClass="bg-black/20"
-      style={{
-        width: props.width ?? 520,
-        borderRadius: 22,
-        borderCurve: "continuous",
-        boxShadow: "0 0 0 0.5px #0000001f, 0 24px 64px #00000038",
-      }}
-      class="self-center my-auto border-[0.5px] border-foreground/[0.08] bg-background p-5 dark:border-foreground/[0.16] dark:bg-popover"
+      style={props.width ? { ...SHEET_FRAME, width: props.width } : SHEET_FRAME}
+      class={SHEET_CLASS}
     >
       <View class="flex-row items-center gap-3 pb-4">
         {props.icon}
@@ -175,39 +181,19 @@ export function FormSheet(props: {
       </View>
       {props.children}
       <View class="flex-row items-center justify-end gap-2 pt-5">
-        <SheetButton testID={`${props.testID}-cancel`} label="取消" onPress={props.onClose} />
-        <SheetButton
+        <If when={!props.settled}>
+          <MacButton testID={`${props.testID}-cancel`} label="取消" onPress={props.onClose} />
+        </If>
+        <MacButton
           testID={`${props.testID}-confirm`}
           label={props.confirm}
-          primary
-          disabled={props.disabled || props.busy}
+          variant="primary"
+          busy={props.busy}
+          disabled={props.disabled && !props.busy}
           onPress={props.onConfirm}
         />
       </View>
     </Dialog>
-  );
-}
-
-function SheetButton(props: { testID: string; label: string; primary?: boolean; disabled?: boolean; onPress: () => void }) {
-  const skin = () => {
-    if (props.disabled) return "bg-foreground/[0.05]";
-    return props.primary
-      ? "bg-primary hover:bg-primary/90 active:bg-primary/75"
-      : "bg-foreground/[0.09] hover:bg-foreground/[0.13] active:bg-foreground/[0.18]";
-  };
-  const tone = () => {
-    if (props.disabled) return "text-muted-foreground";
-    return props.primary ? "text-primary-foreground" : "text-foreground";
-  };
-  return (
-    <Button
-      testID={props.testID}
-      disabled={props.disabled}
-      onPress={props.onPress}
-      class={`h-8 items-center justify-center rounded-full px-3.5 ${skin()}`}
-    >
-      <Text class={`text-[13px] font-medium ${tone()}`}>{props.label}</Text>
-    </Button>
   );
 }
 
@@ -233,8 +219,7 @@ export function SheetCard(props: { children?: JSX.Element }) {
   );
 }
 
-export const SHEET_CONTROL =
-  "h-7 flex-row items-center justify-center gap-1.5 rounded-[8px] bg-foreground/[0.09] px-3 hover:bg-foreground/[0.13] active:bg-foreground/[0.18]";
+export const SHEET_CONTROL = `h-7 flex-row items-center justify-center gap-1.5 rounded-[7px] px-3 ${CONTROL_FILL}`;
 
 export const SHEET_INPUT = "h-7 rounded-[8px] border border-field-border bg-field px-2 text-[13px] text-foreground";
 

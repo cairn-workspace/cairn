@@ -342,7 +342,7 @@ export function AutomationsSection() {
       <If when={schedulesStatus() === "error"}>
         <SettingsGroup>
           <SettingsRow label="读取失败" description={schedulesError()}>
-            <MacButton size="sm" label="重试" onPress={() => void loadSchedules()} />
+            <MacButton label="重试" onPress={() => void loadSchedules()} />
           </SettingsRow>
         </SettingsGroup>
       </If>
