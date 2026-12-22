@@ -37,6 +37,7 @@ import {
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarRunnerAccountVendor,
 } from '@cairn/shared';
+import { sha256Text } from '@cairn/shared/sha256-text';
 import { parseSkillFrontmatter as parseSharedSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import {
   type ParseError as JsoncParseError,
@@ -135,10 +136,6 @@ function hashSkillFiles(files: readonly SkillFileEntry[]): string {
     }
   }
   return hash.digest('hex');
-}
-
-function sha256Text(content: string): string {
-  return createHash('sha256').update(content, 'utf8').digest('hex');
 }
 
 function toDisplayPath(fullPath: string, homeDir: string): string {

@@ -1,6 +1,7 @@
 import { createConnection, isIP } from 'node:net';
 import { hostname as osHostname } from 'node:os';
 import { type DiscoveredLanHost, isMdnsGhostAddress, parseDiscoveredLanHost } from '@cairn/shared';
+import { isMdnsEnabled } from '@cairn/shared/mdns-enabled';
 import { Bonjour, type Browser, type Service, type ServiceConfig } from 'bonjour-service';
 
 export type { DiscoveredLanHost };
@@ -38,10 +39,7 @@ interface LoggerLike {
   warn(obj: Record<string, unknown>, msg: string): void;
 }
 
-export function isMdnsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.CAIRN_MDNS?.trim().toLowerCase();
-  return raw !== '0' && raw !== 'false' && raw !== 'off';
-}
+export { isMdnsEnabled };
 
 export function buildMdnsTxtRecord(input: {
   version: string;

@@ -23,6 +23,7 @@ import type {
   ResolveGlobalInstructionsConflictBody,
   TeamGlobalInstructionsRecord,
 } from '@cairn/shared';
+import { sha256Text } from '@cairn/shared/sha256-text';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -627,10 +628,6 @@ export function ingestMachineSyncReport(
   }
 
   return buildMachineSyncBundle(deps, machineRef);
-}
-
-function sha256Text(content: string): string {
-  return createHash('sha256').update(content, 'utf8').digest('hex');
 }
 
 function ingestGlobalInstructionsReport(

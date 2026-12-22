@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { type DiscoveredLanHost, isMdnsGhostAddress, parseDiscoveredLanHost } from '../../mdns.js';
+import { isMdnsEnabled } from '../mdns-enabled.js';
 
 export const CAIRN_MDNS_SERVICE_TYPE = '_cairn._tcp';
 export const CAIRN_MDNS_LOCAL_SERVICE_TYPE = '_cairn._tcp.local.';
@@ -30,10 +31,7 @@ export interface MdnsDiscoveryCache {
   discover(timeoutMs?: number): Promise<DiscoveredLanHost[]>;
 }
 
-export function isMdnsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.CAIRN_MDNS?.trim().toLowerCase();
-  return raw !== '0' && raw !== 'false' && raw !== 'off';
-}
+export { isMdnsEnabled };
 
 function parseTxtTokens(raw: string): Record<string, string> {
   const txt: Record<string, string> = {};
