@@ -1,7 +1,6 @@
 import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
 import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
-import { TRACE_TEXT, type TraceLocale } from "./trace-text";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 
 type Data = Record<string, unknown>;
@@ -26,10 +25,10 @@ export interface TraceItem {
   at?: number;
   state?: "active" | "stopped" | "failed";
 }
-function obj(x: unknown): Data {
+export function obj(x: unknown): Data {
   return x && typeof x === "object" && !Array.isArray(x) ? (x as Data) : {};
 }
-function str(...values: unknown[]): string {
+export function str(...values: unknown[]): string {
   return values.find((v): v is string => typeof v === "string" && !!v.trim()) ?? "";
 }
 function display(x: unknown): string {
@@ -322,13 +321,4 @@ export type ChildSession = {
 };
 export function childrenOf(parent: string, sessions: ChildSession[]) {
   return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
-}
-export function activityLabel(raw: unknown, locale: TraceLocale) {
-  const p = obj(raw);
-  const text = TRACE_TEXT[locale];
-  const phase = str(p.phase);
-  if (phase === "tool") return str(p.detail, text.activity[str(p.tool)], p.tool, text.working);
-  if (phase === "thinking") return text.thinking;
-  if (phase === "retrying") return text.retrying(String(p.attempt ?? 1));
-  return ["preparing", "starting", "awaiting_model", "compacting"].includes(phase) ? text.activity[phase] : "";
 }

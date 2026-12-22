@@ -1,5 +1,5 @@
-import { resolveTraceLocale } from "../lib/trace-text";
-import { activityLabel, childrenOf, type ChildSession } from "../lib/work-trace";
+import { activityLabel, resolveTraceLocale } from "../lib/trace-text";
+import { childrenOf, type ChildSession } from "../lib/work-trace";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../packages/shared/src/sidebar-project-order";
 import { providerName } from "../lib/format";
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";

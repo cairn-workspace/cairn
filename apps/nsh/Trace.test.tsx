@@ -1,8 +1,7 @@
 import { expect, test } from "nsh/test";
 import { phaseLabel } from "./src/lib/format";
-import { groupTitle, resolveTraceLocale, TRACE_TEXT, turnTitle } from "./src/lib/trace-text";
+import { activityLabel, groupTitle, resolveTraceLocale, TRACE_TEXT, turnTitle } from "./src/lib/trace-text";
 import {
-  activityLabel,
   childrenOf,
   extractMessageWorkSteps,
   groupOarRecords,

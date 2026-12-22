@@ -1,4 +1,4 @@
-import type { WorkStep } from "./work-trace";
+import { obj, str, type WorkStep } from "./work-trace";
 
 export type TraceLocale = "zh" | "en";
 
@@ -134,4 +134,14 @@ export function groupTitle(steps: WorkStep[], active: boolean, locale: TraceLoca
   }
   if (n === 1) return [toolTitle(first.title, locale), first.command].filter(Boolean).join(" ");
   return text.counted([...new Set(steps.map((s) => toolTitle(s.title, locale)))].join(" · "), n);
+}
+
+export function activityLabel(raw: unknown, locale: TraceLocale) {
+  const p = obj(raw);
+  const text = TRACE_TEXT[locale];
+  const phase = str(p.phase);
+  if (phase === "tool") return str(p.detail, text.activity[str(p.tool)], p.tool, text.working);
+  if (phase === "thinking") return text.thinking;
+  if (phase === "retrying") return text.retrying(String(p.attempt ?? 1));
+  return ["preparing", "starting", "awaiting_model", "compacting"].includes(phase) ? text.activity[phase] : "";
 }
