@@ -151,7 +151,7 @@ import { OptionDetail, OptionRow } from "../ui/option-row";
 import { FILL, NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { NativeTooltip } from "../ui/native-tooltip";
-import { taskTone } from "../lib/task-standing";
+import { taskTone, withLatinSpaces } from "../lib/task-standing";
 
 const isMac = platform.os === "macos";
 
@@ -703,7 +703,7 @@ function ThreadTitleMenu(props: { title: string }) {
       class="h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100"
     >
       <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-        {props.title}
+        {withLatinSpaces(props.title)}
       </Text>
       <Icon name="chevron-down" size={16} tone="muted" />
     </Button>
