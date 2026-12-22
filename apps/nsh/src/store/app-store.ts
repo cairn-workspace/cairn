@@ -1669,6 +1669,8 @@ export async function pairAndConnect(
 export async function signOutHost() {
   stopLiveStream();
   await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
+  closeWorkerStream();
+  closeHelper();
   batch(() => {
     hostConfig.set(null);
     setWorkspaceData(null);
