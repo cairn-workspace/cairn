@@ -27,13 +27,13 @@ import {
   type WorkerPersistedState,
   type WorkerSessionHandle,
 } from '../src/runtime/oar/worker-lifecycle.js';
+import { writeSelfUpdateState } from '../src/self-update/state.js';
 import {
   createRunnerSelfUpdater,
   readHealthyRecord,
   readSelfUpdateState,
   SELF_UPDATE_EXIT_CODE,
   selfUpdatePaths,
-  writeSelfUpdateState,
 } from '../src/self-update.js';
 import { runSelfUpdateBootstrap } from '../src/self-update-bootstrap.js';
 
