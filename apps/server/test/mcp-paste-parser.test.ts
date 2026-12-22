@@ -10,7 +10,7 @@ import {
 } from '../src/services/integrations/mcp-paste-parser.js';
 import { tokenizeShellCommand } from '../src/services/integrations/mcp-paste-shell.js';
 import { PasteParseError } from '../src/services/integrations/mcp-paste-types.js';
-import { probeMcpPasteTarget } from '../src/services/integrations/mcp-servers.js';
+import { probeMcpPasteTarget } from '../src/services/integrations/mcp-servers-probe.js';
 import { bootServer } from './helpers.js';
 
 function scriptFile(source: string): { path: string; dispose: () => void } {

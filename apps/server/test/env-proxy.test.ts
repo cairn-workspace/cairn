@@ -3,7 +3,7 @@ import { type AddressInfo, connect } from 'node:net';
 import { getGlobalDispatcher, setGlobalDispatcher } from 'undici';
 import { afterEach, expect, test } from 'vitest';
 import { installEnvProxy } from '../src/lib/env-proxy.js';
-import { createPublicOAuthFetch } from '../src/services/integrations/mcp-servers.js';
+import { createPublicOAuthFetch } from '../src/services/integrations/mcp-servers-store.js';
 
 const servers: Server[] = [];
 

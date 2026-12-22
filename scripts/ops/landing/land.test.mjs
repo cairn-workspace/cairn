@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { makeTestTempDir, releaseTestTempDir } from '../../testing/test-tmpdir.mjs';
 import {
   emptyCommitsAhead,
+  landThroughMergeQueue,
   laneName,
   linearizeOntoUpstream,
   localLane,
@@ -365,4 +366,56 @@ test('land refuses a lane commit that changes no files', () => {
   } finally {
     releaseTestTempDir(root);
   }
+});
+
+const EOF_ERROR = () =>
+  new Error('Command failed: gh pr merge\nPost "https://api.github.com/graphql": EOF');
+
+function queueRun({ mergeFailures = [], readFailures = [], deadline = Number.POSITIVE_INFINITY }) {
+  const calls = { merge: 0, read: 0, sleeps: 0 };
+  const result = () =>
+    landThroughMergeQueue({
+      repo: 'o/r',
+      sha: 'a'.repeat(40),
+      title: 't',
+      body: 'b',
+      git: () => '',
+      ghText: () => {
+        const failure = mergeFailures[calls.merge++];
+        if (failure) throw failure;
+        return '';
+      },
+      ghJson: (args) => {
+        if (args[0] === 'pr') return [{ number: 7 }];
+        const failure = readFailures[calls.read++];
+        if (failure) throw failure;
+        return {
+          data: { repository: { pullRequest: { state: 'MERGED', mergeCommit: { oid: 'm' } } } },
+        };
+      },
+      sleep: () => {
+        calls.sleeps++;
+      },
+      pollSeconds: 1,
+      deadline,
+      now: () => calls.sleeps,
+      log: () => {},
+    });
+  return { calls, result };
+}
+
+test('a dropped connection while queueing or waiting is tried again', () => {
+  const { calls, result } = queueRun({
+    mergeFailures: [EOF_ERROR()],
+    readFailures: [EOF_ERROR(), EOF_ERROR()],
+  });
+  assert.deepEqual([result().landed, calls.merge, calls.read], [true, 2, 3]);
+});
+
+test('a refusal is not tried again, and a dropped connection stops at the deadline', () => {
+  const refused = queueRun({ mergeFailures: [new Error('GraphQL: not mergeable')] });
+  assert.throws(refused.result, /not mergeable/);
+  assert.equal(refused.calls.merge, 1);
+  const dropped = queueRun({ mergeFailures: Array.from({ length: 9 }, EOF_ERROR), deadline: 3 });
+  assert.throws(dropped.result, /EOF/);
 });
