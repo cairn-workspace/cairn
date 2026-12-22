@@ -367,7 +367,7 @@ export async function openMachineEnrollmentFromDeepLink(enrollId: string): Promi
   await refreshPendingMachineEnrollments();
   if (!pendingMachineEnrollments().some((entry) => entry.enrollId === enrollId)) {
     prioritizedEnrollmentId.set(null);
-    showToast("Enrollment request not found or expired");
+    showToast("这个加入请求已过期，请在那台电脑上重新发起");
   }
 }
 
@@ -404,7 +404,7 @@ export async function approveMachineEnrollment(enrollId: string): Promise<boolea
     await confirmMachineEnrollment(host, { enrollId });
     pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
     if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
-    showToast("Executor machine authorized");
+    showToast("已允许这台电脑加入");
     void sessionBridge.refreshBootstrapQuiet();
     return true;
   } catch (err) {
@@ -427,7 +427,7 @@ export async function denyMachineEnrollment(enrollId: string): Promise<boolean> 
     await rejectMachineEnrollment(host, teamId, enrollId);
     pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
     if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
-    showToast("Executor machine request denied");
+    showToast("已拒绝这台电脑加入");
     return true;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

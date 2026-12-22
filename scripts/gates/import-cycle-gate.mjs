@@ -121,6 +121,7 @@ function resolveDefaultConfig(rootDir) {
 }
 
 const EXPECTED_UNRESOLVED_EXTERNALS = {
+  'apps/nsh/src/lib/diagram.ts': new Set(['pele']),
   'apps/web/src/board/artifact/viewers/whiteboard-canvas.tsx': new Set([
     '@excalidraw/excalidraw/index.css',
     '@excalidraw/excalidraw/types',

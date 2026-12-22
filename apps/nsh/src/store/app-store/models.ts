@@ -10,7 +10,7 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput): Pr
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) {
-    showToast("请先连接 Cairn 服务端后再保存服务商");
+    showToast("请先连接 Cairn 服务器后再保存服务商");
     return false;
   }
   providerSaving.set(true);
@@ -52,7 +52,7 @@ export async function testModelConnection(input: {
 }): Promise<{ ok: boolean; text: string }> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return { ok: false, text: "未连接服务端" };
+  if (!host || !teamId) return { ok: false, text: "未连接服务器" };
   try {
     const res = input.providerId
       ? await testProvider(host, teamId, input.providerId, input.modelId)
@@ -109,7 +109,7 @@ export async function toggleFavoriteModel(
   const data = bootstrapData();
   const teamId = data?.teamId;
   if (!host || !teamId) {
-    showToast("请先连接主机");
+    showToast("请先连接服务器");
     return false;
   }
   const previous = data.topModels ?? null;
@@ -146,7 +146,7 @@ export async function toggleFavoriteModel(
 export async function resetProjectModelOverride(projectId: string): Promise<boolean> {
   const host = hostConfig();
   if (!host) {
-    showToast("请先连接主机");
+    showToast("请先连接服务器");
     return false;
   }
   try {
@@ -187,7 +187,7 @@ export async function saveCoordinator(
 ) {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) throw new Error("请先连接主机");
+  if (!host || !teamId) throw new Error("请先连接服务器");
   const saved = await cairnFetch<NonNullable<CairnBootstrap["routingSettings"]>["rules"][number]>(
     host,
     `/api/teams/${encodeURIComponent(teamId)}/routing-rules/coordinator`,

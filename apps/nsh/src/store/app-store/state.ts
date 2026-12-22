@@ -383,7 +383,7 @@ export const globalInstructions = signal<{ text: string; conflicts: number } | n
 
 export const sessionBridge: {
   refreshBootstrapQuiet: () => Promise<void>;
-  connectAndBootstrap: (manual?: { url: string; token: string; cfg?: HostConfig }) => Promise<void>;
+  connectAndBootstrap: (chosen?: HostConfig) => Promise<void>;
 } = {
   refreshBootstrapQuiet: async () => {},
   connectAndBootstrap: async () => {},

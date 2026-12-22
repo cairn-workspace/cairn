@@ -298,6 +298,11 @@ function openOutputPreview(item: OutputPreviewItem, index?: number) {
   insertRightTab({ id: nextRightTabId("out"), kind: "output-preview", title: item.title, outputItem: item }, index);
 }
 
+export function openDiagram(source: string, html: string) {
+  const id = `diagram:${source}`;
+  openOutputPreview({ artifact: { id, attachmentId: "", fileName: "图表", seq: 0 }, id, title: "图表", subtitle: "图表", html });
+}
+
 export async function loadComputers() {
   const host = hostConfig();
   if (!host) return;

@@ -6,10 +6,10 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../../lib/offline-cache";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, sendOarInput, sendTodoMessage, shipOarSession, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
+import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, sendOarInput, sendTodoMessage, shipOarSession, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, connectionState, connectionError, needsPairing, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
+import { hostConfig, connectionState, connectionError, needsPairing, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
@@ -37,7 +37,7 @@ export async function runTodoAction(
     } else if (action === "ship") {
       const todo = activeTodos().find((t) => t.id === todoId);
       if (!todo?.oarSessionId) {
-        showToast("当前任务没有可交付的 OAR 会话");
+        showToast("这个任务还没有可以交付的改动");
         return;
       }
       await shipOarSession(host, todo.oarSessionId);
@@ -210,7 +210,7 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
       selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
       return;
     }
-    showToast("Task not found");
+    showToast("找不到这个任务，它可能已被删除");
     return;
   }
   if (route.kind === "chief") {
@@ -457,50 +457,33 @@ async function loadSavedHost(): Promise<HostConfig | null> {
   }
 }
 
-export async function pairAndConnect(
-  serverUrl: string,
-  code: string,
-  deviceName?: string,
-): Promise<boolean> {
+async function connectWith(request: () => Promise<HostConfig>): Promise<boolean> {
   pairingBusy.set(true);
   connectionError.set(null);
   try {
-    const cfg = await pairWithCode(serverUrl, code, deviceName);
+    const cfg = await request();
     await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
     needsPairing.set(false);
-    await connectAndBootstrap({ url: cfg.url, token: cfg.token, cfg });
+    await connectAndBootstrap(cfg);
     return true;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    connectionError.set(msg);
-    showToast(msg);
+    connectionError.set(errorText(err));
     return false;
   } finally {
     pairingBusy.set(false);
   }
 }
 
-export async function signInAndConnect(
-  serverUrl: string,
-  password: string,
-  deviceName?: string,
-): Promise<boolean> {
-  pairingBusy.set(true);
-  connectionError.set(null);
-  try {
-    const cfg = await signInWithPassword(serverUrl, password, deviceName);
-    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
-    needsPairing.set(false);
-    await connectAndBootstrap({ url: cfg.url, token: cfg.token, cfg });
-    return true;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    connectionError.set(msg);
-    showToast(msg);
-    return false;
-  } finally {
-    pairingBusy.set(false);
-  }
+export function pairAndConnect(serverUrl: string, code: string, deviceName: string): Promise<boolean> {
+  return connectWith(() => pairWithCode(serverUrl, code, deviceName));
+}
+
+export function tokenAndConnect(serverUrl: string, token: string): Promise<boolean> {
+  return connectWith(() => signInWithToken(serverUrl, token));
+}
+
+export function signInAndConnect(serverUrl: string, password: string, deviceName: string): Promise<boolean> {
+  return connectWith(() => signInWithPassword(serverUrl, password, deviceName));
 }
 
 export async function signOutHost() {
@@ -532,25 +515,11 @@ export async function signOutHost() {
   });
 }
 
-export async function connectAndBootstrap(manual?: { url: string; token: string; cfg?: HostConfig }) {
+export async function connectAndBootstrap(chosen?: HostConfig) {
   connectionState.set("loading");
   connectionError.set(null);
   try {
-    let cfg: HostConfig | null = null;
-    if (manual?.cfg) {
-      cfg = manual.cfg;
-    } else if (manual && manual.url.trim() && manual.token.trim()) {
-      cfg = {
-        id: "manual",
-        name: manual.url.trim(),
-        url: manual.url.trim().replace(/\/+$/, ""),
-        token: manual.token.trim(),
-        source: "manual",
-      };
-      await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
-    } else {
-      cfg = (await loadSavedHost()) ?? (await loadLocalHostConfig());
-    }
+    const cfg = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
     if (!cfg) {
       batch(() => {
         connectionState.set("idle");
@@ -663,7 +632,7 @@ export function removePendingAttachment(id: string) {
 async function uploadPickedFile(file: File) {
   const host = hostConfig();
   if (!host) {
-    showToast("请先连接 Cairn 服务端");
+    showToast("请先连接 Cairn 服务器");
     return;
   }
   const localId = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -786,7 +755,7 @@ export async function submitMessage(raw: string): Promise<boolean> {
 
     const convId = currentConversationId();
     if (!convId) {
-      showToast("当前视图尚未关联可发送的会话 ID");
+      showToast("这个项目还没有可用的对话，请稍后再试");
       return false;
     }
     const clientMessageId = newClientMessageId();

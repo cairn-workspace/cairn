@@ -96,7 +96,7 @@ function setProjectGroupLocally(projectId: string, group: string | null) {
 
 export async function loadProjectBranches(projectId: string): Promise<ProjectBranchesResponse> {
   const host = hostConfig();
-  if (!host) throw new Error("未连接到服务端");
+  if (!host) throw new Error("未连接到服务器");
   try {
     return await fetchProjectBranches(host, projectId);
   } catch (err) {
@@ -109,7 +109,7 @@ export async function updateProjectBaseBranch(
   baseBranch: string | null,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const host = hostConfig();
-  if (!host) return { ok: false, error: "未连接到服务端" };
+  if (!host) return { ok: false, error: "未连接到服务器" };
   try {
     await patchProject(host, projectId, { baseBranch });
     bootstrapData.update((data) =>
