@@ -117,15 +117,18 @@ describe('GET /api/oauth/callback minimal HTML completion page', () => {
     try {
       const relayFlows = new Map();
       const states = new Map();
-      const fakeFetch = (async () =>
-        new Response('<!doctype html><html><body>ok</body></html>', {
-          status: 200,
-          headers: {
-            'content-type': 'text/html; charset=utf-8',
-            'x-cairn-oauth-status': 'connected',
-            'x-cairn-oauth-connector': 'conn-42',
-          },
-        })) as unknown as typeof fetch;
+      const fakeFetch: typeof fetch = Object.assign(
+        async () =>
+          new Response('<!doctype html><html><body>ok</body></html>', {
+            status: 200,
+            headers: {
+              'content-type': 'text/html; charset=utf-8',
+              'x-cairn-oauth-status': 'connected',
+              'x-cairn-oauth-connector': 'conn-42',
+            },
+          }),
+        { preconnect: () => {} },
+      );
       const flowId = 'relay-test-1';
       relayFlows.set(flowId, {
         flowId,
