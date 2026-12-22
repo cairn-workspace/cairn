@@ -22,7 +22,7 @@ import {
   HANDOFF_BRIEF_MAX_CHARS,
   type HandoffFacts,
 } from '../src/services/oar/oar-session-handoff.js';
-import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-store.js';
+import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-file-io.js';
 import * as quotaWaitService from '../src/services/providers/quota-wait.js';
 import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
