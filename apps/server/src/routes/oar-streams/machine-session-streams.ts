@@ -3,13 +3,10 @@ import {
   machineOarHelperRegisterBodySchema,
   machineOarHelperWaitSlotRequestSchema,
   machineOarHelperWaitSlotResponseSchema,
-  machineOarWorkerControlResultBodySchema,
   redactSecrets,
   streamAppendRequestSchema,
   streamCreateSessionRequestSchema,
   streamCreateSessionResponseSchema,
-  streamWriteCheckpointRequestSchema,
-  streamWriteCheckpointResponseSchema,
 } from '@cairn/shared';
 import type { Hono } from 'hono';
 import type { AppContext } from '../../context.js';
@@ -51,7 +48,6 @@ import {
   machineRow,
   machineSession,
   oarControlPlaneDepsOf,
-  resolvePendingWorkerControl,
   sessionRow,
 } from './shared.js';
 
@@ -296,22 +292,5 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
     } catch (error) {
       appendError(error);
     }
-  });
-
-  app.post('/api/machine/oar/sessions/:id/control-result', async (c) => {
-    const sessionId = c.req.param('id');
-    const body = parseWith(machineOarWorkerControlResultBodySchema, await jsonBody(c), 'body');
-    machineSession(ctx, c, sessionId);
-    resolvePendingWorkerControl(body);
-    return c.json({ ok: true });
-  });
-
-  app.post('/api/machine/oar/sessions/:id/checkpoint', async (c) => {
-    const sessionId = c.req.param('id');
-    const body = parseWith(streamWriteCheckpointRequestSchema, await jsonBody(c), 'body');
-    if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
-    machineSession(ctx, c, sessionId);
-    const checkpoint = await oarStreamStoreOf(ctx).writeCheckpoint(body);
-    return c.json(streamWriteCheckpointResponseSchema.parse({ checkpoint }));
   });
 }
