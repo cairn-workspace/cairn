@@ -1,6 +1,6 @@
 # Cairn Architecture
 
-Cairn is a single-tenant, local-first agent harness. One always-on control plane (`apps/server`) coordinates work and stores truth in SQLite; outbound-only Runners (`apps/daemon`, using `packages/oar-runtime`) execute coding agents close to repositories and hardware; desktop and browser clients (`apps/web`, `apps/tauri`, `apps/nsh`) render state from bootstrap snapshots and realtime invalidation.
+Cairn is a single-tenant, local-first agent harness. One always-on control plane (`apps/server`) coordinates work and stores truth in SQLite; outbound-only Runners (`apps/daemon`, using `packages/oar-runtime`) execute coding agents close to repositories and hardware; the native client (`apps/nsh`) renders state from bootstrap snapshots and realtime invalidation.
 
 This file is the 5-minute bird's-eye codemap. For deep dives, read [`docs/architecture/`](./docs/architecture/) and the decision records in [`docs/adr/`](./docs/adr/). For module editing rules, read the nearest `AGENTS.md`. For canonical vocabulary, read [`CONTEXT.md`](./CONTEXT.md).
 
@@ -26,9 +26,7 @@ flowchart LR
 | `packages/oar-runtime` | Single adapter seam over `@botiverse/oar`, ACP, harness discovery, and 8 KB MCP result gate | Enforced by `scripts/gates/oar-boundary-gate.mjs` |
 | `apps/server` | Hono HTTP/SSE/WS control plane, SQLite + Drizzle schema, Coordinator, merge queue, memory, IM, schedules | Owns all user-visible state and immutable Drizzle migrations |
 | `apps/daemon` | Outbound-only Runner CLI (`cairn-runner`), enrollment, worktree + CoW lifecycle, git receipts, skills/MCP sync, PTY/browser/desktop drivers | Holds no direct database access; reports via typed protocol |
-| `apps/web` | Shared React SPA for browser/PWA and Tauri shell | Server responses are truth; TanStack Query is cache; design rules in `apps/web/DESIGN.md` |
 | `apps/nsh` | Native desktop client (Rust + TSX via `nsh`), local-first host launcher, and self-updater | Reads `app-store` signals; UI imports no `nsh/updater` module |
-| `apps/tauri` | Tauri desktop shell wrapping `apps/web` | Shares web frontend build and release packaging |
 | `site` | Public bilingual marketing and docs site (Astro + Starlight + build-time `pele` Mermaid SVGs) | Deployed from `main` to Cloudflare Pages via `.github/workflows/site-deploy.yml` |
 | `infra` | Docker Compose, Caddy, Litestream, systemd user units, launchd plist, `app-token-mint` | Host units managed solely via `scripts/ops/deploy/install-host-units.sh` |
 | `eval` | Offline behavior suite, orchestration benchmarks, and harvest scripts | Grades Coordinator and worker behaviors deterministically |
@@ -40,9 +38,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  Web["apps/web"] --> Shared["packages/shared"]
-  Nsh["apps/nsh"] --> Shared
-  Tauri["apps/tauri"] --> Web
+  Nsh["apps/nsh"] --> Shared["packages/shared"]
   Server["apps/server"] --> Shared
   Server --> Oar["packages/oar-runtime"]
   Daemon["apps/daemon"] --> Shared
@@ -54,7 +50,7 @@ flowchart TD
 - `packages/shared` never imports from `apps/*` or `packages/oar-runtime`.
 - `apps/server` and `apps/daemon` communicate over versioned HTTP/WebSocket protocol payloads defined in `packages/shared/src/protocol/`.
 - Only `packages/oar-runtime` imports `@botiverse/oar` directly; `apps/server` and `apps/daemon` consume its normalized seam.
-- `apps/web` and `apps/nsh` never talk to `apps/daemon` directly; every action routes through `apps/server`.
+- `apps/nsh` never talks to `apps/daemon` directly; every action routes through `apps/server`.
 
 ## Cross-cutting invariants
 

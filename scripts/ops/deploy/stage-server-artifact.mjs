@@ -55,7 +55,6 @@ function copyPackage(name, baseNodeModules, resolutionStart, seen = new Set()) {
 try {
   mkdirSync(temp, { recursive: true });
   copy('apps/server/dist', join(temp, 'dist'));
-  copy('apps/web/dist', join(temp, 'web'));
   copy('apps/server/drizzle', join(temp, 'drizzle'));
   const buildSource = readFileSync(join(checkout, 'apps/server/build.mjs'), 'utf8');
   const externalMatch = /external:\s*\[([^\]]*)\]/.exec(buildSource);
@@ -68,7 +67,6 @@ try {
     'dist/index.mjs',
     'dist/rehearse-migrations.mjs',
     'dist/photon_rs_bg.wasm',
-    'web/index.html',
     'drizzle/meta/_journal.json',
     'DEPLOYED_SHA',
   ]) {
