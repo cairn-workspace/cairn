@@ -13,6 +13,7 @@ import {
 } from "nsh";
 import { Button, Input } from "nsh/base";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
+import { anchorWithin } from "../lib/anchor-within";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
 import {
   activeView,
@@ -172,7 +173,7 @@ export function ComposerQuoteChip() {
   );
 }
 
-export function SelectionCommentOverlay() {
+export function SelectionCommentOverlay(props: { area: { left: number; width: number } }) {
   const selComment = signal("");
   const commentTarget = signal<{ text: string; pageBounds?: Bounds } | null>(null);
   effect(() => {
@@ -193,6 +194,8 @@ export function SelectionCommentOverlay() {
     if (untracked(selComment).trim().length === 0) commentTarget.set(null);
   });
 
+  const placed = (bounds: Bounds) => anchorWithin(bounds, 400, props.area);
+
   const sendSelectionComment = async () => {
     const target = commentTarget();
     const note = selComment().trim();
@@ -209,7 +212,7 @@ export function SelectionCommentOverlay() {
     <If when={commentTarget()?.pageBounds ? commentTarget() : null}>
       {(sel) => (
         <Overlay
-          anchor={sel().pageBounds}
+          anchor={placed(sel().pageBounds!).anchor}
           placement="top"
           offset={6}
           onCancel={() => {
@@ -220,7 +223,7 @@ export function SelectionCommentOverlay() {
           <FloatingSurface
             preset="composer"
             testID="selection-comment"
-            width={400}
+            width={placed(sel().pageBounds!).width}
             style={{ borderRadius: 999 }}
             class="h-[46px] flex-row items-center gap-1 pl-4 pr-2"
           >

@@ -30,6 +30,7 @@ const grams = (g) => Math.round((g * n) / 3);
 
 const step = signal(1);
 const other = signal(false);
+const held = signal(false);
 const finished = signal(false);
 const text = () => other() ? "按 7 个算：\n\n<Steps><Step title=\"一\">开火</Step><Step title=\"二\">关火</Step></Steps>" : PARTS.slice(0, step()).join("");
 
@@ -38,9 +39,10 @@ mount(() => (
     <Button testID="grow" onPress={() => step.update((now) => now + 1)}><Text>grow</Text></Button>
     <Button testID="finish" onPress={() => finished.set(true)}><Text>finish</Text></Button>
     <Button testID="other" onPress={() => other.set(true)}><Text>other</Text></Button>
-    <If when={finished()} else={<LiveReply text={text()} />}>
+    <If when={finished()} else={<LiveReply text={text()} onTouch={() => held.set(true)} />}>
       <AssistantReply text={text()} msgId="m1" />
     </If>
+    <If when={held()}><Text testID="held">held</Text></If>
     <Text testID="readable">{readableReply(text())}</Text>
   </View>
 ));

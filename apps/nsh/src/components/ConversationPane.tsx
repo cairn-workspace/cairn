@@ -55,16 +55,12 @@ import {
   connectionState,
   conversationContext,
   coordinatorRecords,
-  followTaskSteps,
-  loginExpired,
-  reconnect,
-  reconnecting,
-  signInAgain,
   currentConversationId,
   currentOarSession,
   currentProject,
   currentTodo,
   earlierLoading,
+  followTaskSteps,
   hasEarlierRecords,
   helperView,
   liveActivity,
@@ -72,6 +68,7 @@ import {
   liveStreamThinking,
   loadCurrentMessages,
   loadEarlierRecords,
+  loginExpired,
   messages,
   messagesError,
   messagesLoading,
@@ -84,10 +81,15 @@ import {
   pendingAttachments,
   pendingInputs,
   quotedSnippet,
+  reconnect,
+  reconnecting,
   selectionQuote,
   sendingMessage,
   serverAccountHost,
   showToast,
+  sidebarLaidWidth,
+  sidebarOpen,
+  signInAgain,
   stopActiveRun,
   submitMessage,
   uploadPastedFiles,
@@ -732,7 +734,7 @@ export function ConversationPane() {
       <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
       <If when={!helperView()}>
-        <SelectionCommentOverlay />
+        <SelectionCommentOverlay area={{ left: sidebarOpen() ? sidebarLaidWidth() : 0, width: paneWidth() }} />
 
         <If when={starting()}>
           <StartPage

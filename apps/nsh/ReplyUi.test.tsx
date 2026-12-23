@@ -70,3 +70,12 @@ test("the next reply gets its own components where the last one had others", asy
   expect(app.shows("reply-step-next")).toBe(true);
   expect(app.shows("关火")).toBe(false);
 });
+
+test("reaching for a control in a growing reply holds the page, reading its words does not", async () => {
+  const app = await launch();
+  await app.waitFor("reply-slider");
+  await app.hover("按 7 个算：");
+  expect(app.shows("held")).toBe(false);
+  await app.hover("reply-slider");
+  expect(app.shows("held")).toBe(true);
+});

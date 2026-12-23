@@ -76,7 +76,7 @@ function ReplyText(props: { text: string; msgId: string; findKey: string; stream
 
 export const livePageId = signal<string | null>(null);
 
-function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | null; streaming?: boolean }) {
+function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | null; streaming?: boolean; onReach?: () => void }) {
   const text = () => (props.part.kind === "text" ? (props.scope ? fillWords(props.part.text, props.scope) : props.part.text) : null);
   const view = () => (props.part.kind === "ui" && props.scope ? new UiView(props.part.node, props.scope) : null);
   const image = () => (props.part.kind === "image" ? props.part : null);
@@ -87,7 +87,7 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | n
   return (
     <View>
       <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} />}</If>
-      <If when={view()}>{(value) => <UiPart view={value()} />}</If>
+      <If when={view()}>{(value) => <View onMouseMove={() => props.onReach?.()}><UiPart view={value()} /></View>}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
       <If when={page()}>{(value) => <LivePage part={value()} />}</If>
@@ -110,7 +110,7 @@ export function CoordinatorWork(props: { work: PlacedWork }) {
   );
 }
 
-function ReplyBody(props: { text: string; msgId: string; streaming?: boolean }) {
+function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; onReach?: () => void }) {
   const reply = computed(() => readReply(props.text));
   let running = false;
   const host = hostOf(() => memoryOf(props.msgId, props.text), () => running, draftInComposer);
@@ -127,7 +127,7 @@ function ReplyBody(props: { text: string; msgId: string; streaming?: boolean }) 
   return (
     <>
       <Each of={reply().parts} key={(part) => part.key}>
-        {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} />}
+        {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} onReach={props.onReach} />}
       </Each>
       <If when={props.streaming ? reply().waiting : null}>{(stage) => <ReplyWaiting stage={stage()} />}</If>
     </>
@@ -137,7 +137,7 @@ function ReplyBody(props: { text: string; msgId: string; streaming?: boolean }) 
 export function LiveReply(props: { text: string; onTouch?: () => void }) {
   return (
     <View testID="live-reply" onTouchStart={() => props.onTouch?.()} class="w-full pr-6 gap-3">
-      <ReplyBody text={props.text} msgId={LIVE_REPLY} streaming />
+      <ReplyBody text={props.text} msgId={LIVE_REPLY} streaming onReach={() => props.onTouch?.()} />
     </View>
   );
 }
