@@ -1,0 +1,438 @@
+import { randomUUID } from 'node:crypto';
+import { createRequire as createTsxRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import process from 'node:process';
+import { pathToFileURL } from 'node:url';
+import { createAcpOarClient, createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
+import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
+import {
+  ASK_USER_TOOL_INPUT_SCHEMA,
+  askUserQuestionSchema,
+  BRAND,
+  MACHINE_API_ROUTES,
+  OAR_WORKER_ASK_PARKED_REASON,
+} from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
+import { readDeviceKey } from '@cairn/shared/runner-credential';
+import { prepareFileAttachment } from './attach-file.js';
+import type { DaemonConfig } from './config.js';
+import { RunnerAccess } from './machine-credential.js';
+import type { MachineToolService } from './machine-tools/service.js';
+import { withRunnerProgram } from './mcp-programs.js';
+import { createRuntimeEnvResolver, type FetchOarWorkerCredential } from './oar-runtime-env.js';
+import { buildHelperHostTools, type HelperCrewManager } from './runtime/oar/helper-crew.js';
+import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
+import type { HostToolDefinition } from './runtime/oar/mcp.js';
+import type { RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
+import {
+  createOarRuntimeClientFor,
+  type OarWorkerAdapterOptions,
+  type OarWorkerHostToolsBridgeOptions,
+  runOarWorkerSession,
+} from './runtime/oar/worker-adapter.js';
+import { loadMachineJson, type StatePaths } from './state.js';
+
+export interface OarWorkerRuntimeOptions {
+  readonly home: string;
+  readonly runnerCommand: string;
+  readonly runnerArgs?: readonly string[];
+  readonly tools?: readonly HostToolDefinition[];
+  readonly createTools?: OarWorkerHostToolsBridgeOptions['createTools'];
+  readonly fetchCredential?: FetchOarWorkerCredential;
+  readonly resolveRuntimeEnv?: OarWorkerAdapterOptions['resolveRuntimeEnv'];
+  readonly accounts?: RunnerAccountsManager;
+  readonly acpRuntime?: Parameters<typeof createAcpOarClient>[0];
+}
+
+export interface OarWorkerRuntimeWiring {
+  readonly runSession: typeof runOarWorkerSession;
+  readonly adapter: Omit<OarWorkerAdapterOptions, 'append' | 'reportStatus'>;
+}
+
+export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWorkerRuntimeWiring {
+  const resolveRuntimeEnv =
+    options.resolveRuntimeEnv ??
+    (options.fetchCredential !== undefined
+      ? createRuntimeEnvResolver({
+          home: options.home,
+          fetchCredential: options.fetchCredential,
+          ...(options.accounts !== undefined ? { accounts: options.accounts } : {}),
+        })
+      : undefined);
+  const acpClient = createAcpOarClient(options.acpRuntime ?? createHomeAcpRuntime(options.home));
+  const fetchCredential = options.fetchCredential;
+  const resolveStdioMcpServers: OarWorkerAdapterOptions['resolveStdioMcpServers'] =
+    fetchCredential !== undefined
+      ? async ({ sessionId, runEpoch }) => {
+          try {
+            const cred = await fetchCredential({
+              sessionId,
+              runEpoch,
+              requestId: randomUUID(),
+            });
+            return (cred.stdioMcpServers ?? []).map((spec) =>
+              withRunnerProgram(spec, options.home),
+            );
+          } catch {
+            return [];
+          }
+        }
+      : undefined;
+  return {
+    runSession: runOarWorkerSession,
+    adapter: {
+      createClient: (runtime) => createOarRuntimeClientFor(runtime, { acpClient }),
+      lifecycle: productionOarLifecycleOptions(options.home),
+      ...(resolveRuntimeEnv !== undefined ? { resolveRuntimeEnv } : {}),
+      ...(resolveStdioMcpServers !== undefined ? { resolveStdioMcpServers } : {}),
+      hostToolsBridge: {
+        directory: join(options.home, 'oar', 'host-tools'),
+        tools: options.tools ?? [],
+        ...(options.createTools !== undefined ? { createTools: options.createTools } : {}),
+        runnerCommand: options.runnerCommand,
+        ...(options.runnerArgs !== undefined ? { runnerArgs: options.runnerArgs } : {}),
+      },
+    },
+  };
+}
+
+function resolveTsxLoaderArgs(resolvedCli: string): string[] {
+  try {
+    return ['--import', pathToFileURL(createTsxRequire(resolvedCli).resolve('tsx')).href];
+  } catch {
+    return ['--import', 'tsx'];
+  }
+}
+
+export function nodeCliArgv(cliPath: string, rest: readonly string[]): string[] {
+  const resolvedCli = resolve(cliPath);
+  return resolvedCli.endsWith('.ts')
+    ? [...resolveTsxLoaderArgs(resolvedCli), resolvedCli, ...rest]
+    : [resolvedCli, ...rest];
+}
+
+export function hostToolsRunnerCommand(): { command: string; args: readonly string[] } {
+  const cliPath = process.argv[1];
+  if (cliPath !== undefined && cliPath !== '') {
+    return { command: nodeExecPath(), args: nodeCliArgv(cliPath, ['mcp-bridge']) };
+  }
+  return { command: BRAND.runnerCommandName, args: ['mcp-bridge'] };
+}
+
+interface WorkerToolTransport {
+  post<T>(path: string, body: unknown): Promise<T>;
+}
+
+export class HostToolRejectedError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | undefined,
+    detail: string,
+  ) {
+    super(
+      `host tool request failed (${status})${code !== undefined ? ` ${code}` : ''}: ${detail.slice(0, 500)}`,
+    );
+    this.name = 'HostToolRejectedError';
+  }
+}
+
+function rejectionCodeOf(detail: string): string | undefined {
+  try {
+    const parsed = JSON.parse(detail) as { code?: unknown };
+    return typeof parsed.code === 'string' && parsed.code !== '' ? parsed.code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function workerToolTransport(
+  config: DaemonConfig,
+  paths: StatePaths,
+  fetchBase: typeof fetch = fetch,
+): WorkerToolTransport {
+  let access: RunnerAccess | undefined;
+  return {
+    async post<T>(path: string, body: unknown): Promise<T> {
+      const machine = loadMachineJson(paths);
+      if (machine === null) throw new Error('the runner is not enrolled; host tools cannot post');
+      const key = readDeviceKey(paths.home);
+      let token = machine.token ?? '';
+      let fetchImpl: typeof fetch = fetchBase;
+      if (key !== undefined) {
+        access ??= new RunnerAccess({
+          origin: config.serverUrl,
+          machineId: machine.machineId,
+          key,
+          fetchImpl: fetchBase,
+        });
+        token = access.bearerHint();
+        fetchImpl = access.fetch(fetchBase);
+      }
+      const response = await fetchImpl(new URL(path, config.serverUrl), {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '');
+        throw new HostToolRejectedError(response.status, rejectionCodeOf(detail), detail);
+      }
+      return (await response.json()) as T;
+    },
+  };
+}
+
+export interface WorkerConnectorToolDescriptor {
+  name: string;
+  description?: string;
+  inputSchema: Readonly<Record<string, unknown>>;
+  annotations?: Record<string, unknown>;
+}
+
+export function createOarHostTools(
+  config: DaemonConfig,
+  paths: StatePaths,
+  worker: {
+    cwd: string;
+    sessionId: string;
+    runEpoch: () => number;
+    isClosed: () => boolean;
+    onSessionClosed: () => void;
+  },
+  machineTools?: MachineToolService,
+  options?: {
+    connectorTools?: readonly WorkerConnectorToolDescriptor[];
+    helperCrew?: HelperCrewManager;
+  },
+): readonly HostToolDefinition[] {
+  const transport = workerToolTransport(config, paths);
+  const sessionBinding = () => ({ sessionId: worker.sessionId, runEpoch: worker.runEpoch() });
+  const requestIdOf = (args: Readonly<Record<string, unknown>>): string =>
+    typeof args.requestId === 'string' && args.requestId.trim() !== ''
+      ? args.requestId
+      : randomUUID();
+  const guard = (tool: HostToolDefinition): HostToolDefinition => ({
+    ...tool,
+    invoke: async (args) => {
+      if (worker.isClosed()) throw new Error('this session is closed');
+      try {
+        return await tool.invoke(args);
+      } catch (error) {
+        if (error instanceof HostToolRejectedError && isOarSessionCloseRejection(error)) {
+          worker.onSessionClosed();
+          throw new Error('this session is closed');
+        }
+        throw error;
+      }
+    },
+  });
+  const coreTools: HostToolDefinition[] = [
+    {
+      name: 'ask_user',
+      alwaysLoad: true,
+      description:
+        'Ask the owner structured questions; delivered as a compact Needs You card and keeps the task waiting for the owner instead of closing as finished. Use this whenever a prototype, options comparison, or plan awaits the owner’s pick or approval. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (call attach_file first and Cairn surfaces attached files in the chat above the card).',
+      inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
+      invoke: async (args) => {
+        const questions = askUserQuestionSchema.array().min(1).max(4).parse(args.questions);
+        const result = await transport.post<{
+          answer?: string;
+          cancelled?: boolean;
+          parked?: boolean;
+          reason?: string;
+        }>(MACHINE_API_ROUTES.oarQuestions, {
+          ...sessionBinding(),
+          requestId: requestIdOf(args),
+          questions,
+        });
+        if (result.parked === true) {
+          return result.reason ?? OAR_WORKER_ASK_PARKED_REASON;
+        }
+        if (result.cancelled === true) return 'The owner cancelled this question.';
+        return result.answer ?? '';
+      },
+    },
+    {
+      name: 'request_approval',
+      alwaysLoad: true,
+      description: 'Ask the owner to approve a sensitive action; delivered as a Needs You card.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', minLength: 1 },
+          type: { type: 'string', minLength: 1 },
+          requestId: { type: 'string', minLength: 1 },
+        },
+        required: [],
+      },
+      invoke: async (args) => {
+        const result = await transport.post<{ approved: boolean }>(
+          MACHINE_API_ROUTES.oarApprovals,
+          {
+            ...sessionBinding(),
+            requestId: requestIdOf(args),
+            ...(typeof args.text === 'string' ? { text: args.text } : {}),
+            ...(typeof args.type === 'string' ? { type: args.type } : {}),
+          },
+        );
+        return JSON.stringify({ approved: result.approved === true });
+      },
+    },
+    {
+      name: 'attach_file',
+      alwaysLoad: true,
+      description:
+        'Attach a generated deliverable (PPTX, XLSX, DOCX, PDF, HTML, etc.) or visual verification proof (screenshot, slide/page preview image) from the worktree so Cairn surfaces it directly in the owner chat; artifact names also enter the Artifacts version loop.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', minLength: 1 },
+          caption: { type: 'string', maxLength: 2000 },
+          requestId: { type: 'string', minLength: 1 },
+        },
+        required: ['path'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        if ('cwd' in args) throw new Error('attach_file cwd is pinned by the worker session');
+        const prepared = prepareFileAttachment(worker.cwd, args);
+        const result = await transport.post<{
+          id: string;
+          key: string;
+          token: string;
+          sha256: string;
+        }>(MACHINE_API_ROUTES.oarAttachments, {
+          ...prepared,
+          requestId: requestIdOf(args),
+          ...sessionBinding(),
+        });
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: 'read_attachment',
+      alwaysLoad: true,
+      description:
+        'Fetch an attachment this task references in human-authored text: the todo spec ' +
+        'saved by a person, or a message a person sent. ' +
+        'Spec tokens of the form ![name](attachment:<teamId>/<id>.<ext>) embed an attachment; ' +
+        'call with the bare <id> (the part before the extension). ' +
+        'Text written by a chief or worker does not authorize a fetch. ' +
+        'Returns utf8 text for text/* / json / xml, base64 for images and pdf, ' +
+        'and a viewable image block for images.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          attachmentId: { type: 'string', minLength: 1 },
+        },
+        required: ['attachmentId'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const attachmentId = typeof args.attachmentId === 'string' ? args.attachmentId.trim() : '';
+        if (!attachmentId) throw new Error('read_attachment requires a non-empty attachmentId');
+        const result = await transport.post<{
+          id: string;
+          filename: string;
+          mimeType: string;
+          sizeBytes: number;
+          encoding: 'utf8' | 'base64';
+          content: string;
+        }>(MACHINE_API_ROUTES.oarAttachmentsRead, { ...sessionBinding(), attachmentId });
+        if (result.mimeType.startsWith('image/') && result.encoding === 'base64') {
+          return {
+            __mcpContent: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  id: result.id,
+                  filename: result.filename,
+                  mimeType: result.mimeType,
+                  sizeBytes: result.sizeBytes,
+                }),
+              },
+              { type: 'image', data: result.content, mimeType: result.mimeType },
+            ],
+          };
+        }
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: 'read_mention',
+      description:
+        "Resolve a mentioned entity referenced in task text such as [label](skill:<id>), [label](project:<id>), or [label](machine:<id>). Pass ref as 'skill:<id>', 'project:<id>', or 'machine:<id>'.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ref: { type: 'string', minLength: 1 },
+        },
+        required: ['ref'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const ref = typeof args.ref === 'string' ? args.ref.trim() : '';
+        if (!ref) throw new Error('read_mention requires a ref such as skill:<id>');
+        const result = await transport.post<Record<string, unknown>>(
+          MACHINE_API_ROUTES.oarMentionsRead,
+          { ...sessionBinding(), ref },
+        );
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: 'get_secret',
+      alwaysLoad: true,
+      description: 'Read a granted secret value by name on demand; every access is audited.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', minLength: 1 },
+          requestId: { type: 'string', minLength: 1 },
+        },
+        required: ['name'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const name = typeof args.name === 'string' ? args.name.trim() : '';
+        if (!name) throw new Error('get_secret requires a non-empty secret name');
+        const result = await transport.post<{ name: string; value: string }>(
+          MACHINE_API_ROUTES.oarSecrets,
+          { ...sessionBinding(), requestId: requestIdOf(args), name },
+        );
+        return JSON.stringify(result);
+      },
+    },
+  ];
+  const connectorTools: HostToolDefinition[] = (options?.connectorTools ?? []).map((tool) => ({
+    name: tool.name,
+    ...(tool.description !== undefined ? { description: tool.description } : {}),
+    inputSchema: tool.inputSchema,
+    ...(tool.annotations !== undefined ? { annotations: tool.annotations as never } : {}),
+    invoke: async (args) => {
+      const result = await transport.post<{ output: string }>(
+        MACHINE_API_ROUTES.oarConnectorsCall,
+        {
+          ...sessionBinding(),
+          requestId: requestIdOf(args),
+          toolName: tool.name,
+          arguments: args,
+        },
+      );
+      return result.output;
+    },
+  }));
+  const machineHostTools =
+    machineTools === undefined
+      ? []
+      : machineTools.hostTools({
+          scopeKey: `browser:worker-${worker.sessionId}`,
+          signal: new AbortController().signal,
+        });
+  const helperTools =
+    options?.helperCrew === undefined ? [] : buildHelperHostTools(options.helperCrew);
+  return [...coreTools, ...connectorTools, ...machineHostTools, ...helperTools].map(guard);
+}

@@ -1,0 +1,346 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import process from 'node:process';
+import {
+  createOarHarnessRegistry,
+  defaultRuntimeProbeTimeoutMs,
+  probeAllManagedRuntimes,
+} from '@cairn/oar-runtime';
+import { createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
+import {
+  CLIENT_ERROR_CODES,
+  MACHINE_API_ROUTES,
+  machineOarWorkerCredentialResponseSchema,
+  type RunnerAutoUpdateReport,
+} from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
+import {
+  buildOarWorkerRuntime,
+  createOarHostTools,
+  hostToolsRunnerCommand,
+  nodeCliArgv,
+  type WorkerConnectorToolDescriptor,
+  workerToolTransport,
+} from './cli-worker-tools.js';
+import type { DaemonConfig } from './config.js';
+import { createDesktopController } from './desktop/desktop-stream.js';
+import type { DaemonLogger } from './log.js';
+import type {
+  OarMachineRunnerOptions,
+  OarRunnerRelease,
+  OarRunnerSelfUpdateControls,
+} from './machine-oar-runner.js';
+import {
+  createMachineToolService,
+  type MachineToolServiceOptions,
+} from './machine-tools/service.js';
+import { HelperCrewManager, type HelperOptionItem } from './runtime/oar/helper-crew.js';
+import {
+  backfillHelperSpools,
+  createHelperSpoolStore,
+  registerHelperWithServer,
+  reportHelperStatusOnServer,
+  uploadHelperSession,
+  waitForHelperSlotOnServer,
+} from './runtime/oar/helper-upload.js';
+import { createOarPresenceCapabilitiesCollector } from './runtime/oar/presence-capabilities.js';
+import { isRunnerAccountVendor, RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
+import {
+  createRunnerSelfUpdater,
+  type RunnerSelfUpdater,
+  readRunnerReleaseVersion,
+} from './self-update.js';
+import type { StatePaths } from './state.js';
+import { OUTSIDE_USAGE_COMMAND, scanOutsideUsageInProcess } from './usage/outside-usage-process.js';
+
+export interface ForegroundRunnerOptionsInput {
+  readonly config: DaemonConfig;
+  readonly paths: StatePaths;
+  readonly logger: DaemonLogger;
+  readonly signal: AbortSignal;
+  readonly probeCapabilities?: OarMachineRunnerOptions['probeCapabilities'];
+  readonly fetchImpl?: typeof fetch;
+  readonly managedByDesktop?: boolean;
+  readonly machineToolsOptions?: Partial<
+    Omit<MachineToolServiceOptions, 'serverUrl' | 'profilesRoot'>
+  >;
+}
+
+const MANAGED_BY_DESKTOP_REPORT: RunnerAutoUpdateReport = {
+  supported: false,
+  state: 'unsupported',
+  reason: 'managed-by-desktop',
+};
+
+function runnerRelease(updater: RunnerSelfUpdater | null): OarRunnerRelease {
+  return {
+    version: readRunnerReleaseVersion(),
+    autoUpdate: () => (updater === null ? MANAGED_BY_DESKTOP_REPORT : updater.report()),
+  };
+}
+
+function optionalNonNegativeMs(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+export function foregroundRunnerOptions(
+  input: ForegroundRunnerOptionsInput,
+): OarMachineRunnerOptions {
+  const runner = hostToolsRunnerCommand();
+  let isIdleImpl = () => true;
+  let pauseClaimsImpl = () => {};
+  let resumeClaimsImpl = () => {};
+  let exitForSwapImpl = (_code: number) => {};
+  let onStateChangeImpl = () => {};
+  let onDesktopChangeImpl = () => {};
+  const desktop = createDesktopController({
+    cairnHome: input.paths.home,
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    log: (line) => input.logger.machine(line),
+    onStateChange: () => {
+      onStateChangeImpl();
+      onDesktopChangeImpl();
+    },
+  });
+  const machineTools = createMachineToolService({
+    serverUrl: input.config.serverUrl,
+    profilesRoot: join(input.paths.home, 'browser-profiles'),
+    cairnHome: input.paths.home,
+    log: (line) => input.logger.machine(line),
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    resolveDesktop: () => desktop.resolveToolDriver(),
+    mcpClient: desktop.mcpClient,
+    ...input.machineToolsOptions,
+  });
+  const managed = input.managedByDesktop === true;
+  const probationMs = optionalNonNegativeMs(process.env.CAIRN_SELF_UPDATE_PROBATION_MS);
+  const updater = managed
+    ? null
+    : createRunnerSelfUpdater({
+        cairnHome: input.paths.home,
+        currentVersion: readRunnerReleaseVersion(),
+        isIdle: () => isIdleImpl(),
+        pauseClaims: () => pauseClaimsImpl(),
+        resumeClaims: () => resumeClaimsImpl(),
+        exitForSwap: (code) => exitForSwapImpl(code),
+        onStateChange: () => onStateChangeImpl(),
+        log: (line) => input.logger.machine(line),
+        ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+        ...(probationMs !== undefined ? { probationMs } : {}),
+      });
+  const credentialTransport = workerToolTransport(input.config, input.paths, input.fetchImpl);
+  const helperSpool = createHelperSpoolStore(input.paths.home);
+  void backfillHelperSpools({
+    store: helperSpool,
+    transport: credentialTransport,
+    signal: input.signal,
+    onError: (error) =>
+      input.logger.machine(
+        `helper spool backfill: ${error instanceof Error ? error.message : String(error)}`,
+      ),
+  });
+  const acpRuntime = createHomeAcpRuntime(input.paths.home);
+  const accounts = new RunnerAccountsManager({
+    home: input.paths.home,
+    log: (line) => input.logger.machine(line),
+    ...(input.probeCapabilities !== undefined ? { disableHostProbes: true } : {}),
+  });
+  return {
+    config: input.config,
+    paths: input.paths,
+    logger: input.logger,
+    signal: input.signal,
+    release: runnerRelease(updater),
+    ...(updater !== null
+      ? {
+          selfUpdate: {
+            updater,
+            wireControls(control: OarRunnerSelfUpdateControls) {
+              isIdleImpl = control.isIdle;
+              pauseClaimsImpl = control.pauseClaims;
+              resumeClaimsImpl = control.resumeClaims;
+              exitForSwapImpl = control.exitForSwap;
+              onStateChangeImpl = control.onStateChange;
+            },
+          },
+        }
+      : {}),
+    scanOutsideUsage: (since, signal) =>
+      scanOutsideUsageInProcess({
+        command: {
+          command: nodeExecPath(),
+          args: nodeCliArgv(process.argv[1] ?? '', [OUTSIDE_USAGE_COMMAND]),
+        },
+        cairnDirs: [input.paths.home, input.paths.workspacesDir],
+        since,
+        signal,
+        log: (line) => input.logger.machine(line),
+      }),
+    probeCapabilities:
+      input.probeCapabilities ??
+      createOarPresenceCapabilitiesCollector({
+        signal: input.signal,
+        acp: acpRuntime,
+        envForRuntime: (runtimeId) => {
+          const vendor = runtimeId === 'claude-code' ? 'claude' : runtimeId;
+          return isRunnerAccountVendor(vendor) ? accounts.resolveProbeEnv(vendor) : undefined;
+        },
+        probeRuntimes: () =>
+          probeAllManagedRuntimes({
+            timeoutMs: defaultRuntimeProbeTimeoutMs(),
+            includeModels: true,
+            envForRuntime: (runtimeId) =>
+              isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
+          }),
+        onRuntimesUpdate: () => {
+          onDesktopChangeImpl();
+        },
+      }),
+    machineTools,
+    desktop,
+    bindDesktopStateChange(onChange) {
+      onDesktopChangeImpl = onChange;
+    },
+    accounts,
+    fetchCredential: async (request) =>
+      machineOarWorkerCredentialResponseSchema.parse(
+        await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
+      ),
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    worker: buildOarWorkerRuntime({
+      home: input.paths.home,
+      accounts,
+      acpRuntime,
+      runnerCommand: runner.command,
+      runnerArgs: runner.args,
+      fetchCredential: async (request) =>
+        machineOarWorkerCredentialResponseSchema.parse(
+          await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
+        ),
+      createTools: async (worker, live) => {
+        let connectorTools: WorkerConnectorToolDescriptor[] = [];
+        try {
+          const listed = await credentialTransport.post<{
+            tools?: WorkerConnectorToolDescriptor[];
+          }>(MACHINE_API_ROUTES.oarConnectors, {
+            sessionId: worker.sessionId,
+            runEpoch: live.runEpoch(),
+          });
+          connectorTools = Array.isArray(listed.tools) ? listed.tools : [];
+        } catch {
+          connectorTools = [];
+        }
+        const helpersEnabled = worker.helperPolicy !== 'none';
+        let helperCrew: HelperCrewManager | undefined;
+        if (helpersEnabled) {
+          const runtimesRegistry = createOarHarnessRegistry();
+          const reportHelperError = (error: unknown) =>
+            input.logger.machine(
+              `helper of ${worker.sessionId}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          helperCrew = new HelperCrewManager({
+            parentSessionId: worker.sessionId,
+            parentCwd: worker.cwd,
+            subagentsOptions: {
+              cwd: worker.cwd,
+              runtimes: runtimesRegistry,
+            },
+            registerHelper: (helper) =>
+              registerHelperWithServer(credentialTransport, {
+                parentSessionId: worker.sessionId,
+                parentRunEpoch: live.runEpoch(),
+                helperKey: randomUUID(),
+                runtime: helper.runtime,
+                workspaceMode: helper.workspaceMode === 'worktree' ? 'own' : 'shared',
+                onError: reportHelperError,
+              }),
+            waitHelperSlot: (sessionId, signal) =>
+              waitForHelperSlotOnServer(credentialTransport, sessionId, signal, {
+                onError: reportHelperError,
+              }),
+            reportHelperStatus: (sessionId, status) =>
+              reportHelperStatusOnServer(credentialTransport, {
+                sessionId,
+                runEpoch: live.runEpoch(),
+                status,
+                onError: reportHelperError,
+              }),
+            uploadHelper: (helper) =>
+              uploadHelperSession({
+                transport: credentialTransport,
+                parentSessionId: worker.sessionId,
+                parentRunEpoch: live.runEpoch(),
+                helperKey: randomUUID(),
+                runtime: helper.runtime,
+                workspaceMode: helper.workspaceMode === 'worktree' ? 'own' : 'shared',
+                session: helper.session,
+                sessionId: helper.serverSessionId,
+                spool: helperSpool,
+                onClosedByServer: helper.stop,
+                onError: reportHelperError,
+              }),
+            onError: reportHelperError,
+            envForRuntime: (runtimeId) =>
+              isRunnerAccountVendor(runtimeId) ? accounts.resolveProbeEnv(runtimeId) : undefined,
+            listOptions: async (): Promise<readonly HelperOptionItem[]> => {
+              try {
+                const probed = await probeAllManagedRuntimes({
+                  timeoutMs: process.platform === 'win32' ? 15_000 : 5_000,
+                  includeModels: true,
+                  envForRuntime: (runtimeId) =>
+                    isRunnerAccountVendor(runtimeId)
+                      ? accounts.resolveProbeEnv(runtimeId)
+                      : undefined,
+                });
+                return probed
+                  .filter((entry) => entry.installState === 'available')
+                  .map((entry) => ({
+                    runtime: entry.runtime,
+                    available: entry.authState !== 'logged_out',
+                    ...(entry.models !== undefined && entry.models.length > 0
+                      ? { models: entry.models.map((m) => m.id) }
+                      : {}),
+                  }));
+              } catch {
+                return [];
+              }
+            },
+            admitHelper: () => {
+              if (live.isClosed()) {
+                return {
+                  allowed: false,
+                  code: CLIENT_ERROR_CODES.sessionClosed,
+                  reason: 'Parent worker session is closed.',
+                };
+              }
+              return { allowed: true };
+            },
+          });
+          live.onDispose?.(() => helperCrew?.closeAll());
+        }
+        const onSessionClosed = () => {
+          void helperCrew?.closeAll();
+          live.onSessionClosed();
+        };
+        return createOarHostTools(
+          input.config,
+          input.paths,
+          {
+            cwd: worker.cwd,
+            sessionId: worker.sessionId,
+            runEpoch: live.runEpoch,
+            isClosed: live.isClosed,
+            onSessionClosed,
+          },
+          machineTools,
+          {
+            connectorTools,
+            ...(helperCrew !== undefined ? { helperCrew } : {}),
+          },
+        );
+      },
+    }),
+  };
+}
