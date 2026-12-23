@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bundle } from './nsh-bundle-local-host.mjs';
+import { bundle, installIcon } from './nsh-bundle-local-host.mjs';
 
 test('the Windows folder and its update archive both carry the server and runner', () => {
   const root = mkdtempSync(join(tmpdir(), 'cairn-nsh-bundle-'));
@@ -39,6 +39,28 @@ test('an unfinished staging folder is refused before the package is touched', ()
   const root = mkdtempSync(join(tmpdir(), 'cairn-nsh-bundle-'));
   try {
     assert.throws(() => bundle(root, root), /has no server/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the packaged Mac app names the icon compiled by Icon Composer', {
+  skip: process.platform !== 'darwin',
+}, () => {
+  const root = mkdtempSync(join(tmpdir(), 'cairn-nsh-icon-'));
+  try {
+    const app = join(root, 'Cairn.app');
+    mkdirSync(join(app, 'Contents', 'Resources'), { recursive: true });
+    const plist = join(app, 'Contents', 'Info.plist');
+    execFileSync('plutil', ['-create', 'xml1', plist]);
+    installIcon(app);
+    const named = (key) =>
+      execFileSync('plutil', ['-extract', key, 'raw', plist], { encoding: 'utf8' }).trim();
+    assert.equal(named('CFBundleIconName'), 'AppIcon');
+    assert.equal(named('CFBundleIconFile'), 'AppIcon');
+    for (const name of ['Assets.car', 'AppIcon.icns']) {
+      assert.equal(existsSync(join(app, 'Contents', 'Resources', name)), true, name);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

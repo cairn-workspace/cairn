@@ -190,7 +190,7 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
           class="overflow-hidden rounded-[18px] border-[0.5px] border-hairline/70 bg-foreground/[0.045]"
           style={{ borderCurve: "continuous" }}
         >
-          <AppScroll style={{ maxHeight: 520 }}>
+          <AppScroll fadeEdges style={{ maxHeight: 520 }}>
             <TraySection
               testID="tray-section-machines"
               label="执行机"

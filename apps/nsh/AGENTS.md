@@ -2,7 +2,7 @@
 
 ## Floating Surfaces, Press Feedback & Menus
 - Shadow, glass, popup windows and press fills come only from `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx` (`scripts/gates/nsh-surface-gate.test.mjs`).
-- Popovers and tooltips are `FloatingWindow` + `FloatingSurface`; search and the `/` and `@` lists stay inside the window as `FloatingSurface preset="palette"`. Glass draws its own rim: add no border on macOS, and `glassFill` stops one point short of it.
+- Popovers and tooltips are `FloatingWindow` + `FloatingSurface`; search and the `/` and `@` lists stay inside the window as `FloatingSurface preset="palette"`. All share the composer's `GLASS`, which draws its own rim: no border or fill on macOS.
 - Popups appear and disappear in one frame. `src/lib/window-animation.ts` turns off AppKit's own window zoom; add no fade, slide or scale. The attachment stack and media viewer move with springs, and the question card and other in-page panels open and close through `Reveal` (`src/ui/reveal.tsx`, 200 ms).
 - The composer is glass with the transcript scrolling beneath it: keep its dock free of any opaque background.
 - Menu-like rows use `OptionRow` / `OptionContent` / `OptionHeading`, and segmented choices use `SegmentButton`. Selection is one translucent fill (`FILL`, its selected value); never `bg-background`, which reads as a hole in dark mode.
@@ -23,7 +23,7 @@
 - A form's `PopUpButton` is as wide as its value and sits at the right edge; the row's hint explains the value picked.
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.
 - Search is nsh `Command`; its items and actions come from `src/lib/search-items.ts`, and an action with a shortcut is bound in `App.tsx` with `overFocused`, or the message box keeps the key.
-- Where a message goes: the result of a click is a toast; a page that fails to load says so in its place with a retry; a failed turn is a divider in the conversation, a lost connection or approval a `NoticeCard` there, a question its answers there; disk and updates are cards at the sidebar's foot; a wrong field is said beside it.
+- Where a message goes: the result of a click is a toast; a page that fails to load says so in its place with a retry; a failed turn is a divider in the conversation, a lost connection a floating pill, an approval a `NoticeCard`, a question its answers; disk and updates are cards at the sidebar's foot; a wrong field is said beside it.
 - Motion takes Raycast Agents' durations and curves: `FoldChevron` for every fold arrow, `animateLayout("fold")` for what it folds, `Appear` for a step arriving in a running trace.
 - Hover fills arrive at once and fade out over 150 ms (`HOVER_FADE`); the gate lists every allowed hover.
 

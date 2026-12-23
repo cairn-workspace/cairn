@@ -276,6 +276,7 @@ export function FormSheet(props: {
   named?: boolean;
   headerAccessory?: JSX.Element;
   width?: number;
+  glass?: boolean;
   closeOnBackdropPress?: boolean;
   confirm?: string;
   busy?: boolean;
@@ -295,6 +296,7 @@ export function FormSheet(props: {
       open={props.open}
       label={props.title}
       width={props.width}
+      glass={props.glass}
       keepOnBackdropPress={!props.closeOnBackdropPress}
       onClose={props.onClose}
     >

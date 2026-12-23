@@ -130,6 +130,7 @@ export interface AppContext {
   /** Test/harness resolver for connector DNS checks; production uses the system resolver. */
   mcpDnsLookupFn?: DnsLookupFn;
   composioFetch?: typeof fetch;
+  webSearchFetch?: typeof fetch;
   mcpOAuthState: McpOAuthState;
   mcpGithubApp?: GithubAppRegistration;
   logger?: Logger;

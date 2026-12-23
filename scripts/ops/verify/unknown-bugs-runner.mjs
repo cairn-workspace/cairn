@@ -105,7 +105,7 @@ export async function runSeededVerification(_repoRoot) {
         label: 'macos-mini/node',
         exitCode: 0,
         status: 'completed',
-        payload: 'ok: /Users/ian/Code/path.ts',
+        payload: 'ok: /Users/alice/Code/path.ts',
       },
     ]);
     results.differential_runs = {
@@ -118,7 +118,7 @@ export async function runSeededVerification(_repoRoot) {
     mkdirSync(join(fakeRepo, 'apps/server/src'), { recursive: true });
     writeFileSync(
       join(fakeRepo, 'apps/server/src/seeded-leak.ts'),
-      "export const BAD_PATH = '/Users/ian/secret/file.txt';\n",
+      "export const BAD_PATH = '/Users/alice/secret/file.txt';\n",
     );
     const sweep = runClassSweep({ repoRoot: fakeRepo });
     results.class_sweep = {

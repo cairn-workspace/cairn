@@ -914,7 +914,7 @@ mod tests {
             "/Applications/Cairn.app"
         )));
         assert!(!is_transient_bundle_path(std::path::Path::new(
-            "/Users/ian/Applications/Cairn.app"
+            "/Users/alice/Applications/Cairn.app"
         )));
     }
 

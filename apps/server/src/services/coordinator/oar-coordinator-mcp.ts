@@ -8,7 +8,7 @@ import {
   type McpServer,
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
-import { ASK_USER_TOOL_INPUT_SCHEMA } from '@cairn/shared';
+import { ASK_USER_TOOL_INPUT_SCHEMA, TOOL_NAMES } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { BUNDLED_FORM } from '../../bundle-form.js';
 import type { Db } from '../../db/client.js';
@@ -82,22 +82,22 @@ export function resolveCairnOarMcpBridgeScript(): string {
 }
 
 export const COORDINATOR_CORE_TOOL_NAMES = [
-  'ask_user',
-  'dispatch_task',
-  'steer_task',
-  'ship_task',
-  'stop_task',
-  'inspect_task',
-  'list_tasks',
-  'archive_tasks',
-  'unarchive_tasks',
-  'list_models',
-  'list_machines',
-  'update_project',
-  'memory_search',
-  'memory_write',
-  'automations',
-  'read_attachment',
+  TOOL_NAMES.askUser,
+  TOOL_NAMES.dispatchTask,
+  TOOL_NAMES.steerTask,
+  TOOL_NAMES.shipTask,
+  TOOL_NAMES.stopTask,
+  TOOL_NAMES.inspectTask,
+  TOOL_NAMES.listTasks,
+  TOOL_NAMES.archiveTodos,
+  TOOL_NAMES.unarchiveTodos,
+  TOOL_NAMES.listModels,
+  TOOL_NAMES.listMachines,
+  TOOL_NAMES.updateProject,
+  TOOL_NAMES.memorySearch,
+  TOOL_NAMES.memoryWrite,
+  TOOL_NAMES.automations,
+  TOOL_NAMES.attachment,
 ] as const;
 
 const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
@@ -142,7 +142,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
 
   const coreTools: HostToolDefinition[] = [
     {
-      name: 'dispatch_task',
+      name: TOOL_NAMES.dispatchTask,
       description:
         'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). For additions or mid-run corrections to an already active/in-flight task, call steer_task instead of creating a duplicate todo. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes.',
       inputSchema: {
@@ -217,7 +217,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleDispatchTask(deps, dispatchRuntime, args),
     },
     {
-      name: 'steer_task',
+      name: TOOL_NAMES.steerTask,
       description:
         'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named (preferred over dispatch_task whenever the owner adds requirements, corrects direction, or follows up on that already active/in-flight task). Open separate or post-landing deliverables via `dispatch_task` instead.',
       inputSchema: {
@@ -238,7 +238,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleSteerTask(deps, dispatchRuntime, args),
     },
     {
-      name: 'ship_task',
+      name: TOOL_NAMES.shipTask,
       description:
         'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). Use this whenever the owner asks to merge/ship a completed task.',
       inputSchema: {
@@ -252,7 +252,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleShipTask(deps, dispatchRuntime, args),
     },
     {
-      name: 'stop_task',
+      name: TOOL_NAMES.stopTask,
       description:
         'Stop/cancel a running OAR Worker session cleanly. To close an already-finished task waiting for merge confirmation without merging, call archive_tasks.',
       inputSchema: {
@@ -267,7 +267,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleStopTask(deps, dispatchRuntime, args),
     },
     {
-      name: 'inspect_task',
+      name: TOOL_NAMES.inspectTask,
       description:
         'Read-only inspection of an OAR Worker status, stream tail, and trace metadata. With a todoId for a task that was never dispatched, it returns the recorded request instead.',
       inputSchema: {
@@ -283,7 +283,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleInspectTask(deps, queryRuntime, args),
     },
     {
-      name: 'list_tasks',
+      name: TOOL_NAMES.listTasks,
       description:
         'Read-only list of this team\'s tasks with their todoId, sessionId, link ([title](todo:<id>) for citing the task in replies), status group, computer (online or offline) and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. It also lists the team\'s computers and which are online now, so call it before a machine_* tool or when the owner asks what is running. Without filters it returns open tasks plus tasks resolved in the last 24 hours. It returns no logs: call inspect_task with the todoId or sessionId for details.',
       inputSchema: {
@@ -318,7 +318,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleListTasks(deps, args),
     },
     {
-      name: 'archive_tasks',
+      name: TOOL_NAMES.archiveTodos,
       description:
         'Archive todos: stop their active OAR worker sessions, pause their schedules, and move them out of active task lists. Reversible with unarchive_tasks.',
       inputSchema: {
@@ -342,7 +342,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleArchiveTodos(deps, queryRuntime, args),
     },
     {
-      name: 'unarchive_tasks',
+      name: TOOL_NAMES.unarchiveTodos,
       description: 'Restore previously archived todos back into active task lists.',
       inputSchema: {
         type: 'object',
@@ -360,7 +360,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleUnarchiveTodos(deps, args),
     },
     {
-      name: 'list_models',
+      name: TOOL_NAMES.listModels,
       description:
         'Read-only live model catalog across all configured providers, online runners, and OAR harnesses. Call this before passing a custom `model` to `dispatch_task` to get exact valid `provider/modelId` strings instead of guessing.',
       inputSchema: {
@@ -385,7 +385,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleListModels(deps, args),
     },
     {
-      name: 'list_machines',
+      name: TOOL_NAMES.listMachines,
       description:
         'Read-only live health and routing metadata across enrolled execution machines (online status, auto-dispatch toggle, available memory/disk, cached projects, role notes, and tags).',
       inputSchema: {
@@ -405,7 +405,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleListMachines(deps, args),
     },
     {
-      name: 'update_project',
+      name: TOOL_NAMES.updateProject,
       description:
         'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, maxConcurrent, group, icon, color). Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
       inputSchema: {
@@ -437,7 +437,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleUpdateProject(deps, args),
     },
     {
-      name: 'memory_search',
+      name: TOOL_NAMES.memorySearch,
       description:
         'Search, list, inspect versions of, or page-read team/project Markdown memory. With action "read", pass a path to get a bounded page of content and version from the same read; follow nextCursor until null for the full file. Every page is bound to the first page\'s version: if the file changes between pages the read is refused, so start the read again. Use that version as memory_write baseVersion.',
       inputSchema: {
@@ -456,7 +456,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleMemorySearch(deps, queryRuntime, args),
     },
     {
-      name: 'memory_write',
+      name: TOOL_NAMES.memoryWrite,
       description:
         'Atomically append, patch, create, update, or delete team/project Markdown memory. Prefer action "append" (with content) to add a new rule to MEMORY.md or a topic file without reading or rewriting the whole file, and action "patch" (with oldText, newText, and baseVersion from memory_search) for targeted edits; reserve update/write for full-file rewrites. A stale baseVersion or dropped protected line is refused.',
       inputSchema: {
@@ -480,7 +480,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleMemoryWrite(deps, queryRuntime, args),
     },
     {
-      name: 'automations',
+      name: TOOL_NAMES.automations,
       description:
         'List, create, update, pause, resume, or delete team schedules and automations (cron, one-time runAt, or event triggers).',
       inputSchema: {
@@ -506,7 +506,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
     coordinatorAttachmentTool(deps),
     {
-      name: 'ask_user',
+      name: TOOL_NAMES.askUser,
       description:
         'Ask the owner structured questions; rendered as a Needs You card above the composer. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (delegate HTML prototypes to a worker via dispatch_task so Cairn renders them inline above the card). To ask whether a finished task may be merged, pass its workerSessionId as mergeSessionId with one question and empty options: Cairn writes the options, shows the exact version, and starts the merge itself when the owner confirms, so never call ship_task after that answer.',
       inputSchema: COORDINATOR_ASK_USER_INPUT_SCHEMA,

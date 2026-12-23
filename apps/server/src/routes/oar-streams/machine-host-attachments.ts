@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { MACHINE_API_ROUTES } from '@cairn/shared';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import type { AppContext } from '../../context.js';
@@ -35,7 +36,7 @@ import {
 } from './shared.js';
 
 export function registerMachineOarHostAttachmentRoutes(app: Hono, ctx: AppContext): void {
-  app.post('/api/machine/oar/attachments/read', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarAttachmentsRead, async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolAttachmentReadBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
@@ -88,7 +89,7 @@ export function registerMachineOarHostAttachmentRoutes(app: Hono, ctx: AppContex
     });
   });
 
-  app.post('/api/machine/oar/mentions/read', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarMentionsRead, async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolMentionReadBodySchema, await jsonBody(c), 'body');
     hostToolWorkerSession(ctx, runner, body);
@@ -156,7 +157,7 @@ export function registerMachineOarHostAttachmentRoutes(app: Hono, ctx: AppContex
     });
   });
 
-  app.post('/api/machine/oar/attachments', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarAttachments, async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolAttachmentBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);

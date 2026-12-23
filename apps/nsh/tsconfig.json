@@ -1,4 +1,13 @@
 {
   "extends": "./.nsh/tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "nsh": ["./.nsh/types/nsh/index.d.ts"],
+      "nsh/*": ["./.nsh/types/nsh/*.d.ts"],
+      "acorn": ["../web/node_modules/acorn/dist/acorn.d.mts"],
+      "acorn-jsx": ["../web/node_modules/acorn-jsx/index.d.ts"],
+      "*": ["./.nsh/types/*.d.ts"]
+    }
+  },
   "include": ["**/*.ts", "**/*.tsx"]
 }

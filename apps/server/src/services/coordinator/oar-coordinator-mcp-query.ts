@@ -8,6 +8,7 @@ import {
   isChiefConversationId,
   latestGitReceipt,
   SLICE1_ACTIONS,
+  TOOL_NAMES,
   type UserRecord,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
@@ -340,7 +341,7 @@ export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefini
 
 export function searchHistoryTool(deps: CoordinatorMcpDeps): HostToolDefinition {
   return {
-    name: 'search_history',
+    name: TOOL_NAMES.searchHistory,
     alwaysLoad: true,
     description:
       'Search what the owner and you said earlier in this team\'s Coordinator chats, newest and best match first. Use it when the owner refers to something said before ("我之前跟你说的…", "like I told you") that is not in the conversation you can see. Returns short quotes with their time; if nothing matches, say you have no record and do not guess.',
@@ -367,7 +368,7 @@ export function searchHistoryTool(deps: CoordinatorMcpDeps): HostToolDefinition 
 
 export function findThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
   return {
-    name: 'find_thread',
+    name: TOOL_NAMES.findThread,
     alwaysLoad: true,
     description: 'Search historical team threads by keywords, touched file, or projectId.',
     inputSchema: {
@@ -393,7 +394,7 @@ export function findThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
 
 export function readThreadTool(deps: CoordinatorMcpDeps): HostToolDefinition {
   return {
-    name: 'read_thread',
+    name: TOOL_NAMES.readThread,
     alwaysLoad: true,
     description: 'Read paginated messages from a historical thread by threadId.',
     inputSchema: {

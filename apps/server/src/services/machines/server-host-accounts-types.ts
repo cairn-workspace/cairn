@@ -19,8 +19,6 @@ export type ServerHostVendor = (typeof SERVER_HOST_VENDORS)[number];
 export type ServerPiProviderId = 'openai-codex' | 'xai' | 'github-copilot';
 
 export const SESSION_TTL_MS = 300_000;
-export const TERMINAL_RETENTION_MS = 300_000;
-export const RATE_WINDOW_MS = 60_000;
 export const RATE_MAX_STARTS = 10;
 export const JSON_CACHE_RACILY_CLEAN_MS = 20;
 

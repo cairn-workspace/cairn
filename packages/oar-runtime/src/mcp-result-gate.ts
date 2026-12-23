@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto';
 import { JMESPathError, search as jmespathSearch } from '@aws-lambda-powertools/jmespath';
+import { TOOL_NAMES } from '@cairn/shared';
 
 export const DEFAULT_MAX_RESULT_BYTES = 8 * 1024;
 export const DEFAULT_MAX_CACHE_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_SAMPLE_MAX_BYTES = 2 * 1024;
-export const QUERY_RESULT_TOOL_NAME = 'query_result';
+export const QUERY_RESULT_TOOL_NAME = TOOL_NAMES.queryResult;
 
 export interface McpResultGateOptions {
   /** Maximum UTF-8 byte size for inline `tools/call` text responses (default 8192). */

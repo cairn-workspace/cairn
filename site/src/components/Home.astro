@@ -62,7 +62,7 @@ const renderedHome = filledTemplate
   );
 const [beforeDirectory, afterDirectory] = renderedHome.split('<div class="manual-directory"></div>');
 if (!afterDirectory) throw new Error('Missing the homepage documentation directory');
-const { groups, index: guideIndex } = manual(lang);
+const { homeGroups, index: guideIndex } = manual(lang);
 const jsonLd = JSON.stringify({
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
@@ -146,7 +146,7 @@ const jsonLd = JSON.stringify({
       <a href={guideIndex.href}>{guideIndex.label} <span aria-hidden="true">→</span></a>
     </div>
     <div class="guides">
-      {groups.map(({ label, entries }) => (
+      {homeGroups.map(({ label, entries }) => (
         <section>
           <h3>{label}</h3>
           {entries.map((entry) => <a href={entry.href}>{entry.label}</a>)}

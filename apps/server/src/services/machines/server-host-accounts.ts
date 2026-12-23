@@ -9,6 +9,7 @@ import type {
   MachineAccountsCapabilities,
   MachineVendorAccounts,
 } from '@cairn/shared';
+import { ACCOUNT_LOGIN_TERMINAL_RETENTION_MS, SSE_EVENT_TYPES } from '@cairn/shared';
 import { notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { MachinePresenceFacet, TeamStreamHub } from '../system/events.js';
@@ -54,7 +55,6 @@ import {
   type StoredAccountMeta,
   type StoredVendorState,
   serverVendorForPiProvider,
-  TERMINAL_RETENTION_MS,
 } from './server-host-accounts-types.js';
 
 export {
@@ -167,7 +167,7 @@ export class ServerAccountsManager {
 
   private publishPresence(teamId: string): void {
     this.hub?.publish(teamId, () => ({
-      type: 'machine_presence',
+      type: SSE_EVENT_TYPES.machinePresence,
       machineId: SERVER_HOST_MACHINE_ID,
       online: true,
       facets: ['accounts'] satisfies MachinePresenceFacet[],
@@ -342,7 +342,7 @@ export class ServerAccountsManager {
       }
       this.invalidateAccountFiles(vendor, targetAccountId);
       this.publishLoginState(active);
-      this.scheduleSessionCleanup(active, TERMINAL_RETENTION_MS);
+      this.scheduleSessionCleanup(active, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS);
     }, params.sessionTtlMs ?? SESSION_TTL_MS);
     ttlTimer.unref?.();
 

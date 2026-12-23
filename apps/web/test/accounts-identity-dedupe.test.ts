@@ -15,8 +15,8 @@ const NOW = Date.UTC(2026, 11, 18, 4, 0);
 
 const codexOn = (id: string, updatedAt: number, usedPercent: number): MachineAccountEntry => ({
   id,
-  label: 'xmon345@gmail.com',
-  identity: 'xmon345@gmail.com',
+  label: 'bob.dev@example.com',
+  identity: 'bob.dev@example.com',
   plan: 'plus',
   state: 'signed-in',
   paused: false,
@@ -42,8 +42,8 @@ function ownerHosts(): AccountHost[] {
         accounts: [
           {
             id: 'cc-tw',
-            label: 'xiechimon@outlook.com',
-            identity: 'xiechimon@outlook.com',
+            label: 'alice.work@example.com',
+            identity: 'alice.work@example.com',
             plan: 'Ultra',
             state: 'signed-in',
             paused: false,
@@ -62,8 +62,8 @@ function ownerHosts(): AccountHost[] {
         accounts: [
           {
             id: 'cc-mba',
-            label: 'xiechimon@outlook.com',
-            identity: 'xiechimon@outlook.com',
+            label: 'alice.work@example.com',
+            identity: 'alice.work@example.com',
             state: 'signed-out',
             paused: false,
           },
@@ -122,7 +122,7 @@ describe('a subscription account signed in on several runners', () => {
     const root = render('codex', ownerHosts());
     expect(rows(root)).toHaveLength(1);
     const row = rows(root)[0];
-    expect(all(row, 'account-name')).toEqual(['xmon345@gmail.com']);
+    expect(all(row, 'account-name')).toEqual(['bob.dev@example.com']);
     expect(count(row, 'account-usage-window')).toBe(2);
     expect(all(row, 'account-tag')).toEqual([]);
     expect(hostIds(row)).toEqual(['m-tw-dev', 'm-mba']);
@@ -162,7 +162,7 @@ describe('a subscription account signed in on several runners', () => {
     if (mba !== undefined) mba.activeAccountId = 'cx-other';
     const root = render('codex', hosts);
     expect(rows(root)).toHaveLength(2);
-    const shared = rows(root).find((row) => text(row).includes('xmon345@gmail.com'));
+    const shared = rows(root).find((row) => text(row).includes('bob.dev@example.com'));
     expect(currentLabel(shared)).toBe('tw-dev 当前使用');
     const second = rows(root).find((row) => text(row).includes('other@example.com'));
     expect(currentLabel(second)).toBe('MacBook Air 当前使用');
@@ -180,7 +180,7 @@ describe('a subscription account signed in on several runners', () => {
       }
     }
     const root = render('codex', hosts.slice(0, 1));
-    const used = rows(root).find((row) => text(row).includes('xmon345@gmail.com'));
+    const used = rows(root).find((row) => text(row).includes('bob.dev@example.com'));
     expect(currentLabel(used)).toBe('当前使用');
     expect(currentLabel(rows(root).find((row) => text(row).includes('other@example.com')))).toBe('');
   });

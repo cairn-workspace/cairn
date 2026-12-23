@@ -39,7 +39,7 @@ test('shadow, glass, popup windows, press effects and copy buttons come from the
 test('the composer keeps its glass and nothing opaque sits behind it', () => {
   const pane = readFileSync(join(APP, 'src/components/ConversationPane.tsx'), 'utf8');
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
-  assert.match(tokens, /composer: isMac\s*\? \{ glassEffect: "regular(?: interactive)?"/);
+  assert.match(tokens, /const GLASS: ViewStyle = \{ glassEffect: "regular interactive"/);
   const dock = pane.slice(
     pane.indexOf('composerHeight.set('),
     pane.indexOf('testID="composer-bar"'),
@@ -49,15 +49,24 @@ test('the composer keeps its glass and nothing opaque sits behind it', () => {
   assert.doesNotMatch(dock.slice(0, dock.indexOf('>') + 400), /bg-background/);
 });
 
-test('popovers, menus and sheets put a fill over their glass', () => {
+test('every floating surface shares the composer glass, with no fill under it', () => {
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
-  const cases = tokens.slice(tokens.indexOf('case "popover":'));
-  assert.match(
-    cases,
-    /^case "popover":\s*case "palette":\s*case "menu":\s*case "sheet":\s*return \{\s*class: "bg-popover\/80"/,
-  );
+  const presets = tokens.slice(tokens.indexOf('export const SURFACE_PRESETS'));
+  for (const name of [
+    'popover',
+    'palette',
+    'toast',
+    'notice',
+    'pill',
+    'menu',
+    'composer',
+    'question',
+    'sheet',
+  ]) {
+    assert.match(presets, new RegExp(`\\n  ${name}: isMac\\s*\\? \\{ \\.\\.\\.GLASS,`), name);
+  }
   const shell = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
-  assert.match(shell, /glassFill\(props\.preset\)/);
+  assert.doesNotMatch(shell, /bg-popover\/\d+|glassTintColor/);
 });
 
 test('every page scrolls under one shared top bar, whose fade lives in one file', () => {
@@ -139,6 +148,7 @@ test('dialogs, switches and spinners come from the shared native controls', () =
     const text = readFileSync(path, 'utf8');
     return [
       [/<Dialog\b/, 'src/ui/app-sheet.tsx'],
+      [/import \{[^}]*\bSlider\b[^}]*\} from "nsh\/base"/, 'src/ui/value-slider.tsx'],
       [/<Switch\b/, 'src/ui/settings-parts.tsx'],
       [/animationName: "spin"/, 'src/ui/loading.tsx'],
       [/\bnativeComponent[<(]/, 'src/ui/native-controls.tsx'],
@@ -160,7 +170,7 @@ test('each hand-drawn effect is recognised', () => {
 
 test('glass keeps the shadow the system draws for it, except what floats inside the window', () => {
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
-  const shadowed = [...tokens.matchAll(/\{[^{}]*glassEffect[^{}]*\}/g)]
+  const shadowed = [...tokens.matchAll(/\{[^{}]*(?:glassEffect|\.\.\.GLASS)[^{}]*\}/g)]
     .map((m) => m[0])
     .filter((glass) => glass.includes('boxShadow'));
   assert.deepEqual(

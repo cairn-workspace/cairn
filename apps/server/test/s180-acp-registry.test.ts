@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { resolveAcpDistribution } from '@cairn/shared';
+import { ACP_AUTO_DETECT_PRESETS, resolveAcpDistribution } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AcpRegistryService } from '../src/services/oar/acp-registry.js';
 import { bootServer, req } from './helpers.js';
@@ -385,6 +385,7 @@ describe('s180-every-acp-agent dynamic registry', () => {
       registryUrl: 'https://registry.test/registry.json',
       cachePath: fallbackCachePath,
       matrixPath: join(tmpFallback, 'matrix.json'),
+      extraPresets: ACP_AUTO_DETECT_PRESETS,
       ttlMs: 60_000,
       fetchFn: (async () => {
         failCalls += 1;
@@ -396,6 +397,7 @@ describe('s180-every-acp-agent dynamic registry', () => {
     expect(failCalls).toBe(1);
     expect(fallbackSnap.source).toBe('fallback');
     expect(fallbackSnap.total).toBeGreaterThanOrEqual(6);
+    expect(fallbackSnap.presets.filter((preset) => preset.id === 'kiro')).toHaveLength(1);
   });
 
   it('includes extraPresets with installable true in the snapshot', async () => {

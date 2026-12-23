@@ -2,6 +2,7 @@ import {
   CHIEF_NOTICE_KIND,
   mainCatchUpClientMessageId,
   NEEDS_OWNER_LABEL,
+  resolveDefaultBranch,
   type WorkspaceTestMergeSource,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -104,7 +105,7 @@ export function mergeTargetOf(deps: TestMergeDeps, sessionId: string): MergeTarg
     projectId: row.projectId,
     machineId: row.machineId,
     workspace,
-    baseBranch: row.baseBranch?.trim() || 'main',
+    baseBranch: resolveDefaultBranch(row.baseBranch),
     source,
     shipping: row.ship?.state === 'shipping',
     queued: row.ship?.state === 'queued',

@@ -68,8 +68,8 @@ const CODEX_PLUS = (id: string, used: number) =>
 const DEVIN_QQ = (id: string) =>
   account({
     id,
-    label: 'owner@qq.com',
-    identity: 'owner@qq.com',
+    label: 'owner@example.com',
+    identity: 'owner@example.com',
     plan: 'Free',
     state: 'signed-in',
   });
@@ -196,8 +196,8 @@ export const subscriptionsOverview: FixtureSet = {
         id: 'm-mac-mini',
         kind: 'remote',
         displayName: "Ian's Mac mini",
-        registeredName: 'Ians-Mac-mini.local',
-        hostname: 'Ians-Mac-mini.local',
+        registeredName: 'macmini.local',
+        hostname: 'macmini.local',
         online: true,
         enabledRuntimes: ['pi', 'antigravity'],
         capabilities: {
@@ -212,8 +212,8 @@ export const subscriptionsOverview: FixtureSet = {
         id: 'm-macbook-air',
         kind: 'remote',
         displayName: "xmon's MacBook Air",
-        registeredName: 'xmonsMac-3574.local',
-        hostname: 'xmonsMac-3574.local',
+        registeredName: 'macbook.local',
+        hostname: 'macbook.local',
         online: true,
         enabledRuntimes: ['pi', 'claude-code', 'codex', 'antigravity', 'devin', 'codebuddy'],
         capabilities: {

@@ -9,6 +9,7 @@ import {
   ASK_USER_TOOL_INPUT_SCHEMA,
   askUserQuestionSchema,
   BRAND,
+  MACHINE_API_ROUTES,
   OAR_WORKER_ASK_PARKED_REASON,
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
@@ -242,7 +243,7 @@ export function createOarHostTools(
           cancelled?: boolean;
           parked?: boolean;
           reason?: string;
-        }>('/api/machine/oar/questions', {
+        }>(MACHINE_API_ROUTES.oarQuestions, {
           ...sessionBinding(),
           requestId: requestIdOf(args),
           questions,
@@ -268,13 +269,43 @@ export function createOarHostTools(
         required: [],
       },
       invoke: async (args) => {
-        const result = await transport.post<{ approved: boolean }>('/api/machine/oar/approvals', {
-          ...sessionBinding(),
-          requestId: requestIdOf(args),
-          ...(typeof args.text === 'string' ? { text: args.text } : {}),
-          ...(typeof args.type === 'string' ? { type: args.type } : {}),
-        });
+        const result = await transport.post<{ approved: boolean }>(
+          MACHINE_API_ROUTES.oarApprovals,
+          {
+            ...sessionBinding(),
+            requestId: requestIdOf(args),
+            ...(typeof args.text === 'string' ? { text: args.text } : {}),
+            ...(typeof args.type === 'string' ? { type: args.type } : {}),
+          },
+        );
         return JSON.stringify({ approved: result.approved === true });
+      },
+    },
+    {
+      name: 'web_search',
+      alwaysLoad: true,
+      description:
+        'Search the live web using Cairn built-in multi-engine search with automatic fallback across configured search providers (no MCP server required).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', minLength: 1, maxLength: 1000 },
+          maxResults: { type: 'integer', minimum: 1, maximum: 20 },
+          provider: { type: 'string' },
+        },
+        required: ['query'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const query = typeof args.query === 'string' ? args.query.trim() : '';
+        if (!query) throw new Error('web_search requires a non-empty query');
+        const result = await transport.post<{ output: string }>(MACHINE_API_ROUTES.oarWebSearch, {
+          ...sessionBinding(),
+          query,
+          ...(typeof args.maxResults === 'number' ? { maxResults: args.maxResults } : {}),
+          ...(typeof args.provider === 'string' ? { provider: args.provider } : {}),
+        });
+        return result.output;
       },
     },
     {
@@ -300,7 +331,7 @@ export function createOarHostTools(
           key: string;
           token: string;
           sha256: string;
-        }>('/api/machine/oar/attachments', {
+        }>(MACHINE_API_ROUTES.oarAttachments, {
           ...prepared,
           requestId: requestIdOf(args),
           ...sessionBinding(),
@@ -337,7 +368,7 @@ export function createOarHostTools(
           sizeBytes: number;
           encoding: 'utf8' | 'base64';
           content: string;
-        }>('/api/machine/oar/attachments/read', { ...sessionBinding(), attachmentId });
+        }>(MACHINE_API_ROUTES.oarAttachmentsRead, { ...sessionBinding(), attachmentId });
         if (result.mimeType.startsWith('image/') && result.encoding === 'base64') {
           return {
             __mcpContent: [
@@ -373,7 +404,7 @@ export function createOarHostTools(
         const ref = typeof args.ref === 'string' ? args.ref.trim() : '';
         if (!ref) throw new Error('read_mention requires a ref such as skill:<id>');
         const result = await transport.post<Record<string, unknown>>(
-          '/api/machine/oar/mentions/read',
+          MACHINE_API_ROUTES.oarMentionsRead,
           { ...sessionBinding(), ref },
         );
         return JSON.stringify(result);
@@ -396,7 +427,7 @@ export function createOarHostTools(
         const name = typeof args.name === 'string' ? args.name.trim() : '';
         if (!name) throw new Error('get_secret requires a non-empty secret name');
         const result = await transport.post<{ name: string; value: string }>(
-          '/api/machine/oar/secrets',
+          MACHINE_API_ROUTES.oarSecrets,
           { ...sessionBinding(), requestId: requestIdOf(args), name },
         );
         return JSON.stringify(result);
@@ -409,12 +440,15 @@ export function createOarHostTools(
     inputSchema: tool.inputSchema,
     ...(tool.annotations !== undefined ? { annotations: tool.annotations as never } : {}),
     invoke: async (args) => {
-      const result = await transport.post<{ output: string }>('/api/machine/oar/connectors/call', {
-        ...sessionBinding(),
-        requestId: requestIdOf(args),
-        toolName: tool.name,
-        arguments: args,
-      });
+      const result = await transport.post<{ output: string }>(
+        MACHINE_API_ROUTES.oarConnectorsCall,
+        {
+          ...sessionBinding(),
+          requestId: requestIdOf(args),
+          toolName: tool.name,
+          arguments: args,
+        },
+      );
       return result.output;
     },
   }));

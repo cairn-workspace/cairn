@@ -344,7 +344,7 @@ function syncTray() {
   const boot = bootstrapData();
   Tray.set({
     icon: awake ? trayAwakeIcon : trayIcon,
-    tooltip: [waiting > 0 ? `${waiting} 项待你回答` : "", awake ? "防休眠已开启" : ""]
+    tooltip: [waiting > 0 ? `${waiting} 项等你处理` : "", awake ? "防休眠已开启" : ""]
       .filter(Boolean)
       .join(" · ") || "Cairn",
     title: waiting > 0 ? [{ text: String(waiting) }] : undefined,

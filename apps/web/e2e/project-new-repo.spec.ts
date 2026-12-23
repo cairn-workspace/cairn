@@ -340,7 +340,7 @@ test('a local project records the runner on the server\'s computer, where its pa
 
   const listed = page.waitForResponse((r) => r.url().endsWith('/api/teams/team-1/machines'));
   await page.goto(NEW_PROJECT_LIVE);
-  await fillLiveForm(page, { kind: 'local', value: '/home/xmon/Code/demo' });
+  await fillLiveForm(page, { kind: 'local', value: '/home/alice/Code/demo' });
   await listed;
   await page.getByRole('button', { name: '创建项目' }).click();
   await expect(page).toHaveURL(/\/app\?project=proj-1&chat=1$/);
@@ -348,7 +348,7 @@ test('a local project records the runner on the server\'s computer, where its pa
   runners = [{ id: 'm-mini', name: 'Ians-Mac-mini', kind: 'remote' }];
   const relisted = page.waitForResponse((r) => r.url().endsWith('/api/teams/team-1/machines'));
   await page.goto(NEW_PROJECT_LIVE);
-  await fillLiveForm(page, { kind: 'local', value: '/home/xmon/Code/demo' });
+  await fillLiveForm(page, { kind: 'local', value: '/home/alice/Code/demo' });
   await relisted;
   await expect(page.getByTestId('project-new-local-machine')).toContainText('Ians-Mac-mini');
   await page.getByRole('button', { name: '创建项目' }).click();
@@ -360,7 +360,7 @@ test('a local project records the runner on the server\'s computer, where its pa
   ];
   const multiListed = page.waitForResponse((r) => r.url().endsWith('/api/teams/team-1/machines'));
   await page.goto(NEW_PROJECT_LIVE);
-  await fillLiveForm(page, { kind: 'local', value: '/Users/ian/demo' });
+  await fillLiveForm(page, { kind: 'local', value: '/Users/alice/demo' });
   await multiListed;
   const submit = page.getByRole('button', { name: '创建项目' });
   await expect(submit).toBeDisabled();
@@ -371,9 +371,9 @@ test('a local project records the runner on the server\'s computer, where its pa
   await expect(page).toHaveURL(/\/app\?project=proj-1&chat=1$/);
 
   expect(bodies).toEqual([
-    { name: 'demo', teamId: 'team-1', kind: 'local', localPath: '/home/xmon/Code/demo', localMachineId: 'm-host' },
-    { name: 'demo', teamId: 'team-1', kind: 'local', localPath: '/home/xmon/Code/demo', localMachineId: 'm-mini' },
-    { name: 'demo', teamId: 'team-1', kind: 'local', localPath: '/Users/ian/demo', localMachineId: 'm-mini' },
+    { name: 'demo', teamId: 'team-1', kind: 'local', localPath: '/home/alice/Code/demo', localMachineId: 'm-host' },
+    { name: 'demo', teamId: 'team-1', kind: 'local', localPath: '/home/alice/Code/demo', localMachineId: 'm-mini' },
+    { name: 'demo', teamId: 'team-1', kind: 'local', localPath: '/Users/alice/demo', localMachineId: 'm-mini' },
   ]);
 });
 
