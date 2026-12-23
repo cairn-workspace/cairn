@@ -395,7 +395,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       allowPrivateMcpHosts,
       bootstrap,
       daemonLogRedirected,
-      deepLinkScheme,
       desktopBundled,
       disableDepsTemplate,
       disableExternalConnectors,
@@ -408,10 +407,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       localRunnerEntry,
       localServerEntry,
       mdns,
-      mdnsFqdnType,
-      mdnsProtocol,
-      mdnsType,
-      nativeHomeLink,
       otelEndpoint,
       otelEnvFile,
       otelEnvironment,
@@ -460,7 +455,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(allowPrivateMcpHosts).toBe('CAIRN_ALLOW_PRIVATE_MCP_HOSTS');
     expect(bootstrap).toBe('CAIRN_BOOTSTRAP');
     expect(daemonLogRedirected).toBe('CAIRN_DAEMON_LOG_REDIRECTED');
-    expect(deepLinkScheme).toBe('CAIRN_DEEP_LINK_SCHEME');
     expect(desktopBundled).toBe('CAIRN_DESKTOP_BUNDLED');
     expect(disableDepsTemplate).toBe('CAIRN_DISABLE_DEPS_TEMPLATE');
     expect(disableExternalConnectors).toBe('CAIRN_DISABLE_EXTERNAL_CONNECTORS');
@@ -473,10 +467,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(localRunnerEntry).toBe('CAIRN_LOCAL_RUNNER_ENTRY');
     expect(localServerEntry).toBe('CAIRN_LOCAL_SERVER_ENTRY');
     expect(mdns).toBe('CAIRN_MDNS');
-    expect(mdnsFqdnType).toBe('CAIRN_MDNS_FQDN_TYPE');
-    expect(mdnsProtocol).toBe('CAIRN_MDNS_PROTOCOL');
-    expect(mdnsType).toBe('CAIRN_MDNS_TYPE');
-    expect(nativeHomeLink).toBe('CAIRN_NATIVE_HOME_LINK');
     expect(otelEndpoint).toBe('CAIRN_OTEL_ENDPOINT');
     expect(otelEnvFile).toBe('CAIRN_OTEL_ENV_FILE');
     expect(otelEnvironment).toBe('CAIRN_OTEL_ENVIRONMENT');
