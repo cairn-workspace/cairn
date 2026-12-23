@@ -36,7 +36,7 @@ export interface SecretDeps {
 
 type SecretRow = typeof secret.$inferSelect;
 
-const RESERVED_WORKER_SECRET_PREFIXES = ['im.', 'oauth.', 'mail.'] as const;
+const RESERVED_WORKER_SECRET_PREFIXES = ['im.', 'oauth.', 'mail.', 'web_search.'] as const;
 
 function isReservedWorkerSecretName(name: string): boolean {
   const lower = name.toLowerCase();

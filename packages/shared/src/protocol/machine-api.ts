@@ -40,6 +40,7 @@ export const MACHINE_API_ROUTES = {
   oarSecrets: '/api/machine/oar/secrets',
   oarConnectors: '/api/machine/oar/connectors',
   oarConnectorsCall: '/api/machine/oar/connectors/call',
+  oarWebSearch: '/api/machine/oar/web-search',
   oarCredential: '/api/machine/oar/credential',
   oarAttachments: '/api/machine/oar/attachments',
   oarAttachmentsRead: '/api/machine/oar/attachments/read',
