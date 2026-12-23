@@ -52,8 +52,22 @@ describe('routes/machine-auth', () => {
     const { ctx } = srv;
     try {
       const enrolled = enrollMachine(
-        { db: ctx.db, box: ctx.secretBox, hub: ctx.hub, machineHub: ctx.machineHub },
-        { teamId: ctx.team.id, name: 'auth-test-box' },
+        {
+          db: ctx.db,
+          box: ctx.secretBox,
+          hub: ctx.hub,
+          machineHub: ctx.machineHub,
+          user: ctx.user,
+          reposDir: ctx.reposDir,
+          attachmentsDir: ctx.attachmentsDir,
+          skillsDir: ctx.skillsDir,
+        },
+        {
+          keyId: 'auth-test-key',
+          teamId: ctx.team.id,
+          name: 'auth-test-box',
+          serverUrl: 'http://127.0.0.1:4310',
+        },
       );
 
       const app = new Hono();
@@ -97,7 +111,7 @@ describe('routes/machine-auth', () => {
       expect(revokedRes.status).toBe(401);
       expect(machineStillAuthorized(ctx, enrolled.token, enrolled.machineId)).toBe(false);
     } finally {
-      await srv.stop?.();
+      srv.dispose();
     }
   });
 });
