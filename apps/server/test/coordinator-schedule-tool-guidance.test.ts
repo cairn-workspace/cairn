@@ -12,7 +12,7 @@ describe('coordinator schedule tool guidance', () => {
       'utf8',
     );
 
-    const automationsMatch = /name:\s*'automations',\s*description:\s*'([^']+)'/.exec(mcpSrc);
+    const automationsMatch = /name:\s*TOOL_NAMES\.automations,\s*description:\s*'([^']+)'/.exec(mcpSrc);
     expect(automationsMatch).not.toBeNull();
     expect(automationsMatch?.[1]).toMatch(/schedule/i);
     expect(automationsMatch?.[1]).toMatch(/cron/i);
