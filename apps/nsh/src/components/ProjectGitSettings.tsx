@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { CairnProject } from "../api/types";
 import { LANDING_MODE_OPTIONS, normalizeGithubRepoInput, presentLandingMode } from "../lib/git-settings";
 import { bootstrapData, updateProjectGitSettings } from "../store/app-store";
-import { SHEET_INPUT } from "../ui/fields";
+import { SHEET_INPUT, SHEET_TEXTAREA } from "../ui/fields";
 import { MacButton, NativePopover, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { ProjectBaseBranchPicker } from "./ProjectBaseBranchPicker";
 import { ProjectRepositories } from "./ProjectRepositories";
@@ -34,10 +34,15 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
   };
 
   return (
-    <SettingsGroup title="代码仓库">
+    <View class="gap-4">
       <If when={props.project.repositories}>
-        {(repositories) => <ProjectRepositories project={props.project} repositories={repositories()} />}
+        {(repositories) => (
+          <SettingsGroup title="代码仓库">
+            <ProjectRepositories project={props.project} repositories={repositories()} />
+          </SettingsGroup>
+        )}
       </If>
+      <SettingsGroup title={props.project.repositories ? "分支与合并" : "代码仓库"}>
       <If when={!props.project.repositories}>
         <SettingsRow label="仓库来源" description={props.source} />
       </If>
@@ -170,8 +175,8 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
             if (next) shipDraft.set(props.project.shipInstruction ?? "");
           }}
           zoom={1}
-          width={340}
-          estimatedHeight={150}
+          width={400}
+          estimatedHeight={218}
           placement="bottom"
           align="end"
           offset={6}
@@ -188,13 +193,20 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
           )}
         >
           <View class="p-3.5 gap-2.5">
-            <Text class="text-[13px] font-semibold text-foreground">合并说明</Text>
+            <View class="gap-0.5">
+              <Text class="text-[13px] font-semibold text-foreground">合并说明</Text>
+              <Text class="text-[12px] text-muted-foreground">你说「合并」时，任务会照着这里做。</Text>
+            </View>
             <Input
               testID={`git-ship-input-${props.project.id}`}
+              accessibilityLabel="合并说明"
+              autoFocus
+              multiline
               value={shipDraft()}
               onChange={(e) => shipDraft.set(e.value)}
-              placeholder="留空按默认方式合并"
-              class={SHEET_INPUT}
+              placeholder="例如：等 CI 全绿后用 squash 合并，标题写清改了什么。"
+              style={{ borderCurve: "continuous" }}
+              class={`min-h-[96px] max-h-[220px] ${SHEET_TEXTAREA}`}
             />
             <View class="flex-row justify-end gap-2">
               <MacButton label="取消" onPress={() => shipOpen.set(false)} />
@@ -214,6 +226,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
           </View>
         </NativePopover>
       </SettingsRow>
-    </SettingsGroup>
+      </SettingsGroup>
+    </View>
   );
 }

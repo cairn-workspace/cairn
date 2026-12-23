@@ -3,7 +3,7 @@ import { AlertDialog, Input } from "nsh/base";
 import type { CairnProject, ProjectRepository } from "../api/types";
 import { deviceName } from "../lib/format";
 import { normalizeGithubRepoInput } from "../lib/git-settings";
-import { repositoryKey, repositoryName, withDefault, withoutRepository } from "../lib/project-repositories";
+import { repositoryKey, repositoryName, repositoryTitle, withDefault, withoutRepository } from "../lib/project-repositories";
 import { bootstrapData, browseProjectFolder, openNativeMenu } from "../store/app-store";
 import { saveRepositories } from "../store/project-settings";
 import { SHEET_INPUT } from "../ui/fields";
@@ -24,9 +24,10 @@ function RepositoryRow(props: {
   onRemove: () => void;
 }) {
   const where = () => {
-    if (props.repo.repoKind === "github") return "GitHub";
+    const branch = props.repo.baseBranch?.trim() || "默认分支";
+    if (props.repo.repoKind === "github") return `GitHub · ${branch}`;
     const machine = machines().find((m) => m.id === props.repo.localMachineId);
-    return machine ? deviceName(machine) : "本机文件夹";
+    return [repositoryName(props.repo), machine && deviceName(machine), branch].filter(Boolean).join(" · ");
   };
   return (
     <View testID={`project-repo-${repositoryName(props.repo)}`} class="min-h-[52px] flex-row items-center gap-3 border-b-[0.5px] border-hairline py-2">
@@ -40,10 +41,10 @@ function RepositoryRow(props: {
       </View>
       <View class="min-w-0 flex-1 gap-0.5">
         <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-          {repositoryName(props.repo)}
+          {repositoryTitle(props.repo)}
         </Text>
         <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {`${where()} · ${props.repo.baseBranch?.trim() || "默认分支"}`}
+          {where()}
         </Text>
       </View>
       <If when={props.first}>
@@ -210,7 +211,7 @@ export function ProjectRepositories(props: { project: CairnProject; repositories
   };
   const remove = async (repo: ProjectRepository) => {
     const answer = await AlertDialog.show({
-      title: `从「${props.project.name}」移除 ${repositoryName(repo)}？`,
+      title: `从「${props.project.name}」移除 ${repositoryTitle(repo)}？`,
       description: "以后的任务不再用到它。仓库本身和已有的任务都保留。",
       actions: [
         { id: "cancel", label: "取消", role: "cancel" },
@@ -232,11 +233,11 @@ export function ProjectRepositories(props: { project: CairnProject; repositories
           />
         )}
       </Each>
-      <SettingsPressRow testID="project-repo-add" last={props.repositories.length === 0} onPress={() => adding.set(true)}>
+      <SettingsPressRow testID="project-repo-add" last onPress={() => adding.set(true)}>
         <View class="h-7 w-7 items-center justify-center">
           <Icon name="plus" size={16} tone="muted" />
         </View>
-        <View class="min-w-0 flex-1">
+        <View class="min-w-0 flex-1 gap-0.5">
           <Text class="text-[13px] text-foreground">添加仓库</Text>
           <Text class="text-[12px] text-muted-foreground">一个任务可以用到这里所有的仓库，没说明时在默认仓库里做。</Text>
         </View>

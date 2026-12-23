@@ -1,4 +1,5 @@
 import { cleanup, signal, Text, View } from "nsh";
+import { repositoryName } from "../lib/project-repositories";
 import type { CairnProject, CairnThreadPr } from "../api/types";
 import { matchesGitQuery, presentAutoFixStatus, presentCheckSummary, presentRepoKind, projectRepoTarget } from "../lib/git-settings";
 import { activeProjects, bootstrapData, openProjectSettings, refreshBootstrapQuiet, selectView, settingsOpen, settingsQuery } from "../store/app-store";
@@ -56,6 +57,7 @@ function AutoFixPrRow(props: { pr: CairnThreadPr; hasTask: boolean; onOpenTask: 
 
 function ProjectGitRow(props: { project: CairnProject; prs: readonly CairnThreadPr[]; last: boolean }) {
   const active = () => props.prs.filter((pr) => pr.state === "open" || pr.state === "draft").length;
+  const count = () => props.project.repositories?.length ?? 0;
   return (
     <SettingsPressRow testID={`git-project-${props.project.id}`} last={props.last} onPress={() => openProjectSettings(props.project.id)}>
       <View class="min-w-0 flex-1 gap-0.5">
@@ -63,7 +65,7 @@ function ProjectGitRow(props: { project: CairnProject; prs: readonly CairnThread
           {props.project.name}
         </Text>
         <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {projectRepoTarget(props.project) || presentRepoKind(props.project.repoKind)}
+          {`${projectRepoTarget(props.project) || presentRepoKind(props.project.repoKind)}${count() > 1 ? ` 等 ${count()} 个仓库` : ""}`}
         </Text>
       </View>
       <If when={hasRepo(props.project)}>
@@ -102,7 +104,7 @@ export function GitSection() {
   cleanup(() => worktreesOpen.set(false));
   const projects = () =>
     activeProjects().filter((p) =>
-      matchesGitQuery(query(), [p.name, p.githubRepo, p.localPath, p.repoName, p.baseBranch]),
+      matchesGitQuery(query(), [p.name, p.githubRepo, p.localPath, p.repoName, p.baseBranch, ...(p.repositories ?? []).map(repositoryName)]),
     );
   const todoIds = () => new Set((data()?.todos ?? []).map((t) => t.id));
   const prs = () =>
@@ -129,9 +131,9 @@ export function GitSection() {
           <SettingsGroup title={prs().length > 0 ? `AutoFix · ${prs().length} 个任务 PR` : "AutoFix"}>
             <View testID="git-autofix-summary" class="py-3 flex-row items-center gap-3">
               <View class="flex-1 min-w-0 gap-0.5">
-                <Text class="text-[13px] font-medium text-foreground">PR 检查失败自动修复</Text>
+                <Text class="text-[13px] font-medium text-foreground">{settings() ? "新 PR 检查失败时自动修复" : "PR 检查失败自动修复"}</Text>
                 <Text class="text-[12px] text-muted-foreground">
-                  任务的 PR 检查失败时自动修复，连续失败太多次会暂停。
+                  {settings() ? "连续修 10 轮还没过就暂停，等你来看。已经开着的 PR 不受影响。" : "任务的 PR 检查失败时自动修复，连续失败太多次会暂停。"}
                 </Text>
               </View>
               <If when={settings()}>
@@ -154,7 +156,7 @@ export function GitSection() {
                 <Text class="text-[12px] text-muted-foreground">
                   {query().trim()
                     ? "没有匹配当前搜索词的任务 PR。"
-                    : "暂无活跃任务 PR，任务创建 PR 后会自动进入 AutoFix 监听。"}
+                    : "任务开的 PR 会列在这里。"}
                 </Text>
               </View>
             </If>

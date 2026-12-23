@@ -207,3 +207,28 @@ test("a task without a log says how long it has been going and on which computer
   expect(app.shows("3 分钟前开工，还没有传来第一条记录")).toBe(true);
   expect(app.shows("Mini（离线）")).toBe(true);
 });
+
+test("the merge note takes several lines and says what it is for", async () => {
+  const app = await start();
+  await projectPage(app);
+  await app.press("git-edit-ship-p1");
+  await app.waitFor("git-ship-input-p1");
+  await app.type("git-ship-input-p1", "等 CI 全绿\n用 squash 合并");
+  await app.press("git-ship-save-p1");
+  await app.waitUntil(() => sent(app, "PATCH").length === 1);
+  expect(sent(app, "PATCH")[0]!.body).toEqual({ shipInstruction: "等 CI 全绿\n用 squash 合并" });
+});
+
+test("a folder is named by its last part, with the path below", async () => {
+  const app = await start({ repositories: [{ repoKind: "local", localPath: "/Users/alex/Code/docs", localMachineId: "m1", baseBranch: "next" }] });
+  await projectPage(app);
+  expect(app.shows("docs")).toBe(true);
+  expect(app.shows("/Users/alex/Code/docs · Studio · next")).toBe(true);
+});
+
+test("the Git page counts the other repositories and finds them", async () => {
+  const app = await start({ repositories: REPOS, gitSettings: GIT });
+  await settings(app, "git");
+  await app.waitFor("git-worktrees-open");
+  expect(app.shows(`${REPOS[0]!.githubRepo} 等 ${REPOS.length} 个仓库`)).toBe(true);
+});
