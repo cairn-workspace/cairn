@@ -1,6 +1,6 @@
 ---
 title: Architecture Overview
-description: Eleven deep-dive engineering guides covering Cairn's control plane, outbound-only Runners, OAR seam, storage, clients, CI guardrails, and Agent ADE comparison.
+description: Fifteen deep-dive engineering guides covering Cairn's control plane, Runners, OAR seam, protocols, FMEA, state catalog, contributor workflow, and Agent ADE comparison.
 ---
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
@@ -17,7 +17,7 @@ flowchart LR
   Runner --> Worktrees["Git Worktrees + CoW"]
 ```
 
-## Deep dives (01–11)
+## Deep dives (01–15)
 
 <CardGrid>
   <LinkCard title="01. System Overview & Topology" description="C4 context, container boundaries, and deployment modes." href="/docs/architecture/01-system-overview/" />
@@ -31,6 +31,10 @@ flowchart LR
   <LinkCard title="09. Clients, Realtime & Local-First" description="Web SPA, native nsh client, SSE invalidation, and host migration." href="/docs/architecture/09-clients-realtime-and-local-first/" />
   <LinkCard title="10. Security, TLA+ & Operations" description="Trust boundaries, formal verification, ratchet gates, and backups." href="/docs/architecture/10-security-verification-and-operations/" />
   <LinkCard title="11. Agent ADE Comparison" description="How Cairn compares with T3 Code, Amp Spaces, Conductor, Vibe Kanban, and Crystal / Nimbalyst." href="/docs/architecture/11-agent-ade-comparison/" />
+  <LinkCard title="12. Protocols & Budgets" description="REST domains, SSE channels, x-cairn-* headers, error codes, and performance ceilings." href="/docs/architecture/12-protocol-contracts-and-schemas/" />
+  <LinkCard title="13. Failure Modes (FMEA)" description="14 critical failure modes, containment loop, runbooks, and TLA+ guardrails." href="/docs/architecture/13-failure-modes-and-fmea/" />
+  <LinkCard title="14. Events & State Catalog" description="Todo.phase, OarSessionStatus groups, secondary enums, and SSE events." href="/docs/architecture/14-domain-events-and-state-catalog/" />
+  <LinkCard title="15. Contributor Guide" description="Local setup, test taxonomy, 18 CI gates/ratchets, and landing rules." href="/docs/architecture/15-contributor-engineering-guide/" />
 </CardGrid>
 
 ## Architecture Decision Records

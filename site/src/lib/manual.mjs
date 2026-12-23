@@ -89,6 +89,10 @@ const architectureGroupSections = [
       ['09. Clients and realtime sync', '09. 客户端与实时同步', 'docs/architecture/09-clients-realtime-and-local-first'],
       ['10. Security, TLA+ and ops', '10. 安全、TLA+ 与运维', 'docs/architecture/10-security-verification-and-operations'],
       ['11. Agent ADE comparison', '11. Agent ADE 架构对比', 'docs/architecture/11-agent-ade-comparison'],
+      ['12. Protocols and budgets', '12. 协议契约与性能预算', 'docs/architecture/12-protocol-contracts-and-schemas'],
+      ['13. Failure modes (FMEA)', '13. 故障模式与恢复 (FMEA)', 'docs/architecture/13-failure-modes-and-fmea'],
+      ['14. Events and state catalog', '14. 领域事件与状态目录', 'docs/architecture/14-domain-events-and-state-catalog'],
+      ['15. Contributor guide', '15. 贡献者与工程指南', 'docs/architecture/15-contributor-engineering-guide'],
     ],
   },
   {
