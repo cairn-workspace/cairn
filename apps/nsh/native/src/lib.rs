@@ -1,10 +1,14 @@
 use nsh_core::prelude::*;
 
+mod local_host;
+
 #[cfg(target_os = "macos")]
 mod macos;
 
 #[native_module("cairn/native")]
-fn module(_registry: &mut Registry) {}
+fn module(registry: &mut Registry) {
+    registry.module::<local_host::LocalHost>();
+}
 
 #[cfg(target_os = "macos")]
 #[native_components(macos)]

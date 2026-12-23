@@ -5,6 +5,7 @@ import { batch, Notifications, setColorScheme, setTheme, Storage, signal } from 
 import { isAvailable } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
 import { createAppUpdateController, IDLE_APP_UPDATE, type AppUpdateState } from "../../lib/app-update";
+import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane, probeOllama } from "../../api/cairn-client";
 import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, ollamaState, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 
@@ -180,7 +181,10 @@ const appUpdate = createAppUpdateController(
   {
     check: () => checkForUpdate(),
     download: (onProgress, signal) => downloadUpdate(onProgress, { signal }),
-    installAndRestart: () => installAndRestart(),
+    installAndRestart: async () => {
+      await stopThisComputer();
+      await installAndRestart();
+    },
     installOnQuit: () => installOnQuit(),
   },
   (next) => appUpdateState.set(next),
@@ -188,10 +192,6 @@ const appUpdate = createAppUpdateController(
 
 export const appUpdatePhase = () => appUpdateState().phase;
 export const appUpdateVersion = () => appUpdateState().version;
-export const appUpdateNotes = () => appUpdateState().notes;
-export const appUpdateProgress = () => appUpdateState().progress;
-export const appUpdateError = () => appUpdateState().error;
-export const appUpdateQuitArmed = () => appUpdateState().quitArmed;
 
 export async function checkAppUpdate(manual: boolean) {
   await appUpdate.check();
@@ -199,14 +199,13 @@ export async function checkAppUpdate(manual: boolean) {
   const state = appUpdateState();
   if (state.phase === "failed") showToast("检查更新失败：" + state.error);
   else if (state.phase === "idle") showToast("已是最新版本");
+  else if (state.phase === "ready") showToast(`${state.version} 已经下载好，退出再打开就是新版本`, { tone: "ok" });
 }
 
 export const relaunchIntoUpdate = () => appUpdate.relaunch();
-export const armUpdateOnQuit = () => appUpdate.armQuit();
-export const cancelAppUpdateDownload = () => appUpdate.cancel();
 
 const APP_UPDATE_FIRST_CHECK_MS = 5000;
-const APP_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const APP_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 let appUpdateTimer: ReturnType<typeof setInterval> | null = null;
 
 export function startAppUpdateChecks() {

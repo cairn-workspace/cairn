@@ -500,8 +500,7 @@ export function createCoreRoutes(ctx: AppContext) {
     .post('/api/server/host-migration/import', async (c) => {
       c.header('cache-control', 'no-store');
       const bytes = Buffer.from(await c.req.arrayBuffer());
-      const enrollRunnerName =
-        c.req.query('enrollRunnerName') ?? c.req.header('x-cairn-enroll-runner-name');
+      const enrollRunnerName = c.req.query('enrollRunnerName');
       const enrollRunnerHostKey = c.req.query('enrollRunnerHostKey') ?? undefined;
       const enrollRunnerOsPlatform = c.req.query('enrollRunnerOsPlatform') ?? undefined;
       const enrollRunner = enrollRunnerName

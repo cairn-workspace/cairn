@@ -11,6 +11,10 @@ The native client (`apps/nsh`) ships for Windows as an unsigned `.zip` (`Cairn-<
 
 Because the app is unsigned, Windows SmartScreen shows "Windows protected your PC". Choose **More info > Run anyway**.
 
-## 3. Updates
+## 3. Using Cairn without a server
 
-Updates behave exactly as on macOS: the app checks the release's signed updater manifest in the background, downloads the update, and installs it when you ask for it or when you quit. The manifest's Windows entry is `windows-x86_64`, and its signature is verified with the public key in `apps/nsh/nsh.json`.
+The app carries its own server, Runner and Node in the `local-host` folder beside `Cairn.exe`. Choose **开始使用** on the first page; there is no account and no sign-in. Moving to a server later works as on macOS. Its data is in `%APPDATA%\com.xiechimon.cairn`.
+
+## 4. Updates
+
+Updates behave exactly as on macOS: the app checks the release's signed updater manifest in the background, downloads the update, and installs it when you quit. The manifest's Windows entry is `windows-x86_64`, and its signature is verified with the public key in `apps/nsh/nsh.json`.

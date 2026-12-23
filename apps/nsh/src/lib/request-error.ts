@@ -1,22 +1,27 @@
+import { COORDINATOR_NOT_READY } from "../../../../packages/shared/src/records/chief";
 import { hostLabel } from "./sign-in";
 
 export class RequestError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly reason: string | null = null,
   ) {
     super(message);
     this.name = "RequestError";
   }
 }
 
-function serverMessage(body: string): string | null {
+function serverAnswer(body: string): { text: string | null; reason: string | null } {
   try {
-    const parsed = JSON.parse(body) as { error?: unknown; message?: unknown } | null;
+    const parsed = JSON.parse(body) as { error?: unknown; message?: unknown; reason?: unknown } | null;
     const text = parsed?.error ?? parsed?.message;
-    return typeof text === "string" && text.trim() ? text.trim() : null;
+    return {
+      text: typeof text === "string" && text.trim() ? text.trim() : null,
+      reason: typeof parsed?.reason === "string" ? parsed.reason : null,
+    };
   } catch {
-    return null;
+    return { text: null, reason: null };
   }
 }
 
@@ -31,7 +36,8 @@ function byStatus(status: number): string {
 
 export function requestError(status: number, body: string): RequestError {
   if (status === 401) return new RequestError(status, "登录已失效，请重新登录");
-  return new RequestError(status, serverMessage(body) ?? byStatus(status));
+  const { text, reason } = serverAnswer(body);
+  return new RequestError(status, text ?? byStatus(status), reason);
 }
 
 export function unreachableError(url: string): RequestError {
@@ -42,3 +48,4 @@ const hasStatus = (status: number) => (err: unknown): boolean => err instanceof 
 
 export const isLoginExpired = hasStatus(401);
 export const isConflict = hasStatus(409);
+export const needsModel = (err: unknown): boolean => err instanceof RequestError && err.reason === COORDINATOR_NOT_READY;

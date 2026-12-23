@@ -144,7 +144,6 @@ export class ComposerDraftManager {
   }
 
   async clear(scope: string): Promise<void> {
-    if (this.disposed) return;
     const state = this.ensure(scope);
     state.localLoaded = true;
     this.cancelTimer(state);

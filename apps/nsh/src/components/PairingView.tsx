@@ -1,166 +1,98 @@
-import { type InputRef, type JSX, signal, Text, View } from "nsh";
-import { Input, TitleBar } from "nsh/base";
+import { signal, Text, View } from "nsh";
+import { Button, TitleBar } from "nsh/base";
 import {
   connectAndBootstrap,
   connectionError,
   hostConfig,
-  pairAndConnect,
   pairingBusy,
-  signInAndConnect,
-  tokenAndConnect,
+  signInTo,
+  useThisComputer,
 } from "../store/app-store";
 import { loadLocalHostConfig } from "../api/http";
-import type { SignInWay } from "../lib/sign-in";
-import { SHEET_INPUT } from "../ui/fields";
+import { canUseThisComputer, ON_THIS_COMPUTER } from "../api/this-computer";
 import { CairnMark } from "../ui/icons";
-import { MacButton, SegmentedControl } from "../ui/primitives";
+import { MacButton } from "../ui/primitives";
+import { SignInForm } from "./SignInForm";
 
-const DEFAULT_DEVICE_NAME = "Cairn macOS";
 const FORM_HEIGHT = 480;
+const BIG_BUTTON = "h-[34px] rounded-[13px]";
 
-interface WayCopy {
-  id: SignInWay;
-  label: string;
-  lead: string;
-  secret: string;
-  placeholder: string;
+function TextButton(props: { testID: string; label: string; onPress: () => void }) {
+  return (
+    <Button testID={props.testID} disabled={pairingBusy()} onPress={props.onPress} class="h-[26px] items-center justify-center rounded-[7px] px-2 hover:bg-foreground/[0.055]">
+      <Text class="text-[13px] text-muted-foreground">{props.label}</Text>
+    </Button>
+  );
 }
 
-const WAYS: readonly WayCopy[] = [
-  { id: "password", label: "密码", lead: "用服务器的登录密码连接。", secret: "密码", placeholder: "服务器的登录密码" },
-  { id: "code", label: "配对码", lead: "在服务器上运行 cairn pair，会得到一次性的配对码。", secret: "配对码", placeholder: "一次性配对码" },
-  { id: "token", label: "设备令牌", lead: "用已经配对过的设备令牌连接。", secret: "设备令牌", placeholder: "粘贴设备令牌" },
-];
-
-function Field(props: { label: string; children?: JSX.Element }) {
+function Welcome(props: { onServer: () => void }) {
   return (
-    <View class="gap-1.5">
-      <Text class="text-[13px] text-muted-foreground">{props.label}</Text>
-      {props.children}
+    <View testID="welcome" class="w-full max-w-[340px] items-center">
+      <CairnMark size={48} tone="fg" />
+      <Text class="pt-5 text-[28px] font-medium tracking-tight leading-[35px] text-foreground">欢迎使用 Cairn</Text>
+      <Text class="pt-2 text-center text-[14px] leading-[21px] text-muted-foreground">
+        {`对话、任务和文件都留在${ON_THIS_COMPUTER}。\n以后想让它一直在线，再搬到服务器。`}
+      </Text>
+      <View class="w-[220px] gap-2 pt-7">
+        <MacButton
+          testID="pairing-this-computer-btn"
+          variant="primary"
+          class={BIG_BUTTON}
+          label="开始使用"
+          accessibilityLabel={`在${ON_THIS_COMPUTER}开始使用`}
+          busy={pairingBusy()}
+          onPress={() => void useThisComputer()}
+        />
+        <TextButton testID="pairing-use-server-btn" label="连接到已有的服务器" onPress={props.onServer} />
+      </View>
+      <View class="min-h-[40px] pt-2">
+        <If when={Boolean(connectionError())}>
+          <Text testID="pairing-connection-error" class="text-center text-[12.5px] leading-[16px] text-status-error">{connectionError()}</Text>
+        </If>
+      </View>
     </View>
   );
 }
 
 export function PairingView() {
-  const wayId = signal<SignInWay>("password");
-  const way = () => WAYS.find((w) => w.id === wayId())!;
-  const server = signal(hostConfig()?.url ?? "");
-  const returning = server().length > 0;
-  const secrets = signal<Record<SignInWay, string>>({ password: "", code: "", token: "" });
-  const secret = () => secrets()[wayId()];
-  const setSecret = (value: string) => secrets.update((all) => ({ ...all, [wayId()]: value }));
-  const deviceName = signal(DEFAULT_DEVICE_NAME);
-  const ready = () => server().trim().length > 0 && secret().trim().length > 0;
-  let serverField: InputRef | undefined;
-  let secretField: InputRef | undefined;
+  const lastServer = hostConfig()?.source === "this-computer" ? "" : (hostConfig()?.url ?? "");
+  const onServerPage = signal(lastServer !== "" || !canUseThisComputer());
   const savedLogin = signal(false);
   void loadLocalHostConfig().then((found) => savedLogin.set(found !== null));
-
-  const submit = async () => {
-    if (pairingBusy()) return;
-    if (!server().trim()) return serverField?.focus();
-    if (!ready()) return secretField?.focus();
-    const name = deviceName().trim() || DEFAULT_DEVICE_NAME;
-    const connect = { password: signInAndConnect, code: pairAndConnect, token: tokenAndConnect }[wayId()];
-    if (await connect(server(), secret(), name)) return;
-    setSecret("");
-    secretField?.focus();
+  const show = (serverPage: boolean) => {
+    connectionError.set(null);
+    onServerPage.set(serverPage);
   };
 
   return (
     <View testID="pairing-view" class="flex-1 bg-background">
       <TitleBar class="h-[48px] w-full" />
       <View class="flex-1 items-center justify-center px-6 pb-12">
-        <View class="w-full max-w-[340px]" style={{ height: FORM_HEIGHT }}>
-          <View class="items-center gap-3">
-            <CairnMark size={36} tone="fg" />
-            <Text class="text-[28px] font-medium tracking-tight leading-[35px] text-foreground">登录 Cairn</Text>
-            <SegmentedControl
-              testIDPrefix="pairing-mode"
-              value={wayId()}
-              options={WAYS}
-              onChange={(id) => {
-                connectionError.set(null);
-                wayId.set(id as SignInWay);
-                (server().trim() ? secretField : serverField)?.focus();
-              }}
-            />
-            <Text class="text-center text-[13px] text-muted-foreground">{way().lead}</Text>
-          </View>
-
-          <View class="gap-3 pt-5">
-            <Field label="服务器地址">
-              <Input
-                testID="pairing-url-input"
-                autoFocus={!returning}
-                ref={(r: InputRef) => {
-                  serverField = r;
-                }}
-                value={server()}
-                onChange={(e) => server.set(e.value)}
-                placeholder="cairn.example.com"
-                submitBehavior="submit"
-                onSubmit={() => void submit()}
-                class={SHEET_INPUT}
-              />
-            </Field>
-            <If when={wayId() !== "token"}>
-              <Field label="这台设备的名称">
-                <Input
-                  testID="pairing-device-input"
-                  value={deviceName()}
-                  onChange={(e) => deviceName.set(e.value)}
-                  placeholder={DEFAULT_DEVICE_NAME}
-                  submitBehavior="submit"
-                  onSubmit={() => void submit()}
-                  class={SHEET_INPUT}
+        <If when={!onServerPage()}>
+          <Welcome onServer={() => show(true)} />
+        </If>
+        <If when={onServerPage()}>
+          <View class="w-full max-w-[340px]" style={{ height: FORM_HEIGHT }}>
+            <View class="items-center gap-3 pb-3">
+              <CairnMark size={36} tone="fg" />
+              <Text class="text-[28px] font-medium tracking-tight leading-[35px] text-foreground">连接服务器</Text>
+            </View>
+            <SignInForm url={lastServer} label="连接" buttonClass={BIG_BUTTON} onSubmit={signInTo} />
+            <View class="gap-2 pt-2">
+              <If when={savedLogin()}>
+                <MacButton
+                  testID="pairing-saved-btn"
+                  class={BIG_BUTTON}
+                  label="用这台电脑上已保存的登录"
+                  onPress={() => void connectAndBootstrap()}
                 />
-              </Field>
-            </If>
-            <Field label={way().secret}>
-              <Input
-                testID={`pairing-${wayId()}-input`}
-                autoFocus={returning}
-                ref={(r: InputRef) => {
-                  secretField = r;
-                }}
-                value={secret()}
-                onChange={(e) => setSecret(e.value)}
-                masked={wayId() !== "code"}
-                placeholder={way().placeholder}
-                submitBehavior="submit"
-                onSubmit={() => void submit()}
-                class={SHEET_INPUT}
-              />
-            </Field>
+              </If>
+              <If when={canUseThisComputer()}>
+                <TextButton testID="pairing-back-btn" label="返回" onPress={() => show(false)} />
+              </If>
+            </View>
           </View>
-
-          <View class="min-h-[28px] justify-center py-1.5">
-            <If when={Boolean(connectionError())}>
-              <Text testID="pairing-connection-error" class="text-[12.5px] leading-[16px] text-status-error">{connectionError()}</Text>
-            </If>
-          </View>
-
-          <View class="gap-2">
-            <MacButton
-              testID="pairing-submit-btn"
-              variant="primary"
-              class="h-[34px] rounded-[13px]"
-              label="登录"
-              busy={pairingBusy()}
-              disabled={!ready()}
-              onPress={() => void submit()}
-            />
-            <If when={savedLogin()}>
-              <MacButton
-                testID="pairing-saved-btn"
-                class="h-[34px] rounded-[13px]"
-                label="用这台电脑上已保存的登录"
-                onPress={() => void connectAndBootstrap()}
-              />
-            </If>
-          </View>
-        </View>
+        </If>
       </View>
     </View>
   );

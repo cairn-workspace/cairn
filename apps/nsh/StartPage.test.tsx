@@ -72,13 +72,22 @@ test("the command menu stays inside a short window", async () => {
   expect(app.layout("composer-suggestions")!.y).toBeGreaterThan(40);
 });
 
-test("a project without a conversation says so in plain words", async () => {
-  const app = await openStart();
+test("the first message of a project without a conversation starts one there", async () => {
+  const started: unknown[] = [];
+  const app = await openStart({
+    network: {
+      "POST *api/teams/*/chief/threads": (request) => {
+        started.push((JSON.parse(request.body ?? "{}") as { projectId: unknown }).projectId);
+        return { status: 201, body: {} };
+      },
+    },
+  });
   await app.press("project-open-p1");
   await app.waitFor("text:准备处理 cairn");
   await app.type("composer-input", "你好");
   await app.press("composer-send-btn");
-  await app.waitFor("text:这个项目还没有可用的对话，请稍后再试");
+  await app.wait(500);
+  expect(started).toEqual(["p1"]);
 });
 
 test("the box is empty as soon as the message is in the conversation", async () => {
@@ -119,4 +128,39 @@ test("the command menu is as wide as the box it belongs to", async () => {
   await app.type("composer-input", "/");
   await app.waitFor("composer-suggestions");
   expect(app.layout("composer-suggestions")!.width).toBe(app.layout("composer-bar")!.width);
+});
+
+test("the sent words stay out of the box while the new conversation is fetched", async () => {
+  let started = false;
+  const app = await openStart({
+    network: {
+      "POST *api/teams/*/chief/threads": () => {
+        started = true;
+        return { status: 201, body: {} };
+      },
+      "GET *api/conversations/*": () => ({ status: 200, body: { messages: [] }, delay: started ? 1500 : 0 }),
+    },
+  });
+  await app.press("project-open-p1");
+  await app.waitFor("text:准备处理 cairn");
+  await app.type("composer-input", "你好");
+  await app.press("composer-send-btn");
+  await app.waitUntil(() => started);
+  const seen = new Set<string>();
+  for (let i = 0; i < 10; i++) {
+    seen.add(app.value("composer-input") ?? "");
+    await app.wait(100);
+  }
+  expect([...seen]).toEqual([""]);
+});
+
+test("words typed while a message is on its way are kept", async () => {
+  const app = await openStart({ network: { "POST *api/conversations/*/messages": { status: 201, body: {}, delay: 600 } } });
+  await app.type("composer-input", "看看登录");
+  await app.press("composer-send-btn");
+  await app.waitFor("text:看看登录");
+  await app.type("composer-input", "再看看注册");
+  await app.wait(1200);
+  expect(app.value("composer-input")).toBe("再看看注册");
+  expect(JSON.parse(app.storage()["cairn.draft.v1.chief"]).content).toBe("再看看注册");
 });

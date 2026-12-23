@@ -137,7 +137,7 @@ jobs:
           pnpm --filter @xiechimon/cairn-cli build
 
       - name: Stage sidecars into Tauri resources
-        run: node apps/tauri/scripts/stage-sidecars.mjs --arch ${{ inputs.arch || 'arm64' }}
+        run: node scripts/release/stage-local-host.mjs --with-web --out apps/tauri/src-tauri/resources --arch ${{ inputs.arch || 'arm64' }}
 
       - name: Run cargo check and cargo test
         working-directory: apps/tauri/src-tauri

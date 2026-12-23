@@ -54,6 +54,8 @@ export function draftInComposer(text: string) {
 
 export function createManagedComposer(onSubmit: () => void) {
   const currentDraftScope = () => draftScopeForView(activeView());
+  let sending: { scope: string; words: string } | null = null;
+  const isSending = (scope: string) => sending?.scope === scope;
   const draftManager = new ComposerDraftManager({
     storage: Storage,
     transport: () => {
@@ -67,14 +69,19 @@ export function createManagedComposer(onSubmit: () => void) {
     },
     onDraft: (scope, content) => {
       if (untracked(currentDraftScope) !== scope) return;
-      if (untracked(composer.text) === content) return;
-      composer.setText(content);
+      const shown = isSending(scope) && content === sending?.words ? "" : content;
+      if (untracked(composer.text) === shown) return;
+      composer.setText(shown);
     },
   });
   cleanup(() => draftManager.dispose());
   const composer = createComposerEditor(
     onSubmit,
-    (next) => draftManager.edit(untracked(currentDraftScope), next),
+    (next) => {
+      const scope = untracked(currentDraftScope);
+      if (next === "" && isSending(scope)) return;
+      draftManager.edit(scope, next);
+    },
     mentionIcon,
   );
   composerSession = composer;
@@ -98,7 +105,22 @@ export function createManagedComposer(onSubmit: () => void) {
       focusComposer();
     });
   });
-  return { composer, draftManager, currentDraftScope };
+  const sendAndEmpty = async (submit: () => Promise<boolean>): Promise<boolean> => {
+    const scope = untracked(currentDraftScope);
+    const words = untracked(composer.text);
+    const nothingNewTyped = () => untracked(currentDraftScope) === scope && !untracked(composer.text);
+    sending = { scope, words };
+    composer.setText("");
+    const sent = await submit();
+    sending = null;
+    if (sent && (nothingNewTyped() || untracked(currentDraftScope) !== scope)) void draftManager.clear(scope);
+    if (!sent && nothingNewTyped()) {
+      composer.setText(words);
+      draftManager.edit(scope, words);
+    }
+    return sent;
+  };
+  return { composer, draftManager, currentDraftScope, sendAndEmpty };
 }
 
 export function ModelPickerPopover() {

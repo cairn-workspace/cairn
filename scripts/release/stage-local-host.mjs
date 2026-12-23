@@ -6,20 +6,20 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { EXTERNALS } from '../../daemon/externals.mjs';
+import { EXTERNALS } from '../../apps/daemon/externals.mjs';
 
-const tauriDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const repoRoot = resolve(tauriDir, '..', '..');
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const serverDir = join(repoRoot, 'apps', 'server');
 const daemonDir = join(repoRoot, 'apps', 'daemon');
 const webDistDir = join(repoRoot, 'apps', 'web', 'dist');
-const resourcesDir = join(tauriDir, 'src-tauri', 'resources');
 
 function toPosix(filePath) {
   return filePath.replaceAll('\\', '/');
@@ -50,6 +50,33 @@ function isExternalNativeFile(source) {
   const normalized = toPosix(source);
   const lower = normalized.toLowerCase();
   return !lower.endsWith('.pdb') && !normalized.includes('/obj.target');
+}
+
+function minifyStagedScripts(dir) {
+  const { transformSync } = createRequire(join(serverDir, 'package.json'))('esbuild');
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !/\.[cm]js$/.test(entry.name)) continue;
+    const file = join(dir, entry.name);
+    const { code } = transformSync(readFileSync(file, 'utf8'), {
+      format: entry.name.endsWith('.cjs') ? 'cjs' : 'esm',
+      platform: 'node',
+      target: 'node24',
+      minifyWhitespace: true,
+      minifySyntax: true,
+      logLevel: 'error',
+    });
+    writeFileSync(file, code);
+  }
+}
+
+function stripMacNode(node) {
+  execFileSync('strip', ['-x', node], { stdio: ['ignore', 'inherit', 'ignore'] });
+  execFileSync('codesign', ['--force', '--sign', '-', node], { stdio: 'inherit' });
+}
+
+function assertNodeLoadsDatabase(node, serverRoot) {
+  const open = "new (require('better-sqlite3'))(':memory:').close()";
+  execFileSync(node, ['-e', open], { cwd: serverRoot, stdio: 'inherit' });
 }
 
 export function summarizeStagedDir(rootDir) {
@@ -94,11 +121,18 @@ function parseArch(argv) {
   return raw;
 }
 
-function assertBuildArtifacts() {
+function parseOut(argv) {
+  const idx = argv.indexOf('--out');
+  const raw = idx === -1 ? undefined : argv[idx + 1];
+  if (!raw || raw.startsWith('--')) throw new Error('Missing --out <directory>.');
+  return resolve(raw);
+}
+
+function assertBuildArtifacts(withWeb) {
   const required = [
     [join(serverDir, 'dist', 'index.mjs'), 'pnpm --filter @xiechimon/cairn build'],
     [join(serverDir, 'drizzle', 'meta', '_journal.json'), 'restore apps/server/drizzle'],
-    [join(webDistDir, 'index.html'), 'pnpm --filter @cairn/web build'],
+    ...(withWeb ? [[join(webDistDir, 'index.html'), 'pnpm --filter @cairn/web build']] : []),
     [join(daemonDir, 'dist', 'cli.mjs'), 'pnpm --filter @xiechimon/cairn-cli build'],
   ];
   for (const [path, fix] of required) {
@@ -109,17 +143,16 @@ function assertBuildArtifacts() {
   }
 }
 
-export function stageServer(platform, arch, opts = {}) {
+export function stageServer(platform, arch, opts) {
   const srcServerDir = opts.serverDir ?? serverDir;
-  const srcWebDistDir = opts.webDistDir ?? webDistDir;
-  const outResourcesDir = opts.resourcesDir ?? resourcesDir;
-  const target = join(outResourcesDir, 'server');
+  const target = join(opts.resourcesDir, 'server');
   mkdirSync(target, { recursive: true });
   cpSync(join(srcServerDir, 'dist'), join(target, 'dist'), {
     recursive: true,
     filter: isServerDistRuntimeFile,
   });
-  cpSync(srcWebDistDir, join(target, 'web'), { recursive: true });
+  minifyStagedScripts(join(target, 'dist'));
+  if (opts.webDistDir) cpSync(opts.webDistDir, join(target, 'web'), { recursive: true });
   cpSync(join(srcServerDir, 'drizzle'), join(target, 'drizzle'), {
     recursive: true,
     filter: isDrizzleRuntimeFile,
@@ -146,20 +179,20 @@ export function stageServer(platform, arch, opts = {}) {
   }
   const summary = summarizeStagedDir(target);
   console.log(
-    `staged server + web + better-sqlite3 (${platform}-${arch}) into ${target}: ${summary.files} files (${(summary.bytes / 1048576).toFixed(2)} MB)`,
+    `staged server${opts.webDistDir ? ' + web' : ''} + better-sqlite3 (${platform}-${arch}) into ${target}: ${summary.files} files (${(summary.bytes / 1048576).toFixed(2)} MB)`,
   );
   return summary;
 }
 
-export function stageRunner(platform, arch, opts = {}) {
+export function stageRunner(platform, arch, opts) {
   const srcDaemonDir = opts.daemonDir ?? daemonDir;
-  const outResourcesDir = opts.resourcesDir ?? resourcesDir;
-  const target = join(outResourcesDir, 'runner');
+  const target = join(opts.resourcesDir, 'runner');
   mkdirSync(target, { recursive: true });
   cpSync(join(srcDaemonDir, 'dist'), join(target, 'dist'), {
     recursive: true,
     filter: (source) => !source.endsWith('.map'),
   });
+  minifyStagedScripts(join(target, 'dist'));
   copyFileSync(join(srcDaemonDir, 'package.json'), join(target, 'package.json'));
 
   const daemonRequire = createRequire(join(opts.resolveFromDir ?? srcDaemonDir, 'package.json'));
@@ -207,7 +240,7 @@ export function stageRunner(platform, arch, opts = {}) {
   return summary;
 }
 
-function stageNodeBinary(platform, arch) {
+function stageNodeBinary(platform, arch, resourcesDir) {
   const isWin = platform === 'win32';
   const target = join(resourcesDir, isWin ? 'node.exe' : 'node');
   const explicit = process.env.CAIRN_NODE_BIN;
@@ -232,7 +265,7 @@ function stageNodeBinary(platform, arch) {
   }
 
   const nodeVersion = process.env.CAIRN_NODE_VERSION ?? 'v24.22.3';
-  const cacheDir = join(tauriDir, '.cache');
+  const cacheDir = join(repoRoot, 'node_modules', '.cache', 'cairn-node');
   mkdirSync(cacheDir, { recursive: true });
   if (isWin) {
     const archiveName = `node-${nodeVersion}-win-${arch}.zip`;
@@ -275,12 +308,19 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const argv = process.argv.slice(2);
   const platform = parsePlatform(argv);
   const arch = parseArch(argv);
-  assertBuildArtifacts();
+  const resourcesDir = parseOut(argv);
+  const withWeb = argv.includes('--with-web');
+  assertBuildArtifacts(withWeb);
   rmSync(resourcesDir, { recursive: true, force: true });
   mkdirSync(resourcesDir, { recursive: true });
-  stageServer(platform, arch);
-  stageRunner(platform, arch);
-  stageNodeBinary(platform, arch);
+  stageServer(platform, arch, { resourcesDir, webDistDir: withWeb ? webDistDir : undefined });
+  stageRunner(platform, arch, { resourcesDir });
+  stageNodeBinary(platform, arch, resourcesDir);
+  if (platform === 'darwin') stripMacNode(join(resourcesDir, 'node'));
+  if (platform === process.platform && arch === process.arch) {
+    const node = join(resourcesDir, platform === 'win32' ? 'node.exe' : 'node');
+    assertNodeLoadsDatabase(node, join(resourcesDir, 'server'));
+  }
   const total = summarizeStagedDir(resourcesDir);
   console.log(`staged total: ${total.files} files (${(total.bytes / 1048576).toFixed(2)} MB)`);
 }

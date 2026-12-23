@@ -67,7 +67,6 @@ import {
   liveStreamThinking,
   loadCurrentMessages,
   loadEarlierRecords,
-  loginExpired,
   messages,
   messagesError,
   messagesLoading,
@@ -80,15 +79,12 @@ import {
   pendingAttachments,
   pendingInputs,
   quotedSnippet,
-  reconnect,
-  reconnecting,
   selectionQuote,
   sendingMessage,
   serverAccountHost,
   showToast,
   sidebarLaidWidth,
   sidebarOpen,
-  signInAgain,
   stopActiveRun,
   submitMessage,
   uploadPastedFiles,
@@ -177,7 +173,7 @@ export function ConversationPane() {
   const paneHeight = signal(0);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
-  const { composer, draftManager, currentDraftScope } = createManagedComposer(() => {
+  const { composer, draftManager, currentDraftScope, sendAndEmpty } = createManagedComposer(() => {
     if (untracked(voice.active)) voice.finish();
     else void sendDraft();
   });
@@ -444,21 +440,13 @@ export function ConversationPane() {
       return;
     }
     if (!canSend() || sendingMessage()) return;
-    const sentScope = currentDraftScope();
     const quote = quotedSnippet();
     const words = draft();
     const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
     pinned = true;
     held = false;
     if (starting()) animateLayout("dock");
-    composer.setText("");
-    if (await submitMessage(body)) {
-      void draftManager.clear(sentScope);
-      quotedSnippet.set(null);
-    } else if (currentDraftScope() === sentScope && !draft()) {
-      composer.setText(words);
-      draftManager.edit(sentScope, words);
-    }
+    if (await sendAndEmpty(() => submitMessage(body))) quotedSnippet.set(null);
   };
 
   return (

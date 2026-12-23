@@ -139,6 +139,7 @@ const NSH_RUNTIME_MODULES = new Set([
   'nsh',
   'nsh/base',
   'nsh/desktop',
+  'cairn/native',
   'nsh-extra',
   'nsh/test',
   'nsh/updater',

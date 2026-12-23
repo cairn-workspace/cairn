@@ -1513,8 +1513,12 @@ export function buildProgram(): Command {
     .command('desktop-host', { hidden: true })
     .description('Start the authenticated loopback desktop host control service for native clients')
     .option('--no-boot', 'Do not auto-boot the active host on startup')
-    .action(async (opts: { boot?: boolean }) => {
-      const handle = await startDesktopHostServer({ autoBoot: opts.boot !== false });
+    .option('--local', "Run this computer's own server and runner, whichever host is active")
+    .action(async (opts: { boot?: boolean; local?: boolean }) => {
+      const handle = await startDesktopHostServer({
+        autoBoot: opts.boot !== false,
+        localOnly: opts.local === true,
+      });
       process.stdout.write(
         `${JSON.stringify({ event: 'ready', url: handle.url, port: handle.port, token: handle.token })}\n`,
       );
@@ -1524,6 +1528,10 @@ export function buildProgram(): Command {
       };
       process.once('SIGINT', () => void shutdown());
       process.once('SIGTERM', () => void shutdown());
+      const parentPid = parentPidFromEnv(process.env);
+      if (parentPid !== null) {
+        watchParentProcess({ pid: parentPid, onDead: () => void shutdown() });
+      }
     });
 
   return program;

@@ -6,9 +6,10 @@ export interface HostConfig {
   name: string;
   url: string;
   token: string;
-  source: "local-config" | "manual" | "paired";
+  source: "local-config" | "manual" | "paired" | "this-computer";
   deviceId?: string;
   environmentId?: string;
+  runsTasksHere?: boolean;
 }
 
 export interface CairnUser {

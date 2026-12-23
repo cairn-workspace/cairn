@@ -24,7 +24,6 @@ export interface AppUpdateState {
   notes: string | null;
   progress: number | null;
   error: string | null;
-  quitArmed: boolean;
 }
 
 export const IDLE_APP_UPDATE: AppUpdateState = {
@@ -33,7 +32,6 @@ export const IDLE_APP_UPDATE: AppUpdateState = {
   notes: null,
   progress: null,
   error: null,
-  quitArmed: false,
 };
 
 function errorText(err: unknown): string {
@@ -55,18 +53,20 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
   };
 
   const clear = () =>
-    set({ phase: "idle", version: null, notes: null, progress: null, error: null, quitArmed: false });
+    set({ phase: "idle", version: null, notes: null, progress: null, error: null });
 
   async function check(): Promise<void> {
     if (busy) return;
     busy = true;
-    set({ phase: "checking", error: null, progress: null, quitArmed: false });
+    const waiting = state.phase === "ready" ? state.version : null;
+    if (!waiting) set({ phase: "checking", error: null, progress: null });
     try {
       const found = await api.check();
       if (!found || !found.canInstall) {
         clear();
         return;
       }
+      if (found.version === waiting) return;
       set({ phase: "downloading", version: found.version, notes: found.notes ?? null, progress: null });
       const controller = new AbortController();
       download = controller;
@@ -84,9 +84,10 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
       } finally {
         download = null;
       }
+      await api.installOnQuit();
       set({ phase: "ready", progress: 1 });
     } catch (err) {
-      set({ phase: "failed", error: errorText(err) });
+      if (!waiting || state.phase !== "ready") set({ phase: "failed", error: errorText(err) });
     } finally {
       busy = false;
     }
@@ -104,22 +105,9 @@ export function createAppUpdateController(api: AppUpdateApi, publish: (state: Ap
     }
   }
 
-  async function armQuit(): Promise<void> {
-    if (busy || state.phase !== "ready") return;
-    busy = true;
-    try {
-      await api.installOnQuit();
-      set({ quitArmed: true });
-    } catch (err) {
-      set({ phase: "failed", error: errorText(err) });
-    } finally {
-      busy = false;
-    }
-  }
-
   function cancel(): void {
     download?.abort();
   }
 
-  return { state: () => state, check, relaunch, armQuit, cancel };
+  return { state: () => state, check, relaunch, cancel };
 }
