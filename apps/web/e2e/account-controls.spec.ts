@@ -248,7 +248,7 @@ for (const width of [1440, 800]) {
       await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
       await page.goto('/app/account?scenario=13');
       const account = page.locator('.account-avatar [data-slot="avatar-initial"]');
-      await expect(account).toHaveText('X');
+      await expect(account).toHaveText(USER_NAME.charAt(0));
       if (process.env.AVATAR_EVIDENCE) {
         await page.screenshot({ animations: 'disabled', path: `${process.env.AVATAR_EVIDENCE}/${process.env.AVATAR_PHASE}-${width}-${theme}.png` });
       }
