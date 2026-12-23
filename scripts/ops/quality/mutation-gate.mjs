@@ -258,15 +258,45 @@ export function generateMutantsForRanges(repoRoot, ranges, { maxMutants = 20 } =
   return mutants;
 }
 
-function findCandidateTestsForFile(repoRoot, relFile) {
-  const pkgMatch = /^(apps\/[^/]+|packages\/[^/]+)\/src\/(.+)\.ts$/.exec(relFile);
-  if (!pkgMatch) return null;
-  const pkgDir = pkgMatch[1];
-  const baseName = path.basename(pkgMatch[2]);
-  const testDir = path.join(repoRoot, pkgDir, 'test');
-  if (!fs.existsSync(testDir)) return null;
+const GENERIC_PARENT_DIRS = new Set([
+  'src',
+  'services',
+  'routes',
+  'lib',
+  'protocol',
+  'records',
+  'runtime',
+  'oar',
+  'tasks',
+  'coordinator',
+  'machines',
+  'integrations',
+  'conversations',
+  'memory',
+  'providers',
+  'schedules',
+  'system',
+  'desktop',
+  'browser',
+  'backend',
+  'node',
+  'client-host',
+  'i18n',
+  'components',
+  'api',
+  'store',
+  'ui',
+  'board',
+  'detail',
+  'overlay',
+  'resources',
+  'pages',
+  'hooks',
+  'utils',
+]);
 
-  const matches = [];
+function listTestFiles(testDir, pkgRoot) {
+  const out = [];
   const stack = [testDir];
   while (stack.length > 0) {
     const dir = stack.pop();
@@ -275,13 +305,131 @@ function findCandidateTestsForFile(repoRoot, relFile) {
       if (entry.isDirectory()) {
         stack.push(full);
       } else if (entry.isFile() && /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(entry.name)) {
-        const rel = path.relative(path.join(repoRoot, pkgDir), full).replaceAll('\\', '/');
-        if (entry.name.includes(baseName)) {
-          matches.push(rel);
+        out.push({
+          name: entry.name,
+          full,
+          rel: path.relative(pkgRoot, full).replaceAll('\\', '/'),
+        });
+      }
+    }
+  }
+  out.sort((a, b) => a.rel.localeCompare(b.rel));
+  return out;
+}
+
+function resolveImporters(srcAbs, srcDir) {
+  const stem = srcAbs.replace(/\.ts$/, '');
+  const importerCandidates = new Set([srcAbs, stem]);
+  const importers = new Set([stem]);
+  const stack = [srcDir];
+  const srcFiles = [];
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) stack.push(full);
+      else if (entry.isFile() && /\.(?:[cm]?ts|tsx)$/.test(entry.name)) srcFiles.push(full);
+    }
+  }
+  const importRe = /(?:from|import)\s*['"](\.[^'"]+)['"]/g;
+  const reverse = new Map();
+  for (const file of srcFiles) {
+    const content = fs.readFileSync(file, 'utf8');
+    const dir = path.dirname(file);
+    for (const m of content.matchAll(importRe)) {
+      const resolved = path.resolve(dir, m[1]).replace(/\.(?:[cm]?js|[cm]?ts|tsx)$/, '');
+      let list = reverse.get(resolved);
+      if (!list) {
+        list = [];
+        reverse.set(resolved, list);
+      }
+      list.push(file.replace(/\.(?:[cm]?ts|tsx)$/, ''));
+    }
+  }
+  const direct = reverse.get(stem) ?? [];
+  for (const parent of direct) {
+    importers.add(parent);
+    if (importerCandidates.size < 20) importerCandidates.add(parent);
+  }
+  return importers;
+}
+
+function longestSharedHyphenPrefix(baseName) {
+  const parts = baseName.split('-');
+  if (parts.length < 2) return null;
+  if (parts.length >= 3) return parts.slice(0, 2).join('-');
+  return parts[0];
+}
+
+export function findCandidateTestsForFile(repoRoot, relFile) {
+  const pkgMatch = /^(apps\/[^/]+|packages\/[^/]+)\/src\/(.+)\.ts$/.exec(relFile);
+  if (!pkgMatch) return null;
+  const pkgDir = pkgMatch[1];
+  const relUnderSrc = pkgMatch[2];
+  const baseName = path.basename(relUnderSrc);
+  const pkgRoot = path.join(repoRoot, pkgDir);
+  const testDir = path.join(pkgRoot, 'test');
+  if (!fs.existsSync(testDir)) return null;
+
+  const testFiles = listTestFiles(testDir, pkgRoot);
+  const matches = [];
+  const seen = new Set();
+  const push = (rel) => {
+    if (seen.has(rel)) return;
+    seen.add(rel);
+    matches.push(rel);
+  };
+
+  for (const t of testFiles) {
+    if (t.name.includes(baseName)) push(t.rel);
+  }
+
+  if (matches.length === 0) {
+    const parentDir = path.basename(path.dirname(relUnderSrc));
+    if (parentDir !== '.' && parentDir !== '' && !GENERIC_PARENT_DIRS.has(parentDir)) {
+      for (const t of testFiles) {
+        if (t.name.includes(parentDir)) push(t.rel);
+      }
+    }
+  }
+
+  if (matches.length === 0) {
+    const srcAbs = path.join(repoRoot, relFile);
+    const srcDir = path.join(pkgRoot, 'src');
+    if (fs.existsSync(srcAbs) && fs.existsSync(srcDir)) {
+      const targetStems = resolveImporters(srcAbs, srcDir);
+      const importRe = /(?:from|import)\s*['"](\.[^'"]+)['"]/g;
+      for (const t of testFiles) {
+        const content = fs.readFileSync(t.full, 'utf8');
+        const dir = path.dirname(t.full);
+        for (const m of content.matchAll(importRe)) {
+          const resolved = path.resolve(dir, m[1]).replace(/\.(?:[cm]?js|[cm]?ts|tsx)$/, '');
+          if (targetStems.has(resolved)) {
+            push(t.rel);
+            break;
+          }
         }
       }
     }
   }
+
+  if (matches.length === 0) {
+    const srcAbs = path.join(repoRoot, relFile);
+    const srcDir = path.join(pkgRoot, 'src');
+    const prefix = longestSharedHyphenPrefix(baseName);
+    if (prefix && prefix.length >= 5 && fs.existsSync(srcAbs) && fs.existsSync(srcDir)) {
+      const targetStems = resolveImporters(srcAbs, srcDir);
+      for (const stem of targetStems) {
+        const stemBase = path.basename(stem);
+        if (stemBase === baseName) continue;
+        if (!stemBase.startsWith(prefix)) continue;
+        for (const t of testFiles) {
+          if (t.name.includes(stemBase)) push(t.rel);
+        }
+      }
+    }
+  }
+
   return { pkgDir, tests: matches.slice(0, 3) };
 }
 
