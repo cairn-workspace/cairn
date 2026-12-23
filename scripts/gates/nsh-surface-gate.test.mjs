@@ -186,3 +186,15 @@ test("the shipped client names nobody's home folder", () => {
     .map((path) => relative(APP, path));
   assert.deepEqual(offenders, []);
 });
+
+test('layout animations go through the helper that respects reduced motion', () => {
+  const helper = 'src/lib/animate-layout.ts';
+  assert.match(readFileSync(join(APP, helper), 'utf8'), /if \(!reduceMotion\(\)\)/);
+  const direct = sources(APP)
+    .map((path) => relative(APP, path))
+    .filter(
+      (path) =>
+        path !== helper && /\bLayoutAnimation\./.test(readFileSync(join(APP, path), 'utf8')),
+    );
+  assert.deepEqual(direct, []);
+});

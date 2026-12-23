@@ -16,6 +16,7 @@ import {
   runMachineHandoff,
 } from "../store/app-store";
 import { DividerAction, EventDivider } from "../ui/event-divider";
+import { phrase } from "../lib/phrase";
 
 export function MachineHandoffBanner() {
   const offlineMachine = () =>
@@ -53,8 +54,8 @@ export function MachineHandoffBanner() {
                       testID={`machine-handoff-target-${target().machineId}`}
                       label={
                         handoffBusyMachineId() === target().machineId
-                          ? `正在换到 ${target().name}…`
-                          : `换到 ${target().name} 继续`
+                          ? phrase`正在换到 ${target().name}…`
+                          : phrase`换到 ${target().name} 继续`
                       }
                       disabled={handoffBusyMachineId() !== null}
                       onPress={() => {

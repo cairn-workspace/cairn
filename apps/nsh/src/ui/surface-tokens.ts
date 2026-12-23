@@ -42,6 +42,7 @@ export type SurfacePreset =
 const TOOLBAR_SHADOW = "0 3px 6px #00000005";
 const THUMB_SHADOW = "0 1px 4px #0000001a";
 const COMPOSER_GLOW = "0 -8px 64px 8px #0000000d";
+export const PEEK_SHADOW = "0 0 28px #0000001f, 1px 0 2px #0000000f";
 export const ATTACHMENT_CARD_SHADOW = "0 2px 6px #0f172a0a, 0 12px 26px #0f172a17";
 export const ATTACHMENT_CARD_HOVER_SHADOW = "0 4px 10px #0f172a0f, 0 18px 34px #0f172a1f";
 export const NOTICE_CARD_STYLE: ViewStyle = {

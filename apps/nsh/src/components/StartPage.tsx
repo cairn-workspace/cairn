@@ -1,5 +1,6 @@
 import { createMotion, Easing, effect, reduceMotion, Text, untracked, View } from "nsh";
 import { MacButton } from "../ui/primitives";
+import { phrase } from "../lib/phrase";
 
 const HEADING_GAP = 14;
 const DOCK_MOVE_MS = 260;
@@ -40,7 +41,7 @@ export function StartPage(props: { projectName: string | null; lift: number; doc
         class="px-10 text-center text-[28px] font-medium tracking-tight leading-[35px] text-foreground"
         style={{ position: "absolute", left: 0, right: 0, bottom: props.lift + props.dockHeight + HEADING_GAP, numberOfLines: 2 }}
       >
-        {props.projectName === null ? "你好，今天想推进什么？" : `准备处理 ${props.projectName}`}
+        {props.projectName === null ? "你好，今天想推进什么？" : phrase`准备处理 ${props.projectName}`}
       </Text>
       <View class="items-center px-10" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: props.lift, pointerEvents: "box-none" }}>
         <View class="flex-row flex-wrap justify-center gap-2 pt-1">
