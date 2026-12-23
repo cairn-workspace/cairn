@@ -4,7 +4,7 @@ export const DESKTOP_RELEASE_ERROR_TTL_MS = 60_000;
 const DESKTOP_RELEASE_FETCH_TIMEOUT_MS = 4_000;
 const DEFAULT_DESKTOP_RELEASE_REPO = 'xiechimon/cairn';
 const DEFAULT_DESKTOP_RELEASE_API_BASE = 'https://api.github.com';
-const DESKTOP_RELEASE_TAG = 'desktop-preview';
+const DESKTOP_RELEASE_TAG = 'nsh-preview';
 const FALLBACK_RELEASE_URL = `https://github.com/xiechimon/cairn/releases/tag/${DESKTOP_RELEASE_TAG}`;
 
 export interface DesktopReleaseAsset {

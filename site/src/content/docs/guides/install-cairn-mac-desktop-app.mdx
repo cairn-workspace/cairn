@@ -15,14 +15,14 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Install the Cairn Mac Desktop App","step":[{"@type":"HowToStep","name":"Download DMG","text":"Download Cairn_<version>_aarch64.dmg (Apple silicon) from GitHub Releases."},{"@type":"HowToStep","name":"Drag to Applications and clear Gatekeeper","text":"Move Cairn.app into /Applications, open it, and click Open Anyway in System Settings -> Privacy & Security."},{"@type":"HowToStep","name":"Connect model and start","text":"Authorize ChatGPT subscription or add an API key in Connect models, confirm settings, and pick a local project."}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Install the Cairn Mac Desktop App","step":[{"@type":"HowToStep","name":"Download DMG","text":"Download Cairn-<version>-darwin-arm64.dmg (Apple silicon) from GitHub Releases."},{"@type":"HowToStep","name":"Drag to Applications and clear Gatekeeper","text":"Move Cairn.app into /Applications, open it, and click Open Anyway in System Settings -> Privacy & Security."},{"@type":"HowToStep","name":"Connect model and start","text":"Authorize ChatGPT subscription or add an API key in Connect models, confirm settings, and pick a local project."}]}'
 ---
 
-Installing the Cairn Mac desktop app takes under three minutes and requires no Node.js, Homebrew, or terminal setup. Download the Apple silicon (`_aarch64.dmg`) disk image from GitHub Releases, drag Cairn into `/Applications`, and launch it to start both the bundled server and local pi Runner with owner access already signed in.
+Installing the Cairn Mac desktop app takes under three minutes and requires no Node.js, Homebrew, or terminal setup. Download the Apple silicon (`-darwin-arm64.dmg`) disk image from GitHub Releases, drag Cairn into `/Applications`, and launch it to start both the bundled server and local pi Runner with owner access already signed in.
 
 ## Step 1: Download the DMG
 
-Open the [latest GitHub release](https://github.com/cairn-workspace/cairn/releases/latest) and choose **`Cairn_<version>_aarch64.dmg`**. It runs on Macs with Apple silicon (M1 and later). There is no prebuilt Intel package.
+Open the [latest GitHub release](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview) and choose **`Cairn-<version>-darwin-arm64.dmg`**. It runs on Macs with Apple silicon (M1 and later). There is no prebuilt Intel package.
 
 Open the DMG and drag **Cairn.app** into `/Applications`. Keep Cairn inside a writable directory like `/Applications` so in-app updates (verified via `desktop-latest.json` SHA-256 and Cairn's signing certificate) can swap the bundle later; running directly from the DMG blocks updates.
 

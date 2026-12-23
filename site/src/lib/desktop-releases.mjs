@@ -29,12 +29,12 @@ const PACKAGE_MATCHERS = [
   {
     system: 'mac-arm64',
     label: 'macOS · Apple silicon',
-    pattern: /^Cairn_(\d+)\.(\d+)\.(\d+)_aarch64\.dmg$/,
+    pattern: /^Cairn-(\d+)\.(\d+)\.(\d+)-darwin-arm64\.dmg$/,
   },
   {
     system: 'win-x64',
     label: 'Windows · x64',
-    pattern: /^Cairn_(\d+)\.(\d+)\.(\d+)_x64_en-US\.msi$/,
+    pattern: /^Cairn-(\d+)\.(\d+)\.(\d+)-windows-x86_64\.zip$/,
   },
 ];
 

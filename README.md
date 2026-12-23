@@ -7,7 +7,7 @@
 
   <p>
     <a href="https://cairne.org"><b>Website</b></a> ·
-    <a href="https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview"><b>Download</b></a> ·
+    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><b>Download</b></a> ·
     <a href="./docs/getting-started.md">Docs</a> ·
     <a href="https://github.com/cairn-workspace/cairn/discussions">Discussions</a> ·
     <b>English</b> | <a href="./README.zh.md">简体中文</a>
@@ -15,7 +15,7 @@
 
   <p>
     <a href="https://github.com/cairn-workspace/cairn/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/cairn-workspace/cairn/ci.yml?branch=main&style=flat-square&label=CI"></a>
-    <a href="https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview"><img alt="Release" src="https://img.shields.io/github/v/release/cairn-workspace/cairn?include_prereleases&style=flat-square&label=desktop&color=1f2937"></a>
+    <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview"><img alt="Release" src="https://img.shields.io/github/v/release/cairn-workspace/cairn?include_prereleases&style=flat-square&label=desktop&color=1f2937"></a>
     <a href="./LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-173a2f?style=flat-square"></a>
     <img alt="Platforms" src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-self--hosted-173a2f?style=flat-square">
   </p>
@@ -65,12 +65,12 @@ Cairn coordinates your coding agents across the hardware and AI subscriptions yo
 
 ### Desktop App (Recommended)
 
-Download the latest preview build from [GitHub Releases (`desktop-preview`)](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview):
+Download the latest preview build from [GitHub Releases (`nsh-preview`)](https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview):
 
 | Platform | Package | Notes |
 |---|---|---|
-| **macOS (Apple Silicon)** | `Cairn_<version>_aarch64.dmg` | Bundles server, Runner, and local sign-in. Not notarized yet — on first launch open **System Settings → Privacy & Security → Open Anyway**. |
-| **Windows (x64)** | `Cairn_<version>_x64_en-US.msi` | Bundles server, Runner, and local sign-in, with in-place auto-updates. |
+| **macOS (Apple Silicon)** | `Cairn-<version>-darwin-arm64.dmg` | Bundles server, Runner, and local sign-in. Not notarized yet — on first launch open **System Settings → Privacy & Security → Open Anyway**. |
+| **Windows (x64)** | `Cairn-<version>-windows-x86_64.zip` | Unzip and run Cairn. Bundles server, Runner, and local sign-in, with in-place auto-updates. |
 | **Linux / Intel Mac** | [Self-host from source or Docker](#self-host-server--extra-runners) | Run with Node.js 24, pnpm, and Git. |
 
 The bundled Runner includes **pi**, so you can start with your ChatGPT subscription or an API key without installing pi or Codex CLI separately. Optional runtimes such as Claude Code and Devin can be linked inside **Settings → Model**.
@@ -86,7 +86,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm start
 ```
 
-Open **<http://127.0.0.1:8787/app>** (state is stored under `~/.cairn`). To attach another Mac, desktop, or Linux server as a Runner:
+Connect to **<http://127.0.0.1:8787>** from the Cairn app on Mac or Windows (state is stored under `~/.cairn`). To attach another Mac, desktop, or Linux server as a Runner:
 
 ```sh
 curl -fsSL https://<your-cairn-server>/install-runner.sh | sh

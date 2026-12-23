@@ -282,15 +282,6 @@ test('mergeUpdaterManifest preserves same-version windows-x86_64 when macOS upda
   assert.ok(merged.platforms['darwin-aarch64']);
 });
 
-test('desktopBundleChanged triggers on tauri-win-build.yml changes', () => {
-  const changed = desktopBundleChanged({
-    baseSha: '1'.repeat(40),
-    sha: '2'.repeat(40),
-    git: () => '.github/workflows/tauri-win-build.yml\n',
-  });
-  assert.equal(changed.changed, true);
-});
-
 test('extractPublishedSha isolates per-platform SHA so macOS publish does not block Windows', () => {
   const macSha = 'a'.repeat(40);
   const manifest = {
