@@ -77,7 +77,7 @@ const HERO_TOOLS = ["github", "slack", "notion", "linear"] as const;
 function ModelsStep() {
   return (
     <AppScroll class="w-full max-w-[600px]" contentClass="items-center gap-6 py-4 px-2">
-      <StepHero title="接入你的模型" detail="用订阅账号、API Key 或这台电脑上的 Ollama，选一种就能开始。">
+      <StepHero title="接入你的模型" detail="订阅账号、API Key 或本机 Ollama，任选一种。">
         <Each of={HERO_MODELS} key={(id) => id}>
           {(id) => (
             <HeroTile>
@@ -278,7 +278,7 @@ function PermissionsStep() {
 
   return (
     <AppScroll class="w-full max-w-[600px]" contentClass="items-center gap-5 py-4 px-2">
-      <StepHero title="让 Cairn 操作这台 Mac" detail="点击、输入和看屏幕由 CuaDriver 执行，权限也开给它。用到时再开也可以。">
+      <StepHero title="允许 Cairn 操作本机" detail="点击、输入和读屏由 CuaDriver 执行，权限授予它即可，也可稍后开启。">
         <SystemIcon name="privacy" size={64} fallback="shield" />
       </StepHero>
 
@@ -293,11 +293,11 @@ function PermissionsStep() {
             </View>
           }
           title="CuaDriver"
-          detail={perms().checked && !perms().cuaInstalled ? "这台 Mac 还没有安装，暂时不能操作其他应用" : "下面两项都打开后就能用"}
+          detail={perms().checked && !perms().cuaInstalled ? "本机未安装" : "开启以下两项后可用"}
         >
           <If when={perms().checked}>
             <StatusBadge
-              label={!perms().cuaInstalled ? "未安装" : canOperate() ? "可以使用" : "还差授权"}
+              label={!perms().cuaInstalled ? "未安装" : canOperate() ? "可以使用" : "待授权"}
               tone={!perms().cuaInstalled ? "neutral" : canOperate() ? "running" : "waiting"}
             />
           </If>

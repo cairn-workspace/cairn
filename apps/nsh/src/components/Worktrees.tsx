@@ -81,7 +81,7 @@ async function confirmRemove(trees: readonly MachineWorktree[]) {
   const answer = await AlertDialog.show({
     title: one ? `移除工作树「${splitBranch(one.branch).name}」？` : `移除 ${trees.length} 个用完的工作树？`,
     description: one?.onlyHere
-      ? "这里有还没推送的改动，只存在这台电脑上，移除后找不回来。"
+      ? "有未推送的改动，移除后无法恢复。"
       : `从电脑上删掉${one ? "这份" : "这些"}代码，腾出磁盘空间。改动已经推送，任务和对话都保留。`,
     actions: [
       { id: "cancel", label: "取消", role: "cancel" },
