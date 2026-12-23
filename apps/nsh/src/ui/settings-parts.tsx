@@ -206,6 +206,7 @@ export function FormSheet(props: {
   named?: boolean;
   headerAccessory?: JSX.Element;
   width?: number;
+  glass?: boolean;
   closeOnBackdropPress?: boolean;
   confirm?: string;
   busy?: boolean;
@@ -223,6 +224,7 @@ export function FormSheet(props: {
       open={props.open}
       label={props.title}
       width={props.width}
+      glass={props.glass}
       keepOnBackdropPress={!props.closeOnBackdropPress}
       onClose={props.onClose}
     >
@@ -237,26 +239,28 @@ export function FormSheet(props: {
         <If when={props.headerAccessory}>{props.headerAccessory}</If>
       </View>
       {props.children}
-      <View class="flex-row items-center justify-end gap-2 pt-5">
-        <If when={props.footer}>
-          <View class="min-w-0 flex-1 flex-row items-center">{props.footer}</View>
-        </If>
-        <If when={props.actions}>{props.actions}</If>
-        <If when={!props.actions && !props.settled}>
-          <SheetButton testID={`${props.testID}-cancel`} label="取消" onPress={props.onClose} />
-        </If>
-        <If when={!props.actions && props.confirm}>
-          <SheetButton
-            testID={`${props.testID}-confirm`}
-            label={props.confirm ?? ""}
-            primary
-            keys="⌘ ↩"
-            busy={props.busy}
-            disabled={props.disabled && !props.busy}
-            onPress={() => props.onConfirm?.()}
-          />
-        </If>
-      </View>
+      <If when={Boolean(props.footer || props.actions || !props.settled || props.confirm)}>
+        <View class="flex-row items-center justify-end gap-2 pt-5">
+          <If when={props.footer}>
+            <View class="min-w-0 flex-1 flex-row items-center">{props.footer}</View>
+          </If>
+          <If when={props.actions}>{props.actions}</If>
+          <If when={!props.actions && !props.settled}>
+            <SheetButton testID={`${props.testID}-cancel`} label="取消" onPress={props.onClose} />
+          </If>
+          <If when={!props.actions && props.confirm}>
+            <SheetButton
+              testID={`${props.testID}-confirm`}
+              label={props.confirm ?? ""}
+              primary
+              keys="⌘ ↩"
+              busy={props.busy}
+              disabled={props.disabled && !props.busy}
+              onPress={() => props.onConfirm?.()}
+            />
+          </If>
+        </View>
+      </If>
     </AppSheet>
   );
 }

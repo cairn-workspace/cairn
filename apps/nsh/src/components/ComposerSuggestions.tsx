@@ -192,45 +192,48 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
   return (
     <If when={rows().length > 0}>
       <View style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }} class="px-4">
-        <FloatingSurface preset="palette" testID="composer-suggestions" class={`w-full self-center ${props.width}`}>
-          <AppScroll
-            ref={(view) => {
-              scroll = view;
-            }}
-            onScroll={(e) => {
-              offset = e.offset.y;
-            }}
-            style={{ maxHeight: listHeight() }}
-            contentClass="p-2"
-          >
-            <Each of={rows()} key={(row) => row.id}>
-              {(row, index) => (
-                <View>
-                  <If when={index() > 0 && rows()[index() - 1]?.group !== row().group}>
-                    <OptionDivider />
-                  </If>
-                  <If when={rows()[index() - 1]?.group !== row().group}>
-                    <OptionHeading label={row().group} />
-                  </If>
-                  <View class={row().blocked ? "opacity-40" : ""}>
-                    <OptionRow
-                      testID={`suggest-${row().id}`}
-                      icon={row().icon()}
-                      label={row().label}
-                      selected={props.suggestions.highlighted() === index()}
-                      onPressDown={() => props.suggestions.choose(row())}
-                      onMouseMove={() => {
-                        if (!row().blocked) props.suggestions.highlight(index());
-                      }}
-                      detail={row().group === COMMANDS ? undefined : (row().blocked ?? row().detail)}
-                      trailing={row().group === COMMANDS ? <OptionDetail text={row().blocked ?? row().detail ?? ""} /> : undefined}
-                    />
+        <View class={`w-full self-center ${props.width}`}>
+          <FloatingSurface preset="palette" testID="composer-suggestions" class="w-full">
+            <AppScroll
+              fadeEdges
+              ref={(view) => {
+                scroll = view;
+              }}
+              onScroll={(e) => {
+                offset = e.offset.y;
+              }}
+              style={{ maxHeight: listHeight() }}
+              contentClass="p-2"
+            >
+              <Each of={rows()} key={(row) => row.id}>
+                {(row, index) => (
+                  <View>
+                    <If when={index() > 0 && rows()[index() - 1]?.group !== row().group}>
+                      <OptionDivider />
+                    </If>
+                    <If when={rows()[index() - 1]?.group !== row().group}>
+                      <OptionHeading label={row().group} />
+                    </If>
+                    <View class={row().blocked ? "opacity-40" : ""}>
+                      <OptionRow
+                        testID={`suggest-${row().id}`}
+                        icon={row().icon()}
+                        label={row().label}
+                        selected={props.suggestions.highlighted() === index()}
+                        onPressDown={() => props.suggestions.choose(row())}
+                        onMouseMove={() => {
+                          if (!row().blocked) props.suggestions.highlight(index());
+                        }}
+                        detail={row().group === COMMANDS ? undefined : (row().blocked ?? row().detail)}
+                        trailing={row().group === COMMANDS ? <OptionDetail text={row().blocked ?? row().detail ?? ""} /> : undefined}
+                      />
+                    </View>
                   </View>
-                </View>
-              )}
-            </Each>
-          </AppScroll>
-        </FloatingSurface>
+                )}
+              </Each>
+            </AppScroll>
+          </FloatingSurface>
+        </View>
       </View>
     </If>
   );

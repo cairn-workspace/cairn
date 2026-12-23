@@ -145,7 +145,10 @@ async function meetOccupied() {
 
 test("a server with content says what is there, and leaving it changes nothing", async () => {
   const { app, far, host } = await meetOccupied();
-  expect(app.texts().join(" ")).toContain("3 个项目、8 个任务、120 条消息");
+  const shown = app.texts().join(" ");
+  expect(shown).toContain("项目 3");
+  expect(shown).toContain("任务 8");
+  expect(shown).toContain("消息 120");
   await app.press("occupied-other");
   await app.waitFor("pairing-url-input");
   await app.waitUntil(() => far.signOuts === 1);

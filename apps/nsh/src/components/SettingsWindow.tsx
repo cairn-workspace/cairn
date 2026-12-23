@@ -91,7 +91,7 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import type { BadgeGlyph } from "../ui/badge-glyphs";
-import { FormSheet, HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
+import { FormSheet, HeaderSearch, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { SignInForm } from "./SignInForm";
 import { AccountLoginSheet } from "./AccountLoginSheet";
@@ -239,25 +239,40 @@ function ThemeCards() {
 }
 
 function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => void }) {
-  const found = () =>
+  const counts = () =>
     [
-      [props.content.projects, "个项目"],
-      [props.content.tasks, "个任务"],
-      [props.content.messages, "条消息"],
-    ]
-      .filter(([n]) => Number(n) > 0)
-      .map(([n, unit]) => `${n} ${unit}`)
-      .join("、");
+      { label: "项目", count: Number(props.content.projects ?? 0), icon: "folder" },
+      { label: "任务", count: Number(props.content.tasks ?? 0), icon: "list-checks" },
+      { label: "消息", count: Number(props.content.messages ?? 0), icon: "message" },
+    ].filter((item) => item.count > 0);
   const finish = async (act: () => Promise<boolean>) => {
     if (await act()) props.onDone();
   };
   return (
     <View testID="occupied-server" class="gap-4">
       <Text class="text-[13px] leading-[19px] text-muted-foreground">
-        {`那里${found() ? `有 ${found()}` : "已有设置或技能"}，还什么都没有动。替换前，服务器会先把它们存一份备份。`}
+        {counts().length > 0
+          ? "目前还没有改动那边的数据。若选择替换，服务器会先自动存一份备份。"
+          : "那里已有设置或技能，目前还没有改动。若选择替换，服务器会先自动存一份备份。"}
       </Text>
+      <If when={counts().length > 0}>
+        <SheetCard>
+          <Each of={counts()} key={(item) => item.label}>
+            {(item) => (
+              <SheetRow label={item().label}>
+                <View class="flex-row items-center gap-1.5">
+                  <Icon name={item().icon} size={12} tone="muted" />
+                  <Text class="text-[13px] font-medium text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                    {String(item().count)}
+                  </Text>
+                </View>
+              </SheetRow>
+            )}
+          </Each>
+        </SheetCard>
+      </If>
       <If when={connectionError()}>
-        {(message) => <Text testID="occupied-error" role="alert" class="text-[13px] leading-[19px] text-status-error">{message()}</Text>}
+        {(message) => <Text testID="occupied-error" role="alert" class="text-[12.5px] leading-[18px] text-status-error">{message()}</Text>}
       </If>
       <View class="gap-2">
         <MacButton
@@ -273,7 +288,9 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
           label="不搬，直接用服务器上的内容"
           onPress={() => void finish(useOccupiedServer)}
         />
-        <MacButton testID="occupied-other" disabled={pairingBusy()} label="换一台服务器" onPress={leaveOccupiedServer} />
+      </View>
+      <View class="flex-row items-center justify-end border-t-[0.5px] border-hairline pt-4">
+        <SheetButton testID="occupied-other" disabled={pairingBusy()} label="换一台服务器" onPress={leaveOccupiedServer} />
       </View>
     </View>
   );
@@ -316,8 +333,13 @@ function GeneralSection() {
       <FormSheet
         testID="server-sheet"
         open={serverSheet() !== null}
+        icon={
+          <View class="h-7 w-7 items-center justify-center rounded-[8px] bg-foreground/[0.06]" style={{ borderCurve: "continuous" }}>
+            <Icon name={occupiedServer() ? "info" : "server"} size={16} tone={occupiedServer() ? "waiting" : "fg"} />
+          </View>
+        }
         title={occupiedServer() ? "这台服务器上已经有内容" : moving() ? "搬到服务器" : "切换服务器"}
-        width={400}
+        width={420}
         settled
         onClose={closeServerSheet}
       >

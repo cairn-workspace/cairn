@@ -7,7 +7,7 @@ import { wordDiff } from "../lib/reply-ui/word-diff";
 import { FIELD_FOCUS } from "../ui/fields";
 import { Icon } from "../ui/icons";
 import { ToggleSwitch } from "../ui/settings-parts";
-import { FILL, HOVER_FADE } from "../ui/surface-tokens";
+import { FILL, HOVER_FADE, SLIDER_THUMB } from "../ui/surface-tokens";
 import { ValueSlider } from "../ui/value-slider";
 import { ShimmerText, Skeleton } from "../ui/loading";
 import { BarChart, LineChart, Ranges, ReplyDrawing } from "./ReplyCharts";
@@ -67,9 +67,9 @@ const Stack: Part = (props) => (
 );
 
 const Card: Part = (props) => (
-  <View testID="reply-card" class={`w-full rounded-[18px] border p-4 ${LINE}`} style={{ borderCurve: "continuous", gap: gapOf(props.view, 12) }}>
+  <View testID="reply-card" class="w-full rounded-[20px] bg-foreground/[0.035] p-5" style={{ borderCurve: "continuous", gap: gapOf(props.view, 14) }}>
     <If when={props.view.words("title")}>
-      <Text class="text-[17px] font-semibold leading-[23px] text-foreground">{props.view.words("title")}</Text>
+      <Text class="text-[16px] font-semibold leading-[22px] text-foreground">{props.view.words("title")}</Text>
     </If>
     <Items items={props.view.items()} />
   </View>
@@ -251,7 +251,10 @@ const Choice: Part = (props) => {
   const cell = owned(() => props.view, "value", (value) => (value === undefined ? options()[0]?.value : value));
   const even = () => options().length <= 8 && options().every((option) => option.label.length <= 10);
   return (
-    <View class={`w-full flex-row ${even() ? "" : "flex-wrap"} gap-1.5`}>
+    <View
+      class={`w-full flex-row ${even() ? "rounded-full bg-foreground/[0.055] p-[3px] gap-0.5" : "flex-wrap gap-1.5"}`}
+      style={even() ? { borderCurve: "continuous" } : undefined}
+    >
       <Each of={options()} key="index">
         {(option) => {
           const on = () => cell.value() === option().value;
@@ -261,9 +264,10 @@ const Choice: Part = (props) => {
               accessibilityLabel={option().label}
               selected={on()}
               onPress={() => cell.change(option().value)}
-              class={`h-9 items-center justify-center rounded-full ${even() ? "flex-1 px-1" : "px-4"} ${on() ? "border border-transparent bg-primary" : PILL_IDLE}`}
+              style={on() ? { ...SLIDER_THUMB, borderRadius: 999 } : { borderCurve: "continuous" }}
+              class={`h-9 items-center justify-center rounded-full ${even() ? "flex-1 px-2.5" : "px-4"} ${on() ? "" : even() ? FILL.idle : PILL_IDLE}`}
             >
-              <Text class={`text-[14px] ${on() ? "font-medium text-primary-foreground" : "text-foreground"}`} style={{ numberOfLines: 1 }}>{option().label}</Text>
+              <Text class={`text-[13.5px] ${on() ? "font-medium text-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>{option().label}</Text>
             </Button>
           );
         }}
@@ -274,7 +278,7 @@ const Choice: Part = (props) => {
 
 function TabRow(props: { labels: string[]; at: number; onPick: (index: number) => void }) {
   return (
-    <View class="flex-row flex-wrap gap-0.5">
+    <View class="self-start flex-row flex-wrap gap-0.5 rounded-full bg-foreground/[0.055] p-[3px]">
       <Each of={props.labels} key="index">
         {(label, index) => (
           <Button
@@ -282,9 +286,10 @@ function TabRow(props: { labels: string[]; at: number; onPick: (index: number) =
             accessibilityLabel={label()}
             selected={props.at === index()}
             onPress={() => props.onPick(index())}
-            class={`h-8 items-center justify-center rounded-full px-3.5 ${props.at === index() ? "bg-foreground/[0.08]" : FILL.idle}`}
+            style={props.at === index() ? { ...SLIDER_THUMB, borderRadius: 999 } : undefined}
+            class={`h-7 items-center justify-center rounded-full px-3.5 ${props.at === index() ? "" : FILL.idle}`}
           >
-            <Text class="text-[14px] font-medium text-foreground">{label()}</Text>
+            <Text class={`text-[13.5px] ${props.at === index() ? "font-medium text-foreground" : "text-muted-foreground"}`}>{label()}</Text>
           </Button>
         )}
       </Each>
@@ -312,9 +317,9 @@ const Steps: Part = (props) => {
   const now = () => Math.min(at(), Math.max(0, steps().length - 1));
   const last = () => now() >= steps().length - 1;
   return (
-    <View testID="reply-steps" class={`w-full gap-3 rounded-[18px] border p-4 ${LINE}`} style={{ borderCurve: "continuous" }}>
+    <View testID="reply-steps" class="w-full gap-3 rounded-[20px] bg-foreground/[0.035] p-4" style={{ borderCurve: "continuous" }}>
       <Text class="text-[13px] text-muted-foreground">{`第 ${now() + 1} 步，共 ${steps().length} 步`}</Text>
-      <View class="flex-row gap-1.5">
+      <View class="self-start flex-row gap-1 rounded-full bg-foreground/[0.055] p-[3px]">
         <Each of={steps()} key="index">
           {(_, index) => (
             <Button
@@ -322,9 +327,10 @@ const Steps: Part = (props) => {
               accessibilityLabel={`第 ${index() + 1} 步`}
               selected={now() === index()}
               onPress={() => at.set(index())}
-              class={`h-8 w-11 items-center justify-center rounded-full ${now() === index() ? "border border-transparent bg-primary" : PILL_IDLE}`}
+              style={now() === index() ? { ...SLIDER_THUMB, borderRadius: 999 } : undefined}
+              class={`h-7 w-10 items-center justify-center rounded-full ${now() === index() ? "" : FILL.idle}`}
             >
-              <Text class={`text-[13px] font-medium ${now() === index() ? "text-primary-foreground" : "text-muted-foreground"}`}>{String(index() + 1)}</Text>
+              <Text class={`text-[13px] font-medium ${now() === index() ? "text-foreground" : "text-muted-foreground"}`}>{String(index() + 1)}</Text>
             </Button>
           )}
         </Each>
@@ -540,10 +546,10 @@ export function ReplyWaiting(props: { stage: "start" | "more" }) {
         </View>
       }
     >
-      <View testID="reply-waiting-start" role="status" accessibilityLabel="正在准备可以操作的内容" class="w-full gap-3 rounded-[14px] border border-foreground/[0.09] p-4">
-        <ShimmerText class="text-[14px] font-medium text-foreground">正在准备可以操作的内容…</ShimmerText>
-        <Skeleton width="100%" height={120} radius={10} />
-        <Skeleton width="100%" height={24} radius={12} />
+      <View testID="reply-waiting-start" role="status" accessibilityLabel="正在生成" class="w-full gap-2.5 rounded-[18px] bg-foreground/[0.03] px-4 py-3.5" style={{ borderCurve: "continuous" }}>
+        <ShimmerText class="text-[13px] text-muted-foreground">正在展开…</ShimmerText>
+        <Skeleton width="68%" height={12} radius={6} />
+        <Skeleton width="100%" height={20} radius={10} />
       </View>
     </If>
   );

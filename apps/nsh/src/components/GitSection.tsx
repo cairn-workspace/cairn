@@ -1,59 +1,17 @@
 import { cleanup, signal, Text, View } from "nsh";
 import { repositoryName } from "../lib/project-repositories";
 import type { CairnProject, CairnThreadPr } from "../api/types";
-import { matchesGitQuery, presentAutoFixStatus, presentCheckSummary, presentRepoKind, projectRepoTarget } from "../lib/git-settings";
-import { activeProjects, bootstrapData, openProjectSettings, refreshBootstrapQuiet, selectView, settingsOpen, settingsQuery } from "../store/app-store";
+import { matchesGitQuery, presentRepoKind, projectRepoTarget } from "../lib/git-settings";
+import { activeProjects, bootstrapData, openProjectSettings, refreshBootstrapQuiet, settingsQuery } from "../store/app-store";
 import { loadWorktrees, saveGitSettings, worktreesOpen } from "../store/git-settings";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
-import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup, SettingsPressRow, StatusBadge } from "../ui/primitives";
+import { GlassIconButton, GlassPillGroup, SettingsGroup, SettingsPressRow, StatusBadge } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { AllWorktrees, WorktreeSettings } from "./Worktrees";
 
 const hasRepo = (p: CairnProject) => p.repoKind === "github" || p.repoKind === "local" || p.repoKind === "hosted";
-
-function AutoFixPrRow(props: { pr: CairnThreadPr; hasTask: boolean; onOpenTask: () => void }) {
-  const status = () => presentAutoFixStatus(props.pr);
-  const checks = () => presentCheckSummary(props.pr.checks);
-  return (
-    <View testID={`git-pr-row-${props.pr.number}`} class="py-3 gap-1.5">
-      <View class="flex-row items-center gap-2.5">
-        <View class="flex-1 min-w-0 gap-0.5">
-          <View class="flex-row items-center gap-2">
-            <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-              {`${props.pr.repo} #${props.pr.number}`}
-            </Text>
-            <StatusBadge label={status().label} tone={status().tone} />
-          </View>
-          <Text class="text-[12px] text-foreground/85" style={{ numberOfLines: 1 }}>
-            {props.pr.title}
-          </Text>
-        </View>
-        <If when={props.hasTask}>
-          <MacButton
-            testID={`git-pr-open-task-${props.pr.number}`}
-            label="查看任务"
-            onPress={props.onOpenTask}
-          />
-        </If>
-      </View>
-      <View class="flex-row items-center gap-2 flex-wrap">
-        <Text class="text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {`${props.pr.branch} → ${props.pr.base}`}
-        </Text>
-        <Text class="text-[11px] text-muted-foreground">·</Text>
-        <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {checks()}
-        </Text>
-        <Text class="text-[11px] text-muted-foreground">·</Text>
-        <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {status().detail}
-        </Text>
-      </View>
-    </View>
-  );
-}
 
 function ProjectGitRow(props: { project: CairnProject; prs: readonly CairnThreadPr[]; last: boolean }) {
   const active = () => props.prs.filter((pr) => pr.state === "open" || pr.state === "draft").length;
@@ -106,13 +64,6 @@ export function GitSection() {
     activeProjects().filter((p) =>
       matchesGitQuery(query(), [p.name, p.githubRepo, p.localPath, p.repoName, p.baseBranch, ...(p.repositories ?? []).map(repositoryName)]),
     );
-  const todoIds = () => new Set((data()?.todos ?? []).map((t) => t.id));
-  const prs = () =>
-    (data()?.prs ?? []).filter(
-      (pr) =>
-        !pr.dismissed &&
-        matchesGitQuery(query(), [pr.repo, `#${pr.number}`, pr.title, pr.branch, pr.base]),
-    );
 
   return (
     <View class="gap-5">
@@ -128,12 +79,12 @@ export function GitSection() {
 
       <If when={Boolean(data()) && !listing()}>
         <View class="gap-5">
-          <SettingsGroup title={prs().length > 0 ? `AutoFix · ${prs().length} 个任务 PR` : "AutoFix"}>
+          <SettingsGroup title="AutoFix">
             <View testID="git-autofix-summary" class="py-3 flex-row items-center gap-3">
               <View class="flex-1 min-w-0 gap-0.5">
-                <Text class="text-[13px] font-medium text-foreground">{settings() ? "新 PR 检查失败时自动修复" : "PR 检查失败自动修复"}</Text>
+                <Text class="text-[13px] font-medium text-foreground">{settings() ? "新 PR 失败时自动修复" : "PR 检查失败自动修复"}</Text>
                 <Text class="text-[12px] text-muted-foreground">
-                  {settings() ? "连续修 10 轮还没过就暂停，等你来看。已经开着的 PR 不受影响。" : "任务的 PR 检查失败时自动修复，连续失败太多次会暂停。"}
+                  {settings() ? "最多修 10 轮后暂停，已有 PR 不受影响。" : "检查失败自动修复，连续失败会暂停。"}
                 </Text>
               </View>
               <If when={settings()}>
@@ -150,33 +101,6 @@ export function GitSection() {
                 <StatusBadge label="默认开启" tone="running" />
               </If>
             </View>
-
-            <If when={prs().length === 0}>
-              <View class="py-3">
-                <Text class="text-[12px] text-muted-foreground">
-                  {query().trim()
-                    ? "没有匹配当前搜索词的任务 PR。"
-                    : "任务开的 PR 会列在这里。"}
-                </Text>
-              </View>
-            </If>
-
-            <Each of={prs()} key={(pr) => `${pr.repo}#${pr.number}`}>
-              {(pr) => (
-                <AutoFixPrRow
-                  pr={pr()}
-                  hasTask={todoIds().has(pr().threadId)}
-                  onOpenTask={() => {
-                    selectView({
-                      kind: "worker",
-                      todoId: pr().threadId,
-                      projectId: pr().projectId ?? null,
-                    });
-                    settingsOpen.set(false);
-                  }}
-                />
-              )}
-            </Each>
           </SettingsGroup>
 
           <If when={settings()}>{(git) => <WorktreeSettings settings={git()} />}</If>

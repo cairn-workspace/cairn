@@ -2,18 +2,23 @@ import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { deviceName } from "../lib/format";
 import { type DiskNotice, diskNotice } from "../lib/disk-notice";
-import { bootstrapData, openMachineSettings } from "../store/app-store";
+import { bootstrapData } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { DiskGauge, Icon } from "../ui/icons";
 import { MacButton } from "../ui/primitives";
+import { DiskCleanupSheet } from "./DiskCleanupSheet";
 
 const dismissed = signal<string | null>(null);
+const cleaned = signal<Record<string, boolean>>({});
+const cleanupOpen = signal(false);
 const keyOf = (notice: DiskNotice) => `${notice.machine.id}:${notice.level}`;
 
 export function DiskCard() {
   const notice = () => {
     const now = diskNotice(bootstrapData()?.machines ?? []);
-    return now && keyOf(now) !== dismissed() ? now : null;
+    if (!now) return null;
+    const key = keyOf(now);
+    return key !== dismissed() && !cleaned()[key] ? now : null;
   };
   return (
     <If when={notice()}>
@@ -41,7 +46,7 @@ export function DiskCard() {
                 </View>
               </View>
             </View>
-            <MacButton testID="disk-card-open" label="查看" class="rounded-full" onPress={() => openMachineSettings(now().machine.id)} />
+            <MacButton testID="disk-card-open" label="清理空间" class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={() => cleanupOpen.set(true)} />
             <Button
               testID="disk-card-close"
               accessibilityLabel="先不提醒"
@@ -52,6 +57,12 @@ export function DiskCard() {
               <Icon name="close" size={12} tone="muted" />
             </Button>
           </FloatingSurface>
+          <DiskCleanupSheet
+            open={cleanupOpen()}
+            notice={now()}
+            onCleaned={() => cleaned.update((all) => ({ ...all, [keyOf(now())]: true }))}
+            onClose={() => cleanupOpen.set(false)}
+          />
         </View>
       )}
     </If>

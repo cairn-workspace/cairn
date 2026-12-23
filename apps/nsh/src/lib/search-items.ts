@@ -25,6 +25,9 @@ export interface SearchItem {
   detail: string;
   shortcut?: string;
   icon: string;
+  projectIcon?: string;
+  projectColor?: string | null;
+  model?: string;
   tone?: "running" | "waiting" | "error" | "done";
   keywords: string[];
   target: SearchTarget;
@@ -114,21 +117,30 @@ export function buildSearchItems(input: {
   searching: boolean;
   inTask: boolean;
 }): SearchItem[] {
-  const projectName = new Map(input.projects.map((p) => [p.id, p.name]));
+  const projectMap = new Map(input.projects.map((p) => [p.id, p]));
   const byRecency = [...input.todos].sort((a, b) => lastActive(b) - lastActive(a));
 
   const task = (todo: CairnTodo, group: string): SearchItem => {
-    const project = (todo.projectId && projectName.get(todo.projectId)) || "";
+    const project = todo.projectId ? projectMap.get(todo.projectId) : undefined;
+    const projectName = project?.name ?? "";
     const status = taskStanding(todo);
-    const told = group === WAITING_GROUP ? status.split(" · ").filter((part) => part !== phaseLabel(todo.phase)) : [status];
+    const labelOfPhase = phaseLabel(todo.phase);
+    const told = status
+      .split(" · ")
+      .filter((part) => !(part === "运行中" || (group === WAITING_GROUP && part === labelOfPhase)));
+    const modelId = todo.execution?.modelId?.trim();
+    const shortModel = modelId ? modelId.split("/").pop() ?? modelId : undefined;
     return {
       id: `task:${todo.id}`,
       label: todo.title,
       group,
-      detail: [project, ...told].filter(Boolean).join(" · "),
+      detail: [projectName, ...told].filter(Boolean).join(" · "),
       icon: "",
+      projectIcon: project?.icon ?? undefined,
+      projectColor: project?.color ?? null,
+      model: shortModel,
       tone: taskTone(todo),
-      keywords: [project, status, todo.seqNum != null ? `#${todo.seqNum}` : ""].filter(Boolean),
+      keywords: [projectName, status, shortModel ?? "", todo.seqNum != null ? `#${todo.seqNum}` : ""].filter(Boolean),
       target: { kind: "task", todoId: todo.id, projectId: todo.projectId ?? null },
     };
   };
@@ -156,7 +168,9 @@ export function buildSearchItems(input: {
         label: p.name,
         group: "项目",
         detail: "",
-        icon: "folder",
+        icon: p.icon ?? "folder",
+        projectIcon: p.icon ?? undefined,
+        projectColor: p.color ?? null,
         keywords: ["项目"],
         target: { kind: "project", projectId: p.id },
       }),

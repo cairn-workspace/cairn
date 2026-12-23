@@ -1,7 +1,7 @@
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
-import { cleanup, signal, Text, View, WebView } from "nsh";
+import { cleanup, lifecycle, signal, Text, View, WebView } from "nsh";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
@@ -593,13 +593,13 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       onContextMenu={(e) => openNativeMenu(tabMenu(), e.pagePosition)}
       class={`group h-7 flex-row items-center rounded-full data-dragging:opacity-40 ${
         props.iconOnly ? "w-8 shrink-0 justify-center" : "flex-1 min-w-0"
-      } ${props.active ? surfaceShellClass("thumb") : FILL.idle}`}
-      style={props.active ? SURFACE_PRESETS.thumb : undefined}
+      } ${props.active ? `${surfaceShellClass("thumb")} ${lifecycle() === "active" ? "bg-toolbar-tab" : "bg-toolbar-tab/85"}` : FILL.idle}`}
+      style={props.active ? { ...SURFACE_PRESETS.thumb, borderCurve: "continuous" } : undefined}
     >
       <Button
         accessibilityLabel={props.tab.title}
         onPress={() => activateRightTab(props.tab.id)}
-        class="h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-6"
+        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-6 ${dimmedBehind()}`}
       >
         <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
         <If when={!props.iconOnly}>
@@ -674,7 +674,7 @@ export function RightToolbar(props: { width: number }) {
           }}
           class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
         >
-          <View class={`min-w-0 flex-1 flex-row items-center gap-0.5 ${dimmedBehind()}`}>
+          <View class="min-w-0 flex-1 flex-row items-center gap-0.5">
             <Each of={visibleTabs()} key={(t) => t.id}>
               {(tab, index) => {
                 const isActive = () => activeRightTabId() === tab().id;

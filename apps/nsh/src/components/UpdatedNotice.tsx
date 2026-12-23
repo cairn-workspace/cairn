@@ -24,7 +24,7 @@ export function UpdatedNotice() {
             <Text class="min-w-0 flex-1 pl-0.5 text-[12px] font-medium text-emerald-800 dark:text-emerald-300" style={{ numberOfLines: 1 }}>
               {`已更新到 ${version()}`}
             </Text>
-            <MacButton testID="updated-notice-open" label="更新内容" class="h-[22px] rounded-full px-2" onPress={openRelease} />
+            <MacButton testID="updated-notice-open" label="更新内容" class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={openRelease} />
             <Button
               testID="updated-notice-close"
               accessibilityLabel="关闭"

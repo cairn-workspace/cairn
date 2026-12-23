@@ -61,10 +61,10 @@ const COMPOSER_SHADOW = "0 1px 8px -8px #0000001a, 0 4px 12px #0000000d, 0 -8px 
 export const ATTACHMENT_CARD_SHADOW = "0 2px 6px #0f172a0a, 0 12px 26px #0f172a17";
 export const ATTACHMENT_CARD_HOVER_SHADOW = "0 4px 10px #0f172a0f, 0 18px 34px #0f172a1f";
 export function toastTint(color: string): ViewStyle {
-  return { backgroundImage: `linear-gradient(180deg, ${color}12 0%, ${color}06 45%, ${color}00 100%)` };
+  return { backgroundImage: `linear-gradient(180deg, ${color}14 0%, ${color}05 55%, ${color}00 100%)` };
 }
-export function toastSweep(color: string): ViewStyle {
-  return { backgroundImage: `linear-gradient(90deg, ${color}00 0%, ${color}07 20%, ${color}1a 42%, ${color}1a 58%, ${color}07 80%, ${color}00 100%)` };
+export function toastGlassBloom(color: string): ViewStyle {
+  return { backgroundImage: `linear-gradient(135deg, #ffffff38 0%, ${color}1c 40%, ${color}0a 72%, #ffffff22 100%)` };
 }
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
@@ -85,8 +85,8 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
     : { borderRadius: 14 },
   bar: isMac ? { glassEffect: "regular", borderRadius: 999 } : { borderRadius: 999 },
   composer: isMac
-    ? { glassEffect: "regular interactive", borderRadius: 20, borderCurve: "continuous", boxShadow: COMPOSER_SHADOW }
-    : { borderRadius: 20 },
+    ? { glassEffect: "regular interactive", borderRadius: 18, borderCurve: "continuous", boxShadow: COMPOSER_SHADOW }
+    : { borderRadius: 18 },
   question: isMac
     ? { glassEffect: "regular", borderRadius: 20, borderCurve: "continuous" }
     : { borderRadius: 22 },
@@ -130,10 +130,6 @@ export function glassFill(preset: SurfacePreset): { class: string; style: ViewSt
     case "menu":
     case "sheet":
       return { class: "bg-popover/80", style: glassFillStyle(preset) };
-    case "toast":
-    case "notice":
-    case "pill":
-      return { class: "bg-popover/55", style: glassFillStyle(preset) };
     default:
       return null;
   }

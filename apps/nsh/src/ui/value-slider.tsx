@@ -1,8 +1,8 @@
 import { signal, Text, View } from "nsh";
 import { SLIDER_THUMB } from "./surface-tokens";
 
-const THUMB = 20;
-const EDGE = 2;
+const THUMB = 22;
+const EDGE = 3;
 
 export function ValueSlider(props: {
   testID?: string;
@@ -54,10 +54,14 @@ export function ValueSlider(props: {
         return true;
       }}
       onResponderMove={(e) => pickAt(e.pageX - grabbedAt)}
-      class={`relative h-6 w-full rounded-full bg-foreground/[0.09] focus-visible:ring-2 focus-visible:ring-foreground/40 ${props.disabled ? "opacity-40" : ""}`}
+      class={`relative h-7 w-full rounded-full bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-foreground/40 ${props.disabled ? "opacity-40" : ""}`}
     >
+      <View
+        class="absolute left-0 top-0 bottom-0 rounded-full bg-foreground/[0.16]"
+        style={{ width: Math.max(THUMB + EDGE * 2, EDGE * 2 + THUMB + share() * room()), pointerEvents: "none" }}
+      />
       <Text testID="slider-surface" accessible={false} class="absolute inset-0" style={{ userSelect: "none" }}>{" "}</Text>
-      <View class="absolute h-5 w-5" style={{ ...SLIDER_THUMB, top: EDGE, left: EDGE + share() * room(), pointerEvents: "none" }} />
+      <View class="absolute h-[22px] w-[22px]" style={{ ...SLIDER_THUMB, top: EDGE, left: EDGE + share() * room(), pointerEvents: "none" }} />
     </View>
   );
 }

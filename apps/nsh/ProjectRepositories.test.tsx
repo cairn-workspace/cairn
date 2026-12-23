@@ -118,12 +118,14 @@ test("a repository the server refuses stays in the sheet and says why", async ()
   expect(app.shows("project-repo-example/private")).toBe(false);
 });
 
-test("a project's memories come right below its name, three at first", async () => {
+test("a project puts goal and instructions above git settings and memories below, three at first", async () => {
   const app = await start();
   await projectPage(app);
   await app.waitFor("memory-row-mem1");
   const order = app.texts();
-  expect(order.indexOf("项目记忆")).toBeLessThan(order.indexOf("代码仓库"));
+  expect(order.indexOf("目标")).toBeLessThan(order.indexOf("代码仓库"));
+  expect(order.indexOf("项目说明")).toBeLessThan(order.indexOf("代码仓库"));
+  expect(order.indexOf("代码仓库")).toBeLessThan(order.indexOf("项目记忆"));
   expect(app.shows("memory-row-mem4")).toBe(false);
   await app.press("project-memories-all");
   expect(app.shows("memory-row-mem5")).toBe(true);

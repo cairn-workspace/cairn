@@ -239,7 +239,7 @@ function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession 
               style={{ borderCurve: "continuous" }}
               class={`h-7 flex-row items-center gap-1.5 rounded-[8px] px-2 ${CONTROL_FILL}`}
             >
-              <Text class="text-[13px] font-medium text-foreground">{withLatinSpaces(answer().label)}</Text>
+              <Text class="text-[13px] text-foreground">{withLatinSpaces(answer().label)}</Text>
               <If when={place() === 0}>
                 <View class="-mr-0.5 flex-row gap-0.5">
                   <KeyCap label={platform.os === "macos" ? "⌘" : "Ctrl"} />

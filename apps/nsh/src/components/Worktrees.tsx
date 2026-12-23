@@ -20,23 +20,25 @@ const taskOf = (tree: MachineWorktree) => bootstrapData()?.todos.find((t) => t.i
 const projectOf = (tree: MachineWorktree) => bootstrapData()?.projects.find((p) => p.id === tree.projectId);
 
 function BranchPrefixRow(props: { settings: GitSettings }) {
-  const draft = linkedSignal(() => props.settings.branchPrefix);
-  const problem = () => (draft().trim() === props.settings.branchPrefix ? null : branchPrefixProblem(draft()));
+  const initial = () => props.settings.branchPrefix?.trim() || "cairn";
+  const draft = linkedSignal(initial);
+  const problem = () => (draft().trim() === initial() ? null : branchPrefixProblem(draft()));
   let sending: string | null = null;
   const save = async () => {
     const next = draft().trim();
-    if (next === sending || next === props.settings.branchPrefix || problem()) return;
+    if (next === sending || next === initial() || problem()) return;
     sending = next;
     const saved = await saveGitSettings({ branchPrefix: next });
     sending = null;
-    if (!saved) draft.set(props.settings.branchPrefix);
+    if (!saved) draft.set(initial());
   };
   return (
-    <SettingsRow label="分支前缀" problem={problem()} description={`新任务的分支叫 ${draft().trim()}/task-…，已有的分支不变。`}>
+    <SettingsRow label="分支前缀" problem={problem()} description={`新任务的分支叫 ${draft().trim() || "cairn"}/task-…，已有的分支不变。`}>
       <FieldFrame width={200} class="pr-3">
         <Input
           testID="git-branch-prefix"
           accessibilityLabel="分支前缀"
+          placeholder="cairn"
           value={draft()}
           onChange={(e) => draft.set(e.value)}
           onSubmit={() => void save()}

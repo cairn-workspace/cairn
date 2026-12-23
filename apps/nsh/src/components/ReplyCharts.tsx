@@ -391,7 +391,13 @@ export function ReplyDrawing(props: { view: UiView }) {
     return { width: Math.round(box().width * scale), height: Math.round(box().height * scale) };
   };
   return (
-    <View testID="reply-drawing" accessibilityLabel={props.view.words("aria-label") || "插图"} class="w-full items-center" onLayout={(e) => width.set(e.bounds.size.width)}>
+    <View
+      testID="reply-drawing"
+      accessibilityLabel={props.view.words("aria-label") || "插图"}
+      class="w-full items-center rounded-[14px] bg-background p-2"
+      style={{ borderCurve: "continuous" }}
+      onLayout={(e) => width.set(Math.max(0, e.bounds.size.width - 16))}
+    >
       <If when={width() > 0}>
         <Canvas
           class={`overflow-hidden rounded-[10px] ${props.view.items().some((item) => item.kind === "element" && item.element.name !== "defs") ? "" : "bg-foreground/[0.06]"}`}
