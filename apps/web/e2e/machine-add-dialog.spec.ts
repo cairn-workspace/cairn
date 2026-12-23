@@ -53,7 +53,7 @@ test('the start command carries the checked Tailscale address, not the page orig
   const commands = dialog.locator('code');
   await expect(commands).toHaveCount(2);
   await expect(commands.nth(0)).toHaveText(`curl -fsSL ${TAILSCALE_URL}/install-runner.sh | sh`);
-  await expect(commands.nth(1)).toHaveText(`cairn start --server ${TAILSCALE_URL}`);
+  await expect(commands.nth(1)).toHaveText(`cairn-runner start --server ${TAILSCALE_URL}`);
   expect(new URL(page.url()).origin).not.toBe(TAILSCALE_URL);
   await expect(dialog.getByText('有条件时优先使用云主机', { exact: false })).toHaveCount(0);
   await expect(
@@ -113,7 +113,7 @@ test('copy buttons write their command to the clipboard', async ({ page, context
   await copy.nth(1).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-    .toBe(`cairn start --server ${TAILSCALE_URL}`);
+    .toBe(`cairn-runner start --server ${TAILSCALE_URL}`);
 });
 
 test('manual setup commands remain available without Tailscale while Tailscale states stay explicit', async ({
@@ -135,7 +135,7 @@ test('manual setup commands remain available without Tailscale while Tailscale s
   await expect(missing.getByRole('button', { name: '完成' })).toBeEnabled();
 
   await missing.getByRole('tab', { name: '仅装命令行' }).click();
-  await expect(missing.locator('code').nth(1)).toHaveText(`cairn start --server ${pageOrigin}`);
+  await expect(missing.locator('code').nth(1)).toHaveText(`cairn-runner start --server ${pageOrigin}`);
   const missingCode = missing.getByRole('textbox', { name: '批准码' });
   await expect(missingCode).toHaveAttribute('placeholder', 'XXXX-XXXX');
   await missingCode.fill('k7f3-q9xm');
