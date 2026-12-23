@@ -1,49 +1,46 @@
 import { signal, Text, View } from "nsh";
 import { Checkbox } from "nsh/base";
+import { cleanMachineDisk } from "../api/disk-cleanup";
+import type { CleanupGroup } from "../api/types";
 import type { DiskNotice } from "../lib/disk-notice";
 import { deviceName } from "../lib/format";
-import { openMachineSettings, showToast } from "../store/app-store";
+import { bootstrapData, hostConfig, openMachineSettings, refreshBootstrapQuiet, showToast } from "../store/app-store";
 import { DiskGauge, Icon } from "../ui/icons";
 import { FormSheet, SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
 
-interface CleanupBucket {
-  id: string;
-  label: string;
-  hint: string;
-  sizeGb: number;
-}
+const GROUPS: Record<CleanupGroup["id"], { label: string; hint: string; picked: boolean }> = {
+  worktrees: { label: "已结束的任务工作树", hint: "任务已合并，目录里没有未提交的改动", picked: true },
+  caches: { label: "构建与依赖缓存", hint: "下次构建会自动重建，第一次会慢一些", picked: true },
+  logs: { label: "历史运行日志", hint: "超过 14 天的任务输出和截图", picked: false },
+};
 
-const DEFAULT_BUCKETS: readonly CleanupBucket[] = [
-  { id: "worktrees", label: "已结束的任务工作树", hint: "已合并或超过 7 天未动的工作树目录", sizeGb: 18.4 },
-  { id: "caches", label: "构建与依赖缓存", hint: "可自动重建的 Cargo、pnpm 与临时编译产物", sizeGb: 11.2 },
-  { id: "logs", label: "历史运行日志", hint: "超过 14 天的任务输出与截图缓存", sizeGb: 3.6 },
-];
+export const formatReclaimed = (mb: number): string => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 
-export function formatReclaimed(gb: number): string {
-  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(gb * 1024)} MB`;
-}
-
-export function DiskCleanupSheet(props: {
-  open: boolean;
-  notice: DiskNotice;
-  onCleaned: (freedGb: number) => void;
-  onClose: () => void;
-}) {
-  const picked = signal<Record<string, boolean>>({ worktrees: true, caches: true, logs: false });
+export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onClose: () => void }) {
+  const choice = signal<Partial<Record<CleanupGroup["id"], boolean>>>({});
   const busy = signal(false);
-  const totalGb = () => DEFAULT_BUCKETS.reduce((sum, b) => sum + (picked()[b.id] ? b.sizeGb : 0), 0);
-  const toggle = (id: string) => picked.update((all) => ({ ...all, [id]: !all[id] }));
+  const groups = () => (props.notice.machine.capabilities?.cleanup ?? []).filter((group) => GROUPS[group.id]);
+  const picked = (id: CleanupGroup["id"]) => choice()[id] ?? GROUPS[id].picked;
+  const chosen = () => groups().filter((group) => picked(group.id));
+  const totalMb = () => chosen().reduce((sum, group) => sum + group.sizeMb, 0);
+  const toggle = (id: CleanupGroup["id"]) => choice.update((all) => ({ ...all, [id]: !picked(id) }));
 
-  const clean = () => {
-    const freed = totalGb();
-    if (busy() || freed <= 0) return;
+  const clean = async () => {
+    const host = hostConfig();
+    const teamId = bootstrapData()?.teamId;
+    const { machine } = props.notice;
+    if (busy() || totalMb() <= 0 || !host || !teamId) return;
     busy.set(true);
-    setTimeout(() => {
-      busy.set(false);
-      props.onCleaned(freed);
-      showToast(`已在 ${deviceName(props.notice.machine)} 释放 ${formatReclaimed(freed)}`, { tone: "ok" });
+    try {
+      const { freedMb } = await cleanMachineDisk(host, teamId, machine.id, chosen().map((group) => group.id));
+      showToast(`已在 ${deviceName(machine)} 释放 ${formatReclaimed(freedMb)}`, { tone: "ok" });
       props.onClose();
-    }, 320);
+      await refreshBootstrapQuiet();
+    } catch (err) {
+      showToast(`没有清理：${err instanceof Error ? err.message : String(err)}`, { tone: "error" });
+    } finally {
+      busy.set(false);
+    }
   };
 
   return (
@@ -64,7 +61,7 @@ export function DiskCleanupSheet(props: {
       onClose={props.onClose}
       footer={
         <Text testID="disk-cleanup-total" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-          {totalGb() > 0 ? `预计释放 ${formatReclaimed(totalGb())}` : "请先选择要清理的项目"}
+          {totalMb() > 0 ? `预计释放 ${formatReclaimed(totalMb())}` : "请先选择要清理的项目"}
         </Text>
       }
       actions={
@@ -83,8 +80,8 @@ export function DiskCleanupSheet(props: {
             label={busy() ? "正在清理…" : "清理所选"}
             primary
             busy={busy()}
-            disabled={totalGb() <= 0}
-            onPress={clean}
+            disabled={totalMb() <= 0}
+            onPress={() => void clean()}
           />
         </View>
       }
@@ -97,26 +94,26 @@ export function DiskCleanupSheet(props: {
           </Text>
         </View>
         <SheetCard>
-          <Each of={DEFAULT_BUCKETS} key={(b) => b.id}>
-            {(bucket) => (
-              <SheetRow label={bucket().label} hint={bucket().hint}>
+          <Each of={groups()} key={(group) => group.id}>
+            {(group) => (
+              <SheetRow label={GROUPS[group().id].label} hint={GROUPS[group().id].hint}>
                 <View class="flex-row items-center gap-2.5 shrink-0">
                   <Text class="text-[12.5px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                    {formatReclaimed(bucket().sizeGb)}
+                    {formatReclaimed(group().sizeMb)}
                   </Text>
                   <Checkbox
-                    testID={`disk-cleanup-${bucket().id}`}
-                    accessibilityLabel={bucket().label}
-                    checked={Boolean(picked()[bucket().id])}
-                    onChange={() => toggle(bucket().id)}
+                    testID={`disk-cleanup-${group().id}`}
+                    accessibilityLabel={GROUPS[group().id].label}
+                    checked={picked(group().id)}
+                    onChange={() => toggle(group().id)}
                     class="p-0"
                   >
                     <View
                       class={`h-4 w-4 items-center justify-center rounded-[5px] ${
-                        picked()[bucket().id] ? "bg-primary" : "border border-foreground/[0.28]"
+                        picked(group().id) ? "bg-primary" : "border border-foreground/[0.28]"
                       }`}
                     >
-                      <If when={picked()[bucket().id]}>
+                      <If when={picked(group().id)}>
                         <Icon name="check" size={12} tone="primary-fg" />
                       </If>
                     </View>
@@ -126,9 +123,6 @@ export function DiskCleanupSheet(props: {
             )}
           </Each>
         </SheetCard>
-        <Text class="text-[12px] leading-[17px] text-muted-foreground">
-          目前为交互预览流程；正式清理接口接入后将直接回传执行机真实释放容量。
-        </Text>
       </View>
     </FormSheet>
   );

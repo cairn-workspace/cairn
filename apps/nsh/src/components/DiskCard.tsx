@@ -2,23 +2,22 @@ import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { deviceName } from "../lib/format";
 import { type DiskNotice, diskNotice } from "../lib/disk-notice";
-import { bootstrapData } from "../store/app-store";
+import { bootstrapData, openMachineSettings } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { DiskGauge, Icon } from "../ui/icons";
 import { MacButton } from "../ui/primitives";
 import { DiskCleanupSheet } from "./DiskCleanupSheet";
 
 const dismissed = signal<string | null>(null);
-const cleaned = signal<Record<string, boolean>>({});
 const cleanupOpen = signal(false);
+const cleanable = (notice: DiskNotice) => Boolean(notice.machine.capabilities?.cleanup?.length);
 const keyOf = (notice: DiskNotice) => `${notice.machine.id}:${notice.level}`;
 
 export function DiskCard() {
   const notice = () => {
     const now = diskNotice(bootstrapData()?.machines ?? []);
     if (!now) return null;
-    const key = keyOf(now);
-    return key !== dismissed() && !cleaned()[key] ? now : null;
+    return keyOf(now) !== dismissed() ? now : null;
   };
   return (
     <If when={notice()}>
@@ -46,7 +45,7 @@ export function DiskCard() {
                 </View>
               </View>
             </View>
-            <MacButton testID="disk-card-open" label="清理空间" class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={() => cleanupOpen.set(true)} />
+            <MacButton testID="disk-card-open" label={cleanable(now()) ? "清理空间" : "查看"} class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={() => (cleanable(now()) ? cleanupOpen.set(true) : openMachineSettings(now().machine.id))} />
             <Button
               testID="disk-card-close"
               accessibilityLabel="先不提醒"
@@ -60,7 +59,6 @@ export function DiskCard() {
           <DiskCleanupSheet
             open={cleanupOpen()}
             notice={now()}
-            onCleaned={() => cleaned.update((all) => ({ ...all, [keyOf(now())]: true }))}
             onClose={() => cleanupOpen.set(false)}
           />
         </View>

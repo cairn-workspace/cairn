@@ -189,6 +189,11 @@ export interface MachineVendorAccounts {
   canSignIn?: boolean;
 }
 
+export interface CleanupGroup {
+  id: "worktrees" | "caches" | "logs";
+  sizeMb: number;
+}
+
 export interface CairnMachine {
   id: string;
   name?: string | null;
@@ -217,6 +222,7 @@ export interface CairnMachine {
     desktop?: { ready: boolean; reason?: string; screenLocked?: boolean };
     arch?: string;
     hardware?: { cpuCores: number; memoryTotalMb?: number; diskFreeMb: number };
+    cleanup?: CleanupGroup[];
     workspaceDisk?: { freeMb: number; location?: { volume?: string; totalMb?: number } };
     runtimes?: { runtime: string; installState: string; version?: string; authState: string }[];
     accounts?: Record<string, MachineVendorAccounts | undefined>;

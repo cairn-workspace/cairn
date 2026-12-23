@@ -23,7 +23,7 @@
 - A form's `PopUpButton` is as wide as its value and sits at the right edge; the row's hint explains the value picked.
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.
 - Search is nsh `Command`; its items and actions come from `src/lib/search-items.ts`, and an action with a shortcut is bound in `App.tsx` with `overFocused`, or the message box keeps the key.
-- Where a message goes: the result of a click is a toast; a page that fails to load says so in its place with a retry; a failed turn is a divider in the conversation, a lost connection or approval a `NoticeCard` there, a question its answers there; disk and updates are cards at the sidebar's foot; a wrong field is said beside it.
+- Where a message goes: the result of a click is a toast; a page that fails to load says so in its place with a retry; a failed turn is a divider in the conversation, a lost connection a floating pill, an approval a `NoticeCard`, a question its answers; disk and updates are cards at the sidebar's foot; a wrong field is said beside it.
 - Motion takes Raycast Agents' durations and curves: `FoldChevron` for every fold arrow, `animateLayout("fold")` for what it folds, `Appear` for a step arriving in a running trace.
 - Hover fills arrive at once and fade out over 150 ms (`HOVER_FADE`); the gate lists every allowed hover.
 

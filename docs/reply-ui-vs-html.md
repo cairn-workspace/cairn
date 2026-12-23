@@ -1,27 +1,14 @@
-# 组件化（ReplyUi）与 HTML/SVG 选用规范
+# Reply components or an HTML page
 
-本文档定义 Cairn 代理（Coordinator / worker）在回复或设计交付时，什么时候用**组件化（`ReplyUi` DSL）**，什么时候用 **HTML/SVG 独立产物**。
+Decide by where the result lives, not by how good it should look.
 
-## 决策矩阵
-
-| 场景 | 默认通道 | 原因 |
+| The result is | Use | Because |
 |---|---|---|
-| 回复内需要边流式生成边可交互的控件（滑块、单选、开关、输入框、计步、进度） | **ReplyUi 组件化** | 边写边可用、写完不重置、复用客户端原生控件与浅/深色 token |
-| 数据图表（折线图、柱状图、区间条、表格、文本对比 Diff） | **ReplyUi 组件化** | 统一排版、支持悬停/点击回调与 `tabular-nums` |
-| 简洁原理示意图（方位半圆、几何标尺、受力/轨道示意） | **ReplyUi（`<svg>` 经 `Canvas 2D` 绘制）** | 跨平台零额外包体积，可直接与 `Slider` / `Choice` 实时联动 |
-| 品牌 / 项目 Icon、图标多尺寸对比、玻璃光影、高光反射、壁纸预览 | **HTML/SVG 独立产物** | 需要 CSS 滤镜、连续曲率、多层折射渐变、导出 SVG/PNG，组件 DSL 不适合 |
-| 完整可点击页面原型、验收报告、多方案对比台、小游戏 | **HTML/SVG 独立产物** | 需要独立视口、自由布局、自定义状态机与完整 CSS/JS 交互 |
-| 复杂写实插画（带材质阴影/纹理） | **HTML/SVG 或生成图像** | 超出简洁几何矢量范围 |
+| Something to read, compare, adjust or choose in the conversation: a chart, a diagram, a calculator, icon directions side by side | Reply components (`ui`) | It appears while the reply is written, keeps its state when the reply ends, and wears the app's type, colours and controls |
+| A file someone takes away: the final `.svg` or `.png` icon | The file, next to a component preview of the same SVG | The preview is for choosing, the file is for using |
+| A page of its own: a clickable prototype with several screens, a report, a game | An HTML page | It needs its own viewport, layout and scripts |
+| A look the components cannot draw: glass that refracts what is behind it, blend modes, masks, noise textures, web fonts, 3D | An HTML page | Those need a browser engine |
 
-## 代理执行规则
+`<svg>` in a reply draws shapes, paths, text, transforms, linear and radial gradients with `stop-opacity`, `opacity`, `clip-path`, `feDropShadow`, `feGaussianBlur` and the CSS `drop-shadow()` and `blur()`. An icon with a highlight, a soft glow and a shadow fits in that set, so an icon comparison is a component by default. `mask`, `mix-blend-mode`, `feTurbulence`, `pattern` and a filter on a whole group as one layer are outside it: a filter on a group applies to each shape in it.
 
-1. **优先默认组件化**：凡能在对话气泡内用 `Card / Columns / Slider / Choice / LineChart / BarChart / Ranges / Steps / Diff / svg` 表达的，一律输出 `ui` 代码块，不另开 HTML。
-2. **Icon 与视觉探索一律走 HTML/SVG**：项目 Icon、App 图标、玻璃质感方案对比、多状态原型，产出独立 HTML/SVG 并挂到 `:18931` 或附件打开。
-3. **日落/方位类交互图**：保持 **1 个主滑块 + 3–4 个胶囊预设 + 白底清晰画布 + 单一强调色**；不堆砌多余说明框或双滑块，不专门为单一图形编写 Rust 原生绘图代码。
-4. **不在同一回复混用两套样式语言**：若交付 HTML/SVG 原型，明确标出「交互原型」并附打开/导出方式；若交付 `ReplyUi`，保证流式未完成时只显示轻巧占位（`正在展开…`），完成后不丢交互状态。
-
-## 后续接入清单
-
-- [ ] 将本规范摘要写入 Coordinator / worker 系统提示词的回复格式章节
-- [ ] 为 `ReplyUi` 增加天气小图标与常用几何预设（可选）
-- [ ] 在提示词回归评测中覆盖「项目 Icon → 选 HTML/SVG」「太阳落山/时区对比 → 选 ReplyUi」两条用例
+Keep one design source: the component preview and the exported file use the same SVG.

@@ -394,9 +394,8 @@ export function ReplyDrawing(props: { view: UiView }) {
     <View
       testID="reply-drawing"
       accessibilityLabel={props.view.words("aria-label") || "插图"}
-      class="w-full items-center rounded-[14px] bg-background p-2"
-      style={{ borderCurve: "continuous" }}
-      onLayout={(e) => width.set(Math.max(0, e.bounds.size.width - 16))}
+      class="w-full items-center"
+      onLayout={(e) => width.set(e.bounds.size.width)}
     >
       <If when={width() > 0}>
         <Canvas
