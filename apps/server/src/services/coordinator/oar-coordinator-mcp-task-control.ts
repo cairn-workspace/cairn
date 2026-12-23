@@ -1,0 +1,292 @@
+import { and, eq } from 'drizzle-orm';
+import { oarSessionFollowup, session, todo } from '../../db/schema.js';
+import { HttpError, notFound } from '../../lib/errors.js';
+import { newRecordId } from '../../lib/ids.js';
+import {
+  isLiveOarInputStatus,
+  type OarWorkerDispatchDeps,
+  relayOarWorkerInput,
+} from '../oar/oar-worker-dispatch.js';
+import { stopOarWorker } from '../tasks/build-stop.js';
+import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
+import { endMergeOfStoppedSession, startOarSessionShip } from '../tasks/task-ship.js';
+import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-task-list.js';
+import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
+import {
+  buildCoordinatorDispatchDeps,
+  type CoordinatorMcpDeps,
+  resolveCoordinatorMachineName,
+  resolveSteerOwnerAttachments,
+  sessionOrTodo,
+  str,
+} from './oar-coordinator-mcp-validation.js';
+import { restoreChiefWatchForWorkerSession } from './wakes.js';
+
+export interface CoordinatorDispatchRuntime {
+  readonly dispatchDeps: OarWorkerDispatchDeps;
+  machineNameOf(id: string | null | undefined): string | null;
+  dispatchOncePerTurn(args: Readonly<Record<string, unknown>>, run: () => unknown): unknown;
+  reopenSteeredTodo(sessionId: string): void;
+  addChiefWatchForResumedTodo(sessionRow: typeof session.$inferSelect): void;
+}
+export function createCoordinatorDispatchRuntime(
+  deps: CoordinatorMcpDeps,
+): CoordinatorDispatchRuntime {
+  const dispatchDeps = buildCoordinatorDispatchDeps(deps);
+  const machineNameOf = (id: string | null | undefined): string | null =>
+    resolveCoordinatorMachineName(deps, id);
+  const turnDispatches: { turnId: string | null; calls: Map<string, Promise<unknown>> } = {
+    turnId: null,
+    calls: new Map(),
+  };
+  const dispatchOncePerTurn = (
+    args: Readonly<Record<string, unknown>>,
+    run: () => unknown,
+  ): unknown => {
+    const turnId = deps.turnId?.() ?? null;
+    if (turnId === null) return run();
+    if (turnDispatches.turnId !== turnId) {
+      turnDispatches.turnId = turnId;
+      turnDispatches.calls = new Map();
+    }
+    const key = JSON.stringify(
+      [
+        'prompt',
+        'briefing',
+        'projectId',
+        'todoId',
+        'sourceTodoId',
+        'supersedesTodoId',
+        'model',
+        'machineId',
+        'accountId',
+      ]
+        .map((name) => str(args, name) ?? null)
+        .concat(args.start === false ? ['record'] : []),
+    );
+    const earlier = turnDispatches.calls.get(key);
+    if (earlier !== undefined) return earlier;
+    const pending = Promise.resolve(run());
+    turnDispatches.calls.set(key, pending);
+    pending.catch(() => {
+      if (turnDispatches.calls.get(key) === pending) turnDispatches.calls.delete(key);
+    });
+    return pending;
+  };
+
+  const reopenSteeredTodo = (sessionId: string): void => {
+    const linked = deps.db
+      .select()
+      .from(todo)
+      .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, sessionId)))
+      .get();
+    if (!linked) return;
+    if (
+      linked.phase === 'done' ||
+      linked.phase === 'needs_input' ||
+      linked.phase === 'waiting_merge' ||
+      linked.phase === 'stopped' ||
+      linked.phase === 'failed'
+    ) {
+      const at = Date.now();
+      deps.db
+        .update(todo)
+        .set({ phase: 'building', phaseAt: at, v: linked.v + 1 })
+        .where(eq(todo.id, linked.id))
+        .run();
+      deps.hub?.publish(deps.teamId, () => ({ type: 'todo.updated', todoId: linked.id }));
+    }
+  };
+
+  const addChiefWatchForResumedTodo = (sessionRow: typeof session.$inferSelect): void => {
+    reopenSteeredTodo(sessionRow.id);
+    restoreChiefWatchForWorkerSession(
+      { db: deps.db },
+      { teamId: deps.teamId, sessionId: sessionRow.id, threadId: deps.threadId },
+    );
+  };
+  return {
+    dispatchDeps,
+    machineNameOf,
+    dispatchOncePerTurn,
+    reopenSteeredTodo,
+    addChiefWatchForResumedTodo,
+  };
+}
+
+export async function handleSteerTask(
+  deps: CoordinatorMcpDeps,
+  runtime: CoordinatorDispatchRuntime,
+  args: Record<string, unknown>,
+) {
+  const { dispatchDeps, machineNameOf, reopenSteeredTodo, addChiefWatchForResumedTodo } = runtime;
+  const text = str(args, 'text');
+  if (!text) throw new HttpError(400, 'steer_task requires text');
+  const target = sessionOrTodo(args);
+  const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'steer_task');
+  const row = deps.db
+    .select()
+    .from(session)
+    .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
+    .get();
+  if (!row) throw notFound(`OAR session ${targetSessionId}`);
+  const clientMessageId = str(args, 'clientMessageId');
+
+  if (row.status === 'stopping') {
+    throw new HttpError(409, 'Worker is stopping');
+  }
+  const steerForward = resolveSteerOwnerAttachments(deps, text, targetSessionId);
+  const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
+  const liveBefore = isLiveOarInputStatus(row.status);
+  await relayOarWorkerInput(
+    dispatchDeps,
+    targetSessionId,
+    { text: steerForward.text, clientMessageId: inputClientMessageId },
+    {
+      origin: 'coordinator',
+      ...(steerForward.grantAttachmentIds.length > 0
+        ? { grantAttachmentIds: steerForward.grantAttachmentIds }
+        : {}),
+    },
+  );
+  const freshRow = deps.db
+    .select()
+    .from(session)
+    .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
+    .get();
+  const followupRow = deps.db
+    .select()
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, targetSessionId),
+        eq(oarSessionFollowup.clientMessageId, inputClientMessageId),
+      ),
+    )
+    .get();
+  reopenSteeredTodo(targetSessionId);
+  const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId, target.todoId);
+  const machineId = freshRow?.machineId ?? row.machineId;
+  if (liveBefore && followupRow?.state === 'relayed' && followupRow.targetEpoch === row.runEpoch) {
+    return {
+      ok: true,
+      mode: 'live_steer',
+      sessionId: targetSessionId,
+      ...(linkedTask ?? {}),
+      summary: describeSteerOutcome({
+        mode: 'live_steer',
+        machineName: machineNameOf(machineId),
+      }),
+    };
+  }
+  if (
+    freshRow !== undefined &&
+    followupRow?.state === 'resuming' &&
+    followupRow.targetEpoch === freshRow.runEpoch
+  ) {
+    addChiefWatchForResumedTodo(freshRow);
+    return {
+      ok: true,
+      mode: 'followup_resume',
+      sessionId: row.id,
+      ...(linkedTask ?? {}),
+      runEpoch: freshRow.runEpoch,
+      ...(machineId !== null ? { machineId } : {}),
+      summary: describeSteerOutcome({
+        mode: 'followup_resume',
+        machineName: machineNameOf(machineId),
+      }),
+    };
+  }
+  return {
+    ok: true,
+    mode: 'followup_queued',
+    sessionId: row.id,
+    ...(linkedTask ?? {}),
+    ...(machineId !== null ? { machineId } : {}),
+    summary: describeSteerOutcome({
+      mode: 'followup_queued',
+      machineName: machineNameOf(machineId),
+      parkedOffline: freshRow?.status === 'parked_offline' && machineId === null,
+    }),
+  };
+}
+export async function handleShipTask(
+  deps: CoordinatorMcpDeps,
+  runtime: CoordinatorDispatchRuntime,
+  args: Record<string, unknown>,
+) {
+  const { dispatchDeps, reopenSteeredTodo } = runtime;
+  const targetSessionId = str(args, 'sessionId');
+  if (!targetSessionId) throw new HttpError(400, 'ship_task requires sessionId');
+  const result = startOarSessionShip(dispatchDeps, targetSessionId);
+  if (!result.queued) reopenSteeredTodo(targetSessionId);
+  restoreChiefWatchForWorkerSession(
+    { db: deps.db },
+    { teamId: deps.teamId, sessionId: targetSessionId, threadId: deps.threadId },
+  );
+  const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId);
+  const taskRef = linkedTask?.link ?? `worker session ${targetSessionId}`;
+  return {
+    ok: true,
+    shipId: result.shipId,
+    sessionId: targetSessionId,
+    queued: result.queued,
+    ...(linkedTask ?? {}),
+    summary: result.queued
+      ? result.ahead > 0
+        ? `Queued ${taskRef} to merge after ${result.ahead} task(s) of the same project ahead of it; its merge turn starts by itself when they finish. End your turn to wait.`
+        : `Queued ${taskRef} to merge; its merge turn starts by itself when its runner is back online. End your turn to wait.`
+      : `Started ship/merge turn (${result.shipId}) for ${taskRef}; end your turn to wait for completion.`,
+  };
+}
+export async function handleStopTask(
+  deps: CoordinatorMcpDeps,
+  runtime: CoordinatorDispatchRuntime,
+  args: Record<string, unknown>,
+) {
+  const { dispatchDeps } = runtime;
+  const target = sessionOrTodo(args);
+  const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'stop_task');
+  const row = deps.db
+    .select()
+    .from(session)
+    .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
+    .get();
+  if (!row) throw notFound(`OAR session ${targetSessionId}`);
+  const reason = str(args, 'reason') ?? 'Stopped by Coordinator';
+  const stopped = stopOarWorker(
+    {
+      db: deps.db,
+      machineHub: deps.machineHub,
+      convHub: deps.convHub,
+      oarWorkers: () => dispatchDeps,
+    },
+    row,
+    reason,
+  );
+  if (isEndedOarSessionStatus(stopped.status)) {
+    endMergeOfStoppedSession(dispatchDeps, row.id);
+  }
+  const linkedTodoRow = deps.db
+    .select({ phase: todo.phase })
+    .from(todo)
+    .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, row.id)))
+    .get();
+  const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, row.id, target.todoId);
+  const summary =
+    isEndedOarSessionStatus(stopped.status) && linkedTodoRow?.phase === 'waiting_merge'
+      ? 'The worker already finished and the task has unmerged commits waiting for confirmation; call archive_todos to close it without merging, or ship_task to merge it.'
+      : describeStopOutcome({
+          status: stopped.status,
+          delivered: stopped.delivered,
+        });
+  return {
+    ok: true,
+    sessionId: row.id,
+    ...(linkedTask ?? {}),
+    delivered: stopped.delivered,
+    status: stopped.status,
+    summary,
+  };
+}
