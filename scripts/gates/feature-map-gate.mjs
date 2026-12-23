@@ -12,7 +12,8 @@ export function evaluateFeatureMap(cwd) {
         (c.e2e?.length ?? 0) +
         (c.eval?.length ?? 0) +
         (c.journeys?.length ?? 0) +
-        (c.vp?.length ?? 0);
+        (c.vp?.length ?? 0) +
+        (c.unit?.length ?? 0);
       return total === 0;
     })
     .map((f) => f.id);
