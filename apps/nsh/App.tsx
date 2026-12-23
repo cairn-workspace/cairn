@@ -76,6 +76,7 @@ import {
   tasksBySection,
   toggleSidebar,
   toggleTrayPopover,
+  pageHeights,
   pickAndUploadFiles,
 } from "./src/store/app-store";
 
@@ -119,6 +120,7 @@ function Workspace() {
   void loadLook();
   void loadNotificationPrefs();
   void loadRecentModels();
+  void pageHeights.load();
   void loadServerAccounts();
 
   const railWidth = signal(rightWidth());

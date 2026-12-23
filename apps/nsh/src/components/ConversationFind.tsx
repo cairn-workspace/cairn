@@ -2,7 +2,8 @@ import { cleanup, computed, effect, keymap, signal, Text, untracked, View } from
 import { Button, Input, TextView, type TextViewDocument, type TextViewProps, type TextViewRef } from "nsh/base";
 import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
 import { Icon } from "../ui/icons";
-import { ELEVATION, FILL, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
+import { FloatingSurface } from "../ui/floating-primitives";
+import { FILL, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TOP_BAR_HEIGHT } from "../ui/top-bar";
 
 const open = signal(false);
@@ -200,18 +201,18 @@ export function LatestButton(props: { shown: boolean; bottom: number; onPress: (
       class="items-center"
     >
       <If when={props.shown}>
-        <Button
-          testID="scroll-to-latest"
-          accessibilityLabel="回到最新消息"
-          onPress={props.onPress}
-          class={`group h-[34px] w-[34px] items-center justify-center rounded-full border-[0.5px] border-glass-border bg-background ${ELEVATION.floating}`}
-        >
-          <View class="h-[26px] w-[26px] items-center justify-center rounded-full group-hover:bg-foreground/[0.055] group-active:bg-foreground/[0.14]">
+        <FloatingSurface preset="capsule">
+          <Button
+            testID="scroll-to-latest"
+            accessibilityLabel="回到最新消息"
+            onPress={props.onPress}
+            class="h-[34px] w-[34px] items-center justify-center rounded-full hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+          >
             <View style={{ transform: [{ rotate: "180deg" }] }}>
               <Icon name="arrow-up" size={16} tone="fg" />
             </View>
-          </View>
-        </Button>
+          </Button>
+        </FloatingSurface>
       </If>
     </View>
   );

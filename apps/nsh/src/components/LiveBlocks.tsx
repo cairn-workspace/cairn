@@ -12,13 +12,11 @@ import {
   outputPreviewLinkFromMessage,
   PAGE_HEIGHT_BRIDGE,
 } from "../lib/output-preview";
-import { hostConfig, openAttachment, openDiagram, pageHtml, showToast } from "../store/app-store";
+import { hostConfig, openAttachment, openDiagram, pageHeights, pageHtml, showToast } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Icon } from "../ui/icons";
 import { Skeleton } from "../ui/loading";
 import { ReplyFile } from "./MessageAttachments";
-
-const pageHeights = new Map<string, number>();
 
 export function PageView(props: {
   testID: string;
@@ -75,7 +73,7 @@ export function LivePage(props: { part: MessageFile }) {
   const html = signal<string | null>(null);
   const failed = signal(false);
   const loaded = signal(false);
-  const content = signal(pageHeights.get(props.part.attachmentId) ?? LIVE_PAGE_HEIGHT.initial);
+  const content = signal(pageHeights.of(props.part.attachmentId) ?? LIVE_PAGE_HEIGHT.initial);
   effect(() => {
     const host = hostConfig();
     const id = props.part.attachmentId;
@@ -104,7 +102,7 @@ export function LivePage(props: { part: MessageFile }) {
                     html={text()}
                     scrollable={content() > LIVE_PAGE_HEIGHT.max}
                     onHeight={(measured) => {
-                      pageHeights.set(props.part.attachmentId, measured);
+                      void pageHeights.keep(props.part.attachmentId, measured);
                       content.set(measured);
                     }}
                     onLoad={() => loaded.set(true)}

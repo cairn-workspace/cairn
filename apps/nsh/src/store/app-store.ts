@@ -1,3 +1,4 @@
+import { createPageHeights } from "../lib/page-heights";
 import { createLiveLink } from "../lib/live-link";
 import { deviceZone } from "../lib/automation-cadence";
 import type { QuestionAnswer } from "../lib/pending-question";
@@ -1442,6 +1443,8 @@ export interface RecentModel {
   modelId: string;
   label: string;
 }
+
+export const pageHeights = createPageHeights(Storage);
 
 const RECENT_MODELS_KEY = "cairn.recent-models";
 const RECENT_MODELS_MAX = 3;

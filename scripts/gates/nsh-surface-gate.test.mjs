@@ -54,8 +54,10 @@ test('popovers, menus and sheets put a fill over their glass', () => {
   const cases = tokens.slice(tokens.indexOf('case "popover":'));
   assert.match(
     cases,
-    /^case "popover":\s*case "menu":\s*case "sheet":\s*return isMac \? "overflow-hidden bg-popover\/80"/,
+    /^case "popover":\s*case "palette":\s*case "menu":\s*case "sheet":\s*return \{\s*class: "bg-popover\/80"/,
   );
+  const shell = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
+  assert.match(shell, /glassFill\(props\.preset\)/);
 });
 
 test('every page scrolls under one shared top bar, whose fade lives in one file', () => {
@@ -156,14 +158,14 @@ test('each hand-drawn effect is recognised', () => {
   assert.deepEqual(violations('class="bg-card"'), []);
 });
 
-test('glass keeps the shadow the system draws for it, except the composer', () => {
+test('glass keeps the shadow the system draws for it, except what floats inside the window', () => {
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
   const shadowed = [...tokens.matchAll(/\{[^{}]*glassEffect[^{}]*\}/g)]
     .map((m) => m[0])
     .filter((glass) => glass.includes('boxShadow'));
   assert.deepEqual(
     shadowed.map((glass) => glass.match(/boxShadow: (\w+)/)?.[1]),
-    ['COMPOSER_GLOW'],
+    ['PALETTE_SHADOW', 'COMPOSER_GLOW'],
   );
 });
 

@@ -11,7 +11,6 @@ import {
 } from "../store/app-store";
 import { loadLocalHostConfig } from "../api/http";
 import type { SignInWay } from "../lib/sign-in";
-import { InlineError } from "../ui/feedback";
 import { SHEET_INPUT } from "../ui/fields";
 import { CairnMark } from "../ui/icons";
 import { MacButton, SegmentedControl } from "../ui/primitives";
@@ -105,6 +104,19 @@ export function PairingView() {
                 class={SHEET_INPUT}
               />
             </Field>
+            <If when={wayId() !== "token"}>
+              <Field label="这台设备的名称">
+                <Input
+                  testID="pairing-device-input"
+                  value={deviceName()}
+                  onChange={(e) => deviceName.set(e.value)}
+                  placeholder={DEFAULT_DEVICE_NAME}
+                  submitBehavior="submit"
+                  onSubmit={() => void submit()}
+                  class={SHEET_INPUT}
+                />
+              </Field>
+            </If>
             <Field label={way().secret}>
               <Input
                 testID={`pairing-${wayId()}-input`}
@@ -121,22 +133,15 @@ export function PairingView() {
                 class={SHEET_INPUT}
               />
             </Field>
-            <If when={wayId() !== "token"}>
-              <Field label="这台设备的名称">
-                <Input
-                  testID="pairing-device-input"
-                  value={deviceName()}
-                  onChange={(e) => deviceName.set(e.value)}
-                  placeholder={DEFAULT_DEVICE_NAME}
-                  submitBehavior="submit"
-                  onSubmit={() => void submit()}
-                  class={SHEET_INPUT}
-                />
-              </Field>
+          </View>
+
+          <View class="min-h-[28px] justify-center py-1.5">
+            <If when={Boolean(connectionError())}>
+              <Text testID="pairing-connection-error" class="text-[12.5px] leading-[16px] text-status-error">{connectionError()}</Text>
             </If>
           </View>
 
-          <View class="gap-2 pt-5">
+          <View class="gap-2">
             <MacButton
               testID="pairing-submit-btn"
               variant="primary"
@@ -153,9 +158,6 @@ export function PairingView() {
                 label="用这台电脑上已保存的登录"
                 onPress={() => void connectAndBootstrap()}
               />
-            </If>
-            <If when={Boolean(connectionError())}>
-              <InlineError testID="pairing-connection-error" message={connectionError() ?? ""} />
             </If>
           </View>
         </View>
