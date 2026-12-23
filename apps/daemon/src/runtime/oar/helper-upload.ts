@@ -20,6 +20,7 @@ import {
   type StreamRecordInput,
 } from '@cairn/shared';
 import { ensurePrivateDir, writePrivateFile } from '../../private-fs.js';
+import { COMPACT_SLACK_LINES, ORPHAN_SPOOL_MAX_AGE_MS } from './lifecycle-store.js';
 
 const RETRY_BASE_MS = 200;
 const RETRY_CAP_MS = 5_000;
@@ -27,8 +28,6 @@ const WAIT_SLOT_TIMEOUT_MS = 20_000;
 const BACKFILL_BATCH_SIZE = 100;
 const SPOOL_PREFIX = 'helper-';
 const SPOOL_SUFFIX = '.jsonl';
-const ORPHAN_SPOOL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const COMPACT_SLACK_LINES = 64;
 const CLOSED_BY_SERVER = ['session_closed', 'session_not_found', 'stale_run_epoch'];
 
 export interface HelperUploadTransport {

@@ -1,3 +1,5 @@
+export const WORKER_MARKER_MAX_FIELD_CHARS = 500;
+
 export interface TextLine {
   readonly text: string;
   readonly inFence: boolean;

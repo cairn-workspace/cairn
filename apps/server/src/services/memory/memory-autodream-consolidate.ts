@@ -7,6 +7,7 @@ import {
 } from './memory-autodream-semantic.js';
 import type { AutoDreamAsyncResult, AutoDreamSkippedReason } from './memory-autodream-state.js';
 import {
+  BULLET_PREFIX_RE,
   type MemoryDiskFile,
   type MemoryScope,
   STALE_MEMORY_MARKER_RE,
@@ -17,7 +18,6 @@ import {
 
 const EXPIRES_DATE_RE = /(?:\bexpires\s*:\s*|\buntil\s+)(\d{4})-(\d{2})-(\d{2})\b/i;
 const KEY_VALUE_BULLET_RE = /^\s*[-*]\s+([^:=：]{2,64}?)\s*(?::|：|=|->)\s*(.+)$/;
-const BULLET_PREFIX_RE = /^\s*[-*]\s+/;
 
 export function lineHash(line: string): string {
   const normalized = line.replace(/\s+/g, ' ').trim();

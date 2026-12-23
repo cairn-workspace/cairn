@@ -20,7 +20,7 @@ import {
   isEnoent,
   isSymlinkPermissionError,
   isValidSkillSlug,
-  MAX_SKILL_FILE_BYTES,
+  MAX_SYNC_SKILL_FILE_BYTES,
   removeStaleFilesInDir,
   type SkillFileEntry,
   type SymlinkFn,
@@ -232,14 +232,14 @@ export function collectSkillFiles(skillDir: string): {
         continue;
       }
       if (!st.isFile()) continue;
-      if (st.size > MAX_SKILL_FILE_BYTES) continue;
+      if (st.size > MAX_SYNC_SKILL_FILE_BYTES) continue;
       let buf: Buffer;
       try {
         buf = readFileSync(real);
       } catch {
         continue;
       }
-      if (buf.length > MAX_SKILL_FILE_BYTES || buf.includes(0)) continue;
+      if (buf.length > MAX_SYNC_SKILL_FILE_BYTES || buf.includes(0)) continue;
       const relPath = relative(rootReal, real).split(sep).join('/');
       if (!relPath) continue;
       const executable = process.platform !== 'win32' && (st.mode & 0o111) !== 0;
@@ -284,7 +284,7 @@ export function scanSkillRootForDiscovery(opts: {
     try {
       if (!existsSync(skillMd)) continue;
       const st = statSync(skillMd);
-      if (!st.isFile() || st.size > MAX_SKILL_FILE_BYTES) continue;
+      if (!st.isFile() || st.size > MAX_SYNC_SKILL_FILE_BYTES) continue;
       const buf = readFileSync(skillMd);
       if (buf.includes(0)) continue;
       content = buf.toString('utf8');

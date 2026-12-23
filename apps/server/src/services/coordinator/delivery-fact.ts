@@ -1,4 +1,4 @@
-import type { GitReceipt, TaskShip } from '@cairn/shared';
+import { type GitReceipt, type TaskShip, taskBranch } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
@@ -41,7 +41,7 @@ export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
   const { ship, receipt } = input;
   const settled = ship ?? receipt?.ship ?? null;
   const workBranch =
-    receipt?.branch ?? (input.sessionId !== null ? `cairn/task-${input.sessionId}` : null);
+    receipt?.branch ?? (input.sessionId !== null ? taskBranch(input.sessionId) : null);
   const workBranchText = workBranch !== null ? `工作分支 ${workBranch}` : '工作分支';
   const unmergedTail = `改动保存在${workBranchText}${shortSha(receipt?.headSha)}，尚未合并到 ${base}`;
   const reason = settled?.reason !== undefined ? `（${settled.reason}）` : '';

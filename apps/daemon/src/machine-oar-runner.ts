@@ -5,6 +5,7 @@ import {
   type BoundGitCredentials,
   gitReceiptStreamPayload,
   type OarWorkerShipSpec,
+  taskBranch,
 } from '@cairn/shared';
 import {
   baseBranchGuardEnv,
@@ -341,7 +342,7 @@ export async function connectOarMachineRunner(
             ...(refreshGitCred !== undefined ? { refresh: refreshGitCred } : {}),
             ...(isLocal ? {} : { machineCredentialFallback: openedGitCred === null }),
             baseBranch: workspace.baseBranch ?? null,
-            branch: `cairn/task-${event.sessionId}`,
+            branch: taskBranch(event.sessionId),
           });
           if (runnerDisposeStarted) {
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
@@ -461,7 +462,7 @@ export async function connectOarMachineRunner(
               kind: 'tool',
               payload: gitReceiptStreamPayload(
                 repoMissingGitReceipt({
-                  branch: `cairn/task-${event.sessionId}`,
+                  branch: taskBranch(event.sessionId),
                   detail,
                 }),
               ),

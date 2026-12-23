@@ -25,7 +25,11 @@ import { projectLandingModeSchema } from '../records/project.js';
 import { providerFailureSchema } from '../records/provider.js';
 import { reviewVerdictSchema } from '../records/review.js';
 import { accountLoginQrSchema, accountVendorSchema } from '../records/runner-accounts.js';
-import { MAX_COMPUTER_SKILL_FILES, MAX_COMPUTER_SKILLS } from '../records/skill.js';
+import {
+  MAX_COMPUTER_SKILL_FILES,
+  MAX_COMPUTER_SKILLS,
+  MAX_SYNC_SKILL_FILE_BYTES,
+} from '../records/skill.js';
 import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
 import {
   harnessRuntimeSchema,
@@ -1446,7 +1450,7 @@ export const MACHINE_WIRE_EXTENSIONS = [
 
 export const machineSyncSkillFileSchema = z.object({
   path: z.string().min(1).max(300),
-  content: z.string().max(262_144),
+  content: z.string().max(MAX_SYNC_SKILL_FILE_BYTES),
   executable: z.boolean().optional(),
 });
 export type MachineSyncSkillFile = z.infer<typeof machineSyncSkillFileSchema>;
