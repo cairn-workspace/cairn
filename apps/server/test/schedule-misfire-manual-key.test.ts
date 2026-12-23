@@ -2,7 +2,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { automationRun, schedule as scheduleTable } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { applyMisfireCoalescing, createScheduler } from '../src/services/schedules/scheduler.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { applyMisfireCoalescing } from '../src/services/schedules/scheduler-fire.js';
 import {
   applyMissedRunWindow,
   MANUAL_TRIGGER_KEY_PREFIX,
