@@ -15,6 +15,11 @@ import {
 } from '@cairn/shared';
 import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { childEnv } from '../child-env.js';
+import {
+  type AgentBrowserActKind,
+  actOfAction,
+  showAgentBrowserAct,
+} from './agent-browser-acts.js';
 import { isCairnPage } from './cairn-origin.js';
 import { ComputerRefusal } from './refusal.js';
 
@@ -456,6 +461,19 @@ class Session {
     }
   }
 
+  show(act: AgentBrowserActKind, ref?: string): Promise<void> {
+    return showAgentBrowserAct(
+      this.name,
+      act,
+      ref === undefined
+        ? undefined
+        : async () => {
+            const answer = await this.call(['get', 'box', ref], true);
+            return answer.ok ? answer.data : null;
+          },
+    );
+  }
+
   async evaluate(script: string): Promise<unknown> {
     const answer = await this.call(['eval', script], false);
     if (!answer.ok) throw failure(answer.error, false);
@@ -678,6 +696,7 @@ async function executeBrowserTool(
       throw new ComputerRefusal(
         `browser_navigate refused: ${url} is Cairn itself; the agent browser never opens or operates Cairn, so approvals stay with the owner`,
       );
+    await session.show('navigate');
     const opened = await session.call(['open', url], false);
     if (!opened.ok) throw failure(opened.error, false);
     const page = await refuseIfCairn(
@@ -696,6 +715,7 @@ async function executeBrowserTool(
 
   if (tool === 'browser_snapshot') {
     const selector = typeof params.selector === 'string' ? params.selector.trim() : '';
+    await session.show('observe');
     await refuseIfCairn(await session.evaluate(WHERE_SCRIPT), options, 'browser_snapshot');
     const read = selector !== '' ? await readElement(session, selector) : await readPage(session);
     return scrubResult(
@@ -707,6 +727,7 @@ async function executeBrowserTool(
   await refuseIfCairn(await session.evaluate(WHERE_SCRIPT), options, 'browser_act');
   let ran = 0;
   for (const action of actions) {
+    await session.show(actOfAction(action.kind), action.ref);
     if (action.kind === 'submit_secret') {
       const grant = (options.browserSecrets ?? []).find(
         (item) => item.secretName === action.secret,

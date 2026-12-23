@@ -9,6 +9,7 @@ import {
   agentBrowserSessionName,
 } from '@cairn/shared/agent-browser-session';
 import { WebSocket } from 'undici';
+import { watchAgentBrowserActs } from './agent-browser-acts.js';
 import {
   type BrowserFileChooserBridge,
   defaultBrowserFileChooserBridge,
@@ -219,10 +220,15 @@ export async function connectAgentBrowserScreen(
     isControl && options.page !== undefined
       ? fileChooserBridge.attachPage(request.scopeKey, options.page, pushEvent)
       : () => {};
+  const detachActs = watchAgentBrowserActs(session, (act) => pushEvent({ type: 'cairn', ...act }));
+  const detachAll = () => {
+    detachPage();
+    detachActs();
+  };
   const finishClosed = () => {
     if (closed) return;
     closed = true;
-    detachPage();
+    detachAll();
     request.signal.removeEventListener('abort', onAbortAfterOpen);
     if (!stream.destroyed) {
       stream.push(AGENT_BROWSER_CLOSED_LINE);
@@ -232,7 +238,7 @@ export async function connectAgentBrowserScreen(
   const onAbortAfterOpen = () => {
     if (closed) return;
     closed = true;
-    detachPage();
+    detachAll();
     try {
       socket.close();
     } catch (err) {
@@ -299,7 +305,7 @@ export async function connectAgentBrowserScreen(
     stream,
     close: () => {
       closed = true;
-      detachPage();
+      detachAll();
       request.signal.removeEventListener('abort', onAbortAfterOpen);
       try {
         socket.close();
