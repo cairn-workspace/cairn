@@ -706,6 +706,7 @@ export function NativeMenuButton(props: {
         props.ref?.(r);
       }}
       role="button"
+      disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
       style={props.style}
       onPress={() => {

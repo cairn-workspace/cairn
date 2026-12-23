@@ -7,7 +7,7 @@ import type { ColorSchemeId } from "../../lib/color-schemes";
 import { linkedSignal, signal, Storage } from "nsh";
 import { createPageHeights } from "../../lib/page-heights";
 import { isAvailable, Menu, type MenuItem } from "nsh/desktop";
-import type { MacPermissionStatus, OllamaProbeResult } from "../../api/cairn-client";
+import type { MacPermissionStatus } from "../../api/cairn-client";
 import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HostConfig, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
 
@@ -209,13 +209,6 @@ export const macPerms = signal<MacPermissionStatus>({
   cuaInstalled: false,
 });
 
-
-export const ollamaState = signal<OllamaProbeResult & { checking: boolean }>({
-  checking: false,
-  reachable: false,
-  url: "http://127.0.0.1:11434",
-  models: [],
-});
 
 export const connectedMcpIds = signal<Record<string, boolean>>({});
 

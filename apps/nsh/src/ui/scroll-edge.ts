@@ -46,7 +46,7 @@ export function topMask(offset: number, edge: Edge = MASK): string {
   return `linear-gradient(to bottom, #00000000 0px, #000000${hexAlpha(shown)} ${edge.height * edge.middle * progress}px, #000000ff ${edge.height}px)`;
 }
 
-export function scrollEdgeMask(topPx: number, bottomPx: number, viewHeight: number, length = LIST_FADE_PX): string {
+export function scrollEdgeMask(topPx: number, bottomPx: number, viewHeight: number, length = LIST_FADE_PX, toward: "bottom" | "right" = "bottom"): string {
   if (viewHeight <= 0) return "none";
   const top = Math.round(Math.max(0, Math.min(length, topPx)));
   const bottom = Math.round(Math.max(0, Math.min(length, bottomPx)));
@@ -56,5 +56,5 @@ export function scrollEdgeMask(topPx: number, bottomPx: number, viewHeight: numb
   else stops.push("#000000ff 0px");
   if (bottom > 0) stops.push(`#000000ff ${Math.max(top, viewHeight - bottom)}px`, `#00000000 ${viewHeight}px`);
   else stops.push(`#000000ff ${viewHeight}px`);
-  return `linear-gradient(to bottom, ${stops.join(", ")})`;
+  return `linear-gradient(to ${toward}, ${stops.join(", ")})`;
 }

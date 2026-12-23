@@ -279,6 +279,7 @@ export interface CairnModelSourceModel {
   thinkingUnsettable?: boolean;
   thinkingLevels?: string[];
   thinkingDefault?: string;
+  supportsFastMode?: boolean;
 }
 
 export interface CairnModelSource {
@@ -336,12 +337,18 @@ export interface CairnProvider {
   models?: { id: string; name?: string }[];
 }
 
+export interface CairnTeam {
+  id: string;
+  name?: string | null;
+  automaticAccountSwitching?: boolean;
+}
+
 export interface CairnBootstrap {
   teamId: string;
   gitSettings?: GitSettings | null;
   user?: CairnUser | null;
   githubLogin?: string | null;
-  teams?: { id: string; name?: string | null }[];
+  teams?: CairnTeam[];
   projects: CairnProject[];
   todos: CairnTodo[];
   prs?: CairnThreadPr[];
@@ -410,6 +417,7 @@ export interface CairnMessage {
   projectId?: string | null;
   origin?: string | null;
   clientMessageId?: string | null;
+  tokenUsage?: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number } | null;
 }
 
 export interface CairnMemory {
@@ -598,6 +606,7 @@ export type SettingsSectionId =
   | "apps"
   | "im"
   | "remote"
+  | "web-search"
   | "secrets";
 
 export interface OutputPreviewItem {
@@ -615,6 +624,7 @@ export interface ModelCatalogItem {
   label: string;
   thinkingLevels?: string[];
   thinkingDefault?: string;
+  supportsFastMode?: boolean;
   runnable?: boolean;
   source?: string;
 }

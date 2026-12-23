@@ -57,6 +57,10 @@ export const FLOATING_SHADOW = [
 ].join(", ");
 const TOOLBAR_SHADOW = "0 3px 6px #00000005";
 const THUMB_SHADOW = "0 1px 4px #0000001a";
+export const REMOVE_SHADOW = "0 0 0 0.5px #0000001a, 0 1px 3px #0000001f";
+export const VIEWER_CONTROL: { style: ViewStyle; class: string; plain: string } = isMac
+  ? { style: { glassEffect: "clear interactive", borderRadius: 999 }, class: "hover:bg-white/[0.2] active:bg-white/[0.28]", plain: "" }
+  : { style: { borderRadius: 999 }, class: "bg-white/[0.12] hover:bg-white/[0.2] active:bg-white/[0.28]", plain: "bg-white/[0.12]" };
 export const SLIDER_THUMB: ViewStyle = { backgroundColor: "#ffffff", borderRadius: 999, boxShadow: "0 0 0 0.5px #0000001f, 0 1px 3px #00000033" };
 const COMPOSER_SHADOW = "0 1px 8px -8px #0000001a, 0 4px 12px #0000000d, 0 -8px 64px 8px #0000000d";
 export const ATTACHMENT_CARD_SHADOW = "0 2px 6px #0f172a0a, 0 12px 26px #0f172a17";
@@ -137,6 +141,12 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
     ? { glassEffect: "clear interactive", borderRadius: 999 }
     : { borderRadius: 999, boxShadow: THUMB_SHADOW },
 };
+
+const FLAT_PRESETS: ReadonlySet<SurfacePreset> = new Set(["card", "control", "track"]);
+
+export function isGlassPreset(preset: SurfacePreset): boolean {
+  return !FLAT_PRESETS.has(preset);
+}
 
 export function surfaceShellClass(preset: SurfacePreset): string {
   switch (preset) {

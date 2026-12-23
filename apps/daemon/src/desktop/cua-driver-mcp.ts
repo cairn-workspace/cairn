@@ -194,10 +194,26 @@ export class CuaDriverMcpClient {
       } else if (child.exitCode === null) {
         try {
           child.stdin?.end();
-        } catch {}
+        } catch (closeErr) {
+          console.warn('[cua-driver-mcp] failed to close child stdin after init failure', {
+            pid: child.pid,
+            err: closeErr instanceof Error ? closeErr.message : String(closeErr),
+          });
+        }
         try {
           child.kill('SIGTERM');
-        } catch {}
+        } catch (killErr) {
+          const code =
+            typeof killErr === 'object' && killErr !== null && 'code' in killErr
+              ? killErr.code
+              : undefined;
+          if (code !== 'ESRCH') {
+            console.warn('[cua-driver-mcp] failed to send SIGTERM to child after init failure', {
+              pid: child.pid,
+              err: killErr instanceof Error ? killErr.message : String(killErr),
+            });
+          }
+        }
       }
       throw err;
     }
@@ -384,10 +400,24 @@ export class CuaDriverMcpClient {
     if (child !== null && child.exitCode === null) {
       try {
         child.stdin?.end();
-      } catch {}
+      } catch (err) {
+        console.warn('[cua-driver-mcp] failed to close child stdin on close', {
+          pid: child.pid,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
       try {
         child.kill('SIGTERM');
-      } catch {}
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+        if (code !== 'ESRCH') {
+          console.warn('[cua-driver-mcp] failed to send SIGTERM to child on close', {
+            pid: child.pid,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     }
   }
 }

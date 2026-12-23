@@ -160,7 +160,17 @@ export function runLockscreenCommand(
     const timer = setTimeout(() => {
       try {
         child.kill('SIGKILL');
-      } catch {}
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+        if (code !== 'ESRCH') {
+          console.warn('[mac-lockscreen] failed to kill timed-out lockscreen probe child', {
+            file,
+            pid: child.pid,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
       finishReject(new Error(`${file} timed out`));
     }, timeoutMs);
     timer.unref?.();

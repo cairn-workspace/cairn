@@ -10,6 +10,13 @@ import { OPTION_ROW } from "../ui/surface-tokens";
 import { AppScroll } from "../ui/app-scroll";
 
 const MODEL_LABEL_MAX_PX = 180;
+const fastModeEnabled = signal(false);
+
+function supportsFastMode(provider?: string | null, modelId?: string | null): boolean {
+  return modelCatalog().some((group) =>
+    group.models.some((m) => m.provider === provider && m.modelId === modelId && m.supportsFastMode === true),
+  );
+}
 
 export function effortDisplayLabel(level?: string | null): string {
   const v = (level ?? "").trim().toLowerCase();
@@ -48,6 +55,7 @@ function ModelRow(props: {
 function EffortRail(props: {
   levels: readonly string[];
   active: string | null;
+  showFast?: boolean;
   onSelect: (level: string | null) => void;
 }) {
   let lastWheelAt = 0;
@@ -81,7 +89,8 @@ function EffortRail(props: {
       class="h-10 border-t-[0.5px] border-foreground/[0.08] pl-4 pr-3 flex-row items-center justify-between gap-2.5"
     >
       <Text class="text-[12px] text-muted-foreground shrink-0">推理</Text>
-      <View class="flex-row items-center gap-0.5">
+      <View class="flex-row items-center gap-1">
+        <View class="flex-row items-center gap-0.5">
         <Each of={stops()} key={(s) => s}>
           {(stop) => (
             <SegmentButton
@@ -93,6 +102,18 @@ function EffortRail(props: {
             />
           )}
         </Each>
+        </View>
+        <If when={Boolean(props.showFast)}>
+          <NativeTooltip text="Fast：回复更快，额度消耗更多">
+            <SegmentButton
+              testID="model-picker-fast-toggle"
+              label="Fast"
+              icon="zap"
+              selected={fastModeEnabled()}
+              onPressDown={() => fastModeEnabled.update((v) => !v)}
+            />
+          </NativeTooltip>
+        </If>
       </View>
     </View>
   );
@@ -135,6 +156,7 @@ export function ModelPickerControl(props: {
   const query = signal("");
   const activeKey = signal<string>("__recent__");
   const groups = () => pickableModelGroups();
+  const offersFast = () => supportsFastMode(props.selectedProvider, props.selectedModelId);
 
   const isCurrent = (provider: string, modelId: string, label: string) => {
     if (props.selectedProvider && props.selectedModelId) {
@@ -265,6 +287,11 @@ export function ModelPickerControl(props: {
             <If when={!props.unset}>
               <Text class="shrink-0 text-[13.5px] text-muted-foreground">{effortDisplayLabel(props.selectedEffort)}</Text>
             </If>
+            <If when={offersFast() && fastModeEnabled()}>
+              <View testID="model-fast-indicator" accessibilityLabel="Fast 已开启" class="shrink-0">
+                <Icon name="zap" size={12} tone="muted" />
+              </View>
+            </If>
           </NativePressButton>
         </NativeTooltip>
       )}
@@ -352,6 +379,7 @@ export function ModelPickerControl(props: {
         <EffortRail
           levels={levels()}
           active={props.selectedEffort}
+          showFast={offersFast()}
           onSelect={props.onChooseEffort}
         />
         <View class="border-t-[0.5px] border-foreground/[0.08]">
