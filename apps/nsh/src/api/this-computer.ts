@@ -1,12 +1,9 @@
-import { platform } from "nsh";
 import { LocalHost, type LocalHostAddress } from "cairn/native";
 import { HOME_IN_USE } from "../../../../packages/shared/src/protocol/local-host";
 import type { HostConfig } from "./types";
 
-export const THIS_COMPUTER = platform.os === "macos" ? "这台 Mac" : "这台电脑";
-export const ON_THIS_COMPUTER = platform.os === "macos" ? "这台 Mac 上" : "这台电脑上";
 
-const START_FAILED = `${ON_THIS_COMPUTER}的 Cairn 没能启动`;
+const START_FAILED = "本机的 Cairn 没能启动";
 
 export type LocalAwakeMode = "off" | "when_runner_active" | "always";
 export type LocalRunnerState = "starting" | "on" | "served" | "off" | "failed";
@@ -56,14 +53,14 @@ export const canUseThisComputer = (): boolean => LocalHost.available();
 
 export const savedThisComputer: HostConfig = {
   id: "this-computer",
-  name: THIS_COMPUTER,
+  name: "本机",
   url: "",
   token: "this-computer",
   source: "this-computer",
 };
 
 function startError(message: string | undefined): Error {
-  if (message === HOME_IN_USE) return new Error(`请先退出另一个 Cairn（它正在用${ON_THIS_COMPUTER}的数据）`);
+  if (message === HOME_IN_USE) return new Error(`请先退出另一个 Cairn（它正在使用本机数据）`);
   return new Error(message ? `${START_FAILED}：${message}` : START_FAILED);
 }
 

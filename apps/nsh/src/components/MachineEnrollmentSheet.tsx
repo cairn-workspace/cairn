@@ -20,7 +20,7 @@ export function MachineEnrollmentSheet() {
       open={current() !== null}
       width={460}
       icon={<Icon name="laptop" size={20} tone="fg" />}
-      title="允许这台电脑加入？"
+      title="允许新执行机加入？"
       onClose={() => {
         const entry = current();
         if (entry && !enrollmentActionBusy()) dismissMachineEnrollment(entry.enrollId);
@@ -60,7 +60,7 @@ export function MachineEnrollmentSheet() {
         {(entry) => (
           <View class="gap-4">
             <Text class="text-[13px] leading-[19px] text-muted-foreground">
-              这台电脑想连接到你的 Cairn。先核对下面的验证码和它终端里显示的一样，再点允许。
+              请确认验证码与对方终端显示的一致。
             </Text>
 
             <SheetCard>

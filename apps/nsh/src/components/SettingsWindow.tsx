@@ -9,7 +9,7 @@ import {
 import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { HostContent } from "../api/auth-and-machines";
-import { canUseThisComputer, type LocalAwakeMode, ON_THIS_COMPUTER, THIS_COMPUTER } from "../api/this-computer";
+import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
 import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from "../lib/keep-awake";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
@@ -99,6 +99,7 @@ import { InlineError } from "../ui/feedback";
 import { SkeletonRows } from "../ui/loading";
 import { TooltipZoom } from "../ui/native-tooltip";
 import {
+  LocalBadge,
   GlassCircleButton,
   MacButton,
   NativePopover,
@@ -278,21 +279,21 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
   return (
     <View testID="occupied-server">
       <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
-        {`那里${found() ? `有 ${found()}` : "已有设置或技能"}，还什么都没有动。以后用哪一份？`}
+        {`服务器上${found() ? `有 ${found()}` : "已有设置或技能"}，尚未改动。选择保留哪一份。`}
       </Text>
       <SheetCard>
         <SheetChoice
           testID="occupied-replace"
-          label={`${ON_THIS_COMPUTER}的内容`}
-          hint="服务器先把原有内容存成备份，再换成这一份。"
+          label="本机内容"
+          hint="服务器原有内容先备份，再替换"
           selected={keep() === "here"}
           disabled={pairingBusy()}
           onPress={() => keep.set("here")}
         />
         <SheetChoice
           testID="occupied-use"
-          label="服务器上的内容"
-          hint={`直接连过去，${ON_THIS_COMPUTER}的内容留在原处，不会合并。`}
+          label="服务器内容"
+          hint="本机内容保留，不合并"
           selected={keep() === "server"}
           disabled={pairingBusy()}
           onPress={() => keep.set("server")}
@@ -303,8 +304,8 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
       </If>
       <SheetFooter
         testID="occupied"
-        leading={<SheetButton testID="occupied-other" disabled={pairingBusy()} label="换一台服务器" onPress={leaveOccupiedServer} />}
-        confirm={keep() === "here" ? "备份并替换" : "用服务器的"}
+        leading={<SheetButton testID="occupied-other" disabled={pairingBusy()} label="更换服务器" onPress={leaveOccupiedServer} />}
+        confirm={keep() === "here" ? "备份并替换" : "使用服务器内容"}
         busy={pairingBusy()}
         onConfirm={() => void finish()}
         onCancel={props.onCancel}
@@ -376,16 +377,16 @@ function GeneralSection() {
   };
   const awakeSummary = () => {
     const mode = keepAwakeMode();
-    if (mode === "off") return "系统按默认电源策略休眠。";
-    if (keepAwakeActive()) return `当前：${awakeModeLabel(mode)}（已生效）。`;
-    return `当前：${awakeModeLabel(mode)}（等待执行机运行）。`;
+    if (mode === "off") return "按系统设置休眠";
+    if (keepAwakeActive()) return "已生效";
+    return "执行机运行后生效";
   };
   const unlockSummary = () => {
     const st = unlockStatus();
-    if (!st) return "正在读取 macOS 钥匙串状态…";
-    if (!st.supported) return "仅支持 macOS。";
-    if (st.enabled) return `已保存到钥匙串${st.username ? `（${st.username}）` : ""}。`;
-    return "尚未保存自动解锁凭据。";
+    if (!st) return "正在读取钥匙串…";
+    if (!st.supported) return "仅支持 macOS";
+    if (st.enabled) return `已保存到钥匙串${st.username ? `（${st.username}）` : ""}`;
+    return "未保存";
   };
   const localRunnerChecked = () => {
     const state = hostTrayState()?.runner;
@@ -416,7 +417,7 @@ function GeneralSection() {
               class={SHEET_INPUT}
             />
           </SheetRow>
-          <SheetRow label="登录密码" hint="仅写入本机 macOS 钥匙串，不会上传或明文保存。">
+          <SheetRow label="登录密码" hint="只存入本机钥匙串">
             <Input
               testID="macos-unlock-password-input"
               value={unlockPasswordInput()}
@@ -433,7 +434,7 @@ function GeneralSection() {
       <FormSheet
         testID="server-sheet"
         open={serverSheet() !== null}
-        title={occupiedServer() ? "这台服务器上已经有内容" : moving() ? "搬到服务器" : "切换服务器"}
+        title={occupiedServer() ? "服务器上已有内容" : moving() ? "迁移到服务器" : "切换服务器"}
         icon={<Icon name="server" size={20} tone="fg" />}
         ownFooter
         onClose={closeServerSheet}
@@ -444,10 +445,10 @@ function GeneralSection() {
         <If when={!occupiedServer()}>
         <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
           {moving()
-            ? `把${ON_THIS_COMPUTER}的项目、对话和任务搬到你的服务器。任务继续在${ON_THIS_COMPUTER}执行，原内容也会留着。`
-            : "登录后立即切换过去。"}
+            ? "项目、对话和任务迁移到服务器，任务仍在本机执行，本机内容保留。"
+            : "登录后立即切换。"}
         </Text>
-        <SignInForm label={moving() ? "搬过去" : "连接"} onSubmit={submitServer} onCancel={closeServerSheet} />
+        <SignInForm label={moving() ? "迁移" : "连接"} onSubmit={submitServer} onCancel={closeServerSheet} />
         </If>
       </FormSheet>
       <SettingsGroup title="账号与连接">
@@ -458,12 +459,17 @@ function GeneralSection() {
               <Text testID="account-name" class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                 {name()}
               </Text>
-              <Text class="text-[11px] text-muted-foreground">
-                {hostConfig()?.source === "this-computer" ? `在${ON_THIS_COMPUTER}运行` : hostConfig()?.source === "local-config" ? "本机配对" : "已连接"}
-              </Text>
+              <If when={here()}>
+                <LocalBadge />
+              </If>
+              <If when={!here()}>
+                <Text class="text-[11px] text-muted-foreground">
+                  {hostConfig()?.source === "local-config" ? "本机配对" : "已连接"}
+                </Text>
+              </If>
             </View>
             <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {accountDetail() ?? (here() ? `${ON_THIS_COMPUTER}的用户名，连接 GitHub 后换成 GitHub 账号` : (hostConfig()?.url ?? "未连接服务器"))}
+              {accountDetail() ?? (here() ? "连接 GitHub 后显示 GitHub 账号" : (hostConfig()?.url ?? "未连接服务器"))}
             </Text>
           </View>
           <View class="flex-row items-center gap-2 shrink-0">
@@ -479,15 +485,15 @@ function GeneralSection() {
           </View>
         </View>
         <If when={here()}>
-          <SettingsRow label={`内容保存在${THIS_COMPUTER}`} description="电脑关机或合盖后任务会停下。搬到一直开着的服务器，任务就能继续，别的电脑也能接着用。">
-            <MacButton testID="move-to-server-btn" label="搬到服务器…" onPress={() => openServerSheet(true)} />
+          <SettingsRow label="数据位置：本机" description="关机或合盖后任务会停止；迁移到服务器后可持续运行、多端使用">
+            <MacButton testID="move-to-server-btn" label="迁移到服务器…" onPress={() => openServerSheet(true)} />
           </SettingsRow>
         </If>
         <If when={canUseThisComputer() && !here() && (hostConfig()?.runsTasksHere || selfMachineId() === null)}>
-          <SettingsRow label={`在${ON_THIS_COMPUTER}执行任务`} description="Cairn 打开时，服务器可以把任务派到这里。">
+          <SettingsRow label="本机执行任务" description="Cairn 运行时接收服务器派发的任务">
             <ToggleSwitch
               testID="runs-tasks-here"
-              accessibilityLabel={`在${ON_THIS_COMPUTER}执行任务`}
+              accessibilityLabel="本机执行任务"
               checked={Boolean(hostConfig()?.runsTasksHere)}
               disabled={changingRunner()}
               onChange={(on) => void setRunner(on)}
@@ -513,7 +519,7 @@ function GeneralSection() {
                         {entry().name}
                       </Text>
                       <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {entry().source === "this-computer" ? `在${ON_THIS_COMPUTER}运行` : entry().url}
+                        {entry().source === "this-computer" ? "数据保存在本机" : entry().url}
                       </Text>
                     </View>
                     <If when={current()}>
@@ -619,7 +625,7 @@ function GeneralSection() {
         <SettingsRow label="主题">
           <ThemeCards />
         </SettingsRow>
-        <SettingsRow label="配色" description="发送按钮、重点标记与消息气泡的强调色。">
+        <SettingsRow label="配色" description="发送按钮、标记和气泡的强调色">
           <View class="flex-row items-center gap-2.5">
             <Each of={COLOR_SCHEMES} key={(c) => c.id}>
               {(c) => (
@@ -643,7 +649,7 @@ function GeneralSection() {
             </Each>
           </View>
         </SettingsRow>
-        <SettingsRow label="界面缩放" description="整个窗口等比缩放，也支持 ⌘+ / ⌘− / ⌘0。">
+        <SettingsRow label="界面缩放" description="⌘+ / ⌘− / ⌘0">
           <View class="flex-row items-center gap-1.5">
             <MacButton label="−" onPress={() => stepZoom(-1)} />
             <Text class="w-12 text-center text-[13px] text-foreground">{scalePercent()}</Text>
@@ -653,7 +659,7 @@ function GeneralSection() {
       </SettingsGroup>
 
       <SettingsGroup title="通知">
-        <SettingsRow label="后台通知" description="不在看的对话有结果，或需要你拍板时，弹出系统通知。">
+        <SettingsRow label="后台通知" description="后台对话完成或等待确认时通知">
           <ToggleSwitch
             testID="background-notifications"
             accessibilityLabel="后台通知"
@@ -675,10 +681,10 @@ function GeneralSection() {
             <MacButton testID="check-update-btn" label="检查更新…" onPress={() => void checkAppUpdate(true)} />
           </View>
         </SettingsRow>
-        <SettingsRow label="引导流程" description="重新查看首次启动的模型、工具与权限引导。">
-          <MacButton testID="reopen-onboarding-btn" label="重新体验" onPress={() => openOnboarding()} />
+        <SettingsRow label="引导流程" description="模型、工具与权限设置">
+          <MacButton testID="reopen-onboarding-btn" label="重新打开" onPress={() => openOnboarding()} />
         </SettingsRow>
-        <SettingsRow label="键盘快捷键" description="查看所有快捷键，也可以按 ⌘/ 打开。">
+        <SettingsRow label="键盘快捷键" description="⌘/">
           <MacButton testID="open-shortcuts-btn" label="查看…" onPress={() => shortcutsOpen.set(true)} />
         </SettingsRow>
       </SettingsGroup>
@@ -740,7 +746,7 @@ function ImSection() {
       </If>
 
       <If when={requests().length > 0}>
-        <SettingsGroup title="想和 Coordinator 说话的人">
+        <SettingsGroup title="待批准的联系人">
           <Each of={requests()} key={(r) => r.id}>
             {(r) => (
               <SettingsRow label={r().name} description={`来自${r().platform === "wechat" ? "微信" : "Slack"}`}>
@@ -836,7 +842,7 @@ function ImSection() {
                       </Each>
                       <MacButton
                        
-                        label="再加一个账号"
+                        label="添加账号"
                         onPress={() => {
                           managedKey.set("");
                           if (ch().key === "wechat") void openWechatLogin();
@@ -925,7 +931,7 @@ function RemoteSection() {
           <SkeletonRows inGroup label="正在读取设备" count={2} />
         </If>
         <If when={Boolean(entry()?.data) && presented().devices.length === 0}>
-          <SettingsRow label="暂无其他设备" description="点右上角的加号，添加另一台 Mac 或手机" />
+          <SettingsRow label="暂无其他设备" description="点右上角 + 添加" />
         </If>
         <Each of={presented().devices} key={(d) => d.name}>
           {(d) => (

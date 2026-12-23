@@ -24,7 +24,7 @@ import {
 import { computeTrayPopoverOrigin, FloatingSurface, FloatingWindow } from "../ui/floating-primitives";
 import { EmptyLine } from "../ui/feedback";
 import { MachineMark, SfSymbol, SourceMark } from "../ui/icons";
-import { StatusDot } from "../ui/primitives";
+import { LocalBadge, StatusDot } from "../ui/primitives";
 import { accountHosts } from "./AccountParts";
 import { FILL } from "../ui/surface-tokens";
 import { AppScroll } from "../ui/app-scroll";
@@ -67,7 +67,7 @@ function TrayRow(props: { testID: string; mark: JSX.Element; title: string; deta
             {props.title}
           </Text>
           <If when={props.own}>
-            <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1 py-[1px] text-[10px] text-muted-foreground">本机</Text>
+            <LocalBadge />
           </If>
         </View>
         <If when={props.detail}>

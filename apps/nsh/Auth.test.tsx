@@ -77,7 +77,7 @@ test("fresh client signs in with owner password, approves a pending machine enro
   expect(app.shows("ABCD-EFGH")).toBe(true);
 
   await app.press("machine-enrollment-approve-btn");
-  await app.waitFor("已允许这台电脑加入");
+  await app.waitFor("已允许加入");
   expect(confirmReqs.length).toBe(1);
   expect(confirmReqs[0].headers.authorization).toBe("Bearer cairn_dev_fresh");
   expect(JSON.parse(confirmReqs[0].body ?? "")).toEqual({ enrollId: "enr-1" });
@@ -132,7 +132,7 @@ test("denying a pending machine enrollment calls reject endpoint and dismisses t
   await app.waitFor("machine-enrollment-sheet");
   expect(app.shows("WXYZ-1234")).toBe(true);
   await app.press("machine-enrollment-deny-btn");
-  await app.waitFor("已拒绝这台电脑加入");
+  await app.waitFor("已拒绝加入");
   expect(rejectReqs.length).toBe(1);
   expect(rejectReqs[0].headers.authorization).toBe("Bearer cairn_dev_existing");
 });

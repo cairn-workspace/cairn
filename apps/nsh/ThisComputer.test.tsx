@@ -179,7 +179,7 @@ test("after moving, the next launch runs tasks here again", async () => {
   await app.waitFor("project-open-p1");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-general");
-  expect(app.shows("在这台 Mac 上执行任务")).toBe(true);
+  expect(app.shows("本机执行任务")).toBe(true);
   expect(host.stops).toBe(0);
 });
 
@@ -212,14 +212,14 @@ test("the next launch starts this computer's server by itself", async () => {
 test("a server that ended is started again and its new address is used", async () => {
   const { app, local } = await openHere(SAVED, { up: false });
   await app.waitFor("connection-retry");
-  expect(app.shows("这台 Mac 上的服务没有运行，正在重连")).toBe(true);
+  expect(app.shows("本机服务没有运行，正在重连")).toBe(true);
   local.serverRunning = false;
   const failedOnce = local.retries;
   local.error = HOME_IN_USE;
   await app.press("connection-retry");
   await app.waitUntil(() => local.retries > failedOnce);
   await app.wait(50);
-  expect(app.texts().join(" ")).toContain("请先退出另一个 Cairn（它正在用这台 Mac 上的数据）");
+  expect(app.texts().join(" ")).toContain("请先退出另一个 Cairn（它正在使用本机数据）");
   local.error = "";
   local.serverRunning = true;
   local.origin = "http://127.0.0.1:5002";

@@ -12,7 +12,7 @@ import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
-import { canUseThisComputer, ON_THIS_COMPUTER, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
+import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
 import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
@@ -717,7 +717,7 @@ export async function moveToServer(signIn: SignIn): Promise<boolean> {
   return moved;
 }
 
-const announceMove = () => showToast(`已搬到服务器，${ON_THIS_COMPUTER}的原内容还留着`, { tone: "ok" });
+const announceMove = () => showToast("已迁移到服务器，本机内容已保留", { tone: "ok" });
 
 export async function replaceOccupiedServer(): Promise<boolean> {
   const from = hostConfig();
@@ -914,7 +914,7 @@ async function connect(chosen?: HostConfig) {
     batch(() => {
       connectionState.set("error");
       const stoppedHere = hostConfig()?.source === "this-computer" && err instanceof RequestError;
-      connectionError.set(stoppedHere ? `${ON_THIS_COMPUTER}的服务没有运行` : errorText(err));
+      connectionError.set(stoppedHere ? "本机服务没有运行" : errorText(err));
       loginExpired.set(isLoginExpired(err));
     });
     if (!loginExpired()) retryLater();

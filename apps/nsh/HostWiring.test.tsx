@@ -43,7 +43,7 @@ async function openHarness(options?: {
     runsTasksHere: true,
   };
   const savedHosts = options?.savedHosts ?? [
-    { id: "this-computer", name: "这台 Mac", url: "", token: "this-computer", source: "this-computer" },
+    { id: "this-computer", name: "本机", url: "", token: "this-computer", source: "this-computer" },
     active,
     { id: "remote-b", name: "Staging", url: REMOTE_B, token: "tok-b", source: "paired" },
   ];
@@ -303,5 +303,5 @@ test("keep-awake mode persists to /host/awake and rolls back on failure", async 
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-general");
   await app.waitFor("local-host-controls");
-  await app.waitUntil(() => app.texts().join(" ").includes("始终开启（已生效）"));
+  await app.waitUntil(() => app.texts().join(" ").includes("已生效"));
 });
