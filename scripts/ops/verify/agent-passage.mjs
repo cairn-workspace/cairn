@@ -736,19 +736,20 @@ export function evaluateHealth({
     const releaseBehind =
       runnerFloor.latestRelease !== null &&
       (release === null || releaseComparison === null || releaseComparison < 0);
-    const stale = protocolShort || releaseBehind;
+    const offline = machine.online === false;
+    const stale = !offline && (protocolShort || releaseBehind);
     const lagMs = runnerReleaseAgeMs(runnerFloor.latestPublishedAt, now);
     const catchingUp =
       stale && releaseBehind && lagMs !== null && lagMs < RUNNER_SELF_UPDATE_WINDOW_MS;
     const baseDetail = `protocol=${protocol} release=${release ?? 'missing'} floor protocol=${floorReadable ? floorProtocol : 'unknown'} latestRelease=${runnerFloor.latestRelease ?? 'unknown'}`;
     const lagNote = stale && releaseBehind ? runnerLagLabel(lagMs) : '';
     const floorNote =
-      protocolShort && !releaseBehind
+      stale && protocolShort && !releaseBehind
         ? `; published runner release ${runnerFloor.latestRelease} does not reach floor protocol ${floorProtocol}`
         : '';
     const detail = catchingUp
       ? `PENDING self-update (release published ${Math.floor(lagMs / 60_000)} min ago, window ${RUNNER_SELF_UPDATE_WINDOW_MS / 60_000} min): ${baseDetail}`
-      : `${baseDetail}${lagNote}${floorNote}`;
+      : `${baseDetail}${lagNote}${floorNote}${offline ? ' (offline)' : ''}`;
     checks.push({
       id: `runner-current:${machineName}`,
       ok: !stale || catchingUp,

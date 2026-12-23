@@ -285,18 +285,6 @@ const FEATURE_RULES = [
     fakeDeps: ['fake-oauth-server'],
   },
   {
-    id: 'app-shell',
-    name: 'App Shell & Tray',
-    category: 'ui',
-    webPatterns: [/^\/tray/i, /^\*$/],
-    apiPatterns: [
-      /^\/(?:api\/)?(?:health|healthz|ready|status|version|diagnostics|metrics|ping|tray)(?:\/|$)/i,
-    ],
-    surfacePatterns: [/tray/i, /banner/i, /sidebar/i, /shell/i],
-    toolPatterns: [],
-    fakeDeps: [],
-  },
-  {
     id: 'routing',
     name: 'Model Routing',
     category: 'settings',
@@ -860,52 +848,48 @@ export function generateFeatureMap(cwd) {
 
   // Verified explicit test anchors for cross-cutting features whose tests do not repeat route strings verbatim (s175)
   const VERIFIED_FEATURE_TEST_ANCHORS = {
+    'account-and-team': [
+      'apps/server/test/team-ownership-127.test.ts',
+      'apps/server/test/team-attribution-settings.test.ts',
+    ],
     'design-surface': [
       'apps/server/test/oar-artifacts.test.ts',
       'apps/server/test/artifact-list.test.ts',
-      'apps/web/test/preview-open-link.test.ts',
-      'apps/web/test/slide-deck.test.ts',
-      'apps/web/test/srcdoc-csp.test.ts',
-      'apps/web/e2e/artifact-slides.spec.ts',
-      'apps/web/e2e/design-scale.spec.ts',
     ],
     'git-hosting': [
       'apps/server/test/github-connection.test.ts',
       'apps/server/test/github-oauth.test.ts',
       'apps/server/test/project-github-no-local-path.test.ts',
-      'apps/web/e2e/project-new-github.spec.ts',
     ],
     'machine-enrollment': [
-      'apps/web/e2e/token-gate-enroll-poll.spec.ts',
-      'apps/web/e2e/machine-tailnet-add.spec.ts',
+      'apps/server/test/machine-enrollment-requests.test.ts',
+      'apps/server/test/enroll-browser.test.ts',
     ],
     'push-notifications': [
       'apps/server/test/push.test.ts',
       'apps/server/test/push-outcomes.test.ts',
       'apps/server/test/thread-push.test.ts',
-      'apps/web/e2e/push-device-switch.spec.ts',
+    ],
+    'remote-access': [
+      'apps/server/test/remote-access.test.ts',
+      'apps/server/test/remote-routes.test.ts',
     ],
     'research-loop': [
       'apps/server/test/agent-turn-kernel.test.ts',
       'apps/server/test/report-turn.test.ts',
       'apps/server/test/info-report-artifact.test.ts',
       'apps/server/test/thread-report-line.test.ts',
-      'apps/web/e2e/made-deliverables.spec.ts',
-      'apps/web/e2e/chief-task-trunk.spec.ts',
     ],
-    'server-status': [
-      'apps/server/test/app.test.ts',
-      'apps/server/test/provider-health.test.ts',
-      'apps/web/e2e/live-server-reap.spec.ts',
-    ],
+    'server-status': ['apps/server/test/app.test.ts', 'apps/server/test/provider-health.test.ts'],
     'tailnet-login': [
       'apps/server/test/cloudflare-access.test.ts',
       'apps/server/test/clerk-auth.test.ts',
       'apps/server/test/restart-and-proxy-auth.test.ts',
-      'apps/web/e2e/machine-tailnet-add.spec.ts',
-      'apps/web/e2e/remote-access-dialogs.spec.ts',
     ],
-    'token-usage': ['apps/web/e2e/usage-page.spec.ts', 'apps/web/e2e/usage-popover-icons.spec.ts'],
+    'token-usage': [
+      'apps/server/test/token-usage-cost.test.ts',
+      'apps/server/test/s258-oar-token-usage-cost.test.ts',
+    ],
   };
   for (const [fid, testFiles] of Object.entries(VERIFIED_FEATURE_TEST_ANCHORS)) {
     const row = featureMap.get(fid);
@@ -942,7 +926,6 @@ export function generateFeatureMap(cwd) {
 
   const VERIFIED_FEATURE_CODE_ANCHORS = {
     'agent-computer': ['apps/server/src/services/coordinator/oar-coordinator-mcp.ts'],
-    appearance: ['apps/web/src/styles/shadcn.css', 'apps/web/src/settings/settings-page.tsx'],
     composer: ['apps/server/src/services/conversations/composer-drafts.ts'],
     'coordinator-context': [
       'apps/server/src/services/coordinator/oar-coordinator-supervisor.ts',
@@ -957,16 +940,6 @@ export function generateFeatureMap(cwd) {
       'apps/server/src/services/tasks/artifact-list.ts',
       'apps/server/src/services/tasks/artifact-versions.ts',
       'apps/server/src/services/coordinator/prompts.ts',
-      'apps/web/src/board/artifact/artifact-host.tsx',
-      'apps/web/src/board/artifact/artifact-panel.tsx',
-      'apps/web/src/board/artifact/file-artifact.tsx',
-      'apps/web/src/board/artifact/page-artifact.tsx',
-      'apps/web/src/board/artifact/slide-deck.ts',
-      'apps/web/src/board/artifact/srcdoc.ts',
-    ],
-    'first-run': [
-      'apps/web/src/board/first-run-checklist-model.ts',
-      'apps/web/src/pages/project-new-page.tsx',
     ],
     'git-hosting': ['apps/server/src/services/projects/git.ts'],
     'machine-enrollment': ['apps/server/src/services/machines/machine-enrollment.ts'],
@@ -992,20 +965,12 @@ export function generateFeatureMap(cwd) {
       'apps/server/src/services/oar/agent-turn-kernel.ts',
       'apps/server/src/services/coordinator/report-turn.ts',
     ],
-    routing: [
-      'apps/server/src/services/providers/routing-rules.ts',
-      'apps/web/src/resources/routing-settings-page.tsx',
-    ],
+    routing: ['apps/server/src/services/providers/routing-rules.ts'],
     search: [
       'apps/server/src/services/memory/memory.ts',
       'packages/oar-runtime/src/mcp-tool-economy.ts',
     ],
-    'selection-reply': [
-      'apps/web/src/coordinator/selection-reply.tsx',
-      'apps/web/src/coordinator/selection-reply-model.ts',
-    ],
     'server-status': ['apps/server/src/app.ts'],
-    sidebar: ['apps/web/src/App.tsx'],
     'steer-queue-stop': [
       'apps/server/src/services/oar/oar-worker-dispatch.ts',
       'apps/server/src/routes/oar-streams.ts',
@@ -1020,26 +985,6 @@ export function generateFeatureMap(cwd) {
     ],
     'token-usage': ['apps/server/src/services/coordinator/oar-coordinator-supervisor.ts'],
   };
-
-  const tauriTrayPath = path.join(cwd, 'apps/tauri/src-tauri/src/tray.rs');
-  const desktopItemsSet = new Set();
-  if (fs.existsSync(tauriTrayPath)) {
-    const traySrc = fs.readFileSync(tauriTrayPath, 'utf8');
-    for (const m of traySrc.matchAll(
-      /\b(?:MenuItem|Submenu|CheckMenuItem|IconMenuItem)::with_id\s*\([^,]+,\s*"([^"]+)"/g,
-    )) {
-      desktopItemsSet.add(m[1]);
-    }
-    for (const m of traySrc.matchAll(
-      /\b(?:MenuItemBuilder|SubmenuBuilder|CheckMenuItemBuilder|TrayIconBuilder)::with_id\s*\(\s*"([^"]+)"/g,
-    )) {
-      desktopItemsSet.add(m[1]);
-    }
-  }
-  const appShellRow = featureMap.get('app-shell');
-  if (appShellRow && desktopItemsSet.size > 0) {
-    appShellRow.desktopItems = desktopItemsSet;
-  }
 
   for (const [fid, anchorFiles] of Object.entries(VERIFIED_FEATURE_CODE_ANCHORS)) {
     const row = featureMap.get(fid);

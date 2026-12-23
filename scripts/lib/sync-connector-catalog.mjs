@@ -24,7 +24,7 @@ const DEFAULT_OUT_REMOTE = path.join(
   'packages/shared/src/data/remote-mcp-directory.json',
 );
 const DEFAULT_OUT_README = path.join(REPO_ROOT, 'packages/shared/src/data/README.md');
-const DEFAULT_OUT_COMPOSIO = path.join(REPO_ROOT, 'apps/web/src/data/composio/toolkits.json');
+const DEFAULT_OUT_COMPOSIO = path.join(REPO_ROOT, 'apps/nsh/src/data/composio-toolkits.json');
 
 export function directoryKey(name) {
   return String(name ?? '')

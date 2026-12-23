@@ -5,7 +5,7 @@ description: 15 篇深度架构专题覆盖 Cairn 控制面、执行机、OAR �
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-Cairn 采用单租户、本地优先（Local-First）的控制面架构：常驻服务端（`apps/server`，SQLite + Drizzle）维护唯一真源；只出站连接的执行机（`apps/daemon`，通过 `packages/oar-runtime`）就近在仓库与设备上干活；客户端（`apps/web`、`apps/nsh`、`apps/tauri`）通过启动快照与实时失效保持同步。下列架构图全部在站点构建期由 `pele` 直接渲染为矢量 SVG。
+Cairn 采用单租户、本地优先（Local-First）的控制面架构：常驻服务端（`apps/server`，SQLite + Drizzle）维护唯一真源；只出站连接的执行机（`apps/daemon`，通过 `packages/oar-runtime`）就近在仓库与设备上干活；原生客户端（`apps/nsh`）通过启动快照与实时失效保持同步。下列架构图全部在站点构建期由 `pele` 直接渲染为矢量 SVG。
 
 ```mermaid
 flowchart LR

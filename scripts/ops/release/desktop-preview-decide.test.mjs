@@ -60,10 +60,10 @@ test('desktopBundleChanged skips when no bundle inputs changed', () => {
   const changed = desktopBundleChanged({
     baseSha,
     sha,
-    git: () => 'apps/tauri/src-tauri/src/updater.rs\n',
+    git: () => 'apps/server/src/index.ts\n',
   });
   assert.equal(changed.changed, true);
-  assert.deepEqual(changed.files, ['apps/tauri/src-tauri/src/updater.rs']);
+  assert.deepEqual(changed.files, ['apps/server/src/index.ts']);
 });
 
 test('decideDesktopPreview requires green CI and bundle changes unless forced', () => {

@@ -33,11 +33,6 @@ const S292_AUDITED_FILES: readonly string[] = [
   'apps/server/src/services/oar/oar-worker-dispatch.ts',
   'apps/server/src/services/providers/providers.ts',
   'packages/shared/src/harness-desired-state.ts',
-  'apps/web/src/components/accounts/account-vendors.ts',
-  'apps/web/src/api/claude-accounts.ts',
-  'apps/web/src/api/model-routing.ts',
-  'apps/web/src/board/first-run-state.tsx',
-  'apps/web/src/components/model-identity.tsx',
 ];
 
 function collectSourceFiles(dir: string, out: string[] = []): string[] {
@@ -131,25 +126,11 @@ describe('s292: unify all 24 harnesses and block hardcoded subsets', () => {
     expect(violations).toEqual([]);
   });
 
-  test('apps/web/src/api/claude-accounts.ts derives AccountVendor and ProviderRuntime from @cairn/shared', () => {
-    const source = readFileSync(join(REPO_ROOT, 'apps/web/src/api/claude-accounts.ts'), 'utf8');
-    expect(source).not.toMatch(/export type AccountVendor\s*=\s*'/);
-    expect(source).not.toMatch(/export type ProviderRuntime\s*=\s*'/);
-  });
-
-  test('apps/web/src/api/model-routing.ts derives SUBSCRIPTION_RUNTIMES from OAR_MANAGED_HARNESSES', () => {
-    const source = readFileSync(join(REPO_ROOT, 'apps/web/src/api/model-routing.ts'), 'utf8');
-    expect(source).toContain('OAR_MANAGED_HARNESSES');
-    expect(source).not.toMatch(/new Set\(\['claude-code',\s*'devin',\s*'antigravity'\]\)/);
-  });
-
-  test('no new hardcoded harness subset arrays exist across audited service/runtime/web roots', () => {
+  test('no new hardcoded harness subset arrays exist across audited service/runtime roots', () => {
     const roots = [
       join(REPO_ROOT, 'packages/shared/src'),
       join(REPO_ROOT, 'apps/daemon/src/runtime/oar'),
       join(REPO_ROOT, 'apps/server/src/services'),
-      join(REPO_ROOT, 'apps/web/src/api'),
-      join(REPO_ROOT, 'apps/web/src/components/accounts'),
     ];
     const violations: string[] = [];
     for (const root of roots) {

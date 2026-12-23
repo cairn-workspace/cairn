@@ -159,7 +159,6 @@ export function bootServer(
     skillImportFetch?: AppContext['skillImportFetch'];
     skillImportTimeoutMs?: number;
     skillTrash?: AppContext['skillTrash'];
-    webDir?: string | null;
     runnerPackagesDir?: string;
     githubFetch?: AppContext['githubFetch'];
     githubBaseFetch?: AppContext['githubBaseFetch'];
@@ -207,7 +206,7 @@ export function bootServer(
     opts.vapidKeys === undefined
       ? {
           ...generatedVapidKeys,
-          subject: 'mailto:push@cairn.dev',
+          subject: 'https://cairne.org',
           webOrigin: opts.webOrigin ?? 'https://cairn.local',
         }
       : opts.vapidKeys;
@@ -326,7 +325,6 @@ export function bootServer(
       get workspacesDir() {
         return opts.resolveWorkspacesDir?.() ?? workspacesDir;
       },
-      ...(opts.webDir !== undefined ? { webDir: opts.webDir } : {}),
       ...(opts.runnerPackagesDir !== undefined
         ? { runnerPackagesDir: opts.runnerPackagesDir }
         : {}),

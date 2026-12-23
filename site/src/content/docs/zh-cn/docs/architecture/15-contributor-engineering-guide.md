@@ -62,7 +62,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 | `scripts/gates/public-content-gate.mjs` | 拦截 diff 与提交信息中的私有额度、内部 ID 与敏感信息 |
 | `scripts/gates/docs-path-gate.mjs` | 校验文档中所有反引号仓库路径、旧域名/仓库禁令、中英对等、自动同步与 `pele` Mermaid 语法 |
 | `scripts/gates/site-config-gate.test.mjs` | 锁定 `site/`、README 与部署流均源自 `packages/shared/src/data/site-config.json` |
-| `scripts/gates/perf-budget-ratchet.mjs` | 阻止放宽 `apps/web/perf/budgets.json` 中的前端性能预算 |
+| `scripts/gates/nsh-surface-gate.test.mjs` | 守卫原生客户端界面契约 |
 | `scripts/gates/issue-ref-gate.mjs` | 强制 PR 关联跟踪 Issue |
 | `scripts/gates/allowlist-commit-gate.mjs` | 管控白名单修改，确保豁免项经过显式审阅 |
 | `scripts/gates/lessons-freeze-gate.mjs` | 保持已冻结历史教训不可篡改 |
