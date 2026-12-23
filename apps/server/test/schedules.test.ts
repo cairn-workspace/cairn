@@ -324,6 +324,7 @@ describe('scheduled thread continuation', () => {
         projectId: s.projectId,
         localPath: '/tmp/cairn-schedule-test',
         baseBranch: 'main',
+        branch: `cairn/task-${workerEvent?.sessionId}`,
       });
       expect('cwd' in (workerEvent ?? {})).toBe(false);
     } finally {
