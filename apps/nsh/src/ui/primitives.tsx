@@ -32,13 +32,18 @@ export const glassCardStyle: ViewStyle = SURFACE_PRESETS.popover;
 
 export const glassPanelStyle: ViewStyle = SURFACE_PRESETS.popover;
 
+const KEY_ICONS: Record<string, string | undefined> = { "↵": "return", "⌘": "command" };
+
 export function KeyCap(props: { label: string }) {
   return (
     <View
       style={{ borderCurve: "continuous" }}
       class="h-5 min-w-5 shrink-0 items-center justify-center rounded-[6px] border border-foreground/20 px-1"
     >
-      <Text class="text-[11px] font-medium text-muted-foreground">{props.label}</Text>
+      <If when={KEY_ICONS[props.label]}>{(name) => <Icon name={name()} size={12} tone="muted" />}</If>
+      <If when={!KEY_ICONS[props.label]}>
+        <Text class="text-[11px] text-muted-foreground">{props.label}</Text>
+      </If>
     </View>
   );
 }

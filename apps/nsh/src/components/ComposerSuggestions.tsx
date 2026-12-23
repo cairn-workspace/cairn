@@ -194,6 +194,7 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
       <View style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }} class="px-4">
         <FloatingSurface preset="palette" testID="composer-suggestions" class={`w-full self-center ${props.width}`}>
           <AppScroll
+            fadeEdges
             ref={(view) => {
               scroll = view;
             }}

@@ -80,7 +80,7 @@ export function ShortcutsSheet(props: { open: boolean; onClose: () => void }) {
       onClose={props.onClose}
       actions={<SheetButton testID="shortcuts-sheet-close" label="完成" primary onPress={props.onClose} />}
     >
-      <AppScroll style={{ maxHeight: 440 }} contentClass="gap-4 pr-1">
+      <AppScroll fadeEdges style={{ maxHeight: 440 }} contentClass="gap-4 pr-1">
         <Each of={SHORTCUT_GROUPS} key={(g) => g.title}>
           {(group) => (
             <View class="gap-1.5">
