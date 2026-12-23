@@ -756,7 +756,7 @@ export function ConversationPane() {
           class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
         >
           <View
-            class="w-full max-w-[820px] self-center"
+            class={`w-full self-center ${starting() ? "max-w-[608px]" : "max-w-[820px]"}`}
             onLayout={(e) => composerWidth.set(e.bounds.size.width)}
           >
             <If when={cardShown()}>

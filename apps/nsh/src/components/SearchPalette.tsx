@@ -43,7 +43,7 @@ import { OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
 
 const PANEL_WIDTH = 500;
-const LIST_MAX_HEIGHT = 330;
+const LIST_MAX_HEIGHT = 304;
 const TOP_PX = 110;
 
 function onCurrentTask(action: "stop-and-done" | "archive") {

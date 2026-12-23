@@ -1,9 +1,10 @@
-import { expect, test } from "nsh/test";
+import { expect, type OpenOptions, test } from "nsh/test";
+import { dockStep } from "./src/components/StartPage";
 import { open } from "./test/open-app";
 
 const HEIGHT = 728;
 
-async function openStart(options: { height?: number; coordinator?: boolean; todos?: Record<string, unknown>[] } = {}) {
+async function openStart(options: { height?: number; coordinator?: boolean; todos?: Record<string, unknown>[]; network?: Extract<OpenOptions["network"], Record<string, unknown>> } = {}) {
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1106,
@@ -25,6 +26,7 @@ async function openStart(options: { height?: number; coordinator?: boolean; todo
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "POST *api/conversations/*/messages": { status: 201, body: {}, delay: 5000 },
+      ...options.network,
     },
   });
   await app.waitFor("start-page", { timeout: 10000 });
@@ -78,4 +80,31 @@ test("a project without a conversation says so in plain words", async () => {
   await app.type("composer-input", "你好");
   await app.press("composer-send-btn");
   await app.waitFor("text:这个项目还没有可用的对话，请稍后再试");
+});
+
+test("sending slides the message box down once: what arrives meanwhile keeps it going, and opening or switching never slides", () => {
+  const start = { view: "coordinator", lifted: true };
+  const talking = { view: "coordinator", lifted: false };
+  expect(dockStep(start, talking)).toBe("slide");
+  expect(dockStep(talking, talking)).toBe("keep");
+  expect(dockStep(talking, start)).toBe("settle");
+  expect(dockStep(start, { view: "p:p1", lifted: false })).toBe("settle");
+});
+
+test("reading the conversation again after sending keeps what is on screen until the answer is here", async () => {
+  let sent = false;
+  const app = await openStart({
+    network: {
+      "GET *api/conversations/*": () => (sent ? { status: 200, body: { messages: [{ id: "u1", role: "user", content: "看看登录", createdAt: 1 }] }, delay: 1500 } : { status: 200, body: { messages: [] } }),
+      "POST *api/conversations/*/messages": () => {
+        sent = true;
+        return { status: 201, body: {} };
+      },
+    },
+  });
+  await app.type("composer-input", "看看登录");
+  await app.press("composer-send-btn");
+  await app.waitUntil(() => sent);
+  await app.wait(1600);
+  expect(app.shows("start-page")).toBe(false);
 });

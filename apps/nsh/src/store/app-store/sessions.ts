@@ -519,6 +519,7 @@ export async function signOutHost() {
     serverAccounts.set(null);
     settingsCache.set({});
     setWorkspaceData(null);
+    shownConversation = null;
     messages.set([]);
     oarRecords.set([]);
     pendingAttachments.set([]);
@@ -630,6 +631,8 @@ async function connect(chosen?: HostConfig) {
   }
 }
 
+let shownConversation: string | null = null;
+
 export async function loadCurrentMessages() {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
@@ -640,6 +643,7 @@ export async function loadCurrentMessages() {
   if (v.kind === "worker") {
     const todo = activeTodos().find((t) => t.id === v.todoId);
     if (todo?.oarSessionId) {
+      shownConversation = null;
       messages.set([]);
       messagesLoading.set(false);
       await loadWorkerRecords(host, todo.oarSessionId);
@@ -662,25 +666,30 @@ export async function loadCurrentMessages() {
   }
 
   if (!convId) {
+    shownConversation = null;
     messages.set([]);
     activeRun.set(null);
     messagesLoading.set(false);
     return;
   }
-  const cached = await readCachedMessages(convId);
-  if (!sameView(activeView(), v)) return;
-  if (cached) messages.set(cached);
-  messagesLoading.set(!cached);
+  const reloading = shownConversation === convId;
+  if (!reloading) {
+    const cached = await readCachedMessages(convId);
+    if (!sameView(activeView(), v)) return;
+    messagesLoading.set(!cached);
+    messages.set(cached ?? []);
+    if (cached) shownConversation = convId;
+  }
   messagesError.set(null);
   try {
     const res = await fetchMessages(host, convId, 40);
     if (!sameView(activeView(), v)) return;
     messages.set(res.messages);
+    shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
     void writeCachedMessages(convId, res.messages);
   } catch (err) {
-    if (!cached) messages.set([]);
     activeRun.set(null);
     messagesError.set(errorText(err));
   } finally {
