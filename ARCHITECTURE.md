@@ -80,6 +80,10 @@ flowchart TD
 9. [09. Clients, Realtime Sync & Local-First Experience](./docs/architecture/09-clients-realtime-and-local-first.md)
 10. [10. Security, Formal Verification & Operations](./docs/architecture/10-security-verification-and-operations.md)
 11. [11. Agent ADE Architecture Comparison](./docs/architecture/11-agent-ade-comparison.md)
+12. [12. Protocol Contracts, Wire Schemas & Performance Budgets](./docs/architecture/12-protocol-contracts-and-schemas.md)
+13. [13. Failure Modes, Recovery & FMEA Matrix](./docs/architecture/13-failure-modes-and-fmea.md)
+14. [14. Domain Events & State Transition Catalog](./docs/architecture/14-domain-events-and-state-catalog.md)
+15. [15. Contributor & Local Engineering Guide](./docs/architecture/15-contributor-engineering-guide.md)
 
 ### Architecture Decision Records (`docs/adr/`)
 

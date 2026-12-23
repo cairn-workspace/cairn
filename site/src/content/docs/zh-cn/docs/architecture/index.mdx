@@ -1,6 +1,6 @@
 ---
 title: 系统架构总览
-description: 11 篇深度架构专题覆盖 Cairn 控制面、出站执行机、OAR 适配层、存储记忆、多端实时协议、形式化 CI 门禁与 Agent ADE 架构对比。
+description: 15 篇深度架构专题覆盖 Cairn 控制面、执行机、OAR 边界、协议契约、FMEA、状态与事件目录、贡献者指南与 Agent ADE 对比。
 ---
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
@@ -17,7 +17,7 @@ flowchart LR
   Runner --> Worktrees["Git Worktree + CoW 工作区"]
 ```
 
-## 专题深潜（01–11）
+## 专题深潜（01–15）
 
 <CardGrid>
   <LinkCard title="01. 系统全景与部署拓扑" description="C4 上下文、容器边界与本地优先 / 自托管部署形态。" href="/zh-cn/docs/architecture/01-system-overview/" />
@@ -31,6 +31,10 @@ flowchart LR
   <LinkCard title="09. 客户端、实时同步与本地优先" description="Web SPA、原生 nsh 客户端、SSE 失效与主机迁移。" href="/zh-cn/docs/architecture/09-clients-realtime-and-local-first/" />
   <LinkCard title="10. 安全边界、形式化验证与运维" description="信任边界、TLA+ 模型、棘轮 CI 门禁、备份与发布。" href="/zh-cn/docs/architecture/10-security-verification-and-operations/" />
   <LinkCard title="11. Agent ADE 架构对比" description="对比 T3 Code、Amp Spaces、Conductor、Vibe Kanban 与 Crystal / Nimbalyst 的架构范式。" href="/zh-cn/docs/architecture/11-agent-ade-comparison/" />
+  <LinkCard title="12. 协议契约与性能预算" description="REST 路由域、SSE 通道、x-cairn-* 请求头、错误码与前端性能上限。" href="/zh-cn/docs/architecture/12-protocol-contracts-and-schemas/" />
+  <LinkCard title="13. 故障模式与恢复 (FMEA)" description="14 类关键故障、围栏隔离闭环、运维排障与 TLA+ 证明。" href="/zh-cn/docs/architecture/13-failure-modes-and-fmea/" />
+  <LinkCard title="14. 领域事件与状态目录" description="Todo.phase、OarSessionStatus 语义分组、辅助枚举与 SSE 事件全集。" href="/zh-cn/docs/architecture/14-domain-events-and-state-catalog/" />
+  <LinkCard title="15. 贡献者与工程指南" description="本地调试、测试分层、18 项 CI 门禁/棘轮与合并队列规范。" href="/zh-cn/docs/architecture/15-contributor-engineering-guide/" />
 </CardGrid>
 
 ## 架构决策记录（ADR）
