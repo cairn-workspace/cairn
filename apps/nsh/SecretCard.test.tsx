@@ -2,7 +2,7 @@ import { keyIn } from "./src/lib/secret-card";
 import { expect, type OpenOptions, test } from "nsh/test";
 import { open } from "./test/open-app";
 
-const KEY = "tvly-aaaaaaaa-bbbbbbbb";
+const KEY = "tvly-aaaaaaaa-11111111";
 const TAVILY = { name: "TAVILY_API_KEY", label: "Tavily", engine: "tavily", description: "用来联网搜索，在 app.tavily.com 领取", projectId: null };
 const ACME = { name: "ACME_API_KEY", label: "ACME_API_KEY", description: "调用 Acme 的接口", projectId: "p1" };
 
