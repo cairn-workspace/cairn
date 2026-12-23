@@ -8,7 +8,14 @@ import type {
 } from '@cairn/shared';
 import { and, eq, gte, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chiefThread, chiefTurnUsage, machine, provider } from '../../db/schema.js';
+import {
+  chiefThread,
+  chiefTurnUsage,
+  machine,
+  provider,
+  session,
+  tokenUsage,
+} from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
 import type { FetchLike } from '../../lib/github.js';
 import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
@@ -130,7 +137,7 @@ function runnerSubscriptionQuota(
   }
 
   const email = emailFromAccount(account);
-  const activity = quotaActivity(db, teamId, runtimeId, now);
+  const activity = quotaActivity(db, teamId, runtimeId, now, account.id);
 
   return {
     source: windows.length > 0 ? 'vendor' : 'cairn',
@@ -155,7 +162,13 @@ function runnerSubscriptionQuota(
   };
 }
 
-export function buildQuotaActivityQuery(db: Db, teamId: string, sevenDayCutoff: number) {
+export function buildQuotaActivityQuery(
+  db: Db,
+  teamId: string,
+  sevenDayCutoff: number,
+  accountId?: string,
+) {
+  const normalizedAccountId = accountId?.trim() ?? '';
   return db
     .select({
       stepId: chiefTurnUsage.stepId,
@@ -169,6 +182,7 @@ export function buildQuotaActivityQuery(db: Db, teamId: string, sevenDayCutoff: 
         eq(chiefThread.id, chiefTurnUsage.threadId),
         eq(chiefThread.teamId, teamId),
         gte(chiefTurnUsage.firstReportAt, sevenDayCutoff),
+        ...(normalizedAccountId !== '' ? [eq(chiefTurnUsage.accountId, normalizedAccountId)] : []),
       ),
     );
 }
@@ -178,15 +192,48 @@ function quotaActivity(
   teamId: string,
   providerId: string | null,
   now: number,
+  accountId?: string,
 ): SubscriptionQuota['activity'] {
   const hour = 3_600_000;
   const sevenDayCutoff = now - 7 * 24 * hour;
-  const prefixes = providerId === null ? [] : [`${providerId}/`];
+  const normalizedAccountId = accountId?.trim() ?? '';
   const turns = new Map<string, number>();
-  if (prefixes.length > 0) {
-    for (const row of buildQuotaActivityQuery(db, teamId, sevenDayCutoff).all()) {
-      if (!prefixes.some((prefix) => row.model.startsWith(prefix))) continue;
-      turns.set(row.stepId, Math.max(turns.get(row.stepId) ?? 0, row.at));
+  if (normalizedAccountId !== '') {
+    for (const row of buildQuotaActivityQuery(
+      db,
+      teamId,
+      sevenDayCutoff,
+      normalizedAccountId,
+    ).all()) {
+      turns.set(`chief:${row.stepId}`, Math.max(turns.get(`chief:${row.stepId}`) ?? 0, row.at));
+    }
+    const workerRows = db
+      .select({
+        sessionId: session.id,
+        at: session.createdAt,
+      })
+      .from(tokenUsage)
+      .innerJoin(session, eq(session.id, tokenUsage.buildId))
+      .where(
+        and(
+          eq(session.teamId, teamId),
+          eq(session.kind, 'worker'),
+          eq(tokenUsage.accountId, normalizedAccountId),
+          gte(session.createdAt, sevenDayCutoff),
+        ),
+      )
+      .all();
+    for (const row of workerRows) {
+      const key = `worker:${row.sessionId}`;
+      turns.set(key, Math.max(turns.get(key) ?? 0, row.at));
+    }
+  } else {
+    const prefixes = providerId === null ? [] : [`${providerId}/`];
+    if (prefixes.length > 0) {
+      for (const row of buildQuotaActivityQuery(db, teamId, sevenDayCutoff).all()) {
+        if (!prefixes.some((prefix) => row.model.startsWith(prefix))) continue;
+        turns.set(row.stepId, Math.max(turns.get(row.stepId) ?? 0, row.at));
+      }
     }
   }
   const times = [...turns.values()].filter((at) => at <= now && at >= sevenDayCutoff);

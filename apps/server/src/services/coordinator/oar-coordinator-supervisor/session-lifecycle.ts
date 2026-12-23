@@ -813,6 +813,7 @@ export function recordCoordinatorUsage(
     managed.shadowCompactDue = true;
   }
   const stepId = input.messageId ?? `${managed.sessionId}:${managed.live.runEpoch}`;
+  const accountId = managed.accountId?.trim() ?? '';
   const hasTokenDelta = deltaIn !== 0 || deltaOut !== 0 || deltaCr !== 0 || deltaCw !== 0;
 
   try {
@@ -821,6 +822,7 @@ export function recordCoordinatorUsage(
         buildId: managed.threadId,
         teamId: managed.teamId,
         model,
+        accountId,
         delta: {
           input: deltaIn,
           output: deltaOut,
@@ -837,6 +839,7 @@ export function recordCoordinatorUsage(
           stepId,
           threadId: managed.threadId,
           model,
+          accountId,
           input: deltaIn,
           output: deltaOut,
           cacheRead: deltaCr,
@@ -850,7 +853,7 @@ export function recordCoordinatorUsage(
           firstReportAt: now,
         })
         .onConflictDoUpdate({
-          target: [chiefTurnUsage.stepId, chiefTurnUsage.model],
+          target: [chiefTurnUsage.stepId, chiefTurnUsage.model, chiefTurnUsage.accountId],
           set: {
             input: sql`${chiefTurnUsage.input} + ${deltaIn}`,
             output: sql`${chiefTurnUsage.output} + ${deltaOut}`,

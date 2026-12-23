@@ -568,10 +568,12 @@ export class OarStreamStore implements RecordStream {
     model: string,
     tokens: WorkerTokenCounts,
   ): void {
+    const accountId = this.readSessionMetadata(buildId)?.accountId?.trim() ?? '';
     upsertTokenUsageWithCost(this.deps.db, {
       buildId,
       teamId,
       model,
+      accountId,
       delta: tokens,
     });
   }
