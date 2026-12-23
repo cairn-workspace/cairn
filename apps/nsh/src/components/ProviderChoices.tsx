@@ -440,7 +440,7 @@ export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () =
         id="ollama"
         icon={<BrandMark vendor="ollama" size={22} />}
         title="Ollama 本地模型"
-        detail="用这台 Mac 上的开源模型，不联网"
+        detail="本机开源模型，无需联网"
         open={open() === "ollama"}
         last
         onToggle={() => toggle("ollama")}

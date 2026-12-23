@@ -1,5 +1,5 @@
 name: nsh-rust-cache
-description: Restore the Rust build nsh keeps in apps/nsh/target; only nsh-cache.yml saves it, from main, where every pull request and merge-queue run can read it.
+description: Restore the Rust build nsh keeps in apps/nsh/target and ~/.cargo/cairn-nsh-build; only nsh-cache.yml saves it, from main, where every pull request and merge-queue run can read it.
 
 inputs:
   save:
@@ -18,9 +18,9 @@ runs:
     - id: key
       shell: bash
       env:
-        INPUTS_HASH: ${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+        INPUTS_HASH: ${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
       run: |
-        prefix="nsh-target-${ImageOS:-unknown}-$(rustc --version --verbose | sha256sum | cut -c1-12)-"
+        prefix="nsh-build-${ImageOS:-unknown}-$(rustc --version --verbose | sha256sum | cut -c1-12)-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
         echo "key=$prefix$INPUTS_HASH" >> "$GITHUB_OUTPUT"
     - id: restore
@@ -29,6 +29,7 @@ runs:
       with:
         path: |
           apps/nsh/target
+          ~/.cargo/cairn-nsh-build
           ~/.cargo/registry/index
           ~/.cargo/registry/cache
         key: ${{ steps.key.outputs.key }}
@@ -39,6 +40,7 @@ runs:
       with:
         path: |
           apps/nsh/target
+          ~/.cargo/cairn-nsh-build
           ~/.cargo/registry/index
           ~/.cargo/registry/cache
         key: ${{ steps.key.outputs.key }}

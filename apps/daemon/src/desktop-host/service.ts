@@ -111,11 +111,13 @@ export interface DesktopHostController {
     canNotify?: boolean;
     sleeping?: boolean;
     locked?: boolean;
+    systemIdleSec?: number;
   }): ReturnType<DesktopHostController['presenceSnapshot']>;
   pushPresence(input: {
     origin?: string;
     teamId: string;
     token?: string;
+    activeThreadId?: string | null;
   }): Promise<{ ok: boolean; status: number }>;
   bootActive(): Promise<ReturnType<DesktopHostController['bootState']>>;
   runForRemote(
@@ -395,11 +397,19 @@ export function createDesktopHostController(
       const mode = mapRequestedAwakeMode(input);
       awake.setMode(mode);
       const snap = awake.getState();
+      const keepAwake = awakeModeToTrayLabel(snap.mode);
+      tray.setKeepAwakeMode(mode === 'off' ? 'system' : 'screen-on');
+      const payload = { ...snap, keepAwake };
+      emit('awake', payload);
       emit('tray', trayState());
-      return { ...snap, keepAwake: awakeModeToTrayLabel(snap.mode) };
+      return payload;
     },
     presenceSnapshot: () => ({ ...presenceState }),
     updatePresenceWindow: (patch) => {
+      const nextIdle =
+        typeof patch.systemIdleSec === 'number' && Number.isFinite(patch.systemIdleSec)
+          ? Math.max(0, Math.floor(patch.systemIdleSec))
+          : undefined;
       presenceState = {
         ...presenceState,
         ...(patch.mainWindowOpen !== undefined ? { mainWindowOpen: patch.mainWindowOpen } : {}),
@@ -407,6 +417,7 @@ export function createDesktopHostController(
         ...(patch.canNotify !== undefined ? { canNotify: patch.canNotify } : {}),
         ...(patch.sleeping !== undefined ? { sleeping: patch.sleeping } : {}),
         ...(patch.locked !== undefined ? { locked: patch.locked } : {}),
+        ...(nextIdle !== undefined ? { systemIdleSec: nextIdle } : {}),
       };
       return { ...presenceState };
     },
@@ -429,7 +440,7 @@ export function createDesktopHostController(
         await reporter.report({
           mainWindowOpen: presenceState.mainWindowOpen,
           focused: presenceState.windowFocused,
-          activeThreadId: null,
+          activeThreadId: input.activeThreadId ?? null,
           locked: presenceState.locked,
           sleeping: presenceState.sleeping,
           systemIdleSec: presenceState.systemIdleSec,
@@ -467,7 +478,7 @@ export function createDesktopHostController(
       return res.status;
     },
     setRunnerEnabled: async (enabled) => {
-      const active = await sidecar.setRunnerEnabled(enabled);
+      const active = await tray.setRunnerEnabled(enabled);
       return { enabled: active, tray: trayState() };
     },
     getDeviceToken: async (origin, environmentId) =>
@@ -560,6 +571,7 @@ export async function startDesktopHostServer(
         });
         res.write(`event: tray\ndata: ${JSON.stringify(controller.trayState())}\n\n`);
         res.write(`event: boot\ndata: ${JSON.stringify(controller.bootState())}\n\n`);
+        res.write(`event: awake\ndata: ${JSON.stringify(controller.awakeStatus())}\n\n`);
         sseClients.add(res);
         req.once('close', () => sseClients.delete(res));
         return;
@@ -707,6 +719,9 @@ export async function startDesktopHostServer(
             ...(typeof body.canNotify === 'boolean' ? { canNotify: body.canNotify } : {}),
             ...(typeof body.sleeping === 'boolean' ? { sleeping: body.sleeping } : {}),
             ...(typeof body.locked === 'boolean' ? { locked: body.locked } : {}),
+            ...(typeof body.systemIdleSec === 'number' && Number.isFinite(body.systemIdleSec)
+              ? { systemIdleSec: body.systemIdleSec }
+              : {}),
           }),
         );
         return;
@@ -720,6 +735,9 @@ export async function startDesktopHostServer(
             teamId: String(body.teamId ?? ''),
             ...(typeof body.origin === 'string' ? { origin: body.origin } : {}),
             ...(typeof body.token === 'string' ? { token: body.token } : {}),
+            ...(body.activeThreadId === null || typeof body.activeThreadId === 'string'
+              ? { activeThreadId: body.activeThreadId }
+              : {}),
           }),
         );
         return;

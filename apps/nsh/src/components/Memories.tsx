@@ -33,7 +33,7 @@ function MemorySheet(props: { memory: CairnMemory | null; onClose: () => void })
     if (!memory) return;
     const answer = await AlertDialog.show({
       title: `删除「${nameOf(memory)}」？`,
-      description: "以后的任务不再读到它，删除后找不回来。",
+      description: "以后的任务不再读到它，删除后无法恢复。",
       actions: [
         { id: "cancel", label: "取消", role: "cancel" },
         { id: "delete", label: "删除", role: "destructive" },

@@ -172,6 +172,25 @@ jobs:
             dist/nsh-release/*.tar.gz
             dist/nsh-release/SHA256SUMS-*.txt
 
+      - name: Capture macOS native screenshots
+        if: matrix.platform == 'darwin-arm64'
+        run: |
+          set -euo pipefail
+          TMP_TEST="apps/nsh/scripts/_release-screenshots.test.tsx"
+          trap 'rm -f "$TMP_TEST"' EXIT
+          cp apps/nsh/scripts/release-screenshots.capture.tsx "$TMP_TEST"
+          rm -rf apps/nsh/dist/nsh-screenshots
+          mkdir -p apps/nsh/dist/nsh-screenshots
+          (cd apps/nsh && nsh test scripts/_release-screenshots.test.tsx --target macos)
+          test "$(ls -1 apps/nsh/dist/nsh-screenshots/*.png | wc -l)" -ge 5
+
+      - name: Upload macOS screenshots artifact
+        if: matrix.platform == 'darwin-arm64'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cairn-screenshots-${{ inputs.channel || 'preview' }}-${{ matrix.platform }}
+          path: apps/nsh/dist/nsh-screenshots/*.png
+
   build-windows:
     needs: [decide]
     if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
@@ -253,6 +272,24 @@ jobs:
           path: |
             dist/nsh-release/*.zip
             dist/nsh-release/SHA256SUMS-*.txt
+
+      - name: Capture Windows native screenshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP_TEST="apps/nsh/scripts/_release-screenshots.test.tsx"
+          trap 'rm -f "$TMP_TEST"' EXIT
+          cp apps/nsh/scripts/release-screenshots.capture.tsx "$TMP_TEST"
+          rm -rf apps/nsh/dist/nsh-screenshots
+          mkdir -p apps/nsh/dist/nsh-screenshots
+          (cd apps/nsh && nsh test scripts/_release-screenshots.test.tsx --target windows)
+          test "$(ls -1 apps/nsh/dist/nsh-screenshots/*.png | wc -l)" -ge 5
+
+      - name: Upload Windows screenshots artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cairn-screenshots-${{ inputs.channel || 'preview' }}-windows-x86_64
+          path: apps/nsh/dist/nsh-screenshots/*.png
 
   release:
     needs: [decide, build-macos, build-windows]

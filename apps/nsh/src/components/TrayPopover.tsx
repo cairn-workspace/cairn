@@ -6,12 +6,17 @@ import { buildTrayStatus, type TrayStatusTone } from "../lib/tray-status";
 import {
   bootstrapData,
   closeTrayPopover,
+  hostTrayState,
+  localRunnerManaged,
   modelCatalog,
   openSettings,
+  runnerStateLabel,
   selectedMachineId,
   selfMachineId,
   SERVER_HOST_ID,
+  toggleLocalRunner,
   toggleMachineAcceptDispatch,
+  togglingLocalRunner,
   togglingMachineDispatch,
   trayPopoverAnchor,
   trayPopoverOpen,
@@ -19,7 +24,7 @@ import {
 import { computeTrayPopoverOrigin, FloatingSurface, FloatingWindow } from "../ui/floating-primitives";
 import { EmptyLine } from "../ui/feedback";
 import { MachineMark, SfSymbol, SourceMark } from "../ui/icons";
-import { StatusDot } from "../ui/primitives";
+import { LocalBadge, StatusDot } from "../ui/primitives";
 import { accountHosts } from "./AccountParts";
 import { FILL } from "../ui/surface-tokens";
 import { AppScroll } from "../ui/app-scroll";
@@ -62,7 +67,7 @@ function TrayRow(props: { testID: string; mark: JSX.Element; title: string; deta
             {props.title}
           </Text>
           <If when={props.own}>
-            <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1 py-[1px] text-[10px] text-muted-foreground">本机</Text>
+            <LocalBadge />
           </If>
         </View>
         <If when={props.detail}>
@@ -140,6 +145,27 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
     return m.acceptsAutoDispatch === false ? "已暂停" : "接单中";
   };
 
+  const localRunnerTone = (): TrayStatusTone => {
+    const state = hostTrayState()?.runner;
+    if (state === "on" || state === "served") return "running";
+    if (state === "starting") return "waiting";
+    if (state === "failed") return "error";
+    return "neutral";
+  };
+
+  const hasSelfMachine = () => status().machines.some((m) => m.isSelf);
+
+  const machinesMeta = () => {
+    const total = status().machines.length;
+    const online = status().onlineMachineCount;
+    if (total > 0) return online === total ? `${online} 台在线` : `${online}/${total} 在线`;
+    if (localRunnerManaged()) {
+      const r = hostTrayState()?.runner;
+      return r === "on" || r === "served" ? "1 台在线" : "0 台在线";
+    }
+    return "0 台";
+  };
+
   return (
     <FloatingWindow
       id="tray-popover"
@@ -168,19 +194,32 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
             <TraySection
               testID="tray-section-machines"
               label="执行机"
-              meta={`${status().onlineMachineCount}/${status().machines.length} 在线`}
-              empty={status().machines.length === 0 ? "还没有连接执行机" : undefined}
+              meta={machinesMeta()}
+              empty={status().machines.length === 0 && !localRunnerManaged() ? "还没有连接执行机" : undefined}
             >
+              <If when={localRunnerManaged() && !hasSelfMachine()}>
+                <TrayRow
+                  testID="tray-local-runner-row"
+                  mark={<SfSymbol name="desktopcomputer" size={14} fallback="monitor" />}
+                  title="本机执行机"
+                  detail={togglingLocalRunner() ? "正在切换…" : "点击开启或关闭"}
+                  own
+                  tone={localRunnerTone()}
+                  status={runnerStateLabel(hostTrayState()?.runner)}
+                  onPress={() => void toggleLocalRunner()}
+                />
+              </If>
               <Each of={status().machines} key={(m) => m.id}>
                 {(m) => (
                   <TrayRow
-                    testID={`tray-machine-${m().id}`}
+                    testID={m().isSelf && localRunnerManaged() ? "tray-local-runner-row" : `tray-machine-${m().id}`}
                     mark={<MachineMark machine={m().machine} size={16} />}
                     title={m().name}
+                    detail={m().isSelf && localRunnerManaged() ? (togglingLocalRunner() ? "正在切换…" : "点击开启或关闭") : undefined}
                     own={m().isSelf}
-                    tone={m().tone}
-                    status={m().statusText}
-                    onPress={() => openTarget("machines")}
+                    tone={m().isSelf && localRunnerManaged() ? localRunnerTone() : m().tone}
+                    status={m().isSelf && localRunnerManaged() ? runnerStateLabel(hostTrayState()?.runner) : m().statusText}
+                    onPress={() => (m().isSelf && localRunnerManaged() ? void toggleLocalRunner() : openTarget("machines"))}
                   />
                 )}
               </Each>
@@ -188,9 +227,9 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
             <TraySection
               testID="tray-section-accounts"
               label="订阅账号"
-              meta={`${status().accounts.length}`}
+              meta={status().accounts.length === 0 ? "还没有登录账号" : `${status().accounts.length}`}
               last={status().providers.length === 0}
-              empty={status().accounts.length === 0 ? "还没有登录账号" : undefined}
+              empty={undefined}
             >
               <Each of={status().accounts} key={(a) => a.key}>
                 {(a) => (

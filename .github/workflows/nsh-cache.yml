@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths: &inputs
       - 'apps/nsh/native/**'
+      - 'apps/nsh/.cargo/**'
       - 'apps/nsh/nsh.json'
       - 'scripts/testing/install-nsh.mjs'
       - '.github/actions/nsh-rust-cache/**'
@@ -44,33 +45,12 @@ jobs:
       - name: Install nsh (sha256-verified)
         if: steps.cache.outputs.cache-hit != 'true'
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - name: Install ALSA headers for the microphone
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       - name: Build what the native-client job builds
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           nsh check
           nsh test --jobs 2 < /dev/null
-        working-directory: apps/nsh
-
-  probe:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - uses: ./.github/actions/nsh-rust-cache
-      - run: |
-          du -xh --max-depth=3 target | sort -rh | head -30
-          CARGO_LOG=cargo::core::compiler::fingerprint=info nsh check -v > "$RUNNER_TEMP/check.log" 2>&1 || true
-          grep -cE "Compiling|Fresh|Dirty" "$RUNNER_TEMP/check.log" || true
-          grep -E "Dirty|dirty|stale|fingerprint" "$RUNNER_TEMP/check.log" | cut -c1-400 | head -40
-          grep -E "Compiling|Checking" "$RUNNER_TEMP/check.log" | head -40
-          du -xh --max-depth=2 target "$HOME/.cache" "$HOME/.nsh" "$HOME/.cargo" 2>/dev/null | sort -rh | head -40
         working-directory: apps/nsh

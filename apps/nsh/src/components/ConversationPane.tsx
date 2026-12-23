@@ -17,10 +17,14 @@ import {
 import { Button } from "nsh/base";
 import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
 import {
+  accountSwitchedHeadline,
+  extractAccountSwitchedNotice,
   extractMessageText,
+  extractQuotaExhaustedNotice,
   extractRunnerOfflineNotice,
   isPureSystemNoise,
   phaseTone,
+  quotaExhaustedHeadline,
 } from "../lib/format";
 import { animateLayout } from "../lib/animate-layout";
 import { mentionsAsText } from "../lib/mentions";
@@ -32,6 +36,7 @@ import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeStartedTasks } from "../lib/started-tasks";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
+import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import { endInView, keepsHold, staysPinned } from "../lib/transcript-follow";
 import {
@@ -129,6 +134,7 @@ import {
   TurnFailureRow,
 } from "./ConversationMessageParts";
 import { MachineHandoffBanner } from "./MachineHandoffBanner";
+import { AccountSwitchedDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
 import { PendingAttachments, UserBubble } from "./MessageAttachments";
 import {
   createQuestionSession,
@@ -142,7 +148,7 @@ import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { preparingLabel } from "../lib/task-standing";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { TaskGroup } from "./TaskGroup";
-import { VoiceButton, VoiceControls } from "./VoiceControls";
+import { UnderVoice, VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
 
@@ -183,6 +189,9 @@ export function ConversationPane() {
   });
   const voice = createVoiceInput({
     editor: composer.editor,
+    host: () => hostConfig(),
+    teamId: () => bootstrapData()?.teamId,
+    machines: () => bootstrapData()?.machines ?? [],
     onProblem: (problem) =>
       showToast(problem.message, {
         tone: "warn",
@@ -192,6 +201,10 @@ export function ConversationPane() {
       }),
   });
   composerVoice = voice;
+  const voiceBar = signal(false);
+  effect(() => {
+    if (voice.active()) voiceBar.set(true);
+  });
   cleanup(voice.leave);
   effect(() => {
     void currentDraftScope();
@@ -383,6 +396,10 @@ export function ConversationPane() {
     }
     return visibleMessages().flatMap((m) => {
       if (m.role === "user") return [userFindBlock(m.id, extractMessageText(m.content))];
+      const switched = extractAccountSwitchedNotice(m.content);
+      if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
+      const exhausted = extractQuotaExhaustedNotice(m.content);
+      if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
       return questionCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
     });
   };
@@ -395,6 +412,10 @@ export function ConversationPane() {
         })
       : visibleMessages().flatMap((m): ThreadLine[] => {
           if (m.role === "user") return [{ from: "owner", text: mentionsAsText(extractMessageText(m.content)) }];
+          const switched = extractAccountSwitchedNotice(m.content);
+          if (switched) return [{ from: "agent", text: accountSwitchedHeadline(switched) }];
+          const exhausted = extractQuotaExhaustedNotice(m.content);
+          if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
           return questionCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
@@ -464,6 +485,8 @@ export function ConversationPane() {
     if (!canSend() || sendingMessage()) return;
     const quote = quotedSnippet();
     const words = draft();
+    const lastVoice = voice.consumeLastVoiceText();
+    if (lastVoice) learnCorrections(lastVoice, words);
     const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
     pinned = true;
     held = false;
@@ -630,6 +653,8 @@ export function ConversationPane() {
                   return card && settledCard(card, settledQuestions().get(card.requestId));
                 };
                 const offlineNotice = () => extractRunnerOfflineNotice(msg().content);
+                const switchedNotice = () => extractAccountSwitchedNotice(msg().content);
+                const exhaustedNotice = () => extractQuotaExhaustedNotice(msg().content);
                 return (
                   <View class="gap-4">
                     <If when={coordinatorWork().before.get(msg().id)}>
@@ -638,7 +663,14 @@ export function ConversationPane() {
                     <If when={startedTasks().before.get(msg().id)}>
                       {(tasks) => <TaskGroup tasks={tasks()} />}
                     </If>
-                    <View class={isUser() ? "items-end" : "items-start gap-2"}>
+                    <If when={switchedNotice()}>
+                      {(notice) => <AccountSwitchedDivider id={msg().id} notice={notice()} />}
+                    </If>
+                    <If when={exhaustedNotice()}>
+                      {(notice) => <QuotaExhaustedDivider id={msg().id} notice={notice()} />}
+                    </If>
+                    <If when={!switchedNotice() && !exhaustedNotice()}>
+                      <View class={isUser() ? "items-end" : "items-start gap-2"}>
                       <TurnFailureRow
                         message={msg()}
                         latest={visibleMessages().at(-1)?.id === msg().id}
@@ -696,7 +728,8 @@ export function ConversationPane() {
                           <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} startsTasks={startsTasks(msg().id)} />
                         </View>
                       </If>
-                    </View>
+                      </View>
+                    </If>
                     <Each of={switchMarksAfter(msg().id)} key={(m) => m.id}>
                       {(mark) => <ModelSwitchDivider mark={mark()} />}
                     </Each>
@@ -797,6 +830,17 @@ export function ConversationPane() {
             class={`w-full self-center ${boxWidth()}`}
             onLayout={(e) => composerWidth.set(e.bounds.size.width)}
           >
+            <If when={voice.fallback()}>
+              {(fb) => (
+                <View class="pb-2">
+                  <VoiceFallbackNotice
+                    fallback={fb()}
+                    onUseSystem={voice.useSystemSpeech}
+                    onCancel={voice.dismissFallback}
+                  />
+                </View>
+              )}
+            </If>
             <If when={cardShown()}>
               {(session) => (
                 <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
@@ -828,44 +872,50 @@ export function ConversationPane() {
                 minHeight={starting() ? START_TEXT_PX : undefined}
                 class={`mx-2 mt-1 ${dimmedBehind()}`}
               />
-              <View class={`flex-row items-center gap-0.5 ${dimmedBehind()}`}>
-                <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
-                <View class="flex-1" />
-                <If when={voice.active()}>
-                  <VoiceControls voice={voice} />
-                </If>
-                <If when={!voice.active() && voice.available() && question()}>
-                  <VoiceButton voice={voice} />
-                </If>
-                <If when={voice.active() ? null : question()}>
-                  {(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}
-                </If>
-                <If when={!voice.active() && !question()}>
-                  <ModelPickerPopover />
-                  <If when={conversationContext()}>
-                    {(context) => <ContextRing context={context()} zoom={appZoom()} />}
-                  </If>
-                  <If when={voice.available()}>
+              <View class={dimmedBehind()}>
+                <UnderVoice voice={voice}>
+                  <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
+                  <View class="flex-1" />
+                  <If when={voice.available() && question()}>
                     <VoiceButton voice={voice} />
                   </If>
-                  <If when={isRunningNow() && !canSend()}>
-                    <Button
-                      testID="composer-stop-btn"
-                      accessibilityLabel="停止运行"
-                      onPress={() => void stopActiveRun()}
-                      class="h-7 w-7 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
-                    >
-                      <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
-                    </Button>
+                  <If when={question()}>
+                    {(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}
                   </If>
-                  <If when={!isRunningNow() || canSend()}>
-                    <SendButton
-                      testID="composer-send-btn"
-                      enabled={canSend()}
-                      busy={sendingMessage()}
-                      onPress={() => void sendDraft()}
-                    />
+                  <If when={!question()}>
+                    <ModelPickerPopover />
+                    <If when={conversationContext()}>
+                      {(context) => <ContextRing context={context()} zoom={appZoom()} />}
+                    </If>
+                    <If when={voice.available()}>
+                      <VoiceButton voice={voice} />
+                    </If>
+                    <If when={isRunningNow() && !canSend()}>
+                      <Button
+                        testID="composer-stop-btn"
+                        accessibilityLabel="停止运行"
+                        onPress={() => void stopActiveRun()}
+                        class="h-7 w-7 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
+                      >
+                        <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
+                      </Button>
+                    </If>
+                    <If when={!isRunningNow() || canSend()}>
+                      <SendButton
+                        testID="composer-send-btn"
+                        enabled={canSend()}
+                        busy={sendingMessage()}
+                        onPress={() => void sendDraft()}
+                      />
+                    </If>
                   </If>
+                </UnderVoice>
+                <If when={voiceBar()}>
+                  <VoiceControls
+                    voice={voice}
+                    onSend={() => voice.finishAndSend(() => void sendDraft())}
+                    onClosed={() => voiceBar.set(false)}
+                  />
                 </If>
               </View>
             </FloatingSurface>

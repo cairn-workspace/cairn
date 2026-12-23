@@ -27,9 +27,15 @@ describe('desktop-host loopback bridge onto @cairn/shared/client-host (#6007)', 
     const dir = mkdtempSync(join(tmpdir(), 'cairn-dh-bridge-'));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
 
-    const remoteCalls: Array<{ path: string; method: string }> = [];
+    const remoteCalls: Array<{ path: string; method: string; body?: Record<string, unknown> }> = [];
     const mockServer = createServer(async (req, res) => {
-      remoteCalls.push({ path: req.url ?? '', method: req.method ?? 'GET' });
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      const text = Buffer.concat(chunks).toString('utf8').trim();
+      const body = text ? (JSON.parse(text) as Record<string, unknown>) : undefined;
+      remoteCalls.push({ path: req.url ?? '', method: req.method ?? 'GET', body });
       res.setHeader('content-type', 'application/json');
       if (req.url === '/api/server/version') {
         res.end(JSON.stringify({ version: '0.1.0' }));
@@ -110,20 +116,41 @@ describe('desktop-host loopback bridge onto @cairn/shared/client-host (#6007)', 
     expect(lan.status).toBe(200);
     expect((lan.json.hosts as Array<{ instanceId: string }>)[0]?.instanceId).toBe('lan-1');
 
+    const events: Array<{ event: string; data: unknown }> = [];
+    const unsubEvents = host.controller.subscribe((event, data) => {
+      events.push({ event, data });
+    });
+    cleanups.push(unsubEvents);
+
     const awake = await reqJson('POST', '/host/awake', { mode: 'off' });
     expect(awake.status).toBe(200);
     expect(awake.json.mode).toBe('off');
+    expect(events.some((e) => e.event === 'awake')).toBe(true);
 
     const presence = await reqJson('POST', '/host/presence/window', {
       mainWindowOpen: true,
       windowFocused: false,
+      locked: true,
+      sleeping: false,
+      systemIdleSec: 120,
     });
     expect(presence.status).toBe(200);
     expect(presence.json.windowFocused).toBe(false);
+    expect(presence.json.locked).toBe(true);
+    expect(presence.json.systemIdleSec).toBe(120);
 
-    const pushed = await reqJson('POST', '/host/presence/push', { teamId: 'team-1' });
+    const pushed = await reqJson('POST', '/host/presence/push', {
+      teamId: 'team-1',
+      activeThreadId: 'thread-9',
+    });
     expect(pushed.status).toBe(200);
-    expect(remoteCalls.some((c) => c.path === '/api/teams/team-1/presence')).toBe(true);
+    const presenceCall = remoteCalls.find((c) => c.path === '/api/teams/team-1/presence');
+    expect(presenceCall?.body).toMatchObject({
+      focused: false,
+      screenLocked: true,
+      systemIdleSec: 120,
+      activeThreadId: 'thread-9',
+    });
 
     const failedDelivery = await reqJson('POST', '/host/notifications/delivery-failed', {
       teamId: 'team-1',

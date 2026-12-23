@@ -1,19 +1,22 @@
 import {
+  findDuplicateProjectRepository,
   type PatchProjectBody,
   type ProjectModelOverrides,
+  type ProjectRepository,
+  parseGithubRepoInput,
   projectConvertedNote,
   projectGithubRepoRetargetedNote,
   projectLocalConvertedNote,
   projectRenamedNote,
+  projectRepositoryLabel,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
 import { project, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { insertMessageRow } from '../conversations/transcript.js';
 import type { GithubConnectionPin } from '../integrations/github-connection.js';
-import { isGithubRepoRef } from './git.js';
+import { isGithubRepoRef, repositoriesOfProjectRow } from './git.js';
 import {
   assertGithubRepoReachable,
   assertLocalMachineExists,
@@ -55,6 +58,7 @@ export async function updateProject(
     body.githubRepo !== undefined ||
     body.localPath !== undefined ||
     body.localMachineId !== undefined ||
+    body.repositories !== undefined ||
     body.baseBranch !== undefined ||
     body.landingMode !== undefined ||
     body.shipInstruction !== undefined ||
@@ -64,13 +68,172 @@ export async function updateProject(
   if (!carriesKey) {
     throw new HttpError(
       400,
-      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/shipInstruction/maxConcurrent/repoKind/githubRepo/localPath/localMachineId/baseBranch/landingMode/icon/color/modelOverrides)',
+      'invalid body: nothing to update (at least one of group/name/evidenceStore/description/instructions/shipInstruction/maxConcurrent/repoKind/githubRepo/localPath/localMachineId/repositories/baseBranch/landingMode/icon/color/modelOverrides)',
     );
   }
 
   const name = body.name !== undefined ? body.name.trim() : undefined;
   if (name !== undefined && name === '') {
     throw new HttpError(400, 'invalid body at name: required non-empty');
+  }
+
+  if (body.repositories !== undefined) {
+    if (
+      body.repoKind !== undefined ||
+      body.githubRepo !== undefined ||
+      body.localPath !== undefined ||
+      body.localMachineId !== undefined ||
+      body.baseBranch !== undefined
+    ) {
+      throw new HttpError(
+        400,
+        'Send repositories on its own without repoKind, githubRepo, localPath, localMachineId or baseBranch.',
+      );
+    }
+    if (row.repoKind === 'hosted') {
+      throw new HttpError(400, 'Hosted projects are read-only and cannot change repositories.');
+    }
+    const localRoots = {
+      skillsDir: deps.skillsDir,
+      homeDir: deps.homeDir,
+      dataDir: deps.dataDir,
+      get workspacesDir() {
+        return deps.resolveWorkspacesDir?.();
+      },
+      reposDir: deps.reposDir,
+      attachmentsDir: deps.attachmentsDir,
+    };
+    const normalized: ProjectRepository[] = [];
+    let bindingPin: GithubConnectionPin | null = null;
+    for (const entry of body.repositories) {
+      const baseBranch = entry.baseBranch?.trim() ? entry.baseBranch.trim() : null;
+      if (entry.repoKind === 'github') {
+        const raw = entry.githubRepo?.trim() ?? '';
+        const parsed = parseGithubRepoInput(raw);
+        if (parsed === null) {
+          throw new HttpError(400, `Invalid GitHub repository "${raw}": expected owner/repo.`);
+        }
+        const slug = `${parsed.owner}/${parsed.repo}`;
+        normalized.push({ repoKind: 'github', githubRepo: slug, baseBranch });
+      } else {
+        const rawPath = entry.localPath?.trim() ?? '';
+        if (rawPath === '') {
+          throw new HttpError(400, 'Local repository requires an absolute folder path.');
+        }
+        try {
+          const target = await validateLocalProjectTarget(
+            db,
+            row.teamId,
+            entry.localMachineId,
+            rawPath,
+            localRoots,
+          );
+          normalized.push({
+            repoKind: 'local',
+            localPath: target.localPath,
+            localMachineId: target.localMachineId,
+            baseBranch,
+          });
+        } catch (error) {
+          if (error instanceof HttpError) {
+            const clean = error.message
+              .replace(/^invalid body at localPath:\s*/i, '')
+              .replace(/^invalid body at localMachineId:\s*/i, '');
+            throw new HttpError(error.status, `Repository not reachable: ${clean}`, error.reason);
+          }
+          throw error;
+        }
+      }
+    }
+    const duplicate = findDuplicateProjectRepository(normalized);
+    if (duplicate !== null) {
+      throw new HttpError(
+        400,
+        `Duplicate repository: ${projectRepositoryLabel(duplicate)} is already in this project.`,
+      );
+    }
+    for (const entry of normalized) {
+      if (entry.repoKind !== 'github' || !entry.githubRepo) continue;
+      try {
+        const binding = await assertGithubRepoReachable(deps, row.teamId, entry.githubRepo);
+        bindingPin = binding.pin;
+      } catch (error) {
+        if (error instanceof HttpError) {
+          const clean = error.message.replace(/^invalid body at githubRepo:\s*/i, '');
+          throw new HttpError(
+            error.status,
+            clean.startsWith('repository not reachable:')
+              ? `Repository not reachable:${clean.slice('repository not reachable:'.length)}`
+              : clean,
+            error.reason,
+          );
+        }
+        throw error;
+      }
+    }
+    const primary = normalized[0];
+    const nextRepoKind = primary?.repoKind ?? null;
+    const primaryChanged =
+      nextRepoKind !== row.repoKind ||
+      (primary?.repoKind === 'github' && primary.githubRepo !== row.githubRepo) ||
+      (primary?.repoKind === 'local' && primary.localPath !== row.localPath);
+    const description =
+      body.description !== undefined
+        ? body.description !== null && body.description.trim() !== ''
+          ? body.description
+          : null
+        : undefined;
+    const nextName = name ?? row.name;
+    const repoValues = {
+      name: nextName,
+      group: body.group !== undefined ? body.group : row.group,
+      evidenceStore: body.evidenceStore ?? row.evidenceStore,
+      repositories: normalized,
+      repoKind: nextRepoKind,
+      githubRepo: primary?.repoKind === 'github' ? (primary.githubRepo ?? null) : null,
+      localPath: primary?.repoKind === 'local' ? (primary.localPath ?? null) : null,
+      localMachineId: primary?.repoKind === 'local' ? (primary.localMachineId ?? null) : null,
+      baseBranch: primary ? (primary.baseBranch ?? null) : null,
+      description: description !== undefined ? description : row.description,
+      instructions:
+        body.instructions === undefined
+          ? row.instructions
+          : body.instructions === null || body.instructions.trim() === ''
+            ? null
+            : body.instructions,
+      shipInstruction:
+        body.shipInstruction === undefined
+          ? row.shipInstruction
+          : body.shipInstruction === null || body.shipInstruction.trim() === ''
+            ? null
+            : body.shipInstruction,
+      maxConcurrent: body.maxConcurrent !== undefined ? body.maxConcurrent : row.maxConcurrent,
+      autonomy:
+        body.landingMode !== undefined
+          ? { ...(row.autonomy ?? {}), landingMode: body.landingMode }
+          : row.autonomy,
+      icon: body.icon !== undefined ? body.icon : row.icon,
+      color: body.color !== undefined ? body.color : row.color,
+      modelOverrides:
+        body.modelOverrides === undefined
+          ? row.modelOverrides
+          : mergedModelOverrides(row.modelOverrides, body.modelOverrides),
+    };
+    db.transaction(
+      (tx) => {
+        assertProjectWritable(tx, row.teamId, row.id);
+        assertProjectGithubBindingCurrent(tx, row.teamId, bindingPin, pairedDeviceId);
+        if (nextRepoKind !== row.repoKind && primaryChanged) assertNoRunningWork(tx, id);
+        tx.update(project).set(repoValues).where(eq(project.id, id)).run();
+      },
+      { behavior: 'immediate' },
+    );
+    if (name !== undefined && name !== row.name) {
+      insertProjectNote(deps, id, projectRenamedNote({ from: row.name, to: nextName }));
+    }
+    const updated = db.select().from(project).where(eq(project.id, id)).get();
+    if (updated === undefined) throw new Error(`project ${id} missing after update`);
+    return updated;
   }
 
   let conversion: ConversionInput | undefined;
@@ -230,6 +393,25 @@ export async function updateProject(
     }
   }
   const nextDescription = description !== undefined ? description : row.description;
+  const nextBaseBranch = body.baseBranch !== undefined ? body.baseBranch : row.baseBranch;
+  const existingRepos = repositoriesOfProjectRow(row) ?? [];
+  const nextRepositories: ProjectRepository[] | null =
+    nextRepoKind === 'github' && nextGithubRepo !== null
+      ? [
+          { repoKind: 'github', githubRepo: nextGithubRepo, baseBranch: nextBaseBranch },
+          ...existingRepos.slice(1),
+        ]
+      : nextRepoKind === 'local' && nextLocalPath !== null
+        ? [
+            {
+              repoKind: 'local',
+              localPath: nextLocalPath,
+              localMachineId: nextLocalMachineId,
+              baseBranch: nextBaseBranch,
+            },
+            ...existingRepos.slice(1),
+          ]
+        : row.repositories;
   const values = {
     name: nextName,
     group: body.group !== undefined ? body.group : row.group,
@@ -238,6 +420,7 @@ export async function updateProject(
     githubRepo: nextGithubRepo,
     localPath: nextLocalPath,
     localMachineId: nextLocalMachineId,
+    repositories: nextRepositories,
     description: nextDescription,
     instructions:
       body.instructions === undefined
@@ -252,7 +435,7 @@ export async function updateProject(
           ? null
           : body.shipInstruction,
     maxConcurrent: body.maxConcurrent !== undefined ? body.maxConcurrent : row.maxConcurrent,
-    baseBranch: body.baseBranch !== undefined ? body.baseBranch : row.baseBranch,
+    baseBranch: nextBaseBranch,
     autonomy:
       body.landingMode !== undefined
         ? { ...(row.autonomy ?? {}), landingMode: body.landingMode }
@@ -266,7 +449,7 @@ export async function updateProject(
   };
   db.transaction(
     (tx) => {
-      assertProjectWritable(tx as unknown as Db, row.teamId, row.id);
+      assertProjectWritable(tx, row.teamId, row.id);
       assertProjectGithubBindingCurrent(tx, row.teamId, bindingPin, pairedDeviceId);
 
       if (conversion !== undefined) assertNoRunningWork(tx, id);

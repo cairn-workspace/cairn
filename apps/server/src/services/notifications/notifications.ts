@@ -201,6 +201,7 @@ export function notifyTodo(
   todo: TodoNoticeSource,
   type: NotificationRecord['type'],
   notice: ServerNotice | null = null,
+  snippetOverride: string | null = null,
 ): NotificationRecord {
   return upsertAndPublish(deps, {
     teamId: todo.teamId,
@@ -208,7 +209,7 @@ export function notifyTodo(
     entityId: todo.id,
     entityRef: { title: todo.title, projectId: todo.projectId, seqNum: todo.seqNum },
     agent: todoNoticeAgent(deps),
-    snippet: noticeText(deps, notice, null),
+    snippet: snippetOverride ?? noticeText(deps, notice, null),
     notice,
   });
 }

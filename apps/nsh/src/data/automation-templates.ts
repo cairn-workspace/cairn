@@ -2,7 +2,7 @@ import { type Cadence, DEFAULT_CADENCE, EVERY_DAY, WEEKDAYS } from "../lib/autom
 
 export interface AutomationTemplate {
   id: string;
-  group: "代码" | "工作" | "这台电脑";
+  group: "代码" | "工作" | "本机";
   icon: string;
   title: string;
   prompt: string;
@@ -87,7 +87,7 @@ export const AUTOMATION_TEMPLATES: readonly AutomationTemplate[] = [
   },
   {
     id: "downloads",
-    group: "这台电脑",
+    group: "本机",
     icon: "folder",
     title: "整理桌面和下载",
     prompt: "把桌面和下载文件夹里的文件按类型归类到子文件夹，不删除任何东西，最后列出移动了哪些。",
@@ -95,7 +95,7 @@ export const AUTOMATION_TEMPLATES: readonly AutomationTemplate[] = [
   },
   {
     id: "disk",
-    group: "这台电脑",
+    group: "本机",
     icon: "hard-drive",
     title: "看看磁盘被什么占了",
     prompt: "找出占用磁盘最多的缓存、旧构建产物和大文件，列出可以清理的清单和大小，等我确认后再清理。",

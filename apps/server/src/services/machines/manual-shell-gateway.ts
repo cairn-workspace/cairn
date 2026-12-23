@@ -10,7 +10,7 @@ import {
   WS_SUBPROTOCOL_PREFIXES,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import { type RawData, type WebSocket, WebSocketServer } from 'ws';
+import { type WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { machine as machineTable } from '../../db/schema.js';
@@ -21,6 +21,7 @@ import { claimUpgrade } from '../../lib/upgrade-claims.js';
 import { findMachineByBearer } from './machine-credential.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { deviceStreamsOf } from './paired-devices.js';
+import { normalizeRawData } from './websocket-data.js';
 
 export const MANUAL_SHELL_TOKEN_TTL_MS = 60_000;
 export const DEFAULT_MANUAL_SHELL_WARM_IDLE_MS = 180_000;
@@ -110,18 +111,6 @@ function parseUpgradePath(
     };
   }
   return null;
-}
-
-function normalizeRawData(data: RawData, isBinary: boolean): Buffer | string {
-  if (!isBinary) {
-    if (typeof data === 'string') return data;
-    if (Buffer.isBuffer(data)) return data.toString('utf8');
-    if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
-    return Buffer.from(data).toString('utf8');
-  }
-  if (Buffer.isBuffer(data)) return data;
-  if (Array.isArray(data)) return Buffer.concat(data);
-  return Buffer.from(data);
 }
 
 const gateways = new WeakMap<ManualShellDependencies['machineHub'], ManualShellGateway>();

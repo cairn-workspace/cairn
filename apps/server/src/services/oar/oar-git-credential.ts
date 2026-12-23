@@ -1,5 +1,7 @@
 import {
+  type GithubRepoRef,
   type MachineOarGitCredential,
+  type OarWorkerAdditionalWorkspace,
   type OarWorkerWorkspace,
   parseGithubRepoInput,
 } from '@cairn/shared';
@@ -111,6 +113,24 @@ export async function resolveOarSessionGitCredential(
       ? parseGithubRepoInput(readLocalCheckoutOriginUrl(projectRow.localPath) ?? '')
       : null);
   if (ref === null) return undefined;
+  return mintGithubCredential(ctx, {
+    teamId: input.teamId,
+    sessionId: input.sessionId,
+    ref,
+    forceGitRefresh: input.forceGitRefresh,
+  });
+}
+
+async function mintGithubCredential(
+  ctx: OarGitCredentialContext,
+  input: {
+    teamId: string;
+    sessionId: string;
+    ref: GithubRepoRef;
+    forceGitRefresh?: boolean | undefined;
+  },
+): Promise<MachineOarGitCredential | undefined> {
+  const { ref } = input;
   const forceUserRefresh =
     input.forceGitRefresh === true && admitForceGithubRefresh(ctx.db, input.teamId);
   const githubToken = await autonomousToken(
@@ -151,4 +171,33 @@ export async function resolveOarSessionGitCredential(
     kind: appToken ? 'app' : 'unattributed',
     ...(expiresAt !== undefined ? { expiresAt } : {}),
   };
+}
+
+export async function resolveOarAdditionalGitCredentials(
+  ctx: OarGitCredentialContext,
+  input: {
+    teamId: string;
+    sessionId: string;
+    additionalWorkspaces?: readonly OarWorkerAdditionalWorkspace[] | undefined;
+    forceGitRefresh?: boolean | undefined;
+  },
+): Promise<MachineOarGitCredential[]> {
+  const extras = input.additionalWorkspaces ?? [];
+  if (extras.length === 0) return [];
+  const results: MachineOarGitCredential[] = [];
+  for (const extra of extras) {
+    const ref =
+      extra.repoKind === 'github'
+        ? parseGithubRepoInput(extra.cloneUrl)
+        : parseGithubRepoInput(readLocalCheckoutOriginUrl(extra.localPath) ?? '');
+    if (ref === null) continue;
+    const cred = await mintGithubCredential(ctx, {
+      teamId: input.teamId,
+      sessionId: input.sessionId,
+      ref,
+      forceGitRefresh: input.forceGitRefresh,
+    });
+    if (cred !== undefined) results.push(cred);
+  }
+  return results;
 }
