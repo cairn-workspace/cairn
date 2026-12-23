@@ -19,7 +19,7 @@ import {
   WS_SUBPROTOCOL_PREFIXES,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import { type RawData, type WebSocket, WebSocketServer } from 'ws';
+import { type WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { machine as machineTable, project as projectTable } from '../../db/schema.js';
@@ -29,6 +29,7 @@ import { claimUpgrade } from '../../lib/upgrade-claims.js';
 import { findMachineByBearer } from './machine-credential.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { deviceStreamsOf } from './paired-devices.js';
+import { normalizeRawData } from './websocket-data.js';
 
 const CAP_PROTOCOL_PREFIX = WS_SUBPROTOCOL_PREFIXES.transcribe;
 const CAP_PURPOSE = 'cairn-transcribe-v1';
@@ -236,18 +237,6 @@ function parseUpgradePath(
     };
   }
   return null;
-}
-
-function normalizeRawData(data: RawData, isBinary: boolean): Buffer | string {
-  if (!isBinary) {
-    if (typeof data === 'string') return data;
-    if (Buffer.isBuffer(data)) return data.toString('utf8');
-    if (Array.isArray(data)) return Buffer.concat(data).toString('utf8');
-    return Buffer.from(data).toString('utf8');
-  }
-  if (Buffer.isBuffer(data)) return data;
-  if (Array.isArray(data)) return Buffer.concat(data);
-  return Buffer.from(data);
 }
 
 export interface TranscribeGatewayDeps {

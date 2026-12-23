@@ -1174,6 +1174,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onPtyClose: () => {
         handled.push('machine.pty.close');
       },
+      onTranscribeOpen: () => {
+        handled.push('machine.transcribe.open');
+      },
       onModelCheck: () => {
         handled.push('machine.model.check');
       },
@@ -1326,6 +1329,17 @@ describe('foreground OAR machine presence heartbeat', () => {
         },
       },
       'machine.pty.close': { type: 'machine.pty.close', sessionKey: 'sess-1' },
+      'machine.transcribe.open': {
+        type: 'machine.transcribe.open',
+        channel: {
+          id: 'b'.repeat(64),
+          machineId: 'm1',
+          sampleRate: 16_000,
+          channels: 1,
+          hints: ['Cairn'],
+          expiresAt: 9_000_000_000_000,
+        },
+      },
       'machine.model.check': {
         type: 'machine.model.check',
         requestId: 'req-model-check-0001',

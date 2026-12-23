@@ -5115,6 +5115,70 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "channel": {
+          "additionalProperties": false,
+          "properties": {
+            "channels": {
+              "const": 1,
+              "type": "number",
+            },
+            "expiresAt": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer",
+            },
+            "hints": {
+              "items": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string",
+              },
+              "maxItems": 128,
+              "type": "array",
+            },
+            "id": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string",
+            },
+            "language": {
+              "maxLength": 32,
+              "minLength": 1,
+              "type": "string",
+            },
+            "machineId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string",
+            },
+            "sampleRate": {
+              "const": 16000,
+              "type": "number",
+            },
+          },
+          "required": [
+            "id",
+            "machineId",
+            "sampleRate",
+            "channels",
+            "hints",
+            "expiresAt",
+          ],
+          "type": "object",
+        },
+        "type": {
+          "const": "machine.transcribe.open",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "channel",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "accountId": {
           "maxLength": 64,
           "minLength": 1,
@@ -15380,6 +15444,16 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/machines/{id}/pty/{sessionKey}",
   },
   {
+    "method": "POST",
+    "note": "transcribes one recorded clip on a runner that has a speech engine; 503 no_capable_runner when none has",
+    "path": "/api/teams/{id}/transcriptions",
+  },
+  {
+    "method": "POST",
+    "note": "opens a short-lived WebSocket channel that streams microphone audio to a runner and partial text back",
+    "path": "/api/teams/{id}/transcriptions/session",
+  },
+  {
     "method": "GET",
     "note": "runners a worker stopped on its quota can continue on: online, passing the worker dispatch check for its runtime and model, and reachable by its pushed work -> {targets: [{machineId, name}]}",
     "path": "/api/oar/sessions/{id}/handoff-targets",
@@ -20240,6 +20314,48 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                 "type": "string",
               },
               "type": "array",
+            },
+            "transcribe": {
+              "additionalProperties": false,
+              "properties": {
+                "available": {
+                  "type": "boolean",
+                },
+                "engine": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "languages": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "model": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "sampleRate": {
+                  "const": 16000,
+                  "type": "number",
+                },
+                "streaming": {
+                  "type": "boolean",
+                },
+                "supported": {
+                  "const": true,
+                  "type": "boolean",
+                },
+              },
+              "required": [
+                "supported",
+              ],
+              "type": "object",
             },
             "workspaceDisk": {
               "additionalProperties": false,

@@ -23,6 +23,7 @@ import { createPreparingStepTracker } from './machine-oar-runner/preparing-step.
 import { createPresenceController } from './machine-oar-runner/presence.js';
 import { createRunnerLifecycle } from './machine-oar-runner/shutdown.js';
 import { createRunnerStreamHandlers } from './machine-oar-runner/stream-handlers.js';
+import { startRunnerTranscribe } from './machine-oar-runner/transcribe.js';
 import {
   type DispatcherRef,
   MERGE_STEP_NOTE,
@@ -58,7 +59,6 @@ import {
   startOarWorkerMachineStream,
 } from './runtime/oar/worker-stream.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
-import { createLocalTranscribeService } from './transcribe/transcribe-service.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
 import { WorkspaceManager } from './workspace.js';
 import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
@@ -128,20 +128,7 @@ export async function connectOarMachineRunner(
     onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
   });
 
-  const transcribeService = createLocalTranscribeService({
-    ...(options.transcribeEngine !== undefined ? { engine: options.transcribeEngine } : {}),
-    ...(options.transcribeIdleUnloadMs !== undefined
-      ? { idleUnloadMs: options.transcribeIdleUnloadMs }
-      : {}),
-    log: (line) => options.logger.machine(line),
-  });
-  options.signal.addEventListener(
-    'abort',
-    () => {
-      void transcribeService.dispose();
-    },
-    { once: true },
-  );
+  const transcribeService = startRunnerTranscribe(options);
 
   const presence = createPresenceController({
     paths: options.paths,

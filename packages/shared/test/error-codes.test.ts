@@ -35,6 +35,7 @@ describe('error-codes and env registry (#6201)', () => {
     expect(WS_SUBPROTOCOL_PREFIXES).toEqual({
       screen: 'cairn-screen.',
       pty: 'cairn-pty.',
+      transcribe: 'cairn-transcribe.',
     });
     expect(MAX_CLIPBOARD_TEXT_BYTES).toBe(262_144);
     expect(MAX_SYNC_SKILL_FILE_BYTES).toBe(262_144);
