@@ -41,6 +41,7 @@ const FAMILY_BY_VENDOR: readonly (readonly [string, RegExp])[] = [
 ];
 
 const PRESET_MARK: Record<string, string> = {
+  "ollama-local": "ollama",
   "github-copilot": "github-copilot",
   "openai-codex": "openai",
   xai: "xai",

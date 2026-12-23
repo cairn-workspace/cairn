@@ -74,6 +74,11 @@ const BADGES = {
     art: (cut: string) =>
       `<circle cx="16" cy="16" r="10" fill="url(#ink)"/><g fill="none" stroke="${cut}" stroke-width="1.500"><ellipse cx="16" cy="16" rx="4.200" ry="9.300"/><path d="M6.800 12.800h18.400M6.800 19.200h18.400"/></g>`,
   },
+  search: {
+    skin: BLUE,
+    art: () =>
+      `<g fill="none" stroke="url(#ink)" stroke-linecap="round"><circle cx="14.300" cy="14.300" r="6.600" stroke-width="2.800"/><path d="M19.400 19.400l5.300 5.300" stroke-width="3.600"/></g>`,
+  },
   key: {
     skin: GRAPHITE,
     art: (cut: string) =>

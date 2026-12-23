@@ -1,5 +1,6 @@
 import type {
   AccountLoginStatus,
+  CairnTeam,
   MachineVendorAccounts,
   HostConfig,
 } from "./types";
@@ -201,7 +202,7 @@ export interface CreateProviderInput {
   baseUrl: string;
   api: "anthropic-messages" | "openai-completions" | "openai-responses";
   apiKey?: string | null;
-  models?: { id: string; label?: string }[];
+  models?: { id: string; name: string }[];
 }
 
 export function createCairnProvider(
@@ -215,30 +216,68 @@ export function createCairnProvider(
   });
 }
 
-export interface OllamaProbeResult {
-  reachable: boolean;
-  url: string;
-  models: string[];
-  error?: string;
+export function updateCairnProvider(
+  host: HostConfig,
+  teamId: string,
+  id: string,
+  body: Partial<CreateProviderInput>,
+): Promise<unknown> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body,
+  });
 }
 
-export async function probeOllama(rawBaseUrl = "http://127.0.0.1:11434"): Promise<OllamaProbeResult> {
-  const url = rawBaseUrl.trim().replace(/\/+$/, "") || "http://127.0.0.1:11434";
+export function patchTeam(
+  host: HostConfig,
+  teamId: string,
+  patch: { automaticAccountSwitching: boolean },
+): Promise<CairnTeam> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}`, { method: "PATCH", body: patch });
+}
+
+export type LocalServerKind = "ollama" | "openai";
+
+export type LocalProbe =
+  | { status: "found"; models: string[]; embeddings: number }
+  | { status: "empty" | "timeout" | "unreachable" | "needsKey" | "unexpected" | "badAddress" };
+
+const LOCAL_PROBE_TIMEOUT_MS = 4000;
+const EMBEDDING_MODEL = /embed/i;
+
+export function localServerRoot(address: string): string | null {
+  const typed = address.trim();
   try {
-    const res = await fetch(`${url}/api/tags`, { method: "GET" });
-    if (!res.ok) {
-      return { reachable: false, url, models: [], error: `HTTP ${res.status}` };
-    }
-    const data = (await res.json()) as { models?: { name?: string; model?: string }[] };
-    const models = (data.models ?? []).map((m) => m.name ?? m.model ?? "").filter((n) => n.length > 0);
-    return { reachable: true, url, models };
-  } catch (err) {
-    return {
-      reachable: false,
-      url,
-      models: [],
-      error: err instanceof Error ? err.message : "未检测到本机 Ollama 服务",
-    };
+    const url = new URL(/^https?:\/\//i.test(typed) ? typed : `http://${typed}`);
+    return `${url.origin}${url.pathname.replace(/\/+$/, "").replace(/\/v1$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+function modelNames(kind: LocalServerKind, body: unknown): string[] | null {
+  const listed = body as { models?: { name?: string }[] | null; data?: { id?: string }[] | null } | null;
+  if (kind === "ollama") return Array.isArray(listed?.models) ? listed.models.map((m) => m.name ?? "").filter(Boolean) : null;
+  return Array.isArray(listed?.data) ? listed.data.map((m) => m.id ?? "").filter(Boolean) : null;
+}
+
+export async function probeLocalModels(kind: LocalServerKind, address: string, apiKey: string): Promise<LocalProbe> {
+  const root = localServerRoot(address);
+  if (!root) return { status: "badAddress" };
+  const signal = AbortSignal.timeout(LOCAL_PROBE_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${root}${kind === "ollama" ? "/api/tags" : "/v1/models"}`, {
+      signal,
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+    });
+    if (res.status === 401 || res.status === 403) return { status: "needsKey" };
+    const names = res.ok ? modelNames(kind, await res.json().catch(() => null)) : null;
+    if (signal.aborted) return { status: "timeout" };
+    if (!names) return { status: "unexpected" };
+    const models = names.filter((name) => !EMBEDDING_MODEL.test(name));
+    return models.length > 0 ? { status: "found", models, embeddings: names.length - models.length } : { status: "empty" };
+  } catch {
+    return { status: signal.aborted ? "timeout" : "unreachable" };
   }
 }
 

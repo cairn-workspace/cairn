@@ -38,13 +38,14 @@ import {
   testModelConnection,
   toggleFavoriteModel,
 } from "../store/app-store";
+import { automaticSwitching, setAutomaticSwitching } from "../store/account-switching";
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
-import { Spinner } from "../ui/loading";
+import { ConnectionTest } from "../ui/connection-test";
 import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
-import { FormSheet, RowMenuButton, SheetCard, SheetRow } from "../ui/settings-parts";
+import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
 import { accountHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -377,6 +378,56 @@ function AccountRow(props: {
   );
 }
 
+function AutomaticSwitching() {
+  const asking = signal(false);
+  return (
+    <If when={automaticSwitching() !== null}>
+      <SettingsGroup>
+        <SettingsRow
+          label="额度用完自动切换"
+          description="某个账号额度用完时，等当前这一轮结束，再换到同一台执行机上同一服务商的下一个账号。"
+        >
+          <ToggleSwitch
+            testID="auto-switch-toggle"
+            accessibilityLabel="额度用完自动切换账号"
+            checked={Boolean(automaticSwitching()) || asking()}
+            onChange={(on) => {
+              if (on) asking.set(true);
+              else void setAutomaticSwitching(false);
+            }}
+          />
+        </SettingsRow>
+      </SettingsGroup>
+      <FormSheet
+        testID="auto-switch-confirm-sheet"
+        open={asking()}
+        width={440}
+        closeOnBackdropPress
+        title="开启自动切换？"
+        onClose={() => asking.set(false)}
+        actions={
+          <>
+            <SheetButton testID="auto-switch-cancel" label="取消" onPress={() => asking.set(false)} />
+            <SheetButton
+              testID="auto-switch-confirm"
+              label="开启"
+              primary
+              onPress={() => {
+                void setAutomaticSwitching(true);
+                asking.set(false);
+              }}
+            />
+          </>
+        }
+      >
+        <Text class="text-[13px] leading-[20px] text-muted-foreground">
+          某个账号额度用完时，Cairn 在同一台执行机上换到同一服务商的下一个可用账号：等当前这一轮结束，重启任务，接着原来的对话继续。已暂停、冷却中或没有额度的账号会跳过。
+        </Text>
+      </FormSheet>
+    </If>
+  );
+}
+
 function VendorAccounts(props: { vendor: string }) {
   const held = () => accountsOnHosts(accountHosts(), props.vendor);
   const offers = () => signInItems(props.vendor, "settings");
@@ -486,13 +537,10 @@ function SourceRow(props: {
 
 function ModelLine(props: {
   model: ModelCatalogItem;
-  providerKey: string;
   providerId?: string;
   subscriptionVendor?: string | null;
 }) {
-  const testing = signal(false);
   const togglingFavorite = signal(false);
-  const result = signal<{ ok: boolean; text: string } | null>(null);
   const canTest = () => Boolean(props.providerId || props.subscriptionVendor) && props.model.runnable !== false;
   const favorited = () =>
     isFavoriteModel(bootstrapData()?.topModels?.models, props.model.provider, props.model.modelId);
@@ -504,33 +552,12 @@ function ModelLine(props: {
     togglingFavorite.set(false);
   };
 
-  const runTest = async () => {
-    testing.set(true);
-    result.set(null);
-    const out = await testModelConnection({
-      providerKey: props.providerKey,
-      providerId: props.providerId,
-      subscriptionVendor: props.subscriptionVendor,
-      modelId: props.model.modelId,
-      label: props.model.label,
-    });
-    result.set(out);
-    testing.set(false);
-  };
-
   return (
     <View class="group h-8 flex-row items-center gap-2">
       <ModelMark provider={props.model.provider} modelId={props.model.modelId} size={15} />
-      <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
         {props.model.label}
       </Text>
-      <If when={result()}>
-        {(res) => (
-          <Text class={`shrink-0 text-[11px] ${res().ok ? "text-status-running" : "text-status-error"}`}>
-            {res().ok ? res().text : "失败"}
-          </Text>
-        )}
-      </If>
       <If when={props.model.runnable === false}>
         <Text class="shrink-0 text-[11px] text-muted-foreground">不可用</Text>
       </If>
@@ -548,21 +575,21 @@ function ModelLine(props: {
         </Button>
       </If>
       <If when={canTest()}>
-        <Button
+        <ConnectionTest
+          inRow
           testID={`model-test-${props.model.modelId}`}
-          disabled={testing()}
-          onPress={() => void runTest()}
-          class={`h-6 shrink-0 items-center justify-center rounded-[6px] px-2 bg-foreground/[0.06] hover:bg-foreground/[0.12] ${
-            testing() || result() ? "" : "opacity-0 group-hover:opacity-100"
-          }`}
-        >
-          <If when={testing()}>
-            <Spinner size={11} />
-          </If>
-          <If when={!testing()}>
-            <Text class="text-[11px] text-foreground">测试</Text>
-          </If>
-        </Button>
+          label="测试"
+          accessibilityLabel={`测试 ${props.model.label}`}
+          subject={props.model.modelId}
+          run={() =>
+            testModelConnection({
+              providerId: props.providerId,
+              subscriptionVendor: props.subscriptionVendor,
+              modelId: props.model.modelId,
+              label: props.model.label,
+            })
+          }
+        />
       </If>
     </View>
   );
@@ -590,7 +617,6 @@ function OfferModels(props: { offer: Offer; titled: boolean }) {
         {(m) => (
           <ModelLine
             model={m()}
-            providerKey={props.offer.key}
             providerId={endpoint()?.id}
             subscriptionVendor={!endpoint()?.id ? vendor() : null}
           />
@@ -657,7 +683,7 @@ export function ModelsSection() {
         : [];
     }),
   );
-  const current = () => shown().find((s) => s.key === picked()) ?? shown()[0] ?? null;
+  const current = () => shown().find((s) => s.key === picked() || s.offers.some((offer) => offer.key === picked())) ?? shown()[0] ?? null;
   const canReorderProviders = () => !filter() && sources().length > 1;
 
   return (
@@ -728,7 +754,8 @@ export function ModelsSection() {
           </AppScroll>
         </View>
       </View>
-      <AddProviderSheet open={adding()} onClose={() => adding.set(false)} />
+      <AutomaticSwitching />
+      <AddProviderSheet open={adding()} onClose={() => adding.set(false)} onAdded={(providerId) => picked.set(providerId)} />
       <RenameAccountSheet />
     </View>
   );

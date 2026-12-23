@@ -266,14 +266,30 @@ export async function reapStalePermissionProbes(): Promise<number> {
   for (const pid of pids) {
     try {
       process.kill(pid, 'SIGTERM');
-    } catch {}
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+      if (code !== 'ESRCH') {
+        console.warn('[desktop-stream-probe] failed to send SIGTERM to stale permission helper', {
+          pid,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
   await sleepMs(150);
   for (const pid of pids) {
     try {
       process.kill(pid, 0);
       process.kill(pid, 'SIGKILL');
-    } catch {}
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+      if (code !== 'ESRCH') {
+        console.warn('[desktop-stream-probe] failed to send SIGKILL to stale permission helper', {
+          pid,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   }
   return pids.length;
 }
@@ -361,13 +377,31 @@ export function probeMacPermissionsAsync(
       cleanup();
       try {
         child.kill('SIGKILL');
-      } catch {}
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+        if (code !== 'ESRCH') {
+          console.warn('[desktop-stream-probe] failed to kill permission probe child on abort', {
+            pid: child.pid,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
       reject(createAbortError(signal));
     };
     const timer = setTimeout(() => {
       try {
         child.kill('SIGKILL');
-      } catch {}
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+        if (code !== 'ESRCH') {
+          console.warn('[desktop-stream-probe] failed to kill permission probe child on timeout', {
+            pid: child.pid,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
       finish({
         accessibility: 'unknown',
         screenRecording: 'unknown',

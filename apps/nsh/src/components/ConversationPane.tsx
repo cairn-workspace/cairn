@@ -92,6 +92,7 @@ import {
   sidebarOpen,
   stopActiveRun,
   submitMessage,
+  uploadDroppedUris,
   uploadPastedFiles,
   viewKeyOf,
   hostConfig,
@@ -151,6 +152,10 @@ import { TaskGroup } from "./TaskGroup";
 import { UnderVoice, VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
+import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
+import { ReplyChips } from "../ui/reply-chips";
+import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
+import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../lib/message-attachments";
 
 export { focusComposer, modelPickerOpen } from "./ConversationComposer";
 
@@ -170,7 +175,6 @@ export function copyLatestReply() {
   copyText(reply?.text.trim() ?? "", "已复制最新回复");
 }
 
-const START_TEXT_PX = 40;
 
 let composerVoice: VoiceInput | undefined;
 
@@ -284,6 +288,17 @@ export function ConversationPane() {
     });
   });
 
+  const sendingReply = signal(false);
+  const suggestedReplies = computed(() => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow() })), {
+    equals: (a, b) => a.join("\n") === b.join("\n"),
+  });
+  const sendSuggested = async (index: number) => {
+    const text = suggestedReplies()[index];
+    if (!text || sendingReply()) return;
+    sendingReply.set(true);
+    await submitMessage(text);
+    sendingReply.set(false);
+  };
   const onTranscriptScroll = (e: ScrollEvent) => {
     const y = e.offset.y;
     farFromLatest.set(screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1);
@@ -497,6 +512,12 @@ export function ConversationPane() {
   return (
     <View
       testID="conversation-pane"
+      onFileDragEnter={() => fileDropActive.set(true)}
+      onFileDragLeave={() => fileDropActive.set(false)}
+      onFileDrop={(e) => {
+        fileDropActive.set(false);
+        void uploadDroppedUris(e.uris);
+      }}
       class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`}
       onLayout={(e) => {
         paneWidth.set(e.bounds.size.width);
@@ -555,7 +576,28 @@ export function ConversationPane() {
                 </Button>
               </If>
               <Each of={groupedOar()} key={(item) => item.key}>
-                {(item) => <OarRecordRow item={item()} />}
+                {(item, idx) => {
+                  const nextInlineImgs = () => {
+                    if (item().kind !== "work") return undefined;
+                    const list = groupedOar();
+                    const next = list[idx() + 1];
+                    if (!next || next.kind !== "assistant") return undefined;
+                    const names = new Set<string>();
+                    for (const part of readReply(next.text).parts) {
+                      if (part.kind === "image") {
+                        names.add(imageFileNameOf(part.attachmentId.startsWith(LOCAL_IMAGE) ? part.attachmentId : part.label).toLowerCase());
+                      }
+                    }
+                    return names.size > 0 ? names : undefined;
+                  };
+                  const prevTokenUsage = () => {
+                    if (item().kind !== "assistant") return undefined;
+                    const list = groupedOar();
+                    const prev = list[idx() - 1];
+                    return prev?.kind === "work" ? prev.tokenUsage : undefined;
+                  };
+                  return <OarRecordRow item={item()} dedupImageNames={nextInlineImgs()} tokenUsage={prevTokenUsage()} />;
+                }}
               </Each>
               <Each of={unechoedInputs()} key={(p) => p.id}>
                 {(p) => (
@@ -725,7 +767,7 @@ export function ConversationPane() {
                             )
                           }
                         >
-                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} startsTasks={startsTasks(msg().id)} />
+                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} startsTasks={startsTasks(msg().id)} tokenUsage={msg().tokenUsage ?? undefined} />
                         </View>
                       </If>
                       </View>
@@ -760,6 +802,17 @@ export function ConversationPane() {
                   <LiveReply text={liveStreamText()} onTouch={holdStill} />
                 </If>
               </View>
+            </If>
+            <If when={suggestedReplies().length > 0 && !question()}>
+              <ReplyChips
+                testID="quick-replies"
+                itemID="quick-reply"
+                label="建议回复"
+                replies={suggestedReplies()}
+                disabled={sendingReply() || sendingMessage()}
+                keyed={draft().trim().length === 0 && !modelPickerOpen()}
+                onPick={(index) => void sendSuggested(index)}
+              />
             </If>
           </View>
         </If>
@@ -860,16 +913,13 @@ export function ConversationPane() {
             >
               <ComposerQuoteChip />
               <If when={pendingAttachments().length > 0}>
-                <View class="px-0.5 pt-0.5">
-                  <PendingAttachments files={pendingAttachments()} />
-                </View>
+                <PendingAttachments files={pendingAttachments()} />
               </If>
               <ComposerEditor
                 testID="composer-input"
                 session={composer}
                 placeholder={composerPlaceholder()}
                 onPasteFiles={(paste) => void uploadPastedFiles(paste)}
-                minHeight={starting() ? START_TEXT_PX : undefined}
                 class={`mx-2 mt-1 ${dimmedBehind()}`}
               />
               <View class={dimmedBehind()}>
@@ -922,6 +972,7 @@ export function ConversationPane() {
           </View>
         </View>
       </If>
+      <FileDropOverlay active={fileDropActive()} />
     </View>
   );
 }

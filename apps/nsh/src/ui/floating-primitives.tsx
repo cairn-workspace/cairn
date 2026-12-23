@@ -1,13 +1,16 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
-import { cleanup, effect, keymap, signal, View } from "nsh";
+import { cleanup, context, effect, keymap, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
 import {
   FILL,
+  isGlassPreset,
   SURFACE_PRESETS,
   type SurfacePreset,
   surfaceShellClass,
 } from "./surface-tokens";
+
+export const OnGlass = context(false);
 
 export type FloatingPlacement = "top" | "bottom" | "left" | "right";
 export type FloatingAlign = "start" | "center" | "end";
@@ -102,6 +105,7 @@ export function FloatingSurface(props: {
   children?: JSX.Element;
 }) {
   const z = () => props.zoom ?? 1;
+  const onGlass = OnGlass() || isGlassPreset(props.preset);
   const presetStyle = SURFACE_PRESETS[props.preset];
   const hasShadow = Boolean(presetStyle.boxShadow);
   const innerStyle: ViewStyle = { ...presetStyle };
@@ -127,7 +131,7 @@ export function FloatingSurface(props: {
         class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
         style={[presetStyle, widthStyle(), maxWidthStyle(), heightStyle(), zoomStyle(), props.style]}
       >
-        {props.children}
+        <OnGlass.Provider value={onGlass}>{props.children}</OnGlass.Provider>
       </View>
     );
   }
@@ -154,7 +158,7 @@ export function FloatingSurface(props: {
         class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
         style={[innerStyle, props.style]}
       >
-        {props.children}
+        <OnGlass.Provider value={onGlass}>{props.children}</OnGlass.Provider>
       </View>
     </View>
   );
@@ -247,7 +251,7 @@ export function FloatingWindow(props: {
             ...(size() ?? {}),
           }}
         >
-          {props.children}
+          <OnGlass.Provider value={false}>{props.children}</OnGlass.Provider>
         </View>
       </Window>
     </If>
