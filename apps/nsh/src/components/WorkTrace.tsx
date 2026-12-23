@@ -1,4 +1,4 @@
-import { createAnimatedValue, Easing, effect, reduceMotion, signal, Text, View, type JSX } from "nsh";
+import { cleanup, createAnimatedValue, Easing, effect, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
 import { Button, Collapsible } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
@@ -6,6 +6,8 @@ import { groupTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text"
 import type { TraceItem, WorkStep } from "../lib/work-trace";
 import { traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
+import { Appear } from "../ui/appear";
+import { FoldChevron } from "../ui/fold-chevron";
 import { Icon } from "../ui/icons";
 
 export const traceText = () => TRACE_TEXT[traceLocale()];
@@ -26,8 +28,9 @@ function TraceDisclosure(props: {
       return;
     }
     void opacity.timing(open ? 1 : 0, {
-      duration: open ? 200 : 100,
-      easing: open ? Easing.inOut(Easing.quad) : Easing.out(Easing.cubic),
+      duration: open ? 200 : 120,
+      delay: open ? 40 : 0,
+      easing: Easing.out(Easing.cubic),
     });
   });
   return (
@@ -49,16 +52,7 @@ function TraceDisclosure(props: {
           class="self-start max-w-full flex-row items-center gap-1.5 py-0.5 hover:opacity-80 active:opacity-60"
         >
           {props.children}
-          <View
-            style={{
-              transform: props.open ? "rotate(90deg)" : "rotate(0deg)",
-              transitionProperty: "transform",
-              transitionDuration: reduceMotion() ? "0ms" : "180ms",
-              transitionTimingFunction: "ease-out",
-            }}
-          >
-            <Icon name="chevron-right" size={16} tone="muted" />
-          </View>
+          <FoldChevron open={props.open} ms={150} />
         </Button>
       </If>
     </Collapsible>
@@ -196,7 +190,7 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; initial?: boolean
   );
 }
 
-function TraceGroup(props: { tools: WorkStep[]; active: boolean; stopped: boolean }) {
+function TraceGroup(props: { tools: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean }) {
   const inner = signal(false);
   return (
     <TraceDisclosure
@@ -207,11 +201,13 @@ function TraceGroup(props: { tools: WorkStep[]; active: boolean; stopped: boolea
         <View class="gap-2">
           <Each of={props.tools} key={(s) => s.key}>
             {(s) => (
-              <ToolStepRow
-                step={s()}
-                active={props.active}
-                initial={props.active && props.tools.length === 1}
-              />
+              <Appear fresh={props.live()}>
+                <ToolStepRow
+                  step={s()}
+                  active={props.active}
+                  initial={props.active && props.tools.length === 1}
+                />
+              </Appear>
             )}
           </Each>
         </View>
@@ -232,6 +228,12 @@ export function WorkTraceDisclosure(props: {
 }) {
   const outer = signal(false);
   const active = () => props.state === "active";
+  let shown = false;
+  const showing = setTimeout(() => {
+    shown = true;
+  });
+  cleanup(() => clearTimeout(showing));
+  const live = () => shown && untracked(active);
   effect(() => {
     if (active()) outer.set(false);
   });
@@ -263,6 +265,7 @@ export function WorkTraceDisclosure(props: {
             <View class="gap-2.5">
               <Each of={sections()} key={(x) => x.key}>
                 {(section) => (
+                  <Appear fresh={live()}>
                   <View class="gap-2.5">
                     <If when={Boolean(section().note)}>
                       <Text class="text-[15px] text-foreground leading-[23px]">{section().note}</Text>
@@ -271,6 +274,7 @@ export function WorkTraceDisclosure(props: {
                       <TraceGroup
                         tools={section().tools}
                         active={active()}
+                        live={live}
                         stopped={
                           props.state === "stopped" &&
                           section().tools.some((t) => t.status === "stopped")
@@ -278,6 +282,7 @@ export function WorkTraceDisclosure(props: {
                       />
                     </If>
                   </View>
+                  </Appear>
                 )}
               </Each>
               <If when={active() && tools().length === 0}>

@@ -4,6 +4,7 @@ const MIN_TYPING_ROOM = 160;
 const MODEL_BUTTON_CHROME_PX = 47;
 
 export const COMPOSER_CONTROLS_PX = 124;
+export const VOICE_BUTTON_PX = 34;
 export const MODEL_LABEL_MAX_PX = 180;
 
 export function estimatedTextWidth(text: string): number {

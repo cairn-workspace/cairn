@@ -121,6 +121,7 @@ const RAYCAST_MAP = {
   "umbrella": "Umbrella",
   "film": "FilmStrip",
   "headphones": "Headphones",
+  "microphone": "Microphone",
   "clock": "Clock",
   "list-filter": "Filter",
   "filter": "Filter",
@@ -133,6 +134,7 @@ const RAYCAST_MAP = {
 };
 
 const LUCIDE_MAP = {
+  "link": "link",
   "refresh": "refresh-cw",
   "refresh-cw": "refresh-cw",
   "compose": "square-pen",

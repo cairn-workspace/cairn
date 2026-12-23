@@ -59,7 +59,8 @@ export function DashedRing(props: { turning: boolean; testID?: string }) {
 }
 
 const GLINT = 110;
-const GLINT_MS = 2200;
+const GLINT_MS = 1500;
+const GLINT_REST = 0.8;
 
 export function ShimmerText(props: { children: string; class: string; style?: TextStyle; testID?: string }) {
   const width = signal(0);
@@ -69,8 +70,8 @@ export function ShimmerText(props: { children: string; class: string; style?: Te
     const across = width();
     if (across === 0 || reduceMotion()) return;
     const timing = { duration: GLINT_MS, easing: Easing.linear, iterations: "infinite", frameRate: 30 } as const;
-    void glint.play({ ...timing, keyframes: { translateX: [-GLINT, across] } });
-    void words.play({ ...timing, keyframes: { translateX: [GLINT, -across] } });
+    void glint.play({ ...timing, keyframes: { translateX: [-GLINT, { value: across, offset: GLINT_REST }, across] } });
+    void words.play({ ...timing, keyframes: { translateX: [GLINT, { value: -across, offset: GLINT_REST }, -across] } });
     cleanup(() => {
       glint.stop();
       words.stop();

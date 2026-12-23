@@ -54,6 +54,7 @@ import {
 import { OutputCard } from "./MessageAttachments";
 import { PageView } from "./LiveBlocks";
 import { dimmedBehind } from "../ui/app-focus";
+import { FoldChevron } from "../ui/fold-chevron";
 import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionDetail, OptionHeading, OptionRow } from "../ui/option-row";
@@ -208,7 +209,7 @@ function TasksTab() {
                 }
                 class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
               >
-                <Icon name={isFolded() ? "chevron-right" : "chevron-down"} size={16} tone="muted" />
+                <FoldChevron open={!isFolded()} />
                 <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
                 <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
                   <Text class="text-[11px] text-muted-foreground">{sec().items.length}</Text>

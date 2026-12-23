@@ -377,12 +377,13 @@ export async function checkMacPermissions(): Promise<MacPermissionStatus> {
 }
 
 export async function openMacPermissionPane(
-  pane: "accessibility" | "screen" | "notifications",
+  pane: "accessibility" | "screen" | "notifications" | "privacy",
 ): Promise<boolean> {
   const urls: Record<typeof pane, string> = {
     accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
     screen: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
     notifications: "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+    privacy: "x-apple.systempreferences:com.apple.preference.security?Privacy",
   };
   try {
     const res = await openUrl(urls[pane]);

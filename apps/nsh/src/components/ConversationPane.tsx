@@ -44,7 +44,10 @@ import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
 import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { endInView } from "../lib/transcript-follow";
-import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth } from "../lib/composer-layout";
+import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth, VOICE_BUTTON_PX } from "../lib/composer-layout";
+import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
+import { VoiceButton, VoiceControls } from "./VoiceControls";
+import { openMacPermissionPane } from "../api/auth-and-machines";
 import { newestLivePage, type ReplyPart, splitReply } from "../lib/message-attachments";
 import {
   extractMessageWorkSteps,
@@ -744,6 +747,12 @@ export function focusComposer() {
   composerSession?.editor.focus();
 }
 
+let composerVoice: VoiceInput | undefined;
+
+export function toggleVoiceInput() {
+  composerVoice?.toggle();
+}
+
 export function ConversationPane() {
   const paneWidth = signal(640);
   const composerHeight = signal(68);
@@ -768,11 +777,28 @@ export function ConversationPane() {
   });
   cleanup(() => draftManager.dispose());
   const composer = createComposerEditor(
-    () => void sendDraft(),
+    () => {
+      if (untracked(voice.active)) voice.finish();
+      else void sendDraft();
+    },
     (next) => draftManager.edit(untracked(currentDraftScope), next),
     mentionIcon,
   );
   composerSession = composer;
+  const voice = createVoiceInput({
+    editor: composer.editor,
+    onProblem: (problem) =>
+      showToast(problem.message, {
+        tone: "warn",
+        action: problem.settings ? { label: "打开系统设置", testID: "voice-open-settings", onPress: () => void openMacPermissionPane("privacy") } : undefined,
+      }),
+  });
+  composerVoice = voice;
+  cleanup(voice.leave);
+  effect(() => {
+    void currentDraftScope();
+    untracked(voice.leave);
+  });
   const draft = composer.text;
   const suggestions = createComposerSuggestions(composer.editor, { running: () => isRunningNow(), quiet: () => question() !== null, pickModel: () => modelPickerOpen.set(true) });
   effect(() => {
@@ -807,13 +833,13 @@ export function ConversationPane() {
     };
     return modelSwitchMarks().filter((m) => m.viewKey === key && anchorOf(m.afterMessageId) === visibleId);
   };
-  const composerPlaceholder = () => question() ? (question()!.card.questions[question()!.step()]!.options.length > 0 ? "输入你的回答，或选上面一项…" : "输入你的回答…") : (narrow() ? "发送消息…" : "发送消息，@ 提及工具或 / 输入命令…");
+  const composerPlaceholder = () => voice.active() ? "请说话…" : question() ? (question()!.card.questions[question()!.step()]!.options.length > 0 ? "输入你的回答，或选上面一项…" : "输入你的回答…") : (narrow() ? "发送消息…" : "发送消息，@ 提及工具或 / 输入命令…");
   const composerExpanded = () =>
     composerNeedsTwoRows({
       draft: mentionsAsText(draft()),
       placeholder: composerPlaceholder(),
       composerWidth: composerWidth(),
-      controlsWidth: COMPOSER_CONTROLS_PX + modelButtonWidth(selectedModelLabel(), effortDisplayLabel(selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null)),
+      controlsWidth: COMPOSER_CONTROLS_PX + (voice.available() ? VOICE_BUTTON_PX : 0) + modelButtonWidth(selectedModelLabel(), effortDisplayLabel(selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null)),
       attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
     });
   let scrollRef: ScrollRef | undefined;
@@ -1523,10 +1549,19 @@ export function ConversationPane() {
                 <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
                 <View class="flex-1" />
               </If>
-              <If when={question()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>
-              <If when={!question()}>
+              <If when={voice.active()}>
+                <VoiceControls voice={voice} />
+              </If>
+              <If when={!voice.active() && voice.available() && question()}>
+                <VoiceButton voice={voice} />
+              </If>
+              <If when={voice.active() ? null : question()}>{(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}</If>
+              <If when={!voice.active() && !question()}>
               <ModelPickerPopover />
               <If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If>
+              <If when={voice.available()}>
+                <VoiceButton voice={voice} />
+              </If>
               <If when={isRunningNow() && !canSend()}>
                 <Button
                   testID="composer-stop-btn"

@@ -333,6 +333,7 @@ test('only the nsh app may import the modules its runtime provides', () => {
     unresolvedResolutionBlindSpots({
       modules: [
         importing('apps/nsh/App.tsx', 'nsh/base'),
+        importing('apps/nsh/src/lib/voice-input.ts', 'nsh-extra'),
         importing('apps/nsh/src/api/cairn-client.ts', 'websocket'),
         importing('apps/nsh/App.tsx', './src/missing'),
         importing('apps/web/src/main.tsx', 'nsh'),
