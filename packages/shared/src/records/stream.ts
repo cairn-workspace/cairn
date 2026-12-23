@@ -208,8 +208,7 @@ export function gitReceiptOfStreamPayload(payload: unknown): GitReceipt | null {
  * A pushed receipt that still names a reason (failed auto-commit) left work behind.
  */
 export function gitReceiptDelivered(receipt: GitReceipt): boolean {
-  const primaryOk =
-    receipt.reason === 'no_changes' || (receipt.pushed && receipt.reason === null);
+  const primaryOk = receipt.reason === 'no_changes' || (receipt.pushed && receipt.reason === null);
   if (!primaryOk) return false;
   if (receipt.additionalReceipts === undefined) return true;
   return receipt.additionalReceipts.every(
