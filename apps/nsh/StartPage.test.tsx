@@ -3,7 +3,7 @@ import { open } from "./test/open-app";
 
 const HEIGHT = 728;
 
-async function openStart(options: { height?: number; coordinator?: boolean } = {}) {
+async function openStart(options: { height?: number; coordinator?: boolean; todos?: Record<string, unknown>[] } = {}) {
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1106,
@@ -16,7 +16,7 @@ async function openStart(options: { height?: number; coordinator?: boolean } = {
           teamId: "t",
           user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
           projects: [{ id: "p1", name: "cairn", icon: "cloud", group: "项目", baseBranch: "main" }],
-          todos: [],
+          todos: options.todos ?? [],
           machines: [],
           chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
           coordinatorChief: { threadId: "coord-1", chief: {} },
@@ -44,6 +44,16 @@ test("an empty conversation has its composer in the middle, and the first messag
   expect(HEIGHT - (docked.y + docked.height)).toBeLessThan(20);
 });
 
+test("the suggestions come from the real tasks, and picking one that waits opens it", async () => {
+  const app = await openStart({ todos: [
+    { id: "w1", title: "确认发布窗口", projectId: "p1", section: "needs_input", phase: "waiting", lastRunAt: 5 },
+    { id: "d1", title: "修复登录跳转", projectId: "p1", section: "resolved", phase: "done", lastRunAt: 9 },
+  ] });
+  expect(app.texts().filter((t) => t.includes("「"))).toEqual(["处理「确认发布窗口」", "继续「修复登录跳转」"]);
+  await app.press("start-suggestion-waiting");
+  await app.waitUntil(() => !app.shows("start-page"));
+});
+
 test("a suggestion fills the composer, and each kind of conversation has its own", async () => {
   const app = await openStart();
   await app.press("text:梳理今日待办");
@@ -51,7 +61,7 @@ test("a suggestion fills the composer, and each kind of conversation has its own
   await app.press("project-open-p1");
   await app.waitFor("text:准备处理 cairn");
   expect(app.count("text:梳理今日待办")).toBe(0);
-  expect(app.count("text:列出没做完的任务")).toBe(1);
+  expect(app.shows("start-suggestion-goal")).toBe(true);
 });
 
 test("the command menu stays inside a short window", async () => {

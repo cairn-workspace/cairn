@@ -119,7 +119,6 @@ import {
   deleteHostAccount,
   deleteMachine,
   fetchHostAccounts,
-  fetchProjectBranchNames,
   triggerRuntimeUpdate,
   pollAccountLogin,
   renameHostAccount,
@@ -159,7 +158,6 @@ import type {
   CairnMessage,
   CairnOarSession,
   CairnProject,
-  CairnProjectBranchesResponse,
   CairnTodo,
   ComputerRecord,
   ComputerScreenResponse,
@@ -605,17 +603,17 @@ export const liveStreamThinking = signal(false);
 export const streamConnected = signal(false);
 
 export const sidebarOpen = signal(true);
-export const sidebarWidth = signal(252);
+export const sidebarWidth = signal(264);
 export const sidebarLaidWidth = linkedSignal(() => sidebarWidth());
 export const foldedProjects = signal<Record<string, boolean>>({});
 export const foldedGroups = signal<Record<string, boolean>>({});
 export const sidebarGroupBy = signal<"project" | "status" | "group">("project");
-export const searchOpen = signal<boolean | "tabs">(false);
+export const searchOpen = signal<false | "all" | "tasks" | "tabs">(false);
 export const createProjectOpen = signal(false);
 
 export const rightOpen = signal(false);
 export const rightExpanded = signal(false);
-export const rightWidth = signal(380);
+export const rightWidth = signal(336);
 export const rightTabs = signal<RightPanelTab[]>([{ id: "tab-tasks", kind: "tasks", title: "任务" }]);
 export const activeRightTabId = signal<string>("tab-tasks");
 
@@ -680,6 +678,7 @@ export const computerSubTab = signal<"screen" | "browser" | "terminal">("screen"
 export const settingsOpen = signal(false);
 export const settingsSection = signal<SettingsSectionId>("account");
 export const settingsProjectId = signal<string>("");
+export const settingsMachineId = signal<string>("");
 export const settingsCache = signal<Record<string, { loading: boolean; data?: unknown; error?: string }>>(
   {},
 );
@@ -1010,22 +1009,6 @@ export async function updateProjectBaseBranch(
 export function openProjectSettings(projectId: string) {
   settingsProjectId.set(projectId);
   openSettings("projects");
-}
-
-export const projectBranches = signal<Record<string, CairnProjectBranchesResponse>>({});
-const loadingProjectBranches = new Set<string>();
-
-export async function loadProjectBranchNames(projectId: string) {
-  const host = hostConfig();
-  if (!host || loadingProjectBranches.has(projectId)) return;
-  loadingProjectBranches.add(projectId);
-  try {
-    const res = await fetchProjectBranchNames(host, projectId);
-    projectBranches.update((prev) => ({ ...prev, [projectId]: res }));
-  } catch {
-  } finally {
-    loadingProjectBranches.delete(projectId);
-  }
 }
 
 export async function updateProjectGitSettings(
@@ -2835,6 +2818,11 @@ function showView(view: ActiveView) {
   if (rightTabs().some((t) => t.kind === "outputs" || t.kind === "output-preview")) {
     void loadArtifactsForActiveView();
   }
+}
+
+export function openMachineSettings(machineId: string) {
+  settingsMachineId.set(machineId);
+  openSettings("machines");
 }
 
 export function openSettings(section?: SettingsSectionId) {

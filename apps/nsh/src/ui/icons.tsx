@@ -157,6 +157,25 @@ export function Icon(props: { name: string; size?: IconSize; tone?: BrandToneKey
   return <Mark src={uri()} style={{ width: s(), height: s() }} />;
 }
 
+const GAUGE_TICKS = 23;
+const GAUGE_FROM_DEG = 194;
+const GAUGE_SWEEP_DEG = 208;
+
+export function DiskGauge(props: { percent: number; tone: BrandToneKey }) {
+  const uri = () => {
+    const lit = Math.round((props.percent / 100) * GAUGE_TICKS);
+    const on = resolveToneColor(props.tone);
+    const off = resolveToneColor("muted");
+    const ticks = Array.from({ length: GAUGE_TICKS }, (_, i) => {
+      const at = ((GAUGE_FROM_DEG - (i * GAUGE_SWEEP_DEG) / (GAUGE_TICKS - 1)) * Math.PI) / 180;
+      const point = (r: number) => `${(24 + r * Math.cos(at)).toFixed(2)} ${(24 - r * Math.sin(at)).toFixed(2)}`;
+      return `<path d="M${point(18.5)}L${point(22.5)}" stroke="${i < lit ? on : off}" stroke-opacity="${i < lit ? 1 : 0.3}" stroke-width="2.1" stroke-linecap="round"/>`;
+    });
+    return svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 32" fill="none">${ticks.join("")}</svg>`);
+  };
+  return <Mark src={uri()} style={{ width: 48, height: 32 }} />;
+}
+
 export function DocumentShape(props: { height: number }) {
   const uri = () => {
     const tone = resolveToneColor("muted");

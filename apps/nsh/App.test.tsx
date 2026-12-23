@@ -817,7 +817,7 @@ test("dragging projects in the sidebar reorders them and moving one into another
   expect(y("p1") > y("p3")).toBe(true);
 });
 
-test("typing after selecting reply text writes into a one-line composer above the selection, sent quoting it", async () => {
+test("typing after selecting reply text writes into a one-line field above the selection, sent quoting it", async () => {
   const sent: { content: string }[] = [];
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -843,7 +843,7 @@ test("typing after selecting reply text writes into a one-line composer above th
   await app.keyboard.press("i");
   expect(app.value("selection-comment-input")).toBe("hi");
   expect(app.shows("quote-block")).toBe(false);
-  expect(app.layout("selection-comment")!.height).toBe(app.layout("composer-bar")!.height);
+  expect(app.layout("selection-comment")!.height).toBe(46);
   expect(app.value("composer-input")).toBe("");
   await app.press("selection-comment-send");
   await app.waitUntil(() => sent.length === 1);
@@ -1097,13 +1097,14 @@ test("the model picker lists only usable providers, puts recently used models on
   });
   await app.waitFor("composer-plus-btn");
   const rowGap = () => app.layout("composer-input")!.y - app.layout("composer-plus-btn")!.y;
-  expect(Math.abs(rowGap()) < 20).toBe(true);
+  const twoRows = rowGap();
+  expect(twoRows).toBeLessThan(-20);
   await app.type("composer-input", "第一行");
   await app.keyboard.press("shift+enter");
   await app.type("composer-input", "第二行");
   await app.waitUntil(() => rowGap() < -20);
   await app.clear("composer-input");
-  await app.waitUntil(() => Math.abs(rowGap()) < 20);
+  await app.waitUntil(() => rowGap() === twoRows);
 
   await app.press("composer-plus-btn");
   await app.waitFor("composer-plus-popover");

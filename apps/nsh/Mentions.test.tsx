@@ -67,6 +67,18 @@ test("/ runs a command and leaves nothing behind in the composer", async () => {
   expect(app.shows("composer-suggestions")).toBe(false);
 });
 
+test("/ names commands in English, explains them in Chinese, and finds them by either", async () => {
+  const app = await start();
+  await app.type("composer-input", "/");
+  await app.waitFor("suggest-command-model");
+  expect(app.texts().includes("/model")).toBe(true);
+  expect(app.texts().includes("切换模型与推理强度")).toBe(true);
+  expect(app.shows("suggest-skill-s1")).toBe(true);
+  await app.type("composer-input", "用量");
+  await app.waitUntil(() => !app.shows("suggest-command-model"));
+  expect(app.shows("suggest-command-usage")).toBe(true);
+});
+
 test("an address or a path opens no list", async () => {
   const app = await start();
   await app.type("composer-input", "alex@c");

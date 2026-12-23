@@ -3,15 +3,20 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { FILL, OPTION_ROW } from "./surface-tokens";
 
-export function OptionContent(props: { icon?: JSX.Element; label: string; trailing?: JSX.Element }) {
+export function OptionContent(props: { icon?: JSX.Element; label: string; detail?: string; trailing?: JSX.Element }) {
   return (
     <View class="flex-1 min-w-0 flex-row items-center gap-2">
       <If when={props.icon}>
         <View class="w-4 items-center shrink-0">{props.icon}</View>
       </If>
-      <Text class={`flex-1 ${OPTION_ROW.label}`} style={{ numberOfLines: 1 }}>
+      <Text class={`${props.detail ? "max-w-[60%] shrink-0" : "flex-1"} ${OPTION_ROW.label}`} style={{ numberOfLines: 1 }}>
         {props.label}
       </Text>
+      <If when={props.detail}>
+        <Text class={`min-w-0 flex-1 ${OPTION_ROW.detail}`} style={{ numberOfLines: 1 }}>
+          {props.detail}
+        </Text>
+      </If>
       <If when={props.trailing}>{props.trailing}</If>
     </View>
   );
@@ -21,6 +26,7 @@ export function OptionRow(props: {
   testID?: string;
   icon?: JSX.Element;
   label: string;
+  detail?: string;
   trailing?: JSX.Element;
   selected: boolean;
   onPress?: () => void;
@@ -37,7 +43,7 @@ export function OptionRow(props: {
       style={{ borderCurve: "continuous" }}
       class={`${OPTION_ROW.shape} ${props.selected ? FILL.selected : FILL.idle}`}
     >
-      <OptionContent icon={props.icon} label={props.label} trailing={props.trailing} />
+      <OptionContent icon={props.icon} label={props.label} detail={props.detail} trailing={props.trailing} />
     </Button>
   );
 }
@@ -48,6 +54,10 @@ export function OptionDetail(props: { text: string }) {
       {props.text}
     </Text>
   );
+}
+
+export function OptionDivider() {
+  return <View class={OPTION_ROW.divider} />;
 }
 
 export function OptionHeading(props: { label: string }) {
@@ -77,10 +87,10 @@ export function SegmentButton(props: {
         if (e.pressedButton) props.onDragOver?.();
       }}
       style={{ borderCurve: "continuous" }}
-      class={`${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-[7px] px-2.5"} items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
+      class={`${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-full px-2.5"} items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
     >
       <Text
-        class={`text-[12px] ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
+        class={`text-[13px] ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
       >
         {props.label}
       </Text>

@@ -88,13 +88,13 @@ test("the title fades while another app is in front and comes back with the app"
   expect(opacity()).toBe(1);
 });
 
-test("a task without a log shows what was asked as a message, or one line when nothing was", async () => {
+test("a task without a log shows what was asked as a message, and always what state it is in", async () => {
   const app = await start();
   await app.keyboard.press("mod+alt+down");
   await app.waitFor("登录后回到原来的页面");
   expect(app.shows("user-bubble")).toBe(true);
   await app.keyboard.press("mod+alt+down");
-  await app.waitFor("还没有对话记录");
+  await app.waitFor("task-before-log-state");
   expect(app.shows("user-bubble")).toBe(false);
 });
 

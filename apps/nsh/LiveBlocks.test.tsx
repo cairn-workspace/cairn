@@ -65,6 +65,7 @@ test("every action of the open conversation in the palette does what it says", a
   });
   const run = async (action: string) => {
     await app.keyboard.press("mod+k");
+    await app.type("搜索内容", action.replace("…", ""));
     await app.waitFor(action);
     await app.press(action);
   };

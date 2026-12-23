@@ -1,5 +1,5 @@
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
-import { AlertDialog, Button, Input } from "nsh/base";
+import { AlertDialog, Input } from "nsh/base";
 import {
   confirmMachineEnrollment,
   fetchLanHosts,
@@ -25,6 +25,7 @@ import {
   openNativeMenu,
   openSettings,
   removeMachine,
+  settingsMachineId,
   renameMachineAccount,
   showToast,
   updateAllMachineRuntimes,
@@ -104,9 +105,13 @@ export function MachinesPageActions() {
   );
 }
 
+function onlineNote(machines: readonly CairnMachine[]): string {
+  const online = machines.filter((m) => m.online).length;
+  return online === machines.length ? `${online} 台在线` : `${online} 台在线，${machines.length - online} 台离线`;
+}
+
 export function MachinesSection(props: { onManageAccounts: () => void }) {
   const list = () => bootstrapData()?.machines ?? [];
-  const selectedId = signal("");
   const checkingUpdates = signal(false);
   const updatingRuntime = signal("");
   const updatingAll = signal(false);
@@ -216,7 +221,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const canUpdateRuntime = (runtime: string) =>
     (MANAGED_UPDATE_RUNTIMES as readonly string[]).includes(runtime);
 
-  const selected = () => list().find((m) => m.id === selectedId()) ?? null;
+  const selected = () => list().find((m) => m.id === settingsMachineId()) ?? null;
 
   effect(() => {
     if (addOpen()) untracked(prepareAdd);
@@ -282,7 +287,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         </If>
 
         <If when={list().length > 0}>
-          <SettingsGroup title={`${list().filter((m) => m.online).length}/${list().length} 台在线`}>
+          <SettingsGroup title="已连接的电脑" note={onlineNote(list())}>
             <Each of={list()} key={(m) => m.id}>
               {(m, index) => {
                 const spec = () => machineSpecLine(m());
@@ -290,7 +295,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <SettingsPressRow
                     testID={`inspect-${m().id}`}
                     last={index() === list().length - 1}
-                    onPress={() => selectedId.set(m().id)}
+                    onPress={() => settingsMachineId.set(m().id)}
                   >
                     <MachineMark machine={m()} size={30} />
                     <View class="flex-1 min-w-0 gap-0.5">
@@ -317,7 +322,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                       accessibilityLabel={`${deviceName(m())} 的更多操作`}
                       onPress={() =>
                         openNativeMenu([
-                          { label: "查看详情", onSelect: () => selectedId.set(m().id) },
+                          { label: "查看详情", onSelect: () => settingsMachineId.set(m().id) },
                           { type: "separator" },
                           {
                             label: "移除执行机…",
@@ -348,7 +353,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           return (
             <View testID={`machine-detail-${machine().id}`} class="gap-4">
               <View class="flex-row items-center gap-2.5">
-                <BackButton testID="machine-detail-back" label="执行机" onPress={() => selectedId.set("")} />
+                <BackButton testID="machine-detail-back" label="执行机" onPress={() => settingsMachineId.set("")} />
               </View>
 
               <SettingsGroup>
@@ -535,7 +540,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <MacButton
                     testID={`machine-remove-${machine().id}`}
                     label="移除…"
-                    onPress={() => void confirmRemoveMachine(machine(), () => selectedId.set(""))}
+                    onPress={() => void confirmRemoveMachine(machine(), () => settingsMachineId.set(""))}
                   />
                 </View>
               </SettingsGroup>

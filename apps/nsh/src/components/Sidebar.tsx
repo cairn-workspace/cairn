@@ -1,3 +1,4 @@
+import { DiskCard } from "./DiskCard";
 import { Clipboard, colorScheme, platform, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type {
@@ -25,6 +26,9 @@ import {
   openProjectSettings,
   openSettings,
   searchOpen,
+  appUpdatePhase,
+  appUpdateVersion,
+  relaunchIntoUpdate,
   selectedMachineId,
   moveSidebarProject,
   selectView,
@@ -533,7 +537,7 @@ export function TopActionsCapsule() {
             testID="sidebar-search-btn"
             icon="search"
             accessibilityLabel="搜索会话与项目"
-            onPress={() => searchOpen.set(true)}
+            onPress={() => searchOpen.set("tasks")}
           />
         </If>
       </GlassPillGroup>
@@ -749,6 +753,27 @@ function AccountMenu() {
   );
 }
 
+function UpdateButton() {
+  return (
+    <If when={appUpdatePhase() === "ready"}>
+      <NativeTooltip text={appUpdateVersion() ? `重启并更新到 ${appUpdateVersion()}` : "重启并更新"} placement="top" testID="tooltip-update">
+        <NativePressButton
+          testID="sidebar-update-btn"
+          accessibilityLabel="重启并更新"
+          onPress={() => void relaunchIntoUpdate()}
+          class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
+        >
+          <View class="h-[15px] w-[15px] items-center justify-center rounded-full bg-[#0a6cff]">
+            <View style={{ transform: [{ rotate: "180deg" }] }}>
+              <Icon name="arrow-up" size={12} color="#ffffff" />
+            </View>
+          </View>
+        </NativePressButton>
+      </NativeTooltip>
+    </If>
+  );
+}
+
 function UsageButton() {
   return (
     <NativeTooltip text="用量" placement="top" testID="tooltip-usage">
@@ -864,10 +889,12 @@ export function Sidebar() {
         </Each>
       </TopBarScroll>
 
-      <View class={`px-2.5 py-2.5 flex-row items-center gap-2 ${dimmedBehind()}`}>
+      <DiskCard />
+      <View class={`px-2.5 py-2.5 flex-row items-center gap-1 ${dimmedBehind()}`}>
         <View class="flex-1 min-w-0 flex-row">
           <AccountMenu />
         </View>
+        <UpdateButton />
         <UsageButton />
       </View>
     </View>

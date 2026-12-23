@@ -368,11 +368,16 @@ export function PopoverDetailRow(props: { label: string; value: string; mono?: b
   );
 }
 
-export function SettingsGroup(props: { title?: string; children?: JSX.Element }) {
+export function SettingsGroup(props: { title?: string; note?: string; children?: JSX.Element }) {
   return (
     <View class="gap-1.5">
       <If when={props.title}>
-        <Text class="px-3.5 text-[13px] font-medium text-foreground">{props.title}</Text>
+        <View class="flex-row items-center justify-between gap-2 px-3.5">
+          <Text class="text-[13px] font-medium text-foreground">{props.title}</Text>
+          <If when={props.note}>
+            <Text class="text-[13px] text-muted-foreground">{props.note}</Text>
+          </If>
+        </View>
       </If>
       <View
         class="rounded-[16px] bg-card px-3.5 overflow-hidden"

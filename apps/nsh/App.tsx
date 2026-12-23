@@ -6,7 +6,7 @@ import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
-import { ConversationPane, copyConversation, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
+import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { PairingView } from "./src/components/PairingView";
 import { MediaViewer } from "./src/components/MessageAttachments";
@@ -76,6 +76,7 @@ import {
   tasksBySection,
   toggleSidebar,
   toggleTrayPopover,
+  pickAndUploadFiles,
 } from "./src/store/app-store";
 
 const isMac = platform.os === "macos";
@@ -156,7 +157,9 @@ function Workspace() {
     "mod+alt+down": () => stepTask(1),
     "mod+[": goBack,
     "mod+]": goForward,
-    "mod+k": () => searchOpen.update((v) => !v),
+    "mod+k": () => searchOpen.update((v) => (v ? false : "all")),
+    "mod+shift+c": copyLatestReply,
+    "mod+shift+k": () => void pickAndUploadFiles(),
     "mod+shift+d": toggleVoiceInput,
     "mod+shift+m": () => modelPickerOpen.update((v) => !v),
     "mod+shift+s": () => toggleTrayPopover(null),
@@ -166,11 +169,9 @@ function Workspace() {
     "alt+shift+mod+o": () => setRightTab("outputs"),
     "alt+shift+mod+c": () => setRightTab("computers"),
     "alt+shift+mod+m": () => setRightTab("memory"),
-    escape: () => {
-      if (searchOpen()) searchOpen.set(false);
-    },
-  });
+  }, { when: "always", overFocused: true });
   cleanup(unbindKeys);
+  cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
 
   return (
     <TooltipZoom.Provider value={appZoom}>
@@ -380,7 +381,7 @@ function App() {
           { label: "切换侧边栏", shortcut: "mod+\\", onSelect: () => toggleSidebar() },
           { label: "切换右侧面板", shortcut: "mod+.", onSelect: () => toggleRightPanel() },
           { label: "状态面板", shortcut: "mod+shift+s", onSelect: () => toggleTrayPopover(null) },
-          { label: "搜索…", shortcut: "mod+k", onSelect: () => searchOpen.update((v) => !v) },
+          { label: "搜索…", shortcut: "mod+k", onSelect: () => searchOpen.update((v) => (v ? false : "all")) },
           { type: "separator" },
           { label: "展开全部项目", onSelect: () => foldAllProjects(false) },
           { label: "折叠全部项目", onSelect: () => foldAllProjects(true) },

@@ -6,9 +6,7 @@ import {
   createMotion,
   Easing,
   effect,
-  type JSX,
   platform,
-  Scroll,
   signal,
   Storage,
   Text,
@@ -26,7 +24,6 @@ import { Button, Input, TextView } from "nsh/base";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import { mentionsAsText } from "../lib/mentions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
-import { EmptyLine } from "../ui/feedback";
 import { dimmedBehind } from "../ui/app-focus";
 import { copyThreadLink, renamingTask } from "../ui/task-menu";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
@@ -44,7 +41,6 @@ import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
 import { AttachmentImage, PendingAttachments, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
 import { endInView } from "../lib/transcript-follow";
-import { COMPOSER_CONTROLS_PX, composerNeedsTwoRows, MODEL_LABEL_MAX_PX, modelButtonWidth, VOICE_BUTTON_PX } from "../lib/composer-layout";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { VoiceButton, VoiceControls } from "./VoiceControls";
 import { openMacPermissionPane } from "../api/auth-and-machines";
@@ -83,6 +79,7 @@ import {
   appZoom,
   activeRun,
   helperSessions, nativeAgents, helperView, inspectHelper, closeHelper, liveActivity, oarReconnecting, pendingInputs,
+  activeTodos,
   activeView,
   coordinatorDraft,
   artifacts,
@@ -122,9 +119,7 @@ import {
   pickAndUploadFiles,
   uploadPastedFiles,
   pickAndUploadImages,
-  pickableModelGroups,
   quotedSnippet,
-  recentModels,
   retryActiveChief,
   rightOpen,
   rightWidth,
@@ -151,28 +146,29 @@ import {
   followTaskSteps,
 } from "../store/app-store";
 import { Icon, ModelMark } from "../ui/icons";
-import { effortDisplayLabel, ModelPickerControl } from "./ModelPickerControl";
+import { ModelPickerControl } from "./ModelPickerControl";
 import {
   ContextRing,
   NativePopover,
   NativePressButton,
   glassCapsuleStyle,
-  MacButton,
   StatusBadge,
-  StatusDot,
 } from "../ui/primitives";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { rightSlide, sidebarSlide } from "../ui/panel-slide";
 import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { OptionDetail, OptionRow } from "../ui/option-row";
-import { FILL, NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
+import { FILL, OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { NativeTooltip } from "../ui/native-tooltip";
+import { TaskBeforeLog } from "./TaskBeforeLog";
+import { openTask } from "../ui/task-menu";
+import { NoticeCard } from "../ui/notice-card";
+import { startSuggestions } from "../lib/start-suggestions";
 import { taskStanding, taskTone, withLatinSpaces } from "../lib/task-standing";
 import { phrase } from "../lib/phrase";
 
-const isMac = platform.os === "macos";
 
 
 const TEXTVIEW_MENU = [
@@ -312,16 +308,7 @@ function OarRecordRow(props: { item: TraceItem }) {
       </If>
 
       <If when={it().kind === "question" || it().kind === "approval"}>
-        <View
-          style={NOTICE_CARD_STYLE}
-          class="w-full max-w-[680px] border-[0.5px] border-hairline bg-card px-3.5 py-2.5 gap-1"
-        >
-          <View class="flex-row items-center gap-2">
-            <StatusDot tone="waiting" size={6} />
-            <Text class="text-[13px] font-semibold text-foreground">{it().title || (it().kind === "approval" ? traceText().approval : traceText().question)}</Text>
-          </View>
-          <Text class="text-[13px] text-muted-foreground">{it().text}</Text>
-        </View>
+        <NoticeCard tone="waiting" title={it().title || (it().kind === "approval" ? traceText().approval : traceText().question)} detail={it().text} />
       </If>
     </View>
   );
@@ -741,6 +728,8 @@ function ThreadTitleMenu(props: { title: string }) {
   );
 }
 
+const START_TEXT_PX = 40;
+
 let composerSession: ComposerEditorSession | undefined;
 
 export function focusComposer() {
@@ -834,14 +823,6 @@ export function ConversationPane() {
     return modelSwitchMarks().filter((m) => m.viewKey === key && anchorOf(m.afterMessageId) === visibleId);
   };
   const composerPlaceholder = () => voice.active() ? "请说话…" : question() ? (question()!.card.questions[question()!.step()]!.options.length > 0 ? "输入你的回答，或选上面一项…" : "输入你的回答…") : (narrow() ? "发送消息…" : "发送消息，@ 提及工具或 / 输入命令…");
-  const composerExpanded = () =>
-    composerNeedsTwoRows({
-      draft: mentionsAsText(draft()),
-      placeholder: composerPlaceholder(),
-      composerWidth: composerWidth(),
-      controlsWidth: COMPOSER_CONTROLS_PX + (voice.available() ? VOICE_BUTTON_PX : 0) + modelButtonWidth(selectedModelLabel(), effortDisplayLabel(selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null)),
-      attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
-    });
   let scrollRef: ScrollRef | undefined;
 
   const selComment = signal("");
@@ -1142,26 +1123,18 @@ export function ConversationPane() {
         </If>
 
         <If when={connectionState() === "error"}>
-          <View
-            style={NOTICE_CARD_STYLE}
-            class="border-[0.5px] border-hairline bg-card px-4 py-3 gap-1.5"
-          >
-            <View class="flex-row items-center gap-2">
-              <StatusDot tone="error" size={7} />
-              <Text class="min-w-0 flex-1 text-[13.5px] font-semibold text-foreground">
-                {`${loginExpired() ? "登录已失效" : "连不上服务器"}${bootstrapData() ? "，正在显示上次同步的内容" : ""}`}
-              </Text>
-              <MacButton
-                testID={loginExpired() ? "connection-sign-in" : "connection-retry"}
-                label={loginExpired() ? "重新登录" : "重试"}
-                busy={reconnecting()}
-                onPress={() => (loginExpired() ? signInAgain() : void reconnect())}
-              />
-            </View>
-            <If when={!loginExpired()}>
-              <Text class="text-[13px] text-muted-foreground">{`${(connectionError() ?? "").split("，")[0]}，正在自动重新连接。`}</Text>
-            </If>
-          </View>
+          <NoticeCard
+            testID="connection-notice"
+            tone="error"
+            title={`${loginExpired() ? "登录已失效" : "连不上服务器"}${bootstrapData() ? "，正在显示上次同步的内容" : ""}`}
+            detail={loginExpired() ? undefined : `${(connectionError() ?? "").split("，")[0]}，正在自动重新连接。`}
+            action={{
+              testID: loginExpired() ? "connection-sign-in" : "connection-retry",
+              label: loginExpired() ? "重新登录" : "重试",
+              busy: reconnecting(),
+              onPress: () => (loginExpired() ? signInAgain() : void reconnect()),
+            }}
+          />
         </If>
 
         <If when={isOarView()}>
@@ -1169,13 +1142,7 @@ export function ConversationPane() {
             <SkeletonMessages label="正在加载任务执行记录" />
           </If>
           <If when={oarError()}>
-            <View
-              style={NOTICE_CARD_STYLE}
-              class="flex-row items-center gap-2.5 border-[0.5px] border-hairline bg-card px-3.5 py-2.5"
-            >
-              <StatusDot tone="waiting" size={6} />
-              <Text class="flex-1 text-[13px] text-foreground">任务记录加载失败：{oarError()}</Text>
-            </View>
+            <NoticeCard tone="error" title="任务记录加载失败" detail={oarError() ?? undefined} />
           </If>
           <View
             selectable
@@ -1234,7 +1201,7 @@ export function ConversationPane() {
             currentTodo()
           }
         >
-          <View testID="task-before-log" class="w-full">
+          <View testID="task-before-log" class="w-full gap-6">
             <If when={taskRequest()}>
               {(request) => (
                 <View class="w-full items-end">
@@ -1242,9 +1209,7 @@ export function ConversationPane() {
                 </View>
               )}
             </If>
-            <If when={!taskRequest()}>
-              <EmptyLine text="还没有对话记录" align="center" class="py-10" />
-            </If>
+            <If when={currentTodo()}>{(todo) => <TaskBeforeLog todo={todo()} />}</If>
           </View>
         </If>
 
@@ -1254,14 +1219,7 @@ export function ConversationPane() {
           </If>
 
           <If when={messagesError() && connectionState() !== "error"}>
-            <View
-              style={NOTICE_CARD_STYLE}
-              class="flex-row items-center gap-2.5 border-[0.5px] border-hairline bg-card px-3.5 py-2.5"
-            >
-              <StatusDot tone="waiting" size={6} />
-              <Text class="min-w-0 flex-1 text-[13px] text-foreground">消息加载失败：{messagesError()}</Text>
-              <MacButton testID="messages-retry" label="重试" onPress={() => void loadCurrentMessages()} />
-            </View>
+            <NoticeCard tone="error" title="消息加载失败" detail={messagesError() ?? undefined} action={{ testID: "messages-retry", label: "重试", onPress: () => void loadCurrentMessages() }} />
           </If>
 
           <View
@@ -1462,9 +1420,15 @@ export function ConversationPane() {
           projectName={activeView().kind === "project" ? (currentProject()?.name ?? "该项目") : null}
           lift={dockLift()}
           dockHeight={composerHeight()}
-          onPrompt={(text) => {
-            composer.setText(text);
-            draftManager.edit(currentDraftScope(), text);
+          suggestions={startSuggestions({
+            todos: activeTodos(),
+            projectId: activeView().kind === "project" ? (currentProject()?.id ?? null) : null,
+            hasRepo: Boolean(currentProject()?.repoKind || currentProject()?.githubRepo || currentProject()?.localPath),
+          })}
+          onPick={(suggestion) => {
+            if ("open" in suggestion) return openTask(suggestion.open);
+            composer.setText(suggestion.prompt);
+            draftManager.edit(currentDraftScope(), suggestion.prompt);
             focusComposer();
           }}
         />
@@ -1502,8 +1466,7 @@ export function ConversationPane() {
             surfaceRef={(r) => {
               composerBarRef = r;
             }}
-            style={composerExpanded() ? undefined : { borderRadius: 999 }}
-            class={composerExpanded() ? "px-2 pt-1.5 pb-2 gap-1" : "h-[46px] flex-row items-center gap-1 px-2"}
+            class="px-1.5 pt-1.5 pb-1.5 gap-1"
           >
             <If when={quotedSnippet()}>
               {(q) => (
@@ -1532,23 +1495,17 @@ export function ConversationPane() {
                 <PendingAttachments files={pendingAttachments()} />
               </View>
             </If>
-            <If when={!composerExpanded()}>
-              <View class={dimmedBehind()}>
-                <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
-              </View>
-            </If>
             <ComposerEditor
               testID="composer-input"
               session={composer}
               placeholder={composerPlaceholder()}
               onPasteFiles={(paste) => void uploadPastedFiles(paste)}
-              class={`${composerExpanded() ? "mx-2.5 mt-2" : "mx-1.5 min-w-0 flex-1"} ${dimmedBehind()}`}
+              minHeight={starting() ? START_TEXT_PX : undefined}
+              class={`mx-2 mt-1 ${dimmedBehind()}`}
             />
-            <View class={`flex-row items-center gap-0.5 ${composerExpanded() ? "" : "shrink-0"} ${dimmedBehind()}`}>
-              <If when={composerExpanded()}>
-                <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
-                <View class="flex-1" />
-              </If>
+            <View class={`flex-row items-center gap-0.5 ${dimmedBehind()}`}>
+              <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
+              <View class="flex-1" />
               <If when={voice.active()}>
                 <VoiceControls voice={voice} />
               </If>

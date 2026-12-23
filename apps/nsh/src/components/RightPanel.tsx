@@ -1,14 +1,15 @@
+import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
 import { cleanup, signal, Text, View, WebView } from "nsh";
-import { Button, Input, Terminal, type TerminalRef } from "nsh/base";
+import { Button, Terminal, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
-import type { CairnMemory, RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
+import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
 import { machineSurfaces, orderMachines } from "../lib/machine-surfaces";
-import { deviceName, formatRelativeAge, machineActivity } from "../lib/format";
+import { deviceName, machineActivity } from "../lib/format";
 import { taskStanding, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
@@ -31,21 +32,14 @@ import {
   launchComputerScreen,
   loadArtifactsForActiveView,
   loadComputers,
-  loadMemories,
-  memories,
-  memoriesError,
-  memoriesLoading,
   moveRightTab,
   openingScreenId,
   openNativeMenu,
-  removeMemory,
   rightExpanded,
   rightOpen,
   rightTabs,
-  saveMemoryEdit,
   selectView,
   setRightTab,
-  showToast,
   tasksBySection,
   toggleComputerControl,
   toggleRightExpanded,
@@ -57,7 +51,7 @@ import { dimmedBehind } from "../ui/app-focus";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
-import { OptionDetail, OptionHeading, OptionRow } from "../ui/option-row";
+import { OptionRow } from "../ui/option-row";
 import {
   PanelToggleButton,
   BranchLineRow,
@@ -70,11 +64,10 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import { rightSlide } from "../ui/panel-slide";
-import { EmptyState, SearchField } from "../ui/search-field";
+import { EmptyState } from "../ui/search-field";
 import { openTaskMenu } from "../ui/task-menu";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
-import { AppScroll } from "../ui/app-scroll";
 
 const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
   { id: "tasks", label: RIGHT_TAB_LABELS.tasks, icon: "layers", keys: ["⌥", "⇧", "⌘", "T"] },
@@ -546,120 +539,6 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   );
 }
 
-function MemoryEditor(props: { memory: CairnMemory; onDone: () => void }) {
-  const draft = signal(props.memory.content ?? props.memory.body ?? "");
-  const saving = signal(false);
-  const save = async () => {
-    saving.set(true);
-    const ok = await saveMemoryEdit(props.memory.id, draft(), props.memory.title ?? undefined);
-    saving.set(false);
-    if (ok) props.onDone();
-  };
-  return (
-    <View class="gap-2 px-2 pb-2.5">
-      <Input
-        testID="memory-editor"
-        autoFocus
-        value={draft()}
-        onChange={(e) => draft.set(e.value)}
-        multiline
-        class="min-h-[96px] max-h-[280px] rounded-[10px] border-[0.5px] border-field-border bg-field p-2.5 text-[13px] text-foreground leading-[19px]"
-      />
-      <View class="flex-row items-center gap-1.5">
-        <MacButton
-         
-          label="删除"
-          onPress={() => void removeMemory(props.memory.id).then((ok) => ok && props.onDone())}
-        />
-        <View class="flex-1" />
-        <MacButton label="取消" onPress={props.onDone} />
-        <MacButton variant="primary" label={saving() ? "保存中…" : "保存"} disabled={saving()} onPress={() => void save()} />
-      </View>
-    </View>
-  );
-}
-
-function MemoryTab() {
-  const editingId = signal<string | null>(null);
-  const query = signal("");
-  const scope = (id?: string | null) => (id ? (bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "项目") : "全局");
-  const matches = () => {
-    const wanted = query().trim().toLowerCase();
-    return memories().filter(
-      (m) => m.id === editingId() || [scope(m.projectId), m.title, m.name, m.path, m.content, m.body].join(" ").toLowerCase().includes(wanted),
-    );
-  };
-  const groups = () => {
-    const byScope = new Map<string, CairnMemory[]>();
-    for (const m of matches()) byScope.set(scope(m.projectId), [...(byScope.get(scope(m.projectId)) ?? []), m]);
-    return [...byScope].map(([name, items]) => ({ name, items })).sort((a, b) => Number(b.name === "全局") - Number(a.name === "全局"));
-  };
-  const loadingFirst = () => memoriesLoading() && memories().length === 0;
-
-  return (
-    <View class="flex-1">
-      <View class="px-3 pb-2 pt-1">
-        <SearchField testID="memory-search" value={query()} onChange={(v) => query.set(v)} placeholder="搜索记忆" />
-      </View>
-      <AppScroll class="flex-1" contentClass="px-3 pb-6 min-h-full">
-        <If when={loadingFirst()}>
-          <SkeletonRows label="正在加载记忆" icon={false} count={5} />
-        </If>
-        <If when={memoriesError()}>
-          <EmptyState title="记忆没有加载出来" detail={memoriesError() ?? undefined} action={{ label: "重试", onPress: () => void loadMemories() }} />
-        </If>
-        <If when={!memoriesLoading() && !memoriesError() && memories().length === 0}>
-          <EmptyState title="还没有记忆" detail="Cairn 记住的偏好和约定会出现在这里。" />
-        </If>
-        <If when={memories().length > 0 && matches().length === 0}>
-          <EmptyState title="没有匹配的记忆" />
-        </If>
-        <Each of={groups()} key={(g) => g.name}>
-          {(group) => (
-            <View>
-              <OptionHeading label={group().name} />
-              <Each of={group().items} key={(m) => m.id}>
-                {(m) => {
-                  const editing = () => editingId() === m().id;
-                  const title = () => m().title ?? m().name ?? m().path ?? m().id;
-                  return (
-                    <View class={editing() ? "my-1 rounded-[12px] bg-foreground/[0.04]" : ""}>
-                      <Button
-                        testID={`memory-row-${m().id}`}
-                        onPress={() => editingId.set(editing() ? null : m().id)}
-                        style={{ borderCurve: "continuous" }}
-                        class={`gap-0.5 rounded-[10px] px-2 py-2 ${editing() ? "" : FILL.idle}`}
-                      >
-                        <View class="flex-row items-center gap-2">
-                          <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                            {title()}
-                          </Text>
-                          <If when={m().layer === "core"}>
-                            <OptionDetail text="自动注入" />
-                          </If>
-                          <OptionDetail text={formatRelativeAge(m().updatedAt)} />
-                        </View>
-                        <If when={!editing() && Boolean(m().content ?? m().body)}>
-                          <Text class="text-[12px] text-muted-foreground leading-[17px]" style={{ numberOfLines: 1 }}>
-                            {(m().content ?? m().body ?? "").replace(/\s+/g, " ")}
-                          </Text>
-                        </If>
-                      </Button>
-                      <If when={editing()}>
-                        <MemoryEditor memory={m()} onDone={() => editingId.set(null)} />
-                      </If>
-                    </View>
-                  );
-                }}
-              </Each>
-            </View>
-          )}
-        </Each>
-      </AppScroll>
-    </View>
-  );
-}
-
 const TAB_ICON_ONLY_PX = 32;
 const TAB_LABEL_MIN_PX = 88;
 const TOOLBAR_ACTIONS_PX = 70;
@@ -891,7 +770,7 @@ export function RightPanel() {
           )}
         </Each>
         <If when={kindIs("memory")}>
-          <MemoryTab />
+          <MemoryPanel />
         </If>
       </View>
     </View>

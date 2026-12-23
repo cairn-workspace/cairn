@@ -41,7 +41,7 @@ test("cold-launch cairn://todo/<id> routes directly to the target task", async (
     },
   });
 
-  await app.waitFor("还没有对话记录");
+  await app.waitFor("task-before-log-state");
   expect(app.shows("Fix OAuth callback")).toBe(true);
   expect(app.shows("待确认")).toBe(true);
 });
