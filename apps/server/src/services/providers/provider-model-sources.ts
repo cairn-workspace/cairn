@@ -1,0 +1,338 @@
+import { hostname } from 'node:os';
+import {
+  type AccountVendor,
+  accountVendorOfHarnessRuntime,
+  type HarnessRuntime,
+  isAccountVendor,
+  isDeprecatedPresetModel,
+  isRunnerOnlyAccountVendor,
+  type ModelSourceModel,
+  type ModelSourceRuntime,
+  type ModelSourcesEnvelope,
+  modelSourceVendor,
+  normalizeModelDisplayName,
+  OAR_RUNNER_ACCOUNT_VENDORS,
+  orderByKeys,
+  type StoredSubscriptionModels,
+  storedSubscriptionModelsSchema,
+} from '@cairn/shared';
+import { asc, eq, sql } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { provider, team } from '../../db/schema.js';
+import { nowMs } from '../../lib/ids.js';
+import { runnerHasUsableVendorAccount } from '../machines/runner-account-eligibility.js';
+import { activeServerPiProviders } from '../machines/server-host-accounts.js';
+import { runnerVendorSignedIn, stepRuntimeFor } from '../tasks/dispatch-eligibility.js';
+import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
+import { getModelLiveness } from './model-liveness.js';
+import { builtinModelIds, inServerThinking, piThinking } from './provider-catalog.js';
+import {
+  asInServer,
+  asTask,
+  type CatalogDeps,
+  listAcpSources,
+  listActiveTeamMachines,
+  listAntigravitySources,
+  listCatalogOarHarnessSources,
+  listClaudeCodeSources,
+  listDevinSources,
+  listProviders,
+  type MachineRow,
+  type ModelSource,
+  type ProviderRow,
+  readProviderOrder,
+} from './provider-harness-sources.js';
+import { toProviderRecord } from './provider-store.js';
+
+interface ModelSourcesSnapshot {
+  readonly machines?: readonly MachineRow[];
+  readonly providers?: readonly ProviderRow[];
+  readonly providerOrder?: string[] | null;
+  readonly subscriptionModels?: StoredSubscriptionModels;
+}
+
+export function getModelSources(
+  deps: CatalogDeps,
+  teamId: string,
+  snapshot?: ModelSourcesSnapshot,
+): ModelSourcesEnvelope {
+  return { sources: listVendorModelSources(deps, teamId, snapshot).map(({ source }) => source) };
+}
+
+export function listVendorModelSources(
+  deps: CatalogDeps,
+  teamId: string,
+  snapshot?: ModelSourcesSnapshot,
+): { source: ModelSource; vendor: AccountVendor | null }[] {
+  const providerRows =
+    snapshot?.providers ??
+    deps.db
+      .select()
+      .from(provider)
+      .where(eq(provider.teamId, teamId))
+      .orderBy(asc(provider.createdAt), sql`rowid`)
+      .all();
+  const allProviders = providerRows.map(toProviderRecord);
+  const piProviders = allProviders.filter((p) => stepRuntimeFor(p.providerId) === 'pi');
+  const configuredPiProviderIds = new Set(piProviders.map((p) => p.providerId));
+  const piSources = [
+    ...piProviders.map((p): { key: string; source: ModelSource } => {
+      const stored = p.models.filter(
+        (m) => m.id !== '' && !isDeprecatedPresetModel(p.providerId, m.id),
+      );
+      const models =
+        stored.length > 0
+          ? stored.map((m) => ({ id: m.id, name: normalizeModelDisplayName(m.id, m.name) }))
+          : [...builtinModelIds(p.providerId)].map((id) => ({ id, name: id }));
+      return {
+        key: `provider:${p.id}`,
+        source: {
+          runtime: 'pi' as const,
+          provider: p.providerId,
+          providerLabel: p.label,
+          installed: true,
+          hostname: hostname(),
+          models: models.map((m) => ({
+            ...m,
+            liveness: getModelLiveness(teamId, p.providerId, m.id),
+            ...asTask(piThinking(p, m.id)),
+            ...asInServer(inServerThinking(p, m.id)),
+          })),
+        },
+      };
+    }),
+    ...activeServerPiProviders(deps.db)
+      .filter((srv) => !configuredPiProviderIds.has(srv.providerId))
+      .map((srv): { key: string; source: ModelSource } => {
+        const cfg = {
+          providerId: srv.providerId,
+          baseUrl: srv.baseUrl,
+          api: srv.api,
+        };
+        return {
+          key: `server-account:${srv.vendor}`,
+          source: {
+            runtime: 'pi' as const,
+            provider: srv.providerId,
+            providerLabel: srv.providerLabel,
+            installed: true,
+            hostname: hostname(),
+            models: srv.models.map((m) => ({
+              id: m.id,
+              name: normalizeModelDisplayName(m.id, m.name),
+              liveness: getModelLiveness(teamId, srv.providerId, m.id),
+              ...asTask(piThinking(cfg, m.id)),
+              ...asInServer(inServerThinking(cfg, m.id)),
+            })),
+          },
+        };
+      }),
+  ];
+  const serverAccountVendors = new Map<ModelSource, AccountVendor>();
+  for (const { key, source } of piSources) {
+    const vendor = key.startsWith('server-account:') ? key.slice('server-account:'.length) : null;
+    if (isAccountVendor(vendor)) serverAccountVendors.set(source, vendor);
+  }
+  const chosenModels = snapshot?.subscriptionModels ?? readSubscriptionModels(deps.db, teamId);
+  const offerChosenModels = (source: ModelSource, vendor: AccountVendor | null): ModelSource => {
+    const chosen = vendor === null ? undefined : chosenModels[vendor];
+    if (chosen === undefined) return source;
+    const offered = new Set(chosen.models);
+    return { ...source, models: source.models.filter((model) => offered.has(model.id)) };
+  };
+  const machines = snapshot?.machines ?? listActiveTeamMachines(deps.db, teamId);
+  const machinesById = new Map(machines.map((row) => [row.id, row]));
+  const providerKeys = new Map(piSources.map(({ key, source }) => [source, key]));
+  const keysOf = (source: ModelSource): readonly string[] => {
+    const key = providerKeys.get(source);
+    if (key !== undefined) return [key];
+    if (source.runtime === 'acp' && source.provider !== undefined) return [source.provider];
+    return [];
+  };
+  const now = nowMs();
+  const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled({ db: deps.db }, teamId);
+  const sourceHasUsableQuota = (
+    row: MachineRow,
+    runtimeOrVendor: HarnessRuntime | ModelSourceRuntime | AccountVendor,
+    models: readonly ModelSourceModel[],
+  ): boolean | null => {
+    const vendor = accountVendorOfHarnessRuntime(runtimeOrVendor);
+    if (vendor === null) return null;
+    if (models.length === 0) {
+      return runnerHasUsableVendorAccount(row.capabilities?.accounts, vendor, {
+        switchesAccounts,
+        now,
+      });
+    }
+    let sawAccountInventory = false;
+    for (const model of models) {
+      const usable = runnerHasUsableVendorAccount(row.capabilities?.accounts, vendor, {
+        switchesAccounts,
+        model: model.id,
+        now,
+      });
+      if (usable === true) return true;
+      if (usable === false) sawAccountInventory = true;
+    }
+    return sawAccountInventory ? false : null;
+  };
+  const runnable = (source: ModelSource): boolean => {
+    if (source.runtime === 'pi') {
+      return source.provider === undefined || stepRuntimeFor(source.provider) === 'pi';
+    }
+    const row = source.machineId !== undefined ? machinesById.get(source.machineId) : undefined;
+    if (row === undefined) return false;
+    if (source.runtime === 'acp') return row.online;
+    if (!source.installed) return false;
+    if (source.runtime === 'devin') {
+      if (sourceHasUsableQuota(row, 'devin', source.models) === false) return false;
+      return runnerVendorSignedIn(row, 'devin');
+    }
+    const invRuntimeId = source.runtime === 'claude-code' ? 'claude' : source.runtime;
+    if (sourceHasUsableQuota(row, invRuntimeId, source.models) === false) return false;
+    const invEntry = row.capabilities?.runtimes?.find((entry) => entry.runtime === invRuntimeId);
+    if (runnerVendorSignedIn(row, invRuntimeId)) {
+      return true;
+    }
+    if (invEntry !== undefined) {
+      return invEntry.installState === 'available' && invEntry.authState !== 'logged_out';
+    }
+    return false;
+  };
+  const claudeSources = listClaudeCodeSources(deps.db, teamId, machines);
+  const devinSources = listDevinSources(deps.db, teamId, { machines });
+  const antigravitySources = listAntigravitySources(deps.db, teamId, machines);
+  const acpSources = listAcpSources(deps.db, teamId, machines);
+  const emittedKeys = new Set<string>();
+  for (const src of [...claudeSources, ...devinSources, ...antigravitySources]) {
+    if (src.machineId !== undefined) emittedKeys.add(`${src.machineId}:${src.runtime}`);
+  }
+  const catalogOarSources = listCatalogOarHarnessSources(deps.db, teamId, emittedKeys, machines);
+  for (const src of catalogOarSources) {
+    if (src.machineId !== undefined) emittedKeys.add(`${src.machineId}:${src.runtime}`);
+  }
+  const accountFallbackSources: ModelSource[] = [];
+  for (const row of machinesById.values()) {
+    const caps = row.capabilities as Record<string, unknown> | null | undefined;
+    const accountsMap = row.capabilities?.accounts;
+    for (const vendor of OAR_RUNNER_ACCOUNT_VENDORS) {
+      if (isRunnerOnlyAccountVendor(vendor)) continue;
+      const runtime: ModelSourceRuntime =
+        vendor === 'claude' ? 'claude-code' : (vendor as ModelSourceRuntime);
+      const dedupKey = `${row.id}:${runtime}`;
+      if (emittedKeys.has(dedupKey)) continue;
+      const slot = accountsMap?.[vendor];
+      const capObj = caps?.[vendor] as { installed?: boolean; version?: string | null } | undefined;
+      if ((slot?.accounts.length ?? 0) === 0 && capObj?.installed !== true) continue;
+      emittedKeys.add(dedupKey);
+      const defaultModels: ModelSourceModel[] = [];
+      accountFallbackSources.push({
+        runtime,
+        installed: capObj?.installed ?? true,
+        hostname: row.name,
+        machineId: row.id,
+        models: defaultModels,
+        ...(typeof capObj?.version === 'string' ? { version: capObj.version } : {}),
+      });
+    }
+  }
+  const sourceAccount = (source: ModelSource): ModelSource['account'] => {
+    if (source.machineId === undefined) return undefined;
+    const row = machinesById.get(source.machineId);
+    if (row === undefined) return undefined;
+    const vendor = accountVendorOfHarnessRuntime(source.runtime);
+    if (vendor === null) return undefined;
+    const slot = row.capabilities?.accounts?.[vendor];
+    if (slot === undefined || slot.accounts.length === 0) return undefined;
+    const acct =
+      (slot.activeAccountId !== null
+        ? slot.accounts.find((entry) => entry.id === slot.activeAccountId)
+        : undefined) ??
+      slot.accounts.find((entry) => entry.state === 'signed-in' || entry.state === 'limited') ??
+      slot.accounts[0];
+    if (acct === undefined) return undefined;
+    const emailCandidate = [acct.identity, acct.label].find(
+      (v): v is string => typeof v === 'string' && v.trim().includes('@'),
+    );
+    return {
+      id: acct.id,
+      ...(acct.label.trim() !== '' ? { label: acct.label.trim() } : {}),
+      ...(emailCandidate !== undefined ? { email: emailCandidate.trim() } : {}),
+      ...(typeof acct.identity === 'string' && acct.identity.trim() !== ''
+        ? { identity: acct.identity.trim() }
+        : {}),
+      ...(typeof acct.plan === 'string' && acct.plan.trim() !== ''
+        ? { plan: acct.plan.trim() }
+        : {}),
+      state: acct.state,
+      quotaAvailable: sourceHasUsableQuota(row, vendor, source.models) === true,
+    };
+  };
+  return orderByKeys(
+    [
+      ...(piSources.length > 0
+        ? piSources.map(({ source }) => source)
+        : [{ runtime: 'pi' as const, installed: true, hostname: hostname(), models: [] }]),
+      ...claudeSources,
+      ...devinSources,
+      ...antigravitySources,
+      ...catalogOarSources,
+      ...acpSources,
+      ...accountFallbackSources,
+    ],
+    keysOf,
+    snapshot?.providerOrder !== undefined
+      ? snapshot.providerOrder
+      : readProviderOrder(deps.db, teamId),
+  ).map((listed) => {
+    const vendor = serverAccountVendors.get(listed) ?? modelSourceVendor(listed);
+    const source = offerChosenModels(listed, vendor);
+    const account = sourceAccount(source);
+    return {
+      vendor,
+      source: {
+        ...source,
+        runnable: runnable(source),
+        ...(account !== undefined ? { account } : {}),
+      },
+    };
+  });
+}
+
+export function readSubscriptionModels(db: Db, teamId: string): StoredSubscriptionModels {
+  const stored = db
+    .select({ chosen: team.subscriptionModels })
+    .from(team)
+    .where(eq(team.id, teamId))
+    .get()?.chosen;
+  const parsed = storedSubscriptionModelsSchema.safeParse(stored ?? {});
+  return parsed.success ? parsed.data : {};
+}
+
+export function writeSubscriptionModels(
+  db: Db,
+  teamId: string,
+  vendor: AccountVendor,
+  models: readonly string[],
+): void {
+  const next = {
+    ...readSubscriptionModels(db, teamId),
+    [vendor]: { models: [...models], updatedAt: nowMs() },
+  };
+  db.update(team).set({ subscriptionModels: next }).where(eq(team.id, teamId)).run();
+}
+
+export function taskRunnableSources(deps: CatalogDeps, teamId: string): ModelSource[] {
+  const configuredPiProviders = new Set(
+    listProviders(deps, teamId)
+      .filter((p) => stepRuntimeFor(p.providerId) === 'pi')
+      .map((p) => p.providerId),
+  );
+  return getModelSources(deps, teamId).sources.filter(
+    (source) =>
+      source.runnable &&
+      (source.runtime !== 'pi' ||
+        source.provider === undefined ||
+        configuredPiProviders.has(source.provider)),
+  );
+}
