@@ -1,14 +1,43 @@
 import { platform, signal, untracked } from "nsh";
 import { insertContentAt, type RichEditorSession, type RichNodeJSON, setTextSelection } from "nsh/base";
 import { Speech, type SpeechErrorCode, type SpeechSession } from "nsh-extra";
+import { connect as wsConnect, type WebSocketConnection } from "websocket";
+import { requestTranscribeSession } from "../api/http";
+import type { CairnMachine, HostConfig, TranscribeSessionResponse } from "../api/types";
+import { isNoCapableRunnerError } from "./request-error";
 
 export const VOICE_LANGUAGE = "zh-CN";
 
 export type VoicePhase = "off" | "asking" | "listening" | "finishing";
 
+export type VoiceSource = "system" | "runner";
+
 export interface VoiceProblem {
   message: string;
   settings?: boolean;
+}
+
+export interface VoiceFallbackPrompt {
+  title: string;
+  detail: string;
+  canUseSystemSpeech: boolean;
+}
+
+export interface SelectedTranscribeRunner {
+  id: string;
+  displayName: string;
+  model?: string;
+}
+
+export interface RunnerAudioCapture {
+  start(handlers: { onPcm: (chunk: Uint8Array) => void; onLevel: (level: number) => void }): Promise<void>;
+  stop(): Promise<void> | void;
+  abort(): void;
+}
+
+export interface TranscribeSocketLike {
+  send(data: string | Uint8Array): void;
+  close(): void;
 }
 
 const LATIN = /[A-Za-z0-9]/;
@@ -27,13 +56,94 @@ export const voiceProblem = (code: SpeechErrorCode): VoiceProblem => PROBLEMS[co
 
 export const clockText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-export function createVoiceInput(input: { editor: RichEditorSession; onProblem: (problem: VoiceProblem) => void }) {
+export function selectTranscribeRunner(machines: readonly CairnMachine[] | undefined): SelectedTranscribeRunner | null {
+  if (!machines || machines.length === 0) return null;
+  const eligible = machines.filter(
+    (m) =>
+      m.online === true &&
+      m.capabilities?.transcribe?.supported === true &&
+      m.capabilities.transcribe.available !== false,
+  );
+  if (eligible.length === 0) return null;
+  eligible.sort((a, b) => {
+    const aStream = a.capabilities?.transcribe?.streaming === true ? 1 : 0;
+    const bStream = b.capabilities?.transcribe?.streaming === true ? 1 : 0;
+    return bStream - aStream;
+  });
+  const chosen = eligible[0];
+  if (!chosen) return null;
+  const displayName =
+    chosen.capabilities?.computerName?.trim() ||
+    chosen.name?.trim() ||
+    chosen.capabilities?.hostname?.trim() ||
+    chosen.hostname?.trim() ||
+    "Runner";
+  return {
+    id: chosen.id,
+    displayName,
+    ...(chosen.capabilities?.transcribe?.model ? { model: chosen.capabilities.transcribe.model } : {}),
+  };
+}
+
+export function runnerTranscribeWsUrl(host: HostConfig, wsPath: string): string {
+  return `${host.url.replace(/^http/i, "ws").replace(/\/+$/, "")}${wsPath}`;
+}
+
+export type RunnerFrame =
+  | { type: "ready" }
+  | { type: "partial"; stable: string; tentative: string }
+  | { type: "final"; text: string }
+  | { type: "error"; code: string; message: string };
+
+export function parseRunnerFrame(raw: string): RunnerFrame | null {
+  try {
+    const data = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!data || typeof data.type !== "string") return null;
+    if (data.type === "ready") return { type: "ready" };
+    if (data.type === "partial" && typeof data.stable === "string" && typeof data.tentative === "string") {
+      return { type: "partial", stable: data.stable, tentative: data.tentative };
+    }
+    if (data.type === "final" && typeof data.text === "string") {
+      return { type: "final", text: data.text };
+    }
+    if (data.type === "error" && typeof data.code === "string") {
+      return { type: "error", code: data.code, message: typeof data.message === "string" ? data.message : "" };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function createVoiceInput(input: {
+  editor: RichEditorSession;
+  onProblem: (problem: VoiceProblem) => void;
+  host?: () => HostConfig | null;
+  teamId?: () => string | undefined;
+  machines?: () => readonly CairnMachine[];
+  audioCapture?: RunnerAudioCapture;
+  requestSession?: (host: HostConfig, teamId: string, language: string) => Promise<TranscribeSessionResponse>;
+  connectSocket?: (
+    url: string,
+    protocols: string[],
+    handlers: { onText: (text: string) => void; onClose: () => void; onError: () => void },
+  ) => TranscribeSocketLike;
+}) {
   const phase = signal<VoicePhase>("off");
   const seconds = signal(0);
+  const level = signal(0);
+  const source = signal<VoiceSource>("system");
+  const machineName = signal<string | null>(null);
+  const fallback = signal<VoiceFallbackPrompt | null>(null);
+  const partialStable = signal("");
+  const partialTentative = signal("");
   const available = signal(platform.os === "macos");
   void Speech.available().then((yes) => available.set(yes));
 
   let session: SpeechSession | null = null;
+  let runnerSocket: TranscribeSocketLike | null = null;
+  let runnerActive = false;
+  let runnerToken = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
   let place = { from: 0, to: 0 };
   let before: { doc: RichNodeJSON; from: number; to: number } | null = null;
@@ -42,23 +152,7 @@ export function createVoiceInput(input: { editor: RichEditorSession; onProblem: 
 
   const docSize = () => input.editor.characters("nodeSize");
 
-  const write = (text: string) => {
-    const previous = docSize();
-    if (!input.editor.run(insertContentAt(place, [{ type: "text", text: (LATIN.test(text[0]!) ? lead : "") + text }]))) return;
-    place = { from: place.from, to: place.to + docSize() - previous };
-    size = docSize();
-  };
-
-  const close = () => {
-    session = null;
-    clearInterval(ticking);
-    phase.set("off");
-    input.editor.setEditable(true);
-    input.editor.focus();
-  };
-
-  const start = () => {
-    if (session || !untracked(available)) return;
+  const captureSpan = () => {
     const { anchor = 0, head = docSize() } = input.editor.selection;
     const from = Math.min(anchor, head);
     const to = Math.max(anchor, head);
@@ -66,6 +160,54 @@ export function createVoiceInput(input: { editor: RichEditorSession; onProblem: 
     before = { doc: input.editor.doc, from, to };
     lead = from > 1 && LATIN.test(input.editor.textBetween(from - 1, from)) ? " " : "";
     size = docSize();
+  };
+
+  const write = (text: string) => {
+    const previous = docSize();
+    if (!input.editor.run(insertContentAt(place, [{ type: "text", text: (LATIN.test(text[0] ?? "") ? lead : "") + text }]))) return;
+    place = { from: place.from, to: place.to + docSize() - previous };
+    size = docSize();
+  };
+
+  const close = () => {
+    session = null;
+    runnerSocket = null;
+    runnerActive = false;
+    runnerToken += 1;
+    clearInterval(ticking);
+    ticking = undefined;
+    level.set(0);
+    partialStable.set("");
+    partialTentative.set("");
+    machineName.set(null);
+    source.set("system");
+    phase.set("off");
+    input.editor.setEditable(true);
+    input.editor.focus();
+  };
+
+  const restoreBefore = () => {
+    if (before && docSize() === size) {
+      input.editor.setContent(before.doc);
+      input.editor.run(setTextSelection(before.from, before.to));
+    }
+  };
+
+  const showFallback = (title: string, detail: string) => {
+    const canUseSystem = untracked(available);
+    fallback.set({
+      title,
+      detail: canUseSystem ? `${detail}，可切换为系统语音识别` : `${detail}，系统语音识别也不可用`,
+      canUseSystemSpeech: canUseSystem,
+    });
+  };
+
+  const startSystemSpeech = () => {
+    if (session || runnerActive || !untracked(available)) return;
+    fallback.set(null);
+    source.set("system");
+    machineName.set(null);
+    captureSpan();
     seconds.set(0);
     phase.set("asking");
     input.editor.setEditable(false);
@@ -88,13 +230,193 @@ export function createVoiceInput(input: { editor: RichEditorSession; onProblem: 
     });
   };
 
+  const defaultConnectSocket = (
+    url: string,
+    protocols: string[],
+    handlers: { onText: (text: string) => void; onClose: () => void; onError: () => void },
+  ): TranscribeSocketLike => {
+    let conn: WebSocketConnection | null = null;
+    let closed = false;
+    const capPrefix = "cairn-transcribe.";
+    const tokenProto = protocols.find((p) => p.startsWith(capPrefix));
+    const token = tokenProto ? tokenProto.slice(capPrefix.length) : "";
+    const targetUrl = token
+      ? `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`
+      : url;
+    void wsConnect(targetUrl).then(
+      async (opened) => {
+        if (closed) {
+          void opened.close().catch(() => {});
+          return;
+        }
+        conn = opened;
+        try {
+          while (!closed) {
+            const frame = await opened.read();
+            if (frame === null || closed) break;
+            if (typeof frame === "string") handlers.onText(frame);
+          }
+          if (!closed) handlers.onClose();
+        } catch {
+          if (!closed) handlers.onError();
+        }
+      },
+      () => {
+        if (!closed) handlers.onError();
+      },
+    );
+    return {
+      send(data) {
+        if (!conn || closed) return;
+        void conn.write(data).catch(() => {
+          if (!closed) handlers.onError();
+        });
+      },
+      close() {
+        closed = true;
+        if (conn) void conn.close().catch(() => {});
+      },
+    };
+  };
+
+  const startRunnerSpeech = async (host: HostConfig, teamId: string, candidate: SelectedTranscribeRunner) => {
+    fallback.set(null);
+    runnerActive = true;
+    const myToken = (runnerToken += 1);
+    source.set("runner");
+    machineName.set(candidate.displayName);
+    captureSpan();
+    seconds.set(0);
+    phase.set("asking");
+    input.editor.setEditable(false);
+
+    const request = input.requestSession ?? requestTranscribeSession;
+    let sessionResp: TranscribeSessionResponse;
+    try {
+      sessionResp = await request(host, teamId, VOICE_LANGUAGE);
+    } catch (err) {
+      if (runnerToken !== myToken) return;
+      close();
+      if (isNoCapableRunnerError(err)) {
+        showFallback("无可用转写执行机", "当前没有在线且支持语音转写的执行机");
+        return;
+      }
+      showFallback("语音转写服务暂不可用", "未能建立执行机转写通道");
+      return;
+    }
+    if (runnerToken !== myToken) return;
+
+    const audioCapture = input.audioCapture;
+    if (!audioCapture) {
+      close();
+      showFallback("当前客户端未接入原生录音", "执行机转写会话已就绪，原生音频采集尚未接入");
+      return;
+    }
+
+    machineName.set(sessionResp.machineName);
+    const connect = input.connectSocket ?? defaultConnectSocket;
+    let socket: TranscribeSocketLike | null = null;
+    socket = connect(runnerTranscribeWsUrl(host, sessionResp.wsPath), sessionResp.wsProtocols, {
+      onText(raw) {
+        if (runnerToken !== myToken) return;
+        const frame = parseRunnerFrame(raw);
+        if (!frame) return;
+        if (frame.type === "ready") {
+          phase.set("listening");
+          ticking = setInterval(() => seconds.update((n) => n + 1), 1000);
+          void audioCapture
+            .start({
+              onPcm: (chunk) => {
+                if (runnerToken === myToken) socket?.send(chunk);
+              },
+              onLevel: (next) => {
+                if (runnerToken === myToken) level.set(Math.max(0, Math.min(1, next)));
+              },
+            })
+            .catch(() => {
+              if (runnerToken !== myToken) return;
+              socket?.send(JSON.stringify({ type: "cancel" }));
+              socket?.close();
+              close();
+              input.onProblem(voiceProblem("audio-capture"));
+            });
+          return;
+        }
+        if (frame.type === "partial") {
+          if (docSize() !== size) return leave();
+          partialStable.set(frame.stable);
+          partialTentative.set(frame.tentative);
+          const merged = `${frame.stable}${frame.tentative}`;
+          if (merged) write(merged);
+          return;
+        }
+        if (frame.type === "final") {
+          if (docSize() === size && frame.text) write(frame.text);
+          socket?.close();
+          close();
+          return;
+        }
+        if (frame.type === "error") {
+          socket?.close();
+          close();
+          if (frame.code === "engine_unavailable" || frame.code === "runner_offline") {
+            showFallback("无可用转写执行机", "执行机转写引擎当前不可用");
+            return;
+          }
+          input.onProblem({ message: frame.code === "busy" ? "执行机正在处理另一段录音，请稍后再试" : "语音转写中断了，请再试一次" });
+        }
+      },
+      onClose() {
+        if (runnerToken !== myToken) return;
+        audioCapture.abort();
+        close();
+      },
+      onError() {
+        if (runnerToken !== myToken) return;
+        audioCapture.abort();
+        close();
+        showFallback("无可用转写执行机", "语音转写连接已中断");
+      },
+    });
+    runnerSocket = socket;
+  };
+
+  const start = () => {
+    if (session || runnerActive) return;
+    const host = input.host?.() ?? null;
+    const teamId = input.teamId?.();
+    const candidate = selectTranscribeRunner(input.machines?.());
+    if (host && teamId && candidate) {
+      void startRunnerSpeech(host, teamId, candidate);
+      return;
+    }
+    startSystemSpeech();
+  };
+
   const finish = () => {
+    if (runnerActive) {
+      phase.set("finishing");
+      clearInterval(ticking);
+      ticking = undefined;
+      void Promise.resolve(input.audioCapture?.stop()).finally(() => {
+        runnerSocket?.send(JSON.stringify({ type: "commit" }));
+      });
+      return;
+    }
     if (!session) return;
     phase.set("finishing");
     session.stop();
   };
 
   const leave = () => {
+    if (runnerActive) {
+      const sock = runnerSocket;
+      input.audioCapture?.abort();
+      close();
+      sock?.send(JSON.stringify({ type: "cancel" }));
+      sock?.close();
+      return;
+    }
     const mine = session;
     if (!mine) return;
     close();
@@ -102,15 +424,30 @@ export function createVoiceInput(input: { editor: RichEditorSession; onProblem: 
   };
 
   const cancel = () => {
-    if (!session) return;
-    if (before && docSize() === size) {
-      input.editor.setContent(before.doc);
-      input.editor.run(setTextSelection(before.from, before.to));
-    }
+    if (!session && !runnerActive) return;
+    restoreBefore();
     leave();
   };
 
-  return { phase, seconds, available, active: () => phase() !== "off", start, finish, cancel, leave, toggle: () => (session ? finish() : start()) };
+  return {
+    phase,
+    seconds,
+    level,
+    source,
+    machineName,
+    fallback,
+    partialStable,
+    partialTentative,
+    available,
+    active: () => phase() !== "off",
+    start,
+    finish,
+    cancel,
+    leave,
+    useSystemSpeech: startSystemSpeech,
+    dismissFallback: () => fallback.set(null),
+    toggle: () => (session || runnerActive ? finish() : start()),
+  };
 }
 
 export type VoiceInput = ReturnType<typeof createVoiceInput>;

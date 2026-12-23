@@ -140,7 +140,7 @@ import { createDockMove, StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { TaskGroup } from "./TaskGroup";
-import { VoiceButton, VoiceControls } from "./VoiceControls";
+import { VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 export { focusComposer, modelPickerOpen } from "./ConversationComposer";
@@ -180,6 +180,9 @@ export function ConversationPane() {
   });
   const voice = createVoiceInput({
     editor: composer.editor,
+    host: () => hostConfig(),
+    teamId: () => bootstrapData()?.teamId,
+    machines: () => bootstrapData()?.machines ?? [],
     onProblem: (problem) =>
       showToast(problem.message, {
         tone: "warn",
@@ -763,6 +766,17 @@ export function ConversationPane() {
             class={`w-full self-center ${boxWidth()}`}
             onLayout={(e) => composerWidth.set(e.bounds.size.width)}
           >
+            <If when={voice.fallback()}>
+              {(fb) => (
+                <View class="pb-2">
+                  <VoiceFallbackNotice
+                    fallback={fb()}
+                    onUseSystem={voice.useSystemSpeech}
+                    onCancel={voice.dismissFallback}
+                  />
+                </View>
+              )}
+            </If>
             <If when={cardShown()}>
               {(session) => (
                 <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>

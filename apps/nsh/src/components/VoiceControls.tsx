@@ -1,9 +1,11 @@
 import { cleanup, createMotion, effect, keymap, reduceMotion, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { clockText, type VoiceInput } from "../lib/voice-input";
+import { clockText, type VoiceFallbackPrompt, type VoiceInput } from "../lib/voice-input";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
+import { CARD_ROW } from "../ui/notice-card";
+import { MacButton } from "../ui/primitives";
 import { FILL } from "../ui/surface-tokens";
 
 const PULSE_MS = 1600;
@@ -36,9 +38,48 @@ export function VoiceButton(props: { voice: VoiceInput }) {
   );
 }
 
+export function VoiceFallbackNotice(props: {
+  fallback: VoiceFallbackPrompt;
+  onUseSystem: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <View
+      testID="voice-fallback-notice"
+      style={CARD_ROW.shape}
+      class={`w-full max-w-[680px] flex-row items-center gap-2.5 px-3 py-2 ${CARD_ROW.fill} ${CARD_ROW.rim}`}
+    >
+      <View class="h-[19px] shrink-0 justify-center self-start">
+        <Icon name="info" size={16} tone="waiting" />
+      </View>
+      <View class="min-w-0 flex-1">
+        <Text class={CARD_ROW.title}>{props.fallback.title}</Text>
+        <Text class={CARD_ROW.detail}>{props.fallback.detail}</Text>
+      </View>
+      <View class="shrink-0 flex-row items-center gap-1.5">
+        <If when={props.fallback.canUseSystemSpeech}>
+          <MacButton testID="voice-use-system" label="使用系统语音识别" onPress={props.onUseSystem} />
+        </If>
+        <MacButton testID="voice-fallback-cancel" label="取消" onPress={props.onCancel} />
+      </View>
+    </View>
+  );
+}
+
 export function VoiceControls(props: { voice: VoiceInput }) {
   cleanup(keymap.bind({ escape: props.voice.cancel, enter: props.voice.finish }, { when: "always", overFocused: true }));
   const phase = () => props.voice.phase();
+  const statusText = () => {
+    if (phase() === "asking") {
+      return props.voice.source() === "runner" ? "正在连接执行机" : "准备麦克风";
+    }
+    if (phase() === "finishing") return "正在整理";
+    const host = props.voice.machineName();
+    if (props.voice.source() === "runner" && host) {
+      return `${host} · ${clockText(props.voice.seconds())}`;
+    }
+    return clockText(props.voice.seconds());
+  };
   return (
     <View testID="voice-controls" class="shrink-0 flex-row items-center gap-1">
       <Button
@@ -57,7 +98,7 @@ export function VoiceControls(props: { voice: VoiceInput }) {
           <Spinner size={12} />
         </If>
         <Text testID="voice-clock" style={{ fontVariant: ["tabular-nums"] }} class="text-[13px] text-muted-foreground">
-          {phase() === "asking" ? "准备麦克风" : phase() === "finishing" ? "正在整理" : clockText(props.voice.seconds())}
+          {statusText()}
         </Text>
       </View>
       <Button

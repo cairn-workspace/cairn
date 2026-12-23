@@ -1,7 +1,7 @@
 import { readFile } from "fs/promises";
 import { homedir } from "os";
 import { requestError, unreachableError } from "../lib/request-error";
-import type { CairnBootstrap, HostConfig } from "./types";
+import type { CairnBootstrap, HostConfig, TranscribeSessionResponse } from "./types";
 
 interface RawHostFile {
   hosts?: {
@@ -70,6 +70,18 @@ export async function cairnFetch<T>(
 
 export function fetchBootstrap(host: HostConfig): Promise<CairnBootstrap> {
   return cairnFetch<CairnBootstrap>(host, "/api/bootstrap");
+}
+
+export function requestTranscribeSession(
+  host: HostConfig,
+  teamId: string,
+  language: string,
+): Promise<TranscribeSessionResponse> {
+  return cairnFetch<TranscribeSessionResponse>(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/transcriptions/session`,
+    { method: "POST", body: { language } },
+  );
 }
 
 export function newClientMessageId(): string {

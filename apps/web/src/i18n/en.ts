@@ -3624,17 +3624,4 @@ export const EN: Record<string, string> = {
   '正在 {host} 上启动授权…': 'Starting authorization on {host}…',
   '正在 {host} 上完成授权…': 'Finishing authorization on {host}…',
   需要授权: 'Needs authorization',
-  语音输入: 'Voice input',
-  结束语音输入: 'Stop voice input',
-  取消语音输入: 'Cancel voice input',
-  '正在整理转写结果…': 'Finalizing transcription…',
-  正在使用系统语音识别: 'Using system speech recognition',
-  '正在转写 · {host}': 'Transcribing · {host}',
-  正在听写: 'Listening',
-  无可用转写执行机: 'No transcription runner available',
-  语音输入不可用: 'Voice input unavailable',
-  '{message}，可切换为系统语音识别': '{message}. Switch to system speech recognition',
-  '{message}，当前浏览器也不支持系统语音识别':
-    '{message}. This browser does not support system speech recognition',
-  使用系统语音识别: 'Use system speech',
 };

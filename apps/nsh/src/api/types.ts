@@ -192,6 +192,15 @@ export interface CairnMachine {
     workspaceDisk?: { freeMb: number; location?: { volume?: string; totalMb?: number } };
     runtimes?: { runtime: string; installState: string; version?: string; authState: string }[];
     accounts?: Record<string, MachineVendorAccounts | undefined>;
+    transcribe?: {
+      supported: true;
+      engine?: string;
+      model?: string;
+      sampleRate?: number;
+      languages?: string[];
+      streaming?: boolean;
+      available?: boolean;
+    };
     [k: string]: unknown;
   } | null;
 }
@@ -655,4 +664,14 @@ export interface OarHandoffResponse {
   status: string;
   summaryKind?: string;
   brief?: string;
+}
+
+export interface TranscribeSessionResponse {
+  channelId: string;
+  machineId: string;
+  machineName: string;
+  wsPath: string;
+  wsProtocols: string[];
+  hintsCount: number;
+  expiresAt: number;
 }
