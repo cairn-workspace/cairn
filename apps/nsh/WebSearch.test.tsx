@@ -67,7 +67,7 @@ test("an engine that is switched off takes no part in the route", async () => {
 test("with nothing set up the page says so and keeps the route in view", async () => {
   const app = await start(page(config()));
   await app.waitFor("web-search-routing");
-  expect(app.shows("还没有配置搜索引擎，任务暂时不能联网搜索。")).toBe(true);
+  expect(app.shows("还没有配置搜索引擎，任务只能用 Agent 自带的搜索。")).toBe(true);
   expect(app.enabled("web-search-routing")).toBe(false);
 });
 

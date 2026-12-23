@@ -18,7 +18,7 @@ export function chosenRoute(config: WebSearchConfigResponse): { provider: WebPro
 
 export function routeLine(config: WebSearchConfigResponse): string {
   const [first, ...rest] = searchOrder(config).map((engine) => engine.label);
-  if (!first) return "还没有配置搜索引擎，任务暂时不能联网搜索。";
+  if (!first) return "还没有配置搜索引擎，任务只能用 Agent 自带的搜索。";
   if (rest.length === 0) return `只用 ${first}，它不成功时没有别的可换。`;
   return `先用 ${first}，不成功时依次换 ${rest.join("、")}。`;
 }
