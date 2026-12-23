@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type OrphanCleanupInput, READONLY_EXPORT_MARKER } from '@cairn/shared';
-import { gitPrim, runGit } from '../git.js';
+import { gitPrim } from '../git.js';
 import type { DaemonLogger } from '../log.js';
 import { projectDepsTemplateDir } from '../workspace-deps-template.js';
 import { archiveWorktreeMetadata, saveDirtyWorktreePatch } from '../workspace-include.js';
@@ -10,7 +10,7 @@ import {
   CONV_DIR_PATTERN,
   DEFAULT_DIRTY_RECLAIM_GRACE_MS,
   DEFAULT_UNPUSHED_RECLAIM_GRACE_MS,
-  isBareish,
+  hasGitRepoOrBare,
   isProjectCloneDir,
   isReadonlyExportDir,
   isScratchDir,
@@ -82,7 +82,7 @@ export function listCachedProjectIds(workspacesRoot: string): string[] {
   return entries
     .filter((name) => {
       const repoDir = join(workspacesRoot, name, 'repo');
-      return existsSync(join(repoDir, '.git')) || isBareish(repoDir);
+      return hasGitRepoOrBare(repoDir);
     })
     .sort()
     .slice(0, 256);
@@ -325,13 +325,11 @@ export async function reclaimFinishedWorkspaces(
           );
           continue;
         }
-        const diffRes = await runGit(['diff', 'HEAD'], { cwd: dir, timeoutMs: 15_000 }).catch(
-          () => null,
-        );
+        const diffText = (await gitPrim.diffHead(dir, 15_000).catch(() => null)) ?? '';
         saveDirtyWorktreePatch({
           workspacesRoot: input.workspacesRoot,
           conversationId: name,
-          diffText: diffRes?.code === 0 ? diffRes.stdout : '',
+          diffText,
           untrackedPaths: dirty,
         });
         extraMeta = {
