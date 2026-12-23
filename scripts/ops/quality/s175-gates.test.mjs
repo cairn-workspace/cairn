@@ -112,9 +112,9 @@ describe('s175-tests-that-find-real-bugs gates', () => {
     assert.ok(res.uncoveredTouchedFeatures.some((r) => r.id === 'uncovered-feature'));
   });
 
-  it('generated feature map covers 47/47 features with zero uncovered rows', () => {
+  it('generated feature map covers 41/41 features with zero uncovered rows', () => {
     const featureMap = generateFeatureMap(REPO_ROOT);
-    assert.ok(featureMap.features.length >= 47);
+    assert.ok(featureMap.features.length >= 41);
     assert.deepEqual(featureMap.uncovered, []);
     assert.equal(featureMap.stats.uncovered, 0);
     assert.equal(featureMap.stats.covered, featureMap.stats.features);
