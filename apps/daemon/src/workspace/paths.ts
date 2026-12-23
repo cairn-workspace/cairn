@@ -30,14 +30,16 @@ export async function assertLocalRepoAccessible(cloneUrl: string): Promise<void>
 
 export function isWorktreeDir(dir: string): boolean {
   const gitPath = join(dir, '.git');
-  let stat: ReturnType<typeof statSync>;
+  let entry: string;
   try {
-    stat = statSync(gitPath);
-  } catch {
-    return false;
+    entry = readFileSync(gitPath, 'utf8');
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'EISDIR') return true;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
   }
-  if (stat.isDirectory()) return true;
-  const pointer = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(gitPath, 'utf8'));
+  const pointer = /^gitdir:\s*(.+?)\s*$/m.exec(entry);
   return pointer?.[1] !== undefined && existsSync(resolve(dir, pointer[1]));
 }
 
