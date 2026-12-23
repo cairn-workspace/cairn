@@ -1,11 +1,9 @@
 import { spawn as spawnChild } from 'node:child_process';
 import type { FailureClass } from '@botiverse/oar';
 import { loadRepoInstructionBackfillPrompt, type OarStreamRecordPart } from '@cairn/oar-runtime';
-import { isOarSessionCloseRejection } from '@cairn/oar-runtime/record-pump';
 import {
   type BoundGitCredentials,
   gitReceiptStreamPayload,
-  type OarPreparingStep,
   type OarWorkerShipSpec,
   taskBranch,
 } from '@cairn/shared';
@@ -21,6 +19,7 @@ import { createDesktopController } from './desktop/desktop-stream.js';
 import { commitEnv, runGit } from './git.js';
 import { createCachedAccountProber } from './machine-oar-runner/capabilities.js';
 import { authenticatedMachineClient } from './machine-oar-runner/enrollment.js';
+import { createPreparingStepTracker } from './machine-oar-runner/preparing-step.js';
 import { createPresenceController } from './machine-oar-runner/presence.js';
 import { createRunnerLifecycle } from './machine-oar-runner/shutdown.js';
 import { createRunnerStreamHandlers } from './machine-oar-runner/stream-handlers.js';
@@ -290,9 +289,6 @@ export async function connectOarMachineRunner(
       };
     };
     let sawFirstRecord = false;
-    let preparingStep: OarPreparingStep | undefined;
-    let preparingChain: Promise<void> = Promise.resolve();
-    let preparingClosed = false;
     const observedCtx: typeof ctx = {
       ...ctx,
       append: async (input) => {
@@ -310,29 +306,13 @@ export async function connectOarMachineRunner(
         return [await gitReceiptPart()];
       },
     };
-    const reportPreparing = (step: OarPreparingStep): void => {
-      if (preparingClosed || preparingStep === step) return;
-      preparingStep = step;
-      const since = Date.now();
-      preparingChain = preparingChain
-        .then(async () => {
-          await observedCtx.reportStatus({
-            sessionId: event.sessionId,
-            runEpoch: event.runEpoch,
-            status: 'opening',
-            preparing: { step, since },
-          });
-        })
-        .catch((error: unknown) => {
-          options.logger.machine(
-            `OAR worker ${event.sessionId} preparing step ${step} report failed: ${messageOf(error)}`,
-          );
-        });
-    };
-    const flushPreparing = async (): Promise<void> => {
-      preparingClosed = true;
-      await preparingChain;
-    };
+    const preparing = createPreparingStepTracker({
+      sessionId: event.sessionId,
+      runEpoch: event.runEpoch,
+      reportStatus: (body) => observedCtx.reportStatus(body),
+      hasFirstRecord: () => sawFirstRecord,
+      log: (line) => options.logger.machine(line),
+    });
     const disk = await diskGuard.check();
     if (runnerDisposeStarted) {
       return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
@@ -353,7 +333,7 @@ export async function connectOarMachineRunner(
       let resolvedEvent: OarWorkerRunInput;
       if (workspace !== undefined) {
         try {
-          reportPreparing('fetching');
+          preparing.report('fetching');
           const isLocal = workspace.repoKind === 'local';
           const fetchSessionCredential: FetchOarWorkerCredential =
             options.fetchCredential ??
@@ -378,13 +358,13 @@ export async function connectOarMachineRunner(
             ...(isLocal ? {} : { machineCredentialFallback: openedGitCred === null }),
             baseBranch: workspace.baseBranch ?? null,
             branch: taskBranch(event.sessionId),
-            onPreparingStep: reportPreparing,
+            onPreparingStep: preparing.report,
           });
           if (runnerDisposeStarted) {
-            await flushPreparing();
+            await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
-          reportPreparing('starting-agent');
+          preparing.report('starting-agent');
           repoLanding = {
             cwd: prepared.cwd,
             branch: prepared.branch,
@@ -404,7 +384,7 @@ export async function connectOarMachineRunner(
             options.logger.machine(
               `refusing OAR worker ${event.sessionId} custom ship: ${LOCAL_OWNER_DIRTY_SHIP_REFUSAL}`,
             );
-            await flushPreparing();
+            await preparing.flush();
             return reportWorkerRefusal(event, ctx, LOCAL_OWNER_DIRTY_SHIP_REFUSAL);
           }
           installBaseBranchGuardHooks(options.paths.home);
@@ -433,13 +413,13 @@ export async function connectOarMachineRunner(
               refreshGitCred,
             );
             if (runnerDisposeStarted) {
-              await flushPreparing();
+              await preparing.flush();
               return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
             }
           }
           const portAllocation = await portAllocator.allocate(event.sessionId);
           if (runnerDisposeStarted) {
-            await flushPreparing();
+            await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
           const portEnv = worktreePortEnv(portAllocation);
@@ -487,17 +467,14 @@ export async function connectOarMachineRunner(
             },
           };
         } catch (error) {
-          await flushPreparing();
+          await preparing.flush();
           const detail = formatOarGithubPrepareError(
             workspace.repoKind,
             workspace.repoKind === 'local' ? workspace.localPath : workspace.cloneUrl,
             sessionGitCred?.current() ?? null,
             messageOf(error),
           );
-          const reason =
-            preparingStep !== undefined
-              ? `workspace prepare failed: [${preparingStep}] ${detail}`
-              : `workspace prepare failed: ${detail}`;
+          const reason = preparing.formatPrepareReason(detail);
           options.logger.machine(`refusing OAR worker ${event.sessionId}: ${reason}`);
           await appendAtNextOarSeq(ctx.append, {
             sessionId: event.sessionId,
@@ -521,7 +498,7 @@ export async function connectOarMachineRunner(
       } else {
         const sessionDir = workspaces.prepareScratch(options.paths.workspacesDir, event.sessionId);
         boundWorkspace = handlers.workspaceFiles.bind(sessionDir) ?? undefined;
-        reportPreparing('starting-agent');
+        preparing.report('starting-agent');
         const appendSystemPrompt =
           eventWithoutWorkspace.appendSystemPrompt === undefined
             ? SCRATCH_NO_REPO_WORKER_NOTE
@@ -532,23 +509,11 @@ export async function connectOarMachineRunner(
           appendSystemPrompt,
         };
       }
-      await flushPreparing();
+      await preparing.flush();
       try {
-        const runResult = await innerRunSession(resolvedEvent, observedCtx);
-        if (!sawFirstRecord && runResult.status === 'failed' && preparingStep !== undefined) {
-          const base = runResult.error?.trim() || 'OAR worker session failed';
-          const error = base.includes(preparingStep) ? base : `[${preparingStep}] ${base}`;
-          return { ...runResult, error };
-        }
-        return runResult;
+        return preparing.annotateResult(await innerRunSession(resolvedEvent, observedCtx));
       } catch (error) {
-        if (!sawFirstRecord && !isOarSessionCloseRejection(error) && preparingStep !== undefined) {
-          const base = messageOf(error);
-          if (!base.includes(preparingStep)) {
-            throw new Error(`[${preparingStep}] ${base}`, { cause: error });
-          }
-        }
-        throw error;
+        throw preparing.annotateError(error);
       }
     } finally {
       portAllocator.release(event.sessionId);
