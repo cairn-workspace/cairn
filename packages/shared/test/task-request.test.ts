@@ -85,7 +85,7 @@ describe('Coordinator tools that write todo text take no task text', () => {
   });
 
   it('the tools carry no codeChangeQuote or difficulty', () => {
-    for (const name of ['update_todo', 'archive_todos']) {
+    for (const name of ['update_todo', 'archive_tasks']) {
       const def = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === name)!;
       const names = Object.keys(
         (def.parameters as { properties?: Record<string, unknown> }).properties ?? {},

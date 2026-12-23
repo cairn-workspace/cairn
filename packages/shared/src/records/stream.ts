@@ -65,8 +65,11 @@ export const TASK_SHIP_CONFLICT_REASONS = [
 export const taskShipConflictReasonSchema = z.enum(TASK_SHIP_CONFLICT_REASONS);
 export type TaskShipConflictReason = z.infer<typeof taskShipConflictReasonSchema>;
 
+const taskShipReasonCodeSchema = z.enum(['direct_push_failed', 'custom_instruction_no_update']);
+
 export const taskShipSchema = z.object({
   state: taskShipStateSchema,
+  reasonCode: taskShipReasonCodeSchema.optional(),
   target: z.string().min(1).max(256).optional(),
   headSha: z
     .string()
@@ -383,6 +386,21 @@ export const OAR_SESSION_STATUS_VALUES = [
 
 export const oarSessionStatusSchema = z.enum(OAR_SESSION_STATUS_VALUES);
 export type OarSessionStatus = z.infer<typeof oarSessionStatusSchema>;
+
+export const OAR_PREPARING_STEPS = [
+  'fetching',
+  'worktree',
+  'dependencies',
+  'starting-agent',
+] as const;
+export const oarPreparingStepSchema = z.enum(OAR_PREPARING_STEPS);
+export type OarPreparingStep = z.infer<typeof oarPreparingStepSchema>;
+
+export const oarPreparingSchema = z.object({
+  step: oarPreparingStepSchema,
+  since: epochMs,
+});
+export type OarPreparing = z.infer<typeof oarPreparingSchema>;
 
 export const ENDED_OAR_SESSION_STATUSES = [
   'completed',

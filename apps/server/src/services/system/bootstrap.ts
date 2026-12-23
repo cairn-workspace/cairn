@@ -1,4 +1,6 @@
 import {
+  DEFAULT_GIT_AUTO_FIX_NEW_PRS,
+  DEFAULT_GIT_BRANCH_PREFIX,
   globalCoordinatorThread,
   type MachineRecord,
   type MachineRunningThread,
@@ -391,11 +393,16 @@ export async function buildBootstrapPayload(
         capabilities: summarizeMachineCapabilities(record.capabilities),
       }))
     : rawMachines;
+  const gitSettings = {
+    branchPrefix: targetTeamRow?.gitBranchPrefix ?? DEFAULT_GIT_BRANCH_PREFIX,
+    autoFixNewPrs: targetTeamRow?.gitAutoFixNewPrs ?? DEFAULT_GIT_AUTO_FIX_NEW_PRS,
+  };
   return {
     user: ctx.user,
     githubLogin: githubLoginOf(ctx.db, teamId),
     teams,
     teamId,
+    gitSettings,
     projects,
     todos: responseTodos,
     archivedTodos: responseArchivedTodos,

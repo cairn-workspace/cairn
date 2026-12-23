@@ -9,6 +9,7 @@ import {
   latestGitReceipt,
   SLICE1_ACTIONS,
   type UserRecord,
+  WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { session, todo } from '../../db/schema.js';
@@ -109,7 +110,7 @@ function defaultMemoryWrite(deps: CoordinatorMcpDeps): MemoryWriteHandler {
       projectId,
       ...(deps.agentId !== undefined ? { agentId: deps.agentId } : {}),
     };
-    const relPath = input.path ?? 'MEMORY.md';
+    const relPath = input.path ?? WORKSPACE_MARKERS.memoryIndex;
     const scope = { teamId: input.teamId, projectId };
     const current = readMemoryDocument(deps.dataDir, scope, relPath);
     if (input.action === 'delete') {
@@ -123,7 +124,7 @@ function defaultMemoryWrite(deps: CoordinatorMcpDeps): MemoryWriteHandler {
     }
     if (input.action === 'append') {
       const text = input.content ?? input.newText;
-      if (relPath === 'MEMORY.md') {
+      if (relPath === WORKSPACE_MARKERS.memoryIndex) {
         return executeMemoryWriteTool(toolDeps, {
           op: 'append_index',
           ...(text !== undefined ? { text } : {}),
@@ -244,12 +245,12 @@ const COORDINATOR_ACTION_COPY: Record<string, string> = {
   unarchive_project: 'Unarchive a project so it can be changed again.',
   delete_project:
     'Ask the owner to approve deleting a project. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there, and the delete cannot be undone. Tell the owner you are waiting for that approval and end the turn.',
-  delete_todos:
+  delete_tasks:
     'Ask the owner to approve deleting todos permanently. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there. Tell the owner you are waiting for that approval and end the turn.',
 };
 
 function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSchema'] {
-  if (name === 'delete_todos') {
+  if (name === 'delete_tasks') {
     return {
       type: 'object',
       properties: {
@@ -565,7 +566,7 @@ export async function handleArchiveTodos(
   args: Record<string, unknown>,
 ) {
   const { dispatchDeps } = runtime;
-  const uniqueIds = normalizeTodoRefs(args, 'archive_todos');
+  const uniqueIds = normalizeTodoRefs(args, 'archive_tasks');
   const supersededByRef = str(args, 'supersededBy');
   const closePhase = bool(args, 'close') === true;
   const replacement = supersededByRef
@@ -624,7 +625,7 @@ export async function handleUnarchiveTodos(
   deps: CoordinatorMcpDeps,
   args: Record<string, unknown>,
 ) {
-  const uniqueIds = normalizeTodoRefs(args, 'unarchive_todos');
+  const uniqueIds = normalizeTodoRefs(args, 'unarchive_tasks');
   const archiveDeps = {
     db: deps.db,
     hub: deps.hub ?? new TeamStreamHub(),

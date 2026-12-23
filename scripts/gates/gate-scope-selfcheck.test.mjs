@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { evaluateGateScope, resolveRepoGateMin } from '../lib/gate-scope.mjs';
+import {
+  evaluateGateScope,
+  GATE_CODE_AND_STYLE_EXTENSIONS,
+  GATE_EXCLUDED_DIRS,
+  GATE_JS_TS_EXT_RE,
+  GATE_JS_TS_EXTENSIONS,
+  GATE_SKIP_DIRS,
+  isGateExcludedPath,
+  resolveRepoGateMin,
+} from '../lib/gate-scope.mjs';
 
 const SCRIPTS_DIR = resolve(import.meta.dirname);
 const REPO_ROOT = resolve(SCRIPTS_DIR, '../..');
@@ -200,4 +209,37 @@ test('historical CI replay of 5e61419dd..HEAD catches 2026-12-02 import-cycle bl
     cruised: 638,
     expectOk: false,
   });
+});
+
+test('shared gate-scope scan constants stay consistent across extensions and excluded dirs', () => {
+  for (const ext of GATE_JS_TS_EXTENSIONS) {
+    assert.equal(GATE_JS_TS_EXT_RE.test(`sample${ext}`), true, `expected ${ext} to match regex`);
+    assert.equal(GATE_CODE_AND_STYLE_EXTENSIONS.has(ext), true);
+  }
+  assert.equal(GATE_CODE_AND_STYLE_EXTENSIONS.has('.css'), true);
+  assert.equal(GATE_JS_TS_EXTENSIONS.has('.css'), false);
+  for (const dir of GATE_EXCLUDED_DIRS) {
+    assert.equal(GATE_SKIP_DIRS.has(dir), true, `expected ${dir} in GATE_SKIP_DIRS`);
+  }
+  assert.equal(isGateExcludedPath('apps/server/node_modules/pkg/index.ts'), true);
+  assert.equal(isGateExcludedPath('apps\\server\\.claude\\notes.ts'), true);
+  assert.equal(isGateExcludedPath('apps/server/src/index.ts'), false);
+});
+
+test('gate scripts consume shared scan constants from scripts/lib/gate-scope.mjs', () => {
+  const unifiedGates = [
+    'comment-source-gate.mjs',
+    'type-escape-ratchet.mjs',
+    'oar-boundary-gate.mjs',
+    'oar-zero-stale-scan.mjs',
+  ];
+  for (const name of unifiedGates) {
+    const content = readFileSync(join(SCRIPTS_DIR, name), 'utf8');
+    assert.match(content, /from '\.\.[/]lib[/]gate-scope\.mjs'/, `${name} must import gate-scope`);
+    assert.doesNotMatch(
+      content,
+      /^const (?:EXCLUDED_DIRS|SOURCE_EXTENSIONS)\s*=/m,
+      `${name} must not redefine local EXCLUDED_DIRS/SOURCE_EXTENSIONS`,
+    );
+  }
 });

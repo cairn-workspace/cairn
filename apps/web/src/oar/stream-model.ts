@@ -10,6 +10,7 @@ import {
   accountSwitchRecordSchema,
   askUserCancelKindSchema,
   gitReceiptOfStreamPayload,
+  HAND_BACK_LABEL,
   inputRepeatFilter,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
   type OarSessionStatus,
@@ -1370,7 +1371,7 @@ function withoutHandBackLines(
   if (item.kind !== 'assistant') return [item];
   const settled = (text: string) => {
     const complete = holdsPartialLine ? withoutPartialHandBackLine(text) : text;
-    return complete.includes('HAND_BACK') ? stripWorkerHandBackLines(complete) : complete;
+    return complete.includes(HAND_BACK_LABEL) ? stripWorkerHandBackLines(complete) : complete;
   };
   const markdown = settled(item.markdown);
   if (markdown === item.markdown) return [item];

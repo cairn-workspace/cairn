@@ -16,6 +16,7 @@ import {
   resolve,
   sep,
 } from 'node:path';
+import { GATE_JS_TS_EXT_RE, GATE_SKIP_DIRS } from '../lib/gate-scope.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
@@ -30,18 +31,8 @@ const AREAS = [
 ];
 
 const EXCLUDED_PREFIXES = ['apps/server/drizzle/'];
-const SKIP_DIRS = new Set([
-  'node_modules',
-  'dist',
-  'build',
-  'coverage',
-  'test-results',
-  'playwright-report',
-  '.vite',
-  '.turbo',
-  '.git',
-]);
-const SOURCE_EXT = /\.(?:[cm]?[jt]sx?)$/;
+const SKIP_DIRS = GATE_SKIP_DIRS;
+const SOURCE_EXT = GATE_JS_TS_EXT_RE;
 
 // Note: POST /api/machine/tool/:requestId is active (runner-hosted machine tool service).
 const RETIRED_ENDPOINTS = [

@@ -6,6 +6,7 @@ import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig 
 import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, selfMachineId, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
 
 export const SERVER_HOST_ID = "server";
+const ACCOUNT_LOGIN_POLL_MS = 1_000;
 
 export function serverAccountHost(): CairnMachine | null {
   const accounts = serverAccounts();
@@ -240,7 +241,7 @@ async function followAccountLogin(host: HostConfig, teamId: string, loginId: str
       });
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, ACCOUNT_LOGIN_POLL_MS));
   }
 }
 
@@ -257,7 +258,7 @@ async function waitForAccount(
     const accounts = await fetchHostAccounts(host, teamId, hostId);
     const account = accounts?.[vendor]?.accounts.find((a) => a.id === accountId);
     if (account) return account;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, ACCOUNT_LOGIN_POLL_MS));
   }
   return null;
 }

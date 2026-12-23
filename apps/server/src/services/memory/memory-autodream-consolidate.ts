@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import {
   type AutoDreamZombieReminder,
   extractZombieReferences,
@@ -6,14 +7,18 @@ import {
   normalizeRelativeDates,
 } from './memory-autodream-semantic.js';
 import type { AutoDreamAsyncResult, AutoDreamSkippedReason } from './memory-autodream-state.js';
-import { type MemoryDiskFile, type MemoryScope, splitMemoryLines } from './memory-file-layout.js';
+import {
+  BULLET_PREFIX_RE,
+  type MemoryDiskFile,
+  type MemoryScope,
+  STALE_MEMORY_MARKER_RE,
+  STRIKETHROUGH_BULLET_RE,
+  splitMemoryLines,
+  TRAILING_PUNCT_RE,
+} from './memory-file-layout.js';
 
-const STALE_MARKER_RE = /\[(?:deprecated|stale|superseded)\]|(?:已废弃|已过时|不再使用)/i;
-const STRIKETHROUGH_BULLET_RE = /^\s*[-*]\s*~~.+~~\s*$/;
 const EXPIRES_DATE_RE = /(?:\bexpires\s*:\s*|\buntil\s+)(\d{4})-(\d{2})-(\d{2})\b/i;
 const KEY_VALUE_BULLET_RE = /^\s*[-*]\s+([^:=：]{2,64}?)\s*(?::|：|=|->)\s*(.+)$/;
-const BULLET_PREFIX_RE = /^\s*[-*]\s+/;
-const TRAILING_PUNCT_RE = /[.。;；]+$/;
 
 export function lineHash(line: string): string {
   const normalized = line.replace(/\s+/g, ' ').trim();
@@ -39,7 +44,7 @@ function extractSubjectKey(line: string): string | null {
 }
 
 function isStaleLine(line: string, now: number): boolean {
-  if (STALE_MARKER_RE.test(line) || STRIKETHROUGH_BULLET_RE.test(line)) return true;
+  if (STALE_MEMORY_MARKER_RE.test(line) || STRIKETHROUGH_BULLET_RE.test(line)) return true;
   const expiry = EXPIRES_DATE_RE.exec(line);
   if (expiry !== null) {
     const year = Number(expiry[1]);
@@ -161,7 +166,7 @@ export function consolidateDocumentContent(
   }
 
   let indexTrimmedLines = 0;
-  if (doc.relPath === 'MEMORY.md') {
+  if (doc.relPath === WORKSPACE_MARKERS.memoryIndex) {
     const formatCurrent = () =>
       resolved.length === 0 ? '' : `${resolved.map((entry) => entry.line).join('\n')}\n`;
     while (resolved.length > maxLines || Buffer.byteLength(formatCurrent(), 'utf8') > maxBytes) {

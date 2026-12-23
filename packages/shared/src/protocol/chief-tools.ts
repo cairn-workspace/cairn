@@ -502,7 +502,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
     replaySafe: true,
   },
   {
-    name: 'attachment',
+    name: 'read_attachment',
     description:
       'Fetch an attachment referenced by a todo or message. To show it inline in chat or notify_user, put the returned attachmentToken as ![name](attachment:...) on its own separate line; when the user asks for an image from a repository or task, export or read the deliverable instead of saying chat cannot show images.',
     parameters: obj({ attachmentId: str('Attachment id.') }, ['attachmentId']),
@@ -657,15 +657,15 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
     ),
   },
   {
-    name: 'delete_todos',
+    name: 'delete_tasks',
     description:
-      'Ask the owner to approve deleting todos permanently (builds and transcripts cascade). Use it only when the owner explicitly asks for permanent deletion; to drop, close or delete a todo otherwise, use archive_todos. Nothing is deleted by this call: the server sends the owner an approval card and deletes only after the owner approves it there. Tell the owner you are waiting for that approval and end the turn.',
+      'Ask the owner to approve deleting todos permanently (builds and transcripts cascade). Use it only when the owner explicitly asks for permanent deletion; to drop, close or delete a todo otherwise, use archive_tasks. Nothing is deleted by this call: the server sends the owner an approval card and deletes only after the owner approves it there. Tell the owner you are waiting for that approval and end the turn.',
     parameters: obj({ todoIds: idArr('Todo ids to delete.') }, ['todoIds']),
   },
   {
-    name: 'archive_todos',
+    name: 'archive_tasks',
     description:
-      'Archive todos: stop their running work, pause their schedules and put them away from the task lists. This is the only way to end a todo the user no longer wants: use it when the user says archive, close, drop or delete it. Set supersededBy when another todo replaces them. Reversible with unarchive_todos.',
+      'Archive todos: stop their running work, pause their schedules and put them away from the task lists. This is the only way to end a todo the user no longer wants: use it when the user says archive, close, drop or delete it. Set supersededBy when another todo replaces them. Reversible with unarchive_tasks.',
     parameters: obj(
       {
         todoIds: idArr('Todo ids to archive.'),
@@ -675,7 +675,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
     ),
   },
   {
-    name: 'unarchive_todos',
+    name: 'unarchive_tasks',
     description:
       'Unarchive todos so they show in the task lists again. A todo that was archived before it finished starts a new thread.',
     parameters: obj({ todoIds: idArr('Todo ids to unarchive.') }, ['todoIds']),
@@ -856,7 +856,7 @@ export const CHIEF_ROUTER_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'open_thread',
     description:
-      'Open a thread on a todo that has not started (one the user created, or one create_todo parked with start: false; create_todo without it and unarchive_todos already queue theirs): one session plans, writes tests, implements and checks its own work end to end. Pass the todo id (from todos). You pick no agent and no plan mode; the thread reports back to this conversation when it needs the user, finishes or fails. This call only arranges the thread (phase queued); workspace setup has not run yet and can still fail, so say it is arranged rather than running, never queued.',
+      'Open a thread on a todo that has not started (one the user created, or one create_todo parked with start: false; create_todo without it and unarchive_tasks already queue theirs): one session plans, writes tests, implements and checks its own work end to end. Pass the todo id (from todos). You pick no agent and no plan mode; the thread reports back to this conversation when it needs the user, finishes or fails. This call only arranges the thread (phase queued); workspace setup has not run yet and can still fail, so say it is arranged rather than running, never queued.',
     parameters: obj({ todoId: str('Id of the todo to open a thread on.') }, ['todoId']),
   },
   {
@@ -981,7 +981,7 @@ export const CHIEF_REPLY_TOOLS: readonly RemoteToolDef[] = [
 ];
 
 export const WORKER_ATTACHMENT_TOOL: RemoteToolDef = {
-  name: 'attachment',
+  name: 'read_attachment',
   description:
     'Fetch an attachment this task references in human-authored text: the todo spec ' +
     'saved by a person, or a message a person sent. ' +

@@ -24,11 +24,11 @@ export function rebaseOarInputToUncached(db: Db): void {
           ELSE costTotal END,
         input = max(0, input - d.cached)
       FROM (
-        SELECT threadId, model, sum(min(input, cacheRead + cacheWrite)) AS cached
+        SELECT threadId, model, accountId, sum(min(input, cacheRead + cacheWrite)) AS cached
         FROM chief_turn_usage WHERE firstReportAt >= ${OAR_USAGE_CUTOVER_MS}
-        GROUP BY threadId, model
+        GROUP BY threadId, model, accountId
       ) d
-      WHERE token_usage.buildId = d.threadId AND token_usage.model = d.model
+      WHERE token_usage.buildId = d.threadId AND token_usage.model = d.model AND token_usage.accountId = d.accountId
     `);
     tx.run(sql`
       UPDATE chief_turn_usage SET input = max(0, input - cacheRead - cacheWrite)

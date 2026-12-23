@@ -1,4 +1,5 @@
 import type { MachineJson } from '@cairn/shared';
+import { MACHINE_ACCESS_TOKEN_PREFIX } from '@cairn/shared';
 import {
   bindDeviceKey,
   type DeviceKey,
@@ -48,7 +49,7 @@ export class RunnerAccess {
   }
 
   bearerHint(): string {
-    return this.current?.token ?? TOKEN_PREFIX;
+    return this.current?.token ?? MACHINE_ACCESS_TOKEN_PREFIX;
   }
 
   private nearExpiry(): boolean {
@@ -128,20 +129,21 @@ export class RunnerAccess {
   private hasMachineAuth(init: RequestInit | undefined): boolean {
     return (
       init !== undefined &&
-      new Headers(init.headers).get('authorization')?.startsWith(`Bearer ${TOKEN_PREFIX}`) === true
+      new Headers(init.headers)
+        .get('authorization')
+        ?.startsWith(`Bearer ${MACHINE_ACCESS_TOKEN_PREFIX}`) === true
     );
   }
 
   private withToken(init: RequestInit | undefined, token: string): RequestInit | undefined {
     if (token === '' || init === undefined) return init;
     const headers = new Headers(init.headers);
-    if (!headers.get('authorization')?.startsWith(`Bearer ${TOKEN_PREFIX}`)) return init;
+    if (!headers.get('authorization')?.startsWith(`Bearer ${MACHINE_ACCESS_TOKEN_PREFIX}`))
+      return init;
     headers.set('authorization', `Bearer ${token}`);
     return { ...init, headers };
   }
 }
-
-const TOKEN_PREFIX = 'cmt1.';
 
 export type RunnerAccessStart =
   | { kind: 'legacy'; token: string }

@@ -14,6 +14,7 @@ import {
   parkPendingOarQuestionsForSession,
 } from '../../services/coordinator/coordinator-question-store.js';
 import { runReflexionCycle } from '../../services/integrations/skill-lifecycle.js';
+import { publishLinkedTodo } from '../../services/machines/runner-offline.js';
 import {
   cascadeStopHelpersForParent,
   notifyHelperSlotChange,
@@ -83,6 +84,15 @@ function isOarLifecycleOutcome(status: string): status is OarLifecycleOutcome {
   return (OAR_LIFECYCLE_OUTCOMES as readonly string[]).includes(status);
 }
 
+function clearSessionPreparing(ctx: AppContext, sessionId: string): boolean {
+  const store = oarStreamStoreOf(ctx);
+  const existingMeta = store.readSessionMetadata(sessionId);
+  if (existingMeta?.preparing == null) return false;
+  const { preparing: _cleared, ...restMeta } = existingMeta;
+  store.writeSessionMetadata(sessionId, restMeta);
+  return true;
+}
+
 export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext): void {
   app.post('/api/machine/oar/sessions/:id/control-result', async (c) => {
     const sessionId = c.req.param('id');
@@ -147,12 +157,34 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
       return c.json(streamCreateSessionResponseSchema.parse({ session: helper }));
     }
-    if (body.workspace !== undefined) {
-      const existingMeta = oarStreamStoreOf(ctx).readSessionMetadata(sessionId);
-      oarStreamStoreOf(ctx).writeSessionMetadata(sessionId, {
-        ...(existingMeta ?? {}),
-        workspaceFileInstance: body.workspace,
+    const streamStore = oarStreamStoreOf(ctx);
+    const clearsPreparing =
+      row.kind === 'worker' &&
+      (row.status === 'stopping' ||
+        [
+          'completed',
+          'failed',
+          'disposed',
+          'interrupted',
+          'rate_limited',
+          'parked_offline',
+        ].includes(body.status));
+    if (body.workspace !== undefined || (body.preparing !== undefined && !clearsPreparing)) {
+      const existingMeta = streamStore.readSessionMetadata(sessionId);
+      const baseMeta =
+        clearsPreparing && existingMeta?.preparing != null
+          ? (() => {
+              const { preparing: _cleared, ...rest } = existingMeta;
+              return rest;
+            })()
+          : (existingMeta ?? {});
+      streamStore.writeSessionMetadata(sessionId, {
+        ...baseMeta,
+        ...(body.workspace !== undefined ? { workspaceFileInstance: body.workspace } : {}),
+        ...(body.preparing !== undefined && !clearsPreparing ? { preparing: body.preparing } : {}),
       });
+    } else if (clearsPreparing) {
+      clearSessionPreparing(ctx, sessionId);
     }
     if (row.kind === 'worker' && row.status === 'stopping') {
       if (!['disposed', 'failed', 'completed'].includes(body.status)) {
@@ -215,6 +247,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
     });
     if (autoSwitched !== null) {
       if (autoSwitched.kind === 'parked_rate_limited' && autoSwitched.session.kind === 'worker') {
+        clearSessionPreparing(ctx, autoSwitched.session.id);
         closeOarWorkerCardsForSession(oarControlPlaneDepsOf(ctx), autoSwitched.session.id);
         try {
           await syncOarWorkerTodoStatus(
@@ -256,6 +289,16 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
       status: body.status,
       ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
     });
+    if (
+      updated.kind === 'worker' &&
+      ['completed', 'failed', 'disposed', 'interrupted', 'rate_limited', 'parked_offline'].includes(
+        updated.status,
+      )
+    ) {
+      clearSessionPreparing(ctx, updated.id);
+    } else if (updated.kind === 'worker' && body.preparing !== undefined) {
+      publishLinkedTodo(oarWorkerTodoSyncDepsOf(ctx), sessionId);
+    }
     if (
       updated.kind === 'worker' &&
       ['failed', 'disposed', 'interrupted'].includes(updated.status) &&

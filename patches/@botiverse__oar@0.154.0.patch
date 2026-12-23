@@ -130,3 +130,52 @@ index 52ff85cfaf86f9f833155bb9de70329e097feb12..4b5f2f3073693c6ef7bff427145f5853
      promptOutcome: codebuddyPromptOutcome,
      failureOutcome: codebuddyFailureOutcome,
      extensionNotifications: codebuddyNotifications,
+diff --git a/dist/contracts/session-options.d.ts b/dist/contracts/session-options.d.ts
+index 7c868b0..ad4b854 100644
+--- a/dist/contracts/session-options.d.ts
++++ b/dist/contracts/session-options.d.ts
+@@ -20,6 +20,8 @@ export type McpServer = {
+     readonly command: string;
+     readonly args?: readonly string[];
+     readonly env?: Readonly<Record<string, string>>;
++    /** The host's own tools over stdio: a call may wait on a person. */
++    readonly origin?: "hostTools";
+ } | {
+     readonly name: string;
+     readonly type: "http";
+diff --git a/dist/runtimes/codex/open.js b/dist/runtimes/codex/open.js
+index 69d009c..02a41ab 100644
+--- a/dist/runtimes/codex/open.js
++++ b/dist/runtimes/codex/open.js
+@@ -33,8 +33,8 @@ export function codexMcpServersConfig(servers) {
+     }
+     return Object.fromEntries(servers.map((server) => [server.name, isHttpMcpServer(server)
+             ? { url: server.url, ...(server.headers === undefined ? {} : { http_headers: server.headers }), enabled: true,
+-                ...(server.origin === "serveMcpTools" ? { required: true, startup_timeout_sec: 30 } : {}) }
+-            : { command: server.command, args: server.args ?? [], ...(server.env === undefined ? {} : { env: server.env }), enabled: true }]));
++                ...(server.origin === "serveMcpTools" ? { required: true, startup_timeout_sec: 30, tool_timeout_sec: 86_400 } : {}) }
++            : { command: server.command, args: server.args ?? [], ...(server.env === undefined ? {} : { env: server.env }), ...(server.origin === "hostTools" ? { tool_timeout_sec: 86_400 } : {}), enabled: true }]));
+ }
+ /** A `config` param holding these overrides, or none when there are none. */
+ function configParams(config) {
+diff --git a/dist/runtimes/pi/mcp.js b/dist/runtimes/pi/mcp.js
+index 3491189..abb0f27 100644
+--- a/dist/runtimes/pi/mcp.js
++++ b/dist/runtimes/pi/mcp.js
+@@ -37,7 +37,7 @@ function literalValues(values) {
+  */
+ export function piMcpServerConfig(server, sessionEnv = {}) {
+     if (isHttpMcpServer(server)) {
+-        return { type: "http", url: server.url, ...(server.headers === undefined ? {} : { headers: literalValues(server.headers) }), exposure: "direct" };
++        return { type: "http", url: server.url, ...(server.headers === undefined ? {} : { headers: literalValues(server.headers) }), ...(server.origin === "serveMcpTools" ? { timeout: 86_400 } : {}), exposure: "direct" };
+     }
+     const env = { ...piMcpEnvironment(sessionEnv), ...server.env };
+     return {
+@@ -45,6 +45,7 @@ export function piMcpServerConfig(server, sessionEnv = {}) {
+         command: server.command,
+         args: [...server.args ?? []],
+         ...(Object.keys(env).length === 0 ? {} : { env: literalValues(env) }),
++        ...(server.origin === "hostTools" ? { timeout: 86_400 } : {}),
+         exposure: "direct",
+     };
+ }

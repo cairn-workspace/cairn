@@ -8,6 +8,8 @@ import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { hostConfig, bootstrapData, activeView, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsSection, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
 
 let artifactRequest = 0;
+const WECHAT_POLL_INTERVAL_MS = 5_000;
+const GITHUB_DEVICE_POLL_INTERVAL_MS = 2_000;
 
 export function openMachineSettings(machineId: string) {
   settingsMachineId.set(machineId);
@@ -238,7 +240,7 @@ export async function addApp(app: ConnectAppInput) {
 
 async function waitForGithub(host: HostConfig, teamId: string, attemptId: string) {
   while (githubCode()) {
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    await new Promise((resolve) => setTimeout(resolve, WECHAT_POLL_INTERVAL_MS));
     if (!githubCode()) return;
     const { status } = await pollGithubDevice(host, teamId, attemptId);
     if (status === "pending") continue;
@@ -326,7 +328,7 @@ export async function openWechatLogin() {
 
 async function waitForWechat(host: HostConfig, teamId: string, loginId: string) {
   while (wechatLogin()?.loginId === loginId) {
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await new Promise((resolve) => setTimeout(resolve, GITHUB_DEVICE_POLL_INTERVAL_MS));
     if (wechatLogin()?.loginId !== loginId) return;
     const { status } = await pollWechatLogin(host, teamId, loginId);
     if (status === "pending" || wechatLogin()?.loginId !== loginId) continue;

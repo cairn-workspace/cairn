@@ -42,7 +42,7 @@ export const SUBAGENT_READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'channel_messages',
   'inspect_run',
   'memories',
-  'attachment',
+  'read_attachment',
 ]);
 
 export const SUBAGENT_HOST_READ_TOOLS: ReadonlySet<string> = new Set(['Read', 'Glob', 'Grep']);
@@ -56,9 +56,9 @@ export const SUBAGENT_FORBIDDEN_TOOLS: ReadonlySet<string> = new Set([
   'open_thread',
   'stop_thread',
   'update_todo',
-  'delete_todos',
-  'archive_todos',
-  'unarchive_todos',
+  'delete_tasks',
+  'archive_tasks',
+  'unarchive_tasks',
   'complete_todos',
   'cancel_builds',
   'merge_builds',

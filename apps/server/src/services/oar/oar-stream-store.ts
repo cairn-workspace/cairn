@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  CLIENT_ERROR_CODES,
   DEFAULT_CHECKPOINT_EVERY_RECORDS,
   EMPTY_STREAM_SUMMARY,
   foldStreamSummary,
@@ -383,7 +384,10 @@ export class OarStreamStore implements RecordStream {
           409,
           `OAR session runEpoch ${input.runEpoch} does not match ${row.runEpoch}`,
           undefined,
-          { code: input.runEpoch < row.runEpoch ? 'stale_run_epoch' : 'future_run_epoch' },
+          {
+            code:
+              input.runEpoch < row.runEpoch ? CLIENT_ERROR_CODES.staleRunEpoch : 'future_run_epoch',
+          },
         );
       }
     } else {
@@ -397,10 +401,11 @@ export class OarStreamStore implements RecordStream {
     let cursor = position.cursors[key] ?? -1;
     let nextGlobalSeq = position.maxGlobalSeq + 1;
     let duplicates = 0;
+    const expectedBranch = this.readSessionMetadata(input.sessionId)?.workspace?.branch ?? null;
     const accepted: StreamFileRecord[] = [];
     const acceptedFingerprints: Array<[string, string]> = [];
     for (const record of input.records) {
-      const redacted = redactStreamRecordPayload(input.sessionId, record.payload);
+      const redacted = redactStreamRecordPayload(input.sessionId, record.payload, expectedBranch);
       const fingerprint = fingerprintFrame({
         at: record.at,
         kind: record.kind,
@@ -568,10 +573,12 @@ export class OarStreamStore implements RecordStream {
     model: string,
     tokens: WorkerTokenCounts,
   ): void {
+    const accountId = this.readSessionMetadata(buildId)?.accountId?.trim() ?? '';
     upsertTokenUsageWithCost(this.deps.db, {
       buildId,
       teamId,
       model,
+      accountId,
       delta: tokens,
     });
   }

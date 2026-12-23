@@ -19,6 +19,7 @@ import {
   redactSecrets,
   type StreamFileRecord,
   streamFileRecordSchema,
+  taskBranch,
 } from '@cairn/shared';
 import type {
   StreamFileFingerprint,
@@ -276,12 +277,14 @@ export function fingerprintFrame(input: { at: number; kind: string; payload: unk
 export function redactStreamRecordPayload(
   sessionId: string,
   payload: unknown,
+  expectedBranch?: string | null,
 ): { value: unknown; count: number } {
   const redacted = redactSecrets(payload);
   const originalReceipt = gitReceiptOfStreamPayload(payload);
+  const expected = expectedBranch || taskBranch(sessionId);
   if (
     originalReceipt === null ||
-    originalReceipt.branch !== `cairn/task-${sessionId}` ||
+    originalReceipt.branch !== expected ||
     typeof redacted.value !== 'object' ||
     redacted.value === null ||
     Array.isArray(redacted.value)

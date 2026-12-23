@@ -1,7 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { BoundGitCredentials, CommitIdentity } from '@cairn/shared';
+import {
+  type BoundGitCredentials,
+  type CommitIdentity,
+  TASK_BRANCH_PREFIX,
+  taskBranchPrefixOf,
+} from '@cairn/shared';
 import { commitEnv, gitPrim, runGit, runGitOk } from '../git.js';
 import type { CustomShipOutcome } from './custom-ship.js';
 
@@ -59,9 +64,11 @@ async function isAncestorInRepo(
 const MAX_FALLBACK_FETCH_BRANCHES = 20;
 
 function isNonShipStagingBranch(branchName: string, taskBranch: string): boolean {
+  const taskPrefix = taskBranchPrefixOf(taskBranch);
   return (
     branchName === taskBranch ||
-    branchName.startsWith('cairn/task-') ||
+    branchName.startsWith(TASK_BRANCH_PREFIX) ||
+    (taskPrefix !== null && branchName.startsWith(taskPrefix)) ||
     branchName.startsWith('preflight/') ||
     branchName.startsWith('land/')
   );

@@ -9,6 +9,7 @@ export { parseDiscoveredLanHost };
 export const CAIRN_MDNS_TYPE = 'cairn';
 export const CAIRN_MDNS_PROTOCOL = 'tcp' as const;
 export const CAIRN_MDNS_FQDN_TYPE = '_cairn._tcp.local.';
+const MDNS_STOP_WAIT_MS = 300;
 
 export interface MdnsTxtRecord {
   version: string;
@@ -207,7 +208,7 @@ export function startMdnsAdvertiser(options: {
             done = true;
             resolve();
           };
-          const timer = setTimeout(finish, 300);
+          const timer = setTimeout(finish, MDNS_STOP_WAIT_MS);
           timer.unref?.();
           try {
             bonjour?.unpublishAll(finish);

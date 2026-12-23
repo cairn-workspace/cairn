@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type {
   GithubRepoRef,
   GitIdentity,
+  OarPreparing,
   OarStructuredError,
   Phase,
   QuotaWait,
@@ -22,6 +23,7 @@ import {
   ENV_VARS,
   IN_PROGRESS_PHASES,
   missingSetupCommand,
+  oarPreparingSchema,
   type StreamFileRecord,
   systemRowOf,
   WORKSPACE_HOOK_ROW_KIND,
@@ -148,31 +150,46 @@ export function readOarStreamTailSummary(
  * written by OarStreamStore. Corrupt or partial tail lines are ignored rather than
  * breaking board/bootstrap reads.
  */
-export function readOarSessionMetaModel(
+function readOarSessionMetaExecution(
   deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>,
   sessionId: string,
-): string | null {
-  if (!/^[A-Za-z0-9][A-Za-z0-9-_]*$/.test(sessionId)) return null;
+): { model: string | null; preparing: OarPreparing | undefined } {
+  if (!/^[A-Za-z0-9][A-Za-z0-9-_]*$/.test(sessionId)) {
+    return { model: null, preparing: undefined };
+  }
   const path = join(oarStreamsDirOf(deps), `${sessionId}.meta.json`);
-  if (!existsSync(path)) return null;
+  if (!existsSync(path)) return { model: null, preparing: undefined };
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-    const model = (parsed as Record<string, unknown>).model;
-    return typeof model === 'string' && model.trim() !== '' ? model.trim() : null;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return { model: null, preparing: undefined };
+    }
+    const record = parsed as Record<string, unknown>;
+    const model =
+      typeof record.model === 'string' && record.model.trim() !== '' ? record.model.trim() : null;
+    const preparingParsed = oarPreparingSchema.safeParse(record.preparing);
+    return {
+      model,
+      preparing: preparingParsed.success ? preparingParsed.data : undefined,
+    };
   } catch {
-    return null;
+    return { model: null, preparing: undefined };
   }
 }
 
 function todoExecutionOf(
   row: TodoRow,
-  sessionRow: { runtime: string; machineId: string | null } | undefined,
+  sessionRow: { runtime: string; machineId: string | null; status: string } | undefined,
   metaModel: string | null,
+  metaPreparing: OarPreparing | undefined,
 ): TodoExecution | undefined {
   const overrideModel = row.routeOverride?.model ?? null;
   const runtime = sessionRow?.runtime;
   const machineId = sessionRow?.machineId ?? row.routeOverride?.machineId ?? undefined;
+  const preparing =
+    sessionRow !== undefined && (sessionRow.status === 'opening' || sessionRow.status === 'active')
+      ? metaPreparing
+      : undefined;
   let modelId: string | undefined;
   let provider: string | undefined;
   if (metaModel !== null) {
@@ -197,7 +214,8 @@ function todoExecutionOf(
     runtime === undefined &&
     modelId === undefined &&
     provider === undefined &&
-    machineId === undefined
+    machineId === undefined &&
+    preparing === undefined
   ) {
     return undefined;
   }
@@ -206,6 +224,7 @@ function todoExecutionOf(
     ...(modelId !== undefined ? { modelId } : {}),
     ...(provider !== undefined ? { provider } : {}),
     ...(machineId !== undefined ? { machineId } : {}),
+    ...(preparing !== undefined ? { preparing } : {}),
   };
 }
 
@@ -376,6 +395,7 @@ function todoRelations(
   const oarSessionIds = new Set<string>();
   const oarSessionsById = new Map<string, SessionRow>();
   const sessionMetaModels = new Map<string, string | null>();
+  const sessionMetaPreparings = new Map<string, OarPreparing | undefined>();
   const sessionShips = new Map<string, TaskShip>();
   if (latestBuildIds.length > 0) {
     const workerRows = db
@@ -388,7 +408,9 @@ function todoRelations(
       if (teamIds.has(s.teamId)) {
         oarSessionIds.add(s.id);
         oarSessionsById.set(s.id, s);
-        sessionMetaModels.set(s.id, readOarSessionMetaModel(deps, s.id));
+        const metaExec = readOarSessionMetaExecution(deps, s.id);
+        sessionMetaModels.set(s.id, metaExec.model);
+        sessionMetaPreparings.set(s.id, metaExec.preparing);
         if (s.ship != null) sessionShips.set(s.id, s.ship);
       }
     }
@@ -499,6 +521,7 @@ function todoRelations(
         row,
         row.latestBuildId !== null ? oarSessionsById.get(row.latestBuildId) : undefined,
         row.latestBuildId !== null ? (sessionMetaModels.get(row.latestBuildId) ?? null) : null,
+        row.latestBuildId !== null ? sessionMetaPreparings.get(row.latestBuildId) : undefined,
       ),
       quotaWait:
         activeQuotaWait !== null &&

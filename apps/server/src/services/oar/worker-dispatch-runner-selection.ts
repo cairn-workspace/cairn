@@ -3,6 +3,7 @@ import {
   type AccountVendor,
   accountVendorOfHarnessRuntime,
   capabilityMissingLabels,
+  DISPATCH_REJECT_CODES,
   type HarnessRuntime,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineStrain,
@@ -484,16 +485,16 @@ export function tryWorkerDispatchRunner(
     }
     const lowDisk = runnerLowDiskMessage(runner);
     if (lowDisk !== null) {
-      throw new HttpError(409, lowDisk, 'runner_disk_low');
+      throw new HttpError(409, lowDisk, DISPATCH_REJECT_CODES.runnerDiskLow);
     }
     const lowMemory = runnerLowMemoryMessage(runner);
     if (lowMemory !== null) {
-      throw new HttpError(409, lowMemory, 'runner_memory_low');
+      throw new HttpError(409, lowMemory, DISPATCH_REJECT_CODES.runnerMemoryLow);
     }
     if (runtime !== undefined) {
       const unsupported = runtimeUnsupportedReason(runner, runtime, options?.model);
       if (unsupported !== null) {
-        throw new HttpError(409, unsupported, 'runtime_unsupported');
+        throw new HttpError(409, unsupported, DISPATCH_REJECT_CODES.runtimeUnsupported);
       }
     }
     const missing = capabilityMissingLabels(missingCapabilityItems(runner, required));
@@ -501,7 +502,7 @@ export function tryWorkerDispatchRunner(
       throw new HttpError(
         409,
         `Runner "${machineRowDisplayName(runner)}" is missing required capabilities: ${missing.join(', ')}.`,
-        'capability_mismatch',
+        DISPATCH_REJECT_CODES.capabilityMismatch,
       );
     }
     if (options?.placesWorkspace?.(runner) === false) {
@@ -516,7 +517,7 @@ export function tryWorkerDispatchRunner(
       throw new HttpError(
         409,
         `Runner "${machineRowDisplayName(runner)}" is not signed in to ${label}. Ask the owner to sign in to ${label} on "${machineRowDisplayName(runner)}" before retrying.`,
-        'no-signed-in-runner',
+        DISPATCH_REJECT_CODES.noSignedInRunner,
         { vendor: account.vendor },
       );
     }
@@ -572,7 +573,7 @@ export function tryWorkerDispatchRunner(
       runtimeReasons.length === 0 &&
       capabilityReasons.length === 0
     ) {
-      throw new HttpError(409, memoryReasons.join('；'), 'runner_memory_low');
+      throw new HttpError(409, memoryReasons.join('；'), DISPATCH_REJECT_CODES.runnerMemoryLow);
     }
     if (
       diskReasons.length > 0 &&
@@ -580,24 +581,28 @@ export function tryWorkerDispatchRunner(
       runtimeReasons.length === 0 &&
       capabilityReasons.length === 0
     ) {
-      throw new HttpError(409, diskReasons.join('；'), 'runner_disk_low');
+      throw new HttpError(409, diskReasons.join('；'), DISPATCH_REJECT_CODES.runnerDiskLow);
     }
     if (runtimeReasons.length > 0 && capabilityReasons.length === 0) {
-      throw new HttpError(409, runtimeReasons.join(' '), 'runtime_unsupported');
+      throw new HttpError(409, runtimeReasons.join(' '), DISPATCH_REJECT_CODES.runtimeUnsupported);
     }
     if (runtimeReasons.length > 0) {
-      throw new HttpError(409, runtimeReasons[0] ?? 'Runtime unsupported.', 'runtime_unsupported');
+      throw new HttpError(
+        409,
+        runtimeReasons[0] ?? 'Runtime unsupported.',
+        DISPATCH_REJECT_CODES.runtimeUnsupported,
+      );
     }
     if (diskReasons.length > 0 && capabilityReasons.length === 0) {
-      throw new HttpError(409, diskReasons.join('；'), 'runner_disk_low');
+      throw new HttpError(409, diskReasons.join('；'), DISPATCH_REJECT_CODES.runnerDiskLow);
     }
     if (memoryReasons.length > 0 && capabilityReasons.length === 0) {
-      throw new HttpError(409, memoryReasons.join('；'), 'runner_memory_low');
+      throw new HttpError(409, memoryReasons.join('；'), DISPATCH_REJECT_CODES.runnerMemoryLow);
     }
     throw new HttpError(
       409,
       `No online runner satisfies required capabilities (${capabilityReasons.join('; ')}).`,
-      'capability_mismatch',
+      DISPATCH_REJECT_CODES.capabilityMismatch,
     );
   }
 
@@ -640,7 +645,7 @@ export function tryWorkerDispatchRunner(
       throw new HttpError(
         409,
         `No online runner is signed in to ${label}. Ask the owner to sign in to ${label} on a runner before retrying.`,
-        'no-signed-in-runner',
+        DISPATCH_REJECT_CODES.noSignedInRunner,
         { vendor: unsignedVendor },
       );
     }
@@ -810,7 +815,7 @@ export function workspaceUnreachableError(runner: { id: string; name: string } |
   return new HttpError(
     409,
     `This task's project folder is on another machine and has no git origin that "${runner?.name ?? 'this runner'}" could clone (reason: project-on-other-machine).`,
-    'project-on-other-machine',
+    DISPATCH_REJECT_CODES.projectOnOtherMachine,
     runner === null ? undefined : { machineId: runner.id },
   );
 }

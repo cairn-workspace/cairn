@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  CLIENT_ERROR_CODES,
   type MachineOarWorkerControlAction,
   type MachineOarWorkerControlResultBody,
   machineOarWorkerControlEventSchema,
@@ -159,7 +160,7 @@ export function machineSession(ctx: AppContext, c: Context, sessionId: string) {
   const runner = machineRow(ctx, machineId);
   if (!row || row.teamId !== runner.teamId || row.machineId !== runner.id) {
     throw new HttpError(404, `OAR session ${sessionId} not found`, undefined, {
-      code: 'session_not_found',
+      code: CLIENT_ERROR_CODES.sessionNotFound,
     });
   }
   return { row, runner };
@@ -185,7 +186,7 @@ export function hostToolWorkerSession(
   const row = sessionRow(ctx, body.sessionId);
   if (row?.kind !== 'worker' || row.teamId !== runner.teamId || row.machineId !== runner.id) {
     throw new HttpError(404, `OAR session ${body.sessionId} not found`, undefined, {
-      code: 'session_not_found',
+      code: CLIENT_ERROR_CODES.sessionNotFound,
     });
   }
   admitOarSessionWrite(row, body.runEpoch);

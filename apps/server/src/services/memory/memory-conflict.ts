@@ -3,20 +3,20 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ISSUE_FENCE_OPEN, MAIL_FENCE_OPEN, type WorkerStaleMemoryHint } from '@cairn/shared';
 import {
+  BULLET_PREFIX_RE,
   listMemoryScope,
   type MemoryScope,
   memoryLineHash,
   memoryScopeRoot,
   protectedMemoryLineHashes,
+  STALE_MEMORY_MARKER_RE,
+  STRIKETHROUGH_BULLET_RE,
   splitMemoryLines,
+  TRAILING_PUNCT_RE,
 } from './memory-file-layout.js';
 import { type MemoryFileDeps, writeMemoryDocumentAtomic } from './memory-files.js';
 
-const STALE_OR_SUPERSEDED_RE = /\[(?:deprecated|stale|superseded)\]|(?:已废弃|已过时|不再使用)/i;
-const STRIKETHROUGH_BULLET_RE = /^\s*[-*]\s*~~.+~~/;
 const SUBJECT_BULLET_RE = /^\s*[-*]\s+(?:\*\*)?([^:=：*]{2,64}?)(?:\*\*)?\s*(?::|：|=|->)\s*(.+)$/;
-const BULLET_PREFIX_RE = /^\s*[-*]\s+/;
-const TRAILING_PUNCT_RE = /[.。;；]+$/;
 const REPO_PATH_RE =
   /^(?:apps|packages|scripts|docs|memory|src)\/[A-Za-z0-9._/-]+(?:\.[A-Za-z0-9]{1,10})?(?::\d+(?::\d+)?)?$/;
 
@@ -85,7 +85,7 @@ function normalizeText(value: string): string {
 function isStructuralOrSuperseded(line: string): boolean {
   const trimmed = line.trim();
   if (trimmed === '' || trimmed.startsWith('#') || trimmed.startsWith('<!--')) return true;
-  return STALE_OR_SUPERSEDED_RE.test(line) || STRIKETHROUGH_BULLET_RE.test(line);
+  return STALE_MEMORY_MARKER_RE.test(line) || STRIKETHROUGH_BULLET_RE.test(line);
 }
 
 export function extractMemorySubjectKey(line: string): string | null {

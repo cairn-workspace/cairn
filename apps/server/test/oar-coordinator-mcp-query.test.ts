@@ -1,0 +1,67 @@
+import { afterEach, describe, expect, test } from 'vitest';
+import { ensureResearchProject } from '../src/services/projects/project-backfill.js';
+import { createTodo } from '../src/services/tasks/todos.js';
+import { bootServer } from './helpers.js';
+import { testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
+
+const disposables: Array<() => void> = [];
+
+afterEach(() => {
+  for (const dispose of disposables.splice(0)) dispose();
+});
+
+describe('oar-coordinator-mcp-query renamed task tools', () => {
+  test('exposes delete_tasks with todoIds schema and not delete_todos', () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const tools = testCoordinatorMcpTools(s);
+    const deleteTasks = tools.find((tool) => tool.name === 'delete_tasks');
+    const deleteProject = tools.find((tool) => tool.name === 'delete_project');
+
+    expect(tools.find((tool) => tool.name === 'delete_todos')).toBeUndefined();
+    expect(deleteTasks).toBeDefined();
+    expect(deleteTasks?.description).toContain('deleting todos permanently');
+    expect(deleteTasks?.inputSchema.required).toEqual(['todoIds']);
+    expect(Object.keys(deleteTasks?.inputSchema.properties ?? {})).toEqual(['todoIds']);
+    expect(deleteProject?.inputSchema.required).toEqual(['projectId']);
+  });
+
+  test('archive_tasks and unarchive_tasks validate input and archive/unarchive tasks', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const tools = testCoordinatorMcpTools(s);
+    const archiveTool = tools.find((tool) => tool.name === 'archive_tasks');
+    const unarchiveTool = tools.find((tool) => tool.name === 'unarchive_tasks');
+
+    expect(tools.find((tool) => tool.name === 'archive_todos')).toBeUndefined();
+    expect(tools.find((tool) => tool.name === 'unarchive_todos')).toBeUndefined();
+    expect(archiveTool).toBeDefined();
+    expect(unarchiveTool).toBeDefined();
+
+    const project = ensureResearchProject(s.db, s.team.id);
+    const todo = createTodo(
+      { db: s.db, hub: s.hub, user: s.user, machineHub: s.machineHub },
+      {
+        teamId: s.team.id,
+        projectId: project.id,
+        title: 'Archive rename smoke test',
+        spec: '',
+        createdBy: s.user.id,
+        ownerId: s.user.id,
+      },
+    );
+
+    await expect(archiveTool?.invoke({})).rejects.toThrow(/archive_tasks/);
+    await expect(unarchiveTool?.invoke({})).rejects.toThrow(/unarchive_tasks/);
+
+    const archived = (await archiveTool?.invoke({ todoIds: [todo.id] })) as {
+      archived: Array<{ id: string }>;
+    };
+    expect(archived.archived.map((item) => item.id)).toEqual([todo.id]);
+
+    const unarchived = (await unarchiveTool?.invoke({ todoIds: [todo.id] })) as {
+      unarchived: Array<{ id: string }>;
+    };
+    expect(unarchived.unarchived.map((item) => item.id)).toEqual([todo.id]);
+  });
+});

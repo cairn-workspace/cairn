@@ -151,7 +151,7 @@ describe('coordinator live streaming UX regressions', () => {
   });
 
   test('activityLabel translates known Coordinator tool names into natural Chinese copy without leaking raw names', () => {
-    expect(activityLabel({ stepId: 's1', phase: 'tool', tool: 'attachment', at: 1 })).toEqual({
+    expect(activityLabel({ stepId: 's1', phase: 'tool', tool: 'read_attachment', at: 1 })).toEqual({
       label: '正在查看附件…',
     });
     expect(activityLabel({ stepId: 's1', phase: 'tool', tool: 'dispatch_task', at: 1 })).toEqual({

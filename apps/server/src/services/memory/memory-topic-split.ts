@@ -1,3 +1,4 @@
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import {
@@ -86,7 +87,7 @@ export function splitOversizedMemoryTopic(
   },
 ): MemoryTopicSplitResult {
   const relPath = canonicalMemoryDocumentPath(options.relPath);
-  if (relPath === 'MEMORY.md') {
+  if (relPath === WORKSPACE_MARKERS.memoryIndex) {
     throw new HttpError(400, 'splitOversizedMemoryTopic only applies to memory/<topic>.md files');
   }
   const maxBytes = options.maxBytes ?? MEMORY_TOPIC_MAX_BYTES;

@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
+import { ENV_VARS } from '@cairn/shared';
 
 const KEY_FILENAME = '.vnc-key';
 const CRED_FILENAME = 'vnc-credentials.enc.json';
@@ -186,7 +187,7 @@ function resolveStoreDir(options: LocalVncCredentialOptions = {}): string {
   if (options.cairnHome !== undefined && options.cairnHome !== '') {
     return resolve(options.cairnHome);
   }
-  const envHome = options.env?.CAIRN_HOME;
+  const envHome = options.env?.[ENV_VARS.home];
   if (envHome !== undefined && envHome !== '') {
     return resolve(envHome);
   }
@@ -207,6 +208,13 @@ async function writeOwnerOnly(filePath: string, data: string | Buffer): Promise<
   await chmod(filePath, 0o600);
 }
 
+function errorCodeOf(err: unknown): string | undefined {
+  if (typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string') {
+    return err.code;
+  }
+  return undefined;
+}
+
 async function readOrCreateKey(dir: string): Promise<Buffer> {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const keyPath = join(dir, KEY_FILENAME);
@@ -214,7 +222,9 @@ async function readOrCreateKey(dir: string): Promise<Buffer> {
     const raw = (await readFile(keyPath, 'utf8')).trim();
     const key = Buffer.from(raw, 'base64');
     if (key.length === 32) return key;
-  } catch {}
+  } catch (err) {
+    if (errorCodeOf(err) !== 'ENOENT') throw err;
+  }
   const key = randomBytes(32);
   await writeOwnerOnly(keyPath, key.toString('base64'));
   return key;
@@ -232,7 +242,10 @@ async function tryKeychainSave(password: string): Promise<void> {
       '-w',
       password,
     ]);
-  } catch {}
+  } catch (err) {
+    const code = errorCodeOf(err) ?? (err instanceof Error ? err.name : 'unknown');
+    console.warn(`[mac-vnc-credentials] keychain save failed: ${code}`);
+  }
 }
 
 async function tryKeychainLoad(): Promise<string | undefined> {
@@ -262,7 +275,13 @@ async function tryKeychainDelete(): Promise<void> {
       '-s',
       KEYCHAIN_SERVICE,
     ]);
-  } catch {}
+  } catch (err) {
+    if (err instanceof SecurityCommandError && KEYCHAIN_ITEM_NOT_FOUND_PATTERN.test(err.stderr)) {
+      return;
+    }
+    const code = errorCodeOf(err) ?? (err instanceof Error ? err.name : 'unknown');
+    console.warn(`[mac-vnc-credentials] keychain delete failed: ${code}`);
+  }
 }
 
 export async function saveLocalVncPassword(
@@ -324,7 +343,12 @@ export async function loadLocalVncPassword(
         decipher.final(),
       ]).toString('utf8');
       if (plain !== '') return plain;
-    } catch {}
+    } catch (err) {
+      if (errorCodeOf(err) !== 'ENOENT') {
+        const code = errorCodeOf(err) ?? (err instanceof Error ? err.name : 'unknown');
+        console.warn(`[mac-vnc-credentials] failed to load VNC credential from ${dir}: ${code}`);
+      }
+    }
   }
   if (shouldUseMacKeychain(primary, options)) {
     return await tryKeychainLoad();

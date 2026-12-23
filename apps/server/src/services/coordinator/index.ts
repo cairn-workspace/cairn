@@ -47,6 +47,8 @@ import {
 import { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
 import { renderWakeState } from './wake-state.js';
 
+const COORDINATOR_SHUTDOWN_GRACE_MS = 5_000;
+
 const TICK_MS = 5_000;
 
 export interface CoordinatorLogger {
@@ -624,7 +626,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         await Promise.race([
           Promise.allSettled([...draining.values()]),
           new Promise<void>((resolve) => {
-            const t = setTimeout(resolve, 5_000);
+            const t = setTimeout(resolve, COORDINATOR_SHUTDOWN_GRACE_MS);
             t.unref?.();
           }),
         ]);

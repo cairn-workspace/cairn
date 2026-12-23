@@ -1,3 +1,4 @@
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
@@ -85,7 +86,8 @@ export async function maybeRunAutoDreamAsync(
 
     const p1Start = Date.now();
     const files = listMemoryScope(deps.dataDir, options.scope).filter(
-      (file) => file.relPath === 'MEMORY.md' || file.relPath.startsWith('memory/'),
+      (file) =>
+        file.relPath === WORKSPACE_MARKERS.memoryIndex || file.relPath.startsWith('memory/'),
     );
     if (files.length === 0) {
       writeAutoDreamState(scopeRoot, {
@@ -141,7 +143,7 @@ export async function maybeRunAutoDreamAsync(
 
     for (const file of files) {
       const bytes = Buffer.byteLength(file.content, 'utf8');
-      if (file.relPath !== 'MEMORY.md' && bytes > maxTopicBytes) {
+      if (file.relPath !== WORKSPACE_MARKERS.memoryIndex && bytes > maxTopicBytes) {
         oversizedTopics.push({ relPath: file.relPath, bytes });
       }
       const rawLines = splitMemoryLines(file.content);
@@ -300,7 +302,10 @@ export async function maybeRunAutoDreamAsync(
       const finalContent = postConsolidated.content;
       const combinedPruned = [...(candidate?.prunedLines ?? []), ...postConsolidated.prunedLines];
 
-      if (file.relPath !== 'MEMORY.md' && Buffer.byteLength(finalContent, 'utf8') > maxTopicBytes) {
+      if (
+        file.relPath !== WORKSPACE_MARKERS.memoryIndex &&
+        Buffer.byteLength(finalContent, 'utf8') > maxTopicBytes
+      ) {
         try {
           const splitResult = splitOversizedMemoryTopic(deps, {
             scope: options.scope,

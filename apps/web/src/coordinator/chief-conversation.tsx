@@ -916,7 +916,8 @@ export const ChiefConversation = memo(function ChiefConversation({
   }, [failure?.key, retryingFailure, clearRetry]);
   useEffect(() => {
     if (retryingFailure === null) return;
-    const timer = window.setTimeout(() => clearRetry(retryingFailure), 15_000);
+    const RETRY_CLEAR_MS = 15_000;
+    const timer = window.setTimeout(() => clearRetry(retryingFailure), RETRY_CLEAR_MS);
     return () => window.clearTimeout(timer);
   }, [retryingFailure, clearRetry]);
   const retryingRow = retryingFailure !== null && chief.running !== true;

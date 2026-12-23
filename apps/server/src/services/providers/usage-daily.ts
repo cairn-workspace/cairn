@@ -37,15 +37,15 @@ function usageSlots(db: Db, teamId: string, from: number, to: number): SlotRow[]
     WITH
     chief_legacy AS (
       SELECT ctu.threadId AS threadId, ct.projectId AS projectId, ctu.model AS model,
-        ctu.firstReportAt AS at,
+        ctu.accountId AS accountId, ctu.firstReportAt AS at,
         ctu.input AS input, ctu.output AS output, ctu.cacheRead AS cacheRead,
         ctu.cacheWrite AS cacheWrite
       FROM chief_turn_usage ctu
       JOIN chief_thread ct ON ct.id = ctu.threadId AND ct.teamId = ${teamId}
     ),
     chief_legacy_by_key AS (
-      SELECT threadId, model, ${sums((type) => type)}
-      FROM chief_legacy GROUP BY threadId, model
+      SELECT threadId, model, accountId, ${sums((type) => type)}
+      FROM chief_legacy GROUP BY threadId, model, accountId
     )
     SELECT 1 AS coordinator, at / ${SLOT_MS} AS slot, model AS model,
       projectId AS projectId, NULL AS todoId, ${sums((type) => type)}
@@ -56,7 +56,7 @@ function usageSlots(db: Db, teamId: string, from: number, to: number): SlotRow[]
       ${sums((type) => `max(0, tu.${type} - coalesce(l.${type}, 0))`)}
     FROM token_usage tu
     JOIN chief_thread ct ON ct.id = tu.buildId AND ct.teamId = ${teamId}
-    LEFT JOIN chief_legacy_by_key l ON l.threadId = tu.buildId AND l.model = tu.model
+    LEFT JOIN chief_legacy_by_key l ON l.threadId = tu.buildId AND l.model = tu.model AND l.accountId = tu.accountId
     WHERE ct.createdAt >= ${from} AND ct.createdAt <= ${to}
     GROUP BY 2, 3, 4
     UNION ALL

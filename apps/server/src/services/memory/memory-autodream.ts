@@ -1,3 +1,4 @@
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
@@ -154,7 +155,8 @@ export function maybeRunAutoDream(
     }
 
     const files = listMemoryScope(deps.dataDir, options.scope).filter(
-      (file) => file.relPath === 'MEMORY.md' || file.relPath.startsWith('memory/'),
+      (file) =>
+        file.relPath === WORKSPACE_MARKERS.memoryIndex || file.relPath.startsWith('memory/'),
     );
     if (files.length === 0) {
       writeAutoDreamState(scopeRoot, {

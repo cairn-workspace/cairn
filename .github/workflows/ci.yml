@@ -191,6 +191,8 @@ jobs:
         run: pnpm check:oar-zero-stale
       - name: OAR boundary gate
         run: pnpm check:oar-boundary
+      - name: Magic constants gate
+        run: pnpm check:magic-constants
       - name: OAR exhaustive coverage & drift gate (s248)
         run: pnpm check:oar-drift
       - name: Feature inventory, simulation & mutation gates (s175)
@@ -220,6 +222,8 @@ jobs:
         env:
           PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
         run: node scripts/gates/lessons-freeze-gate.mjs
+      - name: Docs path, parity, and diagram gate
+        run: node scripts/gates/docs-path-gate.mjs
       - name: Issue reference gate (warn-only)
         if: github.event_name == 'pull_request'
         env:
@@ -262,7 +266,7 @@ jobs:
       - name: Landing and merge-queue tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/ops/landing/land.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/release/prepush.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/ops/landing/land.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/gates/magic-constants-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/release/prepush.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
       - name: Production operations tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
@@ -270,7 +274,7 @@ jobs:
       - name: Test-selection and isolation tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/testing/e2e-affected.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/perf-budget-ratchet.test.mjs scripts/gates/allowlist-commit-gate.test.mjs scripts/gates/lessons-freeze-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/testing/e2e-affected.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/perf-budget-ratchet.test.mjs scripts/gates/allowlist-commit-gate.test.mjs scripts/gates/lessons-freeze-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs
       - name: Every ops test read is inside the change filter
         run: node scripts/testing/ops-test-inputs.mjs check "$RUNNER_TEMP/ops-test-trace"
 

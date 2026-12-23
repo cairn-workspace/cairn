@@ -1,12 +1,8 @@
-import { isEndedOarSessionStatus, isNonEndedOarSessionStatus } from '@cairn/shared';
+import { isEndedOarSessionStatus, isEndedPhase, isNonEndedOarSessionStatus } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, project, session, todo } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
-
-function isSettledTodoPhase(phase: string): boolean {
-  return phase === 'done' || phase === 'stopped' || phase === 'closed';
-}
 
 export const DEFAULT_ARCHIVED_PROJECT_REPO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const DEFAULT_PUSHED_WORKTREE_WARM_WINDOW_MS = 2 * 60 * 60 * 1000;
@@ -142,7 +138,7 @@ export function listReclaimableMachineWorkspaces(
     const isOpenTodo =
       linkedTodo.archivedAt === null &&
       !archivedProjects.has(linkedTodo.projectId) &&
-      !isSettledTodoPhase(linkedTodo.phase);
+      !isEndedPhase(linkedTodo.phase);
     if (!isOpenTodo) {
       reclaimable.push(worker.id);
       continue;

@@ -1,16 +1,15 @@
+import { WAKE_EVENT_HEADER_RE } from './protocol/prompt-protocol-markers.js';
 import { findHistoryMarker } from './records/history-marker.js';
 import { thirdPartyFenceAt } from './records/prompts.js';
 
 export const CHIEF_EVENT_SHORT_MAX_CHARS = 400;
-
-const EVENT_HEADER_RE = /^\[wake:(\w+)\](?:[ \t]+provenance=(\S+)[ \t]*\n?|\s*)/;
 
 export function withHistoryMarker(prompt: string, rowId: string): string {
   return `${prompt}\n\n[history id: ${rowId}]`;
 }
 
 export function shortEvent(text: string, rowId?: string): string | null {
-  const header = EVENT_HEADER_RE.exec(text);
+  const header = WAKE_EVENT_HEADER_RE.exec(text);
   if (header === null) return null;
   const marker = findHistoryMarker(text);
   const id = rowId ?? marker?.id;

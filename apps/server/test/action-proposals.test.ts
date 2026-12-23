@@ -431,7 +431,7 @@ describe('todo deletion approval', () => {
   }
 
   async function modelDeletes(s: ReturnType<typeof taskWorld>, todoIds: string[]) {
-    return (await testCoordinatorMcpTool(s, 'delete_todos', {
+    return (await testCoordinatorMcpTool(s, 'delete_tasks', {
       threadId: 'thread-a',
       projectId: 'project-a',
       sessionId: 'coord-session-action-proposals',
@@ -463,7 +463,7 @@ describe('todo deletion approval', () => {
       { answers: [{ header: '审批', choices: [choice] }] },
     );
 
-  test('the model calling delete_todos deletes nothing and leaves a parked approval card', async () => {
+  test('the model calling delete_tasks deletes nothing and leaves a parked approval card', async () => {
     const s = taskWorld();
     const proposed = await modelDeletes(s, ['todo-1']);
     expect(proposed.status).toBe('pending');

@@ -44,6 +44,11 @@ $('#lang').onclick = () => {
 $('#theme').onclick = () => {
   const update = () => {
     root.classList.toggle('light');
+    const next = theme();
+    root.dataset.theme = next;
+    try {
+      localStorage.setItem('starlight-theme', next);
+    } catch {}
     drawSky(0);
     remember();
   };

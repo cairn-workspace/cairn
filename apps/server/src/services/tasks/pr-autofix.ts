@@ -643,6 +643,12 @@ export function createPrAutoFixWatcher(
 
     let currentPrRow: typeof threadPr.$inferSelect | undefined;
     if (existing === undefined) {
+      const autoFixDefault =
+        deps.db
+          .select({ autoFixNewPrs: team.gitAutoFixNewPrs })
+          .from(team)
+          .where(eq(team.id, target.teamId))
+          .get()?.autoFixNewPrs ?? true;
       const id = newRecordId();
       deps.db
         .insert(threadPr)
@@ -652,6 +658,7 @@ export function createPrAutoFixWatcher(
           threadId: target.threadId,
           buildId: target.buildId,
           ...values,
+          autoFix: autoFixDefault,
           lastReadAt: readComplete ? now : 0,
           createdAt: now,
           updatedAt: now,

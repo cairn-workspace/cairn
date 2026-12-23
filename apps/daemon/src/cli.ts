@@ -24,6 +24,8 @@ import {
   ASK_USER_TOOL_INPUT_SCHEMA,
   askUserQuestionSchema,
   BRAND,
+  CLIENT_ERROR_CODES,
+  ENV_VARS,
   machineOarWorkerCredentialResponseSchema,
   OAR_WORKER_ASK_PARKED_REASON,
   PROVIDER_COMMAND_NOTICE,
@@ -484,7 +486,7 @@ export function createOarHostTools(
       },
     },
     {
-      name: 'attachment',
+      name: 'read_attachment',
       alwaysLoad: true,
       description:
         'Fetch an attachment this task references in human-authored text: the todo spec ' +
@@ -504,7 +506,7 @@ export function createOarHostTools(
       },
       invoke: async (args) => {
         const attachmentId = typeof args.attachmentId === 'string' ? args.attachmentId.trim() : '';
-        if (!attachmentId) throw new Error('attachment requires a non-empty attachmentId');
+        if (!attachmentId) throw new Error('read_attachment requires a non-empty attachmentId');
         const result = await transport.post<{
           id: string;
           filename: string;
@@ -867,7 +869,7 @@ export function foregroundRunnerOptions(
               if (live.isClosed()) {
                 return {
                   allowed: false,
-                  code: 'session_closed',
+                  code: CLIENT_ERROR_CODES.sessionClosed,
                   reason: 'Parent worker session is closed.',
                 };
               }
@@ -1027,7 +1029,7 @@ export async function runForeground(opts: StartOptions, deps?: ForegroundRunDeps
     return;
   }
   try {
-    process.env.CAIRN_HOME = config.home;
+    process.env[ENV_VARS.home] = config.home;
     activateWebTools(config.home);
     const stopController = new AbortController();
     let stopSignal = () => stopController.abort();

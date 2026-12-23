@@ -1,4 +1,5 @@
 import {
+  CLIENT_ERROR_CODES,
   machineOarWorkerCredentialRequestSchema,
   machineOarWorkerCredentialResponseSchema,
   OAR_WORKER_ASK_PARKED_REASON,
@@ -217,7 +218,9 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
         reason: OAR_WORKER_ASK_PARKED_REASON,
       });
     }
-    throw new HttpError(409, 'session closed', undefined, { code: 'session_closed' });
+    throw new HttpError(409, 'session closed', undefined, {
+      code: CLIENT_ERROR_CODES.sessionClosed,
+    });
   });
 
   app.post('/api/machine/oar/approvals', async (c) => {
@@ -301,7 +304,9 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
         row.status === 'stopping' ||
         row.status === 'disposed'
       ) {
-        throw new HttpError(409, 'session closed', undefined, { code: 'session_closed' });
+        throw new HttpError(409, 'session closed', undefined, {
+          code: CLIENT_ERROR_CODES.sessionClosed,
+        });
       }
       await sleep(400);
     }
@@ -405,7 +410,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
           fresh.machineId !== runner.id
         ) {
           throw new HttpError(404, `OAR session ${bound.id} not found`, undefined, {
-            code: 'session_not_found',
+            code: CLIENT_ERROR_CODES.sessionNotFound,
           });
         }
         admitOarSessionWrite(fresh, body.runEpoch);
@@ -449,7 +454,9 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
           row.status === 'stopping' ||
           row.status === 'disposed'
         ) {
-          throw new HttpError(409, 'session closed', undefined, { code: 'session_closed' });
+          throw new HttpError(409, 'session closed', undefined, {
+            code: CLIENT_ERROR_CODES.sessionClosed,
+          });
         }
         await sleep(400);
       }

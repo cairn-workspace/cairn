@@ -21,6 +21,10 @@ import { outputType, outputs } from "./panels";
 import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 
+const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
+const MESSAGE_REFRESH_RETRY_FAST_MS = 900;
+const FOLLOW_RETRY_MS = 2_000;
+
 async function restoreTodo(todoId: string, title: string) {
   const host = hostConfig();
   if (!host) return;
@@ -121,24 +125,58 @@ let streamConnectionId: string | null = null;
 
 let streamRevision = 0;
 
+let followRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+let loadingConversation: string | null = null;
+
+let loadingToken: symbol | null = null;
+
+const activeFetchBuffers = new Set<{ convId: string; items: CairnMessage[] }>();
+
 let teamRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 let notifListenerBound = false;
 
 let pendingDeepLink: { route: DeepLinkRoute; onFocus?: () => void } | null = null;
 
-function setWorkspaceData(data: ReturnType<typeof bootstrapData>) {
+function clearFollowRetry() {
+  if (followRetryTimer) {
+    clearTimeout(followRetryTimer);
+    followRetryTimer = null;
+  }
+}
+
+function mergeArrivedMessages(server: CairnMessage[], arrived: readonly CairnMessage[]): CairnMessage[] {
+  if (arrived.length === 0) return server;
+  const seen = new Set(server.map((m) => m.id));
+  const extra = arrived.filter((m) => !seen.has(m.id));
+  return extra.length > 0 ? [...server, ...extra] : server;
+}
+
+function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncConversation?: boolean }) {
   const prior = bootstrapData();
+  const prevConvId = prior ? currentConversationId() : null;
   if (!data || (prior && (prior.teamId !== data.teamId || prior.user?.id !== data.user?.id))) {
     recentlyClosed.length = 0;
   }
   bootstrapData.set(data);
   if (!data) selfMachineId.set(null);
   else if (data.teamId && prior?.teamId !== data.teamId) void refreshSelfMachineId(data.teamId);
-  const session = activeView().kind === "worker" ? currentTodo()?.oarSessionId : null;
-  if (session && session !== getWorkerSessionId()) {
-    closeHelper();
-    void loadCurrentMessages();
+  const v = activeView();
+  if (v.kind === "worker") {
+    const session = currentTodo()?.oarSessionId;
+    if (session && session !== getWorkerSessionId()) {
+      closeHelper();
+      void loadCurrentMessages();
+    }
+  } else if (opts?.syncConversation !== false && prior && data) {
+    const nextConvId = currentConversationId();
+    if (nextConvId && nextConvId !== prevConvId) {
+      void syncFollowedConversation(nextConvId);
+      if (nextConvId !== shownConversation && nextConvId !== loadingConversation) {
+        void loadCurrentMessages();
+      }
+    }
   }
   if (data && pendingDeepLink) {
     const queued = pendingDeepLink;
@@ -157,12 +195,26 @@ export async function refreshBootstrapQuiet() {
   }
 }
 
-async function syncFollowedConversation() {
+async function syncFollowedConversation(preferredConvId?: string | null, opts?: { catchUp?: boolean }) {
+  clearFollowRetry();
   const host = hostConfig();
-  const convId = currentConversationId();
-  if (!host || !streamConnectionId) return;
+  const connId = streamConnectionId;
+  if (!host || !connId) return;
+  const convId = preferredConvId !== undefined ? preferredConvId : currentConversationId();
   streamRevision += 1;
-  await followStreamConversations(host, streamConnectionId, convId ? [convId] : [], streamRevision);
+  const rev = streamRevision;
+  const ok = await followStreamConversations(host, connId, convId ? [convId] : [], rev);
+  if (streamConnectionId !== connId || streamRevision !== rev) return;
+  if (!ok) {
+    followRetryTimer = setTimeout(() => {
+      followRetryTimer = null;
+      void syncFollowedConversation(undefined, { catchUp: true });
+    }, FOLLOW_RETRY_MS);
+    return;
+  }
+  if (opts?.catchUp && convId && activeView().kind !== "worker") {
+    void loadCurrentMessages();
+  }
 }
 
 function scheduleBootstrapRefresh() {
@@ -284,6 +336,7 @@ function bindNativeNotifications() {
 }
 
 export function stopLiveStream() {
+  clearFollowRetry();
   if (teamRefreshTimer) {
     clearTimeout(teamRefreshTimer);
     teamRefreshTimer = null;
@@ -314,7 +367,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     },
     onHello: (connId) => {
       streamConnectionId = connId;
-      void syncFollowedConversation();
+      void syncFollowedConversation(undefined, { catchUp: true });
       if (activeView().kind === "worker" && oarError()) void loadCurrentMessages();
     },
     onConversationEvent: (conversationId, ev) => {
@@ -336,6 +389,9 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
         liveStreamThinking.set(true);
       } else if (type === "message" && ev.message && typeof ev.message === "object") {
         const incoming = ev.message as CairnMessage;
+        for (const buf of activeFetchBuffers) {
+          if (buf.convId === conversationId) buf.items.push(incoming);
+        }
         const incomingText = extractMessageText(incoming.content);
         messages.update((prev) => {
           const withoutDup = prev.filter((m) => {
@@ -606,6 +662,8 @@ export async function signOutHost() {
     settingsCache.set({});
     setWorkspaceData(null);
     shownConversation = null;
+    loadingConversation = null;
+    loadingToken = null;
     messages.set([]);
     oarRecords.set([]);
     pendingAttachments.set([]);
@@ -683,7 +741,7 @@ async function connect(chosen?: HostConfig) {
     if (!bootstrapData()) {
       const cached = await readCachedBootstrap(host.url);
       if (cached && !bootstrapData()) {
-        setWorkspaceData(cached);
+        setWorkspaceData(cached, { syncConversation: false });
         void loadCurrentMessages();
       }
     }
@@ -692,7 +750,7 @@ async function connect(chosen?: HostConfig) {
     if (host.runsTasksHere) void runTasksHereFor(host).catch((err: unknown) => showToast(errorText(err), { tone: "error" }));
     writeCachedBootstrap(host.url, data);
     batch(() => {
-      setWorkspaceData(data);
+      setWorkspaceData(data, { syncConversation: false });
       connectionState.set("connected");
       connectionError.set(null);
       if (!selectedMachineId()) {
@@ -746,27 +804,55 @@ export async function loadCurrentMessages() {
   }
 
   let convId = currentConversationId();
+  let token: symbol | null = null;
   if (!convId && v.kind === "project" && teamId) {
     try {
       const ch = await ensureProjectChannel(host, teamId, v.projectId);
       convId = ch.threadId ?? ch.id ?? null;
+      if (convId) {
+        token = Symbol(convId);
+        loadingConversation = convId;
+        loadingToken = token;
+      }
       await refreshBootstrapQuiet();
-      await syncFollowedConversation();
+      await syncFollowedConversation(convId);
     } catch {
+      if (token && loadingToken === token) {
+        loadingConversation = null;
+        loadingToken = null;
+      }
     }
   }
 
   if (!convId) {
+    if (token && loadingToken === token) {
+      loadingConversation = null;
+      loadingToken = null;
+    }
     shownConversation = null;
     messages.set([]);
     activeRun.set(null);
     messagesLoading.set(false);
     return;
   }
+  if (!token) {
+    token = Symbol(convId);
+    loadingConversation = convId;
+    loadingToken = token;
+  }
+  const fetchBuf = { convId, items: [] as CairnMessage[] };
+  activeFetchBuffers.add(fetchBuf);
   const reloading = shownConversation === convId;
   if (!reloading) {
     const cached = await readCachedMessages(convId);
-    if (!sameView(activeView(), v)) return;
+    if (!sameView(activeView(), v)) {
+      activeFetchBuffers.delete(fetchBuf);
+      if (loadingToken === token) {
+        loadingConversation = null;
+        loadingToken = null;
+      }
+      return;
+    }
     messagesLoading.set(!cached);
     messages.set(cached ?? []);
     if (cached) shownConversation = convId;
@@ -775,7 +861,7 @@ export async function loadCurrentMessages() {
   try {
     const res = await fetchMessages(host, convId, 40);
     if (!sameView(activeView(), v)) return;
-    messages.set(res.messages);
+    messages.set(mergeArrivedMessages(res.messages, fetchBuf.items));
     shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
@@ -784,6 +870,11 @@ export async function loadCurrentMessages() {
     activeRun.set(null);
     messagesError.set(errorText(err));
   } finally {
+    activeFetchBuffers.delete(fetchBuf);
+    if (loadingToken === token) {
+      loadingConversation = null;
+      loadingToken = null;
+    }
     messagesLoading.set(false);
   }
 }
@@ -912,7 +1003,7 @@ export async function submitMessage(raw: string): Promise<boolean> {
       }
       await sendTodoMessage(host, v.todoId, content);
       pendingAttachments.set([]);
-      setTimeout(() => void loadCurrentMessages(), 1200);
+      setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
       return true;
     }
 
@@ -936,7 +1027,7 @@ export async function submitMessage(raw: string): Promise<boolean> {
       await syncFollowedConversation();
       await loadCurrentMessages();
     } else if (!streamConnected()) {
-      setTimeout(() => void loadCurrentMessages(), 900);
+      setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_FAST_MS);
     }
     return true;
   } catch (err) {

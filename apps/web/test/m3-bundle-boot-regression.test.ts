@@ -172,7 +172,8 @@ describe('M3 F16: parallel main.tsx boot, PostCSS cleanup, and Tailwind @source 
     expect(src).toContain("preloadRouteChunks('cairn-preload-settings')");
     expect(src).toContain('hasPersistedQueryCache');
     expect(src).toContain("typeof raw === 'string' && raw.trim().length > 0");
-    expect(src).toContain('window.setTimeout(scheduleDeferredBoot, 1_500)');
+    expect(src).toContain('const DEFERRED_BOOT_DELAY_MS = 1_500;');
+    expect(src).toContain('window.setTimeout(scheduleDeferredBoot, DEFERRED_BOOT_DELAY_MS)');
     expect(src).not.toContain('window.setTimeout(scheduleDeferredBoot, 50)');
   });
 

@@ -12,11 +12,17 @@ import {
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { BRAND, type MachineCapabilities, machineCapabilitiesSchema } from '@cairn/shared';
+import {
+  BRAND,
+  ENV_VARS,
+  type MachineCapabilities,
+  machineCapabilitiesSchema,
+} from '@cairn/shared';
 
 const exec = promisify(execFile);
 export const SCRAPLING_VERSION = '0.5.1';
 const UV_VERSION = '0.13.8';
+const WEB_TOOLS_DOWNLOAD_TIMEOUT_MS = 120_000;
 export const WEB_TOOLS_REFRESH_MS = 10 * 60_000;
 const UV_ARCHIVES: Record<string, { target: string; sha256: string }> = {
   'darwin-arm64': {
@@ -38,7 +44,7 @@ const UV_ARCHIVES: Record<string, { target: string; sha256: string }> = {
 };
 
 export function webToolsHome(env: NodeJS.ProcessEnv = process.env): string {
-  return resolve(env.CAIRN_HOME ?? join(homedir(), '.cairn'));
+  return resolve(env[ENV_VARS.home] ?? join(homedir(), '.cairn'));
 }
 
 export function agentReachEnabled(home = webToolsHome()): boolean {
@@ -77,7 +83,7 @@ async function ensureUv(home: string): Promise<string> {
   try {
     const response = await fetch(
       `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${archive.target}.tar.gz`,
-      { signal: AbortSignal.timeout(120_000) },
+      { signal: AbortSignal.timeout(WEB_TOOLS_DOWNLOAD_TIMEOUT_MS) },
     );
     if (!response.ok) throw new Error(`uv download: HTTP ${response.status}`);
     const bytes = Buffer.from(await response.arrayBuffer());

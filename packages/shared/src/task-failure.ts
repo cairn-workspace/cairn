@@ -59,6 +59,16 @@ function namesModelNotFound(lower: string): boolean {
   );
 }
 
+const MODEL_UNAVAILABLE_PHRASES = [
+  'model not found',
+  'model_not_found',
+  'model unavailable',
+  'model is not available',
+  'no such model',
+] as const;
+
+const MODEL_404_HINTS = ['model', 'not found'] as const;
+
 function containsAny(haystack: string, needles: readonly string[]): boolean {
   return needles.some((n) => haystack.includes(n));
 }
@@ -203,15 +213,8 @@ function stepSignal(trimmed: string): StepFailureKind {
     return 'model_unavailable';
   }
   if (
-    containsAny(lower, [
-      'model not found',
-      'model_not_found',
-      'model unavailable',
-      'model is not available',
-      'no such model',
-    ]) ||
-    (httpModelNotFoundCodeRe.test(lower) &&
-      (lower.includes('model') || lower.includes('not found')))
+    containsAny(lower, MODEL_UNAVAILABLE_PHRASES) ||
+    (httpModelNotFoundCodeRe.test(lower) && containsAny(lower, MODEL_404_HINTS))
   ) {
     return 'model_unavailable';
   }
@@ -856,24 +859,41 @@ export function parseQuotaResumeMs(
   return null;
 }
 
+const STRUCTURED_REASON_TAG_RE = /\[reason:([a-z_]+)\]/;
+
+const RETRY_REASON_CODE_SET: ReadonlySet<string> = new Set(RETRY_REASON_CODES);
+
+function parseStructuredReasonCode(text: string): RetryReasonCode | null {
+  const match = STRUCTURED_REASON_TAG_RE.exec(text);
+  if (match === null) return null;
+  const raw = match[1];
+  if (raw === 'capacity') return 'rate_limit';
+  if (raw !== undefined && RETRY_REASON_CODE_SET.has(raw)) {
+    return raw as RetryReasonCode;
+  }
+  return null;
+}
+
+const PARKED_REASON_PHRASES: ReadonlyArray<readonly [RetryReasonCode, readonly string[]]> = [
+  ['model_unavailable', ['model unavailable']],
+  ['branch_divergence', ['reconciled with', 'remote_branch_diverged', 'diverged']],
+  ['spend_limit', ['spend limit', 'spending limit']],
+  ['breaker', ['failed builds in one hour']],
+  ['window_exhausted', ['retry window exhausted']],
+  ['rate_limit_exhausted', ['rate limit wait exhausted']],
+  ['retries_exhausted', ['automatic retries exhausted']],
+];
+
 function inferParkedReasonCode(text: string): RetryReasonCode {
+  const structured = parseStructuredReasonCode(text);
+  if (structured !== null) return structured;
   if (runtimeUpdateRequired(text) !== null) return 'runtime_outdated';
   const lower = text.toLowerCase();
-  if (lower.includes('model unavailable')) return 'model_unavailable';
-  if (
-    lower.includes('reconciled with') ||
-    lower.includes('remote_branch_diverged') ||
-    lower.includes('diverged')
-  ) {
-    return 'branch_divergence';
+  for (const [code, phrases] of PARKED_REASON_PHRASES) {
+    if (containsAny(lower, phrases)) return code;
   }
   if (SETUP_HOOK_RE.test(text)) return 'setup_hook';
   if (MISSING_TOOL_RE.test(text)) return 'missing_tool';
-  if (lower.includes('spend limit') || lower.includes('spending limit')) return 'spend_limit';
-  if (lower.includes('failed builds in one hour')) return 'breaker';
-  if (lower.includes('retry window exhausted')) return 'window_exhausted';
-  if (lower.includes('rate limit wait exhausted')) return 'rate_limit_exhausted';
-  if (lower.includes('automatic retries exhausted')) return 'retries_exhausted';
   if (
     isProviderAuthFailure(text) ||
     lower.includes('authentication') ||
@@ -910,6 +930,17 @@ export function classifyRetryFailure(
       retryAfterMs: null,
       resetAt: null,
     };
+  }
+  const structuredCode = parseStructuredReasonCode(trimmed);
+  if (structuredCode !== null) {
+    const failureClass =
+      structuredCode in STEP_FAILURE_CLASS_BY_CODE
+        ? STEP_FAILURE_CLASS_BY_CODE[structuredCode as StepFailureCode]
+        : 'permanent';
+    if (failureClass === 'rate_limit') {
+      return { failureClass, reasonCode: structuredCode, ...rateLimitTiming(trimmed, now) };
+    }
+    return { failureClass, reasonCode: structuredCode, retryAfterMs: null, resetAt: null };
   }
   if (RUNTIME_UPDATE_REQUIRED_RE.test(trimmed)) {
     return {
