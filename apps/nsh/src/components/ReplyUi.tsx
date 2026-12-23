@@ -3,7 +3,7 @@ import { Button, Checkbox, Input, TextView } from "nsh/base";
 import { parseAttachmentTokenLines } from "../../../../packages/shared/src/attachment-token";
 import { attachmentOf } from "../lib/message-attachments";
 import { tableOf, type UiItem, type UiView } from "../lib/reply-ui/element";
-import { wordDiff } from "../lib/reply-ui/word-diff";
+import { diffWords, wordDiff } from "../lib/reply-ui/word-diff";
 import { FIELD_FOCUS } from "../ui/fields";
 import { Icon } from "../ui/icons";
 import { ToggleSwitch } from "../ui/settings-parts";
@@ -465,23 +465,35 @@ const Diff: Part = (props) => {
   return (
     <View testID="reply-diff" class="w-full gap-2.5">
       <TabRow labels={DIFF_VIEWS} at={at()} onPick={at.set} />
-      <Text class="text-[16px] leading-[26px] text-foreground">
-        <Each of={pieces()} key="index">
-          {(piece) => (
-            <Text
-              class={piece().kind === "added" ? "bg-status-running/20" : piece().kind === "removed" ? "text-muted-foreground" : ""}
-              style={{ textDecorationLine: piece().kind === "removed" ? "line-through" : "none" }}
-            >
-              {piece().text}
-            </Text>
-          )}
-        </Each>
-      </Text>
+      <If when={at() !== 0}>
+        <Text class="text-[16px] leading-[26px] text-foreground">{pieces()[0]!.text}</Text>
+      </If>
+      <If when={at() === 0}>
+        <View accessibilityLabel={pieces().map((piece) => piece.text).join("")} class="w-full flex-row flex-wrap items-center">
+          <Each of={diffWords(pieces())} key="index">
+            {(word) => (
+              <View
+                class={`${word().kind === "added" ? "bg-status-running/20" : ""} ${word().first ? "rounded-l-[5px] pl-[2px]" : ""} ${word().last ? "rounded-r-[5px] pr-[2px]" : ""} ${word().blank ? "h-6 w-[4.5px]" : ""}`}
+                style={{ borderCurve: "continuous" }}
+              >
+                <If when={!word().blank}>
+                  <Text
+                    class={`text-[16px] leading-[24px] ${word().kind === "removed" ? "text-muted-foreground" : "text-foreground"}`}
+                    style={{ textDecorationLine: word().kind === "removed" ? "line-through" : "none" }}
+                  >
+                    {word().text}
+                  </Text>
+                </If>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
       <If when={at() === 0}>
         <View class="flex-row items-center gap-3">
           <Text class="text-[13px] text-muted-foreground" style={{ textDecorationLine: "line-through" }}>删去</Text>
           <View class="flex-row items-center gap-1.5">
-            <View class="h-2.5 w-2.5 rounded-[3px] bg-status-running/30" />
+            <View class="h-3 w-3 rounded-[4px] bg-status-running/20" />
             <Text class="text-[13px] text-muted-foreground">新增</Text>
           </View>
         </View>

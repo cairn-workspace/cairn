@@ -176,6 +176,14 @@ export function DiskGauge(props: { percent: number; tone: BrandToneKey }) {
   return <Mark src={uri()} style={{ width: 48, height: 32 }} />;
 }
 
+export function CheckSeal(props: { size: number; color: string }) {
+  const uri = () =>
+    svgUri(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none"><mask id="m"><rect width="18" height="18" fill="white"/><path d="M5.5 9.25 7.75 11.5 12.5 6.5" stroke="black" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></mask><circle cx="9" cy="9" r="9" fill="${props.color}" mask="url(#m)"/></svg>`,
+    );
+  return <Mark src={uri()} style={{ width: props.size, height: props.size }} />;
+}
+
 export function SendArrow(props: { tone: BrandToneKey }) {
   const uri = () =>
     svgUri(

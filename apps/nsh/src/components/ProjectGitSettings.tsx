@@ -162,69 +162,71 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
         />
       </SettingsRow>
 
-      <SettingsRow
-        label="合并说明"
-        description={props.project.shipInstruction?.trim() || "留空时按仓库默认方式合并。"}
-      >
-        <NativePopover
-          testID={`git-ship-popover-${props.project.id}`}
-          open={shipOpen()}
-          onOpenChange={(next) => {
-            shipOpen.set(next);
-            if (next) shipDraft.set(props.project.shipInstruction ?? "");
-          }}
-          zoom={1}
-          width={400}
-          estimatedHeight={218}
-          placement="bottom"
-          align="end"
-          offset={6}
-          trigger={({ measure, toggle }) => (
-            <View class="relative">
-              {measure}
-              <MacButton
-                testID={`git-edit-ship-${props.project.id}`}
-                label="编辑…"
-                disabled={busy()}
-                onPress={toggle}
-              />
-            </View>
-          )}
+      <If when={props.project.shipInstruction?.trim()}>
+        <SettingsRow
+          label="合并说明"
+          description={props.project.shipInstruction?.trim()}
         >
-          <View class="p-3.5 gap-2.5">
-            <View class="gap-0.5">
-              <Text class="text-[13px] font-semibold text-foreground">合并说明</Text>
-              <Text class="text-[12px] text-muted-foreground">你说「合并」时，任务会照着这里做。</Text>
-            </View>
-            <Input
-              testID={`git-ship-input-${props.project.id}`}
-              accessibilityLabel="合并说明"
-              autoFocus
-              multiline
-              value={shipDraft()}
-              onChange={(e) => shipDraft.set(e.value)}
-              placeholder="例如：等 CI 全绿后用 squash 合并，标题写清改了什么。"
-              style={{ borderCurve: "continuous" }}
-              class={`min-h-[96px] max-h-[220px] ${SHEET_TEXTAREA}`}
-            />
-            <View class="flex-row justify-end gap-2">
-              <MacButton label="取消" onPress={() => shipOpen.set(false)} />
-              <MacButton
-                testID={`git-ship-save-${props.project.id}`}
-                variant="primary"
-                label="保存"
-                busy={busy()}
-                onPress={() => {
-                  const clean = shipDraft().trim();
-                  void applyPatch({ shipInstruction: clean ? clean : null }).then((ok) => {
-                    if (ok) shipOpen.set(false);
-                  });
-                }}
+          <NativePopover
+            testID={`git-ship-popover-${props.project.id}`}
+            open={shipOpen()}
+            onOpenChange={(next) => {
+              shipOpen.set(next);
+              if (next) shipDraft.set(props.project.shipInstruction ?? "");
+            }}
+            zoom={1}
+            width={400}
+            estimatedHeight={218}
+            placement="bottom"
+            align="end"
+            offset={6}
+            trigger={({ measure, toggle }) => (
+              <View class="relative">
+                {measure}
+                <MacButton
+                  testID={`git-edit-ship-${props.project.id}`}
+                  label="编辑…"
+                  disabled={busy()}
+                  onPress={toggle}
+                />
+              </View>
+            )}
+          >
+            <View class="p-3.5 gap-2.5">
+              <View class="gap-0.5">
+                <Text class="text-[13px] font-semibold text-foreground">合并说明</Text>
+                <Text class="text-[12px] text-muted-foreground">你说「合并」时，任务会照着这里做。</Text>
+              </View>
+              <Input
+                testID={`git-ship-input-${props.project.id}`}
+                accessibilityLabel="合并说明"
+                autoFocus
+                multiline
+                value={shipDraft()}
+                onChange={(e) => shipDraft.set(e.value)}
+                placeholder="例如：等 CI 全绿后用 squash 合并，标题写清改了什么。"
+                style={{ borderCurve: "continuous" }}
+                class={`min-h-[96px] max-h-[220px] ${SHEET_TEXTAREA}`}
               />
+              <View class="flex-row justify-end gap-2">
+                <MacButton label="取消" onPress={() => shipOpen.set(false)} />
+                <MacButton
+                  testID={`git-ship-save-${props.project.id}`}
+                  variant="primary"
+                  label="保存"
+                  busy={busy()}
+                  onPress={() => {
+                    const clean = shipDraft().trim();
+                    void applyPatch({ shipInstruction: clean ? clean : null }).then((ok) => {
+                      if (ok) shipOpen.set(false);
+                    });
+                  }}
+                />
+              </View>
             </View>
-          </View>
-        </NativePopover>
-      </SettingsRow>
+          </NativePopover>
+        </SettingsRow>
+      </If>
       </SettingsGroup>
     </View>
   );

@@ -15,20 +15,16 @@ import {
   type ToastItem,
   toastMessage,
   toastState,
-  type ToastTone,
+  toastRoom,
   toastTone,
 } from "../lib/toast";
-import { StatusGlassPill, type StatusPillTone } from "../ui/status-glass-pill";
-import { toastGlassBloom } from "../ui/surface-tokens";
+import { StatusGlassPill } from "../ui/status-glass-pill";
 
-const ENTER_MS = 240;
+const TOAST_TOP = 40;
+const ENTER_MS = 300;
 const EXIT_MS = 180;
-const ENTER_OFFSET_Y = -8;
-const BLOOM_MS = 900;
-
-const DOT: Record<ToastTone, StatusPillTone> = { ok: "running", info: "neutral", warn: "waiting", error: "error" };
-
-const TINT: Record<ToastTone, string> = { ok: "#0f766e", info: "#64748b", warn: "#c2570c", error: "#c81e1e" };
+const ENTER_OFFSET_Y = -5;
+const GLOW_MS = 1200;
 
 function activeToast(): ToastItem | null {
   const msg = toastMessage();
@@ -45,18 +41,20 @@ export function ToastBanner() {
     initial: { opacity: initial ? 1 : 0, translateY: initial ? 0 : ENTER_OFFSET_Y },
   });
   const textMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
-  const bloomMotion = createMotion({ initial: { opacity: 0 } });
-  const pulseGlass = () => {
-    if (reduceMotion()) return;
-    void bloomMotion.play({
-      duration: BLOOM_MS,
-      delay: 40,
-      easing: Easing.inOut(Easing.sin),
-      keyframes: { opacity: [0, 0.9, 0.35, 0] },
+  const glowMotion = createMotion({ initial: { opacity: 1 } });
+  const swell = () => {
+    void glowMotion.play({
+      duration: GLOW_MS,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+      keyframes: { opacity: [0, 1] },
     });
   };
   let pillEl: ViewRef | undefined;
   let seq = 0;
+
+  effect(() => {
+    if (!shown()) toastRoom.set(0);
+  });
 
   effect(() => {
     const next = activeToast();
@@ -73,7 +71,7 @@ export function ToastBanner() {
       if (reduceMotion()) {
         motion.reset();
         textMotion.reset();
-        bloomMotion.reset();
+        glowMotion.reset();
         return;
       }
       if (isNew) {
@@ -82,14 +80,14 @@ export function ToastBanner() {
           easing: Easing.out(Easing.cubic),
           keyframes: { opacity: [0, 1], translateY: [ENTER_OFFSET_Y, 0] },
         });
-        pulseGlass();
+        swell();
       } else if (changed) {
         void textMotion.play({
           duration: 160,
           easing: Easing.out(Easing.cubic),
           keyframes: { opacity: [0.25, 1], translateY: [3, 0] },
         });
-        if (finished) pulseGlass();
+        if (finished || toastTone(prev!) !== toastTone(next)) swell();
       }
       return;
     }
@@ -114,9 +112,10 @@ export function ToastBanner() {
     <If when={shown()}>
       {(item) => (
         <View
+          onLayout={(e) => toastRoom.set(TOAST_TOP + e.bounds.size.height)}
           style={{
             position: "absolute",
-            top: 14,
+            top: TOAST_TOP,
             alignSelf: "center",
             maxWidth: 460,
             ...motion.style,
@@ -127,8 +126,7 @@ export function ToastBanner() {
             testID="toast-banner"
             buttonTestID="toast-banner"
             accessibilityLabel={item().message}
-            tone={DOT[toastTone(item())]}
-            tintColor={TINT[toastTone(item())]}
+            tone={toastTone(item())}
             loading={item().loading}
             message={item().message}
             action={item().action}
@@ -136,7 +134,7 @@ export function ToastBanner() {
               pillEl = el;
             }}
             textStyle={textMotion.style}
-            bloomStyle={[toastGlassBloom(TINT[toastTone(item())]), bloomMotion.style]}
+            glowStyle={glowMotion.style}
             onMouseEnter={pauseToastDismiss}
             onMouseLeave={resumeToastDismiss}
             onPress={() => {

@@ -60,7 +60,7 @@ test("a machine that says what it can clear shows its own sizes, and the toast t
   await app.press("disk-cleanup-caches");
   await app.waitFor("text:预计释放 18.0 GB");
   const before = app.requests().filter((r) => r.url.includes("api/bootstrap")).length;
-  await app.press("disk-cleanup-confirm");
+  await app.keyboard.press("mod+enter");
   await app.waitFor("text:已在 studio-mini 释放 17.0 GB");
   const sent = app.requests().find((r) => r.url.endsWith("/machines/m1/cleanup"));
   await app.waitUntil(() => app.requests().filter((r) => r.url.includes("api/bootstrap")).length > before);
@@ -72,8 +72,8 @@ test("a clean-up that fails says so and keeps the sheet open", async () => {
   const app = await start({}, CLEANUP, { status: 500, body: { error: "目录正在使用" } });
   await app.waitFor("text:清理空间");
   await app.press("disk-card-open");
-  await app.waitFor("disk-cleanup-confirm");
-  await app.press("disk-cleanup-confirm");
+  await app.waitFor("disk-cleanup-sheet-confirm");
+  await app.press("disk-cleanup-sheet-confirm");
   await app.waitUntil(() => app.texts().some((text) => text.startsWith("没有清理：")));
   expect(app.shows("disk-cleanup-sheet")).toBe(true);
   expect(app.texts().some((text) => text.includes("释放") && text.startsWith("已在"))).toBe(false);

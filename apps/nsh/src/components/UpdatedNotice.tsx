@@ -1,9 +1,9 @@
-import { openUrl, Text, View } from "nsh";
+import { colorScheme, openUrl, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { showToast } from "../lib/toast";
 import { updatedTo } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { Icon } from "../ui/icons";
+import { CheckSeal, Icon } from "../ui/icons";
 import { MacButton } from "../ui/primitives";
 
 const RELEASE_PAGE = "https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview";
@@ -18,9 +18,7 @@ export function UpdatedNotice() {
       {(version) => (
         <View class="px-2 pt-3">
           <FloatingSurface preset="pill" testID="updated-notice" class="h-7 flex-row items-center gap-1 pl-1.5 pr-1">
-            <View class="h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-emerald-800 dark:bg-emerald-600">
-              <Icon name="check" size={12} color="#ffffff" />
-            </View>
+            <CheckSeal size={14} color={colorScheme() === "dark" ? "#34d399" : "#006046"} />
             <Text class="min-w-0 flex-1 pl-0.5 text-[12px] font-medium text-emerald-800 dark:text-emerald-300" style={{ numberOfLines: 1 }}>
               {`已更新到 ${version()}`}
             </Text>

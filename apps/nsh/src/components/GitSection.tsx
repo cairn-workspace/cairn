@@ -79,19 +79,19 @@ export function GitSection() {
 
       <If when={Boolean(data()) && !listing()}>
         <View class="gap-5">
-          <SettingsGroup title="AutoFix">
+          <SettingsGroup title="Pull Request">
             <View testID="git-autofix-summary" class="py-3 flex-row items-center gap-3">
               <View class="flex-1 min-w-0 gap-0.5">
-                <Text class="text-[13px] font-medium text-foreground">{settings() ? "新 PR 失败时自动修复" : "PR 检查失败自动修复"}</Text>
+                <Text class="text-[13px] font-medium text-foreground">{settings() ? "默认开启 AutoFix" : "AutoFix"}</Text>
                 <Text class="text-[12px] text-muted-foreground">
-                  {settings() ? "最多修 10 轮后暂停，已有 PR 不受影响。" : "检查失败自动修复，连续失败会暂停。"}
+                  {settings() ? "新 PR 的检查没通过，或收到评审意见时，自动修复。" : "PR 检查没通过时自动修复。"}
                 </Text>
               </View>
               <If when={settings()}>
                 {(git) => (
                   <ToggleSwitch
                     testID="git-autofix-toggle"
-                    accessibilityLabel="新 PR 自动修复"
+                    accessibilityLabel="默认开启 AutoFix"
                     checked={git().autoFixNewPrs}
                     onChange={(autoFixNewPrs) => void saveGitSettings({ autoFixNewPrs })}
                   />

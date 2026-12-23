@@ -11,7 +11,7 @@ import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { MacButton, SettingsGroup, SettingsPressRow, SettingsRow } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
-import { RowMenuButton } from "../ui/settings-parts";
+import { RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
 import { openTask } from "../ui/task-menu";
 import { BackButton } from "../ui/top-bar";
 
@@ -57,6 +57,16 @@ export function WorktreeSettings(props: { settings: GitSettings }) {
   return (
     <SettingsGroup title="工作树">
       <BranchPrefixRow settings={props.settings} />
+      <If when={props.settings.autoArchiveMerged !== undefined}>
+        <SettingsRow label="合并后自动归档" description="PR 合并后，归档没有未提交改动的工作树。">
+          <ToggleSwitch
+            testID="git-auto-archive"
+            accessibilityLabel="合并后自动归档"
+            checked={Boolean(props.settings.autoArchiveMerged)}
+            onChange={(autoArchiveMerged) => void saveGitSettings({ autoArchiveMerged })}
+          />
+        </SettingsRow>
+      </If>
       <SettingsPressRow testID="git-worktrees-open" last onPress={() => worktreesOpen.set(true)}>
         <Text class="flex-1 text-[13px] text-foreground">全部工作树</Text>
         <Text class="text-[13px] text-muted-foreground">{worktrees() ? String(worktrees()!.length) : ""}</Text>

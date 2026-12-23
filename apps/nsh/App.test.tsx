@@ -459,7 +459,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.keyboard.press("alt+shift+mod+m");
   expect(app.shows("memory-search")).toBe(true);
   await app.waitFor("架构共识");
-  expect(app.texts().join(" ")).toContain("自动注入");
+  expect(app.texts().join(" ")).not.toContain("自动注入");
   await app.type("memory-search", "WebView");
   expect(app.texts().join(" ")).toContain("架构共识");
   await app.type("memory-search", "000");

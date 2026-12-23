@@ -38,3 +38,20 @@ export function wordDiff(before: string, after: string): DiffPiece[] {
   }
   return pieces;
 }
+
+export interface DiffWord extends DiffPiece {
+  blank: boolean;
+  first: boolean;
+  last: boolean;
+}
+
+export const diffWords = (pieces: readonly DiffPiece[]): DiffWord[] =>
+  pieces.flatMap(({ kind, text }) =>
+    wordsOf(text).map((word, index, all) => ({
+      kind,
+      text: word,
+      blank: !word.trim(),
+      first: kind === "added" && index === 0,
+      last: kind === "added" && index === all.length - 1,
+    })),
+  );

@@ -32,6 +32,7 @@ export interface ProjectRepository {
 export interface GitSettings {
   branchPrefix: string;
   autoFixNewPrs: boolean;
+  autoArchiveMerged?: boolean;
 }
 
 export interface MachineWorktree {

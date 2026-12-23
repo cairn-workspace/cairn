@@ -1,12 +1,12 @@
 import { signal, Text, View } from "nsh";
-import { Checkbox } from "nsh/base";
+import { Button, Checkbox } from "nsh/base";
 import { cleanMachineDisk } from "../api/disk-cleanup";
 import type { CleanupGroup } from "../api/types";
 import type { DiskNotice } from "../lib/disk-notice";
 import { deviceName } from "../lib/format";
 import { bootstrapData, hostConfig, openMachineSettings, refreshBootstrapQuiet, showToast } from "../store/app-store";
 import { DiskGauge, Icon } from "../ui/icons";
-import { FormSheet, SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
+import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
 
 const GROUPS: Record<CleanupGroup["id"], { label: string; hint: string; picked: boolean }> = {
   worktrees: { label: "已结束的任务工作树", hint: "任务已合并，目录里没有未提交的改动", picked: true },
@@ -64,35 +64,28 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
           {totalMb() > 0 ? `预计释放 ${formatReclaimed(totalMb())}` : "请先选择要清理的项目"}
         </Text>
       }
-      actions={
-        <View class="flex-row items-center gap-2">
-          <SheetButton
-            testID="disk-cleanup-machine"
-            label="查看执行机"
-            disabled={busy()}
-            onPress={() => {
-              props.onClose();
-              openMachineSettings(props.notice.machine.id);
-            }}
-          />
-          <SheetButton
-            testID="disk-cleanup-confirm"
-            label={busy() ? "正在清理…" : "清理所选"}
-            primary
-            busy={busy()}
-            disabled={totalMb() <= 0}
-            onPress={() => void clean()}
-          />
-        </View>
-      }
+      confirm={busy() ? "正在清理…" : "清理所选"}
+      busy={busy()}
+      disabled={totalMb() <= 0}
+      onConfirm={() => void clean()}
     >
       <View class="gap-3.5">
-        <View class="flex-row items-center gap-1.5">
+        <Button
+          testID="disk-cleanup-machine"
+          accessibilityLabel={`查看 ${deviceName(props.notice.machine)}`}
+          disabled={busy()}
+          onPress={() => {
+            props.onClose();
+            openMachineSettings(props.notice.machine.id);
+          }}
+          class="-mx-1.5 h-6 flex-row items-center gap-1.5 self-start rounded-[7px] px-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.1]"
+        >
           <Icon name="monitor" size={12} tone="muted" />
           <Text class="text-[13px] text-muted-foreground">
             {`${deviceName(props.notice.machine)} · ${props.notice.title}`}
           </Text>
-        </View>
+          <Icon name="chevron-right" size={12} tone="muted" />
+        </Button>
         <SheetCard>
           <Each of={groups()} key={(group) => group.id}>
             {(group) => (

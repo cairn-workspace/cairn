@@ -13,7 +13,7 @@ const TREES = [
   { id: "w4", machineId: "m2", projectId: "p1", branch: "cairn/task-away" },
 ];
 
-const start = async (server: { repositories?: unknown; gitSettings?: unknown; refuse?: boolean } = {}) => {
+const start = async (server: { repositories?: unknown; gitSettings?: unknown; refuse?: boolean; shipInstruction?: string } = {}) => {
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1280,
@@ -25,7 +25,7 @@ const start = async (server: { repositories?: unknown; gitSettings?: unknown; re
         body: {
           teamId: "team-demo",
           user: { id: "u1", name: "Alex Chen" },
-          projects: [{ id: "p1", name: "shop", repoKind: "github", githubRepo: "example/web", baseBranch: "main", repositories: server.repositories }],
+          projects: [{ id: "p1", name: "shop", repoKind: "github", githubRepo: "example/web", baseBranch: "main", repositories: server.repositories, shipInstruction: server.shipInstruction }],
           gitSettings: server.gitSettings,
           todos: [{ id: "t1", title: "修复登录", projectId: "p1", phase: "building", section: "working", lastRunAt: Date.now() - 180_000, execution: { runtime: "codex", modelId: "gpt-6", machineId: "m2" } }],
           prs: [],
@@ -131,6 +131,23 @@ test("a project puts goal and instructions above git settings and memories below
   expect(app.shows("memory-row-mem5")).toBe(true);
 });
 
+test("a memory opens in a sheet, saves with ⌘↩ and can be put away unchanged", async () => {
+  const app = await start();
+  await projectPage(app);
+  await app.waitFor("memory-row-mem1");
+  await app.press("memory-row-mem1");
+  await app.waitFor("memory-editor");
+  expect(app.value("memory-editor")).toBe("内容 1");
+  await app.press("memory-sheet-cancel");
+  await app.waitUntil(() => !app.shows("memory-sheet"));
+  await app.press("memory-row-mem2");
+  await app.waitFor("memory-editor");
+  expect(app.value("memory-editor")).toBe("内容 2");
+  await app.type("memory-editor", "改过的内容");
+  await app.keyboard.press("mod+enter");
+  await app.waitUntil(() => app.requests().some((r) => r.url.includes("mem2") && JSON.stringify(r).includes("改过的内容")));
+});
+
 test("a server without Git settings gets no switch, prefix or worktree list", async () => {
   const app = await start();
   await settings(app, "git");
@@ -211,15 +228,21 @@ test("a task without a log says how long it has been going and on which computer
   expect(app.shows("Mini（离线）")).toBe(true);
 });
 
-test("the merge note takes several lines and says what it is for", async () => {
+test("a project without a merge note has no row for it: the project notes cover that", async () => {
   const app = await start();
+  await projectPage(app);
+  expect(app.shows("git-edit-ship-p1")).toBe(false);
+});
+
+test("an existing merge note can still be changed, over several lines", async () => {
+  const app = await start({ shipInstruction: "squash 合并" });
   await projectPage(app);
   await app.press("git-edit-ship-p1");
   await app.waitFor("git-ship-input-p1");
   await app.type("git-ship-input-p1", "等 CI 全绿\n用 squash 合并");
   await app.press("git-ship-save-p1");
   await app.waitUntil(() => sent(app, "PATCH").length === 1);
-  expect(sent(app, "PATCH")[0]!.body).toEqual({ shipInstruction: "等 CI 全绿\n用 squash 合并" });
+  expect(sent(app, "PATCH")[0]!.body).toEqual({ shipInstruction: "squash 合并等 CI 全绿\n用 squash 合并" });
 });
 
 test("a folder is named by its last part, with the path below", async () => {
