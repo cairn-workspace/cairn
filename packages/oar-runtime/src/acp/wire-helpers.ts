@@ -1,0 +1,255 @@
+import { readFileSync } from 'node:fs';
+import { extname } from 'node:path';
+import type { McpServer } from '@botiverse/oar';
+import {
+  type AcpAgentSource,
+  INLINE_IMAGE_MIME_BY_EXT,
+  isAcpHistoryOnlySessionError,
+} from '@cairn/shared';
+import { UnsupportedOptionError } from '../runtimes.js';
+import type { AcpAgentConfig, ResolvedAcpAgentConfig } from './config.js';
+import { ACP_RPC_ERROR_CODE, type AcpIncomingRequest, AcpRequestRejectError } from './process.js';
+import {
+  type AcpPermissionPolicy,
+  type AcpStreamRecordPart,
+  acpPermissionRequestView,
+  isLooseRecord,
+  mapAcpPermissionAnswer,
+  mapAcpQuestion,
+  mapAcpUnsupportedClientMethod,
+  selectAcpPermissionOption,
+} from './translate.js';
+
+export class AcpOpenError extends Error {
+  readonly stderrTail: string;
+
+  constructor(message: string, stderrTail: string) {
+    super(message);
+    this.name = 'AcpOpenError';
+    this.stderrTail = stderrTail;
+  }
+}
+
+export const ACP_METHOD = {
+  initialize: 'initialize',
+  sessionNew: 'session/new',
+  sessionLoad: 'session/load',
+  sessionPrompt: 'session/prompt',
+  sessionCancel: 'session/cancel',
+  sessionSetModel: 'session/set_model',
+  sessionSetConfigOption: 'session/set_config_option',
+  requestPermission: 'session/request_permission',
+} as const;
+
+export const ACP_CLIENT_CAPABILITIES = {
+  fs: { readTextFile: false, writeTextFile: false },
+  terminal: false,
+} as const;
+
+export const ACP_CLIENT_INFO = {
+  name: 'cairn',
+  version: '0.1.0',
+} as const;
+
+const ACP_UNSUPPORTED_CLIENT_METHODS = new Set<string>([
+  'fs/read_text_file',
+  'fs/write_text_file',
+  'terminal/create',
+  'terminal/output',
+  'terminal/release',
+  'terminal/wait_for_exit',
+  'terminal/kill',
+  'elicitation/create',
+  'elicitation/complete',
+]);
+
+const ACP_ASK_USER_METHODS = new Set<string>(['ask_user']);
+const RESERVED_MCP_NAMES = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  'toString',
+  'valueOf',
+]);
+export interface AcpPromptImageInput {
+  readonly path: string;
+  readonly mediaType?: string;
+  readonly data?: string;
+}
+
+export function messageOf(error: unknown): string {
+  return error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
+}
+
+export function sourceOf(
+  agent: AcpAgentConfig | ResolvedAcpAgentConfig,
+): AcpAgentSource | undefined {
+  return 'source' in agent ? agent.source : undefined;
+}
+
+export function mergeAgentEnv(
+  agentEnv: Readonly<Record<string, string>> | undefined,
+  sessionEnv: Readonly<Record<string, string | null>> | undefined,
+): Readonly<Record<string, string | null>> | undefined {
+  if (agentEnv === undefined && sessionEnv === undefined) return undefined;
+  return { ...(agentEnv ?? {}), ...(sessionEnv ?? {}) };
+}
+
+function isHttpServer(server: McpServer): server is Extract<McpServer, { readonly type: 'http' }> {
+  return 'type' in server && server.type === 'http';
+}
+
+function envPairs(values: Readonly<Record<string, string>> | undefined) {
+  return Object.entries(values ?? {}).map(([name, value]) => ({ name, value }));
+}
+
+export function serializeAcpMcpServers(
+  servers: readonly McpServer[] | undefined,
+  httpSupported: boolean,
+): Record<string, unknown>[] {
+  if (servers === undefined || servers.length === 0) return [];
+  const seen = new Set<string>();
+  const out: Record<string, unknown>[] = [];
+  for (const server of servers) {
+    const name = server.name.trim();
+    if (name === '' || RESERVED_MCP_NAMES.has(name)) {
+      throw new UnsupportedOptionError(
+        'mcpServers',
+        `invalid MCP server name ${JSON.stringify(server.name)}`,
+      );
+    }
+    if (seen.has(name)) {
+      throw new UnsupportedOptionError(
+        'mcpServers',
+        `duplicate MCP server name ${JSON.stringify(name)}`,
+      );
+    }
+    seen.add(name);
+    if (isHttpServer(server)) {
+      if (!httpSupported) {
+        throw new UnsupportedOptionError(
+          'mcpServers',
+          `the ACP agent initialize declares no mcpCapabilities.http (${JSON.stringify(name)})`,
+        );
+      }
+      out.push({
+        type: 'http',
+        name,
+        url: server.url,
+        headers: envPairs(server.headers),
+      });
+    } else {
+      out.push({
+        name,
+        command: server.command,
+        args: [...(server.args ?? [])],
+        env: envPairs(server.env),
+      });
+    }
+  }
+  return out;
+}
+
+export function acpClientRequestHandler(args: {
+  readonly agentId: string;
+  readonly policy: AcpPermissionPolicy;
+  readonly runtimeSessionId: () => string | undefined;
+  readonly onRecord: (part: AcpStreamRecordPart) => void;
+}): (request: AcpIncomingRequest) => Promise<unknown> | unknown {
+  return (request) => {
+    const { method, params } = request;
+    const runtimeSessionId = args.runtimeSessionId() ?? 'unopened';
+    if (method === ACP_METHOD.requestPermission) {
+      const choice = selectAcpPermissionOption(
+        acpPermissionRequestView(params).options,
+        args.policy,
+      );
+      args.onRecord(
+        mapAcpPermissionAnswer({
+          params,
+          choice,
+          policy: args.policy,
+          agentId: args.agentId,
+          runtimeSessionId,
+        }),
+      );
+      if (choice === undefined) return { outcome: { outcome: 'cancelled' } };
+      return { outcome: { outcome: 'selected', optionId: choice.optionId } };
+    }
+    if (ACP_ASK_USER_METHODS.has(method)) {
+      args.onRecord(
+        mapAcpQuestion({
+          method,
+          params,
+          agentId: args.agentId,
+          runtimeSessionId,
+        }),
+      );
+      throw new AcpRequestRejectError({
+        code: ACP_RPC_ERROR_CODE.unanswerable,
+        message:
+          'ask_user requires a human answer; the cairn thin ACP runtime adapter does not auto-answer questions',
+        data: { method },
+      });
+    }
+    const message = ACP_UNSUPPORTED_CLIENT_METHODS.has(method)
+      ? `${method} is not implemented by the cairn thin ACP runtime adapter`
+      : `method not found: ${method}`;
+    args.onRecord(
+      mapAcpUnsupportedClientMethod({
+        method,
+        code: ACP_RPC_ERROR_CODE.methodNotFound,
+        message,
+        agentId: args.agentId,
+        runtimeSessionId,
+      }),
+    );
+    throw new AcpRequestRejectError({
+      code: ACP_RPC_ERROR_CODE.methodNotFound,
+      message,
+      data: { method },
+    });
+  };
+}
+
+export function isSessionMissingRpcError(error: unknown): boolean {
+  if (error instanceof AcpRequestRejectError) {
+    if (error.rpc.code === ACP_RPC_ERROR_CODE.methodNotFound || error.rpc.code === -32002) {
+      return true;
+    }
+    if (isLooseRecord(error.rpc.data) && error.rpc.data.reason === 'stop_unconfirmed') {
+      return true;
+    }
+  }
+  const message = messageOf(error);
+  return (
+    isAcpHistoryOnlySessionError(message) ||
+    /session.*not found|unknown session|does not exist|no such session/i.test(message)
+  );
+}
+
+function inferImageMimeType(path: string): string | null {
+  return INLINE_IMAGE_MIME_BY_EXT[extname(path).slice(1).toLowerCase()] ?? null;
+}
+
+export function toPromptContentBlocks(
+  input: string,
+  images: readonly AcpPromptImageInput[] | undefined,
+): Array<
+  | { readonly type: 'text'; readonly text: string }
+  | { readonly type: 'image'; readonly data: string; readonly mimeType: string }
+> {
+  const blocks: Array<
+    | { readonly type: 'text'; readonly text: string }
+    | { readonly type: 'image'; readonly data: string; readonly mimeType: string }
+  > = [{ type: 'text', text: input }];
+  for (const image of images ?? []) {
+    const mimeType = image.mediaType ?? inferImageMimeType(image.path);
+    if (mimeType === null) {
+      throw new Error(`unsupported image extension: ${image.path}`);
+    }
+    const data = image.data ?? readFileSync(image.path).toString('base64');
+    blocks.push({ type: 'image', data, mimeType });
+  }
+  return blocks;
+}

@@ -11,6 +11,7 @@ import {
   formatAcpWireModel,
   isAcpProviderId,
   isBackendRuntimeId,
+  KIRO_ACP_AGENT_ID,
   MODEL_SOURCE_RUNTIME_LABELS,
   MODEL_SOURCE_RUNTIMES,
   OAR_HARNESS_CATALOG,
@@ -30,6 +31,16 @@ describe('shared ACP and Doubao preset helpers', () => {
       args: ['acp', 'serve'],
     });
     expect(ACP_PUBLIC_REGISTRY_PRESETS.map((preset) => preset.id)).not.toContain('doubao');
+    expect(KIRO_ACP_AGENT_ID).toBe('kiro');
+    expect(ACP_AUTO_DETECT_PRESETS.map((preset) => preset.id)).toContain('kiro');
+    expect(ACP_AUTO_DETECT_PRESETS.find((preset) => preset.id === 'kiro')).toMatchObject({
+      id: 'kiro',
+      command: 'kiro-cli',
+      args: ['acp'],
+    });
+    expect(ACP_PUBLIC_REGISTRY_PRESETS.map((preset) => preset.id)).toContain('kiro');
+    expect(acpProviderId('kiro')).toBe('acp:kiro');
+    expect(toHarnessRuntime('acp:kiro')).toBe('acp');
     expect(OAR_HARNESS_CATALOG.acp.supportsModelSelection).toBe(true);
     expect(isBackendRuntimeId('doubao')).toBe(false);
   });

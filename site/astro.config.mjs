@@ -28,6 +28,7 @@ export default defineConfig({
       sidebar: [],
       routeMiddleware: './src/lib/manual-sidebar.mjs',
       components: {
+        EditLink: './src/components/EditLink.astro',
         Header: './src/components/DocsHeader.astro',
         SiteTitle: './src/components/SiteTitle.astro',
       },

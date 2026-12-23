@@ -1,4 +1,5 @@
 import {
+  DEFAULT_GIT_BRANCH,
   githubRepoInputToRef,
   type ProjectModelChoice,
   type ProjectRecord,
@@ -511,7 +512,7 @@ function ProjectSettingsPageContent({ id }: { id: string | undefined }) {
                 <span
                   className={`prj-set-branch inline-flex w-32 items-center justify-between font-mono ${SETTINGS_SELECT_TRIGGER_CLS}`}
                 >
-                  {project?.defaultBranch ?? 'main'}
+                  {project?.defaultBranch ?? DEFAULT_GIT_BRANCH}
                   <ChevronDown className="size-4 text-content-secondary" />
                 </span>
               )}

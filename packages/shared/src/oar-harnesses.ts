@@ -502,6 +502,7 @@ export function resolveAcpDistribution(
 }
 
 export const DOUBAO_ACP_AGENT_ID = 'doubao';
+export const KIRO_ACP_AGENT_ID = 'kiro';
 export {
   ACP_PROVIDER_PREFIX,
   acpAgentIdFromProvider,
@@ -519,8 +520,20 @@ const DOUBAO_ACP_PRESET: AcpPublicRegistryPreset = Object.freeze({
   args: ['acp', 'serve'],
 });
 
+const KIRO_ACP_PRESET: AcpPublicRegistryPreset = Object.freeze({
+  id: KIRO_ACP_AGENT_ID,
+  name: 'Kiro CLI',
+  description: 'Amazon Kiro coding agent in native ACP mode',
+  repository: 'https://github.com/kirodotdev/Kiro',
+  website: 'https://kiro.dev/docs/cli/acp/',
+  icon: 'https://cdn.agentclientprotocol.com/registry/v1/latest/kiro.svg',
+  command: 'kiro-cli',
+  args: ['acp'],
+});
+
 export const ACP_AUTO_DETECT_PRESETS: readonly AcpPublicRegistryPreset[] = Object.freeze([
   DOUBAO_ACP_PRESET,
+  KIRO_ACP_PRESET,
 ]);
 
 export const ACP_PUBLIC_REGISTRY_PRESETS: readonly AcpPublicRegistryPreset[] = Object.freeze([
@@ -566,6 +579,7 @@ export const ACP_PUBLIC_REGISTRY_PRESETS: readonly AcpPublicRegistryPreset[] = O
     command: 'dima',
     args: ['acp'],
   }),
+  KIRO_ACP_PRESET,
 ]);
 
 export function isHarnessRuntime(value: string | null | undefined): value is HarnessRuntime {

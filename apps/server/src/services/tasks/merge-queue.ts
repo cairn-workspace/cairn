@@ -1,4 +1,9 @@
-import { IN_PROGRESS_PHASES, isEndedPhase, type TaskShip } from '@cairn/shared';
+import {
+  IN_PROGRESS_PHASES,
+  isEndedPhase,
+  resolveDefaultBranch,
+  type TaskShip,
+} from '@cairn/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
@@ -47,7 +52,7 @@ export function mergeQueueEntries(db: Db, teamId: string, projectId?: string): M
             {
               sessionId: row.sessionId,
               projectId: row.projectId,
-              target: row.ship.target ?? 'main',
+              target: resolveDefaultBranch(row.ship.target),
               ship: row.ship as MergeQueueEntry['ship'],
               machineId: row.machineId,
               status: row.status,
