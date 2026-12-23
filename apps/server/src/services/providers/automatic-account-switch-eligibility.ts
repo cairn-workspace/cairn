@@ -110,7 +110,6 @@ export function evaluateSessionAccountSwitchEligibility(
   const projectId = sessionProjectId(ctx, input.row, input.meta);
   const grantedEnv = workerDispatchEnv(ctx.db, ctx.secretBox, input.row.teamId, projectId) ?? {};
 
-  // 1. Refuse if the session launches with a non-subscription static API key / auth token override.
   for (const key of NON_SUBSCRIPTION_ENV_KEYS_BY_VENDOR[input.vendor]) {
     const val = grantedEnv[key];
     if (typeof val === 'string' && val.trim() !== '') {
@@ -124,7 +123,6 @@ export function evaluateSessionAccountSwitchEligibility(
     return { ok: false, reason: 'non-subscription' };
   }
 
-  // 2. Refuse if conversation history is pinned to a custom external directory or cannot move.
   for (const dirKey of PINNED_CONFIG_DIR_ENV_KEYS_BY_VENDOR[input.vendor]) {
     const val = grantedEnv[dirKey];
     if (typeof val === 'string' && val.trim() !== '') {

@@ -96,11 +96,6 @@ export function quotaHoldResetAt(payload: Record<string, unknown>, now: number):
   return null;
 }
 
-/**
- * A confirmed quota failure that states its reset time holds that account, for the failing
- * model's quota window, until the reset, so dispatch and the Coordinator's model choice skip it
- * even when the vendor reports no usage windows.
- */
 export function holdAccountUntilQuotaReset(
   ctx: AppContext,
   input: { row: SessionRow; store: OarStreamStore; payload: Record<string, unknown> },
