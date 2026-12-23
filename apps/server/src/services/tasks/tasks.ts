@@ -4,6 +4,7 @@ import {
   type TodoExecution,
   type TodoRecord,
   type TodoSection,
+  WATCH_PROVENANCE_PREFIX,
 } from '@cairn/shared';
 import { and, asc, eq, gte, inArray, isNull, or } from 'drizzle-orm';
 import { chiefMessage, chiefThread, coordinatorInput, todo } from '../../db/schema.js';
@@ -32,7 +33,6 @@ export interface ListTasksPrecomputed {
 
 type TodoEntry = Extract<TasksQuery['entries'][number], { kind: 'todo' }>;
 
-const WATCH_PROVENANCE_PREFIX = 'watch:';
 const TODO_LINK_RE = /\(todo:([A-Za-z0-9_-]+)\)/;
 const WAKE_TODO_ID_RE = /\(todoId:\s*([A-Za-z0-9_-]+)\)/;
 

@@ -7,6 +7,7 @@ import {
   stripWorkerHandBackLines,
   type TaskShip,
   type TaskShipConflictReason,
+  taskBranch,
   taskShipSchema,
 } from '@cairn/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -288,7 +289,7 @@ export function shipPlanOf(
   const { prompt, customInstruction } = buildShipTurnPrompt({
     shipInstruction: projectRow.shipInstruction,
     repoKind: workspace.repoKind,
-    taskBranch: receipt.branch || `cairn/task-${sessionId}`,
+    taskBranch: receipt.branch || taskBranch(sessionId),
     baseBranch: targetBranch,
   });
   return {
@@ -795,7 +796,7 @@ export function settleOarSessionShipIfPending(input: {
   } else if (input.terminalStatus === 'completed' && prUrl !== undefined) {
     settled = taskShipSchema.parse({
       state: 'shipped',
-      ...(pendingShip?.targetBranch ? { target: `cairn/task-${input.sessionId}` } : {}),
+      ...(pendingShip?.targetBranch ? { target: taskBranch(input.sessionId) } : {}),
       prUrl,
       ...(assistantText ? { reason: assistantText.slice(0, 2000) } : {}),
       at,
