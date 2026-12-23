@@ -3,7 +3,6 @@ import {
   type CoordinatorDefault,
   DEFAULT_DEVIN_MODELS,
   devinCatalogFamilies,
-  isAcpProviderId,
   isDeprecatedPresetModel,
   isInternalAntigravityModelId,
   type RouteUse,
