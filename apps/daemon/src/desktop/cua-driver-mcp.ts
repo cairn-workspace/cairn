@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import { isRecord } from '@cairn/shared';
+import { CairnPointer } from './cairn-pointer.js';
 import {
   formatMcpToolResult,
   prepareCuaToolArguments,
@@ -42,6 +43,7 @@ export class CuaDriverMcpClient {
   private readBuf = '';
   private readDecoder = new StringDecoder('utf8');
   private initialized = false;
+  private pointer: CairnPointer | null = null;
   private readonly pending = new Map<number, PendingRpc>();
   private readonly schemas = new Map<string, RemoteSchemaInfo>();
 
@@ -178,6 +180,13 @@ export class CuaDriverMcpClient {
       if (this.child !== child) {
         throw new Error('cua-driver mcp session replaced during initialization');
       }
+      this.pointer = new CairnPointer({
+        binary: spec.binary,
+        env,
+        hasTool: (name) => this.schemas.has(name),
+        call: (name, args) =>
+          this.sendRpc('tools/call', { name, arguments: args }, MCP_INIT_TIMEOUT_MS),
+      });
       this.initialized = true;
     } catch (err) {
       if (this.child === child) {
@@ -295,6 +304,11 @@ export class CuaDriverMcpClient {
       ...(ctx.allowDesktopScope !== undefined ? { allowDesktopScope: ctx.allowDesktopScope } : {}),
       ...(this.schemas.has(toolName) ? { remoteSchema: this.schemas.get(toolName) } : {}),
     });
+    const session = typeof prepared.session === 'string' ? prepared.session : null;
+    if (session !== null) {
+      if (toolName === 'end_session') this.pointer?.ended(session);
+      else await this.pointer?.dress(session);
+    }
     const rawResult = await this.sendRpc(
       'tools/call',
       { name: toolName, arguments: prepared },
@@ -361,6 +375,7 @@ export class CuaDriverMcpClient {
     this.child = null;
     this.activeKey = null;
     this.connecting = null;
+    this.pointer = null;
     this.initialized = false;
     this.readBuf = '';
     this.readDecoder = new StringDecoder('utf8');
