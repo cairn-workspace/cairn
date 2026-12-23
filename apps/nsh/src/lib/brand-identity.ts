@@ -109,6 +109,7 @@ export function engineBrand(runtime: string | null | undefined): BrandRef {
   if (!norm) return { kind: "box" };
   const agent = acpAgentId(norm);
   if (agent === "doubao") return { kind: "harness", key: "doubao" };
+  if (agent === "kiro") return { kind: "harness", key: "kiro" };
   if (agent === "claude-agent-acp") return { kind: "mark", key: "claude" };
   if (agent?.endsWith("-acp")) return { kind: "harness", key: agent.slice(0, -4) };
   if (norm === "claude" || norm === "claude-code" || norm === "claude code") return { kind: "mark", key: "claude" };

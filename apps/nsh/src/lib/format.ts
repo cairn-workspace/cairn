@@ -316,6 +316,8 @@ const providerNames: Record<string, string> = {
   codebuddy: "CodeBuddy",
   doubao: "豆包",
   "acp:doubao": "豆包",
+  kiro: "Kiro CLI",
+  "acp:kiro": "Kiro CLI",
   "opencode-go": "OpenCode Go",
   pi: "Pi",
   qoder: "Qoder",
