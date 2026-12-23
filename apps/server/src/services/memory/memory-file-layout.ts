@@ -22,6 +22,10 @@ import { redactSecrets } from '@cairn/shared';
 import { sha256Text } from '@cairn/shared/sha256-text';
 import { HttpError } from '../../lib/errors.js';
 
+export const BULLET_PREFIX_RE = /^\s*[-*]\s+/;
+export const MEMORY_INDEX_MAX_LINES = 200;
+export const MEMORY_INDEX_MAX_BYTES = 25 * 1024;
+
 export type MemoryScopeKind = 'team' | 'project' | 'agent';
 export type MemoryFileKind = 'index' | 'topic' | 'journal';
 

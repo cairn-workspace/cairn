@@ -1,4 +1,4 @@
-import { linesOutsideCodeFences } from '@cairn/shared';
+import { linesOutsideCodeFences, WORKER_MARKER_MAX_FIELD_CHARS } from '@cairn/shared';
 
 export const WORKER_HAND_BACK_INSTRUCTIONS = [
   '## Handing work back to the Coordinator',
@@ -18,13 +18,11 @@ export const WORKER_HAND_BACK_INSTRUCTIONS = [
   'Without `ask_user`, `request_approval`, or a final `NEEDS_OWNER:` line, the task is automatically recorded as finished.',
 ].join('\n');
 
-const MAX_FIELD_CHARS = 500;
-
 function field(line: string, label: string): string | null {
   const match = new RegExp(`^\\s*${label}\\s*[:：]\\s*(.+?)\\s*$`).exec(line);
   if (match === null) return null;
   const value = match[1] ?? '';
-  return value === '' ? null : [...value].slice(0, MAX_FIELD_CHARS).join('');
+  return value === '' ? null : [...value].slice(0, WORKER_MARKER_MAX_FIELD_CHARS).join('');
 }
 
 function unwrapNeedsOwnerLine(line: string): string {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { epochMs, recordId } from '../records/common.js';
 import { coordinatorWorkspaceSchema } from './coordinator-workspace.js';
+import { CAIRN_HEADERS } from './headers.js';
 import { workspaceFileInstanceSchema } from './workspace-file.js';
 
 export const COMPUTER_TOOLS = [
@@ -49,7 +50,7 @@ export const STAGE_ATTACHMENT_TIMEOUT_MS = 30_000;
 
 export const computerCallIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
-export const COMPUTER_ACK_HEADER = 'x-cairn-computer-ack';
+export const COMPUTER_ACK_HEADER = CAIRN_HEADERS.computerAck;
 
 export const computerAcknowledgementSchema = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/);
 
