@@ -555,7 +555,7 @@ function ModelLine(props: {
   return (
     <View class="group h-8 flex-row items-center gap-2">
       <ModelMark provider={props.model.provider} modelId={props.model.modelId} size={15} />
-      <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
         {props.model.label}
       </Text>
       <If when={props.model.runnable === false}>
@@ -683,7 +683,7 @@ export function ModelsSection() {
         : [];
     }),
   );
-  const current = () => shown().find((s) => s.key === picked()) ?? shown()[0] ?? null;
+  const current = () => shown().find((s) => s.key === picked() || s.offers.some((offer) => offer.key === picked())) ?? shown()[0] ?? null;
   const canReorderProviders = () => !filter() && sources().length > 1;
 
   return (
@@ -755,7 +755,7 @@ export function ModelsSection() {
         </View>
       </View>
       <AutomaticSwitching />
-      <AddProviderSheet open={adding()} onClose={() => adding.set(false)} />
+      <AddProviderSheet open={adding()} onClose={() => adding.set(false)} onAdded={(providerId) => picked.set(providerId)} />
       <RenameAccountSheet />
     </View>
   );

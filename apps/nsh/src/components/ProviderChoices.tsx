@@ -195,7 +195,7 @@ function Subscriptions(props: { window: LoginSheetWindow; onStart: () => void })
   );
 }
 
-function ApiKey(props: { window: LoginSheetWindow; onDone: () => void }) {
+function ApiKey(props: { window: LoginSheetWindow; onDone: (providerId?: string) => void }) {
   const presetId = signal("anthropic");
   const filterGroup = signal<"all" | PresetGroup | "custom">("all");
   const query = signal("");
@@ -241,7 +241,7 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: () => void }) {
       apiKey: key().trim(),
       ...(chosen.picks.length > 0 ? { models: chosen.picks.map((id) => ({ id, name: id })) } : {}),
     });
-    if (saved) props.onDone();
+    if (saved) props.onDone(providerId);
   };
   return (
     <>
@@ -444,7 +444,7 @@ function ElsewhereNote(props: { address: string }) {
   );
 }
 
-function LocalModels(props: { onDone: () => void }) {
+function LocalModels(props: { onDone: (providerId?: string) => void }) {
   const presetId = signal<LocalPreset["id"]>("ollama");
   const preset = () => LOCAL_PRESETS.find((p) => p.id === presetId()) ?? LOCAL_PRESETS[0];
   const connected = () => bootstrapData()?.providers?.providers?.find((p) => p.providerId === preset().providerId);
@@ -495,7 +495,7 @@ function LocalModels(props: { onDone: () => void }) {
       },
       existing,
     );
-    if (saved) props.onDone();
+    if (saved) props.onDone(preset().providerId);
   };
   void detect();
 
@@ -585,16 +585,16 @@ function LocalModels(props: { onDone: () => void }) {
   );
 }
 
-export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () => void }) {
+export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: (providerId?: string) => void }) {
   const open = signal<ChoiceId | null>(null);
   const show = (next: ChoiceId | null) => {
     animateLayout("ease");
     open.set(next);
   };
   const toggle = (id: ChoiceId) => show(open() === id ? null : id);
-  const done = () => {
+  const done = (providerId?: string) => {
     show(null);
-    props.onDone?.();
+    props.onDone?.(providerId);
   };
   return (
     <SheetCard>
@@ -633,7 +633,7 @@ export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () =
   );
 }
 
-export function AddProviderSheet(props: { open: boolean; onClose: () => void }) {
+export function AddProviderSheet(props: { open: boolean; onClose: () => void; onAdded: (providerId: string) => void }) {
   return (
     <FormSheet
       testID="provider-sheet"
@@ -644,7 +644,13 @@ export function AddProviderSheet(props: { open: boolean; onClose: () => void }) 
       onClose={props.onClose}
       actions={<SheetButton testID="provider-sheet-close" label="取消" onPress={props.onClose} />}
     >
-      <ProviderChoices window="settings" onDone={props.onClose} />
+      <ProviderChoices
+        window="settings"
+        onDone={(providerId) => {
+          props.onClose();
+          if (providerId) props.onAdded(providerId);
+        }}
+      />
     </FormSheet>
   );
 }

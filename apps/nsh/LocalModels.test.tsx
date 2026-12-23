@@ -1,4 +1,5 @@
 import { expect, type OpenOptions, test } from "nsh/test";
+import { sourceBrand } from "./src/lib/brand-identity";
 import { open } from "./test/open-app";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
@@ -167,4 +168,36 @@ test("an API key preset sends its models in the shape the server accepts", async
   const { models } = sent(app, "POST")[0];
   expect(models.length).toBeGreaterThan(0);
   for (const model of models) expect(model.name).toBe(model.id);
+});
+
+test("a service that was just connected is the one shown, under its own mark", async () => {
+  const provider = { id: "prov-1", providerId: "ollama-local", label: "Ollama 本地模型", baseUrl: "http://localhost:11434/v1", enabled: true, models: [{ id: "llama4:scout", name: "llama4:scout" }] };
+  const source = (key: string, label: string, models: unknown[]) => ({ provider: key, providerLabel: label, runnable: true, models });
+  let connected = false;
+  const app = await openLocal(
+    {
+      "GET http://localhost:11434/api/tags": tags("llama4:scout"),
+      "POST *api/teams/team-demo/providers": () => {
+        connected = true;
+        return { status: 201, body: { id: "prov-1" } };
+      },
+      "GET *api/bootstrap": () => ({
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen" },
+          projects: [{ id: "p1", name: "cairn" }],
+          todos: [],
+          machines: [],
+          providers: { providers: connected ? [provider] : [] },
+          modelSources: { sources: [source("deepseek", "DeepSeek", [{ id: "deepseek-chat", name: "DeepSeek Chat" }]), ...(connected ? [source("ollama-local", "Ollama 本地模型", provider.models)] : [])] },
+        },
+      }),
+    },
+    {},
+  );
+  await says(app, "llama4:scout");
+  await app.press("provider-local-save");
+  await app.waitUntil(() => app.shows("id:model-favorite-llama4:scout"));
+  expect(sourceBrand("ollama-local")).toEqual({ kind: "mark", key: "ollama" });
 });
