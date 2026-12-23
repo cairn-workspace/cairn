@@ -1,6 +1,6 @@
 # Server backup and recovery (#1151, #2163)
 
-The server's SQLite database is the source of truth for todos, threads and review records, the attachments directory holds the files those records point to, and `repos/` holds the only copy of every hosted project's git repository. Built-in daily backups on Mac hosts are managed by `apps/server/src/services/backup-service.ts`, while `scripts/ops/deploy/backup-server-db.sh` remains the supported standalone CLI for off-site copies (RPO 1 hour). This page is the runbook for that CLI script, the receiver on dmit, and recovery.
+The server's SQLite database is the source of truth for todos, threads and review records, the attachments directory holds the files those records point to, and `repos/` holds the only copy of every hosted project's git repository. `scripts/ops/deploy/backup-server-db.sh` is the standalone CLI for consistent SQLite snapshots and off-site copies (RPO 1 hour), with shared status records in `packages/shared/src/records/backup-status.ts`. This page is the runbook for that CLI script, the receiver on dmit, and recovery.
 
 What is not in the backup:
 

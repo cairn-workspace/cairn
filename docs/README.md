@@ -24,6 +24,34 @@ This tree is intentionally small. It documents the current system for users and 
 
 ## Architecture documentation
 
+Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the 5-minute bird's-eye view and monorepo codemap.
+
+### Deep dives (`architecture/`)
+
+- `architecture/01-system-overview.md` — C4 context, container architecture, and deployment modes
+- `architecture/02-coordinator-and-tasks.md` — Coordinator, task lifecycle (`Todo.phase`), and helper orchestration
+- `architecture/03-merge-queue-and-delivery.md` — commit-bound merge cards, `GitReceipt`, and merge queue
+- `architecture/04-daemon-runners-and-workspaces.md` — outbound-only Runners, worktrees, CoW, and reclaim
+- `architecture/05-oar-runtime-and-harnesses.md` — `@cairn/oar-runtime` seam, ACP, and 8 KB MCP gate
+- `architecture/06-models-accounts-and-routing.md` — `subscriptionModels`, eligibility gate, and quota parking
+- `architecture/07-storage-memory-and-skills.md` — SQLite schema domains, Memory/AutoDream, and Skills/MCP sync
+- `architecture/08-integrations-channels-and-computer-use.md` — GitHub, MCP/Composio, IM, schedules, browser/CUA/PTY
+- `architecture/09-clients-realtime-and-local-first.md` — Web SPA, native `nsh` client, realtime, and remote access
+- `architecture/10-security-verification-and-operations.md` — trust boundaries, TLA+, CI ratchets, backups, and deploy
+
+### Architecture Decision Records (`adr/`)
+
+- `adr/0001-git-worktree-and-cow-over-layerfs.md` — stay on git worktrees + CoW instead of LayerFS
+- `adr/0002-single-oar-runtime-boundary.md` — isolate `@botiverse/oar` behind one runtime seam
+- `adr/0003-sqlite-wal-single-control-plane.md` — SQLite WAL single control-plane database
+- `adr/0004-outbound-only-runner-websocket.md` — outbound-only Runner WebSocket protocol
+- `adr/0005-shared-single-source-of-truth.md` — `@cairn/shared` as the single source of truth
+- `adr/0006-native-nsh-client-and-local-first-host.md` — native `nsh` client and local-first host
+- `adr/0007-confirmed-merge-card-over-auto-ship.md` — commit-bound merge confirmation card over auto-ship
+- `adr/0008-formal-tla-and-ratchet-ci-gates.md` — TLA+ models and ratchet CI gates
+
+### Local module rules
+
 Architecture rules live next to the code they govern and are loaded automatically:
 
 - `../AGENTS.md` — system shape and the repository ownership map

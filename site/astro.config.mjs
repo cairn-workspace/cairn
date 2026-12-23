@@ -1,6 +1,7 @@
 import starlight from '@astrojs/starlight';
 import { defineConfig, passthroughImageService } from 'astro/config';
 import siteConfig from '../packages/shared/src/data/site-config.json' with { type: 'json' };
+import peleMermaidIntegration from './src/lib/pele-mermaid-integration.mjs';
 
 export default defineConfig({
   site: siteConfig.siteUrl,
@@ -58,5 +59,6 @@ export default defineConfig({
         },
       ],
     }),
+    peleMermaidIntegration(),
   ],
 });
