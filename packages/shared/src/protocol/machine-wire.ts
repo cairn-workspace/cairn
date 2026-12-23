@@ -54,6 +54,7 @@ import {
 import { computerCallSchema } from './computer.js';
 import { computerPresenceListSchema } from './computer-presence.js';
 import { computerScreenRequestSchema } from './computer-screen.js';
+import { machineDiskCleanupEventSchema } from './disk-cleanup-wire.js';
 import { machineJsonSchema } from './executor.js';
 import { machineToolCallEventSchema } from './machine-tool.js';
 import {
@@ -579,6 +580,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('machine.pty.close'), sessionKey: z.string().min(1).max(256) }),
   machineModelCheckEventSchema,
   machineWorktreesRemoveEventSchema,
+  machineDiskCleanupEventSchema,
   z.object({
     type: z.literal('machine.account.set_active'),
     vendor: accountVendorSchema,

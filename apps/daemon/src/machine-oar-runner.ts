@@ -59,6 +59,7 @@ import {
 } from './runtime/oar/worker-stream.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
+import { measureDiskCleanupGroups } from './workspace/disk-cleanup.js';
 import { WorkspaceManager } from './workspace.js';
 import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
 
@@ -142,6 +143,24 @@ export async function connectOarMachineRunner(
     diskGuard,
     reclaimOnHeartbeat: () => reclaimFinishedWorkspaces({ includeOrphans: true }),
     listCachedProjectIds: () => workspaces.listCachedProjectIds(options.paths.workspacesDir),
+    probeCleanup: async () => {
+      const localIds = workspaces.listConversationWorkspaces(options.paths.workspacesDir);
+      let reclaimableConversationIds: string[] = [];
+      if (localIds.length > 0) {
+        const res = await authenticated.client.reclaimableWorkspaces(
+          authenticated.machineId,
+          localIds,
+          options.signal,
+        );
+        reclaimableConversationIds = res.conversationIds;
+      }
+      return measureDiskCleanupGroups({
+        paths: options.paths,
+        reclaimableConversationIds,
+        activeSessionIds,
+        signal: options.signal,
+      });
+    },
     ...(options.skillsSyncHomeDir !== undefined
       ? { skillsSyncHomeDir: options.skillsSyncHomeDir }
       : {}),
@@ -172,6 +191,7 @@ export async function connectOarMachineRunner(
     presence,
     activeSessionIds,
     portAllocator,
+    workspaces,
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),
   });
   const unwatchAccounts = accounts.watch(handlers.presentFreshAccounts);

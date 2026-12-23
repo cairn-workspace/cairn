@@ -80,6 +80,7 @@ export function createPresenceController(options: {
   readonly diskGuard: WorkspaceDiskGuard;
   readonly reclaimOnHeartbeat: () => Promise<number>;
   readonly listCachedProjectIds: () => string[];
+  readonly probeCleanup?: () => Promise<MachineCapabilities['cleanup'] | undefined>;
   readonly skillsSyncHomeDir?: string;
   readonly mcpChecker?: StdioMcpChecker;
   readonly presenceIntervalMs?: number;
@@ -227,13 +228,24 @@ export function createPresenceController(options: {
         options.accountProber.probe(() => {
           if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
         });
-      const [disk, runtimes, desktopState, reportedAccounts, openBrowsers] = await Promise.all([
-        options.diskGuard.check(),
-        probeRuntimes(),
-        options.desktop.refresh(),
-        probeAccounts(),
-        openAgentBrowserSessions(),
-      ]);
+      const probeCleanup = async (): Promise<MachineCapabilities['cleanup'] | undefined> => {
+        if (options.probeCleanup === undefined) return undefined;
+        try {
+          return await options.probeCleanup();
+        } catch (error) {
+          options.logger.machine(`disk cleanup probe failed: ${messageOf(error)}`);
+          return undefined;
+        }
+      };
+      const [disk, cleanup, runtimes, desktopState, reportedAccounts, openBrowsers] =
+        await Promise.all([
+          options.diskGuard.check(),
+          probeCleanup(),
+          probeRuntimes(),
+          options.desktop.refresh(),
+          probeAccounts(),
+          openAgentBrowserSessions(),
+        ]);
       if (runtimeSignInChanged(runtimes.runtimes)) {
         options.accountProber.markDirty();
         presenceQueuedConnectionId = connectionId;
@@ -263,6 +275,7 @@ export function createPresenceController(options: {
             computerName,
             osDistribution,
             disk,
+            ...(cleanup !== undefined ? { cleanup } : {}),
             runtimes: enrichedRuntimes,
             release: options.release,
             machineTools: options.machineTools.list(),

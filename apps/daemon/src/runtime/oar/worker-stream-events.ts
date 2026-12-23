@@ -96,6 +96,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onWorktreesRemove?: (
     event: Extract<MachineStreamEvent, { type: 'machine.worktrees.remove' }>,
   ) => void | Promise<void>;
+  readonly onDiskCleanup?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.disk.cleanup' }>,
+  ) => void | Promise<void>;
   readonly onAccountSetActive?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.set_active' }>,
   ) => void | Promise<void>;
@@ -224,6 +227,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.worktrees.remove':
         runAsync(() => options.onWorktreesRemove?.(event));
+        return;
+      case 'machine.disk.cleanup':
+        runAsync(() => options.onDiskCleanup?.(event));
         return;
       case 'machine.account.set_active':
         runAsync(() => options.onAccountSetActive?.(event));

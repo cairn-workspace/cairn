@@ -2,6 +2,7 @@ import {
   capabilitiesResponseSchema,
   createScheduleBodySchema,
   isDeprecatedPresetModel,
+  machineDiskCleanupRequestBodySchema,
   PHASE_VALUES,
   patchMachineBodySchema,
   patchScheduleBodySchema,
@@ -21,6 +22,7 @@ import { pairedDeviceIdOf } from '../../lib/token-auth.js';
 import { newWebhookToken } from '../../lib/webhook-token.js';
 import { githubConnectionInstallUrl } from '../../services/integrations/github-connection-device.js';
 import { githubAppOfDeps } from '../../services/integrations/mcp-servers.js';
+import { requestMachineDiskCleanup } from '../../services/machines/machine-disk-cleanup.js';
 import {
   listPendingEnrollments,
   publishEnrollmentsChanged,
@@ -174,6 +176,23 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       publishEnrollmentsChanged(ctx.hub, id);
       return c.body(null, 204);
     })
+
+    .post(
+      '/api/teams/:team/machines/:machine/cleanup',
+      zodJson(machineDiskCleanupRequestBodySchema),
+      async (c) => {
+        const teamId = requireTeam(ctx, c.req.param('team'));
+        const machineId = c.req.param('machine');
+        const body = c.req.valid('json');
+        const result = await requestMachineDiskCleanup(
+          { db: ctx.db, machineHub: ctx.machineHub },
+          teamId,
+          machineId,
+          body.groups,
+        );
+        return c.json(result);
+      },
+    )
 
     .get('/api/teams/:id/machines/here', (c) => {
       const id = c.req.param('id');
