@@ -472,6 +472,26 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'explicitly closes a manual shell PTY session and tears down its process tree',
   },
   {
+    method: 'POST',
+    path: '/api/machines/{id}/speech-models/{modelId}',
+    note: 'downloads a speech model onto the machine; progress arrives with machine presence',
+  },
+  {
+    method: 'DELETE',
+    path: '/api/machines/{id}/speech-models/{modelId}',
+    note: 'stops the download or deletes the speech model from the machine',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/transcriptions',
+    note: 'transcribes one recorded clip on a runner that has a speech engine; 503 no_capable_runner when none has',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/transcriptions/session',
+    note: 'opens a short-lived WebSocket channel that streams microphone audio to a runner and partial text back',
+  },
+  {
     method: 'GET',
     path: '/api/oar/sessions/{id}/handoff-targets',
     note: 'runners a worker stopped on its quota can continue on: online, passing the worker dispatch check for its runtime and model, and reachable by its pushed work -> {targets: [{machineId, name}]}',

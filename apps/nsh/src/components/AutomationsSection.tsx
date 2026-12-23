@@ -349,7 +349,7 @@ export function AutomationsSection() {
   const templates = () => AUTOMATION_TEMPLATES.filter((t) => matches(`${t.title} ${t.prompt}`));
   const expanded = () => showAllTemplates() || settingsQuery().trim().length > 0;
   const groups = () =>
-    (["代码", "工作", "这台电脑"] as const)
+    (["代码", "工作", "本机"] as const)
       .map((group) => ({ group, items: templates().filter((t) => t.group === group) }))
       .filter((g) => g.items.length > 0);
   return (

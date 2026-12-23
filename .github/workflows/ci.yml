@@ -309,6 +309,8 @@ jobs:
           workspaces: |
             apps/nsh/native
             apps/nsh/.nsh/rust
+      - name: Install ALSA headers for the microphone
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       - name: Type check
         run: nsh check
         working-directory: apps/nsh

@@ -94,6 +94,9 @@ export function settleCoordinatorQuotaFailure(
       toLabel: nextAccount.label || nextAccount.id,
       automatic: true,
       moved: 0,
+      fromAccountId: input.fromAccountId,
+      machineRow: row,
+      nextAccount,
     });
   } catch (err) {
     ctx.logger?.warn({ err, machineId: row.id }, 'failed to write account_switched notice');

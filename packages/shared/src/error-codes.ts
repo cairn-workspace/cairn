@@ -19,4 +19,5 @@ export const CLIENT_ERROR_CODES = {
 export const WS_SUBPROTOCOL_PREFIXES = {
   screen: 'cairn-screen.',
   pty: 'cairn-pty.',
+  transcribe: 'cairn-transcribe.',
 } as const;

@@ -559,7 +559,7 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.waitFor("成果没有加载出来");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-models");
-  expect(app.texts().join(" ")).toContain("现在用不了，请换一个");
+  expect(app.texts().join(" ")).toContain("当前不可用，请更换");
   await app.press("route-model");
   await app.waitFor("default-model-picker");
   await app.press("model-provider-antigravity");

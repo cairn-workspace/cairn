@@ -754,6 +754,7 @@ export function createSidecarLifecycleManager(
   let externalRunnerPid: number | null = null;
   let runnerStarting = false;
   let runnerDisabledByUser = false;
+  let remoteRunnerTarget: { readonly origin: string; readonly authToken: string } | null = null;
   let lastBootError: BootErrorPayload | null = null;
   let attemptCount = 0;
   const knownPids = new Set<number>();
@@ -801,6 +802,7 @@ export function createSidecarLifecycleManager(
     server = null;
     runnerStarting = false;
     runnerDisabledByUser = false;
+    remoteRunnerTarget = null;
     origin = null;
 
     if (activeRunner !== null) {
@@ -1014,6 +1016,7 @@ export function createSidecarLifecycleManager(
     if (runningThere && (runnerStarting || (runner !== null && !runner.isExited()))) return true;
     await shutdownAll();
     origin = targetOrigin;
+    remoteRunnerTarget = { origin: targetOrigin, authToken: remote.authToken };
     return startRunner(targetOrigin, REMOTE_RUNNER_SUBDIR, remote.authToken);
   };
 
@@ -1037,6 +1040,12 @@ export function createSidecarLifecycleManager(
     emit();
     if (origin !== null && server !== null) {
       await startLocalRunner(origin);
+    } else if (remoteRunnerTarget !== null) {
+      await startRunner(
+        remoteRunnerTarget.origin,
+        REMOTE_RUNNER_SUBDIR,
+        remoteRunnerTarget.authToken,
+      ).catch(() => false);
     }
     return runner !== null;
   };

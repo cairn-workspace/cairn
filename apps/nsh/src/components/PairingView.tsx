@@ -9,7 +9,7 @@ import {
   useThisComputer,
 } from "../store/app-store";
 import { loadLocalHostConfig } from "../api/http";
-import { canUseThisComputer, ON_THIS_COMPUTER } from "../api/this-computer";
+import { canUseThisComputer } from "../api/this-computer";
 import { CairnMark } from "../ui/icons";
 import { MacButton } from "../ui/primitives";
 import { SignInForm } from "./SignInForm";
@@ -31,7 +31,7 @@ function Welcome(props: { onServer: () => void }) {
       <CairnMark size={48} tone="fg" />
       <Text class="pt-5 text-[28px] font-medium tracking-tight leading-[35px] text-foreground">欢迎使用 Cairn</Text>
       <Text class="pt-2 text-center text-[14px] leading-[21px] text-muted-foreground">
-        {`对话、任务和文件都留在${ON_THIS_COMPUTER}。\n以后想让它一直在线，再搬到服务器。`}
+        {"对话、任务和文件保存在本机，\n之后可随时迁移到服务器。"}
       </Text>
       <View class="w-[220px] gap-2 pt-7">
         <MacButton
@@ -39,7 +39,7 @@ function Welcome(props: { onServer: () => void }) {
           variant="primary"
           class={BIG_BUTTON}
           label="开始使用"
-          accessibilityLabel={`在${ON_THIS_COMPUTER}开始使用`}
+          accessibilityLabel="在本机开始使用"
           busy={pairingBusy()}
           onPress={() => void useThisComputer()}
         />
@@ -83,7 +83,7 @@ export function PairingView() {
                 <MacButton
                   testID="pairing-saved-btn"
                   class={BIG_BUTTON}
-                  label="用这台电脑上已保存的登录"
+                  label="使用本机已保存的登录"
                   onPress={() => void connectAndBootstrap()}
                 />
               </If>

@@ -28,11 +28,25 @@ import { ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
+import { loadVoicePrefs } from "./src/lib/voice-prefs";
+import { loadVoiceVocab } from "./src/lib/voice-vocab";
 import {
   activeRightTabId,
+  backgroundNotifications,
   bootstrapData,
   closeRightTab,
+  connectionState,
+  currentConversationId,
+  hostTrayState,
+  localRunnerManaged,
+  notificationPermission,
   restoreRightTab,
+  runnerStateLabel,
+  startHostEventStream,
+  stopHostEventStream,
+  syncDesktopPresence,
+  toggleLocalRunner,
+  loadSavedHosts,
   switchRightTab,
   selectRightTabNumber,
   checkAppUpdate,
@@ -121,12 +135,34 @@ function Workspace() {
   void loadProjectOrder();
   void loadZoom();
   void loadLook();
+  void loadVoicePrefs();
+  void loadVoiceVocab();
   void loadNotificationPrefs();
   void loadRecentModels();
+  void loadSavedHosts();
   void pageHeights.load();
   void loadServerAccounts();
   void noteAppVersion();
   startAppUpdateChecks();
+  startHostEventStream();
+  effect(() => {
+    const conn = connectionState();
+    const open = mainWindowOpen();
+    const state = lifecycle();
+    const convId = currentConversationId();
+    const notify = backgroundNotifications();
+    const perm = notificationPermission();
+    if (conn !== "connected") return;
+    untracked(() => {
+      void syncDesktopPresence({
+        mainWindowOpen: open,
+        windowFocused: state === "active",
+        sleeping: false,
+        canNotify: notify && perm !== "denied",
+      });
+    });
+    void convId;
+  });
 
   const railWidth = signal(rightWidth());
   const rootSize = signal({ width: 1280, height: 820 });
@@ -322,6 +358,9 @@ function syncTray() {
         sections,
         machines: boot?.machines ?? [],
         userName: boot?.user?.displayName ?? boot?.user?.name ?? null,
+        localRunnerLabel: localRunnerManaged()
+          ? `本机执行机：${runnerStateLabel(hostTrayState()?.runner)}`
+          : null,
       },
       {
         openCoordinator: () => {
@@ -333,6 +372,7 @@ function syncTray() {
           selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
         },
         openSettings: () => openSettings(),
+        onToggleLocalRunner: localRunnerManaged() ? () => void toggleLocalRunner() : undefined,
       },
     ),
   });
@@ -432,7 +472,14 @@ function App() {
   }
   cleanup(UrlScheme.on("open", ({ url }) => void handleDeepLink(url, showMainWindow)));
   refreshOnReturn();
-  if (isAvailable) cleanup(Application.on("quit", () => stopThisComputer().catch(() => {})));
+  if (isAvailable) {
+    cleanup(
+      Application.on("quit", () => {
+        stopHostEventStream();
+        void stopThisComputer().catch(() => {});
+      }),
+    );
+  }
   cleanup(disposeKeepAwake);
   if (isAvailable) effect(syncTray);
   return (
