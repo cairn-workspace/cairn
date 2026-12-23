@@ -1,0 +1,5 @@
+[build]
+build-dir = "{cargo-cache-home}/cairn-nsh-build"
+
+[profile.dev]
+debug = "line-tables-only"
