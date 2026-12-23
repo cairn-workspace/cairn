@@ -303,6 +303,8 @@ test("renders account_switched divider and expands top 3 usage recap with zero l
   await app.waitFor("recap-card-sw-1");
   await sleep(280);
   await app.press("recap-copy-sw-1");
+  await app.waitUntil(() => (app.clipboard() ?? "").startsWith("已从 alice-work 切至 alice-backup"));
+  expect(app.clipboard()).toContain("- 通知和授权回跳：766K（54%）");
   await app.press("recap-consumer-t1");
   await app.waitFor("task-before-log-state");
 });
@@ -350,6 +352,7 @@ test("renders quota_exhausted divider and opens settings usage from footer", asy
   expect(text).toContain("通知和授权回跳");
 
   await app.press("recap-open-usage-ex-1");
+  await app.waitFor("settings-nav-usage");
 });
 
 test("minimum 920x680 window with right panel open and 3 exhausted accounts wraps without clipping", async () => {

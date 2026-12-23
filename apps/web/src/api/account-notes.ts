@@ -4,12 +4,19 @@ import {
   quotaExhaustedContentSchema,
 } from '@cairn/shared';
 
-export function accountNoteOf(content: unknown) {
+interface AccountNote {
+  kind: 'note';
+  text: string;
+  vars: Record<string, string>;
+  machineVars?: Record<string, string>;
+}
+
+export function accountNoteOf(content: unknown): AccountNote | null {
   const switched = accountSwitchedContentSchema.safeParse(content);
   if (switched.success) {
     const row = switched.data;
     return {
-      kind: 'note' as const,
+      kind: 'note',
       text: row.automatic
         ? '{host} 的 {vendor} {from} 额度用完，已自动切换到 {to}'
         : row.moved > 0
@@ -29,7 +36,7 @@ export function accountNoteOf(content: unknown) {
   if (!exhausted.success) return null;
   const row = exhausted.data;
   return {
-    kind: 'note' as const,
+    kind: 'note',
     text:
       row.exhaustedAccountLabel !== undefined
         ? '{vendor} {account} 额度用完，{n} 个任务已暂停'

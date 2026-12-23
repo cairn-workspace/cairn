@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { accountNoteOf } from '../src/api/account-notes';
+import { accountNoteOf } from '../src/api/account-notes.js';
 
 const exhausted = {
   kind: 'quota_exhausted',
