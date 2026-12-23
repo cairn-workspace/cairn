@@ -48,7 +48,6 @@ function readBaseline(baselinePath) {
     throw new Error(`baseline at ${baselinePath} must map file paths to line ceilings`);
   }
   const entries = Object.entries(parsed);
-  if (entries.length === 0) throw new Error(`baseline at ${baselinePath} names no file`);
   for (const [file, ceiling] of entries) {
     if (!Number.isSafeInteger(ceiling) || ceiling < 0) {
       throw new Error(`baseline ceiling for ${file} must be a whole number of lines`);

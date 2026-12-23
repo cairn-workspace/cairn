@@ -1132,29 +1132,6 @@ test('run wrapper passes the exit code through and frees the slot', async () => 
   }
 });
 
-test('e2e:affected queues for a slot, but a dry run never waits', async () => {
-  const { env, cleanup } = sandbox(1);
-  try {
-    await fillSlots(env);
-    const spec = 'apps/web/e2e/dialog-viewport.spec.ts';
-    const dry = spawnSync(
-      process.execPath,
-      ['scripts/testing/e2e-affected.mjs', '--dry-run', spec],
-      {
-        env,
-        encoding: 'utf8',
-        timeout: 20_000,
-      },
-    );
-    assert.equal(dry.status, 0, dry.stderr);
-    const queued = watch(process.execPath, ['scripts/testing/e2e-affected.mjs', spec], { env });
-    await until(queued, 'err', /queued, position 1/);
-    assert.doesNotMatch(queued.out + queued.err, /Running \d+ test/);
-  } finally {
-    cleanup();
-  }
-});
-
 test('stale owner metadata cannot grant a second lease while the first run is alive', async () => {
   const { env, cleanup } = sandbox(1);
   try {

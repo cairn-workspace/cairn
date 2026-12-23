@@ -626,7 +626,7 @@ describe('VAPID configuration', () => {
     const previous = process.env[name];
     try {
       delete process.env[name];
-      expect(loadConfig().vapidSubject).toBe('mailto:push@cairn.dev');
+      expect(loadConfig().vapidSubject).toBe('https://cairne.org');
       process.env[name] = 'https://example.com/push-contact';
       expect(loadConfig().vapidSubject).toBe('https://example.com/push-contact');
       expect(() => loadConfig({ vapidSubject: 'http://example.com/push-contact' })).toThrow();

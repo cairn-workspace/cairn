@@ -1,6 +1,6 @@
 # Cairn
 
-One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; outbound-only runners (`apps/daemon`, using `packages/oar-runtime/`) execute close to repos and devices; `apps/web`, `apps/tauri`, and `apps/nsh` render via bootstrap snapshot and realtime invalidation.
+One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; outbound-only runners (`apps/daemon`, using `packages/oar-runtime/`) execute close to repos and devices; the native client (`apps/nsh`) renders via bootstrap snapshot and realtime invalidation.
 
 ## Where to read before editing
 
@@ -8,7 +8,6 @@ One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; 
 |---|---|
 | `apps/server/` | `apps/server/AGENTS.md` |
 | `apps/daemon/` or `packages/oar-runtime/` | `apps/daemon/AGENTS.md` (`packages/oar-runtime/` is the single OAR adapter seam, enforced by `scripts/gates/oar-boundary-gate.mjs`) |
-| `apps/web/` | `apps/web/AGENTS.md`, `apps/web/DESIGN.md`, `node scripts/gates/design-rules-for.mjs <paths>` |
 | `apps/nsh/` | `apps/nsh/AGENTS.md`; every page and how to reach it: `node scripts/testing/nsh-feature-map.mjs list` |
 | `infra/systemd/` | `infra/systemd/AGENTS.md` |
 | Landing on `main` or production checks | `docs/ops/landing.md`, `docs/ops/production-checks.md` (`cairn/task-*` uses `node scripts/ops/landing/ship-cairn-task.mjs`) |

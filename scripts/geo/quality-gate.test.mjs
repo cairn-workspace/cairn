@@ -991,46 +991,6 @@ test('the CLI pages have a section for every command with each of its options', 
   }
 });
 
-test('the shortcut pages list every key Cairn binds', async () => {
-  const { KEYMAP, parseChord } = await import('../../apps/web/src/keymap/bindings.ts');
-  const shown = new Set(
-    Object.values(KEYMAP)
-      .flatMap((command) => command.keys)
-      .filter((key) => key !== 'Printable')
-      .map((spec) => {
-        const { mod, key } = parseChord(spec);
-        return `${mod ? '\u2318' : ''}${key === 'Escape' ? 'Esc' : key}`;
-      }),
-  );
-  assert.ok(shown.size > 10);
-  for (const { path, text } of docPages('shortcuts')) {
-    for (const key of shown) assert.ok(text.includes(`\`${key}\``), `${path}: ${key}`);
-    assert.match(text, /Any letter|\u4efb\u610f\u5b57\u6bcd/, path);
-  }
-});
-
-test('the settings pages have a row for every settings section', () => {
-  const source = read('apps/web/src/settings/settings-href.ts');
-  const list = /SETTINGS_SECTION_IDS = \[([^\]]+)\]/.exec(source)[1];
-  const sectionIds = [...list.matchAll(/'([a-z]+)'/g)].map(([, id]) => id);
-  const rows = {
-    account: ['Account', '\u8d26\u53f7'],
-    routing: ['Model', '\u6a21\u578b'],
-    machines: ['Runners', '\u6267\u884c\u673a'],
-    skills: ['Skills', '\u6280\u80fd'],
-    mcp: ['Apps', '\u5e94\u7528'],
-    secrets: ['Secrets & env vars', '\u5bc6\u94a5\u4e0e\u73af\u5883\u53d8\u91cf'],
-    remote: ['Remote access', '\u8fdc\u7a0b\u8bbf\u95ee'],
-    im: ['Chat apps', '\u804a\u5929\u5e94\u7528'],
-  };
-  assert.deepEqual(Object.keys(rows).sort(), sectionIds.sort());
-  for (const [locale, { path, text }] of docPages('settings').entries()) {
-    for (const id of sectionIds) {
-      assert.ok(text.includes(`\n| **${rows[id][locale]}** |`), `${path}: ${id}`);
-    }
-  }
-});
-
 test('the runtime pages list exactly the agents Cairn manages', () => {
   const source = read('packages/shared/src/oar-harnesses.ts');
   const labels = [...source.matchAll(/^ {6}label: '([^']+)',$/gm)]

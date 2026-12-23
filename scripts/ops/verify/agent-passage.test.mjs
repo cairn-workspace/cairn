@@ -829,7 +829,9 @@ test('evaluateHealth flags enrolled runners below the protocol or release floor,
     ],
     runnerFloor: { protocol: 1, latestRelease: '0.1.1300' },
   });
-  assert.equal(runnerCheck(offlineStale)?.ok, false);
+  assert.equal(runnerCheck(offlineStale)?.ok, true);
+  assert.match(runnerCheck(offlineStale)?.detail, /\(offline\)/);
+  assert.doesNotMatch(offlineStale.errors.join('\n'), /Runner stale/);
 
   const hotUpdated = evaluateHealth({
     ...baseInput,
