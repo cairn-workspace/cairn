@@ -1,5 +1,5 @@
 import { Text, View } from "nsh";
-import { KeyCap } from "../ui/primitives";
+import { KeyCap } from "../ui/key-cap";
 import { FormSheet, SheetButton, SheetCard } from "../ui/settings-parts";
 import { AppScroll } from "../ui/app-scroll";
 

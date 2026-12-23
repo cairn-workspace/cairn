@@ -32,6 +32,7 @@ export function TopBarScroll(props: {
       <AppScroll
         testID={props.testID}
         ref={props.ref}
+        fadingEdgeLength={0}
         onScroll={(e) => {
           scrolled.set(Math.max(0, Math.min(SCRIM.height, e.offset.y)));
           if (props.foot) below.set(Math.max(0, Math.min(footEdge(props.foot).height, e.contentSize.height - e.size.height - e.offset.y)));

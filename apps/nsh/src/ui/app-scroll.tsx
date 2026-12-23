@@ -2,9 +2,10 @@ import { Scroll, type ScrollProps, type ScrollRef, signal, View } from "nsh";
 import { hasNativeControls, NativeScrollBar } from "./native-controls";
 
 const BAR_WIDTH = 16;
+export const LIST_FADE = 24;
 
 export function AppScroll(props: ScrollProps) {
-  if (!hasNativeControls) return <Scroll {...props} />;
+  if (!hasNativeControls) return <Scroll {...props} fadingEdgeLength={props.fadingEdgeLength ?? LIST_FADE} />;
   const extent = signal(0);
   const offset = signal(0);
   let view: ScrollRef | undefined;
@@ -18,7 +19,7 @@ export function AppScroll(props: ScrollProps) {
         }}
         class="min-h-0 w-full shrink grow"
         contentClass={props.contentClass}
-        fadingEdgeLength={props.fadingEdgeLength}
+        fadingEdgeLength={props.fadingEdgeLength ?? LIST_FADE}
         scrollbar={false}
         onScroll={(e) => {
           extent.set(e.contentSize.height);

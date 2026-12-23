@@ -91,7 +91,7 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import type { BadgeGlyph } from "../ui/badge-glyphs";
-import { FormSheet, HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
+import { FormSheet, HeaderSearch, RowMenuButton, SheetButton, SheetCard, SheetChoice, SheetFooter, ToggleSwitch } from "../ui/settings-parts";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { SignInForm } from "./SignInForm";
 import { AccountLoginSheet } from "./AccountLoginSheet";
@@ -238,7 +238,7 @@ function ThemeCards() {
   );
 }
 
-function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => void }) {
+function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => void; onCancel: () => void }) {
   const found = () =>
     [
       [props.content.projects, "个项目"],
@@ -248,33 +248,44 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
       .filter(([n]) => Number(n) > 0)
       .map(([n, unit]) => `${n} ${unit}`)
       .join("、");
-  const finish = async (act: () => Promise<boolean>) => {
-    if (await act()) props.onDone();
+  const keep = signal<"here" | "server">("here");
+  const finish = async () => {
+    if (await (keep() === "here" ? replaceOccupiedServer() : useOccupiedServer())) props.onDone();
   };
   return (
-    <View testID="occupied-server" class="gap-4">
-      <Text class="text-[13px] leading-[19px] text-muted-foreground">
-        {`那里${found() ? `有 ${found()}` : "已有设置或技能"}，还什么都没有动。替换前，服务器会先把它们存一份备份。`}
+    <View testID="occupied-server">
+      <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
+        {`那里${found() ? `有 ${found()}` : "已有设置或技能"}，还什么都没有动。以后用哪一份？`}
       </Text>
-      <If when={connectionError()}>
-        {(message) => <Text testID="occupied-error" role="alert" class="text-[13px] leading-[19px] text-status-error">{message()}</Text>}
-      </If>
-      <View class="gap-2">
-        <MacButton
+      <SheetCard>
+        <SheetChoice
           testID="occupied-replace"
-          variant="primary"
-          busy={pairingBusy()}
-          label={`备份后，用${ON_THIS_COMPUTER}的内容替换`}
-          onPress={() => void finish(replaceOccupiedServer)}
-        />
-        <MacButton
-          testID="occupied-use"
+          label={`${ON_THIS_COMPUTER}的内容`}
+          hint="服务器先把原有内容存成备份，再换成这一份。"
+          selected={keep() === "here"}
           disabled={pairingBusy()}
-          label="不搬，直接用服务器上的内容"
-          onPress={() => void finish(useOccupiedServer)}
+          onPress={() => keep.set("here")}
         />
-        <MacButton testID="occupied-other" disabled={pairingBusy()} label="换一台服务器" onPress={leaveOccupiedServer} />
-      </View>
+        <SheetChoice
+          testID="occupied-use"
+          label="服务器上的内容"
+          hint={`直接连过去，${ON_THIS_COMPUTER}的内容留在原处，不会合并。`}
+          selected={keep() === "server"}
+          disabled={pairingBusy()}
+          onPress={() => keep.set("server")}
+        />
+      </SheetCard>
+      <If when={connectionError()}>
+        {(message) => <Text testID="occupied-error" role="alert" class="pt-3 text-[13px] leading-[19px] text-status-error">{message()}</Text>}
+      </If>
+      <SheetFooter
+        testID="occupied"
+        leading={<SheetButton testID="occupied-other" disabled={pairingBusy()} label="换一台服务器" onPress={leaveOccupiedServer} />}
+        confirm={keep() === "here" ? "备份并替换" : "用服务器的"}
+        busy={pairingBusy()}
+        onConfirm={() => void finish()}
+        onCancel={props.onCancel}
+      />
     </View>
   );
 }
@@ -317,17 +328,17 @@ function GeneralSection() {
         testID="server-sheet"
         open={serverSheet() !== null}
         title={occupiedServer() ? "这台服务器上已经有内容" : moving() ? "搬到服务器" : "切换服务器"}
-        width={400}
-        settled
+        icon={<Icon name="server" size={20} tone="fg" />}
+        ownFooter
         onClose={closeServerSheet}
       >
         <If when={occupiedServer()}>
-          {(target) => <OccupiedServer content={target().content} onDone={closeServerSheet} />}
+          {(target) => <OccupiedServer content={target().content} onDone={closeServerSheet} onCancel={closeServerSheet} />}
         </If>
         <If when={!occupiedServer()}>
         <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
           {moving()
-            ? `把${ON_THIS_COMPUTER}的项目、对话和任务搬到一台空的服务器。任务继续在${ON_THIS_COMPUTER}执行，原内容也会留着。`
+            ? `把${ON_THIS_COMPUTER}的项目、对话和任务搬到你的服务器。任务继续在${ON_THIS_COMPUTER}执行，原内容也会留着。`
             : "登录后立即切换过去。"}
         </Text>
         <SignInForm label={moving() ? "搬过去" : "连接"} onSubmit={submitServer} onCancel={closeServerSheet} />

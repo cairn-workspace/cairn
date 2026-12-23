@@ -65,7 +65,7 @@ test("fresh client signs in with owner password, approves a pending machine enro
   await app.press("pairing-mode-password");
   await app.type("pairing-url-input", "https://cairn.test");
   await app.type("pairing-password-input", "correct-horse-battery-staple");
-  await app.press("pairing-submit-btn");
+  await app.press("pairing-confirm");
 
   await app.waitFor("machine-enrollment-sheet");
   expect(passwordReqs.length).toBe(1);
@@ -152,7 +152,7 @@ test("wrong owner password surfaces server error and stays on sign-in screen", a
   await app.waitFor("pairing-view");
   await app.type("pairing-url-input", "https://cairn.test");
   await app.type("pairing-password-input", "bad-secret");
-  await app.press("pairing-submit-btn");
+  await app.press("pairing-confirm");
   await app.waitFor("密码不对，请重新输入。");
   expect(app.count("text:密码不对，请重新输入。")).toBe(1);
   expect(app.shows("pairing-view")).toBe(true);
@@ -236,7 +236,7 @@ test("an address nobody answers at is named, and a token is checked before it re
   await app.press("pairing-mode-token");
   await app.type("pairing-url-input", "other.test");
   await app.type("pairing-token-input", "old");
-  await app.press("pairing-submit-btn");
+  await app.press("pairing-confirm");
   await app.waitFor("text:这个设备令牌已失效，请换一个或用密码登录。");
   expect(app.storage()["cairn.host.v1"]).toContain("https://cairn.test");
 });

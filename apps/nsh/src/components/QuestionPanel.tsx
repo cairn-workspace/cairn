@@ -1,11 +1,12 @@
-import { cleanup, keymap, platform, signal, Text, View } from "nsh";
+import { cleanup, keymap, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { answerFor, answerText, quickAnswersOf, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
 import { answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
-import { CONTROL_FILL, KeyCap } from "../ui/primitives";
+import { KeyCap } from "../ui/key-cap";
+import { CONTROL_FILL } from "../ui/primitives";
 import { Reveal } from "../ui/reveal";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
@@ -242,7 +243,7 @@ function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession 
               <Text class="text-[13px] text-foreground">{withLatinSpaces(answer().label)}</Text>
               <If when={place() === 0}>
                 <View class="-mr-0.5 flex-row gap-0.5">
-                  <KeyCap label={platform.os === "macos" ? "⌘" : "Ctrl"} />
+                  <KeyCap label="⌘" />
                   <KeyCap label="↵" />
                 </View>
               </If>
