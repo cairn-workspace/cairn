@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { scrubGitEnv } from '../testing/scrub-git-env.mjs';
 import { makeTestTempDir, releaseTestTempDir } from '../testing/test-tmpdir.mjs';
-import { fileViolations } from './public-content-gate.mjs';
+import { fileViolations, titleViolations } from './public-content-gate.mjs';
 
 const uuid = ['12345678', '1234', '4567', '89ab', '123456789abc'].join('-');
 const nanoid = 'AbCdEfGhIjKlMnOpQrSt1';
@@ -497,4 +497,11 @@ test('personal PII rules reject owner name, emails, home paths, tailnet IPs, and
   );
   git('add', safePath);
   assert.equal(run('--staged').status, 0);
+});
+
+test('a pull request title is held to the same rules before the queue turns it into a commit', () => {
+  const [hit] = titleViolations(`feat: summarize at ${90 + 10}% ${'quo' + 'ta'} exhaustion`);
+  assert.equal(hit.kind, 'quota/usage');
+  assert.deepEqual(titleViolations('feat: summarize when an account runs out'), []);
+  assert.deepEqual(titleViolations(undefined), []);
 });

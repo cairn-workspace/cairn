@@ -123,6 +123,11 @@ export function fileViolations(path, content, additions) {
   return [...hits.values()].sort((a, b) => a.line - b.line);
 }
 
+export function titleViolations(title = '') {
+  const path = '<pull request title, the squash commit subject>';
+  return fileViolations(path, title).map((hit) => ({ path, ...hit }));
+}
+
 const git = (...args) =>
   execFileSync('git', args, {
     encoding: 'utf8',
@@ -245,10 +250,13 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
       console.error(scope.error);
       process.exit(scope.code);
     }
-    const hits = scanDiff({
-      staged: args[0] === '--staged',
-      base: args[0] === '--base' ? args[1] : process.env.PREPUSH_BASE_SHA,
-    });
+    const hits = [
+      ...titleViolations(process.env.PR_TITLE),
+      ...scanDiff({
+        staged: args[0] === '--staged',
+        base: args[0] === '--base' ? args[1] : process.env.PREPUSH_BASE_SHA,
+      }),
+    ];
     for (const hit of hits)
       console.error(
         `${hit.commit ? `${hit.commit.slice(0, 12)} ` : ''}${JSON.stringify(hit.path)}:${hit.line}: public-content ${hit.kind} disclosure; remove private content or use an approved synthetic fixture path`,

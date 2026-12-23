@@ -1,0 +1,52 @@
+name: nsh-cache
+
+on:
+  push:
+    branches: [main]
+    paths: &inputs
+      - 'apps/nsh/native/**'
+      - 'apps/nsh/nsh.json'
+      - 'scripts/testing/install-nsh.mjs'
+      - '.github/actions/nsh-rust-cache/**'
+      - '.github/workflows/nsh-cache.yml'
+  pull_request:
+    paths: *inputs
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nsh-cache-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  warm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - id: cache
+        uses: ./.github/actions/nsh-rust-cache
+        with:
+          save: 'true'
+      - name: Install dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Install nsh (sha256-verified)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - name: Build what the native-client job builds
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          nsh check
+          nsh test --jobs 2 < /dev/null
+        working-directory: apps/nsh
