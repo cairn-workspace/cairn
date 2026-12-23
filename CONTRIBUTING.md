@@ -25,7 +25,7 @@ pnpm dev          # web on :5173, server on :8787, daemon, all with hot reload
 
 1. Branch from `main`. Name the branch `<area>/<issue>-<slug>`, for example `web/1429-spiral-avatar`.
 2. Keep one concern per pull request.
-3. Test what you change. Prefer an end-to-end test (`apps/web/e2e`, `integration/`) over a unit test that only restates the implementation. Run the tests you touched; CI runs the full suite. A local run of more than one test file is refused unless you set `CAIRN_LOCAL_HEAVY=1`.
+3. Test what you change. Prefer an integration test (`integration/`) or native client test (`apps/nsh/`) over a unit test that only restates the implementation. Run the tests you touched; CI runs the full suite. A local run of more than one test file is refused unless you set `CAIRN_LOCAL_HEAVY=1`.
 4. Run the local gates:
 
    ```sh
@@ -56,7 +56,7 @@ A maintainer reviews every pull request, and an AI reviewer may also comment. A 
 
 ## Releases
 
-Contributors do nothing to release: there are no changesets and no version bumps in a pull request. The shipped desktop apps are the native client (`apps/nsh`, published by [`nsh-build`](./.github/workflows/nsh-build.yml)) and the Tauri shell wrapping `apps/web` (`apps/tauri`, published by [`tauri-mac-build`](./.github/workflows/tauri-mac-build.yml) and [`tauri-win-build`](./.github/workflows/tauri-win-build.yml)). The landing and release rules are in [docs/ops/landing.md](./docs/ops/landing.md).
+Contributors do nothing to release: there are no changesets and no version bumps in a pull request. The shipped desktop app is the native client (`apps/nsh`, published by [`nsh-build`](./.github/workflows/nsh-build.yml)). The landing and release rules are in [docs/ops/landing.md](./docs/ops/landing.md).
 
 ## License
 

@@ -32,8 +32,6 @@ interface Booted {
 
 async function boot(env: Record<string, string | undefined>): Promise<Booted> {
   const home = tempDir();
-  const webDir = tempDir();
-  writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>cairn</title>');
   const port = await new Promise<number>((done, fail) => {
     const probe = createServer();
     probe.once('error', fail);
@@ -49,7 +47,6 @@ async function boot(env: Record<string, string | undefined>): Promise<Booted> {
       ...process.env,
       NODE_ENV: 'production',
       CAIRN_HOME: home,
-      CAIRN_WEB_DIR: webDir,
       CAIRN_TOKEN: undefined,
       CAIRN_REQUIRE_TOKEN: undefined,
       CAIRN_AUTH: undefined,

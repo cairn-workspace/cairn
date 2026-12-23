@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="apps/web/public/icon-512.png" alt="Cairn" width="84" height="84">
+  <img src="apps/nsh/assets/icon.png" alt="Cairn" width="84" height="84">
   <h1>Cairn</h1>
 
   <p><b>一个桌面工作台，调度你自己的电脑和订阅里的所有编程 Agent。</b></p>
@@ -156,8 +156,7 @@ cairn-runner start --server http://127.0.0.1:8787
 |---|---|
 | `apps/server/` | 控制平面：Hono REST + SSE + SQLite（`@xiechimon/cairn`） |
 | `apps/daemon/` | 执行机 daemon（`@xiechimon/cairn-cli`） |
-| `apps/web/` | 浏览器 / PWA / 桌面共用前端（`@cairn/web`） |
-| `apps/tauri/` | Tauri 2 桌面外壳与原生集成 |
+| `apps/nsh/` | 原生桌面客户端（Mac 为主，Windows 照常发包） |
 | `packages/shared/` | 协议类型、契约与单源配置 `data/site-config.json`（`@cairn/shared`） |
 | `site/` | 官网与文档（`https://cairne.org`，Astro + Starlight） |
 | `infra/` | 部署、Docker、systemd、launchd 与 Cloudflare Worker 配置 |

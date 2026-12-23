@@ -48,7 +48,7 @@ export type BrandGlyphSize = keyof typeof BRAND_GLYPH;
 `;
 }
 
-export const APP_ICON = 'apps/tauri/src-tauri/icons/AppIcon.icon';
+export const APP_ICON = 'apps/nsh/assets/AppIcon.icon';
 
 const APP_ICON_SPAN = 640;
 

@@ -1,9 +1,9 @@
 ---
 title: "12. Protocol Contracts, Wire Schemas & Performance Budgets"
-description: "This reference documents Cairn's versioned wire contracts between clients (apps/web, apps/nsh, apps/tauri), the control plane (apps/server), and outbound-onl..."
+description: "This reference documents Cairn's versioned wire contracts between the native client (apps/nsh), the control plane (apps/server), and outbound-only Runners (a..."
 ---
 
-This reference documents Cairn's versioned wire contracts between clients (`apps/web`, `apps/nsh`, `apps/tauri`), the control plane (`apps/server`), and outbound-only Runners (`apps/daemon`). All runtime payloads are validated with Zod schemas owned by `packages/shared`.
+This reference documents Cairn's versioned wire contracts between the native client (`apps/nsh`), the control plane (`apps/server`), and outbound-only Runners (`apps/daemon`). All runtime payloads are validated with Zod schemas owned by `packages/shared`.
 
 ## Realtime SSE Lifecycle
 
@@ -89,7 +89,7 @@ WebSocket subprotocol prefixes (`WS_SUBPROTOCOL_PREFIXES` in `packages/shared/sr
 
 ## Quantitative Performance Budgets & SLOs
 
-Client budgets are versioned in `apps/web/perf/budgets.json` and ratcheted monotonically in CI by `scripts/gates/perf-budget-ratchet.mjs` (any loosened ceiling fails CI unless explicitly justified).
+The legacy web client performance budget ratchet was retired alongside the web SPA.
 
 | Metric | Ceiling | Meaning |
 |---|---|---|

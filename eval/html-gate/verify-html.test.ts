@@ -1,11 +1,11 @@
-import { describe, expect, test } from 'vitest';
 import {
   DEFAULT_DARK_PREVIEW_TOKENS,
   DEFAULT_LIGHT_PREVIEW_TOKENS,
   designSrcdoc,
   PREVIEW_THEME_SYNC_TYPE,
   withPreviewCsp,
-} from '../../apps/web/src/board/artifact/srcdoc-html.js';
+} from '@cairn/shared/srcdoc-html';
+import { describe, expect, test } from 'vitest';
 import { HTML_GATE_CONTROLS } from './verify-html.js';
 
 describe('Cairn 5-item HTML gate deterministic contracts & control fixtures', () => {

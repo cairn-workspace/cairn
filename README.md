@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="apps/web/public/icon-512.png" alt="Cairn" width="84" height="84">
+  <img src="apps/nsh/assets/icon.png" alt="Cairn" width="84" height="84">
   <h1>Cairn</h1>
 
   <p><b>One desktop workspace for all your coding agents — on your own machines and subscriptions.</b></p>
@@ -156,8 +156,7 @@ Nothing, for now. All source code is **Apache-2.0** with no paid feature gating 
 |---|---|
 | `apps/server/` | Control plane: Hono REST + SSE + SQLite (`@xiechimon/cairn`) |
 | `apps/daemon/` | Execution runner daemon (`@xiechimon/cairn-cli`) |
-| `apps/web/` | Shared UI for browser, PWA, and desktop (`@cairn/web`) |
-| `apps/tauri/` | Tauri 2 desktop shell and native integration |
+| `apps/nsh/` | Native desktop client (macOS primary, Windows packaged) |
 | `packages/shared/` | Shared types, protocol contracts, and `data/site-config.json` (`@cairn/shared`) |
 | `site/` | Public website and docs (`https://cairne.org`, Astro + Starlight) |
 | `infra/` | Deployment, Docker, systemd, launchd, and Cloudflare Worker configs |

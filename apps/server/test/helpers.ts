@@ -159,7 +159,6 @@ export function bootServer(
     skillImportFetch?: AppContext['skillImportFetch'];
     skillImportTimeoutMs?: number;
     skillTrash?: AppContext['skillTrash'];
-    webDir?: string | null;
     runnerPackagesDir?: string;
     githubFetch?: AppContext['githubFetch'];
     githubBaseFetch?: AppContext['githubBaseFetch'];
@@ -324,7 +323,6 @@ export function bootServer(
       get workspacesDir() {
         return opts.resolveWorkspacesDir?.() ?? workspacesDir;
       },
-      ...(opts.webDir !== undefined ? { webDir: opts.webDir } : {}),
       ...(opts.runnerPackagesDir !== undefined
         ? { runnerPackagesDir: opts.runnerPackagesDir }
         : {}),

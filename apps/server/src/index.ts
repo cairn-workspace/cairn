@@ -414,7 +414,6 @@ const ctx: AppContext = {
     timer.unref();
   },
   providerCredentialStateMachine,
-  webDir: config.webDir,
   runnerPackagesDir: config.runnerPackagesDir,
   webOrigin: config.webOrigin,
   trustedProxies: new Set(config.trustedProxies),

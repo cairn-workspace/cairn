@@ -6,18 +6,18 @@
 
 ## Context
 
-Cairn started with a React SPA (`apps/web`) wrapped in Tauri (`apps/tauri`). For daily desktop use on macOS and Windows, users benefit from faster native startup, menu-bar status, smoother animations, native self-updates, and starting immediately on their own computer with an optional later move to a remote server.
+Cairn started with a React SPA wrapped in Tauri, both now retired. For daily desktop use on macOS and Windows, users benefit from faster native startup, menu-bar status, smoother animations, native self-updates, and starting immediately on their own computer with an optional later move to a remote server.
 
 ## Decision
 
-Build `apps/nsh` as a native Rust + TSX desktop client (`apps/nsh/native`, `apps/nsh/App.tsx`) alongside `apps/web`, with `apps/nsh/src/api/this-computer.ts` managing the embedded local host or local Runner and `apps/nsh/src/lib/app-update.ts` handling background self-updates. Both clients consume the exact same `apps/server` API.
+Build `apps/nsh` as the sole native Rust + TSX desktop client (`apps/nsh/native`, `apps/nsh/App.tsx`), with `apps/nsh/src/api/this-computer.ts` managing the embedded local host or local Runner and `apps/nsh/src/lib/app-update.ts` handling background self-updates.
 
 ## Alternatives Considered
 
 | Option | Pros | Cons | Verdict |
 |---|---|---|---|
-| Native `apps/nsh` + shared `apps/web` API | Crisp native performance, tray integration, local-first onboarding, zero backend fork | Maintain two thin UI shells over one API | **Chosen** |
-| WebView-only (`apps/tauri`) | Single UI codebase | Slower cold start and less native desktop polish | Retained as companion shell |
+| Native `apps/nsh` | Crisp native performance, tray integration, local-first onboarding, zero backend fork | Single client to maintain (macOS primary, Windows packaged) | **Chosen** |
+| WebView-only (Tauri) | Single UI codebase | Slower cold start and less native desktop polish | Retired |
 
 ## Consequences
 

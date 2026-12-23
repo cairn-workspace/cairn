@@ -7,7 +7,6 @@ import type { AppContext } from './context.js';
 import { HttpError } from './lib/errors.js';
 import { limitApiRequestBody } from './lib/request-body-limit.js';
 import { runWithLocale } from './lib/request-locale.js';
-import { registerStaticSpa } from './lib/static-spa.js';
 import { registerTokenAuth } from './lib/token-auth.js';
 import { createRoutes } from './routes/index.js';
 import { createMachineRoutes, registerMachineAuth } from './routes/machine.js';
@@ -81,7 +80,6 @@ export function createApp(ctx: AppContext, logger?: Logger) {
   app.route('/', createApiRoutes(ctx));
   app.route('/', createRunnerInstallRoutes(ctx));
   app.route('/', createPreviewRoutes(ctx));
-  if (ctx.webDir) registerStaticSpa(app, ctx.webDir);
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));
   app.onError((err, c) => {

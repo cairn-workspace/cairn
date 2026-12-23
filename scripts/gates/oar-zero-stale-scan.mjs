@@ -26,7 +26,6 @@ const AREAS = [
   'integration',
   'eval',
   'apps/daemon/src',
-  'apps/web/src',
   'packages/oar-runtime/src',
 ];
 
@@ -203,10 +202,6 @@ const STRICT_CHECKS = [
   { area: 'apps/daemon/src', detector: 'stepTableImports' },
   { area: 'apps/daemon/src', detector: 'legacyCoordinatorSymbols' },
   { area: 'apps/daemon/src', detector: 'retiredRuntimeDeps' },
-  { area: 'apps/web/src', detector: 'retiredEndpoints' },
-  { area: 'apps/web/src', detector: 'legacyStepSymbols' },
-  { area: 'apps/web/src', detector: 'legacyCoordinatorSymbols' },
-  { area: 'apps/web/src', detector: 'retiredRuntimeDeps' },
   { area: 'integration', detector: 'retiredEndpoints' },
   { area: 'integration', detector: 'stepTableImports' },
   { area: 'integration', detector: 'stepTableQueries' },

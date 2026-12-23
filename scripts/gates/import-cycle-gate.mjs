@@ -122,10 +122,6 @@ function resolveDefaultConfig(rootDir) {
 
 const EXPECTED_UNRESOLVED_EXTERNALS = {
   'apps/nsh/src/lib/diagram.ts': new Set(['pele']),
-  'apps/web/src/board/artifact/viewers/whiteboard-canvas.tsx': new Set([
-    '@excalidraw/excalidraw/index.css',
-    '@excalidraw/excalidraw/types',
-  ]),
   'packages/oar-probes/src/backend-probe.mjs': new Set(['@cpajs/cpa/server']),
   'packages/oar-probes/src/ui-browser.jsx': new Set(['ghostty-web']),
   'scripts/ops/deploy/restore-drill-sql.mts': new Set(['better-sqlite3']),
@@ -175,21 +171,11 @@ export async function cruise({ root = REPO_ROOT, configPath, targets } = {}) {
   const resolvedConfig = configPath ? path.resolve(configPath) : resolveDefaultConfig(resolvedRoot);
   const resolvedTargets = resolveTargets(resolvedRoot, targets);
   const cruiseOptions = await extractDepcruiseOptions(resolvedConfig);
-  const result = await cruiseDependencyGraph(
-    resolvedTargets,
-    {
-      ...cruiseOptions,
-      baseDir: resolvedRoot,
-      outputType: 'json',
-    },
-    {
-      alias: {
-        '@': path.resolve(resolvedRoot, 'apps/web/src'),
-        '@fixtures': path.resolve(resolvedRoot, 'apps/web/fixtures'),
-        cn$: path.resolve(resolvedRoot, 'apps/web/src/lib/cn.ts'),
-      },
-    },
-  );
+  const result = await cruiseDependencyGraph(resolvedTargets, {
+    ...cruiseOptions,
+    baseDir: resolvedRoot,
+    outputType: 'json',
+  });
   return parseCruiseOutput(result.output);
 }
 

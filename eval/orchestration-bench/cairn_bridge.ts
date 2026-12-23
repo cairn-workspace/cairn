@@ -60,15 +60,9 @@ export function resolveBridgeApiKey(model: string, env: NodeJS.ProcessEnv = proc
   );
 }
 
-function resolveWebDistDir(hostRepoRoot: string): string | undefined {
-  const candidates = [
-    process.env.CAIRN_BENCH_WEB_DIR?.trim(),
-    join(hostRepoRoot, 'apps', 'web', 'dist'),
-    '/home/xmon/deploy-build/apps/web/dist',
-  ].filter((p): p is string => Boolean(p));
-  for (const dir of candidates) {
-    if (existsSync(join(dir, 'index.html'))) return dir;
-  }
+function resolveWebDistDir(_hostRepoRoot: string): string | undefined {
+  const custom = process.env.CAIRN_BENCH_WEB_DIR?.trim();
+  if (custom && existsSync(join(custom, 'index.html'))) return custom;
   return undefined;
 }
 
@@ -486,7 +480,7 @@ export async function runCairnBridge(opts: {
   const wantUiDispatch = Boolean(opts.uiDispatch || opts.uiCaptureDir);
   const webDir = wantUiDispatch ? resolveWebDistDir(hostRepoRoot) : undefined;
   if (wantUiDispatch && !webDir) {
-    throw new Error('UI dispatch requested but apps/web/dist/index.html was not found');
+    throw new Error('UI dispatch requested but CAIRN_BENCH_WEB_DIR was not configured');
   }
   const uiCaptureDir = opts.uiCaptureDir ? resolve(opts.uiCaptureDir) : undefined;
   if (uiCaptureDir) mkdirSync(uiCaptureDir, { recursive: true });
@@ -496,7 +490,7 @@ export async function runCairnBridge(opts: {
     `[cairn-bridge] opening stack model=${opts.model} uiDispatch=${wantUiDispatch}\n`,
   );
   assertWeeklyBudgetOpen(envCopy);
-  const stack = await openStack({ apiKey, ...(webDir ? { webDir } : {}) }, envCopy);
+  const stack = await openStack({ apiKey }, envCopy);
   let daemon: Awaited<ReturnType<typeof attachDaemon>> | undefined;
   let browser: PlaywrightBrowser | undefined;
   let browserContext: PlaywrightContext | undefined;
