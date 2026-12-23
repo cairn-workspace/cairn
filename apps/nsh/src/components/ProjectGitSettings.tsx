@@ -6,6 +6,7 @@ import { bootstrapData, updateProjectGitSettings } from "../store/app-store";
 import { SHEET_INPUT } from "../ui/fields";
 import { MacButton, NativePopover, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { ProjectBaseBranchPicker } from "./ProjectBaseBranchPicker";
+import { ProjectRepositories } from "./ProjectRepositories";
 
 export function ProjectGitSettings(props: { project: CairnProject; source: string }) {
   const repoOpen = signal(false);
@@ -34,8 +35,13 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
 
   return (
     <SettingsGroup title="代码仓库">
-      <SettingsRow label="仓库来源" description={props.source} />
-      <SettingsRow label="目标分支" description="新任务从这个分支拉出代码，做完也合回这里。">
+      <If when={props.project.repositories}>
+        {(repositories) => <ProjectRepositories project={props.project} repositories={repositories()} />}
+      </If>
+      <If when={!props.project.repositories}>
+        <SettingsRow label="仓库来源" description={props.source} />
+      </If>
+      <SettingsRow label="目标分支" description={props.project.repositories ? "默认仓库的分支。新任务从这里拉出代码，做完也合回这里。" : "新任务从这个分支拉出代码，做完也合回这里。"}>
         <ProjectBaseBranchPicker project={() => props.project} />
       </SettingsRow>
       <SettingsRow label="交付方式" description="任务分支：做完停在自己的分支上，等你合并。目标分支：做完直接合进去。">
@@ -56,7 +62,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
         />
       </SettingsRow>
 
-      <If when={props.project.repoKind === "local" && machines().length > 0}>
+      <If when={!props.project.repositories && props.project.repoKind === "local" && machines().length > 0}>
         <SettingsRow label="执行机" description="本地文件夹所在的执行机。">
           <PopUpButton
             testID={`git-local-machine-${props.project.id}`}
@@ -83,7 +89,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
         </SettingsRow>
       </If>
 
-      <If when={props.project.repoKind === "github"}>
+      <If when={!props.project.repositories && props.project.repoKind === "github"}>
         <SettingsRow label="GitHub 仓库" description="以 owner/repo 形式关联的远端仓库。">
           <NativePopover
             testID={`git-repo-popover-${props.project.id}`}

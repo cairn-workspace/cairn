@@ -1,11 +1,14 @@
-import { signal, Text, View } from "nsh";
+import { cleanup, signal, Text, View } from "nsh";
 import type { CairnProject, CairnThreadPr } from "../api/types";
 import { matchesGitQuery, presentAutoFixStatus, presentCheckSummary, presentRepoKind, projectRepoTarget } from "../lib/git-settings";
 import { activeProjects, bootstrapData, openProjectSettings, refreshBootstrapQuiet, selectView, settingsOpen, settingsQuery } from "../store/app-store";
+import { loadWorktrees, saveGitSettings, worktreesOpen } from "../store/git-settings";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
 import { GlassIconButton, GlassPillGroup, MacButton, SettingsGroup, SettingsPressRow, StatusBadge } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
+import { ToggleSwitch } from "../ui/settings-parts";
+import { AllWorktrees, WorktreeSettings } from "./Worktrees";
 
 const hasRepo = (p: CairnProject) => p.repoKind === "github" || p.repoKind === "local" || p.repoKind === "hosted";
 
@@ -79,7 +82,7 @@ export function GitPageActions() {
   const refresh = async () => {
     refreshing.set(true);
     try {
-      await refreshBootstrapQuiet();
+      await Promise.all([refreshBootstrapQuiet(), loadWorktrees()]);
     } finally {
       refreshing.set(false);
     }
@@ -94,6 +97,9 @@ export function GitPageActions() {
 export function GitSection() {
   const data = () => bootstrapData();
   const query = () => settingsQuery();
+  const settings = () => data()?.gitSettings ?? null;
+  const listing = () => Boolean(settings() && worktreesOpen());
+  cleanup(() => worktreesOpen.set(false));
   const projects = () =>
     activeProjects().filter((p) =>
       matchesGitQuery(query(), [p.name, p.githubRepo, p.localPath, p.repoName, p.baseBranch]),
@@ -114,7 +120,11 @@ export function GitSection() {
         </SettingsGroup>
       </If>
 
-      <If when={Boolean(data())}>
+      <If when={listing()}>
+        <AllWorktrees />
+      </If>
+
+      <If when={Boolean(data()) && !listing()}>
         <View class="gap-5">
           <SettingsGroup title={prs().length > 0 ? `AutoFix · ${prs().length} 个任务 PR` : "AutoFix"}>
             <View testID="git-autofix-summary" class="py-3 flex-row items-center gap-3">
@@ -124,7 +134,19 @@ export function GitSection() {
                   任务的 PR 检查失败时自动修复，连续失败太多次会暂停。
                 </Text>
               </View>
-              <StatusBadge label="默认开启" tone="running" />
+              <If when={settings()}>
+                {(git) => (
+                  <ToggleSwitch
+                    testID="git-autofix-toggle"
+                    accessibilityLabel="新 PR 自动修复"
+                    checked={git().autoFixNewPrs}
+                    onChange={(autoFixNewPrs) => void saveGitSettings({ autoFixNewPrs })}
+                  />
+                )}
+              </If>
+              <If when={!settings()}>
+                <StatusBadge label="默认开启" tone="running" />
+              </If>
             </View>
 
             <If when={prs().length === 0}>
@@ -154,6 +176,8 @@ export function GitSection() {
               )}
             </Each>
           </SettingsGroup>
+
+          <If when={settings()}>{(git) => <WorktreeSettings settings={git()} />}</If>
 
           <SettingsGroup title="各项目的仓库">
             <If when={projects().length === 0}>
