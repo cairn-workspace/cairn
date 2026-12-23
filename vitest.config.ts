@@ -67,7 +67,6 @@ function serverProjects(): TestProjectConfiguration[] {
 const ALL_PROJECTS: TestProjectConfiguration[] = [
   'packages/*',
   ...serverProjects(),
-  'apps/web',
   'apps/daemon',
   'infra/workers/*',
   'integration',

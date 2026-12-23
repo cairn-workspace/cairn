@@ -1,6 +1,6 @@
 ---
 title: "ADR-0006: 原生 nsh 客户端与本地优先宿主"
-description: "保留 apps/web 的同时构建 Rust + TSX 原生桌面端 apps/nsh，支持本机开局与后续主机迁移。"
+description: "以 Rust + TSX 原生桌面端 apps/nsh 作为唯一桌面客户端，支持本机开局与后续主机迁移。"
 ---
 
 - **状态**：已采纳（Accepted）
@@ -13,7 +13,7 @@ description: "保留 apps/web 的同时构建 Rust + TSX 原生桌面端 apps/ns
 
 ## 决策
 
-构建 `apps/nsh`（Rust 宿主 `apps/nsh/native` + 响应式 TSX），与 `apps/web` / `apps/tauri` 共享同一套 `apps/server` API；本机宿主由 `apps/nsh/src/api/this-computer.ts` 管理，自动更新收口在 `apps/nsh/src/lib/app-update.ts`。
+构建 `apps/nsh`（Rust 宿主 `apps/nsh/native` + 响应式 TSX）作为唯一原生桌面端（Mac 为主，Windows 照常发包）；本机宿主由 `apps/nsh/src/api/this-computer.ts` 管理，自动更新收口在 `apps/nsh/src/lib/app-update.ts`。
 
 ## 影响与护栏
 

@@ -2,7 +2,6 @@
   "autoMerge": [
     "apps/*/src/**",
     "apps/*/test/**",
-    "apps/*/e2e/**",
     "packages/*/src/**",
     "packages/*/test/**",
     "integration/test/**",

@@ -24,10 +24,8 @@ jobs:
       has-code: ${{ steps.classify.outputs.has-code }}
       base-sha: ${{ steps.classify.outputs.base-sha }}
       needs-integration: ${{ steps.classify.outputs.needs-integration }}
-      e2e-tier: ${{ steps.classify.outputs.e2e-tier }}
       heavy: ${{ steps.classify.outputs.heavy }}
       ops-tests: ${{ steps.classify.outputs.ops-tests }}
-      browser-matrix: ${{ steps.classify.outputs.browser-matrix }}
       native-client: ${{ steps.classify.outputs.native-client }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -66,27 +64,14 @@ jobs:
           fi
 
           needs_integration=false
-          e2e_tier=none
-          needs_perf=false
           if [ "$has_code" = "true" ]; then
             if printf '%s\n' "$changed" | grep -qE '^(apps/server/|apps/daemon/|integration/|packages/shared/|scripts/|\.github/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)'; then
               needs_integration=true
-            fi
-            if printf '%s\n' "$changed" | grep -qE '^(apps/web/|packages/shared/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/ci\.yml$|\.github/actions/playwright-chromium/)'; then
-              needs_perf=true
-            fi
-            e2e_changed=$(printf '%s\n' "$changed" | grep -vE '(\.test\.[cm]?[jt]sx?$|/__snapshots__/|^(apps|packages)/[^/]+/test/)' || true)
-            if printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/(package\.json|index\.html|vite\.config|playwright\.config|src/)|packages/shared/|package\.json$|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$|\.github/actions/playwright-chromium/)'; then
-              e2e_tier=full
-            elif printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/e2e/|apps/server/(src/|drizzle/|package\.json$))'; then
-              e2e_tier=affected
             fi
           fi
           heavy=false
           if [ "$EVENT_NAME" != "pull_request" ] && [ "$has_code" = "true" ]; then
             heavy=true
-          else
-            e2e_tier=none
           fi
 
           ops_tests=false
@@ -94,41 +79,11 @@ jobs:
             ops_tests=true
           fi
 
-          affected_shards='[1]'
-          if [ "$e2e_tier" = "affected" ]; then
-            affected_shards=$(PREPUSH_BASE_SHA="$base_ref" node scripts/testing/e2e-affected-shards.mjs | sed -n 's/^shards=//p' | tr -d ' ')
-          fi
-          browser_matrix=$(python3 - "$e2e_tier" "$affected_shards" "$needs_perf" <<'PYEOF'
-          import json
-          import sys
-
-          tier = sys.argv[1]
-          needs_perf = sys.argv[3] == "true"
-          entries = [{"kind": "journeys"}]
-          if needs_perf:
-              entries.append({"kind": "perf"})
-          if tier == "full":
-              entries += [{"kind": "e2e", "shard": shard, "total": 8} for shard in range(1, 9)]
-          elif tier == "affected":
-              try:
-                  shards = json.loads(sys.argv[2])
-              except json.JSONDecodeError:
-                  shards = [1]
-              if not shards:
-                  shards = [1]
-              total = max(shards)
-              entries += [{"kind": "e2e", "shard": shard, "total": total} for shard in shards]
-          print(json.dumps(entries, separators=(",", ":")))
-          PYEOF
-          )
-
           printf 'has-code=%s\n' "$has_code" >> "$GITHUB_OUTPUT"
           printf 'base-sha=%s\n' "$base_ref" >> "$GITHUB_OUTPUT"
           printf 'needs-integration=%s\n' "$needs_integration" >> "$GITHUB_OUTPUT"
-          printf 'e2e-tier=%s\n' "$e2e_tier" >> "$GITHUB_OUTPUT"
           printf 'heavy=%s\n' "$heavy" >> "$GITHUB_OUTPUT"
           printf 'ops-tests=%s\n' "$ops_tests" >> "$GITHUB_OUTPUT"
-          printf 'browser-matrix=%s\n' "$browser_matrix" >> "$GITHUB_OUTPUT"
           printf 'native-client=%s\n' "$native_client" >> "$GITHUB_OUTPUT"
 
   verify-core:
@@ -181,10 +136,6 @@ jobs:
       - name: Hotspot file size ratchet
         if: needs.changes.outputs.has-code != 'false'
         run: node scripts/gates/file-lines-ratchet.mjs
-      - name: Perf budget ratchet
-        env:
-          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha }}
-        run: node scripts/gates/perf-budget-ratchet.mjs
       - name: Native client surface gate
         run: node --test scripts/gates/nsh-surface-gate.test.mjs
       - name: OAR zero-stale scan (strict)
@@ -270,11 +221,11 @@ jobs:
       - name: Production operations tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/landing/push-worker.test.mjs scripts/ops/deploy/deploy-self.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs scripts/ops/landing/github-ci-evidence.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/deploy/backup-server-db.test.mjs scripts/ops/landing/push-test.test.mjs scripts/ops/deploy/deploy-self.test.mjs scripts/ops/deploy/host-units.test.mjs scripts/ops/deploy/restore-drill.test.mjs scripts/ops/deploy/restore-drill-service.test.mjs scripts/ops/security/secret-scan.test.mjs scripts/ops/security/secret-redaction.test.mjs scripts/ops/verify/agent-passage.test.mjs scripts/ops/verify/self-use-scorecard.test.mjs scripts/ops/deploy/seed-prod-scale-state.test.mjs scripts/ops/landing/github-ci-evidence.test.mjs
       - name: Test-selection and isolation tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/testing/e2e-affected.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/perf-budget-ratchet.test.mjs scripts/gates/allowlist-commit-gate.test.mjs scripts/gates/lessons-freeze-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/file-lines-ratchet.test.mjs scripts/gates/allowlist-commit-gate.test.mjs scripts/gates/lessons-freeze-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs
       - name: Every ops test read is inside the change filter
         run: node scripts/testing/ops-test-inputs.mjs check "$RUNNER_TEMP/ops-test-trace"
 
@@ -321,57 +272,6 @@ jobs:
         uses: ./.github/actions/playwright-chromium
       - name: Vitest integration shard ${{ matrix.shard }}/2
         run: VITEST_PROJECT_SET=integration node scripts/testing/test-temp-run.mjs -- pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-
-  browser-tests:
-    needs: changes
-    if: needs.changes.outputs.heavy == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        entry: ${{ fromJSON(needs.changes.outputs.browser-matrix) }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: ${{ (matrix.entry.kind != 'e2e' || needs.changes.outputs.e2e-tier != 'affected') && 1 || 0 }}
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: 24
-          cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Install Playwright chromium
-        uses: ./.github/actions/playwright-chromium
-      - name: Full E2E shard ${{ matrix.entry.shard }}/${{ matrix.entry.total }}
-        if: matrix.entry.kind == 'e2e' && needs.changes.outputs.e2e-tier == 'full'
-        run: node scripts/testing/e2e-full-shard.mjs --shard=${{ matrix.entry.shard }}/${{ matrix.entry.total }}
-      - name: E2E specs affected by this change
-        if: matrix.entry.kind == 'e2e' && needs.changes.outputs.e2e-tier == 'affected'
-        env:
-          PREPUSH_BASE_SHA: ${{ needs.changes.outputs.base-sha || github.event.pull_request.base.sha }}
-        run: node scripts/testing/e2e-affected.mjs --shard=${{ matrix.entry.shard }}/${{ matrix.entry.total }}
-      - name: Build the web UI
-        if: matrix.entry.kind == 'journeys'
-        run: pnpm --filter @cairn/web build
-      - name: UI smoothness gate (replayed Coordinator turns, budgets in apps/web/perf/budgets.json)
-        if: matrix.entry.kind == 'perf'
-        run: pnpm --filter @cairn/web perf
-      - name: Walk release journeys in a browser
-        if: matrix.entry.kind == 'journeys'
-        run: node scripts/release/packaged-journey.mjs apps/web/dist "$RUNNER_TEMP/journeys" --mode browser
-      - name: Upload browser failure evidence
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: browser-evidence-${{ matrix.entry.kind }}-${{ matrix.entry.shard }}
-          path: |
-            apps/web/test-results/
-            apps/web/perf/results/
-            ${{ runner.temp }}/journeys
-          retention-days: 7
-          if-no-files-found: ignore
 
   pack-smoke:
     needs: changes
@@ -422,7 +322,7 @@ jobs:
         working-directory: apps/nsh
 
   check:
-    needs: [changes, verify-core, ops-tests, vitest-light, vitest-integration, browser-tests, pack-smoke, native-client]
+    needs: [changes, verify-core, ops-tests, vitest-light, vitest-integration, pack-smoke, native-client]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -433,21 +333,19 @@ jobs:
           OPS_TESTS_RESULT: ${{ needs.ops-tests.result }}
           VITEST_LIGHT_RESULT: ${{ needs.vitest-light.result }}
           VITEST_INTEGRATION_RESULT: ${{ needs.vitest-integration.result }}
-          BROWSER_TESTS_RESULT: ${{ needs.browser-tests.result }}
           PACK_SMOKE_RESULT: ${{ needs.pack-smoke.result }}
           NATIVE_CLIENT_RESULT: ${{ needs.native-client.result }}
           NATIVE_CLIENT_ENABLED: ${{ needs.changes.outputs.native-client }}
           HAS_CODE: ${{ needs.changes.outputs.has-code }}
           NEEDS_INTEGRATION: ${{ needs.changes.outputs.needs-integration }}
           OPS_TESTS_ENABLED: ${{ needs.changes.outputs.ops-tests }}
-          E2E_TIER: ${{ needs.changes.outputs.e2e-tier }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
           [ "$CHANGES_RESULT" = success ]
-          case "$EVENT_NAME/$HAS_CODE/${IS_DRAFT:-false}/$E2E_TIER" in
-            pull_request/true/false/* | pull_request/false/*/* | merge_group/true/*/full | merge_group/true/*/affected | merge_group/true/*/none | merge_group/false/*/*) ;;
+          case "$EVENT_NAME/$HAS_CODE/${IS_DRAFT:-false}" in
+            pull_request/true/false | pull_request/false/* | merge_group/*/*) ;;
             *)
-              echo "::error::code pull requests must be non-draft and merge_group must classify e2e_tier (event=$EVENT_NAME has_code=$HAS_CODE draft=${IS_DRAFT:-false} e2e_tier=$E2E_TIER)"
+              echo "::error::code pull requests must be non-draft (event=$EVENT_NAME has_code=$HAS_CODE draft=${IS_DRAFT:-false})"
               exit 1
               ;;
           esac
@@ -455,16 +353,14 @@ jobs:
           case "$NATIVE_CLIENT_RESULT/$NATIVE_CLIENT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           if [ "$EVENT_NAME" = pull_request ]; then
             case "$VITEST_LIGHT_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
-            for result in "$OPS_TESTS_RESULT" "$VITEST_INTEGRATION_RESULT" "$BROWSER_TESTS_RESULT" "$PACK_SMOKE_RESULT"; do
+            for result in "$OPS_TESTS_RESULT" "$VITEST_INTEGRATION_RESULT" "$PACK_SMOKE_RESULT"; do
               [ "$result" = skipped ]
             done
             echo "pull request: verify-core + vitest-light + native-client only; the merge queue runs the full suite on the SHA that lands"
             exit 0
           fi
-          case "$HAS_CODE/$E2E_TIER" in true/full | true/affected | true/none | false/*) ;; *) exit 1 ;; esac
           case "$OPS_TESTS_RESULT/$OPS_TESTS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$VITEST_LIGHT_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
           case "$VITEST_INTEGRATION_RESULT/$HAS_CODE/$NEEDS_INTEGRATION" in success/*/* | skipped/false/* | skipped/true/false) ;; *) exit 1 ;; esac
-          case "$BROWSER_TESTS_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
           case "$PACK_SMOKE_RESULT/$HAS_CODE" in success/* | skipped/false) ;; *) exit 1 ;; esac
           echo "ci check passed"

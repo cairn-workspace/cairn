@@ -7,7 +7,7 @@ on:
       - 'site/**'
       - 'packages/shared/src/data/site-config.json'
   workflow_run:
-    workflows: ['tauri-mac-build', 'tauri-win-build']
+    workflows: ['nsh-build']
     types: [completed]
   workflow_dispatch:
 

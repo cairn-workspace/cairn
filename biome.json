@@ -7,14 +7,6 @@
   },
   "files": {
     "includes": [
-      "apps/web/src/**",
-      "apps/web/fixtures/**",
-      "apps/web/design/gallery/**",
-      "apps/web/index.html",
-      "apps/web/vite.config.ts",
-      "apps/web/postcss.config.js",
-      "apps/web/tsconfig.json",
-      "apps/web/package.json",
       "packages/shared/src/**",
       "packages/shared/test/**/*.ts",
       "packages/shared/package.json",
@@ -31,7 +23,6 @@
       "apps/server/tsconfig.json",
       "apps/server/drizzle.config.ts",
       "apps/server/build.mjs",
-      "apps/server/scripts/stage-web.mjs",
       "apps/daemon/src/**",
       "apps/daemon/test/**/*.ts",
       "apps/daemon/build.mjs",
@@ -39,11 +30,6 @@
       "apps/daemon/scripts/**",
       "apps/daemon/package.json",
       "apps/daemon/tsconfig.json",
-      "apps/tauri/package.json",
-      "apps/tauri/scripts/**",
-      "apps/tauri/src-tauri/tauri.conf.json",
-      "apps/tauri/src-tauri/capabilities/*.json",
-      "apps/tauri/src-tauri/src/bridge.js",
       "eval/**/*.ts",
       "eval/**/*.mjs",
       "integration/test/**/*.ts",
@@ -127,7 +113,7 @@
               },
               {
                 "group": ["@dnd-kit/*", "@dnd-kit/*/*"],
-                "message": "Rapid input: a drag sensor on a selectable row swallows any press that drifts past its activation distance, so the click never selects. dnd-kit is consumed only in apps/web/src/components/providers/provider-panel.tsx, whose sortable list selects the row on drag start; reuse it for any new sortable list."
+                "message": "Rapid input: a drag sensor on a selectable row swallows any press that drifts past its activation distance, so the click never selects."
               }
             ],
             "paths": {
@@ -141,16 +127,6 @@
     }
   },
   "overrides": [
-    {
-      "includes": ["apps/web/src/components/providers/provider-panel.tsx"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": "off"
-          }
-        }
-      }
-    },
     {
       "includes": [
         "packages/shared/src/node/otel.ts",
@@ -208,27 +184,6 @@
           "style": {
             "noRestrictedImports": "off",
             "noNonNullAssertion": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["apps/web/src/components/ui/field.tsx", "apps/web/src/overlay/plain-editor.tsx"],
-      "linter": {
-        "rules": {
-          "a11y": {
-            "useSemanticElements": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["apps/web/src/components/ui/input-group.tsx"],
-      "linter": {
-        "rules": {
-          "a11y": {
-            "useSemanticElements": "off",
-            "useKeyWithClickEvents": "off"
           }
         }
       }
@@ -342,48 +297,6 @@
           }
         }
       }
-    }
-  ],
-  "plugins": [
-    {
-      "path": "scripts/biome-plugins/no-empty-catch-param.grit",
-      "includes": ["**/apps/web/src/**"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-empty-catch.grit",
-      "includes": ["**/apps/web/src/**"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-silent-promise-catch.grit",
-      "includes": ["**/apps/web/src/**"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-random-uuid.grit",
-      "includes": ["**/apps/web/src/**"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-direct-clipboard.grit",
-      "includes": ["**/apps/web/src/**", "!**/apps/web/src/lib/clipboard.ts"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-direct-sonner.grit",
-      "includes": ["**/apps/web/src/**", "!**/apps/web/src/components/ui/toaster.tsx"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-host-switch.grit",
-      "includes": [
-        "**/apps/web/src/**",
-        "!**/apps/web/src/desktop-shell.ts",
-        "!**/apps/web/src/resources/host-change-dialog.tsx"
-      ]
-    },
-    {
-      "path": "scripts/biome-plugins/no-global-keydown.grit",
-      "includes": [
-        "**/apps/web/src/**",
-        "!**/apps/web/src/keymap/keymap.ts",
-        "!**/apps/web/src/keymap/boot-search.ts"
-      ]
     }
   ],
   "javascript": {
