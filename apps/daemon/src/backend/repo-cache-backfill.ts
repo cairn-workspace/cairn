@@ -2,14 +2,24 @@ import { type Dirent, existsSync, lstatSync, readdirSync, realpathSync } from 'n
 import { join } from 'node:path';
 import { READONLY_EXPORT_MARKER } from '@cairn/shared';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
-import { gitPrim, runGitOk } from '../git.js';
+import { gitPrim } from '../git.js';
+import { hasGitEntry } from '../workspace/paths.js';
 
 async function hasVerifiedRefs(cache: string, prefix: string): Promise<boolean> {
+  return gitPrim.hasRefsUnderPrefix(cache, prefix, 15_000);
+}
+
+function resolveRepoMetadataDir(dir: string): string {
+  const gitDir = join(dir, '.git');
+  return existsSync(gitDir) ? gitDir : dir;
+}
+
+function isValidRepoMetadataDir(metadata: string): boolean {
   return (
-    (await runGitOk(['for-each-ref', '--count=1', '--format=%(refname)', `${prefix}/`], {
-      cwd: cache,
-      timeoutMs: 15_000,
-    })) !== ''
+    realpathSync(metadata) === metadata &&
+    lstatSync(metadata).isDirectory() &&
+    existsSync(join(metadata, 'HEAD')) &&
+    existsSync(join(metadata, 'objects'))
   );
 }
 
@@ -30,20 +40,12 @@ export async function backfillRepositoryCaches(
   for (const entry of entries) {
     if (!entry.isDirectory() || !/^[A-Za-z0-9_-]+$/.test(entry.name)) continue;
     const project = join(base, entry.name);
-    if (existsSync(join(project, '.git')) || existsSync(join(project, READONLY_EXPORT_MARKER)))
-      continue;
+    if (hasGitEntry(project) || existsSync(join(project, READONLY_EXPORT_MARKER))) continue;
     const cache = join(project, 'repo');
     try {
       if (!existsSync(cache) || realpathSync(cache) !== cache) continue;
-      const gitDir = join(cache, '.git');
-      const metadata = existsSync(gitDir) ? gitDir : cache;
-      if (
-        realpathSync(metadata) !== metadata ||
-        !lstatSync(metadata).isDirectory() ||
-        !existsSync(join(metadata, 'HEAD')) ||
-        !existsSync(join(metadata, 'objects'))
-      )
-        continue;
+      const metadata = resolveRepoMetadataDir(cache);
+      if (!isValidRepoMetadataDir(metadata)) continue;
       const common = await gitPrim.commonGitDir(cache);
       if (common === null || realpathSync(common) !== metadata) continue;
       const origin = await gitPrim.originConfigUrl(cache);

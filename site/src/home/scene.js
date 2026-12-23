@@ -1,6 +1,7 @@
 export const BEATS = [
   ['typing', 3200],
-  ['sent', 1300],
+  ['sent', 1200],
+  ['dispatching', 1100],
   ['planned', 1700],
   ['working', 2600],
   ['changed', 2200],
@@ -10,7 +11,7 @@ export const BEATS = [
   ['choosing', 1700],
   ['merged', 3400],
 ];
-export const RESTING = 7;
+export const RESTING = 8;
 
 export function scene() {
   let beat = RESTING;

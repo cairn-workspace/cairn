@@ -328,7 +328,7 @@ test('a local project records the runner on the server\'s computer, where its pa
 }) => {
   await stubBoot(page);
   let runners: { id: string; name: string; kind: 'local' | 'remote' }[] = [
-    { id: 'm-mini', name: 'Ians-Mac-mini', kind: 'remote' },
+    { id: 'm-mini', name: 'mac-mini', kind: 'remote' },
     { id: 'm-host', name: 'tw-dev', kind: 'local' },
   ];
   await page.route('{http,https}://*/api/teams/team-1/machines', (route) =>
@@ -345,17 +345,17 @@ test('a local project records the runner on the server\'s computer, where its pa
   await page.getByRole('button', { name: '创建项目' }).click();
   await expect(page).toHaveURL(/\/app\?project=proj-1&chat=1$/);
 
-  runners = [{ id: 'm-mini', name: 'Ians-Mac-mini', kind: 'remote' }];
+  runners = [{ id: 'm-mini', name: 'mac-mini', kind: 'remote' }];
   const relisted = page.waitForResponse((r) => r.url().endsWith('/api/teams/team-1/machines'));
   await page.goto(NEW_PROJECT_LIVE);
   await fillLiveForm(page, { kind: 'local', value: '/home/alice/Code/demo' });
   await relisted;
-  await expect(page.getByTestId('project-new-local-machine')).toContainText('Ians-Mac-mini');
+  await expect(page.getByTestId('project-new-local-machine')).toContainText('mac-mini');
   await page.getByRole('button', { name: '创建项目' }).click();
   await expect(page).toHaveURL(/\/app\?project=proj-1&chat=1$/);
 
   runners = [
-    { id: 'm-mini', name: 'Ians-Mac-mini', kind: 'remote' },
+    { id: 'm-mini', name: 'mac-mini', kind: 'remote' },
     { id: 'm-air', name: 'xmons-MacBook-Air', kind: 'remote' },
   ];
   const multiListed = page.waitForResponse((r) => r.url().endsWith('/api/teams/team-1/machines'));
@@ -365,7 +365,7 @@ test('a local project records the runner on the server\'s computer, where its pa
   const submit = page.getByRole('button', { name: '创建项目' });
   await expect(submit).toBeDisabled();
   await page.getByTestId('project-new-local-machine').click();
-  await page.getByRole('option', { name: /Ians-Mac-mini/ }).click();
+  await page.getByRole('option', { name: /mac-mini/ }).click();
   await expect(submit).toBeEnabled();
   await submit.click();
   await expect(page).toHaveURL(/\/app\?project=proj-1&chat=1$/);
