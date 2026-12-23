@@ -1,5 +1,5 @@
 import type { TodoExecution, TodoWaitingOn } from '@cairn/shared';
-import { workspaceFileReferences } from '@cairn/shared';
+import { ACTIVE_LINKABLE_PHASES, workspaceFileReferences } from '@cairn/shared';
 import { cn } from 'cn';
 import { createContext, Fragment, type ReactNode, useContext } from 'react';
 import { Link } from 'react-router';
@@ -128,14 +128,7 @@ const HAS_TITLE_QUOTE = /[「“"《]/;
 const HAS_CJK = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
 const TASK_ID_RE = /^[A-Za-z0-9_-]+$/;
 const NON_TASK_HREF_PARAMS = ['artifact', 'view', 'trace', 'run', 'step', 'jump', 'message'];
-const ACTIVE_PHASES: ReadonlySet<Phase> = new Set([
-  'todo',
-  'queued',
-  'planning',
-  'building',
-  'confirm',
-  'needs_input',
-]);
+const ACTIVE_PHASES: ReadonlySet<Phase> = new Set(ACTIVE_LINKABLE_PHASES);
 const titleIndexCache = new WeakMap<
   ReadonlyMap<string, TodoGlance>,
   Map<string, [string, TodoGlance]>
