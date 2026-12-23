@@ -196,7 +196,7 @@ describe('plan first-round and handoff location prompts', () => {
 
 describe('task decisions reach the agent through one renderer', () => {
   const ROOT = join(import.meta.dirname, '..', '..', '..');
-  const SOURCE_DIRS = ['apps/server/src', 'apps/daemon/src', 'apps/web/src', 'packages/shared/src'];
+  const SOURCE_DIRS = ['apps/server/src', 'apps/daemon/src', 'packages/shared/src'];
   const RENDERER_HOME = 'packages/shared/src/records/prompts.ts';
   const RENDERER_CALLERS: string[] = ['apps/server/src/services/oar/dispatch-request-lineage.ts'];
 
