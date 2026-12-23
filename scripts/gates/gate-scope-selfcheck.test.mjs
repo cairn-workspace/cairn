@@ -164,23 +164,6 @@ test('public-content-gate prints scanned file count and exits 2 when tracked fil
   assert.match(fixtureOk.stdout, /\[public-content-gate\] scanned 1 tracked files \(min 1\)/);
 });
 
-test('packaged-journey-gate prints scanned journey count and exits 2 when journey walks shrink below threshold', () => {
-  const shrunkRun = runGate('../release/packaged-journey-gate.mjs', {
-    args: ['--base', 'HEAD'],
-    env: { PACKAGED_JOURNEY_MIN_WALKS: '999' },
-  });
-  assert.equal(shrunkRun.status, 2);
-  assert.match(shrunkRun.stderr, /only saw \d+ journey walk scripts \(expected >= 999\)/);
-});
-
-test('spec-parse-gate exits 2 immediately when web e2e spec count falls below threshold', () => {
-  const shrunkRun = runGate('spec-parse-gate.mjs', {
-    env: { SPEC_PARSE_MIN_WEB_SPECS: '9999' },
-  });
-  assert.equal(shrunkRun.status, 2);
-  assert.match(shrunkRun.stderr, /only saw \d+ web e2e specs \(expected >= 9999\)/);
-});
-
 test('historical CI replay of 5e61419dd..HEAD catches 2026-12-02 import-cycle blindness on day 0', () => {
   // Replay the recorded CI module-count timeline from the 2026-12-12 audit:
   // - 7d8eacf1d (2026-12-01): 4178 modules cruised -> healthy

@@ -346,10 +346,10 @@ export function countFeatureChecks(feature) {
   const checks = feature?.checks ?? {};
   const e2e = Array.isArray(checks.e2e) ? checks.e2e.length : 0;
   const evalCount = Array.isArray(checks.eval) ? checks.eval.length : 0;
-  const journeys = Array.isArray(checks.journeys) ? checks.journeys.length : 0;
+  const anchored = Array.isArray(checks.anchored) ? checks.anchored.length : 0;
   const vp = Array.isArray(checks.vp) ? checks.vp.length : 0;
   const unit = Array.isArray(checks.unit) ? checks.unit.length : 0;
-  return e2e + evalCount + journeys + vp + unit;
+  return e2e + evalCount + anchored + vp + unit;
 }
 
 function getDeclaredAnchorFiles(feature) {

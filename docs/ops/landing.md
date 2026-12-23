@@ -27,7 +27,7 @@ Pull requests (`qa-fix/*` and the landing pull request) merge under `green-main`
 
 ## CI evidence for main
 
-A SHA on `main` is tested when `ci` has a completed `success` `merge_group` run on that exact SHA with the required `check` green (`gh-readonly-queue/main/...` branch). `scripts/ops/landing/github-ci-evidence.mjs` (deploy watcher) and `scripts/ops/release/release-gate.mjs` (releases) both read that run and refuse a SHA without it. There is no `main-guard`: a red `main` cannot happen through the queue, so there is no post-merge run to rerun or revert. The whole-repo count and limit gates (type-escape, file-lines, import-cycle, unicode-text, OAR boundary, migration-main) run inside `verify-core` and re-run on the queue's SHA, which already includes everything merged ahead of it.
+A SHA on `main` is tested when `ci` has a completed `success` `merge_group` run on that exact SHA with the required `check` green (`gh-readonly-queue/main/...` branch). `scripts/ops/landing/github-ci-evidence.mjs` (deploy watcher) and `scripts/ops/release/release-gate.mjs` (releases) both read that run and refuse a SHA without it. There is no `main-guard`: a red `main` cannot happen through the queue, so there is no post-merge run to rerun or revert. The whole-repo count and limit gates (type-escape, import-cycle, unicode-text, OAR boundary, migration-main) run inside `verify-core` and re-run on the queue's SHA, which already includes everything merged ahead of it.
 
 ## Releases
 

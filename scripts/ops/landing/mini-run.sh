@@ -7,14 +7,14 @@
 # It copies the worktree's files (not .git, nothing .gitignore excludes) to macmini:~/cairn-heavy/<worktree>,
 # installs dependencies there when a lockfile or package.json changed, runs the command in the same relative
 # directory under a login shell, copies every --back path back into the worktree, and exits with the command's code.
-# Arguments are passed literally; paths under /home/xmon do not exist on the mini, so keep outputs inside the
+# Arguments are passed literally; local home paths may not exist on the mini, so keep outputs inside the
 # worktree and bring them back with --back. Up to MINI_SLOTS commands run at once (default 4), each only while
 # the mini has MINI_MIN_FREE_MB available (default 3000).
 set -euo pipefail
 MINI=${MINI_HOST:-macmini}
 SLOTS=${MINI_SLOTS:-4}
 MIN=${MINI_MIN_FREE_MB:-3000}
-D=/home/xmon/.local/state/cairn-integration
+D="$HOME/.local/state/cairn-integration"
 SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=12"
 
 backs=()

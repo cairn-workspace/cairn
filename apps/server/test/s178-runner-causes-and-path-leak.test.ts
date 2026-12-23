@@ -37,7 +37,7 @@ describe('s178: runner-side failure causes reach task trace & task card + no rem
       label: 'hot-update runner bundle missing deleted temp jiti module',
       failure: 'runtime_exited',
       reason:
-        "Cannot find module '/home/xmon/.cache/ctl/cairn-hot-update-MMdPh6/node_modules/jiti/lib/jiti.mjs'",
+        "Cannot find module '/home/alice/.cache/ctl/cairn-hot-update-MMdPh6/node_modules/jiti/lib/jiti.mjs'",
       code: 'runtime_exited',
       traceFailure: 'runtime_exited',
     },
@@ -45,7 +45,7 @@ describe('s178: runner-side failure causes reach task trace & task card + no rem
       label: 'remote runner EACCES on leaked Linux pi-agent path',
       failure: 'runtime_exited',
       reason:
-        "EACCES: permission denied, mkdir '/home/xmon/.cairn-server/server/pi-agent/coord-eKKX4'",
+        "EACCES: permission denied, mkdir '/home/alice/.cairn-server/server/pi-agent/coord-eKKX4'",
       code: 'runtime_exited',
       traceFailure: 'runtime_exited',
     },
@@ -53,7 +53,7 @@ describe('s178: runner-side failure causes reach task trace & task card + no rem
       label: 'deleted verify repo workspace prepare failure',
       failure: 'runtime_exited',
       reason:
-        "workspace prepare failed: git clone failed (exit 128): fatal: repository '/home/xmon/.cache/ctl/s121-repo' does not exist",
+        "workspace prepare failed: git clone failed (exit 128): fatal: repository '/home/alice/.cache/ctl/s121-repo' does not exist",
       code: 'runtime_exited',
       traceFailure: 'runtime_exited',
     },
@@ -257,7 +257,7 @@ describe('s178: runner-side failure causes reach task trace & task card + no rem
       .values({
         id: macMiniId,
         teamId,
-        name: 'Ians-Mac-mini.local',
+        name: 'macmini.local',
         kind: 'remote',
         tokenHash: createHash('sha256').update(rawToken).digest('hex'),
         online: true,
@@ -279,12 +279,12 @@ describe('s178: runner-side failure causes reach task trace & task card + no rem
 
     const dispatchDeps = {
       ...oarWorkerDispatchOf(s.ctx),
-      dataDir: '/home/xmon/.cairn-server/server',
+      dataDir: '/home/alice/.cairn-server/server',
     };
 
     const result = await dispatchOarWorker(dispatchDeps, {
       prompt: 'Check remote runner env isolation',
-      cwd: '/Users/ian/Code/mini-proj',
+      cwd: '/Users/alice/Code/mini-proj',
       machineId: macMiniId,
       runtime: 'pi',
     });
@@ -296,7 +296,7 @@ describe('s178: runner-side failure causes reach task trace & task card + no rem
     expect(env.PI_CODING_AGENT_DIR).toBeUndefined();
     expect(env.OAR_PI_AGENT_DIR).toBeUndefined();
     for (const [k, v] of Object.entries(env)) {
-      expect(v, `env.${k} leaked server path`).not.toContain('/home/xmon/.cairn-server');
+      expect(v, `env.${k} leaked server path`).not.toContain('/home/alice/.cairn-server');
       expect(v, `env.${k} leaked server home`).not.toContain(serverHome);
     }
   });
@@ -338,7 +338,7 @@ describe('s178: runner-side failure causes reach task trace & task card + no rem
         {
           id: healthyId,
           teamId,
-          name: 'Ians-Mac-mini.local',
+          name: 'macmini.local',
           kind: 'remote',
           tokenHash: createHash('sha256').update('tok_ok_1234567890').digest('hex'),
           online: true,
@@ -385,14 +385,14 @@ describe('s178: runner-side failure causes reach task trace & task card + no rem
       sessionId: 'sess_1',
       runEpoch: 1,
       runtime: 'pi',
-      cwd: '/Users/ian/proj',
+      cwd: '/Users/alice/proj',
       prompt: 'hi',
-      env: { PI_CODING_AGENT_DIR: '/home/xmon/.cairn-server/server/pi-agent' },
+      env: { PI_CODING_AGENT_DIR: '/home/alice/.cairn-server/server/pi-agent' },
     });
     expect(badWorker.success).toBe(false);
 
     const badCred = machineOarWorkerCredentialResponseSchema.safeParse({
-      env: { OAR_PI_AGENT_DIR: '/home/xmon/.cairn-server/server/pi-agent' },
+      env: { OAR_PI_AGENT_DIR: '/home/alice/.cairn-server/server/pi-agent' },
     });
     expect(badCred.success).toBe(false);
   });

@@ -39,7 +39,7 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
   test('enforces owner auth, 404 for unknown/other-team machine, 409 when offline, and 202 with WS dispatch + installing progress', async () => {
     const s = boot(OWNER_TOKEN);
     const machineId = insertMachine(s, {
-      name: 'Ians-Mac-mini',
+      name: 'mac-mini',
       capabilities: {
         mcpServers: [],
         skills: [],
@@ -241,7 +241,7 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
       ready: true,
     };
     insertMachine(s, {
-      name: 'Ians-Mac-mini',
+      name: 'mac-mini',
       capabilities: {
         mcpServers: [],
         skills: [],

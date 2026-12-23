@@ -15,6 +15,7 @@ import { writeTurnLockFile } from '../../oar/oar-pi-turn-lock-extension.js';
 import { isQuotaOrRateLimitError, quotaResetsAtOf } from '../../providers/quota-classifier.js';
 import { settleCoordinatorQuotaFailure } from '../coordinator-account-switch.js';
 import { consumeCoordinatorInput, inputRequestId } from '../coordinator-inputs.js';
+import { buildMessageTokenUsage } from '../coordinator-rows.js';
 import { normalizeTeamCoordinatorTaskLinks } from '../coordinator-task-links.js';
 import {
   type ExtractedProviderFailure,
@@ -780,7 +781,12 @@ export async function executeTurn(
             ),
           )
           .run();
-      } catch {}
+      } catch (err) {
+        state.deps.logger?.warn?.(
+          { threadId: managed.threadId, stepId: usageStepId, err },
+          'failed to persist coordinator turn TTFT',
+        );
+      }
     }
     const ttftBucket = classifyTtftBucket({
       coldOpen: timing?.coldOpen ?? false,
@@ -868,7 +874,12 @@ export async function executeTurn(
           records,
           state.deps.env,
         );
-      } catch {}
+      } catch (err) {
+        state.deps.logger?.warn?.(
+          { threadId: managed.threadId, stepId: input.messageId, err },
+          'failed to emit coordinator turn OTel spans',
+        );
+      }
     }
     if (
       finalStatus === 'completed' &&
@@ -881,6 +892,7 @@ export async function executeTurn(
         completedAt: nowMs(),
       });
     }
+    const summaryTokenUsage = buildMessageTokenUsage(turnUsage);
     return {
       sessionId: managed.sessionId,
       runtimeSessionId: managed.live.runtimeSessionId,
@@ -889,6 +901,7 @@ export async function executeTurn(
       assistantText: finalAssistantText,
       ...(sealedSegments.length > 0 ? { sealedSegments: [...sealedSegments] } : {}),
       ...(minNextCreatedAt > 0 ? { minReplyCreatedAt: minNextCreatedAt } : {}),
+      ...(summaryTokenUsage.total > 0 ? { tokenUsage: summaryTokenUsage } : {}),
       ...(terminalError !== undefined ? { error: terminalError } : {}),
     };
   } catch (error) {

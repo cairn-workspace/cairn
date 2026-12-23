@@ -115,7 +115,7 @@ test("each row says what the task needs from the owner, and opens the task", asy
     todo("t1", "修复登录", { phase: "waiting_merge", hasChanges: true, seqNum: 12 }),
     todo("t2", "写更新日志", { phase: "done" }),
   ]);
-  await app.waitFor("text:待确认 · 有改动");
+  await app.waitFor("text:待合并");
   expect(app.texts()).toContain("已完成");
   expect(app.shows("task-help") && app.shows("task-check-circle")).toBe(true);
   await app.press("started-task-t1");
@@ -131,7 +131,7 @@ test("each row carries the logo of the agent doing it", async () => {
 
 test("text that starts in Chinese keeps the Latin font's narrow space", () => {
   expect(withLatinSpaces("升级 Node 24")).toBe("\u200e升级 Node 24");
-  expect(withLatinSpaces("待确认 · 有改动")).toBe("待确认 · 有改动");
+  expect(withLatinSpaces("等你确认 · 有改动")).toBe("等你确认 · 有改动");
   expect(withLatinSpaces("Safari 登录")).toBe("Safari 登录");
 });
 
@@ -141,6 +141,8 @@ test("a task being merged no longer asks for the owner", () => {
   expect(merge("shipping")).toBe("running");
   expect(merge("queued")).toBe("done");
   expect(merge("failed")).toBe("waiting");
+  expect(taskTone(todo("t", "任务", { waitingOn: { on: "machine" } }) as CairnTodo)).toBe("done");
+  expect(taskTone(todo("t", "任务", { quotaWait: { kind: "quota" } }) as CairnTodo)).toBe("done");
 });
 
 test("a task that is held up says by what, and never shows a bare queue or number", () => {
@@ -165,13 +167,15 @@ test("the task panel and the open task say the same as the row in the conversati
   await app.waitFor("started-task-t2");
   await app.press("right-toggle-btn");
   await app.waitFor("task-row-t2");
-  const times = (text: string) => app.texts().filter((shown) => shown.replace("\u200e", "") === text).length;
+  const times = (text: string) => app.texts().filter((shown) => shown.replace("\u200e", "").split(" · ").at(-1) === text).length;
   expect(times("等前置任务完成")).toBe(2);
   expect(times("排队合并，前面还有 2 个")).toBe(2);
   expect(app.texts().some((shown) => shown.includes("#14"))).toBe(false);
   await app.press("task-row-t2");
   await app.waitUntil(() => !app.shows("started-task-t2"));
-  expect(times("排队合并，前面还有 2 个")).toBe(2);
+  expect(times("排队合并，前面还有 2 个")).toBe(1);
+  expect(app.shows("排队合并，前面还有 2 个")).toBe(true);
+  expect(app.shows("task-state")).toBe(true);
 });
 
 test("only tasks that were really created and still exist are listed, each once", () => {
@@ -188,9 +192,16 @@ test("only tasks that were really created and still exist are listed, each once"
       made("late", { id: "t3" }, 8, { name: "create_todo" }),
     ] as CairnMessage[],
     todos,
+    new Set(),
   );
   expect([...placed.before].map(([id, tasks]) => [id, tasks.map((t) => t.id)])).toEqual([["b", ["t1"]]]);
   expect(placed.trailing.map((t) => t.id)).toEqual(["t3"]);
+});
+
+test("words said between two started tasks do not split them into two groups", () => {
+  const todos = [todo("t1", "甲"), todo("t2", "乙")] as CairnTodo[];
+  const messages = [made("d1", { id: "t1" }, 1), say("between", "assistant", "再派一个", 2), made("d2", { id: "t2" }, 3), say("end", "assistant", "都派出去了", 4)] as CairnMessage[];
+  expect([...placeStartedTasks(messages, todos, new Set(["between"])).before].map(([id, t]) => [id, t.length])).toEqual([["end", 2]]);
 });
 
 test("every task phase has a label in Chinese", () => {

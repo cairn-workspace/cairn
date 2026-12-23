@@ -439,7 +439,7 @@ describe('machine-wire & claim-payload behavioral schema contracts', () => {
       oarWorkerWorkspaceSchema.safeParse({
         repoKind: 'local',
         projectId: 'proj_1',
-        localPath: '/home/xmon/repo',
+        localPath: '/home/alice/repo',
       }).success,
     ).toBe(true);
     expect(

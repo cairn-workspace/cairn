@@ -115,6 +115,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/web-search',
+    reason: '[design] OAR runner built-in multi-engine web search relay for its owned session',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/connectors',
     reason: '[design] OAR runner host-tool connector list lookup for its owned session',
   },
@@ -235,6 +240,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
     path: '/api/machine/model-check/{requestId}',
     reason:
       "[design] Correlated runner answer to one real model turn the owner asked for from a subscription's 模型 section",
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/disk-cleanup/{requestId}',
+    reason: '[design] #6437 correlated runner reply after running machine disk cleanup',
   },
   {
     method: 'POST',

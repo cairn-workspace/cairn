@@ -232,34 +232,6 @@ test('subprocess resolves package exports well enough to detect a workspace cycl
   assert.match(run.stderr, /apps\/daemon\/src\/feature\.mjs/);
 });
 
-test('subprocess resolves the production web alias well enough to detect an alias cycle', (t) => {
-  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'cairn-alias-cycle-'));
-  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
-
-  copyFileSync(
-    path.join(REPO_ROOT, '.dependency-cruiser.cjs'),
-    path.join(tmpDir, '.dependency-cruiser.cjs'),
-  );
-  mkdirSync(path.join(tmpDir, 'apps/web/src/lib'), { recursive: true });
-  writeFileSync(
-    path.join(tmpDir, 'apps/web/src/feature.mjs'),
-    "import { utilValue } from '@/lib/util.mjs';\nexport const featureValue = utilValue;\n",
-    'utf8',
-  );
-  writeFileSync(
-    path.join(tmpDir, 'apps/web/src/lib/util.mjs'),
-    "import { featureValue } from '../feature.mjs';\nexport const utilValue = featureValue;\n",
-    'utf8',
-  );
-
-  const tmpBaseline = path.join(tmpDir, 'baseline.json');
-  writeFileSync(tmpBaseline, JSON.stringify({ violations: [] }, null, 2), 'utf8');
-  const run = runGateCli(['--root', tmpDir, '--baseline', tmpBaseline, '--min-modules', '2']);
-  assert.equal(run.status, 1, `stdout=${run.stdout}\nstderr=${run.stderr}`);
-  assert.match(run.stderr, /new import cycle\(s\) introduced/);
-  assert.match(run.stderr, /apps\/web\/src\/feature\.mjs/);
-});
-
 test('subprocess fails closed when a local dependency cannot be resolved', (t) => {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'cairn-unresolved-cycle-'));
   t.after(() => rmSync(tmpDir, { recursive: true, force: true }));

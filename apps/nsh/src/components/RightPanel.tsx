@@ -1,7 +1,7 @@
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
-import { cleanup, signal, Text, View, WebView } from "nsh";
+import { cleanup, lifecycle, signal, Text, View, WebView } from "nsh";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
@@ -10,7 +10,7 @@ import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
 import { machineSurfaces, orderMachines } from "../lib/machine-surfaces";
 import { deviceName, machineActivity } from "../lib/format";
-import { taskStanding, taskTone, withLatinSpaces } from "../lib/task-standing";
+import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
   activeView,
@@ -52,12 +52,12 @@ import { FoldChevron } from "../ui/fold-chevron";
 import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionRow } from "../ui/option-row";
+import { KeyCap } from "../ui/key-cap";
 import {
   PanelToggleButton,
   BranchLineRow,
   GlassIconButton,
   GlassPillGroup,
-  KeyCap,
   MacButton,
   NativePopover,
   NativePressButton,
@@ -183,10 +183,14 @@ function NewTabMenu() {
 function TasksTab() {
   const foldedSections = signal<Record<string, boolean>>({ resolved: true });
   const sections = () => tasksBySection();
+  const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
 
   return (
-    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-3">
-      <If when={sections().length === 0}>
+    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
+      <If when={!bootstrapData()}>
+        <SkeletonRows label="正在加载任务" />
+      </If>
+      <If when={bootstrapData() && sections().length === 0}>
         <EmptyState title="还没有任务" detail="在对话里交代一件事，任务会出现在这里。" />
       </If>
       <Each of={sections()} key={(s) => s.id}>
@@ -220,7 +224,7 @@ function TasksTab() {
                           return view.kind === "worker" && view.todoId === t().id;
                         })()}
                         title={withLatinSpaces(t().title)}
-                        subtitle={withLatinSpaces(taskStanding(t()))}
+                        subtitle={withLatinSpaces(rowDetail(t(), projectName(t().projectId)))}
                         tone={taskTone(t())}
                         runtime={t().execution?.runtime}
                         onPress={() =>
@@ -257,7 +261,7 @@ function OutputsTab() {
   };
   const empty = () => outputs().length === 0;
   return (
-    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-3">
+    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
       <If when={!empty()}>
         <NativePressButton
           testID="output-type"
@@ -369,7 +373,7 @@ function ComputersTab() {
   const machines = () => orderMachines(bootstrapData()?.machines ?? []);
   const loadingFirst = () => computersLoading() && computers().length === 0;
   return (
-    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-4">
+    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-4">
       <If when={machines().length === 0}>
         <EmptyState title="还没有连接电脑" detail="在设置的「执行机」里添加一台。" />
       </If>
@@ -589,13 +593,13 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       onContextMenu={(e) => openNativeMenu(tabMenu(), e.pagePosition)}
       class={`group h-7 flex-row items-center rounded-full data-dragging:opacity-40 ${
         props.iconOnly ? "w-8 shrink-0 justify-center" : "flex-1 min-w-0"
-      } ${props.active ? surfaceShellClass("thumb") : FILL.idle}`}
-      style={props.active ? SURFACE_PRESETS.thumb : undefined}
+      } ${props.active ? `${surfaceShellClass("thumb")} ${lifecycle() === "active" ? "bg-toolbar-tab" : "bg-toolbar-tab/85"}` : FILL.idle}`}
+      style={props.active ? { ...SURFACE_PRESETS.thumb, borderCurve: "continuous" } : undefined}
     >
       <Button
         accessibilityLabel={props.tab.title}
         onPress={() => activateRightTab(props.tab.id)}
-        class="h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-6"
+        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-6 ${dimmedBehind()}`}
       >
         <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
         <If when={!props.iconOnly}>
@@ -670,7 +674,7 @@ export function RightToolbar(props: { width: number }) {
           }}
           class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
         >
-          <View class={`min-w-0 flex-1 flex-row items-center gap-0.5 ${dimmedBehind()}`}>
+          <View class="min-w-0 flex-1 flex-row items-center gap-0.5">
             <Each of={visibleTabs()} key={(t) => t.id}>
               {(tab, index) => {
                 const isActive = () => activeRightTabId() === tab().id;

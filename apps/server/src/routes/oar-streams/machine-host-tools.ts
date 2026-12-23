@@ -7,9 +7,11 @@ import {
   oarQuestionParkMsForRuntime,
   redactSecrets,
   sleep,
+  webProviderSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
+import { z } from 'zod';
 import type { AppContext } from '../../context.js';
 import { session, todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
@@ -31,6 +33,7 @@ import {
   stdioMcpServerSpecs,
 } from '../../services/integrations/mcp-servers.js';
 import { openGrantedSecretValue, recordSecretAudit } from '../../services/integrations/secrets.js';
+import { executeWebSearch } from '../../services/integrations/web-search.js';
 import {
   forwardOarApproval,
   forwardOarQuestion,
@@ -39,7 +42,10 @@ import {
   resolveOarTargetThread,
   routeOarLifecycleOutcome,
 } from '../../services/oar/oar-control-plane-hooks.js';
-import { resolveOarSessionGitCredential } from '../../services/oar/oar-git-credential.js';
+import {
+  resolveOarAdditionalGitCredentials,
+  resolveOarSessionGitCredential,
+} from '../../services/oar/oar-git-credential.js';
 import { buildPiAgentCredential } from '../../services/oar/oar-pi-agent-dir.js';
 import { admitOarSessionWrite } from '../../services/oar/oar-stream-store.js';
 import {
@@ -362,6 +368,35 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     return c.json({ name: body.name, value });
   });
 
+  app.post(MACHINE_API_ROUTES.oarWebSearch, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(
+      oarHostToolConnectorListBodySchema.extend({
+        query: z.string().trim().min(1).max(1000),
+        maxResults: z.number().int().min(1).max(20).optional().default(5),
+        provider: webProviderSchema.optional(),
+      }),
+      await jsonBody(c),
+      'body',
+    );
+    hostToolWorkerSession(ctx, runner, body);
+    const result = await executeWebSearch(
+      {
+        db: ctx.db,
+        box: ctx.secretBox,
+        ...(ctx.webSearchFetch !== undefined ? { fetchImpl: ctx.webSearchFetch } : {}),
+      },
+      runner.teamId,
+      {
+        query: body.query,
+        maxResults: body.maxResults,
+        ...(body.provider !== undefined ? { provider: body.provider } : {}),
+      },
+      c.req.raw.signal,
+    );
+    return c.json({ output: JSON.stringify(result) });
+  });
+
   app.post(MACHINE_API_ROUTES.oarConnectors, async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolConnectorListBodySchema, await jsonBody(c), 'body');
@@ -494,6 +529,12 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
       origin: new URL(c.req.url).origin,
       forceGitRefresh: body.forceGitRefresh,
     });
+    const additionalGit = await resolveOarAdditionalGitCredentials(ctx, {
+      teamId: runner.teamId,
+      sessionId: bound.id,
+      additionalWorkspaces: metadata?.additionalWorkspaces,
+      forceGitRefresh: body.forceGitRefresh,
+    });
     if (bound.runtime === 'pi') {
       const linkedTodo =
         metadata?.projectId !== undefined && metadata?.model !== undefined
@@ -524,6 +565,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
           },
           ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
           ...(git !== undefined ? { git } : {}),
+          ...(additionalGit.length > 0 ? { additionalGit } : {}),
         }),
       );
     }
@@ -532,6 +574,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
         env: {},
         ...(stdioMcpServers.length > 0 ? { stdioMcpServers } : {}),
         ...(git !== undefined ? { git } : {}),
+        ...(additionalGit.length > 0 ? { additionalGit } : {}),
       }),
     );
   });

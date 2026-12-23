@@ -24,7 +24,7 @@ import {
 
 const MOCK_BOOTSTRAP = {
   teamId: "team-demo",
-  user: { id: "u1", name: "Alex Chen", email: "alex@example.com" },
+  user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "en" },
   projects: [
     { id: "p1", name: "cairn", icon: "cloud", group: "项目", baseBranch: "main" },
     { id: "p2", name: "offer", icon: "coffee", group: "项目", baseBranch: "main" },
@@ -243,7 +243,6 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
   expect(app.shows("先查项目目录")).toBe(false);
   await app.press("Worked for 2s");
   await app.waitFor("先查项目目录");
-  await app.press("trace-group");
   await app.press("work-tool-row");
   await app.waitFor("/project");
   await app.press("worker-row-t1");
@@ -254,8 +253,6 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
   await app.chooseMenuItem("pi · Done · 123456");
   await app.waitFor("已核对助手目录");
   expect(app.shows("composer-input")).toBe(false);
-  await app.press("Worked for 1s");
-  await app.press("trace-group");
   await app.press("work-tool-row");
   await app.waitFor("/helper");
   await app.press("close-helper");
@@ -427,24 +424,15 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.shows("user-bubble")).toBe(true);
   expect(app.shows("assistant-bubble")).toBe(true);
   const oarText = app.texts().join(" ");
-  expect(oarText).toContain("Worked for 2s");
+  expect(oarText).not.toContain("Worked for");
   expect(oarText).toContain("OAR 真实任务回复已渲染");
   expect(oarText).not.toContain("助手 0");
 
-  await app.press("Worked for 2s");
-  expect(app.texts().join(" ")).toContain("Git receipt");
-  await app.press("trace-group");
+  expect(oarText).toContain("Git receipt");
   await app.press("work-tool-row");
   await app.waitFor("work-tool-card");
-  for (const trigger of ["trace-group", "trace-turn", "work-tool-row"]) {
-    await app.press(trigger);
-    await app.waitUntil(() => !app.shows("work-tool-card"));
-    await app.press(trigger);
-    await app.waitFor("work-tool-card");
-  }
-  await app.press("trace-turn");
-  await app.press("trace-turn");
-  await app.waitFor("work-tool-card");
+  await app.press("work-tool-row");
+  await app.waitUntil(() => !app.shows("work-tool-card"));
 
   await app.press("展开右侧面板");
   expect(app.shows("right-pill-tasks")).toBe(true);
@@ -471,7 +459,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.keyboard.press("alt+shift+mod+m");
   expect(app.shows("memory-search")).toBe(true);
   await app.waitFor("架构共识");
-  expect(app.texts().join(" ")).toContain("自动注入");
+  expect(app.texts().join(" ")).not.toContain("自动注入");
   await app.type("memory-search", "WebView");
   expect(app.texts().join(" ")).toContain("架构共识");
   await app.type("memory-search", "000");
@@ -579,7 +567,8 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.waitFor("别处刚改过默认模型，已显示最新的，请再选一次");
   expect(app.texts().join(" ")).toContain("未选择");
   await app.press("settings-nav-git");
-  expect(app.shows("git-refresh")).toBe(true);
+  expect(app.shows("git-refresh")).toBe(false);
+  expect(app.shows("git-search")).toBe(false);
   await app.press("settings-nav-machines");
   expect(app.shows("machines-refresh")).toBe(true);
   await app.press("inspect-idle");
@@ -778,7 +767,7 @@ test("the menu bar icon counts what waits for the owner and lists it with the ma
   const tray = trays[trays.length - 1];
   expect(tray?.title?.[0]?.text).toBe("1");
   const labels = (tray?.menu ?? []).map((item) => item.label ?? "");
-  expect(labels).toContain("待你回答 1");
+  expect(labels).toContain("等你处理 1");
   expect(labels.some((l) => l.startsWith("Studio Mac mini · 运行中 1"))).toBe(true);
   expect(labels).toContain("退出 Cairn");
   expect(labels).toContain("双缓冲影子压缩");
@@ -931,7 +920,7 @@ test("a restart shows the last synced sidebar and conversation before the server
   });
   await second.waitFor("project-open-p2");
   await second.waitFor("text:上次同步的回复");
-  await second.waitFor("text:连不上服务器，正在显示上次同步的内容");
+  await second.waitFor("connection-notice");
 });
 
 test("a message the owner sends passes the server's send contract", async () => {

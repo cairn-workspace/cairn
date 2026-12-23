@@ -24,7 +24,6 @@
     "check:oar-drift": "node scripts/ops/quality/oar-drift-audit.mjs --strict",
     "check:dead-code": "knip --production --include files",
     "check:import-cycles": "node scripts/gates/import-cycle-gate.mjs",
-    "spec:parse": "node scripts/gates/spec-parse-gate.mjs",
     "format": "biome format --write .",
     "cairn-eval": "pnpm --filter @cairn/eval cairn-eval"
   },
@@ -34,6 +33,8 @@
     "@swc/core": "^1.16.30",
     "oxc-parser": "0.161.0",
     "proper-lockfile": "4.1.2",
+    "acorn": "8.19.0",
+    "acorn-jsx": "5.3.2",
     "concurrently": "^10.0.7",
     "dependency-cruiser": "18.7.2",
     "fast-check": "4.11.0",

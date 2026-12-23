@@ -38,7 +38,6 @@ flowchart TD
 | 门禁脚本 | 守护对象 |
 |---|---|
 | `scripts/gates/import-cycle-gate.mjs` | 零新增循环依赖（`import-cycle-baseline.json`） |
-| `scripts/gates/file-lines-ratchet.mjs` | 热点大文件只降不升（`file-lines-baseline.json`） |
 | `scripts/gates/type-escape-ratchet.mjs` | 禁止新增不安全类型逃逸（`type-escape-baseline.json`） |
 | `scripts/gates/comment-source-gate.mjs` | 源码默认零注释，例外需提交 trailer（`Comment-Exception:`） |
 | `scripts/gates/oar-boundary-gate.mjs` | 隔离 `@botiverse/oar` 并校验 `OAR_HARNESS_CATALOG` 一致性 |

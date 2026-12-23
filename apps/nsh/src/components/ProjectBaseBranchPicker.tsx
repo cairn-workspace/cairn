@@ -151,7 +151,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                 <EmptyState title="没有匹配的分支" detail="试试其他分支名关键词" />
               </If>
               <If when={filteredOptions().length > 0}>
-                <AppScroll class="max-h-[220px]" contentClass="gap-0.5">
+                <AppScroll fadeEdges class="max-h-[220px]" contentClass="gap-0.5">
                   <Each of={filteredOptions()} key={(opt) => opt.value || "__default__"}>
                     {(opt) => (
                       <OptionRow

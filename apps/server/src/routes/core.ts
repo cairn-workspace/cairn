@@ -516,7 +516,10 @@ export function createCoreRoutes(ctx: AppContext) {
             ...(enrollRunnerOsPlatform ? { osPlatform: enrollRunnerOsPlatform } : {}),
           }
         : undefined;
-      const result = await importHostMigrationBundle(ctx, bytes, { enrollRunner });
+      const result = await importHostMigrationBundle(ctx, bytes, {
+        enrollRunner,
+        replaceExisting: c.req.query('replaceExisting') === '1',
+      });
       return c.json(result);
     })
     .post('/api/server/host-migration/move', zodJson(hostMigrationMoveBodySchema), async (c) => {

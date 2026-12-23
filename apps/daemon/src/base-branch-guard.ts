@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inheritedGitConfigCount } from '@cairn/shared/git';
-import { runGit } from './git.js';
+import { gitPrim } from './git.js';
 
 const BASE_GUARD_DIR_CONFIG = 'cairn.baseGuardDir';
 const BASE_GUARD_SESSION_CONFIG = 'cairn.baseGuardSession';
@@ -115,11 +115,9 @@ export async function protectBaseBranch(input: {
 }): Promise<number> {
   const lines: string[] = [];
   for (const dir of input.repoDirs) {
-    const common = await runGit(['rev-parse', '--path-format=absolute', '--git-common-dir'], {
-      cwd: dir,
-    });
-    if (common.code !== 0) continue;
-    lines.push(`${common.stdout.trim()}\t${input.baseBranch}`);
+    const common = await gitPrim.commonGitDir(dir);
+    if (common === null) continue;
+    lines.push(`${common}\t${input.baseBranch}`);
   }
   const dir = sessionDir(input.home, input.sessionId);
   mkdirSync(dir, { recursive: true });

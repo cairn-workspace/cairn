@@ -282,6 +282,33 @@ export function createOarHostTools(
       },
     },
     {
+      name: 'web_search',
+      alwaysLoad: true,
+      description:
+        'Search the live web using Cairn built-in multi-engine search with automatic fallback across configured search providers (no MCP server required).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', minLength: 1, maxLength: 1000 },
+          maxResults: { type: 'integer', minimum: 1, maximum: 20 },
+          provider: { type: 'string' },
+        },
+        required: ['query'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const query = typeof args.query === 'string' ? args.query.trim() : '';
+        if (!query) throw new Error('web_search requires a non-empty query');
+        const result = await transport.post<{ output: string }>(MACHINE_API_ROUTES.oarWebSearch, {
+          ...sessionBinding(),
+          query,
+          ...(typeof args.maxResults === 'number' ? { maxResults: args.maxResults } : {}),
+          ...(typeof args.provider === 'string' ? { provider: args.provider } : {}),
+        });
+        return result.output;
+      },
+    },
+    {
       name: 'attach_file',
       alwaysLoad: true,
       description:

@@ -33,7 +33,6 @@ const FEATURE_RULES = [
     id: 'threads',
     name: 'Threads',
     category: 'core',
-    webPatterns: [/^\/app$/, /^\/app\/project\/:id\/tasks$/i, /^\/threads?(?:\/|$)/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:threads?|tasks?|todos?)(?:\/|$)/i],
     surfacePatterns: [/thread/i, /task-/i],
     toolPatterns: [/(?:^|_)(?:thread|task|todo)s?(?:_|$)/i],
@@ -43,7 +42,6 @@ const FEATURE_RULES = [
     id: 'coordinator-chat',
     name: 'Coordinator Chat',
     category: 'core',
-    webPatterns: [/^\/oar\/coordinator/i, /^\/app\/chief(?:\/|$)/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:chief|coordinator|chat|messages?)(?:\/|$)/i],
     surfacePatterns: [/chief/i, /coordinator/i, /chat/i, /message/i],
     toolPatterns: [/^(?:send_message|reply|post_message|coordinator_|report_)/i],
@@ -53,7 +51,6 @@ const FEATURE_RULES = [
     id: 'harness-dispatch',
     name: 'Harness Dispatch & Helpers',
     category: 'runtime',
-    webPatterns: [/^\/oar\/sessions/i, /^\/app\/(?:dispatch|harness|agents?|runs?)(?:\/|$)/i],
     apiPatterns: [
       /^\/api\/(?:teams\/[^/]+\/)?(?:dispatch|harness|agents?|agent-profiles?|runs?|sessions?|runtimes?|oar|helpers?)(?:\/|$)/i,
     ],
@@ -68,7 +65,6 @@ const FEATURE_RULES = [
     id: 'providers',
     name: 'Providers & Accounts',
     category: 'settings',
-    webPatterns: [/providers/i],
     apiPatterns: [
       /^\/api\/(?:teams\/[^/]+\/)?(?:providers?|models?|accounts?|oauth|auth\/device)(?:\/|$)/i,
     ],
@@ -80,7 +76,6 @@ const FEATURE_RULES = [
     id: 'run-log',
     name: 'Run Log & Traces',
     category: 'observability',
-    webPatterns: [/run/i, /log/i],
     apiPatterns: [
       /^\/api\/(?:teams\/[^/]+\/)?(?:run-log|logs?|events?|traces?|activity|stream)(?:\/|$)/i,
     ],
@@ -92,19 +87,16 @@ const FEATURE_RULES = [
     id: 'message-workspace-files',
     name: 'Message Workspace Files & Diff',
     category: 'workspace',
-    webPatterns: [/files?|workspace|artifacts?|diff/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:files?|workspace|artifacts?|fs|diff)(?:\/|$)/i],
     surfacePatterns: [/file/i, /workspace/i, /artifact/i, /diff/i, /preview/i, /deliverable/i],
     toolPatterns: [
       /(?:read_file|write_file|edit_file|list_files|search_files|workspace|artifact|glob|grep|patch_file)/i,
     ],
-    fakeDeps: [],
   },
   {
     id: 'conversation-model',
     name: 'Conversation Model',
     category: 'core',
-    webPatterns: [/conversations?|turns?/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:conversations?|turns?|streams?)(?:\/|$)/i],
     surfacePatterns: [/conversation/i, /history/i],
     toolPatterns: [/(?:conversation|summar)/i],
@@ -114,17 +106,14 @@ const FEATURE_RULES = [
     id: 'attachments',
     name: 'Attachments & Media',
     category: 'workspace',
-    webPatterns: [/attachments?|uploads?|media/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:attachments?|uploads?|media|blobs?)(?:\/|$)/i],
     surfacePatterns: [/attachment/i, /upload/i, /media/i, /lightbox/i],
     toolPatterns: [/(?:attachment|upload|media)/i],
-    fakeDeps: [],
   },
   {
     id: 'projects',
     name: 'Projects & Worktrees',
     category: 'workspace',
-    webPatterns: [/^\/app\/project/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:projects?|repos?|worktrees?)(?:\/|$)/i],
     surfacePatterns: [/project/i, /repo/i, /worktree/i, /branch/i],
     toolPatterns: [/(?:project|repo|worktree)/i],
@@ -134,93 +123,76 @@ const FEATURE_RULES = [
     id: 'secrets',
     name: 'Secrets & API Keys',
     category: 'settings',
-    webPatterns: [/secrets?|keys?/i],
     apiPatterns: [
       /^\/api\/(?:teams\/[^/]+\/)?(?:secrets?|credentials?|env|keys?|api-keys?)(?:\/|$)/i,
     ],
     surfacePatterns: [/secret/i, /credential/i, /vault/i, /api-key/i],
     toolPatterns: [/secret/i],
-    fakeDeps: [],
   },
   {
     id: 'machines',
     name: 'Machines & Runners',
     category: 'infrastructure',
-    webPatterns: [/machines?/i],
     apiPatterns: [
       /^\/api\/(?:teams\/[^/]+\/)?(?:machines?|nodes?|daemons?|hosts?|peers?)(?:\/|$)/i,
     ],
     surfacePatterns: [/machine/i, /daemon/i, /runner/i, /host/i],
     toolPatterns: [/(?:machine|daemon|node)/i],
-    fakeDeps: [],
   },
   {
     id: 'local-scripts-api',
     name: 'Local Scripts API',
     category: 'tools',
-    webPatterns: [/scripts?|commands?/i],
     apiPatterns: [
       /^\/api\/(?:teams\/[^/]+\/)?(?:local|local-scripts?|scripts?|exec|commands?|shell)(?:\/|$)/i,
     ],
     surfacePatterns: [/script/i, /shell/i, /terminal/i],
     toolPatterns: [/(?:script|exec|shell|bash|run_command|command)/i],
-    fakeDeps: [],
   },
   {
     id: 'agent-computer',
     name: 'Agent Computer & Desktop Takeover',
     category: 'infrastructure',
-    webPatterns: [/computer|desktop/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:computer|desktop|cua|screen)(?:\/|$)/i],
     surfacePatterns: [/computer/i, /desktop/i, /screen/i],
     toolPatterns: [/computer|desktop|cua|screen/i],
-    fakeDeps: [],
   },
   {
     id: 'memory',
     name: 'Memory',
     category: 'core',
-    webPatterns: [/memory/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?memory(?:\/|$)/i],
     surfacePatterns: [/memory/i],
     toolPatterns: [/memory/i],
-    fakeDeps: [],
   },
   {
     id: 'schedules',
     name: 'Schedules & Automations',
     category: 'tools',
-    webPatterns: [/schedules?|automation/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:schedules?|automations?)(?:\/|$)/i],
     surfacePatterns: [/schedule/i, /automation/i],
     toolPatterns: [/schedule|automation/i],
-    fakeDeps: [],
   },
   {
     id: 'skills',
     name: 'Skills',
     category: 'settings',
-    webPatterns: [/skills?/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?skills?(?:\/|$)/i],
     surfacePatterns: [/skill/i],
     toolPatterns: [/skill/i],
-    fakeDeps: [],
   },
   {
     id: 'mcp-servers',
     name: 'MCP Servers',
     category: 'tools',
-    webPatterns: [/mcp/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?mcp(?:-servers?)?(?:\/|$)/i],
     surfacePatterns: [/mcp/i],
     toolPatterns: [/mcp/i],
-    fakeDeps: [],
   },
   {
     id: 'im-connections',
     name: 'IM Connections',
     category: 'channels',
-    webPatterns: [/im|wechat|channels?/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:im|wechat|channels?|webhook)(?:\/|$)/i],
     surfacePatterns: [/wechat/i, /channel/i],
     toolPatterns: [/im_|wechat/i],
@@ -230,7 +202,6 @@ const FEATURE_RULES = [
     id: 'mail-connector',
     name: 'Mail Connector',
     category: 'channels',
-    webPatterns: [/mail/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?mail(?:\/|$)/i],
     surfacePatterns: [/mail/i],
     toolPatterns: [/mail/i],
@@ -240,7 +211,6 @@ const FEATURE_RULES = [
     id: 'github',
     name: 'GitHub & Git Hosting',
     category: 'workspace',
-    webPatterns: [/github/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:github|git)(?:\/|$)/i],
     surfacePatterns: [/github/i],
     toolPatterns: [/github|git|pr_/i],
@@ -250,60 +220,42 @@ const FEATURE_RULES = [
     id: 'questions',
     name: 'Questions & Approvals (Needs You)',
     category: 'core',
-    webPatterns: [/questions?|approvals?/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:questions?|approvals?|needs-you)(?:\/|$)/i],
     surfacePatterns: [/question/i, /approval/i, /needs-you/i],
     toolPatterns: [/ask_user|request_approval/i],
-    fakeDeps: [],
   },
   {
     id: 'remote-access',
     name: 'Remote Access & Tailscale',
     category: 'infrastructure',
-    webPatterns: [/remote|pair|authorize/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:remote|tailscale|pair|enroll)(?:\/|$)/i],
     surfacePatterns: [/remote/i, /tailscale/i, /pair/i, /enroll/i],
-    toolPatterns: [],
-    fakeDeps: [],
   },
   {
     id: 'account-and-team',
     name: 'Account & Team Settings',
     category: 'settings',
-    webPatterns: [/account|team|settings|usage/i],
     apiPatterns: [
       /^\/api\/(?:teams?|user|users?|auth|session|settings|preferences|notifications?|push|feedback|release|instance)(?:\/|$)/i,
     ],
-    surfacePatterns: [
-      /^apps\/web\/src\/settings\//i,
-      /account/i,
-      /team/i,
-      /settings/i,
-      /feedback/i,
-    ],
-    toolPatterns: [],
+    surfacePatterns: [/\/settings\//i, /account/i, /team/i, /settings/i, /feedback/i],
     fakeDeps: ['fake-oauth-server'],
   },
   {
     id: 'app-shell',
     name: 'App Shell & Tray',
     category: 'ui',
-    webPatterns: [/^\/tray/i, /^\*$/],
     apiPatterns: [
       /^\/(?:api\/)?(?:health|healthz|ready|status|version|diagnostics|metrics|ping|tray)(?:\/|$)/i,
     ],
     surfacePatterns: [/tray/i, /banner/i, /sidebar/i, /shell/i],
-    toolPatterns: [],
-    fakeDeps: [],
   },
   {
     id: 'routing',
     name: 'Model Routing',
     category: 'settings',
-    webPatterns: [/routing/i],
     apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?routing(?:\/|$)/i],
     surfacePatterns: [/routing/i],
-    toolPatterns: [],
     fakeDeps: ['fake-model-server'],
   },
 ];
@@ -475,7 +427,7 @@ function extractStringLiterals(block) {
 
 function extractTestIds(source) {
   const ids = [];
-  const re = /data-testid\s*=\s*(?:["']([^"'${}\r\n]+)["']|\{\s*['"`]([^'"`${}\r\n]+)['"`]\s*\})/g;
+  const re = /testID\s*=\s*(?:["']([^"'${}\r\n]+)["']|\{\s*['"`]([^'"`${}\r\n]+)['"`]\s*\})/g;
   let match = re.exec(source);
   while (match !== null) {
     ids.push(match[1] ?? match[2]);
@@ -484,43 +436,8 @@ function extractTestIds(source) {
   return uniqueSorted(ids);
 }
 
-export function scanWebRoutes(cwd) {
-  const raw = readTextIfExists(path.join(cwd, 'apps/web/src/App.tsx'));
-  if (!raw) return [];
-  const source = stripComments(raw);
-  const routes = new Set();
-
-  for (const symbol of ['DIALOG_ROUTES', 'PAGE_ROUTES']) {
-    for (const block of extractConstBlock(source, symbol)) {
-      const propRe = /\bpath\s*:\s*(['"`])(\/[^'"`${}\r\n]*)\1/g;
-      let m = propRe.exec(block);
-      while (m !== null) {
-        routes.add(normalizeRoutePath(m[2]));
-        m = propRe.exec(block);
-      }
-      for (const lit of extractStringLiterals(block)) {
-        if (lit.startsWith('/')) routes.add(normalizeRoutePath(lit));
-      }
-    }
-  }
-  const trayRe = /(['"`])(\/tray(?:\/[^'"`${}\r\n]*)?)\1/g;
-  let m = trayRe.exec(source);
-  while (m !== null) {
-    routes.add(normalizeRoutePath(m[2]));
-    m = trayRe.exec(source);
-  }
-  return uniqueSorted([...routes]);
-}
-
 export function scanUiSurfaces(cwd) {
-  const files = walkFiles(path.join(cwd, 'apps/web/src'), cwd, (rel) => {
-    if (/\.(?:test|spec|stories)\.tsx?$/i.test(rel)) return false;
-    return (
-      rel.endsWith('-panel.tsx') ||
-      rel.endsWith('-dialog.tsx') ||
-      /^apps\/web\/src\/settings\/.+\.tsx$/.test(rel)
-    );
-  });
+  const files = walkFiles(path.join(cwd, 'apps/nsh/src'), cwd, (rel) => rel.endsWith('.tsx'));
   return files.map((rel) => {
     const raw = readTextIfExists(path.join(cwd, rel)) ?? '';
     return {
@@ -658,6 +575,72 @@ export function scanRuntimes(cwd) {
   return uniqueSorted([...found.keys()]).map((id) => ({ id, file: found.get(id) }));
 }
 
+export const VERIFIED_FEATURE_TEST_ANCHORS = {
+  'local-scripts-api': [
+    'apps/server/test/local-api.test.ts',
+    'apps/server/test/routes-local-api.test.ts',
+  ],
+  'message-workspace-files': [
+    'apps/server/test/message-file-references.test.ts',
+    'apps/daemon/test/workspace-file-read.test.ts',
+  ],
+  appearance: ['apps/nsh/App.test.tsx'],
+  'selection-reply': ['apps/nsh/App.test.tsx', 'apps/nsh/Polish.test.tsx'],
+  'token-usage': ['apps/nsh/App.test.tsx'],
+  'design-surface': [
+    'apps/server/test/oar-artifacts.test.ts',
+    'apps/server/test/artifact-list.test.ts',
+  ],
+  'git-hosting': [
+    'apps/nsh/GitSettings.test.tsx',
+    'apps/server/test/github-connection.test.ts',
+    'apps/server/test/github-oauth.test.ts',
+    'apps/server/test/project-github-no-local-path.test.ts',
+  ],
+  'push-notifications': [
+    'apps/server/test/push.test.ts',
+    'apps/server/test/push-outcomes.test.ts',
+    'apps/server/test/thread-push.test.ts',
+  ],
+  'research-loop': [
+    'apps/server/test/agent-turn-kernel.test.ts',
+    'apps/server/test/report-turn.test.ts',
+    'apps/server/test/info-report-artifact.test.ts',
+    'apps/server/test/thread-report-line.test.ts',
+  ],
+  'server-status': ['apps/server/test/app.test.ts', 'apps/server/test/provider-health.test.ts'],
+  'tailnet-login': [
+    'apps/nsh/App.test.tsx',
+    'apps/server/test/cloudflare-access.test.ts',
+    'apps/server/test/clerk-auth.test.ts',
+    'apps/server/test/restart-and-proxy-auth.test.ts',
+  ],
+};
+
+const FEATURES_WITHOUT_ROUTE_RULES = [
+  'appearance',
+  'composer',
+  'coordinator-context',
+  'coordinator-dispatch',
+  'design-surface',
+  'first-run',
+  'git-hosting',
+  'machine-enrollment',
+  'merge-gate',
+  'needs-you',
+  'push-notifications',
+  'quota-wait',
+  'research-loop',
+  'search',
+  'selection-reply',
+  'server-status',
+  'sidebar',
+  'steer-queue-stop',
+  'step-claim',
+  'tailnet-login',
+  'token-usage',
+];
+
 function classifyByPatterns(value, field, fallbackId) {
   for (const def of FEATURE_RULES) {
     const patterns = def[field] ?? [];
@@ -667,41 +650,26 @@ function classifyByPatterns(value, field, fallbackId) {
 }
 
 function loadCoverageSources(cwd) {
-  const journeys = readJsonIfExists(
-    path.join(cwd, '.claude/skills/verify-cairn/packaged-journeys.json'),
-  );
-  const baseline = readJsonIfExists(
-    path.join(cwd, '.claude/skills/verify-cairn/packaged-journey-baseline.json'),
-  );
   const vpRegistry = readJsonIfExists(
     path.join(cwd, '.claude/skills/verify-cairn/vp-registry.json'),
   );
-  const e2eFiles = walkFiles(path.join(cwd, 'apps/web/e2e'), cwd, (rel) =>
-    rel.endsWith('.spec.ts'),
+  const e2eFiles = walkFiles(path.join(cwd, 'apps/nsh'), cwd, (rel) =>
+    rel.endsWith('.test.tsx'),
   ).map((rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }));
   const evalFiles = walkFiles(path.join(cwd, 'eval'), cwd, (rel) =>
     /^eval\/(?:self-use\/.+\.ts|behavior\/cases\.json)$/.test(rel),
   ).map((rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }));
-  const journeyScripts = walkFiles(path.join(cwd, 'scripts/journeys'), cwd, (rel) =>
-    rel.endsWith('.mjs'),
-  ).map((rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }));
   const unitTestFiles = [
     ...walkFiles(path.join(cwd, 'apps/server/test'), cwd, (rel) => rel.endsWith('.test.ts')),
-    ...walkFiles(
-      path.join(cwd, 'apps/web/test'),
-      cwd,
-      (rel) => rel.endsWith('.test.ts') || rel.endsWith('.test.tsx'),
-    ),
     ...walkFiles(path.join(cwd, 'packages/shared/test'), cwd, (rel) => rel.endsWith('.test.ts')),
     ...walkFiles(path.join(cwd, 'scripts/ops'), cwd, (rel) => rel.endsWith('.test.mjs')),
   ].map((rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }));
 
-  return { journeys, baseline, vpRegistry, e2eFiles, evalFiles, journeyScripts, unitTestFiles };
+  return { vpRegistry, e2eFiles, evalFiles, unitTestFiles };
 }
 
 export function extractInventory(cwd) {
   return {
-    webRoutes: scanWebRoutes(cwd),
     uiSurfaces: scanUiSurfaces(cwd),
     serverRoutes: scanServerRoutes(cwd),
     coordinatorTools: scanCoordinatorTools(cwd),
@@ -726,13 +694,13 @@ export function generateFeatureMap(cwd) {
         category: def?.category ?? 'core',
         status: 'shipped',
         reach: new Set(),
-        routes: { web: new Set(), api: new Set() },
+        routes: { api: new Set() },
         tools: new Set(),
         runtimes: new Set(),
         checks: {
           e2e: new Set(),
           eval: new Set(),
-          journeys: new Set(),
+          anchored: new Set(),
           vp: new Set(),
           unit: new Set(),
         },
@@ -742,50 +710,9 @@ export function generateFeatureMap(cwd) {
     return featureMap.get(id);
   };
 
-  // Seed all baseline features + journey features so packaged-journey-gate stays 100% aligned
-  const baselineIds = Array.isArray(coverage.baseline?.features) ? coverage.baseline.features : [];
-  for (const id of baselineIds) {
-    if (typeof id === 'string') ensureRow(id);
-  }
-  for (const def of FEATURE_RULES) ensureRow(def.id);
+  for (const id of [...FEATURES_WITHOUT_ROUTE_RULES, ...FEATURE_RULES.map((r) => r.id)])
+    ensureRow(id);
 
-  // Extract journey driving anchors (getByTestId, data-testid, .goto) from scripts/journeys/<id>.mjs
-  const journeyEntries =
-    coverage.journeys &&
-    typeof coverage.journeys.journeys === 'object' &&
-    coverage.journeys.journeys !== null
-      ? Object.entries(coverage.journeys.journeys)
-      : [];
-  for (const [journeyId, journey] of journeyEntries) {
-    const scriptObj = coverage.journeyScripts.find((s) => s.file.endsWith(`/${journeyId}.mjs`));
-    const scriptTestIds = [];
-    const scriptRoutes = [];
-    if (scriptObj) {
-      const tidRe = /getByTestId\(\s*['"`]([\w-]+)['"`]|data-testid=\\?["']([\w-]+)["'\\]/g;
-      let m = tidRe.exec(scriptObj.content);
-      while (m !== null) {
-        scriptTestIds.push(`testid:${m[1] ?? m[2]}`);
-        m = tidRe.exec(scriptObj.content);
-      }
-      const gotoRe = /\.goto\([^;]*?['"`](\/[^'"`?#]+)['"`?#]/g;
-      let gm = gotoRe.exec(scriptObj.content);
-      while (gm !== null) {
-        if (gm[1] !== '/app' && !/[:*$]/.test(gm[1])) scriptRoutes.push(gm[1]);
-        gm = gotoRe.exec(scriptObj.content);
-      }
-    }
-    for (const fid of journey?.features ?? []) {
-      const row = ensureRow(fid);
-      row.checks.journeys.add(journeyId);
-      for (const tid of scriptTestIds) row.reach.add(tid);
-      for (const r of scriptRoutes) row.routes.web.add(r);
-    }
-  }
-
-  for (const route of inventory.webRoutes) {
-    const fid = classifyByPatterns(route, 'webPatterns', 'app-shell');
-    ensureRow(fid).routes.web.add(route);
-  }
   for (const surface of inventory.uiSurfaces) {
     const fid = classifyByPatterns(surface.file, 'surfacePatterns', 'account-and-team');
     const row = ensureRow(fid);
@@ -828,11 +755,9 @@ export function generateFeatureMap(cwd) {
 
   // Cross-reference E2E and Eval files
   for (const [, row] of featureMap.entries()) {
-    const needles = [
-      ...row.routes.web,
-      ...[...row.reach].map((r) => r.replace(/^testid:/, '')),
-      row.id,
-    ].filter((n) => n.length >= 4 && n !== '/app');
+    const needles = [...[...row.reach].map((r) => r.replace(/^testid:/, '')), row.id].filter(
+      (n) => n.length >= 4 && n !== '/app',
+    );
 
     for (const spec of coverage.e2eFiles) {
       if (needles.some((n) => spec.content.includes(n))) row.checks.e2e.add(spec.file);
@@ -858,65 +783,12 @@ export function generateFeatureMap(cwd) {
     }
   }
 
-  // Verified explicit test anchors for cross-cutting features whose tests do not repeat route strings verbatim (s175)
-  const VERIFIED_FEATURE_TEST_ANCHORS = {
-    'design-surface': [
-      'apps/server/test/oar-artifacts.test.ts',
-      'apps/server/test/artifact-list.test.ts',
-      'apps/web/test/preview-open-link.test.ts',
-      'apps/web/test/slide-deck.test.ts',
-      'apps/web/test/srcdoc-csp.test.ts',
-      'apps/web/e2e/artifact-slides.spec.ts',
-      'apps/web/e2e/design-scale.spec.ts',
-    ],
-    'git-hosting': [
-      'apps/server/test/github-connection.test.ts',
-      'apps/server/test/github-oauth.test.ts',
-      'apps/server/test/project-github-no-local-path.test.ts',
-      'apps/web/e2e/project-new-github.spec.ts',
-    ],
-    'machine-enrollment': [
-      'apps/web/e2e/token-gate-enroll-poll.spec.ts',
-      'apps/web/e2e/machine-tailnet-add.spec.ts',
-    ],
-    'push-notifications': [
-      'apps/server/test/push.test.ts',
-      'apps/server/test/push-outcomes.test.ts',
-      'apps/server/test/thread-push.test.ts',
-      'apps/web/e2e/push-device-switch.spec.ts',
-    ],
-    'research-loop': [
-      'apps/server/test/agent-turn-kernel.test.ts',
-      'apps/server/test/report-turn.test.ts',
-      'apps/server/test/info-report-artifact.test.ts',
-      'apps/server/test/thread-report-line.test.ts',
-      'apps/web/e2e/made-deliverables.spec.ts',
-      'apps/web/e2e/chief-task-trunk.spec.ts',
-    ],
-    'server-status': [
-      'apps/server/test/app.test.ts',
-      'apps/server/test/provider-health.test.ts',
-      'apps/web/e2e/live-server-reap.spec.ts',
-    ],
-    'tailnet-login': [
-      'apps/server/test/cloudflare-access.test.ts',
-      'apps/server/test/clerk-auth.test.ts',
-      'apps/server/test/restart-and-proxy-auth.test.ts',
-      'apps/web/e2e/machine-tailnet-add.spec.ts',
-      'apps/web/e2e/remote-access-dialogs.spec.ts',
-    ],
-    'token-usage': ['apps/web/e2e/usage-page.spec.ts', 'apps/web/e2e/usage-popover-icons.spec.ts'],
-  };
   for (const [fid, testFiles] of Object.entries(VERIFIED_FEATURE_TEST_ANCHORS)) {
     const row = featureMap.get(fid);
     if (!row) continue;
     for (const relTest of testFiles) {
       if (fs.existsSync(path.join(cwd, relTest))) {
-        if (relTest.endsWith('.spec.ts')) {
-          row.checks.e2e.add(relTest);
-        } else {
-          row.checks.unit.add(relTest);
-        }
+        row.checks.anchored.add(relTest);
       }
     }
   }
@@ -941,8 +813,12 @@ export function generateFeatureMap(cwd) {
   }
 
   const VERIFIED_FEATURE_CODE_ANCHORS = {
+    appearance: ['apps/nsh/src/components/SettingsWindow.tsx'],
+    'first-run': ['apps/nsh/src/components/OnboardingFlow.tsx'],
+    'local-scripts-api': ['apps/server/src/routes/local-api.ts'],
+    'selection-reply': ['apps/nsh/src/components/ConversationPane.tsx'],
+    sidebar: ['apps/nsh/src/components/Sidebar.tsx'],
     'agent-computer': ['apps/server/src/services/coordinator/oar-coordinator-mcp.ts'],
-    appearance: ['apps/web/src/styles/shadcn.css', 'apps/web/src/settings/settings-page.tsx'],
     composer: ['apps/server/src/services/conversations/composer-drafts.ts'],
     'coordinator-context': [
       'apps/server/src/services/coordinator/oar-coordinator-supervisor.ts',
@@ -957,16 +833,6 @@ export function generateFeatureMap(cwd) {
       'apps/server/src/services/tasks/artifact-list.ts',
       'apps/server/src/services/tasks/artifact-versions.ts',
       'apps/server/src/services/coordinator/prompts.ts',
-      'apps/web/src/board/artifact/artifact-host.tsx',
-      'apps/web/src/board/artifact/artifact-panel.tsx',
-      'apps/web/src/board/artifact/file-artifact.tsx',
-      'apps/web/src/board/artifact/page-artifact.tsx',
-      'apps/web/src/board/artifact/slide-deck.ts',
-      'apps/web/src/board/artifact/srcdoc.ts',
-    ],
-    'first-run': [
-      'apps/web/src/board/first-run-checklist-model.ts',
-      'apps/web/src/pages/project-new-page.tsx',
     ],
     'git-hosting': ['apps/server/src/services/projects/git.ts'],
     'machine-enrollment': ['apps/server/src/services/machines/machine-enrollment.ts'],
@@ -992,20 +858,12 @@ export function generateFeatureMap(cwd) {
       'apps/server/src/services/oar/agent-turn-kernel.ts',
       'apps/server/src/services/coordinator/report-turn.ts',
     ],
-    routing: [
-      'apps/server/src/services/providers/routing-rules.ts',
-      'apps/web/src/resources/routing-settings-page.tsx',
-    ],
+    routing: ['apps/server/src/services/providers/routing-rules.ts'],
     search: [
       'apps/server/src/services/memory/memory.ts',
       'packages/oar-runtime/src/mcp-tool-economy.ts',
     ],
-    'selection-reply': [
-      'apps/web/src/coordinator/selection-reply.tsx',
-      'apps/web/src/coordinator/selection-reply-model.ts',
-    ],
     'server-status': ['apps/server/src/app.ts'],
-    sidebar: ['apps/web/src/App.tsx'],
     'steer-queue-stop': [
       'apps/server/src/services/oar/oar-worker-dispatch.ts',
       'apps/server/src/routes/oar-streams.ts',
@@ -1021,26 +879,6 @@ export function generateFeatureMap(cwd) {
     'token-usage': ['apps/server/src/services/coordinator/oar-coordinator-supervisor.ts'],
   };
 
-  const tauriTrayPath = path.join(cwd, 'apps/tauri/src-tauri/src/tray.rs');
-  const desktopItemsSet = new Set();
-  if (fs.existsSync(tauriTrayPath)) {
-    const traySrc = fs.readFileSync(tauriTrayPath, 'utf8');
-    for (const m of traySrc.matchAll(
-      /\b(?:MenuItem|Submenu|CheckMenuItem|IconMenuItem)::with_id\s*\([^,]+,\s*"([^"]+)"/g,
-    )) {
-      desktopItemsSet.add(m[1]);
-    }
-    for (const m of traySrc.matchAll(
-      /\b(?:MenuItemBuilder|SubmenuBuilder|CheckMenuItemBuilder|TrayIconBuilder)::with_id\s*\(\s*"([^"]+)"/g,
-    )) {
-      desktopItemsSet.add(m[1]);
-    }
-  }
-  const appShellRow = featureMap.get('app-shell');
-  if (appShellRow && desktopItemsSet.size > 0) {
-    appShellRow.desktopItems = desktopItemsSet;
-  }
-
   for (const [fid, anchorFiles] of Object.entries(VERIFIED_FEATURE_CODE_ANCHORS)) {
     const row = featureMap.get(fid);
     if (!row) continue;
@@ -1052,27 +890,24 @@ export function generateFeatureMap(cwd) {
     .map((row) => {
       const e2e = uniqueSorted([...row.checks.e2e]);
       const evals = uniqueSorted([...row.checks.eval]);
-      const journeys = uniqueSorted([...row.checks.journeys]);
+      const anchored = uniqueSorted([...row.checks.anchored]);
       const vp = uniqueSorted([...row.checks.vp]);
       const unit = uniqueSorted([...row.checks.unit]);
-      const covered = e2e.length + evals.length + journeys.length + vp.length + unit.length > 0;
+      const covered = e2e.length + evals.length + anchored.length + vp.length + unit.length > 0;
       const files = row.files ? uniqueSorted([...row.files]) : [];
-      const desktopItems = row.desktopItems ? uniqueSorted([...row.desktopItems]) : [];
       return {
         id: row.id,
         name: row.name,
         category: row.category,
         status: row.status,
         ...(files.length > 0 ? { files } : {}),
-        ...(desktopItems.length > 0 ? { desktopItems } : {}),
         reach: uniqueSorted([...row.reach]),
         routes: {
-          web: uniqueSorted([...row.routes.web]),
           api: uniqueSorted([...row.routes.api]),
         },
         tools: uniqueSorted([...row.tools]),
         runtimes: uniqueSorted([...row.runtimes]),
-        checks: { e2e, eval: evals, journeys, vp, unit },
+        checks: { e2e, eval: evals, anchored, vp, unit },
         fakeDeps: uniqueSorted([...row.fakeDeps]),
         covered,
       };
@@ -1088,7 +923,6 @@ export function generateFeatureMap(cwd) {
       features: features.length,
       covered: features.length - uncovered.length,
       uncovered: uncovered.length,
-      webRoutes: inventory.webRoutes.length,
       apiRoutes: inventory.serverRoutes.length,
       coordinatorTools: inventory.coordinatorTools.length,
       hostTools: inventory.hostTools.length,

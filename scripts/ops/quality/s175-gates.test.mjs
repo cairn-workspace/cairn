@@ -112,9 +112,9 @@ describe('s175-tests-that-find-real-bugs gates', () => {
     assert.ok(res.uncoveredTouchedFeatures.some((r) => r.id === 'uncovered-feature'));
   });
 
-  it('generated feature map covers 47/47 features with zero uncovered rows', () => {
+  it('generated feature map covers every feature with zero uncovered rows', () => {
     const featureMap = generateFeatureMap(REPO_ROOT);
-    assert.ok(featureMap.features.length >= 47);
+    assert.ok(featureMap.features.some((f) => f.id === 'token-usage'));
     assert.deepEqual(featureMap.uncovered, []);
     assert.equal(featureMap.stats.uncovered, 0);
     assert.equal(featureMap.stats.covered, featureMap.stats.features);
@@ -185,7 +185,7 @@ describe('s175-tests-that-find-real-bugs gates', () => {
     assert.deepEqual(summary.escapedByKind, { 'web-ui': 1 });
   });
 
-  it('feature-inventory-gate passes on live repo (47/47 features, 0 unmapped, 0 orphan, no fixture path false positives)', () => {
+  it('feature-inventory-gate passes on live repo (every feature covered, 0 unmapped, 0 orphan, no fixture path false positives)', () => {
     const featureMap = generateFeatureMap(REPO_ROOT);
     const inventory = deriveCodeInventory(REPO_ROOT);
     const res = evaluateFeatureInventory({

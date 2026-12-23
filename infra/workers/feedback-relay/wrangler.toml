@@ -4,9 +4,9 @@ compatibility_date = "2026-01-01"
 preview_urls = false
 
 routes = [
-  { pattern = "feedback.xmon.me", custom_domain = true }
+  { pattern = "feedback.cairne.org", custom_domain = true }
 ]
 
 [vars]
-GITHUB_REPO = "xiechimon/cairn"
+GITHUB_REPO = "cairn-workspace/cairn"
 FEEDBACK_LABEL = "user-feedback"

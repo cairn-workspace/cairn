@@ -122,6 +122,10 @@ function resolveDefaultConfig(rootDir) {
 
 const EXPECTED_UNRESOLVED_EXTERNALS = {
   'apps/nsh/src/lib/diagram.ts': new Set(['pele']),
+  'apps/nsh/src/lib/message-attachments.ts': new Set(['acorn']),
+  'apps/nsh/src/lib/reply-ui/element.ts': new Set(['acorn']),
+  'apps/nsh/src/lib/reply-ui/evaluate.ts': new Set(['acorn']),
+  'apps/nsh/src/lib/reply-ui/parse.ts': new Set(['acorn', 'acorn-jsx']),
   'packages/oar-probes/src/backend-probe.mjs': new Set(['@cpajs/cpa/server']),
   'packages/oar-probes/src/ui-browser.jsx': new Set(['ghostty-web']),
   'scripts/ops/deploy/restore-drill-sql.mts': new Set(['better-sqlite3']),

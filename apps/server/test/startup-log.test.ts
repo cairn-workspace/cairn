@@ -14,21 +14,21 @@ const CJK = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]
 describe('startup log (#1998)', () => {
   test('the online line names the daemon start command and approval prompt', () => {
     const message = startupMessage();
-    expect(message).toContain('http://<host>:<port>/app');
+    expect(message).toContain('http://<host>:<port> ');
     expect(message).toContain('install-runner.sh');
     expect(message).toContain('start --server <server-url>');
     expect(message).toContain('8-character code');
     expect(message).not.toContain('api-keys');
   });
 
-  test('the online line prints a directly openable /app URL for loopback and wildcard binds', () => {
+  test('the online line prints the server address for loopback and wildcard binds', () => {
     const loopback = startupMessage({ host: '127.0.0.1', port: 19876 });
-    expect(loopback).toContain('http://127.0.0.1:19876/app');
+    expect(loopback).toContain('online at http://127.0.0.1:19876 ');
     expect(loopback).toContain('start --server http://127.0.0.1:19876');
     expect(loopback).toContain('install-runner.sh');
 
     const wildcard = startupMessage({ host: '0.0.0.0', port: 8787 });
-    expect(wildcard).toContain('http://127.0.0.1:8787/app');
+    expect(wildcard).toContain('online at http://127.0.0.1:8787 ');
     expect(wildcard).toContain('start --server <server-url>');
   });
 

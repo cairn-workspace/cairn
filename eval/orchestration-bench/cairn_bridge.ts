@@ -106,7 +106,7 @@ function loadPlaywrightChromium(hostRepoRoot: string): PlaywrightChromium {
   const candidates = [
     '@playwright/test',
     join(hostRepoRoot, 'node_modules', '@playwright', 'test'),
-    '/home/xmon/deploy-build/node_modules/@playwright/test',
+    join(homedir(), 'deploy-build', 'node_modules', '@playwright', 'test'),
   ];
   for (const id of candidates) {
     try {

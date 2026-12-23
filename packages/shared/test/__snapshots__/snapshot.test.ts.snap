@@ -3577,6 +3577,131 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "minLength": 1,
           "type": "string",
         },
+        "additionalWorkspaces": {
+          "items": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "baseBranch": {
+                    "anyOf": [
+                      {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      {
+                        "type": "null",
+                      },
+                    ],
+                  },
+                  "branch": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "landingMode": {
+                    "enum": [
+                      "branch",
+                      "main",
+                    ],
+                    "type": "string",
+                  },
+                  "localPath": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "projectId": {
+                    "type": "string",
+                  },
+                  "repoKey": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "repoKind": {
+                    "const": "local",
+                    "type": "string",
+                  },
+                  "slug": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "repoKind",
+                  "projectId",
+                  "localPath",
+                  "repoKey",
+                  "slug",
+                ],
+                "type": "object",
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "baseBranch": {
+                    "anyOf": [
+                      {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      {
+                        "type": "null",
+                      },
+                    ],
+                  },
+                  "branch": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "cloneUrl": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "landingMode": {
+                    "enum": [
+                      "branch",
+                      "main",
+                    ],
+                    "type": "string",
+                  },
+                  "projectId": {
+                    "type": "string",
+                  },
+                  "repoKey": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "repoKind": {
+                    "const": "github",
+                    "type": "string",
+                  },
+                  "slug": {
+                    "maxLength": 64,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "repoKind",
+                  "projectId",
+                  "cloneUrl",
+                  "repoKey",
+                  "slug",
+                ],
+                "type": "object",
+              },
+            ],
+          },
+          "type": "array",
+        },
         "appendSystemPrompt": {
           "minLength": 1,
           "type": "string",
@@ -3715,6 +3840,29 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "ship": {
           "additionalProperties": false,
           "properties": {
+            "additionalTargets": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "repoKey": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "targetBranch": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "repoKey",
+                  "targetBranch",
+                ],
+                "type": "object",
+              },
+              "type": "array",
+            },
             "customInstruction": {
               "type": "boolean",
             },
@@ -4752,6 +4900,61 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "canceled": {
+          "type": "boolean",
+        },
+        "files": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "contentBase64": {
+                "maxLength": 13981016,
+                "type": "string",
+              },
+              "mimeType": {
+                "maxLength": 200,
+                "type": "string",
+              },
+              "name": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "name",
+              "contentBase64",
+            ],
+            "type": "object",
+          },
+          "maxItems": 10,
+          "type": "array",
+        },
+        "requestId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
+        "scopeKey": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "browser.filechooser.respond",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "scopeKey",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "runtime": {
           "enum": [
             "claude-code",
@@ -5177,6 +5380,38 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "type",
         "requestId",
         "worktreeId",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "groups": {
+          "items": {
+            "enum": [
+              "worktrees",
+              "caches",
+              "logs",
+            ],
+            "type": "string",
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array",
+        },
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.disk.cleanup",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "groups",
       ],
       "type": "object",
     },
@@ -6227,6 +6462,44 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                 "assistant",
               ],
               "type": "string",
+            },
+            "tokenUsage": {
+              "additionalProperties": false,
+              "properties": {
+                "cacheRead": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "cacheWrite": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "input": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "output": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "total": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "input",
+                "output",
+                "cacheRead",
+                "cacheWrite",
+                "total",
+              ],
+              "type": "object",
             },
             "workspaceFileLinks": {
               "const": true,
@@ -7644,6 +7917,44 @@ exports[`body/envelope schema snapshots > conversationMessagesResponse > convers
             ],
             "type": "string",
           },
+          "tokenUsage": {
+            "additionalProperties": false,
+            "properties": {
+              "cacheRead": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer",
+              },
+              "cacheWrite": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer",
+              },
+              "input": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer",
+              },
+              "output": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer",
+              },
+              "total": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer",
+              },
+            },
+            "required": [
+              "input",
+              "output",
+              "cacheRead",
+              "cacheWrite",
+              "total",
+            ],
+            "type": "object",
+          },
           "workspaceFileLinks": {
             "const": true,
             "type": "boolean",
@@ -7813,6 +8124,44 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
                 "assistant",
               ],
               "type": "string",
+            },
+            "tokenUsage": {
+              "additionalProperties": false,
+              "properties": {
+                "cacheRead": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "cacheWrite": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "input": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "output": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+                "total": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "input",
+                "output",
+                "cacheRead",
+                "cacheWrite",
+                "total",
+              ],
+              "type": "object",
             },
             "workspaceFileLinks": {
               "const": true,
@@ -13031,6 +13380,44 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                           ],
                           "type": "string",
                         },
+                        "tokenUsage": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "cacheRead": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer",
+                            },
+                            "cacheWrite": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer",
+                            },
+                            "input": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer",
+                            },
+                            "output": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer",
+                            },
+                            "total": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer",
+                            },
+                          },
+                          "required": [
+                            "input",
+                            "output",
+                            "cacheRead",
+                            "cacheWrite",
+                            "total",
+                          ],
+                          "type": "object",
+                        },
                         "workspaceFileLinks": {
                           "const": true,
                           "type": "boolean",
@@ -14890,7 +15277,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "POST",
-    "note": "import a host migration bundle into an empty target host",
+    "note": "import a host migration bundle; replaceExisting=1 backs up and replaces a target that has data",
     "path": "/api/server/host-migration/import",
   },
   {
@@ -19165,6 +19552,33 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
               "const": true,
               "type": "boolean",
             },
+            "cleanup": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "enum": [
+                      "worktrees",
+                      "caches",
+                      "logs",
+                    ],
+                    "type": "string",
+                  },
+                  "sizeMb": {
+                    "maximum": 1000000000,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "id",
+                  "sizeMb",
+                ],
+                "type": "object",
+              },
+              "maxItems": 8,
+              "type": "array",
+            },
             "codexLogin": {
               "additionalProperties": false,
               "properties": {
@@ -21167,6 +21581,54 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > pro
     },
     "repoName": {
       "type": "string",
+    },
+    "repositories": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "baseBranch": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string",
+              },
+              {
+                "type": "null",
+              },
+            ],
+          },
+          "githubRepo": {
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "localMachineId": {
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "localPath": {
+            "type": [
+              "string",
+              "null",
+            ],
+          },
+          "repoKind": {
+            "enum": [
+              "github",
+              "local",
+            ],
+            "type": "string",
+          },
+        },
+        "required": [
+          "repoKind",
+        ],
+        "type": "object",
+      },
+      "type": "array",
     },
     "shipInstruction": {
       "type": [

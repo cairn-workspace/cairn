@@ -38,7 +38,6 @@ flowchart TD
 | Gate Script | What It Protects |
 |---|---|
 | `scripts/gates/import-cycle-gate.mjs` | Zero new circular imports across the monorepo (`import-cycle-baseline.json`) |
-| `scripts/gates/file-lines-ratchet.mjs` | Prevents hotspot files from growing (`file-lines-baseline.json`) |
 | `scripts/gates/type-escape-ratchet.mjs` | Prevents new unsafe type escapes (`type-escape-baseline.json`) |
 | `scripts/gates/comment-source-gate.mjs` | Keeps source code comment-free unless justified via `Comment-Exception:` |
 | `scripts/gates/oar-boundary-gate.mjs` | Keeps `@botiverse/oar` and harness catalogs isolated in `packages/oar-runtime` |

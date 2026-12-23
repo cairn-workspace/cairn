@@ -11,7 +11,7 @@ export function evaluateFeatureMap(cwd) {
       const total =
         (c.e2e?.length ?? 0) +
         (c.eval?.length ?? 0) +
-        (c.journeys?.length ?? 0) +
+        (c.anchored?.length ?? 0) +
         (c.vp?.length ?? 0);
       return total === 0;
     })

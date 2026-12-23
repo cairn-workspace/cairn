@@ -23,16 +23,21 @@ function walkFiles(dir, out = []) {
 
 test('site-config.json is self-consistent with no trailing slashes', () => {
   assert.equal(config.siteUrl, `https://${config.siteHost}`);
+  assert.equal(config.signalUrl, `wss://${config.signalHost}`);
+  assert.equal(config.signalHost.endsWith(`.${config.siteHost}`), true);
+  assert.equal(config.feedbackEndpoint, `https://${config.feedbackHost}/submit`);
+  assert.equal(config.feedbackHost.endsWith(`.${config.siteHost}`), true);
   assert.equal(config.githubRepoSlug, `${config.githubOwner}/${config.githubRepo}`);
   assert.equal(config.githubRepoUrl, `https://github.com/${config.githubRepoSlug}`);
   assert.equal(config.siteUrl.endsWith('/'), false);
+  assert.equal(config.signalUrl.endsWith('/'), false);
   assert.equal(config.githubRepoUrl.endsWith('/'), false);
   assert.match(config.cloudflareAnalyticsToken, /^[0-9a-f]{32}$/);
   assert.match(config.cloudflarePagesProject, /^[a-z0-9-]+$/);
   assert.match(config.indexNowKey, /^[a-z0-9-]+$/);
 });
 
-test('site outputs, READMEs, and deploy workflow stay aligned with site-config.json', () => {
+test('site outputs, READMEs, workers, and deploy workflow stay aligned with site-config.json', () => {
   const robots = readFileSync(join(repoRoot, 'site/public/robots.txt'), 'utf8');
   assert.ok(robots.includes(`Sitemap: ${config.siteUrl}/sitemap-index.xml`));
 
@@ -50,6 +55,13 @@ test('site outputs, READMEs, and deploy workflow stay aligned with site-config.j
     assert.ok(content.includes(config.githubRepoUrl), `${readme} missing ${config.githubRepoUrl}`);
   }
 
+  const wrangler = readFileSync(
+    join(repoRoot, 'infra/workers/feedback-relay/wrangler.toml'),
+    'utf8',
+  );
+  assert.ok(wrangler.includes(`pattern = "${config.feedbackHost}"`));
+  assert.ok(wrangler.includes(`GITHUB_REPO = "${config.githubRepoSlug}"`));
+
   const workflow = readFileSync(join(repoRoot, '.github/workflows/site-deploy.yml'), 'utf8');
   assert.ok(workflow.includes(`--project-name ${config.cloudflarePagesProject}`));
   assert.equal(workflow.includes('vercel@latest'), false);
@@ -57,21 +69,24 @@ test('site outputs, READMEs, and deploy workflow stay aligned with site-config.j
 });
 
 test('retired site domain and old github repo URLs are absent from active surfaces', () => {
-  const siteDomainTargets = [
+  const retiredDomain = `${'xmo' + 'n'}.me`;
+  const retiredTargets = [
     ...walkFiles(join(repoRoot, 'site')),
-    ...walkFiles(join(repoRoot, 'apps/web/src')),
-    ...walkFiles(join(repoRoot, 'apps/web/e2e')),
+    ...walkFiles(join(repoRoot, 'apps')),
+    ...walkFiles(join(repoRoot, 'packages')),
+    ...walkFiles(join(repoRoot, 'docs')),
+    ...walkFiles(join(repoRoot, 'infra')),
     ...walkFiles(join(repoRoot, 'scripts/geo')),
     join(repoRoot, 'README.md'),
     join(repoRoot, 'README.zh.md'),
     join(repoRoot, 'integration/test/site-search.test.ts'),
   ];
-  for (const file of siteDomainTargets) {
+  for (const file of retiredTargets) {
     const text = readFileSync(file, 'utf8');
     assert.equal(
-      text.includes('cairn.xmon.me'),
+      text.includes(retiredDomain),
       false,
-      `${file} still references retired cairn.xmon.me`,
+      `${file} still references retired ${retiredDomain}`,
     );
   }
 

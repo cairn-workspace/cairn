@@ -177,7 +177,7 @@ Cairn 正在用它自己开发它自己：里面的 agent 领 Cairn 自己的票
 ## 致谢
 
 Cairn 借鉴了以下我们读过源码或文档、也亲手用过的产品（未复制代码；随项目分发的素材见下方第三方署名）：
-[Amp](https://ampcode.com) · [Paseo](https://github.com/getpaseo/paseo) · [Orca](https://github.com/stablyai/orca) · [T3 Code](https://github.com/pingdotgg/t3code) · [Multica](https://github.com/multica-ai/multica) · [todos.dev](https://todos.dev) · [Claude Code](https://claude.com/product/claude-code) · [Codex](https://github.com/openai/codex) · [pi](https://github.com/badlogic/pi-mono)
+[Raycast Agents](https://www.raycast.com)（桌面端界面设计参考） · [Amp](https://ampcode.com) · [Paseo](https://github.com/getpaseo/paseo) · [Orca](https://github.com/stablyai/orca) · [T3 Code](https://github.com/pingdotgg/t3code) · [Multica](https://github.com/multica-ai/multica) · [todos.dev](https://todos.dev) · [Claude Code](https://claude.com/product/claude-code) · [Codex](https://github.com/openai/codex) · [pi](https://github.com/badlogic/pi-mono)
 
 ## 第三方署名
 

@@ -13,6 +13,7 @@ import {
 } from "nsh";
 import { Button, Input } from "nsh/base";
 import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
+import { anchorWithin } from "../lib/anchor-within";
 import { ComposerDraftManager, draftScopeForView } from "../lib/composer-drafts";
 import {
   activeView,
@@ -33,7 +34,7 @@ import {
 } from "../store/app-store";
 import { type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { Icon } from "../ui/icons";
+import { Icon, SendArrow } from "../ui/icons";
 import { FILL } from "../ui/surface-tokens";
 import { mentionIcon } from "./ComposerSuggestions";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -46,8 +47,15 @@ export function focusComposer() {
   composerSession?.editor.focus();
 }
 
+export function draftInComposer(text: string) {
+  composerSession?.setText(text);
+  composerSession?.editor.focus();
+}
+
 export function createManagedComposer(onSubmit: () => void) {
   const currentDraftScope = () => draftScopeForView(activeView());
+  let sending: { scope: string; words: string } | null = null;
+  const isSending = (scope: string) => sending?.scope === scope;
   const draftManager = new ComposerDraftManager({
     storage: Storage,
     transport: () => {
@@ -61,14 +69,19 @@ export function createManagedComposer(onSubmit: () => void) {
     },
     onDraft: (scope, content) => {
       if (untracked(currentDraftScope) !== scope) return;
-      if (untracked(composer.text) === content) return;
-      composer.setText(content);
+      const shown = isSending(scope) && content === sending?.words ? "" : content;
+      if (untracked(composer.text) === shown) return;
+      composer.setText(shown);
     },
   });
   cleanup(() => draftManager.dispose());
   const composer = createComposerEditor(
     onSubmit,
-    (next) => draftManager.edit(untracked(currentDraftScope), next),
+    (next) => {
+      const scope = untracked(currentDraftScope);
+      if (next === "" && isSending(scope)) return;
+      draftManager.edit(scope, next);
+    },
     mentionIcon,
   );
   composerSession = composer;
@@ -92,7 +105,22 @@ export function createManagedComposer(onSubmit: () => void) {
       focusComposer();
     });
   });
-  return { composer, draftManager, currentDraftScope };
+  const sendAndEmpty = async (submit: () => Promise<boolean>): Promise<boolean> => {
+    const scope = untracked(currentDraftScope);
+    const words = untracked(composer.text);
+    const nothingNewTyped = () => untracked(currentDraftScope) === scope && !untracked(composer.text);
+    sending = { scope, words };
+    composer.setText("");
+    const sent = await submit();
+    sending = null;
+    if (sent && (nothingNewTyped() || untracked(currentDraftScope) !== scope)) void draftManager.clear(scope);
+    if (!sent && nothingNewTyped()) {
+      composer.setText(words);
+      draftManager.edit(scope, words);
+    }
+    return sent;
+  };
+  return { composer, draftManager, currentDraftScope, sendAndEmpty };
 }
 
 export function ModelPickerPopover() {
@@ -129,11 +157,13 @@ export function SendButton(props: { testID: string; enabled: boolean; busy: bool
       accessibilityLabel="发送消息"
       disabled={props.busy}
       onPress={props.onPress}
-      class={`h-[34px] w-[34px] rounded-full items-center justify-center shrink-0 ${
+      class={`h-7 w-7 rounded-full items-center justify-center shrink-0 ${
         props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.11]"
       }`}
     >
-      <Icon name="arrow-up" size={20} tone={props.enabled ? "primary-fg" : "muted"} />
+      <View class={props.enabled ? "" : "opacity-60"}>
+        <SendArrow tone={props.enabled ? "primary-fg" : "muted"} />
+      </View>
     </Button>
   );
 }
@@ -165,7 +195,7 @@ export function ComposerQuoteChip() {
   );
 }
 
-export function SelectionCommentOverlay() {
+export function SelectionCommentOverlay(props: { area: { left: number; width: number } }) {
   const selComment = signal("");
   const commentTarget = signal<{ text: string; pageBounds?: Bounds } | null>(null);
   effect(() => {
@@ -186,6 +216,8 @@ export function SelectionCommentOverlay() {
     if (untracked(selComment).trim().length === 0) commentTarget.set(null);
   });
 
+  const placed = (bounds: Bounds) => anchorWithin(bounds, 400, props.area);
+
   const sendSelectionComment = async () => {
     const target = commentTarget();
     const note = selComment().trim();
@@ -202,7 +234,7 @@ export function SelectionCommentOverlay() {
     <If when={commentTarget()?.pageBounds ? commentTarget() : null}>
       {(sel) => (
         <Overlay
-          anchor={sel().pageBounds}
+          anchor={placed(sel().pageBounds!).anchor}
           placement="top"
           offset={6}
           onCancel={() => {
@@ -213,7 +245,7 @@ export function SelectionCommentOverlay() {
           <FloatingSurface
             preset="composer"
             testID="selection-comment"
-            width={400}
+            width={placed(sel().pageBounds!).width}
             style={{ borderRadius: 999 }}
             class="h-[46px] flex-row items-center gap-1 pl-4 pr-2"
           >

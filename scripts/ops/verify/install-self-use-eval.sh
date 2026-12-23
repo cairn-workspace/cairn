@@ -9,13 +9,15 @@ ENV_FILE="$HOME/.config/cairn/self-use-acceptance.env"
 
 mkdir -p "$HOME/cairn-eval" "$HOME/cairn-eval/work/home/.cairn/tools" "$HOME/cairn-eval/work/home/.ssh" "$HOME/cairn-eval/work/home/.cache/node/corepack" "$HOME/cairn-eval/srt" "$HOME/.local/state/cairn/self-use" "$UNITS_DST"
 install -m 0755 "$OPS_SRC/eval-checkout.sh" "$HOME/cairn-eval/eval-checkout.sh"
+MACMINI_SSH_HOST="${CAIRN_MACMINI_HOST:-$(ssh -G macmini 2>/dev/null | awk '/^hostname /{print $2; exit}' || true)}"
+MACMINI_SSH_HOST="${MACMINI_SSH_HOST:-macmini.internal}"
 node -e '
 const fs = require("node:fs");
-const [src, dst, home] = process.argv.slice(1);
-const rendered = fs.readFileSync(src, "utf8").replaceAll("$HOME", home);
+const [src, dst, home, miniHost] = process.argv.slice(1);
+const rendered = fs.readFileSync(src, "utf8").replaceAll("$HOME", home).replaceAll("$MACMINI_SSH_HOST", miniHost);
 JSON.parse(rendered);
 fs.writeFileSync(dst, rendered, { mode: 0o644 });
-' "$OPS_SRC/self-use-srt-settings.json" "$HOME/cairn-eval/srt-settings.json" "$HOME"
+' "$OPS_SRC/self-use-srt-settings.json" "$HOME/cairn-eval/srt-settings.json" "$HOME" "$MACMINI_SSH_HOST"
 
 bash "$OPS_SRC/../deploy/install-host-units.sh" --group eval --no-load
 systemctl --user daemon-reload

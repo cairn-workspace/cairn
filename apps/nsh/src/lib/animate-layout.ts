@@ -13,6 +13,12 @@ const MOVES = {
     create: { type: "easeOut", property: "opacity", duration: 100 },
     delete: { type: "easeOut", property: "opacity", duration: 90 },
   },
+  dock: {
+    duration: 320,
+    update: { type: "bezier", bezier: [0.4, 0, 0.2, 1] },
+    create: { type: "easeOut", property: "opacity", duration: 200, delay: 80 },
+    delete: { type: "easeOut", property: "opacity", duration: 120 },
+  },
   ease: {
     duration: 240,
     update: { type: "easeInEaseOut" },

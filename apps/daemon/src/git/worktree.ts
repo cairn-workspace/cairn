@@ -175,6 +175,14 @@ export const gitWorktreePrim = {
     });
   },
 
+  async checkoutResetBranch(dir: string, branch: string, ref: string): Promise<boolean> {
+    const r = await runGit(['checkout', '-B', branch, ref], {
+      cwd: dir,
+      timeoutMs: CHECKOUT_TIMEOUT_MS,
+    });
+    return r.code === 0;
+  },
+
   async exportTree(repoDir: string, ref: string, dir: string): Promise<void> {
     const indexFile = join(dir, '.cairn-export-index');
     const env = { GIT_INDEX_FILE: indexFile };

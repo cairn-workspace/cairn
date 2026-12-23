@@ -168,6 +168,7 @@ export function bootServer(
     oauthClient?: AppContext['oauthClient'];
     oauthFetch?: AppContext['oauthFetch'];
     providerTestFetch?: AppContext['providerTestFetch'];
+    webSearchFetch?: AppContext['webSearchFetch'];
     providerTestTimeoutMs?: number;
     authToken?: string | null;
     loopbackOwner?: boolean;
@@ -293,6 +294,7 @@ export function bootServer(
       ...(opts.providerTestFetch !== undefined
         ? { providerTestFetch: opts.providerTestFetch }
         : {}),
+      ...(opts.webSearchFetch !== undefined ? { webSearchFetch: opts.webSearchFetch } : {}),
       ...(opts.providerTestTimeoutMs === undefined
         ? {}
         : { providerTestTimeoutMs: opts.providerTestTimeoutMs }),

@@ -22,6 +22,8 @@ export interface WorkStep {
   status?: string;
   exitCode?: number;
   cwd?: string;
+  durationMs?: number;
+  underway?: boolean;
   icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe";
 }
 export interface TraceItem {
@@ -120,7 +122,7 @@ function askedInput(a: Data): string | undefined {
     .join("\n\n");
 }
 
-function describe(name: string): [string, WorkStep["icon"]] {
+export function describeTool(name: string): [string, WorkStep["icon"]] {
   switch (name.toLowerCase()) {
     case "bash":
     case "shell":
@@ -219,7 +221,7 @@ function tool(
     const diff = obj(output.find(isDiff));
     a.path = str(obj(diff.value ?? diff).path);
   }
-  const [title, icon] = describe(name);
+  const [title, icon] = describeTool(name);
   let s = ref ? calls.get(ref) : undefined;
   if (!s) {
     s = { key: ref || key, kind: "tool", title, detail: "", icon };
@@ -353,6 +355,40 @@ export function visibleReply(content: unknown) {
   );
   return last < 0 ? content : content.slice(last + 1);
 }
+const thoughtText = (p: Data): string =>
+  [obj(p.content).text, p.thinking, p.text, p.content, p.delta].find((v): v is string => typeof v === "string") ?? "";
+
+export const worthShowing = (step: WorkStep): boolean =>
+  step.kind !== "thinking" || step.underway === true || step.detail.trim() !== "" || (step.durationMs ?? 0) >= 1000;
+
+function thoughtTracker() {
+  let current: { step: WorkStep; startedAt: number } | undefined;
+  return {
+    current: () => current?.step,
+    add(p: Data, key: string, at: number): WorkStep | null {
+      const text = thoughtText(p);
+      if (current) {
+        current.step.detail += text;
+        current.step.durationMs = Math.max(0, at - current.startedAt);
+        return null;
+      }
+      const step: WorkStep = { key, kind: "thinking", title: "Thinking", detail: text, icon: "message", durationMs: 0, underway: true };
+      current = { step, startedAt: at };
+      return step;
+    },
+    settle(at: number) {
+      if (!current) return;
+      current.step.durationMs = Math.max(0, at - current.startedAt);
+      current.step.underway = false;
+      current = undefined;
+    },
+  };
+}
+
+const TURN_ENDS = ["turn_ended", "turn_aborted"];
+const endsThought = (rec: OarStreamRecord): boolean =>
+  rec.kind === "lifecycle" ? TURN_ENDS.includes(str(obj(rec.payload).event)) : !["thinking", "usage", "raw"].includes(rec.kind);
+
 const isRunning = (item: TraceItem) => item.steps?.some((s) => s.status === "running") ?? false;
 
 function workUnderway(items: TraceItem[]): TraceItem | undefined {
@@ -384,6 +420,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   const out: TraceItem[] = [];
   const calls = new Map<string, WorkStep>();
   const repeatsShownInput = inputRepeatFilter();
+  const thoughts = thoughtTracker();
   let epoch = "",
     turn = 0,
     settled = false,
@@ -395,6 +432,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     const p = obj(rec.payload),
       at = rec.at,
       key = rec.sessionId + "-" + rec.runEpoch + "-" + rec.globalSeq;
+    if (endsThought(rec)) thoughts.settle(at);
     const boundary = JSON.stringify([rec.sessionId, rec.runEpoch]);
     const underway = workUnderway(out);
     const steering = !settled && underway !== undefined && isRunning(underway);
@@ -406,7 +444,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       settled = false;
     }
     const prev = out.at(-1);
-    if (rec.kind === "lifecycle" && ["turn_ended", "turn_aborted"].includes(str(p.event))) {
+    if (rec.kind === "lifecycle" && TURN_ENDS.includes(str(p.event))) {
       settled = true;
       const work = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
       if (work && work.at === startedAt) work.durationMs = elapsed(at);
@@ -427,8 +465,10 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
       const steps: WorkStep[] = [];
       if (rec.kind === "tool") tool(steps, calls, p, scope, key);
-      else if (prev?.kind !== "work" || prev.steps?.at(-1)?.kind !== "thinking")
-        steps.push({ key, kind: "thinking", title: "Thinking", detail: "", icon: "search" });
+      else {
+        const thought = thoughts.add(p, key, at);
+        if (thought) steps.push(thought);
+      }
       if (prev?.kind === "work" && prev.key.startsWith(rec.sessionId + "-" + rec.runEpoch + "-")) {
         prev.steps!.push(...steps);
         prev.durationMs = elapsed(at);
@@ -477,9 +517,15 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rows.push(item);
       continue;
     }
+    const live = active && !settled && item === underway && !item.state;
+    if (!live) for (const step of item.steps ?? []) step.underway = false;
+    const steps = (item.steps ?? []).filter(worthShowing);
+    item.steps = steps;
     const previous = rows.at(-1);
-    const steps = item.steps ?? [];
-    if (previous?.kind === "assistant" && steps.some((s) => s.kind === "tool")) {
+    const closing = out[out.indexOf(item) + 1]?.kind !== "assistant";
+    const leftover = closing && previous?.kind === "assistant" && steps.every((s) => s.kind === "thinking");
+    if (leftover && !live) continue;
+    if (previous?.kind === "assistant" && !leftover && steps.length > 0) {
       steps.unshift({
         key: previous.key,
         kind: "note",
@@ -490,7 +536,6 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rows.pop();
     }
     const prior = rows.at(-1);
-    const live = active && !settled && item === underway && !item.state;
     if (
       prior?.kind === "work" &&
       prior.steps &&
@@ -504,7 +549,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
           ? undefined
           : item.at + item.durationMs - prior.at;
       prior.state = live ? "active" : item.state;
-    } else if (live || steps.some((s) => s.kind !== "thinking")) {
+    } else if (live || steps.length > 0) {
       if (live) item.state = "active";
       rows.push(item);
     }
@@ -521,17 +566,26 @@ export interface PlacedWork {
 const momentOf = (value: unknown): number =>
   typeof value === "number" ? value : typeof value === "string" ? Date.parse(value) : Number.NaN;
 
+function plainWords(content: unknown): string {
+  if (typeof content === "string") return Object.keys(obj(decode(content))).length > 0 ? "" : content.trim();
+  if (!Array.isArray(content) || content.some((part) => obj(part).type !== "text")) return "";
+  return content.map((part) => str(obj(part).text)).join("\n").trim();
+}
+
 export const isStoredCall = (msg: CairnMessage): boolean => obj(msg.content).kind === "toolcall";
 
 export function placeCoordinatorWork(
   messages: CairnMessage[],
   records: OarStreamRecord[],
   running: boolean,
-): { before: Map<string, PlacedWork>; trailing?: PlacedWork } {
+): { before: Map<string, PlacedWork>; trailing?: PlacedWork; folded: Set<string> } {
   const spans = new Map<WorkStep, { turn: number; startedAt: number; endedAt: number }>();
+  const turnStarts: number[] = [];
+  const spoken: { turn: number; startedAt: number; text: string; open: boolean }[] = [];
   let turn = 0;
   let open: WorkStep[] = [];
   const calls = new Map<string, WorkStep>();
+  const thoughts = thoughtTracker();
   const isReplay = resumeReplayFilter();
   const settleOpen = (status: "done" | "stopped") => {
     for (const step of open) if (step.status === "running") step.status = status;
@@ -543,41 +597,80 @@ export function placeCoordinatorWork(
   for (const rec of records) {
     const p = obj(rec.payload);
     const session = `${rec.sessionId}-${rec.runEpoch}`;
+    if (endsThought(rec)) thoughts.settle(rec.at);
     if (session !== boundary) {
       settleOpen("stopped");
       boundary = session;
     }
     if (rec.kind === "user") {
       turn++;
+      turnStarts.push(rec.at);
       housekeeping = JSON.stringify(p).includes("[memory_flush]");
     }
     if (isReplay(rec)) continue;
-    if (rec.kind === "lifecycle" && ["turn_ended", "turn_aborted"].includes(str(p.event)))
+    const speech = spoken.at(-1);
+    if (rec.kind === "assistant") {
+      if (speech?.open) speech.text += typeof p.text === "string" ? p.text : "";
+      else spoken.push({ turn, startedAt: rec.at, text: typeof p.text === "string" ? p.text : "", open: true });
+    } else if (speech && ["tool", "thinking", "user"].includes(rec.kind)) speech.open = false;
+    if (rec.kind === "lifecycle" && TURN_ENDS.includes(str(p.event)))
       settleOpen(
         p.event === "turn_aborted" || /^(cancelled|canceled|interrupted|stopped|aborted)$/.test(str(p.status, p.outcome))
           ? "stopped"
           : "done",
       );
+    if (rec.kind === "thinking" && !housekeeping) {
+      const step = thoughts.add(p, `${session}-${rec.globalSeq}`, rec.at) ?? thoughts.current();
+      if (step) spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
+      continue;
+    }
     if (rec.kind !== "tool" || housekeeping || p.type === GIT_RECEIPT_STREAM_TYPE) continue;
     const added: WorkStep[] = [];
     const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`);
     if (added.length > 0) open.push(step);
     spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
   }
-  if (!running) settleOpen("stopped");
+  if (!running) {
+    settleOpen("stopped");
+    const last = thoughts.current();
+    if (last) last.underway = false;
+  }
 
-  const rows = messages
-    .filter((m) => !isStoredCall(m) && Number.isFinite(momentOf(m.createdAt)))
-    .map((m) => ({ id: m.id, at: momentOf(m.createdAt) }));
+  const toolStarts = [...spans].filter(([step]) => step.kind === "tool").map(([, span]) => span);
+  const asked = messages.filter((m) => m.role === "user").map((m) => momentOf(m.createdAt));
+  const workFollows = (at: number, spokenIn: number) => {
+    const nextAsk = Math.min(...asked.filter((moment) => moment > at));
+    return toolStarts.some((span) => span.turn === spokenIn && span.startedAt >= at && span.startedAt < nextAsk);
+  };
+  const folded = new Set<string>();
+  const rows: { id: string; at: number }[] = [];
+  for (const m of messages) {
+    const at = momentOf(m.createdAt);
+    if (isStoredCall(m) || !Number.isFinite(at)) continue;
+    const words = m.role === "assistant" ? plainWords(m.content) : "";
+    const spokenIn = turnStarts.filter((start) => start <= at).length;
+    const saidAt = spoken.find((run) => run.turn === spokenIn && run.text.trim() === words)?.startedAt ?? at;
+    if (words && workFollows(saidAt, spokenIn)) {
+      folded.add(m.id);
+      spans.set(
+        { key: m.id, kind: "note", title: "", detail: words, icon: "search" },
+        { turn: spokenIn, startedAt: saidAt, endedAt: saidAt },
+      );
+    } else rows.push({ id: m.id, at });
+  }
+  const lastRowOfTurn = (n: number) =>
+    rows.findLast((row) => row.at >= (turnStarts[n - 1] ?? Number.POSITIVE_INFINITY) && row.at < (turnStarts[n] ?? Number.POSITIVE_INFINITY));
   const before = new Map<string, PlacedWork>();
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
   const hasCard = messages.some((m) => questionCardOf(m.content) !== null);
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
-  for (const [step, span] of spans) {
+  const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
+  for (const [step, span] of inOrder) {
     if (span.endedAt < firstShown) continue;
-    if (hasCard && step.title === "Ask a Question") continue;
-    const next = step.status === "running" ? undefined : rows.find((row) => row.at > span.endedAt);
+    if (step.kind === "thinking" && !step.underway && (lastRowOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt && !(running && span.turn === turn)) continue;
+    if ((hasCard && step.title === "Ask a Question") || !worthShowing(step)) continue;
+    const next = step.status === "running" || step.underway ? undefined : rows.find((row) => row.at > span.endedAt);
     const group = next ? before.get(next.id) : trailing;
     if (group) {
       group.steps.push(step);
@@ -594,7 +687,7 @@ export function placeCoordinatorWork(
     else trailing = created;
   }
   if (trailing && running) trailing.state = "active";
-  return trailing ? { before, trailing } : { before };
+  return trailing ? { before, trailing, folded } : { before, folded };
 }
 
 export type ChildSession = {

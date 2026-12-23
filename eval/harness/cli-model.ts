@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
-const DEFAULT_CLAUDE_BIN = '/home/xmon/.local/bin/claude';
+const DEFAULT_CLAUDE_BIN = join(homedir(), '.local', 'bin', 'claude');
 
 export interface CliModelUsage {
   prompt: number;

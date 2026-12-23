@@ -13,6 +13,7 @@ import {
   type IceServerConfig,
   iceServerConfigSchema,
   parseAccessTokenFile,
+  SIGNAL_URL,
   TEAM_STREAM_PING_INTERVAL_MS,
 } from '@cairn/shared';
 import { isLoopbackHost } from '@cairn/shared/loopback';
@@ -165,7 +166,7 @@ function envTrustedProxies(): string[] {
   return normalized;
 }
 
-export const DEFAULT_SIGNAL_URL = 'wss://signal.xmon.me';
+export const DEFAULT_SIGNAL_URL = SIGNAL_URL;
 export const DEFAULT_WEBRTC_ICE_SERVERS: readonly IceServerConfig[] = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
