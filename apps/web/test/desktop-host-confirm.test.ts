@@ -13,7 +13,7 @@ const status = (activeId: string): DesktopHostStatus => ({
   connections: [
     { id: 'local', kind: 'local', name: 'Local', url: null },
     { id: 'mini', kind: 'remote', name: 'Mac mini', url: 'http://100.64.0.9:8787' },
-    { id: 'ian', kind: 'remote', name: 'Cairn 最新界面', url: 'http://100.106.216.59:5174' },
+    { id: 'ian', kind: 'remote', name: 'Cairn 最新界面', url: 'http://100.64.0.10:5174' },
   ],
   residentSupported: false,
   residentInstalled: false,
@@ -48,8 +48,8 @@ describe('the 更换主机 dialog', () => {
 
   it('shows a host address as its origin, never a path, fragment or pairing code', () => {
     expect(
-      hostOriginOf('http://100.106.216.59:5174/app#pair=8YyQ9lD8H-qvtgTYbJbi923G9McYE6_E&env=1e6b'),
-    ).toBe('http://100.106.216.59:5174');
+      hostOriginOf('http://100.64.0.10:5174/app#pair=8YyQ9lD8H-qvtgTYbJbi923G9McYE6_E&env=1e6b'),
+    ).toBe('http://100.64.0.10:5174');
     expect(hostOriginOf(null)).toBeNull();
   });
 });

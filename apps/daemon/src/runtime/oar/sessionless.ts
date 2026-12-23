@@ -28,7 +28,7 @@ import {
   checkSuggestedVersion,
   type SuggestedVersionAdvice,
 } from '@botiverse/oar/suggested-versions';
-import { redactText } from '@cairn/shared';
+import { MACHINE_API_ROUTES, redactText } from '@cairn/shared';
 
 /**
  * The subset of an OAR {@link Runtime} that AGY sessionless operations need.
@@ -838,7 +838,7 @@ export async function pushAntigravityInventory(
   options: PushAntigravityInventoryOptions,
 ): Promise<void> {
   const inventory = await collectAgySessionlessInventory(options.operations);
-  const endpoint = new URL('/api/machine/oar/runtimes/antigravity', options.serverUrl).toString();
+  const endpoint = new URL(MACHINE_API_ROUTES.oarRuntimesAntigravity, options.serverUrl).toString();
   const response = await (options.fetch ?? globalThis.fetch)(endpoint, {
     method: 'POST',
     headers: {

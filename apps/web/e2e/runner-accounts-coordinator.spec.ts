@@ -140,8 +140,8 @@ for (const theme of ['light', 'dark'] as const) {
             accounts: [
               {
                 id: 'acct_codex_1',
-                label: 'xmon345@gmail.com',
-                identity: 'xmon345@gmail.com',
+                label: 'bob.dev@example.com',
+                identity: 'bob.dev@example.com',
                 plan: 'plus',
                 state: 'signed-in',
                 paused: false,
@@ -154,7 +154,7 @@ for (const theme of ['light', 'dark'] as const) {
               {
                 id: 'acct_agy_1',
                 label: 'Antigravity',
-                identity: 'xmon267@gmail.com',
+                identity: 'alice.dev@example.com',
                 plan: 'Google AI Ultra',
                 state: 'signed-in',
                 paused: false,
@@ -216,7 +216,7 @@ for (const theme of ['light', 'dark'] as const) {
 
       await page.goto('/app/settings/routing?item=account%3Acodex');
       const codexRow = page.getByTestId('account-row').first();
-      await expect(codexRow).toContainText('xmon345@gmail.com');
+      await expect(codexRow).toContainText('bob.dev@example.com');
       await expect(codexRow.getByTestId('account-plan')).toHaveText('Plus');
       await expect(page.getByTestId('account-row')).toHaveCount(1);
       await expect(codexRow).toHaveAttribute('data-host-id', OMARCHY.id);

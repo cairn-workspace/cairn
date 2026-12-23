@@ -90,7 +90,7 @@ async function openHere(storage: Record<string, string>, { bundled = true, up = 
 async function signInFar(app: Awaited<ReturnType<typeof openHere>>["app"]) {
   await app.type("pairing-url-input", FAR);
   await app.type("pairing-password-input", "secret");
-  await app.press("pairing-submit-btn");
+  await app.press("pairing-confirm");
 }
 
 test("the first page starts on this computer; a server is the small choice, with a way back", async () => {
@@ -145,10 +145,7 @@ async function meetOccupied() {
 
 test("a server with content says what is there, and leaving it changes nothing", async () => {
   const { app, far, host } = await meetOccupied();
-  const shown = app.texts().join(" ");
-  expect(shown).toContain("项目 3");
-  expect(shown).toContain("任务 8");
-  expect(shown).toContain("消息 120");
+  expect(app.texts().join(" ")).toContain("3 个项目、8 个任务、120 条消息");
   await app.press("occupied-other");
   await app.waitFor("pairing-url-input");
   await app.waitUntil(() => far.signOuts === 1);
@@ -159,7 +156,7 @@ test("a server with content says what is there, and leaving it changes nothing",
 
 test("replacing the server's content asks once more and then moves, without signing in again", async () => {
   const { app, far } = await meetOccupied();
-  await app.press("occupied-replace");
+  await app.press("occupied-confirm");
   await app.waitUntil(() => far.runners.length === 1);
   expect(far.moves.map((m) => (m as { body: { replaceTargetData?: boolean } }).body.replaceTargetData)).toEqual([undefined, true]);
   expect(far.signOuts).toBe(0);
@@ -169,6 +166,7 @@ test("replacing the server's content asks once more and then moves, without sign
 test("the server's own content can be used instead of moving", async () => {
   const { app, far } = await meetOccupied();
   await app.press("occupied-use");
+  await app.press("occupied-confirm");
   await app.waitUntil(() => JSON.parse(app.storage()["cairn.host.v1"]).url === FAR);
   expect(far.moves.length).toBe(1);
   expect(JSON.parse(app.storage()["cairn.host.v1"]).runsTasksHere).toBe(undefined);

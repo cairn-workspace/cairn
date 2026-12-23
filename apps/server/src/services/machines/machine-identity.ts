@@ -8,6 +8,7 @@ import {
   mergeReportedCapabilities,
   RUNNER_ALREADY_SERVING_CODE,
   RUNNER_ALREADY_SERVING_REFUSAL,
+  SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -170,7 +171,7 @@ export function beginMachineStarting(
   deps.machineHub.beginStarting(machine.id, nowMs());
   if (machine.online) return;
   deps.hub.publish(machine.teamId, () => ({
-    type: 'machine_presence',
+    type: SSE_EVENT_TYPES.machinePresence,
     machineId: machine.id,
     online: false,
     facets: ['online'] satisfies MachinePresenceFacet[],

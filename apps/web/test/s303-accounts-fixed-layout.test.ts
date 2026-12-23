@@ -41,8 +41,8 @@ function sampleHosts(): AccountHost[] {
           accounts: [
             {
               id: 'ag-1',
-              label: 'xmon267@gmail.com',
-              identity: 'xmon267@gmail.com',
+              label: 'alice.dev@example.com',
+              identity: 'alice.dev@example.com',
               plan: 'Google AI Ultra',
               state: 'signed-in',
               paused: false,

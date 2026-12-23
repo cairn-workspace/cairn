@@ -1,3 +1,4 @@
+import { TOOL_NAMES } from '@cairn/shared';
 export interface McpToolAnnotations {
   readonly title?: string;
   readonly readOnlyHint?: boolean;
@@ -9,8 +10,8 @@ export interface McpToolAnnotations {
 
 export const DEFAULT_MAX_DIRECT_TOOLS = 20;
 export const DEFAULT_MAX_DIRECT_SCHEMA_BYTES = 30 * 1024;
-export const MCP_SEARCH_TOOLS_NAME = 'mcp_search_tools';
-export const MCP_CALL_TOOL_NAME = 'mcp_call_tool';
+export const MCP_SEARCH_TOOLS_NAME = TOOL_NAMES.mcpSearchTools;
+export const MCP_CALL_TOOL_NAME = TOOL_NAMES.mcpCallTool;
 
 export interface ToolEconomyOptions {
   /** Enable dual-path on-demand MCP tool loading (default true). */

@@ -13,6 +13,7 @@ import {
   projectDeleteAction,
   projectUnarchiveAction,
   SLICE1_ACTIONS,
+  SSE_EVENT_TYPES,
   type TodoDeleteInput,
   todoDeleteAction,
   type UiKey,
@@ -555,7 +556,10 @@ export function executeAction(
       settlePendingProposal(tx, request.teamId, entry.id, targetId, locale);
     });
     if (!removed) throw notFound(`project ${targetId}`);
-    deps.hub?.publish(request.teamId, () => ({ type: 'project.updated', projectId: targetId }));
+    deps.hub?.publish(request.teamId, () => ({
+      type: SSE_EVENT_TYPES.projectUpdated,
+      projectId: targetId,
+    }));
     return { status: 'executed', journalId: row.id, output };
   }
   const archived = entry.id === projectArchiveAction.id;
@@ -583,7 +587,10 @@ export function executeAction(
       targetId,
     );
   }
-  deps.hub?.publish(request.teamId, () => ({ type: 'project.updated', projectId: targetId }));
+  deps.hub?.publish(request.teamId, () => ({
+    type: SSE_EVENT_TYPES.projectUpdated,
+    projectId: targetId,
+  }));
   return { status: 'executed', journalId: row.id, output };
 }
 
@@ -706,7 +713,7 @@ export function undoJournalEntry(
       );
     }
     deps.hub?.publish(input.teamId, () => ({
-      type: 'project.updated',
+      type: SSE_EVENT_TYPES.projectUpdated,
       projectId: undoneProjectId,
     }));
   }

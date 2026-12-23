@@ -41,9 +41,9 @@ describe('s136 computer.ts SSH config resolution & weekly systemd sandbox bindin
     const configPath = join(sshDir, 'config');
     const keyPath = join(sshDir, 'id_ed25519');
     const knownHostsPath = join(sshDir, 'known_hosts');
-    writeFileSync(configPath, 'Host macmini\n  HostName 100.83.149.60\n  User ian\n', 'utf8');
+    writeFileSync(configPath, 'Host macmini\n  HostName 100.64.0.20\n  User alice\n', 'utf8');
     writeFileSync(keyPath, 'FAKE-PRIVATE-KEY\n', { encoding: 'utf8', mode: 0o600 });
-    writeFileSync(knownHostsPath, '100.83.149.60 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA\n', 'utf8');
+    writeFileSync(knownHostsPath, '100.64.0.20 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA\n', 'utf8');
 
     process.env.HOME = serviceHome;
     vi.resetModules();
@@ -67,7 +67,7 @@ describe('s136 computer.ts SSH config resolution & weekly systemd sandbox bindin
     const serviceSshDir = join(serviceHome, '.ssh');
     mkdirSync(serviceSshDir, { recursive: true });
     const configPath = join(serviceSshDir, 'config');
-    writeFileSync(configPath, 'Host macmini\n  HostName 100.83.149.60\n', 'utf8');
+    writeFileSync(configPath, 'Host macmini\n  HostName 100.64.0.20\n', 'utf8');
 
     process.env.HOME = serviceHome;
     vi.resetModules();

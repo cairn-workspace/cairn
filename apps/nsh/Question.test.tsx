@@ -14,7 +14,7 @@ const PLATFORMS = {
   options: [{ label: "macOS" }, { label: "Windows" }, { label: "Linux" }],
 };
 
-const start = (questions: unknown[]) => {
+const start = (questions: unknown[], server: "answers" | "lags" | "refuses" = "answers") => {
   let settled: Record<string, unknown> = { status: "pending", answers: null };
   const card = () => ({ kind: "ask_user_question", requestId: "ask-1", questions, ...settled });
   const network: OpenOptions["network"] = {
@@ -35,6 +35,8 @@ const start = (questions: unknown[]) => {
       body: { messages: [{ id: "ask-1", role: "assistant", content: JSON.stringify(card()), createdAt: 1 }] },
     }),
     "POST *questions/ask-1/answer": (request) => {
+      if (server === "refuses") return { status: 500, body: { error: "disk full" } };
+      if (server === "lags") return { status: 200, body: card() };
       settled = { status: "answered", answers: JSON.parse(String(request.body)).answers };
       return { status: 200, body: card() };
     },
@@ -174,4 +176,22 @@ test("pressing the second answer or typing one's own both answer a short questio
   await typed.press("composer-send-btn");
   await typed.waitUntil(() => answers(typed).length === 1);
   expect(answers(typed)[0].answers[0].choices).toEqual(["只停新的那个"]);
+});
+
+test("pressing an answer settles the question at once, before the server's record catches up", async () => {
+  const app = await start([DUPLICATE], "lags");
+  await app.waitFor("suggested-answers");
+  await app.press("suggested-answer-1");
+  await app.waitFor("question-receipt-ask-1");
+  await app.waitUntil(() => !app.shows("suggested-answers"));
+  expect(answers(app).length).toBe(1);
+});
+
+test("an answer the server refuses brings the question back", async () => {
+  const app = await start([DUPLICATE], "refuses");
+  await app.waitFor("suggested-answers");
+  await app.press("suggested-answer-1");
+  await app.waitUntil(() => answers(app).length === 1 && !app.shows("question-receipt-ask-1"));
+  await app.press("suggested-answer-1");
+  await app.waitUntil(() => answers(app).length === 2);
 });

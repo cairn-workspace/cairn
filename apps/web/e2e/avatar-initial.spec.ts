@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { avatarTint } from '../src/lib/avatar-tint.js';
 import { pressAndExpect } from './helpers.js';
 
-const USER_NAME = 'Xmon Dai';
+const USER_NAME = 'Alice Chen';
 const INITIAL = '[data-slot="avatar-initial"]';
 
 test('no avatar surface reaches a third-party avatar host', async ({ page }) => {

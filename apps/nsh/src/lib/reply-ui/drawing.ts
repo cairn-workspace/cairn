@@ -131,7 +131,9 @@ export function viewBoxOf(svg: UiView): { x: number; y: number; width: number; h
   return { x: 0, y: 0, width: num(svg, "width", 320), height: num(svg, "height", 180) };
 }
 
-export function drawSvg(cx: CanvasRenderingContext2D, svg: UiView, scale: number, ink: DrawingInk) {
+const GROUPS = /^(svg|g|a|defs)$/;
+
+export function drawSvg(cx: CanvasRenderingContext2D, svg: UiView, scale: number, ink: DrawingInk, shownOf: (path: string) => number = () => 1) {
   const box = viewBoxOf(svg);
   const gradients = new Map<string, UiView>();
   const clips = new Map<string, UiView>();
@@ -258,11 +260,11 @@ export function drawSvg(cx: CanvasRenderingContext2D, svg: UiView, scale: number
     return (typeof inline === "object" && inline !== null ? (inline as Record<string, unknown>)[name] : undefined) ?? view.attr(name) ?? view.attr(kebab(name));
   };
 
-  const draw = (view: UiView, parent: Style, around: Glow | null = null) => {
+  const draw = (view: UiView, parent: Style, path = "", around: Glow | null = null) => {
     const style = styleOf(view, parent);
     cx.save();
     const outer = { alpha, turn };
-    alpha *= share(inlineOf(view, "opacity"));
+    alpha *= share(inlineOf(view, "opacity")) * (GROUPS.test(view.name) ? 1 : shownOf(path));
     cx.globalAlpha = alpha;
     applyTransform(cx, view.attr("transform"));
     turn = turned(turn, view.attr("transform"));
@@ -277,7 +279,7 @@ export function drawSvg(cx: CanvasRenderingContext2D, svg: UiView, scale: number
       case "svg":
       case "g":
       case "a":
-        for (const item of view.items()) if (item.kind === "element") draw(item.element, style, glow);
+        for (const item of view.items()) if (item.kind === "element") draw(item.element, style, `${path}/${item.key}`, glow);
         break;
       case "text": {
         const size = Number.parseFloat(String(style.fontSize ?? 13)) || 13;

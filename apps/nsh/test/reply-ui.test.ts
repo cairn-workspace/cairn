@@ -118,13 +118,22 @@ test("code of a reply reaches nothing outside itself", () => {
 test("a growing reply says when the reader is waiting for something that does not show yet", () => {
   const source = "先看图：\n\n<script>\nconst [n, setN] = useState(3);\n</script>\n<Card>\n<Text>{n}</Text>\n</Card>\n\n完。";
   const waiting = (until: string) => readReply(source.slice(0, source.indexOf(until) + until.length)).waiting;
-  expect(waiting("先看图：")).toBe(null);
-  expect(waiting("<script>")).toBe("start");
-  expect(waiting("useState(3)")).toBe("start");
-  expect(waiting("</script>")).toBe("start");
-  expect(waiting("<Card>")).toBe("start");
+  expect(waiting("先看图：")).toBe(false);
+  expect(waiting("<script>")).toBe(true);
+  expect(waiting("useState(3)")).toBe(true);
+  expect(waiting("</script>")).toBe(true);
+  expect(waiting("<Card>")).toBe(true);
   expect(readReply(source.slice(0, source.indexOf("<Card>") + 6)).parts.some((part) => part.kind === "ui")).toBe(false);
-  expect(waiting("{n}")).toBe("more");
-  expect(waiting("</Card>")).toBe(null);
-  expect(waiting("完。")).toBe(null);
+  expect(waiting("{n}")).toBe(true);
+  expect(waiting("</Card>")).toBe(false);
+  expect(waiting("完。")).toBe(false);
+});
+
+test("a script is read as one however its tag is written", () => {
+  const code = "const [n, setN] = useState(3);";
+  const alone = readReply(`<SCRIPT>${code}</Script >\n<Card>\n<Text>{n}</Text>\n</Card>`);
+  expect(alone.scripts.length).toBe(1);
+  expect(alone.parts.map((part) => part.kind)).toEqual(["ui"]);
+  const inside = readReply(`<Card>\n<SCRIPT>${code}</SCRIPT>\n<Text>{n}</Text>\n</Card>`);
+  expect(inside.scripts.length).toBe(1);
 });

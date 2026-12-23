@@ -182,7 +182,7 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
   it('appends Linuxbrew and macOS Homebrew bin directories to minimal systemd PATH', () => {
     const env: NodeJS.ProcessEnv = {
       PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin',
-      HOME: '/home/xmon',
+      HOME: '/home/alice',
     };
     const updated = ensureStandardCliPathsInEnv(env);
     expect(updated).toContain('/home/linuxbrew/.linuxbrew/bin');

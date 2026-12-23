@@ -254,14 +254,13 @@ probe() {
 server_healthy() {
   local streak=0 i=0
   while [ "$i" -lt "$HEALTH_TRIES" ]; do
-    local app me
-    app="$(probe /app)"
+    local me
     me="$(probe /api/user/me)"
-    if [ "$app" = 200 ] && [[ "$me" =~ ^(200|401)$ ]]; then
+    if [[ "$me" =~ ^(200|401)$ ]]; then
       streak=$((streak + 1))
       [ "$streak" -ge 3 ] && return 0
       i=$((i + 1))
-    elif [ "$me" = 503 ] || [ "$app" = 503 ]; then
+    elif [ "$me" = 503 ]; then
       # Booting in progress: keep waiting without burning the health window.
       streak=0
     else

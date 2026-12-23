@@ -16,13 +16,13 @@ test('evaluateCutoverReadiness detects blockers and computes comparative metrics
         { id: 'prod-deploy-sha', ok: true, detail: 'a73e3b0ae35e189edfb9e71ac22413172d928e46' },
         { id: 'coordinator-core-tools', ok: true, detail: 'offered=33' },
         {
-          id: 'runner-current:Ians-Mac-mini.local',
+          id: 'runner-current:macmini.local',
           ok: false,
           detail: 'protocol=6 release=0.1.1326 floor protocol=6 latestRelease=0.1.1327',
         },
         { id: 'runner-current:tw-dev', ok: true, detail: 'release=0.1.1327' },
       ],
-      errors: ['Runner stale on Ians-Mac-mini.local'],
+      errors: ['Runner stale on macmini.local'],
     },
     velocity: {
       window: {
@@ -89,7 +89,7 @@ test('evaluateCutoverReadiness detects blockers and computes comparative metrics
   assert.equal(result.readyToArchiveBoard, false);
   assert.ok(result.blockers.some((b) => b.includes('未开始')));
   assert.ok(result.blockers.some((b) => b.includes('s213')));
-  assert.ok(result.blockers.some((b) => b.includes('Ians-Mac-mini.local')));
+  assert.ok(result.blockers.some((b) => b.includes('macmini.local')));
   assert.equal(result.metrics.cairnDogfood.successRatePct, 100);
   assert.equal(result.metrics.cairnDogfood.incrementalApiCostUsd, 0);
   assert.equal(result.metrics.board.afterReviewsPerHour, 4.79);

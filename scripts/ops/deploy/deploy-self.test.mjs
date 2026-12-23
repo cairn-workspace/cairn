@@ -349,11 +349,11 @@ if [ -f "${fake}/up" ]; then
     if [ "$count" -gt "$limit" ]; then
       rm -f "${fake}/booting"
     else
-      case "$url" in */app) printf 200 ;; */api/user/me) printf 503 ;; *) printf 404 ;; esac
+      case "$url" in */api/user/me) printf 503 ;; *) printf 404 ;; esac
       exit 0
     fi
   fi
-  case "$url" in */app) printf 200 ;; */api/user/me) printf 401 ;; *) printf 404 ;; esac
+  case "$url" in */api/user/me) printf 401 ;; *) printf 404 ;; esac
 else printf 000; fi`,
   );
 
@@ -1025,9 +1025,8 @@ test('health check waits while server reports booting progress (s27)', async () 
   try {
     // The server reports booting (503) past the normal health window, then becomes healthy.
     // HEALTH_TRIES=60, HEALTH_INTERVAL=2 => 120s window. "10s after" => 5 more iterations.
-    // Each iteration probes /app and /api/user/me (2 probes). So boot past 120 probes.
     writeFileSync(join(f.fake, 'booting'), '');
-    writeFileSync(join(f.fake, 'booting-until-probe'), '140');
+    writeFileSync(join(f.fake, 'booting-until-probe'), '70');
     const target = pushTarget(f, 'slow-boot-target');
     const result = await f.run(DEPLOY, [target]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
@@ -1193,5 +1192,20 @@ test('the self-deploy timer runs the watcher right away when the user manager re
     }
   } finally {
     releaseTestTempDir(home);
+  }
+});
+
+test('health check passes when /app returns 404 and /api/user/me returns 401', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'api-only-target');
+    const result = await f.run(DEPLOY, [target]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    const record = JSON.parse(readFileSync(join(f.data, 'deploy.json'), 'utf8'));
+    assert.equal(record.result, 'deployed');
+    assert.equal(record.sha, target);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+  } finally {
+    f.close();
   }
 });

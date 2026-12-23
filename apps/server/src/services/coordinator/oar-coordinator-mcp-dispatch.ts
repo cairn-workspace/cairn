@@ -4,6 +4,7 @@ import {
   renderForwardedWorkerPrompt,
   renderTaskText,
   type TaskDecision,
+  TOOL_NAMES,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { chiefThread } from '../../db/schema.js';
@@ -405,7 +406,7 @@ export async function handleDispatchTask(
           kind: 'toolcall',
           call: {
             id: `dispatch-${dispatched.workerSessionId}`,
-            name: 'dispatch_task',
+            name: TOOL_NAMES.dispatchTask,
             arguments: {
               title: linkedTodo.title,
               prompt: storedPrompt,

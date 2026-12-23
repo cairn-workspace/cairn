@@ -8,7 +8,7 @@ const lan: RemoteRoute = { kind: 'lan', url: 'http://192.168.1.20:8787' };
 const lanAlt: RemoteRoute = { kind: 'lan', url: 'http://10.0.0.5:8787' };
 const docker: RemoteRoute = { kind: 'lan', url: 'http://172.17.0.2:8787' };
 const tailnet: RemoteRoute = { kind: 'tailnet', url: 'https://box.tail1234.ts.net' };
-const tailnetHttp: RemoteRoute = { kind: 'tailnet', url: 'http://100.106.216.59:8787' };
+const tailnetHttp: RemoteRoute = { kind: 'tailnet', url: 'http://100.64.0.10:8787' };
 const origins = (routes: RemoteRoute[], page: string) =>
   hostAddresses(routes, page).map((candidate) => candidate.origin);
 

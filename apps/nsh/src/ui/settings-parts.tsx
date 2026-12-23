@@ -3,8 +3,11 @@ import { animateLayout } from "../lib/animate-layout";
 import { Button, Input, Switch } from "nsh/base";
 import { Icon } from "./icons";
 import { Spinner } from "./loading";
+import { KeyGlyph } from "./key-cap";
 import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
+import { AppScroll } from "./app-scroll";
 import { AppSheet } from "./app-sheet";
+import { footMask } from "./scroll-edge";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
@@ -158,7 +161,7 @@ export function SheetButton(props: {
   primary?: boolean;
   busy?: boolean;
   disabled?: boolean;
-  keys?: string;
+  keys?: readonly string[];
   onPress: () => void;
 }) {
   const live = () => props.primary && (!props.disabled || props.busy);
@@ -185,7 +188,9 @@ export function SheetButton(props: {
             <Spinner size={12} tone="primary-foreground" />
           </If>
           <If when={!props.busy}>
-            <Text class={`text-[12px] ${live() ? "text-primary-foreground" : "text-muted-foreground"}`}>{props.keys}</Text>
+            <View class="flex-row items-center gap-0.5">
+              <Each of={props.keys ?? []} key={(k) => k}>{(k) => <KeyGlyph label={k()} tone={live() ? "primary-fg" : "muted"} />}</Each>
+            </View>
           </If>
         </View>
       </If>
@@ -196,6 +201,71 @@ export function SheetButton(props: {
 function ConfirmKey(props: { onConfirm: () => void }) {
   cleanup(keymap.bind({ "mod+enter": props.onConfirm }, { when: "always" }));
   return null;
+}
+
+export function SheetFooter(props: {
+  testID: string;
+  leading?: JSX.Element;
+  confirm?: string;
+  busy?: boolean;
+  disabled?: boolean;
+  onConfirm?: () => void;
+  onCancel?: () => void;
+}) {
+  return (
+    <View class="flex-row items-center justify-end gap-2 pt-5">
+      <If when={props.confirm}>
+        <ConfirmKey
+          onConfirm={() => {
+            if (!props.disabled && !props.busy) props.onConfirm?.();
+          }}
+        />
+      </If>
+      <If when={props.leading}>
+        <View class="min-w-0 flex-1 flex-row items-center">{props.leading}</View>
+      </If>
+      <If when={props.onCancel}>
+        <SheetButton testID={`${props.testID}-cancel`} label="取消" onPress={() => props.onCancel?.()} />
+      </If>
+      <If when={props.confirm}>
+        <SheetButton
+          testID={`${props.testID}-confirm`}
+          label={props.confirm ?? ""}
+          primary
+          keys={["⌘", "↵"]}
+          busy={props.busy}
+          disabled={props.disabled && !props.busy}
+          onPress={() => props.onConfirm?.()}
+        />
+      </If>
+    </View>
+  );
+}
+
+const SHEET_INSET = 20;
+const ACTIONS_HEIGHT = 30 + SHEET_INSET;
+
+function ListUnderActions(props: { testID: string; height: number; actions?: JSX.Element; children?: JSX.Element }) {
+  const content = signal(0);
+  const offset = signal(0);
+  const below = () => Math.max(0, content() - props.height - offset());
+  return (
+    <View style={{ height: props.height, marginBottom: -SHEET_INSET }}>
+      <AppScroll
+        testID={`${props.testID}-list`}
+        class="flex-1"
+        style={{ maskImage: footMask(below(), ACTIONS_HEIGHT) }}
+        onScroll={(e) => offset.set(e.offset.y)}
+      >
+        <View class="shrink-0 gap-4 pr-1" style={{ paddingBottom: ACTIONS_HEIGHT + 12 }} onLayout={(e) => content.set(e.bounds.size.height)}>
+          {props.children}
+        </View>
+      </AppScroll>
+      <View class="absolute right-0 flex-row items-center gap-2" style={{ bottom: SHEET_INSET }}>
+        {props.actions}
+      </View>
+    </View>
+  );
 }
 
 export function FormSheet(props: {
@@ -212,10 +282,12 @@ export function FormSheet(props: {
   busy?: boolean;
   disabled?: boolean;
   settled?: boolean;
+  ownFooter?: boolean;
   onConfirm?: () => void;
   onClose: () => void;
   footer?: JSX.Element;
   actions?: JSX.Element;
+  listHeight?: number;
   children?: JSX.Element;
 }) {
   return (
@@ -228,38 +300,31 @@ export function FormSheet(props: {
       keepOnBackdropPress={!props.closeOnBackdropPress}
       onClose={props.onClose}
     >
-      <ConfirmKey
-        onConfirm={() => {
-          if (!props.disabled && !props.busy) props.onConfirm?.();
-        }}
-      />
       <View class="flex-row items-center gap-3 pb-4">
         <If when={props.icon}>{props.icon}</If>
         <Text class={`flex-1 text-[16px] ${props.named ? "text-foreground" : "text-muted-foreground"}`}>{props.title}</Text>
         <If when={props.headerAccessory}>{props.headerAccessory}</If>
       </View>
-      {props.children}
-      <If when={Boolean(props.footer || props.actions || !props.settled || props.confirm)}>
-        <View class="flex-row items-center justify-end gap-2 pt-5">
-          <If when={props.footer}>
-            <View class="min-w-0 flex-1 flex-row items-center">{props.footer}</View>
-          </If>
-          <If when={props.actions}>{props.actions}</If>
-          <If when={!props.actions && !props.settled}>
-            <SheetButton testID={`${props.testID}-cancel`} label="取消" onPress={props.onClose} />
-          </If>
-          <If when={!props.actions && props.confirm}>
-            <SheetButton
-              testID={`${props.testID}-confirm`}
-              label={props.confirm ?? ""}
-              primary
-              keys="⌘ ↩"
-              busy={props.busy}
-              disabled={props.disabled && !props.busy}
-              onPress={() => props.onConfirm?.()}
-            />
-          </If>
-        </View>
+      <If when={props.listHeight} else={props.children}>
+        {(height) => (
+          <ListUnderActions testID={props.testID} height={height()} actions={props.actions}>
+            {props.children}
+          </ListUnderActions>
+        )}
+      </If>
+      <If when={props.actions && !props.listHeight}>
+        <View class="flex-row items-center justify-end gap-2 pt-5">{props.actions}</View>
+      </If>
+      <If when={!props.actions && !props.ownFooter}>
+        <SheetFooter
+          testID={props.testID}
+          leading={props.footer}
+          confirm={props.confirm}
+          busy={props.busy}
+          disabled={props.disabled}
+          onConfirm={props.onConfirm}
+          onCancel={props.settled ? undefined : props.onClose}
+        />
       </If>
     </AppSheet>
   );
@@ -285,6 +350,30 @@ export function SheetHeading(props: { label: string; children?: JSX.Element }) {
       <Text class="text-[13px] text-foreground">{props.label}</Text>
       {props.children}
     </View>
+  );
+}
+
+export function SheetChoice(props: { testID: string; label: string; hint: string; selected: boolean; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Button
+      testID={props.testID}
+      role="radio"
+      accessibilityLabel={props.label}
+      selected={props.selected}
+      disabled={props.disabled}
+      onPress={props.onPress}
+      class="min-h-[56px] flex-row items-center gap-4 border-b-[0.5px] border-hairline py-2.5 last:border-b-0"
+    >
+      <View class="min-w-0 flex-1 gap-0.5">
+        <Text class="text-[13px] text-foreground">{props.label}</Text>
+        <Text class="text-[12px] text-muted-foreground">{props.hint}</Text>
+      </View>
+      <View class={`h-[18px] w-[18px] items-center justify-center rounded-full ${props.selected ? "bg-primary" : "border border-foreground/[0.28]"}`}>
+        <If when={props.selected}>
+          <Icon name="check" size={12} tone="primary-fg" />
+        </If>
+      </View>
+    </Button>
   );
 }
 

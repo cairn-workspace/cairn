@@ -4,7 +4,7 @@ import { bootLiveServer, type LiveServer } from './live-server';
 
 test.describe.configure({ mode: 'serial' });
 const GATE_TOKEN = 'cairn-e2e-gate-token-0123456789abcdef';
-const FORGED_TAILSCALE_LOGIN = 'xiechimon@github';
+const FORGED_TAILSCALE_LOGIN = 'alice@github';
 
 function recordStreamUrls(page: Page): string[] {
   const urls: string[] = [];

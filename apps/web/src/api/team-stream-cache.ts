@@ -4,6 +4,7 @@ import {
   type NotificationRecord,
   notificationRecordSchema,
   projectUpdatedEventSchema,
+  SSE_EVENT_TYPES,
   type TasksQuery,
   type TodoRecord,
   todoDeletedEventSchema,
@@ -208,12 +209,12 @@ export function applyTeamStreamEvent(
       });
       return record;
     }
-    case 'machine_presence': {
+    case SSE_EVENT_TYPES.machinePresence: {
       const facets = Array.isArray(ev.facets)
         ? ev.facets.filter((facet): facet is string => typeof facet === 'string')
         : undefined;
       void invalidateEventQueries(qc, {
-        type: 'machine_presence',
+        type: SSE_EVENT_TYPES.machinePresence,
         teamId,
         ...(facets !== undefined ? { facets } : {}),
       });
@@ -229,36 +230,40 @@ export function applyTeamStreamEvent(
       if (data !== undefined) applyAccountLoginEvent(qc, data);
       break;
     }
-    case 'project.updated': {
+    case SSE_EVENT_TYPES.projectUpdated: {
       const { data } = projectUpdatedEventSchema.safeParse(ev);
       if (data === undefined) break;
       void invalidateEventQueries(qc, {
-        type: 'project.updated',
+        type: SSE_EVENT_TYPES.projectUpdated,
         teamId,
         projectId: data.projectId,
       });
       break;
     }
-    case 'todo.deleted': {
+    case SSE_EVENT_TYPES.todoDeleted: {
       const { data } = todoDeletedEventSchema.safeParse(ev);
       if (data === undefined) break;
-      void invalidateEventQueries(qc, { type: 'todo.deleted', teamId, todoId: data.todoId }, () => {
-        patchQueryData<TodoRecord[]>(qc, ['todos', teamId], (records) =>
-          records?.filter((row) => row.id !== data.todoId),
-        );
-        patchQueryData<TodoRecord[]>(qc, ['todos', teamId, 'archived'], (records) =>
-          records?.filter((row) => row.id !== data.todoId),
-        );
-        patchQueryData<TasksQuery>(qc, ['tasks', teamId], (current) =>
-          current === undefined
-            ? current
-            : {
-                entries: current.entries.filter(
-                  (entry) => !(entry.kind === 'todo' && entry.id === data.todoId),
-                ),
-              },
-        );
-      });
+      void invalidateEventQueries(
+        qc,
+        { type: SSE_EVENT_TYPES.todoDeleted, teamId, todoId: data.todoId },
+        () => {
+          patchQueryData<TodoRecord[]>(qc, ['todos', teamId], (records) =>
+            records?.filter((row) => row.id !== data.todoId),
+          );
+          patchQueryData<TodoRecord[]>(qc, ['todos', teamId, 'archived'], (records) =>
+            records?.filter((row) => row.id !== data.todoId),
+          );
+          patchQueryData<TasksQuery>(qc, ['tasks', teamId], (current) =>
+            current === undefined
+              ? current
+              : {
+                  entries: current.entries.filter(
+                    (entry) => !(entry.kind === 'todo' && entry.id === data.todoId),
+                  ),
+                },
+          );
+        },
+      );
       break;
     }
   }

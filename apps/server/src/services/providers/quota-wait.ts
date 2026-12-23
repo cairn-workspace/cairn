@@ -3,6 +3,7 @@ import {
   type ModelRef,
   type QuotaBlock,
   type QuotaWait,
+  SSE_EVENT_TYPES,
   SYSTEM_INPUT,
   type UserRecord,
 } from '@cairn/shared';
@@ -373,7 +374,7 @@ export function applyOarQuotaWait(
     proposeMeteredFallback(deps, { sessionId: input.sessionId, teamId: input.teamId, row });
   }
   publishWaitingTask(deps, input.sessionId);
-  deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));
+  deps.hub.publish(input.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   return { firstAttempt: attempts === 1 };
 }
 

@@ -7,7 +7,7 @@ declare global {
   }
 }
 
-const USER_NAME = 'Xmon Dai';
+const USER_NAME = 'Alice Chen';
 
 test('rename: header `编辑名称` enters edit mode prefilled and focused; Enter and save both submit (R1–R4)', async ({ page }) => {
   await page.goto('/app/account?scenario=13');

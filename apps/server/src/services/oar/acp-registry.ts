@@ -267,16 +267,23 @@ export class AcpRegistryService {
     const matrixById = new Map<string, AcpContractMatrixEntry>(
       (matrix?.agents ?? []).map((entry) => [entry.id, entry]),
     );
-    const fallbackPresets = [...this.extraPresets, ...ACP_PUBLIC_REGISTRY_PRESETS].map((preset) => {
-      const m = matrixById.get(preset.id);
-      return {
-        ...preset,
-        installable: true,
-        contractStatus: m?.status ?? ('untested' as const),
-        ...(m?.reason ? { contractReason: m.reason } : {}),
-        ...(m?.checkedAt ? { checkedAt: m.checkedAt } : {}),
-      };
-    });
+    const seen = new Set<string>();
+    const fallbackPresets = [...this.extraPresets, ...ACP_PUBLIC_REGISTRY_PRESETS]
+      .filter((preset) => {
+        if (seen.has(preset.id)) return false;
+        seen.add(preset.id);
+        return true;
+      })
+      .map((preset) => {
+        const m = matrixById.get(preset.id);
+        return {
+          ...preset,
+          installable: true,
+          contractStatus: m?.status ?? ('untested' as const),
+          ...(m?.reason ? { contractReason: m.reason } : {}),
+          ...(m?.checkedAt ? { checkedAt: m.checkedAt } : {}),
+        };
+      });
     return {
       presets: fallbackPresets,
       version: 'fallback',

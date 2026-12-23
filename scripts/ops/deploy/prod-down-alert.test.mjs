@@ -181,7 +181,7 @@ describe('s188 prod-down-alert external watchdog', () => {
       tailscaleSocket: '',
       execImpl: () => {
         const err = new Error('Command failed: tailscale ping');
-        err.stdout = 'pong from gcloud-devbox (100.106.216.59) via DERP(hkg) in 92ms\n';
+        err.stdout = 'pong from gcloud-devbox (100.64.0.10) via DERP(hkg) in 92ms\n';
         err.stderr = 'direct connection not established\n';
         throw err;
       },
@@ -197,7 +197,7 @@ describe('s188 prod-down-alert external watchdog', () => {
       tailscaleSocket: '',
       execImpl: (_bin, args) => {
         seenArgs.push(args);
-        return 'pong from gcloud-devbox (100.106.216.59, 45527) via TSMP in 117ms\n';
+        return 'pong from gcloud-devbox (100.64.0.10, 45527) via TSMP in 117ms\n';
       },
     });
     assert.equal(tsmpOk.reachable, true);
@@ -214,7 +214,7 @@ describe('s188 prod-down-alert external watchdog', () => {
           err.stderr = 'flag provided but not defined: -tsmp\n';
           throw err;
         }
-        return 'pong from gcloud-devbox (100.106.216.59) via DERP(hkg) in 92ms\n';
+        return 'pong from gcloud-devbox (100.64.0.10) via DERP(hkg) in 92ms\n';
       },
     });
     assert.equal(fallbackOk.reachable, true);

@@ -32,6 +32,14 @@ export const bottomScrim = (color: string, below: number, foot: number) => scrim
 
 export const LIST_FADE_PX = 20;
 
+export function footMask(below: number, foot: number): string {
+  const edge = footEdge(foot);
+  const progress = edgeProgress(below, edge);
+  if (progress === 0) return "none";
+  const shown = 1 - (1 - edge.through) * progress;
+  return `linear-gradient(to top, #00000000 0px, #000000${hexAlpha(shown)} ${edge.height * edge.middle * progress}px, #000000ff ${edge.height}px)`;
+}
+
 export function topMask(offset: number, edge: Edge = MASK): string {
   const progress = edgeProgress(offset, edge);
   const shown = 1 - (1 - edge.through) * progress;

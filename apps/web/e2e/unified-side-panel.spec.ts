@@ -17,7 +17,7 @@ const SECOND_PROJECT = {
   ...PROJECT,
   id: 'p-docs',
   name: 'Docs',
-  repoPath: '/Users/xmon/docs',
+  repoPath: '/Users/alice/docs',
 };
 
 function setupMock(page: Page) {

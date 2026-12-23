@@ -152,15 +152,15 @@ describe('s177-main-path-probe-daily', () => {
       serverVersion: { version: '0.2.0', commit: '3f1126f' },
       machines: [
         { name: 'tw-dev', online: true },
-        { name: 'Ians-Mac-mini.local', online: true },
-        { name: 'xmonsMac-3574.local', online: false },
+        { name: 'macmini.local', online: true },
+        { name: 'macbook.local', online: false },
       ],
       checks: [
         { id: 'server-user-me', ok: true, detail: 'status=200' },
         { id: 'prod-deploy-sha', ok: true, detail: '3f1126f8902760ef741c72aca8ee1828444ee336' },
         { id: 'runner-current:tw-dev', ok: true, detail: 'protocol=6 release=0.1.1341' },
         {
-          id: 'runner-current:xmonsMac-3574.local',
+          id: 'runner-current:macbook.local',
           ok: false,
           detail: 'protocol=6 release=0.1.1327 floor protocol=6 latestRelease=0.1.1341',
         },
@@ -171,7 +171,7 @@ describe('s177-main-path-probe-daily', () => {
         },
       ],
       errors: [
-        'Runner stale on xmonsMac-3574.local: protocol=6 release=0.1.1327',
+        'Runner stale on macbook.local: protocol=6 release=0.1.1327',
         'project localPath check failed: Cairn: main is 1 commit(s) behind origin/main',
       ],
     });
@@ -216,12 +216,12 @@ describe('s177-main-path-probe-daily', () => {
           ok: false,
           effectiveSha: '3f1126f8902760ef741c72aca8ee1828444ee336',
           serverVersion: { version: '0.2.0', commit: '3f1126f' },
-          machines: [{ name: 'xmonsMac-3574.local', online: false }],
+          machines: [{ name: 'macbook.local', online: false }],
           checks: [
             { id: 'server-user-me', ok: true, detail: 'status=200' },
-            { id: 'runner-current:xmonsMac-3574.local', ok: false, detail: 'release=0.1.1327' },
+            { id: 'runner-current:macbook.local', ok: false, detail: 'release=0.1.1327' },
           ],
-          errors: ['Runner stale on xmonsMac-3574.local'],
+          errors: ['Runner stale on macbook.local'],
         });
         throw err;
       },

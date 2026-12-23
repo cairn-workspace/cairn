@@ -8,8 +8,13 @@ import { pathToFileURL } from 'node:url';
 const DEFAULT_REPO = 'xiechimon/cairn';
 const DEFAULT_ARTIFACT = 'cairn-tauri-windows-verify-x64';
 const DEFAULT_TOPIC = 'windows-msi-verify';
-const DEFAULT_PUBLISH_SCRIPT =
-  '/home/xmon/cairn-handoff/overnight-2026-12-10/bin/review-publish.sh';
+const DEFAULT_PUBLISH_SCRIPT = path.join(
+  os.homedir(),
+  'cairn-handoff',
+  'overnight-2026-12-10',
+  'bin',
+  'review-publish.sh',
+);
 
 function escapeHtml(value) {
   return String(value ?? '')

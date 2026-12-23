@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ENV_VAR_NAME_RE } from '../patterns.js';
-import { WEB_BRAVE_KEY_SECRET, WEB_EXA_KEY_SECRET } from '../web-search.js';
+import { isWebSearchSecretName } from '../web-search.js';
 import { recordId } from './common.js';
 
 export const COMPOSIO_API_KEY_SECRET = 'composio.api-key';
@@ -138,7 +138,7 @@ export function isCredentialSecretName(name: string): boolean {
 }
 
 export function isDaemonReadSecretName(name: string): boolean {
-  return name === WEB_EXA_KEY_SECRET || name === WEB_BRAVE_KEY_SECRET || isComposioSecretName(name);
+  return isWebSearchSecretName(name) || isComposioSecretName(name);
 }
 
 export const secretHttpPolicySchema = z.strictObject({

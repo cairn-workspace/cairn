@@ -112,6 +112,18 @@ const architectureGroupSections = [
   },
 ];
 
+const homeArchitectureSections = [
+  {
+    title: ['Architecture', '系统架构'],
+    links: [
+      ['Architecture overview', '系统架构总览', 'docs/architecture'],
+      ['Agent ADE comparison', 'Agent ADE 架构对比', 'docs/architecture/11-agent-ade-comparison'],
+      ['Failure modes (FMEA)', '故障模式与恢复', 'docs/architecture/13-failure-modes-and-fmea'],
+      ['Decision records (ADRs)', '架构决策 (ADR)', 'docs/adr'],
+    ],
+  },
+];
+
 export function manual(lang) {
   const zh = lang === 'zh';
   const locale = zh ? 1 : 0;
@@ -125,6 +137,7 @@ export function manual(lang) {
     })),
   });
   const groups = sections.map(toGroup);
+  const homeGroups = [...groups, ...homeArchitectureSections.map(toGroup)];
   const features = featureSections.map(toGroup);
   const architectureSections = architectureGroupSections.map(toGroup);
   const index = { label: zh ? '全部指南' : 'All guides', href: `${base}guides/` };
@@ -143,5 +156,5 @@ export function manual(lang) {
     label: zh ? '专题指南' : 'Guides',
     entries: [index, ...topics.map(([label, slug]) => ({ label, href: `${base}guides/${slug}/` }))],
   };
-  return { groups, features, architectureSections, guides, index };
+  return { groups, homeGroups, features, architectureSections, guides, index };
 }

@@ -39,7 +39,7 @@ describe('remoteHostAddressError', () => {
       expect(remoteHostAddressError(ok, t), ok).toBeNull();
     }
     for (const remote of [
-      'http://100.106.216.59:5174/app#pair=x&env=y',
+      'http://100.64.0.10:5174/app#pair=x&env=y',
       'http://192.168.1.20:8787',
       'http://studio-mac.tail4c2a.ts.net',
       'http://0.0.0.0:8787',

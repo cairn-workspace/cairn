@@ -61,7 +61,7 @@ const codex = (id: string) =>
     },
   });
 const opencode = (id: string, state: Account['state']) =>
-  acct({ id, label: 'owner@qq.com', identity: 'owner@qq.com', plan: 'OpenCode Console', state });
+  acct({ id, label: 'owner@example.com', identity: 'owner@example.com', plan: 'OpenCode Console', state });
 const codebuddy = (id: string) => acct({ id, label: 'CodeBuddy', identity: 'owner', state: 'signed-in' });
 
 export const MINI_ID = 'm-mini';

@@ -6,7 +6,7 @@ const launch = () => open("./test/reply-ui-entry.tsx", { platform: "macos", widt
 test("a control works while the reply is being written, and keeps its value as the reply grows and ends", async () => {
   const app = await launch();
   await app.waitFor("reply-counter-more");
-  expect(app.shows("reply-waiting-more")).toBe(true);
+  expect(app.shows("reply-waiting")).toBe(true);
   await app.press("reply-counter-more");
   await app.press("reply-counter-more");
   expect(count(app)).toBe("9");
@@ -17,7 +17,7 @@ test("a control works while the reply is being written, and keeps its value as t
   await app.waitFor("一共 9 个。");
   await app.press("finish");
   await app.waitUntil(() => !app.shows("live-reply"));
-  expect(app.shows("reply-waiting-more")).toBe(false);
+  expect(app.shows("reply-waiting")).toBe(false);
   expect(count(app)).toBe("9");
   expect(app.shows("一共 9 个。")).toBe(true);
 });

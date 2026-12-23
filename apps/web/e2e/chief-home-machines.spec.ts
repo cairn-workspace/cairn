@@ -409,7 +409,7 @@ test('runner switcher rows render distinct OS logo icons with subtle online/offl
     machines: [
       {
         id: 'm-mac',
-        name: 'Ians-Mac-mini.local',
+        name: 'macmini.local',
         kind: 'local',
         online: true,
         capabilities: { mcpServers: [], skills: [], osPlatform: 'darwin' },
@@ -430,7 +430,7 @@ test('runner switcher rows render distinct OS logo icons with subtle online/offl
       },
       {
         id: 'm-offline',
-        name: 'xmonsMac-3574.local',
+        name: 'macbook.local',
         kind: 'remote',
         online: false,
         lastSeenAt: 1000,

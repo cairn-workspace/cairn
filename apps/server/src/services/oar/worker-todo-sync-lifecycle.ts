@@ -5,6 +5,7 @@ import {
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
   parseWorkerHandBack,
   parseWorkerStaleMemoryHints,
+  SSE_EVENT_TYPES,
   type TodoRecord,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -495,7 +496,7 @@ export function reconcileOpeningWorkerSessions(
   for (const teamId of reconcileHelperSessions(deps.db, (machineId) =>
     deps.machineHub.isConnected(machineId),
   )) {
-    deps.hub?.publish?.(teamId, () => ({ type: 'session.updated' }));
+    deps.hub?.publish?.(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
   const reconciled = deps.store.reconcileOpeningSessions({
     kind: 'worker',

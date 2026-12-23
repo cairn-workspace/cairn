@@ -40,7 +40,8 @@ import { copyThreadLink, renameCurrentTask, stepTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
 import { copyConversation, copyLatestReply, modelPickerOpen, toggleVoiceInput } from "./ConversationPane";
 import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
-import { KeyCap, StatusDot } from "../ui/primitives";
+import { KeyCap } from "../ui/key-cap";
+import { StatusDot } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
 
