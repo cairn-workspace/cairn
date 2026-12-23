@@ -1,4 +1,4 @@
-import type { SecretBox } from '@cairn/shared';
+import { HTTP_PROBE_TIMEOUT_MS, type SecretBox } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { provider } from '../../db/schema.js';
@@ -116,7 +116,7 @@ export async function refreshRelayCatalog(
     try {
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(HTTP_PROBE_TIMEOUT_MS),
       });
       if (!res.ok) {
         await res.body?.cancel().catch(() => {});

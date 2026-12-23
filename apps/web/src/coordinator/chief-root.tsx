@@ -570,7 +570,8 @@ export function ChiefRoot({
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduced) return;
     setClosingSettingsSection(prev);
-    const timer = window.setTimeout(() => setClosingSettingsSection(null), 105);
+    const SETTINGS_CLOSE_MS = 105;
+    const timer = window.setTimeout(() => setClosingSettingsSection(null), SETTINGS_CLOSE_MS);
     return () => window.clearTimeout(timer);
   }, [dialog, settings.section]);
   useEffect(() => {

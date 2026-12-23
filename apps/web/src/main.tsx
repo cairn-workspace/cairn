@@ -11,6 +11,9 @@ import './styles/motion.css';
 import './styles/app.css';
 
 const bootStorage = safeLocalStorage();
+const BOOT_HEALTH_TIMEOUT_MS = 3_000;
+const BOOT_FADE_REMOVE_MS = 240;
+const DEFERRED_BOOT_DELAY_MS = 1_500;
 paintTheme(readStoredTheme(bootStorage));
 followSystemTheme(bootStorage);
 applyLocaleLang(readStoredLocale(bootStorage));
@@ -49,7 +52,7 @@ function scheduleDeferredBoot(): void {
           try {
             const response = await fetch('/', {
               cache: 'no-store',
-              signal: AbortSignal.timeout(3_000),
+              signal: AbortSignal.timeout(BOOT_HEALTH_TIMEOUT_MS),
             });
             return response.ok && entryScriptOf(await response.text()) !== null;
           } catch {
@@ -100,7 +103,7 @@ function dismissBootOverlay(): void {
       }
       boot.style.pointerEvents = 'none';
       boot.style.opacity = '0';
-      window.setTimeout(() => boot.remove(), 240);
+      window.setTimeout(() => boot.remove(), BOOT_FADE_REMOVE_MS);
     });
   });
 }
@@ -198,7 +201,7 @@ function mount(): void {
     desktopShell.followDesktopNavigation((path) => void router.navigate(path));
     void desktopShell.showPendingRollbackNotice();
     mountApp(rootContainer);
-    window.setTimeout(scheduleDeferredBoot, 1_500);
+    window.setTimeout(scheduleDeferredBoot, DEFERRED_BOOT_DELAY_MS);
     dismissBootOverlay();
   });
 }

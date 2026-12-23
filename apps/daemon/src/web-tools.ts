@@ -17,6 +17,7 @@ import { BRAND, type MachineCapabilities, machineCapabilitiesSchema } from '@cai
 const exec = promisify(execFile);
 export const SCRAPLING_VERSION = '0.5.1';
 const UV_VERSION = '0.13.8';
+const WEB_TOOLS_DOWNLOAD_TIMEOUT_MS = 120_000;
 export const WEB_TOOLS_REFRESH_MS = 10 * 60_000;
 const UV_ARCHIVES: Record<string, { target: string; sha256: string }> = {
   'darwin-arm64': {
@@ -77,7 +78,7 @@ async function ensureUv(home: string): Promise<string> {
   try {
     const response = await fetch(
       `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${archive.target}.tar.gz`,
-      { signal: AbortSignal.timeout(120_000) },
+      { signal: AbortSignal.timeout(WEB_TOOLS_DOWNLOAD_TIMEOUT_MS) },
     );
     if (!response.ok) throw new Error(`uv download: HTTP ${response.status}`);
     const bytes = Buffer.from(await response.arrayBuffer());
