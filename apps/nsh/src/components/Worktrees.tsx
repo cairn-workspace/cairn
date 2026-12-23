@@ -154,6 +154,11 @@ function WorktreeRow(props: { tree: MachineWorktree; last: boolean }) {
   );
 }
 
+function closeWorktrees() {
+  settingsQuery.set("");
+  worktreesOpen.set(false);
+}
+
 export function AllWorktrees() {
   const busy = signal(false);
   const shown = () =>
@@ -176,7 +181,7 @@ export function AllWorktrees() {
   return (
     <View testID="git-worktrees" class="gap-4">
       <View class="flex-row items-center gap-2.5">
-        <BackButton testID="git-worktrees-back" label="Git" onPress={() => worktreesOpen.set(false)} />
+        <BackButton testID="git-worktrees-back" label="Git" onPress={closeWorktrees} />
         <Text class="flex-1 text-[14px] font-semibold text-foreground">全部工作树</Text>
         <If when={finished().length > 0}>
           <MacButton

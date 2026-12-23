@@ -202,7 +202,9 @@ test("worktrees in use or on an offline computer stay, and the bulk removal leav
   const app = await start({ gitSettings: GIT });
   await settings(app, "git");
   await app.waitFor("git-worktrees-open");
+  expect(app.shows("git-refresh") || app.shows("git-search")).toBe(false);
   await app.press("git-worktrees-open");
+  await app.waitFor("git-refresh");
   await app.waitFor("worktree-w1");
   expect(app.shows("移除 1 个用完的…")).toBe(true);
   expect(app.texts().join(" ")).toContain("3 GB");

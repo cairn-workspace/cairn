@@ -221,14 +221,3 @@ test("the Git page leads to a project's own page, where branch, landing and repo
   await app.waitUntil(() => sent(app, "PATCH", "/api/projects/p-gh").length === 2);
   expect(sent(app, "PATCH", "/api/projects/p-gh")[1]).toEqual({ githubRepo: "cairn-workspace/cairn-next" });
 });
-
-test("Git settings header search filters repositories and PR rows", async () => {
-  const app = await start();
-  await openGitSettings(app);
-
-  await app.press("git-search-open");
-  await app.type("git-search-input", "local-tool");
-  expect(app.shows("git-project-p-local")).toBe(true);
-  expect(app.shows("git-project-p-gh")).toBe(false);
-  expect(app.shows("git-pr-row-6071")).toBe(false);
-});

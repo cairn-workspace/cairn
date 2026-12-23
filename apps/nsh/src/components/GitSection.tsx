@@ -1,8 +1,7 @@
 import { cleanup, signal, Text, View } from "nsh";
-import { repositoryName } from "../lib/project-repositories";
 import type { CairnProject, CairnThreadPr } from "../api/types";
-import { matchesGitQuery, presentRepoKind, projectRepoTarget } from "../lib/git-settings";
-import { activeProjects, bootstrapData, openProjectSettings, refreshBootstrapQuiet, settingsQuery } from "../store/app-store";
+import { presentRepoKind, projectRepoTarget } from "../lib/git-settings";
+import { activeProjects, bootstrapData, openProjectSettings, refreshBootstrapQuiet } from "../store/app-store";
 import { loadWorktrees, saveGitSettings, worktreesOpen } from "../store/git-settings";
 import { Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
@@ -49,21 +48,17 @@ export function GitPageActions() {
   };
   return (
     <GlassPillGroup>
-      <GlassIconButton testID="git-refresh" icon="refresh" accessibilityLabel="刷新 Git 状态" loading={refreshing()} onPress={() => void refresh()} />
+      <GlassIconButton testID="git-refresh" icon="refresh" accessibilityLabel="刷新工作树" loading={refreshing()} onPress={() => void refresh()} />
     </GlassPillGroup>
   );
 }
 
 export function GitSection() {
   const data = () => bootstrapData();
-  const query = () => settingsQuery();
   const settings = () => data()?.gitSettings ?? null;
   const listing = () => Boolean(settings() && worktreesOpen());
   cleanup(() => worktreesOpen.set(false));
-  const projects = () =>
-    activeProjects().filter((p) =>
-      matchesGitQuery(query(), [p.name, p.githubRepo, p.localPath, p.repoName, p.baseBranch, ...(p.repositories ?? []).map(repositoryName)]),
-    );
+  const projects = activeProjects;
 
   return (
     <View class="gap-5">
@@ -107,14 +102,7 @@ export function GitSection() {
 
           <SettingsGroup title="各项目的仓库">
             <If when={projects().length === 0}>
-              <EmptyState
-                title={query().trim() ? "没有匹配的项目" : "暂无项目"}
-                detail={
-                  query().trim()
-                    ? "换个关键词试试，或清空搜索词查看全部项目。"
-                    : "新建并关联本地文件夹或 GitHub 仓库后，可从这里打开它的 Git 设置。"
-                }
-              />
+              <EmptyState title="暂无项目" detail="新建并关联本地文件夹或 GitHub 仓库后，可从这里打开它的 Git 设置。" />
             </If>
 
             <Each of={projects()} key={(p) => p.id}>

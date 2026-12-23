@@ -104,6 +104,7 @@ import { GitPageActions, GitSection } from "./GitSection";
 import { AutomationsSection, newAutomationMenu } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
+import { worktreesOpen } from "../store/git-settings";
 import { ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { FILL } from "../ui/surface-tokens";
@@ -912,7 +913,7 @@ function SecretsSection() {
 }
 
 const SEARCH_HINT: Partial<Record<SettingsSectionId, string>> = {
-  git: "搜索项目或仓库",
+  git: "搜索分支或任务",
   apps: "搜索应用",
   automations: "搜索自动化",
   skills: "搜索技能",
@@ -921,7 +922,8 @@ const SEARCH_HINT: Partial<Record<SettingsSectionId, string>> = {
 };
 
 function PageActions(props: { section: SettingsSectionId }) {
-  const hint = () => SEARCH_HINT[props.section];
+  const plainGitPage = () => props.section === "git" && !worktreesOpen();
+  const hint = () => (plainGitPage() ? undefined : SEARCH_HINT[props.section]);
   return (
     <View class="flex-row items-center gap-1.5">
       <If when={hint()}>
@@ -940,7 +942,7 @@ function PageActions(props: { section: SettingsSectionId }) {
       <If when={props.section === "machines"}>
         <MachinesPageActions />
       </If>
-      <If when={props.section === "git"}>
+      <If when={props.section === "git" && worktreesOpen()}>
         <GitPageActions />
       </If>
       <If when={props.section === "automations"}>

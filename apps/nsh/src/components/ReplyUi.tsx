@@ -67,7 +67,7 @@ const Stack: Part = (props) => (
 );
 
 const Card: Part = (props) => (
-  <View testID="reply-card" class="w-full rounded-[20px] bg-foreground/[0.035] p-5" style={{ borderCurve: "continuous", gap: gapOf(props.view, 14) }}>
+  <View testID="reply-card" class="w-full" style={{ gap: gapOf(props.view, 14) }}>
     <If when={props.view.words("title")}>
       <Text class="text-[16px] font-semibold leading-[22px] text-foreground">{props.view.words("title")}</Text>
     </If>
@@ -317,7 +317,7 @@ const Steps: Part = (props) => {
   const now = () => Math.min(at(), Math.max(0, steps().length - 1));
   const last = () => now() >= steps().length - 1;
   return (
-    <View testID="reply-steps" class="w-full gap-3 rounded-[20px] bg-foreground/[0.035] p-4" style={{ borderCurve: "continuous" }}>
+    <View testID="reply-steps" class="w-full gap-3">
       <Text class="text-[13px] text-muted-foreground">{`第 ${now() + 1} 步，共 ${steps().length} 步`}</Text>
       <View class="self-start flex-row gap-1 rounded-full bg-foreground/[0.055] p-[3px]">
         <Each of={steps()} key="index">
@@ -558,7 +558,7 @@ export function ReplyWaiting(props: { stage: "start" | "more" }) {
         </View>
       }
     >
-      <View testID="reply-waiting-start" role="status" accessibilityLabel="正在生成" class="w-full gap-2.5 rounded-[18px] bg-foreground/[0.03] px-4 py-3.5" style={{ borderCurve: "continuous" }}>
+      <View testID="reply-waiting-start" role="status" accessibilityLabel="正在生成" class="w-full gap-2.5 py-1">
         <ShimmerText class="text-[13px] text-muted-foreground">正在展开…</ShimmerText>
         <Skeleton width="68%" height={12} radius={6} />
         <Skeleton width="100%" height={20} radius={10} />
