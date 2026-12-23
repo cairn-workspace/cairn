@@ -4,16 +4,16 @@ Thanks for your interest. Cairn is built mostly by its own agents, and `main` on
 
 ## Before you start
 
-- Bugs and feature ideas go in [GitHub issues](https://github.com/xiechimon/cairn/issues/new/choose). Search first; a short reproduction beats a long description.
+- Bugs and feature ideas go in [GitHub issues](https://github.com/cairn-workspace/cairn/issues/new/choose). Search first; a short reproduction beats a long description.
 - Security problems never go in a public issue. See [SECURITY.md](./SECURITY.md).
 - For anything larger than a small fix, open an issue first so the approach can be agreed before you write code.
 
 ## Set up
 
-Requirements: Node.js >= 22.19 (22 or 24 LTS recommended) and pnpm (`corepack enable`).
+Requirements: Node.js >= 24 (Node 24 LTS recommended) and pnpm (`corepack enable`).
 
 ```sh
-git clone https://github.com/xiechimon/cairn.git
+git clone https://github.com/cairn-workspace/cairn.git
 cd cairn
 pnpm install
 pnpm dev          # web on :5173, server on :8787, daemon, all with hot reload
@@ -48,7 +48,7 @@ Pull requests are the flow for external contributors. Maintainers and agents wor
 
 Describe what changed, why, and how you verified it; the [pull request template](./.github/PULL_REQUEST_TEMPLATE.md) is an optional outline. When the change finishes a ticket, put `Closes #N` on its own line, or `Part of #N` for one segment.
 
-Commit messages follow `area(issue): summary`, for example `server(1570): skip already-pushed traces`.
+Commit messages include the issue number (for example, `refactor(shared): unify limits (#6196)`), and the PR body links `Closes #N` or `Part of #N`.
 
 Cairn is Apache-2.0 and has no CLA. Pull requests from external contributors need a DCO sign-off on each commit (`Signed-off-by: Name <email>`); add it with `git commit -s`.
 
@@ -56,7 +56,7 @@ A maintainer reviews every pull request, and an AI reviewer may also comment. A 
 
 ## Releases
 
-Contributors do nothing to release: there are no changesets and no version bumps in a pull request. The shipped product is the Mac and Windows desktop app. The [`tauri-mac-build`](./.github/workflows/tauri-mac-build.yml) and [`tauri-win-build`](./.github/workflows/tauri-win-build.yml) workflows publish it from `main` by themselves every six hours: each picks the newest commit with green CI whose app sources changed since the last published build, and publishes it to the single `desktop-preview` release that the installed apps update from. The landing and release rules are in [docs/ops/landing.md](./docs/ops/landing.md).
+Contributors do nothing to release: there are no changesets and no version bumps in a pull request. The shipped desktop apps are the native client (`apps/nsh`, published by [`nsh-build`](./.github/workflows/nsh-build.yml)) and the Tauri shell wrapping `apps/web` (`apps/tauri`, published by [`tauri-mac-build`](./.github/workflows/tauri-mac-build.yml) and [`tauri-win-build`](./.github/workflows/tauri-win-build.yml)). The landing and release rules are in [docs/ops/landing.md](./docs/ops/landing.md).
 
 ## License
 
