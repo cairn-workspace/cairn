@@ -60,6 +60,7 @@ import {
   secretFormOpen,
   slackFormOpen,
 } from "../store/app-store";
+import { FoldChevron } from "../ui/fold-chevron";
 import { AppBrandTile, DeviceMark, Icon } from "../ui/icons";
 import { SearchField } from "../ui/search-field";
 import { CopyButton } from "../ui/copy-button";
@@ -698,7 +699,7 @@ function RemoteSection() {
             onPress={() => showWebSessions.update((v) => !v)}
             class="flex-row items-center gap-1.5 px-1.5 py-0.5 self-start"
           >
-            <Icon name={showWebSessions() ? "chevron-down" : "chevron-right"} size={16} tone="muted" />
+            <FoldChevron open={showWebSessions()} />
             <Text class="text-[12px] text-muted-foreground">
               其他网页会话 · {presented().webSessions.length}
             </Text>

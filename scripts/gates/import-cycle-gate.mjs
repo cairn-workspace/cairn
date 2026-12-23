@@ -135,6 +135,7 @@ const NSH_RUNTIME_MODULES = new Set([
   'nsh',
   'nsh/base',
   'nsh/desktop',
+  'nsh-extra',
   'nsh/test',
   'nsh/updater',
   'websocket',

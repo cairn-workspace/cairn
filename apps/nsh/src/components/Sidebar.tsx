@@ -39,6 +39,7 @@ import {
   toggleSidebar,
 } from "../store/app-store";
 import { archiveProject } from "../store/project-settings";
+import { FoldChevron } from "../ui/fold-chevron";
 import { dimmedBehind } from "../ui/app-focus";
 import {
   CairnMark,
@@ -454,11 +455,7 @@ export function TopActionsCapsule() {
                         style={{ borderCurve: "continuous" }}
                         class="h-7 flex-row items-center gap-1.5 rounded-[8px] px-1.5 hover:bg-foreground/[0.055]"
                       >
-                        <Icon
-                          name={unmanagedOpen() ? "chevron-down" : "chevron-right"}
-                          size={16}
-                          tone="muted"
-                        />
+                        <FoldChevron open={unmanagedOpen()} />
                         <Text class="text-[12px] text-muted-foreground">
                           未托管账号 · {parts().unmanaged.length}
                         </Text>
@@ -640,19 +637,17 @@ function ProjectRow(props: {
           onPress={() => toggleProjectFold(props.projectId)}
           class="h-6 w-6 items-center justify-center"
         >
-          <Icon
-            name={
-              hovered()
-                ? folded()
-                  ? "chevron-right"
-                  : "chevron-down"
-                : projectIconName(props.icon, props.name)
-            }
-            size={16}
-            tone={isSelected() ? "fg" : "muted"}
-            color={hovered() ? undefined : projectColorValue(props.color, colorScheme() === "dark")}
-           
-          />
+          <If when={hovered()}>
+            <FoldChevron open={!folded()} />
+          </If>
+          <If when={!hovered()}>
+            <Icon
+              name={projectIconName(props.icon, props.name)}
+              size={16}
+              tone={isSelected() ? "fg" : "muted"}
+              color={projectColorValue(props.color, colorScheme() === "dark")}
+            />
+          </If>
         </Button>
         <Button
           testID={`project-open-${props.projectId}`}
@@ -830,7 +825,7 @@ export function Sidebar() {
                     class="flex-1 flex-row items-center gap-1"
                   >
                     <Text class="text-[12px] font-semibold text-muted-foreground">{group().name}</Text>
-                    <Icon name={gFolded() ? "chevron-right" : "chevron-down"} size={16} tone="muted" />
+                    <FoldChevron open={!gFolded()} />
                   </Button>
                   <If when={group().name === "项目"}>
                     <Button

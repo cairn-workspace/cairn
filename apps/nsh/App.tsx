@@ -6,7 +6,7 @@ import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
-import { ConversationPane, copyConversation, focusComposer, modelPickerOpen } from "./src/components/ConversationPane";
+import { ConversationPane, copyConversation, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { PairingView } from "./src/components/PairingView";
 import { MediaViewer } from "./src/components/MessageAttachments";
@@ -158,6 +158,7 @@ function Workspace() {
     "mod+[": goBack,
     "mod+]": goForward,
     "mod+k": () => searchOpen.update((v) => !v),
+    "mod+shift+d": toggleVoiceInput,
     "mod+shift+m": () => modelPickerOpen.update((v) => !v),
     "mod+shift+s": () => toggleTrayPopover(null),
     "mod+\\": () => toggleSidebar(),
@@ -398,6 +399,7 @@ function App() {
         submenu: [
           { label: "新对话", shortcut: "mod+n", onSelect: startNewConversation },
           { label: "聚焦输入框", shortcut: "mod+l", onSelect: focusComposer },
+          { label: "语音输入", shortcut: "mod+shift+d", onSelect: toggleVoiceInput },
           { type: "separator" },
           { label: "后退", shortcut: "mod+[", onSelect: goBack },
           { label: "前进", shortcut: "mod+]", onSelect: goForward },

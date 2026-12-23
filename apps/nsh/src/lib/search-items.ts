@@ -44,6 +44,7 @@ export const CONVERSATION_ACTIONS: readonly (SearchAction & { taskOnly?: boolean
   { id: "copy-conversation", label: "复制整段对话", icon: "copy", keywords: ["copy", "thread", "conversation"] },
   { id: "add-files", label: "添加文件…", icon: "paperclip", keywords: ["file", "attach"] },
   { id: "rename", label: "重命名任务…", icon: "compose", shortcut: "mod+alt+r", keywords: ["rename", "title"], taskOnly: true },
+  { id: "voice", label: "语音输入", icon: "microphone", shortcut: "mod+shift+d", keywords: ["voice", "dictate", "speech", "microphone"] },
   { id: "model", label: "切换模型…", icon: "box", shortcut: "mod+shift+m", keywords: ["model", "effort"] },
   { id: "find", label: "在对话中查找…", icon: "search", shortcut: "mod+f", keywords: ["find", "search"] },
 ];
