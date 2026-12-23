@@ -1,8 +1,7 @@
-import { Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { signal, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
 import { selectTranscribeRunner } from "../lib/voice-input";
 import {
-  mergeVoiceHints,
   updateVoicePrefs,
   VOICE_ENGINE_LABELS,
   VOICE_ENGINE_ORDER,
@@ -12,15 +11,53 @@ import {
   VOICE_TRIGGER_ORDER,
   voicePrefs,
 } from "../lib/voice-prefs";
+import {
+  addLearnedWord,
+  mergeVocabLists,
+  removeLearnedWord,
+  setAutoLearnVocab,
+  voiceVocabState,
+} from "../lib/voice-vocab";
 import { activeProjects, bootstrapData } from "../store/app-store";
 import { SHEET_INPUT } from "../ui/fields";
-import { PopUpButton, SettingsGroup, SettingsRow, StatusDot } from "../ui/primitives";
+import { Icon, MachineMark } from "../ui/icons";
+import { KeyCap, MacButton, PopUpButton, SettingsGroup, SettingsRow, StatusDot } from "../ui/primitives";
 import { ToggleSwitch } from "../ui/settings-parts";
+import { FILL } from "../ui/surface-tokens";
+
+function VocabChip(props: { label: string; onRemove?: () => void }) {
+  return (
+    <View
+      style={{ borderCurve: "continuous" }}
+      class="flex-row items-center gap-1 rounded-[7px] bg-foreground/[0.06] px-2 py-0.5"
+    >
+      <Text class="text-[12px] text-foreground">{props.label}</Text>
+      <If when={props.onRemove}>
+        {(remove) => (
+          <Button
+            accessibilityLabel={`移除 ${props.label}`}
+            onPress={() => remove()()}
+            class={`h-3.5 w-3.5 items-center justify-center rounded-full ${FILL.idle}`}
+          >
+            <Icon name="close" size={12} tone="muted" />
+          </Button>
+        )}
+      </If>
+    </View>
+  );
+}
 
 export function VoiceSection() {
+  const adding = signal(false);
+  const newWord = signal("");
   const prefs = () => voicePrefs();
+  const vocab = () => voiceVocabState();
   const machines = () => bootstrapData()?.machines ?? [];
   const capableRunner = () => selectTranscribeRunner(machines(), prefs().engine);
+  const runnerMachine = () => {
+    const chosen = capableRunner();
+    return chosen ? (machines().find((m) => m.id === chosen.id) ?? null) : null;
+  };
   const autoHints = () => {
     const out: string[] = [];
     for (const p of activeProjects()) {
@@ -32,13 +69,19 @@ export function VoiceSection() {
       if (m.capabilities?.computerName) out.push(m.capabilities.computerName);
       else if (m.name) out.push(m.name);
     }
-    return mergeVoiceHints(out, "");
+    return mergeVocabLists(out);
   };
-  const mergedCount = () => mergeVoiceHints(autoHints(), prefs().customVocabulary).length;
+  const submitWord = () => {
+    const trimmed = newWord().trim();
+    if (!trimmed) return;
+    addLearnedWord(trimmed);
+    newWord.set("");
+    adding.set(false);
+  };
 
   return (
     <View testID="voice-settings-section" class="gap-5">
-      <SettingsGroup title="识别引擎">
+      <SettingsGroup title="语音识别">
         <SettingsRow
           label="默认引擎"
           description={
@@ -61,6 +104,31 @@ export function VoiceSection() {
           />
         </SettingsRow>
         <SettingsRow
+          label="当前转写执行机"
+          description={
+            capableRunner()?.model
+              ? capableRunner()!.model
+              : capableRunner()
+                ? "已就绪"
+                : "无在线转写执行机，自动回退 macOS 系统语音识别"
+          }
+        >
+          <View class="flex-row items-center gap-2">
+            <If when={runnerMachine()}>
+              {(machine) => (
+                <View class="flex-row items-center gap-1.5">
+                  <MachineMark machine={machine()} size={20} />
+                  <Text class="text-[12.5px] text-foreground">{capableRunner()!.displayName}</Text>
+                </View>
+              )}
+            </If>
+            <StatusDot tone={capableRunner() ? "running" : "waiting"} size={6} testID="voice-runner-status-dot" />
+            <Text class="text-[12.5px] text-muted-foreground">
+              {capableRunner() ? "就绪" : "系统回退"}
+            </Text>
+          </View>
+        </SettingsRow>
+        <SettingsRow
           label="识别语言"
           description="中英混说适合夹杂项目名、代码符号与英文术语的对话"
         >
@@ -77,77 +145,81 @@ export function VoiceSection() {
             }
           />
         </SettingsRow>
-      </SettingsGroup>
-
-      <SettingsGroup title="输入交互">
         <SettingsRow
           label="触发方式"
           description="长按超过 300 毫秒松手自动结束；短按切换开始或停止"
         >
-          <PopUpButton
-            testID="voice-trigger-select"
-            accessibilityLabel="触发方式"
-            value={VOICE_TRIGGER_LABELS[prefs().triggerMode]}
-            items={() =>
-              VOICE_TRIGGER_ORDER.map((id) => ({
-                label: VOICE_TRIGGER_LABELS[id],
-                checked: prefs().triggerMode === id,
-                onSelect: () => updateVoicePrefs({ triggerMode: id }),
-              }))
-            }
-          />
-        </SettingsRow>
-        <SettingsRow
-          label="开始与结束提示音"
-          description="开启或停止听写时播放轻提示音"
-        >
-          <ToggleSwitch
-            testID="voice-sound-cue-toggle"
-            accessibilityLabel="开始与结束提示音"
-            checked={prefs().soundCue}
-            onChange={(checked) => updateVoicePrefs({ soundCue: checked })}
-          />
+          <View class="flex-row items-center gap-2">
+            <KeyCap label="⇧⌘D" />
+            <PopUpButton
+              testID="voice-trigger-select"
+              accessibilityLabel="触发方式"
+              value={VOICE_TRIGGER_LABELS[prefs().triggerMode]}
+              items={() =>
+                VOICE_TRIGGER_ORDER.map((id) => ({
+                  label: VOICE_TRIGGER_LABELS[id],
+                  checked: prefs().triggerMode === id,
+                  onSelect: () => updateVoicePrefs({ triggerMode: id }),
+                }))
+              }
+            />
+          </View>
         </SettingsRow>
       </SettingsGroup>
 
-      <SettingsGroup title="执行机与词库">
+      <SettingsGroup title="智能词库">
         <SettingsRow
-          label="在线转写执行机"
-          description={
-            capableRunner()
-              ? `当前路由：${capableRunner()!.displayName}${capableRunner()!.model ? ` · ${capableRunner()!.model}` : ""}`
-              : "当前无支持 transcribe 的在线执行机，自动提示回退 macOS 系统语音识别"
-          }
+          label="自动学习修正词"
+          description="发送前手动修改过的英文词、专有名词与项目词会自动加入词库"
         >
-          <View class="flex-row items-center gap-1.5">
-            <StatusDot tone={capableRunner() ? "done" : "waiting"} />
-            <Text class="text-[12.5px] text-muted-foreground">
-              {capableRunner() ? "就绪" : "系统回退"}
-            </Text>
-          </View>
-        </SettingsRow>
-        <View class="gap-2 py-2.5">
-          <View class="flex-row items-center justify-between">
-            <Text class="text-[13px] text-foreground">自动同步词库</Text>
-            <Text class="text-[12px] text-muted-foreground">{`共 ${mergedCount()} 词`}</Text>
-          </View>
-          <Text class="text-[12px] leading-[17px] text-muted-foreground">
-            {autoHints().length > 0 ? autoHints().slice(0, 12).join("、") : "暂无项目或执行机词条"}
-          </Text>
-        </View>
-        <View class="gap-2 py-2.5">
-          <Text class="text-[13px] text-foreground">自定义词库</Text>
-          <Input
-            testID="voice-custom-vocab-input"
-            accessibilityLabel="自定义词库"
-            value={prefs().customVocabulary}
-            placeholder="用逗号或换行分隔，例如：Cairn Control, Qwen3-ASR, Playwright"
-            onChange={(e) => updateVoicePrefs({ customVocabulary: e.value })}
-            class={SHEET_INPUT}
+          <ToggleSwitch
+            testID="voice-auto-learn-toggle"
+            accessibilityLabel="自动学习修正词"
+            checked={vocab().autoLearn}
+            onChange={(checked) => setAutoLearnVocab(checked)}
           />
-          <Text class="text-[12px] leading-[17px] text-muted-foreground">
-            每次向执行机发起转写时自动附带项目名、仓库名、执行机名与以上自定义词条。
-          </Text>
+        </SettingsRow>
+        <View class="gap-2.5 py-2.5">
+          <View class="flex-row items-center justify-between">
+            <Text class="text-[12.5px] font-medium text-muted-foreground">
+              {`已同步（项目与执行机）· ${autoHints().length}`}
+            </Text>
+            <MacButton
+              testID="voice-vocab-add-toggle"
+              label={adding() ? "收起" : "+ 添加"}
+              onPress={() => adding.update((v) => !v)}
+            />
+          </View>
+          <View class="flex-row flex-wrap gap-1.5">
+            <Each of={autoHints()} key={(w) => `auto:${w}`}>
+              {(w) => <VocabChip label={w()} />}
+            </Each>
+          </View>
+          <If when={adding()}>
+            <View class="flex-row items-center gap-2 pt-1">
+              <Input
+                testID="voice-vocab-add-input"
+                accessibilityLabel="添加词条"
+                value={newWord()}
+                placeholder="输入项目名或专有名词"
+                onChange={(e) => newWord.set(e.value)}
+                class={`flex-1 ${SHEET_INPUT}`}
+              />
+              <MacButton testID="voice-vocab-add-confirm" label="添加" onPress={submitWord} />
+            </View>
+          </If>
+          <If when={vocab().learned.length > 0}>
+            <View class="gap-1.5 pt-1">
+              <Text class="text-[12.5px] font-medium text-muted-foreground">
+                {`已学习词条 · ${vocab().learned.length}`}
+              </Text>
+              <View class="flex-row flex-wrap gap-1.5">
+                <Each of={vocab().learned} key={(w) => `learned:${w}`}>
+                  {(w) => <VocabChip label={w()} onRemove={() => removeLearnedWord(w())} />}
+                </Each>
+              </View>
+            </View>
+          </If>
         </View>
       </SettingsGroup>
     </View>

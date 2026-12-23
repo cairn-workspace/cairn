@@ -29,6 +29,7 @@ import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
 import { loadVoicePrefs } from "./src/lib/voice-prefs";
+import { loadVoiceVocab } from "./src/lib/voice-vocab";
 import {
   activeRightTabId,
   bootstrapData,
@@ -123,6 +124,7 @@ function Workspace() {
   void loadZoom();
   void loadLook();
   void loadVoicePrefs();
+  void loadVoiceVocab();
   void loadNotificationPrefs();
   void loadRecentModels();
   void pageHeights.load();

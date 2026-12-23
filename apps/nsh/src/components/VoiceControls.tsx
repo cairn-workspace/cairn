@@ -1,5 +1,6 @@
-import { cleanup, keymap, Text, untracked, View } from "nsh";
+import { cleanup, createMotion, effect, keymap, reduceMotion, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
+import { animateLayout } from "../lib/animate-layout";
 import {
   updateVoicePrefs,
   VOICE_ENGINE_LABELS,
@@ -55,6 +56,7 @@ export function VoiceButton(props: { voice: VoiceInput }) {
       holdTimer = undefined;
       if (!untracked(props.voice.active)) {
         holdStarted = true;
+        animateLayout("spring");
         props.voice.start();
       }
     }, HOLD_THRESHOLD_MS);
@@ -79,6 +81,7 @@ export function VoiceButton(props: { voice: VoiceInput }) {
       holdStarted = false;
       return;
     }
+    animateLayout("spring");
     props.voice.start();
   };
 
@@ -138,7 +141,7 @@ export function VoiceFallbackNotice(props: {
   );
 }
 
-function WaveformBar(props: { level: () => number }) {
+function WaveformBar(props: { level: () => number; dim?: () => boolean }) {
   const speaking = () => props.level() > 0.04;
   const barHeight = () => {
     const lv = props.level();
@@ -148,12 +151,25 @@ function WaveformBar(props: { level: () => number }) {
   return (
     <View
       style={{ width: 2, height: barHeight(), borderRadius: 1 }}
-      class={speaking() ? "bg-foreground/85" : "bg-foreground/30"}
+      class={props.dim?.() ? "bg-foreground/20" : speaking() ? "bg-foreground/85" : "bg-foreground/30"}
     />
   );
 }
 
 export function VoiceControls(props: { voice: VoiceInput; onSend?: () => void }) {
+  const enter = createMotion({ initial: { opacity: 0, translateY: 4 } });
+  effect(() => {
+    if (reduceMotion()) {
+      enter.reset();
+      return;
+    }
+    void enter.play({
+      keyframes: { opacity: [0, 1], translateY: [4, 0] },
+      duration: 180,
+      easing: "easeOut",
+    });
+    cleanup(() => enter.stop());
+  });
   cleanup(
     keymap.bind(
       { escape: props.voice.cancel, enter: props.voice.finish },
@@ -165,54 +181,63 @@ export function VoiceControls(props: { voice: VoiceInput; onSend?: () => void })
   const isAsking = () => phase() === "asking";
 
   return (
-    <View testID="voice-controls" class="min-w-0 flex-1 flex-row items-center gap-2">
-      <Button
-        testID="voice-cancel"
-        accessibilityLabel="取消语音输入"
-        onPress={props.voice.cancel}
-        class={`h-8 w-8 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.12]`}
-      >
-        <Icon name="close" size={16} />
-      </Button>
+    <View
+      testID="voice-controls"
+      style={{ opacity: enter.opacity, transform: [{ translateY: enter.translateY }] }}
+      class="min-w-0 flex-1 flex-row items-center gap-2"
+    >
+      <NativeTooltip text="取消听写" keys={["Esc"]}>
+        <Button
+          testID="voice-cancel"
+          accessibilityLabel="取消语音输入"
+          onPress={() => {
+            animateLayout("spring");
+            props.voice.cancel();
+          }}
+          class={`h-8 w-8 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.12]`}
+        >
+          <Icon name="close" size={18} />
+        </Button>
+      </NativeTooltip>
 
-      <View class="min-w-0 flex-1 h-7 flex-row items-center justify-center gap-2 overflow-hidden">
-        <If when={isAsking() || isFinishing()}>
-          <Spinner size={12} />
-          <Text testID="voice-status-text" class="text-[13px] text-muted-foreground">
-            {isFinishing()
-              ? "正在整理"
-              : props.voice.source() === "runner"
-                ? "正在连接执行机"
-                : "准备麦克风"}
-          </Text>
-        </If>
-        <If when={!isAsking() && !isFinishing()}>
-          <View
-            testID="voice-waveform"
-            class="flex-1 h-6 flex-row items-center justify-between overflow-hidden px-1"
-          >
-            <Each of={props.voice.waveformLevels()} key={(_, i) => i}>
-              {(lv) => <WaveformBar level={lv} />}
-            </Each>
-          </View>
-        </If>
+      <View class="min-w-0 flex-1 h-7 flex-row items-center justify-center overflow-hidden">
+        <View
+          testID="voice-waveform"
+          class="flex-1 h-6 flex-row items-center justify-between overflow-hidden px-1"
+        >
+          <Each of={props.voice.waveformLevels()} key={(_, i) => i}>
+            {(lv) => <WaveformBar level={lv} dim={() => isAsking() || isFinishing()} />}
+          </Each>
+        </View>
       </View>
 
-      <View class="shrink-0 flex-row items-center gap-1.5">
+      <View class="shrink-0 flex-row items-center gap-2">
         <Button
           testID="voice-done"
-          accessibilityLabel="停止并保留文字"
+          accessibilityLabel={isFinishing() ? "正在整理" : "停止并保留文字"}
           disabled={isFinishing()}
-          onPress={props.voice.finish}
+          onPress={() => {
+            animateLayout("spring");
+            props.voice.finish();
+          }}
           class={`h-8 w-8 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
         >
-          <View style={{ width: 11, height: 11, borderRadius: 3 }} class="bg-foreground" />
+          <If when={isFinishing()}>
+            <Spinner size={14} />
+          </If>
+          <If when={!isFinishing()}>
+            <View style={{ width: 14, height: 14, borderRadius: 4 }} class="bg-foreground" />
+          </If>
         </Button>
         <Button
           testID="voice-send"
           accessibilityLabel="停止并发送"
           disabled={isFinishing()}
-          onPress={() => (props.onSend ? props.onSend() : props.voice.finish())}
+          onPress={() => {
+            animateLayout("spring");
+            if (props.onSend) props.onSend();
+            else props.voice.finish();
+          }}
           class="h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground active:opacity-80"
         >
           <Icon name="arrow-up" size={16} tone="primary-fg" />

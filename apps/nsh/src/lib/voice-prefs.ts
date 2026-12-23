@@ -18,7 +18,7 @@ export const DEFAULT_VOICE_PREFS: VoicePrefs = {
   engine: "auto",
   language: "zh-en",
   triggerMode: "both",
-  soundCue: true,
+  soundCue: false,
   customVocabulary: "",
 };
 

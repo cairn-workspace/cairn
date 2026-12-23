@@ -9,7 +9,8 @@ import { resolveVoiceLanguage, type VoiceEnginePref, voicePrefs } from "./voice-
 
 export const VOICE_LANGUAGE = "zh-CN";
 export const WAVEFORM_BAR_COUNT = 64;
-const WAVEFORM_TICK_MS = 75;
+const WAVEFORM_TICK_MS = 65;
+const WAVEFORM_DAMPING = 0.52;
 const SPEECH_PULSE_PATTERN = [0.42, 0.78, 0.94, 0.68, 0.86, 0.52, 0.34] as const;
 
 export type VoicePhase = "off" | "asking" | "listening" | "finishing";
@@ -168,7 +169,9 @@ export function createVoiceInput(input: {
   let waveTimer: ReturnType<typeof setInterval> | undefined;
   let pulseQueue: number[] = [];
   let hasExternalLevel = false;
+  let smoothedLevel = 0;
   let pendingSendAfterEnd: (() => void) | null = null;
+  let lastVoiceText: string | null = null;
   let place = { from: 0, to: 0 };
   let before: { doc: RichNodeJSON; from: number; to: number } | null = null;
   let lead = "";
@@ -176,8 +179,10 @@ export function createVoiceInput(input: {
 
   const docSize = () => input.editor.characters("nodeSize");
 
-  const pushWaveBar = (amp: number) => {
-    const clamped = Math.max(0, Math.min(1, amp));
+  const pushWaveBar = (targetAmp: number) => {
+    const target = Math.max(0, Math.min(1, targetAmp));
+    smoothedLevel = smoothedLevel + (target - smoothedLevel) * WAVEFORM_DAMPING;
+    const clamped = smoothedLevel < 0.03 ? 0 : Math.min(1, smoothedLevel);
     waveformLevels.update((prev) => {
       const next = prev.slice(1);
       next.push(clamped);
@@ -196,6 +201,7 @@ export function createVoiceInput(input: {
   const startWaveLoop = () => {
     clearInterval(waveTimer);
     hasExternalLevel = false;
+    smoothedLevel = 0;
     pulseQueue = [];
     waveformLevels.set(emptyWaveform());
     waveTimer = setInterval(() => {
@@ -214,6 +220,7 @@ export function createVoiceInput(input: {
     waveTimer = undefined;
     pulseQueue = [];
     hasExternalLevel = false;
+    smoothedLevel = 0;
     level.set(0);
     waveformLevels.set(emptyWaveform());
   };
@@ -233,6 +240,7 @@ export function createVoiceInput(input: {
     if (!input.editor.run(insertContentAt(place, [{ type: "text", text: (LATIN.test(text[0] ?? "") ? lead : "") + text }]))) return;
     place = { from: place.from, to: place.to + docSize() - previous };
     size = docSize();
+    lastVoiceText = text;
   };
 
   const close = (runPendingSend = false) => {
@@ -516,8 +524,15 @@ export function createVoiceInput(input: {
 
   const cancel = () => {
     if (!session && !runnerActive) return;
+    lastVoiceText = null;
     restoreBefore();
     leave();
+  };
+
+  const consumeLastVoiceText = () => {
+    const captured = lastVoiceText;
+    lastVoiceText = null;
+    return captured;
   };
 
   return {
@@ -537,6 +552,7 @@ export function createVoiceInput(input: {
     finishAndSend,
     cancel,
     leave,
+    consumeLastVoiceText,
     useSystemSpeech: startSystemSpeech,
     dismissFallback: () => fallback.set(null),
     toggle: () => (session || runnerActive ? finish() : start()),

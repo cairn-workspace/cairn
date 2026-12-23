@@ -30,6 +30,7 @@ import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeStartedTasks } from "../lib/started-tasks";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
+import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
 import { endInView } from "../lib/transcript-follow";
 import {
@@ -437,7 +438,10 @@ export function ConversationPane() {
     if (!canSend() || sendingMessage()) return;
     const sentScope = currentDraftScope();
     const quote = quotedSnippet();
-    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${draft()}` : draft();
+    const rawDraft = draft();
+    const lastVoice = voice.consumeLastVoiceText();
+    if (lastVoice) learnCorrections(lastVoice, rawDraft);
+    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${rawDraft}` : rawDraft;
     pinned = true;
     const ok = await submitMessage(body);
     if (ok) {
