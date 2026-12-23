@@ -17,14 +17,16 @@ use nsh_platform_macos::{
 use objc2_app_kit::{
     NSBackingStoreType, NSBorderType, NSBox, NSBoxType, NSColor, NSControl, NSControlSize,
     NSControlStateValueOff, NSControlStateValueOn,
-    NSApplication, NSDatePicker, NSDatePickerElementFlags, NSDatePickerStyle, NSProgressIndicator,
+    NSApplication, NSDatePicker, NSFont, NSImage, NSImageView, NSPopover, NSPopoverBehavior, NSTextField,
+    NSViewController, NSDatePickerElementFlags, NSDatePickerStyle, NSProgressIndicator,
     NSProgressIndicatorStyle, NSResponder, NSScrollView, NSScroller, NSScrollerStyle, NSSwitch,
     NSView, NSViewBoundsDidChangeNotification, NSWindow,
     NSWindowAnimationBehavior, NSWindowButton,
     NSWindowOrderingMode, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_foundation::{
-    NSDate, NSEdgeInsets, NSLocale, NSNotificationCenter, NSObject, NSPoint, NSRect, NSSize,
+    NSDate, NSEdgeInsets, NSLocale, NSNotificationCenter, NSObject, NSPoint, NSRect, NSRectEdge, NSSize,
+    NSString,
     ns_string,
 };
 use serde_json::json;
@@ -559,122 +561,121 @@ impl NativeComponent for DockBadge {
     }
 }
 
-struct ArrowPopover {
-    anchor: Retained<NSView>,
-    popover: Option<Retained<objc2_app_kit::NSPopover>>,
-    open: bool,
+struct Outcome {
     ok: bool,
     title: String,
     detail: String,
-    nonce: i64,
-    shown_nonce: i64,
+}
+
+impl Outcome {
+    fn read(value: &JsonValue) -> Option<Self> {
+        let text = |name: &str| value.get(name).and_then(JsonValue::as_str).unwrap_or("").to_string();
+        value.is_object().then(|| Outcome { ok: flag(value.get("ok")), title: text("title"), detail: text("detail") })
+    }
+}
+
+const POPOVER_TEXT_LEFT: f64 = 40.0;
+const POPOVER_RIGHT: f64 = 16.0;
+const POPOVER_EDGE: f64 = 12.0;
+const POPOVER_TEXT_MAX: f64 = 280.0;
+const POPOVER_MARK: f64 = 18.0;
+const POPOVER_LINES: isize = 10;
+
+unsafe extern "C" {
+    fn NSAccessibilityPostNotificationWithUserInfo(element: &AnyObject, notification: &NSString, user_info: Option<&AnyObject>);
+}
+
+fn announce(near: &NSView, text: &str) {
+    let Some(window) = near.window() else { return };
+    let words = NSString::from_str(text);
+    unsafe {
+        let info: Retained<AnyObject> = msg_send![
+            class!(NSDictionary),
+            dictionaryWithObject: &*words,
+            forKey: ns_string!("AXAnnouncementKey"),
+        ];
+        NSAccessibilityPostNotificationWithUserInfo(&window, ns_string!("AXAnnouncementRequested"), Some(&info));
+    }
+}
+
+fn popover_text(text: &str, font: &NSFont, color: &NSColor) -> (Retained<NSTextField>, NSSize) {
+    let label = NSTextField::wrappingLabelWithString(&NSString::from_str(text), main_thread());
+    label.setFont(Some(font));
+    label.setTextColor(Some(color));
+    label.setMaximumNumberOfLines(POPOVER_LINES);
+    let size = label.sizeThatFits(NSSize::new(POPOVER_TEXT_MAX, f64::MAX));
+    (label, NSSize::new(size.width.min(POPOVER_TEXT_MAX).ceil(), size.height.ceil()))
+}
+
+fn outcome_view(outcome: &Outcome) -> Retained<NSView> {
+    let mtm = main_thread();
+    let (title, title_size) = popover_text(&outcome.title, &NSFont::systemFontOfSize_weight(13.0, 0.23), &NSColor::labelColor());
+    let (detail, detail_size) = popover_text(&outcome.detail, &NSFont::systemFontOfSize(12.0), &NSColor::secondaryLabelColor());
+    let text_width = title_size.width.max(detail_size.width);
+    let gap = if outcome.detail.is_empty() { 0.0 } else { 2.0 };
+    let detail_height = if outcome.detail.is_empty() { 0.0 } else { detail_size.height };
+    let size = NSSize::new(POPOVER_TEXT_LEFT + text_width + POPOVER_RIGHT, POPOVER_EDGE * 2.0 + title_size.height + gap + detail_height);
+    let content = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), size));
+    let title_bottom = size.height - POPOVER_EDGE - title_size.height;
+    title.setFrame(NSRect::new(NSPoint::new(POPOVER_TEXT_LEFT, title_bottom), NSSize::new(text_width, title_size.height)));
+    content.addSubview(&title);
+    if !outcome.detail.is_empty() {
+        detail.setFrame(NSRect::new(NSPoint::new(POPOVER_TEXT_LEFT, POPOVER_EDGE), NSSize::new(text_width, detail_height)));
+        content.addSubview(&detail);
+    }
+    let (symbol, tint) = if outcome.ok {
+        (ns_string!("checkmark.circle.fill"), NSColor::systemGreenColor())
+    } else {
+        (ns_string!("exclamationmark.triangle.fill"), NSColor::systemOrangeColor())
+    };
+    if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(symbol, None) {
+        let mark = NSImageView::imageViewWithImage(&image, mtm);
+        let middle = title_bottom + title_size.height / 2.0;
+        mark.setFrame(NSRect::new(NSPoint::new(14.0, middle - POPOVER_MARK / 2.0), NSSize::new(POPOVER_MARK, POPOVER_MARK)));
+        mark.setContentTintColor(Some(&tint));
+        content.addSubview(&mark);
+    }
+    content
+}
+
+struct ArrowPopover {
+    anchor: Retained<NSView>,
+    popover: Option<Retained<NSPopover>>,
 }
 
 impl ArrowPopover {
     fn new() -> Self {
-        ArrowPopover {
-            anchor: NSView::new(main_thread()),
-            popover: None,
-            open: false,
-            ok: true,
-            title: String::new(),
-            detail: String::new(),
-            nonce: 0,
-            shown_nonce: -1,
+        ArrowPopover { anchor: NSView::new(main_thread()), popover: None }
+    }
+
+    fn close(&mut self) {
+        if let Some(popover) = self.popover.take() {
+            popover.close();
         }
     }
 
-    fn close_popover(&mut self) {
-        if let Some(pop) = self.popover.take() {
-            unsafe {
-                pop.performClose(None);
-            }
-        }
-    }
-
-    fn sync(&mut self) {
-        if !self.open {
-            self.close_popover();
-            self.shown_nonce = -1;
-            return;
-        }
-        if self.title.is_empty() && self.detail.is_empty() {
-            return;
-        }
-        if self.popover.is_some() && self.shown_nonce == self.nonce {
-            return;
-        }
+    fn show(&mut self, outcome: &Outcome) {
+        self.close();
         if self.anchor.window().is_none() {
             return;
         }
-        self.close_popover();
         let mtm = main_thread();
-        let width: f64 = 336.0;
-        let height: f64 = 66.0;
-        let content = NSView::initWithFrame(
-            NSView::alloc(mtm),
-            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height)),
-        );
-        let symbol_name = if self.ok {
-            "checkmark.circle.fill"
-        } else {
-            "exclamationmark.triangle.fill"
-        };
-        let sym = objc2_app_kit::NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            &objc2_foundation::NSString::from_str(symbol_name),
-            None,
-        );
-        if let Some(img) = sym {
-            let iv = objc2_app_kit::NSImageView::imageViewWithImage(&img, mtm);
-            iv.setFrame(NSRect::new(NSPoint::new(14.0, height - 32.0), NSSize::new(20.0, 20.0)));
-            let tint = if self.ok {
-                NSColor::systemGreenColor()
-            } else {
-                NSColor::systemOrangeColor()
-            };
-            iv.setContentTintColor(Some(&tint));
-            content.addSubview(&iv);
-        }
-        let title_label = objc2_app_kit::NSTextField::labelWithString(
-            &objc2_foundation::NSString::from_str(&self.title),
-            mtm,
-        );
-        title_label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize_weight(13.0, 0.23)));
-        title_label.setTextColor(Some(&NSColor::labelColor()));
-        title_label.setFrame(NSRect::new(NSPoint::new(42.0, height - 29.0), NSSize::new(width - 56.0, 18.0)));
-        content.addSubview(&title_label);
-
-        let detail_label = objc2_app_kit::NSTextField::wrappingLabelWithString(
-            &objc2_foundation::NSString::from_str(&self.detail),
-            mtm,
-        );
-        detail_label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(12.0)));
-        detail_label.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        detail_label.setFrame(NSRect::new(NSPoint::new(42.0, 11.0), NSSize::new(width - 56.0, 26.0)));
-        content.addSubview(&detail_label);
-
-        let vc = objc2_app_kit::NSViewController::new(mtm);
-        vc.setView(&content);
-
-        let pop = objc2_app_kit::NSPopover::new(mtm);
-        pop.setBehavior(objc2_app_kit::NSPopoverBehavior::Transient);
-        pop.setContentSize(NSSize::new(width, height));
-        pop.setContentViewController(Some(&vc));
-        unsafe {
-            pop.showRelativeToRect_ofView_preferredEdge(
-                self.anchor.bounds(),
-                &self.anchor,
-                objc2_foundation::NSRectEdge::MinY,
-            );
-        }
-        self.shown_nonce = self.nonce;
-        self.popover = Some(pop);
+        let content = outcome_view(outcome);
+        let controller = NSViewController::new(mtm);
+        controller.setView(&content);
+        let popover = NSPopover::new(mtm);
+        popover.setBehavior(NSPopoverBehavior::Transient);
+        popover.setContentSize(content.frame().size);
+        popover.setContentViewController(Some(&controller));
+        popover.showRelativeToRect_ofView_preferredEdge(self.anchor.bounds(), &self.anchor, NSRectEdge::MinY);
+        announce(&self.anchor, &format!("{}\n{}", outcome.title, outcome.detail));
+        self.popover = Some(popover);
     }
 }
 
 impl Drop for ArrowPopover {
     fn drop(&mut self) {
-        self.close_popover();
+        self.close();
     }
 }
 
@@ -684,14 +685,12 @@ impl NativeComponent for ArrowPopover {
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
-        match name {
-            "open" => self.open = value.and_then(JsonValue::as_bool).unwrap_or(false),
-            "ok" => self.ok = value.and_then(JsonValue::as_bool).unwrap_or(true),
-            "title" => self.title = value.and_then(JsonValue::as_str).unwrap_or("").to_string(),
-            "detail" => self.detail = value.and_then(JsonValue::as_str).unwrap_or("").to_string(),
-            "nonce" => self.nonce = value.and_then(JsonValue::as_i64).unwrap_or(0),
-            _ => return,
+        if name != "result" {
+            return;
         }
-        self.sync();
+        match value.and_then(Outcome::read) {
+            Some(outcome) => self.show(&outcome),
+            None => self.close(),
+        }
     }
 }

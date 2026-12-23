@@ -105,6 +105,7 @@ import { AutomationsSection, newAutomationMenu } from "./AutomationsSection";
 import { importSkillOpen, SkillsSection } from "./SkillsSection";
 import { ConnectSheets } from "./ConnectSheets";
 import { worktreesOpen } from "../store/git-settings";
+import { loadWebSearch } from "../store/web-search";
 import { ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { WebSearchSection } from "./WebSearchSection";
@@ -136,7 +137,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: "git", label: "Git", icon: "git-branch" },
       { id: "apps", label: "应用", icon: "plug" },
-      { id: "web-search", label: "联网搜索", icon: "globe" },
+      { id: "web-search", label: "联网搜索", icon: "search" },
       { id: "im", label: "聊天应用", icon: "message" },
       { id: "remote", label: "远程访问", icon: "globe" },
       { id: "secrets", label: "密钥", icon: "key" },
@@ -156,6 +157,8 @@ function loadDataForSection(id: SettingsSectionId) {
     void refreshBootstrapQuiet();
   } else if (id === "git") {
     void refreshBootstrapQuiet();
+  } else if (id === "web-search") {
+    void loadWebSearch();
   } else if (id === "apps" || id === "secrets" || id === "remote" || id === "im") {
     void loadSettingsSection(id);
   }

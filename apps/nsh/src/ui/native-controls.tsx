@@ -23,4 +23,6 @@ export const NativeSheet = nativeComponent<{ ready: boolean }>("cairn.sheet", { 
 
 export const NativeDockBadge = nativeComponent<{ label: string }>("cairn.dock-badge", { props: ["label"] });
 
-export const NativeArrowPopover = nativeComponent<{ open: boolean; ok: boolean; title: string; detail: string; nonce: number }>("cairn.arrow-popover", { props: ["open", "ok", "title", "detail", "nonce"] });
+export const NativeArrowPopover = nativeComponent<{ result: { ok: boolean; title: string; detail: string; nonce: number } | null }>("cairn.arrow-popover", {
+  props: ["result"],
+});

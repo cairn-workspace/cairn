@@ -1,150 +1,31 @@
-import { colorScheme, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { cleanup, colorScheme, signal, Text, View } from "nsh";
+import { AlertDialog, Input } from "nsh/base";
+import type { WebProvider, WebSearchProviderStatus } from "../api/web-search";
 import { showToast } from "../lib/toast";
-import { Icon, Mark } from "../ui/icons";
-import { SEARCH_ENGINE_MARKS } from "../ui/search-engine-marks";
-import { hasNativeControls, NativeArrowPopover } from "../ui/native-controls";
-import { PopUpButton, MacButton, SettingsGroup, SettingsRow, StatusDot } from "../ui/primitives";
+import { chosenRoute, routeChoices, routeLine, searchOrder } from "../lib/web-search";
+import { checkSearchEngine, loadWebSearch, saveWebSearch, webSearch, webSearchError } from "../store/web-search";
+import { ConnectionTest } from "../ui/connection-test";
+import { InlineError } from "../ui/feedback";
 import { SHEET_INPUT } from "../ui/fields";
-import { FloatingSurface } from "../ui/floating-primitives";
-import { FormSheet, SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
+import { Mark } from "../ui/icons";
+import { SkeletonRows } from "../ui/loading";
+import { MacButton, PopUpButton, SettingsGroup, SettingsRow, StatusDot } from "../ui/primitives";
+import { SEARCH_ENGINE_MARKS } from "../ui/search-engine-marks";
+import { FormSheet, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 
-interface SearchEngineDef {
-  id: string;
-  name: string;
-  detail: string;
-  placeholder: string;
-  needsEndpoint?: boolean;
-  defaultEndpoint?: string;
-}
+const DETAILS: Record<WebProvider, string> = {
+  tavily: "给 Agent 用的搜索，返回摘要和正文",
+  brave: "独立索引，网页和新闻",
+  exa: "按意思找，适合查技术资料",
+  perplexity: "实时网页结果",
+  serper: "Google 的搜索结果",
+  firecrawl: "搜索并带回网页正文",
+  bocha: "中文网页",
+  jina: "搜索并带回网页正文",
+  searxng: "自己部署的搜索服务，不需要密钥",
+};
 
-const SEARCH_ENGINES: readonly SearchEngineDef[] = [
-  {
-    id: "tavily",
-    name: "Tavily",
-    detail: "专为 Agent 优化的摘要与正文搜索",
-    placeholder: "tvly-...",
-  },
-  {
-    id: "brave",
-    name: "Brave Search",
-    detail: "独立索引，低延迟网页与新闻搜索",
-    placeholder: "BSA...",
-  },
-  {
-    id: "exa",
-    name: "Exa",
-    detail: "语义与神经搜索，适合技术调研",
-    placeholder: "exa-...",
-  },
-  {
-    id: "perplexity",
-    name: "Perplexity Search",
-    detail: "实时问答检索接口",
-    placeholder: "pplx-...",
-  },
-  {
-    id: "serper",
-    name: "Serper",
-    detail: "Google 搜索结果 JSON 接口",
-    placeholder: "输入 Serper API key",
-  },
-  {
-    id: "firecrawl",
-    name: "Firecrawl",
-    detail: "搜索并直接返回干净 Markdown",
-    placeholder: "fc-...",
-  },
-  {
-    id: "bocha",
-    name: "Bocha",
-    detail: "中文网页与百科检索友好",
-    placeholder: "sk-...",
-  },
-  {
-    id: "jina",
-    name: "Jina Search",
-    detail: "轻量网页检索与正文提取",
-    placeholder: "jina_...",
-  },
-  {
-    id: "searxng",
-    name: "SearXNG",
-    detail: "自托管元搜索引擎（免 API key）",
-    placeholder: "可选 Bearer token",
-    needsEndpoint: true,
-    defaultEndpoint: "https://search.example.com",
-  },
-];
-
-const ROUTING_OPTIONS = [
-  { value: "auto", label: "自动按可用引擎路由" },
-  { value: "tavily", label: "优先 Tavily" },
-  { value: "brave", label: "优先 Brave Search" },
-  { value: "exa", label: "优先 Exa" },
-  { value: "searxng", label: "优先 SearXNG" },
-] as const;
-
-const routingMode = signal<string>("auto");
-const configuredKeys = signal<Record<string, { key: string; endpoint?: string }>>({
-  exa: { key: "exa-demo-configured" },
-});
-const editingEngine = signal<SearchEngineDef | null>(null);
-const draftKey = signal("");
-const draftEndpoint = signal("");
-const testing = signal(false);
-const popoverResult = signal<{ ok: boolean; title: string; detail: string } | null>(null);
-const popoverNonce = signal(0);
-
-function openEngineSheet(engine: SearchEngineDef) {
-  const existing = configuredKeys()[engine.id];
-  draftKey.set(existing?.key ?? "");
-  draftEndpoint.set(existing?.endpoint ?? engine.defaultEndpoint ?? "");
-  popoverResult.set(null);
-  testing.set(false);
-  editingEngine.set(engine);
-}
-
-function runConnectionTest() {
-  const engine = editingEngine();
-  if (!engine || testing()) return;
-  if (!engine.needsEndpoint && !draftKey().trim()) {
-    popoverResult.set({
-      ok: false,
-      title: "缺少 API key",
-      detail: "请先在上方填入密钥，再重新测试连接。",
-    });
-    popoverNonce.update((n) => n + 1);
-    return;
-  }
-  testing.set(true);
-  popoverResult.set(null);
-  setTimeout(() => {
-    testing.set(false);
-    popoverResult.set({
-      ok: true,
-      title: `${engine.name} 连接正常`,
-      detail: "延迟 148 ms · 鉴权格式校验通过（后端见 #6440）",
-    });
-    popoverNonce.update((n) => n + 1);
-  }, 420);
-}
-
-function saveEngine() {
-  const engine = editingEngine();
-  if (!engine) return;
-  const k = draftKey().trim();
-  const ep = draftEndpoint().trim();
-  configuredKeys.update((prev) => {
-    const next = { ...prev };
-    if (!k && (!engine.needsEndpoint || !ep)) delete next[engine.id];
-    else next[engine.id] = { key: k, ...(ep ? { endpoint: ep } : {}) };
-    return next;
-  });
-  popoverResult.set(null);
-  showToast(`已保存 ${engine.name} 配置（原型状态，后端见 #6440）`);
-  editingEngine.set(null);
-}
+const editing = signal<WebSearchProviderStatus | null>(null);
 
 function EngineIconBadge(props: { id: string }) {
   const src = () => {
@@ -162,161 +43,185 @@ function EngineIconBadge(props: { id: string }) {
   );
 }
 
-export function WebSearchSection() {
-  const activeRouteLabel = () =>
-    ROUTING_OPTIONS.find((o) => o.value === routingMode())?.label ?? ROUTING_OPTIONS[0].label;
+function engineStanding(engine: WebSearchProviderStatus): { label: string; on: boolean } {
+  if (!engine.configured) return { label: "未配置", on: false };
+  return engine.enabled ? { label: "已配置", on: true } : { label: "已停用", on: false };
+}
 
+function EngineSheet(props: { engine: WebSearchProviderStatus }) {
+  const engine = props.engine;
+  const key = signal("");
+  const address = signal(engine.baseUrl ?? "");
+  const enabled = signal(engine.enabled);
+  const busy = signal(false);
+  const failure = signal("");
+  const typedKey = () => key().trim();
+  const typedAddress = () => address().trim();
+  const complete = () => (engine.requiresBaseUrl ? typedAddress().length > 0 : engine.hasApiKey || typedKey().length > 0);
+  const changed = () =>
+    typedKey().length > 0 || (engine.requiresBaseUrl && typedAddress() !== (engine.baseUrl ?? "")) || (engine.configured && enabled() !== engine.enabled);
+  const close = () => editing.set(null);
+  const typed = () => ({
+    ...(typedKey() ? { apiKey: typedKey() } : {}),
+    ...(engine.requiresBaseUrl ? { baseUrl: typedAddress() } : {}),
+  });
+  const store = async (body: Parameters<typeof saveWebSearch>[0], done: string) => {
+    failure.set("");
+    busy.set(true);
+    const problem = await saveWebSearch(body);
+    busy.set(false);
+    if (problem) {
+      failure.set(problem);
+      return;
+    }
+    close();
+    showToast(done, { tone: "ok" });
+  };
+  const save = () => store({ engines: { [engine.provider]: { enabled: engine.configured ? enabled() : true, ...typed() } } }, `已保存 ${engine.label}`);
+  const remove = async () => {
+    const answer = await AlertDialog.show({
+      title: `移除 ${engine.label}？`,
+      description: engine.hasApiKey ? "保存的密钥会从服务器删除，要再用时需要重新填写。" : "保存的地址会从服务器删除，要再用时需要重新填写。",
+      actions: [
+        { id: "cancel", label: "取消", role: "cancel" },
+        { id: "remove", label: "移除", role: "destructive" },
+      ],
+    });
+    if (answer.action !== "remove") return;
+    await store(
+      {
+        ...(webSearch()?.primaryProvider === engine.provider ? { primaryProvider: null } : {}),
+        engines: { [engine.provider]: { clearApiKey: true, ...(engine.requiresBaseUrl ? { baseUrl: null } : {}) } },
+      },
+      `已移除 ${engine.label}`,
+    );
+  };
+  return (
+    <FormSheet
+      testID="web-search-sheet"
+      open
+      width={480}
+      closeOnBackdropPress
+      icon={<EngineIconBadge id={engine.provider} />}
+      title={engine.label}
+      confirm="保存"
+      busy={busy()}
+      disabled={!complete() || !changed()}
+      onConfirm={() => void save()}
+      onClose={close}
+      footer={engine.configured || engine.hasApiKey ? <SheetButton testID="web-search-remove" label="移除…" disabled={busy()} onPress={() => void remove()} /> : undefined}
+    >
+      <View class="gap-3">
+        <SheetCard>
+          <If when={engine.requiresBaseUrl}>
+            <SheetRow label="服务地址">
+              <Input
+                testID="web-search-endpoint-input"
+                accessibilityLabel="服务地址"
+                autoFocus
+                value={address()}
+                onChange={(e) => address.set(e.value)}
+                placeholder="https://search.example.com"
+                class={SHEET_INPUT}
+                style={{ width: 260 }}
+              />
+            </SheetRow>
+          </If>
+          <SheetRow
+            label={engine.requiresApiKey ? "密钥" : "访问令牌"}
+            hint={engine.hasApiKey ? (engine.requiresApiKey ? "密钥已保存" : "访问令牌已保存") : engine.requiresApiKey ? "加密保存在服务器上" : "可以不填"}
+          >
+            <Input
+              testID="web-search-key-input"
+              accessibilityLabel={engine.requiresApiKey ? "密钥" : "访问令牌"}
+              autoFocus={!engine.requiresBaseUrl}
+              masked
+              value={key()}
+              onChange={(e) => key.set(e.value)}
+              placeholder={engine.hasApiKey ? "填入新的即可替换" : ""}
+              class={SHEET_INPUT}
+              style={{ width: 260 }}
+            />
+          </SheetRow>
+          <If when={engine.configured}>
+            <SheetRow label="参与搜索" hint="关掉后保留设置，搜索时跳过它">
+              <ToggleSwitch testID="web-search-enabled" accessibilityLabel="参与搜索" checked={enabled()} onChange={(next) => enabled.set(next)} />
+            </SheetRow>
+          </If>
+          <SheetRow label="连接" hint="用现在填的内容搜一次">
+            <ConnectionTest testID="web-search-test" subject={`${typedKey()} ${typedAddress()}`} disabled={!complete()} run={() => checkSearchEngine(engine, typed())} />
+          </SheetRow>
+        </SheetCard>
+        <If when={failure().length > 0}>
+          <InlineError testID="web-search-save-error" message="没有保存" detail={failure()} />
+        </If>
+      </View>
+    </FormSheet>
+  );
+}
+
+export function WebSearchSection() {
+  cleanup(() => editing.set(null));
+  const choose = async (provider: WebProvider | null) => {
+    const problem = await saveWebSearch({ primaryProvider: provider });
+    if (problem) showToast(`搜索顺序没有保存：${problem}`, { tone: "error" });
+  };
   return (
     <View testID="web-search-section" class="gap-4">
-      <SettingsGroup title="默认路由">
-        <SettingsRow
-          label="搜索路由"
-          description="免配 MCP，所有模型直接调用已配置的搜索引擎；失败时自动回退下一家。"
-        >
-          <PopUpButton
-            testID="web-search-routing"
-            accessibilityLabel="搜索路由"
-            look="field"
-            value={activeRouteLabel()}
-            items={() =>
-              ROUTING_OPTIONS.map((o) => ({
-                label: o.label,
-                checked: routingMode() === o.value,
-                onSelect: () => routingMode.set(o.value),
-              }))
-            }
-          />
-        </SettingsRow>
-      </SettingsGroup>
-
-      <SettingsGroup title="搜索引擎">
-        <Each of={SEARCH_ENGINES} key={(e) => e.id}>
-          {(engine) => {
-            const ready = () => Boolean(configuredKeys()[engine().id]);
-            return (
-              <SettingsRow
-                label={engine().name}
-                description={engine().detail}
-                iconBadge={<EngineIconBadge id={engine().id} />}
-              >
-                <View class="flex-row items-center gap-2.5">
-                  <View class="flex-row items-center gap-1.5">
-                    <StatusDot tone={ready() ? "running" : "neutral"} size={6} />
-                    <Text class="text-[12px] text-muted-foreground">
-                      {ready() ? "已配置" : "未配置"}
-                    </Text>
-                  </View>
-                  <MacButton
-                    testID={`web-search-config-${engine().id}`}
-                    label="配置"
-                    onPress={() => openEngineSheet(engine())}
-                  />
-                </View>
-              </SettingsRow>
-            );
-          }}
-        </Each>
-      </SettingsGroup>
-
-      <FormSheet
-        testID="web-search-key-sheet"
-        open={editingEngine() !== null}
-        width={480}
-        closeOnBackdropPress
-        title={editingEngine() ? `配置 ${editingEngine()!.name}` : "配置搜索引擎"}
-        onClose={() => {
-          popoverResult.set(null);
-          editingEngine.set(null);
-        }}
-        actions={
+      <If when={!webSearch() && webSearchError().length > 0}>
+        <InlineError testID="web-search-load-error" message="没有读到联网搜索的设置" detail={webSearchError()} onRetry={() => void loadWebSearch()} />
+      </If>
+      <If when={!webSearch() && webSearchError().length === 0}>
+        <SettingsGroup title="搜索引擎">
+          <SkeletonRows inGroup count={6} label="正在读取联网搜索的设置" />
+        </SettingsGroup>
+      </If>
+      <If when={webSearch()}>
+        {(config) => (
           <>
-            <SheetButton
-              testID="web-search-cancel"
-              label="取消"
-              onPress={() => {
-                popoverResult.set(null);
-                editingEngine.set(null);
-              }}
-            />
-            <SheetButton testID="web-search-save" label="保存" primary onPress={saveEngine} />
-          </>
-        }
-      >
-        <If when={editingEngine()}>
-          {(engine) => (
-            <SheetCard>
-              <If when={Boolean(engine().needsEndpoint)}>
-                <SheetRow label="服务地址">
-                  <Input
-                    testID="web-search-endpoint-input"
-                    value={draftEndpoint()}
-                    onChange={(e) => draftEndpoint.set(e.value)}
-                    placeholder={engine().defaultEndpoint ?? "https://"}
-                    class={SHEET_INPUT}
-                  />
-                </SheetRow>
-              </If>
-              <SheetRow label="API key">
-                <Input
-                  testID="web-search-key-input"
-                  masked
-                  value={draftKey()}
-                  onChange={(e) => {
-                    draftKey.set(e.value);
-                    popoverResult.set(null);
-                  }}
-                  placeholder={engine().placeholder}
-                  class={SHEET_INPUT}
+            <SettingsGroup title="默认搜索">
+              <SettingsRow label="首选引擎" description={routeLine(config())}>
+                <PopUpButton
+                  testID="web-search-routing"
+                  accessibilityLabel="首选引擎"
+                  value={searchOrder(config()).length > 0 ? chosenRoute(config()).label : "未配置"}
+                  disabled={searchOrder(config()).length === 0}
+                  items={() =>
+                    routeChoices(config()).map((choice) => ({
+                      label: choice.label,
+                      checked: chosenRoute(config()).provider === choice.provider,
+                      onSelect: () => void choose(choice.provider),
+                    }))
+                  }
                 />
-              </SheetRow>
-              <SheetRow label="连接测试">
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text class="flex-1 text-[12px] text-muted-foreground">
-                    保存后加密存入服务端密钥库
-                  </Text>
-                  <View style={{ position: "relative" }}>
-                    <MacButton
-                      testID="web-search-test-btn"
-                      label={testing() ? "测试中…" : "测试连接"}
-                      busy={testing()}
-                      onPress={runConnectionTest}
-                    />
-                    <If when={hasNativeControls}>
-                      <NativeArrowPopover
-                        open={popoverResult() !== null}
-                        ok={popoverResult()?.ok ?? true}
-                        title={popoverResult()?.title ?? ""}
-                        detail={popoverResult()?.detail ?? ""}
-                        nonce={popoverNonce()}
-                        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
+              </SettingsRow>
+            </SettingsGroup>
+            <SettingsGroup title="搜索引擎">
+              <Each of={config().providers} key={(engine) => engine.provider}>
+                {(engine) => (
+                  <SettingsRow label={engine().label} description={DETAILS[engine().provider]} iconBadge={<EngineIconBadge id={engine().provider} />}>
+                    <View class="flex-row items-center gap-2.5">
+                      <View class="flex-row items-center gap-1.5">
+                        <StatusDot tone={engineStanding(engine()).on ? "running" : "neutral"} size={6} />
+                        <Text class="text-[12px] text-muted-foreground">{engineStanding(engine()).label}</Text>
+                      </View>
+                      <MacButton
+                        testID={`web-search-config-${engine().provider}`}
+                        label={engine().configured ? "管理…" : "配置…"}
+                        accessibilityLabel={`${engine().configured ? "管理" : "配置"} ${engine().label}`}
+                        onPress={() => editing.set(engine())}
                       />
-                    </If>
-                    <If when={!hasNativeControls && popoverResult() !== null}>
-                      <FloatingSurface
-                        preset="popover"
-                        testID="web-search-test-popover"
-                        width={292}
-                        style={{ position: "absolute", top: 34, right: 0, zIndex: 60 }}
-                        class="flex-row items-start gap-2.5 px-3.5 py-2.5"
-                      >
-                        <Icon
-                          name={popoverResult()!.ok ? "check-circle" : "alert-circle"}
-                          size={16}
-                          tone={popoverResult()!.ok ? "running" : "waiting"}
-                        />
-                        <View class="flex-1 min-w-0 gap-0.5">
-                          <Text class="text-[13px] font-semibold text-foreground">{popoverResult()!.title}</Text>
-                          <Text class="text-[12px] leading-[17px] text-muted-foreground">{popoverResult()!.detail}</Text>
-                        </View>
-                      </FloatingSurface>
-                    </If>
-                  </View>
-                </View>
-              </SheetRow>
-            </SheetCard>
-          )}
-        </If>
-      </FormSheet>
+                    </View>
+                  </SettingsRow>
+                )}
+              </Each>
+            </SettingsGroup>
+          </>
+        )}
+      </If>
+      <Each of={editing() ? [editing()!] : []} key={(engine) => engine.provider}>
+        {(engine) => <EngineSheet engine={engine()} />}
+      </Each>
     </View>
   );
 }
