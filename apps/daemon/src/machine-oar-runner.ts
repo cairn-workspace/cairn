@@ -21,8 +21,8 @@ import { createCachedAccountProber } from './machine-oar-runner/capabilities.js'
 import { authenticatedMachineClient } from './machine-oar-runner/enrollment.js';
 import {
   buildCombinedGitReceipt,
+  buildPrimaryLandingTarget,
   prepareAdditionalWorkspaces,
-  primaryRepoLabel,
   type RepoLandingTarget,
 } from './machine-oar-runner/multi-repo.js';
 import { createPreparingStepTracker } from './machine-oar-runner/preparing-step.js';
@@ -351,37 +351,31 @@ export async function connectOarMachineRunner(
             await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
-          let extraRepoNotes: string[] = [];
-          if (event.additionalWorkspaces && event.additionalWorkspaces.length > 0) {
-            const preparedExtras = await prepareAdditionalWorkspaces({
-              workspaces,
-              workspacesRoot: options.paths.workspacesDir,
-              sessionId: event.sessionId,
-              primaryBranch: prepared.branch,
-              extras: event.additionalWorkspaces,
-              prompt: event.prompt,
-              taskTitle: event.taskTitle,
-              commitIdentity: event.commitIdentity,
-              primaryGitCred: openedGitCred,
-              additionalGitCreds,
-              onPreparingStep: preparing.report,
-            });
-            extraLandings = preparedExtras.landings;
-            extraRepoNotes = preparedExtras.notes;
-          }
-          preparing.report('starting-agent');
-          repoLanding = {
-            repoLabel: primaryRepoLabel(workspace),
-            cwd: prepared.cwd,
-            branch: prepared.branch,
-            baseBranch: prepared.defaultBranch,
-            projectId: workspace.projectId,
-            ...(isLocal ? { localPath: workspace.localPath } : {}),
-            landingMode: isLocal ? (workspace.landingMode ?? 'branch') : 'branch',
+          const extra = await prepareAdditionalWorkspaces({
+            workspaces,
+            workspacesRoot: options.paths.workspacesDir,
+            sessionId: event.sessionId,
+            primaryBranch: prepared.branch,
+            extras: event.additionalWorkspaces ?? [],
             prompt: event.prompt,
-            ...(event.taskTitle !== undefined ? { taskTitle: event.taskTitle } : {}),
+            taskTitle: event.taskTitle,
             commitIdentity: event.commitIdentity,
-          };
+            primaryGitCred: openedGitCred,
+            additionalGitCreds,
+            onPreparingStep: preparing.report,
+          });
+          extraLandings = extra.landings;
+          const extraRepoNotes = extra.notes;
+          preparing.report('starting-agent');
+          repoLanding = buildPrimaryLandingTarget(
+            workspace,
+            prepared.cwd,
+            prepared.branch,
+            prepared.defaultBranch,
+            event.prompt,
+            event.taskTitle,
+            event.commitIdentity,
+          );
           if (
             isLocal &&
             event.ship?.customInstruction === true &&

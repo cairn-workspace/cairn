@@ -41,6 +41,30 @@ export function primaryRepoLabel(workspace: OarWorkerWorkspace): string {
   return ref ? `${ref.owner}/${ref.repo}` : workspace.cloneUrl;
 }
 
+export function buildPrimaryLandingTarget(
+  workspace: OarWorkerWorkspace,
+  cwd: string,
+  branch: string,
+  baseBranch: string,
+  prompt: string,
+  taskTitle: string | undefined,
+  commitIdentity: CommitIdentity | undefined,
+): RepoLandingTarget {
+  const isLocal = workspace.repoKind === 'local';
+  return {
+    repoLabel: primaryRepoLabel(workspace),
+    cwd,
+    branch,
+    baseBranch,
+    projectId: workspace.projectId,
+    ...(isLocal ? { localPath: workspace.localPath } : {}),
+    landingMode: isLocal ? (workspace.landingMode ?? 'branch') : 'branch',
+    prompt,
+    ...(taskTitle !== undefined ? { taskTitle } : {}),
+    commitIdentity,
+  };
+}
+
 export function secondaryRepoCacheId(projectId: string, repoKey: string): string {
   const hash = createHash('sha256').update(repoKey).digest('hex').slice(0, 10);
   return `${projectId}__repo_${hash}`;
