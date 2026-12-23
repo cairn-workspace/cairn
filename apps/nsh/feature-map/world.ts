@@ -124,6 +124,7 @@ const TODOS = [
 
 const BOOTSTRAP = {
   teamId: "team-demo",
+  teams: [{ id: "team-demo", name: "Alex Chen", automaticAccountSwitching: false }],
   user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
   githubLogin: "alexchen",
   gitSettings: { branchPrefix: "cairn/", autoFixNewPrs: true, autoArchiveMerged: false },
@@ -314,6 +315,11 @@ const DAYS = Array.from({ length: 120 }, (_, i) => {
 });
 
 
+const SEARCH_ENGINES = [
+  ["tavily", "Tavily"], ["brave", "Brave Search"], ["exa", "Exa"], ["perplexity", "Perplexity"], ["serper", "Serper"],
+  ["firecrawl", "Firecrawl"], ["bocha", "博查"], ["jina", "Jina"], ["searxng", "SearXNG"],
+] as const;
+
 export const NETWORK: Network = {
   "GET *api/bootstrap": ok(BOOTSTRAP),
   "GET *api/conversations/coord-1/messages*": ok({ messages: COORDINATOR }),
@@ -360,6 +366,14 @@ export const NETWORK: Network = {
     ],
   }),
   "GET *api/projects/*/branches": ok({ defaultBranch: "main", branches: ["main", "release", "next"].map((name) => ({ name, isDefault: name === "main" })) }),
+  "GET *api/teams/team-demo/web-search": ok({
+    primaryProvider: null,
+    fallbackOrder: SEARCH_ENGINES.map(([provider]) => provider),
+    providers: SEARCH_ENGINES.map(([provider, label]) => ({
+      provider, label, secretName: `WEB_${provider.toUpperCase()}`, configured: provider === "exa", hasApiKey: provider === "exa", enabled: true,
+      requiresApiKey: provider !== "searxng", requiresBaseUrl: provider === "searxng", baseUrl: null,
+    })),
+  }),
   "GET *api/computers": ok({
     computers: [
       { id: "desk", kind: "desktop", state: "running", machine: { id: "m1", name: "Mac Studio", online: true } },

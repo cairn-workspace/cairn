@@ -21,17 +21,22 @@ const said = (step) =>
       ? `right-click ${step.rightClick}`
       : 'hover' in step
         ? `hover ${step.hover}`
-        : 'choose' in step
-          ? `choose「${step.choose}」in the menu`
-          : 'link' in step
-            ? `open ${step.link}`
-            : 'key' in step
-              ? `press the keys ${step.key}`
-              : `type ${JSON.stringify(step.type)} into ${step.into}`;
+        : 'switchOn' in step
+          ? `switch on ${step.switchOn}`
+          : 'choose' in step
+            ? `choose「${step.choose}」in the menu`
+            : 'link' in step
+              ? `open ${step.link}`
+              : 'key' in step
+                ? `press the keys ${step.key}`
+                : `type ${JSON.stringify(step.type)} into ${step.into}`;
 
 const needsStandIns = (id) =>
   pathTo(id).some(
-    (stop) => stop.start === 'signed-out' || (stop.given && SITUATIONS[stop.given].modules),
+    (stop) =>
+      stop.start === 'signed-out' ||
+      (stop.given && SITUATIONS[stop.given].modules) ||
+      stop.enter.some((step) => 'switchOn' in step),
   );
 
 const way = (id) => pathTo(id).flatMap((stop) => stop.enter.map(said));
@@ -107,7 +112,7 @@ for (const colorScheme of ${JSON.stringify(schemes)} as const)
 const [command, ...args] = process.argv.slice(2);
 if (command === 'list') {
   for (const feature of FEATURES)
-    process.stdout.write(`${feature.id.padEnd(22)}${feature.title}\n`);
+    process.stdout.write(`${feature.id.padEnd(26)}${feature.title}\n`);
 } else if (command === 'show' && args[0]) show(args[0]);
 else if (command === 'shots') process.exitCode = shots(args);
 else {
