@@ -315,7 +315,11 @@ test('the simulated window plays one request through two tasks to a report, a qu
   assert.equal(play.beat(), 0);
   for (const zh of [true, false]) {
     const page = renderProduct(zh);
-    const during = (name) => new RegExp(`class="${name}"[^>]*data-from="(\\d)" data-to="(\\d)"`).exec(page).slice(1).map((n) => BEATS[n][0]);
+    const steps = [...page.matchAll(/<p class="trace shimmer" data-from="(\d+)" data-to="(\d+)"/g)].map((m) => [+m[1], +m[2]]);
+    const cards = +/class="team" data-from="(\d+)"/.exec(page)[1];
+    assert.deepEqual(steps, [[1, 1], [2, 2]], 'thinking shows first, then the dispatching line, one at a time');
+    assert.equal(cards, 3, 'the task cards come after both');
+    const during = (name) => new RegExp(`class="${name}"[^>]*data-from="(\\d+)" data-to="(\\d+)"`).exec(page).slice(1).map((n) => BEATS[n][0]);
     assert.deepEqual(during('made'), ['asked', 'merged']);
     assert.deepEqual(during('opened'), ['reading', 'choosing']);
     assert.deepEqual(during('question'), ['asked', 'choosing']);
@@ -337,8 +341,8 @@ test('a split request shows its tasks in the conversation, each in one row that 
     assert.equal(rows.length, 2);
     for (const row of rows) {
       for (const tag of ['<small', '<span class="sign'])
-        for (let beat = 2; beat <= 9; beat += 1) {
-          const lines = [...row.matchAll(new RegExp(`${tag}[^>]*data-from="(\\d)" data-to="(\\d)"`, 'g'))];
+        for (let beat = 3; beat <= 10; beat += 1) {
+          const lines = [...row.matchAll(new RegExp(`${tag}[^>]*data-from="(\\d+)" data-to="(\\d+)"`, 'g'))];
           assert.equal(lines.filter(([, from, to]) => showing(+from, +to, beat)).length, 1, `${tag} at beat ${beat}`);
         }
     }
