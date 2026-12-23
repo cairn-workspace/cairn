@@ -28,7 +28,7 @@ export function tasksBySection(): {
 }[] {
   const defs: { id: string; label: string; tone: "waiting" | "error" | "running" | "done" }[] = [
     { id: "failed", label: "失败", tone: "error" },
-    { id: "needs_input", label: "待你回答", tone: "waiting" },
+    { id: "needs_input", label: "等你处理", tone: "waiting" },
     { id: "working", label: "进行中", tone: "running" },
     { id: "up_next", label: "待开始", tone: "done" },
     { id: "resolved", label: "已解决", tone: "done" },

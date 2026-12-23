@@ -77,7 +77,7 @@ const AUTO_SYNCS: AccountSync[] = [
   {
     id: 'sync_devin_qq',
     vendor: 'devin',
-    identityKey: 'who:owner@qq.com',
+    identityKey: 'who:owner@example.com',
     sourceHostId: 'm-tw-dev',
     accountId: 'acct-tw-dv-1',
     auto: true,
@@ -96,8 +96,8 @@ const AUTO_SYNCS: AccountSync[] = [
 
 const QQ_ON = (id: string) => ({
   id,
-  label: 'owner@qq.com',
-  identity: 'owner@qq.com',
+  label: 'owner@example.com',
+  identity: 'owner@example.com',
   plan: 'Free',
   state: 'signed-in' as const,
   paused: false,

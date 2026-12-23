@@ -1,6 +1,6 @@
 import { computed, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { ACCOUNT_VENDORS } from "../../../../packages/shared/src/records/runner-accounts";
+import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ModelCatalogItem } from "../api/types";
 import { isConflict } from "../lib/request-error";
 import {
@@ -62,7 +62,6 @@ interface Source extends Offer {
   offers: Offer[];
 }
 
-const SOLD_BY: Record<string, string> = { "opencode-go": "opencode" };
 
 const sources = computed<Source[]>(() => {
   const byKey = new Map<string, Source>();
@@ -76,7 +75,7 @@ const sources = computed<Source[]>(() => {
     if (group.key === "favorites" || group.key === "auto") continue;
     if (group.runnable === false || group.models.length === 0) continue;
     const label = providerName(group.key, group.label);
-    const key = SOLD_BY[group.key] ?? group.key;
+    const key = PROVIDER_SOLD_BY[group.key] ?? group.key;
     const source = sourceOf(key, key === group.key ? label : providerName(key));
     source.offers.push({ key: group.key, label, models: group.models });
     source.models.push(...group.models);
@@ -673,7 +672,7 @@ export function ModelsSection() {
           style={{ height: 460, borderCurve: "continuous" }}
         >
           <View class="w-[188px] shrink-0 border-r-[0.5px] border-hairline p-2 gap-1.5">
-            <AppScroll class="flex-1" contentClass="gap-0.5">
+            <AppScroll fadeEdges class="flex-1" contentClass="gap-0.5">
               <Each of={shown()} key={(s) => s.key}>
                 {(s) => (
                   <SourceRow
@@ -704,7 +703,7 @@ export function ModelsSection() {
               <Text class="text-[13px] text-foreground">添加服务商…</Text>
             </Button>
           </View>
-          <AppScroll class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
+          <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
             <If when={!current()}>
               <EmptyLine
                 testID="models-empty-sources"

@@ -1,14 +1,17 @@
 import {
   CLIENT_ERROR_CODES,
+  MACHINE_API_ROUTES,
   machineOarWorkerCredentialRequestSchema,
   machineOarWorkerCredentialResponseSchema,
   OAR_WORKER_ASK_PARKED_REASON,
   oarQuestionParkMsForRuntime,
   redactSecrets,
   sleep,
+  webProviderSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
+import { z } from 'zod';
 import type { AppContext } from '../../context.js';
 import { session, todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
@@ -30,6 +33,7 @@ import {
   stdioMcpServerSpecs,
 } from '../../services/integrations/mcp-servers.js';
 import { openGrantedSecretValue, recordSecretAudit } from '../../services/integrations/secrets.js';
+import { executeWebSearch } from '../../services/integrations/web-search.js';
 import {
   forwardOarApproval,
   forwardOarQuestion,
@@ -142,7 +146,7 @@ async function waitForOarQuestionResolution(
 }
 
 export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): void {
-  app.post('/api/machine/oar/questions', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarQuestions, async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolQuestionBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
@@ -223,7 +227,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     });
   });
 
-  app.post('/api/machine/oar/approvals', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarApprovals, async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolApprovalBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
@@ -312,7 +316,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     }
   });
 
-  app.post('/api/machine/oar/secrets', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarSecrets, async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolSecretBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
@@ -361,7 +365,36 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     return c.json({ name: body.name, value });
   });
 
-  app.post('/api/machine/oar/connectors', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarWebSearch, async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(
+      oarHostToolConnectorListBodySchema.extend({
+        query: z.string().trim().min(1).max(1000),
+        maxResults: z.number().int().min(1).max(20).optional().default(5),
+        provider: webProviderSchema.optional(),
+      }),
+      await jsonBody(c),
+      'body',
+    );
+    hostToolWorkerSession(ctx, runner, body);
+    const result = await executeWebSearch(
+      {
+        db: ctx.db,
+        box: ctx.secretBox,
+        ...(ctx.webSearchFetch !== undefined ? { fetchImpl: ctx.webSearchFetch } : {}),
+      },
+      runner.teamId,
+      {
+        query: body.query,
+        maxResults: body.maxResults,
+        ...(body.provider !== undefined ? { provider: body.provider } : {}),
+      },
+      c.req.raw.signal,
+    );
+    return c.json({ output: JSON.stringify(result) });
+  });
+
+  app.post(MACHINE_API_ROUTES.oarConnectors, async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolConnectorListBodySchema, await jsonBody(c), 'body');
     hostToolWorkerSession(ctx, runner, body);
@@ -369,7 +402,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     return c.json({ tools });
   });
 
-  app.post('/api/machine/oar/connectors/call', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarConnectorsCall, async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(oarHostToolConnectorCallBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
@@ -464,7 +497,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     return c.json({ output });
   });
 
-  app.post('/api/machine/oar/credential', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarCredential, async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(machineOarWorkerCredentialRequestSchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);

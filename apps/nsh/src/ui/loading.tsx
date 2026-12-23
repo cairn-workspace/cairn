@@ -52,7 +52,7 @@ export function ShimmerText(props: { children: string; class: string; style?: Te
   });
   return (
     <View class="relative overflow-hidden" onLayout={(e) => width.set(e.bounds.size.width)}>
-      <Text testID={props.testID} class={`${props.class} opacity-75`} style={props.style}>
+      <Text testID={props.testID} class={`${props.class} text-foreground/45`} style={props.style}>
         {props.children}
       </Text>
       <If when={width() > 0 && !reduceMotion()}>
@@ -63,7 +63,7 @@ export function ShimmerText(props: { children: string; class: string; style?: Te
           style={{ width: GLINT, transform: glint.transform, maskImage: "linear-gradient(90deg, #0000 0%, #000 50%, #0000 100%)", pointerEvents: "none" }}
         >
           <View style={{ width: width(), transform: words.transform }}>
-            <Text class={props.class} style={props.style}>
+            <Text class={`${props.class} text-foreground`} style={props.style}>
               {props.children}
             </Text>
           </View>

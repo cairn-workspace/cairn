@@ -85,6 +85,7 @@ describe('worker HostTools', () => {
     expect(tools.map((tool) => tool.name)).toEqual([
       'ask_user',
       'request_approval',
+      'web_search',
       'attach_file',
       'read_attachment',
       'read_mention',

@@ -318,8 +318,8 @@ function setInputValue(input: ElementNode | undefined, value: string): void {
 describe('ManageConnectorDialog stdio management', () => {
   it('never renders blank URL input or 地址 label for stdio connectors, and shows command/args/envKeys plus only the runners it failed on', () => {
     mockMachines.push(
-      { id: 'm-mini', displayName: 'Ians-Mac-mini.local', online: true, kind: 'attached' },
-      { id: 'm-macbook', displayName: 'xmonsMac-3574.local', online: true, kind: 'local' },
+      { id: 'm-mini', displayName: 'macmini.local', online: true, kind: 'attached' },
+      { id: 'm-macbook', displayName: 'macbook.local', online: true, kind: 'local' },
       { id: 'm-studio', displayName: 'Mac-Studio.local', online: false, kind: 'attached' },
     );
 
@@ -343,9 +343,9 @@ describe('ManageConnectorDialog stdio management', () => {
     expect(envVal0?.type).toBe('password');
 
     expect(findByTestId(container, 'mcp-runner-failures')?.textContent).toBe(
-      'Ians-Mac-mini.local：找不到命令 npx',
+      'macmini.local：找不到命令 npx',
     );
-    expect(container.textContent).not.toContain('xmonsMac-3574.local');
+    expect(container.textContent).not.toContain('macbook.local');
     expect(container.textContent).not.toContain('生效范围');
     expect(container.textContent).not.toContain('仅在指定执行机生效');
     expect(findByTestId(container, 'mcp-scope-project')).toBeUndefined();
@@ -357,8 +357,8 @@ describe('ManageConnectorDialog stdio management', () => {
 
   it('submits only the edited stdio command/args/env to patchMcpConnector', () => {
     mockMachines.push(
-      { id: 'm-mini', displayName: 'Ians-Mac-mini.local', online: true, kind: 'attached' },
-      { id: 'm-macbook', displayName: 'xmonsMac-3574.local', online: true, kind: 'local' },
+      { id: 'm-mini', displayName: 'macmini.local', online: true, kind: 'attached' },
+      { id: 'm-macbook', displayName: 'macbook.local', online: true, kind: 'local' },
     );
     const updatedRecord = makeConnector({
       command: 'uvx',

@@ -144,7 +144,7 @@ export function renderPackagesHtml(packages) {
       const meta = escapeAttr(
         pkg.sizeMb === null ? pkg.version : `${pkg.version} · ${pkg.sizeMb} MB`,
       );
-      return `<a class="package" data-system="${system}" ${fileAttrs} href="${url}" target="_blank" rel="noopener">${icon}<strong>${label}</strong><small>${meta}</small>${DOWNLOAD_ICON}</a>`;
+      return `<a class="package" data-system="${system}" ${fileAttrs} href="${url}" target="_blank" rel="noopener">${icon}<span class="pkg-info"><strong>${label}</strong><span class="badge-rec"><span lang="en">Recommended</span><span lang="zh-CN">推荐</span></span></span><small>${meta}</small>${DOWNLOAD_ICON}</a>`;
     })
     .join('\n');
   return `<div id="packages">${items}</div>`;

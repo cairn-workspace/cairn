@@ -1,4 +1,5 @@
 import {
+  MACHINE_API_ROUTES,
   machineEnrollBodySchema,
   machineEnrollConfirmBodySchema,
   machineEnrollPollBodySchema,
@@ -8,6 +9,7 @@ import {
   machinePresenceBodySchema,
   machineSyncPayloadSchema,
   machineWorktreesReportBodySchema,
+  SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -75,7 +77,7 @@ import { oarStreamStoreOf, oarWorkerDispatchOf, oarWorkerTodoSyncDepsOf } from '
 
 export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRouteHelpers) {
   const { deps, me, executeMachineCommand } = helpers;
-  const sub1 = new Hono().post('/api/machine/enroll', async (c) => {
+  const sub1 = new Hono().post(MACHINE_API_ROUTES.enroll, async (c) => {
     const key = bearer(c);
     const keyRow = key ? findApiKeyByPlain(ctx.db, key) : undefined;
     if (!keyRow) throw unauthorized();
@@ -104,7 +106,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
   const enrollStartRates = new Map<string, number[]>();
 
   const sub2 = new Hono()
-    .post('/api/machine/enroll/start', async (c) => {
+    .post(MACHINE_API_ROUTES.enrollStart, async (c) => {
       const now = Date.now();
       const peer = requestPeerOf(c, ctx.trustedProxies);
       const cutoff = now - ENROLL_START_RATE_WINDOW_MS;
@@ -152,13 +154,13 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
       });
     })
 
-    .post('/api/machine/enroll/poll', async (c) => {
+    .post(MACHINE_API_ROUTES.enrollPoll, async (c) => {
       c.header('cache-control', 'no-store');
       const body = parseWith(machineEnrollPollBodySchema, await jsonBody(c), 'body');
       return c.json(pollEnrollment(ctx.enrollments, body));
     })
 
-    .post('/api/machine/enroll/confirm', zodJson(machineEnrollConfirmBodySchema), (c) => {
+    .post(MACHINE_API_ROUTES.enrollConfirm, zodJson(machineEnrollConfirmBodySchema), (c) => {
       c.header('cache-control', 'no-store');
       const body = c.req.valid('json');
       const machine = confirmEnrollment(deps, ctx.enrollments, {
@@ -172,17 +174,17 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
       return c.json({ machine });
     })
 
-    .get('/api/machine/me', (c) => {
+    .get(MACHINE_API_ROUTES.me, (c) => {
       const row = me(c);
       return c.json(toMachineRecord(row, machineRunningCount(deps.db, row.id)));
     })
 
-    .get('/api/machine/locale', (c) => {
+    .get(MACHINE_API_ROUTES.locale, (c) => {
       me(c);
       return c.json({ locale: localeOfTeam(ctx.db) });
     })
 
-    .post('/api/machine/presence', async (c) => {
+    .post(MACHINE_API_ROUTES.presence, async (c) => {
       return executeMachineCommand(
         c,
         () => jsonBody(c),
@@ -199,7 +201,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
               .where(eq(machine.id, row.id))
               .run();
             ctx.hub.publish(row.teamId, () => ({
-              type: 'machine_presence',
+              type: SSE_EVENT_TYPES.machinePresence,
               machineId: row.id,
               online: true,
             }));
@@ -237,7 +239,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
             for (const unparkedId of reconcile.unparked) {
               publishLinkedTodo(ctx, unparkedId);
             }
-            ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
+            ctx.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
           }
           if (admission === 'online') {
             try {
@@ -297,7 +299,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
       );
     })
 
-    .post('/api/machine/sync', async (c) => {
+    .post(MACHINE_API_ROUTES.sync, async (c) => {
       return executeMachineCommand(
         c,
         () => jsonBody(c),
@@ -313,7 +315,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
       );
     })
 
-    .post('/api/machine/mcp-proxy/:slug', async (c) => {
+    .post(MACHINE_API_ROUTES.mcpProxy, async (c) => {
       const token = bearer(c) ?? '';
       const machineRow = me(c);
       const rawBody = await c.req.arrayBuffer();
@@ -417,7 +419,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
       });
     })
 
-    .post('/api/machine/outside-usage', async (c) => {
+    .post(MACHINE_API_ROUTES.outsideUsage, async (c) => {
       return executeMachineCommand(
         c,
         () => jsonBody(c),
@@ -443,7 +445,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
       );
     })
 
-    .post('/api/machine/offline', async (c) => {
+    .post(MACHINE_API_ROUTES.offline, async (c) => {
       return executeMachineCommand(
         c,
         () => jsonBody(c),

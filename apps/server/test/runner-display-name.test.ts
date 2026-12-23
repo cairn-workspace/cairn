@@ -12,14 +12,14 @@ afterEach(() => {
 test('a runner is named by its computer name everywhere the owner or the Coordinator reads a machine name', () => {
   const s = bootServer();
   servers.push(s);
-  const id = insertMachine(s, { name: 'Ians-Mac-mini.local' });
+  const id = insertMachine(s, { name: 'macmini.local' });
   s.db
     .update(machineTable)
     .set({
       capabilities: {
         mcpServers: [],
         skills: [],
-        hostname: 'Ians-Mac-mini.local',
+        hostname: 'macmini.local',
         computerName: 'Ian’s Mac mini',
       },
     })
@@ -38,7 +38,7 @@ test('an owner-set runner name beats the computer name, and a runner without one
       capabilities: {
         mcpServers: [],
         skills: [],
-        hostname: 'Ians-Mac-mini.local',
+        hostname: 'macmini.local',
         computerName: 'Ian’s Mac mini',
       },
     }),

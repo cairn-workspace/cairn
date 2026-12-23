@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { type EvalComparisonSummary, renderHtmlReport } from './html-report.js';
@@ -9,9 +10,11 @@ export const EVAL_ROOT = resolve(CLI_DIR, '..');
 export const REPO_ROOT = resolve(EVAL_ROOT, '..');
 export const DEFAULT_MODEL = 'opencode/deepseek-v4.1-flash-free';
 export const DEFAULT_BASELINES_DIR =
-  process.env.CAIRN_EVAL_BASELINES_DIR || '/home/xmon/.local/state/cairn/eval-baselines';
+  process.env.CAIRN_EVAL_BASELINES_DIR ||
+  join(homedir(), '.local', 'state', 'cairn', 'eval-baselines');
 const DEFAULT_BAD_CASES_FILE =
-  process.env.CAIRN_EVAL_BAD_CASES_FILE || '/home/xmon/.local/state/cairn/bad-case-candidates.json';
+  process.env.CAIRN_EVAL_BAD_CASES_FILE ||
+  join(homedir(), '.local', 'state', 'cairn', 'bad-case-candidates.json');
 
 export type EvalVerdict = 'PASS' | 'FAIL' | 'INFRA_ERROR' | 'INCONCLUSIVE';
 

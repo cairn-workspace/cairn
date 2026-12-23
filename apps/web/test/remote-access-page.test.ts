@@ -18,14 +18,14 @@ describe('remote-access-page clarity', () => {
         children: createElement(RemoteRoutesSection, {
           addresses: [
             { source: 'lan', origin: 'http://10.140.0.3:8787' },
-            { source: 'tailnet', origin: 'http://100.106.216.59:8787' },
+            { source: 'tailnet', origin: 'http://100.64.0.10:8787' },
           ],
         }),
       }),
     );
     expect(html).toContain('访问地址');
     expect(html).toContain('http://10.140.0.3:8787');
-    expect(html).toContain('http://100.106.216.59:8787');
+    expect(html).toContain('http://100.64.0.10:8787');
     expect(html).toContain('Tailscale');
     expect(html).toContain('局域网');
     expect(html.match(/复制地址/g)?.length).toBeGreaterThanOrEqual(2);

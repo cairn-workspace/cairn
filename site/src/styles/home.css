@@ -165,28 +165,43 @@ dialog::backdrop{opacity:.98}
 .n3{top:18%}.n4{top:50%}.n5{top:82%}
 .n3 span,.n4 span,.n5 span{left:calc(100% + 11px)}
 #agents{margin-top:64px}
-#install{width:min(500px,94vw);padding:22px 30px 28px}
-#install h2{margin-bottom:10px;line-height:1.2}
-#install p,#build,#thanks,#versions{font-size:14px;line-height:1.6}
-#hint,#requested,#filename,.version,.retry,.package small{color:var(--muted-foreground)}
-#packages{margin-top:22px}
-.package{width:100%;justify-content:start;gap:12px;border-bottom:1px solid var(--border);border-radius:0;padding:12px 6px;min-height:58px}
-.package small{margin-left:auto}
-.package:hover,.package.suggested{background:var(--menu-hover);text-decoration:none}
+#install{width:min(480px,94vw);padding:20px 22px 22px;border-radius:14px;box-shadow:var(--sheet-drop)}
+.dtop{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.dbrand{display:inline-flex;align-items:center;gap:8px;font-weight:620;font-size:15px;color:var(--foreground)}
+.dbrand .mark{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center}
+.dbrand .mark svg{width:20px;height:20px}
+.dtop [data-close]{width:32px;height:32px;min-width:32px;min-height:32px;padding:0;border-radius:8px;border:0;background:transparent;color:var(--muted-foreground);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.dtop [data-close]:hover{background:var(--menu-hover);color:var(--foreground)}
+#install h2{margin:0 0 6px;font-size:20px;letter-spacing:-.02em;line-height:1.25}
+#install p,#build,#thanks,#versions{font-size:14px;line-height:1.55}
+#hint,#requested,#filename,.retry,.package small,.package-alt small,.build-desc{color:var(--muted-foreground)}
+#packages{margin-top:16px}
+.package,.package-alt{width:100%;display:flex;align-items:center;justify-content:flex-start;gap:11px;border:1px solid var(--border);border-radius:10px;padding:11px 12px;min-height:58px;margin-bottom:8px;background:var(--card);color:var(--foreground);text-align:left;text-decoration:none;cursor:pointer;font:inherit;transition:border-color var(--dur-fast) var(--ease-standard),background-color var(--dur-fast) var(--ease-standard)}
+.package .i,.package-alt .i{width:18px;height:18px;flex:none}
+.pkg-info{display:inline-flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap}
+.package strong,.package-alt strong{font-size:14px;font-weight:600}
+.package small,.package-alt small{margin-left:auto;font-size:12px;white-space:nowrap}
+.badge-rec{display:none;align-items:center;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:color-mix(in srgb,var(--foreground) 8%,transparent);color:var(--foreground)}
+.package.suggested{border-color:var(--foreground);background:var(--background)}
+.package.suggested .badge-rec{display:inline-flex}
+.package:hover,.package-alt:hover{border-color:var(--border-strong);background:var(--background);text-decoration:none}
+.sheet-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+.link-plain{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:4px 9px;border:0;border-radius:7px;background:transparent;color:var(--muted-foreground);font:inherit;font-size:13px;font-weight:500;text-decoration:none;cursor:pointer}
+.link-plain:hover{background:var(--menu-hover);color:var(--foreground);text-decoration:none}
+.link-plain .i{width:14px;height:14px;flex:none}
 #install a .i{width:16px}
-#install .other,.help{padding:0 10px}
-#build #copy{margin-top:12px}
-#thanks .arrival{display:flex;align-items:center;gap:24px;margin:0 0 25px}
-.arrival div{order:-1;display:grid;width:58px;height:58px;place-items:center;background:var(--foreground);color:var(--background);border-radius:var(--radius-window)}
-.arrival div svg{width:78%}
-.arrival .i:first-child{transform:rotate(-90deg);width:24px;height:24px}
-.arrival .i:last-child{width:53px;height:53px;stroke-width:1.2}
-#filename{overflow-wrap:anywhere;margin-top:8px}
-#steps{padding:0;list-style:none;counter-reset:item;margin:18px 0}
-#steps li{display:flex;align-items:center;gap:12px;counter-increment:item;min-height:44px}
-#steps li:before{content:counter(item);width:24px;text-align:center;border-radius:50%;background:var(--muted);flex:none}
-.retry{margin-bottom:10px}
-.retry a{text-decoration:underline;color:var(--foreground)}
+#build .build-desc{margin:4px 0 10px;font-size:13.5px}
+#build .build-desc a{color:var(--foreground);text-decoration:underline;text-underline-offset:3px}
+#build pre{margin:10px 0 0;padding:11px 13px;border:1px solid var(--border);border-radius:9px;background:var(--canvas);color:var(--foreground);font-family:var(--font-mono);font-size:12.5px;line-height:1.55;overflow-x:auto}
+#build #copy{min-height:36px;padding:0 14px;font-size:13px;border-radius:8px;margin-top:0}
+#filename{overflow-wrap:anywhere;margin-top:2px;font-size:13px}
+#steps{padding:0;list-style:none;counter-reset:item;margin:14px 0 12px;font-size:13.5px}
+#steps li{display:flex;align-items:flex-start;gap:10px;counter-increment:item;margin-bottom:8px;color:var(--foreground)}
+#steps li:before{content:counter(item);width:21px;height:21px;line-height:21px;font-size:11.5px;font-weight:600;text-align:center;border-radius:50%;background:var(--muted);color:var(--foreground);flex:none;margin-top:1px}
+.tip-bar{margin:10px 0 0;padding:9px 11px;border-radius:8px;border:1px solid color-mix(in srgb,var(--marigold,#d99020) 35%,transparent);background:color-mix(in srgb,var(--marigold,#d99020) 10%,transparent);color:var(--foreground);font-size:12.5px;line-height:1.5}
+.tip-bar a{color:var(--foreground);font-weight:560;text-decoration:underline;text-underline-offset:3px}
+.retry{margin:12px 0 0;font-size:12.5px}
+.retry a{text-decoration:underline;text-underline-offset:3px;color:var(--foreground)}
 #install a:hover{text-underline-offset:4px}
 
 @media(max-width:860px){
@@ -278,8 +293,9 @@ html.paused *,html.paused *:before,html.paused *:after{animation:none!important;
 html.paused{scroll-behavior:auto}
 .downloadPair{overflow:clip}
 .downloadPair .primary{border-radius:0}
-.downloadPair:focus-within{outline:2px solid var(--ring);outline-offset:3px}
-.downloadPair:has(.other:focus-visible) .other{outline:1px solid currentColor;outline-offset:-4px}
+.downloadPair:focus-within{outline:none}
+.downloadPair:has(a:focus-visible,button:focus-visible){box-shadow:0 0 0 2px var(--background),0 0 0 4px color-mix(in srgb,var(--foreground) 32%,transparent)}
+.downloadPair a:focus,.downloadPair button:focus{outline:none}
 
 .downloadPair .primary,.downloadPair .primary:hover{background:none}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
@@ -431,13 +447,16 @@ html[lang=zh-CN] .office h2+p{max-width:22.5em}
 .library{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,4fr);gap:32px}
 .guideTop h2{font-size:20px;font-weight:500;letter-spacing:-.02em;line-height:1.3;color:var(--foreground)}
 .guideTop a{gap:5px;margin-top:4px}
-.guides{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px 28px}
+.guides{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:28px 22px}
 .guides h3{font-size:13px;font-weight:400;letter-spacing:0;line-height:26px;margin-bottom:6px}
 .guides a{display:flex;justify-content:flex-start;text-align:left;min-height:36px;line-height:1.4;color:var(--foreground)}
 .colophon{display:flex;align-items:center;justify-content:space-between;gap:8px 24px;flex-wrap:wrap;margin-top:clamp(36px,4vw,56px);padding-top:20px;border-top:1px solid var(--border)}
 .colophon .brand{color:var(--foreground);gap:7px;font-size:18px;text-decoration:none}
 .colophon>div{display:flex;flex-wrap:wrap;gap:0 22px}
 .colophon a:hover,.guideTop a:hover{color:var(--foreground)}
+@media(max-width:1080px){
+ .guides{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 @media(max-width:900px){
  .library,.faqs{grid-template-columns:minmax(0,1fr)}
  .faqs{gap:20px}
@@ -603,6 +622,8 @@ html:not(.light) .ui{--fg:#f0f0f3;--mut:#9898a3;--bg:#111113;--side:#1a1a1b;--ca
 .light .for-dark,html:not(.light) .for-light{display:none}
 @media(prefers-reduced-motion:no-preference){
  .app .talk>:not([hidden]),.app .sec,.app [data-from]>.row{animation:arrive .34s var(--ease-out-strong)}
+ .app[data-beat="1"] .mine.launch{animation:send-lift .42s cubic-bezier(.22,1,.36,1)}
+ .app[data-beat="1"] .composer{animation:composer-release .28s cubic-bezier(.22,1,.36,1)}
  .shimmer{animation:shimmer 1.2s ease-in-out infinite!important}
  .draft:after{animation:caret 1s steps(1) infinite}
  .pointer{transition:translate .85s cubic-bezier(.4,0,.15,1),opacity .25s}
@@ -610,6 +631,8 @@ html:not(.light) .ui{--fg:#f0f0f3;--mut:#9898a3;--bg:#111113;--side:#1a1a1b;--ca
  .mate .shimmer{color:transparent;background:linear-gradient(90deg,var(--dim),var(--mut),var(--dim)) -288px 0/288px 100% no-repeat var(--dim);background-clip:text;animation:glint 1.5s linear infinite!important}
 }
 @keyframes arrive{from{opacity:0;translate:0 8px}}
+@keyframes send-lift{from{opacity:.35;translate:0 calc(54*var(--u));scale:.97}to{opacity:1;translate:0 0;scale:1}}
+@keyframes composer-release{0%{translate:0 calc(2*var(--u))}100%{translate:0 0}}
 @keyframes shimmer{50%{opacity:.45}}
 @keyframes caret{50%{opacity:0}}
 @keyframes glint{to{background-position:432px 0}}

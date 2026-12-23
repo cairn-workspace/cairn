@@ -1,4 +1,4 @@
-import { createMotion, Easing, effect, reduceMotion, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { phrase } from "../lib/phrase";
 import type { StartSuggestion } from "../lib/start-suggestions";
@@ -7,37 +7,9 @@ import { Icon } from "../ui/icons";
 import { FILL } from "../ui/surface-tokens";
 
 const HEADING_GAP = 14;
-const DOCK_MOVE_MS = 260;
 
 export function startLift(paneHeight: number, dockHeight: number): number {
   return Math.max(0, Math.round((paneHeight - dockHeight) / 2));
-}
-
-interface DockState {
-  view: string;
-  lifted: boolean;
-}
-
-export function dockStep(before: DockState, now: DockState): "slide" | "settle" | "keep" {
-  if (before.view !== now.view) return "settle";
-  if (before.lifted === now.lifted) return "keep";
-  return now.lifted ? "settle" : "slide";
-}
-
-export function createDockMove(props: { view: () => string; lift: () => number }) {
-  const motion = createMotion({ initial: { translateY: 0 } });
-  let from = { view: "", lifted: false, lift: 0 };
-  effect(() => {
-    const lift = props.lift();
-    const now = { view: props.view(), lifted: lift > 0, lift };
-    const before = from;
-    from = now.lifted ? now : { ...now, lift: before.lift };
-    const step = dockStep(before, now);
-    if (step === "keep") return;
-    if (step === "settle" || reduceMotion()) motion.reset();
-    else void motion.play({ keyframes: { translateY: [-before.lift, 0] }, duration: DOCK_MOVE_MS, easing: Easing.out(Easing.cubic) });
-  });
-  return motion;
 }
 
 export function StartPage(props: {

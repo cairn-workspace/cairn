@@ -207,7 +207,7 @@ mod tests {
         );
         assert_eq!(
             resolve_bundle_from_exe(std::path::Path::new(
-                "/Users/ian/target/debug/cairn-tauri"
+                "/Users/alice/target/debug/cairn-tauri"
             )),
             None
         );

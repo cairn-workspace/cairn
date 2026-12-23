@@ -10,6 +10,7 @@ import {
   isExternalActionClass,
   type Locale,
   SLICE1_ACTIONS,
+  SSE_EVENT_TYPES,
   type UserRecord,
 } from '@cairn/shared';
 import { and, eq, inArray, lte } from 'drizzle-orm';
@@ -350,13 +351,13 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
     if (outcome.deletedProjectId !== undefined) {
       const deletedProjectId = outcome.deletedProjectId;
       deps.hub.publish(input.teamId, () => ({
-        type: 'project.updated',
+        type: SSE_EVENT_TYPES.projectUpdated,
         projectId: deletedProjectId,
       }));
     }
   }
   if (outcome.switchedSessionId !== undefined) {
-    deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));
+    deps.hub.publish(input.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
   return { status: outcome.status };
 }

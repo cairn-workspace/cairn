@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const FOLDER = 'local-host';
+
+const ICON = join(import.meta.dirname, '../../apps/nsh/assets/macos');
 
 export function localHostFolder(app) {
   return app.endsWith('.app') ? join(app, 'Contents', 'Resources', FOLDER) : join(app, FOLDER);
@@ -34,6 +36,17 @@ export function findPackage(out) {
   return { app: onlyMatch(out, (name) => name.endsWith('.app'), '.app'), archive };
 }
 
+export function installIcon(app) {
+  const contents = join(app, 'Contents');
+  for (const name of ['Assets.car', 'AppIcon.icns']) {
+    copyFileSync(join(ICON, name), join(contents, 'Resources', name));
+  }
+  for (const key of ['CFBundleIconName', 'CFBundleIconFile']) {
+    const plist = join(contents, 'Info.plist');
+    execFileSync('plutil', ['-replace', key, '-string', 'AppIcon', plist], { stdio: 'inherit' });
+  }
+}
+
 function tar() {
   return process.platform === 'win32'
     ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe')
@@ -49,6 +62,7 @@ export function bundle(staged, out) {
   rmSync(target, { recursive: true, force: true });
   cpSync(staged, target, { recursive: true });
   if (app.endsWith('.app')) {
+    installIcon(app);
     const sign = ['--force', '--sign', '-', '--preserve-metadata=entitlements,flags'];
     execFileSync('codesign', [...sign, app], { stdio: 'inherit' });
     execFileSync('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });

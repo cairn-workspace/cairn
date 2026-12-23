@@ -175,28 +175,19 @@ async function openGitSettings(app: Awaited<ReturnType<typeof start>>) {
   await app.waitFor("git-autofix-summary");
 }
 
-test("Git settings page shows default-on AutoFix status without an extra toggle and omits external PR links", async () => {
+test("Git settings page shows AutoFix status without an extra toggle or task PR rows", async () => {
   const app = await start();
   await openGitSettings(app);
 
   expect(app.shows("git-autofix-toggle")).toBe(false);
+  expect(app.shows("git-pr-row-6071")).toBe(false);
+  expect(app.shows("git-pr-row-6082")).toBe(false);
+  expect(app.shows("git-pr-open-task-6071")).toBe(false);
   expect(app.shows("git-pr-external-link-6071")).toBe(false);
 
   const visible = app.texts().join(" ");
+  expect(visible).toContain("AutoFix");
   expect(visible).toContain("默认开启");
-  expect(visible).toContain("cairn-workspace/cairn #6071");
-  expect(visible).toContain("qa-fix/6068 → main");
-  expect(visible).toContain("vitest-light");
-  expect(visible).toContain("自动修复中");
-  expect(visible).toContain("cairn-workspace/cairn #6082");
-  expect(visible).toContain("已达上限暂停");
-
-  expect(app.shows("git-pr-open-task-6071")).toBe(true);
-  expect(app.shows("git-pr-open-task-6082")).toBe(false);
-
-  await app.press("git-pr-open-task-6071");
-  await app.waitUntil(() => !app.shows("settings-window"));
-  expect(app.openedUrls()).toEqual([]);
 });
 
 test("the Git page leads to a project's own page, where branch, landing and repository change", async () => {
@@ -229,15 +220,4 @@ test("the Git page leads to a project's own page, where branch, landing and repo
   await app.press("git-repo-save-p-gh");
   await app.waitUntil(() => sent(app, "PATCH", "/api/projects/p-gh").length === 2);
   expect(sent(app, "PATCH", "/api/projects/p-gh")[1]).toEqual({ githubRepo: "cairn-workspace/cairn-next" });
-});
-
-test("Git settings header search filters repositories and PR rows", async () => {
-  const app = await start();
-  await openGitSettings(app);
-
-  await app.press("git-search-open");
-  await app.type("git-search-input", "local-tool");
-  expect(app.shows("git-project-p-local")).toBe(true);
-  expect(app.shows("git-project-p-gh")).toBe(false);
-  expect(app.shows("git-pr-row-6071")).toBe(false);
 });

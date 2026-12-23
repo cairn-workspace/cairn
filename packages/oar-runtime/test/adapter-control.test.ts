@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CAIRN_WORKER_DELIVERY_INSTRUCTIONS,
+  OarWorkerControl,
+  runtimeInputIdForClientMessage,
+  VERIFIER_DISALLOWED_TOOLS,
+  VERIFIER_READONLY_TOOLS,
+} from '../src/adapter-control.js';
+
+describe('adapter-control', () => {
+  it('exposes verifier readonly tools and deterministic client message input ids', () => {
+    expect(VERIFIER_READONLY_TOOLS).toBe(VERIFIER_DISALLOWED_TOOLS);
+    expect(VERIFIER_DISALLOWED_TOOLS).toContain('Write');
+    expect(CAIRN_WORKER_DELIVERY_INSTRUCTIONS.length).toBeGreaterThan(20);
+    const id1 = runtimeInputIdForClientMessage('msg-1');
+    const id2 = runtimeInputIdForClientMessage('msg-1');
+    const id3 = runtimeInputIdForClientMessage('msg-2');
+    expect(id1).toBe(id2);
+    expect(id1).not.toBe(id3);
+  });
+
+  it('rejects control actions after OarWorkerControl closes', async () => {
+    const control = new OarWorkerControl();
+    control.stopClosed();
+    await expect(control.stopTask('t1')).rejects.toThrow(/does not support stopping/);
+  });
+});
