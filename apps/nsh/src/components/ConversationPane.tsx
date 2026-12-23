@@ -493,10 +493,7 @@ export function ConversationPane() {
       onFileDragLeave={() => fileDropActive.set(false)}
       onFileDrop={(e) => {
         fileDropActive.set(false);
-        const uris = e.uris ?? [];
-        const files = e.files ?? [];
-        if (uris.length > 0) void uploadDroppedUris(uris);
-        if (files.length > 0) void uploadPastedFiles({ files } as never);
+        void uploadDroppedUris(e.uris);
       }}
       class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`}
       onLayout={(e) => {

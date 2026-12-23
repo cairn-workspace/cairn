@@ -9,7 +9,7 @@ function fanIconsUri(dark: boolean): string {
   const ink = dark ? "#E4E4E7" : "#4B5563";
   const imgBody = (GLYPHS.image ?? "").replaceAll("currentColor", ink);
   const fileBody = (GLYPHS.file ?? "").replaceAll("currentColor", ink);
-  const folderBody = (GLYPHS.folder ?? "").replaceAll("currentColor", ink);
+  const videoBody = (GLYPHS.film ?? "").replaceAll("currentColor", ink);
   return (
     "data:image/svg+xml," +
     encodeURIComponent(
@@ -18,7 +18,7 @@ function fanIconsUri(dark: boolean): string {
         `<g filter="url(#ds)">` +
         `<g transform="translate(30 30) rotate(-13) scale(2.15) translate(-8 -8)">${imgBody}</g>` +
         `<g transform="translate(72 26) scale(2.25) translate(-8 -8)">${fileBody}</g>` +
-        `<g transform="translate(114 31) rotate(13) scale(2.15) translate(-8 -8)">${folderBody}</g>` +
+        `<g transform="translate(114 31) rotate(13) scale(2.15) translate(-8 -8)">${videoBody}</g>` +
         `</g></svg>`,
     )
   );
@@ -62,7 +62,6 @@ export function FileDropOverlay(props: { active: boolean }) {
             bottom: 0,
             left: 0,
             backdropFilter: "blur(11px)",
-            maskImage: "linear-gradient(180deg, #000 0%, #000 100%)",
           }}
         />
         <View class="flex-1 items-center justify-center gap-3">

@@ -1,4 +1,7 @@
+import { writeFile } from "fs/promises";
+import { homedir } from "os";
 import { expect, type OpenOptions, test } from "nsh/test";
+import manifest from "./nsh.json";
 import { open } from "./test/open-app";
 
 type Network = Exclude<OpenOptions["network"], undefined | string>;
@@ -119,4 +122,27 @@ test("a reply says what it used only when its time is pointed at", async () => {
   await app.waitFor("assistant-bubble");
   expect(app.texts().join(" ").includes("4.2k")).toBe(false);
   expect(app.shows("copy-reply-usage")).toBe(true);
+});
+
+test("a dropped file waits in the message box, a folder and a closed place say why not", async () => {
+  await writeFile(`${homedir()}/dropped-notes.md`, "hi");
+  const app = await start(uploads());
+  await app.waitFor("composer-input");
+  await app.dropFiles("conversation-pane", [`file://${homedir()}/dropped-notes.md`]);
+  await app.waitFor("text:Markdown");
+  expect(app.count("file-tile")).toBe(1);
+
+  await app.dropFiles("conversation-pane", [`file://${homedir()}`]);
+  await app.waitUntil(() => app.texts().join(" ").includes("是文件夹，请拖入里面的文件"));
+
+  await app.dropFiles("conversation-pane", ["file:///nowhere/hosts"]);
+  await app.waitUntil(() => app.texts().join(" ").includes("Cairn 读不到 hosts 所在的位置，请先移到个人文件夹"));
+  expect(app.count("file-tile")).toBe(1);
+});
+
+test("a screenshot dragged from its corner and a file on another disk can be read", () => {
+  const read = manifest.capabilities.fs.read;
+  expect(read.includes("/private/var/folders")).toBe(true);
+  expect(read.includes("/var/folders")).toBe(true);
+  expect(read.includes("/Volumes")).toBe(true);
 });
