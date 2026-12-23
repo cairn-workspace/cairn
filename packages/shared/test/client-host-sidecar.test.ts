@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -23,6 +23,7 @@ import {
   waitForServerHealth,
 } from '../src/node/client-host/sidecar.js';
 import { pidAlive } from '../src/node/parent-watch.js';
+import { HOME_IN_USE } from '../src/protocol/local-host.js';
 
 interface FakeChildRecord {
   pid: number;
@@ -461,7 +462,7 @@ describe('ensureLocalRunnerEnrolled', () => {
     expect(requests[0]?.headers?.Authorization).toBe(`Bearer ${token}`);
   });
 
-  test('enrolls fresh runner with Origin and Sec-Fetch-Site headers and writes 0600 machine.json', async () => {
+  test('enrolls a fresh runner under its own computer name with Origin and Sec-Fetch-Site headers and writes 0600 machine.json', async () => {
     const { fs, files, privateWrites } = createMemoryFs({});
     const seen: Array<{
       url: string;
@@ -492,12 +493,11 @@ describe('ensureLocalRunnerEnrolled', () => {
         fs,
         http,
         platform: 'darwin',
-        env: { HOSTNAME: 'dev-macbook' },
       },
     );
     expect(result).toEqual({ enrolled: true, reused: false });
     expect(seen).toHaveLength(2);
-    expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({ name: 'dev-macbook' });
+    expect(JSON.parse(seen[0]?.body ?? '{}')).toEqual({ name: hostname() });
     expect(seen[1]?.headers?.Origin).toBe('http://127.0.0.1:41234');
     expect(seen[1]?.headers?.['Sec-Fetch-Site']).toBe('same-origin');
     expect(JSON.parse(seen[1]?.body ?? '{}')).toEqual({ enrollId: 'enr-123' });
@@ -539,6 +539,8 @@ describe('SidecarLifecycleManager state machine', () => {
       spawnFailCount?: number;
       healthFailUntilAttempt?: number;
       runnerExists?: boolean;
+      homeHeldFor?: number;
+      soleOwnerWaitMs?: number;
     } = {},
   ) {
     const { fs, files } = createMemoryFs({
@@ -546,6 +548,7 @@ describe('SidecarLifecycleManager state machine', () => {
       ...(overrides.runnerExists === false ? {} : { '/res/runner/dist/cli.mjs': '' }),
     });
     const { clock } = createTestClock();
+    const lockedAt = clock.now();
     const spawned: FakeChildRecord[] = [];
     const groupKills: Array<{ pid: number; signal: NodeJS.Signals }> = [];
     let nextPid = 5000;
@@ -612,9 +615,15 @@ describe('SidecarLifecycleManager state machine', () => {
       http,
       fs,
       clock,
+      runnerLock: {
+        heldByOther: () => (clock.now() - lockedAt < (overrides.homeHeldFor ?? 0) ? 77 : null),
+      },
     };
 
     const manager = createSidecarLifecycleManager({
+      ...(overrides.soleOwnerWaitMs !== undefined
+        ? { soleOwnerWaitMs: overrides.soleOwnerWaitMs }
+        : {}),
       resourcesRoot: '/res',
       homeDir: '/home/cairn',
       platform: 'linux',
@@ -647,6 +656,28 @@ describe('SidecarLifecycleManager state machine', () => {
     expect(manager.getState().serverPid).toBe(spawned[0]?.pid);
     expect(snapshots.length).toBeGreaterThanOrEqual(3);
     unsubscribe();
+  });
+
+  test('waits for the previous app to let go of the data before it starts a server', async () => {
+    const { manager, spawned } = setupManager({ homeHeldFor: 1_000, soleOwnerWaitMs: 8_000 });
+    await manager.startLocal();
+    expect(spawned).toHaveLength(1);
+  });
+
+  test('starts no second server on data that another app keeps using', async () => {
+    const { manager, spawned } = setupManager({ homeHeldFor: 60_000, soleOwnerWaitMs: 8_000 });
+    await expect(manager.startLocal()).rejects.toThrow(HOME_IN_USE);
+    expect(manager.getBootError()?.message).toBe(HOME_IN_USE);
+    expect(spawned).toHaveLength(0);
+  });
+
+  test('a server that ended by itself no longer counts as running', async () => {
+    const { manager, spawned } = setupManager();
+    await manager.startLocal();
+    spawned[0]?.triggerExit(1, null);
+    expect(manager.getState().serverPid).toBeNull();
+    await manager.startLocal();
+    expect(manager.getState().serverPid).toBe(spawned[1]?.pid);
   });
 
   test('terminates unhealthy server on health timeout and recovers on retryBoot', async () => {

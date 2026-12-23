@@ -9,7 +9,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "stage-sidecars": "node scripts/stage-sidecars.mjs",
-    "check:stage": "node --check scripts/stage-sidecars.mjs"
+    "stage-sidecars": "node ../../scripts/release/stage-local-host.mjs --with-web --out src-tauri/resources",
+    "check:stage": "node --check ../../scripts/release/stage-local-host.mjs"
   }
 }

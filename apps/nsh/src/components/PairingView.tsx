@@ -8,8 +8,10 @@ import {
   pairingBusy,
   signInAndConnect,
   tokenAndConnect,
+  useThisComputer,
 } from "../store/app-store";
 import { loadLocalHostConfig } from "../api/http";
+import { canUseThisComputer, THIS_COMPUTER } from "../api/this-computer";
 import type { SignInWay } from "../lib/sign-in";
 import { InlineError } from "../ui/feedback";
 import { SHEET_INPUT } from "../ui/fields";
@@ -55,6 +57,13 @@ export function PairingView() {
   let serverField: InputRef | undefined;
   let secretField: InputRef | undefined;
   const savedLogin = signal(false);
+  const starting = signal(false);
+  const runHere = async () => {
+    if (pairingBusy()) return;
+    starting.set(true);
+    await useThisComputer();
+    starting.set(false);
+  };
   void loadLocalHostConfig().then((found) => savedLogin.set(found !== null));
 
   const submit = async () => {
@@ -142,10 +151,20 @@ export function PairingView() {
               variant="primary"
               class="h-[34px] rounded-[13px]"
               label="登录"
-              busy={pairingBusy()}
-              disabled={!ready()}
+              busy={pairingBusy() && !starting()}
+              disabled={!ready() || starting()}
               onPress={() => void submit()}
             />
+            <If when={canUseThisComputer()}>
+              <MacButton
+                testID="pairing-this-computer-btn"
+                class="h-[34px] rounded-[13px]"
+                label={starting() ? "正在启动…" : `没有服务器，直接在${THIS_COMPUTER}上使用`}
+                busy={starting()}
+                disabled={pairingBusy() && !starting()}
+                onPress={() => void runHere()}
+              />
+            </If>
             <If when={savedLogin()}>
               <MacButton
                 testID="pairing-saved-btn"

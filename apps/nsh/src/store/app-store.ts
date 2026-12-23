@@ -19,6 +19,7 @@ import { toggleFavoriteModelList } from "../lib/model-settings";
 import { notificationBanner, type NotificationRecordLike, notificationTarget } from "../lib/notification-banner";
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../lib/offline-cache";
 import { cairnFetch } from "../api/cairn-client";
+import { savedThisComputer, startThisComputer, stopThisComputer } from "../api/this-computer";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../lib/color-schemes";
 import { batch, computed, linkedSignal, locale, Notifications, openUrl, Picker, setColorScheme, setTheme, signal, Storage } from "nsh";
 import { mkdir, writeFile } from "fs/promises";
@@ -2843,6 +2844,7 @@ async function loadSavedHost(): Promise<HostConfig | null> {
     const raw = await Storage.getItem(SAVED_HOST_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<HostConfig>;
+    if (parsed.source === "this-computer") return savedThisComputer;
     if (!parsed.url || !parsed.token) return null;
     return {
       id: parsed.id ?? parsed.url,
@@ -2865,6 +2867,7 @@ async function connectWith(request: () => Promise<HostConfig>): Promise<boolean>
     const cfg = await request();
     await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
     needsPairing.set(false);
+    if (cfg.source !== "this-computer") void stopThisComputer().catch(() => {});
     await connectAndBootstrap(cfg);
     return true;
   } catch (err) {
@@ -2885,6 +2888,10 @@ export function tokenAndConnect(serverUrl: string, token: string): Promise<boole
 
 export function signInAndConnect(serverUrl: string, password: string, deviceName: string): Promise<boolean> {
   return connectWith(() => signInWithPassword(serverUrl, password, deviceName));
+}
+
+export function useThisComputer(): Promise<boolean> {
+  return connectWith(startThisComputer);
 }
 
 export const pendingMachineEnrollments = signal<PendingMachineEnrollment[]>([]);
@@ -2982,7 +2989,9 @@ export async function signOutHost() {
   stopRetrying();
   const activeHost = hostConfig();
   stopLiveStream();
-  if (activeHost?.token) {
+  if (activeHost?.source === "this-computer") {
+    await stopThisComputer().catch(() => {});
+  } else if (activeHost?.token) {
     await signOutDevice(activeHost).catch(() => {});
   }
   await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
@@ -3099,7 +3108,9 @@ export async function connectAndBootstrap(chosen?: HostConfig) {
 
 async function connect(chosen?: HostConfig) {
   try {
-    const cfg = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
+    const found = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
+    if (found?.source === "this-computer") hostConfig.set(found);
+    const cfg = found?.source === "this-computer" ? await startThisComputer() : found;
     if (!cfg) {
       batch(() => {
         connectionState.set("idle");

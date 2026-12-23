@@ -134,7 +134,7 @@ jobs:
 
       - name: Stage Windows x64 sidecars into Tauri resources
         shell: bash
-        run: node apps/tauri/scripts/stage-sidecars.mjs --platform win32 --arch x64
+        run: node scripts/release/stage-local-host.mjs --with-web --out apps/tauri/src-tauri/resources --platform win32 --arch x64
 
       - name: Run cargo check and cargo test
         shell: bash

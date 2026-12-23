@@ -23,7 +23,11 @@ Allow it using either option:
   open /Applications/Cairn.app
   ```
 
-## 3. Migrating from the Legacy Tauri App
+## 3. Using Cairn without a server
+
+The app carries its own server, Runner and Node (`Cairn.app/Contents/Resources/local-host`). On the sign-in page choose **没有服务器，直接在这台 Mac 上使用**: the app starts the server and Runner on this Mac, keeps them in its data directory, and starts them again at each launch. They stop when the app quits or when you sign out. Signing in to another server stops them.
+
+## 4. Migrating from the Legacy Tauri App
 
 The native `nsh` client and its `cairn desktop-host` bridge share the same macOS application data directory as the legacy Tauri app:
 
@@ -31,9 +35,9 @@ The native `nsh` client and its `cairn desktop-host` bridge share the same macOS
 - `~/Library/Application Support/com.xiechimon.cairn/desktop-device-tokens.json` (saved device tokens, mode `0600`)
 - `~/Library/Application Support/com.xiechimon.cairn/desktop-client-id`
 
-Your previously connected hosts and tokens are preserved automatically. If both apps are open at the same time, `desktop-host` checks `runner.lock` before starting the local runner so two apps never spawn competing local runner processes.
+Your previously connected hosts and tokens are preserved automatically, and the native app never changes which host the legacy app has active. It starts a local server only when no other Cairn app holds `runner.lock` in that directory; otherwise it asks you to quit the other app.
 
-## 4. Updates
+## 5. Updates
 
 - Each release publishes one signed updater manifest (`latest.json` and `latest.json.sig`) that lists both macOS architectures (`macos-aarch64` and `macos-x86_64`) with the update archive each one downloads (`Cairn-<version>-macos-<arch>.tar.gz`).
 - The app checks that manifest in the background (about five seconds after start, then every six hours), verifies its signature against the public key in `apps/nsh/nsh.json`, and downloads the update without asking.

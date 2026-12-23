@@ -51,11 +51,14 @@ import {
 import { timingSafeTokenEqual } from '@cairn/shared/timing-safe';
 import { type DesktopHostPaths, resolveDesktopHostPaths } from './paths.js';
 
+const PREVIOUS_APP_EXIT_MS = 8_000;
+
 export interface DesktopHostServiceOptions {
   readonly paths?: DesktopHostPaths;
   readonly platform?: NodeJS.Platform;
   readonly token?: string;
   readonly autoBoot?: boolean;
+  readonly localOnly?: boolean;
   readonly fetchImpl?: typeof fetch;
   readonly adapters?: SidecarAdapters;
   readonly tokenStore?: DeviceTokenStore;
@@ -277,8 +280,12 @@ export function createDesktopHostController(
     serverEntry: paths.serverEntry,
     runnerEntry: paths.runnerEntry,
     ...(paths.webDir !== undefined ? { webDir: paths.webDir } : {}),
+    ...(options.localOnly ? { soleOwnerWaitMs: PREVIOUS_APP_EXIT_MS } : {}),
     adapters,
   });
+
+  const activeHostId = () =>
+    options.localOnly ? LOCAL_HOST_ID : loadHostFile(paths.hostFile).hosts.activeId;
 
   const tray = createTrayController({
     sidecar,
@@ -312,10 +319,9 @@ export function createDesktopHostController(
   });
 
   const bootState = () => {
-    const file = loadHostFile(paths.hostFile);
     const snap = sidecar.getState();
     return {
-      activeId: file.hosts.activeId,
+      activeId: activeHostId(),
       origin: snap.origin ?? remoteOrigin,
       serverRunning: snap.serverPid !== null,
       runnerRunning: snap.runnerPid !== null,
@@ -327,14 +333,14 @@ export function createDesktopHostController(
   };
 
   const trayState = () => {
-    const file = loadHostFile(paths.hostFile);
-    const isLocal = file.hosts.activeId === LOCAL_HOST_ID;
+    const activeId = activeHostId();
+    const isLocal = activeId === LOCAL_HOST_ID;
     const snap = sidecar.getState();
     return {
       runner: deriveTrayRunnerStateFromSidecar(snap, isLocal),
       keepAwake: awakeModeToTrayLabel(awake.getState().mode),
       lidClosedAvailable: platform === 'darwin',
-      activeHostId: file.hosts.activeId,
+      activeHostId: activeId,
       activeOrigin: snap.origin ?? remoteOrigin,
     };
   };
@@ -347,14 +353,13 @@ export function createDesktopHostController(
   });
 
   const bootActive = async () => {
-    const file = loadHostFile(paths.hostFile);
-    const activeId = file.hosts.activeId;
+    const activeId = activeHostId();
     if (activeId === LOCAL_HOST_ID) {
       remoteOrigin = null;
       const origin = await sidecar.startLocal();
       void sidecar.startLocalRunner(origin);
     } else {
-      const remote = file.hosts.remotes.find((r) => r.id === activeId);
+      const remote = loadHostFile(paths.hostFile).hosts.remotes.find((r) => r.id === activeId);
       remoteOrigin = remote ? stripTrailingSlashes(remote.url) : null;
     }
     return bootState();

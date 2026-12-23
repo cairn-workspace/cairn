@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the macOS DMG from the staged sidecars (scripts/stage-sidecars.mjs) and refuses a DMG whose app macOS would
+# Builds the macOS DMG from the staged sidecars (scripts/release/stage-local-host.mjs) and refuses a DMG whose app macOS would
 # not run: the .app inside the DMG, as a person gets it, must pass `codesign --verify --deep --strict`.
 # The one way a Tauri DMG is made, on CI (.github/workflows/tauri-mac-build.yml) and on a Mac by hand.
 #

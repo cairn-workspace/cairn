@@ -77,9 +77,11 @@ jobs:
           - platform: darwin-arm64
             runner: macos-latest
             nsh_arch: arm64
+            node_arch: arm64
           - platform: darwin-x64
             runner: macos-15-intel
             nsh_arch: x86_64
+            node_arch: x64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
@@ -124,6 +126,14 @@ jobs:
             --repo "${{ github.repository }}" \
             --channel "$NSH_CHANNEL"
 
+      - name: Build the server and Runner that ship inside the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --filter @xiechimon/cairn build
+          pnpm --filter @xiechimon/cairn-cli build
+          node scripts/release/stage-local-host.mjs --platform darwin --arch ${{ matrix.node_arch }} --out dist/nsh-local-host
+
       - name: Package Cairn.app with its update archive and build the DMG
         env:
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
@@ -135,6 +145,7 @@ jobs:
           rm -rf dist/nsh-release
           mkdir -p "$PKG_OUT"
           nsh package apps/nsh --target macos --arch "$NSH_ARCH" --sign - --out "$PKG_OUT"
+          node scripts/release/nsh-bundle-local-host.mjs dist/nsh-local-host "$PKG_OUT"
           APP_BUNDLE=$(find "$PKG_OUT" -maxdepth 2 -name '*.app' | head -n 1)
           test -n "$APP_BUNDLE"
           ACTUAL_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_BUNDLE/Contents/Info.plist")
@@ -211,6 +222,14 @@ jobs:
             --repo "${{ github.repository }}" \
             --channel "$NSH_CHANNEL"
 
+      - name: Build the server and Runner that ship inside the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --filter @xiechimon/cairn build
+          pnpm --filter @xiechimon/cairn-cli build
+          node scripts/release/stage-local-host.mjs --platform win32 --arch x64 --out dist/nsh-local-host
+
       - name: Package the Windows app with its update archive
         shell: bash
         env:
@@ -221,6 +240,7 @@ jobs:
           rm -rf dist/nsh-release
           mkdir -p "$PKG_OUT"
           nsh package apps/nsh --target windows --out "$PKG_OUT"
+          node scripts/release/nsh-bundle-local-host.mjs dist/nsh-local-host "$PKG_OUT"
           UPDATE_ARCHIVE=$(find "$PKG_OUT" -maxdepth 1 -name "Cairn-${BUILD_VERSION}-windows-*.zip" | head -n 1)
           test -n "$UPDATE_ARCHIVE"
           cp "$UPDATE_ARCHIVE" "dist/nsh-release/$(basename "$UPDATE_ARCHIVE")"
