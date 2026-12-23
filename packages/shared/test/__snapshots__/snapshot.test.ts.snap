@@ -11045,6 +11045,30 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                   "minLength": 1,
                   "type": "string",
                 },
+                "preparing": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "since": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    "step": {
+                      "enum": [
+                        "fetching",
+                        "worktree",
+                        "dependencies",
+                        "starting-agent",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "step",
+                    "since",
+                  ],
+                  "type": "object",
+                },
                 "provider": {
                   "minLength": 1,
                   "type": "string",
@@ -22028,6 +22052,30 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         "modelId": {
           "minLength": 1,
           "type": "string",
+        },
+        "preparing": {
+          "additionalProperties": false,
+          "properties": {
+            "since": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "step": {
+              "enum": [
+                "fetching",
+                "worktree",
+                "dependencies",
+                "starting-agent",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "step",
+            "since",
+          ],
+          "type": "object",
         },
         "provider": {
           "minLength": 1,

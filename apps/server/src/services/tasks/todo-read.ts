@@ -177,13 +177,6 @@ function readOarSessionMetaExecution(
   }
 }
 
-export function readOarSessionMetaModel(
-  deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>,
-  sessionId: string,
-): string | null {
-  return readOarSessionMetaExecution(deps, sessionId).model;
-}
-
 function todoExecutionOf(
   row: TodoRow,
   sessionRow: { runtime: string; machineId: string | null; status: string } | undefined,
