@@ -280,6 +280,10 @@ export function renameTodo(host: HostConfig, todoId: string, title: string): Pro
   return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}`, { method: "PATCH", body: { title } });
 }
 
+export function setTodoAutoContinue(host: HostConfig, todoId: string, resume: boolean): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/resume`, { method: "POST", body: { resume } });
+}
+
 export function archiveTodo(host: HostConfig, todoId: string): Promise<unknown> {
   return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/archive`, {
     method: "POST",

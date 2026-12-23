@@ -10,7 +10,7 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../../lib/offline-cache";
 import { batch, Notifications, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, stopAndDoneTodo, stopChiefThread } from "../../api/cairn-client";
+import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, setTodoAutoContinue, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, stopAndDoneTodo, stopChiefThread } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
@@ -39,6 +39,10 @@ async function restoreTodo(todoId: string, title: string) {
   } catch (err) {
     showToast(`「${title}」恢复失败：${errorText(err)}`, { tone: "error" });
   }
+}
+
+export async function chooseAutoContinue(todoId: string, on: boolean) {
+  if (await withHost("自动继续没有保存", (host) => setTodoAutoContinue(host, todoId, on))) await refreshBootstrapQuiet();
 }
 
 export async function runTodoAction(

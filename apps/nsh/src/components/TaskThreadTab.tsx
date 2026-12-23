@@ -78,6 +78,7 @@ import { FileDropOverlay } from "./FileDropOverlay";
 import { PendingAttachments, UserBubble } from "./MessageAttachments";
 import { ModelPickerControl } from "./ModelPickerControl";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
+import { TaskAutoContinue } from "./TaskAutoContinue";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { signOf } from "./TaskGroup";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
@@ -497,6 +498,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 <View class="w-full gap-1.5">
                   <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
                   <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => pickingModel.set(true)} />
+                  <TaskAutoContinue todo={t()} />
                 </View>
               </If>
 

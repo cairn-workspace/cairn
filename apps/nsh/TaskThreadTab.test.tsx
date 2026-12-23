@@ -269,3 +269,43 @@ test("a file dropped on a task waits in that task's box and is sent there", asyn
   expect(sent[0]!).toContain("task-notes.md");
   await app.waitUntil(() => !app.shows("pending-attachments"));
 });
+
+test("a task held by a limit says when it goes on, and that can be switched off and on", async () => {
+  const back = Date.now() + 2 * 3_600_000;
+  let resumeAt: number | null = back;
+  const asked: unknown[] = [];
+  const held = () => TODOS.map((one) => (one.id === "t1" ? { ...one, quotaWait: { kind: "quota", providerId: "claude", label: null, retryAfterMs: null, probeAt: back, userResumeAt: resumeAt } } : one));
+  const app = await start({
+    "GET *api/bootstrap": () => ({
+      status: 200,
+      body: {
+        teamId: "team-demo", user: { id: "u1", name: "Alex Chen" }, projects: [{ id: "p1", name: "cairn" }], todos: held(),
+        machines: [{ id: "m1", name: "Mac mini", kind: "local", online: true }],
+        chiefThreads: [{ id: "coord-1", title: "Coordinator" }], coordinatorChief: { threadId: "coord-1", chief: {} },
+      },
+    }),
+    "POST *api/todos/t1/resume": (req) => {
+      const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+      asked.push(body);
+      resumeAt = body.resume ? back : null;
+      return { status: 200, body: { userResumeAt: resumeAt } };
+    },
+  });
+  await app.waitFor("started-task-t1");
+  await app.press("started-task-t1");
+  await app.waitFor("task-auto-continue");
+  expect(app.texts().join("\n")).toContain("到时自动继续");
+  await app.press("task-auto-continue-toggle");
+  await app.waitUntil(() => app.texts().join("\n").includes("不会自动继续"));
+  await app.press("task-auto-continue-toggle");
+  await app.waitUntil(() => app.texts().join("\n").includes("到时自动继续"));
+  expect(asked).toEqual([{ resume: false }, { resume: true }]);
+});
+
+test("a task that is not held says nothing about going on", async () => {
+  const app = await start();
+  await app.waitFor("started-task-t1");
+  await app.press("started-task-t1");
+  await app.waitFor("task-thread-tab-t1");
+  expect(app.shows("task-auto-continue")).toBe(false);
+});

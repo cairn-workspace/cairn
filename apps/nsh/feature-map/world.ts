@@ -459,7 +459,7 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
     },
   },
   "task-account-at-its-limit": {
-    network: { "GET *api/oar/sessions/oar-t-merge": ok({ session: { id: "oar-t-merge", runtime: "claude", status: "rate_limited", machineId: "m1", account: { vendor: "claude", accountId: "acc-claude-1" } } }) },
+    network: { ...changed({ todos: TODOS.map((one) => (one.id === "t-merge" ? { ...one, quotaWait: { kind: "quota", providerId: "claude", label: null, retryAfterMs: 2 * HOUR, probeAt: NOW + 2 * HOUR, userResumeAt: NOW + 2 * HOUR } } : one)) }), "GET *api/oar/sessions/oar-t-merge": ok({ session: { id: "oar-t-merge", runtime: "claude", status: "rate_limited", machineId: "m1", account: { vendor: "claude", accountId: "acc-claude-1" } } }) },
   },
   "every-account-at-its-limit": {
     network: {

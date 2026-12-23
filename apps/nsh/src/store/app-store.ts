@@ -306,6 +306,7 @@ export {
   type TaskThreadHelperView,
 } from "./app-store/task-threads";
 export {
+  chooseAutoContinue,
   runTodoAction,
   stopActiveRun,
   retryActiveChief,

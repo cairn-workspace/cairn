@@ -140,6 +140,10 @@ export const FEATURES: readonly Feature[] = [
     use: "One button per account that still has room; pressing one moves the task there.", code: ["src/components/TaskAccountControls.tsx"],
   },
   {
+    id: "task-auto-continue", title: "额度恢复后自动继续", given: "task-account-at-its-limit", enter: [{ press: "worker-row-t-merge" }], shows: "task-auto-continue",
+    use: "When the limit is expected back, and whether the task then goes on by itself. `task-auto-continue-toggle` switches it.", code: ["src/components/TaskAutoContinue.tsx"],
+  },
+  {
     id: "task-waiting", title: "还没开工的任务", after: "panel-tasks", enter: [{ press: "task-row-t-queue" }], shows: "task-before-log",
     use: "Before the first record: state, model and computer, one per line. The link `cairn://todo/<id>` opens any task too.", code: ["src/components/TaskBeforeLog.tsx"],
   },
