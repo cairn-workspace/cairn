@@ -93,6 +93,11 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/ReplyUi.tsx", "src/components/ReplyCharts.tsx", "src/components/LiveBlocks.tsx", "src/lib/reply-ui/parse.ts"],
   },
   {
+    id: "suggested-replies", title: "建议回复", after: "reply-ui", enter: [], shows: "quick-replies",
+    use: "Up to three answers under the newest reply. A click sends one, ⌘↩ the first; typing or a newer message puts them away.",
+    code: ["src/ui/reply-chips.tsx"],
+  },
+  {
     id: "voice", title: "语音输入", given: "system-speech", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-controls",
     use: "Words land in the message box. `voice-done` keeps them, Esc drops them; holding the shortcut set in 设置 → 语音 works too.",
     code: ["src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"],

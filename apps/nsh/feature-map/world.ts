@@ -300,7 +300,7 @@ const [n, setN] = useState(200);
 
 <LineChart title="付款页耗时（秒）" x="day" y={["改前", "改后"]} data={[{day:"周一","改前":4.2,"改后":1.9},{day:"周二","改前":4.6,"改后":1.8},{day:"周三","改前":4.1,"改后":1.7},{day:"周四","改前":4.8,"改后":1.6}]} />
 `;
-PROJECT_TALK.push(said("pu2", "user", "结账现在快了多少？", 2 * HOUR), said("pa2", "assistant", REPORT, 2 * HOUR - MIN));
+PROJECT_TALK.push(said("pu2", "user", "结账现在快了多少？", 2 * HOUR), said("pa2", "assistant", REPORT, 2 * HOUR - MIN), said("quick-replies-pr1", "system", { kind: "quick_replies", stepId: "pr1", replies: ["把付款页的改动发给团队", "再看看上周的数据", "先不发，继续优化"] }, 90_000));
 
 const PICTURE = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400"><rect width="640" height="400" fill="#e2ece7"/><rect x="170" y="56" width="300" height="288" rx="16" fill="#fff"/><rect x="200" y="88" width="120" height="16" rx="4" fill="#282828"/><rect x="200" y="130" width="240" height="34" rx="8" fill="#e8e8e4"/><rect x="200" y="186" width="240" height="34" rx="8" fill="#e8e8e4"/><rect x="200" y="268" width="240" height="38" rx="10" fill="#006046"/></svg>`;
 
