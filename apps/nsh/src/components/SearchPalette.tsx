@@ -1,5 +1,6 @@
-import { colorScheme, cleanup, effect, keymap, Overlay, signal, Text, View } from "nsh";
+import { colorScheme, cleanup, effect, keymap, Overlay, signal, Text, untracked, View } from "nsh";
 import { Button, Command } from "nsh/base";
+import type { SearchMessageHit } from "../../../../packages/shared/src/protocol/search";
 import { type ListMetrics, wholeRowsHeight } from "../lib/option-list";
 import { projectColorValue } from "../lib/project-colors";
 import {
@@ -36,6 +37,9 @@ import {
   searchOpen,
   selectView,
   setRightTab,
+  searchMessages,
+  soughtMessage,
+  viewOfConversation,
 } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { CairnMark, Icon, projectIconName } from "../ui/icons";
@@ -57,6 +61,7 @@ const LIST_METRICS: ListMetrics = {
   heading: (group) => (isActionGroup(group) ? 0 : OPTION_ROW.headingPx),
 };
 const TOP_PX = 110;
+const TYPING_PAUSE_MS = 180;
 
 function onCurrentTask(action: "stop-and-done" | "archive") {
   const todo = activeTaskTodo();
@@ -108,6 +113,12 @@ function openTarget(target: SearchTarget, onNewConversation: () => void) {
     case "task": {
       const todo = activeTodos().find((t) => t.id === target.todoId);
       return openTask(todo ?? { id: target.todoId, title: target.todoId, projectId: target.projectId });
+    }
+    case "message": {
+      const view = viewOfConversation(target.threadId);
+      if (!view) return;
+      selectView(view);
+      return soughtMessage.set({ threadId: target.threadId, messageId: target.messageId, query: target.query });
     }
     case "tab":
       return activateRightTab(target.tabId);
@@ -197,6 +208,41 @@ function SearchPanel(props: { onNewConversation: () => void }) {
     );
   });
 
+  const found = signal<{ query: string; messages: readonly SearchMessageHit[] }>({ query: "", messages: [] });
+  const messagesState = signal<"idle" | "searching" | "failed">("idle");
+  const wantsMessages = () => !tabsOnly() && (scope() === "all" || scope() === "messages");
+  effect(() => {
+    const words = query().trim();
+    if (!words || !wantsMessages()) {
+      messagesState.set("idle");
+      return;
+    }
+    if (untracked(found).query === words) return;
+    messagesState.set("searching");
+    let current = true;
+    const timer = setTimeout(() => {
+      searchMessages(words).then(
+        (messages) => {
+          if (!current) return;
+          found.set({ query: words, messages });
+          messagesState.set("idle");
+        },
+        () => {
+          if (current) messagesState.set("failed");
+        },
+      );
+    }, TYPING_PAUSE_MS);
+    cleanup(() => {
+      current = false;
+      clearTimeout(timer);
+    });
+  });
+  const nothing = () => {
+    if (messagesState() === "searching") return "正在搜索消息…";
+    if (messagesState() === "failed") return "消息搜索失败，请重试";
+    return scope() === "messages" && !query().trim() ? "输入文字，搜索所有对话里的消息" : "没有匹配的结果";
+  };
+
   const items = (): SearchItem[] =>
     tabsOnly()
         ? rightTabs().map((tab, i) => ({
@@ -215,6 +261,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
             searching: query().trim().length > 0,
             inTask: Boolean(activeTaskTodo()),
             includeDevActions: isDevelopmentBuild(),
+            found: found(),
           });
 
   const listHeight = () => (query().trim() ? LIST_MAX_HEIGHT : wholeRowsHeight(items(), LIST_MAX_HEIGHT, LIST_METRICS) || LIST_MAX_HEIGHT);
@@ -234,7 +281,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
         close();
         if (chosen) openTarget(chosen.target, props.onNewConversation);
       }}
-      placeholder={tabsOnly() ? "搜索右侧标签页…" : "搜索任务、项目或操作…"}
+      placeholder={tabsOnly() ? "搜索右侧标签页…" : "搜索任务、项目、消息或操作…"}
       accessibilityLabel="搜索结果"
       searchAccessibilityLabel="搜索内容"
       separator={!query().trim()}
@@ -257,7 +304,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
           trailing={<SearchTrailing item={itemOf(entry.id)} shortcutLabel={entry.shortcutLabel} />}
         />
       )}
-      empty={<Text class="py-8 text-center text-[13px] text-muted-foreground">没有匹配的结果</Text>}
+      empty={<Text class="py-8 text-center text-[13px] text-muted-foreground">{nothing()}</Text>}
       searchSuffix={
         <If when={!tabsOnly()}>
           <View testID="search-palette-scopes" class="basis-full flex-row items-center gap-0.5 px-2 pt-2">

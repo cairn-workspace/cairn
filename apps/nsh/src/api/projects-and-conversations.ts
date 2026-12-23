@@ -19,14 +19,17 @@ export async function fetchMessages(
   host: HostConfig,
   conversationId: string,
   limit = 40,
-): Promise<{ messages: CairnMessage[]; activeRun?: unknown }> {
-  const data = await cairnFetch<{ messages?: CairnMessage[]; activeRun?: unknown }>(
+  before?: string,
+): Promise<{ messages: CairnMessage[]; activeRun?: unknown; hasEarlier: boolean }> {
+  const from = before ? `&before=${encodeURIComponent(before)}` : "";
+  const data = await cairnFetch<{ messages?: CairnMessage[]; activeRun?: unknown; nextCursor?: string | null }>(
     host,
-    `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`,
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}${from}`,
   );
   return {
     messages: Array.isArray(data.messages) ? data.messages : [],
     activeRun: data.activeRun,
+    hasEarlier: data.nextCursor != null,
   };
 }
 

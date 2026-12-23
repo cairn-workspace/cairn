@@ -41,6 +41,20 @@ export function openFind() {
   open.set(true);
 }
 
+export function showMessage(messageId: string, words: string) {
+  const own = (hit: { key: string }) => hit.key === messageId || hit.key.startsWith(`${messageId}:`);
+  open.set(true);
+  for (const wanted of [words, ...words.split(/\s+/)]) {
+    query.set(wanted);
+    const at = hits().findIndex(own);
+    if (at < 0) continue;
+    index.set(at);
+    revealCurrent();
+    return;
+  }
+  closeFind();
+}
+
 export function closeFind() {
   open.set(false);
   query.set("");

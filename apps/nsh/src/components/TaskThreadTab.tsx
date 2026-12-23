@@ -59,6 +59,8 @@ import {
   taskThreadOf,
 } from "../store/app-store";
 import { createComposerEditor, ComposerEditor } from "../ui/composer-editor";
+import { createPlaceKeeper } from "../lib/place-keeper";
+import { EarlierButton } from "../ui/earlier-button";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
@@ -344,6 +346,13 @@ export function TaskThreadTab(props: { todoId: string }) {
     untracked(() => void draftManager.activate(scope));
   });
 
+  const place = createPlaceKeeper({
+    at: () => lastScroll.y,
+    moveTo: (y) => {
+      lastScroll = { ...lastScroll, y };
+      scrollRef?.scrollTo({ y, animated: false });
+    },
+  });
   const onTranscriptScroll = (e: ScrollEvent) => {
     const y = e.offset.y;
     const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
@@ -439,6 +448,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 scrollRef = ref;
               }}
               onScroll={onTranscriptScroll}
+              onContentHeight={place.measured}
               contentClass="grow px-4 pb-4 gap-4"
               contentStyle={{ paddingTop: helper() ? 4 : HEADER_HEIGHT + 4 }}
             >
@@ -459,20 +469,16 @@ export function TaskThreadTab(props: { todoId: string }) {
                   />
                 </If>
                 <If when={hasEarlier()}>
-                  <Button
+                  <EarlierButton
                     testID="load-earlier-records"
+                    label={thread().earlierLoading ? traceText().loadingEarlier : traceText().loadEarlier}
                     disabled={thread().earlierLoading}
                     onPress={() => {
                       pinned = false;
                       settling = false;
-                      void loadEarlierTaskThreadRecords(props.todoId);
+                      void place.during(() => loadEarlierTaskThreadRecords(props.todoId));
                     }}
-                    class="self-center rounded-full px-3 py-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                  >
-                    <Text class="text-[13px] text-muted-foreground">
-                      {thread().earlierLoading ? traceText().loadingEarlier : traceText().loadEarlier}
-                    </Text>
-                  </Button>
+                  />
                 </If>
                 <Each of={groupedOar()} key={(item) => item.key}>
                   {(item, index) => (

@@ -14,6 +14,7 @@ export type Situation =
   | "task-computer-offline"
   | "task-account-at-its-limit"
   | "every-account-at-its-limit"
+  | "long-conversation"
   | "just-updated"
   | "speech-model-unavailable"
   | "system-speech"
@@ -66,6 +67,21 @@ export const FEATURES: readonly Feature[] = [
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
     code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/TaskGroup.tsx", "src/components/WorkTrace.tsx", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx"],
+  },
+  {
+    id: "earlier-messages", title: "更早的消息", given: "long-conversation", enter: [{ press: "nav-coordinator" }], shows: "load-earlier-messages",
+    use: "A conversation opens on its newest 40 messages. This button at the top reads the 40 before them and keeps the reader's place.",
+    code: ["src/store/app-store/message-history.ts", "src/lib/place-keeper.ts", "src/ui/earlier-button.tsx"],
+  },
+  {
+    id: "found-message", title: "搜到的消息", given: "long-conversation", enter: [{ key: "mod+k" }, { type: "退款", into: "label:搜索内容" }, { press: "text:退款按原路返回，三天内到账。" }], shows: "find-bar",
+    use: "Opens the conversation at that message, however long ago it was, with the words highlighted. Esc closes the find bar.",
+    code: ["src/components/SearchPalette.tsx", "src/components/ConversationFind.tsx"],
+  },
+  {
+    id: "message-search", title: "搜索消息", given: "long-conversation", enter: [{ key: "mod+k" }, { type: "退款", into: "label:搜索内容" }], shows: "text:退款按原路返回，三天内到账。",
+    use: "Any word said in the Coordinator's or a project's conversation. ↩ opens the message.",
+    code: ["src/components/SearchPalette.tsx", "src/lib/search-items.ts"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -162,7 +178,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "search", title: "搜索与操作", enter: [{ key: "mod+k" }], shows: "search-palette", also: ["search-palette-overlay"],
-    use: "Finds tasks and projects and runs every action of the app. Tab moves between 全部, 任务, 项目 and 操作.",
+    use: "Finds tasks, projects and the words of any conversation, and runs every action of the app. Tab moves between 全部, 任务, 项目, 消息 and 操作.",
     code: ["src/components/SearchPalette.tsx", "src/lib/search-items.ts"],
   },
   {

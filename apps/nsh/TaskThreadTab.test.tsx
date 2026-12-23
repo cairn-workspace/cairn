@@ -309,3 +309,22 @@ test("a task that is not held says nothing about going on", async () => {
   await app.waitFor("task-thread-tab-t1");
   expect(app.shows("task-auto-continue")).toBe(false);
 });
+
+test("the record being read stays where it is while earlier ones arrive above it", async () => {
+  const all = Array.from({ length: 80 }, (_, i) => rec("oar-t1", i + 1, "error", { message: `第 ${i + 1} 条：${"用来撑高的内容。".repeat(12)}` }));
+  const app = await start({
+    "GET *api/oar/sessions/oar-t1/records*": (req) => (req.url.includes("beforeSeq") ? page(...all.slice(0, 40)) : page(...all.slice(40))),
+  });
+  await app.waitFor("started-task-t1");
+  await app.press("started-task-t1");
+  await app.waitFor("load-earlier-records");
+  await app.wait(700);
+  await app.scroll("task-thread-scroll-t1", -20_000);
+  await app.wait(300);
+  const line = `text:${(all[40]!.payload as { message: string }).message}`;
+  const before = app.layout(line)!.y;
+  await app.press("load-earlier-records");
+  await app.waitUntil(() => !app.shows("load-earlier-records"));
+  await app.wait(700);
+  expect(Math.abs(app.layout(line)!.y - before)).toBeLessThan(60);
+});

@@ -26,6 +26,7 @@ let coordinatorStream: (FollowedSession & { threadId: string }) | null = null;
 let coordinatorRequest = 0;
 
 const COORDINATOR_HISTORY_READS = 6;
+const COORDINATOR_EARLIER_READS = 40;
 
 export function closeCoordinatorStream() {
   coordinatorRequest++;
@@ -48,15 +49,18 @@ function followCoordinatorSession(host: HostConfig, threadId: string, sessionId:
   coordinatorStream = { threadId, sessionId, hostUrl: host.url, close: stream.close };
 }
 
-export async function loadCoordinatorRecords(host: HostConfig, threadId: string) {
+export async function loadCoordinatorRecords(host: HostConfig, threadId: string, opts?: { earlier: boolean }) {
   const request = ++coordinatorRequest;
+  const mostReads = opts?.earlier ? COORDINATOR_EARLIER_READS : COORDINATOR_HISTORY_READS;
   const stale = () => request !== coordinatorRequest || currentConversationId() !== threadId;
   try {
     const { sessions } = await cairnFetch<{ sessions?: ChildSession[] }>(host, "/api/oar/sessions?kind=coordinator&limit=1000");
     if (stale() || !Array.isArray(sessions)) return;
     const own = sessions.filter((s) => s.parentChiefThreadId === threadId);
     const newest = own[0];
-    if (!newest || newest.id === coordinatorStream?.sessionId) return;
+    if (!newest) return;
+    const following = newest.id === coordinatorStream?.sessionId;
+    if (following && !opts?.earlier) return;
     const oldestMessage = Math.min(...messages().map((m) => new Date(m.createdAt ?? Date.now()).getTime()));
     const loaded: OarStreamRecord[][] = [];
     let latest = 0;
@@ -67,7 +71,7 @@ export async function loadCoordinatorRecords(host: HostConfig, threadId: string)
       if (session === newest) latest = newestSeq(page);
       let records = page.records;
       reads++;
-      while (reads < COORDINATOR_HISTORY_READS && records[0] && records[0].globalSeq > 1 && records[0].at > oldestMessage) {
+      while (reads < mostReads && records[0] && records[0].globalSeq > 1 && records[0].at > oldestMessage) {
         page = await fetchOarRecords(host, session.id, undefined, records[0].globalSeq);
         if (stale()) return;
         if (page.records.length === 0) break;
@@ -75,7 +79,12 @@ export async function loadCoordinatorRecords(host: HostConfig, threadId: string)
         reads++;
       }
       loaded.unshift(records);
-      if (reads >= COORDINATOR_HISTORY_READS || (records[0] && records[0].at <= oldestMessage)) break;
+      if (reads >= mostReads || (records[0] && records[0].at <= oldestMessage)) break;
+    }
+    if (following) {
+      const live = coordinatorSessions().at(-1) ?? [];
+      coordinatorSessions.set([...loaded.slice(0, -1), mergeRecords(loaded.at(-1) ?? [], live)]);
+      return;
     }
     coordinatorSessions.set(loaded);
     followCoordinatorSession(host, threadId, newest.id, latest);

@@ -22,6 +22,7 @@ import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
+import { hasEarlierMessages, MESSAGE_PAGE, readConversation } from "./message-history";
 import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 
@@ -154,7 +155,6 @@ function clearFollowRetry() {
 }
 
 function keepLoadedMessages(shown: CairnMessage[], latest: CairnMessage[]): CairnMessage[] {
-  if (latest.length < MESSAGE_PAGE) return latest;
   const overlap = shown.findIndex((m) => m.id === latest[0]?.id);
   return overlap > 0 ? [...shown.slice(0, overlap), ...latest] : latest;
 }
@@ -905,7 +905,6 @@ async function connect(chosen?: HostConfig) {
 }
 
 let shownConversation: string | null = null;
-const MESSAGE_PAGE = 40;
 
 export async function loadCurrentMessages() {
   const host = hostConfig();
@@ -968,6 +967,8 @@ export async function loadCurrentMessages() {
     }
     batch(() => {
       openingConversation.set(false);
+      hasEarlierMessages.set(false);
+      readConversation.set(null);
       messagesLoading.set(!cached);
       messages.set(cached ?? []);
     });
@@ -977,7 +978,10 @@ export async function loadCurrentMessages() {
   try {
     const res = await fetchMessages(host, convId, MESSAGE_PAGE);
     if (!sameView(activeView(), v)) return;
-    messages.set(mergeArrivedMessages(keepLoadedMessages(messages(), res.messages), fetchBuf.items));
+    const kept = res.hasEarlier ? keepLoadedMessages(messages(), res.messages) : res.messages;
+    readConversation.set(convId);
+    if (!reloading || kept === res.messages) hasEarlierMessages.set(res.hasEarlier);
+    messages.set(mergeArrivedMessages(kept, fetchBuf.items));
     shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
     void loadCoordinatorRecords(host, convId);

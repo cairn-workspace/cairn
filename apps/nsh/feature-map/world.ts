@@ -441,6 +441,15 @@ const RECAP = {
   ],
 };
 
+const LONG_AGO = [
+  said("old-u1", "user", "客户问退款要多久，帮我查一下现在的规则。", 3 * DAY + MIN),
+  said("old-a1", "assistant", "退款按原路返回，三天内到账。", 3 * DAY),
+  ...["把订单导出改成每晚两点跑", "首页的轮播图换成静态的", "给后台加一个搜索框"].flatMap((ask, i) => [
+    said(`old-q${i}`, "user", ask, 2 * DAY - i * HOUR),
+    said(`old-r${i}`, "assistant", "已经改好并上线，检查全部通过。", 2 * DAY - i * HOUR - MIN),
+  ]),
+];
+
 export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "modules"> & { network?: Network }> = {
   "server-unreachable": {
     storage: {
@@ -466,6 +475,13 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       "GET *api/conversations/coord-1/messages*": ok({
         messages: [...COORDINATOR, said("ex-1", "system", JSON.stringify({ kind: "quota_exhausted", machineId: "m1", machineName: "Mac Studio", vendor: "claude", pausedTasks: 2, earliestResetAt: iso(NOW + 2 * HOUR), recap: RECAP }), MIN)],
       }),
+    },
+  },
+  "long-conversation": {
+    network: {
+      "GET *api/conversations/coord-1/messages*": (request) =>
+        request.url.includes("before=") ? ok({ messages: LONG_AGO, nextCursor: null }) : ok({ messages: COORDINATOR, nextCursor: COORDINATOR[0]!.id }),
+      "GET *api/search*": ok({ todos: [], projects: [], messages: [{ id: "old-a1", threadId: "coord-1", projectId: null, projectName: null, role: "assistant", snippet: "退款按原路返回，三天内到账。", createdAt: ago(3 * DAY) }] }),
     },
   },
   "just-updated": { storage: { "cairn.app-version": "0.0.1" }, modules: { "nsh/updater": { shellInfo: { version: "0.2.0", build: 2, nshVersion: "0.10.0", packages: false } } } },

@@ -68,6 +68,13 @@ import {
   messages,
   messagesError,
   messagesLoading,
+  earlierMessagesLoading,
+  hasEarlierMessages,
+  loadBackTo,
+  loadEarlierMessages,
+  readConversation,
+  currentConversationId,
+  soughtMessage,
   openingConversation,
   modelSwitchMarks,
   openNativeMenu,
@@ -85,6 +92,8 @@ import {
   hostConfig,
   settledQuestions,
 } from "../store/app-store";
+import { createPlaceKeeper } from "../lib/place-keeper";
+import { EarlierButton } from "../ui/earlier-button";
 import { ComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { LoadingLine, ShimmerText, SkeletonMessages } from "../ui/loading";
@@ -107,7 +116,7 @@ import {
 import { ComposerPlusMenu, ConversationTopBar } from "./ConversationMenus";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSuggestions";
 import { ConnectionNotice } from "./ConnectionNotice";
-import { ConversationFind, findBarRoom, LatestButton } from "./ConversationFind";
+import { ConversationFind, findBarRoom, LatestButton, showMessage } from "./ConversationFind";
 import {
   AssistantReply,
   LiveReply,
@@ -270,6 +279,28 @@ export function ConversationPane() {
     await submitMessage(text);
     sendingReply.set(false);
   };
+  effect(() => {
+    const sought = soughtMessage();
+    if (!sought || readConversation() !== sought.threadId || currentConversationId() !== sought.threadId) return;
+    untracked(() => {
+      soughtMessage.set(null);
+      holdStill();
+      void loadBackTo(sought.messageId).then((found) => {
+        if (currentConversationId() !== sought.threadId) return;
+        holdStill();
+        if (found) showMessage(sought.messageId, sought.query);
+        else showToast("没有找到这条消息，它可能已被撤回");
+      });
+    });
+  });
+
+  const place = createPlaceKeeper({
+    at: () => lastScroll.y,
+    moveTo: (y) => {
+      lastScroll = { ...lastScroll, y };
+      scrollRef?.scrollTo({ y, animated: false });
+    },
+  });
   const onTranscriptScroll = (e: ScrollEvent) => {
     const y = e.offset.y;
     farFromLatest.set(screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1);
@@ -475,6 +506,7 @@ export function ConversationPane() {
         }}
         onScroll={onTranscriptScroll}
         onPressDown={notePress}
+        onContentHeight={place.measured}
         contentClass="w-full max-w-[880px] self-center px-10 pb-5 gap-7"
         contentStyle={{ ...follow.style, paddingTop: 24 + findBarRoom() }}
         style={stageMotion.style}
@@ -519,6 +551,17 @@ export function ConversationPane() {
           ]}
           class="gap-4"
         >
+          <If when={hasEarlierMessages()}>
+            <EarlierButton
+              testID="load-earlier-messages"
+              label={earlierMessagesLoading() ? "正在读取更早的消息…" : "查看更早的消息"}
+              disabled={earlierMessagesLoading()}
+              onPress={() => {
+                holdStill();
+                void place.during(loadEarlierMessages);
+              }}
+            />
+          </If>
           <Each of={switchMarksAfter(null)} key={(m) => m.id}>
             {(mark) => <ModelSwitchDivider mark={mark()} />}
           </Each>
