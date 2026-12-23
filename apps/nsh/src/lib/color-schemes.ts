@@ -1,5 +1,7 @@
-import type { Theme } from "nsh";
+import { platform, type Theme } from "nsh";
 import baseTheme from "../../tokens.json";
+
+export const WINDOWS_FONT_SANS = "'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif";
 
 export type ColorSchemeId = "graphite" | "ocean" | "coral";
 
@@ -64,12 +66,14 @@ export const COLOR_SCHEMES: { id: ColorSchemeId; label: string; swatch: string; 
   },
 ];
 
-export function colorSchemeTheme(id: ColorSchemeId): Theme {
+export function colorSchemeTheme(id: ColorSchemeId, os = platform.os): Theme {
   const scheme = COLOR_SCHEMES.find((s) => s.id === id) ?? COLOR_SCHEMES[0]!;
   const vars = (baseTheme as Theme).cssVars;
+  const themeVars = os === "windows" ? { ...vars.theme, "font-sans": WINDOWS_FONT_SANS } : vars.theme;
   return {
     cssVars: {
       ...vars,
+      ...(themeVars ? { theme: themeVars } : {}),
       light: { ...vars.light, ...scheme.overrides.light },
       dark: { ...vars.dark, ...scheme.overrides.dark },
     },

@@ -136,3 +136,10 @@ test('nsh release workflows capture and upload separate macOS arm64 and Windows 
   );
   assert.doesNotMatch(build, /name:\s*cairn-nsh-.*screenshots-/);
 });
+
+test('nsh release workflows cache apps/nsh/.nsh/rust for dev-host screenshot builds', () => {
+  for (const path of ['.github/workflows/nsh-canary.yml', '.github/workflows/nsh-build.yml']) {
+    const workflow = read(path);
+    assert.equal(workflow.split('apps/nsh/.nsh/rust\n').length - 1, 2, path);
+  }
+});

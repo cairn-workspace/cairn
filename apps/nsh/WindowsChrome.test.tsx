@@ -1,0 +1,52 @@
+import { expect, open, test } from "nsh/test";
+import { colorSchemeTheme } from "./src/lib/color-schemes";
+
+const BOOTSTRAP = {
+  teamId: "team-demo",
+  user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
+  projects: [],
+  todos: [],
+  machines: [],
+  chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
+  coordinatorChief: { threadId: "coord-1", chief: {} },
+};
+
+test("windows sign-in form defaults device name to Cairn Windows", async () => {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    width: 1280,
+    height: 820,
+    storage: { "cairn.onboarding.done.v1": "1" },
+    modules: { os: { homedir: () => "/nobody" } },
+    network: {
+      "GET *api/bootstrap": { status: 401, body: { error: "Unauthorized" } },
+    },
+  });
+  await app.waitFor("pairing-device-input");
+  expect(app.value("pairing-device-input")).toBe("Cairn Windows");
+});
+
+test("windows sidebar toggle sits at the left edge without macOS traffic-light padding", async () => {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    width: 1280,
+    height: 820,
+    storage: {
+      "cairn.onboarding.done.v1": "1",
+      "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }),
+    },
+    network: {
+      "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+    },
+  });
+  await app.waitFor("sidebar-collapse-btn");
+  const bounds = app.layout("sidebar-collapse-btn")!;
+  expect(bounds.x).toBeLessThanOrEqual(20);
+});
+
+test("windows theme injects Microsoft YaHei UI font-sans fallback while macOS leaves default", async () => {
+  expect(colorSchemeTheme("graphite", "windows").cssVars.theme?.["font-sans"] ?? "").toContain("Microsoft YaHei UI");
+  expect(colorSchemeTheme("graphite", "macos").cssVars.theme?.["font-sans"]).toBeUndefined();
+});
