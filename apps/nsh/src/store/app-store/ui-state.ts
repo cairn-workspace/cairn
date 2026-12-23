@@ -80,7 +80,7 @@ export function closeOnboarding(markDone = true) {
 }
 
 export function foldAllProjects(folded: boolean) {
-  animateLayout();
+  animateLayout("fold");
   const next: Record<string, boolean> = {};
   for (const p of activeProjects()) next[p.id] = folded;
   foldedProjects.set(next);
@@ -91,12 +91,12 @@ export function toggleSidebar() {
 }
 
 export function toggleProjectFold(projectId: string) {
-  animateLayout();
+  animateLayout("fold");
   foldedProjects.update((prev) => ({ ...prev, [projectId]: !prev[projectId] }));
 }
 
 export function toggleGroupFold(groupName: string) {
-  animateLayout();
+  animateLayout("fold");
   foldedGroups.update((prev) => ({ ...prev, [groupName]: !prev[groupName] }));
 }
 

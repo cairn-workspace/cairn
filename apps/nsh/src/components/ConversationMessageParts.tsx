@@ -22,8 +22,7 @@ import {
 import { CopyButton } from "../ui/copy-button";
 import { Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
-import { StatusDot } from "../ui/primitives";
-import { NOTICE_CARD_STYLE } from "../ui/surface-tokens";
+import { NoticeCard } from "../ui/notice-card";
 import type { FindBlock } from "../lib/conversation-find";
 import { FindableText, markdownText, plainFindText } from "./ConversationFind";
 import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
@@ -173,18 +172,11 @@ export function OarRecordRow(props: { item: TraceItem }) {
       </If>
 
       <If when={it().kind === "question" || it().kind === "approval"}>
-        <View
-          style={NOTICE_CARD_STYLE}
-          class="w-full max-w-[680px] border-[0.5px] border-hairline bg-card px-3.5 py-2.5 gap-1"
-        >
-          <View class="flex-row items-center gap-2">
-            <StatusDot tone="waiting" size={6} />
-            <Text class="text-[13px] font-semibold text-foreground">
-              {it().title || (it().kind === "approval" ? traceText().approval : traceText().question)}
-            </Text>
-          </View>
-          <Text class="text-[13px] text-muted-foreground">{it().text}</Text>
-        </View>
+        <NoticeCard
+          tone="waiting"
+          title={it().title || (it().kind === "approval" ? traceText().approval : traceText().question)}
+          detail={it().text}
+        />
       </If>
     </View>
   );

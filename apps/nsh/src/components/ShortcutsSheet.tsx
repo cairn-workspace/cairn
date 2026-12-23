@@ -35,6 +35,9 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: "对话与模型",
     items: [
+      { label: "复制最新回复", keys: ["⇧", "⌘", "C"] },
+      { label: "添加文件", keys: ["⇧", "⌘", "K"] },
+      { label: "语音输入", keys: ["⇧", "⌘", "D"] },
       { label: "切换模型与推理强度", keys: ["⇧", "⌘", "M"] },
       { label: "菜单栏状态面板", keys: ["⇧", "⌘", "S"] },
     ],

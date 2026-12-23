@@ -1,8 +1,8 @@
-import { cleanup, effect, keymap, signal, Text, View } from "nsh";
-import { Command } from "nsh/base";
-import { currentWindow } from "nsh/desktop";
+import { cleanup, effect, keymap, Overlay, signal, Text, View } from "nsh";
+import { Button, Command } from "nsh/base";
 import {
   buildSearchItems,
+  isActionGroup,
   nextScope,
   SEARCH_SCOPES,
   type SearchItem,
@@ -15,7 +15,16 @@ import {
   pickAndUploadFiles,
   activeProjects,
   activeTodos,
-  appZoom,
+  createProjectOpen,
+  currentTodo,
+  goBack,
+  goForward,
+  openNewTab,
+  restoreRightTab,
+  runTodoAction,
+  shortcutsOpen,
+  toggleRightPanel,
+  toggleSidebar,
   openOnboarding,
   openSettings,
   rightTabs,
@@ -23,19 +32,24 @@ import {
   selectView,
   setRightTab,
 } from "../store/app-store";
-import { FloatingSurface, FloatingWindow } from "../ui/floating-primitives";
+import { FloatingSurface } from "../ui/floating-primitives";
 import { CairnMark, Icon } from "../ui/icons";
-import { copyThreadLink, renameCurrentTask } from "../ui/task-menu";
+import { copyThreadLink, renameCurrentTask, stepTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
-import { copyConversation, copyLatestReply, modelPickerOpen } from "./ConversationPane";
+import { copyConversation, copyLatestReply, modelPickerOpen, toggleVoiceInput } from "./ConversationPane";
 import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
 import { KeyCap, StatusDot } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
 
-const PANEL_WIDTH = 560;
-const LIST_MAX_HEIGHT = 330;
-const TOP_RATIO = 0.16;
+const PANEL_WIDTH = 500;
+const LIST_MAX_HEIGHT = 304;
+const TOP_PX = 110;
+
+function onCurrentTask(action: "stop-and-done" | "archive") {
+  const todo = currentTodo();
+  if (todo) void runTodoAction(todo.id, action);
+}
 
 const ACTIONS: Record<string, () => void> = {
   "copy-reply": () => copyLatestReply(),
@@ -44,6 +58,21 @@ const ACTIONS: Record<string, () => void> = {
   "add-files": () => void pickAndUploadFiles(),
   rename: () => renameCurrentTask(),
   model: () => modelPickerOpen.set(true),
+  voice: () => toggleVoiceInput(),
+  "mark-done": () => onCurrentTask("stop-and-done"),
+  archive: () => onCurrentTask("archive"),
+  "new-project": () => createProjectOpen.set(true),
+  "new-tab": () => openNewTab(),
+  "restore-tab": () => restoreRightTab(),
+  "toggle-sidebar": () => toggleSidebar(),
+  "toggle-panel": () => toggleRightPanel(),
+  "previous-task": () => stepTask(-1),
+  "next-task": () => stepTask(1),
+  back: () => goBack(),
+  forward: () => goForward(),
+  tasks: () => setRightTab("tasks"),
+  outputs: () => setRightTab("outputs"),
+  shortcuts: () => shortcutsOpen.set(true),
   find: () => openFind(),
   usage: () => openSettings("usage"),
   terminal: () => setRightTab("terminal"),
@@ -54,7 +83,7 @@ const ACTIONS: Record<string, () => void> = {
   onboarding: () => openOnboarding(),
 };
 
-const keysOf = (label: string) => label.match(/[⌃⌥⇧⌘]|[^⌃⌥⇧⌘+]+/g) ?? [];
+const keysOf = (label: string) => label.match(/[⌃⌥⇧⌘]|[^⌃⌥⇧⌘]+/g) ?? [];
 
 function openTarget(target: SearchTarget, onNewConversation: () => void) {
   switch (target.kind) {
@@ -88,7 +117,7 @@ function SearchIcon(props: { item: SearchItem | undefined }) {
 
 function SearchPanel(props: { onNewConversation: () => void }) {
   const query = signal("");
-  const scope = signal<SearchScope>("all");
+  const scope = signal<SearchScope>(searchOpen() === "tasks" ? "tasks" : "all");
   const tabsOnly = () => searchOpen() === "tabs";
   const close = () => searchOpen.set(false);
 
@@ -142,14 +171,19 @@ function SearchPanel(props: { onNewConversation: () => void }) {
       placeholder={tabsOnly() ? "搜索右侧标签页…" : "搜索任务、项目或操作…"}
       accessibilityLabel="搜索结果"
       searchAccessibilityLabel="搜索内容"
-      separator={false}
-      searchBarClass="h-12 px-4 flex-row items-center border-b-[0.5px] border-foreground/[0.08]"
-      searchClass="flex-1 text-[15px] text-foreground"
+      separator={!query().trim()}
+      separatorClass={OPTION_ROW.divider}
+      searchBarClass="flex-row flex-wrap items-center"
+      searchClass="h-10 basis-full border-b-[0.5px] border-foreground/[0.08] px-4 text-[14px] text-foreground"
       listClass="p-2"
       listStyle={{ maxHeight: LIST_MAX_HEIGHT }}
       itemClass={`${OPTION_ROW.shape} focus:bg-foreground/[0.1]`}
       itemStyle={{ borderCurve: "continuous" }}
-      renderGroup={(g) => <OptionHeading label={g.heading} />}
+      renderGroup={(g) => (
+        <If when={!isActionGroup(g.heading)}>
+          <OptionHeading label={g.heading} />
+        </If>
+      )}
       renderItem={(entry) => (
         <OptionContent
           icon={<SearchIcon item={itemOf(entry.id)} />}
@@ -168,7 +202,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
       empty={<Text class="py-8 text-center text-[13px] text-muted-foreground">没有匹配的结果</Text>}
       searchSuffix={
         <If when={!tabsOnly()}>
-          <View testID="search-palette-scopes" class="flex-row items-center gap-0.5 shrink-0">
+          <View testID="search-palette-scopes" class="basis-full flex-row items-center gap-0.5 px-2 pt-2">
             <Each of={SEARCH_SCOPES} key={(s) => s.id}>
               {(s) => (
                 <SegmentButton
@@ -187,34 +221,22 @@ function SearchPanel(props: { onNewConversation: () => void }) {
 }
 
 export function SearchPalette(props: { onNewConversation: () => void }) {
-  const host = currentWindow();
-
-  const origin = () => {
-    const content = host.state()?.contentBounds;
-    if (!content) return undefined;
-    return {
-      x: Math.round(content.origin.x + (content.size.width - PANEL_WIDTH * appZoom()) / 2),
-      y: Math.round(content.origin.y + content.size.height * TOP_RATIO),
-    };
-  };
-
+  const close = () => searchOpen.set(false);
   return (
-    <FloatingWindow
-      id="search-palette"
-      parent={host}
-      open={searchOpen() !== false}
-      defaultPosition={origin()}
-      zoom={appZoom()}
-      onFocusChange={(e) => {
-        if (!e.focused) searchOpen.set(false);
-      }}
-      onOpenChange={(e) => {
-        if (!e.open) searchOpen.set(false);
-      }}
-    >
-      <FloatingSurface preset="popover" testID="search-palette-overlay" width={PANEL_WIDTH} zoom={appZoom()}>
-        <SearchPanel onNewConversation={props.onNewConversation} />
-      </FloatingSurface>
-    </FloatingWindow>
+    <If when={searchOpen() !== false}>
+      <Overlay style={{ top: 0, left: 0, right: 0, bottom: 0 }}>
+        <Button
+          testID="search-palette-backdrop"
+          accessibilityLabel="关闭搜索"
+          onPressDown={close}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+        />
+        <View class="flex-1 items-center" style={{ paddingTop: TOP_PX, pointerEvents: "box-none" }}>
+          <FloatingSurface preset="palette" testID="search-palette-overlay" width={PANEL_WIDTH}>
+            <SearchPanel onNewConversation={props.onNewConversation} />
+          </FloatingSurface>
+        </View>
+      </Overlay>
+    </If>
   );
 }

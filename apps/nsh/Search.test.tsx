@@ -68,13 +68,13 @@ const waitForSearch = async (app: Awaited<ReturnType<typeof start>>) => {
   await app.waitFor("search-palette-overlay");
 };
 
-test("search opens on what waits for the owner, then recent tasks, and Return opens the highlighted one", async () => {
+test("⌘K opens on this conversation's actions, then what waits for the owner, then recent tasks, and Return opens the highlighted one", async () => {
   const app = await start();
   await waitForSearch(app);
   const shown = app.texts();
-  const headings = shown.slice(shown.indexOf("等你处理")).filter((t) => ["等你处理", "最近", "操作"].includes(t));
-  expect(headings).toEqual(["等你处理", "最近", "操作"]);
-  await app.keyboard.press("down");
+  const headings = shown.slice(shown.indexOf("复制最新回复")).filter((t) => ["复制最新回复", "等你处理", "最近"].includes(t));
+  expect(headings).toEqual(["复制最新回复", "等你处理", "最近"]);
+  await app.type("搜索内容", "进行中的任务 0");
   await app.keyboard.press("enter");
   await app.waitUntil(() => !app.shows("search-palette-overlay"));
   await app.waitFor("text:\u200e进行中的任务 0");
@@ -93,6 +93,38 @@ test("search finds a finished task by title, number and project, and Return open
   }
 });
 
+test("the search button opens on tasks and the scopes have a row of their own", async () => {
+  const app = await start();
+  await app.waitFor("sidebar-search-btn");
+  await app.press("sidebar-search-btn");
+  await app.waitFor("search-palette-overlay");
+  expect(app.accessibility("search-scope-tasks")?.selected).toBe(true);
+  expect(app.texts().includes("复制最新回复")).toBe(false);
+  const field = app.layout("search-palette")!;
+  const scopes = app.layout("search-palette-scopes")!;
+  expect(scopes.y - field.y).toBeGreaterThan(36);
+});
+
+test("⌘K runs what the window can do, with its shortcut beside it", async () => {
+  const app = await start();
+  await waitForSearch(app);
+  await app.type("搜索内容", "右侧面板");
+  await app.waitFor("text:显示或隐藏右侧面板");
+  await app.keyboard.press("enter");
+  await app.waitFor("right-close-btn");
+});
+
+test("⌘K opens and closes while the message box has the focus", async () => {
+  const app = await start();
+  await app.waitFor("composer-input");
+  await app.type("composer-input", "草稿");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("search-palette-overlay");
+  await app.keyboard.press("mod+k");
+  await app.waitUntil(() => !app.shows("search-palette-overlay"));
+  expect(app.value("composer-input")).toContain("草稿");
+});
+
 test("Tab narrows search to tasks, projects or actions", async () => {
   const app = await start();
   await waitForSearch(app);
@@ -101,7 +133,7 @@ test("Tab narrows search to tasks, projects or actions", async () => {
   await app.keyboard.press("tab");
   await app.waitUntil(() => app.texts().includes("主会话"));
   await app.keyboard.press("tab");
-  await app.waitUntil(() => app.texts().includes("重新体验引导流程") && !app.texts().includes("主会话"));
+  await app.waitUntil(() => app.texts().includes("复制最新回复") && !app.texts().includes("主会话"));
 });
 
 test("the model picker shows every provider row whole and keeps both columns", async () => {

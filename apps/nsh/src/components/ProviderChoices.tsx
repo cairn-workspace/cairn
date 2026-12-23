@@ -22,6 +22,7 @@ import {
   saveProviderFromOnboarding,
   SERVER_HOST_ID,
 } from "../store/app-store";
+import { FoldChevron } from "../ui/fold-chevron";
 import { BrandMark, Icon, SourceMark } from "../ui/icons";
 import { MacButton, SegmentedControl } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
@@ -141,7 +142,7 @@ function Choice(props: {
             {props.detail}
           </Text>
         </View>
-        <Icon name={props.open ? "chevron-down" : "chevron-right"} size={16} tone="muted" />
+        <FoldChevron open={props.open} />
       </Button>
       <If when={props.open}>
         <View class="gap-2.5 pb-3.5 pl-11 pt-1">{props.children}</View>

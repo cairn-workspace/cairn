@@ -13,7 +13,8 @@ import { MacButton, SettingsGroup, SettingsPressRow, SettingsRow } from "../ui/p
 import { BackButton } from "../ui/top-bar";
 import { EmptyState } from "../ui/search-field";
 import { ProjectArchiveRow, ProjectNameRow, ProjectTextField } from "./ProjectDetails";
-import { ProjectBaseBranchPicker } from "./ProjectBaseBranchPicker";
+import { ProjectGitSettings } from "./ProjectGitSettings";
+import { ProjectMemories } from "./Memories";
 
 const hasRepo = (p: CairnProject) => Boolean(p.githubRepo || p.localPath || p.repoKind);
 
@@ -139,15 +140,8 @@ export function ProjectsSection() {
             <ProjectTextField project={project()} field="description" />
             <ProjectTextField project={project()} field="instructions" />
 
-            <SettingsGroup title="代码仓库">
-              <SettingsRow label="仓库来源" description={projectSubtitle(project())} />
-              <SettingsRow
-                label="目标分支"
-                description="任务从该分支开始，完成后也合回该分支。"
-              >
-                <ProjectBaseBranchPicker project={project} />
-              </SettingsRow>
-            </SettingsGroup>
+            <ProjectGitSettings project={project()} source={projectSubtitle(project())} />
+            <ProjectMemories projectId={project().id} />
             <ProjectArchiveRow project={project()} />
           </View>
         )}

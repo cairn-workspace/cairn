@@ -1,5 +1,4 @@
 import { signal, Text, View } from "nsh";
-import { MODEL_LABEL_MAX_PX } from "../lib/composer-layout";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../lib/model-settings";
 import { modelCatalog, pickableModelGroups, recentModels } from "../store/app-store";
 import { Icon, ModelMark, SourceMark } from "../ui/icons";
@@ -9,6 +8,8 @@ import { MacButton, NativePopover, NativePressButton } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { AppScroll } from "../ui/app-scroll";
+
+const MODEL_LABEL_MAX_PX = 180;
 
 export function effortDisplayLabel(level?: string | null): string {
   const v = (level ?? "").trim().toLowerCase();
@@ -245,7 +246,7 @@ export function ModelPickerControl(props: {
             active={props.open}
             onHover={warmAnchor}
             onPressDown={toggle}
-            accessibilityLabel={`切换模型与推理强度，${props.selectedLabel}，${effortDisplayLabel(props.selectedEffort)}`}
+            accessibilityLabel={["切换模型与推理强度", props.selectedLabel, effortDisplayLabel(props.selectedEffort)].filter(Boolean).join("，")}
             class="h-[30px] min-w-0 shrink rounded-full px-2.5 flex-row items-center gap-1.5"
           >
             {measure}

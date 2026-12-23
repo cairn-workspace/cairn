@@ -51,7 +51,6 @@ test("preserves every public runtime export on cairn-client.ts", () => {
     "fetchProjectBranches",
     "patchProject",
     "putTopModels",
-    "fetchProjectBranchNames",
     "pickLocalFolder",
     "setActiveMachineAccount",
     "fetchHostAccounts",

@@ -4,6 +4,7 @@ import { Button } from "nsh/base";
 import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
 import {
   FILL,
+  glassFill,
   SURFACE_PRESETS,
   type SurfacePreset,
   surfaceShellClass,
@@ -117,6 +118,7 @@ export function FloatingSurface(props: {
         props.style,
       ]}
     >
+      <If when={glassFill(props.preset)}>{(fill) => <View class={fill().class} style={fill().style} />}</If>
       {props.children}
     </View>
   );

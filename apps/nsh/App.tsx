@@ -6,7 +6,7 @@ import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh
 import trayIcon from "./assets/tray.svg";
 import trayAwakeIcon from "./assets/tray-awake.svg";
 import { openFind, stepFind } from "./src/components/ConversationFind";
-import { ConversationPane, copyConversation, focusComposer, modelPickerOpen } from "./src/components/ConversationPane";
+import { ConversationPane, copyConversation, copyLatestReply, focusComposer, modelPickerOpen, toggleVoiceInput } from "./src/components/ConversationPane";
 import { OnboardingFlow } from "./src/components/OnboardingFlow";
 import { PairingView } from "./src/components/PairingView";
 import { MediaViewer } from "./src/components/MessageAttachments";
@@ -23,7 +23,6 @@ import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
-import { SidebarPeek } from "./src/components/SidebarPeek";
 import { ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
@@ -77,6 +76,8 @@ import {
   tasksBySection,
   toggleSidebar,
   toggleTrayPopover,
+  pageHeights,
+  pickAndUploadFiles,
 } from "./src/store/app-store";
 
 const isMac = platform.os === "macos";
@@ -119,6 +120,7 @@ function Workspace() {
   void loadLook();
   void loadNotificationPrefs();
   void loadRecentModels();
+  void pageHeights.load();
   void loadServerAccounts();
 
   const railWidth = signal(rightWidth());
@@ -157,7 +159,10 @@ function Workspace() {
     "mod+alt+down": () => stepTask(1),
     "mod+[": goBack,
     "mod+]": goForward,
-    "mod+k": () => searchOpen.update((v) => !v),
+    "mod+k": () => searchOpen.update((v) => (v ? false : "all")),
+    "mod+shift+c": copyLatestReply,
+    "mod+shift+k": () => void pickAndUploadFiles(),
+    "mod+shift+d": toggleVoiceInput,
     "mod+shift+m": () => modelPickerOpen.update((v) => !v),
     "mod+shift+s": () => toggleTrayPopover(null),
     "mod+\\": () => toggleSidebar(),
@@ -166,11 +171,9 @@ function Workspace() {
     "alt+shift+mod+o": () => setRightTab("outputs"),
     "alt+shift+mod+c": () => setRightTab("computers"),
     "alt+shift+mod+m": () => setRightTab("memory"),
-    escape: () => {
-      if (searchOpen()) searchOpen.set(false);
-    },
-  });
+  }, { when: "always", overFocused: true });
   cleanup(unbindKeys);
+  cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
 
   return (
     <TooltipZoom.Provider value={appZoom}>
@@ -263,7 +266,6 @@ function Workspace() {
             </ResizablePanel>
           </ResizablePanelGroup>
         </View>
-        <SidebarPeek />
         <TopActionsCapsule />
         <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? 232 : 0)} />
       </If>
@@ -381,7 +383,7 @@ function App() {
           { label: "切换侧边栏", shortcut: "mod+\\", onSelect: () => toggleSidebar() },
           { label: "切换右侧面板", shortcut: "mod+.", onSelect: () => toggleRightPanel() },
           { label: "状态面板", shortcut: "mod+shift+s", onSelect: () => toggleTrayPopover(null) },
-          { label: "搜索…", shortcut: "mod+k", onSelect: () => searchOpen.update((v) => !v) },
+          { label: "搜索…", shortcut: "mod+k", onSelect: () => searchOpen.update((v) => (v ? false : "all")) },
           { type: "separator" },
           { label: "展开全部项目", onSelect: () => foldAllProjects(false) },
           { label: "折叠全部项目", onSelect: () => foldAllProjects(true) },
@@ -398,6 +400,7 @@ function App() {
         submenu: [
           { label: "新对话", shortcut: "mod+n", onSelect: startNewConversation },
           { label: "聚焦输入框", shortcut: "mod+l", onSelect: focusComposer },
+          { label: "语音输入", shortcut: "mod+shift+d", onSelect: toggleVoiceInput },
           { type: "separator" },
           { label: "后退", shortcut: "mod+[", onSelect: goBack },
           { label: "前进", shortcut: "mod+]", onSelect: goForward },

@@ -74,6 +74,8 @@ export {
   settingsOpen,
   settingsSection,
   settingsProjectId,
+  settingsMachineId,
+  pageHeights,
   settingsCache,
   onboardingOpen,
   onboardingStep,
@@ -224,6 +226,7 @@ export {
 } from "./app-store/oar-streams";
 export {
   openSettings,
+  openMachineSettings,
   loadMemories,
   saveMemoryEdit,
   removeMemory,
@@ -269,8 +272,6 @@ export {
   loadProjectBranches,
   updateProjectBaseBranch,
   openProjectSettings,
-  projectBranches,
-  loadProjectBranchNames,
   updateProjectGitSettings,
   groupedProjects,
   todosForProject,

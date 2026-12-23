@@ -5,7 +5,6 @@ import type {
   CairnMemory,
   CairnMessage,
   ConversationUsageResponse,
-  CairnProjectBranchesResponse,
   CreateProjectInput,
   CairnProject,
   PatchProjectInput,
@@ -155,24 +154,6 @@ export function patchProject(
     method: "PATCH",
     body,
   });
-}
-
-export async function fetchProjectBranchNames(
-  host: HostConfig,
-  projectId: string,
-): Promise<CairnProjectBranchesResponse> {
-  const res = await cairnFetch<{
-    defaultBranch?: string | null;
-    branches?: Array<string | { name?: string }>;
-  }>(host, `/api/projects/${encodeURIComponent(projectId)}/branches`);
-  return {
-    defaultBranch: typeof res.defaultBranch === "string" ? res.defaultBranch : null,
-    branches: Array.isArray(res.branches)
-      ? res.branches
-          .map((b) => (typeof b === "string" ? b : typeof b?.name === "string" ? b.name : ""))
-          .filter((b) => b.trim().length > 0)
-      : [],
-  };
 }
 
 export async function pickLocalFolder(host: HostConfig): Promise<string | null> {

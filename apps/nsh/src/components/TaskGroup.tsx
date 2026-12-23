@@ -6,13 +6,12 @@ import { mergeState, taskStanding, withLatinSpaces } from "../lib/task-standing"
 import { taskSteps } from "../store/app-store";
 import { type BrandToneKey, EngineMark, hasEngineMark, Icon } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
+import { CARD_ROW } from "../ui/notice-card";
 import { type SignState, StateSign } from "../ui/state-sign";
 import { FILL } from "../ui/surface-tokens";
 import { openTask, openTaskMenu } from "../ui/task-menu";
 
 const ROW_WIDTH = 361;
-const ROW_SHAPE = { borderRadius: 13, borderCurve: "continuous" } as const;
-const DETAIL = "text-[13px] leading-[19px] text-muted-foreground";
 const ONE_LINE = { numberOfLines: 1 } as const;
 
 function liveStep(todo: CairnTodo): string {
@@ -36,13 +35,13 @@ function TaskRow(props: { todo: CairnTodo }) {
   const moving = () => sign().state === "turning";
   const detail = () => withLatinSpaces(liveStep(t()) || taskStanding(t()));
   return (
-    <View style={ROW_SHAPE} class="bg-foreground/[0.055]">
+    <View style={CARD_ROW.shape} class={CARD_ROW.fill}>
       <Button
         testID={`started-task-${t().id}`}
         accessibilityLabel={`${t().title}，${taskStanding(t())}`}
         onPress={() => openTask(t())}
         onContextMenu={(e) => openTaskMenu(t(), e)}
-        style={{ ...ROW_SHAPE, paddingLeft: 11.5, paddingRight: 11.5, gap: 7.5 }}
+        style={{ ...CARD_ROW.shape, paddingLeft: 11.5, paddingRight: 11.5, gap: 7.5 }}
         class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${FILL.idle}`}
       >
         <View class="h-[19px] shrink-0 justify-center">
@@ -56,16 +55,16 @@ function TaskRow(props: { todo: CairnTodo }) {
           </If>
         </View>
         <View class="min-w-0 flex-1">
-          <Text class="text-[13px] font-medium leading-[19px] text-foreground" style={ONE_LINE}>
+          <Text class={CARD_ROW.title} style={ONE_LINE}>
             {withLatinSpaces(t().title)}
           </Text>
           <If when={moving()}>
-            <ShimmerText testID={`task-step-${t().id}`} class={DETAIL} style={ONE_LINE}>
+            <ShimmerText testID={`task-step-${t().id}`} class={CARD_ROW.detail} style={ONE_LINE}>
               {detail()}
             </ShimmerText>
           </If>
           <If when={!moving()}>
-            <Text testID={`task-step-${t().id}`} class={DETAIL} style={ONE_LINE}>
+            <Text testID={`task-step-${t().id}`} class={CARD_ROW.detail} style={ONE_LINE}>
               {detail()}
             </Text>
           </If>

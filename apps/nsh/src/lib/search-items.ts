@@ -32,31 +32,62 @@ export interface SearchItem {
 
 export interface SearchAction {
   id: string;
+  section: ActionSection;
   label: string;
   icon: string;
   shortcut?: string;
   keywords: string[];
 }
 
+type ActionSection = "reply" | "edit" | "task" | "create" | "window" | "go" | "app";
+
+const ACTION_GROUPS: Record<ActionSection, string> = {
+  reply: "复制",
+  edit: "输入",
+  task: "任务",
+  create: "新建",
+  window: "窗口",
+  go: "打开",
+  app: "应用",
+};
+const ACTION_GROUP = "操作：";
+
+export const isActionGroup = (group: string) => group.startsWith(ACTION_GROUP);
+
 export const CONVERSATION_ACTIONS: readonly (SearchAction & { taskOnly?: boolean })[] = [
-  { id: "copy-reply", label: "复制最新回复", icon: "copy", keywords: ["copy", "reply", "response"] },
-  { id: "copy-link", label: "复制链接", icon: "link", keywords: ["copy", "link", "url", "share"] },
-  { id: "copy-conversation", label: "复制整段对话", icon: "copy", keywords: ["copy", "thread", "conversation"] },
-  { id: "add-files", label: "添加文件…", icon: "paperclip", keywords: ["file", "attach"] },
-  { id: "rename", label: "重命名任务…", icon: "compose", shortcut: "mod+alt+r", keywords: ["rename", "title"], taskOnly: true },
-  { id: "model", label: "切换模型…", icon: "box", shortcut: "mod+shift+m", keywords: ["model", "effort"] },
-  { id: "find", label: "在对话中查找…", icon: "search", shortcut: "mod+f", keywords: ["find", "search"] },
+  { id: "copy-reply", section: "reply", label: "复制最新回复", icon: "copy", shortcut: "mod+shift+c", keywords: ["copy", "reply", "response"] },
+  { id: "copy-conversation", section: "reply", label: "复制整段对话", icon: "copy", keywords: ["copy", "thread", "conversation"] },
+  { id: "copy-link", section: "reply", label: "复制链接", icon: "link", keywords: ["copy", "link", "url", "share"] },
+  { id: "add-files", section: "edit", label: "添加文件…", icon: "plus", shortcut: "mod+shift+k", keywords: ["file", "attach"] },
+  { id: "model", section: "edit", label: "切换模型与推理强度…", icon: "box", shortcut: "mod+shift+m", keywords: ["model", "effort"] },
+  { id: "voice", section: "edit", label: "语音输入", icon: "microphone", shortcut: "mod+shift+d", keywords: ["voice", "dictate", "speech", "microphone"] },
+  { id: "find", section: "edit", label: "在对话中查找…", icon: "search", shortcut: "mod+f", keywords: ["find", "search"] },
+  { id: "rename", section: "task", label: "重命名任务…", icon: "compose", shortcut: "mod+alt+r", keywords: ["rename", "title"], taskOnly: true },
+  { id: "mark-done", section: "task", label: "停止并完成任务", icon: "check-circle", keywords: ["done", "finish", "stop"], taskOnly: true },
+  { id: "archive", section: "task", label: "归档任务", icon: "box", keywords: ["archive"], taskOnly: true },
 ];
 
 export const SEARCH_ACTIONS: readonly SearchAction[] = [
-  { id: "new", label: "新对话", icon: "plus", shortcut: "mod+n", keywords: ["new", "chat"] },
-  { id: "terminal", label: "打开终端", icon: "terminal", shortcut: "ctrl+shift+`", keywords: ["terminal", "shell"] },
-  { id: "computers", label: "打开远程桌面与浏览器", icon: "monitor", keywords: ["computer", "browser", "desktop"] },
-  { id: "memory", label: "打开记忆", icon: "layers", keywords: ["memory"] },
-  { id: "usage", label: "查看用量", icon: "bar-chart", keywords: ["usage", "quota"] },
-  { id: "settings", label: "打开设置", icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
-  { id: "git-settings", label: "打开 Git 与 AutoFix 设置", icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
-  { id: "onboarding", label: "重新体验引导流程", icon: "sparkles", keywords: ["onboarding", "guide"] },
+  { id: "new", section: "create", label: "新对话", icon: "compose", shortcut: "mod+n", keywords: ["new", "chat"] },
+  { id: "new-project", section: "create", label: "新建项目…", icon: "folder", keywords: ["new", "project"] },
+  { id: "new-tab", section: "create", label: "新标签页", icon: "plus", shortcut: "mod+t", keywords: ["tab", "new"] },
+  { id: "restore-tab", section: "create", label: "重新打开关掉的标签页", icon: "refresh", shortcut: "mod+shift+t", keywords: ["tab", "reopen"] },
+  { id: "toggle-sidebar", section: "window", label: "显示或隐藏侧边栏", icon: "sidebar-left", shortcut: "mod+\\", keywords: ["sidebar"] },
+  { id: "toggle-panel", section: "window", label: "显示或隐藏右侧面板", icon: "panel-right", shortcut: "mod+.", keywords: ["panel", "right"] },
+  { id: "previous-task", section: "window", label: "上一个任务", icon: "chevron-up", shortcut: "mod+alt+up", keywords: ["previous", "task"] },
+  { id: "next-task", section: "window", label: "下一个任务", icon: "chevron-down", shortcut: "mod+alt+down", keywords: ["next", "task"] },
+  { id: "back", section: "window", label: "后退", icon: "back", shortcut: "mod+[", keywords: ["back"] },
+  { id: "forward", section: "window", label: "前进", icon: "forward", shortcut: "mod+]", keywords: ["forward"] },
+  { id: "tasks", section: "go", label: "打开任务面板", icon: "list-checks", shortcut: "mod+alt+shift+t", keywords: ["tasks"] },
+  { id: "outputs", section: "go", label: "打开成果", icon: "file-text", shortcut: "mod+alt+shift+o", keywords: ["outputs", "files"] },
+  { id: "terminal", section: "go", label: "打开终端", icon: "terminal", shortcut: "ctrl+shift+`", keywords: ["terminal", "shell"] },
+  { id: "computers", section: "go", label: "打开远程桌面与浏览器", icon: "monitor", shortcut: "mod+alt+shift+c", keywords: ["computer", "browser", "desktop"] },
+  { id: "memory", section: "go", label: "打开记忆", icon: "layers", shortcut: "mod+alt+shift+m", keywords: ["memory"] },
+  { id: "usage", section: "app", label: "查看用量", icon: "bar-chart", keywords: ["usage", "quota"] },
+  { id: "settings", section: "app", label: "打开设置", icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
+  { id: "git-settings", section: "app", label: "打开 Git 与 AutoFix 设置", icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
+  { id: "shortcuts", section: "app", label: "查看快捷键", icon: "keyboard", shortcut: "mod+/", keywords: ["shortcuts", "keys"] },
+  { id: "onboarding", section: "app", label: "重新体验引导流程", icon: "sparkles", keywords: ["onboarding", "guide"] },
 ];
 
 const RECENT_LIMIT = 6;
@@ -130,23 +161,21 @@ export function buildSearchItems(input: {
     ),
   ];
 
-  const action = (a: SearchAction, group: string): SearchItem => ({
+  const action = (a: SearchAction): SearchItem => ({
     id: `action:${a.id}`,
     label: a.label,
-    group,
+    group: `${ACTION_GROUP}${ACTION_GROUPS[a.section]}`,
     detail: "",
     shortcut: a.shortcut,
     icon: a.icon,
     keywords: a.keywords,
     target: { kind: "action", actionId: a.id },
   });
-  const actions = [
-    ...CONVERSATION_ACTIONS.filter((a) => input.inTask || !a.taskOnly).map((a) => action(a, "当前对话")),
-    ...SEARCH_ACTIONS.map((a) => action(a, "操作")),
-  ];
+  const here = CONVERSATION_ACTIONS.filter((a) => input.inTask || !a.taskOnly).map(action);
+  const general = SEARCH_ACTIONS.map(action);
 
   if (input.scope === "tasks") return [...waiting, ...rest];
   if (input.scope === "projects") return projects;
-  if (input.scope === "actions") return actions;
-  return input.searching ? [...waiting, ...rest, ...projects, ...actions] : [...waiting, ...rest, ...actions];
+  if (input.scope === "actions") return [...here, ...general];
+  return input.searching ? [...waiting, ...rest, ...projects, ...here, ...general] : [...here, ...waiting, ...rest, ...general];
 }

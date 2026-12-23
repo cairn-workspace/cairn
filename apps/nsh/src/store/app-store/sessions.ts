@@ -1,3 +1,4 @@
+import { createLiveLink } from "../../lib/live-link";
 import { isLoginExpired } from "../../lib/request-error";
 import type { QuestionAnswer } from "../../lib/pending-question";
 import { activityLabel } from "../../lib/trace-text";
@@ -7,7 +8,7 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../../lib/offline-cache";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
+import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
@@ -18,6 +19,18 @@ import { outputType, outputs } from "./panels";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 
+async function restoreTodo(todoId: string, title: string) {
+  const host = hostConfig();
+  if (!host) return;
+  try {
+    await unarchiveTodo(host, todoId);
+    showToast(`已恢复「${title}」`, { tone: "ok" });
+    await refreshBootstrapQuiet();
+  } catch (err) {
+    showToast(`「${title}」恢复失败：${errorText(err)}`, { tone: "error" });
+  }
+}
+
 export async function runTodoAction(
   todoId: string,
   action: "archive" | "stop-and-done" | "delete",
@@ -26,7 +39,11 @@ export async function runTodoAction(
   if (!host) return;
   try {
     if (action === "archive") {
+      const title = activeTodos().find((t) => t.id === todoId)?.title ?? "任务";
       await archiveTodo(host, todoId);
+      const v = activeView();
+      if (v.kind === "worker" && v.todoId === todoId) selectView({ kind: "coordinator" });
+      showToast(`已归档「${title}」`, { tone: "ok", action: { label: "撤销", testID: "task-archive-undo", onPress: () => void restoreTodo(todoId, title) } });
     } else if (action === "stop-and-done") {
       await stopAndDoneTodo(host, todoId);
     } else if (action === "delete") {
@@ -96,7 +113,7 @@ export function dismissQuestion(requestId: string) {
   return settleQuestion("没能跳过这个问题", (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
 }
 
-let activeStream: { close: () => void; teamId: string; url: string } | null = null;
+let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; teamId: string; url: string } | null = null;
 
 let streamConnectionId: string | null = null;
 
@@ -270,6 +287,7 @@ export function stopLiveStream() {
     teamRefreshTimer = null;
   }
   if (activeStream) {
+    activeStream.link.close();
     activeStream.close();
     activeStream = null;
   }
@@ -285,8 +303,13 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     return;
   }
   stopLiveStream();
+  const link = createLiveLink(() => void connect(hostConfig() ?? undefined));
   const handle = connectTeamStream(host, teamId, {
-    onStatus: (connected) => streamConnected.set(connected),
+    onStatus: (connected) => {
+      if (activeStream?.link !== link) return;
+      streamConnected.set(connected);
+      link.status(connected);
+    },
     onHello: (connId) => {
       streamConnectionId = connId;
       syncFollowedConversation();
@@ -358,7 +381,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       scheduleBootstrapRefresh();
     },
   });
-  activeStream = { ...handle, teamId, url: host.url };
+  activeStream = { ...handle, link, teamId, url: host.url };
 }
 
 const viewBackStack = signal<ActiveView[]>([]);
@@ -496,6 +519,7 @@ export async function signOutHost() {
     serverAccounts.set(null);
     settingsCache.set({});
     setWorkspaceData(null);
+    shownConversation = null;
     messages.set([]);
     oarRecords.set([]);
     pendingAttachments.set([]);
@@ -607,6 +631,8 @@ async function connect(chosen?: HostConfig) {
   }
 }
 
+let shownConversation: string | null = null;
+
 export async function loadCurrentMessages() {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
@@ -617,6 +643,7 @@ export async function loadCurrentMessages() {
   if (v.kind === "worker") {
     const todo = activeTodos().find((t) => t.id === v.todoId);
     if (todo?.oarSessionId) {
+      shownConversation = null;
       messages.set([]);
       messagesLoading.set(false);
       await loadWorkerRecords(host, todo.oarSessionId);
@@ -639,25 +666,30 @@ export async function loadCurrentMessages() {
   }
 
   if (!convId) {
+    shownConversation = null;
     messages.set([]);
     activeRun.set(null);
     messagesLoading.set(false);
     return;
   }
-  const cached = await readCachedMessages(convId);
-  if (!sameView(activeView(), v)) return;
-  if (cached) messages.set(cached);
-  messagesLoading.set(!cached);
+  const reloading = shownConversation === convId;
+  if (!reloading) {
+    const cached = await readCachedMessages(convId);
+    if (!sameView(activeView(), v)) return;
+    messagesLoading.set(!cached);
+    messages.set(cached ?? []);
+    if (cached) shownConversation = convId;
+  }
   messagesError.set(null);
   try {
     const res = await fetchMessages(host, convId, 40);
     if (!sameView(activeView(), v)) return;
     messages.set(res.messages);
+    shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
     void writeCachedMessages(convId, res.messages);
   } catch (err) {
-    if (!cached) messages.set([]);
     activeRun.set(null);
     messagesError.set(errorText(err));
   } finally {

@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { signal, View } from "nsh";
 import { Input } from "nsh/base";
 import type { ProjectIcon } from "../../../../packages/shared/src/records/project-icons";
 import { deviceName } from "../lib/format";

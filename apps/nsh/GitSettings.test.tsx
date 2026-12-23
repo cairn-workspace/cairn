@@ -199,7 +199,7 @@ test("Git settings page shows default-on AutoFix status without an extra toggle 
   expect(app.openedUrls()).toEqual([]);
 });
 
-test("Git settings page displays repository settings and patches baseBranch, landingMode, and githubRepo", async () => {
+test("the Git page leads to a project's own page, where branch, landing and repository change", async () => {
   const app = await start();
   await openGitSettings(app);
 
@@ -207,30 +207,28 @@ test("Git settings page displays repository settings and patches baseBranch, lan
   expect(visible).toContain("cairn-workspace/cairn");
   expect(visible).toContain("/Users/alex/code/local-tool");
   expect(visible).toContain("未关联仓库");
+  expect(app.shows("git-landing-mode-p-gh")).toBe(false);
+
+  await app.press("git-project-p-gh");
+  await app.waitFor("project-settings-detail-p-gh");
 
   await app.press("git-landing-mode-p-gh");
   await app.chooseMenuItem("目标分支");
   await app.waitUntil(() => sent(app, "PATCH", "/api/projects/p-gh").length === 1);
   expect(sent(app, "PATCH", "/api/projects/p-gh")[0]).toEqual({ landingMode: "main" });
 
-  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/api/projects/p-gh/branches")));
-  await app.press("git-base-branch-p-gh");
-  await app.chooseMenuItem("release");
-  await app.waitUntil(() => sent(app, "PATCH", "/api/projects/p-gh").length === 2);
-  expect(sent(app, "PATCH", "/api/projects/p-gh")[1]).toEqual({ baseBranch: "release" });
-
   await app.press("git-edit-repo-p-gh");
   await app.clear("git-repo-input-p-gh");
   await app.type("git-repo-input-p-gh", "not-a-valid-repo");
   await app.press("git-repo-save-p-gh");
   expect(app.texts().join(" ")).toContain("格式应为 owner/repo");
-  expect(sent(app, "PATCH", "/api/projects/p-gh").length).toBe(2);
+  expect(sent(app, "PATCH", "/api/projects/p-gh").length).toBe(1);
 
   await app.clear("git-repo-input-p-gh");
   await app.type("git-repo-input-p-gh", "https://github.com/cairn-workspace/cairn-next.git");
   await app.press("git-repo-save-p-gh");
-  await app.waitUntil(() => sent(app, "PATCH", "/api/projects/p-gh").length === 3);
-  expect(sent(app, "PATCH", "/api/projects/p-gh")[2]).toEqual({ githubRepo: "cairn-workspace/cairn-next" });
+  await app.waitUntil(() => sent(app, "PATCH", "/api/projects/p-gh").length === 2);
+  expect(sent(app, "PATCH", "/api/projects/p-gh")[1]).toEqual({ githubRepo: "cairn-workspace/cairn-next" });
 });
 
 test("Git settings header search filters repositories and PR rows", async () => {
