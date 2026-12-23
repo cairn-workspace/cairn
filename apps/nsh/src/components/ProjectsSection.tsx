@@ -137,10 +137,10 @@ export function ProjectsSection() {
             </View>
 
             <ProjectNameRow project={project()} />
-            <ProjectMemories projectId={project().id} />
-            <ProjectGitSettings project={project()} source={projectSubtitle(project())} />
             <ProjectTextField project={project()} field="description" />
             <ProjectTextField project={project()} field="instructions" />
+            <ProjectGitSettings project={project()} source={projectSubtitle(project())} />
+            <ProjectMemories projectId={project().id} />
 
             <ProjectArchiveRow project={project()} />
           </View>

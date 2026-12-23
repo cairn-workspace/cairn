@@ -131,9 +131,9 @@ export function GitSection() {
           <SettingsGroup title={prs().length > 0 ? `AutoFix · ${prs().length} 个任务 PR` : "AutoFix"}>
             <View testID="git-autofix-summary" class="py-3 flex-row items-center gap-3">
               <View class="flex-1 min-w-0 gap-0.5">
-                <Text class="text-[13px] font-medium text-foreground">{settings() ? "新 PR 检查失败时自动修复" : "PR 检查失败自动修复"}</Text>
+                <Text class="text-[13px] font-medium text-foreground">{settings() ? "新 PR 失败时自动修复" : "PR 检查失败自动修复"}</Text>
                 <Text class="text-[12px] text-muted-foreground">
-                  {settings() ? "连续修 10 轮还没过就暂停，等你来看。已经开着的 PR 不受影响。" : "任务的 PR 检查失败时自动修复，连续失败太多次会暂停。"}
+                  {settings() ? "最多修 10 轮后暂停，已有 PR 不受影响。" : "检查失败自动修复，连续失败会暂停。"}
                 </Text>
               </View>
               <If when={settings()}>

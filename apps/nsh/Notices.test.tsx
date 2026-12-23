@@ -36,6 +36,9 @@ test("a full disk stays in the sidebar until it is looked at or put away", async
   const mark = app.layout("disk-card-machine")!;
   expect(mark.x < app.layout("text:studio-mini")!.x).toBe(true);
   await app.press("disk-card-open");
+  await app.waitFor("disk-cleanup-sheet");
+  expect(app.shows("清理空间")).toBe(true);
+  await app.press("disk-cleanup-machine");
   await app.waitFor("machine-detail-back");
   await app.press("disk-card-close");
   await app.waitUntil(() => !app.shows("disk-card"));

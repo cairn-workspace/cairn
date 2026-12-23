@@ -62,9 +62,9 @@ export function SignInForm(props: {
 
   return (
     <View class="gap-4">
-      <View class="gap-2">
+      <View class={props.onCancel ? "gap-2" : "items-center gap-2"}>
         <View
-          class="self-start rounded-[12px] bg-foreground/[0.05] p-[2px]"
+          class={`rounded-[12px] bg-foreground/[0.05] p-[2px] ${props.onCancel ? "self-start" : "self-center"}`}
           style={{ borderCurve: "continuous" }}
         >
           <SegmentedControl

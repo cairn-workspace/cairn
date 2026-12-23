@@ -51,6 +51,11 @@ function words(zh) {
     ),
     shipped: L('Merged into main, and sign-in works live.', '已合并到 main，线上登录正常。'),
     dispatching: L('Dispatching a task', '正在派发任务'),
+    thoughtLabel: L('Thought', '思考'),
+    thoughtDetail: L(
+      'Split Safari sign-in fix and changelog into two parallel jobs',
+      '把 Safari 登录修复和更新日志拆成两个并行任务',
+    ),
     asked: L('How did last night’s tests go?', '昨晚的测试怎么样？'),
     read: L('Read', '读取'),
     edit: L('Edit', '编辑'),
@@ -133,7 +138,7 @@ function question(w) {
 
 function chat(w) {
   return `<div class="pane chat"><header><b>Coordinator</b>${glyph('chevron-down')}</header>
-<div class="talk"><p class="mine">${w.asked}</p><p class="say">${w.report}</p><p class="mine" ${part(1, 9)}>${w.ask}</p><p class="trace shimmer" ${part(1, 1)}>${w.dispatching}</p><p class="say" ${part(2, 9)}>${w.plan}</p>${team(w)}<p class="say" ${part(5, 9)}>${w.ready}</p><div class="made" data-aim="report" ${part(5, 9)}><div class="thumb">${page(w)}</div><small>${w.file}</small></div><p class="receipt" ${part(9, 9)}>${glyph('help')}<span>${w.question}</span><b>${w.options[0][0]}</b></p><p class="say" ${part(9, 9)}>${w.shipped}</p></div>${question(w)}</div>`;
+<div class="talk"><p class="mine">${w.asked}</p><p class="say">${w.report}</p><p class="mine launch" ${part(1, 9)}>${w.ask}</p><div class="thought" ${part(1, 1)}><p class="thought-head"><b>${w.thoughtLabel}</b></p><p class="thought-body">${w.thoughtDetail}</p></div><p class="trace shimmer" ${part(1, 1)}>${w.dispatching}</p><p class="say" ${part(2, 9)}>${w.plan}</p>${team(w)}<p class="say" ${part(5, 9)}>${w.ready}</p><div class="made" data-aim="report" ${part(5, 9)}><div class="thumb">${page(w)}</div><small>${w.file}</small></div><p class="receipt" ${part(9, 9)}>${glyph('help')}<span>${w.question}</span><b>${w.options[0][0]}</b></p><p class="say" ${part(9, 9)}>${w.shipped}</p></div>${question(w)}</div>`;
 }
 
 function tasks(w) {

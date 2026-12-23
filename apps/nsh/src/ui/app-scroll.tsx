@@ -22,13 +22,32 @@ export function AppScroll(props: AppScrollProps) {
     offset.set(e.offset.y);
     scrollProps.onScroll?.(e);
   };
+  const content = () =>
+    fadeLength() > 0 ? (
+      <View
+        class={scrollProps.contentClass}
+        onLayout={(e) => extent.set(e.bounds.size.height)}
+      >
+        {scrollProps.children}
+      </View>
+    ) : (
+      scrollProps.children
+    );
+  const resolvedContentClass = () => (fadeLength() > 0 ? undefined : scrollProps.contentClass);
   if (!hasNativeControls) {
     return (
       <Scroll
         {...scrollProps}
+        contentClass={resolvedContentClass()}
         style={[scrollProps.style, maskStyle()]}
+        onLayout={(e) => {
+          viewHeight.set(e.bounds.size.height);
+          scrollProps.onLayout?.(e);
+        }}
         onScroll={handleScroll}
-      />
+      >
+        {content()}
+      </Scroll>
     );
   }
   let view: ScrollRef | undefined;
@@ -42,12 +61,16 @@ export function AppScroll(props: AppScrollProps) {
         }}
         class="min-h-0 w-full shrink grow"
         style={maskStyle()}
-        contentClass={scrollProps.contentClass}
+        contentClass={resolvedContentClass()}
         fadingEdgeLength={scrollProps.fadingEdgeLength}
         scrollbar={false}
+        onLayout={(e) => {
+          viewHeight.set(e.bounds.size.height);
+          scrollProps.onLayout?.(e);
+        }}
         onScroll={handleScroll}
       >
-        {scrollProps.children}
+        {content()}
       </Scroll>
       <NativeScrollBar
         style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: BAR_WIDTH }}
