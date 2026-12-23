@@ -7,7 +7,7 @@ const KEY_ICONS: Record<string, string | undefined> = {
   "↵": "return",
   "↑": "arrow-up",
   "↓": "arrow-down",
-  ...(isMac ? { "⌘": "command", "⇧": "shift", "⌥": "option", "⌃": "chevron-up" } : {}),
+  ...(isMac ? { "⌘": "command", "⇧": "shift", "⌥": "option", "⌃": "control" } : {}),
 };
 const KEY_NAMES: Record<string, string | undefined> = isMac ? {} : { "⌘": "Ctrl", "⇧": "Shift", "⌥": "Alt", "⌃": "Ctrl" };
 
