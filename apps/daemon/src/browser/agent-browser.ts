@@ -813,7 +813,7 @@ async function executeBrowserTool(
       };
       if (secretField(kind?.type ?? '', kind?.autocomplete ?? ''))
         throw new ComputerRefusal(
-          `browser_act refused: ${action.ref} is a password or one-time code field; hand the sign-in to the owner with request_takeover`,
+          `browser_act refused: ${action.ref} is a password or one-time code field; tell the owner which site needs them to sign in from the live view, and stop`,
           ran > 0 ? 'unknown' : 'not_delivered',
         );
     }

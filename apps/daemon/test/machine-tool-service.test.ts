@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AGENT_BROWSER_OWNER_CONTROL_REFUSED, fenceMachineToolText } from '@cairn/shared';
+import { AGENT_BROWSER_OWNER_CONTROL_REFUSED, fenceMachineToolText, TOOL_NAMES } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { AgentBrowserInstall } from '../src/browser/agent-browser.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
@@ -360,6 +360,7 @@ rl.on('line', (line) => {
       reason: 'owner_holds_control',
       message: AGENT_BROWSER_OWNER_CONTROL_REFUSED,
     });
+    expect(AGENT_BROWSER_OWNER_CONTROL_REFUSED).not.toContain(TOOL_NAMES.requestTakeover);
   });
 
   test('hostTools exposes only ready tools and converts a tool failure into an Error', async () => {
