@@ -527,8 +527,7 @@ export interface ComputerRecord {
 
 export type ActiveView =
   | { kind: "coordinator" }
-  | { kind: "project"; projectId: string }
-  | { kind: "worker"; todoId: string; projectId?: string | null };
+  | { kind: "project"; projectId: string };
 
 export type RightTabId = "tasks" | "outputs" | "computers" | "terminal" | "memory";
 
@@ -547,6 +546,7 @@ export interface RightPanelTab {
 
 export interface PendingAttachment {
   id: string;
+  scope: string;
   fileName: string;
   mimeType: string;
   sizeBytes: number;

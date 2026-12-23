@@ -3,7 +3,7 @@ import { exitSuggestion, replaceSuggestion, type RichEditorSession, setSuggestio
 import { deviceName } from "../lib/format";
 import { type ListMetrics, rowTop, wholeRowsHeight } from "../lib/option-list";
 import { matchSuggestions, type Mention, startsMention, stepSuggestion, type Suggestion } from "../lib/mentions";
-import { activeProjects, activeTodos, bootstrapData, activeView, openSettings, pickAndUploadFiles, pickAndUploadImages, searchOpen, setRightTab, stopActiveRun } from "../store/app-store";
+import { activeProjects, activeTaskTodo, activeTodos, bootstrapData, MAIN_COMPOSER, openSettings, pickAndUploadFiles, pickAndUploadImages, searchOpen, setRightTab, stopActiveRun } from "../store/app-store";
 import { MENTION_ICONS, SUGGESTION_KEYS, type SuggestionKey } from "../ui/composer-editor";
 import { AppScroll } from "../ui/app-scroll";
 import { FloatingSurface } from "../ui/floating-primitives";
@@ -80,8 +80,8 @@ const mentionRows = (): Row[] => [
 
 const commandRows = (state: { running: boolean; inTask: boolean }, pickModel: () => void): Row[] => [
   ...[
-    { name: "files", detail: "从电脑上选择文件", icon: "file", words: ["文件"], run: () => void pickAndUploadFiles() },
-    { name: "images", detail: "从电脑上选择图片", icon: "image", words: ["图片", "photo"], run: () => void pickAndUploadImages() },
+    { name: "files", detail: "从电脑上选择文件", icon: "file", words: ["文件"], run: () => void pickAndUploadFiles(MAIN_COMPOSER) },
+    { name: "images", detail: "从电脑上选择图片", icon: "image", words: ["图片", "photo"], run: () => void pickAndUploadImages(MAIN_COMPOSER) },
     { name: "model", detail: "切换模型与推理强度", icon: "box", words: ["模型", "effort"], run: () => pickModel() },
     { name: "find", detail: "在这个对话中查找文字", icon: "search", words: ["查找", "search"], run: openFind },
     { name: "open", detail: "跳到任务、项目或操作", icon: "folder", words: ["打开", "go"], run: () => searchOpen.set("all") },
@@ -117,7 +117,7 @@ export function createComposerSuggestions(editor: RichEditorSession, state: { ru
   const rows = computed(() => {
     const now = active();
     if (!now || state.quiet()) return [];
-    return matchSuggestions(now.key === "mention" ? mentionRows() : commandRows({ running: state.running(), inTask: activeView().kind === "worker" }, state.pickModel), now.query);
+    return matchSuggestions(now.key === "mention" ? mentionRows() : commandRows({ running: state.running(), inTask: Boolean(activeTaskTodo()) }, state.pickModel), now.query);
   });
   const choose = (row: Row) => {
     const key = untracked(active)?.key;

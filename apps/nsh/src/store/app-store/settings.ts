@@ -5,7 +5,7 @@ import { Window } from "nsh/desktop";
 import { connectApp, createSchedule, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
-import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsSection, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsSection, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
 
 let artifactRequest = 0;
 const WECHAT_POLL_INTERVAL_MS = 5_000;
@@ -109,9 +109,8 @@ export async function loadDailyUsage() {
 
 export async function loadArtifactsForActiveView() {
   const host = hostConfig();
-  const view = activeView();
   const request = ++artifactRequest;
-  const id = view.kind === "worker" ? view.todoId : currentConversationId();
+  const id = currentConversationId();
   const taskIds = rightTabs().flatMap((t) => (t.kind === "task-thread" && t.todoId ? [t.todoId] : []));
   if (!host || (!id && taskIds.length === 0)) {
     artifacts.set([]);
@@ -120,11 +119,8 @@ export async function loadArtifactsForActiveView() {
   }
   artifactStatus.set("loading");
   try {
-    const ownPages = id ? await fetchDesignPages(host, view.kind === "worker" ? "todos" : "threads", id) : [];
-    const extraLists =
-      view.kind === "worker"
-        ? []
-        : await Promise.all(taskIds.map((todoId) => fetchDesignPages(host, "todos", todoId).catch(() => [])));
+    const ownPages = id ? await fetchDesignPages(host, "threads", id) : [];
+    const extraLists = await Promise.all(taskIds.map((todoId) => fetchDesignPages(host, "todos", todoId).catch(() => [])));
     if (request !== artifactRequest || hostConfig() !== host) return;
     const seen = new Set<string>();
     const merged = [...ownPages, ...extraLists.flat()].filter((art) => {

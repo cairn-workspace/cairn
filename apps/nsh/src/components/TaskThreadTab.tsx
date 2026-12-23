@@ -17,7 +17,7 @@ import type { CairnTodo } from "../api/types";
 import { ComposerDraftManager } from "../lib/composer-drafts";
 import { deviceName, extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { findOfflineWorkerMachine } from "../lib/machine-handoff";
-import { newestLivePage } from "../lib/message-attachments";
+import { imageFileNameOf, LOCAL_IMAGE, newestLivePage, readReply } from "../lib/message-attachments";
 import { phrase } from "../lib/phrase";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { preparingLabel, taskStanding, withLatinSpaces } from "../lib/task-standing";
@@ -31,8 +31,19 @@ import {
 } from "../lib/work-trace";
 import {
   activeTodos,
+  appZoom,
+  attachmentsOf,
+  chooseTaskModel,
+  hasReadyAttachment,
+  loadTaskModel,
+  type ModelChoiceView,
+  modelMetaOf,
+  pickAndUploadFiles,
+  pickAndUploadImages,
+  taskModelOf,
+  uploadDroppedUris,
+  uploadPastedFiles,
   bootstrapData,
-  catalogLabel,
   closeTaskThreadHelper,
   hostConfig,
   inspectTaskThreadHelper,
@@ -50,7 +61,7 @@ import {
 import { createComposerEditor, ComposerEditor } from "../ui/composer-editor";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
+import { Icon } from "../ui/icons";
 import { SkeletonMessages } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { NoticeCard } from "../ui/notice-card";
@@ -61,9 +72,11 @@ import { FILL } from "../ui/surface-tokens";
 import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
 import { mentionIcon } from "./ComposerSuggestions";
-import { modelPickerOpen, SendButton } from "./ConversationComposer";
+import { SendButton } from "./ConversationComposer";
 import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./ConversationMessageParts";
-import { UserBubble } from "./MessageAttachments";
+import { FileDropOverlay } from "./FileDropOverlay";
+import { PendingAttachments, UserBubble } from "./MessageAttachments";
+import { ModelPickerControl } from "./ModelPickerControl";
 import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { signOf } from "./TaskGroup";
@@ -298,7 +311,7 @@ export function TaskThreadTab(props: { todoId: string }) {
 
   const sendDraft = async () => {
     const words = untracked(composer.text);
-    if (!words.trim() || untracked(thread).sending) return;
+    if (!untracked(canSend) || untracked(thread).sending) return;
     pinned = true;
     held = false;
     sendingWords = words;
@@ -371,10 +384,43 @@ export function TaskThreadTab(props: { todoId: string }) {
 
   cleanup(() => clearTimeout(settleTimer));
 
-  const canSend = () => composer.text().trim().length > 0;
+  const canSend = () => composer.text().trim().length > 0 || hasReadyAttachment(scope);
+
+  const model = () => (todo() ? taskModelOf(todo()!) : null);
+  const pickingModel = signal(false);
+  const pickModel = (choice: ModelChoiceView) => {
+    const sid = todo()?.oarSessionId;
+    if (sid) void chooseTaskModel(sid, choice);
+  };
+  effect(() => {
+    const sid = todo()?.oarSessionId;
+    if (sid) untracked(() => void loadTaskModel(sid));
+  });
+  const dropping = signal(false);
+  const inlineImagesAfter = (index: number) => {
+    const next = groupedOar()[index + 1];
+    if (groupedOar()[index]?.kind !== "work" || next?.kind !== "assistant") return undefined;
+    const names = readReply(next.text).parts.flatMap((part) =>
+      part.kind === "image" ? [imageFileNameOf(part.attachmentId.startsWith(LOCAL_IMAGE) ? part.attachmentId : part.label).toLowerCase()] : [],
+    );
+    return names.length > 0 ? new Set(names) : undefined;
+  };
+  const tokensBefore = (index: number) => {
+    const before = groupedOar()[index - 1];
+    return groupedOar()[index]?.kind === "assistant" && before?.kind === "work" ? before.tokenUsage : undefined;
+  };
 
   return (
-    <View testID={`task-thread-tab-${props.todoId}`} class="flex-1">
+    <View
+      testID={`task-thread-tab-${props.todoId}`}
+      class="flex-1"
+      onFileDragEnter={() => dropping.set(true)}
+      onFileDragLeave={() => dropping.set(false)}
+      onFileDrop={(e) => {
+        dropping.set(false);
+        void uploadDroppedUris(scope, e.uris);
+      }}
+    >
       <If when={!todo()}>
         <TopBarScroll surface="panel" contentClass="grow px-4 pt-4 pb-6">
           <EmptyState title="找不到这个任务" detail="它可能已被归档或删除。" />
@@ -428,7 +474,14 @@ export function TaskThreadTab(props: { todoId: string }) {
                   </Button>
                 </If>
                 <Each of={groupedOar()} key={(item) => item.key}>
-                  {(item) => <OarRecordRow item={item()} livePageId={taskLivePageId()} />}
+                  {(item, index) => (
+                    <OarRecordRow
+                      item={item()}
+                      livePageId={taskLivePageId()}
+                      dedupImageNames={inlineImagesAfter(index())}
+                      tokenUsage={tokensBefore(index())}
+                    />
+                  )}
                 </Each>
                 <Each of={unechoedInputs()} key={(p) => p.id}>
                   {(p) => (
@@ -443,7 +496,7 @@ export function TaskThreadTab(props: { todoId: string }) {
                 <OutputsSummaryCard items={thread().artifacts} />
                 <View class="w-full gap-1.5">
                   <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
-                  <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
+                  <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => pickingModel.set(true)} />
                 </View>
               </If>
 
@@ -545,26 +598,59 @@ export function TaskThreadTab(props: { todoId: string }) {
                   testID="task-thread-composer-bar"
                   class="pl-1.5 pr-1 pt-1.5 pb-1 gap-1"
                 >
+                  <If when={attachmentsOf(scope).length > 0}>
+                    <PendingAttachments files={attachmentsOf(scope)} />
+                  </If>
                   <ComposerEditor
                     testID="task-thread-composer-input"
                     session={composer}
                     placeholder="继续交代这个任务…"
-                    onPasteFiles={() => {}}
+                    onPasteFiles={(paste) => void uploadPastedFiles(scope, paste)}
                     class="mx-2 mt-1"
                   />
-                  <View class="flex-row items-center gap-1.5 px-1.5 pb-0.5">
-                    <If when={hasEngineMark(t().execution?.runtime)}>
-                      <EngineMark runtime={t().execution?.runtime} size={13} />
-                    </If>
-                    <If when={t().execution?.modelId}>
-                      {(modelId) => (
-                        <Text class="flex-1 min-w-0 text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                          {catalogLabel(t().execution?.provider ?? "", modelId())}
-                        </Text>
+                  <View class="flex-row items-center gap-1.5">
+                    <NativePressButton
+                      testID="task-thread-attach-btn"
+                      accessibilityLabel="添加附件"
+                      onPressDown={() =>
+                        openNativeMenu([
+                          { label: "文件", symbol: "doc", onSelect: () => void pickAndUploadFiles(scope) },
+                          { label: "图片", symbol: "photo", onSelect: () => void pickAndUploadImages(scope) },
+                        ])
+                      }
+                      class="h-[34px] w-[34px] rounded-full items-center justify-center shrink-0"
+                    >
+                      <Icon name="plus-20" size={20} tone="fg" />
+                    </NativePressButton>
+                    <View class="flex-1" />
+                    <If when={model()}>
+                      {(current) => (
+                        <If
+                          when={isOar()}
+                          else={
+                            <Text class="min-w-0 shrink text-[13.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                              {current().label}
+                            </Text>
+                          }
+                        >
+                          <ModelPickerControl
+                            open={pickingModel()}
+                            onOpenChange={(open) => pickingModel.set(open)}
+                            selectedProvider={current().provider}
+                            selectedModelId={current().modelId}
+                            selectedLabel={current().label}
+                            selectedEffort={current().thinkingLevel ?? modelMetaOf(current())?.thinkingDefault ?? null}
+                            thinkingLevels={modelMetaOf(current())?.thinkingLevels}
+                            zoom={appZoom()}
+                            popoverTestID="task-model-browser"
+                            triggerTestID="task-model-trigger"
+                            onChooseModel={(m) =>
+                              pickModel({ provider: m.provider, modelId: m.modelId, label: m.label, thinkingLevel: m.thinkingDefault ?? null })
+                            }
+                            onChooseEffort={(thinkingLevel) => pickModel({ ...current(), thinkingLevel })}
+                          />
+                        </If>
                       )}
-                    </If>
-                    <If when={!t().execution?.modelId}>
-                      <View class="flex-1" />
                     </If>
                     <If when={running() && !canSend()}>
                       <Button
@@ -591,6 +677,7 @@ export function TaskThreadTab(props: { todoId: string }) {
           </>
         )}
       </If>
+      <FileDropOverlay active={dropping()} />
     </View>
   );
 }

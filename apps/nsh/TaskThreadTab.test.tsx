@@ -1,4 +1,6 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
+import { writeFile } from "fs/promises";
+import { homedir } from "os";
 import { open } from "./test/open-app";
 
 const say = (id: string, role: string, content: unknown, at: number) => ({ id, role, content, createdAt: at });
@@ -46,7 +48,7 @@ const COORD_MESSAGES = [
 
 type Route = StubResponse | ((req: StubRequest) => StubResponse);
 
-const start = (extraNetwork: Record<string, Route> = {}) =>
+const start = (extraNetwork: Record<string, Route> = {}, extraBoot: Record<string, unknown> = {}) =>
   open("./App.tsx", {
     platform: "macos",
     width: 1280,
@@ -64,6 +66,7 @@ const start = (extraNetwork: Record<string, Route> = {}) =>
           machines: [{ id: "m1", name: "Mac mini", kind: "local", online: true }],
           chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
           coordinatorChief: { threadId: "coord-1", chief: {} },
+          ...extraBoot,
         },
       },
       "GET *api/conversations/*": { status: 200, body: { messages: COORD_MESSAGES } },
@@ -198,4 +201,71 @@ test("a long task keeps its state and its menu in reach at the end of the record
   const menu = app.layout("task-thread-menu-btn")!;
   expect(menu.y).toBeGreaterThan(tab.y - 1);
   expect(menu.y + menu.height).toBeLessThan(tab.y + 60);
+});
+
+const uploads: Record<string, Route> = {
+  "POST *api/uploads/grant": { status: 200, body: { uploadUrl: "/up", grant: "g", key: "team-demo/x1.md", attachmentId: "x1" } },
+  "POST *up/upload": { status: 200, body: {} },
+};
+
+const CATALOG = {
+  modelSources: {
+    sources: [
+      {
+        provider: "anthropic",
+        providerLabel: "Anthropic",
+        runnable: true,
+        models: [
+          { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", thinkingLevels: ["low", "high"] },
+          { id: "claude-opus-4-6", name: "Claude Opus 4.6", thinkingLevels: ["low", "high"] },
+        ],
+      },
+    ],
+  },
+};
+
+test("the model picked in a task is that task's, and the Coordinator keeps its own", async () => {
+  const chosen: string[] = [];
+  const app = await start(
+    {
+      "GET *api/oar/sessions/oar-t1/model": { status: 200, body: { choice: { provider: "anthropic", modelId: "claude-sonnet-4-6", thinkingLevel: null } } },
+      "PUT *": (req) => {
+        chosen.push(`${req.url.replace(/^.*\/api/, "")} ${String(req.body)}`);
+        return { status: 200, body: {} };
+      },
+    },
+    CATALOG,
+  );
+  await app.press("started-task-t1");
+  await app.waitFor("task-model-trigger");
+  await app.waitUntil(() => app.texts().includes("Claude Sonnet 4.6"));
+  await app.press("task-model-trigger");
+  await app.waitFor("Claude Opus 4.6");
+  await app.press("Claude Opus 4.6");
+  await app.waitUntil(() => chosen.length === 1);
+  expect(chosen[0]).toContain("/oar/sessions/oar-t1/model");
+  expect(chosen[0]).toContain("claude-opus-4-6");
+  await app.waitUntil(() => app.texts().includes("Claude Opus 4.6"));
+});
+
+test("a file dropped on a task waits in that task's box and is sent there", async () => {
+  await writeFile(`${homedir()}/task-notes.md`, "hi");
+  const sent: string[] = [];
+  const app = await start({
+    ...uploads,
+    "POST *api/oar/sessions/oar-t1/input": (req) => {
+      sent.push(String(req.body));
+      return { status: 200, body: { ok: true } };
+    },
+  });
+  await app.press("started-task-t1");
+  await app.waitFor("task-thread-composer-input");
+  await app.dropFiles("task-thread-tab-t1", [`file://${homedir()}/task-notes.md`]);
+  await app.waitFor("text:Markdown");
+  expect(app.layout("file-tile")!.x).toBeGreaterThan(app.layout("task-thread-tab-t1")!.x - 1);
+  await app.waitUntil(() => !app.texts().includes("上传中…"));
+  await app.press("task-thread-send-btn");
+  await app.waitUntil(() => sent.length === 1);
+  expect(sent[0]!).toContain("task-notes.md");
+  await app.waitUntil(() => !app.shows("pending-attachments"));
 });

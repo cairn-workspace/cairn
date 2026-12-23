@@ -1,8 +1,8 @@
 import { Clipboard, type ContextMenuEvent, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
 import { renameTodo } from "../api/cairn-client";
-import type { ActiveView, CairnTodo } from "../api/types";
-import { threadLink } from "../lib/thread-link";
+import type { CairnTodo } from "../api/types";
+import { threadLink, type ThreadLinkTarget } from "../lib/thread-link";
 import { stepThread } from "../lib/thread-steps";
 import { activeTaskTodo, groupedProjects, hostConfig, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, showToast, todosForProject } from "../store/app-store";
 
@@ -46,7 +46,7 @@ async function confirmAndDelete(todo: CairnTodo) {
   if (res.action === "delete") await runTodoAction(todo.id, "delete");
 }
 
-export function copyThreadLink(view: ActiveView) {
+export function copyThreadLink(view: ThreadLinkTarget) {
   const host = hostConfig();
   if (!host) return;
   void Clipboard.writeText(threadLink(host.url, view));
@@ -69,7 +69,7 @@ export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePo
       },
       { label: "归档任务", symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
       { type: "separator" },
-      { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
+      { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink({ kind: "task", todoId: todo.id }) },
       { label: "复制任务标题", symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(todo.title) },
       { label: "复制任务 ID", symbol: "number", onSelect: () => void Clipboard.writeText(todo.id) },
       { type: "separator" },

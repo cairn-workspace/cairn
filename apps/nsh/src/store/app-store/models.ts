@@ -6,8 +6,8 @@ import { providerName } from "../../lib/format";
 import { toggleFavoriteModelList } from "../../lib/model-settings";
 import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal, Storage } from "nsh";
-import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText } from "./state";
+import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup, CairnTodo } from "../../api/types";
+import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentConversationId, sameView, withHost, sessionBridge, errorText } from "./state";
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
@@ -399,16 +399,11 @@ export async function loadConversationModel(host: HostConfig, v: ActiveView) {
   const key = viewKeyOf(v);
   const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
   showModelChoice(viewFacts()[key]?.model ?? (fallback ? modelChoiceOf(data, { next: fallback }) : null));
-  const session = v.kind === "worker" ? currentTodo()?.oarSessionId : null;
-  const threadId = v.kind === "project" ? currentConversationId() : null;
+  const threadId = currentConversationId();
   const pick = selectedModelChoice();
   try {
-    const status = session
-      ? { conversationModel: await fetchOarModel(host, session), context: null }
-      : threadId
-        ? await fetchThreadStatus(host, data.teamId, threadId)
-        : null;
-    if (!status) return;
+    if (!threadId) return;
+    const status = await fetchThreadStatus(host, data.teamId, threadId);
     const model = modelChoiceOf(data, status.conversationModel);
     viewFacts.update((all) => ({ ...all, [key]: { model, context: status.context ?? null } }));
     if (sameView(activeView(), v) && selectedModelChoice() === pick) showModelChoice(model);
@@ -417,7 +412,10 @@ export async function loadConversationModel(host: HostConfig, v: ActiveView) {
 }
 
 export function currentModelMeta(): ModelCatalogItem | null {
-  const sel = selectedModelChoice();
+  return modelMetaOf(selectedModelChoice());
+}
+
+export function modelMetaOf(sel: ModelChoiceView | null): ModelCatalogItem | null {
   if (!sel) return null;
   for (const g of modelCatalog()) {
     if (g.key === "favorites") continue;
@@ -540,17 +538,8 @@ export async function chooseConversationModel(
     return;
   }
   try {
-    if (v.kind === "worker") {
-      const sid = currentTodo()?.oarSessionId;
-      if (sid) {
-        await setOarModel(host, sid, { provider, modelId, thinkingLevel: level });
-        rememberChoice(v, chosen);
-        if (modelChanged) markModelSwitch(provider, modelId, label);
-        return;
-      }
-    }
     const threadId = currentConversationId();
-    if (threadId && v.kind !== "worker") {
+    if (threadId) {
       await setThreadModel(host, teamId, threadId, { provider, modelId, thinkingLevel: level });
       rememberChoice(v, chosen);
       if (modelChanged) markModelSwitch(provider, modelId, label);
@@ -567,4 +556,42 @@ export async function chooseThinkingLevel(level: string | null) {
   selectedThinkingLevel.set(level);
   if (!sel) return;
   await chooseConversationModel(sel.provider, sel.modelId, sel.label, level);
+}
+
+const taskModels = signal<Record<string, ModelChoiceView | null>>({});
+
+export function taskModelOf(todo: CairnTodo): ModelChoiceView | null {
+  const known = todo.oarSessionId ? taskModels()[todo.oarSessionId] : null;
+  if (known) return known;
+  const { provider, modelId } = todo.execution ?? {};
+  if (!modelId) return null;
+  return { provider: provider ?? "", modelId, label: catalogLabel(provider ?? "", modelId) };
+}
+
+export async function loadTaskModel(sessionId: string) {
+  const host = hostConfig();
+  const data = bootstrapData();
+  if (!host || !data) return;
+  const before = taskModels()[sessionId];
+  try {
+    const status = await fetchOarModel(host, sessionId);
+    if (taskModels()[sessionId] !== before) return;
+    if (status.choice ?? status.next) taskModels.update((all) => ({ ...all, [sessionId]: modelChoiceOf(data, status) }));
+  } catch {
+  }
+}
+
+export async function chooseTaskModel(sessionId: string, choice: ModelChoiceView) {
+  const host = hostConfig();
+  if (!host) return;
+  const before = taskModels()[sessionId] ?? null;
+  const { provider, modelId, label, thinkingLevel } = choice;
+  if (before?.provider !== provider || before.modelId !== modelId) rememberRecentModel({ provider, modelId, label });
+  taskModels.update((all) => ({ ...all, [sessionId]: choice }));
+  try {
+    await setOarModel(host, sessionId, { provider, modelId, thinkingLevel: thinkingLevel ?? null });
+  } catch (err) {
+    if (taskModels()[sessionId] === choice) taskModels.update((all) => ({ ...all, [sessionId]: before }));
+    showToast(`模型切换失败：${errorText(err)}`);
+  }
 }

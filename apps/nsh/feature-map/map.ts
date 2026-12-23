@@ -116,8 +116,12 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group",
-    also: ["task-state"], use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
+    also: ["task-state"], use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-attach-btn` adds files, `task-thread-menu-btn` renames, copies the link, archives.",
     code: ["src/components/TaskThreadTab.tsx", "src/ui/task-menu.ts"],
+  },
+  {
+    id: "task-model", title: "任务的模型与推理强度", after: "task", enter: [{ press: "task-model-trigger" }], shows: "task-model-browser",
+    use: "Changes this task only; the Coordinator keeps its own model.", code: ["src/components/ModelPickerControl.tsx", "src/store/app-store/models.ts"],
   },
   {
     id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-group" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
@@ -125,11 +129,11 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "helper", title: "任务里的助手", after: "task", enter: [{ press: "show-helpers" }, { choose: "pi · 已完成 · 123456" }], shows: "helper-inspector",
-    use: "Read only: what a helper of this task did. `close-helper` returns to the task.", code: ["src/components/ConversationPane.tsx"],
+    use: "Read only: what a helper of this task did. `close-helper` returns to the task.", code: ["src/components/TaskThreadTab.tsx"],
   },
   {
     id: "task-computer-offline", title: "执行电脑离线", given: "task-computer-offline", enter: [{ press: "worker-row-t-merge" }], shows: "machine-handoff-banner",
-    use: "Continue the task on another computer that is online.", code: ["src/components/MachineHandoffBanner.tsx"],
+    use: "Continue the task on another computer that is online.", code: ["src/components/TaskThreadTab.tsx"],
   },
   {
     id: "task-account-limit", title: "任务的账号到达上限", given: "task-account-at-its-limit", enter: [{ press: "worker-row-t-merge" }], shows: "task-account-limit-notice",

@@ -579,7 +579,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
             { label: "重命名…", symbol: "pencil", onSelect: () => renamingTask.set(todo) },
             { label: "停止并完成", symbol: "checkmark.circle", onSelect: () => void runTodoAction(todo.id, "stop-and-done") },
             { label: "归档任务", symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
-            { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
+            { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink({ kind: "task", todoId: todo.id }) },
           ]
         : []),
     ];

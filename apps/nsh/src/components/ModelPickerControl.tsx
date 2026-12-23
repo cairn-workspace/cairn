@@ -150,6 +150,7 @@ export function ModelPickerControl(props: {
   popoverTestID?: string;
   triggerTestID?: string;
   tooltipDisabled?: boolean;
+  shortcut?: string[];
   onChooseModel: (model: PickedModelOption) => void;
   onChooseEffort: (level: string | null) => void;
 }) {
@@ -259,7 +260,7 @@ export function ModelPickerControl(props: {
       trigger={({ measure, toggle, warmAnchor }) => (
         <NativeTooltip
           text="模型与推理强度"
-          keys={["⇧", "⌘", "M"]}
+          keys={props.shortcut}
           disabled={props.tooltipDisabled ?? props.open}
           testID="tooltip-model-picker"
         >

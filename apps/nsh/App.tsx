@@ -95,6 +95,7 @@ import {
   toggleSidebar,
   toggleTrayPopover,
   pageHeights,
+  MAIN_COMPOSER,
   pickAndUploadFiles,
 } from "./src/store/app-store";
 
@@ -203,7 +204,7 @@ function Workspace() {
     "mod+]": goForward,
     "mod+k": () => searchOpen.update((v) => (v ? false : "all")),
     "mod+shift+c": copyLatestReply,
-    "mod+shift+k": () => void pickAndUploadFiles(),
+    "mod+shift+k": () => void pickAndUploadFiles(MAIN_COMPOSER),
     "mod+shift+d": toggleVoiceInput,
     "mod+shift+m": () => modelPickerOpen.update((v) => !v),
     "mod+shift+s": () => toggleTrayPopover(null),

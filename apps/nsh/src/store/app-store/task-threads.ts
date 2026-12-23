@@ -25,6 +25,7 @@ import { phrase } from "../../lib/phrase";
 import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
+import { clearAttachments, messageWithAttachments } from "./attachments";
 import { activeTodos, errorText, hostConfig, sessionBridge } from "./state";
 
 export interface TaskThreadHelperView {
@@ -498,10 +499,11 @@ export async function runTaskThreadMachineHandoff(
 }
 
 export async function sendTaskThreadMessage(todoId: string, raw: string): Promise<boolean> {
-  const content = raw.trim();
   const host = hostConfig();
-  if (!content || !host) return false;
-  if (taskThreads()[todoId]?.sending) return false;
+  if (!host || taskThreads()[todoId]?.sending) return false;
+  const scope = `todo:${todoId}`;
+  const content = messageWithAttachments(scope, raw);
+  if (!content) return false;
   patchThread(todoId, (prev) => ({ ...prev, sending: true }));
   try {
     const todo = activeTodos().find((t) => t.id === todoId);
@@ -521,9 +523,11 @@ export async function sendTaskThreadMessage(todoId: string, raw: string): Promis
         }));
         throw err;
       }
+      clearAttachments(scope);
       return true;
     }
     await sendTodoMessage(host, todoId, content);
+    clearAttachments(scope);
     setTimeout(() => void ensureTaskThreadLoaded(todoId, { force: true }), LEGACY_REFRESH_DELAY_MS);
     return true;
   } catch (err) {

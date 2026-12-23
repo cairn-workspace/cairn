@@ -140,6 +140,7 @@ export function ModelPickerPopover() {
       offset={14}
       popoverTestID="model-picker-browser"
       triggerTestID="model-picker-trigger"
+      shortcut={["⇧", "⌘", "M"]}
       onChooseModel={(m) => {
         void chooseConversationModel(m.provider, m.modelId, m.label, m.thinkingDefault ?? null);
       }}

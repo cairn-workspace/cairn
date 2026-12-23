@@ -4,7 +4,7 @@ import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
 import { groupTitle, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
 import { stepImagePath, type TraceItem, type WorkStep } from "../lib/work-trace";
-import { currentTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
+import { activeTaskTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Appear } from "../ui/appear";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -316,7 +316,7 @@ function TraceGroup(props: { steps: WorkStep[]; active: boolean; stopped: boolea
 }
 
 function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean; dedupImageNames?: ReadonlySet<string> }) {
-  const ranHere = () => selfMachineId() !== null && currentTodo()?.execution?.machineId === selfMachineId();
+  const ranHere = () => selfMachineId() !== null && activeTaskTodo()?.execution?.machineId === selfMachineId();
   const allImgs = () => (ranHere() ? props.steps.map(stepImagePath).filter((x): x is string => x?.startsWith("/") === true) : []);
   const shownImgs = () => {
     const dedup = props.dedupImageNames;
