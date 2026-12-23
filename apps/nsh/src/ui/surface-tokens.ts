@@ -98,7 +98,18 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
 };
 
 const GLASS_RIM_PX = 1;
-const LIGHT_GLASS: ReadonlySet<SurfacePreset> = new Set(["toast", "notice", "pill"]);
+function glassFillStyle(preset: SurfacePreset): ViewStyle {
+  return {
+    position: "absolute",
+    top: GLASS_RIM_PX,
+    left: GLASS_RIM_PX,
+    right: GLASS_RIM_PX,
+    bottom: GLASS_RIM_PX,
+    borderRadius: (SURFACE_PRESETS[preset].borderRadius as number) - GLASS_RIM_PX,
+    borderCurve: "continuous",
+    pointerEvents: "none",
+  };
+}
 
 export function glassFill(preset: SurfacePreset): { class: string; style: ViewStyle } | null {
   if (!isMac) return null;
@@ -107,22 +118,11 @@ export function glassFill(preset: SurfacePreset): { class: string; style: ViewSt
     case "palette":
     case "menu":
     case "sheet":
+      return { class: "bg-popover/80", style: glassFillStyle(preset) };
     case "toast":
     case "notice":
     case "pill":
-      return {
-        class: LIGHT_GLASS.has(preset) ? "bg-popover/55" : "bg-popover/80",
-        style: {
-          position: "absolute",
-          top: GLASS_RIM_PX,
-          left: GLASS_RIM_PX,
-          right: GLASS_RIM_PX,
-          bottom: GLASS_RIM_PX,
-          borderRadius: (SURFACE_PRESETS[preset].borderRadius as number) - GLASS_RIM_PX,
-          borderCurve: "continuous",
-          pointerEvents: "none",
-        },
-      };
+      return { class: "bg-popover/55", style: glassFillStyle(preset) };
     default:
       return null;
   }
