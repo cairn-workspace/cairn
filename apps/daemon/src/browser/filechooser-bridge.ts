@@ -152,7 +152,12 @@ export class BrowserFileChooserBridge {
         try {
           const rawAccept = await chooser.element?.()?.getAttribute?.('accept');
           accept = optionalNonEmptyString(rawAccept);
-        } catch {}
+        } catch (err) {
+          console.warn('[filechooser-bridge] failed to read input accept attribute', {
+            scopeKey,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
         const event = this.registerEntry(
           scopeKey,
           {
@@ -222,7 +227,13 @@ export class BrowserFileChooserBridge {
       this.dropPending(input.requestId);
       try {
         await entry.handler.cancel?.();
-      } catch {}
+      } catch (err) {
+        console.warn('[filechooser-bridge] cancel handler failed', {
+          scopeKey: input.scopeKey,
+          requestId: input.requestId,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
       const result: BrowserFileChooserResultEvent = {
         type: 'filechooser_result',
         requestId: input.requestId,
@@ -305,7 +316,13 @@ export class BrowserFileChooserBridge {
         this.dropPending(id);
         try {
           await entry.handler.cancel?.();
-        } catch {}
+        } catch (err) {
+          console.warn('[filechooser-bridge] cancel handler failed during clearScope', {
+            scopeKey,
+            requestId: id,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
     }
     const dirs: string[] = [];
@@ -346,8 +363,20 @@ export class BrowserFileChooserBridge {
       if (expired === undefined) return;
       this.pending.delete(eventData.requestId);
       try {
-        void expired.handler.cancel?.();
-      } catch {}
+        void Promise.resolve(expired.handler.cancel?.()).catch((err: unknown) => {
+          console.warn('[filechooser-bridge] async cancel handler failed on TTL expiry', {
+            scopeKey,
+            requestId: eventData.requestId,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        });
+      } catch (err) {
+        console.warn('[filechooser-bridge] cancel handler failed on TTL expiry', {
+          scopeKey,
+          requestId: eventData.requestId,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }, this.ttlMs);
     timer.unref();
     this.pending.set(eventData.requestId, {

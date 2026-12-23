@@ -230,9 +230,9 @@ test("a message sent to a running worker shows once, before and after the worker
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("进行中");
-  expect(app.shows("composer-stop-btn")).toBe(true);
-  await app.type("composer-input", "补充说明");
-  await app.press("composer-send-btn");
+  expect(app.shows("task-thread-stop-btn")).toBe(true);
+  await app.type("task-thread-composer-input", "补充说明");
+  await app.press("task-thread-send-btn");
   await app.waitFor("text:补充说明");
   expect(app.count("user-bubble")).toBe(1);
   await app.waitFor("收到补充");
@@ -259,7 +259,7 @@ test("live records follow the end of the transcript, but leave an owner reading 
   await app.waitFor("text:跟随到底");
   await app.wait(700);
   expect(app.layout("text:跟随到底")?.clipped).toBe(false);
-  await app.scroll("conversation-scroll", -3000);
+  await app.scroll("task-thread-scroll-t1", -3000);
   await app.waitFor("text:不要打断");
   await app.wait(700);
   expect(app.layout("text:不要打断")?.clipped).toBe(true);
@@ -302,7 +302,7 @@ test("stopping, failing and waiting each settle the live trace without a reload"
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("Running command");
-  await app.press("composer-stop-btn");
+  await app.press("task-thread-stop-btn");
   expect(stops).toBe(1);
   await app.waitFor("Command stopped");
   expect(app.shows("Running command")).toBe(false);

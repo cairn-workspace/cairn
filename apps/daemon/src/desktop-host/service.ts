@@ -237,7 +237,12 @@ async function probeRemote(origin: string, fetchImpl: typeof fetch): Promise<Rem
           return { ok: true, environmentId: desc.environmentId };
         }
       }
-    } catch {}
+    } catch (err) {
+      console.warn('[desktop-host] failed to fetch optional remote descriptor', {
+        base,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     return { ok: true };
   } catch (error) {
     return {
@@ -544,7 +549,12 @@ export async function startDesktopHostServer(
     for (const res of sseClients) {
       try {
         res.write(frame);
-      } catch {}
+      } catch (err) {
+        console.warn('[desktop-host] failed to write SSE event frame', {
+          event,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
   });
 
@@ -789,7 +799,11 @@ export async function startDesktopHostServer(
   if (options.autoBoot !== false) {
     try {
       await controller.bootActive();
-    } catch {}
+    } catch (err) {
+      console.warn('[desktop-host] autoBoot failed during desktop-host startup', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   return {
@@ -802,7 +816,11 @@ export async function startDesktopHostServer(
       for (const client of sseClients) {
         try {
           client.end();
-        } catch {}
+        } catch (err) {
+          console.warn('[desktop-host] failed to end SSE client on shutdown', {
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
       sseClients.clear();
       await controller.close();

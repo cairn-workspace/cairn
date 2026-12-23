@@ -52,7 +52,7 @@ test("the suggestions come from the real tasks, and picking one that waits opens
   ] });
   expect(app.texts().filter((t) => t.includes("「"))).toEqual(["处理「确认发布窗口」", "继续「修复登录跳转」"]);
   await app.press("start-suggestion-waiting");
-  await app.waitUntil(() => !app.shows("start-page"));
+  await app.waitUntil(() => app.shows("right-panel") && app.texts().includes("等你确认"));
 });
 
 test("a suggestion fills the composer, and each kind of conversation has its own", async () => {
