@@ -29,6 +29,7 @@ test("fresh client signs in with owner password, approves a pending machine enro
     width: 1280,
     height: 820,
     storage: {},
+    modules: { os: { homedir: () => "/nobody" } },
     network: {
       "POST *api/auth/password": (req) => {
         passwordReqs.push(req);
@@ -141,6 +142,7 @@ test("wrong owner password surfaces server error and stays on sign-in screen", a
     width: 1280,
     height: 820,
     storage: {},
+    modules: { os: { homedir: () => "/nobody" } },
     network: {
       "POST *api/auth/password": { status: 401, body: { error: "wrong password", code: "wrong-password" } },
     },
@@ -192,6 +194,7 @@ test("the sign-in page keeps its height in every way to sign in, and Enter goes 
     width: 1106,
     height: 728,
     storage: {},
+    modules: { os: { homedir: () => "/nobody" } },
     network: { "POST *api/remote/pair": { status: 401, body: { error: "pairing code is invalid or expired" } } },
   });
   await app.waitFor("pairing-view");

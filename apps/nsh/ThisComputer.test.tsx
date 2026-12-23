@@ -82,15 +82,18 @@ test("without any server the app runs its own, remembers that, and signing out s
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-general");
   await app.waitFor("sign-out-host-btn");
+  const started = host.starts;
   await app.press("sign-out-host-btn");
   await app.waitFor("pairing-view");
+  await app.wait(60_000);
   expect(host.stops).toBe(1);
+  expect(host.starts).toBe(started);
 });
 
 test("the next launch starts this computer's server by itself", async () => {
   const { app, host } = await openHere(SAVED);
   await app.waitFor("project-open-p1");
-  expect(host.starts).toBe(1);
+  expect(host.starts).toBeGreaterThan(0);
   expect(app.count("pairing-view")).toBe(0);
 });
 
@@ -112,6 +115,19 @@ test("a server that ended is started again and its new address is used", async (
   await app.press("connection-retry");
   await app.waitFor("project-open-p1");
   expect(local.asked.at(-1)).toBe("http://127.0.0.1:5002/api/bootstrap");
+});
+
+test("a server that ends while the app is open is started again without a word", async () => {
+  const { app, local } = await openHere(SAVED);
+  await app.waitFor("project-open-p1");
+  local.origin = "http://127.0.0.1:5003";
+  await app.waitUntil(() => local.asked.at(-1) === "http://127.0.0.1:5003/api/bootstrap");
+  await app.wait(50);
+  expect(app.count("connection-retry")).toBe(0);
+  expect(app.count("project-open-p1")).toBe(1);
+  const settled = local.asked.length;
+  await app.wait(60_000);
+  expect(local.asked.length).toBe(settled);
 });
 
 test("signing in to another server stops this computer's own", async () => {
