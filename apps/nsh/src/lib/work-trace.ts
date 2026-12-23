@@ -175,7 +175,7 @@ function describe(name: string): [string, WorkStep["icon"]] {
     case "tool_search":
     case "mcp_search_tools":
       return ["Find Tools", "search"];
-    case "archive_todos":
+    case "archive_tasks":
       return ["Archive Tasks", "git-branch"];
     case "memory_search":
       return ["Search Memory", "search"];

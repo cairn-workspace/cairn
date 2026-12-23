@@ -959,7 +959,7 @@ describe('P1-1 mcp-tool-economy tokenizer, BM25F scoring, and descriptor formatt
         { name: 'connector_github__list_issues', alwaysLoad: false, inputSchema: schema },
         { name: 'machine_list_windows', alwaysLoad: false, inputSchema: schema },
         { name: 'create_skill', alwaysLoad: false, inputSchema: schema },
-        { name: 'archive_todos', alwaysLoad: false, inputSchema: schema },
+        { name: 'archive_tasks', alwaysLoad: false, inputSchema: schema },
       ],
       clientName: 'pi',
       economy: { enabled: true, maxDirectTools: 1 },
@@ -971,6 +971,6 @@ describe('P1-1 mcp-tool-economy tokenizer, BM25F scoring, and descriptor formatt
     expect(searchDesc).toContain('connector_github__* (2)');
     expect(searchDesc).toContain('machine_* (1)');
     expect(searchDesc).toContain('create_skill');
-    expect(searchDesc).toContain('archive_todos');
+    expect(searchDesc).toContain('archive_tasks');
   });
 });

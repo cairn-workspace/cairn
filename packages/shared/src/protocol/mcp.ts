@@ -55,7 +55,7 @@ export const MCP_TOOL_REGISTRY = [
   { grant: 'Projects', name: 'projects', kind: 'read' },
   { grant: 'Conversation', name: 'conversation', kind: 'read' },
   { grant: 'Schedules', name: 'schedules', kind: 'read' },
-  { grant: 'Attachment', name: 'attachment', kind: 'read' },
+  { grant: 'Attachment', name: 'read_attachment', kind: 'read' },
   { grant: 'Skills', name: 'skills', kind: 'read' },
   { grant: 'Machines', name: 'machines', kind: 'read' },
   { grant: 'Issues', name: 'issues', kind: 'read' },

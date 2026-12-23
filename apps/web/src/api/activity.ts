@@ -28,7 +28,7 @@ export const activityStore = {
 };
 
 const COORDINATOR_TOOL_ACTIVITY_LABELS: Readonly<Record<string, string>> = {
-  attachment: '正在查看附件…',
+  read_attachment: '正在查看附件…',
   attach_file: '正在准备附件…',
   dispatch_task: '正在派发任务…',
   inspect_task: '正在查看任务进度…',

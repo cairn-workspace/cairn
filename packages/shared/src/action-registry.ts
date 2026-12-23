@@ -101,7 +101,7 @@ export type TodoDeleteInput = z.infer<typeof todoDeleteInput>;
 
 export const todoDeleteAction: ActionEntry<TodoDeleteInput, unknown> = {
   id: 'todo.delete',
-  toolName: 'delete_todos',
+  toolName: 'delete_tasks',
   inputSchema: todoDeleteInput,
   outputSchema: z.object({ deleted: z.array(z.string()), missing: z.array(z.string()) }).strict(),
   scope: 'team',

@@ -681,7 +681,7 @@ function createdTodoOf(call: ToolCallRecord): {
 }
 
 function archivedTodoIdsOf(call: ToolCallRecord): string[] {
-  if (call.name !== 'archive_todos' || call.result === undefined || call.isError === true)
+  if (call.name !== 'archive_tasks' || call.result === undefined || call.isError === true)
     return [];
   const value = toolResultValue(call.result) as { archived?: unknown } | null;
   return Array.isArray(value?.archived)

@@ -244,12 +244,12 @@ const COORDINATOR_ACTION_COPY: Record<string, string> = {
   unarchive_project: 'Unarchive a project so it can be changed again.',
   delete_project:
     'Ask the owner to approve deleting a project. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there, and the delete cannot be undone. Tell the owner you are waiting for that approval and end the turn.',
-  delete_todos:
+  delete_tasks:
     'Ask the owner to approve deleting todos permanently. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there. Tell the owner you are waiting for that approval and end the turn.',
 };
 
 function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSchema'] {
-  if (name === 'delete_todos') {
+  if (name === 'delete_tasks') {
     return {
       type: 'object',
       properties: {
@@ -565,7 +565,7 @@ export async function handleArchiveTodos(
   args: Record<string, unknown>,
 ) {
   const { dispatchDeps } = runtime;
-  const uniqueIds = normalizeTodoRefs(args, 'archive_todos');
+  const uniqueIds = normalizeTodoRefs(args, 'archive_tasks');
   const supersededByRef = str(args, 'supersededBy');
   const closePhase = bool(args, 'close') === true;
   const replacement = supersededByRef
@@ -624,7 +624,7 @@ export async function handleUnarchiveTodos(
   deps: CoordinatorMcpDeps,
   args: Record<string, unknown>,
 ) {
-  const uniqueIds = normalizeTodoRefs(args, 'unarchive_todos');
+  const uniqueIds = normalizeTodoRefs(args, 'unarchive_tasks');
   const archiveDeps = {
     db: deps.db,
     hub: deps.hub ?? new TeamStreamHub(),
