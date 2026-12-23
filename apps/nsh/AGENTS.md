@@ -25,6 +25,7 @@
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.
 - Search is nsh `Command` inside `FloatingWindow`; its items come from `src/lib/search-items.ts`.
 
+- Motion durations and curves are Raycast Agents' own, read from its styles: a fold arrow is `FoldChevron` (180 ms, 150 ms in a work trace) and never two pictures, a step that arrives in a running trace is `Appear` (300 ms), and a pulsing dot breathes in 1600 ms down to 0.35.
 - Hover fills arrive at once and fade out over 150 ms (`HOVER_FADE`). Rows and plain buttons light up with the idle `FILL`; a control that already has a fill goes to `hover:bg-foreground/[0.12]`. The gate lists every allowed hover.
 
 ## Native Controls, Forms & References
@@ -37,6 +38,7 @@
 
 ## Composer, Attachments & Right Panel
 - The message box is `ComposerEditor` (`src/ui/composer-editor.tsx`, nsh `RichEditor`): only lists form while typing, everything else stays plain text, and `composerDocText` turns the document back into the Markdown that is sent. Enter sends, Shift+Enter continues.
+- Voice input is `createVoiceInput` (`src/lib/voice-input.ts`) over the framework's `nsh-extra` `Speech`, drawn by `VoiceControls`; an engine of our own (#6328) replaces what is behind it, not its interface. The button shows only where `Speech.available()` says so. While it listens the editor is locked and Return ends dictation instead of sending.
 - The model button always shows model and effort; when space runs out the box grows a row instead.
 - Pictures, videos, quotes and files render only through `src/components/MessageAttachments.tsx`, in messages and waiting in the composer; opening one goes through `openAttachment`. Ask the server for a resized picture only for JPEG: resizing drops transparency to black.
 - Single user-sent attachments in `UserBubble` right-align via `align="end"` on `AttachmentImage` and `ReplyFile`; assistant attachments stay `align="start"`.

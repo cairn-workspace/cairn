@@ -7,6 +7,12 @@ const MOVES = {
     create: { type: "easeOut", property: "opacity", duration: 180 },
     delete: { type: "easeIn", property: "opacity", duration: 140 },
   },
+  fold: {
+    duration: 200,
+    update: { type: "bezier", bezier: [0.16, 1, 0.3, 1] },
+    create: { type: "easeOut", property: "opacity", duration: 100 },
+    delete: { type: "easeOut", property: "opacity", duration: 90 },
+  },
   ease: {
     duration: 240,
     update: { type: "easeInEaseOut" },

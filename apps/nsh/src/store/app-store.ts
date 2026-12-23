@@ -1,3 +1,4 @@
+import { createLiveLink } from "../lib/live-link";
 import { deviceZone } from "../lib/automation-cadence";
 import type { QuestionAnswer } from "../lib/pending-question";
 import { activityLabel, latestStep, resolveTraceLocale } from "../lib/trace-text";
@@ -62,6 +63,7 @@ import {
   answerChiefQuestion,
   cancelChiefQuestion,
   archiveTodo,
+  unarchiveTodo,
   checkMacPermissions,
   connectTeamStream,
   createCairnProvider,
@@ -1597,7 +1599,7 @@ export async function chooseThinkingLevel(level: string | null) {
 }
 
 export function foldAllProjects(folded: boolean) {
-  animateLayout();
+  animateLayout("fold");
   const next: Record<string, boolean> = {};
   for (const p of activeProjects()) next[p.id] = folded;
   foldedProjects.set(next);
@@ -1961,6 +1963,18 @@ export async function stopAccountLogin() {
   await withHost("取消登录失败", (host, teamId) => cancelAccountLogin(host, teamId, login.hostId, login.loginId!));
 }
 
+async function restoreTodo(todoId: string, title: string) {
+  const host = hostConfig();
+  if (!host) return;
+  try {
+    await unarchiveTodo(host, todoId);
+    showToast(`已恢复「${title}」`, { tone: "ok" });
+    await refreshBootstrapQuiet();
+  } catch (err) {
+    showToast(`「${title}」恢复失败：${errorText(err)}`, { tone: "error" });
+  }
+}
+
 export async function runTodoAction(
   todoId: string,
   action: "archive" | "stop-and-done" | "delete",
@@ -1969,7 +1983,11 @@ export async function runTodoAction(
   if (!host) return;
   try {
     if (action === "archive") {
+      const title = activeTodos().find((t) => t.id === todoId)?.title ?? "任务";
       await archiveTodo(host, todoId);
+      const v = activeView();
+      if (v.kind === "worker" && v.todoId === todoId) selectView({ kind: "coordinator" });
+      showToast(`已归档「${title}」`, { tone: "ok", action: { label: "撤销", testID: "task-archive-undo", onPress: () => void restoreTodo(todoId, title) } });
     } else if (action === "stop-and-done") {
       await stopAndDoneTodo(host, todoId);
     } else if (action === "delete") {
@@ -2329,16 +2347,16 @@ export function openDiagram(source: string, html: string) {
 }
 
 export function toggleProjectFold(projectId: string) {
-  animateLayout();
+  animateLayout("fold");
   foldedProjects.update((prev) => ({ ...prev, [projectId]: !prev[projectId] }));
 }
 
 export function toggleGroupFold(groupName: string) {
-  animateLayout();
+  animateLayout("fold");
   foldedGroups.update((prev) => ({ ...prev, [groupName]: !prev[groupName] }));
 }
 
-let activeStream: { close: () => void; teamId: string; url: string } | null = null;
+let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; teamId: string; url: string } | null = null;
 let streamConnectionId: string | null = null;
 let streamRevision = 0;
 let teamRefreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2617,6 +2635,7 @@ export function stopLiveStream() {
     teamRefreshTimer = null;
   }
   if (activeStream) {
+    activeStream.link.close();
     activeStream.close();
     activeStream = null;
   }
@@ -2632,8 +2651,13 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     return;
   }
   stopLiveStream();
+  const link = createLiveLink(() => void connect(hostConfig() ?? undefined));
   const handle = connectTeamStream(host, teamId, {
-    onStatus: (connected) => streamConnected.set(connected),
+    onStatus: (connected) => {
+      if (activeStream?.link !== link) return;
+      streamConnected.set(connected);
+      link.status(connected);
+    },
     onHello: (connId) => {
       streamConnectionId = connId;
       syncFollowedConversation();
@@ -2705,7 +2729,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       scheduleBootstrapRefresh();
     },
   });
-  activeStream = { ...handle, teamId, url: host.url };
+  activeStream = { ...handle, link, teamId, url: host.url };
 }
 
 function sameView(a: ActiveView, b: ActiveView): boolean {
