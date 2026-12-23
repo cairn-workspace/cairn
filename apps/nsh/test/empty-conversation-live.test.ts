@@ -3,6 +3,7 @@ import {
   activeView,
   bootstrapData,
   connectAndBootstrap,
+  loadCurrentMessages,
   messages,
   refreshBootstrapQuiet,
   selectView,
@@ -132,6 +133,47 @@ test("refreshing bootstrap loads the first message when an open project thread a
       await refreshBootstrapQuiet();
       await waitUntil(() => messages().some((m) => m.id === "m2"));
       expect(messages()[0]?.content).toBe("项目第一条消息");
+    },
+  );
+});
+
+test("a reload keeps the older messages already on screen, so nothing above the reader disappears", async () => {
+  let newest = 40;
+  await withMockFetch(
+    (url) => {
+      if (url.endsWith("/api/bootstrap")) {
+        return jsonResponse({
+          ...BASE_BOOT,
+          chiefThreads: [{ id: "coord-long", title: "Coordinator" }],
+          coordinatorChief: { threadId: "coord-long", chief: {} },
+        });
+      }
+      if (url.includes("/api/conversations/coord-long/messages")) {
+        return jsonResponse({
+          messages: Array.from({ length: 40 }, (_, i) => newest - 39 + i).map((n) => ({
+            id: `m${n}`,
+            role: "user",
+            content: `第 ${n} 条`,
+            createdAt: n,
+          })),
+        });
+      }
+      if (url.includes("/api/oar/sessions")) return jsonResponse({ sessions: [] });
+      return jsonResponse({});
+    },
+    async () => {
+      selectView({ kind: "coordinator" });
+      await connectAndBootstrap(HOST);
+      await waitUntil(() => messages().at(-1)?.id === "m40");
+
+      newest = 42;
+      await loadCurrentMessages();
+      expect(messages().map((m) => m.id)).toEqual(Array.from({ length: 42 }, (_, i) => `m${i + 1}`));
+
+      newest = 200;
+      await loadCurrentMessages();
+      expect(messages()[0]?.id).toBe("m161");
+      expect(messages().length).toBe(40);
     },
   );
 });

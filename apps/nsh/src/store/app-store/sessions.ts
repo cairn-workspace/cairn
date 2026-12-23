@@ -157,6 +157,12 @@ function clearFollowRetry() {
   }
 }
 
+function keepLoadedMessages(shown: CairnMessage[], latest: CairnMessage[]): CairnMessage[] {
+  if (latest.length < MESSAGE_PAGE) return latest;
+  const overlap = shown.findIndex((m) => m.id === latest[0]?.id);
+  return overlap > 0 ? [...shown.slice(0, overlap), ...latest] : latest;
+}
+
 function mergeArrivedMessages(server: CairnMessage[], arrived: readonly CairnMessage[]): CairnMessage[] {
   if (arrived.length === 0) return server;
   const seen = new Set(server.map((m) => m.id));
@@ -790,6 +796,7 @@ async function connect(chosen?: HostConfig) {
 }
 
 let shownConversation: string | null = null;
+const MESSAGE_PAGE = 40;
 
 export async function loadCurrentMessages() {
   const host = hostConfig();
@@ -869,9 +876,9 @@ export async function loadCurrentMessages() {
   }
   messagesError.set(null);
   try {
-    const res = await fetchMessages(host, convId, 40);
+    const res = await fetchMessages(host, convId, MESSAGE_PAGE);
     if (!sameView(activeView(), v)) return;
-    messages.set(mergeArrivedMessages(res.messages, fetchBuf.items));
+    messages.set(mergeArrivedMessages(keepLoadedMessages(messages(), res.messages), fetchBuf.items));
     shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
