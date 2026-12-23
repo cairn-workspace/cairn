@@ -9,7 +9,7 @@ import {
   connectionToken,
   upsertGithubConnection,
 } from '../src/services/integrations/github-connection.js';
-import { assertGithubRepoReachable } from '../src/services/projects/projects.js';
+import { assertGithubRepoReachable } from '../src/services/projects/project-validation.js';
 
 test('a binding probe refreshes only its pinned GitHub connection', async () => {
   const { db, close } = openDbWithHandle(':memory:');
