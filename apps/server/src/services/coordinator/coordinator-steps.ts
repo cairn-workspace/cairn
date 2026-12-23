@@ -329,7 +329,13 @@ export function finishCoordinatorTurn(
         createdBy: `step:${stepRow.id}`,
       }),
     );
-  } catch {}
+  } catch (err) {
+    console.warn('[coordinator-steps] failed to schedule post-commit coordinator turn hooks', {
+      stepId: stepRow.id,
+      threadId: stepRow.buildId,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
   const provenance = turnProvenance(stepRow.prompt);
   const reportedSessionId =
     provenance?.startsWith('mail:') === true || provenance?.startsWith('im:') === true
