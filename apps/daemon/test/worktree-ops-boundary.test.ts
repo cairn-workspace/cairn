@@ -48,6 +48,7 @@ const BOUNDARY_RULES: readonly BoundaryRule[] = [
       'workspace/paths.ts',
       'workspace/prepare.ts',
       'workspace/reclaim.ts',
+      'workspace/worktree-catalog.ts',
       'workspace-include.ts',
     ]),
   },

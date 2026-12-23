@@ -3,7 +3,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { MachineWorktreeItem, MachineWorktreesRemoveResult } from '@cairn/shared';
 import { isWithinRoot } from '@cairn/shared/path-boundary';
-import { gitPrim, runGit } from '../git.js';
+import { gitPrim } from '../git.js';
 import type { DaemonLogger } from '../log.js';
 import { archiveWorktreeMetadata, saveDirtyWorktreePatch } from '../workspace-include.js';
 import {
@@ -207,13 +207,11 @@ export async function removeWorktreeById(input: {
     const dirty = await gitPrim.dirtyPaths(dir);
     let extraMeta: Record<string, unknown> = { manualRemoval: true };
     if (dirty.length > 0) {
-      const diffRes = await runGit(['diff', 'HEAD'], { cwd: dir, timeoutMs: 15_000 }).catch(
-        () => null,
-      );
+      const diffText = (await gitPrim.diffHead(dir, 15_000).catch(() => null)) ?? '';
       saveDirtyWorktreePatch({
         workspacesRoot: input.workspacesRoot,
         conversationId: worktreeId,
-        diffText: diffRes?.code === 0 ? diffRes.stdout : '',
+        diffText,
         untrackedPaths: dirty,
       });
       extraMeta = {
