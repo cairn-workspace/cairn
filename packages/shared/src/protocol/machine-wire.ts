@@ -75,6 +75,7 @@ import { machineJsonSchema } from './executor.js';
 import { machineToolCallEventSchema } from './machine-tool.js';
 import { machineModelCheckEventSchema } from './model-check-wire.js';
 import { accountLoginStateSchema } from './sse.js';
+import { machineTranscribeOpenEventSchema } from './transcribe-wire.js';
 import {
   workspaceFileInstanceSchema,
   workspaceFileRawReadEventSchema,
@@ -854,6 +855,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('machine.desktop.start_driver') }),
   z.object({ type: z.literal('machine.pty.open'), channel: manualShellRequestSchema }),
   z.object({ type: z.literal('machine.pty.close'), sessionKey: z.string().min(1).max(256) }),
+  machineTranscribeOpenEventSchema,
   machineModelCheckEventSchema,
   z.object({
     type: z.literal('machine.account.set_active'),

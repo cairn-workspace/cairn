@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { fetchChiefContextBreakdown } from '../api/compaction.js';
 import { type ModelControl, useThreadModelControl } from '../api/conversation-model.js';
-import { useChief, useComposerHistory } from '../api/hooks.js';
+import { useChief, useComposerHistory, useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { coordinatorCanAnswer } from '../board/first-run-checklist-model.js';
 import { useNarrow } from '../board/use-narrow.js';
@@ -30,6 +30,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { useI18n } from '../i18n/provider.js';
 import { isImeComposing } from '../lib/ime.js';
+import { useVoiceInput } from '../lib/voice-input.js';
 import type { OarContextBreakdown } from '../oar/api.js';
 import { ComposerAttachments } from '../overlay/composer-attachments.js';
 import { useComposerWire } from '../overlay/composer-wire.js';
@@ -42,6 +43,7 @@ import type { ComposerBinding } from './composer-binding.js';
 import { useComposerModel } from './composer-model-chip.js';
 import { ContextMeterLine, ContextMeterRing, contextPercentOf } from './context-meter-ring.js';
 import { usePillHoverGlide } from './use-pill-hover-glide.js';
+import { VoiceFallbackNotice, VoiceMicButton, VoiceStatusStrip } from './voice-input-controls.js';
 
 export const TOOL_BTN_CLS =
   "size-7 cursor-pointer rounded-(--radius-control) text-(--text-secondary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) dark:hover:text-foreground [&_svg:not([class*='size-'])]:size-auto";
@@ -225,6 +227,8 @@ export const ComposerSurface = memo(function ComposerSurface({
   const thread = showStatusPill && facts === undefined;
   const chiefQ = useChief(teamId, live && thread, threadId);
   const historyQ = useComposerHistory(teamId, live && showStatusPill && editable);
+  const voiceEnabled = live && showStatusPill && editable && binding.setDraft !== undefined;
+  const machinesQ = useMachines(teamId, voiceEnabled);
   const [breakdown, setBreakdown] = useState<OarContextBreakdown | null>(null);
   const [meterOpen, setMeterOpen] = useState(false);
   const handleLoadBreakdown = useCallback(() => {
@@ -287,6 +291,26 @@ export const ComposerSurface = memo(function ComposerSurface({
     acceptInlineRow,
     editorRef,
   } = wire;
+  const voice = useVoiceInput({
+    teamId,
+    machines: machinesQ.data,
+    draft: wire.draft,
+    onDraftChange: voiceEnabled ? (next) => wire.handleValueChange(next, false) : undefined,
+    getSelection: () => {
+      const node = editorRef.current;
+      const len = wire.draft.length;
+      if (!node || typeof window === 'undefined') return { start: len, end: len };
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || !node.contains(sel.anchorNode)) {
+        return { start: len, end: len };
+      }
+      return {
+        start: Math.min(sel.anchorOffset, sel.focusOffset, len),
+        end: Math.min(Math.max(sel.anchorOffset, sel.focusOffset), len),
+      };
+    },
+    disabled: !voiceEnabled,
+  });
   const [wrappedLines, setWrappedLines] = useState(false);
   const attachRef = useRef(wire.attachFiles);
   attachRef.current = wire.attachFiles;
@@ -354,6 +378,7 @@ export const ComposerSurface = memo(function ComposerSurface({
       noModel,
     });
   const expandedShape =
+    voice.active ||
     (wrappedLines && wire.draft !== '') ||
     wire.draft.includes('\n') ||
     above != null ||
@@ -438,6 +463,14 @@ export const ComposerSurface = memo(function ComposerSurface({
       className={bare ? 'flex min-h-0 flex-col' : HOME_COMPOSER_CLS}
     >
       {tab}
+      {(voice.phase === 'fallback' || voice.phase === 'error') && voice.error !== null && (
+        <VoiceFallbackNotice
+          phase={voice.phase}
+          error={voice.error}
+          onUseSystemSpeech={voice.startSystemSpeech}
+          onCancel={voice.dismiss}
+        />
+      )}
       <ComposerGlass
         dataSlot={dataSlot}
         expanded={expandedShape}
@@ -473,6 +506,17 @@ export const ComposerSurface = memo(function ComposerSurface({
           seeded={seeded}
           onDismissSeeded={(index) => setSeeded((current) => current.filter((_, i) => i !== index))}
         />
+        {voice.active && (
+          <VoiceStatusStrip
+            phase={voice.phase}
+            seconds={voice.seconds}
+            level={voice.level}
+            machineName={voice.activeMachineName}
+            usingSystemSpeech={voice.usingSystemSpeech}
+            onFinish={voice.finish}
+            onCancel={voice.cancel}
+          />
+        )}
         <div data-slot="composer-input-row" className="flex items-end gap-2">
           {showPlus && plusMenu}
           <div className="relative min-w-0 flex-1">
@@ -552,6 +596,14 @@ export const ComposerSurface = memo(function ComposerSurface({
             />
           </div>
           {trailing}
+          {voiceEnabled && (
+            <VoiceMicButton
+              phase={voice.phase}
+              disabled={!editable}
+              className={narrow ? ROUND_HIT_CLS : cn(TOOL_BTN_CLS, 'flex-none rounded-full')}
+              onClick={() => (voice.active ? voice.finish() : void voice.start())}
+            />
+          )}
           {!narrow && (modelParts.chip !== null || showMeter) && (
             <div
               ref={pillGlide.trackRef}

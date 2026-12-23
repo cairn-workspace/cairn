@@ -33,6 +33,7 @@ import {
 } from '../runtime/oar/runner-accounts.js';
 import type { OarWorkerMachineStreamOptions } from '../runtime/oar/worker-stream.js';
 import type { StatePaths } from '../state.js';
+import type { LocalTranscribeService } from '../transcribe/transcribe-service.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace-file-read.js';
 import { testMergeWorkspace } from '../workspace-test-merge.js';
 import type { PresenceController } from './presence.js';
@@ -67,6 +68,7 @@ export interface RunnerStreamHandlers {
     | 'onDesktopStartDriver'
     | 'onPtyOpen'
     | 'onPtyClose'
+    | 'onTranscribeOpen'
     | 'onAccountSetActive'
     | 'onAccountPatch'
     | 'onModelCheck'
@@ -92,6 +94,7 @@ export function createRunnerStreamHandlers(options: {
   readonly accountProber: CachedAccountProber;
   readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
   readonly presence: PresenceController;
+  readonly transcribeService?: LocalTranscribeService;
   readonly workerAdapter?: NonNullable<OarMachineRunnerOptions['worker']>['adapter'];
 }): RunnerStreamHandlers {
   const ptySessions = new PtySessionManager({
@@ -108,6 +111,7 @@ export function createRunnerStreamHandlers(options: {
   let activeBrowserActions = 0;
   let activeMachineTools = 0;
   let activePtyRelays = 0;
+  let activeTranscribeRelays = 0;
 
   const reprobeAcpCatalog = async (): Promise<void> => {
     await (options.probeCapabilities as { refresh?: () => Promise<unknown> })
@@ -466,6 +470,46 @@ export function createRunnerStreamHandlers(options: {
     onDesktopStartDriver: async () => {
       await options.desktop.startDriver();
     },
+    onTranscribeOpen: async (event) => {
+      const channel = event.channel;
+      const service = options.transcribeService;
+      if (service === undefined) return;
+      activeTranscribeRelays += 1;
+      let finished = false;
+      const finishRelay = () => {
+        if (finished) return;
+        finished = true;
+        activeTranscribeRelays -= 1;
+      };
+      try {
+        const wsOrigin = options.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
+        const wsUrl = `${wsOrigin}/api/machine/transcribe/${channel.id}`;
+        const ws = new WebSocket(wsUrl, {
+          protocols: ['binary'],
+          headers: { Authorization: options.authHeader() },
+        });
+        ws.binaryType = 'arraybuffer';
+        ws.addEventListener('open', () => {
+          void service
+            .attach(ws as unknown as Parameters<LocalTranscribeService['attach']>[0], {
+              sampleRate: channel.sampleRate,
+              channels: channel.channels,
+              ...(channel.language !== undefined ? { language: channel.language } : {}),
+              hints: channel.hints,
+            })
+            .catch(() => {
+              try {
+                ws.close(1011, 'failed');
+              } catch {}
+              finishRelay();
+            });
+        });
+        ws.addEventListener('close', finishRelay);
+        ws.addEventListener('error', finishRelay);
+      } catch {
+        finishRelay();
+      }
+    },
     onPtyOpen: async (event) => {
       const channel = event.channel;
       activePtyRelays += 1;
@@ -620,6 +664,7 @@ export function createRunnerStreamHandlers(options: {
     isRelaysIdle: () =>
       activeScreenRelays === 0 &&
       activePtyRelays === 0 &&
+      activeTranscribeRelays === 0 &&
       activeBrowserActions === 0 &&
       activeMachineTools === 0,
     callbacks,

@@ -87,6 +87,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onPtyClose?: (
     event: Extract<MachineStreamEvent, { type: 'machine.pty.close' }>,
   ) => void | Promise<void>;
+  readonly onTranscribeOpen?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.transcribe.open' }>,
+  ) => void | Promise<void>;
   readonly onWorkerInput?: (
     event: Extract<MachineStreamEvent, { type: 'oar.worker.input' }>,
   ) => void | Promise<void>;
@@ -215,6 +218,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.pty.close':
         runAsync(() => options.onPtyClose?.(event));
+        return;
+      case 'machine.transcribe.open':
+        runAsync(() => options.onTranscribeOpen?.(event));
         return;
       case 'machine.model.check':
         runAsync(() => options.onModelCheck?.(event));

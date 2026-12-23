@@ -1,4 +1,4 @@
-import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
+import { ATTACHMENT_MAX_BYTES, TRANSCRIBE_MAX_AUDIO_BYTES } from '@cairn/shared';
 import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { routePath } from 'hono/route';
@@ -38,6 +38,10 @@ function budgetOf(c: Context): number {
     case '/api/machine/computer/:callId':
       return 24 * MIB;
     case '/api/machine/computer/:callId/attachment':
+    case '/api/teams/:id/transcriptions':
+      return TRANSCRIBE_MAX_AUDIO_BYTES + 64 * KIB;
+    case '/api/teams/:id/transcriptions/session':
+      return 4 * KIB;
     case '/api/uploads/upload':
       return MULTIPART_BODY_BYTES;
     case '/api/machine/oar/attachments':

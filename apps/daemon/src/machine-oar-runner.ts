@@ -56,6 +56,7 @@ import {
   startOarWorkerMachineStream,
 } from './runtime/oar/worker-stream.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
+import { createLocalTranscribeService } from './transcribe/transcribe-service.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
 import { WorkspaceManager } from './workspace.js';
 import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
@@ -125,6 +126,21 @@ export async function connectOarMachineRunner(
     onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
   });
 
+  const transcribeService = createLocalTranscribeService({
+    ...(options.transcribeEngine !== undefined ? { engine: options.transcribeEngine } : {}),
+    ...(options.transcribeIdleUnloadMs !== undefined
+      ? { idleUnloadMs: options.transcribeIdleUnloadMs }
+      : {}),
+    log: (line) => options.logger.machine(line),
+  });
+  options.signal.addEventListener(
+    'abort',
+    () => {
+      void transcribeService.dispose();
+    },
+    { once: true },
+  );
+
   const presence = createPresenceController({
     paths: options.paths,
     logger: options.logger,
@@ -140,6 +156,7 @@ export async function connectOarMachineRunner(
     diskGuard,
     reclaimOnHeartbeat: () => reclaimFinishedWorkspaces({ includeOrphans: true }),
     listCachedProjectIds: () => workspaces.listCachedProjectIds(options.paths.workspacesDir),
+    getTranscribeCapability: () => transcribeService.capability(),
     ...(options.skillsSyncHomeDir !== undefined
       ? { skillsSyncHomeDir: options.skillsSyncHomeDir }
       : {}),
@@ -168,6 +185,7 @@ export async function connectOarMachineRunner(
     accountProber,
     probeCapabilities: options.probeCapabilities,
     presence,
+    transcribeService,
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),
   });
   const unwatchAccounts = accounts.watch(handlers.presentFreshAccounts);

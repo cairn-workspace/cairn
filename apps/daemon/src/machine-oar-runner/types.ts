@@ -15,6 +15,7 @@ import type {
 import type { RunnerSelfUpdater } from '../self-update.js';
 import type { StatePaths } from '../state.js';
 import type { CaffeinateSpawn } from '../task-sleep-prevention.js';
+import type { TranscribeEngine } from '../transcribe/transcribe-service.js';
 import type { OutsideUsageReportsOptions } from '../usage/outside-usage-reports.js';
 import type { WorkspaceDiskReading } from '../workspace-disk.js';
 import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
@@ -66,6 +67,8 @@ export interface OarMachineRunnerOptions {
   readonly measureDisk?: () => WorkspaceDiskReading | null;
   readonly portAllocator?: WorkspacePortAllocator;
   readonly agyOps?: ReturnType<typeof createAgySessionlessOperations>;
+  readonly transcribeEngine?: TranscribeEngine;
+  readonly transcribeIdleUnloadMs?: number;
   readonly worker?: Pick<
     OarWorkerMachineStreamOptions,
     'runSession' | 'adapter' | 'sleep' | 'initialBackoffMs' | 'maxBackoffMs'

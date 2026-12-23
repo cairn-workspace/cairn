@@ -462,6 +462,17 @@ export type AccountSwitchRunningSessionsMode =
   (typeof ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES)[number];
 export const accountSwitchRunningSessionsSchema = z.enum(ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES);
 
+export const machineTranscribeCapabilitySchema = z.object({
+  supported: z.literal(true),
+  engine: z.string().min(1).max(64).optional(),
+  model: z.string().min(1).max(128).optional(),
+  sampleRate: z.literal(16_000).optional(),
+  languages: z.array(z.string().min(1).max(32)).max(16).optional(),
+  streaming: z.boolean().optional(),
+  available: z.boolean().optional(),
+});
+export type MachineTranscribeCapability = z.infer<typeof machineTranscribeCapabilitySchema>;
+
 export const machineCapabilitiesSchema = z.object({
   osPlatform: machineOsPlatformSchema.optional(),
   osDistribution: z
@@ -522,6 +533,7 @@ export const machineCapabilitiesSchema = z.object({
   accounts: machineAccountsCapabilitiesSchema.optional(),
   probeSpawnsLastHour: z.number().int().nonnegative().max(1_000_000).optional(),
   cachedProjectIds: z.array(z.string().min(1).max(64)).max(256).optional(),
+  transcribe: machineTranscribeCapabilitySchema.optional(),
 });
 export type MachineCapabilities = z.infer<typeof machineCapabilitiesSchema>;
 
@@ -573,6 +585,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const cachedProjectIds = machineCapabilitiesSchema.shape.cachedProjectIds.safeParse(
     rec.cachedProjectIds,
   );
+  const transcribe = machineTranscribeCapabilitySchema.safeParse(rec.transcribe);
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
@@ -628,6 +641,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(cachedProjectIds.success && cachedProjectIds.data !== undefined
       ? { cachedProjectIds: cachedProjectIds.data }
       : {}),
+    ...(transcribe.success ? { transcribe: transcribe.data } : {}),
   };
 }
 
