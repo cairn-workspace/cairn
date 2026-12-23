@@ -5,6 +5,7 @@ import {
   mailSharedTranscript,
   newChiefThreadId,
   redactPostContent,
+  WAKE_HEADER_RE,
 } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -40,7 +41,7 @@ export const COORDINATOR_THREAD_TITLE = 'Coordinator';
 
 export function parseChiefTrigger(prompt: string | null): 'user' | ChiefWakeKind | 'wake' {
   if (!prompt) return 'user';
-  const m = /^\[wake:(\w+)\]/.exec(prompt);
+  const m = WAKE_HEADER_RE.exec(prompt);
   if (!m) return 'user';
   const kind = m[1];
   return kind === 'settle' || kind === 'failed' || kind === 'wake' ? kind : 'wake';
