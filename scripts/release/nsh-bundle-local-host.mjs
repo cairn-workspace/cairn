@@ -18,9 +18,9 @@ function onlyMatch(dir, matches, what) {
 }
 
 export function findPackage(out) {
-  const windowsArchive = readdirSync(out).some((name) => name.endsWith('.zip'));
-  if (windowsArchive) {
-    const archive = onlyMatch(out, (name) => name.endsWith('.zip'), 'update archive');
+  const forWindows = (name) => /-windows-[^/]+\.zip$/.test(name);
+  if (readdirSync(out).some(forWindows)) {
+    const archive = onlyMatch(out, forWindows, 'update archive');
     const exe = (dir) => readdirSync(dir).some((name) => name.toLowerCase().endsWith('.exe'));
     const folders = readdirSync(out, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && exe(join(out, entry.name)))
