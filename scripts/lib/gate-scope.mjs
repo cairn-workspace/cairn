@@ -62,3 +62,36 @@ export function assertGateScope(gateName, scannedCount, minCount, unit = 'object
   }
   return res;
 }
+
+export const GATE_EXCLUDED_DIRS = Object.freeze(
+  new Set(['node_modules', 'dist', 'build', '.claude']),
+);
+
+export const GATE_SKIP_DIRS = Object.freeze(
+  new Set([
+    ...GATE_EXCLUDED_DIRS,
+    'coverage',
+    'test-results',
+    'playwright-report',
+    '.vite',
+    '.turbo',
+    '.git',
+  ]),
+);
+
+export const GATE_JS_TS_EXTENSIONS = Object.freeze(
+  new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']),
+);
+
+export const GATE_CODE_AND_STYLE_EXTENSIONS = Object.freeze(
+  new Set([...GATE_JS_TS_EXTENSIONS, '.css']),
+);
+
+export const GATE_JS_TS_EXT_RE = /\.(?:[cm]?[jt]sx?)$/;
+
+export function isGateExcludedPath(relPath, excludedDirs = GATE_EXCLUDED_DIRS) {
+  return relPath
+    .replaceAll('\\', '/')
+    .split('/')
+    .some((segment) => excludedDirs.has(segment));
+}
