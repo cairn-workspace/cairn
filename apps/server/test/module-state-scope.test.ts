@@ -110,9 +110,9 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table inside the generated extension source',
   'apps/server/src/services/oar/oar-stream-compact.ts:PRESERVED_METADATA_KEYS':
     'constant lookup table',
-  'apps/server/src/services/schedules/scheduler.ts:INPUT_ACCEPTING_OAR_WORKER_STATUSES':
+  'apps/server/src/services/schedules/scheduler-fire.ts:INPUT_ACCEPTING_OAR_WORKER_STATUSES':
     'constant lookup table',
-  'apps/server/src/services/schedules/scheduler.ts:BUSY_OAR_WORKER_STATUSES':
+  'apps/server/src/services/schedules/scheduler-fire.ts:BUSY_OAR_WORKER_STATUSES':
     'constant lookup table',
   'apps/server/src/services/integrations/connector-url-safety.ts:BLOCKED_HOSTNAMES':
     'constant lookup table',
