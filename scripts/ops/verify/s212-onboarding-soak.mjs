@@ -593,12 +593,12 @@ export async function runOnboardingSoak({ outDir: requestedOutDir = '', skipPack
       }
       const stageCheck = spawnSync(
         process.execPath,
-        ['--check', join(ROOT, 'apps', 'tauri', 'scripts', 'stage-sidecars.mjs')],
+        ['--check', join(ROOT, 'scripts', 'release', 'stage-local-host.mjs')],
         {
           encoding: 'utf8',
         },
       );
-      assert.equal(stageCheck.status, 0, 'stage-sidecars.mjs syntax check failed');
+      assert.equal(stageCheck.status, 0, 'stage-local-host.mjs syntax check failed');
       const bashCheck = spawnSync(
         'bash',
         ['-n', join(ROOT, 'apps', 'tauri', 'scripts', 'bundle-mac.sh')],

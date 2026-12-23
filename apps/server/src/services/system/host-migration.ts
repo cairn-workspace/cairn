@@ -10,15 +10,17 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  chiefIdFormat,
   type HostMigrationCounts,
   type HostMigrationEnrollRunner,
   type HostMigrationMoveBody,
   type HostMigrationMoveResult,
   type HostMigrationStatus,
   hostMigrationStatusSchema,
+  REMOTE_RUNNER_SUBDIR,
 } from '@cairn/shared';
 import * as tar from 'tar';
 import type { Db } from '../../db/client.js';
@@ -525,6 +527,16 @@ function remapIds(sqlite: SqliteDb, target: { teamId: string; userId: string }):
         .run(target.userId, srcUserId);
     }
   }
+  const oldChief = chiefIdFormat(srcUserId, srcTeamId);
+  const newChief = chiefIdFormat(target.userId, target.teamId);
+  for (const table of tables) {
+    if (getColumns(sqlite, table).has('chiefId')) {
+      sqlite.prepare(`UPDATE "${table}" SET chiefId = ? WHERE chiefId = ?`).run(newChief, oldChief);
+    }
+  }
+  if (hasTable(sqlite, 'chief')) {
+    sqlite.prepare('UPDATE chief SET id = ? WHERE id = ?').run(newChief, oldChief);
+  }
   if (srcTeamId !== target.teamId && hasTable(sqlite, 'project')) {
     const oldResearch = `research-${srcTeamId}`;
     const newResearch = `research-${target.teamId}`;
@@ -707,8 +719,6 @@ async function readJsonOrText(res: Response): Promise<unknown> {
   }
 }
 
-export const REMOTE_RUNNER_SUBDIR = 'remote-runner';
-
 export function remoteRunnerCredentialPath(homeDir: string): string {
   return join(homeDir, REMOTE_RUNNER_SUBDIR, 'machine.json');
 }
@@ -744,11 +754,10 @@ export async function moveHostMigration(
       'content-type': 'application/octet-stream',
     };
     const enrollRunner = body.enrollLocalRunner
-      ? { name: body.runnerName ?? 'Local runner' }
+      ? { name: body.runnerName ?? hostname() }
       : undefined;
     const url = new URL(`${target}/api/server/host-migration/import`);
     if (enrollRunner) url.searchParams.set('enrollRunnerName', enrollRunner.name);
-    if (enrollRunner) importHeaders['x-cairn-enroll-runner-name'] = enrollRunner.name;
 
     const importRes = await fetch(url.toString(), {
       method: 'POST',

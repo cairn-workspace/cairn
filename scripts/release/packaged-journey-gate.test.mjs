@@ -75,7 +75,7 @@ test('the checked-in registry and baseline pass', () => {
 test('ci that stops walking the journeys before landing is refused', () => {
   assert.match(
     run({ baseline: ['providers', 'step-claim'], ci: 'name: ci' }),
-    /ci\.yml does not run scripts\/packaged-journey\.mjs/,
+    /ci\.yml does not run scripts\/release\/packaged-journey\.mjs/,
   );
 });
 

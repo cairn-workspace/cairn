@@ -58,13 +58,14 @@
 - Usage outside Cairn comes from the server's daily usage (`outside`, `machines`); never read local agent logs.
 - Connector catalog (`src/lib/mcp-directory.ts`) federates native + `packages/shared` remote MCP + Composio 2,175+ toolkits (`${host.url}/data/composio/toolkits.json` with bundled fallback), deduplicated and paginated (`PAGE_SIZE = 40`).
 
-## App Updates
+## This Computer
+- `src/api/this-computer.ts` alone starts and stops what runs here: its own server, or its Runner for a remote server (`HostConfig.runsTasksHere`). Quit and sign-out stop it.
 
+## App Updates
 - The app updates itself through `nsh/updater` alone: `src/lib/app-update.ts` is the state machine and `src/store/app-store.ts` wires it to `checkForUpdate` / `downloadUpdate` / `installAndRestart` / `installOnQuit`.
-- UI reads the `appUpdate*` signals and calls the update functions beside them; it imports no `nsh/updater` module and keeps no version, download or skip state of its own.
-- Checks and downloads run in the background; an update installs only when the user asks, or on quit after `armUpdateOnQuit()`.
-- `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time, so the repository's `version` is not the released one.
-- There is no trial-boot rollback: a bad build is fixed by shipping the next one.
+- UI reads the `appUpdate*` signals and calls the update functions beside them; it imports no `nsh/updater` module.
+- Checks and downloads run in the background and a downloaded update installs at quit; only the user restarts it early.
+- `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time.
 
 ## Gates
 - Zero new JS/TS source comments (`scripts/gates/comment-source-gate.mjs`).

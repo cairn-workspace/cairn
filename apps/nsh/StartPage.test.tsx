@@ -73,13 +73,22 @@ test("the command menu stays inside a short window", async () => {
   expect(app.layout("composer-suggestions")!.y).toBeGreaterThan(40);
 });
 
-test("a project without a conversation says so in plain words", async () => {
-  const app = await openStart();
+test("the first message of a project without a conversation starts one there", async () => {
+  const started: unknown[] = [];
+  const app = await openStart({
+    network: {
+      "POST *api/teams/*/chief/threads": (request) => {
+        started.push((JSON.parse(request.body ?? "{}") as { projectId: unknown }).projectId);
+        return { status: 201, body: {} };
+      },
+    },
+  });
   await app.press("project-open-p1");
   await app.waitFor("text:准备处理 cairn");
   await app.type("composer-input", "你好");
   await app.press("composer-send-btn");
-  await app.waitFor("text:这个项目还没有可用的对话，请稍后再试");
+  await app.wait(500);
+  expect(started).toEqual(["p1"]);
 });
 
 test("sending slides the message box down once: what arrives meanwhile keeps it going, and opening or switching never slides", () => {

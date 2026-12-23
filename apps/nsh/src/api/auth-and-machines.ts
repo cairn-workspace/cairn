@@ -22,7 +22,7 @@ async function requestDevice(
   if (!url) throw new Error("请输入服务器地址");
   const res = await fetch(`${url}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers: { "Content-Type": "application/json", Accept: "application/json", "x-cairn-browser-auth": "1" },
     body: JSON.stringify(body),
   }).catch(() => {
     throw new Error(unreachable(url));
@@ -62,6 +62,14 @@ export async function signInWithToken(serverUrl: string, token: string): Promise
   });
   if (!res.ok) throw new Error(signInFailure("token", res.status, null, url));
   return { id: "manual", name: url, url, token: secret, source: "manual" };
+}
+
+export async function moveHostData(from: HostConfig, to: HostConfig): Promise<boolean> {
+  const { moved } = await cairnFetch<{ moved: boolean }>(from, "/api/server/host-migration/move", {
+    method: "POST",
+    body: { targetOrigin: to.url, targetAuthToken: to.token, enrollLocalRunner: true },
+  });
+  return moved;
 }
 
 export async function signOutDevice(host: HostConfig): Promise<void> {

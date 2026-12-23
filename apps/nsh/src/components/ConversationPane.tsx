@@ -90,7 +90,9 @@ import {
   submitMessage,
   uploadPastedFiles,
   viewKeyOf,
+  hostConfig,
 } from "../store/app-store";
+import { ON_THIS_COMPUTER } from "../api/this-computer";
 import { ComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { LoadingLine, SkeletonMessages } from "../ui/loading";
@@ -473,7 +475,7 @@ export function ConversationPane() {
           <NoticeCard
             testID="connection-notice"
             tone="error"
-            title={`${loginExpired() ? "登录已失效" : "连不上服务器"}${bootstrapData() ? "，正在显示上次同步的内容" : ""}`}
+            title={`${loginExpired() ? "登录已失效" : hostConfig()?.source === "this-computer" ? `${ON_THIS_COMPUTER}的服务没有运行` : "连不上服务器"}${bootstrapData() ? "，正在显示上次同步的内容" : ""}`}
             detail={loginExpired() ? undefined : `${(connectionError() ?? "").split("，")[0]}，正在自动重新连接。`}
             action={{
               testID: loginExpired() ? "connection-sign-in" : "connection-retry",

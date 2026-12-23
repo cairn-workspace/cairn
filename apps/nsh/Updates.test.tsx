@@ -52,3 +52,39 @@ test("checking for updates by hand always answers", async () => {
   await app.press("check-update-btn");
   await app.waitUntil(() => app.texts().join(" ").includes("已是最新版本"));
 });
+
+for (const platform of ["macos", "windows"] as const) {
+  test(`a published version is fetched and set to install at quit on its own (${platform})`, async () => {
+    const calls = { downloads: 0, installs: 0 };
+    const app = await open("./App.tsx", {
+      platform,
+      width: 1280,
+      height: 820,
+      clock: {},
+      storage: { "cairn.onboarding.done.v1": "1", "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }) },
+      modules: {
+        os: { homedir: () => "/nobody" },
+        "nsh/updater": {
+          checkForUpdate: async () => ({ version: "9.9.9", canInstall: true }),
+          downloadUpdate: async () => {
+            calls.downloads += 1;
+          },
+          installOnQuit: async () => {
+            calls.installs += 1;
+          },
+        },
+      },
+      network: {
+        "GET *api/bootstrap": {
+          status: 200,
+          body: { teamId: "t", user: { id: "u", name: "Alex" }, projects: [], todos: [], machines: [], chiefThreads: [], coordinatorChief: { threadId: "c" } },
+        },
+        "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+        "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      },
+    });
+    await app.wait(6000);
+    expect(calls.downloads).toBe(1);
+    expect(calls.installs).toBe(1);
+  });
+}
