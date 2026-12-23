@@ -1,12 +1,13 @@
 import type {
   AccountVendor,
+  Locale,
   MachineAccountEntry,
   MachineAccountUsageWindow,
   QuotaRecapAccount,
   QuotaRecapConsumer,
   QuotaUsageRecap,
 } from '@cairn/shared';
-import { and, eq, gte, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   chiefThread,
@@ -15,7 +16,7 @@ import {
   session,
   todo,
   todoRun,
-  tokenUsage,
+  workerUsageMinute,
 } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 
@@ -72,17 +73,8 @@ function windowDurationOf(w: MachineAccountUsageWindow): number {
 function pickPrimaryWindow(
   windows: readonly MachineAccountUsageWindow[] | undefined,
 ): MachineAccountUsageWindow | undefined {
-  if (!windows || windows.length === 0) return undefined;
-  let best: MachineAccountUsageWindow | undefined;
-  let bestDuration = Number.POSITIVE_INFINITY;
-  for (const w of windows) {
-    const d = windowDurationOf(w);
-    if (best === undefined || d < bestDuration) {
-      best = w;
-      bestDuration = d;
-    }
-  }
-  return best;
+  const byDuration = [...(windows ?? [])].sort((a, b) => windowDurationOf(a) - windowDurationOf(b));
+  return byDuration.findLast((w) => w.usedPercent >= 100) ?? byDuration[0];
 }
 
 function pickWeeklyWindow(
@@ -136,10 +128,11 @@ function buildAccountSnapshots(
       accountId: entry.id,
       label: entry.label?.trim() || entry.identity?.trim() || entry.id,
       ...(entry.identity?.trim() ? { identity: entry.identity.trim() } : {}),
-      ...(primary?.name ? { windowLabel: primary.name } : {}),
+      ...(primary?.name ? { windowName: primary.name } : {}),
+      ...(primary?.durationMs ? { windowDurationMs: primary.durationMs } : {}),
       ...(primary !== undefined ? { usedPercent: clampPercent(primary.usedPercent) } : {}),
       ...(primary?.resetsAt ? { resetsAt: primary.resetsAt } : {}),
-      ...(weekly !== undefined
+      ...(weekly !== undefined && weekly !== primary
         ? { weeklyLeftPercent: clampPercent(100 - weekly.usedPercent) }
         : {}),
     });
@@ -207,7 +200,7 @@ export function buildAccountQuotaRecap(db: Db, input: BuildQuotaRecapInput): Quo
     return {
       windowHours,
       totalTokens: 0,
-      turns: 0,
+      consumerCount: 0,
       accounts,
       topConsumers: [],
       ...(nextAccountLabel !== undefined ? { nextAccountLabel } : {}),
@@ -216,12 +209,9 @@ export function buildAccountQuotaRecap(db: Db, input: BuildQuotaRecapInput): Quo
   }
 
   const consumers = new Map<string, ConsumerAccum>();
-  const chiefSteps = new Set<string>();
-  const workerSessions = new Set<string>();
 
   const chiefRows = db
     .select({
-      stepId: chiefTurnUsage.stepId,
       threadId: chiefTurnUsage.threadId,
       title: chiefThread.title,
       model: chiefTurnUsage.model,
@@ -242,7 +232,6 @@ export function buildAccountQuotaRecap(db: Db, input: BuildQuotaRecapInput): Quo
     .all();
 
   for (const row of chiefRows) {
-    chiefSteps.add(row.stepId);
     mergeUsage(
       consumers,
       `coordinator:${row.threadId}`,
@@ -258,20 +247,19 @@ export function buildAccountQuotaRecap(db: Db, input: BuildQuotaRecapInput): Quo
   const workerRows = db
     .select({
       sessionId: session.id,
-      model: tokenUsage.model,
-      input: tokenUsage.input,
-      output: tokenUsage.output,
-      cacheRead: tokenUsage.cacheRead,
-      cacheWrite: tokenUsage.cacheWrite,
+      model: workerUsageMinute.model,
+      input: workerUsageMinute.input,
+      output: workerUsageMinute.output,
+      cacheRead: workerUsageMinute.cacheRead,
+      cacheWrite: workerUsageMinute.cacheWrite,
     })
-    .from(tokenUsage)
-    .innerJoin(session, eq(session.id, tokenUsage.buildId))
+    .from(workerUsageMinute)
+    .innerJoin(session, eq(session.id, workerUsageMinute.sessionId))
     .where(
       and(
         eq(session.teamId, input.teamId),
-        eq(session.kind, 'worker'),
-        inArray(tokenUsage.accountId, ids),
-        gte(sql`coalesce(${session.updatedAt}, ${session.createdAt})`, cutoff),
+        inArray(workerUsageMinute.accountId, ids),
+        gte(workerUsageMinute.minuteAt, cutoff),
       ),
     )
     .all();
@@ -325,7 +313,6 @@ export function buildAccountQuotaRecap(db: Db, input: BuildQuotaRecapInput): Quo
   }
 
   for (const row of workerRows) {
-    workerSessions.add(row.sessionId);
     const linked = todoBySession.get(row.sessionId);
     const id = linked?.id ?? row.sessionId;
     const title = linked?.title?.trim() || '后台任务';
@@ -373,7 +360,7 @@ export function buildAccountQuotaRecap(db: Db, input: BuildQuotaRecapInput): Quo
   return {
     windowHours,
     totalTokens: totalTokensAll,
-    turns: chiefSteps.size + workerSessions.size,
+    consumerCount: ranked.length,
     accounts,
     topConsumers,
     ...(nextAccountLabel !== undefined ? { nextAccountLabel } : {}),
@@ -381,8 +368,22 @@ export function buildAccountQuotaRecap(db: Db, input: BuildQuotaRecapInput): Quo
   };
 }
 
-export function formatQuotaRecapNotificationSnippet(recap: QuotaUsageRecap): string | null {
+const SNIPPET_TITLE_CHARS = 24;
+
+function shortTitle(title: string): string {
+  const chars = [...title];
+  return chars.length > SNIPPET_TITLE_CHARS
+    ? `${chars.slice(0, SNIPPET_TITLE_CHARS - 1).join('')}…`
+    : title;
+}
+
+export function formatQuotaRecapNotificationSnippet(
+  recap: QuotaUsageRecap,
+  locale: Locale,
+): string | null {
   if (recap.topConsumers.length === 0) return null;
-  const parts = recap.topConsumers.slice(0, 2).map((c) => `${c.title} (${c.sharePercent}%)`);
-  return `主要消耗：${parts.join('、')}`;
+  const parts = recap.topConsumers
+    .slice(0, 2)
+    .map((c) => `${shortTitle(c.title)} (${c.sharePercent}%)`);
+  return locale === 'en' ? `Top usage: ${parts.join(', ')}` : `主要消耗：${parts.join('、')}`;
 }

@@ -53,7 +53,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  UsageDB["token_usage + chief_turn_usage (accountId)"] --> Agg["buildAccountQuotaRecap (五小时 SQL 聚合)"]
+  UsageDB["worker_usage_minute + chief_turn_usage (accountId)"] --> Agg["buildAccountQuotaRecap (五小时 SQL 聚合)"]
   Agg --> Switch["account-switch-effects.ts (account_switched.recap)"]
   Agg --> Park["quota-wait.ts + oar-control-plane-hooks.ts (quota_exhausted)"]
   Agg --> Notify["notifications.ts (通知附带 Top-2 消耗摘要)"]
@@ -71,9 +71,9 @@ flowchart LR
 
 ### 投递、防重与原生 UI 稳定性不变量
 
-- **归属与聚合**：`token_usage` 与 `chief_turn_usage` 已记录 `accountId`；`apps/server/src/services/providers/quota-usage-recap.ts`（`buildAccountQuotaRecap`、`formatQuotaRecapNotificationSnippet`）按 `(teamId, vendor, accountId)` 聚合滚动五小时窗口内的总 Token、轮次、账号重置信息与 Top-3 消耗方（任务或 Coordinator）及占比。
+- **归属与聚合**：`token_usage` 存的是每个会话的累计总量，因此 Worker 用量另按分钟和 `accountId` 记入 `worker_usage_minute`（保留 24 小时，`apps/server/src/services/providers/worker-usage-minutes.ts`），Coordinator 用量取自 `chief_turn_usage`；`apps/server/src/services/providers/quota-usage-recap.ts`（`buildAccountQuotaRecap`、`formatQuotaRecapNotificationSnippet`）按 `(teamId, vendor, accountId)` 聚合滚动五小时窗口内的总 Token、消耗它们的任务和对话数、账号重置信息与 Top-3 消耗方（任务或 Coordinator）及占比。
 - **共享契约**：`packages/shared/src/records/runner-accounts.ts` 定义 `quotaUsageRecapSchema`、`accountSwitchedContentSchema.recap` 与 `quotaExhaustedContentSchema`。
-- **防重与通知**：自动切号由 `apps/server/src/services/providers/account-switch-effects.ts` 附带 `recap`；全号耗尽由 `apps/server/src/services/providers/quota-wait.ts` 与 `apps/server/src/services/oar/oar-control-plane-hooks.ts` 在首次挂起时写入带 5 分钟窗口防重的 `quota_exhausted` 记录，并由 `apps/server/src/services/notifications/notifications.ts` 在通知摘要中追加前两名消耗方。
+- **防重与通知**：自动切号由 `apps/server/src/services/providers/account-switch-effects.ts` 附带 `recap`；任务挂起由 `apps/server/src/services/providers/quota-wait.ts` 与 `apps/server/src/services/oar/oar-control-plane-hooks.ts` 在首次挂起时写入 `quota_exhausted` 记录，同一机器同一厂商 5 分钟内最多一条。该机还有其他账号有额度时（未开自动切号、账号被暂停或会话无法迁移），用 `exhaustedAccountLabel` 只写明用完的那个账号；否则表示全部用完，开启自动切号时 `earliestResetAt` 取所有账号里最早的重置时间。并由 `apps/server/src/services/notifications/notifications.ts` 在通知摘要中追加前两名消耗方。
 - **原生客户端零跳动约束**（`apps/nsh/src/components/QuotaRecapDivider.tsx`）：
   - 在 `EventDivider` 中使用**固定宽度触发按钮**（固定文案配合 `FoldChevron` 旋转），点击展开/收起不会造成居中分隔线的水平位移。
   - 使用原生 `Collapsible`（`reveal`）叠加遵循 `reduceMotion()` 的透明度动画，并将顶部间距放进折叠内容内部，收起时保持零额外纵向空隙。
@@ -111,15 +111,14 @@ flowchart LR
 ### 对 Cairn 的最佳实践
 
 1. **用量回顾**：借鉴 Amp 的线程级归属视角，结合 Cairn 事件驱动的原生架构——在窗口耗尽瞬间以零 Token 纯 SQL 插入可展开回顾卡；平时保持对话流干净，切号或挂起时一眼看清消耗去向。
-2. **账号消耗策略——为什么默认必须保持「顺序用尽」**：
+2. **账号消耗策略——为什么按「顺序用尽」**：
    - **保住 Prompt Cache 命中率**：把请求分散到多个账号会打碎厂商的缓存局部性，反而让总体 Token 消耗更快。
    - **保留未触碰的备用账号**：先用完当前账号，可以推迟备用账号滚动窗口的起算时机，手里始终留有满额备号应急。
    - **心智模型最直观**：与 Orca 的优先级顺序和 T3 Code 的显式回退链保持一致。
-3. **什么时候「按余量均衡」更有价值**：高并发任务撞到单账号并发/RPM 瓶颈，或者多个订阅的周额度临近过期需要清掉余量时。后续若确有需求，建议**保持「顺序用尽」为默认**，最多增加一个正交的账号池策略开关（`drain_first` vs `balance_headroom`），或在自动切备号时把「周额度最早过期 / 余量最高」作为备选排序规则，而不把热项目缓存亲和与激进跨号打散混为一谈。
 
 ## 已知边界与演进路线
 
-1. **执行机打分与余量感知 / 消耗策略（讨论中）**：当前 `isRunnerEligibleForDispatch` 对账号只做二元门禁判定（可用/受阻），`pickLeastBusyRunner` 仅依据热项目亲和、活跃任务数与 `defaultMachineId` 排序，尚未引入剩余额度权重，也未提供与默认「顺序用尽」并存的可选 `balance_headroom` 策略。
+1. **执行机排序不看剩余额度**：`isRunnerEligibleForDispatch` 对账号只做二元判定（可用/受阻），`pickLeastBusyRunner` 依据热项目亲和、活跃任务数与 `defaultMachineId` 排序。账号按优先级顺序逐个用尽。
 2. **单机账号全耗尽时的跨机热迁移（`#6144`）**：目前在途 Worker 会话固定绑定在创建工作区的执行机上（`sessionWorkspaceOnRunner`）。如果执行机 A 的同厂商账号全部耗尽而执行机 B 仍有可用账号，任务会先保持 `building` 挂起等待，而不会中途跨机迁移。Backlog Issue `#6144` 已记录基于远端隐藏草稿 `refs/cairn/wip/<sessionId>` 的接力方案：限流或退场前将未提交现场推到隐藏 ref，由执行机 B 拉取恢复并继续完成，交付后自动清理。
 
 ## 服务端本机账号

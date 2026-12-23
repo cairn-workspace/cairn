@@ -218,7 +218,8 @@ function parseRecapAccounts(raw: unknown): QuotaRecapAccount[] {
       accountId: r.accountId,
       label: r.label,
       ...(typeof r.identity === "string" ? { identity: r.identity } : {}),
-      ...(typeof r.windowLabel === "string" ? { windowLabel: r.windowLabel } : {}),
+      ...(typeof r.windowName === "string" ? { windowName: r.windowName } : {}),
+      ...(typeof r.windowDurationMs === "number" ? { windowDurationMs: r.windowDurationMs } : {}),
       ...(typeof r.usedPercent === "number" ? { usedPercent: r.usedPercent } : {}),
       ...(typeof r.resetsAt === "string" ? { resetsAt: r.resetsAt } : {}),
       ...(typeof r.weeklyLeftPercent === "number" ? { weeklyLeftPercent: r.weeklyLeftPercent } : {}),
@@ -265,14 +266,14 @@ function parseQuotaUsageRecap(raw: unknown): QuotaUsageRecap | undefined {
   if (
     typeof r.windowHours !== "number" ||
     typeof r.totalTokens !== "number" ||
-    typeof r.turns !== "number"
+    typeof r.consumerCount !== "number"
   ) {
     return undefined;
   }
   return {
     windowHours: r.windowHours,
     totalTokens: r.totalTokens,
-    turns: r.turns,
+    consumerCount: r.consumerCount,
     accounts: parseRecapAccounts(r.accounts),
     topConsumers: parseRecapConsumers(r.topConsumers),
     ...(typeof r.nextAccountLabel === "string" ? { nextAccountLabel: r.nextAccountLabel } : {}),
@@ -319,23 +320,34 @@ export function extractQuotaExhaustedNotice(content: unknown): QuotaExhaustedCon
     ...(typeof obj.machineId === "string" ? { machineId: obj.machineId } : {}),
     ...(typeof obj.machineName === "string" ? { machineName: obj.machineName } : {}),
     vendor: obj.vendor as AccountVendor,
+    ...(typeof obj.exhaustedAccountLabel === "string" ? { exhaustedAccountLabel: obj.exhaustedAccountLabel } : {}),
     pausedTasks: obj.pausedTasks,
     ...(typeof obj.earliestResetAt === "string" ? { earliestResetAt: obj.earliestResetAt } : {}),
     recap,
   };
 }
 
+const HEADLINE_LABEL_CHARS = 24;
+
+function headlineLabel(label: string): string {
+  const chars = [...label];
+  return chars.length > HEADLINE_LABEL_CHARS ? `${chars.slice(0, HEADLINE_LABEL_CHARS - 1).join("")}…` : label;
+}
+
 export function accountSwitchedHeadline(notice: AccountSwitchedContent): string {
   const tail = notice.moved > 0 ? `（${notice.moved} 个任务继续）` : "";
   if (notice.automatic) {
-    return `已从 ${notice.fromLabel} 切至 ${notice.toLabel}${tail}`;
+    return `已从 ${headlineLabel(notice.fromLabel)} 切至 ${headlineLabel(notice.toLabel)}${tail}`;
   }
-  return `已手动切至 ${notice.toLabel}${tail}`;
+  return `已手动切至 ${headlineLabel(notice.toLabel)}${tail}`;
 }
 
 export function quotaExhaustedHeadline(notice: QuotaExhaustedContent): string {
-  const reset = notice.earliestResetAt ? `，${formatTimeShort(notice.earliestResetAt)} 自动继续` : "";
-  return `${providerName(notice.vendor)} 全部账号已用完 · ${notice.pausedTasks} 个任务暂停${reset}`;
+  const reset = notice.earliestResetAt ? `，${formatResetMoment(notice.earliestResetAt)} 自动继续` : "";
+  const who = notice.exhaustedAccountLabel
+    ? `${headlineLabel(notice.exhaustedAccountLabel)} 额度用完`
+    : "全部账号已用完";
+  return `${providerName(notice.vendor)} ${who} · ${notice.pausedTasks} 个任务暂停${reset}`;
 }
 
 export function extractMessageText(content: unknown): string {
@@ -403,6 +415,13 @@ export function formatMessageTime(ts?: string | number | null, now = Date.now())
   if (days < 7) return `${WEEKDAYS[at.getDay()]} ${time}`;
   const date = `${at.getMonth() + 1} 月 ${at.getDate()} 日 ${time}`;
   return at.getFullYear() === today.getFullYear() ? date : `${at.getFullYear()} 年 ${date}`;
+}
+
+export function formatResetMoment(ts?: string | number | null, now: number = Date.now()): string {
+  const time = formatTimeShort(ts);
+  if (!ts || !time) return "";
+  const d = new Date(ts);
+  return d.toDateString() === new Date(now).toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
 }
 
 export function formatCompactTokens(n: number): string {

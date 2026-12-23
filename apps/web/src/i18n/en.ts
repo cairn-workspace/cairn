@@ -3282,6 +3282,10 @@ export const EN: Record<string, string> = {
     '{vendor} on {host}: {n#1 task is|# tasks are} still using {prev}. After a restart they continue the same conversation on {next}; a task that is working loses its current step.',
   '{host} 的 {vendor} {from} 额度用完，已自动切换到 {to}':
     '{vendor} {from} on {host} ran out of quota; switched to {to} automatically',
+  '{vendor} {account} 额度用完，{n} 个任务已暂停':
+    '{vendor} {account} ran out of quota; {n#1 task is|# tasks are} paused',
+  '{vendor} 全部账号已用完，{n} 个任务已暂停':
+    'Every {vendor} account ran out of quota; {n#1 task is|# tasks are} paused',
   '{host} 的 {vendor} 已切换到 {next}': '{vendor} on {host} switched to {next}',
   '{host} 离线': '{host} is offline',
   '{host} 离线 · {seen}，暂时不能切换':

@@ -239,6 +239,7 @@ export function writeCoordinatorQuotaExhaustedNotice(
     machineId?: string;
     machineName?: string;
     vendor: AccountVendor;
+    exhaustedAccountLabel?: string;
     pausedTasks: number;
     earliestResetAt?: string;
     recap: QuotaUsageRecap;
@@ -264,8 +265,16 @@ export function writeCoordinatorQuotaExhaustedNotice(
   for (const row of recent) {
     if (typeof row.content !== 'string') continue;
     try {
-      const parsed = JSON.parse(row.content) as { kind?: unknown; vendor?: unknown };
-      if (parsed.kind === QUOTA_EXHAUSTED_KIND && parsed.vendor === input.vendor) {
+      const parsed = JSON.parse(row.content) as {
+        kind?: unknown;
+        vendor?: unknown;
+        machineId?: unknown;
+      };
+      if (
+        parsed.kind === QUOTA_EXHAUSTED_KIND &&
+        parsed.vendor === input.vendor &&
+        parsed.machineId === input.machineId
+      ) {
         return false;
       }
     } catch {}
@@ -275,6 +284,9 @@ export function writeCoordinatorQuotaExhaustedNotice(
     ...(input.machineId !== undefined ? { machineId: input.machineId } : {}),
     ...(input.machineName !== undefined ? { machineName: input.machineName } : {}),
     vendor: input.vendor,
+    ...(input.exhaustedAccountLabel !== undefined
+      ? { exhaustedAccountLabel: input.exhaustedAccountLabel }
+      : {}),
     pausedTasks: input.pausedTasks,
     ...(input.earliestResetAt !== undefined ? { earliestResetAt: input.earliestResetAt } : {}),
     recap: input.recap,

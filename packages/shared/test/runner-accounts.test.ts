@@ -74,13 +74,13 @@ describe('runner-accounts', () => {
     const recap = {
       windowHours: 5,
       totalTokens: 1_420_000,
-      turns: 18,
+      consumerCount: 18,
       accounts: [
         {
           accountId: 'acct-work',
           label: 'Work',
           identity: 'work@example.com',
-          windowLabel: '5h',
+          windowName: '5h',
           usedPercent: 100,
           resetsAt: '2026-12-23T14:20:00.000Z',
           weeklyLeftPercent: 38,

@@ -4,13 +4,14 @@ import { open } from "./test/open-app";
 const RECAP = {
   windowHours: 5,
   totalTokens: 1420000,
-  turns: 18,
+  consumerCount: 3,
   accounts: [
     {
       accountId: "acct-work",
       label: "alice-work",
       identity: "alice-work@example.com",
-      windowLabel: "5 小时窗口",
+      windowName: "5h",
+      windowDurationMs: 18000000,
       usedPercent: 100,
       resetsAt: "2026-12-23T14:20:00.000Z",
       weeklyLeftPercent: 38,
@@ -63,13 +64,14 @@ const RECAP = {
 const EXHAUSTED_RECAP = {
   windowHours: 5,
   totalTokens: 1904000,
-  turns: 24,
+  consumerCount: 3,
   accounts: [
     {
       accountId: "acct-work",
       label: "alice-work",
       identity: "alice-work@example.com",
-      windowLabel: "5 小时窗口",
+      windowName: "5h",
+      windowDurationMs: 18000000,
       usedPercent: 100,
       resetsAt: "2026-12-23T14:20:00.000Z",
       weeklyLeftPercent: 38,
@@ -78,7 +80,8 @@ const EXHAUSTED_RECAP = {
       accountId: "acct-backup",
       label: "alice-backup",
       identity: "alice-backup@example.com",
-      windowLabel: "5 小时窗口",
+      windowName: "5h",
+      windowDurationMs: 18000000,
       usedPercent: 100,
       resetsAt: "2026-12-23T15:05:00.000Z",
       weeklyLeftPercent: 61,
@@ -134,7 +137,8 @@ const THREE_ACCOUNT_RECAP = {
       accountId: "acct-extra",
       label: "alice-extra",
       identity: "alice-extra@example.com",
-      windowLabel: "5 小时窗口",
+      windowName: "5h",
+      windowDurationMs: 18000000,
       usedPercent: 100,
       resetsAt: "2026-12-23T15:40:00.000Z",
       weeklyLeftPercent: 45,
@@ -389,4 +393,77 @@ test("minimum 920x680 window with right panel open and 3 exhausted accounts wrap
   expect(card.x + card.width).toBeLessThanOrEqual(rightPanel.x + 1);
   expect(copy.x + copy.width).toBeLessThanOrEqual(card.x + card.width + 1);
   expect(app.texts().join(" ")).toContain("alice-extra");
+});
+
+const LONG_LABEL = "a-very-long-mailbox-name-for-the-platform-team@subsidiary.example-corporation.com";
+
+test("one account out: names it, shows the real remainder and keeps rows without a task unclickable", async () => {
+  const app = await startWith([
+    {
+      id: "one",
+      role: "system",
+      content: JSON.stringify({
+        kind: "quota_exhausted",
+        machineId: "m1",
+        machineName: "Mac mini",
+        vendor: "claude",
+        exhaustedAccountLabel: "alice-work",
+        pausedTasks: 1,
+        earliestResetAt: "2026-12-23T14:20:00.000Z",
+        recap: {
+          ...EXHAUSTED_RECAP,
+          accounts: [{ ...EXHAUSTED_RECAP.accounts[0], usedPercent: 97 }],
+          topConsumers: [{ ...EXHAUSTED_RECAP.topConsumers[0], id: "gone" }],
+        },
+      }),
+      createdAt: "2026-12-23T12:18:00.000Z",
+    },
+  ]);
+  await app.waitFor("recap-toggle-one");
+  await app.press("recap-toggle-one");
+  await app.waitFor("recap-card-one");
+  await sleep(280);
+  const text = app.texts().join(" ");
+  expect(text).toContain("alice-work 额度用完");
+  expect(text.includes("全部账号已用完")).toBe(false);
+  expect(text).toContain("剩 3%");
+  expect(text.includes("剩 0%")).toBe(false);
+  let pressed = true;
+  try {
+    await app.press("recap-consumer-gone");
+  } catch {
+    pressed = false;
+  }
+  expect(pressed).toBe(false);
+});
+
+test("long account names stay inside the conversation column", async () => {
+  const app = await startWith(
+    [
+      {
+        id: "long",
+        role: "system",
+        content: JSON.stringify({
+          kind: "account_switched",
+          machineId: "m1",
+          machineName: "Mac mini",
+          vendor: "claude",
+          fromLabel: LONG_LABEL,
+          toLabel: LONG_LABEL,
+          automatic: true,
+          moved: 2,
+          recap: RECAP,
+        }),
+        createdAt: "2026-12-23T11:48:00.000Z",
+      },
+    ],
+    { width: 920, height: 680 },
+  );
+  await app.waitFor("recap-toggle-long");
+  await app.press("right-toggle-btn");
+  await sleep(220);
+  const row = app.layout("account-switched-long")!;
+  const headline = app.layout("recap-headline-long")!;
+  expect(headline.x).toBeGreaterThanOrEqual(row.x);
+  expect(headline.x + headline.width).toBeLessThanOrEqual(row.x + row.width + 1);
 });

@@ -19,10 +19,11 @@ import type {
 import {
   accountSwitchedHeadline,
   formatCompactTokens,
-  formatTimeShort,
+  formatResetMoment,
   providerName,
   quotaExhaustedHeadline,
 } from "../lib/format";
+import { quotaPeriod } from "../lib/accounts";
 import { bootstrapData, openSettings } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { EventDivider } from "../ui/event-divider";
@@ -43,7 +44,7 @@ function buildCopySummary(headline: string, recap: QuotaUsageRecap): string {
   const lines = [headline];
   if (recap.totalTokens > 0) {
     lines.push(
-      `本 ${recap.windowHours} 小时窗口消耗 ${formatCompactTokens(recap.totalTokens)} tokens（${recap.turns} 轮）`,
+      `本 ${recap.windowHours} 小时窗口消耗 ${formatCompactTokens(recap.totalTokens)} tokens（${recap.consumerCount} 个任务和对话）`,
     );
     for (const item of recap.topConsumers) {
       lines.push(
@@ -54,10 +55,18 @@ function buildCopySummary(headline: string, recap: QuotaUsageRecap): string {
   return lines.join("\n");
 }
 
-function openConsumerTask(item: QuotaRecapConsumer) {
-  if (item.kind !== "task") return;
-  const todo = bootstrapData()?.todos?.find((t) => t.id === item.id);
-  if (todo) openTask(todo);
+function taskOf(item: QuotaRecapConsumer) {
+  return item.kind === "task" ? bootstrapData()?.todos?.find((t) => t.id === item.id) : undefined;
+}
+
+function periodOf(account?: QuotaRecapAccount) {
+  return account?.windowName
+    ? quotaPeriod({ name: account.windowName, durationMs: account.windowDurationMs })
+    : "额度";
+}
+
+function sameMoment(a?: string, b?: string) {
+  return a !== undefined && b !== undefined && Date.parse(a) === Date.parse(b);
 }
 
 function ProportionalBar(props: { percent: number; fillClass: string }) {
@@ -81,7 +90,10 @@ function ConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
   return (
     <Button
       testID={`recap-consumer-${props.item.id}`}
-      onPress={() => openConsumerTask(props.item)}
+      onPress={() => {
+        const task = taskOf(props.item);
+        if (task) openTask(task);
+      }}
       class={`w-full rounded-[8px] px-2 py-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
     >
       <View class="w-full gap-1.5">
@@ -123,7 +135,7 @@ function ConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
   );
 }
 
-function CoordinatorConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
+function PlainConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
   const fill = () => BAR_FILLS[Math.min(props.index, BAR_FILLS.length - 1)]!;
   return (
     <View testID={`recap-consumer-${props.item.id}`} class="w-full gap-1.5 px-2 py-1.5">
@@ -173,8 +185,9 @@ function ExhaustedAccountStrip(props: {
       <Each of={props.accounts} key={(a) => a.accountId}>
         {(acct) => {
           const isEarliest = () =>
-            Boolean(props.earliestResetAt && acct().resetsAt === props.earliestResetAt);
-          const resetLabel = () => (acct().resetsAt ? formatTimeShort(acct().resetsAt) : "");
+            props.accounts.length > 1 && sameMoment(acct().resetsAt, props.earliestResetAt);
+          const left = () => leftPercentOf(acct().usedPercent);
+          const resetLabel = () => formatResetMoment(acct().resetsAt);
           return (
             <View
               style={{ borderCurve: "continuous" }}
@@ -199,13 +212,13 @@ function ExhaustedAccountStrip(props: {
               </View>
               <View class="flex-row items-center gap-2">
                 <Text class="text-[11px] text-muted-foreground">
-                  {acct().windowLabel ?? "5 小时窗口"}
+                  {periodOf(acct())}
                 </Text>
                 <View class="h-[5px] flex-1 overflow-hidden rounded-full bg-foreground/[0.09]">
-                  <View class="h-[5px] w-0 rounded-full bg-status-waiting" />
+                  <View class="h-[5px] rounded-full bg-status-waiting" style={{ width: `${left() ?? 0}%` }} />
                 </View>
                 <Text class="text-[11px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                  剩 0%
+                  {left() === null ? "余量未知" : `剩 ${left()}%`}
                 </Text>
               </View>
             </View>
@@ -225,31 +238,32 @@ function UsageRecapCard(props: {
   mode: "switched" | "exhausted";
   moved?: number;
   earliestResetAt?: string;
+  accountLabel?: string;
 }) {
   const primaryAccount = () => props.recap.accounts[0];
   const primaryLeft = () => leftPercentOf(primaryAccount()?.usedPercent);
   const resetText = () =>
-    primaryAccount()?.resetsAt ? formatTimeShort(primaryAccount()!.resetsAt) : "";
+    formatResetMoment(primaryAccount()?.resetsAt);
   const headerTitle = () =>
     props.mode === "exhausted"
-      ? `${providerName(props.vendor)} · 全部账号已用完`
+      ? `${providerName(props.vendor)} · ${props.accountLabel ? `${props.accountLabel} 额度用完` : "全部账号已用完"}`
       : primaryAccount()?.identity ?? primaryAccount()?.label ?? providerName(props.vendor);
 
   const summaryText = () =>
     props.recap.totalTokens > 0
-      ? `本 ${props.recap.windowHours} 小时窗口消耗 ${formatCompactTokens(props.recap.totalTokens)} tokens · ${props.recap.turns} 轮`
+      ? `本 ${props.recap.windowHours} 小时窗口消耗 ${formatCompactTokens(props.recap.totalTokens)} tokens · ${props.recap.consumerCount} 个任务和对话`
       : `本 ${props.recap.windowHours} 小时窗口暂无已记录 token 消耗`;
 
   const footerText = () => {
     if (props.mode === "exhausted") {
       return props.earliestResetAt
-        ? `任务已暂停，预计 ${formatTimeShort(props.earliestResetAt)} 自动继续`
+        ? `任务已暂停，预计 ${formatResetMoment(props.earliestResetAt)} 自动继续`
         : "任务已暂停，等待额度恢复后自动继续";
     }
     const next = props.recap.nextAccountLabel ?? "";
     const left =
       props.recap.nextAccountLeftPercent !== undefined
-        ? `（5 小时 剩 ${props.recap.nextAccountLeftPercent}%）`
+        ? `（剩 ${props.recap.nextAccountLeftPercent}%）`
         : "";
     const moved = props.moved && props.moved > 0 ? ` · ${props.moved} 个任务未中断` : "";
     return next ? `已切至 ${next}${left}${moved}` : `已切换备用账号${moved}`;
@@ -295,7 +309,7 @@ function UsageRecapCard(props: {
               class="text-[12px] font-medium text-status-waiting"
               style={{ fontVariant: ["tabular-nums"] }}
             >
-              5 小时{primaryLeft() !== null ? ` 剩 ${primaryLeft()}%` : ""}
+              {periodOf(primaryAccount())}{primaryLeft() !== null ? ` 剩 ${primaryLeft()}%` : ""}
               {resetText() ? ` · ${resetText()}` : ""}
             </Text>
           </If>
@@ -309,7 +323,7 @@ function UsageRecapCard(props: {
               class="text-[12px] font-medium text-status-waiting"
               style={{ fontVariant: ["tabular-nums"] }}
             >
-              最早 {formatTimeShort(props.earliestResetAt)} 重置
+              {props.accountLabel ? "" : "最早 "}{formatResetMoment(props.earliestResetAt)} 重置
             </Text>
           </If>
           <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
@@ -330,11 +344,11 @@ function UsageRecapCard(props: {
           <Each of={props.recap.topConsumers} key={(item) => `${item.kind}:${item.id}`}>
             {(item, index) => (
               <View class="w-full">
-                <If when={item().kind === "task"}>
+                <If when={taskOf(item()) !== undefined}>
                   <ConsumerRow item={item()} index={index()} />
                 </If>
-                <If when={item().kind !== "task"}>
-                  <CoordinatorConsumerRow item={item()} index={index()} />
+                <If when={taskOf(item()) === undefined}>
+                  <PlainConsumerRow item={item()} index={index()} />
                 </If>
               </View>
             )}
@@ -423,7 +437,9 @@ export function AccountSwitchedDivider(props: { id: string; notice: AccountSwitc
             trigger={
               <EventDivider testID={`account-switched-${props.id}`}>
                 <BrandMark vendor={props.notice.vendor} size={14} />
-                <Text class="text-[13px] text-muted-foreground">{headline()}</Text>
+                <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
+                  {headline()}
+                </Text>
                 <RecapToggleButton
                   testID={`recap-toggle-${props.id}`}
                   open={open()}
@@ -448,7 +464,9 @@ export function AccountSwitchedDivider(props: { id: string; notice: AccountSwitc
       <If when={!props.notice.recap}>
         <EventDivider testID={`account-switched-${props.id}`}>
           <BrandMark vendor={props.notice.vendor} size={14} />
-          <Text class="text-[13px] text-muted-foreground">{headline()}</Text>
+          <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
+                  {headline()}
+                </Text>
         </EventDivider>
       </If>
     </View>
@@ -465,7 +483,9 @@ export function QuotaExhaustedDivider(props: { id: string; notice: QuotaExhauste
         trigger={
           <EventDivider testID={`quota-exhausted-${props.id}`}>
             <BrandMark vendor={props.notice.vendor} size={14} />
-            <Text class="text-[13px] font-medium text-status-waiting">{headline()}</Text>
+            <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] font-medium text-status-waiting">
+              {headline()}
+            </Text>
             <RecapToggleButton
               testID={`recap-toggle-${props.id}`}
               open={open()}
@@ -481,6 +501,7 @@ export function QuotaExhaustedDivider(props: { id: string; notice: QuotaExhauste
             headline={headline()}
             recap={props.notice.recap}
             mode="exhausted"
+            accountLabel={props.notice.exhaustedAccountLabel}
             earliestResetAt={props.notice.earliestResetAt}
           />
         }

@@ -46,11 +46,11 @@ flowchart TD
 
 ## Exhaustion Usage Recap Architecture
 
-When a subscription hits full exhaustion—either rolling onto a standby account (`account_switched`) or parking tasks because every local account is blocked (`quota_exhausted`)—Cairn attaches a **zero-token, pure-SQL usage recap** directly inside the conversation timeline.
+When a subscription hits full exhaustion—either rolling onto a standby account (`account_switched`) or parking tasks because nothing can take over (`quota_exhausted`)—Cairn attaches a **zero-token, pure-SQL usage recap** directly inside the conversation timeline.
 
 ```mermaid
 flowchart LR
-  UsageDB["token_usage + chief_turn_usage (accountId)"] --> Agg["buildAccountQuotaRecap (5h SQL window)"]
+  UsageDB["worker_usage_minute + chief_turn_usage (accountId)"] --> Agg["buildAccountQuotaRecap (5h SQL window)"]
   Agg --> Switch["account-switch-effects.ts (account_switched.recap)"]
   Agg --> Park["quota-wait.ts + oar-control-plane-hooks.ts (quota_exhausted)"]
   Agg --> Notify["notifications.ts (Top-2 consumer snippet)"]
@@ -68,9 +68,9 @@ flowchart LR
 
 ### Delivery, deduplication & native UI invariants
 
-- **Attribution & aggregation**: `token_usage` and `chief_turn_usage` record `accountId`. `apps/server/src/services/providers/quota-usage-recap.ts` (`buildAccountQuotaRecap`, `formatQuotaRecapNotificationSnippet`) aggregates the rolling five-hour window per `(teamId, vendor, accountId)`, returning total tokens, turn counts, account reset metadata, and the Top-3 consumers (`task` or `coordinator`) with share percentages.
+- **Attribution & aggregation**: `token_usage` holds each session's lifetime total, so worker usage is also recorded per minute and `accountId` in `worker_usage_minute` (kept for 24 hours, `apps/server/src/services/providers/worker-usage-minutes.ts`); Coordinator usage comes from `chief_turn_usage`. `apps/server/src/services/providers/quota-usage-recap.ts` (`buildAccountQuotaRecap`, `formatQuotaRecapNotificationSnippet`) aggregates the rolling five-hour window per `(teamId, vendor, accountId)`, returning total tokens, the number of tasks and conversations that used them, account reset metadata, and the Top-3 consumers (`task` or `coordinator`) with share percentages.
 - **Shared contract**: `packages/shared/src/records/runner-accounts.ts` defines `quotaUsageRecapSchema`, optional `recap` on `accountSwitchedContentSchema`, and `quotaExhaustedContentSchema`.
-- **Deduplication & notifications**: automatic switches attach `recap` inside `apps/server/src/services/providers/account-switch-effects.ts`. Full exhaustion writes a five-minute deduplicated `quota_exhausted` notice on the first parking attempt via `apps/server/src/services/providers/quota-wait.ts` and `apps/server/src/services/oar/oar-control-plane-hooks.ts`, while `apps/server/src/services/notifications/notifications.ts` appends the Top-2 consumer snippet to notifications.
+- **Deduplication & notifications**: automatic switches attach `recap` inside `apps/server/src/services/providers/account-switch-effects.ts`. Parking writes a `quota_exhausted` notice on the first attempt, at most one per machine and vendor every five minutes. When another account on that runner still has quota (automatic switching is off, that account is paused, or the session cannot move), `exhaustedAccountLabel` names the one account that ran out; otherwise the notice covers every account and, with automatic switching on, `earliestResetAt` is the earliest reset among them. It is written via `apps/server/src/services/providers/quota-wait.ts` and `apps/server/src/services/oar/oar-control-plane-hooks.ts`, while `apps/server/src/services/notifications/notifications.ts` appends the Top-2 consumer snippet to notifications.
 - **Native macOS disclosure invariants** (`apps/nsh/src/components/QuotaRecapDivider.tsx`):
   - Renders inline via `EventDivider` with a **constant-width disclosure trigger** (`FoldChevron` rotating beside fixed label text) so clicking never shifts the centered divider horizontally.
   - Expands via native `Collapsible` (`reveal`) with smooth opacity timing that honors `reduceMotion()`, placing inner spacing inside the collapsible content so collapsed rows add zero extra vertical gap.
@@ -108,15 +108,14 @@ Following the repository reference order (Amp, then Paseo, then Orca; subscripti
 ### Cairn best practices
 
 1. **Recap UX**: Pair Amp's thread-level attribution mindset with Cairn's event-driven architecture—emit a zero-token inline SQL summary automatically at exact exhaustion, keeping conversations quiet when healthy and readable when switching or pausing.
-2. **Account Drain Policy — why sequential drain stays the default**:
+2. **Account Drain Policy — why accounts drain sequentially**:
    - **Prompt cache locality**: spreading turns across multiple accounts cold-starts vendor prompt caches and increases total token burn.
    - **Untouched standby reserve & clock discipline**: draining one account first avoids prematurely starting rolling window clocks on backup accounts, keeping a clean reserve for urgent work.
    - **Predictable mental model**: matches Orca's priority-order rollover and T3 Code's explicit fallback chains.
-3. **When spread / headroom balancing helps**: high parallel worker concurrency bottlenecked by a single account's concurrency/RPM ceiling, or expiring weekly allowances spread across multiple subscriptions. If users need that mode, the clean design keeps **sequential drain** as the default (via drag-ordered priority and per-account pause) and adds at most one orthogonal opt-in pool policy (`drain_first` vs. `balance_headroom`)—or a smarter failover tie-breaker favoring standby accounts whose weekly window expires soonest—without coupling warm repository affinity to aggressive cross-account thrashing.
 
 ## Known Boundaries & Roadmap
 
-1. **Runner scoring vs. remaining headroom & drain preference (under discussion)**: Today, `isRunnerEligibleForDispatch` treats account availability as a binary gate (usable vs. blocked), and `pickLeastBusyRunner` ranks eligible runners strictly by warm project affinity, live worker count, and `defaultMachineId`. It does not yet incorporate remaining allowance headroom or offer an opt-in `balance_headroom` pool policy alongside the default sequential drain behavior.
+1. **Runner ranking ignores remaining allowance**: `isRunnerEligibleForDispatch` treats account availability as a binary gate (usable vs. blocked), and `pickLeastBusyRunner` ranks eligible runners by warm project affinity, live worker count, and `defaultMachineId`. Accounts drain sequentially in priority order.
 2. **Cross-machine hot failover when one runner's accounts exhaust (`#6144`)**: Active worker sessions remain pinned to their workspace runner (`sessionWorkspaceOnRunner`). If Runner A exhausts every local account while Runner B still holds usable accounts, the task parks in `building` rather than migrating mid-flight. Backlog issue `#6144` tracks remote hidden draft relay (`refs/cairn/wip/<sessionId>`) so an exiting or throttled runner can push uncommitted work, a second runner can hydrate it and finish the task, and delivery automatically removes the hidden ref.
 
 ## Server-Host Accounts
