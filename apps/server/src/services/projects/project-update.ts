@@ -11,7 +11,6 @@ import {
   projectRepositoryLabel,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import type { Db } from '../../db/client.js';
 import { project, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
@@ -222,7 +221,7 @@ export async function updateProject(
     };
     db.transaction(
       (tx) => {
-        assertProjectWritable(tx as unknown as Db, row.teamId, row.id);
+        assertProjectWritable(tx, row.teamId, row.id);
         assertProjectGithubBindingCurrent(tx, row.teamId, bindingPin, pairedDeviceId);
         if (nextRepoKind !== row.repoKind && primaryChanged) assertNoRunningWork(tx, id);
         tx.update(project).set(repoValues).where(eq(project.id, id)).run();
@@ -450,7 +449,7 @@ export async function updateProject(
   };
   db.transaction(
     (tx) => {
-      assertProjectWritable(tx as unknown as Db, row.teamId, row.id);
+      assertProjectWritable(tx, row.teamId, row.id);
       assertProjectGithubBindingCurrent(tx, row.teamId, bindingPin, pairedDeviceId);
 
       if (conversion !== undefined) assertNoRunningWork(tx, id);
