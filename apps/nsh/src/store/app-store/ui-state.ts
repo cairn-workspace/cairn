@@ -164,6 +164,17 @@ export function getAppVersionInfo() {
   }
 }
 
+const APP_VERSION_KEY = "cairn.app-version";
+export const updatedTo = signal<string | null>(null);
+
+export async function noteAppVersion(version = getAppVersionInfo().version) {
+  if (!version) return;
+  const last = await Storage.getItem(APP_VERSION_KEY).catch(() => null);
+  if (last === version) return;
+  if (last) updatedTo.set(version);
+  void Storage.setItem(APP_VERSION_KEY, version).catch(() => {});
+}
+
 const appUpdateState = signal<AppUpdateState>(IDLE_APP_UPDATE);
 const appUpdate = createAppUpdateController(
   {
@@ -182,7 +193,7 @@ export const appUpdateProgress = () => appUpdateState().progress;
 export const appUpdateError = () => appUpdateState().error;
 export const appUpdateQuitArmed = () => appUpdateState().quitArmed;
 
-export async function checkAppUpdate(manual = false) {
+export async function checkAppUpdate(manual: boolean) {
   await appUpdate.check();
   if (!manual) return;
   const state = appUpdateState();
