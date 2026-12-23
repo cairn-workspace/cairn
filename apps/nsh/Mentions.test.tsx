@@ -93,3 +93,26 @@ test("a mention in a sent message reads as its name", async () => {
   const app = await start();
   await app.waitFor("text:用 @diagnosing-bugs 看看");
 });
+
+test("a second / waits for its own Return", async () => {
+  const app = await start();
+  for (const _ of [1, 2]) {
+    await app.type("composer-input", "/find");
+    await app.waitFor("suggest-command-find");
+    expect(app.shows("find-input")).toBe(false);
+    await app.keyboard.press("enter");
+    await app.waitFor("find-input");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("find-input"));
+  }
+});
+
+test("a command that opens the search leaves the Return to itself", async () => {
+  const app = await start();
+  await app.type("composer-input", "/open");
+  await app.waitFor("suggest-command-open");
+  await app.keyboard.press("enter");
+  await app.waitFor("search-palette-scopes");
+  await app.wait(300);
+  expect(app.shows("search-palette-scopes")).toBe(true);
+});

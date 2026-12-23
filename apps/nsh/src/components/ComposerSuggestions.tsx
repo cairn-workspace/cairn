@@ -161,7 +161,7 @@ export function createComposerSuggestions(editor: RichEditorSession, state: { ru
       }
       const shown = untracked(rows).length > 0;
       if (now.open !== shown) editor.run(setSuggestionOpen(shown, key));
-      const pressed = now.keyCount > (keyCounts.get(key) ?? 0);
+      const pressed = now.keyCount > (keyCounts.get(key) ?? now.keyCount);
       keyCounts.set(key, now.keyCount);
       if (pressed && now.lastKey) press(now.lastKey);
       return;
