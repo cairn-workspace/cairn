@@ -161,7 +161,7 @@ export function createComposerSuggestions(editor: RichEditorSession, state: { ru
       }
       const shown = untracked(rows).length > 0;
       if (now.open !== shown) editor.run(setSuggestionOpen(shown, key));
-      const pressed = now.keyCount > (keyCounts.get(key) ?? 0);
+      const pressed = now.keyCount > (keyCounts.get(key) ?? now.keyCount);
       keyCounts.set(key, now.keyCount);
       if (pressed && now.lastKey) press(now.lastKey);
       return;
@@ -177,7 +177,7 @@ function rowTop(rows: readonly Row[], at: number): number {
   return PAD_PX + at * OPTION_ROW.heightPx + headings * HEADING_PX + (headings - 1) * DIVIDER_PX;
 }
 
-export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestions; bottom: number; room: number }) {
+export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestions; width: string; bottom: number; room: number }) {
   let scroll: ScrollRef | undefined;
   let offset = 0;
   const rows = () => props.suggestions.rows();
@@ -196,7 +196,7 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
   return (
     <If when={rows().length > 0}>
       <View style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }} class="px-4">
-        <FloatingSurface preset="palette" testID="composer-suggestions" class="w-full max-w-[820px] self-center">
+        <FloatingSurface preset="palette" testID="composer-suggestions" class={`w-full self-center ${props.width}`}>
           <AppScroll
             ref={(view) => {
               scroll = view;

@@ -35,6 +35,8 @@ import {
   switchRightTab,
   selectRightTabNumber,
   checkAppUpdate,
+  noteAppVersion,
+  startAppUpdateChecks,
   connectAndBootstrap,
   reconnect,
   loadOnboardingFlag,
@@ -122,6 +124,8 @@ function Workspace() {
   void loadRecentModels();
   void pageHeights.load();
   void loadServerAccounts();
+  void noteAppVersion();
+  startAppUpdateChecks();
 
   const railWidth = signal(rightWidth());
   const rootSize = signal({ width: 1280, height: 820 });
@@ -343,7 +347,7 @@ function App() {
           {
             label: "检查更新…",
             symbol: "arrow.down.circle",
-            onSelect: () => void checkAppUpdate(false),
+            onSelect: () => void checkAppUpdate(true),
           },
           { type: "separator" },
           {

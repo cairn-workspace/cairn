@@ -200,3 +200,21 @@ test('layout animations go through the helper that respects reduced motion', () 
     );
   assert.deepEqual(direct, []);
 });
+
+test('every background job the store exports is started by the app', () => {
+  const exported = [
+    ...readFileSync(join(APP, 'src/store/app-store.ts'), 'utf8').matchAll(
+      /^\s+(start[A-Z]\w*),$/gm,
+    ),
+  ].map(([, name]) => name);
+  assert.ok(exported.includes('startAppUpdateChecks'));
+  const screens = [
+    join(APP, 'App.tsx'),
+    ...sources(join(APP, 'src')).filter((path) => !path.includes('/store/')),
+  ];
+  const code = screens.map((path) => readFileSync(path, 'utf8')).join('\n');
+  assert.deepEqual(
+    exported.filter((name) => !new RegExp(`\\b${name}\\(`).test(code)),
+    [],
+  );
+});

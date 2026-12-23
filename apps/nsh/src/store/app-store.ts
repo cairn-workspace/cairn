@@ -145,6 +145,8 @@ export {
   resetZoom,
   loadZoom,
   getAppVersionInfo,
+  noteAppVersion,
+  updatedTo,
   appUpdatePhase,
   appUpdateVersion,
   appUpdateNotes,
