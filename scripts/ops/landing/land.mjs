@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { evaluateIssueReference } from '../../gates/issue-ref-gate.mjs';
 import { scanBranch } from '../security/secret-scan.mjs';
 
 export const DEFAULT_POLL_SECONDS = 15;
@@ -325,6 +326,18 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
     .split('\x1e')
     .map((message) => message.trim())
     .filter(Boolean);
+  const changedFiles = git(['diff', '--name-only', '-z', 'origin/main..HEAD'])
+    .split('\0')
+    .filter(Boolean);
+  const issueCheck = evaluateIssueReference({
+    changedFiles,
+    commitMessages: messages,
+    title: messages[0]?.split('\n')[0] ?? '',
+    body: pullRequestBody(messages.join('\n\n')),
+  });
+  if (!issueCheck.ok) {
+    console.warn(`[land] warning: ${issueCheck.reason}`);
+  }
   let outcome;
   try {
     outcome = landThroughMergeQueue({
