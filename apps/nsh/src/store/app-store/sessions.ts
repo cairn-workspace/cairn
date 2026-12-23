@@ -22,6 +22,7 @@ import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
+import { wasWithdrawn } from "./waiting-messages";
 import { hasEarlierMessages, MESSAGE_PAGE, readConversation } from "./message-history";
 import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
@@ -398,6 +399,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
         liveStreamThinking.set(true);
       } else if (type === "message" && ev.message && typeof ev.message === "object") {
         const incoming = ev.message as CairnMessage;
+        if (wasWithdrawn(incoming.id)) return;
         for (const buf of activeFetchBuffers) {
           if (buf.convId === conversationId) buf.items.push(incoming);
         }
@@ -1039,6 +1041,7 @@ export async function submitMessage(raw: string): Promise<boolean> {
       throw err;
     }
     clearAttachments(MAIN_COMPOSER);
+    if (convId) scheduleBootstrapRefresh();
     if (!convId) {
       await refreshBootstrapQuiet();
       await syncFollowedConversation();

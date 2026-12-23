@@ -59,6 +59,7 @@ import {
   taskThreadOf,
 } from "../store/app-store";
 import { createComposerEditor, ComposerEditor } from "../ui/composer-editor";
+import { wordsSent } from "../lib/message-attachments";
 import { createPlaceKeeper } from "../lib/place-keeper";
 import { EarlierButton } from "../ui/earlier-button";
 import { DividerAction, EventDivider } from "../ui/event-divider";
@@ -337,6 +338,14 @@ export function TaskThreadTab(props: { todoId: string }) {
     },
     mentionIcon,
   );
+  const ownWords = computed(() =>
+    wordsSent(
+      isOar()
+        ? groupedOar().flatMap((item) => (item.kind === "user" ? [item.text] : []))
+        : visibleMessages().flatMap((m) => (m.role === "user" ? [extractMessageText(m.content)] : [])),
+    ),
+  );
+  composer.recallFrom(ownWords);
 
   effect(() => {
     const host = hostConfig();

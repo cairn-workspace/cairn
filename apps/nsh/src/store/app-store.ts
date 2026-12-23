@@ -378,6 +378,8 @@ export {
   uploadDroppedUris,
   uploadPastedFiles,
 } from "./app-store/attachments";
+export { isWaitingToBeRead, withdraw } from "./app-store/waiting-messages";
+export { attachAgain } from "./app-store/attachments";
 export { earlierMessagesLoading, hasEarlierMessages, loadBackTo, loadEarlierMessages, readConversation, searchMessages, soughtMessage, viewOfConversation } from "./app-store/message-history";
 export { chooseTaskModel, loadTaskModel, modelMetaOf, taskModelOf } from "./app-store/models";
 export type { ModelChoiceView } from "./app-store/state";

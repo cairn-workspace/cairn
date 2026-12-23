@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { effect, signal, Text, View } from "nsh";
 import {
   createRichEditor,
   defineExtension,
@@ -81,6 +81,7 @@ export interface ComposerEditorSession {
   text: () => string;
   setText: (text: string) => void;
   sync: () => void;
+  recallFrom: (sent: () => readonly string[]) => void;
 }
 
 export function createComposerEditor(
@@ -91,6 +92,16 @@ export function createComposerEditor(
   const text = signal("");
   const submit = new RichEditorPlugin("composer-submit").captureKeys(["Enter"], () => onSubmit());
   submit.capturing = true;
+  let sent: () => readonly string[] = () => [];
+  const recalled = signal<{ back: number; words: string } | null>(null);
+  const recall = new RichEditorPlugin("composer-recall").captureKeys(["ArrowUp", "ArrowDown"], (key) => {
+    const said = sent();
+    const back = Math.min((recalled()?.back ?? -1) + (key === "ArrowUp" ? 1 : -1), said.length - 1);
+    const words = back < 0 ? "" : said[said.length - 1 - back]!;
+    setText(words);
+    recalled.set(back < 0 ? null : { back, words: text() });
+    onUserChange?.(text());
+  });
   const keys = defineExtension({
     name: "composerKeys",
     priority: 10_000,
@@ -100,6 +111,7 @@ export function createComposerEditor(
     addProseMirrorPlugins: () => [
       suggestion({ key: "mention", char: "@", anyPrefix: true, captureKeys: LIST_KEYS }),
       suggestion({ key: "command", char: "/", startOfLine: true, captureKeys: LIST_KEYS }),
+      recall,
       submit,
     ],
   });
@@ -110,21 +122,32 @@ export function createComposerEditor(
     text.set(next);
     return next;
   };
+  const setText = (next: string) => {
+    settingContent = true;
+    try {
+      editor.setContent(composerTextDoc(next));
+      syncDoc();
+    } finally {
+      settingContent = false;
+    }
+  };
   return {
     editor,
     text,
+    recallFrom: (from) => {
+      sent = from;
+      effect(() => {
+        const words = text();
+        recall.capturing = from().length > 0 && (words === "" || words === recalled()?.words);
+      });
+    },
     sync: () => {
       const next = syncDoc();
       if (!settingContent) onUserChange?.(next);
     },
     setText: (next) => {
-      settingContent = true;
-      try {
-        editor.setContent(composerTextDoc(next));
-        syncDoc();
-      } finally {
-        settingContent = false;
-      }
+      recalled.set(null);
+      setText(next);
     },
   };
 }

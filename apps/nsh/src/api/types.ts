@@ -1,3 +1,4 @@
+import type { ChiefPendingMessage } from "../../../../packages/shared/src/records/chief";
 import type { ArchivedSkill, SkillRecord } from "../../../../packages/shared/src/records/skill";
 import type { QuotaWait } from "../../../../packages/shared/src/records/step";
 import type { OarPreparing, TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
@@ -257,6 +258,7 @@ export interface CairnChiefThread {
   projectId?: string | null;
   title?: string | null;
   activeRun?: unknown;
+  pending?: readonly ChiefPendingMessage[];
 }
 
 export interface CairnModelChoice {

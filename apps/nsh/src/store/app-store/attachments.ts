@@ -1,5 +1,6 @@
 import { Picker } from "nsh";
 import { readFile, stat } from "fs/promises";
+import { INLINE_IMAGE_MIME_BY_EXT, parseAttachmentTokenLines } from "../../../../../packages/shared/src/attachment-token";
 import { uploadAttachment } from "../../api/cairn-client";
 import type { PendingAttachment } from "../../api/types";
 import { joinWords } from "../../lib/task-standing";
@@ -32,6 +33,20 @@ export function messageWithAttachments(scope: string, raw: string): string | nul
   }
   const tokens = attached.flatMap((a) => (a.token ? [a.token] : [])).join("\n");
   return [raw.trim(), tokens].filter(Boolean).join("\n\n") || null;
+}
+
+export function attachAgain(scope: string, content: string) {
+  const again = parseAttachmentTokenLines(content).map((ref): PendingAttachment => ({
+    id: `again-${ref.attachmentId}`,
+    scope,
+    fileName: ref.label,
+    mimeType: INLINE_IMAGE_MIME_BY_EXT[ref.ext] ?? "application/octet-stream",
+    sizeBytes: 0,
+    uploading: false,
+    token: ref.line,
+    attachmentId: ref.attachmentId,
+  }));
+  pendingAttachments.update((prev) => [...prev, ...again]);
 }
 
 const pickedFiles = new Map<string, File>();

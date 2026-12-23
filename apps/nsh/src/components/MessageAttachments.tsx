@@ -1,3 +1,4 @@
+import { WaitingMessage } from "./WaitingMessage";
 import { cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../api/cairn-client";
@@ -574,7 +575,7 @@ const wordsOf = (body: string) => body || "(空消息)";
 
 export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(mentionsAsText(text)).text).body);
 
-export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string }) {
+export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; onWithdraw?: () => Promise<unknown> }) {
   const parts = () => splitMessageAttachments(mentionsAsText(props.text));
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
@@ -602,16 +603,18 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
           </If>
         </View>
       </If>
-      <If when={parts().text.length > 0}>
-        <MessageActions
-          testID="copy-message"
-          text={() => parts().text}
-          label={traceText().copyMessage}
-          copiedLabel={traceText().copied}
-          time={formatMessageTime(props.at)}
-          class="-mb-2 pr-1.5"
-        />
-      </If>
+      <View class="-mb-2 flex-row items-center pr-1.5">
+        <If when={parts().text.length > 0}>
+          <MessageActions
+            testID="copy-message"
+            text={() => parts().text}
+            label={traceText().copyMessage}
+            copiedLabel={traceText().copied}
+            time={formatMessageTime(props.at)}
+          />
+        </If>
+        <If when={props.onWithdraw}>{(withdraw) => <WaitingMessage onWithdraw={withdraw()} />}</If>
+      </View>
     </View>
   );
 }

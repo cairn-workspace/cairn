@@ -15,6 +15,7 @@ export type Situation =
   | "task-account-at-its-limit"
   | "every-account-at-its-limit"
   | "long-conversation"
+  | "message-waiting"
   | "just-updated"
   | "speech-model-unavailable"
   | "system-speech"
@@ -72,6 +73,11 @@ export const FEATURES: readonly Feature[] = [
     id: "earlier-messages", title: "更早的消息", given: "long-conversation", enter: [{ press: "nav-coordinator" }], shows: "load-earlier-messages",
     use: "A conversation opens on its newest 40 messages. This button at the top reads the 40 before them and keeps the reader's place.",
     code: ["src/store/app-store/message-history.ts", "src/lib/place-keeper.ts", "src/ui/earlier-button.tsx"],
+  },
+  {
+    id: "waiting-message", title: "还没读到的消息", given: "message-waiting", enter: [{ press: "nav-coordinator" }], shows: "waiting-message",
+    use: "A message sent while the Coordinator is busy. `withdraw-message` takes it back into the message box until it has been read. ↑ in an empty box brings back messages already sent.",
+    code: ["src/components/WaitingMessage.tsx", "src/store/app-store/waiting-messages.ts", "src/ui/composer-editor.tsx"],
   },
   {
     id: "found-message", title: "搜到的消息", given: "long-conversation", enter: [{ key: "mod+k" }, { type: "退款", into: "label:搜索内容" }, { press: "text:退款按原路返回，三天内到账。" }], shows: "find-bar",

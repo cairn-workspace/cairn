@@ -477,6 +477,12 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       }),
     },
   },
+  "message-waiting": {
+    network: {
+      ...changed({ chiefThreads: BOOTSTRAP.chiefThreads.map((one) => (one.id === "coord-1" ? { ...one, pending: [{ messageId: "u-new", state: "queued" }] } : one)) }),
+      "GET *api/conversations/coord-1/messages*": ok({ messages: [...COORDINATOR, said("u-new", "user", "等等，先别合并，我想看一眼截图。", MIN / 2)], activeRun: { phase: "chief" } }),
+    },
+  },
   "long-conversation": {
     network: {
       "GET *api/conversations/coord-1/messages*": (request) =>

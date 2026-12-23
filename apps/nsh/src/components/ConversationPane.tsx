@@ -73,6 +73,9 @@ import {
   loadBackTo,
   loadEarlierMessages,
   readConversation,
+  attachAgain,
+  isWaitingToBeRead,
+  withdraw,
   currentConversationId,
   soughtMessage,
   openingConversation,
@@ -92,6 +95,7 @@ import {
   hostConfig,
   settledQuestions,
 } from "../store/app-store";
+import { wordsSent } from "../lib/message-attachments";
 import { createPlaceKeeper } from "../lib/place-keeper";
 import { EarlierButton } from "../ui/earlier-button";
 import { ComposerEditor } from "../ui/composer-editor";
@@ -107,6 +111,7 @@ import { TopBarScroll } from "../ui/top-bar";
 import {
   ComposerQuoteChip,
   createManagedComposer,
+  draftInComposer,
   focusComposer,
   ModelPickerPopover,
   modelPickerOpen,
@@ -432,6 +437,14 @@ export function ConversationPane() {
     const card = pendingCard();
     return card ? createQuestionSession(card) : null;
   });
+  const ownWords = computed(() => wordsSent(visibleMessages().filter((m) => m.role === "user").map((m) => extractMessageText(m.content))));
+  composer.recallFrom(() => (question() ? [] : ownWords()));
+  const takeBack = async (messageId: string, content: string) => {
+    if (!(await withdraw(messageId))) return;
+    attachAgain(MAIN_COMPOSER, content);
+    draftInComposer([...wordsSent([content]), draft().trim()].filter(Boolean).join("\n\n"));
+    draftManager.edit(currentDraftScope(), draft());
+  };
   const thinkingAloud = () => liveStreamThinking() && !question();
   const cardShown = signal<QuestionSession | null>(null);
   const starting = () =>
@@ -602,7 +615,8 @@ export function ConversationPane() {
                       {(notice) => <RunnerOfflineNoticeCard notice={notice()} />}
                     </If>
                     <If when={isUser()}>
-                      <UserBubble text={text()} at={msg().createdAt} findKey={msg().id} />
+                      <UserBubble text={text()} at={msg().createdAt} findKey={msg().id}
+                        onWithdraw={isWaitingToBeRead(msg().id) ? () => takeBack(msg().id, text()) : undefined} />
                     </If>
                     <If when={!isUser() && workSteps().length > 0}>
                       <WorkTraceDisclosure
