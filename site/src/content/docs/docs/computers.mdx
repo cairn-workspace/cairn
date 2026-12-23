@@ -1,0 +1,52 @@
+---
+title: Browser and computers
+description: Watch the browser and screen an agent is using, take over to sign in, and let the Coordinator use your own computer.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Agents can use web pages and apps, not only code. You can watch while they do, and step in at any time.
+
+## The Coordinator's browser
+
+The Coordinator has a browser of its own on a Runner, separate from yours, so it is not signed in to your accounts. Ask it to open a page, fill in a form or check a site you just changed. Open **Browser** in the side panel to watch.
+
+- **Watching only** means the Coordinator is working and you are looking.
+- **Take over** gives you the mouse and keyboard. The Coordinator waits and does not read the page meanwhile.
+- **Give back** lets it continue.
+
+When a page needs your account, the conversation shows **Login needed**. Take over, sign in, then give it back. Your password goes to the page, not to the Coordinator. Taking over needs the desktop app or a wide window; it is not available on a phone.
+
+## Your own Chrome
+
+For work in accounts you are already signed in to, the Coordinator can use your Chrome through the Browser MCP extension. The first time, a card asks you to **Install extension**. When it wants to connect, check that the code on the card matches the one in the extension, click **Allow**, and reply "continue".
+
+## A Runner's screen
+
+**Computers** in the side panel lists your Runners. Open one to see its **Desktop** or **Browser**, and use **Take over** and **Give back** in the same way. **Wake** wakes a computer that is asleep.
+
+What each system needs:
+
+| System | Setup |
+|---|---|
+| **macOS** | Allow Cairn's helper under **System Settings → Privacy & Security**: **Screen Recording** to see the screen, **Accessibility** to read and operate apps. The first-run step **Allow on this Mac** opens the right place. For the live view, turn on **Screen Sharing** under **General → Sharing**. |
+| **Linux** | Debian and Ubuntu: click **Install desktop**, or run the command it shows. |
+
+Before the Coordinator uses an app on your computer, you get an approval card that names the computer and the app.
+
+### A locked Mac
+
+A locked screen cannot be seen or used. On that Mac, open **Settings → Secrets & env vars → Local Keychain** and turn on **Lockscreen auto-unlock**. It saves the Mac's login password in that Mac's Keychain and nowhere else. After a restart with FileVault, someone still has to sign in at the Mac once.
+
+## If it does not work
+
+| Message | What to do |
+|---|---|
+| **Computer offline** | Wake it and check that Cairn is running there. |
+| **Could not take control; the computer did not respond** | Try again. If it repeats, restart the Runner. |
+| **Update Cairn on this computer to see the browser** | Update that Runner under **Settings → Runners**. |
+| **This Runner has no graphical session** | Sign in to a desktop on it, or install one on Linux. |
+
+<Aside type="caution">
+An agent using your signed-in apps acts as you. Read the approval card before you allow it.
+</Aside>

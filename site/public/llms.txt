@@ -16,6 +16,24 @@ The Mac desktop app bundles the web app, Coordinator, SQLite database, and local
 - [Connect a model](https://cairne.org/docs/models/): Subscriptions, API keys, and compatible endpoints.
 - [Connect a Runner](https://cairne.org/docs/runner/): Machine enrollment and keeping extra Runners online.
 - [Your first task](https://cairne.org/docs/first-task/): Create a project and follow a task to a result.
+- [Talk to the Coordinator](https://cairne.org/docs/coordinator/): What you can say, attach and approve in the main conversation, and how to change its model.
+- [Follow and ship tasks](https://cairne.org/docs/tasks/): What each task state means, how to steer a task, merge its changes, and get a stuck one moving.
+- [Projects and repositories](https://cairne.org/docs/projects/): Create a project, choose where its code lives, and set its instructions, models and merge steps.
+- [Schedules](https://cairne.org/docs/schedules/): Run a saved prompt at a time you choose or when an event happens, and see what each run did.
+- [Memory](https://cairne.org/docs/memory/): What Cairn remembers between conversations, how to read and change it, and where written instructions belong.
+- [Skills](https://cairne.org/docs/skills/): Teach agents a way of working once, then reuse it in every task and on every Runner.
+- [Search and usage](https://cairne.org/docs/search-and-usage/): Find any task, message, project or memory, narrow it down with filters, and see what your models used.
+- [Apps](https://cairne.org/docs/apps/): Connect outside services so agents can use them, through the app list or your own MCP server.
+- [Secrets and environment variables](https://cairne.org/docs/secrets/): Store keys and settings for tasks, limit them to one project, and hand one over without showing it to an agent.
+- [Chat apps](https://cairne.org/docs/chat-apps/): Talk to the Coordinator from Slack or WeChat, approve who may write to it, and answer questions from chat.
+- [Remote access and notifications](https://cairne.org/docs/remote-access/): Open Cairn from your phone or another computer, sign devices in and out, and choose when you are notified.
+- [Browser and computers](https://cairne.org/docs/computers/): Watch the browser and screen an agent is using, take over to sign in, and let the Coordinator use your own computer.
+- [Agents, accounts and models](https://cairne.org/docs/runtimes/): Which coding agents Cairn can run, how to install them on a Runner, and how to manage several accounts.
+- [Desktop app](https://cairne.org/docs/desktop-app/): The menu bar icon, staying awake, updates and switching this computer to another Cairn host.
+- [Settings at a glance](https://cairne.org/docs/settings/): Every settings page, what it holds, and which page of this manual explains it.
+- [Command line](https://cairne.org/docs/cli/): Every cairn command and option, with what it does and what to expect.
+- [Configuration](https://cairne.org/docs/configuration/): Environment variables for a server or Runner you run yourself, with their defaults.
+- [Keyboard shortcuts](https://cairne.org/docs/shortcuts/): Every key Cairn responds to, in the browser and in the desktop app.
 - [FAQ](https://cairne.org/docs/faq/): Cost, privacy, limitations, and troubleshooting.
 - [Guides](https://cairne.org/guides/): Workflow hubs, Q&A, comparisons, and troubleshooting guides.
 
@@ -26,6 +44,24 @@ The Mac desktop app bundles the web app, Coordinator, SQLite database, and local
 - [Models in Chinese](https://cairne.org/zh-cn/docs/models/): Model source setup.
 - [Runners in Chinese](https://cairne.org/zh-cn/docs/runner/): Runner enrollment and operation.
 - [First task in Chinese](https://cairne.org/zh-cn/docs/first-task/): Getting started with a project.
+- [Talk to the Coordinator in Chinese](https://cairne.org/zh-cn/docs/coordinator/): What you can say, attach and approve in the main conversation, and how to change its model.
+- [Follow and ship tasks in Chinese](https://cairne.org/zh-cn/docs/tasks/): What each task state means, how to steer a task, merge its changes, and get a stuck one moving.
+- [Projects and repositories in Chinese](https://cairne.org/zh-cn/docs/projects/): Create a project, choose where its code lives, and set its instructions, models and merge steps.
+- [Schedules in Chinese](https://cairne.org/zh-cn/docs/schedules/): Run a saved prompt at a time you choose or when an event happens, and see what each run did.
+- [Memory in Chinese](https://cairne.org/zh-cn/docs/memory/): What Cairn remembers between conversations, how to read and change it, and where written instructions belong.
+- [Skills in Chinese](https://cairne.org/zh-cn/docs/skills/): Teach agents a way of working once, then reuse it in every task and on every Runner.
+- [Search and usage in Chinese](https://cairne.org/zh-cn/docs/search-and-usage/): Find any task, message, project or memory, narrow it down with filters, and see what your models used.
+- [Apps in Chinese](https://cairne.org/zh-cn/docs/apps/): Connect outside services so agents can use them, through the app list or your own MCP server.
+- [Secrets and environment variables in Chinese](https://cairne.org/zh-cn/docs/secrets/): Store keys and settings for tasks, limit them to one project, and hand one over without showing it to an agent.
+- [Chat apps in Chinese](https://cairne.org/zh-cn/docs/chat-apps/): Talk to the Coordinator from Slack or WeChat, approve who may write to it, and answer questions from chat.
+- [Remote access and notifications in Chinese](https://cairne.org/zh-cn/docs/remote-access/): Open Cairn from your phone or another computer, sign devices in and out, and choose when you are notified.
+- [Browser and computers in Chinese](https://cairne.org/zh-cn/docs/computers/): Watch the browser and screen an agent is using, take over to sign in, and let the Coordinator use your own computer.
+- [Agents, accounts and models in Chinese](https://cairne.org/zh-cn/docs/runtimes/): Which coding agents Cairn can run, how to install them on a Runner, and how to manage several accounts.
+- [Desktop app in Chinese](https://cairne.org/zh-cn/docs/desktop-app/): The menu bar icon, staying awake, updates and switching this computer to another Cairn host.
+- [Settings at a glance in Chinese](https://cairne.org/zh-cn/docs/settings/): Every settings page, what it holds, and which page of this manual explains it.
+- [Command line in Chinese](https://cairne.org/zh-cn/docs/cli/): Every cairn command and option, with what it does and what to expect.
+- [Configuration in Chinese](https://cairne.org/zh-cn/docs/configuration/): Environment variables for a server or Runner you run yourself, with their defaults.
+- [Keyboard shortcuts in Chinese](https://cairne.org/zh-cn/docs/shortcuts/): Every key Cairn responds to, in the browser and in the desktop app.
 - [FAQ in Chinese](https://cairne.org/zh-cn/docs/faq/): Common questions and troubleshooting.
 - [Chinese guides](https://cairne.org/zh-cn/guides/): Chinese community-sourced Q&A, setups, and comparisons.
 

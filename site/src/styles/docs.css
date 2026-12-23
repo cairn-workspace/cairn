@@ -13,9 +13,8 @@ header.header {
 }
 
 h1#_top {
-  font-family: var(--font-serif);
   font-weight: 500;
-  letter-spacing: normal;
+  letter-spacing: -0.03em;
 }
 
 .sl-markdown-content :is(h2, h3, h4, h5) {

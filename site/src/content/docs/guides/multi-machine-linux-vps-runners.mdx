@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do you connect a Mac desktop app with extra Linux or VPS Runners in Cairn?","acceptedAnswer":{"@type":"Answer","text":"Keep one Cairn server on your primary machine or an always-on host, then install the Runner from the latest GitHub release on each additional Linux or macOS machine and run cairn-runner start --server <url> (or set CAIRN_API_KEY and pass --team for headless VPS boxes)."}}]}'
+    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do you connect a Mac desktop app with extra Linux or VPS Runners in Cairn?","acceptedAnswer":{"@type":"Answer","text":"Keep one Cairn server on your primary machine or an always-on host, then install the Runner from the latest GitHub release on each additional Linux or macOS machine and run cairn-runner start --server <url>. Approve each machine in Cairn with the link or code it prints."}}]}'
 ---
 
 One Cairn server can coordinate multiple physical and virtual execution machines at once. While most solo developers start with the Mac desktop app—which automatically enrolls its own local Runner—you can attach extra Linux workstations, home servers, or cloud VPS boxes using the Runner release archive, or graduate to the advanced headless Linux server (from source or Docker) when you want a server that never sleeps.
@@ -36,11 +36,7 @@ curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn-runner start --server https://<your-server-url>
 ```
 
-If the remote machine has no browser, generate an API key in **Settings -> API keys** and run:
-
-```sh
-CAIRN_API_KEY=<cairn_...> cairn-runner start --team <teamId> --server https://<your-server-url>
-```
+It prints a link and an approval code. The remote machine needs no browser: enter the code in Cairn under **Settings -> Runners -> Add Runner** and click **Approve**, or open the link on any signed-in device. Both are valid for 10 minutes.
 
 ## Important project-form boundary
 

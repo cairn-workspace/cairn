@@ -4,7 +4,30 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import siteConfig from '../../packages/shared/src/data/site-config.json' with { type: 'json' };
 import { makeTestTempDir, releaseTestTempDir } from '../testing/test-tmpdir.mjs';
-import { validateGeoSite } from './quality-gate.mjs';
+import { ALLOWED_RUNNER_SUBCOMMANDS, validateGeoSite } from './quality-gate.mjs';
+
+const START_DOCS = ['intro', 'install', 'first-task', 'models', 'runner', 'faq'];
+const FEATURE_DOCS = [
+  'coordinator',
+  'tasks',
+  'projects',
+  'schedules',
+  'memory',
+  'skills',
+  'search-and-usage',
+  'apps',
+  'secrets',
+  'chat-apps',
+  'remote-access',
+  'computers',
+  'runtimes',
+  'desktop-app',
+  'settings',
+  'cli',
+  'configuration',
+  'shortcuts',
+];
+const CORE_DOCS = [...START_DOCS, ...FEATURE_DOCS];
 
 function makeValidBody(topic, extra = '') {
   const sentences = [
@@ -13,7 +36,7 @@ function makeValidBody(topic, extra = '') {
     `Download the latest Cairn DMG from GitHub Releases, drag it to Applications, and connect your existing ChatGPT subscription or provider API key under Settings -> Model.`,
     `Inside Connect models, ChatGPT subscription login uses a browser device code with the bundled pi engine so you never need to install the Codex CLI separately.`,
     `Headless Linux servers remain supported as an advanced self-hosted path from source and with Docker when you want to attach extra remote Runners.`,
-    `Verify local machine readiness with cairn doctor and inspect live daemon output with cairn logs -f whenever a task stalls in Queued.`,
+    `Verify local machine readiness with cairn-runner doctor and inspect live daemon output with cairn-runner logs -f whenever a task stalls in Queued.`,
     `When a task completes, its changes remain on an isolated task branch until you review the diff and explicitly approve merging or pushing upstream.`,
     `Anything irreversible such as pushing to a remote, deleting data, or changing secrets pauses for your explicit confirmation before execution continues.`,
     extra,
@@ -24,8 +47,8 @@ function makeValidBody(topic, extra = '') {
     '## Steps',
     '',
     '```sh',
-    'cairn status',
-    'cairn logs -f',
+    'cairn-runner status',
+    'cairn-runner logs -f',
     '```',
     '',
     'See [Install](/docs/install/) and [Models](/docs/models/) for full setup details.',
@@ -38,13 +61,13 @@ function makeValidZhBody(topic) {
   return [
     `Cairn Mac \u684c\u9762\u7aef\u53ef\u4ee5\u5728\u672c\u5730\u76f4\u63a5\u5b8c\u6210${topic}\uff0c\u5e76\u4e14\u6240\u6709\u6e90\u7801\u3001SQLite \u72b6\u6001\u548c\u51ed\u636e\u90fd\u53ea\u4fdd\u7559\u5728\u4f60\u81ea\u5df1\u7684\u786c\u4ef6\u4e0a\u3002\u6bcf\u4e2a\u4efb\u52a1\u90fd\u5728 ~/.cairn/workspaces \u4e0b\u7684\u72ec\u7acb git worktree \u4e2d\u8fd0\u884c\uff0c\u907f\u514d\u591a\u4e2a Agent \u5e76\u884c\u4fee\u6539\u540c\u4e00\u4e2a\u5de5\u4f5c\u76ee\u5f55\u3002`,
     '',
-    `\u4ece GitHub Releases \u4e0b\u8f7d\u6700\u65b0\u7684 Mac \u5b89\u88c5\u5305\u540e\uff0c\u5c06 Cairn \u62d6\u5165\u5e94\u7528\u7a0b\u5e8f\u6587\u4ef6\u5939\u5e76\u5728 Settings -> Model \u7ed1\u5b9a ChatGPT \u8ba2\u9605\u6216 API Key \u5373\u53ef\u5f00\u59cb\u4f7f\u7528\u3002\u6240\u6709 API \u5bc6\u94a5\u4e0e\u8ba2\u9605\u51ed\u636e\u90fd\u4f1a\u7528\u672c\u5730\u7684 secretbox.key \u52a0\u5bc6\u540e\u5b58\u5165 SQLite \u6570\u636e\u5e93\uff0c\u4e0d\u4f1a\u4e0a\u4f20\u5230\u7b2c\u4e09\u65b9\u4e2d\u8f6c\u670d\u52a1\u5668\u3002\u82e5\u9700\u5728 Linux \u670d\u52a1\u5668\u90e8\u7f72\u8fdb\u9636\u81ea\u6258\u7ba1\u8282\u70b9\uff0c\u53ef\u4f7f\u7528 \u6e90\u7801\u8fd0\u884c\u6216 Docker \u63a5\u5165\u8fdc\u7a0b Runner\uff0c\u5e76\u901a\u8fc7 cairn doctor \u4e0e cairn logs -f \u6392\u67e5\u72b6\u6001\u3002\u5916\u51fa\u65f6\u8fd8\u53ef\u901a\u8fc7 Tailscale \u5728 iPhone \u4e0a\u67e5\u770b\u5dee\u5206\u5e76\u5ba1\u6279\u4efb\u52a1\uff0c\u5728\u63a8\u9001\u4e0a\u6e38\u5206\u652f\u524d\u5148\u68c0\u67e5\u672c\u5730\u53d8\u66f4\u4e0e\u6d4b\u8bd5\u7ed3\u679c\uff0c\u4efb\u4f55\u63a8\u9001\u4ee3\u7801\u6216\u5220\u9664\u6570\u636e\u7b49\u4e0d\u53ef\u9006\u64cd\u4f5c\u90fd\u4f1a\u6682\u505c\u7b49\u5f85\u4f60\u786e\u8ba4\u540e\u518d\u7ee7\u7eed\u6267\u884c\uff0c\u786e\u4fdd\u591a\u4efb\u52a1\u5e76\u884c\u53ef\u63a7\u3002`,
+    `\u4ece GitHub Releases \u4e0b\u8f7d\u6700\u65b0\u7684 Mac \u5b89\u88c5\u5305\u540e\uff0c\u5c06 Cairn \u62d6\u5165\u5e94\u7528\u7a0b\u5e8f\u6587\u4ef6\u5939\u5e76\u5728 Settings -> Model \u7ed1\u5b9a ChatGPT \u8ba2\u9605\u6216 API Key \u5373\u53ef\u5f00\u59cb\u4f7f\u7528\u3002\u6240\u6709 API \u5bc6\u94a5\u4e0e\u8ba2\u9605\u51ed\u636e\u90fd\u4f1a\u7528\u672c\u5730\u7684 secretbox.key \u52a0\u5bc6\u540e\u5b58\u5165 SQLite \u6570\u636e\u5e93\uff0c\u4e0d\u4f1a\u4e0a\u4f20\u5230\u7b2c\u4e09\u65b9\u4e2d\u8f6c\u670d\u52a1\u5668\u3002\u82e5\u9700\u5728 Linux \u670d\u52a1\u5668\u90e8\u7f72\u8fdb\u9636\u81ea\u6258\u7ba1\u8282\u70b9\uff0c\u53ef\u4f7f\u7528 \u6e90\u7801\u8fd0\u884c\u6216 Docker \u63a5\u5165\u8fdc\u7a0b Runner\uff0c\u5e76\u901a\u8fc7 cairn-runner doctor \u4e0e cairn-runner logs -f \u6392\u67e5\u72b6\u6001\u3002\u5916\u51fa\u65f6\u8fd8\u53ef\u901a\u8fc7 Tailscale \u5728 iPhone \u4e0a\u67e5\u770b\u5dee\u5206\u5e76\u5ba1\u6279\u4efb\u52a1\uff0c\u5728\u63a8\u9001\u4e0a\u6e38\u5206\u652f\u524d\u5148\u68c0\u67e5\u672c\u5730\u53d8\u66f4\u4e0e\u6d4b\u8bd5\u7ed3\u679c\uff0c\u4efb\u4f55\u63a8\u9001\u4ee3\u7801\u6216\u5220\u9664\u6570\u636e\u7b49\u4e0d\u53ef\u9006\u64cd\u4f5c\u90fd\u4f1a\u6682\u505c\u7b49\u5f85\u4f60\u786e\u8ba4\u540e\u518d\u7ee7\u7eed\u6267\u884c\uff0c\u786e\u4fdd\u591a\u4efb\u52a1\u5e76\u884c\u53ef\u63a7\u3002`,
     '',
     '## \u64cd\u4f5c\u6b65\u9aa4',
     '',
     '```sh',
-    'cairn status',
-    'cairn logs -f',
+    'cairn-runner status',
+    'cairn-runner logs -f',
     '```',
     '',
     '\u8be6\u7ec6\u8bf4\u660e\u8bf7\u53c2\u8003 [\u5b89\u88c5\u6307\u5357](/zh-cn/docs/install/) \u548c [\u6a21\u578b\u914d\u7f6e](/zh-cn/docs/models/)\u3002',
@@ -122,7 +145,7 @@ function makeFixtureRepo({
     } else {
       writeFileSync(
         full,
-        'Cairn Mac desktop app runs parallel coding agents in isolated git worktrees via Runner with local SQLite and secretbox.key encryption, Tailscale remote approval, ChatGPT pi engine, source and Docker server, cairn doctor, and cairn logs.\n',
+        'Cairn Mac desktop app runs parallel coding agents in isolated git worktrees via Runner with local SQLite and secretbox.key encryption, Tailscale remote approval, ChatGPT pi engine, source and Docker server, cairn-runner doctor, and cairn-runner logs.\n',
       );
     }
   }
@@ -134,7 +157,7 @@ function makeFixtureRepo({
   if (maintenanceState) {
     writeFileSync(join(siteDir, 'geo/maintenance-state.json'), JSON.stringify(maintenanceState));
   }
-  for (const coreDoc of ['intro', 'install', 'models', 'runner', 'first-task', 'faq']) {
+  for (const coreDoc of CORE_DOCS) {
     const enDoc = join(siteDir, 'src/content/docs/docs', `${coreDoc}.mdx`);
     const zhDoc = join(siteDir, 'src/content/docs/zh-cn/docs', `${coreDoc}.mdx`);
     mkdirSync(join(enDoc, '..'), { recursive: true });
@@ -224,7 +247,7 @@ test('validateGeoSite rejects missing repo source paths, dead internal links, an
         ),
         body: [
           makeValidBody('run parallel agents'),
-          'Run `cairn deploy-cloud --all` and visit [Missing](/guides/no-such-page/).',
+          'Run `cairn deploy-cloud --all`, then `cairn start`, and visit [Missing](/guides/no-such-page/).',
         ].join('\n\n'),
       },
     ],
@@ -235,6 +258,7 @@ test('validateGeoSite rejects missing repo source paths, dead internal links, an
     assert.ok(result.errors.some((e) => e.includes('docs/does-not-exist.md')));
     assert.ok(result.errors.some((e) => e.includes('/guides/no-such-page/')));
     assert.ok(result.errors.some((e) => e.includes('deploy-cloud')));
+    assert.ok(result.errors.some((e) => e.includes('unknown cairn CLI subcommand "start"')));
   } finally {
     releaseTestTempDir(root);
   }
@@ -741,33 +765,33 @@ test('both locales share one handwritten agents mark and keep the license in the
   );
 });
 
-test('remote work has one inline pixel drawing and mentions browser access without a redundant channel label', () => {
-  const html = readHome();
-  const from = html.indexOf('id="remote"');
-  const remote = html.slice(from, html.indexOf('</section>', from));
-  assert.equal((remote.match(/shape-rendering="crispEdges"/g) ?? []).length, 1);
-  assert.doesNotMatch(remote, /<img |class="kicker"|night-train/);
-  assert.match(remote, /手机浏览器/);
-  assert.match(remote, /browser/);
-  assert.doesNotMatch(html, /#setup|id="setup"|<iframe|data-config/);
-});
-
-test('parallel work, scheduled runs and remote review each have a localized animated scene', () => {
+test('each feature is one card with one drawing and no nested panels, in light and dark, and none is about the phone', async () => {
+  const { renderPartials } = await import('../../site/src/lib/product.mjs');
+  const scenes = renderPartials();
   const template = readHome();
-  const css = readFileSync(new URL('../../site/src/styles/home.css', import.meta.url), 'utf8');
-  for (const id of ['parallel', 'routine', 'remote']) {
-    const scene = template.split(`id="${id}"`)[1]?.split('</section>')[0];
-    assert.ok(scene, id);
+  const stories = template.slice(
+    template.indexOf('class="stories wrap"'),
+    template.indexOf('<div class="band">'),
+  );
+  assert.doesNotMatch(stories, /手机|phone|<img |class="kicker"/i);
+  assert.equal(stories.match(/<section /g).length, 3);
+  for (const id of ['parallel', 'routine', 'machines']) {
+    const story = stories.split(`id="${id}"`)[1]?.split('</section>')[0];
+    assert.ok(story, id);
     for (const lang of ['zh-CN', 'en']) {
-      assert.match(scene, new RegExp(`<h2>.*lang="${lang}"`));
-      assert.match(scene, new RegExp(`<p>.*lang="${lang}"`));
+      assert.match(story, new RegExp(`<h2>.*lang="${lang}"`));
+      assert.match(story, new RegExp(`<p>.*lang="${lang}"`));
     }
-    assert.match(scene, /<svg [^>]*shape-rendering="crispEdges"[^>]*aria-hidden="true"/);
-    const motion = scene.match(/class="(pixel-[a-z-]+)"/);
-    assert.ok(motion && new RegExp(`[.]${motion[1]}(?:,|[{])`).test(css), id);
-    assert.ok(template.indexOf(`id="${id}"`) < template.indexOf('class="faqs"'));
+    assert.ok(story.includes(`data-scene="${id}"`), id);
+    assert.equal(scenes[id].match(/<div/g).length, 1, id);
+    assert.equal(scenes[id].match(/<img /g).length, 2, id);
+    for (const theme of ['light', 'dark']) {
+      assert.ok(scenes[id].includes(`<img class="for-${theme}" src="/img/${id}-${theme}.webp"`));
+      const file = new URL(`../../site/public/img/${id}-${theme}.webp`, import.meta.url);
+      assert.ok(readFileSync(file).length < 160_000, `${id}-${theme}`);
+    }
   }
-  assert.match(css, /\.story[^{}]*\{animation-play-state:paused/);
+  assert.doesNotMatch(template, /#setup|id="setup"|<iframe|data-config/);
 });
 
 test('the download finale has a canvas and keeps actions outside the decoration', () => {
@@ -780,14 +804,15 @@ test('the download finale has a canvas and keeps actions outside the decoration'
   assert.doesNotMatch(finale, /从自己的电脑开始|Start on your own machine/);
 });
 
-test('the document directory ends main content without another copy in the footer', () => {
+test('the document directory appears once, in the footer after all the content', () => {
   const html = readHome();
   const directory = html.indexOf('class="manual-directory"');
-  for (const block of ['id="remote"', 'class="faqs"', 'wrap start"', 'id="guides"']) {
+  for (const block of ['id="machines"', 'class="faqs"', 'wrap start"', 'id="guides"']) {
     assert.ok(html.includes(block) && html.indexOf(block) < directory, block);
   }
-  assert.match(html.slice(directory), /^class="manual-directory"><\/div>\s*<\/section>\s*<\/main>/);
+  assert.equal(html.split('class="manual-directory"').length, 2);
   const footer = html.split('<footer')[1].split('</footer>')[0];
+  assert.ok(footer.includes('class="manual-directory"'));
   assert.doesNotMatch(footer, /\/(?:docs|guides)\//);
   assert.match(footer, /\/issues"/);
 });
@@ -813,10 +838,10 @@ test('both chat guides list every current IM platform and no retired adapter', a
 test('both document directories lead to published local pages with no dead or duplicate entries', async () => {
   const { manual } = await import('../../site/src/lib/manual.mjs');
   for (const lang of ['en', 'zh']) {
-    const { groups, guides } = manual(lang);
+    const { groups, features, guides } = manual(lang);
     assert.equal(groups.length, 4);
-    assert.equal(groups.filter((group) => group.upcoming).length, 1);
-    const pages = [...groups, guides]
+    assert.ok(groups.every((group) => group.entries.length <= 4));
+    const pages = [...groups, ...features, guides]
       .flatMap((section) => section.entries)
       .map((page) => page.href);
     const root = lang === 'zh' ? '/zh-cn/' : '/';
@@ -829,7 +854,7 @@ test('both document directories lead to published local pages with no dead or du
         href,
       );
     }
-    for (const slug of ['intro', 'install', 'first-task', 'models', 'runner', 'faq']) {
+    for (const slug of CORE_DOCS) {
       assert.ok(pages.includes(`${root}docs/${slug}/`));
     }
     assert.ok(pages.includes(`${root}guides/`));
@@ -844,17 +869,18 @@ test('both document directories lead to published local pages with no dead or du
   }
 });
 
-test('homepage shows one static desktop preview below the existing introduction', () => {
+test('homepage shows one simulated desktop window below the existing introduction', () => {
   const template = readFileSync(
     new URL('../../site/src/components/home-template.html', import.meta.url),
     'utf8',
   );
   const preview = template.slice(
     template.indexOf('<section id="demo"'),
-    template.indexOf('<div class="band">'),
+    template.indexOf('<div class="stories wrap">'),
   );
   assert.equal((preview.match(/<figure\b/g) ?? []).length, 1);
-  assert.doesNotMatch(preview, /<iframe|<button|class="folio"|id="beat"/);
+  assert.match(preview, /aria-hidden="true"><div class="product-window">/);
+  assert.doesNotMatch(preview, /<iframe|<button|<img|class="folio"|id="beat"/);
   const intro = template.match(/<section class="intro">([\s\S]*?)<\/section>/);
   assert.ok(intro && intro.index < template.indexOf('<section id="demo"'));
   assert.match(intro[1], /<h1>[\s\S]*?<\/h1>[\s\S]*?class="downloadPair"/);
@@ -905,4 +931,235 @@ test('site build script, prepush plan, single analytics beacon, robots, and EN/Z
   const realResult = validateGeoSite({ repoRoot });
   assert.equal(realResult.ok, true, realResult.errors.join('\n'));
   assert.ok(realResult.checkedPages >= 50);
+});
+
+const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+const docPages = (slug) =>
+  ['', 'zh-cn/'].map((locale) => {
+    const path = `site/src/content/docs/${locale}docs/${slug}.mdx`;
+    return { path, text: read(path) };
+  });
+const section = (text, heading) => {
+  const start = text.indexOf(`\n### \`${heading}\`\n`);
+  if (start < 0) return '';
+  const body = text.slice(start + 1);
+  const end = body.slice(1).search(/\n#{2,3} /);
+  return end < 0 ? body : body.slice(0, end + 1);
+};
+
+function cliCommands() {
+  const source = read('apps/daemon/src/cli.ts');
+  const blocks = source.split(/\n {2}(?=program\n|webTools\n|const webTools = program\n)/).slice(1);
+  return blocks.flatMap((block) => {
+    const name = /\.command\('([a-z-]+)'\)/.exec(block)?.[1];
+    if (name === undefined) return [];
+    const options = [...block.matchAll(/\.option\(\s*'([^']+)'/g)].flatMap(([, flags]) =>
+      flags.split(/[ ,]+/).filter((part) => part.startsWith('-')),
+    );
+    return [{ name: block.startsWith('webTools') ? `web-tools ${name}` : name, options }];
+  });
+}
+
+test('the CLI pages have a section for every command with each of its options', () => {
+  const commands = cliCommands();
+  const topLevel = commands.map(({ name }) => name).filter((name) => !name.includes(' '));
+  assert.deepEqual([...ALLOWED_RUNNER_SUBCOMMANDS].sort(), [...topLevel].sort());
+  const localApi = read('packages/shared/src/node/local-api-command.ts');
+  const usage = /`(Usage:[^`]+)`/.exec(localApi)[1];
+  const localCalls = [...usage.matchAll(/ local-api ([a-z-]+)/g)].map(([, name]) => name);
+  const localFlags = new Set([...usage.matchAll(/--[a-z]+/g)].map(([flag]) => flag));
+  assert.ok(commands.length >= 18 && localCalls.length >= 8 && localFlags.size >= 5);
+  for (const { path, text } of docPages('cli')) {
+    for (const { name, options } of commands) {
+      if (name === 'web-tools') continue;
+      const body = section(text, `cairn-runner ${name}`);
+      assert.ok(body !== '', `${path}: cairn-runner ${name}`);
+      for (const option of options) {
+        assert.match(
+          body,
+          new RegExp(`\`${option}[ \`]`),
+          `${path}: cairn-runner ${name} ${option}`,
+        );
+      }
+    }
+    const headings = [...text.matchAll(/^### `cairn-runner ([^`]+)`$/gm)].map(([, name]) => name);
+    const names = commands.map(({ name }) => name).filter((name) => name !== 'web-tools');
+    assert.deepEqual([...headings].sort(), [...names].sort(), path);
+    const body = section(text, 'cairn-runner local-api');
+    for (const name of localCalls) assert.match(body, new RegExp(`^\\| \`${name}[ \`]`, 'm'), path);
+    for (const flag of localFlags) assert.ok(body.includes(`\`${flag}`), `${path}: ${flag}`);
+  }
+});
+
+test('the shortcut pages list every key Cairn binds', async () => {
+  const { KEYMAP, parseChord } = await import('../../apps/web/src/keymap/bindings.ts');
+  const shown = new Set(
+    Object.values(KEYMAP)
+      .flatMap((command) => command.keys)
+      .filter((key) => key !== 'Printable')
+      .map((spec) => {
+        const { mod, key } = parseChord(spec);
+        return `${mod ? '\u2318' : ''}${key === 'Escape' ? 'Esc' : key}`;
+      }),
+  );
+  assert.ok(shown.size > 10);
+  for (const { path, text } of docPages('shortcuts')) {
+    for (const key of shown) assert.ok(text.includes(`\`${key}\``), `${path}: ${key}`);
+    assert.match(text, /Any letter|\u4efb\u610f\u5b57\u6bcd/, path);
+  }
+});
+
+test('the settings pages have a row for every settings section', () => {
+  const source = read('apps/web/src/settings/settings-href.ts');
+  const list = /SETTINGS_SECTION_IDS = \[([^\]]+)\]/.exec(source)[1];
+  const sectionIds = [...list.matchAll(/'([a-z]+)'/g)].map(([, id]) => id);
+  const rows = {
+    account: ['Account', '\u8d26\u53f7'],
+    routing: ['Model', '\u6a21\u578b'],
+    machines: ['Runners', '\u6267\u884c\u673a'],
+    skills: ['Skills', '\u6280\u80fd'],
+    mcp: ['Apps', '\u5e94\u7528'],
+    secrets: ['Secrets & env vars', '\u5bc6\u94a5\u4e0e\u73af\u5883\u53d8\u91cf'],
+    remote: ['Remote access', '\u8fdc\u7a0b\u8bbf\u95ee'],
+    im: ['Chat apps', '\u804a\u5929\u5e94\u7528'],
+  };
+  assert.deepEqual(Object.keys(rows).sort(), sectionIds.sort());
+  for (const [locale, { path, text }] of docPages('settings').entries()) {
+    for (const id of sectionIds) {
+      assert.ok(text.includes(`\n| **${rows[id][locale]}** |`), `${path}: ${id}`);
+    }
+  }
+});
+
+test('the runtime pages list exactly the agents Cairn manages', () => {
+  const source = read('packages/shared/src/oar-harnesses.ts');
+  const labels = [...source.matchAll(/^ {6}label: '([^']+)',$/gm)]
+    .map(([, label]) => label)
+    .filter((label) => label !== 'ACP');
+  assert.ok(labels.length > 20);
+  for (const { path, text } of docPages('runtimes')) {
+    const list = text.split('harnesses:start')[1].split('harnesses:end')[0];
+    const rows = [...list.matchAll(/^\| ([^|]+) \|/gm)].map(([, label]) => label);
+    assert.deepEqual(rows.slice(1).sort(), [...labels].sort(), path);
+  }
+});
+
+test('the search pages explain every filter and state', async () => {
+  const { SEARCH_FILTER_KEYS, SEARCH_IS_STATES } = await import(
+    '../../packages/shared/src/search-syntax.ts'
+  );
+  for (const { path, text } of docPages('search-and-usage')) {
+    for (const key of SEARCH_FILTER_KEYS)
+      assert.ok(text.includes(`\n| \`${key}:\` |`), `${path}: ${key}`);
+    for (const state of SEARCH_IS_STATES)
+      assert.ok(text.includes(`\`${state}\``), `${path}: ${state}`);
+  }
+});
+
+test('the chat app pages name every IM platform', async () => {
+  const { IM_PLATFORMS } = await import('../../packages/shared/src/im.ts');
+  for (const { path, text } of docPages('chat-apps')) {
+    for (const platform of IM_PLATFORMS) {
+      const label = platform === 'wechat' ? /WeChat|\u5fae\u4fe1/ : new RegExp(platform, 'i');
+      assert.match(text, label, `${path}: ${platform}`);
+    }
+  }
+});
+
+const INTERNAL_ENV = new Set([
+  'CAIRN_ACP_REGISTRY_URL',
+  'CAIRN_AGENT_IMPORT_HOME',
+  'CAIRN_API_KEY',
+  'CAIRN_BOOTSTRAP',
+  'CAIRN_BOOTSTRAP_ATTEMPT',
+  'CAIRN_BOOTSTRAP_BASE_ENTRY',
+  'CAIRN_BOOTSTRAP_BASE_VERSION',
+  'CAIRN_BOOTSTRAP_ID',
+  'CAIRN_BOOTSTRAP_ROLE',
+  'CAIRN_CLAUDE_BIN',
+  'CAIRN_CUSTOM_MODEL_REASONING',
+  'CAIRN_DAEMON_LOG_REDIRECTED',
+  'CAIRN_DESKTOP_BUNDLED',
+  'CAIRN_DESKTOP_DATA_DIR',
+  'CAIRN_DESKTOP_RELEASE_API_BASE',
+  'CAIRN_DESKTOP_RELEASE_REPO',
+  'CAIRN_DESKTOP_WARM_TTL_MS',
+  'CAIRN_DOCKER',
+  'CAIRN_ERROR_EVENT_LOG',
+  'CAIRN_GITHUB_API_BASE_URL',
+  'CAIRN_GITHUB_CREATE_HOURLY_CAP',
+  'CAIRN_GITHUB_CREATE_MIN_INTERVAL_MS',
+  'CAIRN_GITHUB_OAUTH_BASE_URL',
+  'CAIRN_GIT_CRED_FILE',
+  'CAIRN_GIT_CRED_HOST',
+  'CAIRN_GIT_CRED_PASSWORD',
+  'CAIRN_GIT_CRED_PROTOCOL',
+  'CAIRN_GIT_CRED_USERNAME',
+  'CAIRN_HEAVY_SLOTS_DIR',
+  'CAIRN_HELPER_DEPTH',
+  'CAIRN_HOOK_TREE',
+  'CAIRN_LOCAL_RUNNER_ENTRY',
+  'CAIRN_LOCAL_SERVER_ENTRY',
+  'CAIRN_MAC_ARD_USERNAME',
+  'CAIRN_MAC_VNC_PASSWORD',
+  'CAIRN_MANAGED_BY',
+  'CAIRN_MEMORY_HOLD_POLL_MS',
+  'CAIRN_OWNER_CHANNEL',
+  'CAIRN_PARENT_PID',
+  'CAIRN_PARENT_SESSION_ID',
+  'CAIRN_PREVIEW_ORIGIN',
+  'CAIRN_PTY_TREE',
+  'CAIRN_RUNNER_READ_ONLY',
+  'CAIRN_RUNNER_RELEASE_VERSION',
+  'CAIRN_RUNTIME_TEMP_ROOT',
+  'CAIRN_SELF_UPDATE_ATTEMPT',
+  'CAIRN_SELF_UPDATE_CHILD',
+  'CAIRN_SELF_UPDATE_PROBATION_MS',
+  'CAIRN_SELF_UPDATE_TARGET',
+  'CAIRN_SELF_UPDATE_WRITABLE',
+  'CAIRN_SERVER_COMMIT',
+  'CAIRN_SERVER_ERROR_EVENT_LOG',
+  'CAIRN_SERVER_HOME',
+  'CAIRN_SERVER_VERSION',
+  'CAIRN_SESSION_TREE',
+  'CAIRN_SHARED_READONLY_HELPER',
+  'CAIRN_SHELL_ENV_RESOLVED',
+  'CAIRN_TAILSCALE_SOCKET',
+  'CAIRN_TEAM',
+  'CAIRN_TEST_PI_OAUTH_BASE_URL',
+  'CAIRN_TEST_TEMP_ROOT',
+  'CAIRN_TURN_LOCK_FILE',
+  'CAIRN_UPDATER_PLIST',
+  'CAIRN_WECHAT_QR_BASE',
+  'CAIRN_WORKSPACES_DIR',
+]);
+
+function sourceEnvNames() {
+  const roots = ['apps/server/src', 'apps/daemon/src', 'packages/shared/src'];
+  const files = roots.flatMap((root) =>
+    readdirSync(new URL(`../../${root}`, import.meta.url), { recursive: true })
+      .filter((name) => name.endsWith('.ts') && !/(?:\.test|\.e2e)\.ts$/.test(name))
+      .map((name) => `${root}/${name}`),
+  );
+  return new Set(
+    [...files, 'infra/docker/litestream-config.mjs'].flatMap((file) =>
+      [...read(file).matchAll(/(?:env\??\.|\[?['"])(CAIRN_[A-Z0-9_]*[A-Z0-9])\b/g)].map(
+        ([, name]) => name,
+      ),
+    ),
+  );
+}
+
+test('every environment variable is in the configuration pages or marked internal', () => {
+  const names = sourceEnvNames();
+  assert.ok(names.size > 60);
+  for (const { path, text } of docPages('configuration')) {
+    const documented = new Set(
+      [...text.matchAll(/`(CAIRN_[A-Z0-9_]*[A-Z0-9])`/g)].map(([, n]) => n),
+    );
+    const missing = [...names].filter((name) => !documented.has(name) && !INTERNAL_ENV.has(name));
+    assert.deepEqual(missing.sort(), [], path);
+    for (const name of documented) assert.ok(names.has(name), `${path}: ${name}`);
+  }
+  for (const name of INTERNAL_ENV) assert.ok(names.has(name), name);
 });

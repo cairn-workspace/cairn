@@ -1,0 +1,133 @@
+---
+title: 命令行
+description: 每个 cairn-runner 命令和选项，做什么、会看到什么。
+---
+
+`cairn-runner` 命令用来在一台电脑上运行和检查执行机。安装方法见[连接执行机](/zh-cn/docs/runner/)。桌面应用自己管理它带的执行机，不需要这些命令。
+
+`cairn-runner --help` 列出所有命令，`cairn-runner <命令> --help` 看某一个的选项，`cairn-runner --version` 打印版本。
+
+## 运行执行机
+
+### `cairn-runner start`
+
+在后台启动执行机，并装成系统服务，重启或注销后会自己回来。第一次用会打印一个链接，用来批准这台电脑。已经在运行的话，什么都不变。
+
+| 选项 | 含义 |
+|---|---|
+| `--server <url>` | 你的 Cairn 地址。默认 `http://127.0.0.1:8787`，或这台电脑上次加入的那个。 |
+| `--name <name>` | 在 Cairn 里显示的名字，默认是主机名。 |
+| `--workspaces-dir <dir>` | 把任务的副本放到别的文件夹。它的上一级必须存在。 |
+| `-f`、`--foreground` | 留在当前终端运行，不装服务。用在容器里，或你自己的进程管理器下。 |
+| `--team <id>` | 不用浏览器批准时，要加入的团队。 |
+| `--keep-awake-file <path>` | 给桌面应用用的。 |
+| `--managed-by-desktop` | 给桌面应用用的。 |
+
+### `cairn-runner stop`
+
+停下执行机并保持关闭，重启后也不会起来，直到下次 `cairn-runner start`。
+
+### `cairn-runner restart`
+
+重启执行机。不带选项就沿用启动时的；带了选项就换成新的。可以用 `--server <url>`、`--name <name>`、`--workspaces-dir <dir>` 和 `--team <id>`。
+
+### `cairn-runner status`
+
+显示这台电脑有没有加入 Cairn、执行机在不在运行、服务是什么状态。还在等批准时，会显示链接和批准码。
+
+### `cairn-runner logs`
+
+打印执行机的日志。加 `-f` 或 `--follow` 会持续输出新内容。
+
+### `cairn-runner logout`
+
+停下执行机，并忘掉这台电脑上的登录。Cairn 列表里那台执行机还在，重新加入会接着用它。
+
+### `cairn-runner doctor`
+
+检查这台电脑准备好没有：系统、Node.js 22.19 或更高、Git 2.31 或更高、不是用 root 运行、至少 10 GiB 可用空间。没通过的会告诉你怎么修。`--json` 输出给脚本用。有一项失败，命令就以错误退出。
+
+### `cairn-runner version`
+
+打印版本，和 `--version` 一样。
+
+## 找到服务端
+
+### `cairn-runner discover`
+
+列出局域网里的 Cairn 服务端。
+
+| 选项 | 含义 |
+|---|---|
+| `--timeout <ms>` | 找多久，单位毫秒，默认 1500。 |
+| `--json` | 用 JSON 输出。 |
+
+## 在服务端那台电脑上管登录
+
+### `cairn-runner token`
+
+打印服务端的访问令牌和它存放的位置。拿到它的人就有全部权限。`--rotate` 写一个新的，重启服务端后生效。
+
+### `cairn-runner password`
+
+给这台电脑上的服务端设一个新的随机登录密码，并打印出来。
+
+## Mac 屏幕
+
+### `cairn-runner macos-unlock`
+
+让 Cairn 在这台 Mac 锁屏时解锁。登录密码保存在本机钥匙串。见[浏览器与电脑](/zh-cn/docs/computers/#mac-锁屏时)。
+
+- `cairn-runner macos-unlock status`：看有没有开启。
+- `cairn-runner macos-unlock set`：保存密码。请用 `CAIRN_MAC_UNLOCK_PASSWORD` 传，不要直接写在命令里，不然会留在终端历史中。
+- `cairn-runner macos-unlock clear`：删掉。
+
+`--username <username>` 指定别的 macOS 账户。
+
+### `cairn-runner vnc-password`
+
+给 macOS 屏幕共享单独存一个 VNC 密码，加密放在这台 Mac 上。同样是 `status`、`set`、`clear`；`set` 也会读 `CAIRN_VNC_PASSWORD`。
+
+## 网页工具
+
+### `cairn-runner web-tools install`
+
+安装或修复 Scrapling，任务可以用它读网页，不用打开浏览器。
+
+### `cairn-runner web-tools agent-reach`
+
+加上 Agent Reach，用来读一些特定网站。默认关闭，用 `--enable` 打开；`--disable` 关掉，但不删任何东西。改完都要重启执行机。其他参数会原样交给 Agent Reach，比如 `cairn-runner web-tools agent-reach doctor`。
+
+## 在脚本里用 Cairn
+
+### `cairn-runner local-api`
+
+跟同一台电脑上的 Cairn 服务端说话。不用填令牌，它会读服务端放在数据目录里的那个。
+
+| 命令 | 作用 |
+|---|---|
+| `status` | 检查连得上没有。 |
+| `projects` | 列出项目。 |
+| `schedules` | 列出定时。 |
+| `send <text>` | 给 Coordinator 发一条消息。写 `-` 就从标准输入读。 |
+| `schedule-run <scheduleId>` | 立刻运行一个定时。 |
+| `pending` | 列出等你处理的问题和审批。 |
+| `answer <questionId> <answer>` | 回答一个问题。 |
+| `respond <requestId> <accept\|decline>` | 同意或拒绝一个审批。 |
+
+每个命令都能加 `--json`。`send` 还可以用：
+
+| 选项 | 含义 |
+|---|---|
+| `--project <id>` | 发到某个项目。 |
+| `--thread <id>` | 发到某个对话。 |
+| `--id <key>` | 你给这条消息定的标识，重试时不会发两遍。 |
+| `--tz <tz>` | 你的时区，比如 `Asia/Shanghai`。 |
+
+退出码：`0` 成功，`1` 失败，`2` 用法不对，`5` 连不上服务端。
+
+## 提示
+
+### `cairn-runner provider`
+
+只会提醒你：服务商在网页的 **设置 → 模型** 里管理。

@@ -1,3 +1,5 @@
+import { desks } from './desks.js';
+import { product } from './product.js';
 import { constellation } from './constellation.js';
 
 const root = document.documentElement;
@@ -110,7 +112,6 @@ const svg = (content) =>
   content +
   '</svg>';
 const arrow = svg('<path d="M4 12h16m-7-7 7 7-7 7"/>');
-const check = svg('<path d="m4 12 5 5L20 6"/>');
 const packages = [...document.querySelectorAll('.package')];
 const mobile =
   /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
@@ -242,308 +243,48 @@ for (const id of ['build', 'thanks']) $('#' + id + ' h2').id = id + 'Title';
 let hold = false,
   last = 0,
   raf = 0;
-const names = ['Pi', 'Devin', 'Claude Code', 'Antigravity', 'Codex', 'OpenCode'];
-const agent = (i) => $('#catalog [data-name="' + names[i] + '"] .agent').cloneNode(true);
-const artView = $('.intro');
 
-const clamp = (x) => Math.max(0, Math.min(1, x));
-let coverTime = 0;
-const stanzas = [...document.querySelectorAll('h1 .stanza')];
 const letterforms = [...document.querySelectorAll('h1 .letters path')];
 letterforms.forEach((el) => el.setAttribute('pathLength', '1'));
-for (const line of document.querySelectorAll('h1 .stanza > span[lang]:not(.period, .comma)')) {
-  for (const n of Array.from(line.childNodes)) {
-    if (n.nodeType !== 3) continue;
-    const frag = document.createDocumentFragment();
-    for (const ch of n.textContent) {
-      if (ch === ' ') {
-        frag.append(' ');
-        continue;
-      }
-      const l = document.createElement('span');
-      l.className = 'letter';
-      l.textContent = ch;
-      frag.append(l);
-    }
-    n.replaceWith(frag);
-  }
-}
-const covers = [[0, 1, 2], [3, 4, 5], [4, 2, 5]];
-let coverIndex = 0,
-  initialized = false;
-function lettering(group) {
-  const rail = $('h1 .rail');
-  const old = rail.style.width;
-  const width = [0, 0.85, 1.23, 1.7][group.length] + 'em';
-  rail.replaceChildren(...group.map(agent));
-  rail.style.width = width;
-  if (reduced.matches || hold || (!visible.has(artView) && initialized)) return;
-  if (old && old !== width)
-    rail.animate([{ width: old }, { width }], {
-      duration: 640,
-      easing: 'cubic-bezier(.19,.9,.25,1)',
-    });
-  for (const [i, el] of [...rail.children].entries()) {
-    el.animate(
-      [
-        { transform: 'translateY(130%) rotate(24deg)', opacity: 0 },
-        { transform: 'none', opacity: 1 },
-      ],
-      { duration: 500, delay: 110 * i, fill: 'backwards', easing: 'cubic-bezier(.18,.84,.24,1)' },
-    );
-  }
-  for (const l of stanzas) {
-    l.querySelectorAll('[lang=' + root.lang + '] .letter').forEach((n, i) =>
-      n.animate(
-        [{ translate: '0 0' }, { translate: '0 -.078em', offset: 0.44 }, { translate: '0 0' }],
-        { duration: 620, delay: i * 42, easing: 'ease-in-out' },
-      ),
-    );
-  }
+let initialized = false;
+function write() {
+  if (reduced.matches || hold) return;
   for (const el of letterforms)
     el.animate(
       [
         { strokeDasharray: '1 1', strokeDashoffset: '1' },
         { strokeDasharray: '1 1', strokeDashoffset: '0' },
       ],
-      { duration: 950, easing: 'ease-out' },
+      { duration: 1900, easing: 'cubic-bezier(.45,.1,.35,1)' },
     );
 }
-function transfer() {
-  const r = artView.getBoundingClientRect();
-  const t = hold || reduced.matches ? 0 : clamp((90 - r.top) / (r.height * 0.8 + 45));
-  const q = t * t * (3 - 2 * t);
-  stanzas.forEach((n, i) => (n.style.translate = (i % 2 ? -1 : 1) * q * 12 + 'vw 0'));
-}
-function appear(el) {
-  if (!hold && !reduced.matches && initialized)
-    el.animate(
-      [
-        { opacity: 0.38, transform: 'translateY(4px)' },
-        { opacity: 1, transform: 'none' },
-      ],
-      { duration: 280, easing: 'cubic-bezier(.2,.75,.3,1)' },
-    );
-}
-let expanded = params.get('eco') === 'compact',
-  live = false;
-const find = $('#find');
-const ensemble = $('#ensemble');
-const voices = $('.voices');
-const cue = $('#cue');
-const roles = [4, 2, 5].map((i) => {
-  const voice = document.createElement('div');
-  const badge = document.createElement('div');
-  const title = document.createElement('strong');
-  const status = document.createElement('small');
-  badge.append(agent(i));
-  title.textContent = names[i];
-  voice.append(badge, title, status);
-  voices.append(voice);
-  return { voice, status };
-});
-const routes = [0, 1].map((side) => {
-  const ns = 'http://www.w3.org/2000/svg';
-  const route = document.createElementNS(ns, 'svg');
-  route.setAttribute('viewBox', '0 -90 300 180');
-  route.setAttribute('preserveAspectRatio', 'none');
-  route.classList.add('route');
-  const paths = [];
-  for (let i = -10; i <= 10; i++) {
-    const path = document.createElementNS(ns, 'path');
-    const t = i / 10;
-    const y = (side ? -1 : 1) * (36 + 77 * t);
-    const v = (side ? 1 : -1) * (36 + 68 * t);
-    path.setAttribute('d', 'M0 0 C58 0 65 ' + y + ' 150 ' + t * 14 + ' C235 ' + v + ' 242 0 300 0');
-    path.setAttribute('vector-effect', 'non-scaling-stroke');
-    path.setAttribute('pathLength', '1');
-    route.append(path);
-    paths.push(path);
-  }
-  const beam = paths[10].cloneNode();
-  beam.classList.add('beam');
-  route.append(beam);
-  voices.append(route);
-  return { route, beam };
-});
-let scoreTime = 0,
-  lastCue = -1;
-const parts = [
-  [
-    0,
-    0,
-    -1,
-    ['Running', '测试中'],
-    ['Assigning', '委派测试'],
-    ['Review', '审查代码'],
-    ['Claude Code sends six checks to Codex.', 'Claude Code 把六项测试交给 Codex。'],
-  ],
-  [
-    3000,
-    0,
-    1,
-    ['4/6 · Limit', '4/6 · 限额'],
-    ['Receiving', '保留进度'],
-    ['Review', '审查代码'],
-    ['Codex returns four passes at its limit.', 'Codex 额度用完，交回四项通过记录。'],
-  ],
-  [
-    5600,
-    1,
-    1,
-    ['4/6', '通过 4 项'],
-    ['Reassigning', '转交余项'],
-    ['Running', '接手测试'],
-    ['OpenCode resumes at check five.', 'OpenCode 从第 5 项接着跑。'],
-  ],
-  [
-    8900,
-    1,
-    -1,
-    ['4/6', '通过 4 项'],
-    ['6/6 · Ready', '汇总 6/6'],
-    ['2/2', '通过 2 项'],
-    ['All six passed on the same branch.', '结果回到 Claude Code，六项全部通过。'],
-  ],
-];
-function score(force = false) {
-  const still = reduced.matches;
-  const step = still ? 3 : parts.findLastIndex((part) => scoreTime >= part[0]);
-  const [time, active, direction, ...copy] = parts[step];
-  if (force || lastCue !== step) {
-    lastCue = step;
-    cue.textContent = say(copy[3]);
-    appear(cue);
-    roles.forEach(({ voice, status }, i) => {
-      status.textContent = say(copy[i]);
-      voice.classList.toggle('sounding', i === (direction === 1 ? active + 1 : active) || still);
-    });
-    routes.forEach(({ route }, i) => route.classList.toggle('speaking', i === active || still));
-    each('#catalog>div', (n) =>
-      n.classList.toggle('featured', !still && n.dataset.name === names[[4, 2, 5, 2][step]]),
-    );
-  }
-  const p = clamp((scoreTime - time) / 2100);
-  if (!force && p === 1 && routes[active].beam.style.opacity === '0') return;
-  routes.forEach(({ beam }, i) => {
-    beam.style.opacity = i === active && !still && p < 1 ? Math.sin(p * Math.PI) : 0;
-    beam.style.strokeDashoffset = 0.22 - (direction === 1 ? p : 1 - p) * 1.22;
-  });
-}
-function access(n) {
-  return n.dataset.live === 'true'
-    ? L('Connected via Cairn Runner', '已接入 · 通过 Cairn Runner 调度')
-    : L('Planned integration', '规划接入');
-}
-const hint = $('#agentHint');
-function resetHint() {
-  hint.hidden = true;
-}
-function hintFor(n) {
-  hint.textContent = n.dataset.name + ' · ' + access(n);
-  hint.hidden = false;
-  const rect = n.getBoundingClientRect();
-  const parent = $('#agents').getBoundingClientRect();
-  const half = hint.offsetWidth / 2;
-  hint.style.left =
-    Math.min(parent.width - half, Math.max(half, rect.left - parent.left + rect.width / 2)) + 'px';
-  hint.style.top = rect.top - parent.top - 10 + 'px';
-}
-each('#catalog>div', (n) => {
-  n.tabIndex = 0;
-  n.setAttribute('role', 'img');
-  n.addEventListener('pointerenter', (e) => {
-    if (e.pointerType === 'mouse') hintFor(n);
-  });
-  n.addEventListener('pointerleave', (e) => {
-    if (e.pointerType === 'mouse') resetHint();
-  });
-  n.onfocus = () => hintFor(n);
-  n.onclick = () => hintFor(n);
-  n.onblur = resetHint;
-  n.onkeydown = (e) => {
-    if (e.key === 'Escape') resetHint();
-  };
-});
-document.addEventListener('pointerdown', (e) => {
-  if (!e.target.closest('#catalog>div')) resetHint();
-});
-window.addEventListener('resize', resetHint);
-function catalog() {
-  resetHint();
-  score(true);
-  const word = find.value.trim().toLowerCase();
-  let matches = 0;
-  each('#catalog>div', (n) => {
-    const ok = (!live || n.dataset.live === 'true') && n.dataset.name.toLowerCase().includes(word);
-    n.querySelector('small')?.remove();
-    if (ok && word) {
-      const state = document.createElement('small');
-      state.textContent =
-        n.dataset.live === 'true' ? L('Available', '已接入') : L('Planned', '规划中');
-      n.append(state);
-    }
-    n.setAttribute('aria-label', n.dataset.name + ' · ' + access(n));
-    n.hidden = !ok || (++matches > 16 && !expanded && !word);
-    if (!word && !live && n.dataset.live === 'true') {
-      const tick = document.createElement('small');
-      tick.className = 'live';
-      tick.innerHTML = check;
-      tick.title = L('Available now', '已接入');
-      n.append(tick);
-    }
-  });
-  $('#managed').setAttribute('aria-pressed', live);
-  find.placeholder = L('Find an agent', '搜索助手');
-  $('#managed').textContent = live ? L('Show all', '显示全部') : L('Available only', '仅看已接入');
-  $('#all').hidden = matches <= 16 || !!word;
-  $('#all').textContent = expanded
-    ? L('Show fewer', '收起')
-    : L('Explore all 50', '展开全部 50 个');
-  $('#count').textContent = word
-    ? matches
-      ? L(matches + ' matches', matches + ' 个结果')
-      : live
-        ? L(
-            'No match. Select “Show all” to include planned agents.',
-            '暂无匹配。点「显示全部」可查看规划中的助手。',
-          )
-        : L('No match. Try another name or explore ACP.', '没有找到，试试其他名称或了解 ACP 接入。')
-    : live
-      ? L('Six managed agents available today.', '目前可以直接调度这 6 个助手。')
-      : L(
-          '✓ 6 available today · 44 planned integrations',
-          '✓ 当前已接入 6 个 · 另有 44 个规划接入',
-        );
-}
-find.oninput = catalog;
-$('#managed').onclick = () => {
-  live = !live;
-  catalog();
-};
-$('#all').onclick = () => {
-  expanded = !expanded;
-  catalog();
-  if (!expanded) $('#agents').scrollIntoView();
-};
+const office = $('.office');
+const app = $('.app');
+const demo = product(app);
+const team = desks(office, say);
+team.listen(() => hold || reduced.matches);
 function renderMotionControl() {
   root.classList.toggle('paused', hold || reduced.matches);
-  $('.skip-motion').hidden = reduced.matches;
-  $('.skip-motion').textContent = hold
-    ? L('Resume animations', '恢复页面动效')
-    : L('Pause animations', '暂停页面动效');
+  each('.skip-motion,.motion', (button) => {
+    button.hidden = reduced.matches;
+    button.textContent = hold
+      ? L('Resume animations', '恢复页面动效')
+      : L('Pause animations', '暂停页面动效');
+  });
 }
-$('.skip-motion').onclick = () => {
-  hold = !hold;
-  renderMotionControl();
-  schedule();
-};
+each('.skip-motion,.motion', (button) => {
+  button.onclick = () => {
+    hold = !hold;
+    renderMotionControl();
+    schedule();
+  };
+});
 install.addEventListener('close', schedule);
 
 function show() {
-  catalog();
+  if (reduced.matches) team.still();
   targets();
-  lettering(covers[coverIndex]);
+  write();
   renderMotionControl();
 }
 each('nav a', (a) => (a.onclick = closeNav));
@@ -558,19 +299,13 @@ function tick(now) {
   const dt = last ? Math.min(now - last, 100) : 0;
   last = now;
   let running = false;
-  if (visible.has(artView)) {
+  if (visible.has(office)) {
     running = true;
-    coverTime += dt;
-    if (coverTime >= 3300) {
-      coverTime = 0;
-      coverIndex = (coverIndex + 1) % covers.length;
-      lettering(covers[coverIndex]);
-    }
+    team.step(dt);
   }
-  if (visible.has(ensemble)) {
+  if (visible.has(app)) {
     running = true;
-    scoreTime = (scoreTime + dt) % 12900;
-    score();
+    demo.step(dt);
   }
   if (visible.has(sky)) {
     running = true;
@@ -593,11 +328,7 @@ const watch = new IntersectionObserver(
   },
   { threshold: [0, 0.3] },
 );
-for (const el of [artView, ensemble, sky]) watch.observe(el);
-const stories = new IntersectionObserver((entries) => {
-  for (const entry of entries) entry.target.classList.toggle('playing', entry.isIntersecting);
-});
-each('.story', (story) => stories.observe(story));
+for (const el of [office, sky, app]) watch.observe(el);
 document.addEventListener('visibilitychange', schedule);
 addEventListener('resize', scrollEffects);
 let staticView = reduced.matches;
@@ -619,7 +350,6 @@ const sections = [...document.querySelectorAll('nav a[href^="#"]')].map((a) => [
 const mode = root.dataset.scroll;
 const local = mode === 'local';
 function scrollEffects() {
-  transfer();
   let anchor = null;
   for (const [a, el] of sections)
     if (el && el.getBoundingClientRect().top < innerHeight * 0.44) anchor = a;

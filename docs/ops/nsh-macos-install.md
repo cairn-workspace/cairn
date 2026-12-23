@@ -25,7 +25,7 @@ Allow it using either option:
 
 ## 3. Migrating from the Legacy Tauri App
 
-The native `nsh` client and its `cairn desktop-host` bridge share the same macOS application data directory as the legacy Tauri app:
+The native `nsh` client and its `cairn-runner desktop-host` bridge share the same macOS application data directory as the legacy Tauri app:
 
 - `~/Library/Application Support/com.xiechimon.cairn/cairn-host.json` (saved remote hosts and active host selection)
 - `~/Library/Application Support/com.xiechimon.cairn/desktop-device-tokens.json` (saved device tokens, mode `0600`)

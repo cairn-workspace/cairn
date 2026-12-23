@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Self-Host Cairn on Headless Linux","step":[{"@type":"HowToStep","name":"Start server from source or Docker","text":"Clone the repository and run pnpm start with Node.js 22/24 LTS, or build and run the Docker image with CAIRN_TOKEN and a /data volume."},{"@type":"HowToStep","name":"Enroll at least one Runner","text":"Install the Runner from the latest GitHub release on an execution machine and run CAIRN_API_KEY=<key> cairn-runner start --team <teamId>."}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Self-Host Cairn on Headless Linux","step":[{"@type":"HowToStep","name":"Start server from source or Docker","text":"Clone the repository and run pnpm start with Node.js 22/24 LTS, or build and run the Docker image with CAIRN_TOKEN and a /data volume."},{"@type":"HowToStep","name":"Enroll at least one Runner","text":"Install the Runner from the latest GitHub release on an execution machine and run cairn-runner start --server <url>, then approve it in Cairn with the code it prints."}]}'
 ---
 
 While most users start with the Mac desktop app, Cairn also supports an advanced self-hosted server path on headless Linux machines from source (`pnpm start`) or with Docker. Remember that the server only hosts the web UI, Coordinator, and SQLite database—you still enroll at least one Runner so agents have a machine to execute code on.
@@ -31,14 +31,14 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm start
 ```
 
-The server binds `127.0.0.1:8787`, initializes `~/.cairn`, and automatically signs in a local Linux browser on the same machine via loopback peer proof. To listen on another port, set `PORT=9000 pnpm start`. To expose over LAN, set `HOST` and `CAIRN_TOKEN` together (non-loopback binds refuse to start without a token).
+The server binds `127.0.0.1:8787`, initializes `~/.cairn`, and signs in a browser on the same machine automatically. To listen on another port, set `PORT=9000 pnpm start`. To expose over LAN, set `HOST` and `CAIRN_TOKEN` together (non-loopback binds refuse to start without a token).
 
 ## Option B: Run in Docker
 
 From a checkout of the Cairn repository:
 
 ```sh
-docker build -t cairn .
+docker build -t cairn -f infra/docker/Dockerfile .
 docker run -d --name cairn -v cairn-data:/data \
   -e CAIRN_TOKEN="$(openssl rand -hex 32)" -p 8787:8787 cairn
 ```

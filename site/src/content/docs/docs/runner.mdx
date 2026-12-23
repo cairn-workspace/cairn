@@ -1,70 +1,98 @@
 ---
 title: Connect a Runner
-description: Let agents work on one of your machines.
+description: Let agents work on one of your computers, keep it running, and manage the ones you have.
 ---
 
 import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-A Runner is the `cairn` daemon on a machine where agents should work. It claims work from your server and runs each thread directly on that host in its own git worktree, so code and credentials stay there. One Runner can be the same machine as the server; you can add more later.
+A Runner is the part of Cairn that does the work. It takes tasks from your server and runs each one in its own copy of the repository, on that computer. Code and sign-ins stay there.
 
-The desktop app already starts and approves its bundled pi Runner; do not install a second CLI for it. The commands below are for npm or extra machines. pi is included in the Runner and does not require a Codex CLI login. [Connect your model in Cairn](/docs/models/). Check that the Runner shows as online under **Settings → Runners**.
+The desktop app already includes one, connected and approved. This page is for a server you run yourself, or for adding another computer.
 
 <Aside type="tip">
-Prefer a machine that stays on, such as a desktop, a home server or a VPS. A laptop sleeps or drops off the network, and work waits until it is back.
+Prefer a computer that stays on. When a laptop sleeps, its tasks wait until it is back.
 </Aside>
 
-## Enroll through the browser
+## Add a computer
 
-This is the default path, and what the `Add Runner` dialog in the web app shows.
+In Cairn, open **Settings → Runners → Add Runner**. The dialog shows the commands with your address filled in.
+
+<Tabs>
+<TabItem label="Install desktop app">
+
+For a computer with a screen. Install the desktop app there and choose **Connect existing Cairn host** on the welcome screen. If Cairn is already set up, use **Host connection** at the bottom of its Runners page. Paste this server's address and sign in. The computer joins as a Runner by itself.
+
+</TabItem>
+<TabItem label="CLI only">
+
+For servers. The computer needs curl and Node.js 22.19 or later.
 
 <Steps>
 
-1. On the machine that should do the work, install the Runner (needs Node.js 22.19+ and curl). The script downloads the Runner from the latest GitHub release into `~/.cairn-runner` and adds a `cairn` command in `~/.local/bin`; the Runner then updates itself from the same releases:
+1. Install the Runner:
 
    ```sh
    curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
    ```
 
-2. Start it:
+   This adds the `cairn` command in `~/.local/bin`. The Runner updates itself later.
+
+2. Start it. Leave out `--server` if Cairn runs on this same computer:
 
    ```sh
-   cairn-runner start
+   cairn-runner start --server https://<your-cairn-server>
    ```
 
-   It prints a link: `Open <url> and approve this machine (expires in 10 minutes).` If the server is not on this machine at `http://127.0.0.1:8787`, add `--server <url>`.
-
-3. Open the link in a browser that is signed in to your Cairn. The `Authorize Runner` page asks you to confirm; press `Authorize`.
-
-4. The Runner shows as online in the web app. It keeps running in the background; you can close the terminal. Its credentials are saved in `~/.cairn/machine.json`, so later starts need no approval.
+3. It prints a link and an approval code, valid for 10 minutes. Enter the code in the dialog and click **Approve**, or open the link in a browser signed in to Cairn and click **Authorize**.
 
 </Steps>
 
-## Enroll with an API key
+The Runner then shows as **Online**. You can close the terminal, and later starts need no approval.
 
-For a cloud server with no browser at hand, expand `Running on a cloud server? Register with an API key instead` in the same dialog, create a key under `API keys` (the plaintext shows once), then run:
+</TabItem>
+<TabItem label="Over Tailscale">
 
-```sh
-CAIRN_API_KEY=<cairn_...> cairn-runner start --team <teamId>
-```
+For a Linux computer or Mac with Tailscale SSH turned on. The dialog lists the computers in your Tailscale network. Choose one and click **Start install**; Cairn installs, approves and starts the Runner, usually within two minutes. A computer that cannot be added this way says what is missing.
 
-The dialog fills in your team id.
+</TabItem>
+</Tabs>
 
-## Everyday commands
+The Runner's computer must be able to reach your server. If they are not the same computer, set up [remote access](/docs/remote-access/) first.
 
-```sh
-cairn-runner start          # start in the background
-cairn-runner stop
-cairn-runner restart
-cairn-runner status         # local machine and daemon state
-cairn-runner logs -f        # follow daemon.log
-```
+## Keep it running
 
-## Keep it running on Linux
+`cairn-runner start` installs a service, so the Runner returns after a restart, a logout or a crash.
 
-Tasks run directly on the Runner host in isolated git worktrees; no container runtime or bubblewrap sandbox is required. On Linux, the first `cairn-runner start` installs the Runner as a systemd user service (`~/.config/systemd/user/cairn-daemon.service`, or `cairn-daemon-<hash>.service` for another `CAIRN_HOME`), starts it, and turns on lingering so it also starts at boot before anyone logs in. It then comes back by itself after a reboot, a logout or a crash; `cairn-runner status` names the service.
+| System | Service |
+|---|---|
+| **Linux** | A systemd user service, `cairn-daemon.service`. It starts with the computer, before anyone signs in. |
+| **macOS** | A launch agent, `~/Library/LaunchAgents/app.cairn.runner.plist`. It starts when you sign in to the Mac. |
 
-`cairn-runner start` again leaves a running service alone; use `cairn-runner restart` to apply changed options. `cairn-runner stop` stops and disables the service and deletes its unit file, so the Runner stays off, also after a reboot, until the next `cairn-runner start`. If lingering is refused, `cairn-runner start` prints the `sudo loginctl enable-linger <user>` command. Without a systemd user manager (most containers, WSL without systemd), the Runner runs as a plain background process that does not survive a reboot; run `cairn-runner start --foreground` under your own process manager instead.
+- If Linux refuses to start it before sign-in, `cairn-runner start` prints the `sudo loginctl enable-linger` command to run once.
+- Containers and other systems without a service manager get a plain background process that does not return after a restart. Run `cairn-runner start --foreground` under your own process manager there.
+- `cairn-runner stop` keeps it off until the next `cairn-runner start`. To change options, use `cairn-runner restart`.
 
-## A Runner on another machine
+All commands and options are in [Command line](/docs/cli/).
 
-The server listens on loopback only. For a server on an always-on host and a Runner on another machine, start the server with `HOST` set to that host's LAN address and `CAIRN_TOKEN` set alongside (it refuses a non-loopback address without a token), then start the Runner with `--server http://<host>:8787`. See [configuration.md](https://github.com/cairn-workspace/cairn/blob/main/docs/configuration.md).
+## Manage Runners
+
+Open one under **Settings → Runners** to see its system, free disk, version and installed agents.
+
+| Action | What it does |
+|---|---|
+| **Make default Runner** | Used first when a task does not need a certain computer. |
+| **Install** or **Update** under **Harness** | Adds agents such as Claude Code. See [Agents, accounts and models](/docs/runtimes/). |
+| **Check for updates** | Brings the Runner and its agents to the versions your server expects. |
+| **Clean broken symlinks** | Removes skill links that no longer lead anywhere. |
+| **Delete Runner** | Removes it from Cairn. Projects with a local folder on it can no longer run. |
+
+## If a Runner does not work
+
+Run `cairn-runner doctor` on that computer first. It checks Node.js, Git, disk space and the account, and says how to fix each problem.
+
+| Problem | What to do |
+|---|---|
+| The link or code expired | Run `cairn-runner start` again for a new one. |
+| `cairn` is not found | Open a new terminal, or add `~/.local/bin` to your `PATH`. |
+| It stays **Offline** | Check that the computer is awake and online. `cairn-runner status` shows its state and `cairn-runner logs -f` the reason. |
+| Tasks stay **Queued** | See [Tasks stuck in queue](/guides/tasks-stuck-in-queued/). |

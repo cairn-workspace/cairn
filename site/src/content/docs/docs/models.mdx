@@ -1,46 +1,86 @@
 ---
 title: Connect a model
-description: Connect Codex inside Cairn, or use your own subscription token or API key.
+description: Sign in with a subscription you have, or add a provider API key or your own endpoint, and choose the Coordinator's model.
 ---
 
-Cairn includes the pi execution engine, not a model subscription. Use your own account or API key. A fresh installation opens **Connect models**; later, open **Settings → Model** (in the **Providers** section) to manage connections.
+import { Aside } from '@astrojs/starlight/components';
 
-## ChatGPT / Codex subscription: no separate CLI required
+Cairn does not sell or include a model. You use a subscription you already pay for, or an API key. On a new installation the **Connect models** screen opens by itself; later, go to **Settings → Model → Providers** and click **Add provider**.
 
-1. Choose **ChatGPT subscription** in Connect models (or click **Add provider** under **Settings → Model**).
-2. Open the device-login link Cairn displays in your browser, sign in to your own OpenAI account, and enter the displayed code. Keep Cairn open until authorization finishes. If the code expires, start the login again.
-3. Return to **Confirm settings**. With only a ChatGPT subscription connected on a fresh installation, **Coordinator** selects **GPT-6.1 Sol** (tasks default to the Coordinator model and run through the bundled **pi** engine, not an external Codex process).
-4. Review the selection and click **Confirm and start chatting**.
+| You have | Choose | Also needed |
+|---|---|---|
+| A ChatGPT subscription | [ChatGPT subscription](#chatgpt-subscription) | Nothing |
+| A Claude subscription | [Claude subscription](#claude-and-other-subscriptions) | Claude Code on a Runner |
+| An API key from a provider | [API key](#provider-api-key) | Nothing |
+| A relay, or a model on your own machine | [Custom endpoint](#custom-endpoint-or-ollama) | The endpoint's address |
 
-You do not need to install pi, install the Codex CLI, or run `codex login`. The Codex CLI's own login on a Runner is not the setup procedure for this connection.
+## ChatGPT subscription
 
-## Provider API key or custom endpoint
+1. Choose **Subscription**, then ChatGPT.
+2. Click **Open sign-in page**, sign in to your OpenAI account and enter the code Cairn shows. Keep Cairn open until it continues. If the code expires, click **Start again**.
 
-In Connect models or **Settings → Model**, choose your provider and enter your own API key. For a relay or self-hosted service, choose **Custom endpoint** and supply its name, provider ID, base URL, API protocol and model IDs. Supported protocols include OpenAI Completions, OpenAI Responses and Anthropic Messages. A keyless endpoint can leave the key empty and disable the authorization header.
+That is all. The agent program is included, so you do not need the Codex CLI or `codex login`. On a new installation with only this connection, the Coordinator uses GPT-6.1 Sol, and so do tasks.
 
-Keys are encrypted on your server. Use **Test connection** to check the connection; it sends a model request and may incur provider charges. Review the actual Coordinator selection before confirming setup rather than assuming every provider uses the ChatGPT defaults.
+## Claude and other subscriptions
 
-## Optional Claude Code subscription
+Claude, Antigravity, Devin and other coding subscriptions work through their own agent program, on a Runner.
 
-Claude Code is a separate runtime. Install `claude` on each Runner that should execute it. The Runner detects it on PATH or in the usual installation folders. Cairn tasks require a subscription token connected to the team; merely running `claude` to sign in locally does not replace this token.
+1. Install the program: **Settings → Runners**, choose the Runner, then **Install** under **Harness**.
+2. In **Settings → Model → Providers**, choose the subscription and click **Add account**.
+3. Pick the Runner. If it is signed in already, click **Import**. Otherwise click **Start sign-in**, open the page and follow the steps. Some pages show a code to paste back.
 
-1. On a machine signed in to your Claude subscription, run `claude setup-token`.
-2. Under **Settings → Model**, click **Add provider**, pick **Claude** (tagged **Subscription**), give the connection a name and paste the token. Set its expiry if known.
-3. Use **Verify** to check the token against the Anthropic account API.
-4. Review Coordinator in Confirm settings, or adjust Coordinator and task model rules under **Settings → Model**. A usable Claude Code runtime and subscription offer `claude-sonnet-5-5` as the task default when no saved rule overrides it. The Coordinator has its own selection.
+An account belongs to the Runners it is signed in on. **Sync accounts** copies it to others. Several accounts, automatic switching and the full list of programs are in [Agents, accounts and models](/docs/runtimes/).
 
-An Anthropic API key is a different connection and can run through pi; it does not require the Claude Code CLI.
+## Provider API key
 
-## Optional Devin subscription
+1. Choose **API key** and find your provider.
+2. Paste the key and click **Add**. Cairn checks the key and reads the provider's models. If the provider has no list, a built-in one is used.
 
-Connect and enable a Devin subscription under **Settings → Model** only if you want to use Devin. Runners download its managed runtime after the server reports an enabled, unexpired subscription; a pi-only installation does not download Devin. Installation and capability reporting may take a presence cycle (normally 30 seconds) before the runtime is available. Disabling a subscription prevents new installation attempts but does not remove an installed runtime or cancel a download already in progress.
+The key is encrypted on your server and cannot be shown again. To change it, open the provider and use **More actions → Replace credential**.
 
-## Defaults and saved rules
+If OpenCode or Pi is already set up on this Mac, Cairn offers to **Import** the keys it finds there.
 
-There is no universal default independent of your connections. On a fresh ChatGPT-only installation the confirmation screen shows GPT-6.1 Sol for Coordinator, and tasks use that model by default. With other connections, the defaults can differ: a usable Claude Code subscription/runtime is preferred for tasks; the Coordinator prefers an Anthropic API connection, then an eligible provider, then usable Claude Code. Saved Coordinator and task rules take precedence. Inspect **Settings → Model** to see or change those selections.
+## Custom endpoint or Ollama
 
-You need both a model and an online Runner to finish [your first task](/docs/first-task/).
+Choose **Custom endpoint** for a relay or your own server, and enter:
 
-## Where credentials live
+- a **Name** and a **Provider ID**, such as `my-relay`;
+- the **Base URL**, starting with `http://` or `https://`;
+- the **API protocol**: OpenAI Completions, OpenAI Responses or Anthropic Messages;
+- the key. Leave it empty if the endpoint has none. Turn off the Bearer header if it signs in another way;
+- the models. Cairn reads them from the endpoint, or you add them by hand.
 
-Connections made in Cairn are stored encrypted with the server data. For npm this is under `~/.cairn/server`; desktop uses its app data directory (`~/Library/Application Support/@cairn/desktop` on macOS, `$XDG_CONFIG_HOME/@cairn/desktop` or `~/.config/@cairn/desktop` on Linux). Back up the whole data directory, including `secretbox.key`, not just the database. External CLI logins remain separate from Cairn's connections.
+For Ollama choose **Ollama (local custom endpoint)**. Start Ollama first so Cairn can find its models. The address must be reachable from where the model runs: the server for the Coordinator, the Runner for tasks.
+
+## Test a connection
+
+**Test all** on a provider's page sends a short message to each model. The test button next to a model checks only that one. The provider may charge for these.
+
+| Result | What to do |
+|---|---|
+| **Invalid API key** | The key is wrong or may not use this model. Replace it. |
+| **No such model** | Remove the model, or choose one from the provider's list. |
+| **rate limited** | Wait a little and test again. |
+| **Timed out** | No answer within 10 seconds. Check the provider's status. |
+| **Cannot connect** | Check the base URL and the network. |
+| **Bad reply** | The protocol is probably the wrong one. |
+
+## Choose the Coordinator's model
+
+The setup screen and **Settings → Model → Routing & frequent** show which model the Coordinator uses. Tasks use the same one until you add **Frequently used models**.
+
+If you do not choose, Cairn takes the first that is available:
+
+1. a Haiku, then a Sonnet model from an Anthropic API key;
+2. a model from another connected provider;
+3. Claude Code, then Antigravity, then Devin.
+
+<Aside type="tip">
+You also need a Runner online before tasks can start. The desktop app has one; for your own server see [Connect a Runner](/docs/runner/).
+</Aside>
+
+## Remove a provider
+
+Open it and choose **More actions → Remove**. Models and rules that use it stop working, so pick another Coordinator model first.
+
+Credentials are stored with your other Cairn data. See [Where your data lives](/docs/install/#where-your-data-lives).

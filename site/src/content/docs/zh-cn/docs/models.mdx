@@ -1,46 +1,86 @@
 ---
 title: 接入模型
-description: 在 Cairn 内登录 Codex，或使用你自己的订阅令牌、API key。
+description: 用已有的订阅登录，或添加服务商 API key、你自己的端点，再选好 Coordinator 用的模型。
 ---
 
-Cairn 内置 pi 执行引擎，不提供模型订阅。请使用你自己的账户或 API key。全新安装会打开 **接入模型（Connect models）**；以后在 **设置 → 模型**（**服务商** 区域）管理连接。
+import { Aside } from '@astrojs/starlight/components';
 
-## ChatGPT / Codex 订阅：不用另外装 CLI
+Cairn 不卖模型，也不附带模型。用你已经在付费的订阅，或一个 API key。全新安装会自动打开 **接入模型**；以后到 **设置 → 模型 → 服务商**，点 **添加服务商**。
 
-1. 在接入模型里选 **ChatGPT 订阅**，或在 **设置 → 模型** 点 **添加服务商**。
-2. 在浏览器打开 Cairn 显示的设备登录链接，登录你自己的 OpenAI 账户，输入页面给出的设备码。保持 Cairn 打开，等授权完成；设备码过期就重新开始登录。
-3. 回到 **确认设置（Confirm settings）**。全新安装且只连接 ChatGPT 订阅时，**Coordinator** 选择 **GPT-6.1 Sol**（任务默认复用 Coordinator 的模型，并通过内置 **pi** 引擎执行，不是外部 Codex 进程）。
-4. 核对模型选择后，点 **确认并开始对话**。
+| 你有什么 | 选哪个 | 还需要 |
+|---|---|---|
+| ChatGPT 订阅 | [ChatGPT 订阅](#chatgpt-订阅) | 不需要 |
+| Claude 订阅 | [Claude 订阅](#claude-和其他订阅) | 执行机上装 Claude Code |
+| 某个服务商的 API key | [API key](#服务商-api-key) | 不需要 |
+| 中转，或自己机器上的模型 | [自定义端点](#自定义端点或-ollama) | 端点的地址 |
 
-不用安装 pi、Codex CLI，也不用执行 `codex login`。Runner 上 Codex CLI 自己的登录不是这条连接路线的设置步骤。
+## ChatGPT 订阅
 
-## 服务商 API key 或自定义端点
+1. 选 **订阅**，再选 ChatGPT。
+2. 点 **打开登录页**，登录你的 OpenAI 账号，输入 Cairn 显示的验证码。等它自己往下走之前，别关 Cairn。验证码过期就点 **重新开始**。
 
-在接入模型或 **设置 → 模型** 里选服务商，输入自己的 API key。中转或自建服务选 **自定义端点**，填名称、服务商 ID、Base URL、API 协议和模型 ID。支持 OpenAI Completions、OpenAI Responses、Anthropic Messages 等协议。无密钥端点可以留空 key，并关闭授权请求头。
+这样就好了。agent 程序是自带的，不用装 Codex CLI，也不用运行 `codex login`。全新安装、只接了这一个时，Coordinator 用 GPT-6.1 Sol，任务也用它。
 
-密钥加密保存在你的服务端。用 **测试连接** 检查是否能调用；这会发起模型请求，可能产生服务商费用。确认前看实际的 Coordinator 模型，不要把 ChatGPT 订阅的默认值套到其他服务商上。
+## Claude 和其他订阅
 
-## 可选：Claude Code 订阅
+Claude、Antigravity、Devin 等编程订阅，要通过它们自己的 agent 程序，在执行机上用。
 
-Claude Code 是独立运行时。每台要执行它的 Runner 都要安装 `claude`，Runner 会从 PATH 或常见安装目录检测。Cairn 的任务需要接入团队的订阅令牌；只在本机运行 `claude` 登录不能替代这个令牌。
+1. 装好程序：**设置 → 执行机**，选一台，在 **运行环境** 里点 **安装**。
+2. 到 **设置 → 模型 → 服务商**，选这个订阅，点 **添加账号**。
+3. 选执行机。那台机器上已经登录过，就点 **直接导入**；没有就点 **开始登录**，打开页面照着做。有的页面会给一段代码，要粘贴回来。
 
-1. 在一台已登录 Claude 订阅的机器上运行 `claude setup-token`。
-2. 到 **设置 → 模型** 点 **添加服务商**，添加标为 **订阅** 的 **Claude**，给连接起名并粘贴令牌；知道过期日期的话一并填写。
-3. 点 **验证**，服务端会直接调用 Anthropic 账号接口核验令牌。
-4. 在确认设置里核对 Coordinator，或在 **设置 → 模型** 调整 Coordinator 和任务模型规则。可用的 Claude Code 运行时加订阅，会在没有已保存规则覆盖时提供 `claude-sonnet-5-5` 作为任务默认值；Coordinator 有自己的选择。
+账号属于登录过它的那些执行机，**同步账号** 可以复制到别的机器。多个账号、自动切换和完整的程序列表，见[运行环境、账号与模型](/zh-cn/docs/runtimes/)。
 
-Anthropic API key 是另一种连接，可通过 pi 使用，不需要 Claude Code CLI。
+## 服务商 API key
 
-## 可选：Devin 订阅
+1. 选 **API key**，找到你的服务商。
+2. 粘贴密钥，点 **添加**。Cairn 会验证密钥，并读取服务商的模型；服务商不提供列表时，用内置的那份。
 
-只有想使用 Devin 时，才在 **设置 → 模型** 接入并启用 Devin 订阅。服务端确认有启用且未过期的订阅后，Runner 才下载其托管运行时；仅使用 pi 时不下载 Devin。下载完成后，可能还要等一轮状态上报（通常 30 秒）才显示可用。禁用订阅会阻止新的安装尝试，但不会卸载已有运行时或取消正在进行的下载。
+密钥加密保存在你的服务端，以后看不到原文。要换的话，打开这个服务商，用 **更多操作 → 更换凭据**。
 
-## 默认模型与已保存规则
+这台 Mac 上如果已经配好 OpenCode 或 Pi，Cairn 会提示你把里面的密钥 **导入** 进来。
 
-不存在脱离连接情况的统一默认值。全新且只连接 ChatGPT 订阅时，确认页 Coordinator 为 GPT-6.1 Sol，任务默认复用它。其他连接会改变默认选择：任务优先用可用的 Claude Code 订阅和运行时；Coordinator 优先 Anthropic API 连接，再选符合条件的服务商，最后才是可用的 Claude Code。已保存的 Coordinator、任务规则优先。在 **设置 → 模型** 查看或修改。
+## 自定义端点或 Ollama
 
-要完成[第一个任务](/zh-cn/docs/first-task/)，除了模型，还需要一台在线的 Runner。
+中转或自建服务选 **自定义端点**，填：
 
-## 凭证放在哪
+- **名称** 和 **服务商 ID**，比如 `my-relay`；
+- **Base URL**，以 `http://` 或 `https://` 开头；
+- **API 协议**：OpenAI Completions、OpenAI Responses 或 Anthropic Messages；
+- 密钥。端点不需要密钥就留空；不用 Bearer 方式认证的，把那个开关关掉；
+- 模型。Cairn 会从端点读取，也可以自己添加。
 
-在 Cairn 内建立的连接加密保存在服务端数据里。npm 默认在 `~/.cairn/server`；桌面端在应用数据目录：macOS 是 `~/Library/Application Support/@cairn/desktop`，Linux 是 `$XDG_CONFIG_HOME/@cairn/desktop`，默认 `~/.config/@cairn/desktop`。请备份整个数据目录，包括 `secretbox.key`，不要只拷数据库。外部 CLI 的登录与 Cairn 的连接分开。
+Ollama 选 **Ollama（本地自定义端点）**，先启动 Ollama，Cairn 才能找到它的模型。地址要能从用模型的那台机器访问：Coordinator 用的，从服务端访问；任务用的，从执行机访问。
+
+## 测试连接
+
+服务商页面上的 **全部测试** 会给每个模型发一句话，模型旁边的测试按钮只测那一个。服务商可能为此收费。
+
+| 结果 | 怎么办 |
+|---|---|
+| **API key 无效** | 密钥不对，或没有这个模型的权限。换一个。 |
+| **模型不存在** | 移除它，或从服务商的列表里重新选。 |
+| **限流** | 等一会儿再测。 |
+| **超时** | 10 秒内没有回应。看看服务商的状态。 |
+| **无法连接** | 检查 Base URL 和网络。 |
+| **响应异常** | 多半是协议选错了。 |
+
+## 选 Coordinator 的模型
+
+首次向导和 **设置 → 模型 → 路由与常用** 里能看到 Coordinator 用哪个模型。没有添加 **常用模型** 之前，任务也用它。
+
+你没选的话，Cairn 按顺序取第一个可用的：
+
+1. Anthropic API key 里的 Haiku，再是 Sonnet；
+2. 其他已接入服务商的模型；
+3. Claude Code，然后 Antigravity，然后 Devin。
+
+<Aside type="tip">
+还要有一台在线的执行机，任务才能开始。桌面应用自带；自己跑服务端的，见[连接执行机](/zh-cn/docs/runner/)。
+</Aside>
+
+## 移除服务商
+
+打开它，选 **更多操作 → 移除**。用到它的模型和规则会失效，所以先给 Coordinator 换一个模型。
+
+凭据和其他 Cairn 数据放在一起，见[数据放在哪](/zh-cn/docs/install/#数据放在哪)。

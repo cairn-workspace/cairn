@@ -5,7 +5,7 @@ description: 常见问题，以及事情不动时该查什么。
 
 ## 要花钱吗？
 
-目前不要。全部代码 Apache-2.0，没有功能分级。目前没有托管服务，也不转售算力。你只为自己本来就在用的模型订阅或 API key 付钱。
+不要。代码是 Apache-2.0，没有藏起来的功能。你只为自己用的模型订阅或 API key 付钱。
 
 ## 团队能共用一份 Cairn 吗？
 
@@ -13,44 +13,58 @@ description: 常见问题，以及事情不动时该查什么。
 
 ## 有托管版吗？
 
-目前没有。计划推出官方付费托管服务 Cairn Cloud，现在还不能用。目前 Cairn 通过 Mac 桌面应用本地运行（或通过进阶自托管部署在你自己的服务器上），自托管保持免费、功能完整。如果你现在就要一个不用安装、不用维护任何东西的托管服务，它不适合你。
+现在没有。计划推出付费的托管服务 Cairn Cloud。目前要自己跑：用 macOS 和 Windows 的桌面应用，或放在自己的服务器上。自己跑一直免费，功能完整。
 
 ## 我的代码和凭证会去哪？
 
-默认都留在你自己的机器上。thread 直接跑在你的 Runner 上，每个在 `~/.cairn/workspaces` 下自己的 git worktree 里。你添加的服务商 key 和密钥加密存在你的服务端。模型调用从你的机器发给你选的服务商。关于本地存储以及已配置集成或可选服务会发送哪些数据的完整说明，见 [privacy.md](https://github.com/cairn-workspace/cairn/blob/main/docs/privacy.md)。
+都留在你自己的电脑上。任务在你的执行机上跑，每个都有自己的一份仓库副本。密钥加密存在你的服务端。模型需要看到的内容，会从你的电脑发给你选的服务商。[privacy.md](https://github.com/cairn-workspace/cairn/blob/main/docs/privacy.md) 列出了所有会离开你电脑的数据，包括可选服务。
+
+## 它会不会擅自做事？
+
+它在自己的分支上干活，你不说就不会合并。删除项目这类撤不回的操作，会先给你一张审批卡片。接入的服务哪些操作要审批，在[应用](/zh-cn/docs/apps/)里定。
 
 ## 能帮我处理邮件、日程、求职吗？
 
-现在还不能。这部分在规划中：作为一个没有仓库的项目，agent 读、整理、起草，发送和提交等你点头。
+还没有现成的帮手。你可以建一个不带仓库的项目，再到[应用](/zh-cn/docs/apps/)里接上需要的服务。
+
+## 一定要用 GitHub 吗？
+
+不用。项目可以用本地文件夹，也可以没有仓库。见[项目](/zh-cn/docs/projects/)。
 
 ## Coordinator 不回话
 
-首页会显示还缺哪一步设置。按顺序过一遍：
+首页会显示还缺哪一步设置。按这个顺序查：
 
-1. 在 `接入模型` 完成 Cairn 内的 ChatGPT 订阅设备登录，或添加自己的 API key。本机 Claude CLI 登录不能代替 Cairn 的订阅设置。见[接入模型](/zh-cn/docs/models/)。
-2. 在 `确认设置` 核对 Coordinator 模型（任务默认复用它），再确认。全新且只连接 ChatGPT 订阅的设置是 GPT-6.1 Sol、任务用 pi；已有规则可能不同，到 `设置 → 模型` 查看。
-3. 到 `设置 → 执行机` 确认 Runner 在线。桌面应用自带一台，独立服务端还要单独接入。见[连接 Runner](/zh-cn/docs/runner/)。
+1. **接了模型，而且能用。** 打开 **设置 → 模型 → 服务商**，点 **全部测试**。只在终端里登录过某个程序不算，要在 Cairn 里添加账号。见[接入模型](/zh-cn/docs/models/)。
+2. **Coordinator 选的模型可用。** 在同一页的 **路由与常用** 里看。
+3. **有一台执行机在线。** 在 **设置 → 执行机** 里看。见[连接执行机](/zh-cn/docs/runner/)。
 
-## Runner 显示在线，任务却一直排队
+更多情况见 [Coordinator](/zh-cn/docs/coordinator/)。
 
-看任务 `排队中` 旁边写的原因。常见情况包括：本地文件夹项目绑定到了另一台离线执行机；在线执行机未安装该任务需要的可选运行时（如 Claude Code）；或 `设置 → 模型` 里所选模型缺少可用连接/订阅已过期。在执行机运行 `cairn-runner logs -f` 可以看到守护进程的详细日志。
+## 执行机在线，任务却一直排队
 
-## Runner 掉线了
+看 **排队中** 旁边写的原因。常见的是：项目用的本地文件夹在另一台离线的执行机上；这台机器没装任务要用的 agent；或模型的登录过期了。见[任务](/zh-cn/docs/tasks/#任务在等或者失败了)。
 
-用 `cairn-runner start` 启动的 Runner 在你注销或重启后就停了。再跑一次 `cairn-runner start`，或者装上用户单元让它自己起来。凭证存在 `~/.cairn/machine.json`，不用重新批准。
+## 执行机掉线了
 
-## 注册链接过期了
+`cairn-runner start` 会装一个系统服务，重启或注销后会自己回来，所以先确认那台电脑没睡、能上网，再在上面运行 `cairn-runner status` 和 `cairn-runner doctor`。容器或没有服务管理器的系统里，它不会自己回来，要再运行一次 `cairn-runner start`。都不用重新批准。
 
-10 分钟内没人批准这台机器。再跑一次 `cairn-runner start` 拿新链接。
+## 执行机的批准链接过期了
+
+链接 10 分钟内有效。再运行一次 `cairn-runner start` 拿新的。
 
 ## 能在手机上用吗？
 
-能。在服务端前面挂 Tailscale Serve，再用设置里 `远程访问` 生成的一次性配对码让手机登录。服务端不需要公网地址。步骤见 [Tailscale 指南](https://github.com/cairn-workspace/cairn/blob/main/docs/deploy/tailscale-mobile.md)。
+能，走 Tailscale，不需要公网地址。见[远程访问与通知](/zh-cn/docs/remote-access/)。
+
+## 忘了登录密码
+
+到服务端那台电脑上运行 `cairn password`，它会设一个新的并打印出来。
 
 ## 怎么备份或搬家？
 
-复制整个 `~/.cairn` 目录，Docker 下就是 `/data` 卷。数据库和 `secretbox.key` 必须放在一起：密钥就是用它加密的。
+退出 Cairn，复制整个数据文件夹。数据库和 `secretbox.key` 必须放在一起。各系统的位置见[数据放在哪](/zh-cn/docs/install/#数据放在哪)。用桌面应用的话，也可以直接[把数据搬到另一台主机](/zh-cn/docs/desktop-app/#换到另一台主机)。
 
 ## 去哪求助？
 
-到 [GitHub Discussions](https://github.com/cairn-workspace/cairn/discussions) 的 Q&A 提问；bug 提到 [issue](https://github.com/cairn-workspace/cairn/issues)。安全问题按 [SECURITY.md](https://github.com/cairn-workspace/cairn/blob/main/SECURITY.md) 私下报告，不要发在这两个地方。
+到 [GitHub Discussions](https://github.com/cairn-workspace/cairn/discussions) 提问，bug 提到 [issue](https://github.com/cairn-workspace/cairn/issues)。安全问题按 [SECURITY.md](https://github.com/cairn-workspace/cairn/blob/main/SECURITY.md) 私下报告。

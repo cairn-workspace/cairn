@@ -1,0 +1,64 @@
+---
+title: Talk to the Coordinator
+description: What you can say, attach and approve in the main conversation, and how to change its model.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The Coordinator is the one agent you talk to. It answers short questions itself, opens a task when something needs real work, and reports back in the same conversation. Open it with **Coordinator** at the top of the sidebar; each project below it has a conversation of its own.
+
+## What to ask for
+
+Say what you want in plain words. Besides opening tasks, the Coordinator can do most things you can do in the app: create projects, set up schedules, save memories, create skills, look up past conversations, check pull requests, open web pages in its own browser, and use your computer when you allow it.
+
+You do not need special commands. To name something exactly, type `@` in the message box and pick a skill, a project or a Runner.
+
+## Write a message
+
+- **Attach files**: click **Add attachment** or drop files on the message box. Each file can be up to 10 MB.
+- **Quote a passage**: select text in a reply and choose **Quote**, or press `R`. Write your comment, then press Enter to add it to the message or `⌘Enter` to send it at once.
+- **Send while it is working**: your message waits under **Queued messages** and is read in order. **Withdraw** takes it back as long as the Coordinator has not read it.
+- **Stop**: the send button turns into **Stop** while it works. Tasks it already created keep going.
+- **Suggested replies** may appear under an answer. Click one to use it.
+
+## Answer questions and approve actions
+
+A question appears as a card with options and often a **Recommended** one. Pick an option or type your own answer, add images if they help (up to 10 per question), then **Submit answers**. **Skip** lets the Coordinator carry on without an answer.
+
+Actions that leave Cairn or cannot be undone wait for you on an approval card:
+
+| Card | Buttons |
+|---|---|
+| An action in a connected app, or using an app on your computer | **Approve**, **Decline**, sometimes **Always allow** |
+| Sending an email or posting outside Cairn | **Send**, **Do not send** |
+| Deleting tasks or a project | **Approve**, **Decline** |
+
+Open **Details** or **Raw arguments** to see exactly what will run. An approval that waited too long expires and nothing happens; ask again if you still want it.
+
+When a task needs a password or key, the Coordinator shows a **Provide secret** card. The value goes straight into encrypted storage and the Coordinator never sees it. See [Secrets](/docs/secrets/).
+
+## Change the model
+
+The chip next to the message box shows the model this conversation uses. Choosing another one changes **this conversation only, from the next turn**. The default is set under **Settings → Model** and can be overridden per project in [Project settings](/docs/projects/).
+
+If the usual model cannot answer, a backup model may step in. The reply then says **Answered by backup model**.
+
+## Long conversations
+
+The ring near the message box shows how full the context is. When it fills up, Cairn compacts the older part by itself and leaves a line reading **Earlier conversation compacted**. **View summary** shows the decisions, open items and memories it kept. Nothing is deleted from the history.
+
+## The side panel
+
+The panel on the right holds everything around the conversation: **Tasks**, **Made** (files and pages the agents produced), **Schedules**, **Memory**, the Coordinator's browser and your **Computers**. On a phone the same things are under **Chat**, **Details**, **Computers** and **Memory**.
+
+**Made** can be searched and filtered by type. Results keep their versions, and archived ones stay until you delete them or their project.
+
+## When it does not answer
+
+- **The Coordinator needs a model**: click **Choose Coordinator model**, or **Connect a model source** if there is none yet.
+- **The Coordinator is unavailable**: the banner gives the reason, such as an empty quota, an expired subscription or an offline Runner, and when it tries again. Your messages are saved and handled in order. **Change model** gets you going sooner.
+- **Cannot connect to the server**: Cairn keeps retrying and sends what you wrote once it is back.
+
+<Aside type="tip">
+Tasks run on their own. They keep going while the Coordinator is out of quota.
+</Aside>

@@ -3,8 +3,9 @@ import { manual } from './manual.mjs';
 
 export const onRequest = defineRouteMiddleware(({ locals, url }) => {
   const route = locals.starlightRoute;
-  const { groups, guides } = manual(route.locale === 'zh-cn' ? 'zh' : 'en');
-  route.sidebar = [...groups, guides].map(({ label, entries }) => ({
+  const { groups, features, guides } = manual(route.locale === 'zh-cn' ? 'zh' : 'en');
+  const [start, ...rest] = groups;
+  route.sidebar = [start, ...features, ...rest, guides].map(({ label, entries }) => ({
     type: 'group',
     label,
     collapsed: false,

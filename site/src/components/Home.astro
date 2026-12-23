@@ -1,4 +1,6 @@
 ---
+import { MONITOR, renderAgents, renderCommunity } from '../lib/agents.mjs';
+import { renderPartials, renderProduct } from '../lib/product.mjs';
 import { manual } from '../lib/manual.mjs';
 import homeCss from '../styles/home.css?raw';
 import CloudflareBeacon from './CloudflareBeacon.astro';
@@ -22,20 +24,37 @@ const meta = zh
       htmlLang: 'zh-CN',
       title: 'Cairn · 一个助手，调度所有 agents。',
       description:
-        'Cairn 是开源的个人 AI 助手，用你已有的订阅和电脑处理开发与日常任务。在手机上查看进度，自己决定何时合并或发送。',
+        'Cairn 是开源的个人 AI 助手，用你已有的订阅和电脑处理开发与日常任务。改动由你看过，再决定何时合并或发送。',
     }
   : {
       htmlLang: 'en',
       title: 'Cairn — One assistant. All your agents.',
       description:
-        'Coordinate your agents with the subscriptions and computers you already have. Review changes from your phone. Open source and self-hosted.',
+        'Coordinate your agents with the subscriptions and computers you already have. Review every change before it ships. Open source and self-hosted.',
     };
 const desktopPackages = await fetchDesktopPackages();
 const packagesPattern = /<div id="packages">[\s\S]*?<\/div>/;
 if (!packagesPattern.test(homeTemplate)) {
   throw new Error('home-template.html is missing the #packages container');
 }
-const renderedHome = homeTemplate
+const partials = renderPartials();
+const slots = {
+  '<div class="product-window"></div>': renderProduct(zh),
+  ...Object.fromEntries(
+    Object.entries(partials).map(([name, html]) => [
+      `<div class="scene-slot" data-scene="${name}"></div>`,
+      html,
+    ]),
+  ),
+  '<div class="agent-directory"></div>': renderAgents(),
+  '<span class="agent-monitor"></span>': MONITOR,
+  '<span class="agent-community"></span>': renderCommunity(zh),
+};
+const filledTemplate = Object.entries(slots).reduce((page, [slot, html]) => {
+  if (!page.includes(slot)) throw new Error(`home-template.html is missing ${slot}`);
+  return page.replace(slot, () => html);
+}, homeTemplate);
+const renderedHome = filledTemplate
   .replace(packagesPattern, renderPackagesHtml(desktopPackages))
   .replace(
     /href="([^"]+)" data-cn="([^"]+)"/g,
@@ -59,7 +78,7 @@ const jsonLd = JSON.stringify({
 ---
 
 <!doctype html>
-<html lang={meta.htmlLang} class="light" data-type="d" data-art="a" data-scroll="local">
+<html lang={meta.htmlLang} class="light" data-scroll="local">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -112,11 +131,10 @@ const jsonLd = JSON.stringify({
       <a href={guideIndex.href}>{guideIndex.label} <span aria-hidden="true">→</span></a>
     </div>
     <div class="guides">
-      {groups.map(({ label, entries, upcoming }) => (
+      {groups.map(({ label, entries }) => (
         <section>
           <h3>{label}</h3>
           {entries.map((entry) => <a href={entry.href}>{entry.label}</a>)}
-          {upcoming && <p>{upcoming} <small>{zh ? '编写中' : 'Coming soon'}</small></p>}
         </section>
       ))}
     </div>
