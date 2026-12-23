@@ -117,21 +117,29 @@ export function newestLivePage(replies: readonly string[]): string | null {
 export interface ReadReply {
   parts: ReplyPart[];
   scripts: Program[];
+  waiting: "start" | "more" | null;
 }
 
 export const splitReply = (text: string): ReplyPart[] => readReply(text).parts;
 
 export function readReply(text: string): ReadReply {
-  const read: ReadReply = { parts: [], scripts: [] };
+  const read: ReadReply = { parts: [], scripts: [], waiting: null };
   for (const piece of splitUi(text)) {
+    const begun = "block" in piece && (piece.block.closed || hasContent(piece.block.node));
+    if ("block" in piece) read.waiting = piece.block.node?.type !== "element" || !begun ? "start" : piece.block.closed ? null : "more";
+    else if (piece.text.trim()) read.waiting = null;
     if ("text" in piece) addWords(piece.text, read.parts);
     else if (piece.block.node?.type === "script") read.scripts.push(piece.block.node.ast);
-    else if (piece.block.node) {
+    else if (piece.block.node && begun) {
       collectScripts(piece.block.node, read.scripts);
-      read.parts.push({ kind: "ui", key: `ui-${read.parts.length}`, node: piece.block.node });
+      read.parts.push({ kind: "ui", key: `ui-${read.parts.length}-${piece.block.node.name}`, node: piece.block.node });
     }
   }
   return read;
+}
+
+function hasContent(node: UiElement | { type: "script" } | null): boolean {
+  return node?.type === "element" && node.children.some((child) => child.type === "element" || child.type === "expr" || (child.type === "text" && child.value.trim() !== ""));
 }
 
 function collectScripts(node: UiElement, scripts: Program[]) {

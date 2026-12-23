@@ -9,6 +9,7 @@ import { Icon } from "../ui/icons";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { FILL, HOVER_FADE } from "../ui/surface-tokens";
 import { ValueSlider } from "../ui/value-slider";
+import { ShimmerText, Skeleton } from "../ui/loading";
 import { BarChart, LineChart, Ranges, ReplyDrawing } from "./ReplyCharts";
 import { AttachmentImage } from "./MessageAttachments";
 
@@ -528,6 +529,25 @@ const PARTS: Record<string, Part> = {
   Image: Picture,
   svg: ReplyDrawing,
 };
+
+export function ReplyWaiting(props: { stage: "start" | "more" }) {
+  return (
+    <If
+      when={props.stage === "start"}
+      else={
+        <View testID="reply-waiting-more" role="status" accessibilityLabel="还在写">
+          <ShimmerText class="text-[13px] text-muted-foreground">还在写…</ShimmerText>
+        </View>
+      }
+    >
+      <View testID="reply-waiting-start" role="status" accessibilityLabel="正在准备可以操作的内容" class="w-full gap-3 rounded-[14px] border border-foreground/[0.09] p-4">
+        <ShimmerText class="text-[14px] font-medium text-foreground">正在准备可以操作的内容…</ShimmerText>
+        <Skeleton width="100%" height={120} radius={10} />
+        <Skeleton width="100%" height={24} radius={12} />
+      </View>
+    </If>
+  );
+}
 
 export function UiPart(props: { view: UiView }) {
   const Shown = PARTS[props.view.name] ?? Stack;

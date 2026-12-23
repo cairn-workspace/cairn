@@ -394,7 +394,7 @@ export function ReplyDrawing(props: { view: UiView }) {
     <View testID="reply-drawing" accessibilityLabel={props.view.words("aria-label") || "插图"} class="w-full items-center" onLayout={(e) => width.set(e.bounds.size.width)}>
       <If when={width() > 0}>
         <Canvas
-          class="overflow-hidden rounded-[10px]"
+          class={`overflow-hidden rounded-[10px] ${props.view.items().some((item) => item.kind === "element" && item.element.name !== "defs") ? "" : "bg-foreground/[0.06]"}`}
           style={size()}
           draw={(cx, room) => drawSvg(cx, props.view, room.width / box().width, ink())}
         />

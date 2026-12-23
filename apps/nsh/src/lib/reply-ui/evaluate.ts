@@ -42,7 +42,7 @@ function groupedNumber(value: number, options: { minimumFractionDigits?: number;
 const pick = (from: object, names: readonly string[]) =>
   Object.fromEntries(names.map((name) => [name, (from as Record<string, unknown>)[name]]));
 
-const MATH = Object.freeze(Object.fromEntries(Object.getOwnPropertyNames(Math).map((name) => [name, (Math as unknown as Record<string, unknown>)[name]])));
+const MATH = Object.freeze(Object.fromEntries(Object.getOwnPropertyNames(Math).map((name) => [name, Reflect.get(Math, name) as unknown])));
 const JSON_GLOBAL = Object.freeze({ stringify: (value: unknown) => JSON.stringify(value), parse: (text: string) => JSON.parse(text) });
 
 const makeArray = (...items: unknown[]) => {
@@ -378,7 +378,7 @@ function evaluateChain(node: AnyNode, scope: Scope): unknown {
       return make ? make(...argumentsOf(node.arguments, scope)) : reject("not a constructor");
     }
     default:
-      if ((node.type as string) === "JSXElement" || (node.type as string) === "JSXFragment") return { ui: elementOf(node as unknown as JsxNode), scope } satisfies UiValue;
+      if ((node.type as string) === "JSXElement" || (node.type as string) === "JSXFragment") return { ui: elementOf((node as Expression | JsxNode) as JsxNode), scope } satisfies UiValue;
       return reject(`unsupported ${node.type}`);
   }
 }

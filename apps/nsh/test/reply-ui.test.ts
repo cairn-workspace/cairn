@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { callUi, isUiValue, runScripts, type UiHost, valueOf } from "../src/lib/reply-ui/evaluate";
+import { readReply } from "../src/lib/message-attachments";
 import { readUiBlock, splitUi, type UiElement } from "../src/lib/reply-ui/parse";
 
 const cells = () => {
@@ -112,4 +113,18 @@ test("code of a reply reaches nothing outside itself", () => {
   expect(run("let x = 'a'; while (true) x += x;", "1")).toBe(1);
   expect(run("while (true) {}", "2")).toBe(2);
   expect(run("const f = () => f(); f();", "3")).toBe(3);
+});
+
+test("a growing reply says when the reader is waiting for something that does not show yet", () => {
+  const source = "先看图：\n\n<script>\nconst [n, setN] = useState(3);\n</script>\n<Card>\n<Text>{n}</Text>\n</Card>\n\n完。";
+  const waiting = (until: string) => readReply(source.slice(0, source.indexOf(until) + until.length)).waiting;
+  expect(waiting("先看图：")).toBe(null);
+  expect(waiting("<script>")).toBe("start");
+  expect(waiting("useState(3)")).toBe("start");
+  expect(waiting("</script>")).toBe("start");
+  expect(waiting("<Card>")).toBe("start");
+  expect(readReply(source.slice(0, source.indexOf("<Card>") + 6)).parts.some((part) => part.kind === "ui")).toBe(false);
+  expect(waiting("{n}")).toBe("more");
+  expect(waiting("</Card>")).toBe(null);
+  expect(waiting("完。")).toBe(null);
 });

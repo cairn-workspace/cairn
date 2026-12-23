@@ -32,7 +32,7 @@ import { FindableText, markdownText, plainFindText } from "./ConversationFind";
 import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
 import { draftInComposer } from "./ConversationComposer";
 import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
-import { UiPart } from "./ReplyUi";
+import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 const TEXTVIEW_MENU = [
@@ -146,9 +146,12 @@ function ReplyBody(props: { text: string; msgId: string; streaming?: boolean }) 
     }
   });
   return (
-    <Each of={reply().parts} key={(part) => part.key}>
-      {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} />}
-    </Each>
+    <>
+      <Each of={reply().parts} key={(part) => part.key}>
+        {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} />}
+      </Each>
+      <If when={props.streaming ? reply().waiting : null}>{(stage) => <ReplyWaiting stage={stage()} />}</If>
+    </>
   );
 }
 

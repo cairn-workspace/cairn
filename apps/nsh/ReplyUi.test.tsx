@@ -6,6 +6,7 @@ const launch = () => open("./test/reply-ui-entry.tsx", { platform: "macos", widt
 test("a control works while the reply is being written, and keeps its value as the reply grows and ends", async () => {
   const app = await launch();
   await app.waitFor("reply-counter-more");
+  expect(app.shows("reply-waiting-more")).toBe(true);
   await app.press("reply-counter-more");
   await app.press("reply-counter-more");
   expect(count(app)).toBe("9");
@@ -16,6 +17,7 @@ test("a control works while the reply is being written, and keeps its value as t
   await app.waitFor("一共 9 个。");
   await app.press("finish");
   await app.waitUntil(() => !app.shows("live-reply"));
+  expect(app.shows("reply-waiting-more")).toBe(false);
   expect(count(app)).toBe("9");
   expect(app.shows("一共 9 个。")).toBe(true);
 });
@@ -56,4 +58,15 @@ test("a copied reply reads as words, not as markup", async () => {
   expect(copied).toContain("一共 7 个。");
   expect(copied).not.toContain("<");
   expect(copied).not.toContain("useState");
+});
+
+test("the next reply gets its own components where the last one had others", async () => {
+  const app = await launch();
+  await app.press("grow");
+  await app.press("grow");
+  await app.waitFor("reply-tab-烤箱");
+  await app.press("other");
+  await app.waitFor("开火");
+  expect(app.shows("reply-step-next")).toBe(true);
+  expect(app.shows("关火")).toBe(false);
 });
