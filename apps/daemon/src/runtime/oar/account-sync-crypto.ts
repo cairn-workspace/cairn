@@ -9,6 +9,7 @@ import {
   randomBytes,
 } from 'node:crypto';
 import type { AccountSyncSealed, AccountVendor } from '@cairn/shared';
+import { AES_256_GCM_ALGORITHM, AES_256_GCM_IV_BYTES, AES_256_GCM_TAG_BYTES } from '@cairn/shared';
 
 export interface AccountSyncContext {
   readonly transferId: string;
@@ -22,7 +23,6 @@ export interface AccountSyncKeyPair {
 }
 
 const INFO_PREFIX = 'cairn-account-sync/v1';
-const TAG_BYTES = 16;
 
 function rawPublicKey(key: KeyObject): Buffer {
   const jwk = key.export({ format: 'jwk' });
@@ -70,8 +70,8 @@ export function sealAccountSync(
   const ephemeral = generateKeyPairSync('x25519');
   const senderKey = rawPublicKey(ephemeral.publicKey);
   const key = sessionKey(ephemeral.privateKey, target, senderKey, rawPublicKey(target), context);
-  const nonce = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, nonce);
+  const nonce = randomBytes(AES_256_GCM_IV_BYTES);
+  const cipher = createCipheriv(AES_256_GCM_ALGORITHM, key, nonce);
   cipher.setAAD(boundContext(context));
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]);
   key.fill(0);
@@ -97,13 +97,17 @@ export function openAccountSync(
     context,
   );
   const body = Buffer.from(sealed.ct, 'base64url');
-  if (body.length < TAG_BYTES) throw new Error('sealed account sync is too short');
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(sealed.nonce, 'base64url'));
+  if (body.length < AES_256_GCM_TAG_BYTES) throw new Error('sealed account sync is too short');
+  const decipher = createDecipheriv(
+    AES_256_GCM_ALGORITHM,
+    key,
+    Buffer.from(sealed.nonce, 'base64url'),
+  );
   decipher.setAAD(boundContext(context));
-  decipher.setAuthTag(body.subarray(body.length - TAG_BYTES));
+  decipher.setAuthTag(body.subarray(body.length - AES_256_GCM_TAG_BYTES));
   try {
     return Buffer.concat([
-      decipher.update(body.subarray(0, body.length - TAG_BYTES)),
+      decipher.update(body.subarray(0, body.length - AES_256_GCM_TAG_BYTES)),
       decipher.final(),
     ]);
   } finally {

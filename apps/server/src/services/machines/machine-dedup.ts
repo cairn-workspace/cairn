@@ -1,3 +1,4 @@
+import { SSE_EVENT_TYPES } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
@@ -45,7 +46,7 @@ export function notifyRetiredMachines(
   for (const id of retiredIds) {
     deps.machineHub.revokeMachine(id);
     deps.hub.publish(teamId, () => ({
-      type: 'machine_presence',
+      type: SSE_EVENT_TYPES.machinePresence,
       machineId: id,
       online: false,
       facets: ['online'] satisfies MachinePresenceFacet[],

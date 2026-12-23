@@ -1,4 +1,4 @@
-import { attachmentExtOf } from '@cairn/shared';
+import { attachmentExtOf, imageExtensionByMime } from '@cairn/shared';
 import { AttachmentError, attachFile } from '../api/attachments.js';
 import { toast } from '../components/ui/toaster.js';
 
@@ -98,22 +98,9 @@ export function isGenericClipboardName(name: string): boolean {
   return GENERIC_IMAGE_NAME.test(trimmed);
 }
 
-const MIME_EXT: Record<string, string> = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/jpg': 'jpg',
-  'image/gif': 'gif',
-  'image/webp': 'webp',
-  'image/svg+xml': 'svg',
-  'image/bmp': 'bmp',
-  'image/x-icon': 'ico',
-  'image/vnd.microsoft.icon': 'ico',
-  'image/avif': 'avif',
-};
-
 export function pastedImageExt(mime: string): string | null {
   const normalized = mime.trim().toLowerCase();
-  const mapped = MIME_EXT[normalized];
+  const mapped = imageExtensionByMime(normalized);
   if (mapped !== undefined) return mapped;
   if (normalized.startsWith('image/')) {
     const sub = normalized.slice('image/'.length);

@@ -6,6 +6,7 @@ import {
   oarSessionListQuerySchema,
   oarSessionListResponseSchema,
   oarWorkerInputRequestSchema,
+  SSE_EVENT_TYPES,
   streamCreateSessionResponseSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -321,7 +322,7 @@ export async function stopOarSessionByOwner(
     endMergeOfStoppedSession(oarWorkerDispatchOf(ctx), sessionId);
   }
   if (row.kind === 'helper' || stoppedHelpers > 0) {
-    ctx.hub.publish(ctx.team.id, () => ({ type: 'session.updated' }));
+    ctx.hub.publish(ctx.team.id, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
   const fresh = sessionRow(ctx, sessionId);
   return { ok: true, aborted: true, status: fresh?.status ?? 'failed', sent };
