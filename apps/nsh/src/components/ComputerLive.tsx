@@ -32,11 +32,11 @@ const ear = (path: string) =>
 const EAR_LEFT = ear("M0 0 L18 0 L18 18 A18 18 0 0 0 0 0 Z");
 const EAR_RIGHT = ear("M0 0 L18 0 A18 18 0 0 0 0 18 Z");
 
-function Swapped(props: { shown: boolean; children?: JSX.Element }) {
+function Swapped(props: { shown: boolean; arriveAfter: number; children?: JSX.Element }) {
   const fade = createMotion({ initial: { opacity: untracked(() => props.shown) ? 1 : 0 } });
   effect(() => {
     const shown = props.shown;
-    void fade.play({ keyframes: { opacity: [shown ? 1 : 0] }, duration: shown ? 200 : 120, delay: shown ? 60 : 0, easing: "easeOut" });
+    void fade.play({ keyframes: { opacity: [shown ? 1 : 0] }, duration: shown ? 200 : 120, delay: shown ? props.arriveAfter : 0, easing: "easeOut" });
   });
   return (
     <View
@@ -198,7 +198,7 @@ export function ComputerLive(props: { computerId: string }) {
           </View>
 
           <View class="absolute bottom-0 left-0 right-0" style={{ height: isWide() ? BAR : BAR + RING }}>
-            <Swapped shown={!controlling()}>
+            <Swapped shown={!controlling()} arriveAfter={WRAP_MS - 60}>
               <FloatingSurface
                 preset="capsule"
                 testID={controlling() ? undefined : "computer-live-observe-pill"}
@@ -214,7 +214,7 @@ export function ComputerLive(props: { computerId: string }) {
                 </Button>
               </FloatingSurface>
             </Swapped>
-            <Swapped shown={controlling()}>
+            <Swapped shown={controlling()} arriveAfter={60}>
               <View class="flex-row items-center gap-3" style={{ marginTop: isWide() ? -6 : 0 }}>
                 <Text class="text-[13px] font-medium text-white">你正在控制</Text>
                 <Button
