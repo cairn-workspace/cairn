@@ -356,33 +356,24 @@ export interface MacPermissionStatus {
   accessibility: boolean;
   screenRecording: boolean;
   cuaInstalled: boolean;
-  error?: string;
 }
 
+const DRIVER_STATUS =
+  'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" exec cua-driver permissions status --json';
+
 export async function checkMacPermissions(): Promise<MacPermissionStatus> {
-  const candidates = ["/Users/ian/.local/bin/cua-driver", "cua-driver"];
-  for (const bin of candidates) {
-    try {
-      const out = await run(bin, ["permissions", "status"], { timeoutMs: 6000 });
-      const text = `${out.stdout}\n${out.stderr}`;
-      const accOn = /Accessibility[^:\n]*:\s*.*on/i.test(text) || /Accessibility.*✅/i.test(text);
-      const scrOn = /Screen Recording[^:\n]*:\s*.*on/i.test(text) || /Screen Recording.*✅/i.test(text);
-      return {
-        checked: true,
-        accessibility: accOn,
-        screenRecording: scrOn,
-        cuaInstalled: true,
-      };
-    } catch {
-    }
+  const out = await run("/bin/zsh", ["-c", DRIVER_STATUS], { timeoutMs: 6000 }).catch(() => null);
+  try {
+    const status = JSON.parse(out?.stdout ?? "") as { accessibility?: boolean; screen_recording?: boolean };
+    return {
+      checked: true,
+      accessibility: status.accessibility === true,
+      screenRecording: status.screen_recording === true,
+      cuaInstalled: true,
+    };
+  } catch {
+    return { checked: true, accessibility: false, screenRecording: false, cuaInstalled: false };
   }
-  return {
-    checked: true,
-    accessibility: false,
-    screenRecording: false,
-    cuaInstalled: false,
-    error: "未检测到本机 cua-driver",
-  };
 }
 
 export async function openMacPermissionPane(

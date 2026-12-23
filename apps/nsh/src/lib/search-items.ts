@@ -54,7 +54,7 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
   { id: "usage", label: "查看用量", icon: "bar-chart", keywords: ["usage", "quota"] },
   { id: "settings", label: "打开设置", icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
   { id: "git-settings", label: "打开 Git 与 AutoFix 设置", icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
-  { id: "onboarding", label: "重新体验引导流程", icon: "sparkles", shortcut: "mod+shift+g", keywords: ["onboarding", "guide"] },
+  { id: "onboarding", label: "重新体验引导流程", icon: "sparkles", keywords: ["onboarding", "guide"] },
 ];
 
 const RECENT_LIMIT = 6;

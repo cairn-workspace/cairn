@@ -77,7 +77,6 @@ export {
   onboardingOpen,
   onboardingStep,
   macPerms,
-  macPermsChecking,
   ollamaState,
   connectedMcpIds,
   providerSaving,

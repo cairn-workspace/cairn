@@ -194,7 +194,6 @@ export const macPerms = signal<MacPermissionStatus>({
   cuaInstalled: false,
 });
 
-export const macPermsChecking = signal(false);
 
 export const ollamaState = signal<OllamaProbeResult & { checking: boolean }>({
   checking: false,

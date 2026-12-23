@@ -24,10 +24,8 @@ import type {
   OarWorkerInputQueue as OarWorkerInputQueueContract,
 } from '../src/runtime/oar/worker-adapter.js';
 import { runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';
-import {
-  OarWorkerInputQueue,
-  OarWorkerSessionDispatcher,
-} from '../src/runtime/oar/worker-stream.js';
+import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream.js';
+import { OarWorkerInputQueue } from '../src/runtime/oar/worker-stream-dispatcher.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',

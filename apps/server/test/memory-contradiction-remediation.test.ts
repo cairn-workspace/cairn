@@ -7,8 +7,8 @@ import { session, team } from '../src/db/schema.js';
 import {
   AUTODREAM_MIN_INTERVAL_MS,
   AUTODREAM_MIN_NEW_SESSIONS,
-  maybeRunAutoDreamAsync,
 } from '../src/services/memory/memory-autodream.js';
+import { maybeRunAutoDreamAsync } from '../src/services/memory/memory-autodream-async.js';
 import { reconcileWorkerStaleMemoryHints } from '../src/services/memory/memory-conflict.js';
 import {
   readMemoryDocument,

@@ -80,7 +80,7 @@ export function addRightTab(tab: RightTabId, machine?: { id: string; name: strin
 export function openNewTab() {
   const existing = rightTabs().find((t) => t.kind === "new-tab");
   if (existing) activateRightTab(existing.id);
-  else insertRightTab({ id: nextRightTabId("new"), kind: "new-tab", title: "新标签页" });
+  else insertRightTab({ id: nextRightTabId("new"), kind: "new-tab", title: "新建" });
 }
 
 export function moveRightTab(id: string, beforeId: string | null) {

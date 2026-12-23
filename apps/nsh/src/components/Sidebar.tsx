@@ -38,6 +38,7 @@ import {
   sidebarWidth,
   toggleSidebar,
 } from "../store/app-store";
+import { archiveProject } from "../store/project-settings";
 import { dimmedBehind } from "../ui/app-focus";
 import {
   CairnMark,
@@ -589,6 +590,11 @@ function ProjectRow(props: {
           },
         },
         {
+          label: "归档项目",
+          symbol: "archivebox",
+          onSelect: () => void archiveProject({ id: props.projectId, name: props.name }),
+        },
+        {
           label: "刷新数据",
           symbol: "arrow.clockwise",
           onSelect: () => {
@@ -717,7 +723,6 @@ function AccountMenu() {
           {
             label: "引导流程",
             symbol: "sparkles",
-            shortcut: "mod+shift+g",
             onSelect: () => openOnboarding(),
           },
           {

@@ -30,6 +30,8 @@ export interface CairnProject {
   baseBranch?: string | null;
   landingMode?: "branch" | "main" | null;
   shipInstruction?: string | null;
+  description?: string | null;
+  instructions?: string | null;
   localMachineId?: string | null;
   teamId?: string;
   modelOverrides?: {
@@ -53,6 +55,8 @@ export interface CairnProjectBranchesResponse {
 }
 
 export interface PatchProjectInput {
+  name?: string;
+  instructions?: string | null;
   icon?: string | null;
   color?: string | null;
   group?: string | null;

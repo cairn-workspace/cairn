@@ -7,6 +7,7 @@ import type {
   ConversationUsageResponse,
   CairnProjectBranchesResponse,
   CreateProjectInput,
+  CairnProject,
   PatchProjectInput,
   DailyUsageResponse,
   HostConfig,
@@ -133,6 +134,16 @@ export function fetchProjectBranches(
     host,
     `/api/projects/${encodeURIComponent(projectId)}/branches`,
   );
+}
+
+export function fetchAllProjects(host: HostConfig, teamId: string): Promise<CairnProject[]> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/projects?includeArchived=1`);
+}
+
+export function setProjectArchived(host: HostConfig, projectId: string, archived: boolean): Promise<unknown> {
+  return cairnFetch(host, `/api/projects/${encodeURIComponent(projectId)}/${archived ? "archive" : "unarchive"}`, {
+    method: "POST",
+  });
 }
 
 export function patchProject(

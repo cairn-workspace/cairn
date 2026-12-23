@@ -5,7 +5,7 @@ import { isAvailable } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
 import { createAppUpdateController, IDLE_APP_UPDATE, type AppUpdateState } from "../../lib/app-update";
 import { checkMacPermissions, openMacPermissionPane, probeOllama } from "../../api/cairn-client";
-import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, macPermsChecking, ollamaState, appearanceMode, colorSchemeId, animateLayout, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
+import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, ollamaState, appearanceMode, colorSchemeId, animateLayout, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 
 const APPEARANCE_KEY = "cairn.appearance";
 
@@ -40,13 +40,7 @@ export async function loadLook() {
 }
 
 export async function refreshMacPerms() {
-  macPermsChecking.set(true);
-  try {
-    const status = await checkMacPermissions();
-    macPerms.set(status);
-  } finally {
-    macPermsChecking.set(false);
-  }
+  macPerms.set(await checkMacPermissions());
 }
 
 export async function detectOllama(url?: string) {

@@ -157,7 +157,6 @@ function Workspace() {
     "mod+k": () => searchOpen.update((v) => !v),
     "mod+shift+m": () => modelPickerOpen.update((v) => !v),
     "mod+shift+s": () => toggleTrayPopover(null),
-    "mod+shift+g": () => openOnboarding(),
     "mod+\\": () => toggleSidebar(),
     "mod+.": () => toggleRightPanel(),
     "alt+shift+mod+t": () => setRightTab("tasks"),

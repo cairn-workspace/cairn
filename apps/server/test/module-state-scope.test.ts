@@ -9,7 +9,7 @@ const DECL = /^(?:export )?(?:const|let) ([A-Za-z_$][\w$]*) = new (Map|Set)\s*[<
 const ALLOWED: Record<string, string> = {
   'apps/server/src/services/integrations/skill-source-store.ts:OS_METADATA_FILES':
     'constant lookup table',
-  'apps/server/src/services/integrations/skill-import.ts:checksInFlight':
+  'apps/server/src/services/integrations/skill-import/update-checks.ts:checksInFlight':
     'dedupes concurrent update checks keyed on skill-sources file path and team; coordinates a filesystem resource',
   'apps/daemon/src/child-env.ts:STRIPPED_ENV_KEYS': 'constant lookup table',
   'apps/daemon/src/browser/agent-browser.ts:ACT_KINDS': 'constant lookup table',
