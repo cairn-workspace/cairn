@@ -1,7 +1,8 @@
 import type { RemoteToolDef } from './chief-tools.js';
+import { TOOL_NAMES } from './tool-names.js';
 import { toolObjectSchema as obj, toolStringSchema as str } from './tool-parameters.js';
 
-export const OWN_BROWSER_TOOL = 'user_computer_browser';
+export const OWN_BROWSER_TOOL = TOOL_NAMES.userComputerBrowser;
 
 export const OWN_BROWSER_EXTENSION_URL =
   'https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc';
