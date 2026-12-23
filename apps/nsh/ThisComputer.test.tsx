@@ -141,8 +141,9 @@ test("signing in to another server stops this computer's own", async () => {
   expect(host.stops).toBe(1);
 });
 
-test("the first message on a new server opens the Coordinator conversation", async () => {
+test("the first message on a new server asks for a model, then opens the Coordinator conversation", async () => {
   const sent: unknown[] = [];
+  let modelReady = false;
   const said = { id: "m1", role: "user", content: "检查在线执行机状态" };
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -158,6 +159,7 @@ test("the first message on a new server opens the Coordinator conversation", asy
       "GET *api/conversations/*": { status: 200, body: { messages: [said] } },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "POST *api/teams/t/chief/threads": (req) => {
+        if (!modelReady) return { status: 409, body: { error: "no coordinator routing rule", reason: "coordinator-not-ready" } };
         sent.push(req.body);
         return { status: 201, body: { thread: { id: "coord-1" }, message: said } };
       },
@@ -165,6 +167,14 @@ test("the first message on a new server opens the Coordinator conversation", asy
   });
   await app.waitFor("text:检查在线执行机状态");
   await app.press("text:检查在线执行机状态");
+  await app.press("composer-send-btn");
+  await app.waitFor("text:接入你的模型");
+  while (app.count("onboard-next-btn") > 0) {
+    await app.press("onboard-next-btn");
+    await app.wait(400);
+  }
+  expect(app.shows("检查在线执行机状态")).toBe(true);
+  modelReady = true;
   await app.press("composer-send-btn");
   await app.waitUntil(() => sent.length === 1);
   await app.waitFor("project-open-p1");

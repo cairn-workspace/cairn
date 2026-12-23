@@ -1,4 +1,4 @@
-import { isLoginExpired } from "../../lib/request-error";
+import { isLoginExpired, needsModel } from "../../lib/request-error";
 import type { QuestionAnswer } from "../../lib/pending-question";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
@@ -16,7 +16,7 @@ import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerReco
 import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { outputType, outputs } from "./panels";
-import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
+import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 
 export async function runTodoAction(
@@ -139,12 +139,12 @@ export async function refreshBootstrapQuiet() {
   }
 }
 
-function syncFollowedConversation() {
+async function syncFollowedConversation() {
   const host = hostConfig();
   const convId = currentConversationId();
   if (!host || !streamConnectionId) return;
   streamRevision += 1;
-  void followStreamConversations(host, streamConnectionId, convId ? [convId] : [], streamRevision);
+  await followStreamConversations(host, streamConnectionId, convId ? [convId] : [], streamRevision);
 }
 
 function scheduleBootstrapRefresh() {
@@ -282,7 +282,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
   if (!isAvailable) return;
   bindNativeNotifications();
   if (activeStream && activeStream.teamId === teamId && activeStream.url === host.url) {
-    syncFollowedConversation();
+    void syncFollowedConversation();
     return;
   }
   stopLiveStream();
@@ -293,7 +293,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     },
     onHello: (connId) => {
       streamConnectionId = connId;
-      syncFollowedConversation();
+      void syncFollowedConversation();
       if (activeView().kind === "worker" && oarError()) void loadCurrentMessages();
     },
     onConversationEvent: (conversationId, ev) => {
@@ -426,7 +426,7 @@ function showView(view: ActiveView) {
     activeRun.set(null);
     selectionQuote.set(null);
   });
-  syncFollowedConversation();
+  void syncFollowedConversation();
   void loadCurrentMessages();
   if (rightTabs().some((t) => t.kind === "outputs" || t.kind === "output-preview")) {
     void loadArtifactsForActiveView();
@@ -486,8 +486,10 @@ export function signInAndConnect(serverUrl: string, password: string, deviceName
   return connectWith(() => signInWithPassword(serverUrl, password, deviceName));
 }
 
-export function useThisComputer(): Promise<boolean> {
-  return connectWith(startThisComputer);
+export async function useThisComputer(): Promise<boolean> {
+  const connected = await connectWith(startThisComputer);
+  if (bootstrapData()?.coordinatorChief === null) openOnboarding();
+  return connected;
 }
 
 export async function signOutHost() {
@@ -657,6 +659,7 @@ export async function loadCurrentMessages() {
       const ch = await ensureProjectChannel(host, teamId, v.projectId);
       convId = ch.threadId ?? ch.id ?? null;
       await refreshBootstrapQuiet();
+      await syncFollowedConversation();
     } catch {
     }
   }
@@ -833,13 +836,19 @@ export async function submitMessage(raw: string): Promise<boolean> {
     pendingAttachments.set([]);
     if (!convId) {
       await refreshBootstrapQuiet();
+      await syncFollowedConversation();
       await loadCurrentMessages();
     } else if (!streamConnected()) {
       setTimeout(() => void loadCurrentMessages(), 900);
     }
     return true;
   } catch (err) {
-    showToast(`发送失败：${errorText(err)}`);
+    if (needsModel(err)) {
+      showToast("先接入一个模型，再发送这条消息");
+      openOnboarding();
+    } else {
+      showToast(`发送失败：${errorText(err)}`);
+    }
     return false;
   } finally {
     sendingMessage.set(false);
