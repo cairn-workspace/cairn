@@ -1,3 +1,5 @@
+import { CAIRN_HEADERS } from './protocol/headers.js';
+
 export const BRAND_SLOTS = {
   cliCommandName: { todosDev: 'tds', replacement: 'cairn' },
   runnerCommandName: { todosDev: 'tds', replacement: 'cairn-runner' },
@@ -108,7 +110,7 @@ export const ENV_VARS = {
   localRunnerEntry: 'CAIRN_LOCAL_RUNNER_ENTRY',
 } as const;
 
-export const OWNER_CHANNEL_HEADER = 'x-cairn-owner-channel';
+export const OWNER_CHANNEL_HEADER = CAIRN_HEADERS.ownerChannel;
 export const OWNER_CHANNEL_READY = 'cairn-owner-channel-ready';
 export const OWNER_CHANNEL_MESSAGE = 'cairn-owner-channel';
 export const PAGE_CAPTURE_REQUEST = 'cairn-page-capture';

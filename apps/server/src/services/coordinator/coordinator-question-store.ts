@@ -11,6 +11,7 @@ import {
   type Locale,
   resolveAskUserCancelKind,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+  TURN_ERROR_ID_PREFIX,
   uiText,
 } from '@cairn/shared';
 import { and, desc, eq, gt, isNull, like, or, type SQL, sql } from 'drizzle-orm';
@@ -569,7 +570,7 @@ export function cancelPendingQuestions(
   const resolvedCancelKind = cancelKind ?? resolveAskUserCancelKind({ cancelReason: reason });
   const rows = deps.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, threadId)).all();
   for (const row of rows) {
-    if (row.id.startsWith('user-') || row.id.startsWith('chief-err-')) continue;
+    if (row.id.startsWith('user-') || row.id.startsWith(TURN_ERROR_ID_PREFIX)) continue;
     const content = askQuestionContentOf(row.content);
     if (content === null || content.status !== 'pending') continue;
     if (row.id.startsWith(APPROVAL_CARD_ID_PREFIX) || proposalIdOfCard(content) !== null) continue;

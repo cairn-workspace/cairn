@@ -24,10 +24,10 @@ import {
   BOOTSTRAP_HANDOFF_EXIT_CODE,
   bootstrapSlotsToKeep,
   chooseBootstrap,
+  WATCH_INTERVAL_MS,
+  WATCH_STALL_MS,
 } from './self-update-shim.js';
 
-const WATCH_INTERVAL_MS = 250;
-const WATCH_STALL_MS = 2_000;
 const SPAWN_RETRY_BASE_MS = 1_000;
 const SPAWN_RETRY_MAX_MS = 30_000;
 

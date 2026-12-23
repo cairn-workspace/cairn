@@ -7,6 +7,8 @@ export const MAX_SKILL_DESCRIPTION_CHARS = 1024;
 
 export const MAX_SKILL_FILE_BYTES = 512_000;
 
+export const MAX_SYNC_SKILL_FILE_BYTES = 262_144;
+
 export const MAX_SKILL_TOTAL_BYTES = 2_000_000;
 
 export const MAX_COMPUTER_SKILL_FILES = 256;

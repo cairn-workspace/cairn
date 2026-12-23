@@ -1,6 +1,7 @@
 import {
   BROWSER_AUTH_HEADER,
   BROWSER_SESSION_PATH,
+  CAIRN_HEADERS,
   isBrowserAuthExempt,
   OWNER_PASSWORD_PATH,
 } from '@cairn/shared';
@@ -197,7 +198,7 @@ export function registerTokenAuth(
     }
     if (SIGNAL_TICKET_PATHS.includes(pathname)) {
       const ticket =
-        url.searchParams.get('ticket') ?? c.req.header('x-cairn-signal-ticket') ?? null;
+        url.searchParams.get('ticket') ?? c.req.header(CAIRN_HEADERS.signalTicket) ?? null;
       const session = ticket === null ? null : (options.resolveSignalTicket?.(ticket) ?? null);
       if (session !== null) {
         const denied = applySession(c, session);
@@ -206,7 +207,7 @@ export function registerTokenAuth(
       }
     }
     if (pathname === SIGNAL_SEND_PATH && c.req.method.toUpperCase() === 'POST') {
-      const headerTicket = c.req.header('x-cairn-signal-ticket') ?? null;
+      const headerTicket = c.req.header(CAIRN_HEADERS.signalTicket) ?? null;
       if (headerTicket !== null) {
         const session = options.resolveSignalTicket?.(headerTicket) ?? null;
         if (session !== null) {
