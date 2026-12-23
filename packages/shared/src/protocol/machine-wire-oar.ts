@@ -96,12 +96,20 @@ export const machineOarWorkerEventSchema = z
   });
 export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 export function assertNoServerFilesystemPathInRemoteDispatch(
   event: MachineOarWorkerEvent,
   serverRoots: readonly (string | null | undefined)[],
 ): void {
   const roots = serverRoots
-    .map((r) => (typeof r === 'string' ? r.trim().replace(/\/+$/, '') : ''))
+    .map((r) => (typeof r === 'string' ? stripTrailingSlashes(r.trim()) : ''))
     .filter((r) => r.length > 1);
   if (roots.length === 0) return;
   const checkValue = (field: string, value: string | undefined) => {

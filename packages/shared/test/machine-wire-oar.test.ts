@@ -21,9 +21,9 @@ describe('machine-wire-oar', () => {
       runEpoch: 1,
       env: { DATA_DIR: '/srv/cairn/work' },
     });
-    expect(() => assertNoServerFilesystemPathInRemoteDispatch(leaked, ['/srv/cairn'])).toThrow(
-      /\/srv\/cairn/,
-    );
+    expect(() =>
+      assertNoServerFilesystemPathInRemoteDispatch(leaked, ['/srv/cairn///', '///']),
+    ).toThrow(/\/srv\/cairn/);
     const clean = machineOarWorkerEventSchema.parse({
       type: 'oar.worker',
       sessionId: 'sess_123456',
