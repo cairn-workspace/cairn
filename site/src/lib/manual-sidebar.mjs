@@ -8,7 +8,7 @@ export const onRequest = defineRouteMiddleware(({ locals, url }) => {
   );
   const [start, ...rest] = groups;
   route.sidebar = [start, ...features, ...rest, ...architectureSections, guides].map(
-    ({ label, entries, collapsed = false }) => {
+    ({ label, entries }, groupIndex) => {
       const mappedEntries = entries.map((page) => ({
         type: 'link',
         ...page,
@@ -18,7 +18,7 @@ export const onRequest = defineRouteMiddleware(({ locals, url }) => {
       return {
         type: 'group',
         label,
-        collapsed: Boolean(collapsed) && !mappedEntries.some((entry) => entry.isCurrent),
+        collapsed: groupIndex !== 0 && !mappedEntries.some((entry) => entry.isCurrent),
         entries: mappedEntries,
       };
     },

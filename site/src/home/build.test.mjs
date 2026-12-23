@@ -346,3 +346,69 @@ test('a split request shows its tasks in the conversation, each in one row that 
     assert.deepEqual(rows.map((row) => /#a-(\w+)-acp/.exec(row)[1]), ['claude', 'codex']);
   }
 });
+
+test('download split button avoids mouse-click focus ring and dialog header lays out horizontally', () => {
+  const styles = readFileSync(join(SITE_ROOT, 'src/styles/home.css'), 'utf8');
+  assert.doesNotMatch(styles, /\.downloadPair:focus-within\{outline:2px solid var\(--ring\)/);
+  assert.match(styles, /\.downloadPair:has\(a:focus-visible,button:focus-visible\)/);
+  assert.match(styles, /\.dtop\{display:flex;align-items:center;justify-content:space-between/);
+  const template = homeTemplate();
+  assert.ok(template.includes('class="package-alt" data-install="source"'));
+  assert.ok(template.includes('id="gatekeeper-tip"'));
+  assert.ok(!template.includes('class="arrival"'));
+});
+
+test('homepage footer includes architecture and ADR links without duplicating sidebar groups', async () => {
+  const { manual } = await import('../lib/manual.mjs');
+  for (const lang of ['en', 'zh']) {
+    const data = manual(lang);
+    const footerHrefs = data.homeGroups.flatMap((g) => g.entries.map((e) => e.href));
+    const sidebarHrefs = data.groups.flatMap((g) => g.entries.map((e) => e.href));
+    const prefix = lang === 'zh' ? '/zh-cn/' : '/';
+    assert.ok(footerHrefs.includes(`${prefix}docs/architecture/`));
+    assert.ok(footerHrefs.includes(`${prefix}docs/adr/`));
+    assert.ok(!sidebarHrefs.includes(`${prefix}docs/architecture/`));
+    assert.ok(!sidebarHrefs.includes(`${prefix}docs/adr/`));
+  }
+});
+
+test('docs sidebar collapses non-active groups except the first group', () => {
+  const middleware = readFileSync(join(SITE_ROOT, 'src/lib/manual-sidebar.mjs'), 'utf8');
+  assert.match(middleware, /collapsed:\s*groupIndex\s*!==\s*0\s*&&\s*!mappedEntries\.some/);
+});
+
+test('EditLink override points English architecture and ADR pages to docs/ source files', () => {
+  const editLink = readFileSync(join(SITE_ROOT, 'src/components/EditLink.astro'), 'utf8');
+  const pattern = /\/edit\/main\/site\/src\/content\/docs\/docs\/(architecture|adr)\/([^/]+)\.md$/;
+  assert.ok(editLink.includes(pattern.source));
+  assert.ok(editLink.includes("'/edit/main/docs/$1/$2.md'"));
+  const repo = 'https://github.com/cairn-workspace/cairn/edit/main';
+  assert.equal(
+    `${repo}/site/src/content/docs/docs/architecture/01-system-overview.md`.replace(
+      pattern,
+      '/edit/main/docs/$1/$2.md',
+    ),
+    `${repo}/docs/architecture/01-system-overview.md`,
+  );
+  assert.equal(
+    `${repo}/site/src/content/docs/docs/adr/0001-git-worktree-and-cow-over-layerfs.md`.replace(
+      pattern,
+      '/edit/main/docs/$1/$2.md',
+    ),
+    `${repo}/docs/adr/0001-git-worktree-and-cow-over-layerfs.md`,
+  );
+  assert.equal(
+    `${repo}/site/src/content/docs/zh-cn/docs/architecture/01-system-overview.md`.replace(
+      pattern,
+      '/edit/main/docs/$1/$2.md',
+    ),
+    `${repo}/site/src/content/docs/zh-cn/docs/architecture/01-system-overview.md`,
+  );
+  assert.equal(
+    `${repo}/site/src/content/docs/docs/architecture/index.mdx`.replace(
+      pattern,
+      '/edit/main/docs/$1/$2.md',
+    ),
+    `${repo}/site/src/content/docs/docs/architecture/index.mdx`,
+  );
+});
