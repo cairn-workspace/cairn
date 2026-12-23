@@ -49,7 +49,16 @@ export async function writeSystemClipboard(
           child.stdin.end(text, 'utf8');
         });
         return;
-      } catch {}
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+        if (code !== 'ENOENT') {
+          console.warn('[desktop-stream-input] clipboard write helper failed', {
+            cmd,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     }
   }
 }

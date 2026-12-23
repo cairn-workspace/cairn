@@ -33,7 +33,10 @@ const said = (step) =>
 
 const needsStandIns = (id) =>
   pathTo(id).some(
-    (stop) => stop.start === 'signed-out' || (stop.given && SITUATIONS[stop.given].modules),
+    (stop) =>
+      stop.start === 'signed-out' ||
+      (stop.given && SITUATIONS[stop.given].modules) ||
+      stop.enter.some((step) => 'switchOn' in step),
   );
 
 const way = (id) => pathTo(id).flatMap((stop) => stop.enter.map(said));
