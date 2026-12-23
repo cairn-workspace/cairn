@@ -26,7 +26,7 @@ interface CachedWorktreeSize {
 
 const yieldEventLoop = () => new Promise<void>((r) => setImmediate(r));
 
-async function measureDirectoryBytesLowPriority(
+export async function measureDirectoryBytesLowPriority(
   rootDir: string,
   signal?: AbortSignal,
 ): Promise<number | null> {

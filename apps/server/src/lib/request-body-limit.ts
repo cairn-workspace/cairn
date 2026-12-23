@@ -1,4 +1,8 @@
-import { ATTACHMENT_MAX_BYTES, MACHINE_API_ROUTES } from '@cairn/shared';
+import {
+  ATTACHMENT_MAX_BYTES,
+  MACHINE_API_ROUTES,
+  MAX_BROWSER_FILECHOOSER_TOTAL_BYTES,
+} from '@cairn/shared';
 import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { routePath } from 'hono/route';
@@ -9,6 +13,8 @@ const DEFAULT_BODY_BYTES = 2 * MIB;
 const MULTIPART_BODY_BYTES = ATTACHMENT_MAX_BYTES + 64 * KIB;
 // OAR `attach_file` posts base64 inside JSON, so the body grows by 4/3 plus the envelope.
 const OAR_ATTACHMENT_BODY_BYTES = 4 * Math.ceil(ATTACHMENT_MAX_BYTES / 3) + 64 * KIB;
+const BROWSER_FILECHOOSER_BODY_BYTES =
+  4 * Math.ceil(MAX_BROWSER_FILECHOOSER_TOTAL_BYTES / 3) + 64 * KIB;
 
 function budgetOf(c: Context): number {
   switch (routePath(c, -1)) {
@@ -42,6 +48,8 @@ function budgetOf(c: Context): number {
       return MULTIPART_BODY_BYTES;
     case MACHINE_API_ROUTES.oarAttachments:
       return OAR_ATTACHMENT_BODY_BYTES;
+    case '/api/teams/:teamId/computers/:computerId/filechooser':
+      return BROWSER_FILECHOOSER_BODY_BYTES;
     case '/api/server/host-migration/import':
       return 256 * MIB;
     case '/api/skills':
