@@ -155,7 +155,6 @@ export {
 } from "./app-store/ui-state";
 export {
   saveProviderFromOnboarding,
-  testTeamProvider,
   testModelConnection,
   reorderProviders,
   catalogLabel,

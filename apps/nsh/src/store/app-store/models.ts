@@ -1,3 +1,4 @@
+import type { ConnectionResult } from "../../ui/connection-test";
 import { isConflict } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
 import { providerName } from "../../lib/format";
@@ -27,53 +28,21 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput, exi
   }
 }
 
-export async function testTeamProvider(providerId: string, label: string, model?: string) {
-  const host = hostConfig();
-  const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return;
-  try {
-    const res = await testProvider(host, teamId, providerId, model);
-    if (res?.ok === false || res?.status === "failed") {
-      showToast(`${label} 测试失败：${res?.reason ?? res?.error ?? "未知错误"}`);
-      return;
-    }
-    const latency = typeof res?.latencyMs === "number" ? `（${Math.round(res.latencyMs)} ms）` : "";
-    showToast(`${label} 连接测试通过${latency}`);
-  } catch (err) {
-    showToast(`测试失败：${errorText(err)}`);
-  }
-}
-
 export async function testModelConnection(input: {
-  providerKey: string;
   providerId?: string;
   subscriptionVendor?: string | null;
   modelId: string;
   label: string;
-}): Promise<{ ok: boolean; text: string }> {
+}): Promise<ConnectionResult> {
+  const failed = (detail: string) => ({ ok: false, title: `${input.label} 没有回应`, detail });
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return { ok: false, text: "未连接服务器" };
-  try {
-    const res = input.providerId
-      ? await testProvider(host, teamId, input.providerId, input.modelId)
-      : input.subscriptionVendor
-        ? await testSubscriptionModel(host, teamId, input.subscriptionVendor, input.modelId)
-        : null;
-    if (!res) return { ok: false, text: "暂不支持测试" };
-    if (res.ok === false || res.status === "failed") {
-      const text = res.reason ?? res.error ?? "测试失败";
-      showToast(`${input.label} 测试失败：${text}`);
-      return { ok: false, text };
-    }
-    const ms = typeof res.latencyMs === "number" ? `${Math.round(res.latencyMs)} ms` : "可用";
-    showToast(`${input.label} 测试通过（${ms}）`);
-    return { ok: true, text: ms };
-  } catch (err) {
-    const text = errorText(err);
-    showToast(`${input.label} 测试失败：${text}`);
-    return { ok: false, text };
-  }
+  if (!host || !teamId) return failed("还没有连上 Cairn 服务器");
+  const res = input.providerId
+    ? await testProvider(host, teamId, input.providerId, input.modelId)
+    : await testSubscriptionModel(host, teamId, input.subscriptionVendor ?? "", input.modelId);
+  if (!res || res.ok === false || res.status === "failed") return failed(res?.reason ?? res?.error ?? "服务没有说明原因");
+  return { ok: true, title: `${input.label} 可以用`, detail: typeof res.latencyMs === "number" ? `用时 ${Math.round(res.latencyMs)} ms` : "收到了回答" };
 }
 
 export async function reorderProviders(nextOrder: readonly string[]) {

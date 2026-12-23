@@ -42,7 +42,7 @@ import { automaticSwitching, setAutomaticSwitching } from "../store/account-swit
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
-import { Spinner } from "../ui/loading";
+import { ConnectionTest } from "../ui/connection-test";
 import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
@@ -537,13 +537,10 @@ function SourceRow(props: {
 
 function ModelLine(props: {
   model: ModelCatalogItem;
-  providerKey: string;
   providerId?: string;
   subscriptionVendor?: string | null;
 }) {
-  const testing = signal(false);
   const togglingFavorite = signal(false);
-  const result = signal<{ ok: boolean; text: string } | null>(null);
   const canTest = () => Boolean(props.providerId || props.subscriptionVendor) && props.model.runnable !== false;
   const favorited = () =>
     isFavoriteModel(bootstrapData()?.topModels?.models, props.model.provider, props.model.modelId);
@@ -555,33 +552,12 @@ function ModelLine(props: {
     togglingFavorite.set(false);
   };
 
-  const runTest = async () => {
-    testing.set(true);
-    result.set(null);
-    const out = await testModelConnection({
-      providerKey: props.providerKey,
-      providerId: props.providerId,
-      subscriptionVendor: props.subscriptionVendor,
-      modelId: props.model.modelId,
-      label: props.model.label,
-    });
-    result.set(out);
-    testing.set(false);
-  };
-
   return (
     <View class="group h-8 flex-row items-center gap-2">
       <ModelMark provider={props.model.provider} modelId={props.model.modelId} size={15} />
       <Text class="min-w-0 flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
         {props.model.label}
       </Text>
-      <If when={result()}>
-        {(res) => (
-          <Text class={`shrink-0 text-[11px] ${res().ok ? "text-status-running" : "text-status-error"}`}>
-            {res().ok ? res().text : "失败"}
-          </Text>
-        )}
-      </If>
       <If when={props.model.runnable === false}>
         <Text class="shrink-0 text-[11px] text-muted-foreground">不可用</Text>
       </If>
@@ -599,21 +575,21 @@ function ModelLine(props: {
         </Button>
       </If>
       <If when={canTest()}>
-        <Button
+        <ConnectionTest
+          inRow
           testID={`model-test-${props.model.modelId}`}
-          disabled={testing()}
-          onPress={() => void runTest()}
-          class={`h-6 shrink-0 items-center justify-center rounded-[6px] px-2 bg-foreground/[0.06] hover:bg-foreground/[0.12] ${
-            testing() || result() ? "" : "opacity-0 group-hover:opacity-100"
-          }`}
-        >
-          <If when={testing()}>
-            <Spinner size={11} />
-          </If>
-          <If when={!testing()}>
-            <Text class="text-[11px] text-foreground">测试</Text>
-          </If>
-        </Button>
+          label="测试"
+          accessibilityLabel={`测试 ${props.model.label}`}
+          subject={props.model.modelId}
+          run={() =>
+            testModelConnection({
+              providerId: props.providerId,
+              subscriptionVendor: props.subscriptionVendor,
+              modelId: props.model.modelId,
+              label: props.model.label,
+            })
+          }
+        />
       </If>
     </View>
   );
@@ -641,7 +617,6 @@ function OfferModels(props: { offer: Offer; titled: boolean }) {
         {(m) => (
           <ModelLine
             model={m()}
-            providerKey={props.offer.key}
             providerId={endpoint()?.id}
             subscriptionVendor={!endpoint()?.id ? vendor() : null}
           />
