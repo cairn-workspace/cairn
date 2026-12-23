@@ -1,6 +1,6 @@
 import { signal, Storage } from "nsh";
 
-export const VOICE_PREFS_KEY = "cairn.voice.prefs.v1";
+export const VOICE_PREFS_STORE = "cairn.voice.prefs.v1";
 
 export type VoiceEnginePref = "auto" | "system" | (string & {});
 export type VoiceLanguagePref = "zh-CN" | "en-US";
@@ -62,12 +62,12 @@ export function parseVoicePrefs(raw: string | null): VoicePrefs {
 export const voicePrefs = signal<VoicePrefs>({ ...DEFAULT_VOICE_PREFS });
 
 export async function loadVoicePrefs(): Promise<void> {
-  const raw = await Storage.getItem(VOICE_PREFS_KEY).catch(() => null);
+  const raw = await Storage.getItem(VOICE_PREFS_STORE).catch(() => null);
   voicePrefs.set(parseVoicePrefs(raw));
 }
 
 export function updateVoicePrefs(patch: Partial<VoicePrefs>): void {
   const next: VoicePrefs = { ...voicePrefs(), ...patch };
   voicePrefs.set(next);
-  void Storage.setItem(VOICE_PREFS_KEY, JSON.stringify(next)).catch(() => {});
+  void Storage.setItem(VOICE_PREFS_STORE, JSON.stringify(next)).catch(() => {});
 }
