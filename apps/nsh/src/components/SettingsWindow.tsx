@@ -7,7 +7,7 @@ import {
 } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { THIS_COMPUTER } from "../api/this-computer";
+import { ON_THIS_COMPUTER } from "../api/this-computer";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { deviceName, formatRelativeAge } from "../lib/format";
@@ -260,7 +260,7 @@ function GeneralSection() {
                 {name()}
               </Text>
               <Text class="text-[11px] text-muted-foreground">
-                {hostConfig()?.source === "this-computer" ? `在${THIS_COMPUTER}上运行` : hostConfig()?.source === "local-config" ? "本机配对" : "已连接"}
+                {hostConfig()?.source === "this-computer" ? `在${ON_THIS_COMPUTER}运行` : hostConfig()?.source === "local-config" ? "本机配对" : "已连接"}
               </Text>
             </View>
             <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>

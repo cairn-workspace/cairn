@@ -11,7 +11,7 @@ import {
   useThisComputer,
 } from "../store/app-store";
 import { loadLocalHostConfig } from "../api/http";
-import { canUseThisComputer, THIS_COMPUTER } from "../api/this-computer";
+import { canUseThisComputer, ON_THIS_COMPUTER } from "../api/this-computer";
 import type { SignInWay } from "../lib/sign-in";
 import { InlineError } from "../ui/feedback";
 import { SHEET_INPUT } from "../ui/fields";
@@ -159,7 +159,7 @@ export function PairingView() {
               <MacButton
                 testID="pairing-this-computer-btn"
                 class="h-[34px] rounded-[13px]"
-                label={starting() ? "正在启动…" : `没有服务器，直接在${THIS_COMPUTER}上使用`}
+                label={starting() ? "正在启动…" : `没有服务器，直接在${ON_THIS_COMPUTER}使用`}
                 busy={starting()}
                 disabled={pairingBusy() && !starting()}
                 onPress={() => void runHere()}

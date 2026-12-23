@@ -14,9 +14,9 @@ const BOOTSTRAP = {
   coordinatorChief: { threadId: "coord-1", chief: {} },
 };
 
-async function openHere(storage: Record<string, string>, bundled = true) {
+async function openHere(storage: Record<string, string>, { bundled = true, up = true } = {}) {
   const host = { starts: 0, stops: 0 };
-  const local = { origin: "http://127.0.0.1:5001", serverRunning: true, error: "", up: true, retries: 0, asked: [] as string[] };
+  const local = { origin: "http://127.0.0.1:5001", serverRunning: true, error: "", up, retries: 0, asked: [] as string[] };
   const boot = () => ({
     status: 200,
     body: {
@@ -32,8 +32,9 @@ async function openHere(storage: Record<string, string>, bundled = true) {
     clock: {},
     storage,
     modules: {
+      os: { homedir: () => "/nobody" },
       "cairn/native": {
-        "LocalHost.available": () => bundled,
+        "LocalHost.available": bundled,
         "LocalHost.start": async () => {
           host.starts += 1;
           return { url: BRIDGE, token: "key" };
@@ -65,7 +66,7 @@ async function openHere(storage: Record<string, string>, bundled = true) {
 }
 
 test("a build without its own server offers only signing in", async () => {
-  const { app } = await openHere(DONE, false);
+  const { app } = await openHere(DONE, { bundled: false });
   await app.waitFor("pairing-view");
   expect(app.count("pairing-this-computer-btn")).toBe(0);
 });
@@ -94,8 +95,7 @@ test("the next launch starts this computer's server by itself", async () => {
 });
 
 test("a server that ended is started again and its new address is used", async () => {
-  const { app, local } = await openHere(SAVED);
-  local.up = false;
+  const { app, local } = await openHere(SAVED, { up: false });
   await app.waitFor("connection-retry");
   expect(app.shows("这台 Mac 上的服务没有运行")).toBe(true);
   local.serverRunning = false;

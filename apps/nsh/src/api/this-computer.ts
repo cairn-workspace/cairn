@@ -3,9 +3,10 @@ import { LocalHost, type LocalHostAddress } from "cairn/native";
 import { HOME_IN_USE } from "../../../../packages/shared/src/protocol/local-host";
 import type { HostConfig } from "./types";
 
-export const THIS_COMPUTER = platform.os === "macos" ? "这台 Mac" : "这台电脑";
+const NAME = platform.os === "macos" ? "这台 Mac" : "这台电脑";
+export const ON_THIS_COMPUTER = platform.os === "macos" ? "这台 Mac 上" : "这台电脑上";
 
-const START_FAILED = `${THIS_COMPUTER}上的 Cairn 没能启动`;
+const START_FAILED = `${ON_THIS_COMPUTER}的 Cairn 没能启动`;
 
 interface BootState {
   origin: string | null;
@@ -17,14 +18,14 @@ export const canUseThisComputer = (): boolean => LocalHost.available();
 
 export const savedThisComputer: HostConfig = {
   id: "this-computer",
-  name: THIS_COMPUTER,
+  name: NAME,
   url: "",
   token: "this-computer",
   source: "this-computer",
 };
 
 function startError(message: string | undefined): Error {
-  if (message === HOME_IN_USE) return new Error(`请先退出另一个 Cairn（它正在用${THIS_COMPUTER}上的数据）`);
+  if (message === HOME_IN_USE) return new Error(`请先退出另一个 Cairn（它正在用${ON_THIS_COMPUTER}的数据）`);
   return new Error(message ? `${START_FAILED}：${message}` : START_FAILED);
 }
 

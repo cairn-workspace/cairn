@@ -91,7 +91,7 @@ import {
   viewKeyOf,
   hostConfig,
 } from "../store/app-store";
-import { THIS_COMPUTER } from "../api/this-computer";
+import { ON_THIS_COMPUTER } from "../api/this-computer";
 import { ComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { LoadingLine, SkeletonMessages } from "../ui/loading";
@@ -457,7 +457,7 @@ export function ConversationPane() {
             <View class="flex-row items-center gap-2">
               <StatusDot tone="error" size={7} />
               <Text class="min-w-0 flex-1 text-[13.5px] font-semibold text-foreground">
-                {`${loginExpired() ? "登录已失效" : hostConfig()?.source === "this-computer" ? `${THIS_COMPUTER}上的服务没有运行` : "连不上服务器"}${bootstrapData() ? "，正在显示上次同步的内容" : ""}`}
+                {`${loginExpired() ? "登录已失效" : hostConfig()?.source === "this-computer" ? `${ON_THIS_COMPUTER}的服务没有运行` : "连不上服务器"}${bootstrapData() ? "，正在显示上次同步的内容" : ""}`}
               </Text>
               <MacButton
                 testID={loginExpired() ? "connection-sign-in" : "connection-retry"}
