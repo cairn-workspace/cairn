@@ -1,7 +1,7 @@
 # Cairn Native macOS (`apps/nsh`) Rules
 
 ## Floating Surfaces, Press Feedback & Menus
-- Shadow, glass, popup windows and press fills come only from `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx`; `scripts/gates/nsh-surface-gate.test.mjs` fails on a one-off.
+- Shadow, glass, popup windows and press fills come only from `src/ui/surface-tokens.ts` and `src/ui/floating-primitives.tsx` (`scripts/gates/nsh-surface-gate.test.mjs`).
 - Compose every floating surface (`NativePopover`, `NativeTooltip`, search) from `FloatingWindow` + `FloatingSurface`. Glass draws its own rim: add no border to it on macOS.
 - Popups appear and disappear in one frame. `src/lib/window-animation.ts` turns off AppKit's own window zoom for the app; add no fade, slide or scale on top. Expressive conversational UI (attachment stack spread/hover, media viewer) uses smooth cubic-bezier/spring motion, and the question card and other in-page panels open and close through `Reveal` (`src/ui/reveal.tsx`, 200 ms), while functional chrome stays instant.
 - The composer is glass with the transcript scrolling beneath it: keep its dock free of any opaque background.
@@ -24,8 +24,7 @@
 - A form's `PopUpButton` is as wide as its value and sits at the right edge; the row's hint explains the value picked.
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.
 - Search is nsh `Command` inside `FloatingWindow`; its items come from `src/lib/search-items.ts`.
-
-- Motion durations and curves are Raycast Agents' own, read from its styles: a fold arrow is `FoldChevron` (180 ms, 150 ms in a work trace) and never two pictures, a step that arrives in a running trace is `Appear` (300 ms), and a pulsing dot breathes in 1600 ms down to 0.35.
+- Motion takes Raycast Agents' durations and curves: `FoldChevron` for every fold arrow, `animateLayout("fold")` for what it folds, `Appear` for a step arriving in a running trace.
 - Hover fills arrive at once and fade out over 150 ms (`HOVER_FADE`). Rows and plain buttons light up with the idle `FILL`; a control that already has a fill goes to `hover:bg-foreground/[0.12]`. The gate lists every allowed hover.
 
 ## Native Controls, Forms & References
@@ -38,7 +37,7 @@
 
 ## Composer, Attachments & Right Panel
 - The message box is `ComposerEditor` (`src/ui/composer-editor.tsx`, nsh `RichEditor`): only lists form while typing, everything else stays plain text, and `composerDocText` turns the document back into the Markdown that is sent. Enter sends, Shift+Enter continues.
-- Voice input is `createVoiceInput` (`src/lib/voice-input.ts`) over the framework's `nsh-extra` `Speech`, drawn by `VoiceControls`; an engine of our own (#6328) replaces what is behind it, not its interface. The button shows only where `Speech.available()` says so. While it listens the editor is locked and Return ends dictation instead of sending.
+- Voice input is `createVoiceInput` (`src/lib/voice-input.ts`), the only user of `nsh-extra` `Speech`; an engine of our own (#6328) goes behind it. The button shows only where `Speech.available()`.
 - The model button always shows model and effort; when space runs out the box grows a row instead.
 - Pictures, videos, quotes and files render only through `src/components/MessageAttachments.tsx`, in messages and waiting in the composer; opening one goes through `openAttachment`. Ask the server for a resized picture only for JPEG: resizing drops transparency to black.
 - Single user-sent attachments in `UserBubble` right-align via `align="end"` on `AttachmentImage` and `ReplyFile`; assistant attachments stay `align="start"`.
@@ -66,7 +65,6 @@
 - UI reads the `appUpdate*` signals and calls the update functions beside them; it imports no `nsh/updater` module and keeps no version, download or skip state of its own.
 - Checks and downloads run in the background; an update installs only when the user asks, or on quit after `armUpdateOnQuit()`. Nothing restarts on its own.
 - `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time, so the repository's `version` is not the released one.
-- Every platform the manifest lists updates the same way, so no platform branch in the app decides how updates work.
 - An install that cannot replace the app leaves it as it was, and there is no trial-boot rollback: a bad build is fixed by shipping the next one.
 
 ## Gates
@@ -75,4 +73,4 @@
 - CI runs `nsh check` and every `*.test.tsx` headless on Linux (job `native-client`, which also builds the Rust crate) with the nsh version and checksum pinned in `scripts/testing/install-nsh.mjs`; raise the pin in the change that adopts a new nsh.
 - Composer mentions are `[label](kind:id)` in text (`src/lib/mentions.ts`), as on the web; show owner text through `mentionsAsText`.
 - Find in conversation: draw a new kind of message text with `FindableText` and list it in `findBlocks` (`ConversationPane.tsx`) under the same key.
-- UI visual acceptance and HTML report workflow: `ui-acceptance-report` skill (`~/.gemini/skills/ui-acceptance-report/SKILL.md`) — put reference screenshots (Raycast Agents) on the LEFT, keep only 2 comparison images per item with labels outside image frames, embed real MP4 `<video>` instead of GIFs, and include right-side textarea-only annotations with Copy/Export All placed at the bottom.
+- UI visual acceptance and HTML report workflow: `ui-acceptance-report` skill (`~/.gemini/skills/ui-acceptance-report/SKILL.md`) — reference (Raycast Agents) on the LEFT, 2 images per item, and an MP4 for anything that moves.
