@@ -18,10 +18,14 @@ import { gitPrim, withGitNetRetries } from './git.js';
 import type { DaemonLogger } from './log.js';
 import {
   DEFAULT_ORPHAN_SWEEP_TTL_MS,
+  hasGitEntry,
+  hasGitRepoOrBare,
   isReadonlyExportDir,
+  isValidRepoMetadataDir,
   KEEP_LOG_DEDUP_MS,
   localRepoUnreachableMessage,
   repoLabel,
+  resolveRepoMetadataDir,
   SCRATCH_MARKER,
 } from './workspace/paths.js';
 import { prepareWorktreeWorkspace } from './workspace/prepare.js';
@@ -40,11 +44,15 @@ import { commitWorktreeAll, mergeWorktreeDefaultBranch } from './workspace/setup
 
 export {
   DEFAULT_ORPHAN_SWEEP_TTL_MS,
+  hasGitEntry,
+  hasGitRepoOrBare,
+  isValidRepoMetadataDir,
   KEEP_LOG_DEDUP_MS,
   localRepoUnreachableMessage,
   type ReclaimArchivedProjectsInput,
   type ReclaimFinishedInput,
   repoLabel,
+  resolveRepoMetadataDir,
 };
 
 export interface WorkspaceManagerOpts {

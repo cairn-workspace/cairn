@@ -21,7 +21,7 @@ import {
   workspaceHookErrorMessage,
 } from '../workspace-hooks.js';
 import { copyWorktreeIncludes, linkSharedDirectories } from '../workspace-include.js';
-import { isBareish, isReadonlyExportDir } from './paths.js';
+import { hasGitEntry, isBareish, isReadonlyExportDir } from './paths.js';
 import { removeStaleWorktree } from './reclaim.js';
 
 const SETUP_DRIFT_FILE = WORKSPACE_MARKERS.setupDriftFile;
@@ -48,7 +48,7 @@ async function worktreeFingerprint(cwd: string, path: string): Promise<string> {
   const stat = lstatSync(full);
   if (stat.isSymbolicLink()) return `link:${readlinkSync(full)}`;
   if (stat.isDirectory()) {
-    const head = existsSync(join(full, '.git')) ? await gitPrim.head(full) : null;
+    const head = hasGitEntry(full) ? await gitPrim.head(full) : null;
     return `dir:${head ?? 'none'}`;
   }
   const executable = (stat.mode & 0o111) !== 0 ? 'x' : '-';
@@ -135,7 +135,7 @@ export async function applyWorktreeEnvAndIncludes(
   },
 ): Promise<{ copiedIncludeFiles: string[]; linkedSharedDirectories: string[] }> {
   const { sourceDir, convDir, workspacesRoot, projectId, sharedDirectories } = opts;
-  const sourceIsBare = isBareish(sourceDir) && !existsSync(join(sourceDir, '.git'));
+  const sourceIsBare = isBareish(sourceDir) && !hasGitEntry(sourceDir);
   const includeFileDir = existsSync(join(convDir, WORKSPACE_MARKERS.worktreeInclude))
     ? convDir
     : sourceDir;

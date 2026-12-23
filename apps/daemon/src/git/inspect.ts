@@ -415,6 +415,24 @@ export const gitInspectPrim = {
     return r.stdout;
   },
 
+  async diffHead(dir: string, timeoutMs = META_TIMEOUT_MS): Promise<string | null> {
+    const r = await runGit(['diff', 'HEAD'], { cwd: dir, timeoutMs });
+    return r.code === 0 ? r.stdout : null;
+  },
+
+  async hasRefsUnderPrefix(
+    repoDir: string,
+    prefix: string,
+    timeoutMs = META_TIMEOUT_MS,
+  ): Promise<boolean> {
+    return (
+      (await runGitOk(['for-each-ref', '--count=1', '--format=%(refname)', `${prefix}/`], {
+        cwd: repoDir,
+        timeoutMs,
+      })) !== ''
+    );
+  },
+
   async commitTime(dir: string, commit: string): Promise<number | null> {
     const r = await runGit(['log', '-1', '--format=%ct', '--end-of-options', commit], {
       cwd: dir,

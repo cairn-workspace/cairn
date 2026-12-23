@@ -24,7 +24,7 @@ import type { DaemonLogger } from '../log.js';
 import { syncProjectDepsTemplate } from '../workspace-deps-template.js';
 import {
   assertLocalRepoAccessible,
-  isBareish,
+  hasGitRepoOrBare,
   isReadonlyExportDir,
   isWorktreeDir,
   repoLabel,
@@ -177,8 +177,8 @@ async function reconcileReusedWorktree(
         `refs/remotes/origin/${defaultBranch}`,
       ));
     if (!landed) throw new RemoteBranchDivergedError(branch);
-    const switched = await runGit(['checkout', '-B', branch, remoteTip], { cwd: convDir });
-    if (switched.code !== 0) throw new RemoteBranchDivergedError(branch);
+    const switched = await gitPrim.checkoutResetBranch(convDir, branch, remoteTip);
+    if (!switched) throw new RemoteBranchDivergedError(branch);
     await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteTip);
     logger.workspace(
       `Reused worktree returned to ${branch} from published tip ${remoteTip} (local work already on ${defaultBranch})`,
@@ -288,7 +288,7 @@ export async function prepareWorktreeWorkspace(
       if (source === 'machine') credentialSource = 'machine';
       return source;
     };
-    if (!existsSync(join(baseRepoDir, '.git')) && !isBareish(baseRepoDir)) {
+    if (!hasGitRepoOrBare(baseRepoDir)) {
       const label = repoLabel(cloneUrl);
       const defaultBranchGuess = 'main';
       ctx.logger.workspace(`Cloning ${label} (branch: ${defaultBranchGuess})`);
