@@ -106,7 +106,6 @@ export interface AppContext {
   skillImportFetch?: SkillImportFetch;
   skillImportTimeoutMs?: number;
   skillTrash?: (path: string) => string;
-  webDir?: string | null;
   runnerPackagesDir?: string;
   webOrigin?: string;
   trustedProxies?: ReadonlySet<string>;
