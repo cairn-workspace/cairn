@@ -97,7 +97,7 @@ Open the printed pairing URL in Cairn to approve the machine. On Linux, `cairn-r
 
 ### First Task in 3 Minutes
 
-1. **Connect a model.** Under **Settings → Model**, sign in with your ChatGPT subscription (browser device code), link a Claude Code subscription token (`claude setup-token`), or add an API key / custom compatible endpoint.
+1. **Connect a model.** Under **Settings → Model**, sign in with your ChatGPT subscription (browser device code), add a Claude account on a Runner, or add an API key / custom compatible endpoint.
 2. **Verify your Runner.** Check **Settings → Runners** to confirm your local or remote machine shows online (the desktop app enrolls its bundled Runner automatically).
 3. **Pick a repo and delegate.** Click **New project → Select repo → Local folder** (no GitHub OAuth required) and ask for a small scoped task. Completed work stays on its task branch until you approve merging. See the [first-task guide](https://cairne.org/docs/first-task/).
 

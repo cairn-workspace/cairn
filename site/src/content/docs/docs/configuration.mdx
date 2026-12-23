@@ -1,0 +1,140 @@
+---
+title: Configuration
+description: Environment variables for a server or Runner you run yourself, with their defaults.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Most people never need this page: the desktop app sets everything up, and daily options are in [Settings](/docs/settings/). Use these variables when you run the server or a Runner yourself.
+
+Set them in the environment of the program, then restart it:
+
+```sh
+PORT=9000 pnpm start
+```
+
+For a Runner, set them in the terminal where you run `cairn-runner start` or `cairn-runner restart`. The service remembers variables starting with `CAIRN_`, proxy settings and certificate settings. It leaves out any whose name contains `TOKEN`, `PASSWORD`, `SECRET` or `KEY`.
+
+<Aside type="caution">
+Do not listen on a public address. Use [Tailscale](/docs/remote-access/), or a proxy with HTTPS in front.
+</Aside>
+
+## Server: address and data
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `8787` | Port the server listens on. |
+| `HOST` | `127.0.0.1` | Address the server listens on. Any other address needs a token. |
+| `CAIRN_HOME` | `~/.cairn` | Data folder. The Runner uses it too. |
+| `CAIRN_WEB_ORIGIN` | `https://cairn.local` | The `https://` address you open Cairn at. Used for links in push notifications. |
+| `CAIRN_PUBLIC_URL` | `CAIRN_WEB_ORIGIN` | Address used for links in chat apps, if different. |
+| `CAIRN_TRUSTED_PROXIES` | none | Addresses of reverse proxies in front of the server, separated by commas. |
+| `CAIRN_MDNS` | on | `0` stops announcing this server on the local network. |
+| `CAIRN_WEB_DIR` | bundled | Folder of the built web app. |
+| `CAIRN_SKILLS_DIR` | `$CAIRN_HOME/skills` | Folder for skills. |
+| `CAIRN_RUNNER_PACKAGES_DIR` | `$CAIRN_HOME/runner-packages` | Folder with Runner packages the server hands out. |
+
+## Server: sign-in
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CAIRN_TOKEN` | created on first start | Access token for the owner. Needed when `HOST` is not local. |
+| `CAIRN_PASSWORD` | none | Sign-in password for browsers. |
+| `CAIRN_REQUIRE_TOKEN` | off | `1` makes every browser sign in, also on this computer, and refuses to start without a token. |
+| `CAIRN_AUTH` | on | `off` turns sign-in off. Accepted only for a local address; any program on the computer can then use Cairn. |
+| `CAIRN_ACCESS_TEAM_DOMAIN` | none | Cloudflare Access: your team domain. The three Access values go together. |
+| `CAIRN_ACCESS_AUD` | none | Cloudflare Access: the application's audience tag. |
+| `CAIRN_ACCESS_OWNER_EMAILS` | none | Cloudflare Access: emails that are the owner. |
+| `CAIRN_CLERK_PUBLISHABLE_KEY` | none | Clerk sign-in: publishable key. |
+| `CAIRN_CLERK_ISSUER` | none | Clerk sign-in: issuer address. Required with the key. |
+| `CAIRN_CLERK_OWNER_SUBS` | none | Clerk user IDs that are the owner. Set this or the emails. |
+| `CAIRN_CLERK_OWNER_EMAILS` | none | Clerk emails that are the owner. |
+| `CAIRN_CLERK_JWKS_URL` | from the issuer | Address of Clerk's signing keys. |
+| `CAIRN_CLERK_AUTHORIZED_PARTIES` | `CAIRN_WEB_ORIGIN` | Web addresses allowed to use a Clerk sign-in. |
+
+## Server: notifications
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CAIRN_PUSH_DIGEST_TIMES` | `09:00,18:00` | When collected notifications are sent, in server time. |
+| `CAIRN_VAPID_SUBJECT` | `mailto:push@cairn.dev` | Contact address given to push services. |
+| `CAIRN_ALERT_EMAIL_TO` | none | Address that gets email alerts. Set it with the next one. |
+| `CAIRN_ALERT_SMTP_URL` | none | Mail server as an `smtp://` or `smtps://` address. The user name must be the sender's email. |
+
+## Server: connections
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CAIRN_GITHUB_OAUTH_CLIENT_ID` | none | Your own GitHub OAuth app. Set both values. |
+| `CAIRN_GITHUB_OAUTH_CLIENT_SECRET` | none | Secret of that OAuth app. |
+| `CAIRN_GITHUB_APP_SLUG` | none | Commit as your GitHub App. Set it with the bot ID. |
+| `CAIRN_GITHUB_APP_BOT_ID` | none | Numeric ID of the App's bot user. |
+| `CAIRN_APP_TOKEN_SOCKET` | none | Socket of a service that issues App tokens. Needs the two values above. |
+| `CAIRN_ALLOW_PRIVATE_MCP_HOSTS` | none | Private host names that MCP servers may use, separated by commas. |
+| `CAIRN_IM_OWNER_ALLOWLIST` | none | Chat accounts accepted as you without approval. |
+| `CAIRN_SIGNAL_URL` | Cairn's service | Service that helps a phone connect directly to a Runner's screen. `off` disables it. |
+| `CAIRN_WEBRTC_ICE_SERVERS` | public servers | Your own STUN or TURN servers for that connection. `off` uses none. |
+| `CAIRN_FEEDBACK_ENDPOINT` | Cairn's service | Where feedback you submit is sent. |
+
+## Server: scripts and limits
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CAIRN_LOCAL_API` | on | `0` turns off the local interface used by `cairn local-api`. |
+| `CAIRN_LOCAL_API_PORT` | any free port | Fixed port for that interface. |
+| `CAIRN_LOCAL_API_DIR` | `$CAIRN_HOME/local-api` | Folder where its address and token are written. |
+| `CAIRN_MAX_RUNNING_HELPERS` | `4` | How many helpers may run at once on one Runner. |
+| `CAIRN_PI_CACHE_RETENTION` | long | `short` keeps the provider's prompt cache for a shorter time. |
+| `CAIRN_DISABLE_EXTERNAL_CONNECTORS` | off | `1` pauses chat apps and schedules. Use it on a copy while you move servers, then remove it. |
+
+## Server: backup in Docker
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CAIRN_LITESTREAM_BUCKET` | none | S3-compatible bucket that receives a continuous copy of the database. |
+| `CAIRN_LITESTREAM_PATH` | `server.db` | Path inside the bucket. |
+| `CAIRN_LITESTREAM_ENDPOINT` | none | Address of the storage service, if it is not AWS. |
+| `CAIRN_LITESTREAM_REGION` | none | Region of the bucket. |
+
+The container also needs `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY` for the bucket. This copies the database only. Keep `secretbox.key` somewhere safe as well, or stored keys cannot be read after a restore.
+
+## Server and Runner: tracing
+
+Off by default. When set, Cairn sends OpenTelemetry traces of turns, steps, tools and token use to your own collector or Langfuse. Known secrets are removed first. Set it on the server and on each Runner you want to see.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CAIRN_OTEL_ENDPOINT` | none | Address of your OTLP collector. |
+| `CAIRN_OTEL_HEADERS` | none | Extra headers, as `name=value` separated by commas. |
+| `CAIRN_OTEL_ENVIRONMENT` | none | A label that tells your environments apart. |
+| `CAIRN_OTEL_ENV_FILE` | none | A file with the three values above, used instead of them. Only you may have access to it (`chmod 600`). |
+
+## Runner
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CAIRN_SERVER` | `http://127.0.0.1:8787` | Address of your Cairn, like `--server`. |
+| `CAIRN_HOOK_TIMEOUT_MS` | 20 minutes | How long a project's setup script may run, in milliseconds. |
+| `CAIRN_GIT_PARTIAL_CLONE` | on | `0` downloads a repository's whole history at once instead of fetching old files when needed. |
+| `CAIRN_DISABLE_DEPS_TEMPLATE` | off | `1` stops reusing a project's installed packages for its next tasks. |
+| `CAIRN_MEMORY_HOLD_MIN_FREE_MB` | about 12% of memory | New tasks wait while less memory than this is free. |
+| `CAIRN_AGENT_BROWSER_AUTO_INSTALL` | on | `0` stops the Runner from installing the agents' browser. |
+| `CAIRN_CUA_DRIVER_AUTO_INSTALL` | on | `0` stops it from installing the tool that operates apps on Linux. |
+| `CAIRN_PROVIDER_UPDATE_CHECKS` | on | `0` stops checking for updates of installed agents. |
+| `CAIRN_UPDATE_FEED_URL` | set by the installer | Where the Runner gets its own updates. |
+| `CAIRN_DISABLE_LAN_DIRECT` | off | `1` sends the screen only through the server, never directly over the local network. |
+| `CAIRN_DISABLE_TAILSCALE_TLS` | off | `1` does not use Tailscale certificates for direct connections. |
+| `CAIRN_VNC_PASSWORD` | none | Read by `cairn-runner vnc-password set`. |
+| `CAIRN_MAC_UNLOCK_PASSWORD` | none | Read by `cairn-runner macos-unlock set`. |
+
+## What a task sees
+
+Each task gets its own range of ten ports, so two tasks can run a development server at the same time.
+
+| Variable | Meaning |
+|---|---|
+| `PORT`, `VITE_PORT` | The first port of the range. |
+| `CAIRN_PORT_BASE`, `CAIRN_PORT_END`, `CAIRN_PORT_RANGE` | The first port, the last port and the whole range. |
+| `CAIRN_TASK_TITLE` | The task's title. |
+
+To give tasks your own values, use [Secrets and environment variables](/docs/secrets/).

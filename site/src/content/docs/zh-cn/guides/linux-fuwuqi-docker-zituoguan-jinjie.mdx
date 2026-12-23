@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"在无界面 Linux 服务器自托管 Cairn 服务端","step":[{"@type":"HowToStep","name":"启动服务端","text":"在 Linux 主机克隆仓库并执行 pnpm start，或使用官方 Dockerfile 搭配 CAIRN_TOKEN 与 /data 卷启动容器。"},{"@type":"HowToStep","name":"挂载独立 Runner","text":"在需要执行代码任务的机器上用 release 安装脚本安装 Runner，并设置 CAIRN_API_KEY 配合 cairn-runner start --team 注册执行机。"},{"@type":"HowToStep","name":"配置持久化与备份","text":"在 Linux 执行机配置 systemd 用户单元保持常驻，并完整备份 /data 或 ~/.cairn 目录及 secretbox.key。"}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"在无界面 Linux 服务器自托管 Cairn 服务端","step":[{"@type":"HowToStep","name":"启动服务端","text":"在 Linux 主机克隆仓库并执行 pnpm start，或使用官方 Dockerfile 搭配 CAIRN_TOKEN 与 /data 卷启动容器。"},{"@type":"HowToStep","name":"挂载独立 Runner","text":"在需要执行代码任务的机器上用 release 安装脚本安装 Runner，再运行 cairn-runner start --server 并在 Cairn 里用它打印的批准码批准。"},{"@type":"HowToStep","name":"配置持久化与备份","text":"在 Linux 执行机配置 systemd 用户单元保持常驻，并完整备份 /data 或 ~/.cairn 目录及 secretbox.key。"}]}'
 ---
 
 大多数用户推荐直接从 [Cairn Mac 桌面应用](/zh-cn/docs/install/)起步；当你想把控制面独立部署在无图形界面的 Linux 家庭服务器或云端 VPS 上时，可以使用源码运行（`pnpm start`）或 Docker 的进阶自托管路径。注意服务端只负责 Web 界面、Coordinator 与数据库，代码任务仍需至少连接一台 Runner 执行机。
@@ -31,14 +31,14 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm start
 ```
 
-服务端默认监听 `127.0.0.1:8787`，数据初始化在 `~/.cairn`。同机 Linux 浏览器可通过回环自动登录；若绑定非回环地址，必须同时配置 `HOST` 与 `CAIRN_TOKEN`。
+服务端默认监听 `127.0.0.1:8787`，数据初始化在 `~/.cairn`。同一台机器上的浏览器会自动登录；若绑定非回环地址，必须同时配置 `HOST` 与 `CAIRN_TOKEN`。
 
 ## 方式二：Docker 容器部署（推荐加 TLS 反代）
 
 在 Cairn 源码目录构建并运行容器（镜像开启 `CAIRN_REQUIRE_TOKEN=1`，未设置 `CAIRN_TOKEN` 会拒绝启动）：
 
 ```sh
-docker build -t cairn .
+docker build -t cairn -f infra/docker/Dockerfile .
 docker run -d --name cairn -v cairn-data:/data \
   -e CAIRN_TOKEN="$(openssl rand -hex 32)" -p 8787:8787 cairn
 ```
@@ -47,13 +47,13 @@ docker run -d --name cairn -v cairn-data:/data \
 
 ## 挂载无界面 Runner 并保持常驻
 
-在执行代码任务的机器上用 release 安装脚本安装 Runner（不要把 `@xiechimon/cairn` 装成全局以免 `cairn` 命令冲突），在网页 **设置 → API 密钥** 生成密钥后执行：
+在执行代码任务的机器上用 release 安装脚本安装 Runner，再启动它：
 
 ```sh
 curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
-CAIRN_API_KEY=<cairn_...> cairn-runner start --team <teamId> --server https://<你的服务端地址>
+cairn-runner start --server https://<你的服务端地址>
 ```
 
-随后按[Runner 文档](/zh-cn/docs/runner/)配置 `systemd --user` 单元使用 `cairn-runner start --foreground`，即可跨重启和 SSH 断开保持常驻在线。
+它会打印一个链接和一个批准码，10 分钟内有效。这台机器不需要浏览器：在 Cairn 的 **设置 → 执行机 → 添加执行机** 里填入批准码，点 **批准**。`cairn-runner start` 会自己装好 systemd 用户服务，重启和断开 SSH 之后仍然在线，不用手写单元文件，见[连接执行机](/zh-cn/docs/runner/)。
 
 由 AI 基于 Cairn 源码撰写，2026-11-27 对照 desktop-v0.1.790 核对。

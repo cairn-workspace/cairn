@@ -1,0 +1,65 @@
+---
+title: Projects and repositories
+description: Create a project, choose where its code lives, and set its instructions, models and merge steps.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+A project groups the conversation, tasks, schedules and memory for one body of work, usually one repository. A project can also have no repository.
+
+## Create a project
+
+You need a model connected first. Until then the dialog shows **Finish setup**.
+
+<Steps>
+
+1. Click **New project** in the sidebar and enter a **Project name**.
+2. Under **Repo**, choose where the code lives:
+   - **GitHub repo**: click **Connect GitHub** and enter the code it shows on GitHub, then pick a repository. If yours is missing, use **Grant more repositories on GitHub**. You can also choose **Enter owner/repo manually**.
+   - **Local folder**: choose the **Runner**, then type the full path of a Git repository on it, or click **Browse**.
+   - **No repository for now**: for work without code. The Coordinator can connect a repository later.
+3. Click **Create project**.
+
+</Steps>
+
+**GitHub or local folder?** With GitHub, any Runner can do the work, and progress is on GitHub if a computer breaks. A local folder works only on that one Runner, and progress is lost with it.
+
+To move a local project to GitHub later, open **Project settings** and use **Convert to GitHub form**. Tasks then clone from GitHub and the local folder is no longer used. You cannot convert while a task is running.
+
+## Project settings
+
+Open the menu next to the project in the sidebar and choose **Project settings**.
+
+| Setting | What it does |
+|---|---|
+| **Name and icon** | How the project looks in the sidebar. |
+| **What do you want to work on?** | The goal. The Coordinator uses it when it splits work into tasks. |
+| **Model** | A Coordinator model for this project. **Team default** follows **Settings → Model**. |
+| **Repo** | The connected repository, or the Runner for a local folder. |
+| **Target branch** | The branch tasks start from and merge into. |
+| **Instructions** | Rules every thread in this project reads, for example "run pnpm lint after changes". |
+| **Merge method** | The text sent to a task when you click **Merge**. Leave it empty for the default steps described in [Tasks](/docs/tasks/#review-and-merge). |
+
+The **Memory** tab shows what Cairn remembers about this project. See [Memory](/docs/memory/).
+
+`AGENTS.md` and `CLAUDE.md` files in the repository are read directly, so you do not need to copy them into **Instructions**.
+
+## Prepare each task's copy
+
+Every task starts from a fresh copy of the repository, without the files Git ignores. Three optional files in the repository fill the gaps:
+
+| File | What it does |
+|---|---|
+| `.worktreeinclude` | Lists ignored files to copy in, such as `.env.local`. It uses the same patterns as `.gitignore`; start a line with `!` to leave something out. |
+| `.agents/setup` | A script that runs when the copy is created, for example to install packages. |
+| `.agents/resume` | A script that runs when a task continues in an existing copy. |
+
+The scripts must be executable (`chmod +x .agents/setup`). Each may take 20 minutes; after that, or if it exits with an error, the task stops and shows the end of the output.
+
+Tasks also get a private range of ten ports in `CAIRN_PORT_BASE` to `CAIRN_PORT_END`, and `PORT` set to the first one, so two tasks can both start a dev server.
+
+## Organize and archive
+
+Drag projects to reorder them. The same menu has **Rename**, **Icon** and **Group**, which collects projects under a heading.
+
+**Archive** hides a project and makes it read-only: no messages, tasks or schedules run until you choose **Unarchive**. To delete a project for good, ask the Coordinator. It shows an approval card first, because its tasks, conversations and schedules go with it.

@@ -1,0 +1,60 @@
+---
+title: Chat apps
+description: Talk to the Coordinator from Slack or WeChat, approve who may write to it, and answer questions from chat.
+---
+
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Connect Slack or WeChat to reach the Coordinator from a chat app you already use. Your server connects outward, so it needs no public address.
+
+Find it under **Settings → Chat apps**.
+
+## Connect
+
+<Tabs syncKey="chat">
+<TabItem label="Slack">
+<Steps>
+
+1. Click **Connect Slack**, then **Create a Slack app with Cairn's settings**. Slack opens with everything filled in; create the app.
+2. In Slack, open **Basic Information → App-Level Tokens** and create a token with the `connections:write` scope. It starts with `xapp-`.
+3. Click **Install to Workspace**, then copy the **Bot User OAuth Token** under **OAuth & Permissions**. It starts with `xoxb-`.
+4. Paste both into Cairn and click **Connect Slack**.
+
+</Steps>
+
+Write to the bot in a direct message. It does not read channels.
+</TabItem>
+<TabItem label="WeChat">
+<Steps>
+
+1. Click **Connect WeChat**.
+2. Scan the QR code with WeChat within 5 minutes and confirm on your phone.
+
+</Steps>
+
+WeChat lets the bot answer only after you have written to it, so send the first message yourself.
+</TabItem>
+</Tabs>
+
+## Approve who may write
+
+The first message from anyone new creates a **Pairing request** in Cairn. Click **Approve** for yourself and **Refuse** for anyone you do not know. A request is valid for 60 minutes, and at most three can wait at once.
+
+Anyone you approve can talk to your Coordinator. Do not approve people you would not let use your Cairn.
+
+## What you can do from chat
+
+- Write to the Coordinator as you would in the app. Up to 8 files per message, 10 MB each.
+- Answer a question card with a tap in Slack. In WeChat, reply with the number or the text of the option.
+- `#12 use the blue icon` or `/to 12 use the blue icon` sends the text straight to task 12.
+- `stop` or `cancel` on its own stops the run you have going.
+
+## If messages stop
+
+| Status | What to do |
+|---|---|
+| **Unstable** | Usually clears by itself. |
+| **Credentials expired** | For Slack, delete the connection and connect again with new tokens. For WeChat, scan a new code. |
+| **Error** | Open the menu and choose **Reconnect**. |
+
+Deleting a connection also removes the people paired through it.

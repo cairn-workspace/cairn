@@ -1,0 +1,79 @@
+---
+title: Agents, accounts and models
+description: Which coding agents Cairn can run, how to install them on a Runner, and how to manage several accounts.
+---
+
+A task needs a model and an agent program to drive it. Cairn includes one, **Pi**, which works with ChatGPT subscriptions and provider API keys. You can add others when you want to use their subscription or their way of working.
+
+## Choose models
+
+Under **Settings → Model → Routing & frequent**:
+
+- **Coordinator**: the model that answers you, and its thinking level.
+- **Frequently used models**: the list the Coordinator may choose from for tasks. Drag to set the priority. With an empty list, tasks use the Coordinator model. When you name another model in chat, it is added here first.
+
+A project can have its own Coordinator model in [Project settings](/docs/projects/). If a chosen model is no longer available, the row says so and offers **Replace with available model**.
+
+## Install an agent on a Runner
+
+Open **Settings → Runners**, choose the Runner and find **Harness**. Each agent shows whether it is installed and signed in. **Install** or **Update** does the work; Cairn also checks for updates.
+
+These agents are supported:
+
+{/* harnesses:start */}
+
+| Agent | Kind |
+|---|---|
+| Claude Code | Built in |
+| Codex | Built in |
+| Antigravity | Built in |
+| Devin | Built in |
+| OpenCode | Built in |
+| Pi | Built in, always included |
+| Cursor | Built in |
+| Kimi | Built in |
+| Grok | Built in |
+| Qwen | Built in |
+| Qoder | Built in |
+| CodeBuddy | Built in |
+| Factory | Built in |
+| Bottega | Built in |
+| DSH | Built in |
+| Muse Code | Built in |
+| Morph | Community |
+| Cybion | Community |
+| Dim | Community |
+| Bub | Community |
+| MiniMax Code | Community |
+| fx | Community |
+| Mistral Vibe | Community |
+| oi | Community |
+
+{/* harnesses:end */}
+
+**Community** agents are adapted by their users and get less testing. Not every agent runs on every system; one that cannot shows **Unsupported**.
+
+### Add another agent
+
+Any program that speaks ACP, the Agent Client Protocol, can be added under **ACP agents**: enter an **Agent ID**, a **Display name**, the **Command** and its **Arguments**. It appears as **Available** once Cairn can start it.
+
+## Use several accounts
+
+Under **Settings → Model → Providers**, a subscription can hold more than one account, each saved on the Runners where it is signed in.
+
+- **Add account** signs one in, or imports a sign-in that already exists on the Runner.
+- **Sync accounts** copies accounts to your other Runners, and to ones you add later.
+- **Make current** chooses which account is used.
+- **Switch accounts automatically when quota runs out** is off at first. When it is on, Cairn finishes the current turn, moves to the next account with quota left on the same Runner and continues the conversation. **Pause automatic switching** leaves one account out.
+- **Remove** signs an account out of Cairn. The dialog says whether the program in your terminal is signed out as well.
+
+Use only accounts that are yours, and check that your provider's terms allow it.
+
+## If an agent does not run
+
+| Status | What to do |
+|---|---|
+| **Not installed** | Click **Install**. If it fails, check that the Runner is online and can reach the internet. |
+| **Not signed in** | Add the account, or sign in on that Runner. |
+| **Keychain locked** | Unlock the Mac, then check again. |
+| **Probe failed** | Run the program once in a terminal on that Runner to see its error. |

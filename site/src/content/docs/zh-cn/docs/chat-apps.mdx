@@ -1,0 +1,60 @@
+---
+title: 聊天应用
+description: 在 Slack 或微信里跟 Coordinator 说话，决定谁能找它，直接在聊天里回答提问。
+---
+
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+接上 Slack 或微信，就能在你平时用的聊天软件里找 Coordinator。连接由你的服务端主动发起，不需要公网地址。
+
+位置：**设置 → 聊天应用**。
+
+## 接入
+
+<Tabs syncKey="chat">
+<TabItem label="Slack">
+<Steps>
+
+1. 点 **连接 Slack**，再点 **用 Cairn 的设置创建 Slack App**。Slack 会打开并填好所有内容，创建即可。
+2. 在 Slack 里打开 **Basic Information → App-Level Tokens**，生成一个 scope 为 `connections:write` 的 token，以 `xapp-` 开头。
+3. 点 **Install to Workspace**，再复制 **OAuth & Permissions** 里的 **Bot User OAuth Token**，以 `xoxb-` 开头。
+4. 把两个都贴进 Cairn，点 **连接 Slack**。
+
+</Steps>
+
+用私聊跟机器人说话，它不读频道里的消息。
+</TabItem>
+<TabItem label="微信">
+<Steps>
+
+1. 点 **连接微信**。
+2. 5 分钟内用微信扫描二维码，并在手机上确认。
+
+</Steps>
+
+微信只允许机器人在你发过消息之后回复，所以第一句要由你先发。
+</TabItem>
+</Tabs>
+
+## 决定谁能找它
+
+新的人第一次发消息，Cairn 里会出现 **请求配对**。是你自己就点 **批准**，不认识的点 **拒绝**。请求 60 分钟内有效，最多同时等三个。
+
+批准过的人都能跟你的 Coordinator 说话。不愿意让谁用你的 Cairn，就别批准谁。
+
+## 在聊天里能做什么
+
+- 像在应用里一样跟 Coordinator 说话。每条消息最多带 8 个文件，每个不超过 10 MB。
+- 回答提问：Slack 里点按钮；微信里回复选项的数字或文字。
+- `#12 用蓝色图标` 或 `/to 12 用蓝色图标`，会把后面的话直接发给 12 号任务。
+- 单独发一个 `stop` 或 `cancel`，停下你正在进行的这一轮。
+
+## 收不到消息时
+
+| 状态 | 怎么办 |
+|---|---|
+| **不稳定** | 一般会自己恢复。 |
+| **凭证失效** | Slack：删掉连接，用新的 token 重新接入。微信：重新扫码。 |
+| **错误** | 打开菜单，点 **重连**。 |
+
+删除连接时，通过它配对的联系人也会一起移除。

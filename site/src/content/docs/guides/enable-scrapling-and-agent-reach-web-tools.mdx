@@ -22,12 +22,12 @@ By default, Cairn Runners download no external web-scraping tools on first launc
 
 ## For the Cairn Mac desktop app (bundled Runner)
 
-Do not install a second global `cairn-cli` for the Mac app. Invoke the desktop app's bundled Runner CLI directly from Terminal:
+You do not need a separate `cairn` command for the Mac app. Run the desktop app's bundled Runner CLI directly from Terminal:
 
 ```sh
-CAIRN_HOME="$HOME/Library/Application Support/@cairn/desktop/runner" \
-ELECTRON_RUN_AS_NODE=1 /Applications/Cairn.app/Contents/MacOS/Cairn \
-  /Applications/Cairn.app/Contents/Resources/runner/dist/cli.mjs web-tools install
+CAIRN_HOME="$HOME/Library/Application Support/com.xiechimon.cairn" \
+/Applications/Cairn.app/Contents/Resources/resources/node \
+  /Applications/Cairn.app/Contents/Resources/resources/runner/dist/cli.mjs web-tools install
 ```
 
 To enable Agent Reach on the Mac desktop app's Runner, replace `web-tools install` above with `web-tools agent-reach --enable`, then quit and reopen Cairn.

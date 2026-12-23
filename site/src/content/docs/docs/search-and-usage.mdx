@@ -1,0 +1,36 @@
+---
+title: Search and usage
+description: Find any task, message, project or memory, narrow it down with filters, and see what your models used.
+---
+
+## Search
+
+Press `⌘K` (`Ctrl+K` outside macOS) or click **Search** in the sidebar. It finds tasks, projects, messages and memories, and also jumps to pages such as settings.
+
+Add filters to narrow tasks down. They can be combined with words and with each other:
+
+| Filter | Finds tasks | Example |
+|---|---|---|
+| `is:` | in a state: `failed`, `waiting`, `running` or `done` | `is:failed` |
+| `project:` | in a project | `project:website` |
+| `pr:` | with a pull request number, or `any` | `pr:2271` |
+| `by:` | started by someone | `by:builder` |
+| `after:` | newer than a date, or a number of days or hours | `after:2026-11-01`, `after:7d` |
+| `cost:` | that cost more or less than an amount in dollars | `cost:>5` |
+
+Put `-` in front to exclude: `-is:done`. Put quotes around a phrase: `"login page"`. If a filter has a mistake, it is marked and says what it expects.
+
+If the server cannot be reached, you still see **local matches only**, from what this device has loaded.
+
+You can also ask the Coordinator, for example "what did we decide about the login page last week?"
+
+## Usage
+
+In the desktop app, click the line with today's tokens in the menu bar or tray icon. In a browser, open `/app/usage` on your Cairn address. The page shows the past year as a calendar and splits the total three ways: **Coordinator**, **Tasks**, and **Outside Cairn**, which is use of the same tools on your Runners without Cairn.
+
+- Click a day to see only that day. **View full year** goes back.
+- **Model** and **Project** show where tokens went.
+- **Thread usage** lists the conversations that used most.
+- **Cache hit** is the share of input the provider served from its cache, which usually costs less.
+
+**At list price** is what the tokens would cost at the provider's public prices. With a subscription you do not pay that amount; use it to compare. Your provider's bill is the one that counts.

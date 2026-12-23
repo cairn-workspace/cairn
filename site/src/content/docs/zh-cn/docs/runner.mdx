@@ -1,70 +1,98 @@
 ---
-title: 连接 Runner
-description: 让 agent 在你的一台机器上干活。
+title: 连接执行机
+description: 让 agent 在你的一台电脑上干活，让它一直运行，并管理已有的执行机。
 ---
 
-import { Steps, Aside } from '@astrojs/starlight/components';
+import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-Runner 就是装在要让 agent 干活的机器上的 `cairn` 守护进程。它从你的服务端领活，每个 thread 直接在这台主机上自己的 git worktree 里跑，代码和凭证都留在这台机器上。Runner 可以就是服务端所在的那台机器，以后再加别的。
+执行机（Runner）是 Cairn 里真正干活的部分。它从服务端领任务，每个任务在那台电脑上、在自己的一份仓库副本里跑。代码和登录信息都留在那台电脑上。
 
-桌面应用已经启动并批准内置 pi Runner，不用再为它安装第二份 CLI。下面的命令用于 npm 或其他机器。Runner 自带 pi，不依赖 Codex CLI 登录；请[在 Cairn 内连接模型](/zh-cn/docs/models/)。在 **设置 → 执行机** 确认这台执行机显示在线。
+桌面应用自带一台，已经连好也批准过了。自己跑服务端，或要再加一台电脑，才需要看这一页。
 
 <Aside type="tip">
-优先用一台常开的机器：台式机、家里的服务器或 VPS。笔记本会休眠、断网，活就得等它回来。
+优先用一台常开的电脑。笔记本一睡，它的任务就得等它醒。
 </Aside>
 
-## 用浏览器授权注册
+## 添加一台电脑
 
-这是默认方式，也是网页里 `添加 Runner` 对话框给出的步骤。
+在 Cairn 里打开 **设置 → 执行机 → 添加执行机**。对话框会给出命令，地址已经填好。
+
+<Tabs>
+<TabItem label="安装桌面端">
+
+适合有屏幕的电脑。在那台电脑上装桌面应用，欢迎页选 **连接已有 Cairn 主机**；已经用过 Cairn 的，到它“执行机”页底部的 **主机连接** 里连。粘贴这台服务端的地址，登录，它就会自动成为执行机。
+
+</TabItem>
+<TabItem label="仅装命令行">
+
+适合服务器。那台电脑要有 curl 和 Node.js 22.19 或更高。
 
 <Steps>
 
-1. 在要干活的机器上安装 Runner（需要 Node.js 22.19+ 和 curl）。脚本会从最新的 GitHub release 下载 Runner 到 `~/.cairn-runner`，并在 `~/.local/bin` 放一个 `cairn` 命令；之后 Runner 会从同一处自行更新：
+1. 安装：
 
    ```sh
-   curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
+   curl -fsSL https://<你的-cairn-服务端>/install-runner.sh | sh
    ```
 
-2. 启动它：
+   它会在 `~/.local/bin` 放一个 `cairn` 命令，以后自己更新。
+
+2. 启动。Cairn 就跑在这台电脑上的话，去掉 `--server`：
 
    ```sh
-   cairn-runner start
+   cairn-runner start --server https://<你的-cairn-服务端>
    ```
 
-   它会打印一个链接：`Open <url> and approve this machine (expires in 10 minutes).`。如果服务端不在这台机器的 `http://127.0.0.1:8787`，加上 `--server <url>`。
-
-3. 在已经登录 Cairn 的浏览器里打开这个链接，在 `授权 Runner` 页点 `确认授权`。
-
-4. 网页里这台 Runner 显示在线。之后它在后台常驻，不用开着终端。凭证存在 `~/.cairn/machine.json`，以后再启动不用重新批准。
+3. 它会打印一个链接和一个批准码，10 分钟内有效。把批准码填进对话框，点 **批准**；或者在登录过 Cairn 的浏览器里打开链接，点 **确认授权**。
 
 </Steps>
 
-## 用 API key 注册
+之后这台执行机显示 **在线**。终端可以关掉，以后再启动也不用重新批准。
 
-在手边没有浏览器的云服务器上，展开同一个对话框里的 `在云服务器上运行？改用 API key 注册`，到 `API 密钥` 里创建一个 key（明文只显示一次），然后执行：
+</TabItem>
+<TabItem label="通过 Tailscale">
 
-```sh
-CAIRN_API_KEY=<cairn_...> cairn-runner start --team <teamId>
-```
+适合开了 Tailscale SSH 的 Linux 或 Mac。对话框会列出你 Tailscale 网络里的电脑，选一台，点 **开始安装**，Cairn 会替你安装、批准、启动，通常两分钟内完成。不能这样添加的电脑，会写明差哪一步。
 
-对话框会帮你填好团队 ID。
+</TabItem>
+</Tabs>
 
-## 日常命令
+执行机所在的电脑要能连上服务端。两者不在同一台电脑上时，先设好[远程访问](/zh-cn/docs/remote-access/)。
 
-```sh
-cairn-runner start          # 在后台启动
-cairn-runner stop
-cairn-runner restart
-cairn-runner status         # 本机和守护进程的状态
-cairn-runner logs -f        # 跟踪 daemon.log
-```
+## 让它一直运行
 
-## 在 Linux 上保持常驻
+`cairn-runner start` 会装一个系统服务，重启、注销或崩溃之后，执行机都会自己回来。
 
-任务直接在这台执行机主机的独立 git worktree 里运行，不需要容器运行时或 bubblewrap 沙箱。在 Linux 上，第一次 `cairn-runner start` 会把 Runner 装成 systemd 用户服务（`~/.config/systemd/user/cairn-daemon.service`，其他 `CAIRN_HOME` 用 `cairn-daemon-<hash>.service`），启动它，并开启 lingering，让它在没人登录时也能开机启动。之后重启、注销或崩溃，它都会自己回来；`cairn-runner status` 会显示服务名。
+| 系统 | 服务 |
+|---|---|
+| **Linux** | systemd 用户服务 `cairn-daemon.service`。开机就启动，不用等人登录。 |
+| **macOS** | 启动代理 `~/Library/LaunchAgents/app.cairn.runner.plist`。你登录这台 Mac 时启动。 |
 
-再次运行 `cairn-runner start` 不会打扰正在运行的服务；改了参数用 `cairn-runner restart` 生效。`cairn-runner stop` 会停止并停用服务、删除它的单元文件，Runner 之后一直保持关闭（重启后也是），直到下一次 `cairn-runner start`。如果开启 lingering 被拒绝，`cairn-runner start` 会打印 `sudo loginctl enable-linger <user>` 命令。没有 systemd 用户管理器时（多数容器、未启用 systemd 的 WSL），Runner 以普通后台进程运行，重启后不会回来；这时请用你自己的进程管理器运行 `cairn-runner start --foreground`。
+- Linux 不允许在登录前启动时，`cairn-runner start` 会打印一条 `sudo loginctl enable-linger` 命令，运行一次就好。
+- 容器等没有服务管理器的系统，只会有一个普通后台进程，重启后不会回来。这时请用你自己的进程管理器运行 `cairn-runner start --foreground`。
+- `cairn-runner stop` 之后会一直关着，直到下次 `cairn-runner start`。要改选项，用 `cairn-runner restart`。
 
-## Runner 在另一台机器上
+所有命令和选项见[命令行](/zh-cn/docs/cli/)。
 
-服务端只监听本机回环。服务端在一台常开主机上、Runner 在另一台机器上时：启动服务端时把 `HOST` 设成那台主机的局域网地址，同时设置 `CAIRN_TOKEN`（没有令牌时它拒绝绑定非回环地址），再用 `--server http://<主机>:8787` 启动 Runner。见 [configuration.md](https://github.com/cairn-workspace/cairn/blob/main/docs/configuration.md)。
+## 管理执行机
+
+在 **设置 → 执行机** 点开一台，可以看它的系统、剩余磁盘、版本和装了哪些 agent。
+
+| 操作 | 作用 |
+|---|---|
+| **设为默认执行机** | 任务不挑电脑时，优先用它。 |
+| **运行环境** 里的 **安装** 或 **更新** | 装上 Claude Code 等 agent。见[运行环境、账号与模型](/zh-cn/docs/runtimes/)。 |
+| **检查更新** | 让执行机和它的 agent 跟上服务端要求的版本。 |
+| **清理失效软链** | 删掉已经指不到东西的技能链接。 |
+| **删除执行机** | 从 Cairn 里移除。本地文件夹在它上面的项目就跑不了了。 |
+
+## 执行机不工作时
+
+先在那台电脑上运行 `cairn-runner doctor`。它会检查 Node.js、Git、磁盘空间和账户，每个问题都告诉你怎么修。
+
+| 问题 | 怎么办 |
+|---|---|
+| 链接或批准码过期 | 再运行一次 `cairn-runner start`，拿新的。 |
+| 找不到 `cairn` 命令 | 开一个新终端，或把 `~/.local/bin` 加进 `PATH`。 |
+| 一直 **离线** | 确认电脑没睡、能上网。`cairn-runner status` 看状态，`cairn-runner logs -f` 看原因。 |
+| 任务一直 **排队中** | 见[任务一直在排队](/zh-cn/guides/renwu-yizhi-queued-paicha/)。 |

@@ -1,6 +1,6 @@
 ---
-title: Connect a Claude Code Subscription Token to Cairn
-description: Generate a sk-ant-oat01- token with claude setup-token, add and verify it in Settings -> Model, and make sure claude is on your Runner PATH.
+title: Connect a Claude Code Subscription to Cairn
+description: Install Claude Code on a Runner, add your Claude account in Settings, and copy the sign-in to your other machines.
 geo:
   questionId: en-howto-claude-token
   template: how-to
@@ -9,38 +9,39 @@ geo:
     - docs/getting-started.md
     - site/src/content/docs/docs/models.mdx
     - apps/daemon/src/cli.ts
-  verifiedVersion: desktop-v0.1.790
-  verifiedDate: 2026-11-27
+  verifiedVersion: desktop-v0.1.9086
+  verifiedDate: 2026-12-22
 head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Connect a Claude Code Subscription Token to Cairn","step":[{"@type":"HowToStep","name":"Install Claude Code CLI on Runners","text":"Install the claude CLI on every Runner host that should execute Claude Code tasks and confirm it is on PATH."},{"@type":"HowToStep","name":"Mint a setup token","text":"Run claude setup-token on a computer signed in to your Claude subscription and copy the sk-ant-oat01- token."},{"@type":"HowToStep","name":"Add and verify in Cairn","text":"Open Settings -> Model -> Add provider -> Claude (Subscription), paste the token, and press Verify."}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Connect a Claude Code Subscription to Cairn","step":[{"@type":"HowToStep","name":"Install Claude Code on a Runner","text":"Open Settings, Runners, choose the Runner and click Install next to Claude Code under Harness."},{"@type":"HowToStep","name":"Add your Claude account","text":"Under Settings, Model, Providers choose Claude, click Add account, pick the Runner and sign in or import."},{"@type":"HowToStep","name":"Copy it to other machines","text":"Use Sync accounts to copy the account to your other Runners."}]}'
 ---
 
-To run Claude Code tasks through Cairn using your Claude Pro or Max subscription, generate a subscription token with `claude setup-token` and save it under **Settings -> Model -> Claude (Subscription)**. Simply running `claude` interactively on your machine does not register the subscription inside Cairn.
+To connect a Claude Code subscription to Cairn, install Claude Code on a Runner and add your Claude account under **Settings → Model → Providers**. You sign in through the browser; there is no subscription token to create or paste, and Cairn no longer has a field for one.
 
-## Step 1: Ensure `claude` is installed on every Claude Runner
+## Step 1: Install Claude Code on the Runner
 
-Claude Code is an optional separate runtime rather than part of pi. On each Mac or Linux Runner that will execute Claude Code threads, verify that `claude` is on `PATH` (or set `CAIRN_CLAUDE_BIN`). You can confirm detection with `cairn-runner doctor` or inside **Settings -> Runners**.
+Open **Settings → Runners**, choose the machine and find **Harness**. Click **Install** next to Claude Code. If you installed it yourself, Cairn finds it and shows its version.
 
-## Step 2: Generate the `sk-ant-oat01-…` subscription token
+## Step 2: Add your account
 
-On any computer signed in to your Claude subscription, run:
+1. Open **Settings → Model → Providers** and choose **Claude**. If it is not listed, click **Add provider**, then **Subscription**.
+2. Click **Add account** and pick the Runner.
+3. If Claude Code is signed in there already, click **Import**. Otherwise click **Start sign-in**, open the page, sign in, and paste the code it shows.
 
-```sh
-claude setup-token
-```
+Cairn then reads the account, its plan and what is left of its quota.
 
-Copy the entire `sk-ant-oat01-…` token printed by the CLI.
+## Step 3: Use it on other machines
 
-## Step 3: Save and verify inside Cairn
+An account works on the Runners it is saved on. **Sync accounts** copies it to your other Runners, so you do not sign in on each one.
 
-1. In Cairn, go to **Settings -> Model -> Add provider**.
-2. Pick **Claude** tagged **Subscription**, give the connection a name, paste the `sk-ant-oat01-…` token, and optionally record its expiry date.
-3. Click **Verify**. Cairn checks the token directly against the Anthropic account API and reports whether it is valid or revoked.
-4. Review **Settings -> Model** routing rules. When a valid Claude Code runtime and subscription exist without overriding rules, tasks default to `claude-sonnet-5-5`, while Coordinator keeps its own selection.
+## Step 4: Choose where it is used
 
-If you ever need to sign in inside Cairn's managed Claude home separately, run `cairn claude login` on the CLI Runner ([Model docs](/docs/models/)).
+Pick a Claude model for the **Coordinator**, or add it to **Frequently used models**, under **Routing & frequent**. Without a choice, tasks use the Coordinator's model.
 
-Written with AI assistance from the Cairn source, verified on 2026-11-27 against desktop-v0.1.790.
+With several Claude accounts, Cairn can move to the next one when a quota runs out. That is off until you turn it on; see [Agents, accounts and models](/docs/runtimes/#use-several-accounts).
+
+An Anthropic API key is a separate connection. It is billed per use and does not need Claude Code; see [Connect a model](/docs/models/#provider-api-key).
+
+Written with AI assistance from the Cairn source, verified on 2026-12-22 against desktop-v0.1.9086.

@@ -28,7 +28,7 @@ curl -fsSL https://<your-cairn-server>/install-runner.sh | sh
 cairn-runner start --server http://127.0.0.1:8787
 ```
 
-It prints `Started as systemd user service cairn-daemon.service (pid …); it comes back by itself after a reboot, logout or crash.` Approve the printed link in Cairn (or set `CAIRN_API_KEY=<cairn_...>` and pass `--team <teamId>` on a headless VPS). Credentials are saved in `~/.cairn/machine.json`.
+It prints `Started as systemd user service cairn-daemon.service (pid …); it comes back by itself after a reboot, logout or crash.` Open the printed link in a browser signed in to Cairn, or enter the approval code under **Settings -> Runners -> Add Runner**; the machine itself needs no browser. Credentials are saved in `~/.cairn/machine.json`.
 
 ## Step 2: Check it
 
