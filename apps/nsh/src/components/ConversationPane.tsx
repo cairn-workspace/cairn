@@ -87,6 +87,7 @@ import {
   sidebarOpen,
   stopActiveRun,
   submitMessage,
+  uploadDroppedUris,
   uploadPastedFiles,
   viewKeyOf,
   hostConfig,
@@ -144,6 +145,9 @@ import { TaskGroup } from "./TaskGroup";
 import { VoiceButton, VoiceControls } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
+import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
+import { QuickReplies } from "./QuickReplies";
+import { imageFileNameOf, readReply } from "../lib/message-attachments";
 
 export { focusComposer, modelPickerOpen } from "./ConversationComposer";
 
@@ -216,8 +220,11 @@ export function ConversationPane() {
     return modelSwitchMarks().filter((m) => m.viewKey === key && anchorOf(m.afterMessageId) === visibleId);
   };
 
+  const quickReplyPreview = signal<string | null>(null);
+  const sentQuickReplyStep = signal<string | null>(null);
+
   const composerPlaceholder = () =>
-    voice.active()
+    (!voice.active() && !question() && quickReplyPreview()) ? quickReplyPreview()! : voice.active()
       ? "请说话…"
       : question()
         ? question()!.card.questions[question()!.step()]!.options.length > 0
@@ -473,6 +480,15 @@ export function ConversationPane() {
   return (
     <View
       testID="conversation-pane"
+      onFileDragEnter={() => fileDropActive.set(true)}
+      onFileDragLeave={() => fileDropActive.set(false)}
+      onFileDrop={(e) => {
+        fileDropActive.set(false);
+        const uris = e.uris ?? [];
+        const files = e.files ?? [];
+        if (uris.length > 0) void uploadDroppedUris(uris);
+        if (files.length > 0) void uploadPastedFiles({ files } as never);
+      }}
       class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`}
       onLayout={(e) => {
         paneWidth.set(e.bounds.size.width);
@@ -531,7 +547,29 @@ export function ConversationPane() {
                 </Button>
               </If>
               <Each of={groupedOar()} key={(item) => item.key}>
-                {(item) => <OarRecordRow item={item()} />}
+                {(item, idx) => {
+                  const nextInlineImgs = () => {
+                    if (item().kind !== "work") return undefined;
+                    const list = groupedOar();
+                    const next = list[idx() + 1];
+                    if (!next || next.kind !== "assistant") return undefined;
+                    const names = new Set<string>();
+                    for (const part of readReply(next.text).parts) {
+                      if (part.kind === "image") {
+                        const raw = part.attachmentId.startsWith("local:") ? part.attachmentId.slice(6) : part.label;
+                        names.add(imageFileNameOf(raw).toLowerCase());
+                      }
+                    }
+                    return names.size > 0 ? names : undefined;
+                  };
+                  const prevTokenUsage = () => {
+                    if (item().kind !== "assistant") return undefined;
+                    const list = groupedOar();
+                    const prev = list[idx() - 1];
+                    return prev?.kind === "work" ? prev.tokenUsage : undefined;
+                  };
+                  return <OarRecordRow item={item()} dedupImageNames={nextInlineImgs()} tokenUsage={prevTokenUsage()} />;
+                }}
               </Each>
               <Each of={unechoedInputs()} key={(p) => p.id}>
                 {(p) => (
@@ -544,6 +582,37 @@ export function ConversationPane() {
                 <TraceReconnecting />
               </If>
               <OutputsSummaryCard items={artifacts()} />
+              <If when={(() => {
+                const last = oarRecords().at(-1);
+                const p = last?.payload as { replies?: unknown; stepId?: string } | undefined;
+                const stepId = p?.stepId ?? String(last?.globalSeq ?? "");
+                return (
+                  String(last?.kind) === "quick_replies" &&
+                  Array.isArray(p?.replies) &&
+                  p.replies.length > 0 &&
+                  sentQuickReplyStep() !== stepId &&
+                  unechoedInputs().length === 0
+                );
+              })()}>
+                <QuickReplies
+                  hidden={draft().trim().length > 0 || question() !== null}
+                  shortcutsEnabled={draft().trim().length === 0 && question() === null && !modelPickerOpen()}
+                  replies={(() => {
+                    const last = oarRecords().at(-1);
+                    const p = last?.payload as { replies?: string[] } | undefined;
+                    return String(last?.kind) === "quick_replies" && Array.isArray(p?.replies) ? p.replies : [];
+                  })()}
+                  onPreview={(text) => quickReplyPreview.set(text)}
+                  onSend={async (text) => {
+                    const last = oarRecords().at(-1);
+                    const p = last?.payload as { stepId?: string } | undefined;
+                    const stepId = p?.stepId ?? String(last?.globalSeq ?? "");
+                    quickReplyPreview.set(null);
+                    sentQuickReplyStep.set(stepId);
+                    await submitMessage(text);
+                  }}
+                />
+              </If>
               <View class="w-full gap-1.5">
                 <MachineHandoffBanner />
                 <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
@@ -744,7 +813,7 @@ export function ConversationPane() {
               scrollRef?.scrollToEnd({ animated: false });
             }
           }}
-          style={{ height: Math.max(0, composerHeight() - 12) }}
+          style={{ height: composerHeight() + 28 }}
         />
       </TopBarScroll>
       <ConnectionNotice />
@@ -865,6 +934,7 @@ export function ConversationPane() {
           </View>
         </View>
       </If>
+      <FileDropOverlay active={fileDropActive()} />
     </View>
   );
 }

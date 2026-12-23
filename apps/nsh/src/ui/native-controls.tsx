@@ -20,3 +20,7 @@ export const NativeScrollBar = nativeComponent<{ extent: number; offset: number;
 );
 
 export const NativeSheet = nativeComponent<{ ready: boolean }>("cairn.sheet", { props: ["ready"] });
+
+export const NativeDockBadge = nativeComponent<{ label: string }>("cairn.dock-badge", { props: ["label"] });
+
+export const NativeArrowPopover = nativeComponent<{ open: boolean; ok: boolean; title: string; detail: string; nonce: number }>("cairn.arrow-popover", { props: ["open", "ok", "title", "detail", "nonce"] });

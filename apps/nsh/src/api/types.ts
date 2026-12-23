@@ -576,6 +576,7 @@ export type SettingsSectionId =
   | "apps"
   | "im"
   | "remote"
+  | "web-search"
   | "secrets";
 
 export interface OutputPreviewItem {

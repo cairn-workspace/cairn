@@ -192,14 +192,119 @@ export function SendArrow(props: { tone: BrandToneKey }) {
   return <Mark src={uri()} style={{ width: 16, height: 16 }} />;
 }
 
-export function DocumentShape(props: { height: number }) {
+const DOC_BADGE_COLORS: Record<string, string> = {
+  pdf: "#DC2626",
+  html: "#EA580C",
+  htm: "#EA580C",
+  csv: "#16A34A",
+  tsv: "#16A34A",
+  xls: "#16A34A",
+  xlsx: "#16A34A",
+  doc: "#1D4ED8",
+  docx: "#1D4ED8",
+  rtf: "#1D4ED8",
+  ppt: "#D97706",
+  pptx: "#D97706",
+  key: "#D97706",
+  ts: "#2563EB",
+  tsx: "#2563EB",
+  js: "#CA8A04",
+  jsx: "#CA8A04",
+  py: "#2563EB",
+  rs: "#C2410C",
+  go: "#0284C7",
+  css: "#2563EB",
+  sh: "#334155",
+  sql: "#0F766E",
+  json: "#4F46E5",
+  yaml: "#4F46E5",
+  yml: "#4F46E5",
+  toml: "#4F46E5",
+  xml: "#4F46E5",
+  md: "#475569",
+  mdx: "#475569",
+  txt: "#64748B",
+  log: "#64748B",
+  zip: "#78716C",
+  tar: "#78716C",
+  gz: "#78716C",
+  tgz: "#78716C",
+  rar: "#78716C",
+  "7z": "#78716C",
+  mp4: "#7C3AED",
+  mov: "#7C3AED",
+  m4v: "#7C3AED",
+  webm: "#7C3AED",
+  mp3: "#DB2777",
+  wav: "#DB2777",
+  m4a: "#DB2777",
+  flac: "#DB2777",
+};
+
+export function DocumentShape(props: { height: number; ext?: string }) {
+  const cleanExt = () => (props.ext ?? "").replace(/^\./, "").trim().toLowerCase();
+  const badgeText = () => {
+    const raw = cleanExt().toUpperCase();
+    if (!raw) return "";
+    return raw.length > 4 ? raw.slice(0, 4) : raw;
+  };
+  const badgeColor = () => DOC_BADGE_COLORS[cleanExt()] ?? "#52525B";
+  const width = () => (props.height * 34) / 44;
   const uri = () => {
-    const tone = resolveToneColor("muted");
+    const dark = colorScheme() === "dark";
+    const body = dark ? "#5C5F69" : "#9CA3AF";
+    const flap = dark ? "#868A96" : "#CBD5E1";
+    const line = dark ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.55)";
+    const label = badgeText();
+    const lines = !label
+      ? `<rect x="6" y="16" width="16" height="2" rx="1" fill="${line}"/><rect x="6" y="22" width="22" height="2" rx="1" fill="${line}"/><rect x="6" y="28" width="18" height="2" rx="1" fill="${line}"/>`
+      : `<rect x="6" y="10" width="11" height="2" rx="1" fill="${line}"/><rect x="6" y="15" width="18" height="2" rx="1" fill="${line}"/>`;
     return svgUri(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 44"><path d="M5 0H22L34 12V39A5 5 0 0 1 29 44H5A5 5 0 0 1 0 39V5A5 5 0 0 1 5 0Z" fill="${tone}" fill-opacity="0.45"/><path d="M22 0L34 12H26A4 4 0 0 1 22 8Z" fill="${tone}" fill-opacity="0.4"/></svg>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 44">` +
+        `<path d="M5 0H22L34 12V39A5 5 0 0 1 29 44H5A5 5 0 0 1 0 39V5A5 5 0 0 1 5 0Z" fill="${body}"/>` +
+        `<path d="M22 0L34 12H26A4 4 0 0 1 22 8Z" fill="${flap}"/>` +
+        `${lines}</svg>`,
     );
   };
-  return <Mark src={uri()} style={{ width: (props.height * 34) / 44, height: props.height }} />;
+  const fontSize = () => {
+    const len = badgeText().length;
+    const scale = props.height / 44;
+    const base = len <= 2 ? 10 : len === 3 ? 8.8 : 7.1;
+    return Math.max(6, Math.round(base * scale * 10) / 10);
+  };
+  return (
+    <View style={{ width: width(), height: props.height, position: "relative", flexShrink: 0 }}>
+      <Mark src={uri()} style={{ width: width(), height: props.height }} />
+      <If when={badgeText().length > 0}>
+        <View
+          style={{
+            position: "absolute",
+            left: Math.round(width() * 0.06),
+            right: Math.round(width() * 0.06),
+            bottom: Math.round(props.height * 0.14),
+            height: Math.max(10, Math.round(props.height * 0.34)),
+            borderRadius: Math.max(2.5, Math.round(props.height * 0.08)),
+            backgroundColor: badgeColor(),
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Text
+            style={{
+              color: "#FFFFFF",
+              fontSize: fontSize(),
+              fontWeight: "700",
+              letterSpacing: badgeText().length >= 4 ? -0.3 : 0.2,
+              lineHeight: fontSize(),
+              numberOfLines: 1,
+            }}
+          >
+            {badgeText()}
+          </Text>
+        </View>
+      </If>
+    </View>
+  );
 }
 
 export function CairnMark(props: { size?: number; tone?: BrandToneKey }) {

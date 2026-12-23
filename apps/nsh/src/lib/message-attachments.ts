@@ -75,10 +75,43 @@ export function opensInViewer(item: Attachment): boolean {
   return item.kind === "image" || isVideoFile(item.ext);
 }
 
+const FILE_TYPE_NAMES: Record<string, string> = {
+  pdf: "PDF",
+  html: "HTML",
+  htm: "HTML",
+  md: "Markdown",
+  mdx: "Markdown",
+  ts: "TypeScript",
+  tsx: "TypeScript",
+  js: "JavaScript",
+  jsx: "JavaScript",
+  json: "JSON",
+  csv: "CSV 表格",
+  tsv: "TSV 表格",
+  xls: "Excel 表格",
+  xlsx: "Excel 表格",
+  doc: "Word 文档",
+  docx: "Word 文档",
+  ppt: "演示文稿",
+  pptx: "演示文稿",
+  zip: "压缩包",
+  tar: "压缩包",
+  gz: "压缩包",
+  tgz: "压缩包",
+  rar: "压缩包",
+  "7z": "压缩包",
+  mp4: "视频",
+  mov: "视频",
+  m4v: "视频",
+  mp3: "音频",
+  wav: "音频",
+};
+
 export function fileTypeName(ext: string): string {
-  if (isPageFile(ext)) return "HTML";
-  if (ext === "md") return "Markdown";
-  return ext.toUpperCase();
+  const key = ext.toLowerCase();
+  if (FILE_TYPE_NAMES[key]) return FILE_TYPE_NAMES[key]!;
+  if (isPageFile(key)) return "HTML";
+  return key ? key.toUpperCase() : "文件";
 }
 
 export function fileKindLabel(ext: string): string {
@@ -94,6 +127,20 @@ export function textPreviewHtml(text: string): string {
 export type ReplyPart = { kind: "text"; key: string; text: string } | { kind: "ui"; key: string; node: UiElement } | { kind: "diagram"; key: string; source: string } | Attachment;
 
 const DIAGRAM_FENCE = /^```mermaid[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gm;
+const MD_IMAGE_LINE = /^!\[([^\]]*)\]\(([^)\s]+(?:\.(?:png|jpe?g|webp|gif)))(?:\?[^)]*)?\)$/i;
+
+export function imageFileNameOf(src: string): string {
+  const parts = src.split(/[\\/]/);
+  return parts[parts.length - 1] || src;
+}
+
+export function localImageSrc(pathOrUrl: string, hostUrl?: string): string {
+  if (/^https?:\/\//i.test(pathOrUrl) || pathOrUrl.startsWith("data:") || pathOrUrl.startsWith("file://")) return pathOrUrl;
+  if (hostUrl && pathOrUrl.startsWith("/tmp/cairn-proto-fixture/")) {
+    return `${hostUrl.replace(/\/+$/, "")}/fixture-img/${imageFileNameOf(pathOrUrl)}`;
+  }
+  return `file://${pathOrUrl}`;
+}
 
 function splitDiagrams(text: string): ({ source: string } | { text: string })[] {
   const pieces: ({ source: string } | { text: string })[] = [];
@@ -165,12 +212,27 @@ function addWords(text: string, parts: ReplyPart[]) {
   };
   for (const line of text.split("\n")) {
     const ref = refs.get(line);
-    if (!ref) {
-      words.push(line);
+    if (ref) {
+      flush();
+      parts.push(attachmentOf(ref, parts.length));
       continue;
     }
-    flush();
-    parts.push(attachmentOf(ref, parts.length));
+    const imgMatch = MD_IMAGE_LINE.exec(line.trim());
+    if (imgMatch) {
+      flush();
+      const alt = imgMatch[1]?.trim() || imageFileNameOf(imgMatch[2] ?? "");
+      const rawPath = imgMatch[2] ?? "";
+      const ext = (rawPath.split(".").pop() || "png").toLowerCase();
+      parts.push({
+        kind: "image",
+        key: `md-img-${parts.length}`,
+        attachmentId: `local:${rawPath}`,
+        label: alt,
+        mime: ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : "image/png",
+      });
+      continue;
+    }
+    words.push(line);
   }
   flush();
 }

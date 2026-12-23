@@ -16,7 +16,7 @@ import { fillWords, UiView } from "../lib/reply-ui/element";
 import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
-import type { PlacedWork, TraceItem } from "../lib/work-trace";
+import { formatTokenCount, type PlacedWork, type StepTokenUsage, type TraceItem } from "../lib/work-trace";
 import {
   type ModelSwitchMark,
   openArtifact,
@@ -146,7 +146,7 @@ export function LiveReply(props: { text: string; onTouch?: () => void }) {
   );
 }
 
-export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; startsTasks?: boolean }) {
+export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; startsTasks?: boolean; tokenUsage?: StepTokenUsage }) {
   return (
     <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
       <ReplyBody text={props.text} msgId={props.msgId} />
@@ -157,6 +157,7 @@ export function AssistantReply(props: { text: string; msgId: string; at?: string
           label={traceText().copyReply}
           copiedLabel={traceText().copied}
           time={formatMessageTime(props.at)}
+          detail={props.tokenUsage ? formatTokenCount(props.tokenUsage.total) : undefined}
           class="-ml-1.5 mt-1"
         />
       </If>
@@ -164,7 +165,7 @@ export function AssistantReply(props: { text: string; msgId: string; at?: string
   );
 }
 
-export function OarRecordRow(props: { item: TraceItem }) {
+export function OarRecordRow(props: { item: TraceItem; dedupImageNames?: ReadonlySet<string>; tokenUsage?: StepTokenUsage }) {
   const it = () => props.item;
 
   return (
@@ -178,12 +179,13 @@ export function OarRecordRow(props: { item: TraceItem }) {
           testID="oar-work-group"
           steps={it().steps ?? []}
           durationMs={it().durationMs}
+          dedupImageNames={props.dedupImageNames}
           state={it().state}
         />
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} at={it().at} />
+        <AssistantReply text={it().text} msgId={it().key} at={it().at} tokenUsage={props.tokenUsage} />
       </If>
 
       <If when={it().kind === "error"}>

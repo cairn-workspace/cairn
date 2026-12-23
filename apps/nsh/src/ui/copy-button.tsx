@@ -43,6 +43,7 @@ export function MessageActions(props: {
   label: string;
   copiedLabel: string;
   time: string;
+  detail?: string;
   class?: string;
 }) {
   return (
@@ -53,7 +54,7 @@ export function MessageActions(props: {
         class="text-[13px] text-muted-foreground opacity-0 group-hover:opacity-100"
         style={{ fontVariant: ["tabular-nums"] }}
       >
-        {props.time}
+        {[props.time, props.detail].filter(Boolean).join(" · ")}
       </Text>
     </View>
   );

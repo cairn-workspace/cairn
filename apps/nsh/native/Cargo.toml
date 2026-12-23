@@ -25,6 +25,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSControl",
   "NSDatePicker",
   "NSDatePickerCell",
+  "NSDockTile",
   "NSGraphics",
   "NSProgressIndicator",
   "NSResponder",
@@ -32,9 +33,15 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSScroller",
   "NSSwitch",
   "NSView",
+  "NSFont",
+  "NSImage",
+  "NSImageView",
+  "NSPopover",
+  "NSTextField",
+  "NSViewController",
   "NSWindow",
 ] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSDateFormatter", "NSCalendar", "NSTimeZone", "NSNotification", "NSString", "NSLocale"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSDateFormatter", "NSCalendar", "NSTimeZone", "NSNotification", "NSString", "NSLocale", "NSGeometry"] }
 
 [target.'cfg(any())'.dependencies]
 nsh-dev = "=0.10.0"

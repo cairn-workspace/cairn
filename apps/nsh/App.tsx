@@ -18,6 +18,7 @@ import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet"
 import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
+import { hasNativeControls, NativeDockBadge } from "./src/ui/native-controls";
 import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
 import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
@@ -182,6 +183,9 @@ function Workspace() {
 
   return (
     <TooltipZoom.Provider value={appZoom}>
+    <If when={hasNativeControls}>
+      <NativeDockBadge label={trayWaitingCount(tasksBySection()) > 0 ? String(trayWaitingCount(tasksBySection())) : ""} style={{ position: "absolute", width: 0, height: 0 }} />
+    </If>
     <View
       testID="workspace-root"
       class="flex-1"

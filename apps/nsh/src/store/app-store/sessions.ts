@@ -1,4 +1,5 @@
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
+import { readFile } from "fs/promises";
 import { createLiveLink } from "../../lib/live-link";
 import { isLoginExpired, needsModel, RequestError } from "../../lib/request-error";
 import type { SignInWay } from "../../lib/sign-in";
@@ -940,6 +941,40 @@ async function uploadPickedFile(file: File) {
       prev.map((a) => (a.id === localId ? { ...a, uploading: false, error: msg } : a)),
     );
     showToast(`附件上传失败：${msg}`);
+  }
+}
+
+
+const DROP_MIME_BY_EXT: Record<string, string> = {
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  txt: "text/plain",
+  md: "text/markdown",
+  json: "application/json",
+  ts: "text/plain",
+  tsx: "text/plain",
+  js: "text/plain",
+  py: "text/plain",
+  csv: "text/csv",
+};
+
+export async function uploadDroppedUris(uris: readonly string[]) {
+  for (const raw of uris) {
+    if (!raw.startsWith("file://")) continue;
+    try {
+      const decodedPath = decodeURIComponent(new URL(raw).pathname);
+      const data = await readFile(decodedPath);
+      const name = decodedPath.split("/").pop() || "attachment";
+      const ext = (name.split(".").pop() || "").toLowerCase();
+      const mime = DROP_MIME_BY_EXT[ext] ?? "application/octet-stream";
+      await uploadPickedFile(new File([new Uint8Array(data)], name, { type: mime }));
+    } catch (err) {
+      showToast(`读取拖入文件失败：${errorText(err)}`);
+    }
   }
 }
 

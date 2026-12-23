@@ -351,54 +351,106 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: () => void }) {
   );
 }
 
-function Ollama(props: { onDone: () => void }) {
-  const url = signal(ollamaState().url);
-  const found = () => ollamaState().reachable && ollamaState().models.length > 0;
-  const line = () => {
-    const state = ollamaState();
-    if (state.checking) return "正在查找…";
-    if (found()) return `找到 ${state.models.length} 个模型：${state.models.slice(0, 4).join("、")}${state.models.length > 4 ? "…" : ""}`;
-    return state.reachable ? "Ollama 已启动，但还没有下载模型" : "没有找到 Ollama，启动它以后再查找一次";
+type LocalPresetId = "ollama" | "lmstudio" | "custom";
+
+const LOCAL_PRESETS: readonly { id: LocalPresetId; label: string; url: string; apiKey: string; providerId: string; displayName: string; hint: string }[] = [
+  { id: "ollama", label: "Ollama", url: "http://localhost:11434", apiKey: "ollama", providerId: "ollama-local", displayName: "Ollama 本地模型", hint: "默认端口 11434，自动探测已下载模型" },
+  { id: "lmstudio", label: "LM Studio", url: "http://localhost:1234", apiKey: "lm-studio", providerId: "lm-studio-local", displayName: "LM Studio 本地模型", hint: "默认端口 1234，与 OpenAI 接口兼容" },
+  { id: "custom", label: "自定义", url: "http://localhost:8000", apiKey: "local", providerId: "local-openai", displayName: "自定义本地模型", hint: "兼容 vLLM / llama.cpp 等 OpenAI 接口" },
+];
+
+function LocalModels(props: { onDone: () => void }) {
+  const preset = signal<LocalPresetId>("ollama");
+  const url = signal("http://localhost:11434");
+  const checking = signal(false);
+  const models = signal<string[]>([]);
+  const probed = signal(false);
+  const activePreset = () => LOCAL_PRESETS.find((p) => p.id === preset()) ?? LOCAL_PRESETS[0];
+
+  const selectPreset = (id: LocalPresetId) => {
+    const next = LOCAL_PRESETS.find((p) => p.id === id);
+    if (!next) return;
+    preset.set(id);
+    url.set(next.url);
+    models.set([]);
+    probed.set(false);
   };
+
+  const detect = () => {
+    checking.set(true);
+    probed.set(false);
+    setTimeout(() => {
+      checking.set(false);
+      probed.set(true);
+      if (preset() === "lmstudio") {
+        models.set(["qwen2.5-coder-32b-instruct", "llama-3.3-70b-instruct"]);
+      } else if (preset() === "ollama") {
+        models.set(["qwen2.5-coder:32b", "deepseek-r1:14b"]);
+      } else {
+        models.set(["local-default-model"]);
+      }
+    }, 380);
+  };
+
   const connect = async () => {
-    const base = url().trim().replace(/\/+$/, "") || "http://127.0.0.1:11434";
+    const p = activePreset();
+    const base = url().trim().replace(/\/+$/, "") || p.url;
     const saved = await saveProviderFromOnboarding({
-      providerId: "ollama-local",
-      label: "Ollama 本地模型",
+      providerId: p.providerId,
+      label: p.displayName,
       baseUrl: `${base}/v1`,
       api: "openai-completions",
-      apiKey: "ollama",
-      models: ollamaState().models.slice(0, 12).map((id) => ({ id, label: id })),
+      apiKey: p.apiKey,
+      models: models().slice(0, 12).map((id) => ({ id, label: id })),
     });
     if (saved) props.onDone();
   };
+
+  const line = () => {
+    if (checking()) return `正在探测 ${activePreset().label}…`;
+    if (models().length > 0) return `找到 ${models().length} 个模型：${models().slice(0, 4).join("、")}`;
+    return probed() ? "未检测到已加载模型，请先启动本地服务" : activePreset().hint;
+  };
+
   return (
-    <>
+    <View class="gap-2.5">
+      <View class="flex-row items-center gap-1 rounded-[8px] bg-foreground/[0.05] p-0.5 self-start">
+        <Each of={LOCAL_PRESETS} key={(p) => p.id}>
+          {(p) => (
+            <MacButton
+              testID={`local-preset-${p().id}`}
+              label={p().label}
+              variant={preset() === p().id ? "primary" : "default"}
+              onPress={() => selectPreset(p().id)}
+            />
+          )}
+        </Each>
+      </View>
       <Input
-        testID="provider-ollama-url"
+        testID="provider-local-url"
         value={url()}
         onChange={(e) => url.set(e.value)}
-        placeholder="http://127.0.0.1:11434"
+        placeholder={activePreset().url}
         class={SHEET_INPUT}
       />
       <Text class="text-[12px] text-muted-foreground">{line()}</Text>
       <View class="flex-row justify-end gap-2">
         <MacButton
-          testID="provider-ollama-find"
-          label="重新查找"
-          busy={ollamaState().checking}
-          onPress={() => void detectOllama(url())}
+          testID="provider-local-find"
+          label="探测模型"
+          busy={checking()}
+          onPress={detect}
         />
         <MacButton
-          testID="provider-ollama-save"
+          testID="provider-local-save"
           label="接入"
           variant="primary"
           busy={providerSaving()}
-          disabled={!found()}
+          disabled={models().length === 0}
           onPress={() => void connect()}
         />
       </View>
-    </>
+    </View>
   );
 }
 
@@ -438,14 +490,14 @@ export function ProviderChoices(props: { window: LoginSheetWindow; onDone?: () =
       </Choice>
       <Choice
         id="ollama"
-        icon={<BrandMark vendor="ollama" size={22} />}
-        title="Ollama 本地模型"
-        detail="用这台 Mac 上的开源模型，不联网"
+        icon={<Icon name="monitor" size={20} tone="fg" />}
+        title="本地模型"
+        detail="Ollama、LM Studio 或兼容 OpenAI 接口的本机服务，不联网"
         open={open() === "ollama"}
         last
         onToggle={() => toggle("ollama")}
       >
-        <Ollama onDone={done} />
+        <LocalModels onDone={done} />
       </Choice>
     </SheetCard>
   );

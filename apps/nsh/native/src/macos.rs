@@ -17,7 +17,7 @@ use nsh_platform_macos::{
 use objc2_app_kit::{
     NSBackingStoreType, NSBorderType, NSBox, NSBoxType, NSColor, NSControl, NSControlSize,
     NSControlStateValueOff, NSControlStateValueOn,
-    NSDatePicker, NSDatePickerElementFlags, NSDatePickerStyle, NSProgressIndicator,
+    NSApplication, NSDatePicker, NSDatePickerElementFlags, NSDatePickerStyle, NSProgressIndicator,
     NSProgressIndicatorStyle, NSResponder, NSScrollView, NSScroller, NSScrollerStyle, NSSwitch,
     NSView, NSViewBoundsDidChangeNotification, NSWindow,
     NSWindowAnimationBehavior, NSWindowButton,
@@ -528,4 +528,170 @@ pub fn register(components: &Components) {
     components.register("cairn.date", Rc::new(|context| Box::new(DateField::new(context)) as Box<dyn NativeComponent>));
     components.register("cairn.scrollbar", Rc::new(|context| Box::new(ScrollBar::new(context)) as Box<dyn NativeComponent>));
     components.register("cairn.sheet", Rc::new(|_| Box::new(Sheet::new()) as Box<dyn NativeComponent>));
+    components.register("cairn.dock-badge", Rc::new(|_| Box::new(DockBadge::new()) as Box<dyn NativeComponent>));
+    components.register("cairn.arrow-popover", Rc::new(|_| Box::new(ArrowPopover::new()) as Box<dyn NativeComponent>));
+}
+
+struct DockBadge(Retained<NSView>);
+
+impl DockBadge {
+    fn new() -> Self {
+        DockBadge(NSView::new(main_thread()))
+    }
+}
+
+impl NativeComponent for DockBadge {
+    fn view(&self) -> Retained<NSView> {
+        self.0.clone()
+    }
+
+    fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        if name == "label" {
+            let mtm = main_thread();
+            let tile = NSApplication::sharedApplication(mtm).dockTile();
+            let text = value.and_then(JsonValue::as_str).unwrap_or("");
+            if text.is_empty() {
+                tile.setBadgeLabel(None);
+            } else {
+                tile.setBadgeLabel(Some(&objc2_foundation::NSString::from_str(text)));
+            }
+        }
+    }
+}
+
+struct ArrowPopover {
+    anchor: Retained<NSView>,
+    popover: Option<Retained<objc2_app_kit::NSPopover>>,
+    open: bool,
+    ok: bool,
+    title: String,
+    detail: String,
+    nonce: i64,
+    shown_nonce: i64,
+}
+
+impl ArrowPopover {
+    fn new() -> Self {
+        ArrowPopover {
+            anchor: NSView::new(main_thread()),
+            popover: None,
+            open: false,
+            ok: true,
+            title: String::new(),
+            detail: String::new(),
+            nonce: 0,
+            shown_nonce: -1,
+        }
+    }
+
+    fn close_popover(&mut self) {
+        if let Some(pop) = self.popover.take() {
+            unsafe {
+                pop.performClose(None);
+            }
+        }
+    }
+
+    fn sync(&mut self) {
+        if !self.open {
+            self.close_popover();
+            self.shown_nonce = -1;
+            return;
+        }
+        if self.title.is_empty() && self.detail.is_empty() {
+            return;
+        }
+        if self.popover.is_some() && self.shown_nonce == self.nonce {
+            return;
+        }
+        if self.anchor.window().is_none() {
+            return;
+        }
+        self.close_popover();
+        let mtm = main_thread();
+        let width: f64 = 336.0;
+        let height: f64 = 66.0;
+        let content = NSView::initWithFrame(
+            NSView::alloc(mtm),
+            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height)),
+        );
+        let symbol_name = if self.ok {
+            "checkmark.circle.fill"
+        } else {
+            "exclamationmark.triangle.fill"
+        };
+        let sym = objc2_app_kit::NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &objc2_foundation::NSString::from_str(symbol_name),
+            None,
+        );
+        if let Some(img) = sym {
+            let iv = objc2_app_kit::NSImageView::imageViewWithImage(&img, mtm);
+            iv.setFrame(NSRect::new(NSPoint::new(14.0, height - 32.0), NSSize::new(20.0, 20.0)));
+            let tint = if self.ok {
+                NSColor::systemGreenColor()
+            } else {
+                NSColor::systemOrangeColor()
+            };
+            iv.setContentTintColor(Some(&tint));
+            content.addSubview(&iv);
+        }
+        let title_label = objc2_app_kit::NSTextField::labelWithString(
+            &objc2_foundation::NSString::from_str(&self.title),
+            mtm,
+        );
+        title_label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize_weight(13.0, 0.23)));
+        title_label.setTextColor(Some(&NSColor::labelColor()));
+        title_label.setFrame(NSRect::new(NSPoint::new(42.0, height - 29.0), NSSize::new(width - 56.0, 18.0)));
+        content.addSubview(&title_label);
+
+        let detail_label = objc2_app_kit::NSTextField::wrappingLabelWithString(
+            &objc2_foundation::NSString::from_str(&self.detail),
+            mtm,
+        );
+        detail_label.setFont(Some(&objc2_app_kit::NSFont::systemFontOfSize(12.0)));
+        detail_label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        detail_label.setFrame(NSRect::new(NSPoint::new(42.0, 11.0), NSSize::new(width - 56.0, 26.0)));
+        content.addSubview(&detail_label);
+
+        let vc = objc2_app_kit::NSViewController::new(mtm);
+        vc.setView(&content);
+
+        let pop = objc2_app_kit::NSPopover::new(mtm);
+        pop.setBehavior(objc2_app_kit::NSPopoverBehavior::Transient);
+        pop.setContentSize(NSSize::new(width, height));
+        pop.setContentViewController(Some(&vc));
+        unsafe {
+            pop.showRelativeToRect_ofView_preferredEdge(
+                self.anchor.bounds(),
+                &self.anchor,
+                objc2_foundation::NSRectEdge::MinY,
+            );
+        }
+        self.shown_nonce = self.nonce;
+        self.popover = Some(pop);
+    }
+}
+
+impl Drop for ArrowPopover {
+    fn drop(&mut self) {
+        self.close_popover();
+    }
+}
+
+impl NativeComponent for ArrowPopover {
+    fn view(&self) -> Retained<NSView> {
+        self.anchor.clone()
+    }
+
+    fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        match name {
+            "open" => self.open = value.and_then(JsonValue::as_bool).unwrap_or(false),
+            "ok" => self.ok = value.and_then(JsonValue::as_bool).unwrap_or(true),
+            "title" => self.title = value.and_then(JsonValue::as_str).unwrap_or("").to_string(),
+            "detail" => self.detail = value.and_then(JsonValue::as_str).unwrap_or("").to_string(),
+            "nonce" => self.nonce = value.and_then(JsonValue::as_i64).unwrap_or(0),
+            _ => return,
+        }
+        self.sync();
+    }
 }

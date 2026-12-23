@@ -1,16 +1,17 @@
-import { cleanup, createAnimatedValue, Easing, effect, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
+import { cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
 import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
 import { groupTitle, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
-import type { TraceItem, WorkStep } from "../lib/work-trace";
-import { traceLocale } from "../store/app-store";
+import { stepImagePath, type TraceItem, type WorkStep } from "../lib/work-trace";
+import { hostConfig, openAttachment, traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Appear } from "../ui/appear";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
 import { READING } from "../ui/surface-tokens";
+import { type Attachment, imageFileNameOf, localImageSrc } from "../lib/message-attachments";
 
 export const traceText = () => TRACE_TEXT[traceLocale()];
 
@@ -257,6 +258,41 @@ function StepRow(props: { step: WorkStep; active: boolean }) {
   );
 }
 
+function imageAttachmentOf(rawPath: string): Extract<Attachment, { kind: "image" }> {
+  const name = imageFileNameOf(rawPath);
+  const ext = (name.split(".").pop() || "png").toLowerCase();
+  const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : "image/png";
+  return { kind: "image", key: `trace:${rawPath}`, attachmentId: `local:${rawPath}`, label: name, mime };
+}
+
+function ImageStepGrid(props: { paths: string[] }) {
+  const attachments = () => props.paths.map(imageAttachmentOf);
+  return (
+    <View testID="trace-image-grid" class="flex-row flex-wrap gap-2 pl-6 pt-0.5">
+      <Each of={props.paths} key={(p) => p}>
+        {(rawPath) => {
+          const name = () => imageFileNameOf(rawPath());
+          const uri = () => localImageSrc(rawPath(), hostConfig()?.url);
+          return (
+            <Button
+              testID={`trace-image-tile-${name()}`}
+              accessibilityLabel={`查看 ${name()}`}
+              onPress={() => void openAttachment(imageAttachmentOf(rawPath()), attachments())}
+              style={{ borderCurve: "continuous", width: 120 }}
+              class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-foreground/[0.03] hover:bg-foreground/[0.07] active:opacity-85"
+            >
+              <Image src={uri()} style={{ width: 120, height: 72, objectFit: "cover" }} />
+              <Text class="px-2 py-1 text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {name()}
+              </Text>
+            </Button>
+          );
+        }}
+      </Each>
+    </View>
+  );
+}
+
 function TraceGroup(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean }) {
   const inner = signal(false);
   return (
@@ -286,9 +322,43 @@ function TraceGroup(props: { steps: WorkStep[]; active: boolean; stopped: boolea
   );
 }
 
+function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean; dedupImageNames?: ReadonlySet<string> }) {
+  const allImgs = () => props.steps.map(stepImagePath).filter((x): x is string => x !== null);
+  const shownImgs = () => {
+    const dedup = props.dedupImageNames;
+    return dedup && dedup.size > 0 ? allImgs().filter((p) => !dedup.has(imageFileNameOf(p).toLowerCase())) : allImgs();
+  };
+  const deduped = () => allImgs().length - shownImgs().length;
+  const nonImgs = () => props.steps.filter((t) => stepImagePath(t) === null);
+  return (
+    <View class="gap-2">
+      <If when={allImgs().length >= 2}>
+        <View class="gap-1.5">
+          <View class="flex-row items-center gap-1.5">
+            <Icon name="image" size={15} tone="muted" />
+            <Text class="text-[13.5px] text-muted-foreground">
+              {deduped() > 0 ? `查看了 ${allImgs().length} 张图片（另有 ${shownImgs().length} 张未在正文展示）` : `查看了 ${allImgs().length} 张图片`}
+            </Text>
+          </View>
+          <If when={shownImgs().length > 0}>
+            <ImageStepGrid paths={shownImgs()} />
+          </If>
+        </View>
+      </If>
+      <If when={allImgs().length >= 2 && nonImgs().length > 0}>
+        <TraceGroup steps={nonImgs()} active={props.active} live={props.live} stopped={props.stopped} />
+      </If>
+      <If when={allImgs().length < 2}>
+        <TraceGroup steps={props.steps} active={props.active} live={props.live} stopped={props.stopped} />
+      </If>
+    </View>
+  );
+}
+
 export function WorkTraceDisclosure(props: {
   steps: WorkStep[];
   durationMs?: number;
+  dedupImageNames?: ReadonlySet<string>;
   testID?: string;
   state?: TraceItem["state"];
 }) {
@@ -340,10 +410,11 @@ export function WorkTraceDisclosure(props: {
                       {(only) => <StepRow step={only()} active={active()} />}
                     </If>
                     <If when={section().steps.length > 1}>
-                      <TraceGroup
+                      <TraceGroupWithImages
                         steps={section().steps}
                         active={active()}
                         live={live}
+                        dedupImageNames={props.dedupImageNames}
                         stopped={
                           props.state === "stopped" &&
                           section().steps.some((t) => t.status === "stopped")

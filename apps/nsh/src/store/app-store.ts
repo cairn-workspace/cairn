@@ -332,6 +332,7 @@ export {
   connectAndBootstrap,
   loadCurrentMessages,
   removePendingAttachment,
+  uploadDroppedUris,
   uploadPastedFiles,
   pickAndUploadFiles,
   pickAndUploadImages,
