@@ -434,7 +434,7 @@ export function ConversationPane() {
           return questionCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
-  const taskRequest = () => (currentTodo()?.request ?? currentTodo()?.spec ?? "").trim();
+  const taskRequest = () => (currentTodo()?.spec ?? "").trim();
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
 
   effect(() => {

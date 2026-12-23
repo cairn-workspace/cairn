@@ -1,3 +1,4 @@
+import type { SkillRecord } from "../../../../packages/shared/src/records/skill";
 import type { QuotaWait } from "../../../../packages/shared/src/records/step";
 import type { OarPreparing, TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
@@ -151,7 +152,6 @@ export interface CairnTodo {
   archivedAt?: string | number | null;
   hasChanges?: boolean;
   hasPlan?: boolean;
-  request?: string | null;
   spec?: string | null;
   output?: unknown;
   lastRunAt?: string | number | null;
@@ -316,14 +316,7 @@ export interface CairnContextUsage {
   ratio?: number;
 }
 
-export interface CairnSkill {
-  id?: string;
-  name?: string;
-  slug?: string;
-  description?: string | null;
-  source?: string | null;
-  enabled?: boolean;
-}
+export type CairnSkill = Partial<SkillRecord>;
 
 export interface CairnProvider {
   id?: string;

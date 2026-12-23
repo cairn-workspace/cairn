@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
 
-const task = (id: string, title: string, request?: string) => ({ id, title, request, projectId: "p1", seqNum: 1, phase: "running", section: "working" });
+const task = (id: string, title: string, spec?: string) => ({ id, title, spec, projectId: "p1", seqNum: 1, phase: "running", section: "working" });
 
 const start = async () => {
   const app = await open("./App.tsx", {
