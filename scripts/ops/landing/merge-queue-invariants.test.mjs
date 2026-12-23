@@ -183,6 +183,19 @@ test('merge invariant: a non-draft pull request gets verify-core and vitest-ligh
   assert.match(lightBlock, /if: needs\.changes\.outputs\.has-code != 'false'/);
 });
 
+test('efficiency invariant: native-client restores the directory nsh builds in, and only main-scoped runs save it', () => {
+  const nativeBlock =
+    read('.github/workflows/ci.yml')
+      .split('\n  native-client:')[1]
+      ?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(nativeBlock, /uses: \.\/\.github\/actions\/nsh-rust-cache\n(?! +with:)/);
+  const action = read('.github/actions/nsh-rust-cache/action.yml');
+  assert.equal(action.match(/^ {10}apps\/nsh\/target$/gm)?.length, 2);
+  const warm = read('.github/workflows/nsh-cache.yml');
+  assert.match(warm, /push:\n {4}branches: \[main\]/);
+  assert.match(warm, /save: 'true'/);
+});
+
 test('governance invariant: AGENTS.md points landing edits at the invariant test', () => {
   const agents = read('AGENTS.md');
   assert.match(agents, /scripts\/ops\/landing\/merge-queue-invariants\.test\.mjs/);

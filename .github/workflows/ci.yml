@@ -44,6 +44,8 @@ jobs:
           base_ref=""
           if [ "$EVENT_NAME" = "pull_request" ] && git rev-parse --verify -q HEAD^2 >/dev/null 2>&1; then
             base_ref=$(git rev-parse HEAD^1)
+          elif [ "$EVENT_NAME" = "merge_group" ] && git rev-parse --verify -q origin/main >/dev/null; then
+            base_ref=$(git merge-base origin/main HEAD)
           elif [ -n "${EVENT_BASE:-}" ] && ! printf '%s\n' "$EVENT_BASE" | grep -qE '^0+$' && git cat-file -e "${EVENT_BASE}^{commit}" 2>/dev/null; then
             base_ref=$(git merge-base "$EVENT_BASE" HEAD 2>/dev/null || printf '%s' "$EVENT_BASE")
           fi
@@ -155,6 +157,8 @@ jobs:
       - name: Secret scan
         run: node scripts/ops/security/secret-scan.mjs
       - name: Public content leak scan
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: node scripts/gates/public-content-gate.mjs
       - name: Security isolation red-team suite (s215)
         if: needs.changes.outputs.has-code != 'false'
@@ -222,7 +226,7 @@ jobs:
       - name: Test-selection and isolation tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/allowlist-commit-gate.test.mjs scripts/gates/lessons-freeze-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/testing/heavy-slots.test.mjs scripts/testing/owned-process.test.mjs scripts/testing/test-admission.test.mjs scripts/testing/test-changed.test.mjs scripts/gates/gate-scope-selfcheck.test.mjs scripts/gates/import-cycle-gate.test.mjs scripts/gates/type-escape-ratchet.test.mjs scripts/gates/comment-source-gate.test.mjs scripts/testing/red-on-parent.test.mjs scripts/gates/allowlist-commit-gate.test.mjs scripts/gates/lessons-freeze-gate.test.mjs scripts/gates/issue-ref-gate.test.mjs scripts/gates/docs-path-gate.test.mjs scripts/gates/ci-pr-base.test.mjs scripts/gates/public-content-gate.test.mjs scripts/gates/no-cross-app-test-imports.test.mjs scripts/testing/ops-test-inputs.test.mjs
       - name: Every ops test read is inside the change filter
         run: node scripts/testing/ops-test-inputs.mjs check "$RUNNER_TEMP/ops-test-trace"
 
@@ -304,13 +308,9 @@ jobs:
       - name: Install nsh (sha256-verified)
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: |
-            apps/nsh/native
-            apps/nsh/.nsh/rust
       - name: Install ALSA headers for the microphone
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      - uses: ./.github/actions/nsh-rust-cache
       - name: Type check
         run: nsh check
         working-directory: apps/nsh

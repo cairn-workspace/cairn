@@ -22,15 +22,14 @@ function needed(changed) {
   return result.stdout.trim();
 }
 
-test('deleting an e2e spec runs the ops tests, because the e2e ratchets read apps/web/e2e', () => {
-  assert.equal(needed(['apps/web/e2e/chief-greeting-retry.spec.ts']), 'true');
-  assert.equal(needed(['apps/web/src/components/Chat.tsx']), 'true');
+test('a native client change runs the ops tests, because the feature gates read apps/nsh/src', () => {
+  assert.equal(needed(['apps/nsh/src/app.tsx']), 'true');
   assert.equal(needed(['README.md']), 'false');
 });
 
 test('a change outside every path the ops tests read does not run them', () => {
-  assert.equal(opsTestsNeeded(['site/index.html'], ['apps/web/e2e/']), false);
-  assert.equal(opsTestsNeeded(['apps/web/e2e/a.spec.ts'], ['apps/web/e2e/']), true);
+  assert.equal(opsTestsNeeded(['site/index.html'], ['apps/server/src/']), false);
+  assert.equal(opsTestsNeeded(['apps/server/src/a.ts'], ['apps/server/src/']), true);
   assert.equal(opsTestsNeeded(['apps/new-app'], ['apps/*']), true);
   assert.equal(opsTestsNeeded(['apps/new-app/src/x.ts'], ['apps/*']), false);
   assert.equal(opsTestsNeeded(['pnpm-lock.yaml'], []), true);
@@ -39,9 +38,9 @@ test('a change outside every path the ops tests read does not run them', () => {
 test('the check fails for an ops test read outside the filter and names the test and path', (t) => {
   const reads = [
     { test: 'scripts/a.test.mjs', path: 'site/pricing.json', directory: false },
-    { test: 'scripts/a.test.mjs', path: 'apps/web/e2e', directory: true },
+    { test: 'scripts/a.test.mjs', path: 'apps/server/src', directory: true },
   ];
-  const bad = uncoveredReads(reads, ['apps/web/e2e/']);
+  const bad = uncoveredReads(reads, ['apps/server/src/']);
   assert.deepEqual(bad, [{ test: 'scripts/a.test.mjs', path: 'site/pricing.json' }]);
 
   const dir = mkdtempSync(join(tmpdir(), 'ops-trace-'));
@@ -62,12 +61,12 @@ test('the check fails for an ops test read outside the filter and names the test
 test('reads collapse to directory prefixes', () => {
   assert.deepEqual(
     prefixesFromReads([
-      { test: 't', path: 'apps/web/e2e/a.spec.ts', directory: false },
-      { test: 't', path: 'apps/web/e2e/b.spec.ts', directory: false },
+      { test: 't', path: 'apps/server/src/a.ts', directory: false },
+      { test: 't', path: 'apps/nsh/src/b.tsx', directory: false },
       { test: 't', path: 'knip.json', directory: false },
       { test: 't', path: 'apps', directory: true },
     ]),
-    ['apps/*', 'apps/web/e2e/', 'knip.json'],
+    ['apps/*', 'apps/nsh/src/', 'apps/server/src/', 'knip.json'],
   );
 });
 

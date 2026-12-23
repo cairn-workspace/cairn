@@ -31,7 +31,6 @@ function pinSingleSlot(file) {
 }
 const runners = {
   vitest: join(require.resolve('vitest/package.json'), '../vitest.mjs'),
-  playwright: join(require.resolve('@playwright/test/package.json'), '../cli.js'),
   node: undefined,
 };
 function deadPid(env) {
@@ -56,7 +55,7 @@ function fixture(t) {
     releaseTestTempDir(root);
   });
   mkdirSync(join(root, 'scripts/testing'), { recursive: true });
-  for (const dir of ['apps/server', 'apps/web', 'apps/daemon', 'integration', 'eval'])
+  for (const dir of ['apps/server', 'apps/daemon', 'integration', 'eval'])
     mkdirSync(join(root, dir), { recursive: true });
   for (const name of [
     'heavy-slots.mjs',
@@ -194,48 +193,6 @@ test('CI with an existing directory queues instead of bypassing the holder', asy
   await until(run);
   assert.equal(existsSync(join(root, 'started')), false);
 });
-test('Playwright admission precedes webServer startup and spans the test run', async (t) => {
-  const { root, start, env, writeOwner } = fixture(t);
-  const web = join(root, 'apps/web');
-  mkdirSync(join(web, 'e2e'), { recursive: true });
-  for (const name of ['playwright.config.ts', 'package.json'])
-    cpSync(join(repo, 'apps/web', name), join(web, name));
-  const marker = join(root, 'server-started');
-  const closed = createServer();
-  await new Promise((done) => closed.listen(0, '127.0.0.1', done));
-  const closedPort = closed.address().port;
-  await new Promise((done) => closed.close(done));
-  writeFileSync(
-    join(web, 'probe.config.ts'),
-    `
-import base from './playwright.config.ts';
-export default { ...base, globalSetup: undefined, testDir: './e2e', webServer: {
- command: ${JSON.stringify(`"${process.execPath}" server.cjs`)}, url: 'http://127.0.0.1:${closedPort}', timeout: 1000
-} };
-`,
-  );
-  writeFileSync(
-    join(web, 'server.cjs'),
-    `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'started');setInterval(()=>{},1000);`,
-  );
-  writeFileSync(
-    join(web, 'e2e/probe.spec.ts'),
-    "import { test } from '@playwright/test'; test('probe', () => {});\n",
-  );
-  const dead = deadPid(env);
-  writeOwner();
-  const run = start(
-    ['exec', 'playwright', 'test', '--config=probe.config.ts', 'e2e/probe.spec.ts'],
-    {},
-    web,
-  );
-  await until(run);
-  assert.equal(existsSync(marker), false);
-  writeOwner({ pid: Number(dead) });
-  await until(run, () => existsSync(marker));
-  assert.notEqual(await run.done, 0);
-  assert.equal(existsSync(join(env.CAIRN_HEAVY_SLOTS_DIR, 'slot-1.lock')), false);
-});
 test('CI takes a slot even when its directory does not exist yet', async (t) => {
   const { root, start } = fixture(t);
   const missing = join(root, 'absent');
@@ -263,7 +220,6 @@ test('a one-file run takes no slot while every slot is held', async (t) => {
 for (const [dir, config] of [
   ['packages/shared', 'vitest.config.ts'],
   ['apps/server', 'vitest.config.ts'],
-  ['apps/web', 'vitest.config.ts'],
   ['apps/daemon', 'vitest.config.ts'],
   ['integration', 'vitest.config.ts'],
   ['eval', 'vitest.config.ts'],
@@ -274,11 +230,7 @@ for (const [dir, config] of [
     const source = join(repo, dir, config);
     if (existsSync(source)) cpSync(source, join(cwd, config));
     writeOwner();
-    const args =
-      config === 'vitest.config.ts'
-        ? vitestArgs
-        : ['exec', 'playwright', 'test', '--list', `--config=${config}`];
-    await until(start(args, {}, cwd));
+    await until(start(vitestArgs, {}, cwd));
   });
 }
 test('parallel configuration module copies share one pending admission', async (t) => {
@@ -474,20 +426,15 @@ test('a Playwright worker re-loading the config of a one-file run is not judged 
   );
 });
 
-test('every vitest project config and the Playwright config invoke the local heavy-run guard', () => {
+test('every vitest project config invokes the local heavy-run guard', () => {
   for (const file of [
     'vitest.config.ts',
     'apps/daemon/vitest.config.ts',
     'apps/server/vitest.config.ts',
-    'apps/web/vitest.config.ts',
     'integration/vitest.config.ts',
     'packages/shared/vitest.config.ts',
     'eval/vitest.config.ts',
   ]) {
     assert.match(readFileSync(join(repo, file), 'utf8'), /assertLocalTestRunAllowed\('vitest'\)/);
   }
-  assert.match(
-    readFileSync(join(repo, 'apps/web/playwright.config.ts'), 'utf8'),
-    /assertLocalTestRunAllowed\('playwright'\)/,
-  );
 });
