@@ -295,8 +295,8 @@ export const accountsMultiHarnessDemo: FixtureSet = {
                 },
                 {
                   id: 'acct-tw-ag-2',
-                  label: 'ian.dogfood@gmail.com',
-                  identity: 'ian.dogfood@gmail.com',
+                  label: 'alice.dogfood@example.com',
+                  identity: 'alice.dogfood@example.com',
                   plan: 'Google AI Ultra',
                   state: 'signed-in',
                   paused: false,
