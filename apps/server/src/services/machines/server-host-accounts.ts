@@ -1,7 +1,6 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { type BigIntStats, chmodSync, existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { type BigIntStats, existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ProviderLoginInteraction } from '@botiverse/oar';
 import type {
   AccountLoginPayload,
   AccountState,
@@ -9,11 +8,9 @@ import type {
   MachineAccountEntry,
   MachineAccountsCapabilities,
   MachineVendorAccounts,
-  ProviderApi,
 } from '@cairn/shared';
-import { HttpError, notFound } from '../../lib/errors.js';
+import { notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { builtinModelIds } from '../providers/provider-catalog.js';
 import type { MachinePresenceFacet, TeamStreamHub } from '../system/events.js';
 
 import {
@@ -23,11 +20,19 @@ import {
 } from './server-host-accounts-auth.js';
 
 import {
+  cancelServerLogin,
+  claimServerLoginRateWindow,
+  getServerLoginPayload,
+  runServerAccountLoginFlow,
+  scheduleServerLoginCleanup,
+  submitServerLoginCode,
+} from './server-host-accounts-login.js';
+import { resolveActiveServerPiProviders } from './server-host-accounts-providers.js';
+import {
   type CachedJsonFile,
   ensureDir0700,
   isStoredEntryConfigured,
   normalizeVendorState,
-  parseOverrideModels,
   readJsonRecord,
   writeJsonAtomic0600,
 } from './server-host-accounts-store.js';
@@ -38,8 +43,6 @@ import {
   JSON_CACHE_RACILY_CLEAN_MS,
   type PersistedServerAccountsFile,
   type PiProviderAuthFactory,
-  RATE_MAX_STARTS,
-  RATE_WINDOW_MS,
   requireServerHostVendor,
   SERVER_HOST_MACHINE_ID,
   SERVER_HOST_VENDORS,
@@ -182,25 +185,11 @@ export class ServerAccountsManager {
   }
 
   private scheduleSessionCleanup(session: ServerLoginSession, ms: number): void {
-    clearTimeout(session.ttlTimer);
-    session.ttlTimer = setTimeout(() => {
-      if (this.sessionsById.get(session.loginId) === session) {
-        this.sessionsById.delete(session.loginId);
-      }
-    }, ms);
-    session.ttlTimer.unref?.();
+    scheduleServerLoginCleanup(this.sessionsById, session, ms);
   }
 
   private claimRateWindow(teamId: string): void {
-    const now = this.now();
-    const key = `${teamId}:${SERVER_HOST_MACHINE_ID}`;
-    const fresh = (this.rateWindows.get(key) ?? []).filter((ts) => now - ts < RATE_WINDOW_MS);
-    if (fresh.length >= RATE_MAX_STARTS) {
-      this.rateWindows.set(key, fresh);
-      throw new HttpError(429, 'Too many account login attempts; try again in a minute.');
-    }
-    fresh.push(now);
-    this.rateWindows.set(key, fresh);
+    claimServerLoginRateWindow(this.rateWindows, teamId, this.now());
   }
 
   private readCachedJsonRecord(filePath: string): Record<string, unknown> {
@@ -386,144 +375,34 @@ export class ServerAccountsManager {
     readonly isFresh: boolean;
     readonly label?: string;
   }): Promise<void> {
-    const { session, vendor, targetAccountId, isFresh, label } = args;
-    const accountDir = this.accountDir(vendor, targetAccountId);
-    const cleanupFreshDir = () => {
-      if (isFresh) {
-        rmSync(accountDir, { recursive: true, force: true });
-      }
-      this.invalidateAccountFiles(vendor, targetAccountId);
-    };
-    ensureDir0700(accountDir);
-    const paths = this.accountPaths(vendor, targetAccountId);
-    const piProviderId = SERVER_VENDOR_CATALOG[vendor].piProviderId;
-
-    const interaction: ProviderLoginInteraction = {
-      signal: session.controller.signal,
-      onEvent: (ev) => {
-        if (isTerminal(session.state)) return;
-        if (ev.kind === 'auth_url') {
-          session.url = ev.url;
-          if (session.state !== 'enter-code') session.state = 'open-url';
-          this.publishLoginState(session);
-        } else if (ev.kind === 'device_code') {
-          session.url = ev.verificationUri;
-          session.userCode = ev.userCode;
-          if (session.state !== 'enter-code') session.state = 'open-url';
-          this.publishLoginState(session);
-        }
-      },
-      prompt: (prompt) =>
-        new Promise<string>((resolve, reject) => {
-          if (
-            session.controller.signal.aborted ||
-            prompt.signal?.aborted ||
-            isTerminal(session.state)
-          ) {
-            reject(new Error('Login cancelled'));
-            return;
-          }
-          const onAbort = () => {
-            session.submitCode = undefined;
-            session.rejectCode = undefined;
-            reject(new Error('Login cancelled'));
-          };
-          session.controller.signal.addEventListener('abort', onAbort, { once: true });
-          prompt.signal?.addEventListener('abort', onAbort, { once: true });
-          session.submitCode = (code: string) => {
-            session.controller.signal.removeEventListener('abort', onAbort);
-            prompt.signal?.removeEventListener('abort', onAbort);
-            session.submitCode = undefined;
-            session.rejectCode = undefined;
-            resolve(code);
-          };
-          session.rejectCode = (error: Error) => {
-            session.controller.signal.removeEventListener('abort', onAbort);
-            prompt.signal?.removeEventListener('abort', onAbort);
-            session.submitCode = undefined;
-            session.rejectCode = undefined;
-            reject(error);
-          };
-          session.state = 'enter-code';
-          this.publishLoginState(session);
-        }),
-    };
-
-    try {
-      const auth = await this.piProviderAuthFactory(paths);
-      const status = await auth.login(piProviderId, 'oauth', interaction, {
+    await runServerAccountLoginFlow(
+      {
+        sessionsById: this.sessionsById,
+        piProviderAuthFactory: this.piProviderAuthFactory,
         getDeviceId: () => this.deviceId,
-        agentName: 'Cairn Coordinator',
-      });
-      if (session.controller.signal.aborted || isTerminal(session.state)) {
-        cleanupFreshDir();
-        if (!isTerminal(session.state)) {
-          session.state = 'cancelled';
-          this.publishLoginState(session);
-          this.scheduleSessionCleanup(session, TERMINAL_RETENTION_MS);
-        }
-        return;
-      }
-      if (!status.configured) {
-        cleanupFreshDir();
-        session.state = 'failed';
-        session.error = 'Provider credential was not stored after login.';
-        this.publishLoginState(session);
-        this.scheduleSessionCleanup(session, TERMINAL_RETENTION_MS);
-        return;
-      }
-      if (existsSync(paths.authPath)) chmodSync(paths.authPath, 0o600);
-      if (existsSync(paths.modelsPath)) chmodSync(paths.modelsPath, 0o600);
-      this.invalidateAccountFiles(vendor, targetAccountId);
-      const identity =
-        status.label !== undefined && status.label !== 'OAuth' && status.label.trim() !== ''
-          ? status.label.trim()
-          : undefined;
-      this.ensureAccount(vendor, targetAccountId, label, identity);
-      session.state = 'completed';
-      session.accountId = targetAccountId;
-      this.publishLoginState(session);
-      this.onAccountsChanged?.();
-      this.publishPresence(session.teamId);
-      this.scheduleSessionCleanup(session, TERMINAL_RETENTION_MS);
-    } catch (err) {
-      cleanupFreshDir();
-      if (isTerminal(session.state)) return;
-      if (session.controller.signal.aborted) {
-        session.state = 'cancelled';
-      } else {
-        session.state = 'failed';
-        session.error = err instanceof Error ? err.message : String(err);
-      }
-      this.publishLoginState(session);
-      this.scheduleSessionCleanup(session, TERMINAL_RETENTION_MS);
-    }
+        accountDir: (v, id) => this.accountDir(v, id),
+        accountPaths: (v, id) => this.accountPaths(v, id),
+        invalidateAccountFiles: (v, id) => this.invalidateAccountFiles(v, id),
+        ensureAccount: (v, id, lbl, identity) => this.ensureAccount(v, id, lbl, identity),
+        publishLoginState: (sess) => this.publishLoginState(sess),
+        publishPresence: (tid) => this.publishPresence(tid),
+        ...(this.onAccountsChanged !== undefined
+          ? { onAccountsChanged: this.onAccountsChanged }
+          : {}),
+      },
+      args,
+    );
   }
 
   getLogin(params: { teamId: string; loginId: string }): AccountLoginPayload {
-    const session = this.sessionsById.get(params.loginId);
-    if (session === undefined || session.teamId !== params.teamId) {
-      throw notFound('Account login session');
-    }
-    return toPayload(session);
+    return getServerLoginPayload(this.sessionsById, params);
   }
 
   submitLoginCode(params: { teamId: string; loginId: string; code: string }): {
     ok: true;
     loginId: string;
   } {
-    const session = this.sessionsById.get(params.loginId);
-    if (session === undefined || session.teamId !== params.teamId) {
-      throw notFound('Account login session');
-    }
-    if (isTerminal(session.state)) {
-      throw new HttpError(409, `Account login session already ${session.state}.`);
-    }
-    if (session.submitCode === undefined) {
-      throw new HttpError(409, 'Account login session is not waiting for a verification code.');
-    }
-    session.submitCode(params.code);
-    return { ok: true, loginId: params.loginId };
+    return submitServerLoginCode(this.sessionsById, params);
   }
 
   cancelLogin(params: { teamId: string; loginId: string }): {
@@ -531,18 +410,7 @@ export class ServerAccountsManager {
     loginId: string;
     state: AccountLoginPayload['state'];
   } {
-    const session = this.sessionsById.get(params.loginId);
-    if (session === undefined || session.teamId !== params.teamId) {
-      throw notFound('Account login session');
-    }
-    if (!isTerminal(session.state)) {
-      session.state = 'cancelled';
-      session.controller.abort(new Error('Login cancelled'));
-      session.rejectCode?.(new Error('Login cancelled'));
-      this.publishLoginState(session);
-      this.scheduleSessionCleanup(session, TERMINAL_RETENTION_MS);
-    }
-    return { ok: true, loginId: params.loginId, state: session.state };
+    return cancelServerLogin(this.sessionsById, params, (sess) => this.publishLoginState(sess));
   }
 
   setActive(
@@ -640,77 +508,12 @@ export class ServerAccountsManager {
   }
 
   activeSignedInProviders(): ActiveServerPiProvider[] {
-    const now = this.now();
-    const active: ActiveServerPiProvider[] = [];
-    for (const vendor of SERVER_HOST_VENDORS) {
-      const cur = this.vendors[vendor];
-      if (cur.activeAccountId === null) continue;
-      const meta = cur.accounts[cur.activeAccountId];
-      if (meta === undefined || meta.paused) continue;
-      if (meta.limitedUntil !== undefined && meta.limitedUntil > now) continue;
-      if (meta.cooldownUntil !== undefined && meta.cooldownUntil > now) continue;
-      const catalog = SERVER_VENDOR_CATALOG[vendor];
-      const paths = this.accountPaths(vendor, meta.id);
-      const authFile = this.readCachedJsonRecord(paths.authPath);
-      const authEntry = authFile[catalog.piProviderId];
-      if (!isStoredEntryConfigured(authEntry, now)) continue;
-
-      const modelsFile = this.readCachedJsonRecord(paths.modelsPath);
-      const providersMap =
-        modelsFile.providers !== null &&
-        typeof modelsFile.providers === 'object' &&
-        !Array.isArray(modelsFile.providers)
-          ? (modelsFile.providers as Record<string, unknown>)
-          : undefined;
-      const rawOverride = providersMap?.[catalog.piProviderId];
-      const override =
-        rawOverride !== null && typeof rawOverride === 'object' && !Array.isArray(rawOverride)
-          ? (rawOverride as Record<string, unknown>)
-          : undefined;
-
-      const baseUrl =
-        typeof override?.baseUrl === 'string' && override.baseUrl.trim() !== ''
-          ? override.baseUrl.trim()
-          : catalog.baseUrl;
-      const api =
-        typeof override?.api === 'string' && override.api.trim() !== ''
-          ? (override.api.trim() as ProviderApi)
-          : catalog.api;
-      const authHeader = typeof override?.authHeader === 'boolean' ? override.authHeader : true;
-      const overrideModels = parseOverrideModels(override?.models);
-      const models =
-        overrideModels ??
-        [...builtinModelIds(catalog.piProviderId)].map((id) => ({ id, name: id }));
-
-      const credentialFingerprint = createHash('sha256')
-        .update(
-          JSON.stringify({
-            vendor,
-            accountId: meta.id,
-            authEntry,
-            baseUrl,
-            api,
-          }),
-        )
-        .digest('hex')
-        .slice(0, 12);
-
-      active.push({
-        vendor,
-        accountId: meta.id,
-        accountLabel: meta.label,
-        providerId: catalog.piProviderId,
-        providerLabel: catalog.label,
-        baseUrl,
-        api,
-        authHeader,
-        models,
-        authEntry,
-        ...(override !== undefined ? { modelsProviderOverride: override } : {}),
-        credentialFingerprint,
-      });
-    }
-    return active;
+    return resolveActiveServerPiProviders({
+      vendors: this.vendors,
+      now: this.now(),
+      accountPaths: (v, id) => this.accountPaths(v, id),
+      readCachedJsonRecord: (filePath) => this.readCachedJsonRecord(filePath),
+    });
   }
 
   expiredActiveAccount(vendor: ServerHostVendor): string | null {
