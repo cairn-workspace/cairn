@@ -1,18 +1,19 @@
-import { cleanup, createMotion, Easing, effect, Image, keymap, platform, reduceMotion, Scroll, signal, Text, Video, View, type ViewRef, WebView } from "nsh";
+import { cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../api/cairn-client";
 import type { PendingAttachment } from "../api/types";
 import { formatMessageTime } from "../lib/format";
 import { fitImage } from "../lib/image-layout";
-import { type Attachment, fileKindLabel, fileTypeName, isPageFile, isVideoFile, localImageSrc, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
+import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, localImageSrc, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
 import { mentionsAsText } from "../lib/mentions";
 import { type Output } from "../lib/outputs";
 import { pageThumbnailDocument } from "../lib/output-preview";
-import { hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment } from "../store/app-store";
+import { hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment, retryPendingAttachment } from "../store/app-store";
+import { AppScroll } from "../ui/app-scroll";
 import { MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
 import { Skeleton, Spinner } from "../ui/loading";
-import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING } from "../ui/surface-tokens";
+import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING, REMOVE_SHADOW, VIEWER_CONTROL } from "../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
 import { traceText } from "./WorkTrace";
 
@@ -33,8 +34,8 @@ function LoadedImage(props: {
     const image = props.image;
     if (!host) return;
     let live = true;
-    if (image.attachmentId.startsWith("local:")) {
-      src.set(localImageSrc(image.attachmentId.slice(6), host.url));
+    if (image.attachmentId.startsWith(LOCAL_IMAGE)) {
+      src.set(localImageSrc(image.attachmentId.slice(LOCAL_IMAGE.length)));
       return;
     }
     attachmentSource(host, image.attachmentId, image.mime)
@@ -405,11 +406,35 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
 }
 
 const TILE = 56;
+const REMOVE_OVERHANG = 6;
+const FILE_TILE = "overflow-hidden bg-foreground/[0.07] hover:bg-foreground/[0.12]";
+const extOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";
+
+function FileTile(props: { name: string; ext: string; detail: string; busy: boolean; failed?: boolean }) {
+  return (
+    <View testID="file-tile" class="flex-row items-center gap-3 pl-3.5 pr-4" style={{ height: TILE }}>
+      <View class="w-6 shrink-0 items-center">
+        <If when={props.busy} else={<DocumentShape height={32} ext={props.ext} />}>
+          <Spinner size={16} />
+        </If>
+      </View>
+      <View class="min-w-0 max-w-[200px] shrink">
+        <Text class="text-[13px] leading-[17px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+          {props.name}
+        </Text>
+        <Text class={`text-[12px] leading-[16px] ${props.failed ? "text-status-error" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
+          {props.detail}
+        </Text>
+      </View>
+    </View>
+  );
+}
 
 function PendingTile(props: { file: PendingAttachment }) {
-  const ext = () => /\.([a-z0-9]+)$/i.exec(props.file.fileName)?.[1]?.toLowerCase() ?? "";
+  const ext = () => extOf(props.file.fileName);
+  const failed = () => Boolean(props.file.error);
   const image = () =>
-    props.file.mimeType.startsWith("image/") && props.file.attachmentId && !props.file.error
+    props.file.mimeType.startsWith("image/") && props.file.attachmentId && !failed()
       ? { attachmentId: props.file.attachmentId, label: props.file.fileName, mime: props.file.mimeType }
       : null;
   const item = (): Attachment | null => {
@@ -418,7 +443,8 @@ function PendingTile(props: { file: PendingAttachment }) {
     if (picture) return { kind: "image", key: attachmentId!, ...picture };
     return attachmentId ? { kind: "file", key: attachmentId, attachmentId, label: fileName, ext: ext() } : null;
   };
-  const open = () => {
+  const press = () => {
+    if (failed()) return void retryPendingAttachment(props.file.id);
     const ready = item();
     if (ready) void openAttachment(ready);
   };
@@ -426,39 +452,32 @@ function PendingTile(props: { file: PendingAttachment }) {
     <View class="group shrink-0">
       <Button
         testID={`pending-${props.file.id}`}
-        accessibilityLabel={`查看 ${props.file.fileName}`}
-        onPress={open}
+        accessibilityLabel={`${failed() ? "重新上传" : "查看"} ${props.file.fileName}`}
+        onPress={press}
         style={{ height: TILE, borderRadius: 12, borderCurve: "continuous" }}
-        class="overflow-hidden border-[0.5px] border-hairline/70 bg-foreground/[0.065] hover:bg-foreground/[0.11]"
+        class={FILE_TILE}
       >
-        <If when={image()}>{(value) => <LoadedImage outlined image={value()} radius={12} box={() => ({ width: TILE, height: TILE })} />}</If>
-        <If when={!image()}>
-          <View class="flex-1 flex-row items-center gap-2.5 pl-2.5 pr-7">
-            <If when={props.file.uploading}>
-              <View class="w-[27px] items-center">
-                <Spinner size={16} />
-              </View>
-            </If>
-            <If when={!props.file.uploading}>
-              <DocumentShape height={34} ext={ext()} />
-            </If>
-            <View class="max-w-[170px]">
-              <Text class="text-[12.5px] font-medium text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
-                {props.file.fileName}
-              </Text>
-              <Text class={`text-[11.5px] ${props.file.error ? "text-status-error" : "text-muted-foreground"}`}>
-                {props.file.uploading ? "上传中…" : props.file.error ? "上传失败" : fileTypeName(ext())}
-              </Text>
-            </View>
-          </View>
+        <If
+          when={image()}
+          else={
+            <FileTile
+              name={props.file.fileName}
+              ext={ext()}
+              busy={props.file.uploading}
+              failed={failed()}
+              detail={props.file.uploading ? "上传中…" : failed() ? "上传失败，点按重试" : fileTypeName(ext())}
+            />
+          }
+        >
+          {(value) => <LoadedImage outlined image={value()} radius={12} box={() => ({ width: TILE, height: TILE })} />}
         </If>
       </Button>
       <Button
         testID={`remove-${props.file.id}`}
         accessibilityLabel={`移除 ${props.file.fileName}`}
         onPress={() => removePendingAttachment(props.file.id)}
-        style={{ position: "absolute", top: 3, right: 3 }}
-        class="h-[18px] w-[18px] items-center justify-center rounded-full border-[0.5px] border-hairline bg-background opacity-90 hover:opacity-100 focus-visible:opacity-100 active:bg-muted"
+        style={{ position: "absolute", top: -REMOVE_OVERHANG, right: -REMOVE_OVERHANG, boxShadow: REMOVE_SHADOW }}
+        class={`h-5 w-5 items-center justify-center rounded-full bg-background focus-visible:opacity-100 active:bg-muted ${failed() ? "" : "opacity-0 group-hover:opacity-100"}`}
       >
         <Icon name="close" size={12} tone="fg" />
       </Button>
@@ -467,14 +486,33 @@ function PendingTile(props: { file: PendingAttachment }) {
 }
 
 export function PendingAttachments(props: { files: readonly PendingAttachment[] }) {
+  let row: ScrollRef | undefined;
+  let known = untracked(() => props.files.length);
   return (
-    <Scroll testID="pending-attachments" horizontal scrollbar={false} class="w-full" style={{ height: TILE }}>
-      <View class="flex-row gap-2">
+    <AppScroll
+      testID="pending-attachments"
+      ref={(r: ScrollRef) => {
+        row = r;
+      }}
+      horizontal
+      fadeEdges
+      scrollbar={false}
+      class="w-full"
+      style={{ height: TILE + REMOVE_OVERHANG, marginTop: -4 }}
+    >
+      <View
+        class="flex-row gap-2 pl-0.5"
+        style={{ paddingTop: REMOVE_OVERHANG, paddingRight: REMOVE_OVERHANG }}
+        onLayout={() => {
+          if (props.files.length > known) row?.scrollToEnd({ animated: !reduceMotion() });
+          known = props.files.length;
+        }}
+      >
         <Each of={props.files} key={(file) => file.id}>
           {(file) => <PendingTile file={file()} />}
         </Each>
       </View>
-    </Scroll>
+    </AppScroll>
   );
 }
 
@@ -485,19 +523,6 @@ export function QuoteBlock(props: { text: string; lines?: number }) {
       <Text class="shrink text-[13.5px] text-muted-foreground leading-[20px]" style={{ numberOfLines: props.lines ?? 4 }}>
         {props.text}
       </Text>
-    </View>
-  );
-}
-
-function FileMark(props: { ext: string; busy: boolean }) {
-  return (
-    <View class="h-9 w-9 shrink-0 items-center justify-center">
-      <If when={props.busy}>
-        <Spinner size={16} />
-      </If>
-      <If when={!props.busy}>
-        <DocumentShape height={36} ext={props.ext} />
-      </If>
     </View>
   );
 }
@@ -520,19 +545,12 @@ export function FileCard(props: {
   return (
     <Button
       testID={props.testID}
+      accessibilityLabel={`打开 ${props.label}`}
       onPress={() => void open()}
-      style={{ borderCurve: "continuous" }}
-      class={`max-w-[420px] ${props.align === "end" ? "self-end" : "self-start"} flex-row items-center gap-2.5 rounded-[14px] p-1.5 pr-4 bg-foreground/[0.04] hover:bg-foreground/[0.055] active:bg-foreground/[0.14]`}
+      style={{ borderRadius: 12, borderCurve: "continuous" }}
+      class={`max-w-full ${props.align === "end" ? "self-end" : "self-start"} ${FILE_TILE}`}
     >
-      <FileMark ext={props.ext} busy={opening()} />
-      <View class="min-w-0 shrink">
-        <Text class="text-[13.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-          {props.label}
-        </Text>
-        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {opening() ? "正在打开…" : (props.detail ?? fileKindLabel(props.ext))}
-        </Text>
-      </View>
+      <FileTile name={props.label} ext={props.ext} busy={opening()} detail={opening() ? "正在打开…" : (props.detail ?? fileTypeName(props.ext))} />
     </Button>
   );
 }
@@ -644,7 +662,6 @@ function ViewerVideo(props: { file: MessageFile; width: number; height: number }
 }
 
 export function MediaViewer(props: { width: number; height: number }) {
-  const isMac = platform.os === "macos";
   const shown = () => mediaViewer();
   const current = () => shown()?.items[shown()!.index] ?? null;
   const count = () => shown()?.items.length ?? 0;
@@ -652,8 +669,6 @@ export function MediaViewer(props: { width: number; height: number }) {
   const step = (by: number) => mediaViewer.update((v) => (v ? { ...v, index: (v.index + by + v.items.length) % v.items.length } : v));
   const room = () => ({ width: props.width - 168, height: props.height - 136 });
   const motion = createMotion({ initial: { opacity: 1 } });
-  const glassInteractive = isMac ? ({ glassEffect: "clear interactive", borderRadius: 999 } as const) : ({ borderRadius: 999 } as const);
-  const glassPill = isMac ? ({ glassEffect: "clear", borderRadius: 999 } as const) : ({ borderRadius: 999 } as const);
   effect(() => {
     if (!shown()) return;
     void motion.play({ duration: 120, easing: Easing.out(Easing.cubic), keyframes: { opacity: [0, 1] } });
@@ -668,9 +683,9 @@ export function MediaViewer(props: { width: number; height: number }) {
         position: "absolute",
         top: props.height / 2 - 22,
         ...(side === "left" ? { left: 24 } : { right: 24 }),
-        ...glassInteractive,
+        ...VIEWER_CONTROL.style,
       }}
-      class={`h-11 w-11 items-center justify-center rounded-full ${isMac ? "hover:bg-white/[0.08] active:bg-white/[0.16]" : "bg-white/[0.16] hover:bg-white/[0.24] active:bg-white/[0.32]"}`}
+      class={`h-11 w-11 items-center justify-center rounded-full ${VIEWER_CONTROL.class}`}
     >
       <Icon name={side === "left" ? "back" : "forward"} size={20} color="#FFFFFF" />
     </Button>
@@ -710,9 +725,9 @@ export function MediaViewer(props: { width: number; height: number }) {
               top: 16,
               alignSelf: "center",
               maxWidth: Math.max(240, props.width - 380),
-              ...glassPill,
+              ...VIEWER_CONTROL.style,
             }}
-            class={`h-9 flex-row items-center gap-2.5 rounded-full px-4 ${isMac ? "" : "bg-white/[0.14]"}`}
+            class={`h-9 flex-row items-center gap-2.5 rounded-full px-4 ${VIEWER_CONTROL.plain}`}
           >
             <Text class="shrink text-[14.5px] font-medium text-white" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
               {item().label}
@@ -727,8 +742,8 @@ export function MediaViewer(props: { width: number; height: number }) {
             <Button
               testID="media-viewer-open"
               onPress={() => void openInDefaultApp(item())}
-              style={glassInteractive}
-              class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${isMac ? "hover:bg-white/[0.08] active:bg-white/[0.16]" : "bg-white/[0.16] hover:bg-white/[0.24] active:bg-white/[0.32]"}`}
+              style={VIEWER_CONTROL.style}
+              class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
             >
               <Icon name="external-link" size={15} color="#FFFFFF" />
               <Text class="text-[13.5px] font-medium text-white">用默认应用打开</Text>
@@ -737,8 +752,8 @@ export function MediaViewer(props: { width: number; height: number }) {
               testID="media-viewer-close"
               accessibilityLabel="关闭"
               onPress={close}
-              style={glassInteractive}
-              class={`h-9 w-9 items-center justify-center rounded-full ${isMac ? "hover:bg-white/[0.08] active:bg-white/[0.16]" : "bg-white/[0.16] hover:bg-white/[0.24] active:bg-white/[0.32]"}`}
+              style={VIEWER_CONTROL.style}
+              class={`h-9 w-9 items-center justify-center rounded-full ${VIEWER_CONTROL.class}`}
             >
               <Icon name="close" size={18} color="#FFFFFF" />
             </Button>

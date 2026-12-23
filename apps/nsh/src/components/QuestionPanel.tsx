@@ -7,6 +7,7 @@ import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { KeyCap } from "../ui/key-cap";
 import { CONTROL_FILL } from "../ui/primitives";
+import { ReplyChips } from "../ui/reply-chips";
 import { Reveal } from "../ui/reveal";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
@@ -213,40 +214,18 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
   );
 }
 
-function FirstAnswerKey(props: { onPick: () => void }) {
-  cleanup(keymap.bind({ "mod+enter": props.onPick }, { when: "always" }));
-  return null;
-}
-
 function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
   const answers = () => quickAnswersOf(props.card) ?? [];
-  const pick = (index: number) => props.session?.pick(index);
   return (
-    <View testID="suggested-answers" role="group" accessibilityLabel="建议的回答" class="flex-row flex-wrap items-center gap-1.5">
-      <If when={props.session && !props.typing}>
-        <FirstAnswerKey onPick={() => pick(answers()[0]?.index ?? 0)} />
-      </If>
-      <Each of={answers()} key={(a) => a.label}>
-        {(answer, place) => (
-          <Button
-            testID={`suggested-answer-${place() + 1}`}
-            accessibilityLabel={answer().label}
-            disabled={!props.session || props.session.busy()}
-            onPress={() => pick(answer().index)}
-            style={{ borderCurve: "continuous" }}
-            class={`h-7 flex-row items-center gap-1.5 rounded-[8px] px-2 ${CONTROL_FILL}`}
-          >
-            <Text class="text-[13px] text-foreground">{withLatinSpaces(answer().label)}</Text>
-            <If when={place() === 0}>
-              <View class="-mr-0.5 flex-row gap-0.5">
-                <KeyCap label="⌘" />
-                <KeyCap label="↵" />
-              </View>
-            </If>
-          </Button>
-        )}
-      </Each>
-    </View>
+    <ReplyChips
+      testID="suggested-answers"
+      itemID="suggested-answer"
+      label="建议的回答"
+      replies={answers().map((answer) => answer.label)}
+      disabled={!props.session || props.session.busy()}
+      keyed={!props.typing}
+      onPick={(index) => props.session?.pick(answers()[index]?.index ?? 0)}
+    />
   );
 }
 

@@ -38,9 +38,13 @@
 ## Composer, Attachments & Right Panel
 - The message box is `ComposerEditor` (`src/ui/composer-editor.tsx`, nsh `RichEditor`): only lists form while typing, everything else stays plain text, and `composerDocText` turns the document back into the Markdown that is sent. Enter sends, Shift+Enter continues.
 - Voice input is `createVoiceInput` (`src/lib/voice-input.ts`), the only user of `nsh-extra` `Speech`; an engine of our own (#6328) goes behind it. The button shows only where `Speech.available()`.
-- The composer always has two rows: text above, controls below. The model button always shows model and effort.
+- The composer always has two rows: text above, controls below, the same height on the start page and in a conversation. The model button always shows model and effort.
 - Pictures, videos, quotes and files render only through `src/components/MessageAttachments.tsx`, in messages and waiting in the composer; opening one goes through `openAttachment`. Ask the server for a resized picture only for JPEG: resizing drops transparency to black.
 - Single user-sent attachments in `UserBubble` right-align via `align="end"` on `AttachmentImage` and `ReplyFile`; assistant attachments stay `align="start"`.
+- A file is one tile, `FileTile`: grey paper with its letters pressed in, name, type. The composer and messages share it; colour never marks a file type. Waiting files add the round × over the corner, shown on hover and focus and always on a failed one, whose tile uploads again when pressed.
+- Replies offered to the owner, as answers to a question or after a turn, are `ReplyChips` (`src/ui/reply-chips.tsx`): one click sends, the first also with ⌘↵ while the box is empty, and a waiting question hides the others. Their data comes from `liveQuickReplies` in `packages/shared`.
+- What a turn used is in the tooltip of its time, never in the transcript.
+- A picture named in a reply loads only from an absolute path on this Mac or from the server's attachments, never from a web address.
 - Embedded dimension-switching panels (charts, usage, model/provider details) keep a fixed height with internal scrolling; never let tab/filter switches jump outer layout height.
 - Runner CLI install sheets (`MachinesSection.tsx`) resolve non-loopback URLs via `src/lib/remote-url.ts` and never render loopback-only commands; when only loopback exists, show the warning and link to `settings("remote")`.
 - The Outputs tab lists what `collectOutputs` (`src/lib/outputs.ts`) finds: design pages plus every file in a reply. Its cards are `OutputCard`.

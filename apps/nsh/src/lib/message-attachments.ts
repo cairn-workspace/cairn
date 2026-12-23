@@ -114,11 +114,6 @@ export function fileTypeName(ext: string): string {
   return key ? key.toUpperCase() : "文件";
 }
 
-export function fileKindLabel(ext: string): string {
-  if (isVideoFile(ext)) return `视频 · ${fileTypeName(ext)}`;
-  return `${fileTypeName(ext)} · ${isPageFile(ext) || isTextFile(ext) ? "在右侧打开" : "快速查看"}`;
-}
-
 export function textPreviewHtml(text: string): string {
   const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   return `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{margin:0;padding:16px 18px;font:12.5px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}</style><body>${escaped}</body>`;
@@ -127,19 +122,16 @@ export function textPreviewHtml(text: string): string {
 export type ReplyPart = { kind: "text"; key: string; text: string } | { kind: "ui"; key: string; node: UiElement } | { kind: "diagram"; key: string; source: string } | Attachment;
 
 const DIAGRAM_FENCE = /^```mermaid[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gm;
-const MD_IMAGE_LINE = /^!\[([^\]]*)\]\(([^)\s]+(?:\.(?:png|jpe?g|webp|gif)))(?:\?[^)]*)?\)$/i;
+const MD_IMAGE_LINE = /^!\[([^\]]*)\]\((\/[^)\s]+\.(?:png|jpe?g|webp|gif))\)$/i;
+export const LOCAL_IMAGE = "local:";
 
-export function imageFileNameOf(src: string): string {
-  const parts = src.split(/[\\/]/);
-  return parts[parts.length - 1] || src;
-}
+export const imageFileNameOf = (path: string): string => path.split("/").at(-1) || path;
 
-export function localImageSrc(pathOrUrl: string, hostUrl?: string): string {
-  if (/^https?:\/\//i.test(pathOrUrl) || pathOrUrl.startsWith("data:") || pathOrUrl.startsWith("file://")) return pathOrUrl;
-  if (hostUrl && pathOrUrl.startsWith("/tmp/cairn-proto-fixture/")) {
-    return `${hostUrl.replace(/\/+$/, "")}/fixture-img/${imageFileNameOf(pathOrUrl)}`;
-  }
-  return `file://${pathOrUrl}`;
+export const localImageSrc = (path: string): string => `file://${encodeURI(path)}`;
+
+export function localImage(path: string, key: string, label = imageFileNameOf(path)): Extract<Attachment, { kind: "image" }> {
+  const ext = path.split(".").at(-1)!.toLowerCase();
+  return { kind: "image", key, attachmentId: `${LOCAL_IMAGE}${path}`, label, mime: `image/${ext === "jpg" ? "jpeg" : ext}` };
 }
 
 function splitDiagrams(text: string): ({ source: string } | { text: string })[] {
@@ -217,19 +209,10 @@ function addWords(text: string, parts: ReplyPart[]) {
       parts.push(attachmentOf(ref, parts.length));
       continue;
     }
-    const imgMatch = MD_IMAGE_LINE.exec(line.trim());
-    if (imgMatch) {
+    const picture = MD_IMAGE_LINE.exec(line.trim());
+    if (picture) {
       flush();
-      const alt = imgMatch[1]?.trim() || imageFileNameOf(imgMatch[2] ?? "");
-      const rawPath = imgMatch[2] ?? "";
-      const ext = (rawPath.split(".").pop() || "png").toLowerCase();
-      parts.push({
-        kind: "image",
-        key: `md-img-${parts.length}`,
-        attachmentId: `local:${rawPath}`,
-        label: alt,
-        mime: ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : "image/png",
-      });
+      parts.push(localImage(picture[2]!, `md-img-${parts.length}`, picture[1]?.trim() || undefined));
       continue;
     }
     words.push(line);

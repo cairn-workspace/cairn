@@ -14,18 +14,20 @@ export function AppScroll(props: AppScrollProps) {
   const extent = signal(0);
   const viewHeight = signal(0);
   const below = () => Math.max(0, extent() - viewHeight() - offset());
-  const maskStyle = () => (fadeLength() > 0 ? { maskImage: scrollEdgeMask(offset(), below(), viewHeight(), fadeLength()) } : undefined);
+  const toward = () => (props.horizontal ? "right" : "bottom");
+  const along = (size: { width: number; height: number }) => (props.horizontal ? size.width : size.height);
+  const maskStyle = () => (fadeLength() > 0 ? { maskImage: scrollEdgeMask(offset(), below(), viewHeight(), fadeLength(), toward()) } : undefined);
   const handleScroll: ScrollProps["onScroll"] = (e) => {
-    extent.set(e.contentSize.height);
-    viewHeight.set(e.size.height);
-    offset.set(e.offset.y);
+    extent.set(along(e.contentSize));
+    viewHeight.set(along(e.size));
+    offset.set(props.horizontal ? e.offset.x : e.offset.y);
     props.onScroll?.(e);
   };
   const content = () =>
     fadeLength() > 0 ? (
       <View
         class={props.contentClass}
-        onLayout={(e) => extent.set(e.bounds.size.height)}
+        onLayout={(e) => extent.set(along(e.bounds.size))}
       >
         {props.children}
       </View>
@@ -33,14 +35,14 @@ export function AppScroll(props: AppScrollProps) {
       props.children
     );
   const resolvedContentClass = () => (fadeLength() > 0 ? undefined : props.contentClass);
-  if (!hasNativeControls) {
+  if (!hasNativeControls || props.horizontal) {
     return (
       <Scroll
         {...props}
         contentClass={resolvedContentClass()}
         style={[props.style, maskStyle()]}
         onLayout={(e) => {
-          viewHeight.set(e.bounds.size.height);
+          viewHeight.set(along(e.bounds.size));
           props.onLayout?.(e);
         }}
         onScroll={handleScroll}
@@ -64,7 +66,7 @@ export function AppScroll(props: AppScrollProps) {
         fadingEdgeLength={props.fadingEdgeLength}
         scrollbar={false}
         onLayout={(e) => {
-          viewHeight.set(e.bounds.size.height);
+          viewHeight.set(along(e.bounds.size));
           props.onLayout?.(e);
         }}
         onScroll={handleScroll}

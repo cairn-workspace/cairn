@@ -146,8 +146,9 @@ import { VoiceButton, VoiceControls } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
 import { FileDropOverlay, fileDropActive } from "./FileDropOverlay";
-import { QuickReplies } from "./QuickReplies";
-import { imageFileNameOf, readReply } from "../lib/message-attachments";
+import { ReplyChips } from "../ui/reply-chips";
+import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-replies";
+import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../lib/message-attachments";
 
 export { focusComposer, modelPickerOpen } from "./ConversationComposer";
 
@@ -167,7 +168,6 @@ export function copyLatestReply() {
   copyText(reply?.text.trim() ?? "", "已复制最新回复");
 }
 
-const START_TEXT_PX = 40;
 
 let composerVoice: VoiceInput | undefined;
 
@@ -220,11 +220,8 @@ export function ConversationPane() {
     return modelSwitchMarks().filter((m) => m.viewKey === key && anchorOf(m.afterMessageId) === visibleId);
   };
 
-  const quickReplyPreview = signal<string | null>(null);
-  const sentQuickReplyStep = signal<string | null>(null);
-
   const composerPlaceholder = () =>
-    (!voice.active() && !question() && quickReplyPreview()) ? quickReplyPreview()! : voice.active()
+    voice.active()
       ? "请说话…"
       : question()
         ? question()!.card.questions[question()!.step()]!.options.length > 0
@@ -277,6 +274,17 @@ export function ConversationPane() {
     });
   });
 
+  const sendingReply = signal(false);
+  const suggestedReplies = computed(() => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow() })), {
+    equals: (a, b) => a.join("\n") === b.join("\n"),
+  });
+  const sendSuggested = async (index: number) => {
+    const text = suggestedReplies()[index];
+    if (!text || sendingReply()) return;
+    sendingReply.set(true);
+    await submitMessage(text);
+    sendingReply.set(false);
+  };
   const onTranscriptScroll = (e: ScrollEvent) => {
     const y = e.offset.y;
     farFromLatest.set(screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1);
@@ -556,8 +564,7 @@ export function ConversationPane() {
                     const names = new Set<string>();
                     for (const part of readReply(next.text).parts) {
                       if (part.kind === "image") {
-                        const raw = part.attachmentId.startsWith("local:") ? part.attachmentId.slice(6) : part.label;
-                        names.add(imageFileNameOf(raw).toLowerCase());
+                        names.add(imageFileNameOf(part.attachmentId.startsWith(LOCAL_IMAGE) ? part.attachmentId : part.label).toLowerCase());
                       }
                     }
                     return names.size > 0 ? names : undefined;
@@ -582,37 +589,6 @@ export function ConversationPane() {
                 <TraceReconnecting />
               </If>
               <OutputsSummaryCard items={artifacts()} />
-              <If when={(() => {
-                const last = oarRecords().at(-1);
-                const p = last?.payload as { replies?: unknown; stepId?: string } | undefined;
-                const stepId = p?.stepId ?? String(last?.globalSeq ?? "");
-                return (
-                  String(last?.kind) === "quick_replies" &&
-                  Array.isArray(p?.replies) &&
-                  p.replies.length > 0 &&
-                  sentQuickReplyStep() !== stepId &&
-                  unechoedInputs().length === 0
-                );
-              })()}>
-                <QuickReplies
-                  hidden={draft().trim().length > 0 || question() !== null}
-                  shortcutsEnabled={draft().trim().length === 0 && question() === null && !modelPickerOpen()}
-                  replies={(() => {
-                    const last = oarRecords().at(-1);
-                    const p = last?.payload as { replies?: string[] } | undefined;
-                    return String(last?.kind) === "quick_replies" && Array.isArray(p?.replies) ? p.replies : [];
-                  })()}
-                  onPreview={(text) => quickReplyPreview.set(text)}
-                  onSend={async (text) => {
-                    const last = oarRecords().at(-1);
-                    const p = last?.payload as { stepId?: string } | undefined;
-                    const stepId = p?.stepId ?? String(last?.globalSeq ?? "");
-                    quickReplyPreview.set(null);
-                    sentQuickReplyStep.set(stepId);
-                    await submitMessage(text);
-                  }}
-                />
-              </If>
               <View class="w-full gap-1.5">
                 <MachineHandoffBanner />
                 <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
@@ -755,7 +731,7 @@ export function ConversationPane() {
                             )
                           }
                         >
-                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} startsTasks={startsTasks(msg().id)} />
+                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} startsTasks={startsTasks(msg().id)} tokenUsage={msg().tokenUsage ?? undefined} />
                         </View>
                       </If>
                     </View>
@@ -790,6 +766,17 @@ export function ConversationPane() {
                 </If>
               </View>
             </If>
+            <If when={suggestedReplies().length > 0 && !question()}>
+              <ReplyChips
+                testID="quick-replies"
+                itemID="quick-reply"
+                label="建议回复"
+                replies={suggestedReplies()}
+                disabled={sendingReply() || sendingMessage()}
+                keyed={draft().trim().length === 0 && !modelPickerOpen()}
+                onPick={(index) => void sendSuggested(index)}
+              />
+            </If>
           </View>
         </If>
 
@@ -813,7 +800,7 @@ export function ConversationPane() {
               scrollRef?.scrollToEnd({ animated: false });
             }
           }}
-          style={{ height: composerHeight() + 28 }}
+          style={{ height: Math.max(0, composerHeight() - 12) }}
         />
       </TopBarScroll>
       <ConnectionNotice />
@@ -878,16 +865,13 @@ export function ConversationPane() {
             >
               <ComposerQuoteChip />
               <If when={pendingAttachments().length > 0}>
-                <View class="px-0.5 pt-0.5">
-                  <PendingAttachments files={pendingAttachments()} />
-                </View>
+                <PendingAttachments files={pendingAttachments()} />
               </If>
               <ComposerEditor
                 testID="composer-input"
                 session={composer}
                 placeholder={composerPlaceholder()}
                 onPasteFiles={(paste) => void uploadPastedFiles(paste)}
-                minHeight={starting() ? START_TEXT_PX : undefined}
                 class={`mx-2 mt-1 ${dimmedBehind()}`}
               />
               <View class={`flex-row items-center gap-0.5 ${dimmedBehind()}`}>

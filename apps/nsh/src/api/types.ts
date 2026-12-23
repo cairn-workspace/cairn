@@ -389,6 +389,7 @@ export interface CairnMessage {
   projectId?: string | null;
   origin?: string | null;
   clientMessageId?: string | null;
+  tokenUsage?: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number } | null;
 }
 
 export interface CairnMemory {

@@ -192,116 +192,39 @@ export function SendArrow(props: { tone: BrandToneKey }) {
   return <Mark src={uri()} style={{ width: 16, height: 16 }} />;
 }
 
-const DOC_BADGE_COLORS: Record<string, string> = {
-  pdf: "#DC2626",
-  html: "#EA580C",
-  htm: "#EA580C",
-  csv: "#16A34A",
-  tsv: "#16A34A",
-  xls: "#16A34A",
-  xlsx: "#16A34A",
-  doc: "#1D4ED8",
-  docx: "#1D4ED8",
-  rtf: "#1D4ED8",
-  ppt: "#D97706",
-  pptx: "#D97706",
-  key: "#D97706",
-  ts: "#2563EB",
-  tsx: "#2563EB",
-  js: "#CA8A04",
-  jsx: "#CA8A04",
-  py: "#2563EB",
-  rs: "#C2410C",
-  go: "#0284C7",
-  css: "#2563EB",
-  sh: "#334155",
-  sql: "#0F766E",
-  json: "#4F46E5",
-  yaml: "#4F46E5",
-  yml: "#4F46E5",
-  toml: "#4F46E5",
-  xml: "#4F46E5",
-  md: "#475569",
-  mdx: "#475569",
-  txt: "#64748B",
-  log: "#64748B",
-  zip: "#78716C",
-  tar: "#78716C",
-  gz: "#78716C",
-  tgz: "#78716C",
-  rar: "#78716C",
-  "7z": "#78716C",
-  mp4: "#7C3AED",
-  mov: "#7C3AED",
-  m4v: "#7C3AED",
-  webm: "#7C3AED",
-  mp3: "#DB2777",
-  wav: "#DB2777",
-  m4a: "#DB2777",
-  flac: "#DB2777",
+const PAPER = {
+  light: { top: "#c9c9c9", bottom: "#a4a4a4", flap: "#e0e0e0", ink: "#ffffffd9" },
+  dark: { top: "#6e6e73", bottom: "#55555a", flap: "#8e8e93", ink: "#ffffffbf" },
 };
 
 export function DocumentShape(props: { height: number; ext?: string }) {
-  const cleanExt = () => (props.ext ?? "").replace(/^\./, "").trim().toLowerCase();
-  const badgeText = () => {
-    const raw = cleanExt().toUpperCase();
-    if (!raw) return "";
-    return raw.length > 4 ? raw.slice(0, 4) : raw;
-  };
-  const badgeColor = () => DOC_BADGE_COLORS[cleanExt()] ?? "#52525B";
-  const width = () => (props.height * 34) / 44;
-  const uri = () => {
-    const dark = colorScheme() === "dark";
-    const body = dark ? "#5C5F69" : "#9CA3AF";
-    const flap = dark ? "#868A96" : "#CBD5E1";
-    const line = dark ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.55)";
-    const label = badgeText();
-    const lines = !label
-      ? `<rect x="6" y="16" width="16" height="2" rx="1" fill="${line}"/><rect x="6" y="22" width="22" height="2" rx="1" fill="${line}"/><rect x="6" y="28" width="18" height="2" rx="1" fill="${line}"/>`
-      : `<rect x="6" y="10" width="11" height="2" rx="1" fill="${line}"/><rect x="6" y="15" width="18" height="2" rx="1" fill="${line}"/>`;
-    return svgUri(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 44">` +
-        `<path d="M5 0H22L34 12V39A5 5 0 0 1 29 44H5A5 5 0 0 1 0 39V5A5 5 0 0 1 5 0Z" fill="${body}"/>` +
-        `<path d="M22 0L34 12H26A4 4 0 0 1 22 8Z" fill="${flap}"/>` +
-        `${lines}</svg>`,
+  const letters = () => (props.ext ?? "").toUpperCase().slice(0, 4);
+  const paper = () => PAPER[colorScheme() === "dark" ? "dark" : "light"];
+  const width = () => (props.height * 33) / 44;
+  const uri = () =>
+    svgUri(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 44"><defs><linearGradient id="p" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${paper().top}"/><stop offset="1" stop-color="${paper().bottom}"/></linearGradient></defs><path d="M5 0H21L33 12V39A5 5 0 0 1 28 44H5A5 5 0 0 1 0 39V5A5 5 0 0 1 5 0Z" fill="url(#p)"/><path d="M21 0L33 12H25A4 4 0 0 1 21 8Z" fill="${paper().flap}"/></svg>`,
     );
-  };
-  const fontSize = () => {
-    const len = badgeText().length;
-    const scale = props.height / 44;
-    const base = len <= 2 ? 10 : len === 3 ? 8.8 : 7.1;
-    return Math.max(6, Math.round(base * scale * 10) / 10);
-  };
   return (
-    <View style={{ width: width(), height: props.height, position: "relative", flexShrink: 0 }}>
+    <View style={{ width: width(), height: props.height }}>
       <Mark src={uri()} style={{ width: width(), height: props.height }} />
-      <If when={badgeText().length > 0}>
-        <View
+      <If when={letters()}>
+        <Text
           style={{
             position: "absolute",
-            left: Math.round(width() * 0.06),
-            right: Math.round(width() * 0.06),
-            bottom: Math.round(props.height * 0.14),
-            height: Math.max(10, Math.round(props.height * 0.34)),
-            borderRadius: Math.max(2.5, Math.round(props.height * 0.08)),
-            backgroundColor: badgeColor(),
-            alignItems: "center",
-            justifyContent: "center",
+            left: 0,
+            right: 0,
+            bottom: props.height * 0.13,
+            textAlign: "center",
+            color: paper().ink,
+            fontSize: props.height * (letters().length > 3 ? 0.2 : 0.235),
+            lineHeight: props.height * 0.26,
+            fontWeight: "700",
+            numberOfLines: 1,
           }}
         >
-          <Text
-            style={{
-              color: "#FFFFFF",
-              fontSize: fontSize(),
-              fontWeight: "700",
-              letterSpacing: badgeText().length >= 4 ? -0.3 : 0.2,
-              lineHeight: fontSize(),
-              numberOfLines: 1,
-            }}
-          >
-            {badgeText()}
-          </Text>
-        </View>
+          {letters()}
+        </Text>
       </If>
     </View>
   );

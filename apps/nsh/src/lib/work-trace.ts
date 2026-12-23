@@ -34,10 +34,12 @@ export interface StepTokenUsage {
   total: number;
 }
 
-export function formatTokenCount(n: number): string {
-  if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M tokens`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k tokens`;
-  return `${Math.round(n)} tokens`;
+const compact = (n: number): string =>
+  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n));
+
+export function usageText(usage: StepTokenUsage): string {
+  const cached = usage.cacheRead + usage.cacheWrite;
+  return `这一轮用了 ${compact(usage.total)} tokens：输入 ${compact(usage.input)}，输出 ${compact(usage.output)}${cached > 0 ? `，缓存 ${compact(cached)}` : ""}`;
 }
 
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif)$/i;

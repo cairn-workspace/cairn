@@ -16,7 +16,7 @@ import { fillWords, UiView } from "../lib/reply-ui/element";
 import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
 import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
 import { readableReply } from "../lib/reply-ui/readable";
-import { formatTokenCount, type PlacedWork, type StepTokenUsage, type TraceItem } from "../lib/work-trace";
+import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../lib/work-trace";
 import {
   type ModelSwitchMark,
   openArtifact,
@@ -157,7 +157,7 @@ export function AssistantReply(props: { text: string; msgId: string; at?: string
           label={traceText().copyReply}
           copiedLabel={traceText().copied}
           time={formatMessageTime(props.at)}
-          detail={props.tokenUsage ? formatTokenCount(props.tokenUsage.total) : undefined}
+          usage={props.tokenUsage ? usageText(props.tokenUsage) : undefined}
           class="-ml-1.5 mt-1"
         />
       </If>
