@@ -28,6 +28,7 @@ import {
   toggleRightPanel,
   toggleSidebar,
   openOnboarding,
+  isDevelopmentBuild,
   openSettings,
   rightTabs,
   searchOpen,
@@ -89,7 +90,9 @@ const ACTIONS: Record<string, () => void> = {
   memory: () => setRightTab("memory"),
   settings: () => openSettings("account"),
   "git-settings": () => openSettings("git"),
-  onboarding: () => openOnboarding(),
+  onboarding: () => {
+    if (isDevelopmentBuild()) openOnboarding();
+  },
 };
 
 const keysOf = (label: string) => label.match(/[⌃⌥⇧⌘]|[^⌃⌥⇧⌘]+/g) ?? [];
@@ -207,6 +210,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
           scope: scope(),
           searching: query().trim().length > 0,
           inTask: activeView().kind === "worker",
+          includeDevActions: isDevelopmentBuild(),
         });
 
   const listHeight = () => (query().trim() ? LIST_MAX_HEIGHT : wholeRowsHeight(items(), LIST_MAX_HEIGHT, LIST_METRICS) || LIST_MAX_HEIGHT);

@@ -65,7 +65,7 @@ test('a Mac names the app to allow, opens each missing grant’s own pane, and e
     threads: [THREAD],
     messages: [],
     machines: [
-      runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup({ accessibility: 'denied', screenRecording: 'denied' }, 'grant-accessibility')),
+      runner('m-mini', 'mac-mini', 'darwin', macSetup({ accessibility: 'denied', screenRecording: 'denied' }, 'grant-accessibility')),
     ],
   };
   const opened: unknown[] = [];
@@ -94,13 +94,13 @@ test('a Mac names the app to allow, opens each missing grant’s own pane, and e
 
   await openScreen.click();
   await expect.poll(() => opened).toEqual([{ permission: 'screenRecording' }]);
-  await expect(page.getByText('已在 Ians-Mac-mini 上打开系统设置')).toBeVisible();
+  await expect(page.getByText('已在 mac-mini 上打开系统设置')).toBeVisible();
   await openAccessibility.click();
   await expect.poll(() => opened).toEqual([{ permission: 'screenRecording' }, { permission: 'accessibility' }]);
 
   // Accessibility arrives: its row turns 已允许 with no button, and screen recording becomes the next step.
   state.machines = [
-    runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup({ accessibility: 'granted', screenRecording: 'denied' }, 'grant-screen-recording')),
+    runner('m-mini', 'mac-mini', 'darwin', macSetup({ accessibility: 'granted', screenRecording: 'denied' }, 'grant-screen-recording')),
   ];
   await pushRunnerChange(page, 'm-mini');
   await expect(grant(page, 'accessibility')).toContainText('已允许');
@@ -110,7 +110,7 @@ test('a Mac names the app to allow, opens each missing grant’s own pane, and e
 
   // Both granted: the runner reports its desktop ready and the card is gone.
   state.machines = [
-    runner('m-mini', 'Ians-Mac-mini', 'darwin', {
+    runner('m-mini', 'mac-mini', 'darwin', {
       ready: true,
       permissions: { accessibility: 'granted', screenRecording: 'granted' },
       grantTarget: CUA,
@@ -130,7 +130,7 @@ test('a Mac whose grants cannot be read says 无法读取, never 未允许, and 
   const state = {
     threads: [THREAD],
     messages: [],
-    machines: [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'start-driver'))],
+    machines: [runner('m-mini', 'mac-mini', 'darwin', macSetup(unknown, 'start-driver'))],
   };
   const installs: string[] = [];
   const opened: unknown[] = [];
@@ -138,7 +138,7 @@ test('a Mac whose grants cannot be read says 无法读取, never 未允许, and 
     if (path === '/api/machines/m-mini/desktop/permission-settings') opened.push(route.request().postDataJSON());
     if (path === '/api/machines/m-mini/desktop/install') {
       installs.push(route.request().method());
-      state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: false, reason: 'installing' })];
+      state.machines = [runner('m-mini', 'mac-mini', 'darwin', { ready: false, reason: 'installing' })];
       return json({ ok: true }, 202);
     }
     return undefined;
@@ -151,23 +151,23 @@ test('a Mac whose grants cannot be read says 无法读取, never 未允许, and 
   await expect(grant(page, 'screenRecording')).toContainText('无法读取');
   await expect(setup(page)).not.toContainText('未允许');
   await expect(setup(page).getByRole('button', { name: '打开系统设置' })).toHaveCount(0);
-  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('正在 Ians-Mac-mini 上启动 Cairn 桌面助手');
+  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('正在 mac-mini 上启动 Cairn 桌面助手');
 
   // upgrade, where the runner cannot install on its own: the command and where to run it.
   state.machines = [
-    runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'upgrade', {
+    runner('m-mini', 'mac-mini', 'darwin', macSetup(unknown, 'upgrade', {
       grantTarget: { ...CUA, version: '0.38.0' },
       install: { auto: false, command },
     })),
   ];
   await pushRunnerChange(page, 'm-mini');
-  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('Cairn 桌面助手 0.38.0 需要升级，在 Ians-Mac-mini 的终端里运行这条命令');
+  await expect(setup(page).getByTestId('desktop-next-step')).toHaveText('Cairn 桌面助手 0.38.0 需要升级，在 mac-mini 的终端里运行这条命令');
   await expect(setup(page).getByTestId('desktop-install-command').locator('code')).toHaveText(`$ ${command}`);
   await expect(setup(page).getByTestId('desktop-upgrade')).toHaveCount(0);
   await expect(grant(page, 'accessibility')).toContainText('无法读取');
 
   state.machines = [
-    runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'upgrade', {
+    runner('m-mini', 'mac-mini', 'darwin', macSetup(unknown, 'upgrade', {
       grantTarget: { ...CUA, version: '0.38.0' },
       install: { auto: true, command },
     })),
@@ -194,7 +194,7 @@ test('start-driver: 重新检查 starts the desktop helper on that Mac, waits fo
   const state = {
     threads: [THREAD],
     messages: [],
-    machines: [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'start-driver'))],
+    machines: [runner('m-mini', 'mac-mini', 'darwin', macSetup(unknown, 'start-driver'))],
   };
   const starts: string[] = [];
   let answer: { status: number; body: unknown } = { status: 202, body: { ok: true } };
@@ -209,7 +209,7 @@ test('start-driver: 重新检查 starts the desktop helper on that Mac, waits fo
   await page.goto('/app?pane=machines');
   const next = setup(page).getByTestId('desktop-next-step');
   const start = setup(page).getByTestId('desktop-start-driver');
-  await expect(next).toHaveText('正在 Ians-Mac-mini 上启动 Cairn 桌面助手');
+  await expect(next).toHaveText('正在 mac-mini 上启动 Cairn 桌面助手');
   await expect(start).toHaveText('重新检查');
   await expect(start).toHaveAttribute('data-variant', 'primary');
   await expect(setup(page).locator('[data-variant="primary"]')).toHaveCount(1);
@@ -221,14 +221,14 @@ test('start-driver: 重新检查 starts the desktop helper on that Mac, waits fo
   await page.clock.runFor(3000);
   await expect(start).toBeDisabled();
   state.machines = [
-    runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup({ accessibility: 'denied', screenRecording: 'granted' }, 'grant-accessibility')),
+    runner('m-mini', 'mac-mini', 'darwin', macSetup({ accessibility: 'denied', screenRecording: 'granted' }, 'grant-accessibility')),
   ];
   await pushRunnerChange(page, 'm-mini');
   await expect(start).toHaveCount(0);
   await expect(setup(page).getByTestId('mac-permission-open-accessibility')).toHaveAttribute('data-variant', 'primary');
 
   // The driver quits later: the press is offered again, not left pending from before.
-  state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'start-driver'))];
+  state.machines = [runner('m-mini', 'mac-mini', 'darwin', macSetup(unknown, 'start-driver'))];
   await pushRunnerChange(page, 'm-mini');
   await expect(start).toBeEnabled();
 
@@ -238,14 +238,14 @@ test('start-driver: 重新检查 starts the desktop helper on that Mac, waits fo
   await expect(start).toBeDisabled();
   await page.clock.runFor(9000);
   await expect(start).toBeEnabled();
-  await expect(next).toHaveText('正在 Ians-Mac-mini 上启动 Cairn 桌面助手');
+  await expect(next).toHaveText('正在 mac-mini 上启动 Cairn 桌面助手');
 
   // 409: the reason replaces the row's line, in Chinese, with no toast; the press is free to try again.
   for (const [error, line] of [
-    ['machine is offline', 'Ians-Mac-mini 离线'],
-    ['CuaDriver is not installed on this machine', 'Ians-Mac-mini 尚未安装 Cairn 桌面助手'],
+    ['machine is offline', 'mac-mini 离线'],
+    ['CuaDriver is not installed on this machine', 'mac-mini 尚未安装 Cairn 桌面助手'],
     ['start-driver is only supported on macOS', '只有 Mac 支持此桌面服务'],
-    ['driver exploded', '未能在 Ians-Mac-mini 上启动 Cairn 桌面助手'],
+    ['driver exploded', '未能在 mac-mini 上启动 Cairn 桌面助手'],
   ] as const) {
     answer = { status: 409, body: { error } };
     await start.click();
@@ -256,12 +256,12 @@ test('start-driver: 重新检查 starts the desktop helper on that Mac, waits fo
   await expect(setup(page)).not.toContainText('driver exploded');
 
   // The runner reports again: the stale reason goes and the row names the step.
-  state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'upgrade', { grantTarget: { ...CUA, version: '0.38.0' }, install: { auto: true } }))];
+  state.machines = [runner('m-mini', 'mac-mini', 'darwin', macSetup(unknown, 'upgrade', { grantTarget: { ...CUA, version: '0.38.0' }, install: { auto: true } }))];
   await pushRunnerChange(page, 'm-mini');
   await expect(next).toHaveText('Cairn 桌面助手 0.38.0 需要升级');
-  state.machines = [runner('m-mini', 'Ians-Mac-mini', 'darwin', macSetup(unknown, 'start-driver'))];
+  state.machines = [runner('m-mini', 'mac-mini', 'darwin', macSetup(unknown, 'start-driver'))];
   await pushRunnerChange(page, 'm-mini');
-  await expect(next).toHaveText('正在 Ians-Mac-mini 上启动 Cairn 桌面助手');
+  await expect(next).toHaveText('正在 mac-mini 上启动 Cairn 桌面助手');
 });
 
 test('a Linux runner without a desktop installs one from one click, shows the install running, then its desktop', async ({
@@ -418,7 +418,7 @@ test('in the ready state the runner this page is on defaults to browser while re
     messages: [],
     machines: [
       runner('m-mac', 'xmonsMac', 'darwin', { ready: true }),
-      runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: true }),
+      runner('m-mini', 'mac-mini', 'darwin', { ready: true }),
     ],
     hereMachineId: 'm-mac',
   });
@@ -434,7 +434,7 @@ test('in the ready state the runner this page is on defaults to browser while re
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(description).toHaveText('这台执行机的桌面接通后，会显示在这里');
 
-  await rows.filter({ hasText: 'Ians-Mac-mini' }).click();
+  await rows.filter({ hasText: 'mac-mini' }).click();
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(panel(page).getByTestId('computer-view')).toHaveCount(0);
   await expect(description).toHaveText('这台执行机的桌面接通后，会显示在这里');
@@ -450,13 +450,13 @@ test('a remote runner with the Coordinator’s browser open defaults to desktop 
       messages: [],
       machines: [
         runner('m-tw', 'tw-dev', 'linux', { ready: true }),
-        runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: true }),
+        runner('m-mini', 'mac-mini', 'darwin', { ready: true }),
       ],
       hereMachineId: 'm-tw',
     },
     (path, route, json) =>
       path === '/api/computers' && route.request().method() === 'GET'
-        ? json({ computers: [agentBrowser('m-mini', 'Ians-Mac-mini', true)] })
+        ? json({ computers: [agentBrowser('m-mini', 'mac-mini', true)] })
         : undefined,
   );
   await page.goto('/app?pane=machines');
@@ -465,7 +465,7 @@ test('a remote runner with the Coordinator’s browser open defaults to desktop 
   await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
   await expect(screen(page)).toHaveAttribute('data-state', 'browser');
 
-  await rows.filter({ hasText: 'Ians-Mac-mini' }).click();
+  await rows.filter({ hasText: 'mac-mini' }).click();
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
   await expect(panel(page).getByTestId('browser-pane-frame')).toHaveCount(0);
@@ -482,7 +482,7 @@ test('a remote runner with the Coordinator’s browser open defaults to desktop 
   await page.goto('/app?pane=browser');
   const browserPanel = page.getByRole('complementary', { name: 'Coordinator 的浏览器' });
   await expect(
-    browserPanel.getByTestId('runner-row').filter({ hasText: 'Ians-Mac-mini' }),
+    browserPanel.getByTestId('runner-row').filter({ hasText: 'mac-mini' }),
   ).toHaveAttribute('aria-current', 'true');
   await expect(browserPanel.getByTestId('computer-screen')).toHaveAttribute('data-state', 'browser');
 });
@@ -528,11 +528,11 @@ test('a runner whose browser sits idle opens on 桌面', async ({ page }) => {
     {
       threads: [THREAD],
       messages: [],
-      machines: [runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: true })],
+      machines: [runner('m-mini', 'mac-mini', 'darwin', { ready: true })],
     },
     (path, route, json) =>
       path === '/api/computers' && route.request().method() === 'GET'
-        ? json({ computers: [agentBrowser('m-mini', 'Ians-Mac-mini', false)] })
+        ? json({ computers: [agentBrowser('m-mini', 'mac-mini', false)] })
         : undefined,
   );
   await page.goto('/app?pane=machines');
@@ -550,11 +550,11 @@ test('a runner whose browser closed shows only its desktop, and 浏览器 comes 
     {
       threads: [THREAD],
       messages: [],
-      machines: [runner('m-mini', 'Ians-Mac-mini', 'darwin', { ready: true })],
+      machines: [runner('m-mini', 'mac-mini', 'darwin', { ready: true })],
     },
     (path, route, json) =>
       path === '/api/computers' && route.request().method() === 'GET'
-        ? json({ computers: [agentBrowser('m-mini', 'Ians-Mac-mini', true, browserState)] })
+        ? json({ computers: [agentBrowser('m-mini', 'mac-mini', true, browserState)] })
         : undefined,
   );
   await page.goto('/app?pane=machines');
@@ -601,7 +601,7 @@ test('the runner list holds its place and no empty band opens above the frame, w
       messages: [],
       machines: [
         runner('m-ready', 'studioMac', 'darwin', { ready: true }),
-        runner('m-perm', 'Ians-Mac-mini', 'darwin', {
+        runner('m-perm', 'mac-mini', 'darwin', {
           ready: false,
           reason: 'needs-permission',
           permissions: { accessibility: false, screenRecording: false },
@@ -636,7 +636,7 @@ test('the runner list holds its place and no empty band opens above the frame, w
   expect(await band(), 'an empty band sits above the first frame').toBe(4);
 
   for (const [name, state] of [
-    ['Ians-Mac-mini', 'needs-permission'],
+    ['mac-mini', 'needs-permission'],
     ['omarchy', 'offline'],
     ['studio-linux', 'not-streamed'],
     ['web-box', 'not-streamed'],
@@ -708,11 +708,11 @@ test('at 800 the name row keeps the switch and the menu whole and lets the statu
     {
       threads: [THREAD],
       messages: [],
-      machines: [runner('m-mini', 'Ians-Mac-mini-in-the-studio', 'darwin', { ready: true })],
+      machines: [runner('m-mini', 'mac-mini-in-the-studio', 'darwin', { ready: true })],
     },
     (path, route, json) =>
       path === '/api/computers' && route.request().method() === 'GET'
-        ? json({ computers: [agentBrowser('m-mini', 'Ians-Mac-mini-in-the-studio', true)] })
+        ? json({ computers: [agentBrowser('m-mini', 'mac-mini-in-the-studio', true)] })
         : undefined,
   );
   await page.goto('/app?pane=machines');
@@ -755,7 +755,7 @@ test('local runner defaults to browser without auto-connecting desktop, remote r
       messages: [],
       machines: [
         runner('m-here', 'xmonsMac', 'darwin', { ready: true }),
-        runner('m-remote', 'Ians-Mac-mini', 'darwin', { ready: true }),
+        runner('m-remote', 'mac-mini', 'darwin', { ready: true }),
       ],
       hereMachineId: 'm-here',
     },
@@ -764,9 +764,9 @@ test('local runner defaults to browser without auto-connecting desktop, remote r
         return json({
           computers: [
             desktop('m-here', 'xmonsMac'),
-            desktop('m-remote', 'Ians-Mac-mini'),
+            desktop('m-remote', 'mac-mini'),
             {
-              ...agentBrowser('m-remote', 'Ians-Mac-mini', true),
+              ...agentBrowser('m-remote', 'mac-mini', true),
               controlHolder: 'bot',
             },
           ],
@@ -797,7 +797,7 @@ test('local runner defaults to browser without auto-connecting desktop, remote r
   await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
   await expect(screen(page)).not.toHaveAttribute('data-state', 'browser');
 
-  await rows.filter({ hasText: 'Ians-Mac-mini' }).click();
+  await rows.filter({ hasText: 'mac-mini' }).click();
   await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
   await expect(screen(page)).not.toHaveAttribute('data-state', 'browser');
 
@@ -814,7 +814,7 @@ test('local runner defaults to browser without auto-connecting desktop, remote r
   await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
   await expect(screen(page)).toHaveAttribute('data-state', 'browser');
 
-  await rows.filter({ hasText: 'Ians-Mac-mini' }).click();
+  await rows.filter({ hasText: 'mac-mini' }).click();
   await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
   await expect(screen(page)).toHaveAttribute('data-state', 'browser');
 
@@ -825,7 +825,7 @@ test('local runner defaults to browser without auto-connecting desktop, remote r
   await page.goto('/app?pane=browser');
   const browserPanel = page.getByRole('complementary', { name: 'Coordinator 的浏览器' });
   await expect(
-    browserPanel.getByTestId('runner-row').filter({ hasText: 'Ians-Mac-mini' }),
+    browserPanel.getByTestId('runner-row').filter({ hasText: 'mac-mini' }),
   ).toHaveAttribute('aria-current', 'true');
   await expect(browserPanel.getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
   await expect(browserPanel.getByTestId('computer-screen')).toHaveAttribute('data-state', 'browser');

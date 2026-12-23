@@ -93,8 +93,8 @@ function sidebar(w) {
   return `<aside class="side"><div class="bar"><span class="lights"><i></i><i></i><i></i></span><span class="glass one">${glyph('sidebar-left', 18)}</span><span class="glass">${glyph('monitor', 18)}${glyph('search', 18)}</span></div>
 <div class="nav"><p class="item home"><svg class="gl" style="--s:16" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="8.2"><path d="M13 52C16 23 38 9 48 23C58 37 28 53 33 71C38 89 66 93 84 60M16 77C26 62 52 25 74 23C96 21 82 50 57 61"/></svg>Coordinator</p>
 <p class="group">${w.projects}${glyph('chevron-down')}<span></span>${glyph('plus', 12)}</p>
-<p class="item">${glyph('cloud')}${w.shop}<span></span><i class="dot wait" ${part(5, 8)}></i><small ${part(2, 8)}>2</small><small ${part(9, 9)}>1</small></p>
-${tree(w.login, 'claude', 'run', false, part(2, 4))}${tree(w.login, 'claude', 'wait', false, part(5, 8))}${tree(w.log, 'codex', 'run', true, part(2, 9))}
+<p class="item">${glyph('cloud')}${w.shop}<span></span><i class="dot wait" ${part(6, 9)}></i><small ${part(3, 9)}>2</small><small ${part(10, 10)}>1</small></p>
+${tree(w.login, 'claude', 'run', false, part(3, 5))}${tree(w.login, 'claude', 'wait', false, part(6, 9))}${tree(w.log, 'codex', 'run', true, part(3, 10))}
 <p class="item">${glyph('compass')}${w.research}</p><p class="item">${glyph('hash')}${w.weekly}</p></div>
 <div class="me"><i>L</i>Lin<span></span>${glyph('bar-chart')}</div></aside>`;
 }
@@ -107,16 +107,16 @@ function team(w) {
   const mate = (id, title, lines, signs) =>
     `<div class="mate">${agent(id)}<span class="txt"><b>${title}</b>${lines}</span>${signs}</div>`;
   const sign = (body, from, to, tone = '') => `<span class="sign${tone}" ${part(from, to)}>${body}</span>`;
-  return `<div class="team" ${part(2, 9)}>${mate(
+  return `<div class="team" ${part(3, 10)}>${mate(
     'claude',
     w.login,
-    `${now(w.read, 'src/login/form.tsx', 2, 2)}${now(w.edit, 'src/login/form.tsx', 3, 3)}${now(w.run, 'pnpm test login', 4, 4)}<small ${part(5, 8)}>${w.review} · ${w.changes}</small><small ${part(9, 9)}>${w.done}</small>`,
-    `${sign(ring, 2, 4)}${sign(glyph('help'), 5, 8, ' wait')}${sign(glyph('check-circle'), 9, 9)}`,
+    `${now(w.read, 'src/login/form.tsx', 3, 3)}${now(w.edit, 'src/login/form.tsx', 4, 4)}${now(w.run, 'pnpm test login', 5, 5)}<small ${part(6, 9)}>${w.review} · ${w.changes}</small><small ${part(10, 10)}>${w.done}</small>`,
+    `${sign(ring, 3, 5)}${sign(glyph('help'), 6, 9, ' wait')}${sign(glyph('check-circle'), 10, 10)}`,
   )}${mate(
     'codex',
     w.log,
-    `${now(w.read, w.commits, 2, 3)}${now(w.edit, 'CHANGELOG.md', 4, 9)}`,
-    sign(ring, 2, 9),
+    `${now(w.read, w.commits, 3, 4)}${now(w.edit, 'CHANGELOG.md', 5, 10)}`,
+    sign(ring, 3, 10),
   )}</div>`;
 }
 
@@ -129,12 +129,12 @@ function page(w) {
 function question(w) {
   const option = ([label, note], i) =>
     `<p class="option"${i === 0 ? ' data-aim="merge"' : ''}><small>${i + 1}</small>${label}<small>${note}</small></p>`;
-  return `<div class="question" ${part(5, 8)}><p class="asks">${glyph('help')}${w.answerMe}<span></span>${glyph('chevron-down')}</p><p class="what">${w.question}</p>${w.options.map(option).join('')}</div>`;
+  return `<div class="question" ${part(6, 9)}><p class="asks">${glyph('help')}${w.answerMe}<span></span>${glyph('chevron-down')}</p><p class="what">${w.question}</p>${w.options.map(option).join('')}</div>`;
 }
 
 function chat(w) {
   return `<div class="pane chat"><header><b>Coordinator</b>${glyph('chevron-down')}</header>
-<div class="talk"><p class="mine">${w.asked}</p><p class="say">${w.report}</p><p class="mine launch" ${part(1, 9)}>${w.ask}</p><p class="trace shimmer" ${part(1, 1)}>${w.thoughtLabel}</p><p class="trace shimmer" ${part(1, 1)}>${w.dispatching}</p><p class="say" ${part(2, 9)}>${w.plan}</p>${team(w)}<p class="say" ${part(5, 9)}>${w.ready}</p><div class="made" data-aim="report" ${part(5, 9)}><div class="thumb">${page(w)}</div><small>${w.file}</small></div><p class="receipt" ${part(9, 9)}>${glyph('help')}<span>${w.question}</span><b>${w.options[0][0]}</b></p><p class="say" ${part(9, 9)}>${w.shipped}</p></div>${question(w)}</div>`;
+<div class="talk"><p class="mine">${w.asked}</p><p class="say">${w.report}</p><p class="mine launch" ${part(1, 10)}>${w.ask}</p><p class="trace shimmer" ${part(1, 1)}>${w.thoughtLabel}</p><p class="trace shimmer" ${part(2, 2)}>${w.dispatching}</p><p class="say" ${part(3, 10)}>${w.plan}</p>${team(w)}<p class="say" ${part(6, 10)}>${w.ready}</p><div class="made" data-aim="report" ${part(6, 10)}><div class="thumb">${page(w)}</div><small>${w.file}</small></div><p class="receipt" ${part(10, 10)}>${glyph('help')}<span>${w.question}</span><b>${w.options[0][0]}</b></p><p class="say" ${part(10, 10)}>${w.shipped}</p></div>${question(w)}</div>`;
 }
 
 function tasks(w) {
@@ -142,21 +142,21 @@ function tasks(w) {
     row(w, { title: w.login, id: 'claude', state: `${state} · #12`, tone, last });
   const moving = (state, tone, last, range) =>
     `<div ${range}>${row(w, { title: w.login, id: 'claude', state, tone, last })}</div>`;
-  return `<aside class="tasks"><div class="bar"><span class="glass tabs"><b ${part(0, 6)}>${glyph('layers')}${w.tasks}</b><b class="idle" ${part(7, 8)}>${glyph('layers')}</b><b ${part(7, 8)}>${glyph('file')}${w.file}</b><b ${part(9, 9)}>${glyph('layers')}${w.tasks}</b>${glyph('plus')}</span><span class="glass">${glyph('maximize', 18)}${glyph('panel-right', 18)}</span></div>
-<div class="list">${section(w.needs, count(1), moving(`${w.review} · #12 · ${w.changes}`, 'wait', true, part(5, 8)), part(5, 8))}
+  return `<aside class="tasks"><div class="bar"><span class="glass tabs"><b ${part(0, 7)}>${glyph('layers')}${w.tasks}</b><b class="idle" ${part(8, 9)}>${glyph('layers')}</b><b ${part(8, 9)}>${glyph('file')}${w.file}</b><b ${part(10, 10)}>${glyph('layers')}${w.tasks}</b>${glyph('plus')}</span><span class="glass">${glyph('maximize', 18)}${glyph('panel-right', 18)}</span></div>
+<div class="list">${section(w.needs, count(1), moving(`${w.review} · #12 · ${w.changes}`, 'wait', true, part(6, 9)), part(6, 9))}
 ${section(
   w.progress,
-  count(2, part(2, 4)) + count(1, part(5, 9)),
-  `<div ${part(2, 3)}>${login(w.running, 'run', false)}</div>${moving(`${w.running} · #12 · ${w.changes}`, 'run', false, part(4, 4))}${row(w, { title: w.log, id: 'codex', state: `${w.running} · #13`, tone: 'run', last: true })}`,
-  part(2, 9),
+  count(2, part(3, 5)) + count(1, part(6, 10)),
+  `<div ${part(3, 4)}>${login(w.running, 'run', false)}</div>${moving(`${w.running} · #12 · ${w.changes}`, 'run', false, part(5, 5))}${row(w, { title: w.log, id: 'codex', state: `${w.running} · #13`, tone: 'run', last: true })}`,
+  part(3, 10),
 )}
-${section(w.resolved, count(5), login(w.done, '', true), part(9, 9))}<div class="sec" ${part(0, 8)}><p>${glyph('chevron-right')}${w.resolved}${count(4)}</p></div></div><div class="opened" ${part(7, 8)}>${page(w)}</div></aside>`;
+${section(w.resolved, count(5), login(w.done, '', true), part(10, 10))}<div class="sec" ${part(0, 9)}><p>${glyph('chevron-right')}${w.resolved}${count(4)}</p></div></div><div class="opened" ${part(8, 9)}>${page(w)}</div></aside>`;
 }
 
 export function renderProduct(zh) {
   const w = words(zh);
   return `<div class="ui app" data-beat="${RESTING}">${sidebar(w)}<div class="main">${chat(w)}
-<div class="composer">${glyph('plus-20', 20)}<span class="hint" ${part(1, 4)}>${w.placeholder}</span><span class="hint" ${part(5, 8)}>${w.reply}</span><span class="hint" ${part(9, 9)}>${w.placeholder}</span><span class="draft" data-text="${w.ask}" ${part(0, 0)}></span><span class="model" ${part(0, 4)}>${glyph('box')}Auto</span><span class="model" ${part(9, 9)}>${glyph('box')}Auto</span><i class="send" ${part(0, 0)}>${glyph('arrow-up')}</i><i class="send stop" ${part(1, 1)}></i><i class="send off" ${part(2, 4)}>${glyph('arrow-up')}</i><i class="send off" ${part(9, 9)}>${glyph('arrow-up')}</i><span class="answers" ${part(5, 8)}><span>${w.skip}<kbd>Esc</kbd></span><span class="go">${w.answer}<kbd>↵</kbd></span></span></div></div>${tasks(w)}
+<div class="composer">${glyph('plus-20', 20)}<span class="hint" ${part(1, 5)}>${w.placeholder}</span><span class="hint" ${part(6, 9)}>${w.reply}</span><span class="hint" ${part(10, 10)}>${w.placeholder}</span><span class="draft" data-text="${w.ask}" ${part(0, 0)}></span><span class="model" ${part(0, 5)}>${glyph('box')}Auto</span><span class="model" ${part(10, 10)}>${glyph('box')}Auto</span><i class="send" ${part(0, 0)}>${glyph('arrow-up')}</i><i class="send stop" ${part(1, 2)}></i><i class="send off" ${part(3, 5)}>${glyph('arrow-up')}</i><i class="send off" ${part(10, 10)}>${glyph('arrow-up')}</i><span class="answers" ${part(6, 9)}><span>${w.skip}<kbd>Esc</kbd></span><span class="go">${w.answer}<kbd>↵</kbd></span></span></div></div>${tasks(w)}
 <svg class="pointer" viewBox="0 0 20 22"><path d="M3 2v15l4-3.500 2.600 6 2.700-1.200-2.600-5.800H15z" fill="#111" stroke="#fff" stroke-width="1.400" stroke-linejoin="round"/></svg></div>`;
 }
 

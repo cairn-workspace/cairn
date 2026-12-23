@@ -54,11 +54,7 @@ async function isAncestorInRepo(
   ancestor: string,
   descendant: string,
 ): Promise<boolean> {
-  const res = await runGit(['merge-base', '--is-ancestor', ancestor, descendant], {
-    cwd,
-    timeoutMs: META_TIMEOUT_MS,
-  });
-  return res.code === 0;
+  return gitPrim.isAncestor(cwd, ancestor, descendant);
 }
 
 const MAX_FALLBACK_FETCH_BRANCHES = 20;
@@ -276,9 +272,7 @@ export async function buildLocalMergeCommitIfNeeded(input: {
   const candidate = join(temp, 'candidate');
   let added = false;
   try {
-    await runGitOk(['worktree', 'add', '--detach', candidate, input.baseSha], {
-      cwd: input.localPath,
-    });
+    await gitPrim.worktreeAddDetached(input.localPath, candidate, input.baseSha);
     added = true;
     const merged = await runGit(['merge', '--no-ff', '--no-commit', input.headSha], {
       cwd: candidate,

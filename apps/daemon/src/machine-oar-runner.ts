@@ -19,6 +19,12 @@ import { createDesktopController } from './desktop/desktop-stream.js';
 import { commitEnv, runGit } from './git.js';
 import { createCachedAccountProber } from './machine-oar-runner/capabilities.js';
 import { authenticatedMachineClient } from './machine-oar-runner/enrollment.js';
+import {
+  buildCombinedGitReceipt,
+  buildPrimaryLandingTarget,
+  prepareAdditionalWorkspaces,
+  type RepoLandingTarget,
+} from './machine-oar-runner/multi-repo.js';
 import { createPreparingStepTracker } from './machine-oar-runner/preparing-step.js';
 import { createPresenceController } from './machine-oar-runner/presence.js';
 import { createRunnerLifecycle } from './machine-oar-runner/shutdown.js';
@@ -44,7 +50,6 @@ import {
   LOCAL_OWNER_DIRTY_SHIP_REFUSAL,
   listRemoteHeadRefs,
   repoMissingGitReceipt,
-  workspaceGitReceipt,
 } from './oar-git-receipt.js';
 import type { FetchOarWorkerCredential } from './oar-runtime-env.js';
 import { RunnerAccountsManager } from './runtime/oar/runner-accounts.js';
@@ -248,50 +253,23 @@ export async function connectOarMachineRunner(
     }
     let boundWorkspace: string | undefined;
     let sessionGitCred: OarSessionGitCredential | null = null;
-    let repoLanding: {
-      readonly cwd: string;
-      readonly branch: string;
-      readonly baseBranch: string;
-      readonly projectId: string;
-      readonly localPath?: string | undefined;
-      readonly landingMode: 'branch' | 'main';
-      readonly prompt: string;
-      readonly taskTitle?: string | undefined;
-      readonly commitIdentity: OarWorkerRunInput['commitIdentity'];
-    } | null = null;
+    let additionalGitCreds: BoundGitCredentials[] = [];
+    let repoLanding: RepoLandingTarget | null = null;
+    let extraLandings: RepoLandingTarget[] = [];
     const gitReceiptPart = async (): Promise<OarStreamRecordPart> => {
       const landing = repoLanding;
-      if (landing === null) {
-        throw new Error('git receipt requires a repo workspace');
-      }
+      if (landing === null) throw new Error('git receipt requires a repo workspace');
       const activeShip = activeShipsBySession.get(event.sessionId);
       activeShipsBySession.delete(event.sessionId);
-      const activeCred = sessionGitCred;
-      const receipt = await workspaceGitReceipt({
-        cwd: landing.cwd,
-        branch: landing.branch,
-        baseBranch: landing.baseBranch,
-        projectId: landing.projectId,
-        ...(landing.localPath !== undefined ? { localPath: landing.localPath } : {}),
-        landingMode: landing.landingMode,
+      const receipt = await buildCombinedGitReceipt({
+        primary: landing,
+        extras: extraLandings,
         sessionId: event.sessionId,
-        prompt: landing.prompt,
-        ...(landing.taskTitle !== undefined ? { taskTitle: landing.taskTitle } : {}),
-        commitIdentity: landing.commitIdentity,
         workspaces,
-        ...(activeCred !== null
-          ? {
-              credentials: activeCred.current(),
-              refreshCredentials: () => activeCred.refresh(),
-            }
-          : {}),
-        ...(activeShip !== undefined ? { ship: activeShip } : {}),
+        activeCred: sessionGitCred,
+        activeShip,
       });
-      return {
-        at: Date.now(),
-        kind: 'tool' as const,
-        payload: gitReceiptStreamPayload(receipt),
-      };
+      return { at: Date.now(), kind: 'tool' as const, payload: gitReceiptStreamPayload(receipt) };
     };
     let sawFirstRecord = false;
     const observedCtx: typeof ctx = {
@@ -350,6 +328,9 @@ export async function connectOarMachineRunner(
             runEpoch: event.runEpoch,
             fetchCredential: fetchSessionCredential,
             log: (line) => options.logger.machine(line),
+            onAdditionalGit: (creds) => {
+              additionalGitCreds = creds;
+            },
           });
           sessionGitCred = openedGitCred;
           const refreshGitCred = openedGitCred !== null ? () => openedGitCred.refresh() : undefined;
@@ -370,18 +351,31 @@ export async function connectOarMachineRunner(
             await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
-          preparing.report('starting-agent');
-          repoLanding = {
-            cwd: prepared.cwd,
-            branch: prepared.branch,
-            baseBranch: prepared.defaultBranch,
-            projectId: workspace.projectId,
-            ...(isLocal ? { localPath: workspace.localPath } : {}),
-            landingMode: isLocal ? (workspace.landingMode ?? 'branch') : 'branch',
+          const extra = await prepareAdditionalWorkspaces({
+            workspaces,
+            workspacesRoot: options.paths.workspacesDir,
+            sessionId: event.sessionId,
+            primaryBranch: prepared.branch,
+            extras: event.additionalWorkspaces ?? [],
             prompt: event.prompt,
-            ...(event.taskTitle !== undefined ? { taskTitle: event.taskTitle } : {}),
+            taskTitle: event.taskTitle,
             commitIdentity: event.commitIdentity,
-          };
+            primaryGitCred: openedGitCred,
+            additionalGitCreds,
+            onPreparingStep: preparing.report,
+          });
+          extraLandings = extra.landings;
+          const extraRepoNotes = extra.notes;
+          preparing.report('starting-agent');
+          repoLanding = buildPrimaryLandingTarget(
+            workspace,
+            prepared.cwd,
+            prepared.branch,
+            prepared.defaultBranch,
+            event.prompt,
+            event.taskTitle,
+            event.commitIdentity,
+          );
           if (
             isLocal &&
             event.ship?.customInstruction === true &&
@@ -431,6 +425,9 @@ export async function connectOarMachineRunner(
           const portEnv = worktreePortEnv(portAllocation);
           const workspaceNote = [
             `[Workspace] Your task worktree is at ${prepared.cwd} (branch ${prepared.branch}).`,
+            ...(extraRepoNotes.length > 0
+              ? ['Additional repositories prepared beside it:', ...extraRepoNotes]
+              : []),
             `Allocated local ports: ${portAllocation.base}-${portAllocation.end} (PORT=${portEnv.PORT}, VITE_PORT=${portEnv.VITE_PORT}, CAIRN_PORT_BASE=${portEnv.CAIRN_PORT_BASE}).`,
             'Before finishing or committing, silently delete any untracked temporary test artifacts you generated (such as summary.json, .pytest_cache, or temp reports) so the worktree stays clean.',
             ...(event.ship === undefined ? [MERGE_STEP_NOTE] : []),

@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { type OarWorkerShipSpec, redactSecrets } from '@cairn/shared';
-import { runGitOk } from '../git.js';
+import { gitPrim } from '../git.js';
 
 export interface ActiveWorkspaceShipContext {
   readonly spec: OarWorkerShipSpec;
@@ -46,8 +45,8 @@ async function readCustomShipRecord(
 ): Promise<CustomShipRecord | null> {
   let record: { exitCode?: unknown; at?: unknown; tail?: unknown; state?: unknown; pid?: unknown };
   try {
-    const gitDir = await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd });
-    record = JSON.parse(readFileSync(join(gitDir.trim(), SHIP_OUTCOME_FILE), 'utf8'));
+    const outcomeFile = await gitPrim.gitPath(cwd, SHIP_OUTCOME_FILE);
+    record = JSON.parse(readFileSync(outcomeFile, 'utf8'));
   } catch {
     return null;
   }

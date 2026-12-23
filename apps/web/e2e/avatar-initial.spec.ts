@@ -31,7 +31,7 @@ test('search drops agent rows', async ({ page }) => {
 test('account head shows the initial on the seeded tint', async ({ page }) => {
   await page.goto('/app/account?scenario=13');
   const head = page.locator('.account-avatar').locator(INITIAL);
-  await expect(head).toHaveText('X');
+  await expect(head).toHaveText(USER_NAME.charAt(0));
   await expect(head).toHaveAttribute('style', new RegExp(avatarTint(USER_NAME)));
   await expect(head).toHaveCSS('font-size', '24px');
   await expect(page.locator('.account-avatar img')).toHaveCount(0);
