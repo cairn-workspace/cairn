@@ -6,7 +6,13 @@ import type {
   HelperReportOutcome,
   HelperWorkspaceMode,
 } from '@cairn/shared';
-import { DEFAULT_CHECKPOINT_EVERY_RECORDS } from '@cairn/shared';
+import {
+  DEFAULT_CHECKPOINT_EVERY_RECORDS,
+  ENDED_OAR_SESSION_STATUSES,
+  NON_ENDED_OAR_SESSION_STATUSES,
+  STOPPED_PARENT_OAR_STATUSES,
+  TURN_RUNNING_OAR_SESSION_STATUSES,
+} from '@cairn/shared';
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../../db/client.js';
@@ -14,31 +20,7 @@ import { helperReport, oarSessionFollowup, session } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 
 export const DEFAULT_MAX_RUNNING_HELPERS = 4;
-const ACTIVE_HELPER_SLOT_STATUSES = [
-  'opening',
-  'active',
-  'stopping',
-  'waiting_approval',
-  'waiting_question',
-] as const;
-const LIVE_HELPER_STATUSES = [
-  'opening',
-  'active',
-  'stopping',
-  'warm_idle',
-  'waiting_approval',
-  'waiting_question',
-  'needs_attention',
-  'rate_limited',
-  'parked_offline',
-] as const;
-const TERMINAL_PARENT_STATUSES = ['completed', 'failed', 'interrupted', 'disposed'] as const;
-const STOPPED_PARENT_STATUSES: ReadonlySet<string> = new Set([
-  'stopping',
-  'failed',
-  'interrupted',
-  'disposed',
-]);
+const ACTIVE_HELPER_SLOT_STATUSES = [...TURN_RUNNING_OAR_SESSION_STATUSES, 'stopping'] as const;
 
 const helperSlotWaitersByDb = new WeakMap<Db, Map<string, Set<() => void>>>();
 
@@ -161,8 +143,8 @@ export function promoteNextQueuedHelper(
     if (
       parent === undefined ||
       parent.runEpoch !== candidate.runEpoch ||
-      STOPPED_PARENT_STATUSES.has(parent.status) ||
-      (TERMINAL_PARENT_STATUSES as readonly string[]).includes(parent.status)
+      (STOPPED_PARENT_OAR_STATUSES as readonly string[]).includes(parent.status) ||
+      (ENDED_OAR_SESSION_STATUSES as readonly string[]).includes(parent.status)
     ) {
       const cancelled = db
         .update(session)
@@ -237,7 +219,7 @@ export function registerHelperSession(
   if (parent.kind !== 'worker') {
     refuseHelper('helper_depth_limit', 'only a worker can start helpers');
   }
-  if (STOPPED_PARENT_STATUSES.has(parent.status)) {
+  if ((STOPPED_PARENT_OAR_STATUSES as readonly string[]).includes(parent.status)) {
     refuseHelper('session_closed', `the parent worker is ${parent.status}`);
   }
   if (parent.runEpoch !== input.parentRunEpoch) {
@@ -360,14 +342,17 @@ export function reconcileHelperSessions(
     })
     .from(session)
     .leftJoin(parent, eq(parent.id, session.parentSessionId))
-    .where(and(eq(session.kind, 'helper'), inArray(session.status, [...LIVE_HELPER_STATUSES])))
+    .where(
+      and(eq(session.kind, 'helper'), inArray(session.status, [...NON_ENDED_OAR_SESSION_STATUSES])),
+    )
     .all();
   for (const row of rows) {
     const away = row.machineId === null || !isMachineConnected(row.machineId);
     const over =
       row.parentStatus === null ||
       row.parentEpoch !== row.runEpoch ||
-      (row.parentStatus !== 'stopping' && STOPPED_PARENT_STATUSES.has(row.parentStatus)) ||
+      (row.parentStatus !== 'stopping' &&
+        (STOPPED_PARENT_OAR_STATUSES as readonly string[]).includes(row.parentStatus)) ||
       (away && row.parentStatus === 'completed');
     if (over) {
       settleHelpers(db, [row], now);
@@ -444,7 +429,8 @@ export function recordHelperReport(
     .get();
 
   const parentStopped =
-    parent === undefined || (TERMINAL_PARENT_STATUSES as readonly string[]).includes(parent.status);
+    parent === undefined ||
+    (ENDED_OAR_SESSION_STATUSES as readonly string[]).includes(parent.status);
   const deliveryState: HelperReportDeliveryState = parentStopped
     ? 'undelivered_parent_stopped'
     : 'pending';
@@ -500,7 +486,7 @@ export function cascadeStopHelpersForParent(
       and(
         eq(session.kind, 'helper'),
         eq(session.parentSessionId, parentSessionId),
-        inArray(session.status, [...LIVE_HELPER_STATUSES]),
+        inArray(session.status, [...NON_ENDED_OAR_SESSION_STATUSES]),
       ),
     )
     .all();

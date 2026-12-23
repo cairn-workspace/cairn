@@ -199,4 +199,14 @@ describe('listReclaimableMachineWorkspaces', () => {
       }),
     ).toEqual(['s-m1-done']);
   });
+
+  test('reclaims unlinked interrupted worker workspace', () => {
+    const s = makeServer();
+    seedMachine(s, 'm1');
+    seedProject(s, 'p1', null);
+    seedWorker(s, { id: 's-interrupted', machineId: 'm1', status: 'interrupted' });
+
+    const ids = listReclaimableMachineWorkspaces(s.db, { machineId: 'm1', teamId: s.team.id });
+    expect(ids).toEqual(['s-interrupted']);
+  });
 });
