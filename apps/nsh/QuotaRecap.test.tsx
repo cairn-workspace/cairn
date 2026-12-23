@@ -158,7 +158,7 @@ const bootstrapBody = {
       section: "working",
       phase: "building",
       seqNum: 6045,
-      request: "把推送通知和授权回跳里剩下的旧路径全部切到原生深链。",
+      spec: "把推送通知和授权回跳里剩下的旧路径全部切到原生深链。",
     },
     {
       id: "t2",
@@ -167,7 +167,7 @@ const bootstrapBody = {
       section: "working",
       phase: "building",
       seqNum: 6064,
-      request: "修复 macOS 预览包构建并打出一个可安装的 Cairn.app。",
+      spec: "修复 macOS 预览包构建并打出一个可安装的 Cairn.app。",
     },
   ],
   machines: [

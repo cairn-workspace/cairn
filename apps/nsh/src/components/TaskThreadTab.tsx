@@ -7,6 +7,7 @@ import {
   signal,
   Storage,
   Text,
+  token,
   untracked,
   View,
 } from "nsh";
@@ -66,6 +67,9 @@ import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControl
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { signOf } from "./TaskGroup";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+
+const HEADER_HEIGHT = 44;
+const headerFade = () => `linear-gradient(to bottom, ${token("panel").slice(0, 7)}ff 0px, ${token("panel").slice(0, 7)}ff 30px, ${token("panel").slice(0, 7)}00 ${HEADER_HEIGHT}px)`;
 
 const helperState = (status = "") => traceText().helperStates[status] ?? status;
 
@@ -233,7 +237,7 @@ export function TaskThreadTab(props: { todoId: string }) {
         : visibleMessages().flatMap((m) => (m.role === "assistant" ? [extractMessageText(visibleReply(m.content))] : [])),
     ),
   );
-  const taskRequest = () => (todo()?.request ?? todo()?.spec ?? "").trim();
+  const taskRequest = () => (todo()?.spec ?? "").trim();
   const showBeforeLog = () => {
     const t = todo();
     if (!t) return false;
@@ -387,38 +391,9 @@ export function TaskThreadTab(props: { todoId: string }) {
                 scrollRef = ref;
               }}
               onScroll={onTranscriptScroll}
-              contentClass="grow px-4 pt-1 pb-4 gap-4"
+              contentClass="grow px-4 pb-4 gap-4"
+              contentStyle={{ paddingTop: helper() ? 4 : HEADER_HEIGHT + 4 }}
             >
-              <If when={!helper()}>
-                <View testID={`task-thread-header-${props.todoId}`} class="flex-row items-center gap-1.5 border-b-[0.5px] border-foreground/[0.08] pb-2">
-                  <NativeTooltip text={taskStanding(t())} placement="bottom" testID="tooltip-task-state">
-                    <View
-                      testID="task-state"
-                      role="image"
-                      accessibilityLabel={taskStanding(t())}
-                      class="h-6 w-6 shrink-0 items-center justify-center"
-                    >
-                      <StateSign state={signOf(t()).state} tone={signOf(t()).tone} />
-                    </View>
-                  </NativeTooltip>
-                  <Text class="flex-1 min-w-0 text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {withLatinSpaces(taskStanding(t()))}
-                  </Text>
-                  <TaskAccountPopover state={taskAccount} />
-                  <If when={t().oarSessionId}>
-                    {(sid) => <TaskThreadHelpersMenu todoId={props.todoId} sessionId={sid()} />}
-                  </If>
-                  <NativePressButton
-                    testID="task-thread-menu-btn"
-                    accessibilityLabel="任务操作"
-                    onPressDown={() => openTaskMenu(t())}
-                    class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
-                  >
-                    <Icon name="ellipsis-vertical" size={16} tone="muted" />
-                  </NativePressButton>
-                </View>
-              </If>
-
               <If when={helper()}>
                 <TaskThreadHelperTrace todoId={props.todoId} />
               </If>
@@ -524,6 +499,37 @@ export function TaskThreadTab(props: { todoId: string }) {
 
               <View style={{ height: Math.max(0, composerHeight() - 8) }} />
             </TopBarScroll>
+
+            <If when={!helper()}>
+              <View testID={`task-thread-header-${props.todoId}`} class="absolute inset-x-0 top-0 flex-row items-center gap-1.5 px-4"
+                style={{ height: HEADER_HEIGHT, backgroundImage: headerFade() }}>
+                <NativeTooltip text={taskStanding(t())} placement="bottom" testID="tooltip-task-state">
+                  <View
+                    testID="task-state"
+                    role="image"
+                    accessibilityLabel={taskStanding(t())}
+                    class="h-6 w-6 shrink-0 items-center justify-center"
+                  >
+                    <StateSign state={signOf(t()).state} tone={signOf(t()).tone} />
+                  </View>
+                </NativeTooltip>
+                <Text class="flex-1 min-w-0 text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  {withLatinSpaces(taskStanding(t()))}
+                </Text>
+                <TaskAccountPopover state={taskAccount} />
+                <If when={t().oarSessionId}>
+                  {(sid) => <TaskThreadHelpersMenu todoId={props.todoId} sessionId={sid()} />}
+                </If>
+                <NativePressButton
+                  testID="task-thread-menu-btn"
+                  accessibilityLabel="任务操作"
+                  onPressDown={() => openTaskMenu(t())}
+                  class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+                >
+                  <Icon name="ellipsis-vertical" size={16} tone="muted" />
+                </NativePressButton>
+              </View>
+            </If>
 
             <If when={!helper()}>
               <View
