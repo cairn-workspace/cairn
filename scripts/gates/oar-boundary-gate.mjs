@@ -3,6 +3,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
+const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, '../..');
+const HARNESS_CATALOG_REL = 'packages/shared/src/oar-harnesses.ts';
 const SCAN_ROOTS = ['apps', 'packages', 'scripts'];
 const ALLOWED_ADAPTER_PREFIXES = ['packages/oar-runtime/src/'];
 
@@ -23,29 +25,18 @@ const SKIP_DIRS = new Set([
 const SOURCE_EXT_RE = /\.(?:[cm]?[jt]sx?)$/;
 const TEST_FILE_RE = /(?:^|\/)(?:test|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
-const HARNESS_BINARIES = [
-  'claude',
-  'codex',
-  'opencode',
-  'devin',
-  'antigravity',
+const EXTRA_HARNESS_BINARIES = [
   'agy',
   'cursor',
   'cursor-agent',
-  'kimi',
   'kimi-code',
-  'grok',
-  'qwen',
   'qoder',
-  'codebuddy',
   'factory',
-  'droid',
   'bottega',
-  'dsh',
   'pi-coding-agent',
 ];
 
-const HARNESS_HOME_DIRS = [
+export const HARNESS_HOME_DIRS = [
   '.claude',
   '.codex',
   '.gemini',
@@ -63,10 +54,57 @@ const HARNESS_HOME_DIRS = [
   '.dsh',
 ];
 
-const HARNESS_SPAWN_RE = new RegExp(
-  `\\b(?:spawn|execFile|execSync|spawnSync|execFileSync|exec)\\s*\\(\\s*['"\`](?:[^'"\`]*/)?(${HARNESS_BINARIES.join('|')})(?:\\.(?:exe|cmd))?['"\`]`,
-  'g',
-);
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function extractCatalogCliCommands(sourceText) {
+  const catalogStart = sourceText.indexOf('export const OAR_HARNESS_CATALOG');
+  if (catalogStart === -1) return [];
+  const catalogEnd = sourceText.indexOf(
+    'export function nativeInstructionFilesForHarness',
+    catalogStart,
+  );
+  const block =
+    catalogEnd === -1 ? sourceText.slice(catalogStart) : sourceText.slice(catalogStart, catalogEnd);
+  const commands = [];
+  const seen = new Set();
+  for (const match of block.matchAll(/\bcliCommand:\s*['"]([^'"]+)['"]/g)) {
+    const cmd = match[1].trim();
+    if (cmd && !seen.has(cmd)) {
+      seen.add(cmd);
+      commands.push(cmd);
+    }
+  }
+  return commands;
+}
+
+export function resolveHarnessBinaries(rootDir = DEFAULT_REPO_ROOT) {
+  const catalogPath = join(rootDir, HARNESS_CATALOG_REL);
+  const fallbackPath = join(DEFAULT_REPO_ROOT, HARNESS_CATALOG_REL);
+  const sourcePath = existsSync(catalogPath) ? catalogPath : fallbackPath;
+  const catalogCommands = existsSync(sourcePath)
+    ? extractCatalogCliCommands(readFileSync(sourcePath, 'utf8'))
+    : [];
+  const seen = new Set();
+  const merged = [];
+  for (const cmd of [...catalogCommands, ...EXTRA_HARNESS_BINARIES]) {
+    if (!seen.has(cmd)) {
+      seen.add(cmd);
+      merged.push(cmd);
+    }
+  }
+  return merged;
+}
+
+export const HARNESS_BINARIES = Object.freeze(resolveHarnessBinaries(DEFAULT_REPO_ROOT));
+
+function buildHarnessSpawnRe(binaries) {
+  return new RegExp(
+    `\\b(?:spawn|execFile|execSync|spawnSync|execFileSync|exec)\\s*\\(\\s*['"\`](?:[^'"\`]*/)?(${binaries.map(escapeRegex).join('|')})(?:\\.(?:exe|cmd))?['"\`]`,
+    'g',
+  );
+}
 
 const HARNESS_HOME_LITERAL_RE = new RegExp(
   `['"\`](?:~|\\$\\{?HOME\\}?|/[^'"\`]*)?/?(${HARNESS_HOME_DIRS.map((d) => d.replace('.', '\\.')).join('|')})(?:/[^'"\`]*)?['"\`]`,
@@ -125,6 +163,7 @@ export function scanOarBoundary(rootDir) {
   for (const sub of SCAN_ROOTS) {
     walkFiles(join(rootDir, sub), rootDir, files);
   }
+  const harnessSpawnRe = buildHarnessSpawnRe(resolveHarnessBinaries(rootDir));
   const violations = [];
 
   for (const { full, relPosix } of files) {
@@ -135,7 +174,7 @@ export function scanOarBoundary(rootDir) {
       const line = lines[idx];
       if (isCommentLine(line)) continue;
 
-      for (const m of line.matchAll(HARNESS_SPAWN_RE)) {
+      for (const m of line.matchAll(harnessSpawnRe)) {
         violations.push({
           rule: 'harness_binary_spawn',
           file: relPosix,
@@ -168,7 +207,7 @@ export function scanOarBoundary(rootDir) {
 }
 
 function parseArgs(argv) {
-  let root = resolve(import.meta.dirname, '../..');
+  let root = DEFAULT_REPO_ROOT;
   let json = false;
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
