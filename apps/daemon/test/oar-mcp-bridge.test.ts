@@ -169,6 +169,7 @@ describe('credential-free host-tools MCP config', () => {
         name: 'cairn',
         command: '/opt/cairn/cairn-runner',
         args: ['mcp-bridge', '--socket', bridge.socketPath],
+        origin: 'hostTools',
       });
       expect(config).not.toHaveProperty('env');
       expect(config).not.toHaveProperty('headers');
