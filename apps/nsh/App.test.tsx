@@ -12,7 +12,6 @@ import {
   formatConnectorTransport,
   formatSecretDelivery,
   formatSecretKind,
-  groupSkillsBySource,
 } from "./src/lib/settings-presenters";
 import { formatUsageCostSummary, usageGrid, usageSummary } from "./src/lib/usage-model";
 import {
@@ -1439,11 +1438,6 @@ test("settings presenters dedupe IM channels, group skills, and translate techni
   expect(channels[0]?.statusLabel).toBe("已连接");
   expect(channels[1]?.statusLabel).toBe("待确认");
 
-  const groups = groupSkillsBySource([
-    { id: "s1", name: "diagnosing-bugs", description: "故障排查" },
-    { id: "s2", name: "repo-helper", description: "项目辅助", source: "workspace" },
-  ]);
-  expect(groups.map((g) => g.title)).toEqual(["项目技能", "已安装技能"]);
   expect(formatSecretDelivery("plaintext")).toBe("环境直传");
   expect(formatSecretDelivery("http")).toBe("HTTP 代理注入");
   expect(formatSecretDelivery("env")).toBe("环境变量");

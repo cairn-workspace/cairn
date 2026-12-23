@@ -110,26 +110,17 @@ export function dedupeImChannels(connections: readonly ImConnectionRecord[]): Im
   });
 }
 
-function normalizeSkillSource(raw?: string | null): { key: string; title: string; order: number } {
-  const clean = (raw ?? "").trim().toLowerCase();
-  if (!clean) return { key: "installed", title: "已安装技能", order: 2 };
-  if (clean === "builtin" || clean === "system" || clean === "built-in") {
-    return { key: "builtin", title: "内置技能", order: 0 };
-  }
-  if (clean === "workspace" || clean === "project" || clean === "repo") {
-    return { key: "project", title: "项目技能", order: 1 };
-  }
-  if (clean === "user" || clean === "local" || clean === "personal" || clean === "global") {
-    return { key: "local", title: "个人技能", order: 2 };
-  }
-  if (clean === "github") return { key: "github", title: "GitHub 技能", order: 3 };
-  return { key: clean, title: raw!.trim(), order: 3 };
+function skillGroupOf(skill: CairnSkill): { key: string; title: string; order: number } {
+  if (skill.computerName) return { key: `on:${skill.computerName}`, title: `${skill.computerName} 上的技能`, order: 3 };
+  if (skill.source?.kind === "github") return { key: "github", title: "GitHub 技能", order: 1 };
+  if (skill.origin === "local" || skill.source) return { key: "local", title: "从电脑导入", order: 2 };
+  return { key: "cairn", title: "Cairn 技能", order: 0 };
 }
 
 export function groupSkillsBySource(skills: readonly CairnSkill[]): SkillGroup[] {
   const buckets = new Map<string, { title: string; order: number; items: CairnSkill[] }>();
   for (const skill of skills) {
-    const meta = normalizeSkillSource(skill.source);
+    const meta = skillGroupOf(skill);
     const existing = buckets.get(meta.key);
     if (existing) existing.items.push(skill);
     else buckets.set(meta.key, { title: meta.title, order: meta.order, items: [skill] });

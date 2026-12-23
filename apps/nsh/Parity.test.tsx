@@ -50,7 +50,7 @@ const start = (network: Network = {}, modules?: OpenOptions["modules"]) =>
           chiefThreads: [{ id: "chief-1", projectId: null }],
           coordinatorChief: { threadId: "chief-1" },
           skills: [
-            { id: "sk1", name: "diagnosing-bugs", description: "很长的说明".repeat(30), source: "github", enabled: true },
+            { id: "sk1", name: "diagnosing-bugs", description: "很长的说明".repeat(30), origin: "local", enabled: true },
           ],
         },
       },
