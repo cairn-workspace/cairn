@@ -544,6 +544,9 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       toLabel,
       automatic: true,
       moved: movedSessionIds.length,
+      fromAccountId,
+      machineRow,
+      nextAccount,
     });
   } catch (err) {
     ctx.logger?.warn({ err, machineId: machineRow.id }, 'failed to write account_switched notice');
