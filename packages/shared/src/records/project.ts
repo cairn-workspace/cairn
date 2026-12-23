@@ -220,7 +220,12 @@ export function projectRepositoryShortName(repo: ProjectRepository): string {
     const slash = label.indexOf('/');
     return slash >= 0 ? label.slice(slash + 1) : label;
   }
-  return label.split(/[\\/]+/).filter(Boolean).at(-1) ?? label;
+  return (
+    label
+      .split(/[\\/]+/)
+      .filter(Boolean)
+      .at(-1) ?? label
+  );
 }
 
 export function projectRepositorySlug(repo: ProjectRepository): string {
