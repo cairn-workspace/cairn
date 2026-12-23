@@ -1,100 +1,59 @@
 import {
   ACCOUNT_SWITCH_EVENT,
   type AccountSwitchReason,
-  type AccountSwitchRecord,
-  type AccountSwitchState,
   type AccountVendor,
-  accountSuspensionOf,
-  accountSwitchRecordSchema,
   accountVendorOfHarnessRuntime,
-  type HarnessRuntime,
-  type MachineCapabilities,
-  type OarSessionAccount,
   parseStoredCapabilities,
-  redactSecrets,
-  type StreamRecord,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import type { AppContext } from '../../context.js';
-import { machine, session, todo } from '../../db/schema.js';
+import { machine, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import {
   isRunnerVendorAccountSwitchDestination,
   resolveNextRunnerVendorAccount,
 } from '../machines/runner-account-eligibility.js';
-import type { OarSessionStreamMetadata, OarStreamStore } from '../oar/oar-stream-store.js';
+import type { OarStreamStore } from '../oar/oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,
   emitFollowupEpochRestartUserEcho,
   type OarWorkerDispatchDeps,
   resolveFollowupEpochRestartInTransaction,
-  workerDispatchEnv,
 } from '../oar/oar-worker-dispatch.js';
 import {
   isTeamAutomaticAccountSwitchingEnabled,
   retireRunnerAccountOnQuota,
-  suspendRunnerAccount,
   writeCoordinatorAccountSwitchedNotice,
 } from './account-switch-effects.js';
-import { quotaResetsAtOf } from './quota-classifier.js';
 import {
-  applyOarQuotaWait,
-  type QuotaWaitDeps,
-  releaseOarQuotaWaitForHandoff,
-} from './quota-wait.js';
+  buildAccountSwitchContinuationPrompt,
+  evaluateSessionAccountSwitchEligibility,
+  sessionProjectId,
+  withOarSessionAccount,
+} from './automatic-account-switch-eligibility.js';
+import {
+  appendAccountSwitchStreamRecord,
+  holdAccountUntilQuotaReset,
+  parkSessionAsQuotaRateLimited,
+  publishTeamAccountSwitchEvent,
+  quotaHoldResetAt,
+  resolveSessionFromAccountId,
+  suspendAccountOnProviderVerdict,
+} from './automatic-account-switch-records.js';
+import { type QuotaWaitDeps, releaseOarQuotaWaitForHandoff } from './quota-wait.js';
+
+export {
+  accountVendorOfHarnessRuntime,
+  buildAccountSwitchContinuationPrompt,
+  evaluateSessionAccountSwitchEligibility,
+  holdAccountUntilQuotaReset,
+  suspendAccountOnProviderVerdict,
+  withOarSessionAccount,
+};
 
 type SessionRow = typeof session.$inferSelect;
 type MachineRow = typeof machine.$inferSelect;
-
-const NON_SUBSCRIPTION_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, readonly string[]>> = {
-  claude: [
-    'ANTHROPIC_API_KEY',
-    'ANTHROPIC_AUTH_TOKEN',
-    'CLAUDE_CODE_OAUTH_TOKEN',
-    'AWS_BEARER_TOKEN_BEDROCK',
-    'CLAUDE_CODE_USE_BEDROCK',
-    'CLAUDE_CODE_USE_VERTEX',
-  ],
-  codex: ['OPENAI_API_KEY', 'CODEX_API_KEY'],
-  devin: ['DEVIN_API_KEY', 'WINDSURF_API_KEY'],
-  opencode: [
-    'OPENCODE_API_KEY',
-    'OPENCODE_AUTH_CONTENT',
-    'OPENAI_API_KEY',
-    'ANTHROPIC_API_KEY',
-    'GEMINI_API_KEY',
-    'GOOGLE_GENERATIVE_AI_API_KEY',
-    'OPENROUTER_API_KEY',
-    'DEEPSEEK_API_KEY',
-    'XAI_API_KEY',
-    'GROQ_API_KEY',
-    'MISTRAL_API_KEY',
-    'CEREBRAS_API_KEY',
-    'TOGETHER_API_KEY',
-    'AZURE_OPENAI_API_KEY',
-    'AWS_BEARER_TOKEN_BEDROCK',
-  ],
-  antigravity: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY'],
-  codebuddy: ['CODEBUDDY_API_KEY', 'CODEBUDDY_AUTH_TOKEN'],
-  xai: ['XAI_API_KEY'],
-  copilot: ['GITHUB_TOKEN', 'GH_TOKEN', 'COPILOT_GITHUB_TOKEN'],
-  doubao: [],
-};
-
-const PINNED_CONFIG_DIR_ENV_KEYS_BY_VENDOR: Readonly<Record<AccountVendor, readonly string[]>> = {
-  claude: ['CLAUDE_CONFIG_DIR'],
-  codex: ['CODEX_HOME'],
-  devin: ['XDG_DATA_HOME', 'XDG_STATE_HOME'],
-  opencode: ['XDG_DATA_HOME', 'XDG_STATE_HOME', 'OPENCODE_CONFIG_DIR'],
-  antigravity: ['GEMINI_HOME'],
-  codebuddy: ['CODEBUDDY_CONFIG_DIR'],
-  xai: [],
-  copilot: [],
-  doubao: [],
-};
-
-const NON_SUBSCRIPTION_PLAN_RE = /^(?:api[_-]?key|metered|payg)$/i;
 
 interface PendingAutomaticAccountSwitch {
   readonly sessionId: string;
@@ -148,227 +107,6 @@ export function noteAutomaticAccountSwitchingChanged(teamId: string, enabled: bo
   if (!enabled) {
     settingDisableSeqByTeam.set(teamId, (settingDisableSeqByTeam.get(teamId) ?? 0) + 1);
   }
-}
-
-export { accountVendorOfHarnessRuntime };
-
-export function withOarSessionAccount<T extends { id: string; runtime: HarnessRuntime }>(
-  store: Pick<OarStreamStore, 'readSessionMetadata'>,
-  row: T,
-): T & { account?: OarSessionAccount | null } {
-  const vendor = accountVendorOfHarnessRuntime(row.runtime);
-  if (vendor === null) return row;
-  const accountId = store.readSessionMetadata(row.id)?.accountId?.trim();
-  if (!accountId) return row;
-  return {
-    ...row,
-    account: { vendor, accountId },
-  };
-}
-
-function sessionProjectId(
-  ctx: Pick<AppContext, 'db'>,
-  row: Pick<SessionRow, 'id' | 'teamId'>,
-  meta: OarSessionStreamMetadata | null,
-): string | null {
-  if (meta?.projectId !== undefined) return meta.projectId;
-  const linked = ctx.db
-    .select({ projectId: todo.projectId })
-    .from(todo)
-    .where(and(eq(todo.latestBuildId, row.id), eq(todo.teamId, row.teamId)))
-    .get();
-  return linked?.projectId ?? null;
-}
-
-type SwitchEligibilityResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: 'non-subscription' | 'history-cannot-move' };
-
-export function evaluateSessionAccountSwitchEligibility(
-  ctx: Pick<AppContext, 'db' | 'secretBox'>,
-  input: {
-    row: SessionRow;
-    vendor: AccountVendor;
-    fromAccountId: string;
-    capabilities: MachineCapabilities | null | undefined;
-    meta: OarSessionStreamMetadata | null;
-    records: readonly StreamRecord[];
-  },
-): SwitchEligibilityResult {
-  const projectId = sessionProjectId(ctx, input.row, input.meta);
-  const grantedEnv = workerDispatchEnv(ctx.db, ctx.secretBox, input.row.teamId, projectId) ?? {};
-
-  // 1. Refuse if the session launches with a non-subscription static API key / auth token override.
-  for (const key of NON_SUBSCRIPTION_ENV_KEYS_BY_VENDOR[input.vendor]) {
-    const val = grantedEnv[key];
-    if (typeof val === 'string' && val.trim() !== '') {
-      return { ok: false, reason: 'non-subscription' };
-    }
-  }
-  const fromEntry = input.capabilities?.accounts?.[input.vendor]?.accounts.find(
-    (a) => a.id === input.fromAccountId,
-  );
-  if (fromEntry?.plan !== undefined && NON_SUBSCRIPTION_PLAN_RE.test(fromEntry.plan.trim())) {
-    return { ok: false, reason: 'non-subscription' };
-  }
-
-  // 2. Refuse if conversation history is pinned to a custom external directory or cannot move.
-  for (const dirKey of PINNED_CONFIG_DIR_ENV_KEYS_BY_VENDOR[input.vendor]) {
-    const val = grantedEnv[dirKey];
-    if (typeof val === 'string' && val.trim() !== '') {
-      return { ok: false, reason: 'history-cannot-move' };
-    }
-  }
-  const harnessMatrix = input.capabilities?.harnesses?.find((h) => h.runtime === input.row.runtime);
-  if (harnessMatrix?.operations.resume === 'unsupported') {
-    return { ok: false, reason: 'history-cannot-move' };
-  }
-
-  const hasConversationProgress = input.records.some(
-    (r) => r.kind === 'assistant' || r.kind === 'tool',
-  );
-  const hasGoalPrompt = typeof input.meta?.prompt === 'string' && input.meta.prompt.trim() !== '';
-  if (hasConversationProgress && input.row.runtimeSessionId === null && !hasGoalPrompt) {
-    return { ok: false, reason: 'history-cannot-move' };
-  }
-
-  return { ok: true };
-}
-
-function summarizeRecordStep(record: StreamRecord): string | null {
-  if (!record.payload || typeof record.payload !== 'object') return null;
-  const p = record.payload as Record<string, unknown>;
-  if (record.kind === 'assistant' && typeof p.text === 'string' && p.text.trim() !== '') {
-    return `assistant: ${p.text.replace(/\s+/g, ' ').trim().slice(0, 280)}`;
-  }
-  if (record.kind === 'user') {
-    const text = typeof p.text === 'string' ? p.text : typeof p.input === 'string' ? p.input : null;
-    if (text && text.trim() !== '') {
-      return `user: ${text.replace(/\s+/g, ' ').trim().slice(0, 280)}`;
-    }
-  }
-  if (record.kind === 'tool') {
-    const name =
-      typeof p.name === 'string' ? p.name : typeof p.toolName === 'string' ? p.toolName : null;
-    const stage = typeof p.stage === 'string' ? p.stage : null;
-    if (name && (stage === null || stage === 'ended' || stage === 'started')) {
-      return `tool(${name}${stage ? `:${stage}` : ''})`;
-    }
-  }
-  return null;
-}
-
-export function buildAccountSwitchContinuationPrompt(
-  records: readonly StreamRecord[],
-  meta: OarSessionStreamMetadata | null,
-): string {
-  const latestOwnerInput = meta?.ownerInputs?.at(-1)?.text?.trim();
-  const baseGoal = meta?.prompt?.trim();
-  const hasProgress = records.some((r) => r.kind === 'assistant' || r.kind === 'tool');
-
-  if (!hasProgress) {
-    if (latestOwnerInput && baseGoal && latestOwnerInput !== baseGoal) {
-      return `${baseGoal}\n\nFollow-up instruction:\n${latestOwnerInput}`;
-    }
-    return latestOwnerInput || baseGoal || 'Continue the task.';
-  }
-
-  const redactedSteps = records
-    .map((r) => summarizeRecordStep(r))
-    .filter((line): line is string => line !== null)
-    .slice(-20)
-    .map((line) => String(redactSecrets(line).value));
-
-  const sections: string[] = [
-    'You are continuing an existing task in this workspace after automatic account switching due to a provider usage limit on the previous account.',
-  ];
-  if (baseGoal) {
-    sections.push(`Original task goal:\n${baseGoal}`);
-  }
-  if (redactedSteps.length > 0) {
-    sections.push(`Progress before account switch:\n${redactedSteps.join('\n')}`);
-  }
-  if (latestOwnerInput) {
-    sections.push(`Latest owner follow-up:\n${latestOwnerInput}`);
-  }
-  sections.push('Continue the task from where it stopped. Do not repeat already completed steps.');
-  return sections.join('\n\n');
-}
-
-async function appendAccountSwitchStreamRecord(
-  store: OarStreamStore,
-  sessionId: string,
-  settledEpoch: number,
-  record: AccountSwitchRecord,
-): Promise<void> {
-  const clean = accountSwitchRecordSchema.parse(record);
-  const epochRecords = store.readAll(sessionId).filter((r) => r.runEpoch === settledEpoch);
-  const lastSeq = epochRecords.reduce((max, r) => (r.oarSeq > max ? r.oarSeq : max), -1);
-  await store.appendServerOwned({
-    sessionId,
-    runEpoch: settledEpoch,
-    records: [
-      {
-        oarSeq: lastSeq + 1,
-        at: nowMs(),
-        kind: 'lifecycle',
-        payload: clean,
-      },
-    ],
-  });
-}
-
-function publishTeamAccountSwitchEvent(
-  ctx: AppContext,
-  input: {
-    teamId: string;
-    machineId: string;
-    vendor: AccountVendor;
-    fromAccountId: string;
-    toAccountId?: string;
-    state: AccountSwitchState;
-    automatic: boolean;
-    sessionIds: readonly string[];
-    reason?: AccountSwitchReason;
-  },
-): void {
-  ctx.hub.publish(input.teamId, () => ({
-    type: 'account_switch',
-    machineId: input.machineId,
-    vendor: input.vendor,
-    fromAccountId: input.fromAccountId,
-    ...(input.toAccountId !== undefined ? { toAccountId: input.toAccountId } : {}),
-    state: input.state,
-    automatic: input.automatic,
-    ...(input.sessionIds.length > 0 ? { sessionIds: [...input.sessionIds] } : {}),
-    ...(input.reason !== undefined ? { reason: input.reason } : {}),
-  }));
-}
-
-function resolveSessionFromAccountId(
-  store: OarStreamStore,
-  sessionId: string,
-  caps: MachineCapabilities | null | undefined,
-  vendor: AccountVendor,
-): string {
-  const fromMeta = store.readSessionMetadata(sessionId)?.accountId?.trim();
-  if (fromMeta) return fromMeta;
-  const fromActive = caps?.accounts?.[vendor]?.activeAccountId?.trim();
-  if (fromActive) return fromActive;
-  return caps?.accounts?.[vendor]?.accounts[0]?.id ?? '';
-}
-
-function quotaHoldResetAt(payload: Record<string, unknown>, now: number): number | null {
-  const parsed = quotaResetsAtOf(payload, now);
-  if (parsed !== null && parsed > now) return parsed;
-  if (
-    typeof payload.retryAfterMs === 'number' &&
-    Number.isFinite(payload.retryAfterMs) &&
-    payload.retryAfterMs > 0
-  ) {
-    return now + Math.trunc(payload.retryAfterMs);
-  }
-  return null;
 }
 
 /**
@@ -433,111 +171,6 @@ export function noteConfirmedQuotaLimitOnAppend(
     sessionIds: [input.row.id],
   });
   return { handledByAutomaticSwitch: true };
-}
-
-/**
- * A confirmed quota failure that states its reset time holds that account, for the failing
- * model's quota window, until the reset, so dispatch and the Coordinator's model choice skip it
- * even when the vendor reports no usage windows.
- */
-export function holdAccountUntilQuotaReset(
-  ctx: AppContext,
-  input: { row: SessionRow; store: OarStreamStore; payload: Record<string, unknown> },
-): void {
-  const { row, store, payload } = input;
-  if (row.kind !== 'worker' || row.machineId === null) return;
-  const vendor = accountVendorOfHarnessRuntime(row.runtime);
-  if (vendor === null) return;
-  const now = nowMs();
-  const resetsAt = quotaHoldResetAt(payload, now);
-  const machineRow = ctx.db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.id, row.machineId), eq(machine.teamId, row.teamId)))
-    .get();
-  if (machineRow === undefined) return;
-  const caps = parseStoredCapabilities(machineRow.capabilities);
-  const fromAccountId = resolveSessionFromAccountId(store, row.id, caps, vendor);
-  if (fromAccountId === '') return;
-  retireRunnerAccountOnQuota(ctx, {
-    machineRow,
-    caps,
-    vendor,
-    fromAccountId,
-    nextAccount: null,
-    model: store.readSessionMetadata(row.id)?.model,
-    resetsAt,
-    now,
-  });
-}
-
-export function suspendAccountOnProviderVerdict(
-  ctx: AppContext,
-  input: { row: SessionRow; store: OarStreamStore; payload: Record<string, unknown> },
-): boolean {
-  const { row, store, payload } = input;
-  if (row.kind !== 'worker' || row.machineId === null) return false;
-  const vendor = accountVendorOfHarnessRuntime(row.runtime);
-  if (vendor === null) return false;
-  const suspension = accountSuspensionOf(vendor, JSON.stringify(payload));
-  if (suspension === null) return false;
-  const machineRow = ctx.db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.id, row.machineId), eq(machine.teamId, row.teamId)))
-    .get();
-  if (machineRow === undefined) return false;
-  const caps = parseStoredCapabilities(machineRow.capabilities);
-  const accountId = resolveSessionFromAccountId(store, row.id, caps, vendor);
-  if (accountId === '') return false;
-  suspendRunnerAccount(ctx, { machineRow, caps, vendor, accountId, suspension });
-  return true;
-}
-
-function parkSessionAsQuotaRateLimited(input: {
-  ctx: AppContext;
-  quotaDeps: QuotaWaitDeps;
-  row: SessionRow;
-  resetsAt: number | null;
-  errorPayload: Record<string, unknown>;
-  recordFailure: (row: SessionRow, payload: Record<string, unknown>) => void;
-}): SessionRow {
-  const { ctx, quotaDeps, row, resetsAt, errorPayload, recordFailure } = input;
-  const applied = applyOarQuotaWait(quotaDeps, {
-    sessionId: row.id,
-    teamId: row.teamId,
-    ...(resetsAt !== null ? { resetsAt } : {}),
-    block: {
-      kind: 'quota',
-      providerId:
-        typeof errorPayload.providerId === 'string' ? errorPayload.providerId : row.runtime,
-      ...(typeof errorPayload.label === 'string' ? { label: errorPayload.label } : {}),
-      reason: String(errorPayload.reason ?? errorPayload.failure ?? 'rate limited').slice(0, 500),
-      ...(typeof errorPayload.retryAfterMs === 'number'
-        ? { retryAfterMs: errorPayload.retryAfterMs }
-        : {}),
-    },
-  });
-  if (applied !== null) {
-    recordFailure(row, errorPayload);
-  }
-  const refreshed = ctx.db.select().from(session).where(eq(session.id, row.id)).get();
-  if (refreshed !== undefined && refreshed.status === 'rate_limited') {
-    return refreshed;
-  }
-  const now = nowMs();
-  ctx.db
-    .update(session)
-    .set({ status: 'rate_limited', closedAt: null, updatedAt: now })
-    .where(eq(session.id, row.id))
-    .run();
-  return (
-    ctx.db.select().from(session).where(eq(session.id, row.id)).get() ?? {
-      ...row,
-      status: 'rate_limited',
-      closedAt: null,
-    }
-  );
 }
 
 /**
