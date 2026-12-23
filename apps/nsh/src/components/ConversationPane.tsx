@@ -17,10 +17,14 @@ import {
 import { Button } from "nsh/base";
 import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
 import {
+  accountSwitchedHeadline,
+  extractAccountSwitchedNotice,
   extractMessageText,
+  extractQuotaExhaustedNotice,
   extractRunnerOfflineNotice,
   isPureSystemNoise,
   phaseTone,
+  quotaExhaustedHeadline,
 } from "../lib/format";
 import { animateLayout } from "../lib/animate-layout";
 import { mentionsAsText } from "../lib/mentions";
@@ -130,6 +134,7 @@ import {
   TurnFailureRow,
 } from "./ConversationMessageParts";
 import { MachineHandoffBanner } from "./MachineHandoffBanner";
+import { AccountSwitchedDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
 import { PendingAttachments, UserBubble } from "./MessageAttachments";
 import {
   createQuestionSession,
@@ -391,6 +396,10 @@ export function ConversationPane() {
     }
     return visibleMessages().flatMap((m) => {
       if (m.role === "user") return [userFindBlock(m.id, extractMessageText(m.content))];
+      const switched = extractAccountSwitchedNotice(m.content);
+      if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
+      const exhausted = extractQuotaExhaustedNotice(m.content);
+      if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
       return questionCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
     });
   };
@@ -403,6 +412,10 @@ export function ConversationPane() {
         })
       : visibleMessages().flatMap((m): ThreadLine[] => {
           if (m.role === "user") return [{ from: "owner", text: mentionsAsText(extractMessageText(m.content)) }];
+          const switched = extractAccountSwitchedNotice(m.content);
+          if (switched) return [{ from: "agent", text: accountSwitchedHeadline(switched) }];
+          const exhausted = extractQuotaExhaustedNotice(m.content);
+          if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
           return questionCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
@@ -640,6 +653,8 @@ export function ConversationPane() {
                   return card && settledCard(card, settledQuestions().get(card.requestId));
                 };
                 const offlineNotice = () => extractRunnerOfflineNotice(msg().content);
+                const switchedNotice = () => extractAccountSwitchedNotice(msg().content);
+                const exhaustedNotice = () => extractQuotaExhaustedNotice(msg().content);
                 return (
                   <View class="gap-4">
                     <If when={coordinatorWork().before.get(msg().id)}>
@@ -648,7 +663,14 @@ export function ConversationPane() {
                     <If when={startedTasks().before.get(msg().id)}>
                       {(tasks) => <TaskGroup tasks={tasks()} />}
                     </If>
-                    <View class={isUser() ? "items-end" : "items-start gap-2"}>
+                    <If when={switchedNotice()}>
+                      {(notice) => <AccountSwitchedDivider id={msg().id} notice={notice()} />}
+                    </If>
+                    <If when={exhaustedNotice()}>
+                      {(notice) => <QuotaExhaustedDivider id={msg().id} notice={notice()} />}
+                    </If>
+                    <If when={!switchedNotice() && !exhaustedNotice()}>
+                      <View class={isUser() ? "items-end" : "items-start gap-2"}>
                       <TurnFailureRow
                         message={msg()}
                         latest={visibleMessages().at(-1)?.id === msg().id}
@@ -706,7 +728,8 @@ export function ConversationPane() {
                           <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} startsTasks={startsTasks(msg().id)} />
                         </View>
                       </If>
-                    </View>
+                      </View>
+                    </If>
                     <Each of={switchMarksAfter(msg().id)} key={(m) => m.id}>
                       {(mark) => <ModelSwitchDivider mark={mark()} />}
                     </Each>

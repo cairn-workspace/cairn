@@ -8,7 +8,14 @@ import type {
   StreamViewCheckpoint,
   TaskShip,
 } from '@cairn/shared';
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 import { project, team } from './core.js';
 import { epochMs, json } from './helpers.js';
 import { machine } from './machines.js';
@@ -141,5 +148,25 @@ export const helperReport = sqliteTable(
   (t) => [
     uniqueIndex('helper_report_helper_turn_idx').on(t.helperSessionId, t.turn),
     index('helper_report_parent_delivery_idx').on(t.parentSessionId, t.deliveryState),
+  ],
+);
+
+export const workerUsageMinute = sqliteTable(
+  'worker_usage_minute',
+  {
+    sessionId: text('sessionId')
+      .notNull()
+      .references(() => session.id, { onDelete: 'cascade' }),
+    model: text('model').notNull(),
+    accountId: text('accountId').notNull(),
+    minuteAt: epochMs('minuteAt').notNull(),
+    input: integer('input').notNull(),
+    output: integer('output').notNull(),
+    cacheRead: integer('cacheRead').notNull(),
+    cacheWrite: integer('cacheWrite').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.sessionId, t.model, t.accountId, t.minuteAt] }),
+    index('worker_usage_minute_at_idx').on(t.minuteAt),
   ],
 );

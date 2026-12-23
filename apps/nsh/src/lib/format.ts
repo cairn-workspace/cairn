@@ -1,4 +1,14 @@
 import { RUNNER_OFFLINE_KIND, type RunnerOfflineContent } from "../../../../packages/shared/src/records/message";
+import {
+  ACCOUNT_SWITCHED_KIND,
+  QUOTA_EXHAUSTED_KIND,
+  type AccountSwitchedContent,
+  type AccountVendor,
+  type QuotaExhaustedContent,
+  type QuotaRecapAccount,
+  type QuotaRecapConsumer,
+  type QuotaUsageRecap,
+} from "../../../../packages/shared/src/records/runner-accounts";
 import { questionCardOf } from "./pending-question";
 import { machineDisplayName } from "../../../../packages/shared/src/machine-display-name";
 import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/turn-error-copy";
@@ -84,7 +94,7 @@ export function extractSystemEvent(content: unknown): SystemEventView | null {
   if (!obj) return null;
 
   const kind = typeof obj.kind === "string" ? obj.kind : "";
-  if (kind === "toolcall") return null;
+  if (kind === "toolcall" || kind === ACCOUNT_SWITCHED_KIND || kind === QUOTA_EXHAUSTED_KIND) return null;
   if (kind === "oar_quota_wait") {
     const state = typeof obj.state === "string" ? obj.state : "updated";
     const quota =
@@ -191,9 +201,153 @@ export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineConte
 export function isPureSystemNoise(msg: CairnMessage): boolean {
   if (turnFailureOf(msg.content) || questionCardOf(msg.content)) return false;
   if (extractRunnerOfflineNotice(msg.content)) return false;
+  if (extractAccountSwitchedNotice(msg.content) || extractQuotaExhaustedNotice(msg.content)) return false;
   if (msg.role === "system") return true;
   if (extractSystemEvent(msg.content) !== null) return true;
   return false;
+}
+
+function parseRecapAccounts(raw: unknown): QuotaRecapAccount[] {
+  if (!Array.isArray(raw)) return [];
+  const out: QuotaRecapAccount[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    if (typeof r.accountId !== "string" || typeof r.label !== "string") continue;
+    out.push({
+      accountId: r.accountId,
+      label: r.label,
+      ...(typeof r.identity === "string" ? { identity: r.identity } : {}),
+      ...(typeof r.windowName === "string" ? { windowName: r.windowName } : {}),
+      ...(typeof r.windowDurationMs === "number" ? { windowDurationMs: r.windowDurationMs } : {}),
+      ...(typeof r.usedPercent === "number" ? { usedPercent: r.usedPercent } : {}),
+      ...(typeof r.resetsAt === "string" ? { resetsAt: r.resetsAt } : {}),
+      ...(typeof r.weeklyLeftPercent === "number" ? { weeklyLeftPercent: r.weeklyLeftPercent } : {}),
+    });
+  }
+  return out;
+}
+
+function parseRecapConsumers(raw: unknown): QuotaRecapConsumer[] {
+  if (!Array.isArray(raw)) return [];
+  const out: QuotaRecapConsumer[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    if (
+      (r.kind !== "task" && r.kind !== "coordinator") ||
+      typeof r.id !== "string" ||
+      typeof r.title !== "string" ||
+      typeof r.totalTokens !== "number" ||
+      typeof r.sharePercent !== "number"
+    ) {
+      continue;
+    }
+    out.push({
+      kind: r.kind,
+      id: r.id,
+      title: r.title,
+      ...(typeof r.seqNum === "number" ? { seqNum: r.seqNum } : {}),
+      ...(typeof r.model === "string" ? { model: r.model } : {}),
+      input: typeof r.input === "number" ? r.input : 0,
+      output: typeof r.output === "number" ? r.output : 0,
+      cacheRead: typeof r.cacheRead === "number" ? r.cacheRead : 0,
+      cacheWrite: typeof r.cacheWrite === "number" ? r.cacheWrite : 0,
+      totalTokens: r.totalTokens,
+      sharePercent: r.sharePercent,
+    });
+  }
+  return out;
+}
+
+function parseQuotaUsageRecap(raw: unknown): QuotaUsageRecap | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  if (
+    typeof r.windowHours !== "number" ||
+    typeof r.totalTokens !== "number" ||
+    typeof r.consumerCount !== "number"
+  ) {
+    return undefined;
+  }
+  return {
+    windowHours: r.windowHours,
+    totalTokens: r.totalTokens,
+    consumerCount: r.consumerCount,
+    accounts: parseRecapAccounts(r.accounts),
+    topConsumers: parseRecapConsumers(r.topConsumers),
+    ...(typeof r.nextAccountLabel === "string" ? { nextAccountLabel: r.nextAccountLabel } : {}),
+    ...(typeof r.nextAccountLeftPercent === "number" ? { nextAccountLeftPercent: r.nextAccountLeftPercent } : {}),
+  };
+}
+
+export function extractAccountSwitchedNotice(content: unknown): AccountSwitchedContent | null {
+  const obj = parseJsonObject(content);
+  if (!obj || obj.kind !== ACCOUNT_SWITCHED_KIND) return null;
+  if (
+    typeof obj.machineId !== "string" ||
+    typeof obj.machineName !== "string" ||
+    typeof obj.vendor !== "string" ||
+    typeof obj.fromLabel !== "string" ||
+    typeof obj.toLabel !== "string" ||
+    typeof obj.automatic !== "boolean" ||
+    typeof obj.moved !== "number"
+  ) {
+    return null;
+  }
+  const recap = parseQuotaUsageRecap(obj.recap);
+  return {
+    kind: ACCOUNT_SWITCHED_KIND,
+    machineId: obj.machineId,
+    machineName: obj.machineName,
+    vendor: obj.vendor as AccountVendor,
+    fromLabel: obj.fromLabel,
+    toLabel: obj.toLabel,
+    automatic: obj.automatic,
+    moved: obj.moved,
+    ...(recap !== undefined ? { recap } : {}),
+  };
+}
+
+export function extractQuotaExhaustedNotice(content: unknown): QuotaExhaustedContent | null {
+  const obj = parseJsonObject(content);
+  if (!obj || obj.kind !== QUOTA_EXHAUSTED_KIND) return null;
+  if (typeof obj.vendor !== "string" || typeof obj.pausedTasks !== "number") return null;
+  const recap = parseQuotaUsageRecap(obj.recap);
+  if (!recap) return null;
+  return {
+    kind: QUOTA_EXHAUSTED_KIND,
+    ...(typeof obj.machineId === "string" ? { machineId: obj.machineId } : {}),
+    ...(typeof obj.machineName === "string" ? { machineName: obj.machineName } : {}),
+    vendor: obj.vendor as AccountVendor,
+    ...(typeof obj.exhaustedAccountLabel === "string" ? { exhaustedAccountLabel: obj.exhaustedAccountLabel } : {}),
+    pausedTasks: obj.pausedTasks,
+    ...(typeof obj.earliestResetAt === "string" ? { earliestResetAt: obj.earliestResetAt } : {}),
+    recap,
+  };
+}
+
+const HEADLINE_LABEL_CHARS = 24;
+
+function headlineLabel(label: string): string {
+  const chars = [...label];
+  return chars.length > HEADLINE_LABEL_CHARS ? `${chars.slice(0, HEADLINE_LABEL_CHARS - 1).join("")}…` : label;
+}
+
+export function accountSwitchedHeadline(notice: AccountSwitchedContent): string {
+  const tail = notice.moved > 0 ? `（${notice.moved} 个任务继续）` : "";
+  if (notice.automatic) {
+    return `已从 ${headlineLabel(notice.fromLabel)} 切至 ${headlineLabel(notice.toLabel)}${tail}`;
+  }
+  return `已手动切至 ${headlineLabel(notice.toLabel)}${tail}`;
+}
+
+export function quotaExhaustedHeadline(notice: QuotaExhaustedContent): string {
+  const reset = notice.earliestResetAt ? `，${formatResetMoment(notice.earliestResetAt)} 自动继续` : "";
+  const who = notice.exhaustedAccountLabel
+    ? `${headlineLabel(notice.exhaustedAccountLabel)} 额度用完`
+    : "全部账号已用完";
+  return `${providerName(notice.vendor)} ${who} · ${notice.pausedTasks} 个任务暂停${reset}`;
 }
 
 export function extractMessageText(content: unknown): string {
@@ -261,6 +415,13 @@ export function formatMessageTime(ts?: string | number | null, now = Date.now())
   if (days < 7) return `${WEEKDAYS[at.getDay()]} ${time}`;
   const date = `${at.getMonth() + 1} 月 ${at.getDate()} 日 ${time}`;
   return at.getFullYear() === today.getFullYear() ? date : `${at.getFullYear()} 年 ${date}`;
+}
+
+export function formatResetMoment(ts?: string | number | null, now: number = Date.now()): string {
+  const time = formatTimeShort(ts);
+  if (!ts || !time) return "";
+  const d = new Date(ts);
+  return d.toDateString() === new Date(now).toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
 }
 
 export function formatCompactTokens(n: number): string {

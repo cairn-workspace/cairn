@@ -56,6 +56,7 @@ const SCHEMA_TABLES = [
   'secret_audit',
   'session',
   'stream_checkpoint',
+  'worker_usage_minute',
   'helper_report',
   'team_global_instructions',
 ].filter((name) => !RETIRED_TABLE_SET.has(name));
