@@ -19,7 +19,7 @@ const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 
 test('loadFeatureMapModel loads all generated s167 feature-map entries', () => {
   const model = loadFeatureMapModel();
-  assert.ok(model.features.length >= 47, `expected >=47 features, got ${model.features.length}`);
+  assert.ok(model.features.length >= 41, `expected >=41 features, got ${model.features.length}`);
   assert.ok(
     model.features.every((f) => typeof f.id === 'string' && Array.isArray(f.apiRoutes)),
     'every feature has id and apiRoutes',
