@@ -9,6 +9,7 @@ import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
+import { savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
 import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
@@ -286,7 +287,10 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
   }
   stopLiveStream();
   const handle = connectTeamStream(host, teamId, {
-    onStatus: (connected) => streamConnected.set(connected),
+    onStatus: (connected) => {
+      streamConnected.set(connected);
+      if (!connected && host.source === "this-computer") void keepThisComputerRunning(host);
+    },
     onHello: (connId) => {
       streamConnectionId = connId;
       syncFollowedConversation();
@@ -436,6 +440,7 @@ async function loadSavedHost(): Promise<HostConfig | null> {
     const raw = await Storage.getItem(SAVED_HOST_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<HostConfig>;
+    if (parsed.source === "this-computer") return savedThisComputer;
     if (!parsed.url || !parsed.token) return null;
     return {
       id: parsed.id ?? parsed.url,
@@ -458,6 +463,7 @@ async function connectWith(request: () => Promise<HostConfig>): Promise<boolean>
     const cfg = await request();
     await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
     needsPairing.set(false);
+    if (cfg.source !== "this-computer") void stopThisComputer().catch(() => {});
     await connectAndBootstrap(cfg);
     return true;
   } catch (err) {
@@ -480,11 +486,17 @@ export function signInAndConnect(serverUrl: string, password: string, deviceName
   return connectWith(() => signInWithPassword(serverUrl, password, deviceName));
 }
 
+export function useThisComputer(): Promise<boolean> {
+  return connectWith(startThisComputer);
+}
+
 export async function signOutHost() {
   stopRetrying();
   const activeHost = hostConfig();
   stopLiveStream();
-  if (activeHost?.token) {
+  if (activeHost?.source === "this-computer") {
+    await stopThisComputer().catch(() => {});
+  } else if (activeHost?.token) {
     await signOutDevice(activeHost).catch(() => {});
   }
   await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
@@ -534,6 +546,15 @@ export async function reconnect() {
   reconnecting.set(false);
 }
 
+async function keepThisComputerRunning(host: HostConfig) {
+  const stillUsed = () => hostConfig() === host && activeStream?.url === host.url;
+  if (!stillUsed() || connectionState() !== "connected" || reconnecting()) return;
+  reconnecting.set(true);
+  const now = await startThisComputer().catch(() => null);
+  if (stillUsed() && now?.url !== host.url) await connect(host);
+  reconnecting.set(false);
+}
+
 export function signInAgain() {
   stopRetrying();
   batch(() => {
@@ -553,7 +574,9 @@ export async function connectAndBootstrap(chosen?: HostConfig) {
 
 async function connect(chosen?: HostConfig) {
   try {
-    const cfg = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
+    const found = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
+    if (found?.source === "this-computer") hostConfig.set(found);
+    const cfg = found?.source === "this-computer" ? await startThisComputer() : found;
     if (!cfg) {
       batch(() => {
         connectionState.set("idle");

@@ -14,9 +14,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { stageRunner, stageServer, summarizeStagedDir } from './stage-sidecars.mjs';
+import { stageRunner, stageServer, summarizeStagedDir } from './stage-local-host.mjs';
 
-const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..', '..');
+const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
 const DAEMON_DIR = join(REPO_ROOT, 'apps', 'daemon');
 const DAEMON_PKG = JSON.parse(
   await import('node:fs/promises').then((m) =>

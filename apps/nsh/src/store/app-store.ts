@@ -322,6 +322,7 @@ export {
   pairAndConnect,
   tokenAndConnect,
   signInAndConnect,
+  useThisComputer,
   signOutHost,
   reconnect,
   signInAgain,
