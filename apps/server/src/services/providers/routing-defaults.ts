@@ -362,15 +362,6 @@ export function defaultCoordinatorChoice(
   return null;
 }
 
-export function subscriptionModelUsable(
-  db: Pick<Db, 'select'>,
-  teamId: string,
-  provider: string,
-): boolean {
-  const runtime = harnessRuntimeForTeamProvider(db, teamId, provider);
-  return runtime !== 'pi' && (runtime !== 'acp' || isAcpProviderId(provider));
-}
-
 export function defaultCoordinatorRule(
   db: Pick<Db, 'select'>,
   teamId: string,
