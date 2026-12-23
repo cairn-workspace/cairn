@@ -35,6 +35,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onBrowserAction?: (
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
   ) => void | Promise<void>;
+  readonly onBrowserFileChooserRespond?: (
+    event: Extract<MachineStreamEvent, { type: 'browser.filechooser.respond' }>,
+  ) => void | Promise<void>;
   readonly onMachineTool?: (event: MachineToolCallEvent) => void | Promise<void>;
   readonly onWorkspaceFileRead?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.file.read' }>,
@@ -101,6 +104,9 @@ export interface OarWorkerStreamCallbackOptions {
   ) => void | Promise<void>;
   readonly onWorktreesRemove?: (
     event: Extract<MachineStreamEvent, { type: 'machine.worktrees.remove' }>,
+  ) => void | Promise<void>;
+  readonly onDiskCleanup?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.disk.cleanup' }>,
   ) => void | Promise<void>;
   readonly onAccountSetActive?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.set_active' }>,
@@ -171,6 +177,9 @@ export function createOarWorkerStreamEventHandler(
       case 'browser.action':
         runAsync(() => options.onBrowserAction?.(event));
         return;
+      case 'browser.filechooser.respond':
+        runAsync(() => options.onBrowserFileChooserRespond?.(event));
+        return;
       case 'machine.tool':
         runAsync(() => options.onMachineTool?.(event));
         return;
@@ -236,6 +245,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.worktrees.remove':
         runAsync(() => options.onWorktreesRemove?.(event));
+        return;
+      case 'machine.disk.cleanup':
+        runAsync(() => options.onDiskCleanup?.(event));
         return;
       case 'machine.account.set_active':
         runAsync(() => options.onAccountSetActive?.(event));

@@ -10,6 +10,11 @@ import {
   connectAgentBrowserScreen,
   openAgentBrowserSessions,
 } from '../src/browser/agent-browser-stream.js';
+import {
+  BrowserFileChooserBridge,
+  type PlaywrightFileChooserLike,
+  type PlaywrightPageFileChooserSource,
+} from '../src/browser/filechooser-bridge.js';
 
 afterAll(() => cleanupTestTempDirs());
 
@@ -128,6 +133,94 @@ describe('agent browser stream relay', () => {
     );
     expect(await readLines(connection.stream)).toEqual(['{"type":"cairn","state":"closed"}']);
     expect(opened).toBe(false);
+  });
+
+  test('control channel relays filechooser, supports uploadFiles selector, cancels via filechooser_cancel, and attaches page', async () => {
+    const bridge = new BrowserFileChooserBridge({ tempRoot: makeTestTempDir('ab-fc-s-') });
+    let socket: FakeSocket | undefined;
+    const uploaded: Array<{ selector: string; paths: string[] }> = [];
+    const listeners = new Set<(chooser: PlaywrightFileChooserLike) => void>();
+    const page: PlaywrightPageFileChooserSource = {
+      on: (_ev, fn) => listeners.add(fn),
+      off: (_ev, fn) => listeners.delete(fn),
+    };
+    const connection = await connectAgentBrowserScreen(
+      { scopeKey: 'browser:chief-fc', kind: 'control', signal: new AbortController().signal },
+      {
+        socketDir: sessionDir('chief:chief-fc', 4331),
+        fileChooserBridge: bridge,
+        page,
+        uploadFiles: async (selector, paths) => {
+          uploaded.push({ selector, paths });
+        },
+        open: (url) => {
+          socket = new FakeSocket(url);
+          return socket;
+        },
+      },
+    );
+    expect(listeners.size).toBe(1);
+    const out: string[] = [];
+    connection.stream.on('data', (chunk: Buffer) => {
+      for (const line of chunk.toString('utf8').split('\n')) {
+        if (line !== '') out.push(line);
+      }
+    });
+
+    socket?.emit('message', {
+      data: JSON.stringify({
+        type: 'filechooser',
+        requestId: 'req-sel',
+        multiple: false,
+        selector: '#avatar',
+      }),
+    });
+    const res1 = await bridge.respond({
+      scopeKey: 'browser:chief-fc',
+      requestId: 'req-sel',
+      files: [{ name: 'a.png', contentBase64: Buffer.from('img').toString('base64') }],
+    });
+    expect(res1.ok).toBe(true);
+    expect(uploaded).toHaveLength(1);
+    expect(uploaded[0]?.selector).toBe('#avatar');
+
+    socket?.emit('message', {
+      data: JSON.stringify({
+        type: 'filechooser',
+        requestId: 'req-cancel',
+        multiple: false,
+      }),
+    });
+    await write(connection.stream, '{"type":"filechooser_cancel","requestId":"req-cancel"}\n');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(socket?.sent).toEqual([
+      JSON.stringify({
+        type: 'filechooser_response',
+        requestId: 'req-cancel',
+        canceled: true,
+        files: [],
+      }),
+    ]);
+
+    const viewListeners = new Set<(chooser: PlaywrightFileChooserLike) => void>();
+    const viewPage: PlaywrightPageFileChooserSource = {
+      on: (_ev, fn) => viewListeners.add(fn),
+      off: (_ev, fn) => viewListeners.delete(fn),
+    };
+    const viewConn = await connectAgentBrowserScreen(
+      { scopeKey: 'browser:chief-fc', kind: 'view', signal: new AbortController().signal },
+      {
+        socketDir: sessionDir('chief:chief-fc', 4332),
+        fileChooserBridge: bridge,
+        page: viewPage,
+        open: (url) => new FakeSocket(url),
+      },
+    );
+    expect(viewListeners.size).toBe(0);
+
+    await connection.close();
+    await viewConn.close();
+    await bridge.dispose();
   });
 
   test('the socket directory follows agent-browser', () => {

@@ -1,5 +1,5 @@
 import type { QuotaWait } from "../../../../packages/shared/src/records/step";
-import type { TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
+import type { OarPreparing, TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
 export interface HostConfig {
   id: string;
@@ -137,6 +137,7 @@ export interface CairnTodoExecution {
   modelId?: string | null;
   provider?: string | null;
   machineId?: string | null;
+  preparing?: OarPreparing | null;
 }
 
 export interface CairnTodo {

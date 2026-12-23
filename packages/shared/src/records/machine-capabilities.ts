@@ -290,6 +290,16 @@ export const machineWorkspaceDiskSchema = z.object({
 });
 export type MachineWorkspaceDisk = z.infer<typeof machineWorkspaceDiskSchema>;
 
+export const MACHINE_CLEANUP_GROUP_IDS = ['worktrees', 'caches', 'logs'] as const;
+export const machineCleanupGroupIdSchema = z.enum(MACHINE_CLEANUP_GROUP_IDS);
+export type MachineCleanupGroupId = z.infer<typeof machineCleanupGroupIdSchema>;
+
+export const machineCleanupGroupSchema = z.strictObject({
+  id: machineCleanupGroupIdSchema,
+  sizeMb: z.number().int().nonnegative().max(1_000_000_000),
+});
+export type MachineCleanupGroup = z.infer<typeof machineCleanupGroupSchema>;
+
 export const DESKTOP_UNAVAILABLE_REASONS = [
   'unsupported-platform',
   'no-display',
@@ -540,6 +550,7 @@ export const machineCapabilitiesSchema = z.object({
   confinement: legacyConfinementReportSchema.optional(),
   githubPush: githubPushReportSchema.optional(),
   workspaceDisk: machineWorkspaceDiskSchema.optional(),
+  cleanup: z.array(machineCleanupGroupSchema).max(8).optional(),
   harnesses: z.array(harnessCapabilityMatrixSchema).optional(),
   runtimes: z.array(oarRuntimeInventoryEntrySchema).max(64).optional(),
   accounts: machineAccountsCapabilitiesSchema.optional(),
@@ -585,6 +596,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const confinement = legacyConfinementReportSchema.safeParse(rec.confinement);
   const githubPush = githubPushReportSchema.safeParse(rec.githubPush);
   const workspaceDisk = machineWorkspaceDiskSchema.safeParse(rec.workspaceDisk);
+  const cleanup = machineCapabilitiesSchema.shape.cleanup.safeParse(rec.cleanup);
   const machineTools = machineCapabilitiesSchema.shape.machineTools.safeParse(rec.machineTools);
   const desktop = machineDesktopSchema.safeParse(rec.desktop);
   const openBrowsers = machineCapabilitiesSchema.shape.openBrowsers.safeParse(rec.openBrowsers);
@@ -646,6 +658,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(confinement.success ? { confinement: confinement.data } : {}),
     ...(githubPush.success ? { githubPush: githubPush.data } : {}),
     ...(workspaceDisk.success ? { workspaceDisk: workspaceDisk.data } : {}),
+    ...(cleanup.success && cleanup.data !== undefined ? { cleanup: cleanup.data } : {}),
     ...(accounts.success && accounts.data !== undefined ? { accounts: accounts.data } : {}),
     ...(probeSpawnsLastHour.success && probeSpawnsLastHour.data !== undefined
       ? { probeSpawnsLastHour: probeSpawnsLastHour.data }

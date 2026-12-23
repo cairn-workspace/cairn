@@ -28,6 +28,8 @@ import {
 } from '../skills-mcp-sync.js';
 import type { StatePaths } from '../state.js';
 import { DAEMON_VERSION } from '../version.js';
+import { measureDiskCleanupGroups } from '../workspace/disk-cleanup.js';
+import type { WorkspaceManager } from '../workspace.js';
 import type { WorkspaceDiskGuard } from '../workspace-disk.js';
 import {
   buildOarRunnerPresenceCapabilities,
@@ -81,6 +83,8 @@ export function createPresenceController(options: {
   readonly reclaimOnHeartbeat: () => Promise<number>;
   readonly listCachedProjectIds: () => string[];
   readonly getTranscribeCapability?: () => MachineCapabilities['transcribe'];
+  readonly workspaces?: WorkspaceManager;
+  readonly activeSessionIds?: ReadonlySet<string>;
   readonly skillsSyncHomeDir?: string;
   readonly mcpChecker?: StdioMcpChecker;
   readonly presenceIntervalMs?: number;
@@ -108,6 +112,9 @@ export function createPresenceController(options: {
   };
   let lastReportedSyncHealthKey: string | null = null;
   let pendingSyncHealth: PendingSyncHealth | undefined;
+  let cachedCleanup: MachineCapabilities['cleanup'] | undefined;
+  let cachedCleanupKey: string | undefined;
+  let cleanupRefreshInFlight = false;
   let pendingSyncHealthKey: string | undefined;
   let activeConnectionId: string | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
@@ -228,6 +235,45 @@ export function createPresenceController(options: {
         options.accountProber.probe(() => {
           if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
         });
+      const refreshCleanupInBackground = (): void => {
+        const workspaces = options.workspaces;
+        if (workspaces === undefined || cleanupRefreshInFlight) return;
+        cleanupRefreshInFlight = true;
+        void (async () => {
+          try {
+            const localIds = workspaces.listConversationWorkspaces(options.paths.workspacesDir);
+            let reclaimableConversationIds: string[] = [];
+            if (localIds.length > 0) {
+              const res = await options.client.reclaimableWorkspaces(
+                options.machineId,
+                localIds,
+                options.signal,
+              );
+              reclaimableConversationIds = res.conversationIds;
+            }
+            const next = await measureDiskCleanupGroups({
+              paths: options.paths,
+              reclaimableConversationIds,
+              activeSessionIds: options.activeSessionIds ?? new Set<string>(),
+              signal: options.signal,
+            });
+            const nextKey = JSON.stringify(next);
+            cachedCleanup = next;
+            if (nextKey !== cachedCleanupKey) {
+              cachedCleanupKey = nextKey;
+              if (activeConnectionId !== undefined && !options.signal.aborted && !serverShutdown) {
+                void sendPresence(activeConnectionId);
+              }
+            }
+          } catch (error) {
+            options.logger.machine(`disk cleanup probe failed: ${messageOf(error)}`);
+          } finally {
+            cleanupRefreshInFlight = false;
+          }
+        })();
+      };
+      refreshCleanupInBackground();
+      const cleanup = cachedCleanup;
       const [disk, runtimes, desktopState, reportedAccounts, openBrowsers] = await Promise.all([
         options.diskGuard.check(),
         probeRuntimes(),
@@ -264,6 +310,7 @@ export function createPresenceController(options: {
             computerName,
             osDistribution,
             disk,
+            ...(cleanup !== undefined ? { cleanup } : {}),
             runtimes: enrichedRuntimes,
             release: options.release,
             machineTools: options.machineTools.list(),

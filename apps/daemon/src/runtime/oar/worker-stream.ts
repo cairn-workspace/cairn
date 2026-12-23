@@ -203,6 +203,9 @@ export function startOarWorkerMachineStream(
       ? { onComputerClipboard: options.onComputerClipboard }
       : {}),
     ...(options.onBrowserAction !== undefined ? { onBrowserAction: options.onBrowserAction } : {}),
+    ...(options.onBrowserFileChooserRespond !== undefined
+      ? { onBrowserFileChooserRespond: options.onBrowserFileChooserRespond }
+      : {}),
     ...(options.onMachineTool !== undefined ? { onMachineTool: options.onMachineTool } : {}),
     ...(options.onWorkspaceFileRead !== undefined
       ? { onWorkspaceFileRead: options.onWorkspaceFileRead }

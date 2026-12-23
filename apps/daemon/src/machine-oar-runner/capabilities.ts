@@ -140,6 +140,7 @@ export function buildOarRunnerPresenceCapabilities(
     readonly computerName?: string | undefined;
     readonly osDistribution?: string | undefined;
     readonly disk: MachineWorkspaceDisk;
+    readonly cleanup?: MachineCapabilities['cleanup'];
     readonly runtimes: OarPresenceCapabilities;
     readonly release: OarRunnerRelease;
     readonly machineTools: MachineCapabilities['machineTools'];
@@ -180,6 +181,7 @@ export function buildOarRunnerPresenceCapabilities(
     ...(input.release.version !== null ? { runnerReleaseVersion: input.release.version } : {}),
     runnerAutoUpdate: input.release.autoUpdate(),
     workspaceDisk: input.disk,
+    ...(input.cleanup !== undefined ? { cleanup: input.cleanup } : {}),
     ...(input.machineTools !== undefined ? { machineTools: input.machineTools } : {}),
     ...(input.desktop !== undefined ? { desktop: input.desktop } : {}),
     ...(input.openBrowsers !== undefined ? { openBrowsers: input.openBrowsers } : {}),

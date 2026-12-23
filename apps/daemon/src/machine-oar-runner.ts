@@ -146,6 +146,8 @@ export async function connectOarMachineRunner(
     reclaimOnHeartbeat: () => reclaimFinishedWorkspaces({ includeOrphans: true }),
     listCachedProjectIds: () => workspaces.listCachedProjectIds(options.paths.workspacesDir),
     getTranscribeCapability: () => speech.transcribeService.capability(),
+    workspaces,
+    activeSessionIds,
     ...(options.skillsSyncHomeDir !== undefined
       ? { skillsSyncHomeDir: options.skillsSyncHomeDir }
       : {}),
@@ -177,6 +179,7 @@ export async function connectOarMachineRunner(
     ...speech,
     activeSessionIds,
     portAllocator,
+    workspaces,
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),
   });
   const unwatchAccounts = accounts.watch(handlers.presentFreshAccounts);

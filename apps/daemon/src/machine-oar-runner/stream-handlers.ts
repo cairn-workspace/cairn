@@ -17,6 +17,7 @@ import {
 import { clearBaseBranchGuard } from '../base-branch-guard.js';
 import { type AgentBrowserInstall, runAgentBrowserAction } from '../browser/agent-browser.js';
 import { connectAgentBrowserScreen } from '../browser/agent-browser-stream.js';
+import { defaultBrowserFileChooserBridge } from '../browser/filechooser-bridge.js';
 import { type DesktopController, writeSystemClipboard } from '../desktop/desktop-stream.js';
 import type { DaemonLogger } from '../log.js';
 import type { MachineClient } from '../machine-client.js';
@@ -37,7 +38,9 @@ import type { OarWorkerMachineStreamOptions } from '../runtime/oar/worker-stream
 import type { StatePaths } from '../state.js';
 import type { SpeechLibrary } from '../transcribe/speech-library.js';
 import type { LocalTranscribeService } from '../transcribe/transcribe-service.js';
+import { runDiskCleanup } from '../workspace/disk-cleanup.js';
 import { removeWorktreeById, startWorktreeReporter } from '../workspace/worktree-catalog.js';
+import type { WorkspaceManager } from '../workspace.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace-file-read.js';
 import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
 import { testMergeWorkspace } from '../workspace-test-merge.js';
@@ -55,6 +58,7 @@ export interface RunnerStreamHandlers {
     OarWorkerMachineStreamOptions,
     | 'onComputerScreen'
     | 'onBrowserAction'
+    | 'onBrowserFileChooserRespond'
     | 'onComputerClipboard'
     | 'onMachineTool'
     | 'onWorkspaceFileRead'
@@ -80,6 +84,7 @@ export interface RunnerStreamHandlers {
     | 'onAccountPatch'
     | 'onModelCheck'
     | 'onWorktreesRemove'
+    | 'onDiskCleanup'
     | 'onAccountsRefresh'
     | 'onAccountOrder'
     | 'onAccountSync'
@@ -106,6 +111,7 @@ export function createRunnerStreamHandlers(options: {
   readonly speechLibrary?: SpeechLibrary;
   readonly activeSessionIds?: ReadonlySet<string>;
   readonly portAllocator?: WorkspacePortAllocator;
+  readonly workspaces?: WorkspaceManager;
   readonly workerAdapter?: NonNullable<OarMachineRunnerOptions['worker']>['adapter'];
 }): RunnerStreamHandlers {
   const ptySessions = new PtySessionManager({
@@ -230,11 +236,14 @@ export function createRunnerStreamHandlers(options: {
         conn =
           channel.surface === 'desktop'
             ? await options.desktop.connectScreen({ kind: channel.kind, signal: options.signal })
-            : await connectAgentBrowserScreen({
-                scopeKey: channel.scopeKey,
-                kind: channel.kind,
-                signal: options.signal,
-              });
+            : await connectAgentBrowserScreen(
+                {
+                  scopeKey: channel.scopeKey,
+                  kind: channel.kind,
+                  signal: options.signal,
+                },
+                { fileChooserBridge: defaultBrowserFileChooserBridge },
+              );
         const liveConn = conn;
         const ws = new WebSocket(wsUrl, {
           protocols: ['binary'],
@@ -307,6 +316,9 @@ export function createRunnerStreamHandlers(options: {
       } finally {
         activeBrowserActions -= 1;
       }
+    },
+    onBrowserFileChooserRespond: async (event) => {
+      await defaultBrowserFileChooserBridge.respond(event);
     },
     onComputerClipboard: async (event) => {
       await writeSystemClipboard(event.text);
@@ -679,6 +691,59 @@ export function createRunnerStreamHandlers(options: {
         .worktreesRemoveReply(event.requestId, { connectionId, result }, options.signal)
         .catch((error: unknown) => {
           options.logger.machine(`worktree remove reply failed: ${messageOf(error)}`);
+        });
+    },
+    onDiskCleanup: async (event) => {
+      let result: { status: 'cleaned'; freedMb: number } | { status: 'failed'; error: string };
+      try {
+        if (options.workspaces === undefined) {
+          result = { status: 'failed', error: 'Workspace manager unavailable' };
+        } else {
+          const activeSessionIds = options.activeSessionIds ?? new Set<string>();
+          let reclaimableConversationIds: string[] = [];
+          if (event.groups.includes('worktrees')) {
+            const localIds = options.workspaces.listConversationWorkspaces(
+              options.paths.workspacesDir,
+            );
+            if (localIds.length > 0) {
+              const res = await options.client.reclaimableWorkspaces(
+                options.machineId,
+                localIds,
+                options.signal,
+              );
+              reclaimableConversationIds = res.conversationIds;
+            }
+          }
+          const outcome = await runDiskCleanup({
+            paths: options.paths,
+            workspaces: options.workspaces,
+            groups: event.groups,
+            reclaimableConversationIds,
+            activeSessionIds,
+            onWorktreeRemoved: (id) => {
+              options.portAllocator?.release(id);
+              if (!activeSessionIds.has(id)) {
+                cleanupPiAgentDir(options.paths.home, id);
+                clearBaseBranchGuard(options.paths.home, id);
+              }
+            },
+            signal: options.signal,
+          });
+          if (outcome.removedWorktreeIds.length > 0) {
+            worktreeReporter.refresh();
+          }
+          options.presence.triggerPresenceIfConnected();
+          result = { status: 'cleaned', freedMb: outcome.freedMb };
+        }
+      } catch (error) {
+        result = { status: 'failed', error: messageOf(error).slice(0, 500) };
+      }
+      const connectionId = options.presence.getActiveConnectionId();
+      if (connectionId === undefined) return;
+      await options.client
+        .diskCleanupReply(event.requestId, { connectionId, result }, options.signal)
+        .catch((error: unknown) => {
+          options.logger.machine(`disk cleanup reply failed: ${messageOf(error)}`);
         });
     },
     onAccountsRefresh: presentFreshAccounts,
