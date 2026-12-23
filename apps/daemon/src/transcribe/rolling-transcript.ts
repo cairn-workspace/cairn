@@ -2,7 +2,7 @@ import { TRANSCRIBE_SAMPLE_RATE } from '@cairn/shared';
 
 const SECOND = TRANSCRIBE_SAMPLE_RATE;
 const DECODE_EVERY = Math.round(SECOND * 0.7);
-const SPAN_LIMIT = 15 * SECOND;
+const SPAN_LIMIT = 10 * SECOND;
 const CUT_SEARCH = 5 * SECOND;
 const WINDOW = Math.round(SECOND * 0.2);
 const SILENCE_RMS = 0.0025;
@@ -80,7 +80,8 @@ export function createRollingTranscript(decode: DecodeSpeech) {
       const text = joinSpeech(settled, await read(span));
       return { stable: settled, tentative: text.slice(settled.length) };
     },
-    async finish(): Promise<string> {
+    async finish(rest: Buffer): Promise<string> {
+      span = append(span, pcmToSamples(rest));
       return joinSpeech(settled, await read(span));
     },
   };

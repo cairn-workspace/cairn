@@ -72,7 +72,8 @@ function makeFakeEngine(opts?: {
           bytes += pcm.byteLength;
           return opts?.partial ?? { stable: '帮我检查', tentative: ' cairn' };
         },
-        async finish() {
+        async finish(rest) {
+          bytes += rest.byteLength;
           if (!loaded) throw new Error('model not loaded');
           return opts?.finalText ?? `帮我检查 Cairn (${bytes}B)`;
         },
@@ -217,7 +218,10 @@ describe('local transcribe service', () => {
             pushed.push(pcm.byteLength);
             return null;
           },
-          finish: async () => 'done',
+          finish: async (rest) => {
+            pushed.push(rest.byteLength);
+            return 'done';
+          },
           cancel() {},
         }),
       },

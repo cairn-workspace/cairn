@@ -25,7 +25,7 @@ export interface TranscribeSessionInput {
 
 export interface TranscribeSession {
   pushAudio(pcm: Buffer): Promise<TranscribePartial | null>;
-  finish(): Promise<string>;
+  finish(rest: Buffer): Promise<string>;
   cancel(): void;
 }
 
@@ -226,6 +226,7 @@ export function createLocalTranscribeService(options?: {
       let session: TranscribeSession | null = null;
       let queue: Promise<void> = Promise.resolve();
       let waiting: Buffer[] = [];
+      let committed = false;
 
       const release = (cancelSession: boolean) => {
         if (closed) return;
@@ -269,11 +270,14 @@ export function createLocalTranscribeService(options?: {
             socket.close(1000, 'cancelled');
             return;
           }
+          committed = true;
           queue = queue.then(async () => {
             const current = session;
             if (closed || current === null) return;
             try {
-              const text = await current.finish();
+              const rest = Buffer.concat(waiting);
+              waiting = [];
+              const text = await current.finish(rest);
               sendFrame(socket, { type: 'final', text });
               release(false);
               socket.close(1000, 'done');
@@ -299,6 +303,7 @@ export function createLocalTranscribeService(options?: {
         waiting.push(pcm);
         if (waiting.length > 1) return;
         queue = queue.then(async () => {
+          if (committed || waiting.length === 0) return;
           const spoken = Buffer.concat(waiting);
           waiting = [];
           const current = session;

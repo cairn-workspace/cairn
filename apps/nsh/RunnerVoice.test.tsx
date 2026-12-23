@@ -32,7 +32,7 @@ const BOOTSTRAP_WITH_RUNNER = {
 };
 
 const SPEECH = "nsh-extra/speech";
-const MICROPHONE = { "cairn/native": { "Microphone.present": true, "Microphone.allowed": true, "Microphone.listen": true, "Microphone.take": () => new Uint8Array(3200), "Microphone.level": 0.5, "Microphone.rest": null } };
+const MICROPHONE = { "cairn/native": { "Microphone.present": true, "Microphone.allowed": true, "Microphone.listen": true, "Microphone.take": new Uint8Array(3200), "Microphone.level": 0.5, "Microphone.rest": null } };
 
 async function openApp(network: Network = {}) {
   const drafts = new Map<string, string>();

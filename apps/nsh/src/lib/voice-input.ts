@@ -2,7 +2,7 @@ import { platform, signal, untracked } from "nsh";
 import { insertContentAt, type RichEditorSession, type RichNodeJSON, setTextSelection } from "nsh/base";
 import { Microphone } from "cairn/native";
 import { Speech, type SpeechErrorCode, type SpeechSession } from "nsh-extra";
-import { connect as wsConnect, type WebSocketConnection } from "websocket";
+import { connect as wsConnect } from "websocket";
 import { requestTranscribeSession } from "../api/http";
 import type { CairnMachine, HostConfig, SpeechModelState, TranscribeSessionResponse } from "../api/types";
 import { deviceName } from "./format";
@@ -12,6 +12,7 @@ import { voiceVocabState } from "./voice-vocab";
 
 export const SYSTEM_ENGINE_LABEL = "系统自带";
 const TAKE_MS = 100;
+const TOKEN_PREFIX = "cairn-transcribe.";
 const FRAME_BYTES = 32_000;
 const COMMIT = JSON.stringify({ type: "commit" });
 export const BAR_MS = 50;
@@ -277,54 +278,35 @@ export function createVoiceInput(input: {
   const connectSocket = (
     url: string,
     protocols: string[],
-    handlers: { onText: (text: string) => void; onClose: () => void; onError: () => void },
+    handlers: { onText: (text: string) => void; onLost: () => void },
   ): TranscribeSocketLike => {
-    let conn: WebSocketConnection | null = null;
+    const token = protocols.find((entry) => entry.startsWith(TOKEN_PREFIX))?.slice(TOKEN_PREFIX.length) ?? "";
+    const opening = wsConnect(`${url}?token=${encodeURIComponent(token)}`);
     let closed = false;
-    let unsent: (string | Uint8Array)[] = [];
-    const capPrefix = "cairn-transcribe.";
-    const tokenProto = protocols.find((p) => p.startsWith(capPrefix));
-    const token = tokenProto ? tokenProto.slice(capPrefix.length) : "";
-    const targetUrl = token
-      ? `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`
-      : url;
-    const push = (open: WebSocketConnection, data: string | Uint8Array) =>
-      void open.write(data).catch(() => {
-        if (!closed) handlers.onError();
-      });
-    void wsConnect(targetUrl).then(
-      async (opened) => {
-        if (closed) {
-          void opened.close().catch(() => {});
-          return;
-        }
-        conn = opened;
-        for (const data of unsent) push(opened, data);
-        unsent = [];
-        try {
-          while (!closed) {
-            const frame = await opened.read();
-            if (frame === null || closed) break;
-            if (typeof frame === "string") handlers.onText(frame);
-          }
-          if (!closed) handlers.onClose();
-        } catch {
-          if (!closed) handlers.onError();
-        }
-      },
-      () => {
-        if (!closed) handlers.onError();
-      },
-    );
+    const lost = () => {
+      if (!closed) handlers.onLost();
+    };
+    const listen = async () => {
+      const connection = await opening;
+      while (!closed) {
+        const frame = await connection.read();
+        if (frame === null) break;
+        if (!closed && typeof frame === "string") handlers.onText(frame);
+      }
+      lost();
+    };
+    void listen().catch(lost);
+    let sending: Promise<unknown> = opening;
     return {
       send(data) {
-        if (closed) return;
-        if (conn) push(conn, data);
-        else unsent.push(data);
+        sending = sending.then(async () => {
+          if (!closed) await (await opening).write(data);
+        });
+        sending.catch(lost);
       },
       close() {
         closed = true;
-        if (conn) void conn.close().catch(() => {});
+        void opening.then((connection) => connection.close()).catch(() => {});
       },
     };
   };
@@ -389,10 +371,7 @@ export function createVoiceInput(input: {
           message: frame.code === "busy" ? "正在识别另一段录音，请稍后再试" : "语音识别中断了，请再试一次",
         });
       },
-      onClose() {
-        if (runnerToken === myToken) lost("连接中断");
-      },
-      onError() {
+      onLost() {
         if (runnerToken === myToken) lost("连接中断");
       },
     });
@@ -459,7 +438,6 @@ export function createVoiceInput(input: {
     if (runnerActive) {
       const sock = runnerSocket;
       close(false);
-      sock?.send(JSON.stringify({ type: "cancel" }));
       sock?.close();
       return;
     }

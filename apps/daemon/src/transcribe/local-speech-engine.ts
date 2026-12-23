@@ -97,7 +97,7 @@ export function createLocalSpeechEngine(options: {
       const transcript = createRollingTranscript((samples) => active.decode(samples, input.hints));
       return {
         pushAudio: (pcm) => transcript.push(pcm),
-        finish: () => transcript.finish(),
+        finish: (rest) => transcript.finish(rest),
         cancel: () => {},
       };
     },

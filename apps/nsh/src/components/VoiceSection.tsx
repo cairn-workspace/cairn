@@ -59,26 +59,24 @@ function EngineRow(props: {
   children?: JSX.Element;
 }) {
   return (
-    <View testID={`voice-engine-${props.id}`}>
-      <SettingsRow label={props.label} description={props.description} problem={props.problem}>
-        <View class="flex-row items-center gap-2">
-          {props.children}
-          <If when={props.inUse}>
-            <View class="flex-row items-center gap-1">
-              <Icon name="check" size={16} tone="muted" />
-              <Text class="text-[13px] text-muted-foreground">使用中</Text>
-            </View>
-          </If>
-          <If when={props.usable && !props.inUse}>
-            <MacButton
-              testID={`voice-engine-use-${props.id}`}
-              label="使用"
-              onPress={() => updateVoicePrefs({ engine: props.id })}
-            />
-          </If>
-        </View>
-      </SettingsRow>
-    </View>
+    <SettingsRow label={props.label} description={props.description} problem={props.problem}>
+      <View class="flex-row items-center gap-2">
+        {props.children}
+        <If when={props.inUse}>
+          <View class="flex-row items-center gap-1">
+            <Icon name="check" size={16} tone="muted" />
+            <Text class="text-[13px] text-muted-foreground">使用中</Text>
+          </View>
+        </If>
+        <If when={props.usable && !props.inUse}>
+          <MacButton
+            testID={`voice-engine-use-${props.id}`}
+            label="使用"
+            onPress={() => updateVoicePrefs({ engine: props.id })}
+          />
+        </If>
+      </View>
+    </SettingsRow>
   );
 }
 

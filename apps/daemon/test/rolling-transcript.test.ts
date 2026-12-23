@@ -19,12 +19,12 @@ describe('rolling transcript', () => {
       lengths.push(samples.length / RATE);
       return `段${lengths.length}`;
     });
-    for (let second = 0; second < 13; second += 1) await transcript.push(pcm(1, 6_000));
+    for (let second = 0; second < 8; second += 1) await transcript.push(pcm(1, 6_000));
     await transcript.push(pcm(1, 0));
     const cut = await transcript.push(pcm(1, 6_000));
     expect(cut?.stable).not.toBe('');
-    expect(Math.max(...lengths)).toBeLessThanOrEqual(15);
-    const last = await transcript.finish();
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(10);
+    const last = await transcript.finish(Buffer.alloc(0));
     expect(last.startsWith(cut?.stable ?? '-')).toBe(true);
     expect(lengths.at(-1)).toBeLessThan(3);
   });
@@ -36,7 +36,7 @@ describe('rolling transcript', () => {
       return '谢谢观看';
     });
     await transcript.push(pcm(3, 0));
-    expect(await transcript.finish()).toBe('');
+    expect(await transcript.finish(Buffer.alloc(0))).toBe('');
     expect(asked).toBe(0);
   });
 
