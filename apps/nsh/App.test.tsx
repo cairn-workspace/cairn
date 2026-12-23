@@ -778,7 +778,7 @@ test("the menu bar icon counts what waits for the owner and lists it with the ma
   const tray = trays[trays.length - 1];
   expect(tray?.title?.[0]?.text).toBe("1");
   const labels = (tray?.menu ?? []).map((item) => item.label ?? "");
-  expect(labels).toContain("待你回答 1");
+  expect(labels).toContain("等你处理 1");
   expect(labels.some((l) => l.startsWith("Studio Mac mini · 运行中 1"))).toBe(true);
   expect(labels).toContain("退出 Cairn");
   expect(labels).toContain("双缓冲影子压缩");
@@ -931,7 +931,7 @@ test("a restart shows the last synced sidebar and conversation before the server
   });
   await second.waitFor("project-open-p2");
   await second.waitFor("text:上次同步的回复");
-  await second.waitFor("text:连不上服务器，正在显示上次同步的内容");
+  await second.waitFor("connection-notice");
 });
 
 test("a message the owner sends passes the server's send contract", async () => {

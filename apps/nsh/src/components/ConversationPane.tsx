@@ -51,7 +51,6 @@ import {
   appZoom,
   artifacts,
   bootstrapData,
-  connectionError,
   connectionState,
   conversationContext,
   coordinatorRecords,
@@ -116,6 +115,7 @@ import {
 } from "./ConversationComposer";
 import { ComposerPlusMenu, ConversationTopBar, HelperTrace } from "./ConversationMenus";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSuggestions";
+import { ConnectionNotice } from "./ConnectionNotice";
 import { ConversationFind, findBarRoom, LatestButton } from "./ConversationFind";
 import {
   AssistantReply,
@@ -486,21 +486,6 @@ export function ConversationPane() {
           <LoadingLine testID="connecting" label="正在连接 Cairn…" />
         </If>
 
-        <If when={connectionState() === "error"}>
-          <NoticeCard
-            testID="connection-notice"
-            tone="error"
-            title={`${loginExpired() ? "登录已失效" : "连不上服务器"}${bootstrapData() ? "，正在显示上次同步的内容" : ""}`}
-            detail={loginExpired() ? undefined : `${(connectionError() ?? "").split("，")[0]}，正在自动重新连接。`}
-            action={{
-              testID: loginExpired() ? "connection-sign-in" : "connection-retry",
-              label: loginExpired() ? "重新登录" : "重试",
-              busy: reconnecting(),
-              onPress: () => (loginExpired() ? signInAgain() : void reconnect()),
-            }}
-          />
-        </If>
-
         <If when={isOarView()}>
           <If when={oarLoading()}>
             <SkeletonMessages label="正在加载任务执行记录" />
@@ -731,6 +716,7 @@ export function ConversationPane() {
           style={{ height: Math.max(0, composerHeight() - 12) }}
         />
       </TopBarScroll>
+      <ConnectionNotice />
       <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
       <If when={!helperView()}>

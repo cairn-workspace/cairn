@@ -32,6 +32,7 @@ export type SurfacePreset =
   | "palette"
   | "toast"
   | "notice"
+  | "pill"
   | "tooltip"
   | "menu"
   | "bar"
@@ -52,7 +53,10 @@ const COMPOSER_GLOW = "0 -8px 64px 8px #0000000d";
 export const ATTACHMENT_CARD_SHADOW = "0 2px 6px #0f172a0a, 0 12px 26px #0f172a17";
 export const ATTACHMENT_CARD_HOVER_SHADOW = "0 4px 10px #0f172a0f, 0 18px 34px #0f172a1f";
 export function toastTint(color: string): ViewStyle {
-  return { backgroundImage: `linear-gradient(180deg, ${color}1c 0%, ${color}08 30%, ${color}00 60%)` };
+  return { backgroundImage: `linear-gradient(180deg, ${color}12 0%, ${color}06 45%, ${color}00 100%)` };
+}
+export function toastSweep(color: string): ViewStyle {
+  return { backgroundImage: `linear-gradient(90deg, ${color}00 0%, ${color}07 20%, ${color}1a 42%, ${color}1a 58%, ${color}07 80%, ${color}00 100%)` };
 }
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
@@ -62,8 +66,9 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   palette: isMac
     ? { glassEffect: "regular", borderRadius: 20, borderCurve: "continuous", boxShadow: PALETTE_SHADOW }
     : { borderRadius: 20, boxShadow: PALETTE_SHADOW },
-  toast: isMac ? { glassEffect: "regular", borderRadius: 15, borderCurve: "continuous" } : { borderRadius: 15 },
-  notice: isMac ? { glassEffect: "regular", borderRadius: 13, borderCurve: "continuous" } : { borderRadius: 13 },
+  toast: isMac ? { glassEffect: "regular interactive", borderRadius: 15, borderCurve: "continuous" } : { borderRadius: 15 },
+  notice: isMac ? { glassEffect: "regular interactive", borderRadius: 13, borderCurve: "continuous" } : { borderRadius: 13 },
+  pill: isMac ? { glassEffect: "regular interactive", borderRadius: 999 } : { borderRadius: 999 },
   tooltip: isMac
     ? { glassEffect: "regular", borderRadius: 14, borderCurve: "continuous" }
     : { borderRadius: 14 },
@@ -96,6 +101,18 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
 };
 
 const GLASS_RIM_PX = 1;
+function glassFillStyle(preset: SurfacePreset): ViewStyle {
+  return {
+    position: "absolute",
+    top: GLASS_RIM_PX,
+    left: GLASS_RIM_PX,
+    right: GLASS_RIM_PX,
+    bottom: GLASS_RIM_PX,
+    borderRadius: (SURFACE_PRESETS[preset].borderRadius as number) - GLASS_RIM_PX,
+    borderCurve: "continuous",
+    pointerEvents: "none",
+  };
+}
 
 export function glassFill(preset: SurfacePreset): { class: string; style: ViewStyle } | null {
   if (!isMac) return null;
@@ -104,19 +121,11 @@ export function glassFill(preset: SurfacePreset): { class: string; style: ViewSt
     case "palette":
     case "menu":
     case "sheet":
-      return {
-        class: "bg-popover/80",
-        style: {
-          position: "absolute",
-          top: GLASS_RIM_PX,
-          left: GLASS_RIM_PX,
-          right: GLASS_RIM_PX,
-          bottom: GLASS_RIM_PX,
-          borderRadius: (SURFACE_PRESETS[preset].borderRadius as number) - GLASS_RIM_PX,
-          borderCurve: "continuous",
-          pointerEvents: "none",
-        },
-      };
+      return { class: "bg-popover/80", style: glassFillStyle(preset) };
+    case "toast":
+    case "notice":
+    case "pill":
+      return { class: "bg-popover/55", style: glassFillStyle(preset) };
     default:
       return null;
   }
@@ -132,9 +141,10 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "sheet":
       return isMac ? "overflow-hidden" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
     case "notice":
+    case "pill":
       return isMac ? "" : "border-[0.5px] border-glass-border bg-popover/95";
     case "toast":
-      return isMac ? "overflow-hidden bg-popover/60" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
+      return isMac ? "overflow-hidden" : "overflow-hidden border-[0.5px] border-glass-border bg-popover/95";
     case "composer":
     case "question":
       return isMac ? "" : "shadow-lg border-[0.5px] border-glass-border bg-popover/95";

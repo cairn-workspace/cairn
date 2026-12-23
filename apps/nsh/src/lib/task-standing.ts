@@ -1,5 +1,5 @@
 import type { CairnTodo } from "../api/types";
-import { phaseLabel, phaseTone } from "./format";
+import { formatRelativeAge, phaseLabel, phaseTone } from "./format";
 
 const LATIN_FONT_FIRST = "\u200e";
 
@@ -12,11 +12,16 @@ export function mergeState(todo: CairnTodo): "queued" | "shipping" | "failed" | 
   return state === "queued" || state === "shipping" || state === "failed" ? state : null;
 }
 
+function asksWhileRunning(todo: CairnTodo): boolean {
+  return todo.section === "needs_input" && phaseTone(todo.phase) === "running";
+}
+
 export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof phaseTone> {
   if (todo?.waitingOn?.on === "machine" || todo?.quotaWait) return "done";
   const merging = todo && todo.mergeConflict?.state !== "stuck" ? mergeState(todo) : null;
   if (merging === "shipping") return "running";
   if (merging === "queued") return "done";
+  if (todo && asksWhileRunning(todo)) return "waiting";
   return phaseTone(todo?.phase);
 }
 
@@ -39,6 +44,17 @@ export function taskStanding(todo: CairnTodo): string {
   if (todo.quotaWait) return todo.quotaWait.kind === "quota" ? "额度用完，等待恢复" : "被限流，等待恢复";
   const merge = mergeStanding(todo);
   if (merge) return merge;
+  if (asksWhileRunning(todo)) return "待回答";
   if (todo.phase === "queued") return todo.section === "up_next" ? "等前置任务完成" : "准备开工";
-  return todo.hasChanges ? `${phaseLabel(todo.phase)} · 有改动` : phaseLabel(todo.phase);
+  return todo.hasChanges && todo.phase !== "waiting_merge" ? `${phaseLabel(todo.phase)} · 有改动` : phaseLabel(todo.phase);
+}
+
+const SAID_BY_HEADING = new Set(["working:运行中", "failed:失败", "resolved:已完成"]);
+
+export function rowDetail(todo: CairnTodo, projectName: string): string {
+  const standing = taskStanding(todo);
+  const ended = todo.section === "failed" || todo.section === "resolved";
+  const state = SAID_BY_HEADING.has(`${todo.section}:${standing}`) ? "" : standing;
+  const parts = [projectName, state, ended ? formatRelativeAge(todo.lastRunAt) : ""].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : standing;
 }

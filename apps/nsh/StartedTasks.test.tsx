@@ -115,7 +115,7 @@ test("each row says what the task needs from the owner, and opens the task", asy
     todo("t1", "修复登录", { phase: "waiting_merge", hasChanges: true, seqNum: 12 }),
     todo("t2", "写更新日志", { phase: "done" }),
   ]);
-  await app.waitFor("text:待确认 · 有改动");
+  await app.waitFor("text:待合并");
   expect(app.texts()).toContain("已完成");
   expect(app.shows("task-help") && app.shows("task-check-circle")).toBe(true);
   await app.press("started-task-t1");
@@ -167,7 +167,7 @@ test("the task panel and the open task say the same as the row in the conversati
   await app.waitFor("started-task-t2");
   await app.press("right-toggle-btn");
   await app.waitFor("task-row-t2");
-  const times = (text: string) => app.texts().filter((shown) => shown.replace("\u200e", "") === text).length;
+  const times = (text: string) => app.texts().filter((shown) => shown.replace("\u200e", "").split(" · ").at(-1) === text).length;
   expect(times("等前置任务完成")).toBe(2);
   expect(times("排队合并，前面还有 2 个")).toBe(2);
   expect(app.texts().some((shown) => shown.includes("#14"))).toBe(false);
