@@ -5,7 +5,9 @@ import { Icon } from "./icons";
 import { Spinner } from "./loading";
 import { KeyGlyph } from "./key-cap";
 import { CONTROL_FILL, TOOLBAR_ICON_SIZE } from "./primitives";
+import { AppScroll } from "./app-scroll";
 import { AppSheet } from "./app-sheet";
+import { footMask } from "./scroll-edge";
 import { hasNativeControls, NativeSwitch } from "./native-controls";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
 
@@ -240,6 +242,32 @@ export function SheetFooter(props: {
   );
 }
 
+const SHEET_INSET = 20;
+const ACTIONS_HEIGHT = 30 + SHEET_INSET;
+
+function ListUnderActions(props: { testID: string; height: number; actions?: JSX.Element; children?: JSX.Element }) {
+  const content = signal(0);
+  const offset = signal(0);
+  const below = () => Math.max(0, content() - props.height - offset());
+  return (
+    <View style={{ height: props.height, marginBottom: -SHEET_INSET }}>
+      <AppScroll
+        testID={`${props.testID}-list`}
+        class="flex-1"
+        style={{ maskImage: footMask(below(), ACTIONS_HEIGHT) }}
+        onScroll={(e) => offset.set(e.offset.y)}
+      >
+        <View class="shrink-0 gap-4 pr-1" style={{ paddingBottom: ACTIONS_HEIGHT + 12 }} onLayout={(e) => content.set(e.bounds.size.height)}>
+          {props.children}
+        </View>
+      </AppScroll>
+      <View class="absolute right-0 flex-row items-center gap-2" style={{ bottom: SHEET_INSET }}>
+        {props.actions}
+      </View>
+    </View>
+  );
+}
+
 export function FormSheet(props: {
   testID: string;
   open: boolean;
@@ -258,6 +286,7 @@ export function FormSheet(props: {
   onClose: () => void;
   footer?: JSX.Element;
   actions?: JSX.Element;
+  listHeight?: number;
   children?: JSX.Element;
 }) {
   return (
@@ -274,8 +303,14 @@ export function FormSheet(props: {
         <Text class={`flex-1 text-[16px] ${props.named ? "text-foreground" : "text-muted-foreground"}`}>{props.title}</Text>
         <If when={props.headerAccessory}>{props.headerAccessory}</If>
       </View>
-      {props.children}
-      <If when={props.actions}>
+      <If when={props.listHeight} else={props.children}>
+        {(height) => (
+          <ListUnderActions testID={props.testID} height={height()} actions={props.actions}>
+            {props.children}
+          </ListUnderActions>
+        )}
+      </If>
+      <If when={props.actions && !props.listHeight}>
         <View class="flex-row items-center justify-end gap-2 pt-5">{props.actions}</View>
       </If>
       <If when={!props.actions && !props.ownFooter}>

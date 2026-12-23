@@ -1,4 +1,5 @@
 import { resolveTraceLocale } from "../../lib/trace-text";
+import type { SettledQuestion } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
 import type { HostContent } from "../../api/auth-and-machines";
 import type { ChildSession } from "../../lib/work-trace";
@@ -351,6 +352,8 @@ export async function withHost(failure: string, work: (host: HostConfig, teamId:
     return false;
   }
 }
+
+export const settledQuestions = signal<ReadonlyMap<string, SettledQuestion>>(new Map());
 
 export const coordinatorDraft = signal<string | null>(null);
 
