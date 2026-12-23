@@ -8,8 +8,8 @@
     "preview": "astro preview"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.43.1",
-    "astro": "7.4.12",
+    "@astrojs/starlight": "0.43.3",
+    "astro": "7.5.2",
     "pele": "1.13.0"
   }
 }
