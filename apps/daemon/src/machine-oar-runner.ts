@@ -59,7 +59,6 @@ import {
 } from './runtime/oar/worker-stream.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
-import { startWorktreeReporter } from './workspace/worktree-catalog.js';
 import { WorkspaceManager } from './workspace.js';
 import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
 
@@ -173,7 +172,6 @@ export async function connectOarMachineRunner(
     presence,
     activeSessionIds,
     portAllocator,
-    onWorktreesChanged: () => worktreeReporter.refresh(),
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),
   });
   const unwatchAccounts = accounts.watch(handlers.presentFreshAccounts);
@@ -528,21 +526,12 @@ export async function connectOarMachineRunner(
       revokeShipTurn(options.paths.home, event.sessionId);
       keepAwake.sync();
       await reclaimFinishedWorkspaces();
-      worktreeReporter.refresh();
+      handlers.refreshWorktrees();
     }
   };
 
   const provisionAbort = new AbortController();
   const provisionSignal = AbortSignal.any([options.signal, provisionAbort.signal]);
-  const worktreeReporter = startWorktreeReporter({
-    workspacesRoot: options.paths.workspacesDir,
-    activeSessionIds,
-    report: (worktrees, signal) =>
-      authenticated.client.reportWorktrees(authenticated.machineId, worktrees, signal),
-    signal: provisionSignal,
-    log: (line) => options.logger.machine(line),
-    autoStart: false,
-  });
   options.machineTools.setOwnerControlProbe(handlers.isControlRelayActive);
   options.machineTools.startProvisioning?.({
     signal: provisionSignal,
@@ -566,7 +555,7 @@ export async function connectOarMachineRunner(
     log: (line) => options.logger.wake(line),
     onHello: (connectionId) => {
       presence.handleHello(connectionId);
-      worktreeReporter.refresh();
+      handlers.refreshWorktrees();
     },
     onDisconnected: presence.handleDisconnected,
     onShutdown: presence.handleShutdown,

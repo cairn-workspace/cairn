@@ -35,7 +35,7 @@ import {
 } from '../runtime/oar/runner-accounts.js';
 import type { OarWorkerMachineStreamOptions } from '../runtime/oar/worker-stream.js';
 import type { StatePaths } from '../state.js';
-import { removeWorktreeById } from '../workspace/worktree-catalog.js';
+import { removeWorktreeById, startWorktreeReporter } from '../workspace/worktree-catalog.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace-file-read.js';
 import type { WorkspacePortAllocator } from '../workspace-port-allocator.js';
 import { testMergeWorkspace } from '../workspace-test-merge.js';
@@ -46,6 +46,7 @@ export interface RunnerStreamHandlers {
   readonly ptySessions: PtySessionManager;
   readonly workspaceFiles: WorkspaceFileService;
   readonly presentFreshAccounts: () => void;
+  readonly refreshWorktrees: () => void;
   readonly isControlRelayActive: () => boolean;
   readonly isRelaysIdle: () => boolean;
   readonly callbacks: Pick<
@@ -99,7 +100,6 @@ export function createRunnerStreamHandlers(options: {
   readonly presence: PresenceController;
   readonly activeSessionIds?: ReadonlySet<string>;
   readonly portAllocator?: WorkspacePortAllocator;
-  readonly onWorktreesChanged?: () => void;
   readonly workerAdapter?: NonNullable<OarMachineRunnerOptions['worker']>['adapter'];
 }): RunnerStreamHandlers {
   const ptySessions = new PtySessionManager({
@@ -109,6 +109,15 @@ export function createRunnerStreamHandlers(options: {
   const workspaceFiles: WorkspaceFileService = createWorkspaceFileService({
     keyPath: join(options.paths.home, 'workspace-file.key'),
     log: (line) => options.logger.machine(line),
+  });
+  const worktreeReporter = startWorktreeReporter({
+    workspacesRoot: options.paths.workspacesDir,
+    activeSessionIds: options.activeSessionIds ?? new Set<string>(),
+    report: (worktrees, signal) =>
+      options.client.reportWorktrees(options.machineId, worktrees, signal),
+    signal: options.signal,
+    log: (line) => options.logger.machine(line),
+    autoStart: false,
   });
 
   let activeScreenRelays = 0;
@@ -610,7 +619,7 @@ export function createRunnerStreamHandlers(options: {
           cleanupPiAgentDir(options.paths.home, event.worktreeId);
           clearBaseBranchGuard(options.paths.home, event.worktreeId);
         }
-        options.onWorktreesChanged?.();
+        worktreeReporter.refresh();
       }
       const connectionId = options.presence.getActiveConnectionId();
       if (connectionId === undefined) return;
@@ -647,6 +656,7 @@ export function createRunnerStreamHandlers(options: {
     ptySessions,
     workspaceFiles,
     presentFreshAccounts,
+    refreshWorktrees: worktreeReporter.refresh,
     isControlRelayActive: () => activeControlRelays > 0,
     isRelaysIdle: () =>
       activeScreenRelays === 0 &&
