@@ -81,7 +81,11 @@ export interface TranscribeRunnerCandidate {
   readonly loadAvg1: number;
 }
 
-export function collectVocabularyHints(db: Db, teamId: string): string[] {
+export function collectVocabularyHints(
+  db: Db,
+  teamId: string,
+  taught: readonly string[] = [],
+): string[] {
   const seen = new Set<string>();
   const hints: string[] = [];
   const add = (value: string | null | undefined) => {
@@ -93,6 +97,8 @@ export function collectVocabularyHints(db: Db, teamId: string): string[] {
     seen.add(key);
     hints.push(trimmed);
   };
+
+  for (const word of taught) add(word);
 
   const projects = db
     .select({
@@ -151,6 +157,7 @@ export function selectCapableRunner(
   machineHub: MachineWakeHub,
   teamId: string,
   preferredMachineId?: string,
+  model?: string,
 ): TranscribeRunnerCandidate | null {
   const rows = db
     .select()
@@ -163,6 +170,12 @@ export function selectCapableRunner(
     if (!row.online || !machineHub.isConnected(row.id)) continue;
     const cap = row.capabilities?.transcribe;
     if (cap?.supported !== true || cap.available === false) continue;
+    if (
+      model !== undefined &&
+      cap.models?.some((entry) => entry.id === model && entry.state === 'ready') !== true
+    ) {
+      continue;
+    }
     candidates.push({
       id: row.id,
       name: row.name,
@@ -252,6 +265,8 @@ export interface TranscribeGateway {
     teamId: string;
     language?: string;
     preferredMachineId?: string;
+    model?: string;
+    vocabulary?: readonly string[];
     deviceId?: string | null;
     ttlMs?: number;
   }): TranscribeSessionResponse;
@@ -262,6 +277,8 @@ export interface TranscribeGateway {
     channels?: number;
     language?: string;
     preferredMachineId?: string;
+    model?: string;
+    vocabulary?: readonly string[];
     timeoutMs?: number;
   }): Promise<TranscriptionResponse>;
   attach(server: UpgradeServer): void;
@@ -348,6 +365,8 @@ export function createTranscribeGateway(deps: TranscribeGatewayDeps): Transcribe
     teamId: string;
     language?: string;
     preferredMachineId?: string;
+    model?: string;
+    vocabulary?: readonly string[];
     deviceId?: string | null;
     ttlMs?: number;
   }): { channel: TranscribeChannel; response: TranscribeSessionResponse } => {
@@ -364,6 +383,7 @@ export function createTranscribeGateway(deps: TranscribeGatewayDeps): Transcribe
       deps.machineHub,
       input.teamId,
       input.preferredMachineId,
+      input.model,
     );
     if (runner === null) {
       throw new TranscribeGatewayError(
@@ -377,7 +397,7 @@ export function createTranscribeGateway(deps: TranscribeGatewayDeps): Transcribe
       throw new TranscribeGatewayError(429, 'busy', 'Too many active transcription sessions');
     }
 
-    const hints = collectVocabularyHints(deps.db, input.teamId);
+    const hints = collectVocabularyHints(deps.db, input.teamId, input.vocabulary);
     const now = Date.now();
     const ttlMs = Math.min(
       Math.max(Math.trunc(input.ttlMs ?? TRANSCRIBE_TOKEN_TTL_MS), 1_000),
@@ -391,6 +411,7 @@ export function createTranscribeGateway(deps: TranscribeGatewayDeps): Transcribe
       ...(input.language !== undefined && input.language.trim() !== ''
         ? { language: input.language.trim().slice(0, 32) }
         : {}),
+      ...(input.model !== undefined ? { model: input.model } : {}),
       hints,
       expiresAt: now + ttlMs,
     });
@@ -564,6 +585,8 @@ export function createTranscribeGateway(deps: TranscribeGatewayDeps): Transcribe
         ...(input.preferredMachineId !== undefined
           ? { preferredMachineId: input.preferredMachineId }
           : {}),
+        ...(input.model !== undefined ? { model: input.model } : {}),
+        ...(input.vocabulary !== undefined ? { vocabulary: input.vocabulary } : {}),
       });
       channel.clientUsed = true;
 

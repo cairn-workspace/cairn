@@ -35,6 +35,7 @@ import {
 } from '../runtime/oar/runner-accounts.js';
 import type { OarWorkerMachineStreamOptions } from '../runtime/oar/worker-stream.js';
 import type { StatePaths } from '../state.js';
+import type { SpeechLibrary } from '../transcribe/speech-library.js';
 import type { LocalTranscribeService } from '../transcribe/transcribe-service.js';
 import { removeWorktreeById, startWorktreeReporter } from '../workspace/worktree-catalog.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace-file-read.js';
@@ -74,6 +75,7 @@ export interface RunnerStreamHandlers {
     | 'onPtyOpen'
     | 'onPtyClose'
     | 'onTranscribeOpen'
+    | 'onSpeechModel'
     | 'onAccountSetActive'
     | 'onAccountPatch'
     | 'onModelCheck'
@@ -101,6 +103,7 @@ export function createRunnerStreamHandlers(options: {
   readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
   readonly presence: PresenceController;
   readonly transcribeService?: LocalTranscribeService;
+  readonly speechLibrary?: SpeechLibrary;
   readonly activeSessionIds?: ReadonlySet<string>;
   readonly portAllocator?: WorkspacePortAllocator;
   readonly workerAdapter?: NonNullable<OarMachineRunnerOptions['worker']>['adapter'];
@@ -487,6 +490,10 @@ export function createRunnerStreamHandlers(options: {
     onDesktopStartDriver: async () => {
       await options.desktop.startDriver();
     },
+    onSpeechModel: async (event) => {
+      if (event.action === 'install') await options.speechLibrary?.install(event.modelId);
+      else options.speechLibrary?.remove(event.modelId);
+    },
     onTranscribeOpen: async (event) => {
       const channel = event.channel;
       const service = options.transcribeService;
@@ -512,6 +519,7 @@ export function createRunnerStreamHandlers(options: {
               sampleRate: channel.sampleRate,
               channels: channel.channels,
               ...(channel.language !== undefined ? { language: channel.language } : {}),
+              ...(channel.model !== undefined ? { model: channel.model } : {}),
               hints: channel.hints,
             })
             .catch(() => {

@@ -248,6 +248,7 @@ export function startOarWorkerMachineStream(
       : {}),
     ...(options.onPtyOpen !== undefined ? { onPtyOpen: options.onPtyOpen } : {}),
     ...(options.onPtyClose !== undefined ? { onPtyClose: options.onPtyClose } : {}),
+    ...(options.onSpeechModel !== undefined ? { onSpeechModel: options.onSpeechModel } : {}),
     ...(options.onTranscribeOpen !== undefined
       ? { onTranscribeOpen: options.onTranscribeOpen }
       : {}),

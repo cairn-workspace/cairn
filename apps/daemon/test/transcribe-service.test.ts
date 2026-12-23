@@ -194,4 +194,55 @@ describe('local transcribe service', () => {
       vi.useRealTimers();
     }
   });
+
+  it('hears what is said while the model loads, in one pass, and reloads after a crash', async () => {
+    let loads = 0;
+    let open: () => void = () => {};
+    const pushed: number[] = [];
+    let broken = false;
+    const service = createLocalTranscribeService({
+      engine: {
+        name: 'slow',
+        isAvailable: () => true,
+        load: () => {
+          loads += 1;
+          return new Promise((resolve) => {
+            open = resolve;
+          });
+        },
+        async unload() {},
+        createSession: () => ({
+          async pushAudio(pcm) {
+            if (broken) throw new Error('engine stopped');
+            pushed.push(pcm.byteLength);
+            return null;
+          },
+          finish: async () => 'done',
+          cancel() {},
+        }),
+      },
+    });
+    const input = { sampleRate: 16_000, channels: 1, hints: [] };
+    const first = createFakeSocket();
+    const attached = service.attach(first, input);
+    for (let i = 0; i < 5; i += 1) first.emitMessage(new ArrayBuffer(200));
+    first.emitMessage(JSON.stringify({ type: 'commit' }));
+    open();
+    await attached;
+    await expect.poll(() => first.sentJson().at(-1)).toEqual({ type: 'final', text: 'done' });
+    expect(pushed).toEqual([1_000]);
+
+    broken = true;
+    const second = createFakeSocket();
+    await service.attach(second, input);
+    expect(loads).toBe(1);
+    second.emitMessage(new ArrayBuffer(200));
+    await expect.poll(() => second.sentJson().at(-1)?.type).toBe('error');
+
+    broken = false;
+    const third = service.attach(createFakeSocket(), input);
+    await expect.poll(() => loads).toBe(2);
+    open();
+    await third;
+  });
 });

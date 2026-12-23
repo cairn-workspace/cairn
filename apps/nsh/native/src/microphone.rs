@@ -1,7 +1,104 @@
+use std::{
+    cell::RefCell,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use cpal::{
+    FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig,
+    traits::{DeviceTrait, HostTrait, StreamTrait},
+};
 use nsh_core::prelude::*;
 
 const QUIET_DB: f64 = -50.0;
 const LOUD_DB: f64 = -12.0;
+const SPEECH_RATE: f64 = 16_000.0;
+const KEPT_BYTES: usize = 16_000 * 2 * 30;
+
+thread_local! {
+    static RECORDING: RefCell<Option<Recording>> = const { RefCell::new(None) };
+}
+
+struct Recording {
+    _stream: Stream,
+    heard: Arc<Mutex<Heard>>,
+}
+
+#[derive(Default)]
+struct Heard {
+    pcm: Vec<u8>,
+    decibels: Option<f64>,
+    sum: f64,
+    counted: f64,
+}
+
+impl Heard {
+    fn take_in(&mut self, frames: impl Iterator<Item = f32>, step: f64) {
+        let (mut power, mut samples) = (0.0, 0u32);
+        for sample in frames {
+            let sample = f64::from(sample);
+            power += sample * sample;
+            samples += 1;
+            let room = step - self.counted;
+            if room > 1.0 {
+                self.sum += sample;
+                self.counted += 1.0;
+                continue;
+            }
+            self.write((self.sum + sample * room) / step);
+            self.sum = sample * (1.0 - room);
+            self.counted = 1.0 - room;
+        }
+        if samples > 0 {
+            self.decibels = Some(10.0 * (power / f64::from(samples)).max(1e-16).log10());
+        }
+        let extra = self.pcm.len().saturating_sub(KEPT_BYTES);
+        self.pcm.drain(..extra);
+    }
+
+    fn write(&mut self, sample: f64) {
+        let value = (sample.clamp(-1.0, 1.0) * f64::from(i16::MAX)).round() as i16;
+        self.pcm.extend_from_slice(&value.to_le_bytes());
+    }
+}
+
+fn record<T>(device: &cpal::Device, config: StreamConfig, heard: Arc<Mutex<Heard>>) -> Option<Stream>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    let channels = usize::from(config.channels).max(1);
+    let step = f64::from(config.sample_rate) / SPEECH_RATE;
+    let hear = move |data: &[T], _: &cpal::InputCallbackInfo| {
+        let mono = data.chunks_exact(channels).map(|frame| {
+            frame.iter().map(|sample| f32::from_sample(*sample)).sum::<f32>() / channels as f32
+        });
+        heard.lock().unwrap_or_else(PoisonError::into_inner).take_in(mono, step);
+    };
+    device.build_input_stream(config, hear, |_| {}, None).ok()
+}
+
+fn start() -> Option<Recording> {
+    let device = cpal::default_host().default_input_device()?;
+    let supported = device.default_input_config().ok()?;
+    let config = supported.config();
+    let heard = Arc::new(Mutex::new(Heard::default()));
+    let stream = match supported.sample_format() {
+        SampleFormat::F32 => record::<f32>(&device, config, heard.clone()),
+        SampleFormat::I16 => record::<i16>(&device, config, heard.clone()),
+        SampleFormat::I32 => record::<i32>(&device, config, heard.clone()),
+        _ => None,
+    }?;
+    stream.play().ok()?;
+    Some(Recording { _stream: stream, heard })
+}
+
+fn with_heard<R>(read: impl FnOnce(&mut Heard) -> R) -> Option<R> {
+    RECORDING.with(|recording| {
+        let recording = recording.borrow();
+        let mut heard = recording.as_ref()?.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        Some(read(&mut heard))
+    })
+}
 
 #[module]
 pub struct Microphone;
@@ -9,19 +106,30 @@ pub struct Microphone;
 #[module]
 impl Microphone {
     pub fn present() -> bool {
-        system::present()
+        cpal::default_host().default_input_device().is_some()
     }
 
-    pub fn listen() {
-        system::listen();
+    pub fn allowed() -> bool {
+        permission::allowed()
+    }
+
+    pub fn listen() -> bool {
+        let started = start();
+        let running = started.is_some();
+        RECORDING.with(|recording| *recording.borrow_mut() = started);
+        running
     }
 
     pub fn level() -> f64 {
-        loudness(system::decibels())
+        loudness(with_heard(|heard| heard.decibels).flatten())
+    }
+
+    pub fn take() -> Vec<u8> {
+        with_heard(|heard| std::mem::take(&mut heard.pcm)).unwrap_or_default()
     }
 
     pub fn rest() {
-        system::rest();
+        RECORDING.with(|recording| recording.borrow_mut().take());
     }
 }
 
@@ -30,144 +138,33 @@ fn loudness(decibels: Option<f64>) -> f64 {
 }
 
 #[cfg(target_os = "macos")]
-mod system {
-    use std::cell::RefCell;
+mod permission {
+    use nsh_platform_macos::objc2::{msg_send, runtime::AnyClass};
+    use objc2_foundation::ns_string;
 
-    use nsh_platform_macos::objc2::{
-        msg_send,
-        rc::{Allocated, Retained},
-        runtime::{AnyClass, AnyObject, Bool},
-    };
-    use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL, ns_string};
+    const RESTRICTED: isize = 1;
+    const DENIED: isize = 2;
 
-    const APPLE_LOSSLESS: u32 = u32::from_be_bytes(*b"alac");
-
-    thread_local! {
-        static METER: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
-    }
-
-    pub fn present() -> bool {
+    pub fn allowed() -> bool {
         let Some(device) = AnyClass::get(c"AVCaptureDevice") else {
-            return false;
+            return true;
         };
-        let found: Option<Retained<AnyObject>> =
-            unsafe { msg_send![device, defaultDeviceWithMediaType: ns_string!("soun")] };
-        found.is_some()
-    }
-
-    fn start() -> Option<Retained<AnyObject>> {
-        let class = AnyClass::get(c"AVAudioRecorder")?;
-        let nowhere = NSURL::fileURLWithPath(ns_string!("/dev/null"));
-        let settings: Retained<NSDictionary<NSString, NSNumber>> = NSDictionary::from_retained_objects(
-            &[
-                ns_string!("AVFormatIDKey"),
-                ns_string!("AVSampleRateKey"),
-                ns_string!("AVNumberOfChannelsKey"),
-            ],
-            &[
-                NSNumber::new_u32(APPLE_LOSSLESS),
-                NSNumber::new_f64(44100.0),
-                NSNumber::new_i32(1),
-            ],
-        );
-        let none: *mut *mut AnyObject = std::ptr::null_mut();
-        unsafe {
-            let fresh: Allocated<AnyObject> = msg_send![class, alloc];
-            let meter: Option<Retained<AnyObject>> =
-                msg_send![fresh, initWithURL: &*nowhere, settings: &*settings, error: none];
-            let meter = meter?;
-            let _: () = msg_send![&*meter, setMeteringEnabled: Bool::YES];
-            let running: bool = msg_send![&*meter, record];
-            running.then_some(meter)
-        }
-    }
-
-    pub fn listen() {
-        rest();
-        METER.with(|meter| *meter.borrow_mut() = start());
-    }
-
-    pub fn decibels() -> Option<f64> {
-        METER.with(|meter| {
-            meter.borrow().as_ref().map(|meter| unsafe {
-                let _: () = msg_send![&**meter, updateMeters];
-                let power: f32 = msg_send![&**meter, averagePowerForChannel: 0usize];
-                f64::from(power)
-            })
-        })
-    }
-
-    pub fn rest() {
-        if let Some(meter) = METER.with(|meter| meter.borrow_mut().take()) {
-            unsafe {
-                let _: () = msg_send![&*meter, stop];
-            }
-        }
+        let status: isize =
+            unsafe { msg_send![device, authorizationStatusForMediaType: ns_string!("soun")] };
+        !matches!(status, RESTRICTED | DENIED)
     }
 }
 
-#[cfg(windows)]
-mod system {
-    use std::cell::RefCell;
-
-    use windows::Win32::{
-        Media::Audio::{
-            Endpoints::IAudioMeterInformation, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture,
-            eConsole,
-        },
-        System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx},
-    };
-
-    thread_local! {
-        static METER: RefCell<Option<IAudioMeterInformation>> = const { RefCell::new(None) };
-    }
-
-    fn start() -> windows::core::Result<IAudioMeterInformation> {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            devices.GetDefaultAudioEndpoint(eCapture, eConsole)?.Activate(CLSCTX_ALL, None)
-        }
-    }
-
-    pub fn present() -> bool {
-        start().is_ok()
-    }
-
-    pub fn listen() {
-        METER.with(|meter| *meter.borrow_mut() = start().ok());
-    }
-
-    pub fn decibels() -> Option<f64> {
-        METER.with(|meter| {
-            let peak = unsafe { meter.borrow().as_ref()?.GetPeakValue().ok()? };
-            (peak > 0.0).then(|| 20.0 * f64::from(peak).log10())
-        })
-    }
-
-    pub fn rest() {
-        METER.with(|meter| meter.borrow_mut().take());
-    }
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-mod system {
-    pub fn present() -> bool {
+#[cfg(not(target_os = "macos"))]
+mod permission {
+    pub fn allowed() -> bool {
         true
     }
-
-    pub fn listen() {}
-
-    pub fn decibels() -> Option<f64> {
-        None
-    }
-
-    pub fn rest() {}
 }
 
 #[cfg(test)]
 mod tests {
-    use super::loudness;
+    use super::{Heard, loudness};
 
     #[test]
     fn speech_fills_the_bar_and_silence_leaves_a_dot() {
@@ -175,5 +172,31 @@ mod tests {
         assert_eq!(loudness(Some(-160.0)), 0.0);
         assert!(loudness(Some(-30.0)) > 0.4);
         assert_eq!(loudness(Some(0.0)), 1.0);
+    }
+
+    #[test]
+    fn every_input_rate_becomes_sixteen_thousand_samples_a_second() {
+        for rate in [16_000u32, 44_100, 48_000, 96_000] {
+            let mut heard = Heard::default();
+            for _ in 0..100 {
+                let frames = std::iter::repeat_n(0.5f32, (rate / 100) as usize);
+                heard.take_in(frames, f64::from(rate) / 16_000.0);
+            }
+            let samples = heard.pcm.len() / 2;
+            assert!((15_999..=16_001).contains(&samples), "{rate} gave {samples}");
+            let last = i16::from_le_bytes([heard.pcm[2_000], heard.pcm[2_001]]);
+            assert!((16_380..=16_387).contains(&last), "{rate} gave {last}");
+        }
+    }
+
+    #[test]
+    fn a_tone_keeps_its_pitch() {
+        let mut heard = Heard::default();
+        let tone = (0..48_000).map(|n| (n as f32 / 48_000.0 * 440.0 * std::f32::consts::TAU).sin());
+        heard.take_in(tone, 3.0);
+        let samples: Vec<i16> =
+            heard.pcm.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let rises = samples.windows(2).filter(|pair| pair[0] < 0 && pair[1] >= 0).count();
+        assert!((438..=441).contains(&rises), "{rises} cycles");
     }
 }

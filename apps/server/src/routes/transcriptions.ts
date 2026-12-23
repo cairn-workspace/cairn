@@ -1,5 +1,11 @@
-import { TRANSCRIBE_CHANNELS, TRANSCRIBE_SAMPLE_RATE } from '@cairn/shared';
+import {
+  TRANSCRIBE_CHANNELS,
+  TRANSCRIBE_MAX_HINT_LENGTH,
+  TRANSCRIBE_MAX_HINTS,
+  TRANSCRIBE_SAMPLE_RATE,
+} from '@cairn/shared';
 import { Hono } from 'hono';
+import { z } from 'zod';
 import type { AppContext } from '../context.js';
 import { HttpError } from '../lib/errors.js';
 import {
@@ -7,6 +13,16 @@ import {
   TranscribeGatewayError,
   transcribeGatewayOf,
 } from '../services/machines/transcribe-gateway.js';
+
+const sessionBodySchema = z.object({
+  language: z.string().max(32).optional(),
+  machineId: z.string().max(128).optional(),
+  model: z.string().min(1).max(64).optional(),
+  vocabulary: z
+    .array(z.string().max(TRANSCRIBE_MAX_HINT_LENGTH))
+    .max(TRANSCRIBE_MAX_HINTS)
+    .optional(),
+});
 
 export type TranscriptionRouteContext = Pick<
   AppContext,
@@ -46,15 +62,16 @@ export function createTranscriptionRoutes(ctx: TranscriptionRouteContext) {
     .post('/api/teams/:id/transcriptions/session', async (c) => {
       const teamId = c.req.param('id');
       if (teamId !== ctx.team.id) throw new HttpError(404, 'team not found');
-      const body = (await c.req.json().catch(() => ({}))) as {
-        language?: unknown;
-        machineId?: unknown;
-      };
+      const parsed = sessionBodySchema.safeParse(await c.req.json().catch(() => ({})));
+      if (!parsed.success) throw new HttpError(400, 'invalid transcription session body');
+      const body = parsed.data;
       try {
         const session = gatewayFrom(ctx).openSession({
           teamId,
-          ...(typeof body.language === 'string' ? { language: body.language } : {}),
-          ...(typeof body.machineId === 'string' ? { preferredMachineId: body.machineId } : {}),
+          ...(body.language !== undefined ? { language: body.language } : {}),
+          ...(body.machineId !== undefined ? { preferredMachineId: body.machineId } : {}),
+          ...(body.model !== undefined ? { model: body.model } : {}),
+          ...(body.vocabulary !== undefined ? { vocabulary: body.vocabulary } : {}),
         });
         c.header('cache-control', 'no-store');
         return c.json(session);

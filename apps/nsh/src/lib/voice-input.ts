@@ -4,18 +4,16 @@ import { Microphone } from "cairn/native";
 import { Speech, type SpeechErrorCode, type SpeechSession } from "nsh-extra";
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
 import { requestTranscribeSession } from "../api/http";
-import type { CairnMachine, HostConfig, TranscribeSessionResponse } from "../api/types";
+import type { CairnMachine, HostConfig, SpeechModelState, TranscribeSessionResponse } from "../api/types";
+import { deviceName } from "./format";
 import { isNoCapableRunnerError } from "./request-error";
-import {
-  resolveVoiceLanguage,
-  updateVoicePrefs,
-  VOICE_ENGINE_LABELS,
-  VOICE_ENGINE_ORDER,
-  type VoiceEnginePref,
-  voicePrefs,
-} from "./voice-prefs";
+import { updateVoicePrefs, type VoiceEnginePref, voicePrefs } from "./voice-prefs";
+import { voiceVocabState } from "./voice-vocab";
 
-export const VOICE_LANGUAGE = "zh-CN";
+export const SYSTEM_ENGINE_LABEL = "系统自带";
+const TAKE_MS = 100;
+const FRAME_BYTES = 32_000;
+const COMMIT = JSON.stringify({ type: "commit" });
 export const BAR_MS = 50;
 const BARS_KEPT = 240;
 
@@ -39,16 +37,10 @@ export interface VoiceFallbackPrompt {
   canUseSystemSpeech: boolean;
 }
 
-export interface SelectedTranscribeRunner {
-  id: string;
-  displayName: string;
-  model?: string;
-}
-
-export interface RunnerAudioCapture {
-  start(handlers: { onPcm: (chunk: Uint8Array) => void; onLevel: (level: number) => void }): Promise<void>;
-  stop(): Promise<void> | void;
-  abort(): void;
+export interface ReadySpeechModel {
+  machineId: string;
+  machineName: string;
+  model: SpeechModelState;
 }
 
 export interface TranscribeSocketLike {
@@ -81,61 +73,35 @@ export function hearLevel(heard: readonly HeardLevel[], elapsedMs: number, level
   return [...heard, ...next].slice(-BARS_KEPT);
 }
 
-export function selectTranscribeRunner(
-  machines: readonly CairnMachine[] | undefined,
-  preferredEngine: VoiceEnginePref = "auto",
-): SelectedTranscribeRunner | null {
-  if (preferredEngine === "system") return null;
-  if (!machines || machines.length === 0) return null;
-  const eligible = machines.filter(
-    (m) =>
-      m.online === true &&
-      m.capabilities?.transcribe?.supported === true &&
-      m.capabilities.transcribe.available !== false,
+export const speechMachines = (machines: readonly CairnMachine[]) =>
+  machines.filter((machine) => machine.online === true && (machine.capabilities?.transcribe?.models?.length ?? 0) > 0);
+
+function readySpeechModels(machines: readonly CairnMachine[]): ReadySpeechModel[] {
+  return speechMachines(machines).flatMap((machine) =>
+    (machine.capabilities?.transcribe?.models ?? [])
+      .filter((model) => model.state === "ready")
+      .map((model) => ({ machineId: machine.id, machineName: deviceName(machine), model })),
   );
-  if (eligible.length === 0) return null;
-  eligible.sort((a, b) => {
-    const aModel = (a.capabilities?.transcribe?.model ?? "").toLowerCase();
-    const bModel = (b.capabilities?.transcribe?.model ?? "").toLowerCase();
-    if (preferredEngine !== "auto") {
-      const aMatch = aModel.includes(preferredEngine) ? 1 : 0;
-      const bMatch = bModel.includes(preferredEngine) ? 1 : 0;
-      if (aMatch !== bMatch) return bMatch - aMatch;
-    }
-    const aStream = a.capabilities?.transcribe?.streaming === true ? 1 : 0;
-    const bStream = b.capabilities?.transcribe?.streaming === true ? 1 : 0;
-    return bStream - aStream;
-  });
-  const chosen = eligible[0];
-  if (!chosen) return null;
-  const displayName =
-    chosen.capabilities?.computerName?.trim() ||
-    chosen.name?.trim() ||
-    chosen.capabilities?.hostname?.trim() ||
-    chosen.hostname?.trim() ||
-    "Runner";
-  return {
-    id: chosen.id,
-    displayName,
-    ...(chosen.capabilities?.transcribe?.model ? { model: chosen.capabilities.transcribe.model } : {}),
-  };
 }
 
-export function voiceEngineReady(machines: readonly CairnMachine[], engine: VoiceEnginePref): boolean {
-  if (engine === "auto" || engine === "system") return true;
-  return selectTranscribeRunner(machines, engine)?.model?.toLowerCase().includes(engine) === true;
+export function speechModelInUse(
+  machines: readonly CairnMachine[],
+  engine: VoiceEnginePref = "auto",
+): ReadySpeechModel | null {
+  if (engine === "system") return null;
+  const ready = readySpeechModels(machines);
+  return ready.find((entry) => entry.model.id === engine) ?? ready[0] ?? null;
 }
 
 export function voiceEngineItems(machines: readonly CairnMachine[]) {
-  return VOICE_ENGINE_ORDER.map((id) => {
-    const ready = voiceEngineReady(machines, id);
-    return {
-      label: ready ? VOICE_ENGINE_LABELS[id] : `${VOICE_ENGINE_LABELS[id]}（执行机未安装）`,
-      checked: voicePrefs().engine === id,
-      disabled: !ready,
-      onSelect: () => updateVoicePrefs({ engine: id }),
-    };
-  });
+  const inUse = speechModelInUse(machines, voicePrefs().engine)?.model.id ?? "system";
+  const engines = new Map(readySpeechModels(machines).map((entry) => [entry.model.id, entry.model.label]));
+  engines.set("system", SYSTEM_ENGINE_LABEL);
+  return [...engines].map(([id, label]) => ({
+    label,
+    checked: inUse === id,
+    onSelect: () => updateVoicePrefs({ engine: id }),
+  }));
 }
 
 export function runnerTranscribeWsUrl(host: HostConfig, wsPath: string): string {
@@ -174,13 +140,6 @@ export function createVoiceInput(input: {
   host?: () => HostConfig | null;
   teamId?: () => string | undefined;
   machines?: () => readonly CairnMachine[];
-  audioCapture?: RunnerAudioCapture;
-  requestSession?: (host: HostConfig, teamId: string, language: string) => Promise<TranscribeSessionResponse>;
-  connectSocket?: (
-    url: string,
-    protocols: string[],
-    handlers: { onText: (text: string) => void; onClose: () => void; onError: () => void },
-  ) => TranscribeSocketLike;
 }) {
   const phase = signal<VoicePhase>("off");
   const seconds = signal(0);
@@ -190,8 +149,9 @@ export function createVoiceInput(input: {
   const fallback = signal<VoiceFallbackPrompt | null>(null);
   const partialStable = signal("");
   const partialTentative = signal("");
-  const available = signal(platform.os === "macos");
-  void Speech.available().then((yes) => available.set(yes));
+  const systemAvailable = signal(platform.os === "macos");
+  void Speech.available().then((yes) => systemAvailable.set(yes));
+  const modelInUse = () => speechModelInUse(input.machines?.() ?? [], voicePrefs().engine);
 
   let session: SpeechSession | null = null;
   let runnerSocket: TranscribeSocketLike | null = null;
@@ -199,7 +159,8 @@ export function createVoiceInput(input: {
   let runnerToken = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
   let waveTimer: ReturnType<typeof setInterval> | undefined;
-  let runnerLevel = 0;
+  let takeTimer: ReturnType<typeof setInterval> | undefined;
+  let lastTake: Uint8Array = new Uint8Array();
   let pendingSendAfterEnd: (() => void) | null = null;
   let lastVoiceText: string | null = null;
   let place = { from: 0, to: 0 };
@@ -219,7 +180,17 @@ export function createVoiceInput(input: {
     if (waveTimer === undefined) return;
     clearInterval(waveTimer);
     waveTimer = undefined;
+    clearInterval(takeTimer);
+    takeTimer = undefined;
     Microphone.rest();
+  };
+
+  const sendPcm = (socket: TranscribeSocketLike, pcm: Uint8Array) => {
+    for (let at = 0; at < pcm.length; at += FRAME_BYTES) socket.send(pcm.slice(at, at + FRAME_BYTES));
+  };
+
+  const countSeconds = () => {
+    ticking = setInterval(() => seconds.update((n) => n + 1), 1000);
   };
 
   const captureSpan = () => {
@@ -268,18 +239,11 @@ export function createVoiceInput(input: {
   };
 
   const showFallback = (title: string, detail: string) => {
-    const canUseSystem = untracked(available);
-    fallback.set({
-      title,
-      detail: canUseSystem ? `${detail}，可切换为系统语音识别` : `${detail}，系统语音识别也不可用`,
-      canUseSystemSpeech: canUseSystem,
-    });
+    fallback.set({ title, detail, canUseSystemSpeech: untracked(systemAvailable) });
   };
 
-  const activeLanguage = () => resolveVoiceLanguage(untracked(voicePrefs).language);
-
   const startSystemSpeech = () => {
-    if (session || runnerActive || !untracked(available)) return;
+    if (session || runnerActive || !untracked(systemAvailable)) return;
     fallback.set(null);
     pendingSendAfterEnd = null;
     source.set("system");
@@ -289,14 +253,14 @@ export function createVoiceInput(input: {
     seconds.set(0);
     phase.set("asking");
     input.editor.setEditable(false);
-    const mine = Speech.start({ lang: activeLanguage(), interim: true });
+    const mine = Speech.start({ lang: untracked(voicePrefs).language, interim: true });
     session = mine;
     mine.on("start", () => {
       if (session !== mine) return;
       if (untracked(phase) === "asking") phase.set("listening");
       Microphone.listen();
       startHearing(Microphone.level);
-      ticking = setInterval(() => seconds.update((n) => n + 1), 1000);
+      countSeconds();
     });
     mine.on("result", ({ text }) => {
       if (session !== mine || !text) return;
@@ -310,19 +274,24 @@ export function createVoiceInput(input: {
     });
   };
 
-  const defaultConnectSocket = (
+  const connectSocket = (
     url: string,
     protocols: string[],
     handlers: { onText: (text: string) => void; onClose: () => void; onError: () => void },
   ): TranscribeSocketLike => {
     let conn: WebSocketConnection | null = null;
     let closed = false;
+    let unsent: (string | Uint8Array)[] = [];
     const capPrefix = "cairn-transcribe.";
     const tokenProto = protocols.find((p) => p.startsWith(capPrefix));
     const token = tokenProto ? tokenProto.slice(capPrefix.length) : "";
     const targetUrl = token
       ? `${url}${url.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}`
       : url;
+    const push = (open: WebSocketConnection, data: string | Uint8Array) =>
+      void open.write(data).catch(() => {
+        if (!closed) handlers.onError();
+      });
     void wsConnect(targetUrl).then(
       async (opened) => {
         if (closed) {
@@ -330,6 +299,8 @@ export function createVoiceInput(input: {
           return;
         }
         conn = opened;
+        for (const data of unsent) push(opened, data);
+        unsent = [];
         try {
           while (!closed) {
             const frame = await opened.read();
@@ -347,10 +318,9 @@ export function createVoiceInput(input: {
     );
     return {
       send(data) {
-        if (!conn || closed) return;
-        void conn.write(data).catch(() => {
-          if (!closed) handlers.onError();
-        });
+        if (closed) return;
+        if (conn) push(conn, data);
+        else unsent.push(data);
       },
       close() {
         closed = true;
@@ -359,73 +329,44 @@ export function createVoiceInput(input: {
     };
   };
 
-  const startRunnerSpeech = async (host: HostConfig, teamId: string, candidate: SelectedTranscribeRunner) => {
+  const startRunnerSpeech = async (host: HostConfig, teamId: string, chosen: ReadySpeechModel) => {
+    if (!Microphone.listen()) return input.onProblem(voiceProblem("audio-capture"));
     fallback.set(null);
     pendingSendAfterEnd = null;
     runnerActive = true;
     const myToken = (runnerToken += 1);
     source.set("runner");
-    machineName.set(candidate.displayName);
+    machineName.set(chosen.machineName);
     captureSpan();
-    heard.set([]);
     seconds.set(0);
-    phase.set("asking");
+    phase.set("listening");
     input.editor.setEditable(false);
+    startHearing(Microphone.level);
+    countSeconds();
 
-    const request = input.requestSession ?? requestTranscribeSession;
-    let sessionResp: TranscribeSessionResponse;
+    const lost = (detail: string) => {
+      close(false);
+      showFallback(`${chosen.model.label} 没有连上`, detail);
+    };
+    let opened: TranscribeSessionResponse;
     try {
-      sessionResp = await request(host, teamId, activeLanguage());
+      opened = await requestTranscribeSession(host, teamId, {
+        machineId: chosen.machineId,
+        model: chosen.model.id,
+        vocabulary: untracked(voiceVocabState).learned,
+      });
     } catch (err) {
       if (runnerToken !== myToken) return;
-      close(false);
-      if (isNoCapableRunnerError(err)) {
-        showFallback("无可用转写执行机", "当前没有在线且支持语音转写的执行机");
-        return;
-      }
-      showFallback("语音转写服务暂不可用", "未能建立执行机转写通道");
-      return;
+      return lost(isNoCapableRunnerError(err) ? `${chosen.machineName} 离线或模型已删除` : "服务器没有响应");
     }
     if (runnerToken !== myToken) return;
 
-    const audioCapture = input.audioCapture;
-    if (!audioCapture) {
-      close(false);
-      showFallback("当前客户端未接入原生录音", "执行机转写会话已就绪，原生音频采集尚未接入");
-      return;
-    }
-
-    machineName.set(sessionResp.machineName);
-    const connect = input.connectSocket ?? defaultConnectSocket;
-    let socket: TranscribeSocketLike | null = null;
-    socket = connect(runnerTranscribeWsUrl(host, sessionResp.wsPath), sessionResp.wsProtocols, {
+    const finishing = untracked(phase) === "finishing";
+    const socket = connectSocket(runnerTranscribeWsUrl(host, opened.wsPath), opened.wsProtocols, {
       onText(raw) {
         if (runnerToken !== myToken) return;
         const frame = parseRunnerFrame(raw);
-        if (!frame) return;
-        if (frame.type === "ready") {
-          phase.set("listening");
-          runnerLevel = 0;
-          startHearing(() => runnerLevel);
-          ticking = setInterval(() => seconds.update((n) => n + 1), 1000);
-          void audioCapture
-            .start({
-              onPcm: (chunk) => {
-                if (runnerToken === myToken) socket?.send(chunk);
-              },
-              onLevel: (next) => {
-                if (runnerToken === myToken) runnerLevel = Math.max(0, Math.min(1, next));
-              },
-            })
-            .catch(() => {
-              if (runnerToken !== myToken) return;
-              socket?.send(JSON.stringify({ type: "cancel" }));
-              socket?.close();
-              close(false);
-              input.onProblem(voiceProblem("audio-capture"));
-            });
-          return;
-        }
+        if (!frame || frame.type === "ready") return;
         if (frame.type === "partial") {
           if (docSize() !== size) return leave();
           partialStable.set(frame.stable);
@@ -434,50 +375,51 @@ export function createVoiceInput(input: {
           if (merged) write(merged);
           return;
         }
+        socket.close();
         if (frame.type === "final") {
           if (docSize() === size && frame.text) write(frame.text);
-          socket?.close();
           close(true);
           return;
         }
-        if (frame.type === "error") {
-          socket?.close();
-          close(false);
-          if (frame.code === "engine_unavailable" || frame.code === "runner_offline") {
-            showFallback("无可用转写执行机", "执行机转写引擎当前不可用");
-            return;
-          }
-          input.onProblem({ message: frame.code === "busy" ? "执行机正在处理另一段录音，请稍后再试" : "语音转写中断了，请再试一次" });
+        if (frame.code === "engine_unavailable" || frame.code === "runner_offline") {
+          return lost(`${chosen.machineName} 离线或模型已删除`);
         }
+        close(false);
+        input.onProblem({
+          message: frame.code === "busy" ? "正在识别另一段录音，请稍后再试" : "语音识别中断了，请再试一次",
+        });
       },
       onClose() {
-        if (runnerToken !== myToken) return;
-        audioCapture.abort();
-        close(false);
+        if (runnerToken === myToken) lost("连接中断");
       },
       onError() {
-        if (runnerToken !== myToken) return;
-        audioCapture.abort();
-        close(false);
-        showFallback("无可用转写执行机", "语音转写连接已中断");
+        if (runnerToken === myToken) lost("连接中断");
       },
     });
     runnerSocket = socket;
+    if (finishing) {
+      sendPcm(socket, lastTake);
+      socket.send(COMMIT);
+      return;
+    }
+    const sendHeard = () => sendPcm(socket, Microphone.take());
+    sendHeard();
+    takeTimer = setInterval(sendHeard, TAKE_MS);
   };
 
   const withMicrophone = (begin: () => void) => () => {
     if (session || runnerActive) return;
     if (!Microphone.present()) return input.onProblem(voiceProblem("audio-capture"));
+    if (!Microphone.allowed()) return input.onProblem(voiceProblem("not-allowed"));
     begin();
   };
 
   const start = withMicrophone(() => {
     const host = input.host?.() ?? null;
     const teamId = input.teamId?.();
-    const pref = untracked(voicePrefs).engine;
-    const candidate = selectTranscribeRunner(input.machines?.(), pref);
-    if (host && teamId && candidate) {
-      void startRunnerSpeech(host, teamId, candidate);
+    const chosen = untracked(modelInUse);
+    if (host && teamId && chosen) {
+      void startRunnerSpeech(host, teamId, chosen);
       return;
     }
     startSystemSpeech();
@@ -485,16 +427,19 @@ export function createVoiceInput(input: {
 
   const finish = () => {
     if (untracked(phase) === "finishing") return;
-    stopHearing();
     if (runnerActive) {
       phase.set("finishing");
       clearInterval(ticking);
       ticking = undefined;
-      void Promise.resolve(input.audioCapture?.stop()).finally(() => {
-        runnerSocket?.send(JSON.stringify({ type: "commit" }));
-      });
+      lastTake = Microphone.take();
+      if (runnerSocket) {
+        sendPcm(runnerSocket, lastTake);
+        runnerSocket.send(COMMIT);
+      }
+      stopHearing();
       return;
     }
+    stopHearing();
     if (!session) return;
     phase.set("finishing");
     session.stop();
@@ -513,7 +458,6 @@ export function createVoiceInput(input: {
     pendingSendAfterEnd = null;
     if (runnerActive) {
       const sock = runnerSocket;
-      input.audioCapture?.abort();
       close(false);
       sock?.send(JSON.stringify({ type: "cancel" }));
       sock?.close();
@@ -547,7 +491,7 @@ export function createVoiceInput(input: {
     fallback,
     partialStable,
     partialTentative,
-    available,
+    available: () => systemAvailable() || modelInUse() !== null,
     active: () => phase() !== "off",
     start,
     finish,

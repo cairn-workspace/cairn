@@ -44,7 +44,7 @@ function budgetOf(c: Context): number {
     case '/api/teams/:id/transcriptions':
       return TRANSCRIBE_MAX_AUDIO_BYTES + 64 * KIB;
     case '/api/teams/:id/transcriptions/session':
-      return 4 * KIB;
+      return 64 * KIB;
     case MACHINE_API_ROUTES.computerAttachment:
     case '/api/uploads/upload':
       return MULTIPART_BODY_BYTES;

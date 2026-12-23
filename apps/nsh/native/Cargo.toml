@@ -10,6 +10,7 @@ publish = false
 nsh-extra = { version = "0.10.0", features = ["speech"] }
 nsh-core = "=0.10.0"
 
+cpal = { version = "0.18.2", default-features = false }
 serde_json = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -34,10 +35,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
   "NSView",
   "NSWindow",
 ] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSDateFormatter", "NSCalendar", "NSTimeZone", "NSNotification", "NSString", "NSLocale", "NSDictionary", "NSURL", "NSValue"] }
-
-[target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSDate", "NSDateFormatter", "NSCalendar", "NSTimeZone", "NSNotification", "NSString", "NSLocale"] }
 
 [target.'cfg(any())'.dependencies]
 nsh-dev = "=0.10.0"

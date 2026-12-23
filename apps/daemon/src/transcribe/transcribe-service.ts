@@ -1,4 +1,5 @@
 import {
+  type MachineSpeechModel,
   type MachineTranscribeCapability,
   TRANSCRIBE_CHANNELS,
   TRANSCRIBE_DEFAULT_IDLE_UNLOAD_MS,
@@ -18,6 +19,7 @@ export interface TranscribeSessionInput {
   readonly sampleRate: number;
   readonly channels: number;
   readonly language?: string;
+  readonly model?: string;
   readonly hints: readonly string[];
 }
 
@@ -32,8 +34,9 @@ export interface TranscribeEngine {
   readonly model?: string;
   readonly languages?: readonly string[];
   readonly streaming?: boolean;
-  isAvailable(): boolean;
-  load(): Promise<void>;
+  models?(): MachineSpeechModel[];
+  isAvailable(model?: string): boolean;
+  load(model?: string): Promise<void>;
   unload(): Promise<void>;
   createSession(input: TranscribeSessionInput): TranscribeSession;
 }
@@ -117,6 +120,7 @@ export function createLocalTranscribeService(options?: {
   const log = options?.log;
 
   let loaded = false;
+  let loadedModel: string | undefined;
   let busy = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let activeSession: TranscribeSession | null = null;
@@ -135,35 +139,39 @@ export function createLocalTranscribeService(options?: {
     idleTimer = setTimeout(() => {
       idleTimer = undefined;
       if (busy || !loaded) return;
-      loaded = false;
-      void engine.unload().catch(() => {
-        log?.('transcribe model idle unload failed');
-      });
+      void unload();
     }, idleUnloadMs);
     idleTimer.unref?.();
   };
 
-  const ensureLoaded = async () => {
+  const unload = async () => {
+    loaded = false;
+    await engine.unload().catch(() => {
+      log?.('transcribe model unload failed');
+    });
+  };
+
+  const ensureLoaded = async (model: string | undefined) => {
     clearIdleTimer();
-    if (loaded) return;
-    if (loadPromise === null) {
-      loadPromise = engine.load().then(
-        () => {
-          loaded = true;
-          loadPromise = null;
-        },
-        (error: unknown) => {
-          loadPromise = null;
-          throw error;
-        },
-      );
+    if (loadPromise !== null) await loadPromise.catch(() => {});
+    if (loaded && loadedModel === model) return;
+    if (loaded) await unload();
+    loadedModel = model;
+    loadPromise = engine.load(model).then(() => {
+      loaded = true;
+    });
+    try {
+      await loadPromise;
+    } finally {
+      loadPromise = null;
     }
-    await loadPromise;
   };
 
   return {
     capability() {
-      if (!engine.isAvailable()) return undefined;
+      const available = engine.isAvailable();
+      const models = engine.models?.() ?? [];
+      if (!available && models.length === 0) return undefined;
       return {
         supported: true,
         engine: engine.name,
@@ -171,7 +179,8 @@ export function createLocalTranscribeService(options?: {
         sampleRate: TRANSCRIBE_SAMPLE_RATE,
         ...(engine.languages !== undefined ? { languages: [...engine.languages] } : {}),
         ...(engine.streaming !== undefined ? { streaming: engine.streaming } : {}),
-        available: true,
+        ...(models.length > 0 ? { models } : {}),
+        available,
       };
     },
     status() {
@@ -183,7 +192,7 @@ export function createLocalTranscribeService(options?: {
       };
     },
     async attach(socket, input) {
-      if (!engine.isAvailable()) {
+      if (!engine.isAvailable(input.model)) {
         sendFrame(socket, {
           type: 'error',
           code: 'engine_unavailable',
@@ -216,6 +225,7 @@ export function createLocalTranscribeService(options?: {
       let totalBytes = 0;
       let session: TranscribeSession | null = null;
       let queue: Promise<void> = Promise.resolve();
+      let waiting: Buffer[] = [];
 
       const release = (cancelSession: boolean) => {
         if (closed) return;
@@ -234,30 +244,13 @@ export function createLocalTranscribeService(options?: {
       const fail = (code: TranscribeErrorCode, message: string, closeCode = 1011) => {
         if (closed) return;
         sendFrame(socket, { type: 'error', code, message });
+        if (code === 'failed') void unload();
         release(true);
         socket.close(closeCode, code);
       };
 
-      try {
-        await ensureLoaded();
-        session = engine.createSession(input);
-        activeSession = session;
-      } catch (error) {
-        const code = error instanceof TranscribeError ? error.code : 'failed';
-        const message =
-          error instanceof Error && error.message !== ''
-            ? error.message.slice(0, 500)
-            : 'Transcription engine failed to start';
-        log?.(`transcribe session failed: ${code}`);
-        fail(code, message);
-        return;
-      }
-
-      sendFrame(socket, { type: 'ready' });
-
       socket.addEventListener('message', (ev) => {
-        if (closed || session === null) return;
-        const current = session;
+        if (closed) return;
         if (typeof ev.data === 'string') {
           let parsedJson: unknown;
           try {
@@ -277,7 +270,8 @@ export function createLocalTranscribeService(options?: {
             return;
           }
           queue = queue.then(async () => {
-            if (closed || session !== current) return;
+            const current = session;
+            if (closed || current === null) return;
             try {
               const text = await current.finish();
               sendFrame(socket, { type: 'final', text });
@@ -302,11 +296,16 @@ export function createLocalTranscribeService(options?: {
           fail('invalid_audio', 'Recording exceeds maximum audio size', 1009);
           return;
         }
+        waiting.push(pcm);
+        if (waiting.length > 1) return;
         queue = queue.then(async () => {
-          if (closed || session !== current) return;
+          const spoken = Buffer.concat(waiting);
+          waiting = [];
+          const current = session;
+          if (closed || current === null) return;
           try {
-            const partial = await current.pushAudio(pcm);
-            if (partial !== null && !closed && session === current) {
+            const partial = await current.pushAudio(spoken);
+            if (partial !== null && !closed) {
               sendFrame(socket, {
                 type: 'partial',
                 stable: partial.stable,
@@ -323,6 +322,27 @@ export function createLocalTranscribeService(options?: {
 
       socket.addEventListener('close', () => release(true));
       socket.addEventListener('error', () => release(true));
+      queue = (async () => {
+        try {
+          await ensureLoaded(input.model);
+          if (closed) {
+            scheduleIdleUnload();
+            return;
+          }
+          session = engine.createSession(input);
+          activeSession = session;
+          sendFrame(socket, { type: 'ready' });
+        } catch (error) {
+          const code = error instanceof TranscribeError ? error.code : 'failed';
+          const message =
+            error instanceof Error && error.message !== ''
+              ? error.message.slice(0, 500)
+              : 'Transcription engine failed to start';
+          log?.(`transcribe session failed: ${code}`);
+          fail(code, message);
+        }
+      })();
+      await queue;
     },
     async dispose() {
       clearIdleTimer();

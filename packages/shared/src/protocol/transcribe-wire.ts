@@ -29,6 +29,7 @@ export const transcribeChannelRequestSchema = z
     sampleRate: z.literal(TRANSCRIBE_SAMPLE_RATE),
     channels: z.literal(TRANSCRIBE_CHANNELS),
     language: z.string().min(1).max(32).optional(),
+    model: z.string().min(1).max(64).optional(),
     hints: z.array(z.string().min(1).max(TRANSCRIBE_MAX_HINT_LENGTH)).max(TRANSCRIBE_MAX_HINTS),
     expiresAt: z.number().int().positive(),
   })
@@ -40,6 +41,13 @@ export const machineTranscribeOpenEventSchema = z.object({
   channel: transcribeChannelRequestSchema,
 });
 export type MachineTranscribeOpenEvent = z.infer<typeof machineTranscribeOpenEventSchema>;
+
+export const machineSpeechModelEventSchema = z.object({
+  type: z.literal('machine.speech_model'),
+  modelId: z.string().min(1).max(64),
+  action: z.enum(['install', 'remove']),
+});
+export type MachineSpeechModelEvent = z.infer<typeof machineSpeechModelEventSchema>;
 
 export const transcribeClientFrameSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('commit') }),

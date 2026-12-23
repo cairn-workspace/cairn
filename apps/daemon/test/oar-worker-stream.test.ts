@@ -1174,6 +1174,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onPtyClose: () => {
         handled.push('machine.pty.close');
       },
+      onSpeechModel: () => {
+        handled.push('machine.speech_model');
+      },
       onTranscribeOpen: () => {
         handled.push('machine.transcribe.open');
       },
@@ -1329,6 +1332,11 @@ describe('foreground OAR machine presence heartbeat', () => {
         },
       },
       'machine.pty.close': { type: 'machine.pty.close', sessionKey: 'sess-1' },
+      'machine.speech_model': {
+        type: 'machine.speech_model',
+        modelId: 'qwen3-asr-0.6b',
+        action: 'install',
+      },
       'machine.transcribe.open': {
         type: 'machine.transcribe.open',
         channel: {

@@ -75,12 +75,25 @@ export function fetchBootstrap(host: HostConfig): Promise<CairnBootstrap> {
 export function requestTranscribeSession(
   host: HostConfig,
   teamId: string,
-  language: string,
+  body: { machineId: string; model: string; vocabulary: readonly string[] },
 ): Promise<TranscribeSessionResponse> {
   return cairnFetch<TranscribeSessionResponse>(
     host,
     `/api/teams/${encodeURIComponent(teamId)}/transcriptions/session`,
-    { method: "POST", body: { language } },
+    { method: "POST", body },
+  );
+}
+
+export function changeSpeechModel(
+  host: HostConfig,
+  machineId: string,
+  modelId: string,
+  method: "POST" | "DELETE",
+): Promise<{ ok: true }> {
+  return cairnFetch(
+    host,
+    `/api/machines/${encodeURIComponent(machineId)}/speech-models/${encodeURIComponent(modelId)}`,
+    { method },
   );
 }
 

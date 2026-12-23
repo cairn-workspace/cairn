@@ -1,47 +1,37 @@
 import { expect, test } from "nsh/test";
 import { isNoCapableRunnerError, requestError } from "../src/lib/request-error";
-import { parseRunnerFrame, runnerTranscribeWsUrl, selectTranscribeRunner, voiceEngineItems } from "../src/lib/voice-input";
+import { parseRunnerFrame, runnerTranscribeWsUrl, speechModelInUse, voiceEngineItems } from "../src/lib/voice-input";
 
-test("selectTranscribeRunner picks online capable runners preferring streaming", () => {
-  expect(
-    selectTranscribeRunner([
-      {
-        id: "off",
-        name: "Offline",
-        online: false,
-        capabilities: { transcribe: { supported: true, available: true, streaming: true } },
-      },
-      {
-        id: "batch",
-        name: "Batch-Runner",
-        online: true,
-        capabilities: { transcribe: { supported: true, available: true, streaming: false } },
-      },
-      {
-        id: "stream",
-        name: "Studio-Mac",
-        online: true,
-        capabilities: {
-          computerName: "Studio-Mac",
-          transcribe: { supported: true, available: true, streaming: true, model: "qwen3-asr-0.6b" },
-        },
-      },
-    ]),
-  ).toEqual({
-    id: "stream",
-    displayName: "Studio-Mac",
-    model: "qwen3-asr-0.6b",
-  });
-  expect(
-    selectTranscribeRunner([
-      {
-        id: "plain",
-        name: "Linux",
-        online: true,
-        capabilities: {},
-      },
-    ]),
-  ).toBeNull();
+const model = (id: string, state: "ready" | "absent" | "downloading") => ({
+  id,
+  label: id,
+  sizeBytes: 1,
+  languages: 30,
+  vocabulary: true,
+  state,
+});
+const machine = (id: string, online: boolean, ...models: ReturnType<typeof model>[]) => ({
+  id,
+  name: id,
+  online,
+  capabilities: { transcribe: { supported: true as const, models } },
+});
+
+test("the chosen model is used once it is ready, and until then the best one there is", () => {
+  const machines = [
+    machine("off", false, model("whisper", "ready")),
+    machine("mini", true, model("qwen3", "ready"), model("whisper", "downloading")),
+    machine("studio", true, model("qwen3", "absent"), model("sense", "ready")),
+  ];
+  const used = (engine: string) => {
+    const found = speechModelInUse(machines, engine);
+    return found && `${found.machineId}/${found.model.id}`;
+  };
+  expect(used("auto")).toBe("mini/qwen3");
+  expect(used("sense")).toBe("studio/sense");
+  expect(used("whisper")).toBe("mini/qwen3");
+  expect(used("system")).toBeNull();
+  expect(speechModelInUse([machine("mini", true, model("qwen3", "absent"))], "auto")).toBeNull();
 });
 
 test("parseRunnerFrame handles ready, partial, final, error, and invalid frames", () => {
@@ -79,9 +69,8 @@ test("requestError preserves structured code and fallback for HTTP 503 no_capabl
   );
 });
 
-test("an engine no computer has installed is listed but cannot be chosen", () => {
-  const items = voiceEngineItems([]);
-  expect(items.map((item) => item.disabled)).toEqual([false, true, true, false]);
-  const withQwen = [{ id: "m1", online: true, capabilities: { transcribe: { supported: true, available: true, model: "Qwen3-ASR-0.6B" } } }] as never;
-  expect(voiceEngineItems(withQwen).map((item) => item.disabled)).toEqual([false, false, true, false]);
+test("the microphone menu lists only engines that can be used now", () => {
+  const labels = (machines: Parameters<typeof voiceEngineItems>[0]) => voiceEngineItems(machines).map((item) => item.label);
+  expect(labels([])).toEqual(["系统自带"]);
+  expect(labels([machine("mini", true, model("qwen3", "ready"), model("whisper", "absent"))])).toEqual(["qwen3", "系统自带"]);
 });

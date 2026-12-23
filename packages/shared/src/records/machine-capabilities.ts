@@ -462,6 +462,17 @@ export type AccountSwitchRunningSessionsMode =
   (typeof ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES)[number];
 export const accountSwitchRunningSessionsSchema = z.enum(ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES);
 
+export const machineSpeechModelSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/),
+  label: z.string().min(1).max(64),
+  sizeBytes: z.number().int().positive(),
+  languages: z.number().int().positive().max(1_000),
+  vocabulary: z.boolean(),
+  state: z.enum(['absent', 'downloading', 'ready', 'failed']),
+  progress: z.number().min(0).max(1).optional(),
+});
+export type MachineSpeechModel = z.infer<typeof machineSpeechModelSchema>;
+
 export const machineTranscribeCapabilitySchema = z.object({
   supported: z.literal(true),
   engine: z.string().min(1).max(64).optional(),
@@ -470,6 +481,7 @@ export const machineTranscribeCapabilitySchema = z.object({
   languages: z.array(z.string().min(1).max(32)).max(16).optional(),
   streaming: z.boolean().optional(),
   available: z.boolean().optional(),
+  models: z.array(machineSpeechModelSchema).max(32).optional(),
 });
 export type MachineTranscribeCapability = z.infer<typeof machineTranscribeCapabilitySchema>;
 

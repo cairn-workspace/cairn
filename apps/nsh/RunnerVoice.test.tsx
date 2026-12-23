@@ -16,7 +16,14 @@ const BOOTSTRAP_WITH_RUNNER = {
       online: true,
       capabilities: {
         computerName: "Studio-Mac",
-        transcribe: { supported: true, available: true, sampleRate: 16000, streaming: true },
+        transcribe: {
+          supported: true,
+          available: true,
+          models: [
+            { id: "qwen3-asr-0.6b", label: "Qwen3-ASR", sizeBytes: 645356192, languages: 30, vocabulary: true, state: "ready" },
+            { id: "sense-voice-small", label: "SenseVoice", sizeBytes: 252684608, languages: 5, vocabulary: false, state: "absent" },
+          ],
+        },
       },
     },
   ],
@@ -25,7 +32,7 @@ const BOOTSTRAP_WITH_RUNNER = {
 };
 
 const SPEECH = "nsh-extra/speech";
-const MICROPHONE = { "cairn/native": { "Microphone.present": true, "Microphone.listen": null, "Microphone.level": 0.5, "Microphone.rest": null } };
+const MICROPHONE = { "cairn/native": { "Microphone.present": true, "Microphone.allowed": true, "Microphone.listen": true, "Microphone.take": () => new Uint8Array(3200), "Microphone.level": 0.5, "Microphone.rest": null } };
 
 async function openApp(network: Network = {}) {
   const drafts = new Map<string, string>();
@@ -69,7 +76,7 @@ test("shows fallback notice on HTTP 503 no_capable_runner and switches to system
   });
   await app.press("id:composer-mic-btn");
   await app.waitFor("id:voice-fallback-notice");
-  expect(app.texts().join(" ")).toContain("无可用转写执行机");
+  expect(app.texts().join(" ")).toContain("Qwen3-ASR 没有连上");
   expect(app.shows("id:voice-use-system")).toBe(true);
   await app.press("id:voice-use-system");
   await app.waitUntil(() => app.shows("id:voice-controls"));
@@ -78,6 +85,39 @@ test("shows fallback notice on HTTP 503 no_capable_runner and switches to system
   await app.press("id:voice-done");
   await app.waitUntil(() => !app.shows("id:voice-controls"));
   expect(app.value("id:composer-input") ?? "").toContain("Cairn Control");
+});
+
+test("models are downloaded and removed from settings, and learned words go with the recording", async () => {
+  const asked: string[] = [];
+  let session = "";
+  const app = await openApp({
+    "POST *api/machines/m1/speech-models/*": (req) => {
+      asked.push(`POST ${req.url.split("/").at(-1)}`);
+      return { status: 202, body: { ok: true } };
+    },
+    "DELETE *api/machines/m1/speech-models/*": (req) => {
+      asked.push(`DELETE ${req.url.split("/").at(-1)}`);
+      return { status: 202, body: { ok: true } };
+    },
+    "POST *api/teams/team-demo/transcriptions/session": (req) => {
+      session = req.body ?? "";
+      return { status: 500, body: {} };
+    },
+  });
+  await app.press("id:composer-mic-btn");
+  await app.waitFor("id:voice-fallback-notice");
+  expect(JSON.parse(session)).toEqual({ machineId: "m1", model: "qwen3-asr-0.6b", vocabulary: [] });
+  await app.press("id:voice-fallback-cancel");
+  await app.keyboard.press("cmd+,");
+  await app.waitFor("id:settings-nav-voice");
+  await app.press("id:settings-nav-voice");
+  await app.waitFor("id:voice-settings-section");
+  expect(app.texts().join(" ")).toContain("自动识别 30 种语言");
+  await app.press("id:voice-model-install-sense-voice-small");
+  await app.waitUntil(() => asked.length === 1);
+  await app.press("id:voice-model-remove-qwen3-asr-0.6b");
+  await app.waitUntil(() => asked.length === 2);
+  expect(asked).toEqual(["POST sense-voice-small", "DELETE qwen3-asr-0.6b"]);
 });
 
 test("cancelling fallback notice hides it without starting speech", async () => {
@@ -108,7 +148,7 @@ test("Claude Duet voice bar shows waveform and voice-send finishes and sends", a
     height: 820,
     storage: {
       "cairn.onboarded.v1": "1",
-      "cairn.voice.prefs.v1": JSON.stringify({ engine: "system", language: "zh-en", triggerMode: "both", soundCue: true, customVocabulary: "Cairn Control" }),
+      "cairn.voice.prefs.v1": JSON.stringify({ engine: "system", triggerMode: "both", soundCue: true }),
     },
     modules: MICROPHONE,
     network: {

@@ -235,9 +235,20 @@ export interface CairnMachine {
       languages?: string[];
       streaming?: boolean;
       available?: boolean;
+      models?: SpeechModelState[];
     };
     [k: string]: unknown;
   } | null;
+}
+
+export interface SpeechModelState {
+  id: string;
+  label: string;
+  sizeBytes: number;
+  languages: number;
+  vocabulary: boolean;
+  state: "absent" | "downloading" | "ready" | "failed";
+  progress?: number;
 }
 
 export interface CairnChiefThread {

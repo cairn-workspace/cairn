@@ -128,7 +128,7 @@ export async function connectOarMachineRunner(
     onError: (error) => options.logger.machine(`account probe failed: ${messageOf(error)}`),
   });
 
-  const transcribeService = startRunnerTranscribe(options);
+  const speech = startRunnerTranscribe(options, () => triggerPresenceIfConnected());
 
   const presence = createPresenceController({
     paths: options.paths,
@@ -145,7 +145,7 @@ export async function connectOarMachineRunner(
     diskGuard,
     reclaimOnHeartbeat: () => reclaimFinishedWorkspaces({ includeOrphans: true }),
     listCachedProjectIds: () => workspaces.listCachedProjectIds(options.paths.workspacesDir),
-    getTranscribeCapability: () => transcribeService.capability(),
+    getTranscribeCapability: () => speech.transcribeService.capability(),
     ...(options.skillsSyncHomeDir !== undefined
       ? { skillsSyncHomeDir: options.skillsSyncHomeDir }
       : {}),
@@ -174,7 +174,7 @@ export async function connectOarMachineRunner(
     accountProber,
     probeCapabilities: options.probeCapabilities,
     presence,
-    transcribeService,
+    ...speech,
     activeSessionIds,
     portAllocator,
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),

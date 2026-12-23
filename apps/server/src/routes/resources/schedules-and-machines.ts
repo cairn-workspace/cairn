@@ -278,6 +278,24 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       return c.json({ ok: true as const }, 202);
     })
 
+    .on(['POST', 'DELETE'], '/api/machines/:id/speech-models/:modelId', (c) => {
+      const id = c.req.param('id');
+      const modelId = c.req.param('modelId');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
+      if (!row.capabilities?.transcribe?.models?.some((model) => model.id === modelId)) {
+        throw notFound(`speech model ${modelId}`);
+      }
+      const sent = ctx.machineHub.sendToMachine(row.id, {
+        type: 'machine.speech_model',
+        modelId,
+        action: c.req.method === 'POST' ? 'install' : 'remove',
+      });
+      if (!sent) throw new HttpError(409, 'machine is offline');
+      return c.json({ ok: true as const }, 202);
+    })
+
     .post('/api/machines/:id/desktop/permission-settings', async (c) => {
       const id = c.req.param('id');
       const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
