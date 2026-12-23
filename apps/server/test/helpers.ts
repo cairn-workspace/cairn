@@ -207,7 +207,7 @@ export function bootServer(
     opts.vapidKeys === undefined
       ? {
           ...generatedVapidKeys,
-          subject: 'mailto:push@cairn.dev',
+          subject: 'https://cairne.org',
           webOrigin: opts.webOrigin ?? 'https://cairn.local',
         }
       : opts.vapidKeys;

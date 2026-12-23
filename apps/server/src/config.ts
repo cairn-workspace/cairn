@@ -15,6 +15,7 @@ import {
   iceServerConfigSchema,
   parseAccessTokenFile,
   SIGNAL_URL,
+  SITE_URL,
   TEAM_STREAM_PING_INTERVAL_MS,
 } from '@cairn/shared';
 import { isLoopbackHost } from '@cairn/shared/loopback';
@@ -347,7 +348,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     dbPath: join(dataDir, 'server.db'),
     keyfilePath: join(dataDir, 'secretbox.key'),
     vapidKeysPath: join(dataDir, 'vapid.json'),
-    vapidSubject: envStr('CAIRN_VAPID_SUBJECT') ?? 'mailto:push@cairn.dev',
+    vapidSubject: envStr('CAIRN_VAPID_SUBJECT') ?? SITE_URL,
     webOrigin: explicitWebOrigin ?? 'https://cairn.local',
     pingIntervalMs: TEAM_STREAM_PING_INTERVAL_MS,
     claimHoldMs: CLAIM_POLL_INTERVAL_MS,
