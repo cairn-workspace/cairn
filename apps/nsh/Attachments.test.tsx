@@ -146,3 +146,28 @@ test("a screenshot dragged from its corner and a file on another disk can be rea
   expect(read.includes("/var/folders")).toBe(true);
   expect(read.includes("/Volumes")).toBe(true);
 });
+
+test("files added together all show at once, and a failed one is never left behind by sending", async () => {
+  await writeFile(`${homedir()}/first.md`, "1");
+  await writeFile(`${homedir()}/second.csv`, "2");
+  const sent: string[] = [];
+  const app = await start({
+    ...uploads(),
+    "POST *up/upload": { status: 500, body: { error: "disk full" }, delay: 1500 },
+    "POST *conversations/chief-1/messages*": (request) => {
+      sent.push(String(request.body));
+      return { status: 200, body: { ok: true } };
+    },
+  });
+  await app.waitFor("composer-input");
+  await app.dropFiles("conversation-pane", [`file://${homedir()}/first.md`, `file://${homedir()}/second.csv`]);
+  await app.waitUntil(() => app.count("file-tile") === 2);
+  expect(app.texts().filter((text) => text === "上传中…").length).toBe(2);
+  await app.waitUntil(() => app.texts().filter((text) => text === "上传失败，点按重试").length === 2);
+  expect(app.texts().join(" ").includes("附件上传失败")).toBe(false);
+  await app.type("composer-input", "看看这两份");
+  await app.press("composer-send-btn");
+  await app.waitUntil(() => app.texts().join(" ").includes("有文件没传上去，重试或移除后再发送"));
+  expect(sent.length).toBe(0);
+  expect(app.count("file-tile")).toBe(2);
+});

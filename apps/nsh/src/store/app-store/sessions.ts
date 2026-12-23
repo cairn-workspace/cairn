@@ -936,7 +936,6 @@ async function uploadPending(id: string, file: File) {
     patch({ uploading: false, token, key, attachmentId });
   } catch (err) {
     patch({ uploading: false, error: errorText(err) });
-    showToast(`附件上传失败：${errorText(err)}`);
   }
 }
 
@@ -960,6 +959,7 @@ const DROP_MIME_BY_EXT: Record<string, string> = {
 };
 
 export async function uploadDroppedUris(uris: readonly string[]) {
+  const uploads: Promise<void>[] = [];
   for (const raw of uris) {
     if (!raw.startsWith("file://")) continue;
     const decodedPath = decodeURIComponent(new URL(raw).pathname);
@@ -973,27 +973,23 @@ export async function uploadDroppedUris(uris: readonly string[]) {
       const data = await readFile(decodedPath);
       const ext = (name.split(".").pop() || "").toLowerCase();
       const mime = DROP_MIME_BY_EXT[ext] ?? "application/octet-stream";
-      await uploadPickedFile(new File([new Uint8Array(data)], name, { type: mime }));
+      uploads.push(uploadPickedFile(new File([new Uint8Array(data)], name, { type: mime })));
     } catch {
       showToast(`Cairn 读不到 ${name} 所在的位置，请先移到个人文件夹`);
     }
   }
+  await Promise.all(uploads);
 }
 
 export async function uploadPastedFiles(paste: { files: readonly { name: string; mime: string; data: Uint8Array }[] }) {
-  for (const file of paste.files) await uploadPickedFile(new File([file.data], file.name, { type: file.mime }));
+  await Promise.all(paste.files.map((file) => uploadPickedFile(new File([file.data], file.name, { type: file.mime }))));
 }
 
 export async function pickAndUploadFiles() {
   try {
     const picked = await Picker.pickFiles({ multiple: true, maxSize: MAX_ATTACHMENT_BYTES });
-    for (const item of picked) {
-      if (item.status === "tooLarge" || !item.file) {
-        showToast(`${item.name} 超过 32MB 上限`);
-        continue;
-      }
-      await uploadPickedFile(item.file);
-    }
+    for (const item of picked) if (item.status === "tooLarge" || !item.file) showToast(`${item.name} 超过 32MB 上限`);
+    await Promise.all(picked.flatMap((item) => (item.status !== "tooLarge" && item.file ? [uploadPickedFile(item.file)] : [])));
   } catch (err) {
     showToast(`选择文件失败：${errorText(err)}`);
   }
@@ -1002,9 +998,7 @@ export async function pickAndUploadFiles() {
 export async function pickAndUploadImages() {
   try {
     const picked = await Picker.pickImages({ multiple: true, maxDimension: 2560 });
-    for (const item of picked) {
-      await uploadPickedFile(item.file);
-    }
+    await Promise.all(picked.map((item) => uploadPickedFile(item.file)));
   } catch (err) {
     showToast(`选择图片失败：${errorText(err)}`);
   }
@@ -1032,6 +1026,10 @@ export async function submitMessage(raw: string): Promise<boolean> {
   const trimmed = raw.trim();
   const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
   if (!content) return false;
+  if (pendingAttachments().some((a) => a.error)) {
+    showToast("有文件没传上去，重试或移除后再发送");
+    return false;
+  }
   if (pendingAttachments().some((a) => a.uploading)) {
     showToast("请等待附件上传完成");
     return false;

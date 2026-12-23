@@ -13,6 +13,7 @@ import { AppScroll } from "../ui/app-scroll";
 import { MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
 import { Skeleton, Spinner } from "../ui/loading";
+import { NativeTooltip } from "../ui/native-tooltip";
 import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING, REMOVE_SHADOW, VIEWER_CONTROL } from "../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
 import { traceText } from "./WorkTrace";
@@ -450,28 +451,30 @@ function PendingTile(props: { file: PendingAttachment }) {
   };
   return (
     <View class="group shrink-0">
-      <Button
-        testID={`pending-${props.file.id}`}
-        accessibilityLabel={`${failed() ? "重新上传" : "查看"} ${props.file.fileName}`}
-        onPress={press}
-        style={{ height: TILE, borderRadius: 12, borderCurve: "continuous" }}
-        class={FILE_TILE}
-      >
-        <If
-          when={image()}
-          else={
-            <FileTile
-              name={props.file.fileName}
-              ext={ext()}
-              busy={props.file.uploading}
-              failed={failed()}
-              detail={props.file.uploading ? "上传中…" : failed() ? "上传失败，点按重试" : fileTypeName(ext())}
-            />
-          }
+      <NativeTooltip text={props.file.error ?? props.file.fileName}>
+        <Button
+          testID={`pending-${props.file.id}`}
+          accessibilityLabel={`${failed() ? "重新上传" : "查看"} ${props.file.fileName}`}
+          onPress={press}
+          style={{ height: TILE, borderRadius: 12, borderCurve: "continuous" }}
+          class={FILE_TILE}
         >
-          {(value) => <LoadedImage outlined image={value()} radius={12} box={() => ({ width: TILE, height: TILE })} />}
-        </If>
-      </Button>
+          <If
+            when={image()}
+            else={
+              <FileTile
+                name={props.file.fileName}
+                ext={ext()}
+                busy={props.file.uploading}
+                failed={failed()}
+                detail={props.file.uploading ? "上传中…" : failed() ? "上传失败，点按重试" : fileTypeName(ext())}
+              />
+            }
+          >
+            {(value) => <LoadedImage outlined image={value()} radius={12} box={() => ({ width: TILE, height: TILE })} />}
+          </If>
+        </Button>
+      </NativeTooltip>
       <Button
         testID={`remove-${props.file.id}`}
         accessibilityLabel={`移除 ${props.file.fileName}`}
