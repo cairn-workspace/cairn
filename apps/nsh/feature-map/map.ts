@@ -302,7 +302,7 @@ export const FEATURES: readonly Feature[] = [
     id: "new-automation", title: "新建自动化", after: "settings-automations", window: "settings", enter: [{ press: "automation-new" }, { choose: "手动创建" }], shows: "automation-sheet",
     use: "What to do, where and when. The summary line says the next run.", code: ["src/components/AutomationsSection.tsx", "src/lib/automation-cadence.ts"],
   },
-  settings("skills", "技能", "settings-skills-section", "Skills by source, each can be switched off, and the instructions given to every agent.", ["src/components/SkillsSection.tsx"]),
+  settings("skills", "技能", "settings-skills-section", "Skills by source, each can be switched off, the instructions given to every agent, and the skills archived for not being used.", ["src/components/SkillsSection.tsx"]),
   {
     id: "import-skill", title: "导入技能", after: "settings-skills", window: "settings", enter: [{ press: "skill-import" }], shows: "skill-sheet",
     use: "A GitHub address or folder.", code: ["src/components/SkillsSection.tsx"],

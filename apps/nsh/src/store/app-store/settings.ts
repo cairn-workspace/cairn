@@ -1,9 +1,9 @@
 import { deviceZone } from "../../lib/automation-cadence";
 import { showToast } from "../../lib/toast";
-import { batch, openUrl } from "nsh";
+import { batch, openUrl, signal } from "nsh";
 import { Window } from "nsh/desktop";
-import { connectApp, createSchedule, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
-import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
+import { connectApp, createSchedule, deleteConnector, deleteSchedule, deleteSkill, fetchSchedules, fetchSkillText, importSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchArchivedSkills, fetchDesignPages, restoreSkill, patchMemory, reconnectApp } from "../../api/cairn-client";
+import type { ArchivedSkill, ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { hostConfig, bootstrapData, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsSection, settingsMachineId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, withHost, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, globalInstructions, sessionBridge } from "./state";
 
@@ -279,6 +279,18 @@ export async function toggleSkill(skillId: string, enabled: boolean) {
 
 export async function removeSkill(skillId: string) {
   if (await withHost("移除失败", (host, teamId) => deleteSkill(host, teamId, skillId))) await sessionBridge.refreshBootstrapQuiet();
+}
+
+export const archivedSkills = signal<readonly ArchivedSkill[]>([]);
+
+export async function loadArchivedSkills() {
+  await withHost("已归档的技能加载失败", async (host, teamId) => archivedSkills.set(await fetchArchivedSkills(host, teamId)));
+}
+
+export async function bringBackSkill(skill: Pick<ArchivedSkill, "id" | "name">) {
+  if (!(await withHost(`「${skill.name}」恢复失败`, (host, teamId) => restoreSkill(host, teamId, skill.id)))) return;
+  showToast(`已恢复「${skill.name}」`, { tone: "ok" });
+  await Promise.all([sessionBridge.refreshBootstrapQuiet(), loadArchivedSkills()]);
 }
 
 export async function addSkill(source: { url: string } | { localPath: string }): Promise<boolean> {

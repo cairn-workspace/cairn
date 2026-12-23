@@ -1,4 +1,4 @@
-import type { SkillRecord } from "../../../../packages/shared/src/records/skill";
+import type { ArchivedSkill, SkillRecord } from "../../../../packages/shared/src/records/skill";
 import type { QuotaWait } from "../../../../packages/shared/src/records/step";
 import type { OarPreparing, TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
@@ -317,6 +317,7 @@ export interface CairnContextUsage {
 }
 
 export type CairnSkill = Partial<SkillRecord>;
+export type { ArchivedSkill };
 
 export interface CairnProvider {
   id?: string;

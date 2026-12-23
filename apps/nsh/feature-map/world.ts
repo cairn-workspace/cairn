@@ -396,6 +396,9 @@ export const NETWORK: Network = {
   "GET *api/teams/team-demo/global-instructions": ok({ content: "用中文回答，先给结论。" }),
   "GET *im/connections": ok({ connections: [{ id: "im-1", platform: "wechat", accountLabel: "Alex", status: "ready" }] }),
   "GET *im/pairing-requests": ok({ requests: [{ id: "r1", platform: "slack", senderId: "U1", senderName: "Sam", status: "pending" }] }),
+  "GET *api/teams/team-demo/archived-skills": ok([
+    { id: "old-notes", name: "old-notes", description: "整理会议记录", archivedAt: NOW - 12 * DAY },
+  ]),
   "GET *api/teams/team-demo/secrets": ok([
     { id: "sec-1", name: "STRIPE_KEY", delivery: "http", kind: "secret", description: "结账测试环境" },
     { id: "sec-2", name: "FEATURE_FLAG", delivery: "plaintext", kind: "env" },

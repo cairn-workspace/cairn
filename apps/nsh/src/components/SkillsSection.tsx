@@ -1,11 +1,15 @@
-import { Clipboard, signal, Text, View } from "nsh";
+import { Clipboard, effect, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSkill } from "../api/types";
+import { SKILL_ARCHIVE_AFTER_DAYS } from "../../../../packages/shared/src/records/skill";
 import { groupSkillsBySource } from "../lib/settings-presenters";
 import {
   addSkill,
+  archivedSkills,
   bootstrapData,
+  bringBackSkill,
   browseProjectFolder,
+  loadArchivedSkills,
   openGlobalInstructions,
   openNativeMenu,
   readSkill,
@@ -34,7 +38,7 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
   const confirmRemove = async () => {
     const answer = await AlertDialog.show({
       title: `移除技能「${name()}」？`,
-      description: "移除后新的对话不再使用它，可以在网页端的归档里恢复。",
+      description: "移除后新的对话不再使用它。文件会移到运行 Cairn 的电脑的废纸篓。",
       actions: [
         { id: "cancel", label: "取消", role: "cancel" },
         { id: "delete", label: "移除", role: "destructive" },
@@ -143,12 +147,13 @@ function ImportSkillSheet() {
 
 export function SkillsSection() {
   const reading = signal<{ name: string; text: string } | null>(null);
-  const shown = () => {
-    const q = settingsQuery().trim().toLowerCase();
-    return (bootstrapData()?.skills ?? []).filter(
-      (s) => !q || `${s.name ?? ""} ${s.description ?? ""}`.toLowerCase().includes(q),
-    );
-  };
+  const matches = (s: { name?: string; description?: string | null }) =>
+    `${s.name ?? ""} ${s.description ?? ""}`.toLowerCase().includes(settingsQuery().trim().toLowerCase());
+  const shown = () => (bootstrapData()?.skills ?? []).filter(matches);
+  const archived = () => archivedSkills().filter(matches);
+  effect(() => {
+    untracked(() => void loadArchivedSkills());
+  });
   const groups = () => groupSkillsBySource(shown());
   const read = async (skill: CairnSkill) => {
     const text = await readSkill(skillKey(skill));
@@ -163,7 +168,7 @@ export function SkillsSection() {
           </SettingsRow>
         </SettingsGroup>
       </If>
-      <If when={shown().length === 0}>
+      <If when={shown().length === 0 && archived().length === 0}>
         <Text class="py-10 text-center text-[13px] text-muted-foreground">
           {settingsQuery().trim() ? "没有匹配的技能" : "还没有安装技能"}
         </Text>
@@ -180,6 +185,20 @@ export function SkillsSection() {
           </View>
         )}
       </Each>
+      <If when={archived().length > 0}>
+        <View testID="archived-skills">
+          <SectionHeader title="已归档" detail={`${SKILL_ARCHIVE_AFTER_DAYS} 天没用过的技能会自动归档`} />
+          <SettingsGroup>
+            <Each of={archived()} key={(s) => s.id}>
+              {(s) => (
+                <SettingsRow label={s().name} description={s().description ?? undefined}>
+                  <MacButton testID={`skill-restore-${s().id}`} label="恢复" onPress={() => void bringBackSkill(s())} />
+                </SettingsRow>
+              )}
+            </Each>
+          </SettingsGroup>
+        </View>
+      </If>
       <ImportSkillSheet />
       <FormSheet
         testID="skill-reader"
