@@ -22,7 +22,6 @@ export function isAccountVendor(value: string | null | undefined): value is Acco
 export const ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE: readonly AccountVendor[] = [
   'devin',
   'opencode',
-  'codebuddy',
   'doubao',
 ];
 
