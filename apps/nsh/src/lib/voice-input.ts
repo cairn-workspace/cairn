@@ -1,4 +1,4 @@
-import { signal, untracked } from "nsh";
+import { platform, signal, untracked } from "nsh";
 import { insertContentAt, type RichEditorSession, type RichNodeJSON, setTextSelection } from "nsh/base";
 import { Speech, type SpeechErrorCode, type SpeechSession } from "nsh-extra";
 
@@ -30,7 +30,7 @@ export const clockText = (seconds: number) => `${Math.floor(seconds / 60)}:${Str
 export function createVoiceInput(input: { editor: RichEditorSession; onProblem: (problem: VoiceProblem) => void }) {
   const phase = signal<VoicePhase>("off");
   const seconds = signal(0);
-  const available = signal(false);
+  const available = signal(platform.os === "macos");
   void Speech.available().then((yes) => available.set(yes));
 
   let session: SpeechSession | null = null;

@@ -4,6 +4,7 @@ import { deviceName } from "./format";
 const GB = 1024;
 const LOW_FREE_MB = 50 * GB;
 const LOW_USED_RATIO = 0.9;
+const URGENT_FREE_MB = 10 * GB;
 export const DISK_STOPS_TASKS_MB = 5 * GB;
 
 export interface DiskNotice {
@@ -20,7 +21,7 @@ export function diskNotice(machines: readonly CairnMachine[]): DiskNotice | null
     const totalMb = disk?.location?.totalMb;
     if (!machine.online || !disk || !totalMb) return [];
     const used = 1 - disk.freeMb / totalMb;
-    const critical = disk.freeMb < DISK_STOPS_TASKS_MB;
+    const critical = disk.freeMb < URGENT_FREE_MB;
     if (!critical && (used < LOW_USED_RATIO || disk.freeMb >= LOW_FREE_MB)) return [];
     const free = disk.freeMb < GB ? "不到 1 GB" : `${Math.floor(disk.freeMb / GB)} GB`;
     return [
@@ -29,7 +30,7 @@ export function diskNotice(machines: readonly CairnMachine[]): DiskNotice | null
         machine: deviceName(machine),
         level: critical ? "critical" : "low",
         usedPercent: Math.min(100, Math.round(used * 100)),
-        detail: critical ? `只剩 ${free}，新任务会停` : `还剩 ${free}`,
+        detail: disk.freeMb < DISK_STOPS_TASKS_MB ? `只剩 ${free}，新任务会停` : `还剩 ${free}`,
         freeMb: disk.freeMb,
       },
     ];
