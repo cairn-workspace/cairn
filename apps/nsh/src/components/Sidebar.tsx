@@ -6,7 +6,7 @@ import type {
   MachineVendorAccounts,
 } from "../api/types";
 import { projectColorValue } from "../lib/project-colors";
-import { deviceName, machineActivity, phaseTone, providerName } from "../lib/format";
+import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
@@ -38,6 +38,7 @@ import {
   sidebarWidth,
   toggleSidebar,
 } from "../store/app-store";
+import { archiveProject } from "../store/project-settings";
 import { dimmedBehind } from "../ui/app-focus";
 import {
   CairnMark,
@@ -68,6 +69,7 @@ import { addAccount, QuotaRow } from "./AccountParts";
 import { EmptyLine } from "../ui/feedback";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { AppScroll } from "../ui/app-scroll";
+import { taskTone, withLatinSpaces } from "../lib/task-standing";
 
 function activeAccountOf(slot?: MachineVendorAccounts): MachineAccountEntry | null {
   if (!slot || !slot.accounts || slot.accounts.length === 0) return null;
@@ -589,6 +591,11 @@ function ProjectRow(props: {
           },
         },
         {
+          label: "归档项目",
+          symbol: "archivebox",
+          onSelect: () => void archiveProject({ id: props.projectId, name: props.name }),
+        },
+        {
           label: "刷新数据",
           symbol: "arrow.clockwise",
           onSelect: () => {
@@ -678,8 +685,8 @@ function ProjectRow(props: {
                 <BranchLineRow
                   testID={`worker-row-${w().id}`}
                   isLast={idx() === workers().length - 1}
-                  title={w().title}
-                  tone={phaseTone(w().phase)}
+                  title={withLatinSpaces(w().title)}
+                  tone={taskTone(w())}
                   runtime={w().execution?.runtime}
                   active={selected()}
                   onPress={() =>
@@ -717,7 +724,6 @@ function AccountMenu() {
           {
             label: "引导流程",
             symbol: "sparkles",
-            shortcut: "mod+shift+g",
             onSelect: () => openOnboarding(),
           },
           {

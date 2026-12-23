@@ -8,7 +8,8 @@ import type { CairnMemory, RightPanelTab, RightPanelTabKind, RightTabId } from "
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
 import { machineSurfaces, orderMachines } from "../lib/machine-surfaces";
-import { deviceName, formatRelativeAge, machineActivity, phaseTone, todoSummarySubtitle } from "../lib/format";
+import { deviceName, formatRelativeAge, machineActivity } from "../lib/format";
+import { taskStanding, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
   activeView,
@@ -224,9 +225,9 @@ function TasksTab() {
                           const view = activeView();
                           return view.kind === "worker" && view.todoId === t().id;
                         })()}
-                        title={t().title}
-                        subtitle={todoSummarySubtitle(t())}
-                        tone={phaseTone(t().phase)}
+                        title={withLatinSpaces(t().title)}
+                        subtitle={withLatinSpaces(taskStanding(t()))}
+                        tone={taskTone(t())}
                         runtime={t().execution?.runtime}
                         onPress={() =>
                           selectView({ kind: "worker", todoId: t().id, projectId: t().projectId })
@@ -286,7 +287,7 @@ function OutputsTab() {
         <SkeletonRows label="正在加载成果" />
       </If>
       <If when={artifactStatus() === "failed"}>
-        <EmptyState title="网页没有加载出来" action={{ label: "重试", onPress: () => void loadArtifactsForActiveView() }} />
+        <EmptyState title="成果没有加载出来" action={{ label: "重试", onPress: () => void loadArtifactsForActiveView() }} />
       </If>
       <If when={artifactStatus() === "ready" && empty()}>
         <EmptyState title="还没有成果" detail="这个对话做出的网页、图片和文件会出现在这里。" />

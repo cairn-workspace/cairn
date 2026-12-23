@@ -31,6 +31,7 @@ import { copyConversation, copyLatestReply, modelPickerOpen } from "./Conversati
 import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
 import { KeyCap, StatusDot } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
+import { withLatinSpaces } from "../lib/task-standing";
 
 const PANEL_WIDTH = 560;
 const LIST_MAX_HEIGHT = 330;
@@ -151,7 +152,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
       renderItem={(entry) => (
         <OptionContent
           icon={<SearchIcon item={itemOf(entry.id)} />}
-          label={entry.label}
+          label={withLatinSpaces(entry.label)}
           trailing={
             entry.shortcutLabel ? (
               <View class="shrink-0 flex-row gap-1">

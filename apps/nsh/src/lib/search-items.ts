@@ -1,5 +1,6 @@
 import type { CairnProject, CairnTodo } from "../api/types";
-import { phaseLabel, phaseTone } from "./format";
+import { phaseTone } from "./format";
+import { taskStanding, taskTone } from "./task-standing";
 
 export type SearchScope = "all" | "tasks" | "projects" | "actions";
 
@@ -54,7 +55,7 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
   { id: "usage", label: "查看用量", icon: "bar-chart", keywords: ["usage", "quota"] },
   { id: "settings", label: "打开设置", icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
   { id: "git-settings", label: "打开 Git 与 AutoFix 设置", icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
-  { id: "onboarding", label: "重新体验引导流程", icon: "sparkles", shortcut: "mod+shift+g", keywords: ["onboarding", "guide"] },
+  { id: "onboarding", label: "重新体验引导流程", icon: "sparkles", keywords: ["onboarding", "guide"] },
 ];
 
 const RECENT_LIMIT = 6;
@@ -85,14 +86,14 @@ export function buildSearchItems(input: {
 
   const task = (todo: CairnTodo, group: string): SearchItem => {
     const project = (todo.projectId && projectName.get(todo.projectId)) || "";
-    const status = phaseLabel(todo.phase);
+    const status = taskStanding(todo);
     return {
       id: `task:${todo.id}`,
       label: todo.title,
       group,
       detail: project ? `${project} · ${status}` : status,
       icon: "",
-      tone: phaseTone(todo.phase),
+      tone: taskTone(todo),
       keywords: [project, status, todo.seqNum != null ? `#${todo.seqNum}` : ""].filter(Boolean),
       target: { kind: "task", todoId: todo.id, projectId: todo.projectId ?? null },
     };

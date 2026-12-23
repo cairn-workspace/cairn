@@ -11,10 +11,10 @@ import {
   type AutoDreamConsolidationRunner,
   type AutoDreamRunnerContext,
   listAutoDreamSnapshots,
-  maybeRunAutoDreamAsync,
-  normalizeRelativeDates,
   undoAutoDreamSnapshot,
 } from '../src/services/memory/memory-autodream.js';
+import { maybeRunAutoDreamAsync } from '../src/services/memory/memory-autodream-async.js';
+import { normalizeRelativeDates } from '../src/services/memory/memory-autodream-semantic.js';
 import { memoryScopeRoot } from '../src/services/memory/memory-file-layout.js';
 import {
   MEMORY_REMOVED_FILE,
@@ -343,5 +343,65 @@ describe('AutoDream 4-phase async semantic consolidation (#5989)', () => {
     });
     expect(res.consolidated).toBe(false);
     expect(res.skippedReason).toBe('locked');
+  });
+
+  test('populates orientation, oversized topic signal, model forwarding, and re-runs after interval elapses', async () => {
+    const f = fixture();
+    writeMemoryDocumentAtomic(f.deps, {
+      scope: f.scope,
+      relPath: 'MEMORY.md',
+      content: '# Team Memory\n- Regular unprotected note that exceeds thirty bytes\n',
+      actor: 'coordinator',
+    });
+    writeMemoryDocumentAtomic(f.deps, {
+      scope: f.scope,
+      relPath: 'memory/topic.md',
+      content: '# Topic\n- Oversized topic note exceeding thirty bytes\n',
+      actor: 'coordinator',
+    });
+    insertSessions(f, AUTODREAM_MIN_NEW_SESSIONS, f.baseTime);
+
+    let capturedModel: { readonly model?: string; readonly runtime?: string } | undefined;
+    let capturedMemLines = -1;
+    let capturedProtected: readonly string[] = [];
+    let capturedOversized: string[] = [];
+
+    const firstNow = f.baseTime + AUTODREAM_MIN_INTERVAL_MS + 60_000;
+    const first = await maybeRunAutoDreamAsync(f.deps, {
+      scope: f.scope,
+      now: firstNow,
+      maxTopicBytes: 30,
+      model: { model: 'claude-sonnet-4-5' },
+      consolidationRunner: async (ctx) => {
+        capturedModel = ctx.model;
+        const memFile = ctx.orientation.files.find((x) => x.relPath === 'MEMORY.md');
+        capturedMemLines = memFile?.lines ?? -1;
+        capturedProtected = memFile?.protectedLines ?? [];
+        capturedOversized = ctx.signal.oversizedTopics.map((x) => x.relPath);
+        return {
+          updates: ctx.files.map((x) => ({ relPath: x.relPath, content: x.content })),
+          modelUsed: 'claude-sonnet-4-5',
+        };
+      },
+    });
+    expect(first.consolidated).toBe(true);
+    expect(capturedModel).toEqual({ model: 'claude-sonnet-4-5' });
+    expect(capturedMemLines).toBe(2);
+    expect(capturedProtected).toEqual([]);
+    expect(capturedOversized).toEqual(['memory/topic.md']);
+
+    const tooSoon = await maybeRunAutoDreamAsync(f.deps, {
+      scope: f.scope,
+      now: firstNow + 1_000,
+    });
+    expect(tooSoon.consolidated).toBe(false);
+    expect(tooSoon.skippedReason).toBe('interval_not_elapsed');
+
+    insertSessions(f, AUTODREAM_MIN_NEW_SESSIONS, firstNow + 5_000);
+    const second = await maybeRunAutoDreamAsync(f.deps, {
+      scope: f.scope,
+      now: firstNow + AUTODREAM_MIN_INTERVAL_MS + 60_000,
+    });
+    expect(second.consolidated).toBe(true);
   });
 });

@@ -41,7 +41,7 @@ function buildChangesViewKey(view: TaskShipView | null, running: boolean): strin
   if (view === null) return `none:${runFlag}`;
   switch (view.state) {
     case 'ready':
-      return `ready:${view.receipt.files.join(',')}:${view.target ?? ''}:${view.custom ? '1' : '0'}:${runFlag}`;
+      return `ready:${view.receipt.files.join(',')}:${view.target ?? ''}:${runFlag}`;
     case 'queued':
       return `queued:${view.receipt?.files.join(',') ?? ''}:${view.target ?? ''}:${view.ahead}:${runFlag}`;
     case 'shipping':

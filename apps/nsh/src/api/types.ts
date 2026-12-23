@@ -1,3 +1,6 @@
+import type { QuotaWait } from "../../../../packages/shared/src/records/step";
+import type { TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
+import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
 export interface HostConfig {
   id: string;
   name: string;
@@ -30,6 +33,8 @@ export interface CairnProject {
   baseBranch?: string | null;
   landingMode?: "branch" | "main" | null;
   shipInstruction?: string | null;
+  description?: string | null;
+  instructions?: string | null;
   localMachineId?: string | null;
   teamId?: string;
   modelOverrides?: {
@@ -53,6 +58,8 @@ export interface CairnProjectBranchesResponse {
 }
 
 export interface PatchProjectInput {
+  name?: string;
+  instructions?: string | null;
   icon?: string | null;
   color?: string | null;
   group?: string | null;
@@ -126,6 +133,10 @@ export interface CairnTodo {
   sourceTodo?: string | null;
   sourceKind?: string | null;
   execution?: CairnTodoExecution | null;
+  ship?: TaskShip | null;
+  mergeConflict?: TaskMergeConflict | null;
+  waitingOn?: TodoWaitingOn | null;
+  quotaWait?: QuotaWait | null;
 }
 
 export interface MachineAccountWindow {

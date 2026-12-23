@@ -1,5 +1,4 @@
-import { colorScheme, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import { colorScheme, effect, Text, untracked, View } from "nsh";
 import type { CairnProject } from "../api/types";
 import { formatBaseBranchTriggerLabel } from "../lib/project-branches";
 import { projectColorValue } from "../lib/project-colors";
@@ -8,10 +7,12 @@ import {
   settingsProjectId,
   settingsQuery,
 } from "../store/app-store";
+import { archivedProjects, loadArchivedProjects, restoreProject } from "../store/project-settings";
 import { Icon, projectIconName } from "../ui/icons";
-import { SettingsGroup, SettingsPressRow, SettingsRow } from "../ui/primitives";
+import { MacButton, SettingsGroup, SettingsPressRow, SettingsRow } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { EmptyState } from "../ui/search-field";
+import { ProjectArchiveRow, ProjectNameRow, ProjectTextField } from "./ProjectDetails";
 import { ProjectBaseBranchPicker } from "./ProjectBaseBranchPicker";
 
 const hasRepo = (p: CairnProject) => Boolean(p.githubRepo || p.localPath || p.repoKind);
@@ -22,6 +23,19 @@ function projectSubtitle(project: CairnProject): string {
   if (project.repoKind === "github") return "GitHub 仓库";
   if (project.repoKind === "local") return "本地文件夹";
   return "未关联代码仓库";
+}
+
+function ProjectTile(props: { project: CairnProject }) {
+  return (
+    <View class="h-7 w-7 items-center justify-center rounded-[8px] bg-foreground/[0.06] shrink-0">
+      <Icon
+        name={projectIconName(props.project.icon, props.project.name)}
+        size={16}
+        tone="fg"
+        color={projectColorValue(props.project.color, colorScheme() === "dark")}
+      />
+    </View>
+  );
 }
 
 export function ProjectsSection() {
@@ -36,6 +50,13 @@ export function ProjectsSection() {
         .includes(q),
     );
   };
+  const archived = () => {
+    const q = settingsQuery().trim().toLowerCase();
+    return archivedProjects().filter((p) => p.name.toLowerCase().includes(q));
+  };
+  effect(() => {
+    if (!settingsProjectId()) untracked(() => void loadArchivedProjects());
+  });
   const selected = () => projects().find((p) => p.id === settingsProjectId()) ?? null;
 
   return (
@@ -59,14 +80,7 @@ export function ProjectsSection() {
                   last={index() === filtered().length - 1}
                   onPress={() => settingsProjectId.set(p().id)}
                 >
-                  <View class="h-7 w-7 items-center justify-center rounded-[8px] bg-foreground/[0.06] shrink-0">
-                    <Icon
-                      name={projectIconName(p().icon, p().name)}
-                      size={16}
-                      tone="fg"
-                      color={projectColorValue(p().color, dark())}
-                    />
-                  </View>
+                  <ProjectTile project={p()} />
                   <View class="flex-1 min-w-0 gap-0.5">
                     <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                       {p().name}
@@ -85,6 +99,18 @@ export function ProjectsSection() {
                   </If>
                   <Icon name="chevron-right" size={16} tone="muted" />
                 </SettingsPressRow>
+              )}
+            </Each>
+          </SettingsGroup>
+        </If>
+
+        <If when={archived().length > 0}>
+          <SettingsGroup title="已归档">
+            <Each of={archived()} key={(p) => p.id}>
+              {(p) => (
+                <SettingsRow iconBadge={<ProjectTile project={p()} />} label={p().name} description={projectSubtitle(p())}>
+                  <MacButton testID={`project-restore-${p().id}`} label="恢复" onPress={() => void restoreProject(p())} />
+                </SettingsRow>
               )}
             </Each>
           </SettingsGroup>
@@ -109,6 +135,10 @@ export function ProjectsSection() {
               </View>
             </View>
 
+            <ProjectNameRow project={project()} />
+            <ProjectTextField project={project()} field="description" />
+            <ProjectTextField project={project()} field="instructions" />
+
             <SettingsGroup title="代码仓库">
               <SettingsRow label="仓库来源" description={projectSubtitle(project())} />
               <SettingsRow
@@ -118,6 +148,7 @@ export function ProjectsSection() {
                 <ProjectBaseBranchPicker project={project} />
               </SettingsRow>
             </SettingsGroup>
+            <ProjectArchiveRow project={project()} />
           </View>
         )}
       </If>

@@ -964,7 +964,7 @@ export async function handleShipTask(
   const { dispatchDeps, reopenSteeredTodo } = runtime;
   const targetSessionId = str(args, 'sessionId');
   if (!targetSessionId) throw new HttpError(400, 'ship_task requires sessionId');
-  const result = await startOarSessionShip(dispatchDeps, targetSessionId);
+  const result = startOarSessionShip(dispatchDeps, targetSessionId);
   if (!result.queued) reopenSteeredTodo(targetSessionId);
   restoreChiefWatchForWorkerSession(
     { db: deps.db },

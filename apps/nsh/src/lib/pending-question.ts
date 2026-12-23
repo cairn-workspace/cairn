@@ -23,6 +23,7 @@ export interface QuestionAnswer {
 export interface QuestionCard {
   requestId: string;
   status: "pending" | "answered" | "cancelled";
+  replaced: boolean;
   questions: QuestionPrompt[];
   answers: QuestionAnswer[];
 }
@@ -44,6 +45,7 @@ export function questionCardOf(content: unknown): QuestionCard | null {
   return {
     requestId: row.requestId,
     status: row.status,
+    replaced: row.cancelKind === "replaced",
     questions: (row.questions as (QuestionPrompt & { multiSelect?: boolean })[]).map((q) => ({
       header: q.header,
       question: q.question,

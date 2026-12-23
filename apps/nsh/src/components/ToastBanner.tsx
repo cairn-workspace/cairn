@@ -16,21 +16,13 @@ import {
   type ToastItem,
   toastMessage,
   toastState,
+  toastTone,
 } from "../lib/toast";
-import { LuminousPill, type LuminousPillTone } from "../ui/luminous-pill";
+import { LuminousPill } from "../ui/luminous-pill";
 
 const ENTER_MS = 240;
 const EXIT_MS = 220;
 const ENTER_OFFSET_Y = -8;
-
-function resolveTone(item: ToastItem): LuminousPillTone {
-  if (item.tone) return item.tone;
-  const text = item.message;
-  if (/失败|出错|错误|拒绝|无法|未保存/.test(text)) return "error";
-  if (/离线|用完|超过|请先|请等待|暂|尚未|别处/.test(text)) return "warn";
-  if (/已|通过|完成|成功|Copied|copied/.test(text)) return "ok";
-  return "info";
-}
 
 function activeToast(): ToastItem | null {
   const msg = toastMessage();
@@ -124,7 +116,7 @@ export function ToastBanner() {
               pillEl = el;
             }}
             testID="toast-banner"
-            tone={resolveTone(item())}
+            tone={toastTone(item())}
             loading={item().loading}
             sweepKey={sweepKey()}
             action={item().action}
@@ -136,7 +128,7 @@ export function ToastBanner() {
             }}
           >
             <View style={textMotion.style} class="min-w-0 shrink">
-              <Text class="min-w-0 shrink text-[14.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="min-w-0 shrink text-[14.5px] leading-[20px] font-medium text-foreground" style={{ numberOfLines: 3 }}>
                 {item().message}
               </Text>
             </View>

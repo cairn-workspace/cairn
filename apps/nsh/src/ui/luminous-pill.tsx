@@ -176,10 +176,10 @@ export function LuminousPill(props: {
       }}
       style={[
         hovered() ? LUMINOUS_PILL_HOVER_STYLE : LUMINOUS_PILL_STYLE,
-        { height: 45 },
+        { minHeight: 45 },
         props.style,
       ]}
-      class={`flex-row items-center gap-3 pl-[18px] ${props.action ? "pr-[7px]" : "pr-[22px]"} ${hovered() ? palette().hoverBorder : palette().border} ${surfaceShellClass("toast")} ${props.class ?? ""}`}
+      class={`flex-row items-center gap-3 py-2 pl-[18px] ${props.action ? "pr-[7px]" : "pr-[22px]"} ${hovered() ? palette().hoverBorder : palette().border} ${surfaceShellClass("toast")} ${props.class ?? ""}`}
     >
       <If when={prevTone()}>
         {(t) => (

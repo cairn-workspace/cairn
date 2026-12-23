@@ -51,13 +51,6 @@ export function stopOarSession(host: HostConfig, sessionId: string): Promise<unk
   });
 }
 
-export function shipOarSession(host: HostConfig, sessionId: string): Promise<unknown> {
-  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/ship`, {
-    method: "POST",
-    body: {},
-  });
-}
-
 export async function fetchOarHandoffTargets(
   host: HostConfig,
   sessionId: string,

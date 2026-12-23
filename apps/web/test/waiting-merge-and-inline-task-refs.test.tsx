@@ -193,7 +193,6 @@ describe('waiting_merge phase & unified inline task references', () => {
         view={{
           state: 'ready',
           target: 'main',
-          custom: false,
           receipt: {
             branch: 'cairn/task-1',
             headSha: '8d41c0e1234567890',

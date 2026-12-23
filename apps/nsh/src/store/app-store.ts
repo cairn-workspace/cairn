@@ -129,7 +129,6 @@ import {
   setThreadModel,
   fetchOarModel,
   fetchThreadStatus,
-  shipOarSession,
   stopAndDoneTodo,
   stopChiefThread,
   stopOarSession,
@@ -689,7 +688,6 @@ export const macPerms = signal<MacPermissionStatus>({
   screenRecording: false,
   cuaInstalled: false,
 });
-export const macPermsChecking = signal(false);
 
 export const ollamaState = signal<OllamaProbeResult & { checking: boolean }>({
   checking: false,
@@ -757,13 +755,7 @@ export function openNativeMenu(
 }
 
 export async function refreshMacPerms() {
-  macPermsChecking.set(true);
-  try {
-    const status = await checkMacPermissions();
-    macPerms.set(status);
-  } finally {
-    macPermsChecking.set(false);
-  }
+  macPerms.set(await checkMacPermissions());
 }
 
 export async function detectOllama(url?: string) {
@@ -1981,7 +1973,7 @@ export async function stopAccountLogin() {
 
 export async function runTodoAction(
   todoId: string,
-  action: "archive" | "stop-and-done" | "delete" | "ship",
+  action: "archive" | "stop-and-done" | "delete",
 ) {
   const host = hostConfig();
   if (!host) return;
@@ -1996,13 +1988,6 @@ export async function runTodoAction(
       if (v.kind === "worker" && v.todoId === todoId) {
         selectView({ kind: "coordinator" });
       }
-    } else if (action === "ship") {
-      const todo = activeTodos().find((t) => t.id === todoId);
-      if (!todo?.oarSessionId) {
-        showToast("这个任务还没有可以交付的改动");
-        return;
-      }
-      await shipOarSession(host, todo.oarSessionId);
     }
     await refreshBootstrapQuiet();
   } catch (err) {
@@ -2127,7 +2112,7 @@ export function addRightTab(tab: RightTabId, machine?: { id: string; name: strin
 export function openNewTab() {
   const existing = rightTabs().find((t) => t.kind === "new-tab");
   if (existing) activateRightTab(existing.id);
-  else insertRightTab({ id: nextRightTabId("new"), kind: "new-tab", title: "新标签页" });
+  else insertRightTab({ id: nextRightTabId("new"), kind: "new-tab", title: "新建" });
 }
 
 export function moveRightTab(id: string, beforeId: string | null) {

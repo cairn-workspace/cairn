@@ -5,8 +5,10 @@ import {
   pauseToastDismiss,
   resumeToastDismiss,
   showToast,
+  toastDuration,
   toastMessage,
   toastState,
+  toastTone,
 } from "../src/lib/toast";
 
 test("showToast and dismissToast update toastState and toastMessage atomically", () => {
@@ -55,4 +57,14 @@ test("loading suppresses auto-dismiss and hover pause freezes timer", async () =
   dismissToast();
   expect(toastMessage()).toBe(null);
   expect(toastState()).toBe(null);
+});
+
+test("a failure stays longer than a confirmation, and long text gets time to be read", () => {
+  expect(toastTone({ message: "默认模型没有保存，请检查连接后再试" })).toBe("error");
+  expect(toastDuration({ message: "已保存" })).toBe(2600);
+  expect(toastDuration({ message: "保存失败" })).toBe(6000);
+  expect(toastDuration({ message: "已归档「网店」", action: { label: "撤销", onPress: () => {} } })).toBe(4200);
+  expect(toastDuration({ message: "长".repeat(80) })).toBe(8200);
+  expect(toastDuration({ message: "长".repeat(400) })).toBe(12_000);
+  expect(toastDuration({ message: "保存失败", durationMs: 50 })).toBe(50);
 });

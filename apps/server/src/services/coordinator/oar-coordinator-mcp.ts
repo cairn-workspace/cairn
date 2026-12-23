@@ -100,6 +100,18 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'attachment',
 ] as const;
 
+const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
+  ...ASK_USER_TOOL_INPUT_SCHEMA,
+  properties: {
+    ...ASK_USER_TOOL_INPUT_SCHEMA.properties,
+    mergeSessionId: {
+      type: 'string',
+      minLength: 1,
+      description: 'workerSessionId of the finished task this question asks to merge.',
+    },
+  },
+} as const;
+
 export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'ask_user',
   'dispatch_task',
@@ -496,9 +508,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'ask_user',
       description:
-        'Ask the owner structured questions; rendered as a Needs You card above the composer. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (delegate HTML prototypes to a worker via dispatch_task so Cairn renders them inline above the card).',
-      inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
-      invoke: (args) => handleAskUser(deps, args),
+        'Ask the owner structured questions; rendered as a Needs You card above the composer. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (delegate HTML prototypes to a worker via dispatch_task so Cairn renders them inline above the card). To ask whether a finished task may be merged, pass its workerSessionId as mergeSessionId with one question and empty options: Cairn writes the options, shows the exact version, and starts the merge itself when the owner confirms, so never call ship_task after that answer.',
+      inputSchema: COORDINATOR_ASK_USER_INPUT_SCHEMA,
+      invoke: (args) => handleAskUser(deps, queryRuntime, args),
     },
   ];
 

@@ -315,6 +315,21 @@ export function questionsAnsweredBy(
   return picked.length === 1 ? [...plain, ...picked] : plain;
 }
 
+export function replaceMergeCards(deps: StoreDeps, threadId: string, sessionId: string): void {
+  const rows = deps.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, threadId)).all();
+  for (const row of rows) {
+    const content = askQuestionContentOf(row.content);
+    if (content?.status !== 'pending' || content.merge?.sessionId !== sessionId) continue;
+    cancelQuestion(deps, {
+      threadId,
+      requestId: row.id,
+      reason:
+        'A newer merge confirmation for this task is already in front of the owner. Do not ask again.',
+      cancelKind: 'replaced',
+    });
+  }
+}
+
 function closableCard(row: { id: string; content: unknown }): AskUserQuestionContent | null {
   if (row.id.startsWith(APPROVAL_CARD_ID_PREFIX)) return null;
   const content = askQuestionContentOf(row.content);

@@ -60,6 +60,7 @@ export const TASK_SHIP_CONFLICT_REASONS = [
   'nothing-to-ship',
   'already-shipping',
   'session-running',
+  'head-moved',
 ] as const;
 export const taskShipConflictReasonSchema = z.enum(TASK_SHIP_CONFLICT_REASONS);
 export type TaskShipConflictReason = z.infer<typeof taskShipConflictReasonSchema>;
