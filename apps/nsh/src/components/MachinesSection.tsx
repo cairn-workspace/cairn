@@ -1,4 +1,5 @@
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
+import { RenameAccountSheet, renamingAccount } from "./RenameAccountSheet";
 import { AlertDialog, Input } from "nsh/base";
 import {
   confirmMachineEnrollment,
@@ -11,7 +12,7 @@ import {
 } from "../api/cairn-client";
 import type { CairnMachine } from "../api/types";
 import { accountDisplay } from "../lib/accounts";
-import { deviceName, machineActivity, providerName } from "../lib/format";
+import { deviceName, machineActivity, providerName, versionNumber } from "../lib/format";
 import { collectRunnerInstallOrigins, type RunnerInstallCandidate } from "../lib/remote-url";
 import { linuxDistroLabel } from "../lib/system-icons";
 import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/brand";
@@ -26,7 +27,6 @@ import {
   openSettings,
   removeMachine,
   settingsMachineId,
-  renameMachineAccount,
   showToast,
   updateAllMachineRuntimes,
   updateMachineRuntime,
@@ -126,8 +126,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const bootstrappingPeerId = signal("");
   const approveCode = signal("");
   const approvingCode = signal(false);
-  const renameAcc = signal<{ hostId: string; vendor: string; accountId: string; initial: string } | null>(null);
-  const renameValue = signal("");
 
   const loadTailnet = (showSpinner = true) => {
     const host = hostConfig();
@@ -255,18 +253,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     }
   };
 
-  const submitRename = async () => {
-    const target = renameAcc();
-    if (!target) return;
-    const next = (renameValue().trim() || target.initial).trim();
-    if (!next) return;
-    const ok = await renameMachineAccount(target.hostId, target.vendor, target.accountId, next);
-    if (ok) {
-      renameValue.set("");
-      renameAcc.set(null);
-    }
-  };
-
   return (
     <View testID="settings-machines-section" class="gap-4">
       <If when={!selected()}>
@@ -308,7 +294,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         </If>
                       </View>
                       <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {spec() || m().hostname || m().id}
+                        {spec() || m().hostname || ""}
                       </Text>
                     </View>
                     <View class="shrink-0 flex-row items-center gap-1.5">
@@ -373,16 +359,15 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                       </Text>
                     </View>
                     <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                      {spec() || machine().hostname || machine().id}
+                      {spec() || machine().hostname || ""}
                     </Text>
                   </View>
                 </View>
                 <View class="pb-1 border-t-[0.5px] border-hairline">
-                  <PopoverDetailRow label="主机名" value={machine().hostname ?? machine().id} mono />
-                  <PopoverDetailRow label="CLI 版本" value={machine().latestCliVersion ?? "—"} mono />
-                  <If when={Boolean(spec())}>
-                    <PopoverDetailRow label="系统与配置" value={spec()} />
+                  <If when={machine().hostname}>
+                    {(hostname) => <PopoverDetailRow label="主机名" value={hostname()} mono />}
                   </If>
+                  <PopoverDetailRow label="CLI 版本" value={machine().latestCliVersion ?? "—"} mono />
                   <If when={Boolean(machine().syncHealth)}>
                     <PopoverDetailRow
                       label="同步状态"
@@ -425,7 +410,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
                           {providerName(r().runtime)}
                         </Text>
-                        <Text class="text-[11.5px] text-muted-foreground font-mono">{r().version ?? ""}</Text>
+                        <Text class="text-[11.5px] text-muted-foreground font-mono">{versionNumber(r().version)}</Text>
                         <Text class="w-14 text-right text-[11.5px] text-muted-foreground">
                           {r().authState === "logged_in"
                             ? "已登录"
@@ -493,8 +478,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                                   label: "重命名…",
                                   disabled: !machine().online,
                                   onSelect: () => {
-                                    renameValue.set(info().primary);
-                                    renameAcc.set({
+                                    renamingAccount.set({
                                       hostId: machine().id,
                                       vendor: a().vendor,
                                       accountId: a().account.id,
@@ -555,6 +539,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         width={600}
         icon={<Icon name="monitor" size={18} tone="fg" />}
         title="添加执行机"
+        settled
         confirm="完成"
         onConfirm={() => addOpen.set(false)}
         onClose={() => addOpen.set(false)}
@@ -842,32 +827,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         </View>
       </FormSheet>
 
-      <FormSheet
-        testID="machine-account-rename-sheet"
-        open={renameAcc() !== null}
-        icon={<Icon name="user" size={18} tone="fg" />}
-        title="重命名账号"
-        confirm="保存"
-        disabled={!(renameValue().trim() || renameAcc()?.initial?.trim())}
-        onConfirm={() => void submitRename()}
-        onClose={() => {
-          renameValue.set("");
-          renameAcc.set(null);
-        }}
-      >
-        <SheetCard>
-          <SheetRow label="账号名称">
-            <Input
-              autoFocus
-              value={renameValue()}
-              onChange={(e) => renameValue.set(e.value)}
-              onSubmit={() => void submitRename()}
-              class={SHEET_INPUT}
-              style={{ width: 220 }}
-            />
-          </SheetRow>
-        </SheetCard>
-      </FormSheet>
+      <RenameAccountSheet />
     </View>
   );
 }

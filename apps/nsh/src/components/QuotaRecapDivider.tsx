@@ -24,7 +24,7 @@ import {
   quotaExhaustedHeadline,
 } from "../lib/format";
 import { quotaPeriod } from "../lib/accounts";
-import { bootstrapData, openSettings } from "../store/app-store";
+import { bootstrapData, catalogLabel, openSettings } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { EventDivider } from "../ui/event-divider";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -108,7 +108,7 @@ function ConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
             <If when={props.item.model}>
               {(model) => (
                 <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {model()}
+                  {catalogLabel("", model())}
                 </Text>
               )}
             </If>
@@ -150,7 +150,7 @@ function PlainConsumerRow(props: { item: QuotaRecapConsumer; index: number }) {
           <If when={props.item.model}>
             {(model) => (
               <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {model()}
+                {catalogLabel("", model())}
               </Text>
             )}
           </If>

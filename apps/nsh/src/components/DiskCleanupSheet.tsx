@@ -51,7 +51,7 @@ export function DiskCleanupSheet(props: { open: boolean; notice: DiskNotice; onC
       width={440}
       glass
       icon={
-        <View class="relative h-7 w-10 items-center justify-end pb-0.5">
+        <View class="relative h-8 w-12 items-center justify-end pb-1">
           <View style={{ position: "absolute", top: 0, left: 0 }}>
             <DiskGauge percent={props.notice.usedPercent} tone={props.notice.level === "critical" ? "error" : "waiting"} />
           </View>

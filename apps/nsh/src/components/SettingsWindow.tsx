@@ -956,7 +956,7 @@ function RemoteSection() {
                 </Text>
               </View>
               <Text class="text-[12px] text-muted-foreground">
-                {d().current ? "当前设备" : d().activeRecently ? "近期活跃" : "闲置"}
+                {d().current ? "当前设备" : ""}
               </Text>
               <If when={!d().current}>
                 <RowMenuButton
@@ -1003,11 +1003,7 @@ function RemoteSection() {
                   <SettingsRow
                     label={d().name}
                     description={d().lastSeenAt ? `最近连接 ${formatRelativeAge(d().lastSeenAt)}` : "从未连接"}
-                  >
-                    <Text class="text-[12px] text-muted-foreground">
-                      {d().activeRecently ? "近期活跃" : "闲置"}
-                    </Text>
-                  </SettingsRow>
+                  />
                 )}
               </Each>
             </SettingsGroup>

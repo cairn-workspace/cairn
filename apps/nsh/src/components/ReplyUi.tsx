@@ -94,8 +94,9 @@ const Columns: Part = (props) => (
 
 const Row: Part = (props) => {
   const justify = () => ({ between: "justify-between", center: "justify-center", end: "justify-end" })[props.view.words("justify")] ?? "";
+  const ofNumbers = () => props.view.items().every((item) => item.kind === "element" && item.element.name === "Stat");
   return (
-    <View class={`w-full flex-row flex-wrap items-center ${justify()}`} style={{ gap: gapOf(props.view, 10) }}>
+    <View class={`w-full flex-row flex-wrap items-center ${justify()}`} style={{ gap: gapOf(props.view, ofNumbers() ? 28 : 10) }}>
       <Items items={props.view.items()} inRow />
     </View>
   );

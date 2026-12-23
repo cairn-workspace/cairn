@@ -505,3 +505,5 @@ export const effortName = (level: string | null) => effortNames[level ?? "auto"]
 export function providerName(key: string, label?: string) {
   return providerNames[key] ?? label ?? key;
 }
+
+export const versionNumber = (reported?: string | null): string => reported?.match(/\d+(?:\.\d+)+[^\s)]*/)?.[0] ?? "";

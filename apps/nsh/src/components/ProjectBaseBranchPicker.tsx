@@ -161,7 +161,7 @@ export function ProjectBaseBranchPicker(props: { project: () => CairnProject }) 
                         selected={opt().isCurrent}
                         trailing={
                           <View class="flex-row items-center gap-1.5">
-                            <If when={opt().isDefault}>
+                            <If when={opt().isDefault && opt().label !== "默认分支"}>
                               <OptionDetail text="默认" />
                             </If>
                             <If when={opt().isCurrent}>

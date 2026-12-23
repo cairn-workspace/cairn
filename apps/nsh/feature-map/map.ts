@@ -2,6 +2,7 @@ export type Step =
   | { press: string }
   | { rightClick: string }
   | { hover: string }
+  | { switchOn: string }
   | { key: string }
   | { type: string; into: string }
   | { choose: string }
@@ -29,6 +30,7 @@ export interface Feature {
   start?: "signed-out";
   given?: Situation;
   also?: readonly string[];
+  whileDragging?: readonly string[];
   use: string;
   code: readonly string[];
 }
@@ -67,8 +69,9 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
-    also: ["composer-plus-popover"], use: "Files, pictures and actions of this conversation. Type to filter, ↩ runs the selected row.",
-    code: ["src/components/ConversationMenus.tsx"],
+    also: ["composer-plus-popover"], whileDragging: ["file-drop-overlay"],
+    use: "Files, pictures and actions of this conversation. Type to filter, ↩ runs the selected row. Files can also be dropped anywhere on the conversation, or pasted.",
+    code: ["src/components/ConversationMenus.tsx", "src/components/FileDropOverlay.tsx"],
   },
   {
     id: "composer-mention", title: "@ 和 / 列表", after: "coordinator", enter: [{ type: "/", into: "composer-input" }], shows: "composer-suggestions",
@@ -255,6 +258,10 @@ export const FEATURES: readonly Feature[] = [
     use: "Subscription, API key, OpenAI-compatible service or a local model.", code: ["src/components/ProviderChoices.tsx"],
   },
   {
+    id: "auto-switch", title: "额度用完自动切换", after: "settings-models", window: "settings", enter: [{ switchOn: "auto-switch-toggle" }], shows: "auto-switch-confirm-sheet",
+    use: "Asks once before it is on. A task then moves to the next account of the same vendor after its current turn.", code: ["src/components/ModelsSection.tsx"],
+  },
+  {
     id: "account-login", title: "登录账号", after: "settings-models", window: "settings", enter: [{ press: "source-antigravity" }, { press: "account-add" }, { choose: "Cairn 服务器" }], shows: "account-login-sheet",
     use: "Opens the vendor's page and waits; a code from that page goes into `account-login-code`.", code: ["src/components/AccountLoginSheet.tsx"],
   },
@@ -268,12 +275,17 @@ export const FEATURES: readonly Feature[] = [
     use: "Hardware, agent tools and updates, accounts; remove the computer from its menu.", code: ["src/components/MachinesSection.tsx"],
   },
   {
-    id: "rename-machine-account", title: "电脑页 → 重命名账号", after: "machine-page", window: "settings", enter: [{ press: "label:备用 的操作" }, { choose: "重命名…" }], shows: "machine-account-rename-sheet",
+    id: "rename-machine-account", title: "电脑页 → 重命名账号", after: "machine-page", window: "settings", enter: [{ press: "label:备用 的操作" }, { choose: "重命名…" }], shows: "account-rename-sheet",
     use: "Same name as in 模型与账号.", code: ["src/components/MachinesSection.tsx"],
   },
   {
     id: "add-machine", title: "添加电脑", after: "settings-machines", window: "settings", enter: [{ press: "machines-add-btn" }], shows: "add-machine-sheet",
     use: "Desktop app, command line or a computer found on Tailscale.", code: ["src/components/MachinesSection.tsx"],
+  },
+  settings("web-search", "联网搜索", "web-search-section", "Which search engine tasks use, and the engines with their keys.", ["src/components/WebSearchSection.tsx"]),
+  {
+    id: "search-engine", title: "设置搜索引擎", after: "settings-web-search", window: "settings", enter: [{ press: "web-search-config-tavily" }], shows: "web-search-sheet",
+    use: "Key or address, a connection test, and whether it takes part.", code: ["src/components/WebSearchSection.tsx"],
   },
   settings("voice", "语音", "voice-settings-section", "Engine, language, microphone trigger and vocabulary.", ["src/components/VoiceSection.tsx", "src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"]),
   settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/components/AutomationsSection.tsx", "src/data/automation-templates.ts"]),

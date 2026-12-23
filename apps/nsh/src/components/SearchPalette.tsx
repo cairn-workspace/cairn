@@ -12,6 +12,7 @@ import {
   type SearchTarget,
 } from "../lib/search-items";
 import {
+  catalogLabel,
   activateRightTab,
   activeView,
   pickAndUploadFiles,
@@ -163,7 +164,7 @@ function SearchTrailing(props: { item: SearchItem | undefined; shortcutLabel?: s
             {(model) => (
               <View class="rounded-[5px] bg-foreground/[0.06] px-1.5 py-[1px]" style={{ borderCurve: "continuous" }}>
                 <Text class="text-[11px] leading-[15px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {model()}
+                  {catalogLabel("", model())}
                 </Text>
               </View>
             )}

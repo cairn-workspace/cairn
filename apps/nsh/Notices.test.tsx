@@ -80,7 +80,7 @@ test("a clean-up that fails says so and keeps the sheet open", async () => {
 });
 
 test("a task without a log says what it waits for and where it runs", async () => {
-  const app = await start({ execution: { runtime: "claude", modelId: "claude-opus-5-6", machineId: "m1" }, request: "补上登录测试" });
+  const app = await start({ execution: { runtime: "claude", modelId: "claude-opus-5-6", machineId: "m1" }, spec: "补上登录测试" });
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("task-before-log-state");

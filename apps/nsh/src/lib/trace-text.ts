@@ -142,7 +142,7 @@ const zh: typeof en = {
     compacting: "正在压缩上下文",
   },
   retrying: (n) => `正在重试 · ${n}`,
-  helperBack: "返回 Worker",
+  helperBack: "返回任务",
   helper: "助手",
   helperStates: {
     opening: "正在启动",

@@ -65,9 +65,8 @@ export async function reorderProviders(nextOrder: readonly string[]) {
 }
 
 export function catalogLabel(provider: string, id: string) {
-  const src = bootstrapData()?.modelSources?.sources?.find(
-    (s) => (s.provider || s.runtime) === provider && s.models?.some((m) => m.id === id && m.name),
-  );
+  const naming = (bootstrapData()?.modelSources?.sources ?? []).filter((s) => s.models?.some((m) => m.id === id && m.name));
+  const src = naming.find((s) => (s.provider || s.runtime) === provider) ?? naming[0];
   return src?.models?.find((m) => m.id === id)?.name || id;
 }
 

@@ -26,7 +26,6 @@ import {
   openNativeMenu,
   providerOrderOverride,
   refreshBootstrapQuiet,
-  renameMachineAccount,
   reorderMachineAccounts,
   reorderProviders,
   resetProjectModelOverride,
@@ -47,6 +46,7 @@ import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
+import { RenameAccountSheet, renamingAccount } from "./RenameAccountSheet";
 import { accountHosts, addAccount, hostTitle, QuotaRow, removeAccount, signInItems } from "./AccountParts";
 import { ModelPickerControl } from "./ModelPickerControl";
 import { AddProviderSheet } from "./ProviderChoices";
@@ -199,63 +199,6 @@ function DefaultModel() {
   );
 }
 
-interface RenameTarget {
-  hostId: string;
-  vendor: string;
-  accountId: string;
-  initial: string;
-}
-
-const renameTarget = signal<RenameTarget | null>(null);
-
-function RenameAccountSheet() {
-  const value = signal("");
-  const busy = signal(false);
-  const target = () => renameTarget();
-  const close = () => {
-    value.set("");
-    renameTarget.set(null);
-  };
-  const submit = async () => {
-    const t = target();
-    if (!t) return;
-    const next = (value().trim() || t.initial).trim();
-    if (!next) return;
-    busy.set(true);
-    const ok = await renameMachineAccount(t.hostId, t.vendor, t.accountId, next);
-    busy.set(false);
-    if (ok) close();
-  };
-  return (
-    <FormSheet
-      testID="account-rename-sheet"
-      open={target() !== null}
-      icon={<Icon name="user" size={18} tone="fg" />}
-      title="重命名账号"
-      confirm="保存"
-      busy={busy()}
-      disabled={!(value().trim() || target()?.initial?.trim())}
-      onConfirm={() => void submit()}
-      onClose={close}
-    >
-      <SheetCard>
-        <SheetRow label="账号名称" hint="重命名后原邮箱会显示在名称右侧">
-          <Input
-            testID="account-rename-input"
-            autoFocus
-            value={value()}
-            onChange={(e) => value.set(e.value)}
-            onSubmit={() => void submit()}
-            placeholder={target()?.initial ?? "输入名称"}
-            class={SHEET_INPUT}
-            style={{ width: 220 }}
-          />
-        </SheetRow>
-      </SheetCard>
-    </FormSheet>
-  );
-}
-
 function AccountRow(props: {
   host: CairnMachine;
   vendor: string;
@@ -341,7 +284,7 @@ function AccountRow(props: {
                 label: "重命名…",
                 disabled: !props.host.online,
                 onSelect: () =>
-                  renameTarget.set({
+                  renamingAccount.set({
                     hostId: props.host.id,
                     vendor: props.vendor,
                     accountId: props.account.id,

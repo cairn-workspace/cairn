@@ -233,7 +233,7 @@ export function HelperTrace() {
         <Button
           testID="close-helper"
           onPress={closeHelper}
-          class="self-start flex-row gap-1 items-center"
+          class="mb-3 self-start flex-row gap-1 items-center"
         >
           <Icon name="chevron-left" size={16} tone="muted" />
           <Text class="text-[14px] text-muted-foreground">

@@ -21,13 +21,15 @@ const said = (step) =>
       ? `right-click ${step.rightClick}`
       : 'hover' in step
         ? `hover ${step.hover}`
-        : 'choose' in step
-          ? `choose「${step.choose}」in the menu`
-          : 'link' in step
-            ? `open ${step.link}`
-            : 'key' in step
-              ? `press the keys ${step.key}`
-              : `type ${JSON.stringify(step.type)} into ${step.into}`;
+        : 'switchOn' in step
+          ? `switch on ${step.switchOn}`
+          : 'choose' in step
+            ? `choose「${step.choose}」in the menu`
+            : 'link' in step
+              ? `open ${step.link}`
+              : 'key' in step
+                ? `press the keys ${step.key}`
+                : `type ${JSON.stringify(step.type)} into ${step.into}`;
 
 const needsStandIns = (id) =>
   pathTo(id).some(
@@ -86,9 +88,12 @@ for (const colorScheme of ${JSON.stringify(schemes)} as const)
       const feature = pathTo(id).at(-1)!;
       const app = await visit(feature, { colorScheme });
       await app.wait(700);
-      const path = ${JSON.stringify(out)} + "/" + id + "-" + colorScheme + ".png";
-      const picture = await app.window(feature.window ?? "main").screenshot(path);
-      expect(picture.byteLength).toBeGreaterThan(1024);
+      const page = feature.window ?? "main";
+      for (const shown of app.windowIds().filter((shown) => shown === page || !["main", "settings"].includes(shown))) {
+        const part = shown === page ? "" : "-" + shown.replace(/[^a-z0-9-]/gi, "_");
+        const picture = await app.window(shown).screenshot(${JSON.stringify(out)} + "/" + id + part + "-" + colorScheme + ".png");
+        expect(picture.byteLength).toBeGreaterThan(256);
+      }
     });
 `,
   );
@@ -107,7 +112,7 @@ for (const colorScheme of ${JSON.stringify(schemes)} as const)
 const [command, ...args] = process.argv.slice(2);
 if (command === 'list') {
   for (const feature of FEATURES)
-    process.stdout.write(`${feature.id.padEnd(22)}${feature.title}\n`);
+    process.stdout.write(`${feature.id.padEnd(26)}${feature.title}\n`);
 } else if (command === 'show' && args[0]) show(args[0]);
 else if (command === 'shots') process.exitCode = shots(args);
 else {

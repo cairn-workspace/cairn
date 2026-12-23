@@ -19,8 +19,8 @@ import {
 import { CopyButton } from "../ui/copy-button";
 import { AppBrandTile, Icon } from "../ui/icons";
 import { PopUpButton, SettingsIconBadge } from "../ui/primitives";
-import { SHEET_INPUT } from "../ui/fields";
-import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT, SHEET_TEXTAREA } from "../ui/fields";
+import { FormSheet, SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
 
 const FIELD = { width: 280 };
 const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/;
@@ -204,8 +204,10 @@ function PairingSheet() {
       open={pairingCode() !== null}
       icon={<SettingsIconBadge icon="globe" size={24} />}
       title="添加设备"
-      confirm="换一个"
-      onConfirm={() => void createPairingCode()}
+      settled
+      confirm="完成"
+      footer={<SheetButton testID="pairing-renew" label="换一个配对码" onPress={() => void createPairingCode()} />}
+      onConfirm={() => pairingCode.set(null)}
       onClose={() => pairingCode.set(null)}
     >
       <SheetCard>
@@ -282,7 +284,7 @@ function WechatSheet() {
       open={wechatLogin() !== null}
       icon={<AppBrandTile slug="wechat" name="微信" size={24} />}
       title="连接微信"
-      confirm="换一个二维码"
+      confirm={wechatLogin()?.expired ? "换一个二维码" : undefined}
       onConfirm={() => void openWechatLogin()}
       onClose={() => wechatLogin.set(null)}
     >
@@ -337,17 +339,15 @@ function InstructionsSheet() {
       onClose={close}
     >
       <View class="gap-2">
-        <View class="rounded-[14px] bg-card p-3" style={{ borderCurve: "continuous" }}>
-          <Input
-            testID="instructions-text"
-            multiline
-            autoFocus
-            value={text()}
-            onChange={(e) => edited.set(e.value)}
-            placeholder="每个任务都会先读到这里的内容"
-            class="h-[320px] font-mono text-[12px] leading-[18px] text-foreground"
-          />
-        </View>
+        <Input
+          testID="instructions-text"
+          multiline
+          autoFocus
+          value={text()}
+          onChange={(e) => edited.set(e.value)}
+          placeholder="每个任务都会先读到这里的内容"
+          class={`h-[320px] font-mono ${SHEET_TEXTAREA}`}
+        />
         <If when={(globalInstructions()?.conflicts ?? 0) > 0}>
           <Text class="px-1 text-[12px] text-status-waiting">
             有 {globalInstructions()?.conflicts} 台电脑上的内容和这里不同

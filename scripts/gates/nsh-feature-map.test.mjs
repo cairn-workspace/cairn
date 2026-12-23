@@ -17,7 +17,13 @@ export function placesOf(source) {
 }
 
 export function unlisted(names, features) {
-  const listed = new Set(features.flatMap((feature) => [feature.shows, ...(feature.also ?? [])]));
+  const listed = new Set(
+    features.flatMap((feature) => [
+      feature.shows,
+      ...(feature.also ?? []),
+      ...(feature.whileDragging ?? []),
+    ]),
+  );
   return names.filter((name) => !listed.has(name));
 }
 
@@ -38,7 +44,9 @@ test('every page, sheet and popover of the native client is in the feature map',
 test('every settings page is in the feature map', () => {
   const types = readFileSync(join(APP, 'src/api/types.ts'), 'utf8');
   const union = types.slice(types.indexOf('export type SettingsSectionId ='));
-  const sections = [...union.slice(0, union.indexOf(';')).matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+  const sections = [...union.slice(0, union.indexOf(';')).matchAll(/"([a-z-]+)"/g)].map(
+    (m) => m[1],
+  );
   const window = readFileSync(join(COMPONENTS, 'SettingsWindow.tsx'), 'utf8');
   const shown = sections.filter((id) => window.includes(`activeId() === "${id}"`));
   assert.ok(shown.length > 10);

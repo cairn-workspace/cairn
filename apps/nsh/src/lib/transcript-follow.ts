@@ -17,3 +17,11 @@ export function staysPinned(pinned: boolean, atEnd: boolean, before: Place, now:
   const readerMovedUp = now.y < before.y - 1 && now.height === before.height;
   return pinned && !readerMovedUp;
 }
+
+const OPENING_MS = 600;
+const LAST_ROW_PX = 96;
+
+export function afterGrowth(pressed: { at: number; fromEnd: number }, now: number): "jump" | "glide" | "stay" {
+  if (now - pressed.at >= OPENING_MS) return "jump";
+  return pressed.fromEnd < LAST_ROW_PX ? "glide" : "stay";
+}

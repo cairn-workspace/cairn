@@ -1,4 +1,4 @@
-import { type JSX, lifecycle, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
+import { type GestureResponderEvent, type JSX, lifecycle, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { Icon } from "./icons";
 import { FILL } from "./surface-tokens";
@@ -22,6 +22,7 @@ export function TopBarScroll(props: {
   contentClass?: string;
   contentStyle?: ViewStyle;
   onScroll?: ScrollProps["onScroll"];
+  onPressDown?: (e: GestureResponderEvent) => void;
   children?: JSX.Element;
 }) {
   const scrolled = signal(0);
@@ -43,7 +44,7 @@ export function TopBarScroll(props: {
         contentClass="min-h-full"
       >
         <View class="w-full shrink-0" style={{ height: TOP_BAR_HEIGHT }} />
-        <View class={props.contentClass} style={props.contentStyle}>{props.children}</View>
+        <View class={props.contentClass} style={props.contentStyle} onTouchStart={(e) => props.onPressDown?.(e)}>{props.children}</View>
       </AppScroll>
       <If when={surface()}>
         {(name) => (

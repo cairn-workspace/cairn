@@ -6,6 +6,7 @@ import {
   Easing,
   effect,
   reduceMotion,
+  type GestureResponderEvent,
   type ScrollEvent,
   type ScrollRef,
   signal,
@@ -38,7 +39,7 @@ import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
-import { endInView, keepsHold, staysPinned } from "../lib/transcript-follow";
+import { afterGrowth, endInView, keepsHold, staysPinned } from "../lib/transcript-follow";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -262,6 +263,7 @@ export function ConversationPane() {
   let lastSpacerWidth = -1;
   let lastSpacerTop = 0;
   let answerSettling = false;
+  let pressed = { at: 0, fromEnd: 0 };
 
   const workerRunning = () =>
     activeView().kind === "worker" &&
@@ -311,6 +313,11 @@ export function ConversationPane() {
     lastScroll = now;
     if (!pinned || atEnd) settling = false;
     else if (grew && !settling) scrollRef?.scrollToEnd({ animated: false });
+  };
+
+  const notePress = (e: GestureResponderEvent) => {
+    const spacerTop = paneHeight() - composerHeight();
+    pressed = { at: Date.now(), fromEnd: spacerTop - e.nativeEvent.pageY };
   };
 
   const holdStill = () => {
@@ -434,7 +441,7 @@ export function ConversationPane() {
           return questionCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
-  const taskRequest = () => (currentTodo()?.request ?? currentTodo()?.spec ?? "").trim();
+  const taskRequest = () => (currentTodo()?.spec ?? "").trim();
   const isOarView = () => activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId);
 
   effect(() => {
@@ -534,6 +541,7 @@ export function ConversationPane() {
           scrollRef = ref;
         }}
         onScroll={onTranscriptScroll}
+        onPressDown={notePress}
         contentClass="w-full max-w-[880px] self-center px-10 pb-5 gap-7"
         contentStyle={{ ...follow.style, paddingTop: 24 + findBarRoom() }}
         style={stageMotion.style}
@@ -833,9 +841,9 @@ export function ConversationPane() {
               easePage(moved);
               return;
             }
-            if (pinned && (settling || isRunningNow() || composerResized || widthResized)) {
-              scrollRef?.scrollToEnd({ animated: false });
-            }
+            if (!pinned) return;
+            const move = moved > 0 ? afterGrowth(pressed, Date.now()) : settling || isRunningNow() || composerResized || widthResized ? "jump" : "stay";
+            if (move !== "stay") scrollRef?.scrollToEnd({ animated: move === "glide" });
           }}
           style={{ height: Math.max(0, composerHeight() - 12) }}
         />

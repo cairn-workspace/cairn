@@ -3,6 +3,8 @@ import type { Situation } from "./map";
 
 type Network = Exclude<OpenOptions["network"], "live" | null | undefined>;
 
+const FROM_GITHUB = { kind: "github", repo: "acme/skills", updateAvailable: false, modified: false, localChangesUnknown: false };
+
 const NOW = Date.now();
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -61,8 +63,8 @@ const machine = (id: string, name: string, over: Record<string, unknown> = {}, c
     hardware: { cpuCores: 10, memoryTotalMb: 32 * GB, diskFreeMb: 210 * GB },
     workspaceDisk: { freeMb: 210 * GB, location: { totalMb: 512 * GB } },
     runtimes: [
-      { runtime: "claude", installState: "available", version: "2.1.90", authState: "logged_in" },
-      { runtime: "codex", installState: "available", version: "0.177.3", authState: "logged_in" },
+      { runtime: "claude", installState: "available", version: "2.1.90 (Claude Code)", authState: "logged_in" },
+      { runtime: "codex", installState: "available", version: "codex-cli 0.177.3", authState: "logged_in" },
       { runtime: "opencode", installState: "available", version: "1.9.0", authState: "logged_out" },
     ],
     accounts: ACCOUNTS,
@@ -108,7 +110,8 @@ const task = (id: string, title: string, projectId: string, section: string, pha
   oarSessionId: `oar-${id}`,
   latestBuildId: `b-${id}`,
   lastRunAt: ago(seqNum * MIN),
-  request: title,
+  spec: title,
+  request: { segments: [{ text: title, author: "owner", source: null }] },
   execution: { runtime: "claude", modelId: "claude-sonnet-5-5", provider: "claude", machineId: "m1" },
   ...over,
 });
@@ -124,14 +127,15 @@ const TODOS = [
 
 const BOOTSTRAP = {
   teamId: "team-demo",
+  teams: [{ id: "team-demo", name: "Alex Chen", automaticAccountSwitching: false }],
   user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "zh" },
   githubLogin: "alexchen",
-  gitSettings: { branchPrefix: "cairn/", autoFixNewPrs: true, autoArchiveMerged: false },
+  gitSettings: { branchPrefix: "cairn", autoFixNewPrs: true, autoArchiveMerged: false },
   projects: [
     {
       id: "p1",
       name: "小店",
-      icon: "cart",
+      icon: "rocket",
       color: "teal",
       group: "项目",
       description: "网店前台和结账",
@@ -145,9 +149,9 @@ const BOOTSTRAP = {
         { repoKind: "github", githubRepo: "acme/payments", baseBranch: "main" },
       ],
     },
-    { id: "p2", name: "官网", icon: "globe", color: "slate", group: "项目", repoKind: "local", localPath: "/Users/alex/code/site", localMachineId: "m1", baseBranch: "main", landingMode: "main" },
-    { id: "p3", name: "读书笔记", icon: "book", color: "amber", group: "生活" },
-    { id: "p-old", name: "旧版后台", icon: "box", group: "项目", archivedAt: iso(ago(40 * DAY)) },
+    { id: "p2", name: "官网", icon: "globe", color: "slate", group: "项目", repoKind: "local", localPath: "~/code/site", localMachineId: "m1", baseBranch: "main", landingMode: "main" },
+    { id: "p3", name: "读书笔记", icon: "book-open", color: "amber", group: "生活" },
+    { id: "p-old", name: "旧版后台", icon: "box", group: "项目", archivedAt: ago(40 * DAY) },
   ],
   todos: TODOS,
   prs: [
@@ -187,9 +191,9 @@ const BOOTSTRAP = {
   },
   topModels: { models: [{ provider: "anthropic", modelId: "claude-sonnet-5-5", thinkingLevel: null }], updatedAt: 1 },
   skills: [
-    { id: "s1", name: "diagnosing-bugs", description: "排查难复现的问题和性能回退", source: "github", enabled: true },
-    { id: "s2", name: "write-release-notes", description: "按提交记录写更新日志", source: "team", enabled: true },
-    { id: "s3", name: "design-review", description: "对照设计稿检查界面", source: "github", enabled: false },
+    { id: "s1", name: "diagnosing-bugs", description: "排查难复现的问题和性能回退", origin: "cairn", source: FROM_GITHUB, enabled: true },
+    { id: "s2", name: "write-release-notes", description: "按提交记录写更新日志", origin: "cairn", enabled: true },
+    { id: "s3", name: "design-review", description: "对照设计稿检查界面", origin: "local", sourceHarness: "claude", enabled: false },
   ],
 };
 
@@ -314,6 +318,11 @@ const DAYS = Array.from({ length: 120 }, (_, i) => {
 });
 
 
+const SEARCH_ENGINES = [
+  ["tavily", "Tavily"], ["brave", "Brave Search"], ["exa", "Exa"], ["perplexity", "Perplexity"], ["serper", "Serper"],
+  ["firecrawl", "Firecrawl"], ["bocha", "博查"], ["jina", "Jina"], ["searxng", "SearXNG"],
+] as const;
+
 export const NETWORK: Network = {
   "GET *api/bootstrap": ok(BOOTSTRAP),
   "GET *api/conversations/coord-1/messages*": ok({ messages: COORDINATOR }),
@@ -347,12 +356,13 @@ export const NETWORK: Network = {
   "GET *api/teams/team-demo/usage/conversations*": ok({
     conversations: TODOS.slice(0, 4).map((todo, i) => ({ id: todo.id, kind: "task", title: todo.title, lastActivityAt: ago(i * HOUR), tokens: 42_000_000 / (i + 1), cost: 6.4 / (i + 1), models: [] })),
   }),
+  "GET *api/teams/team-demo/projects*": ok(BOOTSTRAP.projects),
   "GET *api/teams/team-demo/memories": ok([
     { id: "mem-1", projectId: "p1", layer: "core", title: "发布前先看 Safari", content: "登录页在 Safari 里出过两次问题，发布前必须实测。", updatedAt: ago(2 * DAY) },
     { id: "mem-2", projectId: "p1", layer: "core", title: "结账用的支付渠道", content: "国内走微信和支付宝，海外走 Stripe。", updatedAt: ago(5 * DAY) },
     { id: "mem-3", projectId: null, layer: "core", title: "回复先给结论", content: "先一句话说结果，再列依据。", updatedAt: ago(9 * DAY) },
   ]),
-  "GET *api/teams/team-demo/git-settings": ok({ branchPrefix: "cairn/", autoFixNewPrs: true, autoArchiveMerged: false }),
+  "GET *api/teams/team-demo/git-settings": ok({ branchPrefix: "cairn", autoFixNewPrs: true, autoArchiveMerged: false }),
   "GET *api/teams/team-demo/worktrees": ok({
     worktrees: [
       { id: "tree-1", machineId: "m1", projectId: "p1", branch: "cairn/safari-sign-in", todoId: "t-merge", lastUsedAt: ago(20 * MIN), sizeBytes: 1.4e9 },
@@ -360,6 +370,14 @@ export const NETWORK: Network = {
     ],
   }),
   "GET *api/projects/*/branches": ok({ defaultBranch: "main", branches: ["main", "release", "next"].map((name) => ({ name, isDefault: name === "main" })) }),
+  "GET *api/teams/team-demo/web-search": ok({
+    primaryProvider: null,
+    fallbackOrder: SEARCH_ENGINES.map(([provider]) => provider),
+    providers: SEARCH_ENGINES.map(([provider, label]) => ({
+      provider, label, secretName: `WEB_${provider.toUpperCase()}`, configured: provider === "exa", hasApiKey: provider === "exa", enabled: true,
+      requiresApiKey: provider !== "searxng", requiresBaseUrl: provider === "searxng", baseUrl: null,
+    })),
+  }),
   "GET *api/computers": ok({
     computers: [
       { id: "desk", kind: "desktop", state: "running", machine: { id: "m1", name: "Mac Studio", online: true } },
