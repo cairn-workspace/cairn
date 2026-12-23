@@ -44,7 +44,9 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           base_ref=""
-          if [ -n "${EVENT_BASE:-}" ] && ! printf '%s\n' "$EVENT_BASE" | grep -qE '^0+$' && git cat-file -e "${EVENT_BASE}^{commit}" 2>/dev/null; then
+          if [ "$EVENT_NAME" = "pull_request" ] && git rev-parse --verify -q HEAD^2 >/dev/null 2>&1; then
+            base_ref=$(git rev-parse HEAD^1)
+          elif [ -n "${EVENT_BASE:-}" ] && ! printf '%s\n' "$EVENT_BASE" | grep -qE '^0+$' && git cat-file -e "${EVENT_BASE}^{commit}" 2>/dev/null; then
             base_ref=$(git merge-base "$EVENT_BASE" HEAD 2>/dev/null || printf '%s' "$EVENT_BASE")
           fi
           if [ -z "$base_ref" ]; then
