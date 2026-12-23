@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { replaceDelimitedSpans } from '../linear-text.js';
 import type { RemoteToolDef } from './chief-tools.js';
+import { TOOL_NAMES } from './tool-names.js';
 
-export const SUBAGENT_TOOL_NAME = 'subagent';
+export const SUBAGENT_TOOL_NAME = TOOL_NAMES.subagent;
 export const SUBAGENT_REQUEST_ID_PREFIX = 'subagent:';
 export const SUBAGENT_MAX_CONCURRENT = 4;
 

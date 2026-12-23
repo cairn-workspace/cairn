@@ -117,7 +117,7 @@ const svg = (content) =>
   content +
   '</svg>';
 const arrow = svg('<path d="M4 12h16m-7-7 7 7-7 7"/>');
-const packages = [...document.querySelectorAll('.package')];
+const packages = [...document.querySelectorAll('#packages .package')];
 const mobile =
   /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -226,6 +226,7 @@ function thank(item) {
     ],
   };
   $('#steps').innerHTML = instructions[os].map((s) => '<li>' + say(s) + '</li>').join('');
+  $('#gatekeeper-tip').hidden = os !== 'mac';
   display('thanks');
 }
 each(

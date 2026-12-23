@@ -561,15 +561,30 @@ export function scanServerRoutes(cwd) {
   return routes.sort((a, b) => a.signature.localeCompare(b.signature));
 }
 
+function loadToolNameRegistry(cwd) {
+  const registry = new Map();
+  const raw = readTextIfExists(path.join(cwd, 'packages/shared/src/protocol/tool-names.ts'));
+  if (!raw) return registry;
+  for (const m of raw.matchAll(/^\s+([a-zA-Z0-9_]+):\s*'([a-zA-Z0-9_.:-]+)',$/gm)) {
+    registry.set(m[1], m[2]);
+  }
+  return registry;
+}
+
 export function scanCoordinatorTools(cwd) {
   const rel = 'apps/server/src/services/coordinator/oar-coordinator-mcp.ts';
   const raw = readTextIfExists(path.join(cwd, rel));
   if (!raw) return [];
   const source = stripComments(raw);
+  const registry = loadToolNameRegistry(cwd);
   const names = new Set();
   for (const block of extractConstBlock(source, 'COORDINATOR_CORE_TOOL_NAMES')) {
     for (const lit of extractStringLiterals(block)) {
       if (/^[a-z][a-z0-9_.-]{1,80}$/i.test(lit)) names.add(lit);
+    }
+    for (const ref of block.matchAll(/\bTOOL_NAMES\.([a-zA-Z0-9_]+)/g)) {
+      const resolved = registry.get(ref[1]);
+      if (resolved && /^[a-z][a-z0-9_.-]{1,80}$/i.test(resolved)) names.add(resolved);
     }
   }
   const nameRe = /\bname\s*:\s*(['"`])([a-z][a-z0-9_.-]{1,80})\1/gi;
@@ -577,6 +592,10 @@ export function scanCoordinatorTools(cwd) {
   while (m !== null) {
     if (!CLI_NON_TOOL_NAMES.has(m[2])) names.add(m[2]);
     m = nameRe.exec(source);
+  }
+  for (const ref of source.matchAll(/\bname\s*:\s*TOOL_NAMES\.([a-zA-Z0-9_]+)/g)) {
+    const resolved = registry.get(ref[1]);
+    if (resolved && !CLI_NON_TOOL_NAMES.has(resolved)) names.add(resolved);
   }
   return uniqueSorted([...names]).map((name) => ({ name, source: 'coordinator-mcp', file: rel }));
 }

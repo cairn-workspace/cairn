@@ -1,9 +1,15 @@
 import { z } from 'zod';
 import type { RemoteToolDef } from '../agent-backend.js';
 import { PROJECT_REPO_KINDS } from '../records/project.js';
+import { TOOL_NAMES } from './tool-names.js';
 import { toolObjectSchema as obj, toolStringSchema as str } from './tool-parameters.js';
 
-export const COORDINATOR_WORKSPACE_TOOL_NAMES = ['bash', 'read', 'edit', 'write'] as const;
+export const COORDINATOR_WORKSPACE_TOOL_NAMES = [
+  TOOL_NAMES.bash,
+  TOOL_NAMES.read,
+  TOOL_NAMES.edit,
+  TOOL_NAMES.write,
+] as const;
 export type CoordinatorWorkspaceTool = (typeof COORDINATOR_WORKSPACE_TOOL_NAMES)[number];
 
 export function isCoordinatorWorkspaceTool(tool: string): tool is CoordinatorWorkspaceTool {
@@ -32,7 +38,7 @@ const WHERE =
 
 export const COORDINATOR_WORKSPACE_TOOLS: readonly RemoteToolDef[] = [
   {
-    name: 'bash',
+    name: TOOL_NAMES.bash,
     description: `Run one bash command line and return its output and exit code, or pass cancelCallId to stop a command previously detached to the background. A slow command the user interrupts returns status "running_in_background" and keeps running; it wakes you when it finishes, fails or times out, and if the user asks to stop it, pass its backgroundCallId as cancelCallId. ${WHERE}`,
     parameters: obj({
       command: str('The command line to run with bash (omit when passing cancelCallId).'),
@@ -46,7 +52,7 @@ export const COORDINATOR_WORKSPACE_TOOLS: readonly RemoteToolDef[] = [
     }),
   },
   {
-    name: 'read',
+    name: TOOL_NAMES.read,
     description: `Read a text file, with line numbers, or a PNG, JPEG or WebP image up to about 3 MiB, which comes back as an image you can show the user with attach_file. ${WHERE}`,
     parameters: obj(
       {
@@ -59,7 +65,7 @@ export const COORDINATOR_WORKSPACE_TOOLS: readonly RemoteToolDef[] = [
     replaySafe: true,
   },
   {
-    name: 'edit',
+    name: TOOL_NAMES.edit,
     description: `Replace exact text in a file. Each oldText must occur exactly once in the file. ${WHERE} For changes that must land in a project repository branch or PR, use dispatch_task instead; use this tool only for temporary files, drafts, or non-repo work.`,
     parameters: obj(
       {
@@ -80,7 +86,7 @@ export const COORDINATOR_WORKSPACE_TOOLS: readonly RemoteToolDef[] = [
     ),
   },
   {
-    name: 'write',
+    name: TOOL_NAMES.write,
     description: `Create or overwrite a file with the given content, creating parent folders. ${WHERE} For changes that must land in a project repository branch or PR, use dispatch_task instead; use this tool only for temporary files, drafts, or non-repo work.`,
     parameters: obj(
       {

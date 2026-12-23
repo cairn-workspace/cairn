@@ -52,12 +52,12 @@ import { FoldChevron } from "../ui/fold-chevron";
 import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionRow } from "../ui/option-row";
+import { KeyCap } from "../ui/key-cap";
 import {
   PanelToggleButton,
   BranchLineRow,
   GlassIconButton,
   GlassPillGroup,
-  KeyCap,
   MacButton,
   NativePopover,
   NativePressButton,

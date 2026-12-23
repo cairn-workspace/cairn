@@ -1,7 +1,6 @@
 import { Text, View } from "nsh";
-import { KeyCap } from "../ui/primitives";
+import { KeyCap } from "../ui/key-cap";
 import { FormSheet, SheetButton, SheetCard } from "../ui/settings-parts";
-import { AppScroll } from "../ui/app-scroll";
 
 interface ShortcutItem {
   label: string;
@@ -78,31 +77,30 @@ export function ShortcutsSheet(props: { open: boolean; onClose: () => void }) {
       title="键盘快捷键"
       headerAccessory={<Text class="text-[12px] text-muted-foreground">按 ⌘/ 随时打开</Text>}
       onClose={props.onClose}
+      listHeight={500}
       actions={<SheetButton testID="shortcuts-sheet-close" label="完成" primary onPress={props.onClose} />}
     >
-      <AppScroll fadeEdges style={{ maxHeight: 440 }} contentClass="gap-4 pr-1">
-        <Each of={SHORTCUT_GROUPS} key={(g) => g.title}>
-          {(group) => (
-            <View class="gap-1.5">
-              <Text class="px-1 text-[12px] font-medium text-muted-foreground">{group().title}</Text>
-              <SheetCard>
-                <Each of={group().items} key={(item) => item.label}>
-                  {(item) => (
-                    <View class="h-9 flex-row items-center justify-between border-b-[0.5px] border-hairline last:border-b-0">
-                      <Text class="text-[13px] text-foreground">{item().label}</Text>
-                      <View class="flex-row items-center gap-1">
-                        <Each of={item().keys} key={(k, i) => `${item().label}:${i}:${k}`}>
-                          {(k) => <KeyCap label={k()} />}
-                        </Each>
-                      </View>
+      <Each of={SHORTCUT_GROUPS} key={(g) => g.title}>
+        {(group) => (
+          <View class="gap-1.5">
+            <Text class="px-1 text-[12px] font-medium text-muted-foreground">{group().title}</Text>
+            <SheetCard>
+              <Each of={group().items} key={(item) => item.label}>
+                {(item) => (
+                  <View class="h-9 flex-row items-center justify-between border-b-[0.5px] border-hairline last:border-b-0">
+                    <Text class="text-[13px] text-foreground">{item().label}</Text>
+                    <View class="flex-row items-center gap-1">
+                      <Each of={item().keys} key={(k, i) => `${item().label}:${i}:${k}`}>
+                        {(k) => <KeyCap label={k()} />}
+                      </Each>
                     </View>
-                  )}
-                </Each>
-              </SheetCard>
-            </View>
-          )}
-        </Each>
-      </AppScroll>
+                  </View>
+                )}
+              </Each>
+            </SheetCard>
+          </View>
+        )}
+      </Each>
     </FormSheet>
   );
 }

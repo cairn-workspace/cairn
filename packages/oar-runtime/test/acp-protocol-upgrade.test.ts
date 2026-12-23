@@ -77,6 +77,10 @@ function setupUpgradeFixture() {
     '      send({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "not logged in, please run doubao login" } });',
     '      return;',
     '    }',
+    '    if (FAIL_MODE === "kiro_not_logged_in") {',
+    '      send({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "please run kiro-cli login first" } });',
+    '      return;',
+    '    }',
     '    if (FAIL_MODE === "keychain_locked") {',
     '      send({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: "keychain locked on macOS" } });',
     '      return;',
@@ -294,6 +298,21 @@ describe('ACP protocol upgrades and OAR runtime integration', () => {
       status: 'unavailable',
       authState: 'not_logged_in',
       version: '2.4.0',
+    });
+
+    const kiroLoginFail = await probeAcpAgent(
+      {
+        id: 'kiro',
+        name: 'Kiro CLI',
+        command: process.execPath,
+        args: [scriptPath],
+        env: { FAKE_FAIL_MODE: 'kiro_not_logged_in' },
+      },
+      { cwd: dir },
+    );
+    expect(kiroLoginFail).toMatchObject({
+      status: 'unavailable',
+      authState: 'not_logged_in',
     });
 
     const keychainFail = await probeAcpAgent(

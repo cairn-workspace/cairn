@@ -1,7 +1,7 @@
 import { createLiveLink } from "../../lib/live-link";
 import { isLoginExpired, needsModel, RequestError } from "../../lib/request-error";
 import type { SignInWay } from "../../lib/sign-in";
-import type { QuestionAnswer } from "../../lib/pending-question";
+import type { QuestionAnswer, SettledQuestion } from "../../lib/pending-question";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
@@ -13,7 +13,7 @@ import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, c
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { ON_THIS_COMPUTER, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, occupiedServer, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
+import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, occupiedServer, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, settledQuestions } from "./state";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
@@ -104,19 +104,30 @@ export async function retryActiveChief() {
   }
 }
 
-async function settleQuestion(failure: string, send: (host: HostConfig, teamId: string, threadId: string) => Promise<unknown>) {
+async function settleQuestion(
+  requestId: string,
+  settled: SettledQuestion,
+  failure: string,
+  send: (host: HostConfig, teamId: string, threadId: string) => Promise<unknown>,
+) {
   const threadId = currentConversationId();
   if (!threadId) return;
-  await withHost(failure, (host, teamId) => send(host, teamId, threadId));
+  settledQuestions.set(new Map(settledQuestions()).set(requestId, settled));
+  const sent = await withHost(failure, (host, teamId) => send(host, teamId, threadId));
+  if (!sent) {
+    const left = new Map(settledQuestions());
+    left.delete(requestId);
+    settledQuestions.set(left);
+  }
   await loadCurrentMessages();
 }
 
 export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[]) {
-  return settleQuestion("提交失败", (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
+  return settleQuestion(requestId, { answers }, "提交失败", (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
 }
 
 export function dismissQuestion(requestId: string) {
-  return settleQuestion("没能跳过这个问题", (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
+  return settleQuestion(requestId, "dismissed", "没能跳过这个问题", (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
 }
 
 let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; teamId: string; url: string } | null = null;
@@ -144,6 +155,12 @@ function clearFollowRetry() {
     clearTimeout(followRetryTimer);
     followRetryTimer = null;
   }
+}
+
+function keepLoadedMessages(shown: CairnMessage[], latest: CairnMessage[]): CairnMessage[] {
+  if (latest.length < MESSAGE_PAGE) return latest;
+  const overlap = shown.findIndex((m) => m.id === latest[0]?.id);
+  return overlap > 0 ? [...shown.slice(0, overlap), ...latest] : latest;
 }
 
 function mergeArrivedMessages(server: CairnMessage[], arrived: readonly CairnMessage[]): CairnMessage[] {
@@ -780,6 +797,7 @@ async function connect(chosen?: HostConfig) {
 }
 
 let shownConversation: string | null = null;
+const MESSAGE_PAGE = 40;
 
 export async function loadCurrentMessages() {
   const host = hostConfig();
@@ -859,9 +877,9 @@ export async function loadCurrentMessages() {
   }
   messagesError.set(null);
   try {
-    const res = await fetchMessages(host, convId, 40);
+    const res = await fetchMessages(host, convId, MESSAGE_PAGE);
     if (!sameView(activeView(), v)) return;
-    messages.set(mergeArrivedMessages(res.messages, fetchBuf.items));
+    messages.set(mergeArrivedMessages(keepLoadedMessages(messages(), res.messages), fetchBuf.items));
     shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
