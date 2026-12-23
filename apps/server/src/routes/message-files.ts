@@ -1,5 +1,5 @@
 import { extname } from 'node:path';
-import { AUDIO_MEDIA_TYPES, VIDEO_MEDIA_TYPES, workspaceFilePathSchema } from '@cairn/shared';
+import { contentTypeByExtension, workspaceFilePathSchema } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
@@ -20,38 +20,10 @@ import { zodJson } from './helpers.js';
 
 const requestSchema = z.strictObject({ path: workspaceFilePathSchema });
 
-const MIME_BY_EXT: Readonly<Record<string, string>> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  svg: 'image/svg+xml',
-  avif: 'image/avif',
-  bmp: 'image/bmp',
-  ico: 'image/x-icon',
-  ...VIDEO_MEDIA_TYPES,
-  ...AUDIO_MEDIA_TYPES,
-  pdf: 'application/pdf',
-  json: 'application/json',
-  txt: 'text/plain; charset=utf-8',
-  log: 'text/plain; charset=utf-8',
-  md: 'text/markdown; charset=utf-8',
-  csv: 'text/csv; charset=utf-8',
-  html: 'text/html; charset=utf-8',
-  htm: 'text/html; charset=utf-8',
-  css: 'text/css; charset=utf-8',
-  js: 'text/javascript; charset=utf-8',
-  mjs: 'text/javascript; charset=utf-8',
-};
-
 const SANDBOXED_EXTS = new Set(['.svg', '.html', '.htm']);
 
 function contentTypeForPath(filePath: string): string {
-  const ext = extname(filePath).slice(1).toLowerCase();
-  return (
-    (Object.hasOwn(MIME_BY_EXT, ext) ? MIME_BY_EXT[ext] : undefined) ?? 'application/octet-stream'
-  );
+  return contentTypeByExtension(extname(filePath)) ?? 'application/octet-stream';
 }
 
 function parseSingleByteRange(

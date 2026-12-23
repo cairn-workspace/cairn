@@ -20,8 +20,8 @@ export const BOOTSTRAP_ENV = {
 } as const;
 export const BOOTSTRAP_SUPERVISOR_ROLE = 'supervisor';
 
-const WATCH_INTERVAL_MS = 250;
-const WATCH_STALL_MS = 2_000;
+export const WATCH_INTERVAL_MS = 250;
+export const WATCH_STALL_MS = 2_000;
 const PROBE_TIMEOUT_MS = 10_000;
 const SAFE_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]*$/;
 

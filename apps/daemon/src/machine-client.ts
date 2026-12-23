@@ -1,5 +1,6 @@
 import {
   ATTACHMENT_MAX_BYTES,
+  CAIRN_HEADERS,
   COMPUTER_ACK_HEADER,
   type MachineAccountChangeReply,
   type MachineAccountLoginEventBody,
@@ -29,6 +30,8 @@ import {
   type MachineWorkspaceFileReply,
   type MachineWorkspaceReclaimResponse,
   type MachineWorkspaceTestMergeReply,
+  type MachineWorktreeItem,
+  type MachineWorktreesRemoveReply,
   machineBrowserSecretsResponseSchema,
   machineComputerFramesResponseSchema,
   machineEnrollPollResponseSchema,
@@ -487,8 +490,8 @@ export class MachineClient implements MachineApi {
       input.caption !== undefined ? encodeURIComponent(input.caption.slice(0, 500)) : undefined;
     const headers: Record<string, string> = {
       'content-type': 'application/octet-stream',
-      'x-cairn-filename': encodeURIComponent(input.fileName),
-      ...(encodedCaption !== undefined ? { 'x-cairn-caption': encodedCaption } : {}),
+      [CAIRN_HEADERS.filename]: encodeURIComponent(input.fileName),
+      ...(encodedCaption !== undefined ? { [CAIRN_HEADERS.caption]: encodedCaption } : {}),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     };
     const res = await this.fetchImpl(this.url(`/api/machine/computer/${callId}/attachment`), {
@@ -577,11 +580,11 @@ export class MachineClient implements MachineApi {
     const token = this.opts.getToken?.();
     const headers: Record<string, string> = {
       'content-type': 'application/octet-stream',
-      'x-cairn-connection-id': meta.connectionId,
-      'x-cairn-total-size': String(meta.totalSize),
-      'x-cairn-range-start': String(meta.start),
-      'x-cairn-range-end': String(meta.end),
-      'x-cairn-partial': meta.partial ? '1' : '0',
+      [CAIRN_HEADERS.connectionId]: meta.connectionId,
+      [CAIRN_HEADERS.totalSize]: String(meta.totalSize),
+      [CAIRN_HEADERS.rangeStart]: String(meta.start),
+      [CAIRN_HEADERS.rangeEnd]: String(meta.end),
+      [CAIRN_HEADERS.partial]: meta.partial ? '1' : '0',
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     };
     const init: RequestInit & { duplex: 'half' } = {
@@ -665,6 +668,29 @@ export class MachineClient implements MachineApi {
     signal?: AbortSignal,
   ): Promise<unknown> {
     return this.request('POST', `/api/machine/model-check/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async reportWorktrees(
+    machineId: string,
+    worktrees: readonly MachineWorktreeItem[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.request('POST', `/api/machine/${encodeURIComponent(machineId)}/worktrees`, {
+      body: { worktrees },
+      ...(signal ? { signal } : {}),
+      parse: () => undefined,
+    });
+  }
+
+  async worktreesRemoveReply(
+    requestId: string,
+    body: MachineWorktreesRemoveReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/worktrees/remove/${encodeURIComponent(requestId)}`, {
       body,
       ...(signal ? { signal } : {}),
     });

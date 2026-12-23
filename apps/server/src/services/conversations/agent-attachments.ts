@@ -7,6 +7,8 @@ import {
   inlineImageMimeOfBytes,
   isArtifactName,
   isImageAttachmentExt,
+  mimeByExtension,
+  oarSessionCreator,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import {
@@ -23,22 +25,6 @@ import { type MachineDeps, upsertChiefRow, upsertMessage } from '../machines/mac
 import { stepScopeProjectId } from '../projects/picked-project.js';
 import { recordDesignVersion } from '../tasks/artifact-versions.js';
 import { extOf, validateAttachmentUpload, writeAttachmentFile } from './attachments.js';
-
-const BINARY_MIME_BY_EXT: Readonly<Record<string, string>> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  avif: 'image/avif',
-  pdf: 'application/pdf',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  mp4: 'video/mp4',
-  mov: 'video/quicktime',
-  webm: 'video/webm',
-};
 
 const BINARY_KIND_BY_EXT: Readonly<Record<string, string>> = {
   png: 'image/png',
@@ -91,12 +77,12 @@ export function attachmentMime(fileName: string, bytes: Buffer): string {
   }
   const detected = binaryKindOfBytes(bytes);
   if (detected !== null) {
-    const mime = BINARY_MIME_BY_EXT[ext];
+    const mime = Object.hasOwn(BINARY_KIND_BY_EXT, ext) ? mimeByExtension(ext) : undefined;
     if (mime === undefined || BINARY_KIND_BY_EXT[ext] !== detected)
       throw new HttpError(400, 'attach_file content does not match its file extension');
     return mime;
   }
-  if ((isImageAttachmentExt(ext) && ext !== 'svg') || ext in BINARY_MIME_BY_EXT) {
+  if ((isImageAttachmentExt(ext) && ext !== 'svg') || Object.hasOwn(BINARY_KIND_BY_EXT, ext)) {
     throw new HttpError(400, 'attach_file content does not match its file extension');
   }
   let text: string;
@@ -285,7 +271,7 @@ export function attachOarWorkerFile(
   });
   const matchesRequest = (row: typeof attachment.$inferSelect) =>
     row.teamId === teamId &&
-    row.createdBy === `oar-session:${sessionId}` &&
+    row.createdBy === oarSessionCreator(sessionId) &&
     row.fileName === fileName &&
     row.sha256 === sha256 &&
     row.storageKey === key;
@@ -309,7 +295,7 @@ export function attachOarWorkerFile(
           teamId,
           todoId,
           sha256,
-          createdBy: `oar-session:${sessionId}`,
+          createdBy: oarSessionCreator(sessionId),
           fileName,
           mimeType,
           sizeBytes: bytes.length,
@@ -336,7 +322,7 @@ export function attachOarWorkerFile(
           fileName,
           attachmentId: id,
           sha256,
-          createdBy: `oar-session:${sessionId}`,
+          createdBy: oarSessionCreator(sessionId),
           createdAt: now,
         });
       }

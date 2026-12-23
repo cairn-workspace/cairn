@@ -1007,6 +1007,7 @@ describe('OAR worker dispatch', () => {
         projectId: localProjectId,
         localPath: '/repos/local-app',
         baseBranch: 'main',
+        branch: `cairn/task-${localRes.workerSessionId}`,
       });
 
       // 2. GitHub project without localPath -> github workspace derived via projectRepoRef, no cwd
@@ -1034,6 +1035,7 @@ describe('OAR worker dispatch', () => {
         projectId: githubProjectId,
         cloneUrl: 'https://github.com/acme/app.git',
         baseBranch: 'release',
+        branch: `cairn/task-${ghRes.workerSessionId}`,
       });
 
       // 3. Plain no-repo project -> neither cwd nor workspace
@@ -1083,6 +1085,7 @@ describe('OAR worker dispatch', () => {
         projectId: localProjectId,
         localPath: '/repos/local-app',
         baseBranch: 'main',
+        branch: `cairn/task-${explicitEvent?.sessionId}`,
       });
     } finally {
       release();

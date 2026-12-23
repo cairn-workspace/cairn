@@ -1,0 +1,42 @@
+---
+title: 系统架构总览
+description: 15 篇深度架构专题覆盖 Cairn 控制面、执行机、OAR 边界、协议契约、FMEA、状态与事件目录、贡献者指南与 Agent ADE 对比。
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+Cairn 采用单租户、本地优先（Local-First）的控制面架构：常驻服务端（`apps/server`，SQLite + Drizzle）维护唯一真源；只出站连接的执行机（`apps/daemon`，通过 `packages/oar-runtime`）就近在仓库与设备上干活；客户端（`apps/web`、`apps/nsh`、`apps/tauri`）通过启动快照与实时失效保持同步。下列架构图全部在站点构建期由 `pele` 直接渲染为矢量 SVG。
+
+```mermaid
+flowchart LR
+  Owner["主人 (Web / nsh / Tauri / 聊天应用)"] --> Server["控制面 (apps/server)"]
+  Server <--> Shared["共享契约 (packages/shared)"]
+  Runner["执行机 (apps/daemon)"] -->|"出站 HTTPS / WSS"| Server
+  Runner --> Oar["OAR 边界 (packages/oar-runtime)"]
+  Oar --> Agents["编程 Harness (Claude / Codex / pi / ACP)"]
+  Runner --> Worktrees["Git Worktree + CoW 工作区"]
+```
+
+## 专题深潜（01–15）
+
+<CardGrid>
+  <LinkCard title="01. 系统全景与部署拓扑" description="C4 上下文、容器边界与本地优先 / 自托管部署形态。" href="/zh-cn/docs/architecture/01-system-overview/" />
+  <LinkCard title="02. Coordinator、任务与助手编排" description="调度链路、Todo.phase 状态机与唤醒合并策略。" href="/zh-cn/docs/architecture/02-coordinator-and-tasks/" />
+  <LinkCard title="03. 合并队列与交付闭环" description="绑定 commit SHA 的合并确认卡、GitReceipt 与单分支串行队列。" href="/zh-cn/docs/architecture/03-merge-queue-and-delivery/" />
+  <LinkCard title="04. 执行机 Daemon 与工作区隔离" description="出站注册心跳、Worktree + CoW 模板复用与自动回收。" href="/zh-cn/docs/architecture/04-daemon-runners-and-workspaces/" />
+  <LinkCard title="05. OAR 运行时与 Harness 边界" description="单一适配层、ACP 接入与 8 KB MCP 输出门禁。" href="/zh-cn/docs/architecture/05-oar-runtime-and-harnesses/" />
+  <LinkCard title="06. 模型、账号、限额与路由调度" description="subscriptionModels 真源、准入门禁与限流静默挂起。" href="/zh-cn/docs/architecture/06-models-accounts-and-routing/" />
+  <LinkCard title="07. 存储模型、记忆、AutoDream 与技能" description="SQLite 域表、双层记忆整合与 Skills/MCP 全局同步。" href="/zh-cn/docs/architecture/07-storage-memory-and-skills/" />
+  <LinkCard title="08. 外部集成、IM、定时与电脑控制" description="GitHub App、Composio、Slack/微信、定时任务、浏览器/CUA/PTY。" href="/zh-cn/docs/architecture/08-integrations-channels-and-computer-use/" />
+  <LinkCard title="09. 客户端、实时同步与本地优先" description="Web SPA、原生 nsh 客户端、SSE 失效与主机迁移。" href="/zh-cn/docs/architecture/09-clients-realtime-and-local-first/" />
+  <LinkCard title="10. 安全边界、形式化验证与运维" description="信任边界、TLA+ 模型、棘轮 CI 门禁、备份与发布。" href="/zh-cn/docs/architecture/10-security-verification-and-operations/" />
+  <LinkCard title="11. Agent ADE 架构对比" description="对比 T3 Code、Amp Spaces、Conductor、Vibe Kanban 与 Crystal / Nimbalyst 的架构范式。" href="/zh-cn/docs/architecture/11-agent-ade-comparison/" />
+  <LinkCard title="12. 协议契约与性能预算" description="REST 路由域、SSE 通道、x-cairn-* 请求头、错误码与前端性能上限。" href="/zh-cn/docs/architecture/12-protocol-contracts-and-schemas/" />
+  <LinkCard title="13. 故障模式与恢复 (FMEA)" description="14 类关键故障、围栏隔离闭环、运维排障与 TLA+ 证明。" href="/zh-cn/docs/architecture/13-failure-modes-and-fmea/" />
+  <LinkCard title="14. 领域事件与状态目录" description="Todo.phase、OarSessionStatus 语义分组、辅助枚举与 SSE 事件全集。" href="/zh-cn/docs/architecture/14-domain-events-and-state-catalog/" />
+  <LinkCard title="15. 贡献者与工程指南" description="本地调试、测试分层、18 项 CI 门禁/棘轮与合并队列规范。" href="/zh-cn/docs/architecture/15-contributor-engineering-guide/" />
+</CardGrid>
+
+## 架构决策记录（ADR）
+
+前往 [架构决策记录（ADR）](/zh-cn/docs/adr/) 查看 Cairn 核心架构取舍的历史背景、备选方案与防护门禁。

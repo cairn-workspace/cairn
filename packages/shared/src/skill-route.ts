@@ -1,3 +1,5 @@
+import { WAKE_HEADER_RE } from './protocol/prompt-protocol-markers.js';
+
 export interface RouteSkillRef {
   id: string;
   name: string;
@@ -18,8 +20,6 @@ function normalizeForMatch(text: string): string {
     .toLowerCase()
     .replace(/[\s\p{P}]/gu, '');
 }
-
-const WAKE_PREFIX_RE = /^\[wake:\w+\]/;
 
 const TIME_EXPR_RE =
   /明早|明天|今晚|今早|后天|大后天|下周|下月|下个月|周[一二三四五六日天]|星期[一二三四五六日天]|每天|每周|每月|\d点|\d:\d|早上|中午|下午|晚上|凌晨|半夜|分钟后|小时后|天后|准时|按时|定时/;
@@ -61,7 +61,7 @@ export function suggestSkillsForMessage(
   text: string,
   installed: RouteSkillRef[],
 ): SkillRouteHint | null {
-  if (WAKE_PREFIX_RE.test(text)) return null;
+  if (WAKE_HEADER_RE.test(text)) return null;
   const norm = normalizeForMatch(text);
   if (norm === '') return null;
   const mentioned = matchExplicitMention(norm, installed);

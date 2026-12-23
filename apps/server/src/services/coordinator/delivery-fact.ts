@@ -1,4 +1,9 @@
-import type { GitReceipt, TaskShip } from '@cairn/shared';
+import {
+  type GitReceipt,
+  resolveDefaultBranch,
+  type TaskShip,
+  taskBranchForSession,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
@@ -13,6 +18,7 @@ export interface DeliveryFactInput {
   readonly db: Db;
   readonly projectId: string;
   readonly sessionId: string | null;
+  readonly branch?: string | null;
   readonly ship: TaskShip | null | undefined;
   readonly receipt: Pick<GitReceipt, 'branch' | 'headSha' | 'ahead' | 'ship'> | null | undefined;
   readonly hasChanges: boolean;
@@ -29,7 +35,7 @@ export function baseBranchOf(db: Db, projectId: string): string {
     .from(project)
     .where(eq(project.id, projectId))
     .get();
-  return row?.baseBranch?.trim() || 'main';
+  return resolveDefaultBranch(row?.baseBranch);
 }
 
 export function shipLandedOnBase(ship: TaskShip | null | undefined, base: string): boolean {
@@ -41,7 +47,9 @@ export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
   const { ship, receipt } = input;
   const settled = ship ?? receipt?.ship ?? null;
   const workBranch =
-    receipt?.branch ?? (input.sessionId !== null ? `cairn/task-${input.sessionId}` : null);
+    receipt?.branch ??
+    input.branch ??
+    (input.sessionId !== null ? taskBranchForSession(input.sessionId) : null);
   const workBranchText = workBranch !== null ? `工作分支 ${workBranch}` : '工作分支';
   const unmergedTail = `改动保存在${workBranchText}${shortSha(receipt?.headSha)}，尚未合并到 ${base}`;
   const reason = settled?.reason !== undefined ? `（${settled.reason}）` : '';

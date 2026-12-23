@@ -1,5 +1,6 @@
 import {
   RUNNER_OFFLINE_KIND,
+  RUNNER_OFFLINE_NOTICE_PREFIX,
   type RunnerOfflineContent,
   runnerOfflineContentSchema,
   type StepKind,
@@ -17,7 +18,7 @@ import { machineRowDisplayName } from './machine-display.js';
 
 export const RUNNER_OFFLINE_NOTICE_MS = 2 * 60_000;
 
-const NOTICE_PREFIX = 'runner-offline-';
+const NOTICE_PREFIX = RUNNER_OFFLINE_NOTICE_PREFIX;
 
 type MachineRow = typeof machine.$inferSelect;
 interface PendingRow {

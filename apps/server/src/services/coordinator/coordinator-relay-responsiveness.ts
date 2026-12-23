@@ -1,4 +1,4 @@
-import { isChiefConversationId } from '@cairn/shared';
+import { isChiefConversationId, WAKE_HEADER_RE } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
 import { databaseIdentity } from '../../db/identity.js';
 
@@ -38,7 +38,7 @@ function dbStore(db: Db, now: number): Map<string, RelayResponsivenessState> {
 
 function isUserChiefPrompt(prompt: string | null): boolean {
   if (prompt === null) return false;
-  return !/^\[wake:\w+\]/.test(prompt);
+  return !WAKE_HEADER_RE.test(prompt);
 }
 
 function isInteractiveRunnerChiefStep(

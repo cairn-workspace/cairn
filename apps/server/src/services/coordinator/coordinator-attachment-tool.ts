@@ -1,7 +1,13 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import type { HostToolDefinition } from '@cairn/oar-runtime';
-import { attachmentKindOf, escapeRegExp, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
+import {
+  attachmentKindOf,
+  escapeRegExp,
+  INLINE_IMAGE_MIME_BY_EXT,
+  OAR_SESSION_PREFIX,
+  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+} from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { imageSize } from 'image-size';
 import type { Db } from '../../db/client.js';
@@ -23,12 +29,6 @@ export const COORDINATOR_ATTACHMENT_IMAGE_MAX_BYTES = 3_750_000;
 export const COORDINATOR_ATTACHMENT_IMAGE_MAX_EDGE = 1568;
 const PROVIDER_IMAGE_MAX_EDGE = 8000;
 const IMAGE_SOURCE_MAX_BYTES = 25 * 1024 * 1024;
-const MODEL_IMAGE_MIME_BY_TYPE: Readonly<Record<string, string>> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-};
 
 export interface CoordinatorAttachmentToolDeps {
   readonly db: Db;
@@ -152,8 +152,6 @@ export function ownerReferencedAttachment(
   return ownerReferencedAttachmentIdsInThread(db, teamId, threadId).has(attachmentId);
 }
 
-const OAR_SESSION_CREATOR_PREFIX = 'oar-session:';
-
 export function workerDeliverableAuthorizedForThread(
   db: Db,
   teamId: string,
@@ -169,7 +167,7 @@ export function workerDeliverableAuthorizedForThread(
     .from(attachment)
     .where(and(eq(attachment.id, attachmentId), eq(attachment.teamId, teamId)))
     .get();
-  if (att === undefined || !att.createdBy.startsWith(OAR_SESSION_CREATOR_PREFIX)) {
+  if (att === undefined || !att.createdBy.startsWith(OAR_SESSION_PREFIX)) {
     return false;
   }
   const surfaced = db
@@ -185,7 +183,7 @@ export function workerDeliverableAuthorizedForThread(
     .get();
   if (surfaced !== undefined) return true;
 
-  const workerSessionId = att.createdBy.slice(OAR_SESSION_CREATOR_PREFIX.length);
+  const workerSessionId = att.createdBy.slice(OAR_SESSION_PREFIX.length);
   if (workerSessionId === '') return false;
   const workerRow = db
     .select({
@@ -320,7 +318,7 @@ function viewableImage(
   } catch {
     return null;
   }
-  const mimeType = MODEL_IMAGE_MIME_BY_TYPE[info.type ?? ''];
+  const mimeType = INLINE_IMAGE_MIME_BY_EXT[info.type ?? ''];
   if (mimeType === undefined) return null;
   const withinEdge =
     info.width <= PROVIDER_IMAGE_MAX_EDGE && info.height <= PROVIDER_IMAGE_MAX_EDGE;

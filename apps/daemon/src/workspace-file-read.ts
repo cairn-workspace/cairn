@@ -18,6 +18,10 @@ import {
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import {
+  AES_256_GCM_ALGORITHM,
+  AES_256_GCM_IV_BYTES,
+  AES_256_GCM_KEY_BYTES,
+  AES_256_GCM_TAG_BYTES,
   WORKSPACE_FILE_LIMIT,
   WORKSPACE_FILE_RAW_CHUNK_BYTES,
   WORKSPACE_FILE_RAW_LIMIT,
@@ -28,9 +32,6 @@ import {
 } from '@cairn/shared';
 import { ensurePrivateDir } from './private-fs.js';
 
-const KEY_BYTES = 32;
-const NONCE_BYTES = 12;
-const TAG_BYTES = 16;
 const INSTANCE_AAD = Buffer.from('cairn.workspace-file.instance.v1');
 const ENCRYPTION_KEY_LABEL = 'cairn.workspace-file.encryption-key.v1';
 const NONCE_KEY_LABEL = 'cairn.workspace-file.nonce-key.v1';
@@ -131,7 +132,7 @@ function loadOrCreateKey(path: string): Buffer {
   const existing = readKeyFile(path);
   if (existing !== null) return existing;
   ensurePrivateDir(dirname(path));
-  const fresh = randomBytes(KEY_BYTES);
+  const fresh = randomBytes(AES_256_GCM_KEY_BYTES);
   const temporary = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
   const fd = openSync(
     temporary,
@@ -297,8 +298,8 @@ export function createWorkspaceFileService(
     const nonce = createHmac('sha256', nonceKey)
       .update(plaintext)
       .digest()
-      .subarray(0, NONCE_BYTES);
-    const cipher = createCipheriv('aes-256-gcm', encryption, nonce);
+      .subarray(0, AES_256_GCM_IV_BYTES);
+    const cipher = createCipheriv(AES_256_GCM_ALGORITHM, encryption, nonce);
     cipher.setAAD(INSTANCE_AAD);
     const body = Buffer.concat([cipher.update(plaintext), cipher.final()]);
     const instance = Buffer.concat([nonce, cipher.getAuthTag(), body]).toString('base64url');
@@ -308,19 +309,24 @@ export function createWorkspaceFileService(
   const open = (instance: string): InstancePayload | null => {
     if (instance.length > INSTANCE_MAX_CHARS) return null;
     const raw = Buffer.from(instance, 'base64url');
-    if (raw.toString('base64url') !== instance || raw.byteLength <= NONCE_BYTES + TAG_BYTES) {
+    if (
+      raw.toString('base64url') !== instance ||
+      raw.byteLength <= AES_256_GCM_IV_BYTES + AES_256_GCM_TAG_BYTES
+    ) {
       return null;
     }
     try {
       const decipher = createDecipheriv(
-        'aes-256-gcm',
+        AES_256_GCM_ALGORITHM,
         keys().encryption,
-        raw.subarray(0, NONCE_BYTES),
+        raw.subarray(0, AES_256_GCM_IV_BYTES),
       );
       decipher.setAAD(INSTANCE_AAD);
-      decipher.setAuthTag(raw.subarray(NONCE_BYTES, NONCE_BYTES + TAG_BYTES));
+      decipher.setAuthTag(
+        raw.subarray(AES_256_GCM_IV_BYTES, AES_256_GCM_IV_BYTES + AES_256_GCM_TAG_BYTES),
+      );
       const text = Buffer.concat([
-        decipher.update(raw.subarray(NONCE_BYTES + TAG_BYTES)),
+        decipher.update(raw.subarray(AES_256_GCM_IV_BYTES + AES_256_GCM_TAG_BYTES)),
         decipher.final(),
       ]).toString('utf8');
       const parsed = JSON.parse(text) as { r?: unknown; d?: unknown; i?: unknown; b?: unknown };

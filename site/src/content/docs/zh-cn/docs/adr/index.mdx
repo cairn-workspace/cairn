@@ -1,0 +1,19 @@
+---
+title: 架构决策记录（ADR）
+description: 不可变工程决策档案，记录 Cairn 在工作区隔离、运行时边界、数据库、协议、原生客户端与 CI 门禁上的关键取舍。
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+每篇 ADR 记录一项重要架构决定、评估过的备选方案以及守护该决定的测试与 CI 门禁。英文真源位于仓库 `docs/adr/`，并自动同步至本站点英文版。
+
+<CardGrid>
+  <LinkCard title="ADR-0001: Git Worktree + CoW 取代 LayerFS" description="保持跨平台单一工作区路径，叠加 CoW 依赖模板复用。" href="/zh-cn/docs/adr/0001-git-worktree-and-cow-over-layerfs/" />
+  <LinkCard title="ADR-0002: 单一 OAR 运行时边界" description="将 @botiverse/oar 完整隔离在 packages/oar-runtime 内。" href="/zh-cn/docs/adr/0002-single-oar-runtime-boundary/" />
+  <LinkCard title="ADR-0003: SQLite WAL 单控制面数据库" description="内嵌单一 WAL 模式 SQLite，配合不可变 Drizzle 迁移。" href="/zh-cn/docs/adr/0003-sqlite-wal-single-control-plane/" />
+  <LinkCard title="ADR-0004: 纯出站执行机 WebSocket 协议" description="消除 NAT 与笔记本环境下的入站端口依赖。" href="/zh-cn/docs/adr/0004-outbound-only-runner-websocket/" />
+  <LinkCard title="ADR-0005: @cairn/shared 单一真源" description="消除跨端重复枚举、协议头、正则与常量漂移。" href="/zh-cn/docs/adr/0005-shared-single-source-of-truth/" />
+  <LinkCard title="ADR-0006: 原生 nsh 客户端与本地优先宿主" description="Rust/TSX 原生体验共享同一服务端 API。" href="/zh-cn/docs/adr/0006-native-nsh-client-and-local-first-host/" />
+  <LinkCard title="ADR-0007: 绑定 Commit 的合并确认卡" description="新提交到达后旧卡片自动失效，防止误合旧审批。" href="/zh-cn/docs/adr/0007-confirmed-merge-card-over-auto-ship/" />
+  <LinkCard title="ADR-0008: TLA+ 模型与棘轮 CI 门禁" description="用自动化静态检查与形式化模型替代容易腐烂的口头规范。" href="/zh-cn/docs/adr/0008-formal-tla-and-ratchet-ci-gates/" />
+</CardGrid>

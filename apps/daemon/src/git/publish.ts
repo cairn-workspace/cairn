@@ -4,7 +4,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { type BoundGitCredentials, type CommitIdentity, RETRY_PARKED_MARK } from '@cairn/shared';
+import {
+  type BoundGitCredentials,
+  type CommitIdentity,
+  pushCheckRef,
+  RETRY_PARKED_MARK,
+} from '@cairn/shared';
 import {
   commitEnv,
   GitPushHookError,
@@ -281,7 +286,7 @@ export const gitPublishPrim = {
     try {
       const result = await attemptPush();
       if (result.code === 0) {
-        if (local !== null) await gitWorktreePrim.recordPublishedTip(dir, branch, local);
+        if (local !== null) await gitWorktreePrim.recordPublishedTip(dir, branch, local, branch);
         return;
       }
       const output = attemptOutput(result);
@@ -301,7 +306,8 @@ export const gitPublishPrim = {
       )
         throw rejection;
       const proofId = randomUUID();
-      const proofRef = `refs/cairn/push-check/${proofId}`;
+      const proofRef = pushCheckRef(proofId);
+      if (!/^[A-Za-z0-9/_.-]+$/.test(proofRef) || proofRef.startsWith('-')) throw rejection;
       const proofRemote = `cairn-proof-${proofId}`;
       const configIndex = inheritedGitConfigCount(env);
       let remote = '';
@@ -346,11 +352,11 @@ export const gitPublishPrim = {
           })
         ).code === 0
       ) {
-        await gitWorktreePrim.recordPublishedTip(dir, branch, remote);
+        await gitWorktreePrim.recordPublishedTip(dir, branch, remote, branch);
         onAlreadyContained?.(local, remote);
         return;
       }
-      const lease = await gitInspectPrim.readPublishedTip(dir, branch);
+      const lease = await gitInspectPrim.readPublishedTip(dir, branch, branch);
       if (lease !== null && lease === remote) {
         const leased = await runGit(
           [
@@ -367,7 +373,7 @@ export const gitPublishPrim = {
           },
         );
         if (leased.code === 0) {
-          await gitWorktreePrim.recordPublishedTip(dir, branch, local);
+          await gitWorktreePrim.recordPublishedTip(dir, branch, local, branch);
           return;
         }
         if (traceShowsHookRejection()) throw new GitPushHookError(attemptOutput(leased));
@@ -387,7 +393,7 @@ export const gitPublishPrim = {
         if (traceShowsHookRejection()) throw new GitPushHookError(attemptOutput(retry));
         throw attemptFailure(retry);
       }
-      await gitWorktreePrim.recordPublishedTip(dir, branch, synced.head);
+      await gitWorktreePrim.recordPublishedTip(dir, branch, synced.head, branch);
       if (synced.head === remote) onAlreadyContained?.(synced.head, remote);
     } finally {
       rmSync(traceDir, { recursive: true, force: true });

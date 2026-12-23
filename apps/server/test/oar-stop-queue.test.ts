@@ -570,6 +570,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
             projectId: task.projectId,
             localPath: '/tmp/project',
             baseBranch: null,
+            branch: `cairn/task-${newBuildId}`,
           },
           runEpoch: 1,
         }),
@@ -807,6 +808,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
               projectId: task.projectId,
               localPath: '/tmp/project',
               baseBranch: null,
+              branch: `cairn/task-${buildId}`,
             },
           }),
         ]);

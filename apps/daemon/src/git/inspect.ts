@@ -132,8 +132,12 @@ export const gitInspectPrim = {
     return Number.isNaN(n) ? 0 : n;
   },
 
-  async readPublishedTip(dir: string, branch: string): Promise<string | null> {
-    if (!isTaskOwnedBranch(branch)) return null;
+  async readPublishedTip(
+    dir: string,
+    branch: string,
+    expectedBranch?: string,
+  ): Promise<string | null> {
+    if (!isTaskOwnedBranch(branch, expectedBranch)) return null;
     return gitInspectPrim.resolveRef(dir, publishedBranchRef(branch));
   },
 
@@ -142,11 +146,12 @@ export const gitInspectPrim = {
     branch: string,
     remoteTip: string,
     defaultBranch: string,
+    expectedBranch?: string,
   ): Promise<boolean> {
     const branchRef = `refs/heads/${branch}`;
     const [localTip, publishedLease] = await Promise.all([
       gitInspectPrim.resolveRef(repoDir, branchRef),
-      gitInspectPrim.readPublishedTip(repoDir, branch),
+      gitInspectPrim.readPublishedTip(repoDir, branch, expectedBranch),
     ]);
     if (
       publishedLease !== null &&

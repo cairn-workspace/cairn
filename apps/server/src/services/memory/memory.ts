@@ -13,6 +13,7 @@ import { agentMemory } from '../../db/schema.js';
 import type { Db } from '../../db/types.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { MEMORY_INDEX_MAX_BYTES, MEMORY_INDEX_MAX_LINES } from './memory-file-layout.js';
 
 export function validateMemoryText(title: string, content: string): void {
   if (
@@ -81,9 +82,6 @@ export function listStoredMemoryEntries(
     .orderBy(asc(agentMemory.createdAt), sql`${agentMemory}.rowid`)
     .all();
 }
-
-const MEMORY_INDEX_MAX_LINES = 200;
-const MEMORY_INDEX_MAX_BYTES = 25 * 1024;
 
 export interface InjectedMemory {
   id: string;

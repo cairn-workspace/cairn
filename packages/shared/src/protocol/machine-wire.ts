@@ -8,39 +8,22 @@ import { addVendorLoginUrlIssue, httpsUrlSchema, vendorLoginUrlSchema } from '..
 import { desiredHarnessVersionsSchema } from '../harness-desired-state.js';
 import { acpAgentSpecSchema } from '../oar-harnesses.js';
 import { epochMs, recordId } from '../records/common.js';
-import { MAX_GLOBAL_INSTRUCTIONS_BYTES } from '../records/global-instructions.js';
-import { inputOriginSchema } from '../records/input-record.js';
 import { hostKeySchema, machineRecordSchema, machineSyncHealthSchema } from '../records/machine.js';
 import {
   antigravityModelSchema,
   GITHUB_PUSH_MAX_REPOS,
   quotaGroupSchema,
 } from '../records/machine-capabilities.js';
-import { mcpConnectorToolSchema } from '../records/mcp-connector.js';
 import {
   answerDeliveryViaSchema,
   messageRoleSchema,
   transcriptRowSchema,
 } from '../records/message.js';
 import { claudeCodeReportSchema, managedUpdateRuntimeSchema } from '../records/model-source.js';
-import { projectLandingModeSchema } from '../records/project.js';
 import { providerFailureSchema } from '../records/provider.js';
 import { reviewVerdictSchema } from '../records/review.js';
 import { accountLoginQrSchema, accountVendorSchema } from '../records/runner-accounts.js';
-import {
-  MAX_COMPUTER_SKILL_FILES,
-  MAX_COMPUTER_SKILLS,
-  MAX_SKILL_FILE_BYTES,
-} from '../records/skill.js';
 import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
-import {
-  harnessRuntimeSchema,
-  helperPolicySchema,
-  helperWorkspaceModeSchema,
-  oarSessionStatusSchema,
-  oarWorkerDispatchRequestSchema,
-  oarWorkerInputRequestSchema,
-} from '../records/stream.js';
 import { verifyVerdictSchema } from '../records/verify.js';
 import { skillInjectionFactsSchema } from '../skill-injection-check.js';
 import {
@@ -73,6 +56,14 @@ import { computerPresenceListSchema } from './computer-presence.js';
 import { computerScreenRequestSchema } from './computer-screen.js';
 import { machineJsonSchema } from './executor.js';
 import { machineToolCallEventSchema } from './machine-tool.js';
+import {
+  machineOarWorkerAbortEventSchema,
+  machineOarWorkerControlEventSchema,
+  machineOarWorkerDisposeEventSchema,
+  machineOarWorkerEventSchema,
+  machineOarWorkerInputEventSchema,
+  machineOarWorkerStopTaskEventSchema,
+} from './machine-wire-oar.js';
 import { machineModelCheckEventSchema } from './model-check-wire.js';
 import { accountLoginStateSchema } from './sse.js';
 import {
@@ -81,6 +72,7 @@ import {
   workspaceFileReadEventSchema,
 } from './workspace-file.js';
 import { workspaceTestMergeEventSchema } from './workspace-test-merge.js';
+import { machineWorktreesRemoveEventSchema } from './worktrees-wire.js';
 
 const legacyHostKeysSchema = z.array(hostKeySchema).max(8);
 const retireMachineTokenSchema = z.string().regex(MACHINE_TOKEN_PATTERN);
@@ -176,7 +168,6 @@ export const machineMeResponseSchema = machineRecordSchema;
 
 export const MACHINE_ACCESS_TOKEN_PREFIX = 'cmt1.';
 export const MAX_CLIPBOARD_TEXT_BYTES = 262_144;
-export const MAX_SYNC_SKILL_FILE_BYTES = 262_144;
 export const MACHINE_CREDENTIAL_SIGNATURE_PURPOSE = 'cairn-machine-credential-v1';
 
 export const machineCredentialBindBodySchema = z.object({
@@ -488,274 +479,6 @@ export type AntigravityRemoteLoginFailReason = z.infer<
   typeof antigravityRemoteLoginFailReasonSchema
 >;
 
-export const oarWorkerLocalWorkspaceSchema = z.object({
-  repoKind: z.literal('local'),
-  projectId: recordId,
-  localPath: z.string().min(1).max(4096),
-  baseBranch: z.string().min(1).max(256).nullable().optional(),
-  landingMode: projectLandingModeSchema.optional(),
-});
-export type OarWorkerLocalWorkspace = z.infer<typeof oarWorkerLocalWorkspaceSchema>;
-
-export const oarWorkerGithubWorkspaceSchema = z.object({
-  repoKind: z.literal('github'),
-  projectId: recordId,
-  cloneUrl: z.string().min(1).max(4096),
-  baseBranch: z.string().min(1).max(256).nullable().optional(),
-  landingMode: projectLandingModeSchema.optional(),
-});
-export type OarWorkerGithubWorkspace = z.infer<typeof oarWorkerGithubWorkspaceSchema>;
-
-export const oarWorkerWorkspaceSchema = z.discriminatedUnion('repoKind', [
-  oarWorkerLocalWorkspaceSchema,
-  oarWorkerGithubWorkspaceSchema,
-]);
-export type OarWorkerWorkspace = z.infer<typeof oarWorkerWorkspaceSchema>;
-
-export const oarWorkerShipSpecSchema = z.object({
-  shipId: z.string().min(1).max(128),
-  targetBranch: z.string().min(1).max(256),
-  customInstruction: z.boolean(),
-});
-export type OarWorkerShipSpec = z.infer<typeof oarWorkerShipSpecSchema>;
-
-export const FORBIDDEN_SERVER_PATH_ENV_KEYS = ['PI_CODING_AGENT_DIR', 'OAR_PI_AGENT_DIR'] as const;
-
-export function findForbiddenServerPathEnvKey(
-  env: Readonly<Record<string, string>> | undefined,
-): string | null {
-  if (env === undefined) return null;
-  for (const key of FORBIDDEN_SERVER_PATH_ENV_KEYS) {
-    if (Object.hasOwn(env, key)) return key;
-  }
-  return null;
-}
-
-export const machineOarWorkerEventSchema = z
-  .object({
-    type: z.literal('oar.worker'),
-    sessionId: recordId,
-    runtime: harnessRuntimeSchema,
-    prompt: oarWorkerDispatchRequestSchema.shape.prompt,
-    workspace: oarWorkerWorkspaceSchema.optional(),
-    runEpoch: z.number().int().positive(),
-    clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,
-    promptOrigin: inputOriginSchema.optional(),
-    appendSystemPrompt: z.string().min(1).optional(),
-    env: z.record(z.string(), z.string()).optional(),
-    secretNames: z.array(z.string().min(1).max(200)).optional(),
-    model: z.string().min(1).optional(),
-    effort: z.string().min(1).optional(),
-    accountId: z.string().min(1).max(200).optional(),
-    commitIdentity: z
-      .object({ name: z.string().min(1).max(200), email: z.string().min(1).max(320) })
-      .optional(),
-    taskTitle: z.string().min(1).max(500).optional(),
-    ship: oarWorkerShipSpecSchema.optional(),
-    helperPolicy: helperPolicySchema.optional(),
-    disallowedTools: z.array(z.string().min(1).max(128)).max(64).optional(),
-  })
-  .superRefine((val, ctx) => {
-    const badKey = findForbiddenServerPathEnvKey(val.env);
-    if (badKey !== null) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['env', badKey],
-        message: `${badKey} carries a host filesystem path and must never cross the runner wire protocol`,
-      });
-    }
-  });
-export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
-
-export function assertNoServerFilesystemPathInRemoteDispatch(
-  event: MachineOarWorkerEvent,
-  serverRoots: readonly (string | null | undefined)[],
-): void {
-  const roots = serverRoots
-    .map((r) => (typeof r === 'string' ? r.trim().replace(/\/+$/, '') : ''))
-    .filter((r) => r.length > 1);
-  if (roots.length === 0) return;
-  const checkValue = (field: string, value: string | undefined) => {
-    if (!value) return;
-    for (const root of roots) {
-      if (value === root || value.startsWith(`${root}/`)) {
-        throw new Error(`remote runner payload leaked server filesystem path in ${field}: ${root}`);
-      }
-    }
-  };
-  if (event.env !== undefined) {
-    for (const [k, v] of Object.entries(event.env)) {
-      checkValue(`env.${k}`, v);
-    }
-  }
-  if (event.workspace?.repoKind === 'local') {
-    checkValue('workspace.localPath', event.workspace.localPath);
-  }
-}
-
-export const machineOarWorkerCredentialRequestSchema = z.object({
-  sessionId: z.string().min(1).max(256),
-  runEpoch: z.number().int().positive(),
-  requestId: z.string().min(1).max(256),
-  forceGitRefresh: z.boolean().optional(),
-});
-export type MachineOarWorkerCredentialRequest = z.infer<
-  typeof machineOarWorkerCredentialRequestSchema
->;
-
-export const machineOarGitCredentialSchema = z.object({
-  kind: z.enum(['app', 'unattributed']).optional(),
-  username: z.string().min(1).max(256),
-  password: z.string().min(1).max(4096),
-  url: z.string().min(1).max(2048),
-  expiresAt: z.number().int().positive().optional(),
-});
-export type MachineOarGitCredential = z.infer<typeof machineOarGitCredentialSchema>;
-
-export const machineOarWorkerCredentialPiAgentSchema = z.object({
-  allowedProviderIds: z.array(z.string()),
-  providers: z.record(z.string(), z.unknown()),
-  auth: z.record(z.string(), z.object({ type: z.literal('api_key'), key: z.string() })),
-});
-export type MachineOarWorkerCredentialPiAgent = z.infer<
-  typeof machineOarWorkerCredentialPiAgentSchema
->;
-
-export const machineOarStdioMcpServerSchema = z.object({
-  slug: z.string().min(1).max(120),
-  command: z.string().min(1).max(500),
-  args: z.array(z.string().max(2000)).max(200).default([]),
-  env: z.record(z.string().min(1).max(200), z.string().max(32_768)).default({}),
-  tools: z.array(mcpConnectorToolSchema).max(500).optional(),
-});
-export type MachineOarStdioMcpServer = z.infer<typeof machineOarStdioMcpServerSchema>;
-
-export const machineOarWorkerCredentialResponseSchema = z
-  .object({
-    env: z.record(z.string(), z.string()),
-    piAgent: machineOarWorkerCredentialPiAgentSchema.optional(),
-    stdioMcpServers: z.array(machineOarStdioMcpServerSchema).max(64).optional(),
-    git: machineOarGitCredentialSchema.optional(),
-  })
-  .superRefine((val, ctx) => {
-    const badKey = findForbiddenServerPathEnvKey(val.env);
-    if (badKey !== null) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['env', badKey],
-        message: `${badKey} carries a host filesystem path and must never cross the runner credential protocol`,
-      });
-    }
-  });
-export type MachineOarWorkerCredentialResponse = z.infer<
-  typeof machineOarWorkerCredentialResponseSchema
->;
-
-export const machineOarWorkerInputEventSchema = z.object({
-  type: z.literal('oar.worker.input'),
-  sessionId: recordId,
-  runEpoch: z.number().int().positive(),
-  text: oarWorkerInputRequestSchema.shape.text,
-  clientMessageId: oarWorkerInputRequestSchema.shape.clientMessageId,
-});
-export type MachineOarWorkerInputEvent = z.infer<typeof machineOarWorkerInputEventSchema>;
-
-export const machineOarWorkerAbortEventSchema = z.object({
-  type: z.literal('oar.worker.abort'),
-  sessionId: recordId,
-  runEpoch: z.number().int().positive(),
-  reason: z.string().optional(),
-});
-export type MachineOarWorkerAbortEvent = z.infer<typeof machineOarWorkerAbortEventSchema>;
-
-export const machineOarWorkerDisposeEventSchema = z.object({
-  type: z.literal('oar.worker.dispose'),
-  sessionId: recordId,
-  runEpoch: z.number().int().positive(),
-  reason: z.string().optional(),
-});
-export type MachineOarWorkerDisposeEvent = z.infer<typeof machineOarWorkerDisposeEventSchema>;
-
-export const machineOarWorkerStopTaskEventSchema = z.object({
-  type: z.literal('oar.worker.stopTask'),
-  sessionId: recordId,
-  runEpoch: z.number().int().positive(),
-  taskId: backgroundTaskSchema.shape.taskId,
-});
-export type MachineOarWorkerStopTaskEvent = z.infer<typeof machineOarWorkerStopTaskEventSchema>;
-
-export const machineOarWorkerControlActionSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('contextBreakdown') }),
-  z.object({ action: z.literal('setModel'), model: z.string().min(1) }),
-  z.object({ action: z.literal('setEffort'), effort: z.string().min(1) }),
-  z.object({
-    action: z.literal('sideQuestion'),
-    question: z.string().min(1),
-    model: z.string().min(1).optional(),
-  }),
-]);
-export type MachineOarWorkerControlAction = z.infer<typeof machineOarWorkerControlActionSchema>;
-
-export const machineOarWorkerControlEventSchema = z.object({
-  type: z.literal('oar.worker.control'),
-  requestId: z.string().min(1).max(256),
-  sessionId: recordId,
-  runEpoch: z.number().int().positive(),
-  runtime: harnessRuntimeSchema.optional(),
-  runtimeSessionId: z.string().min(1).optional(),
-  cwd: z.string().optional(),
-  payload: machineOarWorkerControlActionSchema,
-});
-export type MachineOarWorkerControlEvent = z.infer<typeof machineOarWorkerControlEventSchema>;
-
-export const machineOarWorkerControlResultBodySchema = z.object({
-  requestId: z.string().min(1).max(256),
-  runEpoch: z.number().int().positive(),
-  ok: z.boolean(),
-  result: z.unknown().optional(),
-  error: z.string().optional(),
-});
-export type MachineOarWorkerControlResultBody = z.infer<
-  typeof machineOarWorkerControlResultBodySchema
->;
-
-export const machineOarSessionStatusBodySchema = z.object({
-  sessionId: recordId,
-  status: oarSessionStatusSchema,
-  runEpoch: z.number().int().positive(),
-  runtimeSessionId: z.string().min(1).optional(),
-  workspace: workspaceFileInstanceSchema.optional(),
-  error: z
-    .object({
-      code: z.string().min(1).max(200),
-      message: z.string().min(1).max(2000),
-    })
-    .optional(),
-});
-export type MachineOarSessionStatusBody = z.infer<typeof machineOarSessionStatusBodySchema>;
-
-export const machineOarHelperRegisterBodySchema = z.object({
-  parentRunEpoch: z.number().int().positive(),
-  helperKey: z.string().min(1).max(200),
-  runtime: harnessRuntimeSchema,
-  runtimeSessionId: z.string().min(1).optional(),
-  workspaceMode: helperWorkspaceModeSchema,
-});
-export type MachineOarHelperRegisterBody = z.infer<typeof machineOarHelperRegisterBodySchema>;
-
-export const machineOarHelperWaitSlotRequestSchema = z.object({
-  timeoutMs: z.number().int().min(100).max(60_000).optional(),
-});
-export type MachineOarHelperWaitSlotRequest = z.infer<typeof machineOarHelperWaitSlotRequestSchema>;
-
-export const machineOarHelperWaitSlotResponseSchema = z.object({
-  status: z.enum(['admitted', 'queued', 'cancelled']),
-  sessionStatus: oarSessionStatusSchema.optional(),
-});
-export type MachineOarHelperWaitSlotResponse = z.infer<
-  typeof machineOarHelperWaitSlotResponseSchema
->;
-
 export const browserActionSchema = z.object({
   action: z.enum(['open', 'back', 'forward', 'reload', 'tab_new', 'tab_select', 'tab_close']),
   url: z.string().max(4096).optional(),
@@ -855,6 +578,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('machine.pty.open'), channel: manualShellRequestSchema }),
   z.object({ type: z.literal('machine.pty.close'), sessionKey: z.string().min(1).max(256) }),
   machineModelCheckEventSchema,
+  machineWorktreesRemoveEventSchema,
   z.object({
     type: z.literal('machine.account.set_active'),
     vendor: accountVendorSchema,
@@ -1198,369 +922,6 @@ export const machineDoneBodySchema = z.object({
 export type MachineDoneBody = z.infer<typeof machineDoneBodySchema>;
 export const CHANGES_DIFF_MAX_BYTES = 512 * 1024;
 
-export const machineSkillsManifestResponseSchema = z.object({
-  selection: z.enum(['all', 'whitelist']),
-  skills: z.array(
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      description: z.string().nullable(),
-      dirName: z.string(),
-      files: z.array(
-        z.object({
-          path: z.string(),
-          sizeBytes: z.number().int().min(0),
-          sha256: z.string().regex(/^[0-9a-f]{64}$/),
-        }),
-      ),
-    }),
-  ),
-});
-export type MachineSkillsManifestResponse = z.infer<typeof machineSkillsManifestResponseSchema>;
-
-const computerSkillSummarySchema = z.object({
-  name: z.string().min(1).max(64),
-  contentHash: z.string().regex(/^[0-9a-f]{64}$/),
-  modifiedAtMs: z.number().int().min(0),
-  files: z
-    .array(
-      z.object({
-        path: z.string().min(1),
-        sizeBytes: z.number().int().min(0),
-        sha256: z.string().regex(/^[0-9a-f]{64}$/),
-      }),
-    )
-    .min(1)
-    .max(MAX_COMPUTER_SKILL_FILES),
-});
-
-export const machineComputerSkillsReportBodySchema = z.object({
-  skills: z.array(computerSkillSummarySchema).max(MAX_COMPUTER_SKILLS),
-});
-export type MachineComputerSkillsReportBody = z.infer<typeof machineComputerSkillsReportBodySchema>;
-
-export const machineComputerSkillsReportResponseSchema = z.object({
-  upload: z.array(z.string()),
-});
-export type MachineComputerSkillsReportResponse = z.infer<
-  typeof machineComputerSkillsReportResponseSchema
->;
-
-export const machineComputerSkillUploadBodySchema = z.object({
-  skill: computerSkillSummarySchema,
-  files: z.array(z.object({ path: z.string().min(1), contentBase64: z.string() })).min(1),
-});
-export type MachineComputerSkillUploadBody = z.infer<typeof machineComputerSkillUploadBodySchema>;
-
-export const machineAttachmentResponseSchema = z.object({
-  fileName: z.string(),
-  mimeType: z.string(),
-  sizeBytes: z.number().int().min(0),
-  contentBase64: z.string(),
-});
-export type MachineAttachmentResponse = z.infer<typeof machineAttachmentResponseSchema>;
-
-export const machineLocaleResponseSchema = z.object({
-  locale: z.enum(['zh', 'en']),
-});
-export type MachineLocaleResponse = z.infer<typeof machineLocaleResponseSchema>;
-
-export const MACHINE_WIRE_EXTENSIONS = [
-  {
-    method: 'POST',
-    path: '/api/machine/oar/sessions',
-    reason: '[design] OAR runner-created stream session metadata boundary',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/sessions/{id}/helpers',
-    reason: '[design] OAR runner registration of a Helper session under its owned Worker session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/sessions/{id}/wait-slot',
-    reason:
-      '[design] OAR runner long-poll wait for a queued Helper session to acquire a concurrency slot',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/sessions/{id}/append',
-    reason: '[design] OAR runner append of epoch-scoped stream records for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/questions',
-    reason: '[design] OAR runner host-tool ask_user_question relay for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/approvals',
-    reason: '[design] OAR runner host-tool approval relay for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/secrets',
-    reason: '[design] OAR runner host-tool secret request relay for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/connectors',
-    reason: '[design] OAR runner host-tool connector list lookup for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/connectors/call',
-    reason: '[design] OAR runner host-tool connector invocation for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/credential',
-    reason: '[design] OAR runner worker-scoped runtime credential request for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/attachments/read',
-    reason: '[design] OAR runner host-tool attachment read for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/mentions/read',
-    reason: '[design] OAR runner host-tool mention read for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/attachments',
-    reason: '[design] OAR runner host-tool attach_file upload for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/sessions/{id}/control-result',
-    reason:
-      '[design] OAR runner response for session control actions (compact, contextBreakdown, setModel, setEffort, sideQuestion)',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/sessions/{id}/checkpoint',
-    reason: '[design] OAR runner write of a view checkpoint for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/sessions/{id}/status',
-    reason:
-      '[design] OAR runner lifecycle status and native runtime session report for its owned session',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/oar/runtimes/antigravity',
-    reason: '[design] OAR runner Antigravity runtime usage/auth telemetry relay',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/enroll/confirm',
-    reason: '[设计] W4 #285 浏览器授权流完成面（授权页用户确认；capability=enrollId）',
-  },
-  {
-    method: 'GET',
-    path: '/api/machine/locale',
-    reason: '[design] Owner locale for Runner messages outside a claim payload',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/sync',
-    reason: '[design] Bidirectional Skills & MCP discovery and declarative convergence sync',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/mcp-proxy/{slug}',
-    reason: '[design] Machine-authenticated HTTP MCP proxy so runners never hold OAuth credentials',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/outside-usage',
-    reason: '[design] runner report of agent usage outside Cairn, by day, tool, model and project',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/offline',
-    reason:
-      '[design] #4596 Runner goodbye on clean shutdown: ends only the caller machine connection named by connectionId (docs/design/runner-offline-grace.md)',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/workspace-file/{requestId}',
-    reason:
-      '[design] Correlated runner response for a bounded read in the producing step workspace',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/workspace-test-merge/{requestId}',
-    reason:
-      "[design] Correlated runner answer to a test merge of a task branch with the latest base, without touching the task's working tree",
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/workspace-file-raw/{requestId}',
-    reason:
-      '[design] Correlated runner response for a raw binary read in the producing step workspace',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/tool/{requestId}',
-    reason: '[design] Correlated runner response for a machine tool call the server dispatched',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/accounts/change/{requestId}',
-    reason:
-      '[design] Correlated runner confirmation of an owner account change (switch, rename, pause, order, remove), so the owner sees it only once the runner applied it',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/model-check/{requestId}',
-    reason:
-      "[design] Correlated runner answer to one real model turn the owner asked for from a subscription's 模型 section",
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/accounts/login/event',
-    reason:
-      '[design] unified runner account login relay lifecycle event correlated by loginId and scoped to the authenticated machine',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/accounts/sync/event',
-    reason:
-      '[design] Runner leg of an end-to-end sealed account sync, correlated by transferId or authorizeId and scoped to the authenticated machine',
-  },
-  {
-    method: 'GET',
-    path: '/api/machine/computer/{callId}/secrets',
-    reason:
-      '[design] Single-use short-lived secret grant fetch for a live browser_act submit_secret computer call (docs/design/p0-1-browser-repair-vault.md)',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/credential/bind',
-    reason:
-      '[design] One-time registration of the Runner device public key with the pairing token (docs/design/runner-short-lived-credentials.md)',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/credential/challenge',
-    reason:
-      '[design] Server-generated challenge a Runner signs with its device key (docs/design/runner-short-lived-credentials.md)',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/credential/token',
-    reason:
-      '[design] Exchange a signed challenge for a short-lived Runner access token (docs/design/runner-short-lived-credentials.md)',
-  },
-] as const;
-
-export const machineSyncSkillFileSchema = z.object({
-  path: z.string().min(1).max(300),
-  content: z.string().max(MAX_SYNC_SKILL_FILE_BYTES),
-  executable: z.boolean().optional(),
-});
-export type MachineSyncSkillFile = z.infer<typeof machineSyncSkillFileSchema>;
-
-export const machineDiscoveredSkillSchema = z.object({
-  slug: z.string().min(1).max(128),
-  name: z.string().min(1).max(128),
-  description: z.string().max(1000).optional(),
-  harness: z.string().min(1).max(64),
-  path: z.string().min(1).max(1000),
-  content: z.string().max(MAX_SKILL_FILE_BYTES),
-  files: z.array(machineSyncSkillFileSchema).max(100).optional(),
-  updatedAt: z.number().int().nonnegative().optional(),
-  scope: z.enum(['global', 'project']).optional(),
-});
-export type MachineDiscoveredSkill = z.infer<typeof machineDiscoveredSkillSchema>;
-
-export const machineDiscoveredMcpSchema = z.object({
-  name: z.string().min(1).max(128),
-  transport: z.enum(['http', 'stdio']),
-  url: z.string().max(2000).optional(),
-  command: z.string().max(500).optional(),
-  args: z.array(z.string().max(2000)).max(200).optional(),
-  env: z.record(z.string(), z.string()).optional(),
-  headers: z.record(z.string(), z.string()).optional(),
-  harness: z.string().min(1).max(64),
-  scope: z.enum(['global', 'project']).optional(),
-  configPath: z.string().min(1).max(1000),
-});
-export type MachineDiscoveredMcp = z.infer<typeof machineDiscoveredMcpSchema>;
-
-export const machineConnectorAvailabilityReportSchema = z.object({
-  connectorId: z.string().min(1).max(128),
-  available: z.boolean(),
-  reason: z.string().max(500).nullable().optional(),
-  tools: z.array(mcpConnectorToolSchema).max(500).optional(),
-});
-export type MachineConnectorAvailabilityReport = z.infer<
-  typeof machineConnectorAvailabilityReportSchema
->;
-
-export const machineGlobalInstructionsReportSchema = z.object({
-  contentHash: z.string().min(1).max(128),
-  content: z.string().max(MAX_GLOBAL_INSTRUCTIONS_BYTES),
-  baseHash: z.string().max(128).nullable().optional(),
-  sourcePath: z.string().max(1000).optional(),
-  updatedAt: z.number().int().nonnegative(),
-});
-export type MachineGlobalInstructionsReport = z.infer<typeof machineGlobalInstructionsReportSchema>;
-
-export const machineDesiredGlobalInstructionsSchema = z.object({
-  content: z.string().max(MAX_GLOBAL_INSTRUCTIONS_BYTES),
-  contentHash: z.string().min(1).max(128),
-  updatedAt: z.number().int().nonnegative(),
-  forceApply: z.boolean().optional(),
-});
-export type MachineDesiredGlobalInstructions = z.infer<
-  typeof machineDesiredGlobalInstructionsSchema
->;
-
-export const machineSyncPayloadSchema = z.object({
-  machineId: z.string().min(1).max(128).optional(),
-  discoveredSkills: z.array(machineDiscoveredSkillSchema).max(500).optional(),
-  discoveredMcpServers: z.array(machineDiscoveredMcpSchema).max(500).optional(),
-  availability: z.array(machineConnectorAvailabilityReportSchema).max(500).optional(),
-  globalInstructions: machineGlobalInstructionsReportSchema.nullable().optional(),
-  syncHealth: machineSyncHealthSchema.optional(),
-});
-export type MachineSyncPayload = z.infer<typeof machineSyncPayloadSchema>;
-
-export const machineSyncDesiredSkillSchema = z.object({
-  id: z.string().min(1),
-  slug: z.string().min(1),
-  name: z.string().min(1),
-  description: z.string().nullable().optional(),
-  content: z.string(),
-  files: z.array(machineSyncSkillFileSchema).max(100).optional(),
-  updatedAt: z.number().int().nonnegative().optional(),
-  enabled: z.boolean(),
-  machineIds: z.array(z.string()).nullable().optional(),
-});
-export type MachineSyncDesiredSkill = z.infer<typeof machineSyncDesiredSkillSchema>;
-
-export const machineSyncDesiredMcpSchema = z.object({
-  id: z.string().min(1),
-  slug: z.string().min(1),
-  command: z.string().min(1),
-  args: z.array(z.string()).default([]),
-  env: z.record(z.string(), z.string()).default({}),
-});
-export type MachineSyncDesiredMcp = z.infer<typeof machineSyncDesiredMcpSchema>;
-
-export const machineSyncResponseSchema = z.object({
-  syncRevision: z.string().min(1),
-  skills: z.array(machineSyncDesiredSkillSchema),
-  mcpServers: z.array(machineSyncDesiredMcpSchema),
-  globalInstructions: machineDesiredGlobalInstructionsSchema.nullable().optional(),
-});
-export type MachineSyncResponse = z.infer<typeof machineSyncResponseSchema>;
-
 export const MACHINE_WIRE = [
   {
     method: 'POST',
@@ -1589,3 +950,6 @@ export const MACHINE_WIRE = [
   },
   { method: 'GET', path: '/api/machine/stream', response: machineStreamEventSchema },
 ] as const;
+
+export * from './machine-wire-oar.js';
+export * from './machine-wire-sync.js';

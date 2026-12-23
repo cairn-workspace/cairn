@@ -4,6 +4,7 @@ import {
   type BoundGitCredentials,
   conversationBranch,
   type GitCredentialSource,
+  type OarPreparingStep,
   type PreparedWorkspace,
   READONLY_EXPORT_MARKER,
   RETRY_PARKED_MARK,
@@ -179,7 +180,7 @@ async function reconcileReusedWorktree(
     if (!landed) throw new RemoteBranchDivergedError(branch);
     const switched = await gitPrim.checkoutResetBranch(convDir, branch, remoteTip);
     if (!switched) throw new RemoteBranchDivergedError(branch);
-    await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteTip);
+    await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteTip, branch);
     logger.workspace(
       `Reused worktree returned to ${branch} from published tip ${remoteTip} (local work already on ${defaultBranch})`,
     );
@@ -191,6 +192,7 @@ async function reconcileReusedWorktree(
       branch,
       remoteTip,
       defaultBranch,
+      branch,
     );
     if (staleRemote) {
       logger.workspace(
@@ -208,15 +210,15 @@ async function reconcileReusedWorktree(
           `${RETRY_PARKED_MARK}: ${branch} cannot be reconciled with origin/${branch} — a previous attempt advanced the published branch and the work left in this workspace cannot be replayed onto it (${synced.error}). Reconcile ${branch} by hand, then retry the task.`,
         );
       }
-      await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteTip);
+      await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteTip, branch);
       logger.workspace(
         `Reused worktree rebased onto the published tip (origin/${branch} moved +${remoteAhead})`,
       );
     }
-  } else if ((await gitPrim.readPublishedTip(baseRepoDir, branch)) === null) {
+  } else if ((await gitPrim.readPublishedTip(baseRepoDir, branch, branch)) === null) {
     const remoteCurrent = await gitPrim.resolveRef(baseRepoDir, `refs/remotes/origin/${branch}`);
     if (remoteCurrent !== null) {
-      await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteCurrent);
+      await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteCurrent, branch);
     }
   }
 }
@@ -228,7 +230,14 @@ export async function prepareWorktreeWorkspace(
   const cloneUrl = input.cloneUrl;
   const branch = input.branch ?? conversationBranch(input.conversationId);
   const convDir = join(input.workspacesRoot, input.conversationId);
+  let lastStep: OarPreparingStep | undefined;
+  const emitStep = (step: OarPreparingStep): void => {
+    if (lastStep === step) return;
+    lastStep = step;
+    input.onPreparingStep?.(step);
+  };
 
+  emitStep('fetching');
   if (input.repoKind === 'local') {
     await assertLocalRepoAccessible(cloneUrl);
   }
@@ -325,6 +334,7 @@ export async function prepareWorktreeWorkspace(
     }
     const defaultBranch = input.baseBranch ?? (await gitPrim.remoteDefaultBranch(baseRepoDir));
     if (input.readonly === true) {
+      emitStep('worktree');
       const reused = await materializeReadonlyExport(
         ctx.logger,
         baseRepoDir,
@@ -346,8 +356,10 @@ export async function prepareWorktreeWorkspace(
     }
 
     if (isWorktreeDir(convDir) && !isReadonlyExportDir(convDir)) {
+      emitStep('worktree');
       await reconcileReusedWorktree(ctx.logger, baseRepoDir, convDir, branch, defaultBranch);
       ctx.logger.workspace('Worktree reused');
+      emitStep('dependencies');
       const hooks = await runWorkspaceHookStage(
         ctx,
         convDir,
@@ -370,6 +382,7 @@ export async function prepareWorktreeWorkspace(
     if (input.baseBranch != null && !(await gitPrim.hasRemoteBranch(baseRepoDir, defaultBranch))) {
       throw new Error(`remote has no base branch (origin/${defaultBranch} missing)`);
     }
+    emitStep('worktree');
     if (existsSync(convDir)) rmSync(convDir, { recursive: true, force: true });
     await gitPrim.worktreePrune(baseRepoDir);
     const remoteHas = await gitPrim.hasRemoteBranch(baseRepoDir, branch);
@@ -392,7 +405,9 @@ export async function prepareWorktreeWorkspace(
     await gitPrim.worktreeAdd(baseRepoDir, branch, convDir, base);
     if (remoteHas && !keepLocalBranch) {
       const remoteTip = await gitPrim.resolveRef(baseRepoDir, `refs/remotes/origin/${branch}`);
-      if (remoteTip !== null) await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteTip);
+      if (remoteTip !== null) {
+        await gitPrim.recordPublishedTip(baseRepoDir, branch, remoteTip, branch);
+      }
     }
     ctx.logger.workspace(
       `Worktree added (${branch} from ${base ?? `local ${branch}, ahead of ${publishedRef}`})`,
@@ -407,8 +422,10 @@ export async function prepareWorktreeWorkspace(
         ...(input.sharedDirectories !== undefined
           ? { sharedDirectories: input.sharedDirectories }
           : {}),
+        onBeforeDependencies: () => emitStep('dependencies'),
       },
     );
+    emitStep('dependencies');
     const hookCredentials =
       input.hookCredentials === undefined ? input.credentials : input.hookCredentials;
     if (input.waitForSetup === false) {
