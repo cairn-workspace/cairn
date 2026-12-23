@@ -508,7 +508,7 @@ export function createRunnerStreamHandlers(options: {
         ws.binaryType = 'arraybuffer';
         ws.addEventListener('open', () => {
           void service
-            .attach(ws as unknown as Parameters<LocalTranscribeService['attach']>[0], {
+            .attach(ws, {
               sampleRate: channel.sampleRate,
               channels: channel.channels,
               ...(channel.language !== undefined ? { language: channel.language } : {}),
