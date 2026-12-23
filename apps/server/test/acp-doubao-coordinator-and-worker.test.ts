@@ -452,7 +452,6 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
       storageDir: join(dir, 'streams'),
       logger: silentLogger,
       oarRegistry: registry,
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());

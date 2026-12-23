@@ -2,6 +2,7 @@ import { inputRepeatFilter } from "../../../../packages/shared/src/records/input
 import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
+import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
 import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
@@ -649,7 +650,7 @@ export function placeCoordinatorWork(
     if (isStoredCall(m) || !Number.isFinite(at)) continue;
     const words = m.role === "assistant" ? plainWords(m.content) : "";
     const spokenIn = turnStarts.filter((start) => start <= at).length;
-    const saidAt = spoken.find((run) => run.turn === spokenIn && run.text.trim() === words)?.startedAt ?? at;
+    const saidAt = spoken.find((run) => run.turn === spokenIn && withoutRepliesTail(run.text).trim() === words)?.startedAt ?? at;
     if (words && workFollows(saidAt, spokenIn)) {
       folded.add(m.id);
       spans.set(
