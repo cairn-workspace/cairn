@@ -1183,6 +1183,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onWorktreesRemove: () => {
         handled.push('machine.worktrees.remove');
       },
+      onDiskCleanup: () => {
+        handled.push('machine.disk.cleanup');
+      },
       onAccountSetActive: () => {
         handled.push('machine.account.set_active');
       },
@@ -1410,6 +1413,11 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'machine.worktrees.remove',
         requestId: 'req_wt_remove_012345',
         worktreeId: 'wt-1',
+      },
+      'machine.disk.cleanup': {
+        type: 'machine.disk.cleanup',
+        requestId: 'req_disk_clean_012345',
+        groups: ['worktrees', 'logs'],
       },
     };
 
