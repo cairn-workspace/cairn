@@ -28,6 +28,8 @@ import {
 } from '../skills-mcp-sync.js';
 import type { StatePaths } from '../state.js';
 import { DAEMON_VERSION } from '../version.js';
+import { measureDiskCleanupGroups } from '../workspace/disk-cleanup.js';
+import type { WorkspaceManager } from '../workspace.js';
 import type { WorkspaceDiskGuard } from '../workspace-disk.js';
 import {
   buildOarRunnerPresenceCapabilities,
@@ -80,7 +82,8 @@ export function createPresenceController(options: {
   readonly diskGuard: WorkspaceDiskGuard;
   readonly reclaimOnHeartbeat: () => Promise<number>;
   readonly listCachedProjectIds: () => string[];
-  readonly probeCleanup?: () => Promise<MachineCapabilities['cleanup'] | undefined>;
+  readonly workspaces?: WorkspaceManager;
+  readonly activeSessionIds?: ReadonlySet<string>;
   readonly skillsSyncHomeDir?: string;
   readonly mcpChecker?: StdioMcpChecker;
   readonly presenceIntervalMs?: number;
@@ -108,6 +111,9 @@ export function createPresenceController(options: {
   };
   let lastReportedSyncHealthKey: string | null = null;
   let pendingSyncHealth: PendingSyncHealth | undefined;
+  let cachedCleanup: MachineCapabilities['cleanup'] | undefined;
+  let cachedCleanupKey: string | undefined;
+  let cleanupRefreshInFlight = false;
   let pendingSyncHealthKey: string | undefined;
   let activeConnectionId: string | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
@@ -228,24 +234,52 @@ export function createPresenceController(options: {
         options.accountProber.probe(() => {
           if (activeConnectionId !== undefined) void sendPresence(activeConnectionId);
         });
-      const probeCleanup = async (): Promise<MachineCapabilities['cleanup'] | undefined> => {
-        if (options.probeCleanup === undefined) return undefined;
-        try {
-          return await options.probeCleanup();
-        } catch (error) {
-          options.logger.machine(`disk cleanup probe failed: ${messageOf(error)}`);
-          return undefined;
-        }
+      const refreshCleanupInBackground = (): void => {
+        const workspaces = options.workspaces;
+        if (workspaces === undefined || cleanupRefreshInFlight) return;
+        cleanupRefreshInFlight = true;
+        void (async () => {
+          try {
+            const localIds = workspaces.listConversationWorkspaces(options.paths.workspacesDir);
+            let reclaimableConversationIds: string[] = [];
+            if (localIds.length > 0) {
+              const res = await options.client.reclaimableWorkspaces(
+                options.machineId,
+                localIds,
+                options.signal,
+              );
+              reclaimableConversationIds = res.conversationIds;
+            }
+            const next = await measureDiskCleanupGroups({
+              paths: options.paths,
+              reclaimableConversationIds,
+              activeSessionIds: options.activeSessionIds ?? new Set<string>(),
+              signal: options.signal,
+            });
+            const nextKey = JSON.stringify(next);
+            cachedCleanup = next;
+            if (nextKey !== cachedCleanupKey) {
+              cachedCleanupKey = nextKey;
+              if (activeConnectionId !== undefined && !options.signal.aborted && !serverShutdown) {
+                void sendPresence(activeConnectionId);
+              }
+            }
+          } catch (error) {
+            options.logger.machine(`disk cleanup probe failed: ${messageOf(error)}`);
+          } finally {
+            cleanupRefreshInFlight = false;
+          }
+        })();
       };
-      const [disk, cleanup, runtimes, desktopState, reportedAccounts, openBrowsers] =
-        await Promise.all([
-          options.diskGuard.check(),
-          probeCleanup(),
-          probeRuntimes(),
-          options.desktop.refresh(),
-          probeAccounts(),
-          openAgentBrowserSessions(),
-        ]);
+      refreshCleanupInBackground();
+      const cleanup = cachedCleanup;
+      const [disk, runtimes, desktopState, reportedAccounts, openBrowsers] = await Promise.all([
+        options.diskGuard.check(),
+        probeRuntimes(),
+        options.desktop.refresh(),
+        probeAccounts(),
+        openAgentBrowserSessions(),
+      ]);
       if (runtimeSignInChanged(runtimes.runtimes)) {
         options.accountProber.markDirty();
         presenceQueuedConnectionId = connectionId;
