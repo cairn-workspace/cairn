@@ -220,12 +220,22 @@ export function projectRepositoryShortName(repo: ProjectRepository): string {
     const slash = label.indexOf('/');
     return slash >= 0 ? label.slice(slash + 1) : label;
   }
-  return label.split(/[\\/]+/).filter(Boolean).at(-1) ?? label;
+  return (
+    label
+      .split(/[\\/]+/)
+      .filter(Boolean)
+      .at(-1) ?? label
+  );
 }
 
 export function projectRepositorySlug(repo: ProjectRepository): string {
   const raw = projectRepositoryShortName(repo).toLowerCase();
-  const cleaned = raw.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+  const replaced = raw.replace(/[^a-z0-9._-]+/g, '-');
+  let start = 0;
+  while (start < replaced.length && replaced[start] === '-') start += 1;
+  let end = replaced.length;
+  while (end > start && replaced[end - 1] === '-') end -= 1;
+  const cleaned = replaced.slice(start, end);
   return (cleaned || 'repo').slice(0, 40);
 }
 
