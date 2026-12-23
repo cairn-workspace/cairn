@@ -3,6 +3,7 @@ import {
   ENDED_OAR_SESSION_STATUSES,
   isEndedOarSessionStatus,
   NOTHING_TO_STOP,
+  SSE_EVENT_TYPES,
   STOP_MESSAGE,
   type StopAttribution,
   TURN_RUNNING_OAR_SESSION_STATUSES,
@@ -250,7 +251,7 @@ export function stopProjectWorkerSessions(
         .where(eq(todo.id, row.id))
         .run();
     }
-    deps.hub?.publish(teamId, () => ({ type: 'session.updated' }));
+    deps.hub?.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
 
   return stoppedIds;
@@ -280,7 +281,7 @@ export function retireSupersededWorkerSessions(
     if ((TURN_RUNNING_OAR_SESSION_STATUSES as readonly string[]).includes(row.status))
       stopOarWorker(deps, row, SUPERSEDED_SESSION_REASON);
     else disposeOarWorker(deps, row, SUPERSEDED_SESSION_REASON);
-    deps.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
+    deps.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
   return superseded.map((row) => row.id);
 }

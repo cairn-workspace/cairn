@@ -122,7 +122,7 @@
     },
     {
       "id": "ops-hot-update-macbook-target",
-      "request": "In the cairn project: the runner hot-update ops script lacks support for hot-updating the macbook runner target (machine xmonsMac-3574.local, installDir /Users/xmon/.cairn-runner, cairnHome /Users/xmon/.cairn) alongside tw-dev and macmini through the shared TARGETS configuration. Add macbook to TARGETS and derive target validation and usage from TARGETS, wrap every remote SSH script (both direct ssh calls and the tar-over-ssh pipeline) in /bin/sh -c so a fish login shell runs it unchanged, and select the most recently seen machine record when a machine name is duplicated, then merge to the main branch.",
+      "request": "In the cairn project: the runner hot-update ops script lacks support for hot-updating the macbook runner target (machine macbook.local, installDir /Users/alice/.cairn-runner, cairnHome /Users/alice/.cairn) alongside tw-dev and macmini through the shared TARGETS configuration. Add macbook to TARGETS and derive target validation and usage from TARGETS, wrap every remote SSH script (both direct ssh calls and the tar-over-ssh pipeline) in /bin/sh -c so a fish login shell runs it unchanged, and select the most recently seen machine record when a machine name is duplicated, then merge to the main branch.",
       "parentCommit": "3e7704ba02e3eca564fd8567e221d5484ca417da",
       "fixCommit": "5fab3d988d1f8f107d99ec3bc183939692eecc22",
       "hiddenTests": [

@@ -1,9 +1,11 @@
 import {
   isServerVersionNewer,
+  MACHINE_API_ROUTES,
   parseReportedCapabilities,
   parseStoredCapabilities,
   runnerNeedsUpdate,
   runnerNeedsVersionUpdate,
+  SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
@@ -50,7 +52,7 @@ export function resumeAndPublishQueuedWorkers(
       publishLinkedTodo(ctx, sessionId);
     }
   }
-  ctx.hub.publish(teamId, () => ({ type: 'session.updated' }));
+  ctx.hub.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
 }
 
 function resolvePresenceTargetVersion(
@@ -133,9 +135,12 @@ export function machineStillAuthorized(
 }
 
 export function registerMachineAuth(app: Hono, ctx: Pick<AppContext, 'db' | 'secretBox'>): void {
-  app.use('/api/machine/*', async (c, next) => {
+  app.use(MACHINE_API_ROUTES.wildcard, async (c, next) => {
     const path = new URL(c.req.url).pathname;
-    if (path.startsWith('/api/machine/enroll') || path.startsWith('/api/machine/credential/')) {
+    if (
+      path.startsWith(MACHINE_API_ROUTES.enrollPrefix) ||
+      path.startsWith(MACHINE_API_ROUTES.credentialPrefix)
+    ) {
       return next();
     }
     const token = bearer(c);

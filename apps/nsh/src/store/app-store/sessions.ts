@@ -1,3 +1,4 @@
+import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { createLiveLink } from "../../lib/live-link";
 import { isLoginExpired, needsModel, RequestError } from "../../lib/request-error";
 import type { SignInWay } from "../../lib/sign-in";
@@ -446,7 +447,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       scheduleBootstrapRefresh();
     },
     onTeamEvent: (event) => {
-      if (event.type === "session.updated") scheduleChildrenRefresh(host);
+      if (event.type === SSE_EVENT_TYPES.sessionUpdated) scheduleChildrenRefresh(host);
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
       const oauthOutcome = parseOAuthCallbackEvent(event);
       if (oauthOutcome) {

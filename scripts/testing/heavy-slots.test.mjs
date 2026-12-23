@@ -1715,7 +1715,7 @@ test('isSpillableCommand broadens spill to pnpm/vite build, node --test, slice-c
     );
     assert.equal(
       heavySlots.isSpillableCommand(
-        ['node', '/home/xmon/cairn-handoff/overnight-2026-12-10/bin/slice-check.mjs'],
+        ['node', '/home/alice/cairn-handoff/overnight-2026-12-10/bin/slice-check.mjs'],
         env,
         wt,
       ),

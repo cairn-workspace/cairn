@@ -3,6 +3,7 @@ import {
   computerCallIdSchema,
   gitReceiptDelivered,
   gitReceiptOfEpoch,
+  MACHINE_API_ROUTES,
   machineAccountChangeReplySchema,
   machineAccountLoginEventBodySchema,
   machineAccountSyncEventBodySchema,
@@ -69,7 +70,7 @@ import { oarStreamStoreOf, oarWorkerDispatchOf } from './oar-streams.js';
 export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRouteHelpers) {
   const { deps, me, executeMachineCommand } = helpers;
   const sub2 = new Hono()
-    .get('/api/machine/stream', (c) => {
+    .get(MACHINE_API_ROUTES.stream, (c) => {
       const row = me(c);
       const token = bearer(c) ?? '';
       return openSseStream(c, async (stream) => {
@@ -136,7 +137,7 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       });
     })
 
-    .post('/api/machine/workspace-file/:requestId', async (c) => {
+    .post(MACHINE_API_ROUTES.workspaceFile, async (c) => {
       const requestId = c.req.param('requestId');
       return executeMachineCommand(
         c,
@@ -151,7 +152,7 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       );
     })
 
-    .post('/api/machine/workspace-test-merge/:requestId', async (c) => {
+    .post(MACHINE_API_ROUTES.workspaceTestMerge, async (c) => {
       const requestId = c.req.param('requestId');
       return executeMachineCommand(
         c,
@@ -166,7 +167,7 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       );
     })
 
-    .post('/api/machine/workspace-file-raw/:requestId', async (c) => {
+    .post(MACHINE_API_ROUTES.workspaceFileRaw, async (c) => {
       const requestId = c.req.param('requestId');
       const contentType = c.req.header('content-type') ?? '';
       if (contentType.includes('application/json')) {
@@ -218,7 +219,7 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       return c.json({ ok: true as const });
     })
 
-    .post('/api/machine/tool/:requestId', async (c) => {
+    .post(MACHINE_API_ROUTES.tool, async (c) => {
       const requestId = c.req.param('requestId');
       return executeMachineCommand(
         c,
@@ -234,7 +235,7 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
     });
 
   const sub3 = new Hono()
-    .post('/api/machine/accounts/change/:requestId', async (c) => {
+    .post(MACHINE_API_ROUTES.accountsChange, async (c) => {
       const requestId = c.req.param('requestId');
       return executeMachineCommand(
         c,
@@ -249,7 +250,7 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       );
     })
 
-    .post('/api/machine/model-check/:requestId', async (c) => {
+    .post(MACHINE_API_ROUTES.modelCheck, async (c) => {
       const requestId = c.req.param('requestId');
       return executeMachineCommand(
         c,
@@ -279,7 +280,7 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       );
     })
 
-    .post('/api/machine/accounts/login/event', async (c) => {
+    .post(MACHINE_API_ROUTES.accountsLoginEvent, async (c) => {
       return executeMachineCommand(
         c,
         () => jsonBody(c),
@@ -296,7 +297,7 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       );
     })
 
-    .post('/api/machine/accounts/sync/event', async (c) => {
+    .post(MACHINE_API_ROUTES.accountsSyncEvent, async (c) => {
       return executeMachineCommand(
         c,
         () => jsonBody(c),
@@ -308,7 +309,7 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       );
     })
 
-    .get('/api/machine/computer/:callId/secrets', (c) => {
+    .get(MACHINE_API_ROUTES.computerSecrets, (c) => {
       const callId = parseWith(computerCallIdSchema, c.req.param('callId'), 'callId');
       const row = me(c);
       const payload = redeemBrowserSecretGrant({ db: deps.db, box: deps.box }, row.id, callId);
@@ -316,7 +317,7 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       return c.json(payload);
     })
 
-    .post('/api/machine/credential/bind', async (c) => {
+    .post(MACHINE_API_ROUTES.credentialBind, async (c) => {
       const token = bearer(c);
       if (!token) throw unauthorized();
       const body = parseWith(machineCredentialBindBodySchema, await jsonBody(c), 'body');
@@ -333,13 +334,13 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       return c.json({ ok: true as const });
     })
 
-    .post('/api/machine/credential/challenge', async (c) => {
+    .post(MACHINE_API_ROUTES.credentialChallenge, async (c) => {
       const body = parseWith(machineCredentialChallengeBodySchema, await jsonBody(c), 'body');
       c.header('cache-control', 'no-store');
       return c.json({ challenge: newMachineChallenge(ctx.secretBox, body.machineId) });
     })
 
-    .post('/api/machine/credential/token', async (c) => {
+    .post(MACHINE_API_ROUTES.credentialToken, async (c) => {
       const body = parseWith(machineCredentialTokenBodySchema, await jsonBody(c), 'body');
       const row = ctx.db.select().from(machine).where(eq(machine.id, body.machineId)).get();
       if (
@@ -354,7 +355,7 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       return c.json(mintMachineAccessToken(ctx.secretBox, row));
     })
 
-    .get('/api/machines/:id/workspaces/reclaimable', (c) => {
+    .get(MACHINE_API_ROUTES.workspacesReclaimable, (c) => {
       const machineId = c.req.param('id');
       const token = bearer(c);
       const machineCaller = token ? findMachineByBearer(ctx.db, ctx.secretBox, token) : undefined;

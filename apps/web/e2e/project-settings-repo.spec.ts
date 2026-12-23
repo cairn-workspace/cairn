@@ -139,7 +139,7 @@ function localProject(id: string, localMachineId?: string): WireProject & { loca
     teamId: TEAM_ID,
     repoKind: 'local',
     githubRepo: null,
-    localPath: '/home/xmon/Code/demo',
+    localPath: '/home/alice/Code/demo',
     ...(localMachineId !== undefined ? { localMachineId } : {}),
   };
 }
@@ -155,7 +155,7 @@ test('settings: a local project names the runner its folder is on under the path
   await page.route(`{http,https}://*/api/teams/${TEAM_ID}/machines`, (route) => route.fulfill({ json: RUNNERS }));
 
   await page.goto('/app/project/proj-local-host/settings');
-  await expect(page.getByText('/home/xmon/Code/demo')).toBeVisible();
+  await expect(page.getByText('/home/alice/Code/demo')).toBeVisible();
   const row = page.getByTestId('project-local-machine');
   await expect(row).toContainText('所在执行机');
   await expect(row).toContainText('tw-dev');
@@ -164,7 +164,7 @@ test('settings: a local project names the runner its folder is on under the path
   await expect(page.getByTestId('project-local-machine')).toContainText('已不存在');
 
   await page.goto('/app/project/proj-local-none/settings');
-  await expect(page.getByText('/home/xmon/Code/demo')).toBeVisible();
+  await expect(page.getByText('/home/alice/Code/demo')).toBeVisible();
   const unsetRow = page.getByTestId('project-local-machine');
   await expect(unsetRow).toContainText('选择执行机');
   await page.getByTestId('project-local-machine-select').click();

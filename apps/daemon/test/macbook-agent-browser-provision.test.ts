@@ -106,7 +106,7 @@ function noopLogger(): DaemonLogger {
 function testConfig(home: string): DaemonConfig {
   return {
     serverUrl: 'https://cairn.example',
-    name: 'xmonsMac-3574.local',
+    name: 'macbook.local',
     home,
     workspacesDir: join(home, 'workspaces'),
     foreground: true,

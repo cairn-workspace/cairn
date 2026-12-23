@@ -220,9 +220,9 @@ describe('s136 offline setup hook & wechat local repo seeding', () => {
   it('scorerCommandEnv disables pnpm v12 online verify-deps-before-run and corepack network fetches', () => {
     const env = scorerCommandEnv('/tmp/scorer-offline', {
       PATH: '/usr/local/bin:/usr/bin:/bin',
-      HOME: '/home/xmon/cairn-eval/work/home',
+      HOME: '/home/alice/cairn-eval/work/home',
     });
-    expect(env.COREPACK_HOME).toBe('/home/xmon/cairn-eval/work/home/.cache/node/corepack');
+    expect(env.COREPACK_HOME).toBe('/home/alice/cairn-eval/work/home/.cache/node/corepack');
     expect(env.COREPACK_ENABLE_NETWORK).toBe('0');
     expect(env.pnpm_config_verify_deps_before_run).toBe('false');
     expect(env.TMPDIR).toBe('/tmp/scorer-offline');

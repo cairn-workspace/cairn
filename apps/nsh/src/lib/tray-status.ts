@@ -1,4 +1,4 @@
-import { ACCOUNT_VENDORS } from "../../../../packages/shared/src/records/runner-accounts";
+import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ProviderModelGroup } from "../api/types";
 import {
   accountDisplay,
@@ -50,7 +50,6 @@ export interface TrayStatusModel {
   selfMachine: CairnMachine | null;
 }
 
-const SOLD_BY: Record<string, string> = { "opencode-go": "opencode" };
 
 function accountStatusOf(account: MachineAccountEntry): { tone: TrayStatusTone; statusText: string } {
   const state = account.state ?? "signed-in";
@@ -141,7 +140,7 @@ export function buildTrayStatus(input: {
   for (const group of input.catalog) {
     if (group.key === "favorites" || group.key === "auto") continue;
     const rawKey = group.key;
-    const key = SOLD_BY[rawKey] ?? rawKey;
+    const key = PROVIDER_SOLD_BY[rawKey] ?? rawKey;
     const label = key === rawKey ? providerName(rawKey, group.label) : providerName(key);
     const runnable = group.runnable !== false && group.models.length > 0;
     const vendor = accountVendorOf(key);

@@ -18,11 +18,13 @@ const policy = JSON.parse(
 
 const bot = appBotIdentity('cairnwright', 347615582);
 const web = { name: 'GitHub', email: 'noreply@github.com' };
-const owner = { name: 'xiechimon', email: 'xiechimon@qq.com' };
-const ownerNoreply = {
-  name: 'xiechimon',
-  email: '157263579+xiechimon@users.noreply.github.com',
+const owner = { name: 'xiechimon', email: '157263579+xiechimon@users.noreply.github.com' };
+const ownerNoreply = owner;
+const legacyPolicy: CommitIdentityPolicy = {
+  ...policy,
+  owner: { ...policy.owner, emails: ['legacy@example.com', ...policy.owner.emails] },
 };
+const ownerLegacy = { name: 'xiechimon', email: 'legacy@example.com' };
 const retiredUser = {
   name: 'Cairnwright',
   email: '348051526+cairnwright@users.noreply.github.com',
@@ -65,7 +67,7 @@ describe('the CI allowlist', () => {
     ['an App commit ian rebased', facts(bot, owner)],
     ['ian by hand', facts(owner, owner)],
     ['ian through his noreply email', facts(ownerNoreply, ownerNoreply)],
-    ['a squash of an ian-opened PR', facts({ ...owner, name: 'Xmon Dai' }, web)],
+    ['a squash of an ian-opened PR', facts({ ...owner, name: 'Alice Chen' }, web)],
     ['a Mergify queue merge', facts(mergify, mergifySigner, 2)],
     ['a cloud session commit made with git', facts(cloud, cloud)],
     ['a cloud session merging main into its branch', facts(cloud, cloud, 2)],
@@ -85,7 +87,7 @@ describe('the CI allowlist', () => {
 
   test.each([
     ['source 2: the retired Cairnwright user', facts(retiredUser, retiredUser)],
-    ['source 2 rebased by ian', facts(retiredUser, { ...owner, name: 'Xmon Dai' })],
+    ['source 2 rebased by ian', facts(retiredUser, { ...owner, name: 'Alice Chen' })],
     ['source 4: the synthetic step identity', facts(synthetic, synthetic)],
     ['the old split identity', facts(retiredUser, bot)],
     ['the bot name on a forged email', facts({ ...bot, email: 'bot@evil.test' }, web)],
@@ -115,7 +117,7 @@ describe('the local hooks', () => {
   });
 
   test('an authorized agent commits with either registered owner email', () => {
-    expect(localCommitViolation(policy, owner, owner, agent)).toBeNull();
+    expect(localCommitViolation(legacyPolicy, ownerLegacy, ownerLegacy, agent)).toBeNull();
     expect(localCommitViolation(policy, ownerNoreply, ownerNoreply, agent)).toBeNull();
   });
 

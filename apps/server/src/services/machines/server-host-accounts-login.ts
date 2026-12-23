@@ -1,18 +1,17 @@
 import { chmodSync, existsSync, rmSync } from 'node:fs';
 import type { ProviderLoginInteraction } from '@botiverse/oar';
 import type { AccountLoginPayload } from '@cairn/shared';
+import { ACCOUNT_LOGIN_RATE_WINDOW_MS, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS } from '@cairn/shared';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { isTerminal, toPayload } from './server-host-accounts-auth.js';
 import { ensureDir0700 } from './server-host-accounts-store.js';
 import {
   type PiProviderAuthFactory,
   RATE_MAX_STARTS,
-  RATE_WINDOW_MS,
   SERVER_HOST_MACHINE_ID,
   SERVER_VENDOR_CATALOG,
   type ServerHostVendor,
   type ServerLoginSession,
-  TERMINAL_RETENTION_MS,
 } from './server-host-accounts-types.js';
 
 export interface ServerAccountLoginHost {
@@ -56,7 +55,9 @@ export function claimServerLoginRateWindow(
   now: number,
 ): void {
   const key = `${teamId}:${SERVER_HOST_MACHINE_ID}`;
-  const fresh = (rateWindows.get(key) ?? []).filter((ts) => now - ts < RATE_WINDOW_MS);
+  const fresh = (rateWindows.get(key) ?? []).filter(
+    (ts) => now - ts < ACCOUNT_LOGIN_RATE_WINDOW_MS,
+  );
   if (fresh.length >= RATE_MAX_STARTS) {
     rateWindows.set(key, fresh);
     throw new HttpError(429, 'Too many account login attempts; try again in a minute.');
@@ -108,7 +109,7 @@ export function cancelServerLogin(
     session.controller.abort(new Error('Login cancelled'));
     session.rejectCode?.(new Error('Login cancelled'));
     publishLoginState(session);
-    scheduleServerLoginCleanup(sessionsById, session, TERMINAL_RETENTION_MS);
+    scheduleServerLoginCleanup(sessionsById, session, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS);
   }
   return { ok: true, loginId: params.loginId, state: session.state };
 }
@@ -197,7 +198,7 @@ export async function runServerAccountLoginFlow(
       if (!isTerminal(session.state)) {
         session.state = 'cancelled';
         host.publishLoginState(session);
-        scheduleServerLoginCleanup(host.sessionsById, session, TERMINAL_RETENTION_MS);
+        scheduleServerLoginCleanup(host.sessionsById, session, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS);
       }
       return;
     }
@@ -206,7 +207,7 @@ export async function runServerAccountLoginFlow(
       session.state = 'failed';
       session.error = 'Provider credential was not stored after login.';
       host.publishLoginState(session);
-      scheduleServerLoginCleanup(host.sessionsById, session, TERMINAL_RETENTION_MS);
+      scheduleServerLoginCleanup(host.sessionsById, session, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS);
       return;
     }
     if (existsSync(paths.authPath)) chmodSync(paths.authPath, 0o600);
@@ -222,7 +223,7 @@ export async function runServerAccountLoginFlow(
     host.publishLoginState(session);
     host.onAccountsChanged?.();
     host.publishPresence(session.teamId);
-    scheduleServerLoginCleanup(host.sessionsById, session, TERMINAL_RETENTION_MS);
+    scheduleServerLoginCleanup(host.sessionsById, session, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS);
   } catch (err) {
     cleanupFreshDir();
     if (isTerminal(session.state)) return;
@@ -233,6 +234,6 @@ export async function runServerAccountLoginFlow(
       session.error = err instanceof Error ? err.message : String(err);
     }
     host.publishLoginState(session);
-    scheduleServerLoginCleanup(host.sessionsById, session, TERMINAL_RETENTION_MS);
+    scheduleServerLoginCleanup(host.sessionsById, session, ACCOUNT_LOGIN_TERMINAL_RETENTION_MS);
   }
 }

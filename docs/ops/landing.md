@@ -11,6 +11,12 @@ Every change reaches `main` through GitHub's native merge queue. The `green-main
 
 A pull request that leaves the merge queue (a failed check or a conflict with `main`) makes `land.mjs` exit 1 with the pull request link; read why, fix it in the lane, run `land.mjs` again. A flaky queue run is retried by running `land.mjs` again, never by adding an empty commit (empty commits are refused). Never force-push or bypass the ruleset. Landing never pushes `main` itself.
 
+## Closing issues
+
+- **Single-PR issue**: put `Closes #<n>` (or `Fixes #<n>`) in the commit body; `land.mjs` copies commit messages into the pull request body so GitHub closes the issue on merge to `main`.
+- **Multi-PR or parent issue**: use `Refs #<n>` on intermediate PRs and `Closes #<n>` on the final PR that finishes the code.
+- **Code merged, manual real-device acceptance remaining**: move the remaining manual checks into the unified acceptance checklist (`#6404`) and close the original implementation issue so automated sweeps do not re-dispatch finished code.
+
 ## Cairn task commits
 
 `ship-cairn-task.mjs` refuses, before any gate runs, a task commit whose author is not an allowed identity (`packages/shared/commit-identity.json`, e.g. `<name> <cairn@localhost>`) or whose subject is a protocol header such as `[Forwarded verbatim from the owner]`. Where the task title (`CAIRN_TASK_TITLE`) and identity (`GIT_AUTHOR_*`) are in the worker env and the branch is linear, the script first rewrites such commits itself in the task worktree (it never pushes the task branch); otherwise it refuses and names each commit. It then runs the heavy local gates through `integrate-slice.mjs`, which lands through `land.mjs`; when the local multi-spec e2e is refused on a non-CI host, the queue's run is the evidence and `gate-e2e.json` records producer `merge-queue-ci`.

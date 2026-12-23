@@ -94,7 +94,7 @@ test('srt settings template allows Anthropic, OpenCode, Mac mini SSH, and unix s
   assert.deepEqual(settings.network.allowedDomains, [
     'api.anthropic.com',
     'opencode.ai',
-    '100.83.149.60:22',
+    '$MACMINI_SSH_HOST:22',
   ]);
   assert.deepEqual(settings.network.deniedDomains, []);
   assert.equal(settings.network.allowAllUnixSockets, true);
@@ -397,11 +397,12 @@ function assertInstallerFiles(fixture) {
   assert.equal(existsSync(settingsPath), true, 'srt-settings.json must exist');
   const rendered = readFileSync(settingsPath, 'utf8');
   assert.equal(rendered.includes('$HOME'), false);
+  assert.equal(rendered.includes('$MACMINI_SSH_HOST'), false);
   const settings = JSON.parse(rendered);
   assert.deepEqual(settings.network.allowedDomains, [
     'api.anthropic.com',
     'opencode.ai',
-    '100.83.149.60:22',
+    '100.64.0.20:22',
   ]);
   assert.equal(settings.network.allowAllUnixSockets, true);
   assert.equal(
@@ -450,7 +451,7 @@ test('the weekly code-exam harvest unit runs free on Sundays before weekly eval 
 
 test('installer actually installs updated units, settings, checkout and srt in a fresh home', (t) => {
   const fixture = installerFixture(t);
-  const result = runInstaller(fixture);
+  const result = runInstaller(fixture, { CAIRN_MACMINI_HOST: '100.64.0.20' });
   assert.equal(result.status, 0, result.stderr);
   assertInstallerFiles(fixture);
   assert.equal(
@@ -467,7 +468,10 @@ test('installer actually installs updated units, settings, checkout and srt in a
 
 test('installer still leaves updated units and settings behind when dependency installation fails', (t) => {
   const fixture = installerFixture(t);
-  const result = runInstaller(fixture, { FAKE_PNPM_STATUS: '1' });
+  const result = runInstaller(fixture, {
+    FAKE_PNPM_STATUS: '1',
+    CAIRN_MACMINI_HOST: '100.64.0.20',
+  });
   assert.notEqual(result.status, 0);
   assertInstallerFiles(fixture);
   assert.match(readFileSync(fixture.log, 'utf8'), /systemctl --user daemon-reload/);
