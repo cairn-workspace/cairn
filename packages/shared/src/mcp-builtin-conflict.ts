@@ -1,3 +1,4 @@
+import { TOOL_NAMES } from './protocol/tool-names.js';
 export type BuiltinMcpConflictKind = 'desktop_cua' | 'managed_browser';
 
 export type BrowserConnectorRole = 'managed_headless' | 'user_chrome';
@@ -10,9 +11,9 @@ export interface McpConflictCandidate {
 }
 
 export const BUILTIN_MANAGED_BROWSER_TOOL_NAMES: ReadonlySet<string> = new Set([
-  'browser_navigate',
-  'browser_snapshot',
-  'browser_act',
+  TOOL_NAMES.browserNavigate,
+  TOOL_NAMES.browserSnapshot,
+  TOOL_NAMES.browserAct,
 ]);
 
 const CUA_SLUGS = new Set(['cua-driver', 'cua_driver']);

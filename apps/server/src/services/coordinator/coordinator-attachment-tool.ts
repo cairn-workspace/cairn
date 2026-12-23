@@ -6,6 +6,7 @@ import {
   escapeRegExp,
   INLINE_IMAGE_MIME_BY_EXT,
   OAR_SESSION_PREFIX,
+  TOOL_NAMES,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -384,7 +385,7 @@ export function readCoordinatorAttachment(
 
 export function coordinatorAttachmentTool(deps: CoordinatorAttachmentToolDeps): HostToolDefinition {
   return {
-    name: 'read_attachment',
+    name: TOOL_NAMES.attachment,
     description:
       'Read a file a person attached in this conversation, e.g. a pasted screenshot. ' +
       'Message tokens of the form ![name](attachment:<teamId>/<id>.<ext>) embed an attachment; ' +
