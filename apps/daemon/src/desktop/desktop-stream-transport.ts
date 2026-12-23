@@ -34,13 +34,30 @@ function terminateVncChild(child: ChildProcess, graceMs = DEFAULT_VNC_KILL_GRACE
   if (child.exitCode != null || child.signalCode != null) return;
   try {
     child.kill('SIGTERM');
-  } catch {}
+  } catch (err) {
+    const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+    if (code !== 'ESRCH') {
+      console.warn('[desktop-stream-transport] failed to send SIGTERM to VNC child', {
+        pid: child.pid,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   child.unref?.();
   const forceKill = setTimeout(() => {
     if (child.exitCode == null && child.signalCode == null) {
       try {
         child.kill('SIGKILL');
-      } catch {}
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+        if (code !== 'ESRCH') {
+          console.warn('[desktop-stream-transport] failed to send SIGKILL to VNC child', {
+            pid: child.pid,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     }
   }, graceMs);
   forceKill.unref?.();

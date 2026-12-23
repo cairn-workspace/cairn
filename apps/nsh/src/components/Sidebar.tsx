@@ -131,7 +131,7 @@ function machineQuietSummary(m: CairnMachine): { text: string; attention: boolea
   return { text: machineActivity(m), attention: false };
 }
 
-const SIDEBAR_TOGGLE_LEFT = 90;
+const SIDEBAR_TOGGLE_LEFT = platform.os === "macos" ? 90 : 10;
 const SIDEBAR_ACTIONS_INSET = 10;
 export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 
