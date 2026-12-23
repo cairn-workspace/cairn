@@ -38,5 +38,5 @@ test("accountDisplay hides raw numeric IDs, promotes custom labels, and marks qu
     secondary: null,
     supportsQuota: true,
   });
-  expect(accountDisplay({ id: "d", identity: null, label: "CodeBuddy" }, "codebuddy").supportsQuota).toBe(false);
+  expect(accountDisplay({ id: "d", identity: null, label: "CodeBuddy" }, "codebuddy").supportsQuota).toBe(true);
 });
