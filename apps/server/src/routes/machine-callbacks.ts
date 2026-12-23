@@ -10,6 +10,7 @@ import {
   machineCredentialBindBodySchema,
   machineCredentialChallengeBodySchema,
   machineCredentialTokenBodySchema,
+  machineDiskCleanupReplySchema,
   machineModelCheckReplySchema,
   machineToolResultBodySchema,
   machineWorkspaceFileRawErrorSchema,
@@ -259,6 +260,21 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           const body = parseWith(machineModelCheckReplySchema, decoded, 'body');
           if (!acceptRunnerReply(ctx.machineHub, row.id, 'model-check', requestId, body)) {
             throw new HttpError(404, 'Model check request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/disk-cleanup/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineDiskCleanupReplySchema, decoded, 'body');
+          if (!acceptRunnerReply(ctx.machineHub, row.id, 'disk-cleanup', requestId, body)) {
+            throw new HttpError(404, 'Disk cleanup request not found');
           }
           return c.json({ ok: true as const });
         },
