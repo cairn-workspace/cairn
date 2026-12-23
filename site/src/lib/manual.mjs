@@ -88,6 +88,7 @@ const architectureGroupSections = [
       ['08. Integrations and computer use', '08. 集成、IM 与电脑控制', 'docs/architecture/08-integrations-channels-and-computer-use'],
       ['09. Clients and realtime sync', '09. 客户端与实时同步', 'docs/architecture/09-clients-realtime-and-local-first'],
       ['10. Security, TLA+ and ops', '10. 安全、TLA+ 与运维', 'docs/architecture/10-security-verification-and-operations'],
+      ['11. Agent ADE comparison', '11. Agent ADE 架构对比', 'docs/architecture/11-agent-ade-comparison'],
     ],
   },
   {

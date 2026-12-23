@@ -79,6 +79,7 @@ flowchart TD
 8. [08. Integrations, Chat Channels, Schedules & Computer Use](./docs/architecture/08-integrations-channels-and-computer-use.md)
 9. [09. Clients, Realtime Sync & Local-First Experience](./docs/architecture/09-clients-realtime-and-local-first.md)
 10. [10. Security, Formal Verification & Operations](./docs/architecture/10-security-verification-and-operations.md)
+11. [11. Agent ADE Architecture Comparison](./docs/architecture/11-agent-ade-comparison.md)
 
 ### Architecture Decision Records (`docs/adr/`)
 

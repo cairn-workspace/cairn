@@ -1,6 +1,6 @@
 ---
 title: Architecture Overview
-description: Ten deep-dive engineering guides covering Cairn's control plane, outbound-only Runners, OAR seam, storage, clients, and CI guardrails.
+description: Eleven deep-dive engineering guides covering Cairn's control plane, outbound-only Runners, OAR seam, storage, clients, CI guardrails, and Agent ADE comparison.
 ---
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
@@ -17,7 +17,7 @@ flowchart LR
   Runner --> Worktrees["Git Worktrees + CoW"]
 ```
 
-## Deep dives (01–10)
+## Deep dives (01–11)
 
 <CardGrid>
   <LinkCard title="01. System Overview & Topology" description="C4 context, container boundaries, and deployment modes." href="/docs/architecture/01-system-overview/" />
@@ -30,6 +30,7 @@ flowchart LR
   <LinkCard title="08. Integrations, IM & Computer Use" description="GitHub App, Composio, Slack/WeChat, schedules, browser, CUA, PTY." href="/docs/architecture/08-integrations-channels-and-computer-use/" />
   <LinkCard title="09. Clients, Realtime & Local-First" description="Web SPA, native nsh client, SSE invalidation, and host migration." href="/docs/architecture/09-clients-realtime-and-local-first/" />
   <LinkCard title="10. Security, TLA+ & Operations" description="Trust boundaries, formal verification, ratchet gates, and backups." href="/docs/architecture/10-security-verification-and-operations/" />
+  <LinkCard title="11. Agent ADE Comparison" description="How Cairn compares with T3 Code, Amp Spaces, Conductor, Vibe Kanban, and Crystal / Nimbalyst." href="/docs/architecture/11-agent-ade-comparison/" />
 </CardGrid>
 
 ## Architecture Decision Records

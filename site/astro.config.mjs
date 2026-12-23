@@ -28,6 +28,7 @@ export default defineConfig({
       sidebar: [],
       routeMiddleware: './src/lib/manual-sidebar.mjs',
       components: {
+        Header: './src/components/DocsHeader.astro',
         SiteTitle: './src/components/SiteTitle.astro',
       },
       customCss: ['./src/styles/fonts.css', './src/styles/tokens.css', './src/styles/docs.css'],
@@ -44,6 +45,18 @@ export default defineConfig({
         },
       },
       head: [
+        {
+          tag: 'script',
+          attrs: { type: 'application/ld+json' },
+          content: JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'WebSite',
+            name: siteConfig.brandName,
+            alternateName: 'Cairn Agent Harness',
+            url: `${siteConfig.siteUrl}/`,
+            sameAs: [siteConfig.githubRepoUrl],
+          }),
+        },
         {
           tag: 'meta',
           attrs: { property: 'og:image', content: `${siteConfig.siteUrl}/img/share-card-en.png` },

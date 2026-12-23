@@ -38,6 +38,7 @@ Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the 5-minute bird's-ey
 - `architecture/08-integrations-channels-and-computer-use.md` — GitHub, MCP/Composio, IM, schedules, browser/CUA/PTY
 - `architecture/09-clients-realtime-and-local-first.md` — Web SPA, native `nsh` client, realtime, and remote access
 - `architecture/10-security-verification-and-operations.md` — trust boundaries, TLA+, CI ratchets, backups, and deploy
+- `architecture/11-agent-ade-comparison.md` — architecture comparison vs T3 Code, Amp Spaces, Conductor, Vibe Kanban, and Crystal / Nimbalyst
 
 ### Architecture Decision Records (`adr/`)
 
