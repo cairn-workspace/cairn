@@ -21,6 +21,7 @@ export * from './mcp.js';
 export * from './model-check-wire.js';
 export * from './own-browser.js';
 export * from './own-computer.js';
+export * from './prompt-protocol-markers.js';
 export * from './rest.js';
 export * from './search.js';
 export * from './secret-request.js';

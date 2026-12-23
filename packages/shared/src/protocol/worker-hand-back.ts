@@ -1,4 +1,10 @@
 import {
+  HAND_BACK_FOLLOW_UP_LABEL,
+  HAND_BACK_LABEL,
+  HAND_BACK_LABELS,
+  HAND_BACK_SCOPE_LABEL,
+} from './prompt-protocol-markers.js';
+import {
   classifyFences,
   type LabeledField,
   parseLabeledFields,
@@ -14,10 +20,11 @@ export interface WorkerHandBack {
   readonly followUp?: string;
 }
 
-const LABEL_AT = /(?:^|\s)(HAND_BACK_FOLLOW_UP|HAND_BACK_SCOPE|HAND_BACK)\s*[:：]/g;
-const STARTS_WITH_LABEL = /^(?:HAND_BACK_FOLLOW_UP|HAND_BACK_SCOPE|HAND_BACK)\s*[:：]/;
+const LABEL_GROUP = `${HAND_BACK_FOLLOW_UP_LABEL}|${HAND_BACK_SCOPE_LABEL}|${HAND_BACK_LABEL}`;
+const LABEL_AT = new RegExp(`(?:^|\\s)(${LABEL_GROUP})\\s*[:：]`, 'g');
+const STARTS_WITH_LABEL = new RegExp(`^(?:${LABEL_GROUP})\\s*[:：]`);
 
-type HandBackLabel = 'HAND_BACK' | 'HAND_BACK_FOLLOW_UP' | 'HAND_BACK_SCOPE';
+type HandBackLabel = (typeof HAND_BACK_LABELS)[number];
 
 function handBackFields(line: string): LabeledField<HandBackLabel>[] | null {
   return parseLabeledFields<HandBackLabel>(line, STARTS_WITH_LABEL, LABEL_AT);
@@ -34,16 +41,16 @@ function clip(value: string): string {
 }
 
 export function parseWorkerHandBack(text: string | null | undefined): WorkerHandBack | null {
-  if (text === null || text === undefined || !text.includes('HAND_BACK')) return null;
+  if (text === null || text === undefined || !text.includes(HAND_BACK_LABEL)) return null;
   let reason: string | null = null;
   let followUp: string | null = null;
   let scope: WorkerHandBackScope = 'part';
   for (const line of linesOutsideCodeFences(text)) {
     for (const field of handBackFields(line) ?? []) {
       if (field.value === '') continue;
-      if (field.label === 'HAND_BACK_SCOPE') {
+      if (field.label === HAND_BACK_SCOPE_LABEL) {
         scope = field.value.toLowerCase() === 'whole' ? 'whole' : 'part';
-      } else if (field.label === 'HAND_BACK_FOLLOW_UP') {
+      } else if (field.label === HAND_BACK_FOLLOW_UP_LABEL) {
         followUp = clip(field.value);
       } else {
         reason = clip(field.value);
@@ -57,7 +64,7 @@ export function parseWorkerHandBack(text: string | null | undefined): WorkerHand
 }
 
 export function stripWorkerHandBackLines(text: string): string {
-  if (!text.includes('HAND_BACK')) return text;
+  if (!text.includes(HAND_BACK_LABEL)) return text;
   const kept = classifyFences(text).filter(
     (line) => line.inFence || handBackFields(line.text) === null,
   );
@@ -66,8 +73,6 @@ export function stripWorkerHandBackLines(text: string): string {
     .join('\n')
     .replace(/\s+$/, '');
 }
-
-const HAND_BACK_LABELS = ['HAND_BACK', 'HAND_BACK_FOLLOW_UP', 'HAND_BACK_SCOPE'];
 
 export function withoutPartialHandBackLine(text: string): string {
   const lines = classifyFences(text);

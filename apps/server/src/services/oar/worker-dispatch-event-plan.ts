@@ -12,6 +12,7 @@ import {
   type InputOrigin,
   type MachineOarWorkerEvent,
   machineOarWorkerEventSchema,
+  NEEDS_OWNER_LABEL,
   type OarWorkerShipSpec,
   type OarWorkerWorkspace,
   parseGithubRepoInput,
@@ -177,7 +178,7 @@ const UI_PROTOTYPE_PROMPT_RE =
   /html|prototype|mockup|wireframe|原型|交互页|线框|布局方案|方案对比/i;
 const UI_PROTOTYPE_WORKER_NOTE = [
   'When delivering a standalone self-contained HTML prototype via `attach_file`, size it for a ~1000px full-bleed canvas with ~48px top-right clearance for the floating expand control.',
-  'If the prototype presents options or awaits owner sign-off before coding, call `ask_user` right after `attach_file` (or end your reply with `NEEDS_OWNER: <decision needed>`) so the task stays waiting for the owner instead of being marked finished.',
+  `If the prototype presents options or awaits owner sign-off before coding, call \`ask_user\` right after \`attach_file\` (or end your reply with \`${NEEDS_OWNER_LABEL}: <decision needed>\`) so the task stays waiting for the owner instead of being marked finished.`,
 ].join(' ');
 
 function usableLocalPath(path: string | null | undefined): string | undefined {

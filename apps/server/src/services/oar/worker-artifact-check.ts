@@ -4,12 +4,13 @@ import {
   oarSessionCreator,
   redactSecrets,
   type TodoRecord,
+  WORKER_ARTIFACT_CHECK_HEADER,
 } from '@cairn/shared';
 import { and, asc, eq, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { attachment } from '../../db/schema.js';
 
-export const WORKER_ARTIFACT_CHECK_HEADER = '[产物自检 DEBUGTRACE]';
+export { WORKER_ARTIFACT_CHECK_HEADER };
 
 export const WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER = `${WORKER_ARTIFACT_CHECK_HEADER} status=check_required（本回执未附带自动产物比对结果；回复用户前请核对已附产物类型是否匹配任务性质，若出现误附、类型不符或 Worker 致歉补交，请勿当作正常完工带过，直接用自然人话提醒用户并视需要 steer_task 补交。）`;
 

@@ -1,4 +1,5 @@
 import {
+  ACTION_PROPOSAL_CARD_MARKER,
   COMPUTER_DIRECT_TOOLS,
   COMPUTER_OBSERVE_TOOLS,
   CONNECTOR_TOOL_PREFIX,
@@ -22,7 +23,7 @@ const MAIL_TURN_OPEN_TOOLS: ReadonlySet<string> = new Set([
   ...COMPUTER_OBSERVE_TOOLS,
   ...COMPUTER_DIRECT_TOOLS.filter((name) => name !== 'shell'),
 ]);
-const ACTION_WAKE_PROVENANCE_PREFIX = 'action-proposal:';
+const ACTION_WAKE_PROVENANCE_PREFIX = ACTION_PROPOSAL_CARD_MARKER;
 
 function mailTurnAllows(name: string, params: Record<string, unknown>): boolean {
   if (name === 'browser_act' && Array.isArray(params.actions)) {
