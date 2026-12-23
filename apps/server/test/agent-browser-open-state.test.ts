@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { chiefIdFormat } from '@cairn/shared';
 import {
+  agentBrowserSessionName,
   agentBrowserSessionOfScreen,
   workerBrowserScopeKey,
 } from '@cairn/shared/agent-browser-session';
@@ -14,8 +14,7 @@ import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 let s: TestServer;
 afterEach(() => s?.dispose());
 
-const sessionOf = (chiefId: string) =>
-  `cairn-${createHash('sha1').update(`chief:${chiefId}`).digest('hex').slice(0, 10)}`;
+const sessionOf = (chiefId: string) => agentBrowserSessionName(`chief:${chiefId}`);
 
 function seedBrowserComputer(
   db: TestServer['db'],
