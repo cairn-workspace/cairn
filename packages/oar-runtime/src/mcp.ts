@@ -45,6 +45,7 @@ export interface CredentialFreeMcpServerSpec {
   readonly name: string;
   readonly command: string;
   readonly args?: readonly string[];
+  readonly origin?: 'hostTools';
 }
 
 const CREDENTIAL_FLAG = /^--(?:token|api[-_]?key|password|secret|auth(?:orization)?)(?:=|$)/i;
@@ -82,6 +83,7 @@ export function buildCredentialFreeMcpServers(
       name: spec.name,
       command: spec.command,
       ...(args.length > 0 ? { args } : {}),
+      ...(spec.origin !== undefined ? { origin: spec.origin } : {}),
     };
   });
 }
@@ -996,6 +998,7 @@ export function buildHostToolsBridgeMcpServer(options: HostToolsBridgeMcpServerO
       name: options.name ?? HOST_TOOLS_BRIDGE_NAME,
       command: options.runnerCommand,
       args: [...(options.runnerArgs ?? ['mcp-bridge']), '--socket', options.socketPath],
+      origin: 'hostTools',
     },
   ]);
   if (server === undefined) throw new Error('failed to build the host-tools bridge MCP server');
