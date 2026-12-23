@@ -21,6 +21,7 @@
     "test:changed": "node scripts/testing/test-changed.mjs",
     "check:oar-zero-stale": "node scripts/gates/oar-zero-stale-scan.mjs --strict",
     "check:oar-boundary": "node scripts/gates/oar-boundary-gate.mjs",
+    "check:magic-constants": "node scripts/gates/magic-constants-gate.mjs",
     "check:oar-drift": "node scripts/ops/quality/oar-drift-audit.mjs --strict",
     "check:dead-code": "knip --production --include files",
     "check:import-cycles": "node scripts/gates/import-cycle-gate.mjs",

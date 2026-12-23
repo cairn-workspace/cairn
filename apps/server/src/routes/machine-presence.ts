@@ -7,6 +7,7 @@ import {
   machineOutsideUsageBodySchema,
   machinePresenceBodySchema,
   machineSyncPayloadSchema,
+  machineWorktreesReportBodySchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -36,6 +37,7 @@ import {
   publishEnrollmentsChanged,
   publishEnrollmentsChangedAtExpiry,
 } from '../services/machines/machine-enrollment.js';
+import { storeMachineWorktrees } from '../services/machines/machine-worktrees.js';
 import {
   enrollMachine,
   findApiKeyByPlain,
@@ -422,6 +424,20 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
         (row, decoded) => {
           const body = parseWith(machineOutsideUsageBodySchema, decoded ?? {}, 'body');
           storeOutsideUsage(ctx.db, row.id, body.rows);
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/:id/worktrees', async (c) => {
+      const targetId = c.req.param('id');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          if (row.id !== targetId) throw unauthorized();
+          const body = parseWith(machineWorktreesReportBodySchema, decoded ?? {}, 'body');
+          storeMachineWorktrees(ctx.db, row.id, body.worktrees);
           return c.json({ ok: true as const });
         },
       );

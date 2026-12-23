@@ -47,4 +47,4 @@ Data is sent to external services only when you connect an integration, enable a
 
 ## Where to ask
 
-Questions about this document go to the [Q&A category](https://github.com/xiechimon/cairn/discussions) or the issue tracker. Security reports follow [SECURITY.md](../SECURITY.md).
+Questions about this document go to the [Q&A category](https://github.com/cairn-workspace/cairn/discussions) or the issue tracker. Security reports follow [SECURITY.md](../SECURITY.md).

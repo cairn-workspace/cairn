@@ -4,31 +4,19 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseSync } from 'oxc-parser';
+import { GATE_JS_TS_EXTENSIONS, isGateExcludedPath } from '../lib/gate-scope.mjs';
 
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const DEFAULT_BASELINE_REL = 'scripts/gates/type-escape-baseline.json';
 const DEFAULT_MIN_FILES = 500;
 
-const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
-
-const EXCLUDED_DIRS = new Set(['node_modules', 'dist', 'build', '.claude']);
 const ESCAPE_KEYS = ['asUnknownAs', 'asAny', 'biomeIgnore'];
 
-function isExcludedPath(relPath) {
-  const segments = relPath.split('/');
-  for (const segment of segments) {
-    if (EXCLUDED_DIRS.has(segment)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function isIncludedSourceFile(rootDir, relPath) {
-  if (!SOURCE_EXTENSIONS.has(extname(relPath))) {
+  if (!GATE_JS_TS_EXTENSIONS.has(extname(relPath))) {
     return false;
   }
-  if (isExcludedPath(relPath)) {
+  if (isGateExcludedPath(relPath)) {
     return false;
   }
   return existsSync(resolve(rootDir, relPath));

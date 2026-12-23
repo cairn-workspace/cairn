@@ -1,4 +1,5 @@
 import {
+  CLIENT_ERROR_CODES,
   oarSessionEventsQuerySchema,
   type StreamServerEvent,
   type StreamViewCheckpoint,
@@ -123,7 +124,7 @@ export function createOwnerOarSseReplayRoutes(ctx: AppContext) {
         if (afterSeq > head.latestGlobalSeq) {
           return c.json(
             {
-              error: 'cursor_expired',
+              error: CLIENT_ERROR_CODES.cursorExpired,
               afterSeq,
               latestGlobalSeq: head.latestGlobalSeq,
             },

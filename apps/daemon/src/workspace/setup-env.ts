@@ -9,6 +9,7 @@ import {
   isMissingCommandHookNote,
   missingSetupCommand,
   ReadOnlyWorkspaceError,
+  WORKSPACE_MARKERS,
   type WorkspaceHookNoteData,
 } from '@cairn/shared';
 import { gitPrim } from '../git.js';
@@ -23,8 +24,8 @@ import { copyWorktreeIncludes, linkSharedDirectories } from '../workspace-includ
 import { isBareish, isReadonlyExportDir } from './paths.js';
 import { removeStaleWorktree } from './reclaim.js';
 
-const SETUP_DRIFT_FILE = 'cairn-setup-drift.json';
-const EXCLUDED_PATHS_FILE = 'cairn-excluded-paths.json';
+const SETUP_DRIFT_FILE = WORKSPACE_MARKERS.setupDriftFile;
+const EXCLUDED_PATHS_FILE = WORKSPACE_MARKERS.excludedPathsFile;
 
 type PathFingerprints = Record<string, string>;
 
@@ -131,11 +132,15 @@ export async function applyWorktreeEnvAndIncludes(
     workspacesRoot: string;
     projectId: string;
     sharedDirectories?: readonly string[];
+    onBeforeDependencies?: () => void;
   },
 ): Promise<{ copiedIncludeFiles: string[]; linkedSharedDirectories: string[] }> {
-  const { sourceDir, convDir, workspacesRoot, projectId, sharedDirectories } = opts;
+  const { sourceDir, convDir, workspacesRoot, projectId, sharedDirectories, onBeforeDependencies } =
+    opts;
   const sourceIsBare = isBareish(sourceDir) && !existsSync(join(sourceDir, '.git'));
-  const includeFileDir = existsSync(join(convDir, '.worktreeinclude')) ? convDir : sourceDir;
+  const includeFileDir = existsSync(join(convDir, WORKSPACE_MARKERS.worktreeInclude))
+    ? convDir
+    : sourceDir;
   const copiedIncludeFiles = sourceIsBare
     ? []
     : copyWorktreeIncludes({
@@ -154,6 +159,7 @@ export async function applyWorktreeEnvAndIncludes(
           directories: sharedDirectories,
         })
       : [];
+  onBeforeDependencies?.();
   if (process.env.CAIRN_DISABLE_DEPS_TEMPLATE !== '1') {
     const depResult = await hydrateWorktreeDeps({
       workspacesRoot,

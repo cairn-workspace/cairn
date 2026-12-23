@@ -11,7 +11,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { claudeRuntime, runtimeDefaultHomeDir } from '@cairn/oar-runtime';
-import { MAX_SKILL_FILE_BYTES, SKILL_ENTRY_FILE } from '@cairn/shared';
+import { MAX_SKILL_FILE_BYTES, SKILL_ENTRY_FILE, WORKSPACE_MARKERS } from '@cairn/shared';
 import { realpathOfNearest } from '@cairn/shared/realpath-nearest';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { HttpError } from '../../lib/errors.js';
@@ -467,7 +467,7 @@ export function sharedAgentSkillRoots(): [agents: string, claude: string] {
   if (!claudeHome) {
     throw new Error('claudeRuntime credentials store missing defaultDirectory');
   }
-  return [join(homedir(), '.agents', 'skills'), join(claudeHome, 'skills')];
+  return [join(homedir(), WORKSPACE_MARKERS.agentsDir, 'skills'), join(claudeHome, 'skills')];
 }
 
 export type SkillOrigin = 'cairn' | 'project' | 'shared';
@@ -488,7 +488,7 @@ export function discoverAgentSkills(opts: {
   if (opts.skillsDir) roots.push({ dir: opts.skillsDir, origin: 'cairn', writable: true });
   if (opts.workspaceDir) {
     roots.push({
-      dir: join(opts.workspaceDir, '.agents', 'skills'),
+      dir: join(opts.workspaceDir, WORKSPACE_MARKERS.agentsDir, 'skills'),
       origin: 'project',
       writable: false,
     });

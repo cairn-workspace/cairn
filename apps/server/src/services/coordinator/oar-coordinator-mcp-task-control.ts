@@ -277,7 +277,7 @@ export async function handleStopTask(
   const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, row.id, target.todoId);
   const summary =
     isEndedOarSessionStatus(stopped.status) && linkedTodoRow?.phase === 'waiting_merge'
-      ? 'The worker already finished and the task has unmerged commits waiting for confirmation; call archive_todos to close it without merging, or ship_task to merge it.'
+      ? 'The worker already finished and the task has unmerged commits waiting for confirmation; call archive_tasks to close it without merging, or ship_task to merge it.'
       : describeStopOutcome({
           status: stopped.status,
           delivered: stopped.delivered,

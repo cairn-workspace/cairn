@@ -11,6 +11,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import type { OarRunnerAccountVendor } from '@cairn/shared';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 
 export interface AccountEnvOptions {
@@ -365,7 +366,10 @@ function syncAntigravityStoreSurface(
   if (!withinHostHome) return;
 
   linkFirstExisting(
-    [join(effectiveHostHome, '.agents', 'skills'), join(effectiveHostHome, '.gemini', 'skills')],
+    [
+      join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
+      join(effectiveHostHome, '.gemini', 'skills'),
+    ],
     join(store, 'skills'),
     'dir',
   );
@@ -375,7 +379,7 @@ function syncAntigravityStoreSurface(
   }
   linkFirstExisting(
     [
-      join(effectiveHostHome, '.agents', 'AGENTS.md'),
+      join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
       join(effectiveHostHome, '.gemini', 'GEMINI.md'),
     ],
     join(store, 'GEMINI.md'),
@@ -383,7 +387,7 @@ function syncAntigravityStoreSurface(
   );
   linkFirstExisting(
     [
-      join(effectiveHostHome, '.agents', 'AGENTS.md'),
+      join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
       join(effectiveHostHome, '.gemini', 'AGENTS.md'),
     ],
     join(store, 'AGENTS.md'),
@@ -410,7 +414,7 @@ export function ensureAccountInheritedSurfaceLinks(
       if (withinHostHome) {
         linkFirstExisting(
           [
-            join(effectiveHostHome, '.agents', 'skills'),
+            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
             join(effectiveHostHome, '.claude', 'skills'),
           ],
           join(dir, 'skills'),
@@ -418,7 +422,7 @@ export function ensureAccountInheritedSurfaceLinks(
         );
         linkFirstExisting(
           [
-            join(effectiveHostHome, '.agents', 'AGENTS.md'),
+            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
             join(effectiveHostHome, '.claude', 'CLAUDE.md'),
           ],
           join(dir, 'CLAUDE.md'),
@@ -435,7 +439,7 @@ export function ensureAccountInheritedSurfaceLinks(
       if (withinHostHome) {
         linkFirstExisting(
           [
-            join(effectiveHostHome, '.agents', 'skills'),
+            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
             join(effectiveHostHome, '.codex', 'skills'),
           ],
           join(dir, 'skills'),
@@ -443,7 +447,7 @@ export function ensureAccountInheritedSurfaceLinks(
         );
         linkFirstExisting(
           [
-            join(effectiveHostHome, '.agents', 'AGENTS.md'),
+            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
             join(effectiveHostHome, '.codex', 'AGENTS.md'),
           ],
           join(dir, 'AGENTS.md'),
@@ -465,7 +469,7 @@ export function ensureAccountInheritedSurfaceLinks(
       if (withinHostHome) {
         linkFirstExisting(
           [
-            join(effectiveHostHome, '.agents', 'skills'),
+            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
             join(effectiveHostHome, '.codebuddy', 'skills'),
           ],
           join(dir, 'skills'),
@@ -473,7 +477,7 @@ export function ensureAccountInheritedSurfaceLinks(
         );
         linkFirstExisting(
           [
-            join(effectiveHostHome, '.agents', 'AGENTS.md'),
+            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
             join(effectiveHostHome, '.codebuddy', 'AGENTS.md'),
           ],
           join(dir, 'AGENTS.md'),
@@ -498,7 +502,7 @@ export function ensureAccountInheritedSurfaceLinks(
         ensureDir0700(ocConfigDir);
         linkFirstExisting(
           [
-            join(effectiveHostHome, '.agents', 'skills'),
+            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'skills'),
             join(effectiveHostHome, '.config', 'opencode', 'skills'),
           ],
           join(ocConfigDir, 'skills'),
@@ -506,7 +510,7 @@ export function ensureAccountInheritedSurfaceLinks(
         );
         linkFirstExisting(
           [
-            join(effectiveHostHome, '.agents', 'AGENTS.md'),
+            join(effectiveHostHome, WORKSPACE_MARKERS.agentsDir, 'AGENTS.md'),
             join(effectiveHostHome, '.config', 'opencode', 'AGENTS.md'),
           ],
           join(ocConfigDir, 'AGENTS.md'),

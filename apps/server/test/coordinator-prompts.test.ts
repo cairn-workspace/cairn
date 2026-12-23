@@ -89,7 +89,7 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
     expect(describeTool('suggest_replies')).toMatch(/never before answering/);
     expect(describeTool('docs')).toMatch(/grant that repository to the Cairn GitHub App/);
     expect(describeTool('show_diff')).toMatch(/not call it just to deliver a file/);
-    expect(describeTool('attachment')).toMatch(/on its own separate line/);
+    expect(describeTool('read_attachment')).toMatch(/on its own separate line/);
   });
 
   test('repo work goes to dispatch_task and the reply follows the user language without preamble', () => {

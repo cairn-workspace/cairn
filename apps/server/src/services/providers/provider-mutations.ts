@@ -58,12 +58,24 @@ function renameTokenUsageKeys(db: Db, scopeIds: readonly string[], from: string,
     const existing = db
       .select()
       .from(tokenUsage)
-      .where(and(eq(tokenUsage.buildId, row.buildId), eq(tokenUsage.model, model)))
+      .where(
+        and(
+          eq(tokenUsage.buildId, row.buildId),
+          eq(tokenUsage.model, model),
+          eq(tokenUsage.accountId, row.accountId),
+        ),
+      )
       .get();
     if (existing === undefined) {
       db.update(tokenUsage)
         .set({ model })
-        .where(and(eq(tokenUsage.buildId, row.buildId), eq(tokenUsage.model, row.model)))
+        .where(
+          and(
+            eq(tokenUsage.buildId, row.buildId),
+            eq(tokenUsage.model, row.model),
+            eq(tokenUsage.accountId, row.accountId),
+          ),
+        )
         .run();
       continue;
     }
@@ -79,10 +91,22 @@ function renameTokenUsageKeys(db: Db, scopeIds: readonly string[], from: string,
         costCacheWrite: sumCost(existing.costCacheWrite, row.costCacheWrite),
         costTotal: sumCost(existing.costTotal, row.costTotal),
       })
-      .where(and(eq(tokenUsage.buildId, row.buildId), eq(tokenUsage.model, model)))
+      .where(
+        and(
+          eq(tokenUsage.buildId, row.buildId),
+          eq(tokenUsage.model, model),
+          eq(tokenUsage.accountId, row.accountId),
+        ),
+      )
       .run();
     db.delete(tokenUsage)
-      .where(and(eq(tokenUsage.buildId, row.buildId), eq(tokenUsage.model, row.model)))
+      .where(
+        and(
+          eq(tokenUsage.buildId, row.buildId),
+          eq(tokenUsage.model, row.model),
+          eq(tokenUsage.accountId, row.accountId),
+        ),
+      )
       .run();
   }
 }
@@ -106,12 +130,24 @@ function renameChiefTurnUsageKeys(
     const existing = db
       .select()
       .from(chiefTurnUsage)
-      .where(and(eq(chiefTurnUsage.threadId, row.threadId), eq(chiefTurnUsage.model, model)))
+      .where(
+        and(
+          eq(chiefTurnUsage.stepId, row.stepId),
+          eq(chiefTurnUsage.model, model),
+          eq(chiefTurnUsage.accountId, row.accountId),
+        ),
+      )
       .get();
     if (existing === undefined) {
       db.update(chiefTurnUsage)
         .set({ model })
-        .where(and(eq(chiefTurnUsage.threadId, row.threadId), eq(chiefTurnUsage.model, row.model)))
+        .where(
+          and(
+            eq(chiefTurnUsage.stepId, row.stepId),
+            eq(chiefTurnUsage.model, row.model),
+            eq(chiefTurnUsage.accountId, row.accountId),
+          ),
+        )
         .run();
       continue;
     }
@@ -127,10 +163,22 @@ function renameChiefTurnUsageKeys(
         contextWindow: existing.contextWindow ?? row.contextWindow,
         compactAt: existing.compactAt ?? row.compactAt,
       })
-      .where(and(eq(chiefTurnUsage.threadId, row.threadId), eq(chiefTurnUsage.model, model)))
+      .where(
+        and(
+          eq(chiefTurnUsage.stepId, row.stepId),
+          eq(chiefTurnUsage.model, model),
+          eq(chiefTurnUsage.accountId, row.accountId),
+        ),
+      )
       .run();
     db.delete(chiefTurnUsage)
-      .where(and(eq(chiefTurnUsage.threadId, row.threadId), eq(chiefTurnUsage.model, row.model)))
+      .where(
+        and(
+          eq(chiefTurnUsage.stepId, row.stepId),
+          eq(chiefTurnUsage.model, row.model),
+          eq(chiefTurnUsage.accountId, row.accountId),
+        ),
+      )
       .run();
   }
 }

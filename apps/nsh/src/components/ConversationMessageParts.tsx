@@ -1,6 +1,7 @@
 import { computed, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
+import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import type { CairnArtifact, CairnMessage } from "../api/types";
 import {
   extractRunnerOfflineNotice,
@@ -272,7 +273,7 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
           <Each of={n().todos} key={(t) => t.id}>
             {(t) => (
               <DividerAction
-                testID={`runner-offline-todo-${t().id}`}
+                testID={`${RUNNER_OFFLINE_NOTICE_PREFIX}todo-${t().id}`}
                 label={`${t().title}${t().state === "moved" ? "（已改派）" : ""}`}
                 onPress={() => selectView({ kind: "worker", todoId: t().id, projectId: null })}
               />

@@ -1,0 +1,53 @@
+---
+title: "05. OAR Runtime & Harness Boundary"
+description: "Cairn supports multiple coding-agent harnesses (such as Claude Code, Codex, pi, and ACP-compatible CLIs) without leaking vendor SDK types into the control pl..."
+---
+
+Cairn supports multiple coding-agent harnesses (such as Claude Code, Codex, pi, and ACP-compatible CLIs) without leaking vendor SDK types into the control plane or clients. `packages/oar-runtime` is the single adapter seam over `@botiverse/oar`.
+
+## Boundary Architecture
+
+```mermaid
+flowchart LR
+  Server["apps/server"] --> Seam["packages/oar-runtime"]
+  Daemon["apps/daemon"] --> Seam
+  Seam --> Oar["@botiverse/oar"]
+  Seam --> Acp["ACP Adapters (packages/oar-runtime/src/acp)"]
+  Seam --> Install["Managed Install (managed-install.ts)"]
+  Seam --> McpGate["8 KB MCP Result Gate (mcp-result-gate.ts)"]
+  Seam --> Catalog["Harness Catalog (packages/shared/src/oar-harnesses.ts)"]
+```
+
+Enforced by CI:
+- `scripts/gates/oar-boundary-gate.mjs`: blocks direct `@botiverse/oar` or harness-binary leaks outside approved seams and verifies parity with `OAR_HARNESS_CATALOG`.
+- `scripts/gates/oar-zero-stale-scan.mjs`: prevents retired OAR symbols from re-entering active code.
+- `scripts/ops/quality/oar-drift-audit.mjs`: tracks every upstream `@botiverse/oar` API symbol against `scripts/ops/quality/oar-coverage-manifest.json`.
+
+## Key Modules in `packages/oar-runtime/src/`
+
+| File | Responsibility |
+|---|---|
+| `adapter.ts` | Core runtime adapter translating Cairn turn intents into OAR sessions and normalized stream events |
+| `lifecycle.ts` | Session start, follow-up, steer, stop, and teardown orchestration |
+| `stream-mapper.ts`, `record-pump.ts` | Maps vendor stream events into canonical Cairn `StreamRecord` items |
+| `harness-registry.ts`, `harness-config-locations.ts`, `harness-fallback.ts` | Discovers installed harnesses, resolves config paths across OSes, and handles fallback routing |
+| `managed-install.ts` | Installs and verifies pinned harness versions without requiring manual global installs |
+| `account-env.ts`, `provider-auth.ts`, `credentials.ts` | Constructs isolated per-account environment variables and auth checks |
+| `mcp.ts`, `mcp-bridge.ts`, `stdio-mcp-proxy.ts` | Exposes Cairn control-plane tools and bridges user-configured stdio/HTTP MCP servers |
+| `mcp-result-gate.ts` | Enforces 8 KB response caps with lossless JMESPath filtering, line/substring slicing, `offset`/`nextOffset` chunking, and a 3-strike futility circuit breaker |
+| `mcp-tool-economy.ts` | Keeps tool schemas and payload footprints compact to protect model context windows |
+| `repo-instructions.ts`, `tui-handoff.ts` | Loads repository `AGENTS.md` / instruction files and supports handing sessions back to interactive TUIs |
+
+## The 8 KB MCP Result Gate
+
+Unbounded tool outputs silently degrade coding-agent reasoning and burn context budgets. `packages/oar-runtime/src/mcp-result-gate.ts` intercepts gated MCP tool outputs and enforces a uniform contract:
+
+1. **Compact default**: Responses exceeding 8 KB are truncated deterministically with diagnostic metadata pointing to the exact query/cursor parameters.
+2. **Lossless drill-down**: Callers can pass JMESPath expressions, line ranges, substring searches, or `offset` / `nextOffset` cursors to inspect any slice without losing bytes.
+3. **3-strike futility circuit breaker**: If an agent repeats ineffective queries against the same large output three times, the gate halts the loop with an explicit corrective message.
+
+## Related Decisions
+
+- [ADR-0002: Isolate @botiverse/oar Behind One Runtime Seam](/docs/adr/0002-single-oar-runtime-boundary/)
+- [06. Models, Accounts, Quota & Routing](/docs/architecture/06-models-accounts-and-routing/)
+- [07. Storage, Memory, AutoDream & Skills](/docs/architecture/07-storage-memory-and-skills/)

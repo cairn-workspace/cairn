@@ -10,6 +10,7 @@ import {
   type MachineVendorAccounts,
   OAR_RUNNER_ACCOUNT_VENDORS,
   OAR_SERVER_ONLY_ACCOUNT_VENDORS,
+  UUID_RE,
 } from '@cairn/shared';
 import { type AccountHost, isCoordinatorHost } from '../../api/runner-accounts.js';
 import type { TFunc } from '../../i18n/translate.js';
@@ -70,7 +71,7 @@ const VENDOR_LABEL_PREFIXES: readonly string[] = [
   'default',
 ];
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID = UUID_RE;
 
 export const ACCOUNT_VENDOR_COMPANIES: Record<AccountVendor, string> = {
   claude: 'Anthropic',

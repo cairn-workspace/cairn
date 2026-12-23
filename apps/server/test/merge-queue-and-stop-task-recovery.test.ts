@@ -70,7 +70,7 @@ describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner 
     await expect.poll(() => t.frameAt(2, 'chip')?.clientMessageId).toMatch(/^ship-/);
   });
 
-  test('stop_task on an ended waiting_merge task cancels queued merge and guides Coordinator to archive_todos without jargon', async () => {
+  test('stop_task on an ended waiting_merge task cancels queued merge and guides Coordinator to archive_tasks without jargon', async () => {
     const t = await board();
     t.srv.db
       .update(session)
@@ -93,7 +93,7 @@ describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner 
     expect(result.ok).toBe(true);
     expect(result.status).toBe('disposed');
     expect(t.sessionRow('box')?.ship).toBeNull();
-    expect(result.summary).toContain('archive_todos');
+    expect(result.summary).toContain('archive_tasks');
     expect(result.summary).toContain('ship_task');
     expect(result.summary).not.toMatch(INTERNAL_JARGON);
   });

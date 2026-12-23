@@ -3,19 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { parseSync } from 'oxc-parser';
+import { GATE_CODE_AND_STYLE_EXTENSIONS, isGateExcludedPath } from '../lib/gate-scope.mjs';
 
-const SOURCE_EXTENSIONS = new Set([
-  '.ts',
-  '.tsx',
-  '.mts',
-  '.cts',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.css',
-]);
-const EXCLUDED_DIRS = new Set(['node_modules', 'dist', 'build', '.claude']);
 const EXCEPTION_PREFIX = 'Comment-Exception:';
 
 function git(root, args) {
@@ -169,8 +158,8 @@ function changedSourceFiles(root, base) {
     const path = parts[index];
     index += 1;
     if (!path) continue;
-    if (!SOURCE_EXTENSIONS.has(extname(path))) continue;
-    if (path.split('/').some((segment) => EXCLUDED_DIRS.has(segment))) continue;
+    if (!GATE_CODE_AND_STYLE_EXTENSIONS.has(extname(path))) continue;
+    if (isGateExcludedPath(path)) continue;
     if (!existsSync(resolve(root, path))) continue;
     files.push({ oldPath, path });
   }

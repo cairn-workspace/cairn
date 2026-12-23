@@ -1,6 +1,7 @@
 import {
   dropMailFence,
   isMailWakeText,
+  MAIL_EVENT_LINE_PREFIX,
   mailFenceBlock,
   redactSecrets,
   type StreamRecord,
@@ -41,6 +42,8 @@ import {
   toolArgumentsOfPayload,
   toolOutputOfPayload,
 } from './services/oar/run-timeline-shared.js';
+
+const OTEL_HEALTH_TIMEOUT_MS = 3_000;
 
 const SCOPE = 'cairn.server';
 const tracings = createTracingPool(SCOPE);
@@ -83,7 +86,9 @@ export function spansDroppedBySeal(): number {
 }
 
 const MAIL_PROVENANCE = /provenance=(mail:[A-Za-z0-9_-]+)/;
-const MAIL_IDS = /邮件事件 ([^，\s]+)，账户 ([^，\s]+)，外部编号 ([^，\s]+)，规则 ([^。\n]+)。/;
+const MAIL_IDS = new RegExp(
+  `${MAIL_EVENT_LINE_PREFIX}([^，\\s]+)，账户 ([^，\\s]+)，外部编号 ([^，\\s]+)，规则 ([^。\\n]+)。`,
+);
 
 function decodeObservation(value: unknown): unknown {
   if (typeof value !== 'string') return value;
@@ -217,7 +222,7 @@ export function emitLangfuseScore(
         ? { comment: String(redactSecrets(score.comment).value) }
         : {}),
     }),
-    signal: AbortSignal.timeout(3_000),
+    signal: AbortSignal.timeout(OTEL_HEALTH_TIMEOUT_MS),
   }).catch(() => {});
 }
 

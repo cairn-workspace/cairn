@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
+import { ENV_VARS } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import {
   clearHealthyRecord,
@@ -23,10 +24,10 @@ import {
   BOOTSTRAP_HANDOFF_EXIT_CODE,
   bootstrapSlotsToKeep,
   chooseBootstrap,
+  WATCH_INTERVAL_MS,
+  WATCH_STALL_MS,
 } from './self-update-shim.js';
 
-const WATCH_INTERVAL_MS = 250;
-const WATCH_STALL_MS = 2_000;
 const SPAWN_RETRY_BASE_MS = 1_000;
 const SPAWN_RETRY_MAX_MS = 30_000;
 
@@ -140,7 +141,7 @@ export async function runSelfUpdateBootstrap(opts: {
 
       const childEnv: NodeJS.ProcessEnv = {
         ...withoutBootstrapEnv(env),
-        CAIRN_HOME: opts.cairnHome,
+        [ENV_VARS.home]: opts.cairnHome,
         CAIRN_SELF_UPDATE_CHILD: '1',
         ...(attemptId !== null ? { CAIRN_SELF_UPDATE_ATTEMPT: attemptId } : {}),
         ...(launchedVersion !== 'base' ? { CAIRN_SELF_UPDATE_TARGET: launchedVersion } : {}),

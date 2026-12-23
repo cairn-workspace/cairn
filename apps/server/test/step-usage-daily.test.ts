@@ -53,7 +53,10 @@ function addTokens(buildId: string, u: Tokens): void {
   H.s.db
     .insert(tokenUsage)
     .values({ buildId, model: u.model, ...next })
-    .onConflictDoUpdate({ target: [tokenUsage.buildId, tokenUsage.model], set: next })
+    .onConflictDoUpdate({
+      target: [tokenUsage.buildId, tokenUsage.model, tokenUsage.accountId],
+      set: next,
+    })
     .run();
 }
 

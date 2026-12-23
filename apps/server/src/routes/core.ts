@@ -14,6 +14,7 @@ import {
   type OwnerPasswordState,
   ownerPasswordSetBodySchema,
   ownerPasswordSignInBodySchema,
+  patchGitSettingsBodySchema,
   patchRoutingRuleBodySchema,
   patchUserBodySchema,
   patchWorkPolicyBodySchema,
@@ -66,6 +67,11 @@ import {
   setAuthCookie,
 } from '../services/machines/browser-session.js';
 import { createDesktopReleaseReader } from '../services/machines/desktop-release.js';
+import {
+  listTeamWorktrees,
+  requestRemoveMachineWorktree,
+  updateTeamGitSettings,
+} from '../services/machines/machine-worktrees.js';
 import {
   createPairedDevice,
   deviceStreamsOf,
@@ -599,6 +605,27 @@ export function createCoreRoutes(ctx: AppContext) {
       const updated = ctx.db.select().from(team).where(eq(team.id, id)).get();
       if (!updated) throw new HttpError(404, `team ${id} not found`);
       return c.json(toTeamRecord(updated));
+    })
+    .patch('/api/teams/:id/git-settings', zodJson(patchGitSettingsBodySchema), (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      return c.json(updateTeamGitSettings(ctx.db, id, c.req.valid('json')));
+    })
+    .get('/api/teams/:id/worktrees', (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      return c.json({ worktrees: listTeamWorktrees(ctx.db, id) });
+    })
+    .delete('/api/teams/:id/worktrees/:machineId/:worktreeId', async (c) => {
+      const id = requireTeam(ctx, c.req.param('id'));
+      const machineId = c.req.param('machineId');
+      const worktreeId = c.req.param('worktreeId');
+      return c.json(
+        await requestRemoveMachineWorktree(
+          { db: ctx.db, machineHub: ctx.machineHub },
+          id,
+          machineId,
+          worktreeId,
+        ),
+      );
     })
     .get('/api/teams/:id/model-routing', conditionalGet(), (c) => {
       const id = requireTeam(ctx, c.req.param('id'));

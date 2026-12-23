@@ -89,15 +89,15 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'stop_task',
   'inspect_task',
   'list_tasks',
-  'archive_todos',
-  'unarchive_todos',
+  'archive_tasks',
+  'unarchive_tasks',
   'list_models',
   'list_machines',
   'update_project',
   'memory_search',
   'memory_write',
   'automations',
-  'attachment',
+  'read_attachment',
 ] as const;
 
 const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
@@ -126,7 +126,7 @@ export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
   'memory_search',
   'memory_write',
   'automations',
-  'attachment',
+  'read_attachment',
 ]);
 
 export function coordinatorToolNames(_db: Db, _teamId: string): string[] {
@@ -254,7 +254,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: 'stop_task',
       description:
-        'Stop/cancel a running OAR Worker session cleanly. To close an already-finished task waiting for merge confirmation without merging, call archive_todos.',
+        'Stop/cancel a running OAR Worker session cleanly. To close an already-finished task waiting for merge confirmation without merging, call archive_tasks.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -318,9 +318,9 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleListTasks(deps, args),
     },
     {
-      name: 'archive_todos',
+      name: 'archive_tasks',
       description:
-        'Archive todos: stop their active OAR worker sessions, pause their schedules, and move them out of active task lists. Reversible with unarchive_todos.',
+        'Archive todos: stop their active OAR worker sessions, pause their schedules, and move them out of active task lists. Reversible with unarchive_tasks.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -342,7 +342,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleArchiveTodos(deps, queryRuntime, args),
     },
     {
-      name: 'unarchive_todos',
+      name: 'unarchive_tasks',
       description: 'Restore previously archived todos back into active task lists.',
       inputSchema: {
         type: 'object',

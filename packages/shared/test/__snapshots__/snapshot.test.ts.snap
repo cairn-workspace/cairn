@@ -3762,6 +3762,11 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                     },
                   ],
                 },
+                "branch": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string",
+                },
                 "landingMode": {
                   "enum": [
                     "branch",
@@ -3803,6 +3808,11 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
                       "type": "null",
                     },
                   ],
+                },
+                "branch": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string",
                 },
                 "cloneUrl": {
                   "maxLength": 4096,
@@ -5143,6 +5153,30 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "requestId",
         "vendor",
         "model",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "requestId": {
+          "pattern": "^[A-Za-z0-9_-]{16,64}$",
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.worktrees.remove",
+          "type": "string",
+        },
+        "worktreeId": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "requestId",
+        "worktreeId",
       ],
       "type": "object",
     },
@@ -11045,6 +11079,30 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                   "minLength": 1,
                   "type": "string",
                 },
+                "preparing": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "since": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    "step": {
+                      "enum": [
+                        "fetching",
+                        "worktree",
+                        "dependencies",
+                        "starting-agent",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "step",
+                    "since",
+                  ],
+                  "type": "object",
+                },
                 "provider": {
                   "minLength": 1,
                   "type": "string",
@@ -11972,6 +12030,13 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     "reason": {
                       "maxLength": 2000,
                       "minLength": 1,
+                      "type": "string",
+                    },
+                    "reasonCode": {
+                      "enum": [
+                        "direct_push_failed",
+                        "custom_instruction_no_update",
+                      ],
                       "type": "string",
                     },
                     "state": {
@@ -14184,29 +14249,65 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > executor minimum-
   ],
   "ENV_VARS": {
     "agentImportHome": "CAIRN_AGENT_IMPORT_HOME",
+    "allowPrivateMcpHosts": "CAIRN_ALLOW_PRIVATE_MCP_HOSTS",
     "apiKey": "CAIRN_API_KEY",
     "auth": "CAIRN_AUTH",
+    "bootstrap": "CAIRN_BOOTSTRAP",
     "claudeBin": "CAIRN_CLAUDE_BIN",
     "customModelReasoning": "CAIRN_CUSTOM_MODEL_REASONING",
+    "daemonLogRedirected": "CAIRN_DAEMON_LOG_REDIRECTED",
+    "deepLinkScheme": "CAIRN_DEEP_LINK_SCHEME",
+    "desktopBundled": "CAIRN_DESKTOP_BUNDLED",
+    "disableDepsTemplate": "CAIRN_DISABLE_DEPS_TEMPLATE",
+    "disableExternalConnectors": "CAIRN_DISABLE_EXTERNAL_CONNECTORS",
+    "errorEventLog": "CAIRN_ERROR_EVENT_LOG",
+    "gitCredFile": "CAIRN_GIT_CRED_FILE",
+    "gitCredHost": "CAIRN_GIT_CRED_HOST",
+    "gitCredProtocol": "CAIRN_GIT_CRED_PROTOCOL",
+    "gitCredUsername": "CAIRN_GIT_CRED_USERNAME",
     "githubCreateHourlyCap": "CAIRN_GITHUB_CREATE_HOURLY_CAP",
     "githubCreateMinIntervalMs": "CAIRN_GITHUB_CREATE_MIN_INTERVAL_MS",
     "githubOauthClientId": "CAIRN_GITHUB_OAUTH_CLIENT_ID",
     "githubOauthClientSecret": "CAIRN_GITHUB_OAUTH_CLIENT_SECRET",
+    "helperDepth": "CAIRN_HELPER_DEPTH",
     "home": "CAIRN_HOME",
     "hookTimeoutMs": "CAIRN_HOOK_TIMEOUT_MS",
     "localApi": "CAIRN_LOCAL_API",
     "localApiDir": "CAIRN_LOCAL_API_DIR",
     "localApiPort": "CAIRN_LOCAL_API_PORT",
+    "localRunnerEntry": "CAIRN_LOCAL_RUNNER_ENTRY",
+    "localServerEntry": "CAIRN_LOCAL_SERVER_ENTRY",
+    "mdns": "CAIRN_MDNS",
+    "mdnsFqdnType": "CAIRN_MDNS_FQDN_TYPE",
+    "mdnsProtocol": "CAIRN_MDNS_PROTOCOL",
+    "mdnsType": "CAIRN_MDNS_TYPE",
+    "nativeHomeLink": "CAIRN_NATIVE_HOME_LINK",
+    "otelEndpoint": "CAIRN_OTEL_ENDPOINT",
+    "otelEnvFile": "CAIRN_OTEL_ENV_FILE",
+    "otelEnvironment": "CAIRN_OTEL_ENVIRONMENT",
+    "otelHeaders": "CAIRN_OTEL_HEADERS",
     "ownerChannel": "CAIRN_OWNER_CHANNEL",
     "parentPid": "CAIRN_PARENT_PID",
+    "parentSessionId": "CAIRN_PARENT_SESSION_ID",
     "password": "CAIRN_PASSWORD",
     "piCacheRetention": "CAIRN_PI_CACHE_RETENTION",
+    "portBase": "CAIRN_PORT_BASE",
+    "portEnd": "CAIRN_PORT_END",
+    "portRange": "CAIRN_PORT_RANGE",
     "requireToken": "CAIRN_REQUIRE_TOKEN",
+    "selfUpdateAttempt": "CAIRN_SELF_UPDATE_ATTEMPT",
+    "selfUpdateChild": "CAIRN_SELF_UPDATE_CHILD",
+    "selfUpdateTarget": "CAIRN_SELF_UPDATE_TARGET",
     "server": "CAIRN_SERVER",
+    "serverHome": "CAIRN_SERVER_HOME",
+    "sharedReadonlyHelper": "CAIRN_SHARED_READONLY_HELPER",
     "skillsDir": "CAIRN_SKILLS_DIR",
+    "taskTitle": "CAIRN_TASK_TITLE",
     "team": "CAIRN_TEAM",
     "token": "CAIRN_TOKEN",
+    "updateFeedUrl": "CAIRN_UPDATE_FEED_URL",
     "webDir": "CAIRN_WEB_DIR",
+    "webOrigin": "CAIRN_WEB_ORIGIN",
     "workspacesDir": "CAIRN_WORKSPACES_DIR",
   },
   "PROVIDER_COMMAND_NOTICE": "Providers are managed on the website",
@@ -14884,6 +14985,21 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "PATCH",
     "note": "D60 PR8: upsert a work_policy by use",
     "path": "/api/teams/{id}/work-policies/{use}",
+  },
+  {
+    "method": "PATCH",
+    "note": "update team branchPrefix and autoFixNewPrs default (#6370)",
+    "path": "/api/teams/{id}/git-settings",
+  },
+  {
+    "method": "GET",
+    "note": "list worktrees reported by team runners (#6370)",
+    "path": "/api/teams/{id}/worktrees",
+  },
+  {
+    "method": "DELETE",
+    "note": "ask a runner to safely remove an idle worktree (#6370)",
+    "path": "/api/teams/{id}/worktrees/{machineId}/{worktreeId}",
   },
   {
     "method": "GET",
@@ -21986,6 +22102,30 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
           "minLength": 1,
           "type": "string",
         },
+        "preparing": {
+          "additionalProperties": false,
+          "properties": {
+            "since": {
+              "maximum": 9007199254740991,
+              "minimum": -9007199254740991,
+              "type": "integer",
+            },
+            "step": {
+              "enum": [
+                "fetching",
+                "worktree",
+                "dependencies",
+                "starting-agent",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "step",
+            "since",
+          ],
+          "type": "object",
+        },
         "provider": {
           "minLength": 1,
           "type": "string",
@@ -22913,6 +23053,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             "reason": {
               "maxLength": 2000,
               "minLength": 1,
+              "type": "string",
+            },
+            "reasonCode": {
+              "enum": [
+                "direct_push_failed",
+                "custom_instruction_no_update",
+              ],
               "type": "string",
             },
             "state": {

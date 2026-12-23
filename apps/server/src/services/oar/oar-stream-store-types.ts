@@ -1,6 +1,8 @@
 import {
+  CLIENT_ERROR_CODES,
   type OarSessionKind,
   type OarSessionStatus,
+  oarPreparingSchema,
   oarWorkerShipSpecSchema,
   oarWorkerWorkspaceSchema,
   type RunUsage,
@@ -129,6 +131,7 @@ export const oarSessionStreamMetadataSchema = z.object({
   workspaceFileInstance: workspaceFileInstanceSchema.optional(),
   projectId: z.string().nullable().optional(),
   model: z.string().optional(),
+  preparing: oarPreparingSchema.nullable().optional(),
   modelChoice: topModelSchema.nullable().optional(),
   pendingModelSwitchEpoch: z.number().int().nonnegative().optional(),
   accountId: z.string().optional(),
@@ -185,7 +188,7 @@ export function admitOarSessionWrite(
       (row.status === 'stopping' && options.allowStopping !== true))
   ) {
     throw new HttpError(409, `OAR session is ${row.status}`, undefined, {
-      code: 'session_closed',
+      code: CLIENT_ERROR_CODES.sessionClosed,
     });
   }
   if (runEpoch < row.runEpoch) {
@@ -193,7 +196,7 @@ export function admitOarSessionWrite(
       409,
       `OAR session runEpoch ${runEpoch} is superseded by ${row.runEpoch}`,
       undefined,
-      { code: 'stale_run_epoch' },
+      { code: CLIENT_ERROR_CODES.staleRunEpoch },
     );
   }
   if (runEpoch > row.runEpoch) {

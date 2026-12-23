@@ -980,7 +980,13 @@ describe('historical migrations', () => {
         sqlite
           .prepare('INSERT INTO token_usage (buildId, model, input, output) VALUES (?, ?, ?, ?)')
           .run('build-old-cost', 'old-gw/unknown', 1000, 2000);
-        const before = db.select().from(schema.tokenUsage).all();
+        const selectLegacyUsage = () =>
+          sqlite
+            .prepare(
+              'SELECT buildId, model, input, output, costInput, costOutput, costCacheRead, costCacheWrite, costTotal FROM token_usage ORDER BY buildId, model',
+            )
+            .all();
+        const before = selectLegacyUsage();
         expect(before).toHaveLength(2);
         for (const row of before)
           expect(row).toMatchObject({
@@ -996,7 +1002,7 @@ describe('historical migrations', () => {
         );
         backfillTokenUsageCost(db);
         backfillTokenUsageCost(db);
-        expect(db.select().from(schema.tokenUsage).all()).toEqual(before);
+        expect(selectLegacyUsage()).toEqual(before);
       },
       { memory: true, foreignKeys: true },
     );

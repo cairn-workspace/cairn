@@ -16,6 +16,7 @@ import type {
 } from '@cairn/shared';
 import {
   ACCOUNT_VENDOR_NAMES,
+  API_ERROR_PREFIX_RE,
   ASK_USER_QUESTION_KIND,
   accountSwitchedContentSchema,
   askUserQuestionContentSchema,
@@ -39,6 +40,7 @@ import {
   isOwnComputerTool,
   isSilentWakePrompt,
   liveQuickReplies,
+  OAR_QUESTION_SESSION_PREFIX,
   OWN_BROWSER_TOOL,
   ownBrowserSetupOf,
   PLACEHOLDER_TITLE_FALLBACK,
@@ -68,6 +70,8 @@ import {
   toolResultValue,
   unwrapCairnToolCall,
   visibleChiefMessageText,
+  WATCH_PROVENANCE_PREFIX,
+  WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { formatRetryWhen } from '../board/retry-copy.js';
 import { modelNameFor } from '../components/model-name.js';
@@ -455,8 +459,6 @@ export function chiefTurnErrorOfContent(content: unknown): TurnErrorFacts | null
   return facts;
 }
 
-const WATCH_PROVENANCE_PREFIX = 'watch:';
-
 export function askQuestionOfContent(content: unknown): {
   requestId: string;
   status: 'pending' | 'answered' | 'cancelled';
@@ -507,8 +509,6 @@ export function askQuestionOfContent(content: unknown): {
   };
 }
 
-const OAR_QUESTION_SESSION_PREFIX = 'oar-question-session:';
-
 function askingSessionOf(askedFor: readonly string[] | undefined): { askingSessionId?: string } {
   const marker = askedFor?.find((entry) => entry.startsWith(OAR_QUESTION_SESSION_PREFIX));
   return marker === undefined
@@ -554,11 +554,8 @@ function memoryReceiptItemOf(call: ToolCallRecord, id: string): ChiefStreamItem 
       ? (decoded as { id?: unknown; file?: unknown; content?: unknown })
       : null;
   const file =
-    typeof parsed?.file === 'string'
-      ? parsed.file
-      : typeof args.file === 'string'
-        ? args.file
-        : 'MEMORY.md';
+    [parsed?.file, args.file].find((v): v is string => typeof v === 'string') ??
+    WORKSPACE_MARKERS.memoryIndex;
   const memoryId = typeof parsed?.id === 'string' ? parsed.id : null;
   const rawSnippet =
     typeof args.new_str === 'string'
@@ -680,7 +677,7 @@ function createdTodoOf(call: ToolCallRecord): {
 }
 
 function archivedTodoIdsOf(call: ToolCallRecord): string[] {
-  if (call.name !== 'archive_todos' || call.result === undefined || call.isError === true)
+  if (call.name !== 'archive_tasks' || call.result === undefined || call.isError === true)
     return [];
   const value = toolResultValue(call.result) as { archived?: unknown } | null;
   return Array.isArray(value?.archived)
@@ -793,7 +790,6 @@ function settleToolRow(tool: ChiefToolRow): ChiefToolRow {
   return rest;
 }
 
-const RAW_API_ERROR_RE = /^API Error: /;
 const REPLY_ONLY_TOOL_RE = /notify_user|suggest_replies|tool_search/;
 
 export function mapChiefStream(messages: MessageRow[]): ChiefStreamItem[] {
@@ -1365,7 +1361,7 @@ function computeChiefStream(
       if (opening && openingChipsAt === null && isQuickRepliesRow(m)) openingChipsAt = m.createdAt;
       continue;
     }
-    if (RAW_API_ERROR_RE.test(rawText)) {
+    if (API_ERROR_PREFIX_RE.test(rawText)) {
       if (opening) openingFailed = true;
       pendingTools = [];
       items.push({ kind: 'error', text: rawText, id: m.id });

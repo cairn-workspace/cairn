@@ -1,5 +1,11 @@
 import { lstatSync } from 'node:fs';
-import { BRAND } from '@cairn/shared';
+import {
+  BRAND,
+  isTaskBranchName,
+  PUBLISHED_BRANCH_REF_PREFIX,
+  publishedBranchRef,
+  TASK_BRANCH_PREFIX,
+} from '@cairn/shared';
 import {
   gitFailureMessage as sharedGitFailureMessage,
   runGit as sharedRunGit,
@@ -25,8 +31,7 @@ export const NET_TIMEOUT_MS = 480_000;
 export const BRANCH_SCAN_SKEW_MS = 2_000;
 export const BRANCH_SCAN_MAX_REVS = 20;
 
-export const PUBLISHED_BRANCH_REF_PREFIX = 'refs/cairn/published/';
-export const TASK_BRANCH_PREFIX = 'cairn/task-';
+export { PUBLISHED_BRANCH_REF_PREFIX, publishedBranchRef, TASK_BRANCH_PREFIX };
 
 export function isLink(path: string): boolean {
   try {
@@ -92,13 +97,10 @@ export async function runGitOk(
   throw new Error(gitFailureMessage(args[0], r, opts.timeoutMs));
 }
 
-export function isTaskOwnedBranch(branch: string): boolean {
+export function isTaskOwnedBranch(branch: string, expectedBranch?: string): boolean {
   return (
     (branch.startsWith(TASK_BRANCH_PREFIX) && branch.length > TASK_BRANCH_PREFIX.length) ||
-    (branch.startsWith(BRAND.branchPrefix) && branch.length > BRAND.branchPrefix.length)
+    (branch.startsWith(BRAND.branchPrefix) && branch.length > BRAND.branchPrefix.length) ||
+    (expectedBranch !== undefined && branch === expectedBranch && isTaskBranchName(branch))
   );
-}
-
-export function publishedBranchRef(branch: string): string {
-  return `${PUBLISHED_BRANCH_REF_PREFIX}${branch}`;
 }

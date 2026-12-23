@@ -1,4 +1,4 @@
-import { formatAttachmentToken, type TodoRecord } from '@cairn/shared';
+import { formatAttachmentToken, oarSessionCreator, type TodoRecord } from '@cairn/shared';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
@@ -59,7 +59,7 @@ export function surfaceWorkerSessionAttachments(
     threadId: string | (() => string);
   },
 ): SurfacedSessionAttachments {
-  const creatorValues = args.sessionIds.filter(Boolean).map((sid) => `oar-session:${sid}`);
+  const creatorValues = args.sessionIds.filter(Boolean).map((sid) => oarSessionCreator(sid));
   if (creatorValues.length === 0) return { deliverables: [], latestCreatedAt: null };
   const rows = deps.db
     .select({

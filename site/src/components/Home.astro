@@ -108,8 +108,23 @@ const jsonLd = JSON.stringify({
     <script is:inline define:vars={{ lang }}>
       (() => {
         const requested = new URLSearchParams(location.search);
-        const theme = requested.get('theme') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        const queryTheme = requested.get('theme');
+        let storedTheme = null;
+        try {
+          storedTheme = localStorage.getItem('starlight-theme');
+        } catch {}
+        const validStored = storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : null;
+        const theme =
+          queryTheme === 'light' || queryTheme === 'dark'
+            ? queryTheme
+            : (validStored ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+        if (queryTheme === 'light' || queryTheme === 'dark') {
+          try {
+            localStorage.setItem('starlight-theme', queryTheme);
+          } catch {}
+        }
         document.documentElement.classList.toggle('light', theme === 'light');
+        document.documentElement.dataset.theme = theme;
         let langPref = null;
         try {
           langPref = localStorage.getItem('cairn-lang');

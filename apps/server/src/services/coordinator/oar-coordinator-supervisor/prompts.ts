@@ -1,6 +1,6 @@
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { redactSecrets } from '@cairn/shared';
+import { redactSecrets, WORKSPACE_MARKERS } from '@cairn/shared';
 import { desc, eq } from 'drizzle-orm';
 import type { Db } from '../../../db/client.js';
 import { chiefMessage, project } from '../../../db/schema.js';
@@ -273,7 +273,7 @@ function readMemoryPromptEntries(
     const teamMem = readMemoryDocument(
       dataDir,
       { teamId: args.teamId, projectId: null },
-      'MEMORY.md',
+      WORKSPACE_MARKERS.memoryIndex,
     );
     if (teamMem !== null) {
       const bounded = boundMemoryPrompt(teamMem.content);
@@ -283,7 +283,7 @@ function readMemoryPromptEntries(
       const projectMem = readMemoryDocument(
         dataDir,
         { teamId: args.teamId, projectId: args.projectId },
-        'MEMORY.md',
+        WORKSPACE_MARKERS.memoryIndex,
       );
       if (projectMem !== null) {
         const bounded = boundMemoryPrompt(projectMem.content);
@@ -317,7 +317,7 @@ export function memoryFileStatFingerprint(
 ): string {
   if (dataDir === undefined) return 'none';
   try {
-    const st = statSync(join(memoryScopeRoot(dataDir, scope), 'MEMORY.md'));
+    const st = statSync(join(memoryScopeRoot(dataDir, scope), WORKSPACE_MARKERS.memoryIndex));
     return `${st.mtimeMs}:${st.size}:${st.ino}`;
   } catch {
     return 'missing';
@@ -375,7 +375,11 @@ export function defaultAppendSystemPromptLoader(
 
     const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT, COORDINATOR_HELPER_BOUNDARY_NOTE];
     if (dataDir) {
-      const teamMem = readMemoryDocument(dataDir, { teamId, projectId: null }, 'MEMORY.md');
+      const teamMem = readMemoryDocument(
+        dataDir,
+        { teamId, projectId: null },
+        WORKSPACE_MARKERS.memoryIndex,
+      );
       if (teamMem !== null) {
         const bounded = boundMemoryPrompt(teamMem.content);
         if (bounded !== '') {
@@ -383,7 +387,11 @@ export function defaultAppendSystemPromptLoader(
         }
       }
       if (projectId !== null) {
-        const projMem = readMemoryDocument(dataDir, { teamId, projectId }, 'MEMORY.md');
+        const projMem = readMemoryDocument(
+          dataDir,
+          { teamId, projectId },
+          WORKSPACE_MARKERS.memoryIndex,
+        );
         if (projMem !== null) {
           const bounded = boundMemoryPrompt(projMem.content);
           if (bounded !== '') {

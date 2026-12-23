@@ -152,7 +152,7 @@ describe('Coordinator task reference contract', () => {
     expect(stopped.title).toBe('UI 重设计 2');
     expect(stopped.link).toBe(expectedLink);
 
-    const archived = (await testCoordinatorMcpTool(s, 'archive_todos', {
+    const archived = (await testCoordinatorMcpTool(s, 'archive_tasks', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-links',
     }).invoke({ todoIds: [parked.todoId] })) as {
@@ -160,7 +160,7 @@ describe('Coordinator task reference contract', () => {
     };
     expect(archived.archived[0]?.link).toBe(taskLink(parked.todoId, '稍后再做'));
 
-    const unarchived = (await testCoordinatorMcpTool(s, 'unarchive_todos', {
+    const unarchived = (await testCoordinatorMcpTool(s, 'unarchive_tasks', {
       threadId: THREAD_ID,
       sessionId: 'coord-session-links',
     }).invoke({ todoIds: [parked.todoId] })) as {

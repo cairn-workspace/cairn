@@ -436,7 +436,7 @@ describe('segment-row projection, takeover cards, task cards, handoffs, and thre
       call('m1', 'create_todo', CREATE, { id: 'todo-9' }),
       call(
         'm2',
-        'archive_todos',
+        'archive_tasks',
         { todoIds: ['todo-9'] },
         { transitioned: ['todo-9'], skipped: [], archived: ['todo-9'] },
       ),

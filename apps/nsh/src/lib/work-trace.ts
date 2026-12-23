@@ -1,6 +1,7 @@
 import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
 import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
+import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
@@ -177,7 +178,7 @@ export function describeTool(name: string): [string, WorkStep["icon"]] {
     case "tool_search":
     case "mcp_search_tools":
       return ["Find Tools", "search"];
-    case "archive_todos":
+    case "archive_tasks":
       return ["Archive Tasks", "git-branch"];
     case "memory_search":
       return ["Search Memory", "search"];
@@ -295,7 +296,7 @@ export function calledTool(name: string, input: unknown): { name: string; argume
   return inner ? { name: inner, arguments: wrapped.Arguments ?? wrapped.arguments } : call;
 }
 
-const OWNER_ASK = /^\s*(\*\*|`)?NEEDS_OWNER(?:\s*[:：]\s*(\*\*|`)?|(\*\*|`)\s*[:：])\s*/;
+const OWNER_ASK = new RegExp(`^\\s*(\\*\\*|\`)?${NEEDS_OWNER_LABEL}(?:\\s*[:：]\\s*(\\*\\*|\`)?|(\\*\\*|\`)\\s*[:：])\\s*`);
 
 function ownerWordsOfReply(text: string, streaming: boolean): string {
   let fenced = false;

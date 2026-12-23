@@ -811,7 +811,11 @@ describe('foreground machine authentication', () => {
       '/api/machine/credential/token',
       '/api/machine/stream',
     ]);
-    expect(calls.filter((path) => path !== '/api/machine/presence')).toEqual([
+    expect(
+      calls.filter(
+        (path) => path !== '/api/machine/presence' && path !== '/api/machine/machine-1/worktrees',
+      ),
+    ).toEqual([
       '/api/machine/credential/bind',
       '/api/machine/credential/challenge',
       '/api/machine/credential/token',
@@ -1173,6 +1177,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onModelCheck: () => {
         handled.push('machine.model.check');
       },
+      onWorktreesRemove: () => {
+        handled.push('machine.worktrees.remove');
+      },
       onAccountSetActive: () => {
         handled.push('machine.account.set_active');
       },
@@ -1389,6 +1396,11 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'machine.sync.clean_broken_symlinks',
       },
       'machine.accounts.refresh': { type: 'machine.accounts.refresh' },
+      'machine.worktrees.remove': {
+        type: 'machine.worktrees.remove',
+        requestId: 'req_wt_remove_012345',
+        worktreeId: 'wt-1',
+      },
     };
 
     for (const literal of literals) {
