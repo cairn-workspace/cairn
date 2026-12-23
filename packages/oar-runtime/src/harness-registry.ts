@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
+import { readCodebuddyAccountUsage } from './codebuddy-usage.js';
 import {
   antigravityRuntime,
   bottegaRuntime,
@@ -50,12 +51,17 @@ const antigravityPerAccountRuntime: Runtime = {
   },
 };
 
+const codebuddyWithUsageRuntime: Runtime = {
+  ...codebuddyRuntime,
+  accountUsage: readCodebuddyAccountUsage,
+};
+
 const STATIC_HARNESS_RUNTIMES: Readonly<Record<StaticHarnessRuntime, Runtime>> = Object.freeze({
   antigravity: antigravityPerAccountRuntime,
   bottega: bottegaRuntime,
   bub: bubRuntime,
   claude: claudeRuntime,
-  codebuddy: codebuddyRuntime,
+  codebuddy: codebuddyWithUsageRuntime,
   codex: codexRuntime,
   cursor: cursorRuntime,
   cybion: cybionRuntime,

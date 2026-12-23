@@ -10,6 +10,7 @@ import {
   ACCOUNT_SWITCHED_KIND,
   ACCOUNT_VENDOR_NAMES,
   ACCOUNT_VENDORS,
+  ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE,
   accountSwitchedContentSchema,
   accountSwitchRecordSchema,
   accountVendorReportsQuota,
@@ -33,6 +34,8 @@ describe('runner-accounts', () => {
     expect(isAccountVendor(undefined)).toBe(false);
 
     expect(isAccountVendor('codebuddy')).toBe(true);
+    expect(accountVendorReportsQuota('codebuddy')).toBe(true);
+    expect(ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE).not.toContain('codebuddy');
     expect(ACCOUNT_VENDOR_NAMES.codebuddy).toBe('CodeBuddy');
     expect(DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS).toBe(5 * 60 * 60 * 1000);
   });
