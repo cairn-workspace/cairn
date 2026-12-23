@@ -1,4 +1,9 @@
-import { type GitReceipt, resolveDefaultBranch, type TaskShip, taskBranchForSession } from '@cairn/shared';
+import {
+  type GitReceipt,
+  resolveDefaultBranch,
+  type TaskShip,
+  taskBranchForSession,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
