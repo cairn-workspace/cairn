@@ -1,4 +1,6 @@
+import { joinWords } from "../../lib/task-standing";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
+import { readFile, stat } from "fs/promises";
 import { createLiveLink } from "../../lib/live-link";
 import { isLoginExpired, needsModel, RequestError } from "../../lib/request-error";
 import type { SignInWay } from "../../lib/sign-in";
@@ -11,7 +13,7 @@ import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCac
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
-import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
+import type { ActiveView, CairnMessage, HostConfig, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
 import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
@@ -1022,65 +1024,97 @@ export async function loadCurrentMessages() {
   }
 }
 
+const pickedFiles = new Map<string, File>();
+
 export function removePendingAttachment(id: string) {
+  pickedFiles.delete(id);
   pendingAttachments.update((prev) => prev.filter((a) => a.id !== id));
 }
 
 async function uploadPickedFile(file: File) {
-  const host = hostConfig();
-  if (!host) {
+  if (!hostConfig()) {
     showToast("请先连接 Cairn 服务器");
     return;
   }
-  const localId = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  pickedFiles.set(id, file);
   pendingAttachments.update((prev) => [
     ...prev,
-    {
-      id: localId,
-      fileName: file.name,
-      mimeType: file.type || "application/octet-stream",
-      sizeBytes: file.size,
-      uploading: true,
-    },
+    { id, fileName: file.name, mimeType: file.type || "application/octet-stream", sizeBytes: file.size, uploading: true },
   ]);
+  await uploadPending(id, file);
+}
+
+export async function retryPendingAttachment(id: string) {
+  const file = pickedFiles.get(id);
+  if (file) await uploadPending(id, file);
+}
+
+async function uploadPending(id: string, file: File) {
+  const host = hostConfig();
+  if (!host) return;
+  const patch = (change: Partial<PendingAttachment>) => pendingAttachments.update((prev) => prev.map((a) => (a.id === id ? { ...a, ...change } : a)));
+  patch({ uploading: true, error: undefined });
   try {
-    const uploaded = await uploadAttachment(host, file, "message");
-    pendingAttachments.update((prev) =>
-      prev.map((a) =>
-        a.id === localId
-          ? {
-              ...a,
-              uploading: false,
-              token: uploaded.token,
-              key: uploaded.key,
-              attachmentId: uploaded.attachmentId,
-            }
-          : a,
-      ),
-    );
+    const { token, key, attachmentId } = await uploadAttachment(host, file, "message");
+    pickedFiles.delete(id);
+    patch({ uploading: false, token, key, attachmentId });
   } catch (err) {
-    const msg = errorText(err);
-    pendingAttachments.update((prev) =>
-      prev.map((a) => (a.id === localId ? { ...a, uploading: false, error: msg } : a)),
-    );
-    showToast(`附件上传失败：${msg}`);
+    patch({ uploading: false, error: errorText(err) });
   }
 }
 
+const MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024;
+
+const DROP_MIME_BY_EXT: Record<string, string> = {
+  pdf: "application/pdf",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  txt: "text/plain",
+  md: "text/markdown",
+  json: "application/json",
+  ts: "text/plain",
+  tsx: "text/plain",
+  js: "text/plain",
+  py: "text/plain",
+  csv: "text/csv",
+};
+
+export async function uploadDroppedUris(uris: readonly string[]) {
+  const uploads: Promise<void>[] = [];
+  for (const raw of uris) {
+    if (!raw.startsWith("file://")) continue;
+    const decodedPath = decodeURIComponent(new URL(raw).pathname);
+    const name = decodedPath.split("/").filter(Boolean).at(-1) ?? "attachment";
+    try {
+      const about = await stat(decodedPath);
+      if (about.isDirectory() || about.size > MAX_ATTACHMENT_BYTES) {
+        showToast(joinWords(name, about.isDirectory() ? "是文件夹，请拖入里面的文件" : "超过 32MB 上限"));
+        continue;
+      }
+      const data = await readFile(decodedPath);
+      const ext = (name.split(".").pop() || "").toLowerCase();
+      const mime = DROP_MIME_BY_EXT[ext] ?? "application/octet-stream";
+      uploads.push(uploadPickedFile(new File([new Uint8Array(data)], name, { type: mime })));
+    } catch {
+      showToast(joinWords("Cairn 读不到", name, "所在的位置，请先移到个人文件夹"));
+    }
+  }
+  await Promise.all(uploads);
+}
+
 export async function uploadPastedFiles(paste: { files: readonly { name: string; mime: string; data: Uint8Array }[] }) {
-  for (const file of paste.files) await uploadPickedFile(new File([file.data], file.name, { type: file.mime }));
+  await Promise.all(paste.files.map((file) => uploadPickedFile(new File([file.data], file.name, { type: file.mime }))));
 }
 
 export async function pickAndUploadFiles() {
   try {
-    const picked = await Picker.pickFiles({ multiple: true, maxSize: 32 * 1024 * 1024 });
-    for (const item of picked) {
-      if (item.status === "tooLarge" || !item.file) {
-        showToast(`${item.name} 超过 32MB 上限`);
-        continue;
-      }
-      await uploadPickedFile(item.file);
-    }
+    const picked = await Picker.pickFiles({ multiple: true, maxSize: MAX_ATTACHMENT_BYTES });
+    for (const item of picked) if (item.status === "tooLarge" || !item.file) showToast(`${item.name} 超过 32MB 上限`);
+    await Promise.all(picked.flatMap((item) => (item.status !== "tooLarge" && item.file ? [uploadPickedFile(item.file)] : [])));
   } catch (err) {
     showToast(`选择文件失败：${errorText(err)}`);
   }
@@ -1089,9 +1123,7 @@ export async function pickAndUploadFiles() {
 export async function pickAndUploadImages() {
   try {
     const picked = await Picker.pickImages({ multiple: true, maxDimension: 2560 });
-    for (const item of picked) {
-      await uploadPickedFile(item.file);
-    }
+    await Promise.all(picked.map((item) => uploadPickedFile(item.file)));
   } catch (err) {
     showToast(`选择图片失败：${errorText(err)}`);
   }
@@ -1119,6 +1151,10 @@ export async function submitMessage(raw: string): Promise<boolean> {
   const trimmed = raw.trim();
   const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
   if (!content) return false;
+  if (pendingAttachments().some((a) => a.error)) {
+    showToast("有文件没传上去，重试或移除后再发送");
+    return false;
+  }
   if (pendingAttachments().some((a) => a.uploading)) {
     showToast("请等待附件上传完成");
     return false;

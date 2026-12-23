@@ -75,15 +75,43 @@ export function opensInViewer(item: Attachment): boolean {
   return item.kind === "image" || isVideoFile(item.ext);
 }
 
-export function fileTypeName(ext: string): string {
-  if (isPageFile(ext)) return "HTML";
-  if (ext === "md") return "Markdown";
-  return ext.toUpperCase();
-}
+const FILE_TYPE_NAMES: Record<string, string> = {
+  pdf: "PDF",
+  html: "HTML",
+  htm: "HTML",
+  md: "Markdown",
+  mdx: "Markdown",
+  ts: "TypeScript",
+  tsx: "TypeScript",
+  js: "JavaScript",
+  jsx: "JavaScript",
+  json: "JSON",
+  csv: "CSV 表格",
+  tsv: "TSV 表格",
+  xls: "Excel 表格",
+  xlsx: "Excel 表格",
+  doc: "Word 文档",
+  docx: "Word 文档",
+  ppt: "演示文稿",
+  pptx: "演示文稿",
+  zip: "压缩包",
+  tar: "压缩包",
+  gz: "压缩包",
+  tgz: "压缩包",
+  rar: "压缩包",
+  "7z": "压缩包",
+  mp4: "视频",
+  mov: "视频",
+  m4v: "视频",
+  mp3: "音频",
+  wav: "音频",
+};
 
-export function fileKindLabel(ext: string): string {
-  if (isVideoFile(ext)) return `视频 · ${fileTypeName(ext)}`;
-  return `${fileTypeName(ext)} · ${isPageFile(ext) || isTextFile(ext) ? "在右侧打开" : "快速查看"}`;
+export function fileTypeName(ext: string): string {
+  const key = ext.toLowerCase();
+  if (FILE_TYPE_NAMES[key]) return FILE_TYPE_NAMES[key]!;
+  if (isPageFile(key)) return "HTML";
+  return key ? key.toUpperCase() : "文件";
 }
 
 export function textPreviewHtml(text: string): string {
@@ -94,6 +122,17 @@ export function textPreviewHtml(text: string): string {
 export type ReplyPart = { kind: "text"; key: string; text: string } | { kind: "ui"; key: string; node: UiElement } | { kind: "diagram"; key: string; source: string } | Attachment;
 
 const DIAGRAM_FENCE = /^```mermaid[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gm;
+const MD_IMAGE_LINE = /^!\[([^\]]*)\]\((\/[^)\s]+\.(?:png|jpe?g|webp|gif))\)$/i;
+export const LOCAL_IMAGE = "local:";
+
+export const imageFileNameOf = (path: string): string => path.split("/").at(-1) || path;
+
+export const localImageSrc = (path: string): string => `file://${encodeURI(path)}`;
+
+export function localImage(path: string, key: string, label = imageFileNameOf(path)): Extract<Attachment, { kind: "image" }> {
+  const ext = path.split(".").at(-1)!.toLowerCase();
+  return { kind: "image", key, attachmentId: `${LOCAL_IMAGE}${path}`, label, mime: `image/${ext === "jpg" ? "jpeg" : ext}` };
+}
 
 function splitDiagrams(text: string): ({ source: string } | { text: string })[] {
   const pieces: ({ source: string } | { text: string })[] = [];
@@ -165,12 +204,18 @@ function addWords(text: string, parts: ReplyPart[]) {
   };
   for (const line of text.split("\n")) {
     const ref = refs.get(line);
-    if (!ref) {
-      words.push(line);
+    if (ref) {
+      flush();
+      parts.push(attachmentOf(ref, parts.length));
       continue;
     }
-    flush();
-    parts.push(attachmentOf(ref, parts.length));
+    const picture = MD_IMAGE_LINE.exec(line.trim());
+    if (picture) {
+      flush();
+      parts.push(localImage(picture[2]!, `md-img-${parts.length}`, picture[1]?.trim() || undefined));
+      continue;
+    }
+    words.push(line);
   }
   flush();
 }

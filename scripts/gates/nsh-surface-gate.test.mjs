@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parseSync } from 'oxc-parser';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '../../apps/nsh');
 const SHARED = new Set(['src/ui/surface-tokens.ts', 'src/ui/floating-primitives.tsx']);
@@ -225,6 +226,89 @@ test('every background job the store exports is started by the app', () => {
   const code = screens.map((path) => readFileSync(path, 'utf8')).join('\n');
   assert.deepEqual(
     exported.filter((name) => !new RegExp(`\\b${name}\\(`).test(code)),
+    [],
+  );
+});
+
+const GLASS_ELEMENTS = new Set([
+  'FloatingSurface',
+  'GlassCircleButton',
+  'GlassPillGroup',
+  'NavHistoryPill',
+]);
+const GLASS_GROUNDS = new Set(['FloatingSurface', 'NativePopover']);
+const FLAT_PRESETS = new Set(['card', 'control', 'track']);
+const GLASS_STYLE =
+  /\bglass(?:Capsule|Card|Panel)Style\b|\bVIEWER_CONTROL\.style\b|\bSURFACE_PRESETS\.(?!card\b|control\b|track\b)\w+/;
+
+function nestedGlass(source) {
+  const found = [];
+  const attribute = (element, name) =>
+    element.openingElement.attributes.find(
+      (a) => a.type === 'JSXAttribute' && a.name.name === name,
+    );
+  const isFlat = (element) => FLAT_PRESETS.has(attribute(element, 'preset')?.value?.value);
+  const visit = (node, onGlass) => {
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, onGlass);
+      return;
+    }
+    if (!node || typeof node.type !== 'string') return;
+    if (node.type !== 'JSXElement') {
+      for (const value of Object.values(node))
+        if (value && typeof value === 'object') visit(value, onGlass);
+      return;
+    }
+    const name = node.openingElement.name.name;
+    const style = attribute(node, 'style');
+    const drawsGlass =
+      (GLASS_ELEMENTS.has(name) && !isFlat(node)) ||
+      (style && GLASS_STYLE.test(source.slice(style.start, style.end)));
+    if (onGlass && drawsGlass) found.push(source.slice(0, node.start).split('\n').length);
+    visit(node.openingElement.attributes, onGlass);
+    const ground =
+      name === 'FloatingWindow'
+        ? false
+        : onGlass || drawsGlass || (GLASS_GROUNDS.has(name) && !isFlat(node));
+    visit(node.children, ground);
+  };
+  visit(parseSync('source.tsx', source).program, false);
+  return found;
+}
+
+test('no glass is drawn on glass', () => {
+  const found = sources(APP)
+    .filter((path) => path.endsWith('.tsx'))
+    .map((path) => [relative(APP, path), nestedGlass(readFileSync(path, 'utf8'))])
+    .filter(([, lines]) => lines.length > 0);
+  assert.deepEqual(found, []);
+});
+
+test('the glass-on-glass check sees a nested shell and leaves flat, triggering and separate-window ones alone', () => {
+  assert.deepEqual(
+    nestedGlass('<NativePopover>\n<View style={glassCapsuleStyle} /></NativePopover>'),
+    [2],
+  );
+  assert.deepEqual(
+    nestedGlass(
+      '<FloatingSurface preset="composer">{a() && <View style={{ ...SURFACE_PRESETS.pill }} />}</FloatingSurface>',
+    ),
+    [1],
+  );
+  assert.deepEqual(
+    nestedGlass(
+      '<NativePopover trigger={() => <View style={glassCapsuleStyle} />}><Row /></NativePopover>',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    nestedGlass('<FloatingSurface preset="card"><GlassPillGroup /></FloatingSurface>'),
+    [],
+  );
+  assert.deepEqual(
+    nestedGlass(
+      '<FloatingSurface preset="popover"><FloatingWindow><FloatingSurface preset="tooltip" /></FloatingWindow></FloatingSurface>',
+    ),
     [],
   );
 });

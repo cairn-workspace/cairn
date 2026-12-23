@@ -63,7 +63,10 @@
     "fs": {
       "read": [
         "${homeDir}/Library/Application Support/com.xiechimon.cairn",
-        "${homeDir}"
+        "${homeDir}",
+        "/Volumes",
+        "/var/folders",
+        "/private/var/folders"
       ],
       "write": [
         "${homeDir}"

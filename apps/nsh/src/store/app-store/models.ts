@@ -1,13 +1,15 @@
+import type { ConnectionResult } from "../../ui/connection-test";
+import { joinWords } from "../../lib/task-standing";
 import { isConflict } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
 import { providerName } from "../../lib/format";
 import { toggleFavoriteModelList } from "../../lib/model-settings";
-import { cairnFetch, createCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
+import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal, Storage } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText } from "./state";
 
-export async function saveProviderFromOnboarding(input: CreateProviderInput): Promise<boolean> {
+export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) {
@@ -16,8 +18,8 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput): Pr
   }
   providerSaving.set(true);
   try {
-    await createCairnProvider(host, teamId, input);
-    void sessionBridge.connectAndBootstrap();
+    await (existingId ? updateCairnProvider(host, teamId, existingId, input) : createCairnProvider(host, teamId, input));
+    void sessionBridge.refreshBootstrapQuiet();
     return true;
   } catch (err) {
     showToast(`保存失败：${errorText(err)}`);
@@ -27,53 +29,21 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput): Pr
   }
 }
 
-export async function testTeamProvider(providerId: string, label: string, model?: string) {
-  const host = hostConfig();
-  const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return;
-  try {
-    const res = await testProvider(host, teamId, providerId, model);
-    if (res?.ok === false || res?.status === "failed") {
-      showToast(`${label} 测试失败：${res?.reason ?? res?.error ?? "未知错误"}`);
-      return;
-    }
-    const latency = typeof res?.latencyMs === "number" ? `（${Math.round(res.latencyMs)} ms）` : "";
-    showToast(`${label} 连接测试通过${latency}`);
-  } catch (err) {
-    showToast(`测试失败：${errorText(err)}`);
-  }
-}
-
 export async function testModelConnection(input: {
-  providerKey: string;
   providerId?: string;
   subscriptionVendor?: string | null;
   modelId: string;
   label: string;
-}): Promise<{ ok: boolean; text: string }> {
+}): Promise<ConnectionResult> {
+  const failed = (detail: string) => ({ ok: false, title: joinWords(input.label, "没有回应"), detail });
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
-  if (!host || !teamId) return { ok: false, text: "未连接服务器" };
-  try {
-    const res = input.providerId
-      ? await testProvider(host, teamId, input.providerId, input.modelId)
-      : input.subscriptionVendor
-        ? await testSubscriptionModel(host, teamId, input.subscriptionVendor, input.modelId)
-        : null;
-    if (!res) return { ok: false, text: "暂不支持测试" };
-    if (res.ok === false || res.status === "failed") {
-      const text = res.reason ?? res.error ?? "测试失败";
-      showToast(`${input.label} 测试失败：${text}`);
-      return { ok: false, text };
-    }
-    const ms = typeof res.latencyMs === "number" ? `${Math.round(res.latencyMs)} ms` : "可用";
-    showToast(`${input.label} 测试通过（${ms}）`);
-    return { ok: true, text: ms };
-  } catch (err) {
-    const text = errorText(err);
-    showToast(`${input.label} 测试失败：${text}`);
-    return { ok: false, text };
-  }
+  if (!host || !teamId) return failed("还没有连上 Cairn 服务器");
+  const res = input.providerId
+    ? await testProvider(host, teamId, input.providerId, input.modelId)
+    : await testSubscriptionModel(host, teamId, input.subscriptionVendor ?? "", input.modelId);
+  if (!res || res.ok === false || res.status === "failed") return failed(res?.reason ?? res?.error ?? "服务没有说明原因");
+  return { ok: true, title: joinWords(input.label, "可以用"), detail: typeof res.latencyMs === "number" ? `用时 ${Math.round(res.latencyMs)} ms` : "收到了回答" };
 }
 
 export async function reorderProviders(nextOrder: readonly string[]) {
@@ -253,10 +223,16 @@ export function modelCatalog(): ProviderModelGroup[] {
             ? cur.thinkingLevels
             : item.thinkingLevels;
         const mergedDefault = cur.thinkingDefault ?? item.thinkingDefault;
+        const supportsFastMode = cur.supportsFastMode || item.supportsFastMode;
+        const merged = { thinkingLevels: mergedThinking, thinkingDefault: mergedDefault, supportsFastMode };
         if (cur.runnable === false && item.runnable === true && fromSource) {
-          g.models[idx] = { ...item, thinkingLevels: mergedThinking, thinkingDefault: mergedDefault };
-        } else if (mergedThinking !== cur.thinkingLevels || mergedDefault !== cur.thinkingDefault) {
-          g.models[idx] = { ...cur, thinkingLevels: mergedThinking, thinkingDefault: mergedDefault };
+          g.models[idx] = { ...item, ...merged };
+        } else if (
+          mergedThinking !== cur.thinkingLevels ||
+          mergedDefault !== cur.thinkingDefault ||
+          supportsFastMode !== cur.supportsFastMode
+        ) {
+          g.models[idx] = { ...cur, ...merged };
         }
       }
       return;
@@ -298,6 +274,7 @@ export function modelCatalog(): ProviderModelGroup[] {
           label: m.name || m.id,
           thinkingLevels: m.thinkingUnsettable ? [] : m.thinkingLevels,
           thinkingDefault: m.thinkingDefault,
+          supportsFastMode: m.supportsFastMode,
           runnable: m.liveness === "dead" || m.updateRequired ? false : src.runnable,
           source: src.hostname,
         },
