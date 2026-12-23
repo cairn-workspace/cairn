@@ -134,10 +134,34 @@ export function isWaitingPhase(phase: string): boolean {
   return (WAITING_PHASES as readonly string[]).includes(phase);
 }
 
-export const ENDED_PHASES = ['done', 'stopped', 'closed'] as const;
+export const ENDED_PHASES = ['done', 'stopped', 'closed'] as const satisfies readonly Phase[];
 
 export function isEndedPhase(phase: string): boolean {
   return (ENDED_PHASES as readonly string[]).includes(phase);
+}
+
+export const TERMINAL_TODO_PHASES = [...ENDED_PHASES, 'failed'] as const satisfies readonly Phase[];
+
+export const NON_RUNNING_COMPACTION_PHASES = [
+  'todo',
+  ...TERMINAL_TODO_PHASES,
+] as const satisfies readonly Phase[];
+
+export const ACTIVE_LINKABLE_PHASES = [
+  'todo',
+  'queued',
+  'planning',
+  'building',
+  'confirm',
+  'needs_input',
+] as const satisfies readonly Phase[];
+
+export function isTerminalTodoPhase(phase: string): boolean {
+  return (TERMINAL_TODO_PHASES as readonly string[]).includes(phase);
+}
+
+export function isSettledTodoPhase(phase: string): boolean {
+  return isTerminalTodoPhase(phase) || phase === 'waiting_merge';
 }
 
 export interface TodoStartState {

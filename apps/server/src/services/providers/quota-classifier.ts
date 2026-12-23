@@ -1,4 +1,4 @@
-import type { Phase, QuotaWait } from '@cairn/shared';
+import { type Phase, type QuotaWait, TERMINAL_TODO_PHASES } from '@cairn/shared';
 import { eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, type QuotaWaitRow, todoRun } from '../../db/schema.js';
@@ -66,12 +66,7 @@ export function readWaitingQuotaWaits(
   return out;
 }
 
-export const TERMINAL_QUOTA_PHASES: ReadonlySet<Phase> = new Set([
-  'done',
-  'failed',
-  'stopped',
-  'closed',
-]);
+export const TERMINAL_QUOTA_PHASES: ReadonlySet<Phase> = new Set(TERMINAL_TODO_PHASES);
 
 export function cancelQuotaWaitControl(
   db: Pick<Db, 'select' | 'update'>,
