@@ -5,7 +5,7 @@ import {
   type BoundGitCredentials,
   gitReceiptStreamPayload,
   type OarWorkerShipSpec,
-  taskBranch,
+  taskBranchForSession,
 } from '@cairn/shared';
 import {
   baseBranchGuardEnv,
@@ -59,6 +59,7 @@ import {
 } from './runtime/oar/worker-stream.js';
 import { type CaffeinateSpawn, createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { startOutsideUsageReports } from './usage/outside-usage-reports.js';
+import { startWorktreeReporter } from './workspace/worktree-catalog.js';
 import { WorkspaceManager } from './workspace.js';
 import { WorkspacePortAllocator, worktreePortEnv } from './workspace-port-allocator.js';
 
@@ -170,6 +171,9 @@ export async function connectOarMachineRunner(
     accountProber,
     probeCapabilities: options.probeCapabilities,
     presence,
+    activeSessionIds,
+    portAllocator,
+    onWorktreesChanged: () => worktreeReporter.refresh(),
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),
   });
   const unwatchAccounts = accounts.watch(handlers.presentFreshAccounts);
@@ -332,6 +336,7 @@ export async function connectOarMachineRunner(
       const { workspace, ...eventWithoutWorkspace } = event;
       let resolvedEvent: OarWorkerRunInput;
       if (workspace !== undefined) {
+        const taskBranch = workspace.branch ?? taskBranchForSession(event.sessionId);
         try {
           preparing.report('fetching');
           const isLocal = workspace.repoKind === 'local';
@@ -357,7 +362,7 @@ export async function connectOarMachineRunner(
             ...(refreshGitCred !== undefined ? { refresh: refreshGitCred } : {}),
             ...(isLocal ? {} : { machineCredentialFallback: openedGitCred === null }),
             baseBranch: workspace.baseBranch ?? null,
-            branch: taskBranch(event.sessionId),
+            branch: taskBranch,
             onPreparingStep: preparing.report,
           });
           if (runnerDisposeStarted) {
@@ -484,7 +489,7 @@ export async function connectOarMachineRunner(
               kind: 'tool',
               payload: gitReceiptStreamPayload(
                 repoMissingGitReceipt({
-                  branch: taskBranch(event.sessionId),
+                  branch: taskBranch,
                   detail,
                 }),
               ),
@@ -523,11 +528,20 @@ export async function connectOarMachineRunner(
       revokeShipTurn(options.paths.home, event.sessionId);
       keepAwake.sync();
       await reclaimFinishedWorkspaces();
+      worktreeReporter.refresh();
     }
   };
 
   const provisionAbort = new AbortController();
   const provisionSignal = AbortSignal.any([options.signal, provisionAbort.signal]);
+  const worktreeReporter = startWorktreeReporter({
+    workspacesRoot: options.paths.workspacesDir,
+    activeSessionIds,
+    report: (worktrees, signal) =>
+      authenticated.client.reportWorktrees(authenticated.machineId, worktrees, signal),
+    signal: provisionSignal,
+    log: (line) => options.logger.machine(line),
+  });
   options.machineTools.setOwnerControlProbe(handlers.isControlRelayActive);
   options.machineTools.startProvisioning?.({
     signal: provisionSignal,

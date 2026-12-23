@@ -1,6 +1,7 @@
 import { lstatSync } from 'node:fs';
 import {
   BRAND,
+  isTaskBranchName,
   PUBLISHED_BRANCH_REF_PREFIX,
   publishedBranchRef,
   TASK_BRANCH_PREFIX,
@@ -96,9 +97,10 @@ export async function runGitOk(
   throw new Error(gitFailureMessage(args[0], r, opts.timeoutMs));
 }
 
-export function isTaskOwnedBranch(branch: string): boolean {
+export function isTaskOwnedBranch(branch: string, expectedBranch?: string): boolean {
   return (
     (branch.startsWith(TASK_BRANCH_PREFIX) && branch.length > TASK_BRANCH_PREFIX.length) ||
-    (branch.startsWith(BRAND.branchPrefix) && branch.length > BRAND.branchPrefix.length)
+    (branch.startsWith(BRAND.branchPrefix) && branch.length > BRAND.branchPrefix.length) ||
+    (expectedBranch !== undefined && branch === expectedBranch && isTaskBranchName(branch))
   );
 }
