@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ENV_VAR_NAME_RE } from '../patterns.js';
 import { WEB_BRAVE_KEY_SECRET, WEB_EXA_KEY_SECRET } from '../web-search.js';
 import { recordId } from './common.js';
 
@@ -24,7 +25,7 @@ export type SecretKind = z.infer<typeof secretKindSchema>;
 
 export const SECRET_NAME_MAX_CHARS = 128;
 export const SECRET_DESCRIPTION_MAX_CHARS = 500;
-export const SECRET_NAME_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
+export const SECRET_NAME_PATTERN = ENV_VAR_NAME_RE;
 export const SECRET_NAME_RULE =
   'name must use capital letters, digits and _, not starting with a digit';
 export const secretNameSchema = z

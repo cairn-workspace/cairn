@@ -66,6 +66,10 @@ export interface AtomicMemoryWriteResult {
 
 const MEMORY_LINE_BREAK_RE = /\r\n|[\r\n\u2028\u2029]/;
 export const MEMORY_TRAILING_LINE_BREAK_RE = /(?:\r\n|[\r\n\u2028\u2029])*$/;
+export const STALE_MEMORY_MARKER_RE =
+  /\[(?:deprecated|stale|superseded)\]|(?:已废弃|已过时|不再使用)/i;
+export const STRIKETHROUGH_BULLET_RE = /^\s*[-*]\s*~~.+~~/;
+export const TRAILING_PUNCT_RE = /[.。;；]+$/;
 
 const URL_USERINFO_RE = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^\s/@:]+:[^\s/@]+)@/g;
 const BEARER_EDGE_RE =

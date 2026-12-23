@@ -3,6 +3,7 @@ import {
   ATTACHMENT_KEY_SOURCE,
   attachmentExtOf,
   isImageAttachmentExt,
+  MARKDOWN_FENCE_RE,
   workspaceFilePathSchema,
 } from '@cairn/shared';
 import { Lexer, Marked, type MarkedExtension, type Token, Tokenizer, type Tokens } from 'marked';
@@ -107,7 +108,7 @@ const WINDOWS_PATH = /^[A-Za-z]:[\\/]/;
 const RELATIVE_PATH = /^\.{1,2}[\\/]/;
 const AGENT_PROGRESS = /^\[([~/])\]\s+/;
 const ITEM_MARKER = /^\[[ xX~/]\]\s+/;
-const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/;
+const FENCE = MARKDOWN_FENCE_RE;
 const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})\s*$/;
 const FENCE_TITLE = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)'|([^\s"'`]+))/;
 const FILE_NAME =

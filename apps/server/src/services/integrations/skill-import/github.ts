@@ -1,4 +1,5 @@
 import {
+  GIT_SHA40_RE,
   MAX_SKILL_FILE_BYTES,
   MAX_SKILL_TOTAL_BYTES,
   SKILL_DIR_NAME_RE,
@@ -265,7 +266,7 @@ interface GhTreeEntry {
   sha?: string;
 }
 
-const GH_COMMIT_SHA_RE = /^[0-9a-f]{40}$/;
+const GH_COMMIT_SHA_RE = GIT_SHA40_RE;
 
 async function resolveGithubCommit(
   opts: SkillImportOpts,
