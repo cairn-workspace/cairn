@@ -1,13 +1,12 @@
 import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { answerFor, answerText, quickAnswersOf, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
+import { answerFor, answerText, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
 import { answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { KeyCap } from "../ui/key-cap";
 import { CONTROL_FILL } from "../ui/primitives";
-import { ReplyChips } from "../ui/reply-chips";
 import { Reveal } from "../ui/reveal";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
@@ -28,7 +27,8 @@ export interface QuestionSession {
 export function createQuestionSession(card: QuestionCard): QuestionSession {
   const step = signal(0);
   const busy = signal(false);
-  const highlighted = signal(0);
+  const readyIn = (at: number) => Math.max(0, card.questions[at]?.options.findIndex((o) => o.recommended) ?? 0);
+  const highlighted = signal(readyIn(0));
   const checked = signal<readonly string[]>([]);
   const answers: (QuestionAnswer | undefined)[] = card.questions.map(() => undefined);
   const prompt = () => card.questions[step()]!;
@@ -38,7 +38,7 @@ export function createQuestionSession(card: QuestionCard): QuestionSession {
     const options = card.questions[to]!.options;
     step.set(to);
     checked.set(card.questions[to]!.multiSelect ? earlier : []);
-    highlighted.set(Math.max(0, options.findIndex((o) => earlier.includes(o.label))));
+    highlighted.set(earlier.length > 0 ? Math.max(0, options.findIndex((o) => earlier.includes(o.label))) : readyIn(to));
   };
   const submit = (typed: string): boolean => {
     if (busy()) return false;
@@ -214,55 +214,14 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
   );
 }
 
-function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
-  const answers = () => quickAnswersOf(props.card) ?? [];
-  return (
-    <ReplyChips
-      testID="suggested-answers"
-      itemID="suggested-answer"
-      label="建议的回答"
-      replies={answers().map((answer) => answer.label)}
-      disabled={!props.session || props.session.busy()}
-      keyed={!props.typing}
-      onPick={(index) => props.session?.pick(answers()[index]?.index ?? 0)}
-    />
-  );
-}
-
 const SETTLE_MS = 240;
-const SETTLE_FADE_MS = 100;
 
-export function QuestionInConversation(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
-  const quick = quickAnswersOf(props.card) !== null;
-  const settled = () => !quick || props.card.status !== "pending";
-  const asking = signal(!settled());
-  const buttons = createMotion({ initial: { opacity: 1 } });
-  effect(() => {
-    const done = settled();
-    untracked(() => {
-      if (!done) {
-        buttons.reset();
-        asking.set(true);
-        return;
-      }
-      if (!asking()) return;
-      void buttons.play({ keyframes: { opacity: [0] }, duration: SETTLE_FADE_MS, easing: "easeOut" }).then(({ finished }) => {
-        if (finished && settled()) asking.set(false);
-      });
-    });
-  });
+export function QuestionInConversation(props: { card: QuestionCard }) {
   return (
-    <View testID={settled() ? `question-receipt-${props.card.requestId}` : undefined} class="w-full gap-2">
+    <View testID={`question-receipt-${props.card.requestId}`} class="w-full gap-2">
       <Each of={props.card.questions} key={(q) => q.question}>
-        {(question, index) => (
-          <QuestionLine question={question().question} outcome={settled() ? outcomeOf(props.card, index()) : null} answered={props.card.status === "answered"} />
-        )}
+        {(question, index) => <QuestionLine question={question().question} outcome={outcomeOf(props.card, index())} answered={props.card.status === "answered"} />}
       </Each>
-      <If when={asking()}>
-        <View class={settled() ? "absolute left-0 top-[31px]" : ""} style={{ opacity: buttons.opacity, pointerEvents: settled() ? "none" : "auto" }}>
-          <SuggestedAnswers card={props.card} session={props.session} typing={props.typing} />
-        </View>
-      </If>
     </View>
   );
 }
@@ -273,19 +232,11 @@ function outcomeOf(card: QuestionCard, index: number): string {
   return card.replaced ? "已换成新的确认" : "没有回答";
 }
 
-function QuestionLine(props: { question: string; outcome: string | null; answered: boolean }) {
+function QuestionLine(props: { question: string; outcome: string; answered: boolean }) {
   return (
     <View class="flex-row items-start gap-2">
-      <Text
-        testID="suggested-question"
-        class={`min-w-0 shrink text-[14px] leading-[23px] ${props.outcome === null ? "font-medium text-foreground" : "text-muted-foreground"}`}
-        style={{ transitionProperty: "color", transitionDuration: SETTLE_MS }}
-      >
-        {withLatinSpaces(props.question)}
-      </Text>
-      <If when={props.outcome !== null}>
-        <Outcome text={props.outcome ?? ""} answered={props.answered} />
-      </If>
+      <Text class="min-w-0 shrink text-[14px] leading-[23px] text-muted-foreground">{withLatinSpaces(props.question)}</Text>
+      <Outcome text={props.outcome} answered={props.answered} />
     </View>
   );
 }

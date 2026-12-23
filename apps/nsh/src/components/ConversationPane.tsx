@@ -31,7 +31,7 @@ import { animateLayout } from "../lib/animate-layout";
 import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
-import { firstPendingQuestion, quickAnswersOf, questionCardOf, settledCard } from "../lib/pending-question";
+import { firstPendingQuestion, questionCardOf, settledCard } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeStartedTasks } from "../lib/started-tasks";
@@ -464,12 +464,11 @@ export function ConversationPane() {
   const pendingCard = computed(() => (isOarView() ? null : firstPendingQuestion(messages(), settledQuestions())), {
     equals: (a, b) => a?.requestId === b?.requestId,
   });
-  const asked = computed(() => {
+  const question = computed(() => {
     const card = pendingCard();
-    return card ? { session: createQuestionSession(card), quick: quickAnswersOf(card) !== null } : null;
+    return card ? createQuestionSession(card) : null;
   });
-  const thinkingAloud = () => liveStreamThinking() && !asked();
-  const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
+  const thinkingAloud = () => liveStreamThinking() && !question();
   const cardShown = signal<QuestionSession | null>(null);
   const starting = () =>
     !openingConversation() && !messagesLoading() && !messagesError() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker";
@@ -500,9 +499,9 @@ export function ConversationPane() {
   };
 
   const sendDraft = async () => {
-    const waiting = asked();
-    if (waiting && (!waiting.quick || canSend())) {
-      answerWithDraft(waiting.session);
+    const waiting = question();
+    if (waiting) {
+      answerWithDraft(waiting);
       return;
     }
     if (!canSend() || sendingMessage()) return;
@@ -743,11 +742,7 @@ export function ConversationPane() {
                       </If>
                       <If when={qBlock()}>
                         {(card) => (
-                          <QuestionInConversation
-                            card={card()}
-                            session={asked()?.session.card.requestId === card().requestId ? (asked()?.session ?? null) : null}
-                            typing={draft().trim().length > 0}
-                          />
+                          <QuestionInConversation card={card()} />
                         )}
                       </If>
                       <If when={!isUser() && !qBlock() && text().length > 0}>
