@@ -165,7 +165,12 @@ export function turnFailureText(db: Db, locale: Locale, stepRow: ImStepRow): str
     try {
       const parsed = JSON.parse(row.content) as { message?: unknown } | null;
       if (typeof parsed?.message === 'string') message = parsed.message;
-    } catch {}
+    } catch (err) {
+      console.warn('[im-formatting] failed to parse turn error payload', {
+        stepId: stepRow.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
   const known = TURN_FAILURE_REASONS.find(([pattern]) => pattern.test(message));
   const scrubbed = known === undefined ? scrubFailureLine(message) : serverText(locale, known[1]);
