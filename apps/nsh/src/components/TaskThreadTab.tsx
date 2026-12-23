@@ -233,7 +233,7 @@ export function TaskThreadTab(props: { todoId: string }) {
         : visibleMessages().flatMap((m) => (m.role === "assistant" ? [extractMessageText(visibleReply(m.content))] : [])),
     ),
   );
-  const taskRequest = () => (todo()?.request ?? todo()?.spec ?? "").trim();
+  const taskRequest = () => (todo()?.spec ?? "").trim();
   const showBeforeLog = () => {
     const t = todo();
     if (!t) return false;
