@@ -174,6 +174,7 @@ function Workspace() {
     "mod+.": () => toggleRightPanel(),
     "alt+shift+mod+t": () => setRightTab("tasks"),
     "alt+shift+mod+o": () => setRightTab("outputs"),
+    "alt+shift+mod+b": () => setRightTab("browser"),
     "alt+shift+mod+c": () => setRightTab("computers"),
     "alt+shift+mod+m": () => setRightTab("memory"),
   }, { when: "always", overFocused: true });

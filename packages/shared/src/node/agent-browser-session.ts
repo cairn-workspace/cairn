@@ -14,3 +14,7 @@ export function agentBrowserScopeOfScreen(scopeKey: string): string {
 export function agentBrowserSessionOfScreen(scopeKey: string): string {
   return agentBrowserSessionName(agentBrowserScopeOfScreen(scopeKey));
 }
+
+export function workerBrowserScopeKey(sessionId: string): string {
+  return `browser:worker-${sessionId}`;
+}

@@ -382,4 +382,16 @@ rl.on('line', (line) => {
       '> browser result',
     );
   });
+
+  test('opening a page is reported right away so its screen can be shown', async () => {
+    const onChange = vi.fn();
+    const { service } = serviceOf({ autoInstall: false });
+    service.startProvisioning?.({ onChange });
+    const ctx = { scopeKey: 'browser:worker-1', signal: new AbortController().signal };
+    onChange.mockClear();
+    await service.call('browser_snapshot', {}, ctx);
+    expect(onChange).not.toHaveBeenCalled();
+    await service.call('browser_navigate', { url: 'https://example.com' }, ctx);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
 });

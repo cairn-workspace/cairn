@@ -1,18 +1,25 @@
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
-import { cleanup, lifecycle, signal, Text, View, WebView } from "nsh";
+import { cleanup, effect, lifecycle, signal, Text, View } from "nsh";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
-import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
-import { machineSurfaces, orderMachines } from "../lib/machine-surfaces";
-import { deviceName, machineActivity } from "../lib/format";
+import {
+  browserToShow,
+  isHeadlessDesktop,
+  isSelfMachine,
+  machineOsSummary,
+  machineSurfaces,
+  orderMachines,
+} from "../lib/machine-surfaces";
+import { deviceName } from "../lib/format";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
+  activeTodos,
   activeView,
   activateRightTab,
   activeRightTabId,
@@ -25,7 +32,6 @@ import {
   bootstrapData,
   closeRightTab,
   computers,
-  computerScreenSessions,
   computersFailed,
   computersLoading,
   hostConfig,
@@ -33,21 +39,22 @@ import {
   loadArtifactsForActiveView,
   loadComputers,
   moveRightTab,
-  openingScreenId,
   openNativeMenu,
   rightExpanded,
   rightOpen,
   rightTabs,
   selectView,
+  selfMachineId,
   setRightTab,
   tasksBySection,
-  toggleComputerControl,
   toggleRightExpanded,
   toggleRightPanel,
 } from "../store/app-store";
+import { ComputerLive } from "./ComputerLive";
 import { OutputCard } from "./MessageAttachments";
 import { PageView } from "./LiveBlocks";
 import { dimmedBehind } from "../ui/app-focus";
+import { FloatingSurface } from "../ui/floating-primitives";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
@@ -72,6 +79,7 @@ import { TopBar, TopBarScroll } from "../ui/top-bar";
 const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
   { id: "tasks", label: RIGHT_TAB_LABELS.tasks, icon: "layers", keys: ["⌥", "⇧", "⌘", "T"] },
   { id: "outputs", label: RIGHT_TAB_LABELS.outputs, icon: "box", keys: ["⌥", "⇧", "⌘", "O"] },
+  { id: "browser", label: RIGHT_TAB_LABELS.browser, icon: "globe", keys: ["⌥", "⇧", "⌘", "B"] },
   { id: "computers", label: RIGHT_TAB_LABELS.computers, icon: "monitor", keys: ["⌥", "⇧", "⌘", "C"] },
   { id: "terminal", label: RIGHT_TAB_LABELS.terminal, icon: "terminal", keys: ["⌃", "⇧", "`"] },
   { id: "memory", label: RIGHT_TAB_LABELS.memory, icon: "sparkles", keys: ["⌥", "⇧", "⌘", "M"] },
@@ -83,6 +91,7 @@ function tabIconName(kind: RightPanelTabKind): string {
       return "layers";
     case "outputs":
       return "box";
+    case "browser":
     case "output-preview":
       return "globe";
     case "computers":
@@ -320,124 +329,170 @@ function OutputPreviewTab(props: { tab: RightPanelTab }) {
 }
 
 function ComputerLiveTab(props: { tab: RightPanelTab }) {
-  const cid = () => props.tab.computerId ?? "";
-  const session = () => computerScreenSessions()[cid()];
-  const switching = signal(false);
-  const viewerHtml = () => {
-    const s = session();
-    if (!s) return "";
-    return buildComputerViewerHtml({
-      wsUrl: s.wsUrl,
-      wsProtocols: s.info.wsProtocols ?? [],
-      title: s.title,
-      interactive: s.interactive,
-    });
+  return <ComputerLive computerId={props.tab.computerId ?? ""} />;
+}
+
+function BrowserTab() {
+  const viewedSession = () => {
+    const view = activeView();
+    return view.kind === "worker" ? activeTodos().find((t) => t.id === view.todoId)?.oarSessionId : null;
   };
-  const toggle = async () => {
-    if (switching()) return;
-    switching.set(true);
-    await toggleComputerControl(cid());
-    switching.set(false);
-  };
+  const browser = () => browserToShow(computers(), viewedSession());
+  const loadingFirst = () => computersLoading() && computers().length === 0;
 
   return (
-    <If when={session()}>
-      {(s) => (
-        <View testID="computer-live-container" class="flex-1">
-          <View class="h-9 flex-row items-center gap-2 pl-4 pr-3">
-            <If when={switching()}>
-              <Spinner size={12} />
-            </If>
-            <If when={!switching()}>
-              <StatusDot tone={s().interactive ? "running" : "neutral"} size={6} />
-            </If>
-            <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {s().interactive ? "你在操作这台电脑" : "只看，不会影响它"}
-            </Text>
-            <MacButton
-              testID="computer-live-control"
-             
-              label={s().interactive ? "交还" : "接管"}
-              disabled={switching()}
-              onPress={() => void toggle()}
-            />
-          </View>
-          <WebView testID="computer-live-webview" html={viewerHtml()} class="flex-1" />
+    <View class="flex-1">
+      <If when={loadingFirst()}>
+        <View class="px-4 pt-4">
+          <SkeletonRows label="正在查找应用浏览器" count={2} />
         </View>
-      )}
-    </If>
+      </If>
+      <If when={!loadingFirst() && !browser()}>
+        <View testID="browser-tab-empty" class="flex-1">
+          <EmptyState title="当前没有正在运行的应用浏览器" detail="任务打开浏览器后会直接显示在这里。" />
+        </View>
+      </If>
+      <Each of={browser() ? [browser()!.id] : []} key={(id) => id}>
+        {(id) => <ComputerLive computerId={id()} />}
+      </Each>
+    </View>
   );
 }
 
 function ComputersTab() {
-  const machines = () => orderMachines(bootstrapData()?.machines ?? []);
+  const offlineExpanded = signal(false);
+  const allMachines = () => orderMachines(bootstrapData()?.machines ?? []);
+  const onlineMachines = () => allMachines().filter((m) => Boolean(m.online));
+  const offlineMachines = () => allMachines().filter((m) => !m.online);
   const loadingFirst = () => computersLoading() && computers().length === 0;
+  type MachineItem = ReturnType<typeof allMachines>[number];
+
+  const machineSubtitleParts = (
+    m: MachineItem,
+    self: boolean,
+    headless: boolean,
+    desktop?: ReturnType<typeof machineSurfaces>[number],
+  ): { os: string; state: string } => {
+    const os = m.capabilities?.osPlatform?.toLowerCase() ?? "";
+    const osLabel = os === "darwin" ? "macOS" : os === "linux" ? "Linux" : os === "win32" ? "Windows" : "";
+    const state = !m.online
+      ? "离线"
+      : self
+        ? "本机"
+        : headless
+          ? "无头"
+          : desktop
+            ? desktop.available
+              ? `桌面${desktop.detail}`
+              : desktop.detail
+            : machineOsSummary(m);
+    return { os: osLabel && !state.startsWith(osLabel) ? osLabel : "", state };
+  };
+
+  const renderMachineRow = (m: MachineItem) => {
+    const self = () => isSelfMachine(m, selfMachineId());
+    const headless = () => isHeadlessDesktop(m);
+    const desktopSurface = () => {
+      if (loadingFirst() || self() || headless()) return undefined;
+      return machineSurfaces(m, computers(), { selfMachineId: selfMachineId() }).find(
+        (s) => s.id === "desktop",
+      );
+    };
+    const parts = () => machineSubtitleParts(m, self(), headless(), desktopSurface());
+    return (
+      <View
+        testID={`computer-machine-${m.id}`}
+        style={{ borderCurve: "continuous" }}
+        class={`flex-row items-center gap-2.5 rounded-[12px] px-2.5 py-2 ${m.online ? FILL.idle : "opacity-60"}`}
+      >
+        <MachineMark machine={m} size={22} />
+        <View class="min-w-0 flex-1 gap-0.5">
+          <View class="flex-row items-center gap-1.5">
+            <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+              {deviceName(m)}
+            </Text>
+            <If when={self()}>
+              <View class="rounded-full bg-foreground/[0.08] px-1.5 py-[1px]">
+                <Text class="text-[10.5px] font-medium text-muted-foreground">本机</Text>
+              </View>
+            </If>
+          </View>
+          <View class="flex-row items-center gap-1">
+            <If when={Boolean(parts().os)}>
+              <Text class="text-[11.5px] text-muted-foreground">{parts().os}</Text>
+              <Text class="text-[11.5px] text-muted-foreground">·</Text>
+            </If>
+            <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {parts().state}
+            </Text>
+          </View>
+        </View>
+        <If when={Boolean(m.online)}>
+          <View class="flex-row items-center gap-1.5">
+            <If when={Boolean(desktopSurface())}>
+              <MacButton
+                testID={desktopSurface()?.computerId ? `screen-${desktopSurface()!.computerId}` : undefined}
+                label="桌面"
+                disabled={!desktopSurface()?.available}
+                onPress={() => {
+                  const target = desktopSurface();
+                  if (target?.computerId && target.available) {
+                    launchComputerScreen(target.computerId, `${deviceName(m)} · 桌面`);
+                  }
+                }}
+              />
+            </If>
+            <MacButton
+              testID={`machine-terminal-${m.id}`}
+              label="终端"
+              onPress={() => addRightTab("terminal", { id: m.id, name: deviceName(m) })}
+            />
+          </View>
+        </If>
+        <StatusDot tone={m.online ? "running" : "neutral"} size={6} />
+      </View>
+    );
+  };
+
   return (
     <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-4">
-      <If when={machines().length === 0}>
-        <EmptyState title="还没有连接电脑" detail="在设置的「执行机」里添加一台。" />
-      </If>
       <If when={computersFailed()}>
         <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
-          <Text class="flex-1 text-[12px] text-muted-foreground">桌面和浏览器没有加载出来</Text>
+          <Text class="flex-1 text-[12px] text-muted-foreground">执行机状态没有加载出来</Text>
           <MacButton label="重试" onPress={() => void loadComputers()} />
         </View>
       </If>
-      <Each of={machines()} key={(m) => m.id}>
-        {(m) => (
-          <View testID={`computer-machine-${m().id}`} class={`gap-0.5 ${m().online ? "" : "opacity-60"}`}>
-            <View class="flex-row items-center gap-2.5 px-2 pb-1 pt-1.5">
-              <MachineMark machine={m()} size={22} />
-              <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                {deviceName(m())}
-              </Text>
-              <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {machineActivity(m())}
-              </Text>
-              <StatusDot tone={m().online ? "running" : "neutral"} size={6} />
-            </View>
-            <If when={loadingFirst() && m().online}>
-              <SkeletonRows label="正在查找桌面和浏览器" count={2} />
+
+      <View testID="computers-machines-section" class="gap-1.5">
+        <View class="flex-row items-center justify-between px-2 pb-0.5">
+          <Text class="text-[12px] font-medium text-muted-foreground">执行机</Text>
+          <Text class="text-[11px] text-muted-foreground">{onlineMachines().length} 台在线</Text>
+        </View>
+        <If when={allMachines().length === 0}>
+          <EmptyState title="还没有连接电脑" detail="在设置的「执行机」里添加一台。" />
+        </If>
+        <Each of={onlineMachines()} key={(m) => m.id}>
+          {(m) => renderMachineRow(m())}
+        </Each>
+        <If when={offlineMachines().length > 0}>
+          <View class="gap-1 pt-2">
+            <Button
+              testID="computers-offline-toggle"
+              onPress={() => offlineExpanded.update((v) => !v)}
+              style={{ borderCurve: "continuous" }}
+              class={`h-8 flex-row items-center gap-1.5 rounded-[9px] px-2 ${FILL.idle}`}
+            >
+              <FoldChevron open={offlineExpanded()} />
+              <Text class="text-[12px] text-muted-foreground">离线 · {offlineMachines().length}</Text>
+            </Button>
+            <If when={offlineExpanded()}>
+              <Each of={offlineMachines()} key={(m) => m.id}>
+                {(m) => renderMachineRow(m())}
+              </Each>
             </If>
-            <Each of={loadingFirst() ? [] : machineSurfaces(m(), computers())} key={(s) => s.computerId ?? s.id}>
-              {(surface) => {
-                const busy = () => openingScreenId() !== null && openingScreenId() === surface().computerId;
-                const open = () => {
-                  const target = surface();
-                  if (!target.available) return;
-                  if (target.id === "terminal") addRightTab("terminal", { id: m().id, name: deviceName(m()) });
-                  else if (target.computerId) void launchComputerScreen(target.computerId, `${deviceName(m())} · ${target.label}`);
-                };
-                return (
-                  <Button
-                    testID={surface().computerId ? `screen-${surface().computerId}` : `machine-terminal-${m().id}`}
-                    disabled={!surface().available}
-                    onPress={open}
-                    style={{ borderCurve: "continuous" }}
-                    class={`group h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 ${surface().available ? FILL.idle : ""}`}
-                  >
-                    <View class="w-[17px] items-center">
-                      <If when={busy()}>
-                        <Spinner size={14} />
-                      </If>
-                      <If when={!busy()}>
-                        <Icon name={surface().icon} size={16} tone="muted" />
-                      </If>
-                    </View>
-                    <Text class={`text-[13px] ${surface().available ? "text-foreground" : "text-muted-foreground"}`}>{surface().label}</Text>
-                    <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                      {surface().detail}
-                    </Text>
-                    <If when={surface().available}>
-                      <Text class="text-[12px] text-muted-foreground opacity-0 group-hover:opacity-100">{busy() ? "正在打开…" : "打开"}</Text>
-                    </If>
-                  </Button>
-                );
-              }}
-            </Each>
           </View>
-        )}
-      </Each>
+        </If>
+      </View>
     </TopBarScroll>
   );
 }
@@ -449,7 +504,8 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   let child: ChildProcess | null = null;
   let remote: RemotePty | null = null;
   let attempt = 0;
-  const state = signal<"starting" | "live" | "ended">("starting");
+  let size = { cols: 80, rows: 24 };
+  const state = signal<"starting" | "live" | "ended" | "failed">("starting");
   const problem = signal("");
 
   const teardown = () => {
@@ -465,7 +521,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   };
 
   const startLocal = (ref: TerminalRef, mine: number) => {
-    const proc = spawn("/usr/bin/script", ["-q", "/dev/null", "/bin/zsh", "-o", "no_prompt_sp", "-i"], { cwd: homedir(), stdin: "pipe" });
+    const proc = spawn("/usr/bin/script", ["-q", "/dev/null", "/bin/zsh", "-c", `stty cols ${size.cols} rows ${size.rows}; exec /bin/zsh -o no_prompt_sp -i`], { cwd: homedir(), stdin: "pipe" });
     child = proc;
     proc.on("stdout", (chunk) => ref.write(chunk));
     proc.on("stderr", (chunk) => ref.write(chunk));
@@ -480,7 +536,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   const startRemote = async (ref: TerminalRef, machineId: string, mine: number) => {
     const host = hostConfig();
     if (!host) throw new Error("还没有连接 Cairn");
-    const info = await openMachinePtyToken(host, machineId, { sessionKey: `nsh-${props.tab.id}`, cols: 80, rows: 24 });
+    const info = await openMachinePtyToken(host, machineId, { sessionKey: `nsh-${props.tab.id}`, cwd: startingFolder(machineId), ...size });
     if (mine !== attempt) return;
     const conn = await connectMachinePty(host, info, {
       onReady: () => mine === attempt && state.set("live"),
@@ -491,30 +547,50 @@ function TerminalTab(props: { tab: RightPanelTab }) {
         ended("连接已断开");
       },
     });
-    if (mine === attempt) remote = conn;
-    else conn.close();
+    if (mine !== attempt) return conn.close();
+    remote = conn;
+    conn.resize(size.cols, size.rows);
   };
+
+  const startingFolder = (machineId: string) => {
+    const view = activeView();
+    const projectId = view.kind === "coordinator" ? null : view.projectId;
+    const project = bootstrapData()?.projects.find((p) => p.id === projectId);
+    return (project?.localMachineId === machineId && project.localPath) || "~";
+  };
+  const ownRunner = () => (bootstrapData()?.machines ?? []).find((m) => m.online && isSelfMachine(m, selfMachineId()))?.id;
 
   const start = async (ref: TerminalRef) => {
     teardown();
     const mine = attempt;
     state.set("starting");
+    const machineId = props.tab.machineId ?? ownRunner();
     try {
-      if (props.tab.machineId) await startRemote(ref, props.tab.machineId, mine);
+      if (machineId) await startRemote(ref, machineId, mine);
       else startLocal(ref, mine);
     } catch (err) {
-      if (mine === attempt) ended(`连接失败：${err instanceof Error ? err.message : String(err)}`);
+      if (mine !== attempt) return;
+      problem.set(err instanceof Error ? err.message : String(err));
+      state.set("failed");
     }
   };
 
   cleanup(teardown);
+  effect(() => {
+    if (state() === "live" && activeRightTabId() === props.tab.id) term?.focus();
+  });
 
   return (
     <View testID="terminal-pane" class="flex-1">
       <Terminal
         ref={(ref) => {
           term = ref;
-          if (!child && !remote) void start(ref);
+        }}
+        onResize={(next) => {
+          const first = attempt === 0;
+          size = { cols: next.cols, rows: next.rows };
+          if (first && term) void start(term);
+          else remote?.resize(size.cols, size.rows);
         }}
         accessibilityLabel="终端"
         cursorClass="bg-foreground"
@@ -531,12 +607,23 @@ function TerminalTab(props: { tab: RightPanelTab }) {
           <Text class="text-[12px] text-muted-foreground">正在连接 {props.tab.title}…</Text>
         </View>
       </If>
+      <If when={state() === "failed"}>
+        <View testID="terminal-failed" class="absolute inset-0 bg-background">
+          <EmptyState
+            title={`连不上${props.tab.machineId ? ` ${props.tab.title}` : "终端"}`}
+            detail={problem()}
+            action={{ label: "重新连接", onPress: () => term && void start(term) }}
+          />
+        </View>
+      </If>
       <If when={state() === "ended"}>
-        <View testID="terminal-ended" class="mx-3 mb-3 flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.05] py-1.5 pl-3 pr-1.5">
-          <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 2 }}>
-            {problem()}
-          </Text>
-          <MacButton testID="terminal-restart" label={props.tab.machineId ? "重新连接" : "重新打开"} onPress={() => term && void start(term)} />
+        <View testID="terminal-ended" class="absolute left-3 right-3 top-1">
+          <FloatingSurface preset="capsule" class="flex-row items-center gap-2 py-1 pl-4 pr-1">
+            <Text class="flex-1 text-[12.5px] text-foreground" style={{ numberOfLines: 1 }}>
+              {problem()}
+            </Text>
+            <MacButton testID="terminal-restart" label={props.tab.machineId ? "重新连接" : "重新打开"} onPress={() => term && void start(term)} />
+          </FloatingSurface>
         </View>
       </If>
     </View>
@@ -599,7 +686,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       <Button
         accessibilityLabel={props.tab.title}
         onPress={() => activateRightTab(props.tab.id)}
-        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-6 ${dimmedBehind()}`}
+        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-5 ${dimmedBehind()}`}
       >
         <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
         <If when={!props.iconOnly}>
@@ -760,6 +847,9 @@ export function RightPanel() {
         <Each of={kindIs("output-preview") ? [activeTab()!] : []} key={(t) => t.id}>
           {(tab) => <OutputPreviewTab tab={tab()} />}
         </Each>
+        <If when={kindIs("browser")}>
+          <BrowserTab />
+        </If>
         <If when={kindIs("computers")}>
           <ComputersTab />
         </If>

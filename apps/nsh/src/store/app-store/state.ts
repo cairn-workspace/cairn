@@ -124,9 +124,7 @@ export const computerScreenSessions = signal<
     {
       info: ComputerScreenResponse;
       wsUrl: string;
-      title: string;
       leaseId: string | null;
-      interactive: boolean;
     }
   >
 >({});
@@ -154,7 +152,6 @@ export const computersFailed = signal(false);
 
 export const computersLoading = signal(false);
 
-export const activeComputerScreenUrl = signal<string | null>(null);
 
 export const dailyUsage = signal<DailyUsageResponse | null>(null);
 
@@ -328,7 +325,6 @@ export const enrollmentError = signal<string | null>(null);
 
 export const retryingTurn = signal(false);
 
-export const openingScreenId = signal<string | null>(null);
 
 export const settingsQuery = signal("");
 

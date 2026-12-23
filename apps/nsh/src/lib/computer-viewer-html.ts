@@ -1,8 +1,11 @@
+import { BROWSER_SCREEN_SCRIPT } from "./browser-screen-script";
+
 export interface ComputerViewerOptions {
   wsUrl: string;
   wsProtocols: string[];
   title: string;
-  interactive?: boolean;
+  kind: "browser" | "desktop";
+  interactive: boolean;
 }
 
 export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
@@ -10,7 +13,8 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
     wsUrl: opts.wsUrl,
     wsProtocols: opts.wsProtocols,
     title: opts.title,
-    interactive: Boolean(opts.interactive),
+    kind: opts.kind,
+    interactive: opts.interactive,
   }).replace(/</g, "\\u003c");
 
   return `<!doctype html>
@@ -21,31 +25,38 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #141416; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
-  .stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
-  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: none; outline: none; image-rendering: auto; background: #000; }
-  canvas.live { display: block; }
-  .status { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; text-align: center; }
-  .status.hidden { display: none; }
-  .dot { width: 8px; height: 8px; border-radius: 99px; background: #eab308; }
-  .dot.err { background: #ef4444; }
-  .msg { font-size: 13px; color: #d4d4d8; }
-  .sub { font-size: 11px; color: #71717a; max-width: 320px; word-break: break-word; }
-  button { margin-top: 6px; padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.1); color: #fff; font-size: 12px; cursor: pointer; }
-  button:hover { background: rgba(255,255,255,0.18); }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #484a4d; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+  .stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #484a4d; }
+  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: none; outline: none; image-rendering: auto; background: #fff; }
+  canvas.live { display: block; transform: scale(1.004); }
+  #keys { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; }
+  .status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: #484a4d; opacity: 1; transition: opacity 220ms ease-out; }
+  .status.hidden { opacity: 0; pointer-events: none; }
+  .dots { display: flex; align-items: center; gap: 6px; }
+  .dots span { width: 6px; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.88); animation: dotPulse 1.1s infinite ease-in-out; }
+  .dots span:nth-child(2) { animation-delay: 0.16s; }
+  .dots span:nth-child(3) { animation-delay: 0.32s; }
+  @keyframes dotPulse { 0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1); } }
+  .dots.err span { background: #ef4444; animation: none; opacity: 1; }
+  .msg { font-size: 13px; font-weight: 500; color: rgba(255,255,255,0.92); }
+  .sub { font-size: 11px; color: rgba(255,255,255,0.58); max-width: 320px; word-break: break-word; }
+  button { margin-top: 4px; padding: 6px 14px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.14); color: #fff; font-size: 12px; font-weight: 500; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,0.24); }
 </style>
 </head>
 <body>
 <div class="stage">
   <canvas id="screen" tabindex="0"></canvas>
+  <textarea id="keys" aria-label="在网页里输入" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
   <div id="status" class="status">
-    <div id="dot" class="dot"></div>
-    <div id="msg" class="msg">正在连接远端画面…</div>
+    <div id="dot" class="dots"><span></span><span></span><span></span></div>
+    <div id="msg" class="msg">正在连接画面…</div>
     <div id="sub" class="sub"></div>
     <button id="retry" style="display:none">重新连接</button>
   </div>
 </div>
 <script>
+${BROWSER_SCREEN_SCRIPT}
 (() => {
   const cfg = ${payload};
   const canvas = document.getElementById("screen");
@@ -62,11 +73,38 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
     statusEl.classList.remove("hidden");
     msgEl.textContent = msg;
     subEl.textContent = sub || "";
-    dotEl.className = isErr ? "dot err" : "dot";
+    dotEl.className = isErr ? "dots err" : "dots";
     retryBtn.style.display = isErr ? "inline-block" : "none";
   }
 
+  const tell = (message) => {
+    if (window.nsh && window.nsh.postMessage) window.nsh.postMessage(JSON.stringify(message));
+  };
+  let shown = "";
+  let ended = false;
+  function live(width, height) {
+    swapping = false;
+    canvas.classList.add("live");
+    statusEl.classList.add("hidden");
+    if (shown === width + "x" + height) return;
+    shown = width + "x" + height;
+    tell({ type: "size", width, height });
+  }
+  const browser = cfg.kind !== "browser" ? null : createBrowserScreen({
+    canvas,
+    interactive: () => cfg.interactive,
+    send: sendBytes,
+    live,
+    ended: (message) => {
+      ended = true;
+      canvas.classList.remove("live");
+      setStatus(message, "", false);
+      dotEl.style.display = "none";
+    },
+  });
+
   let ws = null;
+  let swapping = false;
   let closed = false;
   let buf = new Uint8Array(0);
   let state = "ver";
@@ -198,10 +236,11 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
         const len = Number(state.slice(10));
         if (!need(len)) return;
         take(len);
-        canvas.width = Math.max(1, fbW);
-        canvas.height = Math.max(1, fbH);
-        canvas.classList.add("live");
-        statusEl.classList.add("hidden");
+        if (canvas.width !== fbW || canvas.height !== fbH) {
+          canvas.width = Math.max(1, fbW);
+          canvas.height = Math.max(1, fbH);
+        }
+        live(fbW, fbH);
         sendSetPixelFormat();
         sendSetEncodings();
         requestUpdate(false);
@@ -299,6 +338,7 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
     b[4] = (y >> 8) & 255; b[5] = y & 255;
     sendBytes(b);
   }
+  if (!browser) {
   canvas.addEventListener("mousemove", (e) => { const [x, y] = pointerCoords(e); sendPointer(buttons, x, y); });
   canvas.addEventListener("mousedown", (e) => { buttons |= 1 << e.button; const [x, y] = pointerCoords(e); sendPointer(buttons, x, y); });
   canvas.addEventListener("mouseup", (e) => { buttons &= ~(1 << e.button); const [x, y] = pointerCoords(e); sendPointer(buttons, x, y); });
@@ -322,38 +362,57 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
       sendBytes(b);
     }
   });
+  }
 
   function connect() {
     closed = false;
     buf = new Uint8Array(0);
     state = "ver";
-    setStatus("正在连接远端画面…", cfg.title || "", false);
+    ended = false;
+    dotEl.style.display = "";
+    if (browser) browser.open();
+    if (!swapping) setStatus("正在连接画面…", cfg.title || "", false);
     try {
       ws = cfg.wsProtocols && cfg.wsProtocols.length > 0 ? new WebSocket(cfg.wsUrl, cfg.wsProtocols) : new WebSocket(cfg.wsUrl);
     } catch (err) {
       setStatus("无法创建画面连接", String(err), true);
       return;
     }
+    const mine = ws;
     ws.binaryType = "arraybuffer";
     ws.onmessage = (ev) => {
+      if (mine !== ws) return;
       if (ev.data instanceof ArrayBuffer) {
+        if (browser) return browser.receive(ev.data);
         append(ev.data);
         pump();
       }
     };
-    ws.onerror = () => {
-      setStatus("画面连接异常", "请确认目标执行机在线并支持画面通道。", true);
-    };
-    ws.onclose = (ev) => {
-      if (closed) return;
+    ws.onclose = () => {
+      if (closed || ended || mine !== ws) return;
+      const wasLive = canvas.classList.contains("live") && !swapping;
       canvas.classList.remove("live");
-      setStatus("画面连接已断开", "code " + ev.code + (ev.reason ? " · " + ev.reason : ""), true);
+      swapping = false;
+      if (!wasLive) return window.cairnFailed("画面连接断开了");
+      setStatus("正在重新连接…", cfg.title || "", false);
+      tell({ type: "reconnect" });
     };
   }
 
-  retryBtn.onclick = () => {
-    if (ws) { try { ws.close(); } catch {} }
+  window.cairnFailed = (message) => setStatus(message, cfg.title || "", true);
+  window.cairnSession = (next) => {
+    Object.assign(cfg, next);
+    const old = ws;
+    swapping = canvas.classList.contains("live");
+    buttons = 0;
     connect();
+    if (old) { try { old.close(); } catch {} }
+    if (cfg.interactive) (browser || canvas).focus();
+  };
+
+  retryBtn.onclick = () => {
+    setStatus("正在重新连接…", cfg.title || "", false);
+    tell({ type: "reconnect" });
   };
   window.addEventListener("beforeunload", () => {
     closed = true;

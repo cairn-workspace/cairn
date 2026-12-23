@@ -12,6 +12,7 @@ import {
   MACHINE_API_ROUTES,
   OAR_WORKER_ASK_PARKED_REASON,
 } from '@cairn/shared';
+import { workerBrowserScopeKey } from '@cairn/shared/agent-browser-session';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { readDeviceKey } from '@cairn/shared/runner-credential';
 import { prepareFileAttachment } from './attach-file.js';
@@ -456,7 +457,7 @@ export function createOarHostTools(
     machineTools === undefined
       ? []
       : machineTools.hostTools({
-          scopeKey: `browser:worker-${worker.sessionId}`,
+          scopeKey: workerBrowserScopeKey(worker.sessionId),
           signal: new AbortController().signal,
         });
   const helperTools =
