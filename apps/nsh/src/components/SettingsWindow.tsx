@@ -7,7 +7,8 @@ import {
 } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { canUseThisComputer, ON_THIS_COMPUTER } from "../api/this-computer";
+import type { HostContent } from "../api/auth-and-machines";
+import { canUseThisComputer, ON_THIS_COMPUTER, THIS_COMPUTER } from "../api/this-computer";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { deviceName, formatRelativeAge } from "../lib/format";
@@ -31,7 +32,12 @@ import {
   connectionError,
   getAppVersionInfo,
   hostConfig,
+  leaveOccupiedServer,
   moveToServer,
+  occupiedServer,
+  pairingBusy,
+  replaceOccupiedServer,
+  useOccupiedServer,
   selfMachineId,
   setRunsTasksHere,
   type SignIn,
@@ -66,6 +72,7 @@ import {
 } from "../store/app-store";
 import { FoldChevron } from "../ui/fold-chevron";
 import { AppBrandTile, DeviceMark, Icon } from "../ui/icons";
+import { AccountFace } from "../ui/account-face";
 import { SearchField } from "../ui/search-field";
 import { CopyButton } from "../ui/copy-button";
 import { InlineError } from "../ui/feedback";
@@ -151,10 +158,6 @@ function loadDataForSection(id: SettingsSectionId) {
   }
 }
 
-function userInitial(name: string): string {
-  return name.trim().slice(0, 1).toUpperCase() || "C";
-}
-
 const THEME_LOOKS = {
   light: { desk: "linear-gradient(135deg, #d9d9d7, #a9a9a6)", side: "#f3f2f1", main: "#ffffff", line: "#d8d8d6", box: "#f1f1f0" },
   dark: { desk: "linear-gradient(135deg, #4a4a4c, #161617)", side: "#1f1f20", main: "#111113", line: "#4b4b4e", box: "#2a2a2c" },
@@ -235,6 +238,52 @@ function ThemeCards() {
   );
 }
 
+function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => void }) {
+  const found = () =>
+    [
+      [props.content.projects, "个项目"],
+      [props.content.tasks, "个任务"],
+      [props.content.messages, "条消息"],
+    ]
+      .filter(([n]) => Number(n) > 0)
+      .map(([n, unit]) => `${n} ${unit}`)
+      .join("、");
+  const finish = async (act: () => Promise<boolean>) => {
+    if (await act()) props.onDone();
+  };
+  return (
+    <View testID="occupied-server" class="gap-4">
+      <Text class="text-[13px] leading-[19px] text-muted-foreground">
+        {`那里${found() ? `有 ${found()}` : "已有设置或技能"}，还什么都没有动。替换前，服务器会先把它们存一份备份。`}
+      </Text>
+      <If when={connectionError()}>
+        {(message) => <Text testID="occupied-error" role="alert" class="text-[13px] leading-[19px] text-status-error">{message()}</Text>}
+      </If>
+      <View class="gap-2">
+        <MacButton
+          testID="occupied-replace"
+          variant="primary"
+          busy={pairingBusy()}
+          label={`备份后，用${ON_THIS_COMPUTER}的内容替换`}
+          onPress={() => void finish(replaceOccupiedServer)}
+        />
+        <MacButton
+          testID="occupied-use"
+          disabled={pairingBusy()}
+          label="不搬，直接用服务器上的内容"
+          onPress={() => void finish(useOccupiedServer)}
+        />
+        <MacButton testID="occupied-other" disabled={pairingBusy()} label="换一台服务器" onPress={leaveOccupiedServer} />
+      </View>
+    </View>
+  );
+}
+
+const accountDetail = () => {
+  const login = bootstrapData()?.githubLogin;
+  return login ? `GitHub · ${login}` : (bootstrapData()?.user?.email ?? null);
+};
+
 function GeneralSection() {
   const user = () => bootstrapData()?.user;
   const name = () => user()?.displayName ?? user()?.name ?? "Cairn";
@@ -244,6 +293,10 @@ function GeneralSection() {
   const openServerSheet = (move: boolean) => {
     connectionError.set(null);
     serverSheet.set(move ? "move" : "switch");
+  };
+  const closeServerSheet = () => {
+    leaveOccupiedServer();
+    serverSheet.set(null);
   };
   const submitServer = async (signIn: SignIn) => {
     const connected = await (moving() ? moveToServer(signIn) : signInTo(signIn));
@@ -263,23 +316,26 @@ function GeneralSection() {
       <FormSheet
         testID="server-sheet"
         open={serverSheet() !== null}
-        title={moving() ? "搬到服务器" : "切换服务器"}
+        title={occupiedServer() ? "这台服务器上已经有内容" : moving() ? "搬到服务器" : "切换服务器"}
         width={400}
         settled
-        onClose={() => serverSheet.set(null)}
+        onClose={closeServerSheet}
       >
+        <If when={occupiedServer()}>
+          {(target) => <OccupiedServer content={target().content} onDone={closeServerSheet} />}
+        </If>
+        <If when={!occupiedServer()}>
         <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
           {moving()
             ? `把${ON_THIS_COMPUTER}的项目、对话和任务搬到一台空的服务器。任务继续在${ON_THIS_COMPUTER}执行，原内容也会留着。`
             : "登录后立即切换过去。"}
         </Text>
-        <SignInForm label={moving() ? "搬过去" : "连接"} onSubmit={submitServer} onCancel={() => serverSheet.set(null)} />
+        <SignInForm label={moving() ? "搬过去" : "连接"} onSubmit={submitServer} onCancel={closeServerSheet} />
+        </If>
       </FormSheet>
       <SettingsGroup title="账号与连接">
         <View class="py-3 flex-row items-center gap-3.5">
-          <View class="h-10 w-10 rounded-full bg-background border-[0.5px] border-hairline items-center justify-center shrink-0">
-            <Text class="text-[16px] font-semibold text-foreground">{userInitial(name())}</Text>
-          </View>
+          <AccountFace name={name()} picture={user()?.avatarUrl} size={40} />
           <View class="flex-1 min-w-0 gap-0.5">
             <View class="flex-row items-center gap-2">
               <Text testID="account-name" class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
@@ -290,15 +346,13 @@ function GeneralSection() {
               </Text>
             </View>
             <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {user()?.email ?? hostConfig()?.url ?? "未连接服务器"}
+              {accountDetail() ?? (here() ? `${ON_THIS_COMPUTER}的用户名，连接 GitHub 后换成 GitHub 账号` : (hostConfig()?.url ?? "未连接服务器"))}
             </Text>
           </View>
           <View class="flex-row items-center gap-2 shrink-0">
-            <MacButton
-              testID="switch-server-btn"
-              label={here() ? "搬到服务器…" : "切换服务器…"}
-              onPress={() => openServerSheet(here())}
-            />
+            <If when={!here()}>
+              <MacButton testID="switch-server-btn" label="切换服务器…" onPress={() => openServerSheet(false)} />
+            </If>
             <MacButton
               testID="sign-out-host-btn"
              
@@ -307,6 +361,11 @@ function GeneralSection() {
             />
           </View>
         </View>
+        <If when={here()}>
+          <SettingsRow label={`内容保存在${THIS_COMPUTER}`} description="电脑关机或合盖后任务会停下。搬到一直开着的服务器，任务就能继续，别的电脑也能接着用。">
+            <MacButton testID="move-to-server-btn" label="搬到服务器…" onPress={() => openServerSheet(true)} />
+          </SettingsRow>
+        </If>
         <If when={canUseThisComputer() && !here() && (hostConfig()?.runsTasksHere || selfMachineId() === null)}>
           <SettingsRow label={`在${ON_THIS_COMPUTER}执行任务`} description="Cairn 打开时，服务器可以把任务派到这里。">
             <ToggleSwitch
@@ -981,7 +1040,7 @@ export function SettingsWindow() {
             class="w-[212px] bg-sidebar-tint border-r-[0.5px] border-sidebar-border shrink-0"
           >
             <TopBar />
-            <TopBarScroll contentClass="px-2.5 pb-4 gap-3">
+            <TopBarScroll surface="translucent" contentClass="px-2.5 pb-4 gap-3">
               <SearchField
                 testID="settings-global-search"
                 value={sidebarSearch()}
@@ -994,16 +1053,18 @@ export function SettingsWindow() {
                 style={{ borderCurve: "continuous" }}
                 class="flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 hover:bg-foreground/[0.055]"
               >
-                <View class="h-8 w-8 rounded-full bg-background border-[0.5px] border-hairline items-center justify-center shrink-0">
-                  <Text class="text-[13px] font-semibold text-foreground">{userInitial(userName())}</Text>
-                </View>
+                <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={32} />
                 <View class="flex-1 min-w-0">
                   <Text class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                     {userName()}
                   </Text>
-                  <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {bootstrapData()?.user?.email ?? "Cairn 账号"}
-                  </Text>
+                  <If when={accountDetail()}>
+                    {(detail) => (
+                      <Text testID="settings-account-detail" class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {detail()}
+                      </Text>
+                    )}
+                  </If>
                 </View>
               </Button>
 
@@ -1060,6 +1121,7 @@ export function SettingsWindow() {
             </TopBar>
             <TopBarScroll
               testID="settings-page"
+              surface="background"
               ref={(ref) => {
                 scroll = ref;
               }}

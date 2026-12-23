@@ -3,7 +3,7 @@ import { connectionError, connectionState, loginExpired, reconnect, reconnecting
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Spinner } from "../ui/loading";
 import { MacButton, StatusDot } from "../ui/primitives";
-import { TOP_BAR_HEIGHT } from "../ui/top-bar";
+import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
 import { findBarRoom } from "./ConversationFind";
 
 const GAP = 4;

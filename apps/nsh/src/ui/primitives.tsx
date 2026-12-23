@@ -556,7 +556,7 @@ export function BranchLineRow(props: {
       </If>
       <View class="flex-1 min-w-0 gap-0.5">
         <Text
-          class={`${props.subtitle ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "font-medium text-sidebar-accent-foreground" : "text-foreground"}`}
+          class={`${props.subtitle ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`}
           style={{ numberOfLines: 1 }}
         >
           {props.title}

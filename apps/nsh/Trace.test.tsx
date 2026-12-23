@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { phaseLabel } from "./src/lib/format";
+import { formatMessageTime, phaseLabel } from "./src/lib/format";
 import { activityLabel, groupTitle, resolveTraceLocale, TRACE_TEXT, toolTitle, turnTitle } from "./src/lib/trace-text";
 import { shellTokens } from "./src/lib/shell-tokens";
 import { splitReply } from "./src/lib/message-attachments";
@@ -36,6 +36,8 @@ test("helper identity is independent of todos and native agents", () => {
 });
 test("status stays separate from failure output and model activity", () => {
   expect(activityLabel({ phase: "tool", tool: "dispatch_task" }, "zh")).toBe("正在派发任务");
+  expect(activityLabel({ phase: "tool", tool: "web_search" }, "zh")).toBe(toolTitle("Search the Web", "zh"));
+  expect(activityLabel({ phase: "tool", tool: "ask_user" }, "zh")).toBe("");
   expect(activityLabel({ phase: "retrying", attempt: 2 }, "zh")).toBe("正在重试 · 2");
   const r = {
     sessionId: "s",
@@ -181,11 +183,10 @@ test("the git receipt written after a turn does not fold the final reply away", 
   ]);
 });
 
-test("trace titles follow the chosen language, and the system's until one is chosen", () => {
-  expect(resolveTraceLocale("en", "zh-CN")).toBe("en");
-  expect(resolveTraceLocale("zh", "en-US")).toBe("zh");
-  expect(resolveTraceLocale(null, "zh-Hans-CN")).toBe("zh");
-  expect(resolveTraceLocale(null, "ja-JP")).toBe("en");
+test("trace titles follow the chosen language, and Chinese like the rest of the app until one is chosen", () => {
+  expect(resolveTraceLocale("en")).toBe("en");
+  expect(resolveTraceLocale("zh")).toBe("zh");
+  expect(resolveTraceLocale(null)).toBe("zh");
   expect([turnTitle(false, 88000, "zh"), turnTitle(false, 88000, "en")]).toEqual(["用时 1 分 28 秒", "Worked for 1m 28s"]);
   expect([turnTitle(false, 120000, "zh"), turnTitle(false, 120000, "en")]).toEqual(["用时 2 分", "Worked for 2m"]);
   const step = (title: string) => ({ key: title, kind: "tool" as const, title, detail: "", status: "done", icon: "plug" as const });
@@ -358,6 +359,25 @@ test("Coordinator steps: an interrupted one is marked stopped, memory housekeepi
   expect(placeCoordinatorWork(messages, records, false).trailing?.state).toBe("stopped");
 });
 
+test("one turn has one block of work: what the Coordinator said on the way is inside it, its last words stay outside", () => {
+  const at = (globalSeq: number, kind: string, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind, payload }) as never;
+  const call = (n: number, callId: string, stage: string) => at(n, "tool", { callId, stage, tool: "bash", input: { command: callId }, ...(stage === "ended" ? { result: "ok" } : {}) });
+  const said = (id: string, role: string, createdAt: number) => ({ id, role, content: id, createdAt });
+  const records = [
+    at(1, "user", { text: "拆成两个" }), at(2, "thinking", { content: { kind: "text", text: "先看" } }), at(3, "raw", { frameType: "message_update" }), at(3, "thinking", { content: { kind: "text", text: "清楚" } }), at(4, "assistant", { text: "way" }),
+    call(5, "one", "started"), call(6, "one", "ended"), call(8, "two", "started"), call(9, "two", "ended"),
+    at(10, "thinking", { thinking: "收尾" }), at(11, "assistant", { text: "end" }), at(13, "thinking", { thinking: "多余" }), at(14, "lifecycle", { event: "turn_ended" }),
+  ];
+  const messages = [said("ask", "user", 900), said("way", "assistant", 5500), said("mid", "assistant", 7000), said("end", "assistant", 12_000)];
+  const placed = placeCoordinatorWork(messages as never, records, false);
+  expect([...placed.folded]).toEqual(["way", "mid"]);
+  expect([...placed.before].map(([id, w]) => [id, w.steps.map((s) => s.command ?? s.detail)])).toEqual([["end", ["先看清楚", "way", "one", "mid", "two", "收尾"]]]);
+  expect(placed.trailing).toBe(undefined);
+  const live = placeCoordinatorWork(messages.slice(0, 2) as never, records.slice(0, 4), true);
+  expect([...placed.folded].length > live.folded.size).toBe(true);
+  expect(live.trailing?.state).toBe("active");
+});
+
 test("resuming a session replays its old calls, and none of them shows a second time", () => {
   const at = (globalSeq: number, runEpoch: number, kind: string, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind, payload }) as never;
   const call = (n: number, epoch: number, callId: string, stage: string) => at(n, epoch, "tool", { callId, stage, tool: "bash", ...(stage === "ended" ? { result: "ok" } : {}) });
@@ -392,6 +412,22 @@ test("a tool reached through a deferring wrapper goes by its own name", () => {
   expect([work!.steps![0]!.title, work!.steps![0]!.command]).toEqual(["Dispatch Worker", "修复登录"]);
 });
 
+test("bookkeeping between two pieces of a thought leaves it one thought, and thoughts alone never read as still thinking", () => {
+  const at = (globalSeq: number, kind: string, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind, payload }) as never;
+  const user = { id: "u", role: "user", content: "问", createdAt: 500 };
+  const records = [
+    at(1, "thinking", { text: "两个任务标题" }),
+    at(2, "lifecycle", { event: "control_accepted" }),
+    at(3, "thinking", { text: "一样" }),
+    at(4, "tool", { callId: "look", stage: "started", tool: "bash", input: { command: "ls" } }),
+  ];
+  const steps = placeCoordinatorWork([user] as never, records, true).trailing?.steps ?? [];
+  expect(steps.map((s) => [s.kind, s.detail, s.underway])).toEqual([["thinking", "两个任务标题一样", false], ["tool", "", undefined]]);
+  expect(groupOarRecords(records, true)[0]?.steps?.length).toBe(2);
+  const thought = (detail: string, durationMs: number) => ({ key: detail, kind: "thinking", title: "Thinking", detail, icon: "message", durationMs, underway: false }) as never;
+  expect(groupTitle([thought("一", 2000), thought("二", 3000)], true, "zh")).toBe("思考了 5 秒");
+});
+
 test("a question shown as a card is not repeated among the steps", () => {
   const at = (globalSeq: number, payload: Record<string, unknown>) => ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: globalSeq * 1000, kind: "tool", payload }) as never;
   const card = { kind: "ask_user_question", requestId: "q1", status: "pending", questions: [{ header: "渠道", question: "走哪个渠道？", options: [{ label: "稳定版" }] }] };
@@ -401,4 +437,17 @@ test("a question shown as a card is not repeated among the steps", () => {
   expect(asked.before.get("q")?.steps.map((s) => s.command)).toEqual(["ls"]);
   expect(asked.trailing).toBe(undefined);
   expect(placeCoordinatorWork([user] as never, records, true).trailing?.steps.length).toBe(2);
+});
+
+test("a message's time names the day once it is no longer today", () => {
+  const now = new Date(2026, 11, 22, 20, 0).getTime();
+  const shown = [
+    new Date(2026, 11, 22, 7, 5),
+    new Date(2026, 11, 21, 23, 59),
+    new Date(2026, 11, 16, 9, 30),
+    new Date(2026, 11, 15, 9, 30),
+    new Date(2025, 11, 15, 9, 30),
+  ].map((d) => formatMessageTime(d.getTime(), now));
+  expect(shown).toEqual(["07:05", "昨天 23:59", "周三 09:30", "12 月 15 日 09:30", "2025 年 12 月 15 日 09:30"]);
+  expect(formatMessageTime(undefined, now)).toBe("");
 });

@@ -29,6 +29,7 @@ import { nowMs } from '../../lib/ids.js';
 import { svcOf } from '../../routes/helpers.js';
 import { chiefThreadEnvelope } from '../coordinator/coordinator-envelope.js';
 import { listChiefThreads } from '../coordinator/service.js';
+import { githubLoginOf } from '../integrations/github-connection.js';
 import { skillSourceStatus } from '../integrations/skill-import.js';
 import { skillLifecycles } from '../integrations/skill-lifecycle.js';
 import { readAllSkillSources, type SkillSourceRecord } from '../integrations/skill-source-store.js';
@@ -392,6 +393,7 @@ export async function buildBootstrapPayload(
     : rawMachines;
   return {
     user: ctx.user,
+    githubLogin: githubLoginOf(ctx.db, teamId),
     teams,
     teamId,
     projects,

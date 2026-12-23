@@ -50,6 +50,7 @@ export const hostMigrationMoveBodySchema = z.object({
   targetCookie: z.string().min(1).optional(),
   runnerName: z.string().min(1).optional(),
   enrollLocalRunner: z.boolean().optional(),
+  replaceTargetData: z.boolean().optional(),
   stopLocalAfterResponse: z.boolean().optional(),
 });
 export type HostMigrationMoveBody = z.infer<typeof hostMigrationMoveBodySchema>;

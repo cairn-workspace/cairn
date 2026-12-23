@@ -166,7 +166,7 @@ test('glass keeps the shadow the system draws for it, except what floats inside 
     .filter((glass) => glass.includes('boxShadow'));
   assert.deepEqual(
     shadowed.map((glass) => glass.match(/boxShadow: (\w+)/)?.[1]),
-    ['PALETTE_SHADOW', 'COMPOSER_GLOW'],
+    ['FLOATING_SHADOW', 'COMPOSER_SHADOW'],
   );
 });
 

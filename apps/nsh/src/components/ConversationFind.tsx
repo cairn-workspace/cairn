@@ -4,7 +4,7 @@ import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
 import { Icon } from "../ui/icons";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { FILL, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
-import { TOP_BAR_HEIGHT } from "../ui/top-bar";
+import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
 
 const open = signal(false);
 const query = signal("");

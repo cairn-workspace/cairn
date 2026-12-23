@@ -43,7 +43,8 @@ test("cold-launch cairn://todo/<id> routes directly to the target task", async (
 
   await app.waitFor("task-before-log-state");
   expect(app.shows("Fix OAuth callback")).toBe(true);
-  expect(app.shows("待确认")).toBe(true);
+  expect(app.shows("task-state")).toBe(true);
+  expect(app.shows("等你确认")).toBe(true);
 });
 
 test("runtime cairn:// chief, oauth-complete, oauth-error, and invalid links behave safely", async () => {

@@ -145,3 +145,33 @@ test("a merge card that a newer version replaced says so", () => {
   expect(questionCardOf({ ...row, cancelKind: "replaced" })?.replaced).toBe(true);
   expect(questionCardOf({ ...row, cancelKind: "task_ended" })?.replaced).toBe(false);
 });
+
+const DUPLICATE = { header: "重复", question: "要停掉重复的任务吗？", options: [{ label: "先留着" }, { label: "停掉", recommended: true }] };
+
+test("a short question sits in the conversation with its answers as buttons, the recommended one first", async () => {
+  const app = await start([DUPLICATE]);
+  await app.waitFor("suggested-answers");
+  expect(app.shows("question-panel")).toBe(false);
+  expect(app.shows("composer-send-btn")).toBe(true);
+  const shown = app.texts();
+  expect(shown.indexOf("停掉") < shown.indexOf("先留着")).toBe(true);
+  await app.keyboard.press("mod+enter");
+  await app.waitUntil(() => answers(app).length === 1);
+  expect(answers(app)[0]).toEqual({ answers: [{ header: "重复", choices: ["停掉"] }] });
+  await app.waitFor("question-receipt-ask-1");
+  expect(app.shows("suggested-answers")).toBe(false);
+});
+
+test("pressing the second answer or typing one's own both answer a short question", async () => {
+  const pressed = await start([DUPLICATE]);
+  await pressed.waitFor("suggested-answer-2");
+  await pressed.press("suggested-answer-2");
+  await pressed.waitUntil(() => answers(pressed).length === 1);
+  expect(answers(pressed)[0].answers[0].choices).toEqual(["先留着"]);
+  const typed = await start([DUPLICATE]);
+  await typed.waitFor("suggested-answers");
+  await typed.type("composer-input", "只停新的那个");
+  await typed.press("composer-send-btn");
+  await typed.waitUntil(() => answers(typed).length === 1);
+  expect(answers(typed)[0].answers[0].choices).toEqual(["只停新的那个"]);
+});

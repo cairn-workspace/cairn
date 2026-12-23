@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, signal, View } from "nsh";
+import { cleanup, Clipboard, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "./icons";
 
@@ -34,5 +34,27 @@ export function CopyButton(props: {
         <Icon name={copied() ? "check" : "copy"} size={16} tone={copied() ? "fg" : "muted"} />
       </View>
     </Button>
+  );
+}
+
+export function MessageActions(props: {
+  testID: string;
+  text: () => string;
+  label: string;
+  copiedLabel: string;
+  time: string;
+  class?: string;
+}) {
+  return (
+    <View class={`h-6 flex-row items-center gap-2 ${props.class ?? ""}`}>
+      <CopyButton testID={props.testID} text={props.text} label={props.label} copiedLabel={props.copiedLabel} revealOnHover />
+      <Text
+        testID={`${props.testID}-time`}
+        class="text-[13px] text-muted-foreground opacity-0 group-hover:opacity-100"
+        style={{ fontVariant: ["tabular-nums"] }}
+      >
+        {props.time}
+      </Text>
+    </View>
   );
 }

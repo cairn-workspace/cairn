@@ -1,12 +1,9 @@
-import { type JSX, type ScrollProps, Text, View, type ViewStyle } from "nsh";
+import { type JSX, lifecycle, type ScrollProps, signal, Text, token, View, type ViewStyle } from "nsh";
 import { Button, TitleBar } from "nsh/base";
 import { Icon } from "./icons";
 import { FILL } from "./surface-tokens";
 import { AppScroll } from "./app-scroll";
-
-export const TOP_BAR_HEIGHT = 52;
-const TOP_BAR_FADE = "linear-gradient(to bottom, transparent 36px, black 54px)";
-const UNDER_BAR: ViewStyle = { marginTop: -TOP_BAR_HEIGHT, maskImage: TOP_BAR_FADE };
+import { bottomScrim, footEdge, SCRIM, SCRIM_INACTIVE, TOP_BAR_HEIGHT, topMask, topScrim } from "./scroll-edge";
 
 export function TopBar(props: { class?: string; children?: JSX.Element }) {
   return (
@@ -18,26 +15,63 @@ export function TopBar(props: { class?: string; children?: JSX.Element }) {
 
 export function TopBarScroll(props: {
   testID?: string;
+  surface: "background" | "panel" | "translucent";
   ref?: ScrollProps["ref"];
+  foot?: number;
   style?: ViewStyle;
   contentClass?: string;
   contentStyle?: ViewStyle;
   onScroll?: ScrollProps["onScroll"];
   children?: JSX.Element;
 }) {
+  const scrolled = signal(0);
+  const below = signal(0);
+  const surface = () => (props.surface === "translucent" ? null : props.surface);
   return (
-    <AppScroll
-      testID={props.testID}
-      ref={props.ref}
-      onScroll={props.onScroll}
-      class="flex-1"
-      style={{ ...UNDER_BAR, ...props.style }}
-      scrollbarInset={{ top: TOP_BAR_HEIGHT }}
-      contentClass="min-h-full"
-    >
-      <View class="w-full shrink-0" style={{ height: TOP_BAR_HEIGHT }} />
-      <View class={props.contentClass} style={props.contentStyle}>{props.children}</View>
-    </AppScroll>
+    <View class="min-h-0 flex-1" style={{ marginTop: -TOP_BAR_HEIGHT }}>
+      <AppScroll
+        testID={props.testID}
+        ref={props.ref}
+        onScroll={(e) => {
+          scrolled.set(Math.max(0, Math.min(SCRIM.height, e.offset.y)));
+          if (props.foot) below.set(Math.max(0, Math.min(footEdge(props.foot).height, e.contentSize.height - e.size.height - e.offset.y)));
+          props.onScroll?.(e);
+        }}
+        class="flex-1"
+        style={{ ...(surface() ? {} : { maskImage: topMask(scrolled()) }), ...props.style }}
+        scrollbarInset={{ top: TOP_BAR_HEIGHT }}
+        contentClass="min-h-full"
+      >
+        <View class="w-full shrink-0" style={{ height: TOP_BAR_HEIGHT }} />
+        <View class={props.contentClass} style={props.contentStyle}>{props.children}</View>
+      </AppScroll>
+      <If when={surface()}>
+        {(name) => (
+          <View
+            testID={props.testID ? `${props.testID}-edge` : undefined}
+            class="absolute inset-x-0 top-0"
+            style={{
+              height: SCRIM.height,
+              pointerEvents: "none",
+              backgroundImage: topScrim(token(name()), scrolled(), lifecycle() === "active" ? SCRIM : SCRIM_INACTIVE),
+            }}
+          />
+        )}
+      </If>
+      <If when={props.foot ? surface() : null}>
+        {(name) => (
+          <View
+            testID={props.testID ? `${props.testID}-foot` : undefined}
+            class="absolute inset-x-0 bottom-0"
+            style={{
+              height: footEdge(props.foot ?? 0).height,
+              pointerEvents: "none",
+              backgroundImage: bottomScrim(token(name()), below(), props.foot ?? 0),
+            }}
+          />
+        )}
+      </If>
+    </View>
   );
 }
 
