@@ -1,5 +1,6 @@
 import {
   ACCOUNT_VENDOR_NAMES,
+  accountVendorOfHarnessRuntime,
   type ModelRef,
   type QuotaBlock,
   type QuotaWait,
@@ -24,6 +25,7 @@ import { meteredDispatchCard, oarMeteredDispatchAction } from '../actions/action
 import { proposalCardId, proposeAction } from '../actions/proposal-store.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
+import { machineRowDisplayName } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { runnerHasUsableVendorAccount } from '../machines/runner-account-eligibility.js';
 import type { VapidKeys } from '../notifications/push.js';
@@ -44,12 +46,19 @@ import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
 import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
 import { getTodo } from '../tasks/todo-read.js';
-import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
+import {
+  isTeamAutomaticAccountSwitchingEnabled,
+  writeCoordinatorQuotaExhaustedNotice,
+} from './account-switch-effects.js';
 import {
   OAR_QUOTA_CONTROL_KIND,
   OAR_QUOTA_CONTROL_PREFIX,
   TERMINAL_QUOTA_PHASES,
 } from './quota-classifier.js';
+import {
+  buildAccountQuotaRecap,
+  formatQuotaRecapNotificationSnippet,
+} from './quota-usage-recap.js';
 
 export { isQuotaOrRateLimitError, quotaResetsAtOf } from './quota-classifier.js';
 
@@ -360,6 +369,68 @@ export function applyOarQuotaWait(
     writeControl(deps, control);
   });
   if (attempts === 1) {
+    let recapSnippet: string | null = null;
+    if (input.block.kind === 'quota') {
+      try {
+        const vendor = accountVendorOfHarnessRuntime(row.runtime);
+        if (vendor !== null) {
+          const owningMachine = row.machineId
+            ? deps.db.select().from(machine).where(eq(machine.id, row.machineId)).get()
+            : undefined;
+          const poolAccounts = owningMachine?.capabilities?.accounts?.[vendor]?.accounts ?? [];
+          const metaAccountId = deps.store?.readSessionMetadata(input.sessionId)?.accountId?.trim();
+          const accountIds =
+            poolAccounts.length > 0
+              ? poolAccounts.map((a) => a.id)
+              : metaAccountId
+                ? [metaAccountId]
+                : [];
+          const recap = buildAccountQuotaRecap(deps.db, {
+            teamId: input.teamId,
+            vendor,
+            accountIds,
+            machineRow: owningMachine ?? null,
+            now,
+          });
+          recapSnippet = formatQuotaRecapNotificationSnippet(recap);
+          const pausedCount = deps.db
+            .select({ id: session.id })
+            .from(session)
+            .where(
+              and(
+                eq(session.teamId, input.teamId),
+                eq(session.kind, 'worker'),
+                eq(session.status, 'rate_limited'),
+                eq(session.runtime, row.runtime),
+              ),
+            )
+            .all().length;
+          writeCoordinatorQuotaExhaustedNotice(
+            {
+              db: deps.db,
+              hub: deps.hub,
+              user: deps.user,
+            },
+            {
+              teamId: input.teamId,
+              ...(owningMachine !== undefined
+                ? {
+                    machineId: owningMachine.id,
+                    machineName: machineRowDisplayName(owningMachine),
+                  }
+                : {}),
+              vendor,
+              pausedTasks: Math.max(1, pausedCount),
+              ...(explicitResetsAt !== null
+                ? { earliestResetAt: new Date(explicitResetsAt).toISOString() }
+                : {}),
+              recap,
+              now,
+            },
+          );
+        }
+      } catch {}
+    }
     routeOarLifecycleOutcome(
       deps,
       oarLifecycleTargetOf(deps.db, {
@@ -369,6 +440,7 @@ export function applyOarQuotaWait(
       }),
       'rate_limited',
       now,
+      recapSnippet,
     );
     proposeMeteredFallback(deps, { sessionId: input.sessionId, teamId: input.teamId, row });
   }

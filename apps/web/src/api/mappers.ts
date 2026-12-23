@@ -45,6 +45,7 @@ import {
   ownBrowserSetupOf,
   PLACEHOLDER_TITLE_FALLBACK,
   quickRepliesContentSchema,
+  quotaExhaustedContentSchema,
   REQUEST_SECRET_TOOL,
   RUNNER_OS_LABELS,
   replyQuoteText,
@@ -1110,6 +1111,21 @@ function computeChiefStream(
             n: String(row.moved),
           },
           machineVars: { host: row.machineId },
+          id: m.id,
+        });
+        continue;
+      }
+      const quotaExhausted = quotaExhaustedContentSchema.safeParse(parsed);
+      if (quotaExhausted.success) {
+        const row = quotaExhausted.data;
+        items.push({
+          kind: 'note',
+          text: '{vendor} 全部账号已用完，{n} 个任务已暂停',
+          vars: {
+            vendor: ACCOUNT_VENDOR_NAMES[row.vendor],
+            n: String(row.pausedTasks),
+          },
+          ...(row.machineId !== undefined ? { machineVars: { host: row.machineId } } : {}),
           id: m.id,
         });
         continue;

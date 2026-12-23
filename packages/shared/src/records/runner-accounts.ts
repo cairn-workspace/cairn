@@ -189,6 +189,43 @@ export const accountSwitchRecordSchema = z.object({
 });
 export type AccountSwitchRecord = z.infer<typeof accountSwitchRecordSchema>;
 
+export const quotaRecapConsumerSchema = z.object({
+  kind: z.enum(['task', 'coordinator']),
+  id: z.string().min(1),
+  title: z.string().min(1),
+  seqNum: z.number().int().positive().optional(),
+  model: z.string().min(1).optional(),
+  input: z.number().int().nonnegative(),
+  output: z.number().int().nonnegative(),
+  cacheRead: z.number().int().nonnegative(),
+  cacheWrite: z.number().int().nonnegative(),
+  totalTokens: z.number().int().nonnegative(),
+  sharePercent: z.number().int().min(0).max(100),
+});
+export type QuotaRecapConsumer = z.infer<typeof quotaRecapConsumerSchema>;
+
+export const quotaRecapAccountSchema = z.object({
+  accountId: z.string().min(1),
+  label: z.string().min(1),
+  identity: z.string().min(1).optional(),
+  windowLabel: z.string().min(1).optional(),
+  usedPercent: z.number().min(0).max(100).optional(),
+  resetsAt: z.string().min(1).optional(),
+  weeklyLeftPercent: z.number().min(0).max(100).optional(),
+});
+export type QuotaRecapAccount = z.infer<typeof quotaRecapAccountSchema>;
+
+export const quotaUsageRecapSchema = z.object({
+  windowHours: z.number().int().positive(),
+  totalTokens: z.number().int().nonnegative(),
+  turns: z.number().int().nonnegative(),
+  accounts: z.array(quotaRecapAccountSchema).max(6),
+  topConsumers: z.array(quotaRecapConsumerSchema).max(5),
+  nextAccountLabel: z.string().min(1).optional(),
+  nextAccountLeftPercent: z.number().min(0).max(100).optional(),
+});
+export type QuotaUsageRecap = z.infer<typeof quotaUsageRecapSchema>;
+
 /** A Coordinator conversation row the server writes after a runner's account changes. */
 export const ACCOUNT_SWITCHED_KIND = 'account_switched';
 export const accountSwitchedContentSchema = z.object({
@@ -201,8 +238,21 @@ export const accountSwitchedContentSchema = z.object({
   automatic: z.boolean(),
   /** How many running tasks continue on the new account. */
   moved: z.number().int().nonnegative(),
+  recap: quotaUsageRecapSchema.optional(),
 });
 export type AccountSwitchedContent = z.infer<typeof accountSwitchedContentSchema>;
+
+export const QUOTA_EXHAUSTED_KIND = 'quota_exhausted';
+export const quotaExhaustedContentSchema = z.object({
+  kind: z.literal(QUOTA_EXHAUSTED_KIND),
+  machineId: z.string().min(1).optional(),
+  machineName: z.string().min(1).optional(),
+  vendor: accountVendorSchema,
+  pausedTasks: z.number().int().nonnegative(),
+  earliestResetAt: z.string().min(1).optional(),
+  recap: quotaUsageRecapSchema,
+});
+export type QuotaExhaustedContent = z.infer<typeof quotaExhaustedContentSchema>;
 
 const QUOTA_OR_RATE_LIMIT_TEXT = /quota|\brate.?limit|usage limit|too many requests/i;
 

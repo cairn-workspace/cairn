@@ -19,6 +19,8 @@ import {
   isAccountVendor,
   isQuotaOrRateLimitError,
   oarSessionAccountSchema,
+  QUOTA_EXHAUSTED_KIND,
+  quotaExhaustedContentSchema,
   quotaResetsAtOf,
 } from '../src/records/runner-accounts.js';
 
@@ -68,6 +70,66 @@ describe('runner-accounts', () => {
       moved: 2,
     });
     expect(switchedRow.moved).toBe(2);
+
+    const recap = {
+      windowHours: 5,
+      totalTokens: 1_420_000,
+      turns: 18,
+      accounts: [
+        {
+          accountId: 'acct-work',
+          label: 'Work',
+          identity: 'work@example.com',
+          windowLabel: '5h',
+          usedPercent: 100,
+          resetsAt: '2026-12-23T14:20:00.000Z',
+          weeklyLeftPercent: 38,
+        },
+      ],
+      topConsumers: [
+        {
+          kind: 'task' as const,
+          id: 't1',
+          title: 'Task A',
+          seqNum: 101,
+          model: 'claude/claude-opus-4-6',
+          input: 100,
+          output: 50,
+          cacheRead: 850,
+          cacheWrite: 0,
+          totalTokens: 1000,
+          sharePercent: 54,
+        },
+      ],
+      nextAccountLabel: 'Personal',
+      nextAccountLeftPercent: 82,
+    };
+
+    expect(
+      accountSwitchedContentSchema.parse({
+        kind: ACCOUNT_SWITCHED_KIND,
+        machineId: 'm1',
+        machineName: 'MacBook',
+        vendor: 'claude',
+        fromLabel: 'Work',
+        toLabel: 'Personal',
+        automatic: true,
+        moved: 2,
+        recap,
+      }).recap?.totalTokens,
+    ).toBe(1_420_000);
+
+    expect(
+      quotaExhaustedContentSchema.parse({
+        kind: QUOTA_EXHAUSTED_KIND,
+        machineId: 'm1',
+        machineName: 'MacBook',
+        vendor: 'claude',
+        pausedTasks: 2,
+        earliestResetAt: '2026-12-23T14:20:00.000Z',
+        recap,
+      }).pausedTasks,
+    ).toBe(2);
   });
 
   it('classifies structured quota and rate-limit failures while prioritizing auth failures', () => {

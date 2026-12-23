@@ -349,10 +349,17 @@ export function routeOarLifecycleOutcome(
   target: OarLifecycleTarget,
   outcome: OarLifecycleOutcome,
   now = nowMs(),
+  snippetOverride?: string | null,
 ): OarLifecycleRouteResult {
   const notificationType = OAR_LIFECYCLE_NOTIFICATION_TYPE[outcome];
   const decision = evaluatePresenceRouting(deps.db, deps.user.id, target.id, now);
-  const notificationRecord = notifyTodo(deps, target, notificationType);
+  const notificationRecord = notifyTodo(
+    deps,
+    target,
+    notificationType,
+    null,
+    snippetOverride ?? null,
+  );
   const delivery = deps.db
     .select({
       status: notification.deliveryStatus,
