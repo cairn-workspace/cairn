@@ -41,12 +41,15 @@ test("hides desktop surface for self machine while keeping terminal", () => {
   expect(surfaces.some((s) => s.id === "terminal")).toBe(true);
 });
 
+test("a machine that never reported its desktop asks for an update", () => {
+  const surfaces = machineSurfaces(makeMachine("m-bare", "Build Box"), [desktopComputer("d1", "m-bare")]);
+  expect(surfaces.find((s) => s.id === "desktop")).toMatchObject({ available: false, detail: "需要更新这台机器上的 Cairn" });
+});
+
 test("hides desktop surface for headless remote machines", () => {
-  const noCaps = makeMachine("m-bare", "Build Box");
   const noDisplay = makeMachine("m-nodisp", "CI Linux", { ready: false, reason: "no-display" });
   const unsupported = makeMachine("m-unsup", "FreeBSD", { ready: false, reason: "unsupported-platform" });
 
-  expect(machineSurfaces(noCaps, [desktopComputer("d1", "m-bare")]).some((s) => s.id === "desktop")).toBe(false);
   expect(machineSurfaces(noDisplay, [desktopComputer("d2", "m-nodisp")]).some((s) => s.id === "desktop")).toBe(false);
   expect(machineSurfaces(unsupported, [desktopComputer("d3", "m-unsup")]).some((s) => s.id === "desktop")).toBe(false);
 });
