@@ -114,3 +114,11 @@ test("the notice about a lost server moves nothing in the conversation", async (
   await app.waitUntil(() => !app.shows("connection-notice"));
   expect(places()).toEqual(lost);
 });
+
+test("the task list does not claim to be empty before the server has answered", async () => {
+  const { app } = await openAgainst(() => ({ status: 503, body: {} }));
+  await app.waitFor("connection-retry");
+  await app.press("right-toggle-btn");
+  await app.waitFor("right-close-btn");
+  expect(app.shows("还没有任务")).toBe(false);
+});

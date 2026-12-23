@@ -187,7 +187,10 @@ function TasksTab() {
 
   return (
     <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-3">
-      <If when={sections().length === 0}>
+      <If when={!bootstrapData()}>
+        <SkeletonRows label="正在加载任务" />
+      </If>
+      <If when={bootstrapData() && sections().length === 0}>
         <EmptyState title="还没有任务" detail="在对话里交代一件事，任务会出现在这里。" />
       </If>
       <Each of={sections()} key={(s) => s.id}>

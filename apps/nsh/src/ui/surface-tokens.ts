@@ -63,9 +63,9 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   palette: isMac
     ? { glassEffect: "regular", borderRadius: 20, borderCurve: "continuous", boxShadow: PALETTE_SHADOW }
     : { borderRadius: 20, boxShadow: PALETTE_SHADOW },
-  toast: isMac ? { glassEffect: "regular", borderRadius: 15, borderCurve: "continuous" } : { borderRadius: 15 },
-  notice: isMac ? { glassEffect: "regular", borderRadius: 13, borderCurve: "continuous" } : { borderRadius: 13 },
-  pill: isMac ? { glassEffect: "regular", borderRadius: 999 } : { borderRadius: 999 },
+  toast: isMac ? { glassEffect: "regular interactive", borderRadius: 15, borderCurve: "continuous" } : { borderRadius: 15 },
+  notice: isMac ? { glassEffect: "regular interactive", borderRadius: 13, borderCurve: "continuous" } : { borderRadius: 13 },
+  pill: isMac ? { glassEffect: "regular interactive", borderRadius: 999 } : { borderRadius: 999 },
   tooltip: isMac
     ? { glassEffect: "regular", borderRadius: 14, borderCurve: "continuous" }
     : { borderRadius: 14 },
