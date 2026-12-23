@@ -43,30 +43,9 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
         )}
       </If>
       <SettingsGroup title={props.project.repositories ? "分支与合并" : "代码仓库"}>
-      <If when={!props.project.repositories}>
-        <SettingsRow label="仓库来源" description={props.source} />
+      <If when={!props.project.repositories && props.project.repoKind !== "github"}>
+        <SettingsRow label="文件夹" description={props.source} />
       </If>
-      <SettingsRow label="目标分支" description={props.project.repositories ? "默认仓库的分支。新任务从这里拉出代码，做完也合回这里。" : "新任务从这个分支拉出代码，做完也合回这里。"}>
-        <ProjectBaseBranchPicker project={() => props.project} />
-      </SettingsRow>
-      <SettingsRow label="交付方式" description="任务分支：做完停在自己的分支上，等你合并。目标分支：做完直接合进去。">
-        <PopUpButton
-          testID={`git-landing-mode-${props.project.id}`}
-          accessibilityLabel={`${props.project.name} 交付方式`}
-          value={presentLandingMode(props.project.landingMode)}
-          disabled={busy()}
-          items={() =>
-            LANDING_MODE_OPTIONS.map((opt) => ({
-              label: opt.label,
-              checked: (props.project.landingMode ?? "branch") === opt.id,
-              onSelect: () => {
-                void applyPatch({ landingMode: opt.id });
-              },
-            }))
-          }
-        />
-      </SettingsRow>
-
       <If when={!props.project.repositories && props.project.repoKind === "local" && machines().length > 0}>
         <SettingsRow label="执行机" description="本地文件夹所在的执行机。">
           <PopUpButton
@@ -95,7 +74,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
       </If>
 
       <If when={!props.project.repositories && props.project.repoKind === "github"}>
-        <SettingsRow label="GitHub 仓库" description="以 owner/repo 形式关联的远端仓库。">
+        <SettingsRow label="GitHub 仓库" description={props.source}>
           <NativePopover
             testID={`git-repo-popover-${props.project.id}`}
             open={repoOpen()}
@@ -162,6 +141,26 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
           </NativePopover>
         </SettingsRow>
       </If>
+      <SettingsRow label="目标分支" description={props.project.repositories ? "默认仓库的分支。新任务从这里拉出代码，做完也合回这里。" : "新任务从这个分支拉出代码，做完也合回这里。"}>
+        <ProjectBaseBranchPicker project={() => props.project} />
+      </SettingsRow>
+      <SettingsRow label="交付方式" description="任务分支：做完停在自己的分支上，等你合并。目标分支：做完直接合进去。">
+        <PopUpButton
+          testID={`git-landing-mode-${props.project.id}`}
+          accessibilityLabel={`${props.project.name} 交付方式`}
+          value={presentLandingMode(props.project.landingMode)}
+          disabled={busy()}
+          items={() =>
+            LANDING_MODE_OPTIONS.map((opt) => ({
+              label: opt.label,
+              checked: (props.project.landingMode ?? "branch") === opt.id,
+              onSelect: () => {
+                void applyPatch({ landingMode: opt.id });
+              },
+            }))
+          }
+        />
+      </SettingsRow>
 
       <SettingsRow
         label="合并说明"

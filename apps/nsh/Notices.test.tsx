@@ -45,5 +45,5 @@ test("a task without a log says what it waits for and where it runs", async () =
   await app.waitFor("task-before-log-state");
   const shown = app.texts().join(" ");
   expect(shown).toContain("准备开工");
-  expect(shown).toContain("claude-opus-5-6 · 在 studio-mini 上");
+  expect(shown).toContain("准备开工 claude-opus-5-6 studio-mini");
 });

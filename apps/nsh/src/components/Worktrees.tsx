@@ -32,7 +32,7 @@ function BranchPrefixRow(props: { settings: GitSettings }) {
     if (!saved) draft.set(props.settings.branchPrefix);
   };
   return (
-    <SettingsRow label="分支前缀" description={problem() ?? `新任务的分支叫 ${draft().trim()}/task-…，已有的分支不变。`}>
+    <SettingsRow label="分支前缀" problem={problem()} description={`新任务的分支叫 ${draft().trim()}/task-…，已有的分支不变。`}>
       <FieldFrame width={200} class="pr-3">
         <Input
           testID="git-branch-prefix"

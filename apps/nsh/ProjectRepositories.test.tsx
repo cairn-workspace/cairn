@@ -73,13 +73,14 @@ test("a server that keeps one repository per project gets no list and no add but
   await projectPage(app);
   expect(app.shows("project-repositories")).toBe(false);
   expect(app.shows("project-repo-add")).toBe(false);
-  expect(app.shows("仓库来源")).toBe(true);
+  expect(app.shows("git-edit-repo-p1")).toBe(true);
+  expect(app.shows("仓库来源")).toBe(false);
 });
 
 test("a project's repositories can be added, made the default and removed", async () => {
   const app = await start({ repositories: REPOS });
   await projectPage(app);
-  expect(app.shows("仓库来源")).toBe(false);
+  expect(app.shows("git-edit-repo-p1")).toBe(false);
 
   await app.press("project-repo-add");
   await app.waitFor("add-repo-target");
