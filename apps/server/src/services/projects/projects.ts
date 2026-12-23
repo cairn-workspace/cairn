@@ -1,6 +1,6 @@
 import { existsSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import type { CreateProjectBody } from '@cairn/shared';
+import type { CreateProjectBody, ProjectRepository } from '@cairn/shared';
 import { eq, inArray, or, sql } from 'drizzle-orm';
 import {
   build,
@@ -117,6 +117,12 @@ export async function createProject(
   return ctx.db.transaction(
     (tx) => {
       assertProjectGithubBindingCurrent(tx, input.teamId, bindingPin, pairedDeviceId);
+      const repositories: ProjectRepository[] | null =
+        kind === 'github' && githubRepo !== null
+          ? [{ repoKind: 'github', githubRepo, baseBranch: null }]
+          : kind === 'local' && localPath !== null
+            ? [{ repoKind: 'local', localPath, localMachineId, baseBranch: null }]
+            : null;
       const row = tx
         .insert(project)
         .values({
@@ -127,6 +133,7 @@ export async function createProject(
           githubRepo,
           localPath,
           localMachineId,
+          repositories,
           ...(input.landingMode !== undefined
             ? { autonomy: { landingMode: input.landingMode } }
             : {}),

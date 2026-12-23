@@ -331,6 +331,7 @@ export function projectRowFingerprint(db: Db, projectId: string | null): string 
       name: project.name,
       instructions: project.instructions,
       shipInstruction: project.shipInstruction,
+      repositories: project.repositories,
       archivedAt: project.archivedAt,
     })
     .from(project)
