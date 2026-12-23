@@ -5,11 +5,11 @@ import { bootstrapData, declineSecret, saveSecret } from "../store/app-store";
 import { FieldFrame } from "../ui/fields";
 import { Icon } from "../ui/icons";
 import { KeyCap } from "../ui/key-cap";
-import { Spinner } from "../ui/loading";
 import { CARD_ROW } from "../ui/notice-card";
-import { CONTROL_FILL, MacButton } from "../ui/primitives";
+import { MacButton } from "../ui/primitives";
+import { SheetButton } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
-import { EngineIconBadge } from "./WebSearchSection";
+import { EngineIconBadge, KeyPageButton } from "./WebSearchSection";
 
 const MORPH_MS = 320;
 const MORPH = { type: "easeOut", duration: MORPH_MS } as const;
@@ -147,6 +147,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
               <Text class={CARD_ROW.title}>{secretTitle(props.card)}</Text>
               <Text class={CARD_ROW.detail}>{props.card.description}</Text>
             </View>
+            <If when={props.card.engine}>{(engine) => <KeyPageButton engine={engine()} />}</If>
           </View>
           <FieldFrame class={`pr-1 ${problem() ? "border-status-error" : ""}`}>
             <Input
@@ -184,25 +185,19 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
               testID="secret-decline"
               disabled={busy() !== null}
               onPress={() => void leave()}
-              class={`h-8 items-center justify-center rounded-full px-3 ${FILL.idle} active:bg-foreground/[0.14]`}
+              class={`h-[30px] items-center justify-center rounded-full px-3 ${FILL.idle} active:bg-foreground/[0.14]`}
             >
               <Text class="text-[13px] text-foreground">{reopened() ? "取消" : "不提供"}</Text>
             </Button>
-            <Button
+            <SheetButton
               testID="secret-save"
+              label={busy() === "save" ? (props.card.engine ? "正在测试" : "正在保存") : "保存"}
+              primary
+              keys={["↵"]}
+              busy={busy() === "save"}
               disabled={!value().trim() || busy() !== null}
               onPress={() => void save()}
-              class={`h-8 flex-row items-center gap-2 rounded-full pl-3.5 pr-1.5 ${value().trim() ? CONTROL_FILL : "bg-foreground/[0.05]"}`}
-            >
-              <Text class={`text-[13px] font-medium ${value().trim() ? "text-foreground" : "text-muted-foreground"}`}>
-                {busy() === "save" ? (props.card.engine ? "正在测试" : "正在保存") : "保存"}
-              </Text>
-              <If when={busy() === "save"} else={<KeyCap label="↵" />}>
-                <View class="h-5 w-5 items-center justify-center">
-                  <Spinner size={14} />
-                </View>
-              </If>
-            </Button>
+            />
           </View>
         </View>
       </If>

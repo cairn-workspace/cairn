@@ -139,6 +139,17 @@ test("replacing a saved key can be called off without sending anything", async (
   expect(answers(app)).toEqual([]);
 });
 
+test("the page that hands out the key is one click away", async () => {
+  const app = await start();
+  await app.waitFor("secret-card-secret-1");
+  await app.press("open-key-page");
+  await app.waitUntil(() => app.openedUrls().length === 1);
+  expect(app.openedUrls()).toEqual(["https://app.tavily.com"]);
+  const unknown = await start(ACME);
+  await unknown.waitFor("secret-card-secret-1");
+  expect(unknown.shows("open-key-page")).toBe(false);
+});
+
 test("a key inside a sentence goes to the card and the words stay", async () => {
   const app = await start();
   await app.waitFor("secret-card-secret-1");
