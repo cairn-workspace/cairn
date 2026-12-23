@@ -38,11 +38,12 @@ import {
   testModelConnection,
   toggleFavoriteModel,
 } from "../store/app-store";
+import { automaticSwitching, setAutomaticSwitching } from "../store/account-switching";
 import { ReorderableRow, reorderIds } from "../ui/drag-reorder";
 import { EmptyLine } from "../ui/feedback";
 import { Icon, MachineMark, ModelMark, SourceMark } from "../ui/icons";
 import { Spinner } from "../ui/loading";
-import { MacButton, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primitives";
+import { MacButton, SettingsGroup, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SheetButton, SheetCard, SheetRow, ToggleSwitch } from "../ui/settings-parts";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
@@ -377,16 +378,59 @@ function AccountRow(props: {
   );
 }
 
-const autoSwitchByVendor = signal<Record<string, boolean>>({});
-const switchBehaviorByVendor = signal<Record<string, string>>({});
-const confirmingAutoSwitchVendor = signal<string | null>(null);
+function AutomaticSwitching() {
+  const asking = signal(false);
+  return (
+    <If when={automaticSwitching() !== null}>
+      <SettingsGroup>
+        <SettingsRow
+          label="额度用完自动切换"
+          description="某个账号额度用完时，等当前这一轮结束，再换到同一台执行机上同一服务商的下一个账号。"
+        >
+          <ToggleSwitch
+            testID="auto-switch-toggle"
+            accessibilityLabel="额度用完自动切换账号"
+            checked={Boolean(automaticSwitching()) || asking()}
+            onChange={(on) => {
+              if (on) asking.set(true);
+              else void setAutomaticSwitching(false);
+            }}
+          />
+        </SettingsRow>
+      </SettingsGroup>
+      <FormSheet
+        testID="auto-switch-confirm-sheet"
+        open={asking()}
+        width={440}
+        closeOnBackdropPress
+        title="开启自动切换？"
+        onClose={() => asking.set(false)}
+        actions={
+          <>
+            <SheetButton testID="auto-switch-cancel" label="取消" onPress={() => asking.set(false)} />
+            <SheetButton
+              testID="auto-switch-confirm"
+              label="开启"
+              primary
+              onPress={() => {
+                void setAutomaticSwitching(true);
+                asking.set(false);
+              }}
+            />
+          </>
+        }
+      >
+        <Text class="text-[13px] leading-[20px] text-muted-foreground">
+          某个账号额度用完时，Cairn 在同一台执行机上换到同一服务商的下一个可用账号：等当前这一轮结束，重启任务，接着原来的对话继续。已暂停、冷却中或没有额度的账号会跳过。
+        </Text>
+      </FormSheet>
+    </If>
+  );
+}
 
 function VendorAccounts(props: { vendor: string }) {
   const held = () => accountsOnHosts(accountHosts(), props.vendor);
   const offers = () => signInItems(props.vendor, "settings");
-  const hasMultiple = () => held().some((h) => h.slot.accounts.length > 1);
-  const autoOn = () => Boolean(autoSwitchByVendor()[props.vendor]);
-  const behavior = () => switchBehaviorByVendor()[props.vendor] ?? "wait";
   return (
     <View testID="vendor-accounts" class="gap-1">
       <View class="h-7 flex-row items-center justify-between">
@@ -447,65 +491,6 @@ function VendorAccounts(props: { vendor: string }) {
           </View>
         )}
       </Each>
-      <If when={hasMultiple()}>
-        <View testID={`vendor-autoswitch-${props.vendor}`} class="mt-1.5 pt-2 border-t-[0.5px] border-hairline flex-row items-center justify-between gap-3">
-          <View class="flex-row items-center gap-2 min-w-0">
-            <ToggleSwitch
-              testID={`autoswitch-toggle-${props.vendor}`}
-              accessibilityLabel="额度用完自动切换"
-              checked={autoOn()}
-              onChange={(checked) => {
-                if (checked) confirmingAutoSwitchVendor.set(props.vendor);
-                else autoSwitchByVendor.update((m) => ({ ...m, [props.vendor]: false }));
-              }}
-            />
-            <Text class="text-[12.5px] text-foreground">额度用完自动切换</Text>
-          </View>
-          <View class="flex-row items-center gap-1.5 shrink-0">
-            <Text class="text-[12px] text-muted-foreground">切换后任务</Text>
-            <PopUpButton
-              testID={`autoswitch-behavior-${props.vendor}`}
-              accessibilityLabel="切换后任务"
-              look="field"
-              value={behavior() === "immediate" ? "立即切换" : "等本轮结束"}
-              items={() => [
-                { label: "等本轮结束", checked: behavior() === "wait", onSelect: () => switchBehaviorByVendor.update((m) => ({ ...m, [props.vendor]: "wait" })) },
-                { label: "立即切换", checked: behavior() === "immediate", onSelect: () => switchBehaviorByVendor.update((m) => ({ ...m, [props.vendor]: "immediate" })) },
-              ]}
-            />
-          </View>
-        </View>
-        <FormSheet
-          testID="autoswitch-confirm-sheet"
-          open={confirmingAutoSwitchVendor() === props.vendor}
-          width={440}
-          closeOnBackdropPress
-          title="开启自动切换？"
-          onClose={() => confirmingAutoSwitchVendor.set(null)}
-          actions={
-            <>
-              <SheetButton testID="autoswitch-cancel-btn" label="取消" onPress={() => confirmingAutoSwitchVendor.set(null)} />
-              <SheetButton
-                testID="autoswitch-confirm-btn"
-                label="开启"
-                primary
-                onPress={() => {
-                  const v = confirmingAutoSwitchVendor();
-                  confirmingAutoSwitchVendor.set(null);
-                  if (v) {
-                    autoSwitchByVendor.update((m) => ({ ...m, [v]: true }));
-                    showToast("已开启额度用完自动切换账号");
-                  }
-                }}
-              />
-            </>
-          }
-        >
-          <Text class="text-[13px] leading-[20px] text-muted-foreground">
-            某个账号额度用完时，Cairn 在同一台执行机上切换到同一服务商的下一个可用账号：等当前这一轮结束，重启任务，接着原来的对话继续。已暂停、冷却中或没有额度的账号会跳过。
-          </Text>
-        </FormSheet>
-      </If>
     </View>
   );
 }
@@ -794,6 +779,7 @@ export function ModelsSection() {
           </AppScroll>
         </View>
       </View>
+      <AutomaticSwitching />
       <AddProviderSheet open={adding()} onClose={() => adding.set(false)} />
       <RenameAccountSheet />
     </View>

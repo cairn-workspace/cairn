@@ -2,12 +2,12 @@ import { isConflict } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
 import { providerName } from "../../lib/format";
 import { toggleFavoriteModelList } from "../../lib/model-settings";
-import { cairnFetch, createCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
+import { cairnFetch, createCairnProvider, updateCairnProvider, patchProject, putTopModels, saveProviderOrder, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal, Storage } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, ProviderModelGroup } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, withHost, sessionBridge, errorText } from "./state";
 
-export async function saveProviderFromOnboarding(input: CreateProviderInput): Promise<boolean> {
+export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) {
@@ -16,7 +16,7 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput): Pr
   }
   providerSaving.set(true);
   try {
-    await createCairnProvider(host, teamId, input);
+    await (existingId ? updateCairnProvider(host, teamId, existingId, input) : createCairnProvider(host, teamId, input));
     void sessionBridge.connectAndBootstrap();
     return true;
   } catch (err) {
@@ -253,10 +253,16 @@ export function modelCatalog(): ProviderModelGroup[] {
             ? cur.thinkingLevels
             : item.thinkingLevels;
         const mergedDefault = cur.thinkingDefault ?? item.thinkingDefault;
+        const supportsFastMode = cur.supportsFastMode || item.supportsFastMode;
+        const merged = { thinkingLevels: mergedThinking, thinkingDefault: mergedDefault, supportsFastMode };
         if (cur.runnable === false && item.runnable === true && fromSource) {
-          g.models[idx] = { ...item, thinkingLevels: mergedThinking, thinkingDefault: mergedDefault };
-        } else if (mergedThinking !== cur.thinkingLevels || mergedDefault !== cur.thinkingDefault) {
-          g.models[idx] = { ...cur, thinkingLevels: mergedThinking, thinkingDefault: mergedDefault };
+          g.models[idx] = { ...item, ...merged };
+        } else if (
+          mergedThinking !== cur.thinkingLevels ||
+          mergedDefault !== cur.thinkingDefault ||
+          supportsFastMode !== cur.supportsFastMode
+        ) {
+          g.models[idx] = { ...cur, ...merged };
         }
       }
       return;
@@ -298,6 +304,7 @@ export function modelCatalog(): ProviderModelGroup[] {
           label: m.name || m.id,
           thinkingLevels: m.thinkingUnsettable ? [] : m.thinkingLevels,
           thinkingDefault: m.thinkingDefault,
+          supportsFastMode: m.supportsFastMode,
           runnable: m.liveness === "dead" || m.updateRequired ? false : src.runnable,
           source: src.hostname,
         },

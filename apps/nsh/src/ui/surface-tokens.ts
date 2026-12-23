@@ -137,6 +137,12 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
     : { borderRadius: 999, boxShadow: THUMB_SHADOW },
 };
 
+const FLAT_PRESETS: ReadonlySet<SurfacePreset> = new Set(["card", "control", "track"]);
+
+export function isGlassPreset(preset: SurfacePreset): boolean {
+  return !FLAT_PRESETS.has(preset);
+}
+
 export function surfaceShellClass(preset: SurfacePreset): string {
   switch (preset) {
     case "tooltip":
