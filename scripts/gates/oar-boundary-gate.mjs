@@ -2,27 +2,15 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { GATE_JS_TS_EXT_RE, GATE_SKIP_DIRS } from '../lib/gate-scope.mjs';
 
 const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, '../..');
 const HARNESS_CATALOG_REL = 'packages/shared/src/oar-harnesses.ts';
 const SCAN_ROOTS = ['apps', 'packages', 'scripts'];
 const ALLOWED_ADAPTER_PREFIXES = ['packages/oar-runtime/src/'];
 
-const SKIP_DIRS = new Set([
-  'node_modules',
-  'dist',
-  'build',
-  'coverage',
-  'test-results',
-  'playwright-report',
-  '.vite',
-  '.turbo',
-  '.git',
-  '.claude',
-  'drizzle',
-]);
-
-const SOURCE_EXT_RE = /\.(?:[cm]?[jt]sx?)$/;
+const SKIP_DIRS = new Set([...GATE_SKIP_DIRS, 'drizzle']);
+const SOURCE_EXT_RE = GATE_JS_TS_EXT_RE;
 const TEST_FILE_RE = /(?:^|\/)(?:test|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
 const EXTRA_HARNESS_BINARIES = [
