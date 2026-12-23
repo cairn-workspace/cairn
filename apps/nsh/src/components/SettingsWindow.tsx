@@ -396,7 +396,7 @@ function GeneralSection() {
         <SettingsRow label="当前版本">
           <View class="flex-row items-center gap-2">
             <Text class="text-[13px] text-muted-foreground">{getAppVersionInfo().version ?? "开发版本"}</Text>
-            <MacButton testID="check-update-btn" label="检查更新…" onPress={() => void checkAppUpdate(false)} />
+            <MacButton testID="check-update-btn" label="检查更新…" onPress={() => void checkAppUpdate(true)} />
           </View>
         </SettingsRow>
         <SettingsRow label="引导流程" description="重新查看首次启动的模型、工具与权限引导。">
