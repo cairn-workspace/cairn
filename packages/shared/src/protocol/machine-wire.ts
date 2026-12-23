@@ -1385,6 +1385,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/{id}/worktrees',
+    reason: '[design] #6370 runner report of local worktrees and their measured disk size',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/offline',
     reason:
       '[design] #4596 Runner goodbye on clean shutdown: ends only the caller machine connection named by connectionId (docs/design/runner-offline-grace.md)',
@@ -1423,11 +1428,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
     path: '/api/machine/model-check/{requestId}',
     reason:
       "[design] Correlated runner answer to one real model turn the owner asked for from a subscription's 模型 section",
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/{id}/worktrees',
-    reason: '[design] #6370 runner report of local worktrees and their measured disk size',
   },
   {
     method: 'POST',

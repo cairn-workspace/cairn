@@ -264,6 +264,7 @@ export function startWorktreeReporter(options: {
   readonly signal: AbortSignal;
   readonly log: (line: string) => void;
   readonly intervalMs?: number;
+  readonly autoStart?: boolean;
 }): { readonly refresh: () => void; readonly stop: () => void } {
   const sizeCache = new WorktreeSizeCache();
   const intervalMs = options.intervalMs ?? 60_000;
@@ -316,7 +317,7 @@ export function startWorktreeReporter(options: {
     void run();
   }, intervalMs);
   timer.unref?.();
-  void run();
+  if (options.autoStart !== false) void run();
 
   const stop = () => {
     stopped = true;

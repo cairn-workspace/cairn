@@ -513,6 +513,7 @@ export async function connectOarMachineRunner(
       authenticated.client.reportWorktrees(authenticated.machineId, worktrees, signal),
     signal: provisionSignal,
     log: (line) => options.logger.machine(line),
+    autoStart: false,
   });
   options.machineTools.setOwnerControlProbe(handlers.isControlRelayActive);
   options.machineTools.startProvisioning?.({
@@ -535,7 +536,10 @@ export async function connectOarMachineRunner(
     client: authenticated.client,
     signal: options.signal,
     log: (line) => options.logger.wake(line),
-    onHello: presence.handleHello,
+    onHello: (connectionId) => {
+      presence.handleHello(connectionId);
+      worktreeReporter.refresh();
+    },
     onDisconnected: presence.handleDisconnected,
     onShutdown: presence.handleShutdown,
     ...handlers.callbacks,
