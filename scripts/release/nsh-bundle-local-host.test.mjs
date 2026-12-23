@@ -19,6 +19,8 @@ test('the Windows folder and its update archive both carry the server and runner
     writeFileSync(join(out, 'Cairn', 'Cairn.exe'), 'exe');
     const archive = join(out, 'Cairn-1.0.0-windows-x86_64.zip');
     writeFileSync(archive, 'old');
+    writeFileSync(join(out, 'Cairn.zip'), 'plain');
+    writeFileSync(join(out, 'Cairn-setup.exe'), 'installer');
 
     assert.deepEqual(bundle(staged, out), { app: join(out, 'Cairn'), archive });
 
