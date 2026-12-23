@@ -42,14 +42,43 @@ const OFFLINE = {
   capabilities: { osPlatform: "darwin" },
 };
 
-async function openComputersPanel(width = 1280, height = 820) {
+async function openPanel(opts: { width?: number; height?: number; withBrowser?: boolean } = {}) {
   let acquired = 0;
   let released = 0;
+  const computers: Record<string, unknown>[] = [
+    {
+      id: "d-self",
+      kind: "desktop",
+      state: "running",
+      machine: { id: "m-self", name: "Mac mini", online: true },
+    },
+    {
+      id: "d-gui",
+      kind: "desktop",
+      state: "running",
+      machine: { id: "m-gui", name: "Studio Mac", online: true },
+    },
+    {
+      id: "d-linux",
+      kind: "desktop",
+      state: "running",
+      machine: { id: "m-linux", name: "Build Box", online: true },
+    },
+  ];
+  if (opts.withBrowser !== false) {
+    computers.unshift({
+      id: "b-app",
+      kind: "browser",
+      state: "running",
+      machine: { id: "m-gui", name: "Studio Mac", online: true },
+      activity: { title: "Stripe Dashboard", url: "https://dashboard.stripe.com" },
+    });
+  }
   const app = await open("./App.tsx", {
     platform: "macos",
     colorScheme: "light",
-    width,
-    height,
+    width: opts.width ?? 1280,
+    height: opts.height ?? 820,
     storage: { "cairn.onboarded.v1": "1" },
     network: {
       "GET *api/bootstrap": {
@@ -66,38 +95,7 @@ async function openComputersPanel(width = 1280, height = 820) {
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m-self" } },
-      "GET *api/computers*": {
-        status: 200,
-        body: {
-          computers: [
-            {
-              id: "b-app",
-              kind: "browser",
-              state: "running",
-              machine: { id: "m-gui", name: "Studio Mac", online: true },
-              activity: { title: "Stripe Dashboard", url: "https://dashboard.stripe.com" },
-            },
-            {
-              id: "d-self",
-              kind: "desktop",
-              state: "running",
-              machine: { id: "m-self", name: "Mac mini", online: true },
-            },
-            {
-              id: "d-gui",
-              kind: "desktop",
-              state: "running",
-              machine: { id: "m-gui", name: "Studio Mac", online: true },
-            },
-            {
-              id: "d-linux",
-              kind: "desktop",
-              state: "running",
-              machine: { id: "m-linux", name: "Build Box", online: true },
-            },
-          ],
-        },
-      },
+      "GET *api/computers*": { status: 200, body: { computers } },
       "POST *api/teams/team-demo/computers/*/screen": (req) => ({
         status: 200,
         body: {
@@ -117,29 +115,45 @@ async function openComputersPanel(width = 1280, height = 820) {
     },
   });
   await app.waitFor("project-open-p1");
-  await app.keyboard.press("alt+shift+mod+c");
-  await app.waitFor("computers-app-browsers");
   return { app, stats: () => ({ acquired, released }) };
 }
 
-test("ComputersTab separates app browsers, hides headless desktops, and folds offline machines", async () => {
-  const { app } = await openComputersPanel();
-  await app.waitFor("screen-b-app");
-  expect(app.shows("computers-app-browsers")).toBe(true);
-  expect(app.shows("computers-machines-section")).toBe(true);
-  expect(app.shows("screen-d-gui")).toBe(true);
+test("ComputersTab shows one clean row per machine with self and headless desktop gated", async () => {
+  const { app } = await openPanel();
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("computers-machines-section");
+  await app.waitFor("screen-d-gui");
+  expect(app.shows("computers-app-browsers")).toBe(false);
   expect(app.shows("screen-d-self")).toBe(false);
   expect(app.shows("screen-d-linux")).toBe(false);
+  expect(app.shows("machine-terminal-m-self")).toBe(true);
+  expect(app.shows("machine-terminal-m-gui")).toBe(true);
+  expect(app.shows("machine-terminal-m-linux")).toBe(true);
   expect(app.shows("computers-offline-toggle")).toBe(true);
   expect(app.shows("computer-machine-m-old")).toBe(false);
   await app.press("computers-offline-toggle");
   await app.waitFor("computer-machine-m-old");
 });
 
+test("browser is a first-class right tab showing empty state or live Dot takeover view", async () => {
+  const empty = await openPanel({ withBrowser: false });
+  await empty.app.keyboard.press("mod+t");
+  await empty.app.waitFor("new-tab-option-browser");
+  await empty.app.press("new-tab-option-browser");
+  await empty.app.waitFor("browser-tab-empty");
+  expect(empty.app.texts().join(" ")).toContain("当前没有正在运行的应用浏览器");
+
+  const live = await openPanel({ withBrowser: true });
+  await live.app.keyboard.press("alt+shift+mod+b");
+  await live.app.waitFor("computer-live-observe-pill");
+  expect(live.app.texts().join(" ")).toContain("Cairn 正在控制");
+});
+
 test("ComputerLiveTab transitions observe -> click-in takeover -> narrow/wide -> click-out release", async () => {
-  const { app, stats } = await openComputersPanel(1280, 820);
-  await app.waitFor("screen-b-app");
-  await app.press("screen-b-app");
+  const { app, stats } = await openPanel();
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("screen-d-gui");
+  await app.press("screen-d-gui");
   await app.waitFor("computer-live-observe-pill");
   expect(app.texts().join(" ")).toContain("Cairn 正在控制");
   expect(app.texts().join(" ")).toContain("接管");

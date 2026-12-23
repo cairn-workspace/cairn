@@ -20,6 +20,7 @@ export function activeRightTabObj(): RightPanelTab | null {
 export const RIGHT_TAB_LABELS: Record<RightTabId, string> = {
   tasks: "任务",
   outputs: "成果",
+  browser: "浏览器",
   computers: "电脑",
   terminal: "终端",
   memory: "记忆",
@@ -39,7 +40,7 @@ function hydrateRightTabData(tab: RightTabId) {
   if (tab === "outputs") {
     void loadArtifactsForActiveView();
   }
-  if (tab === "computers") {
+  if (tab === "computers" || tab === "browser") {
     void loadComputers();
   }
 }
@@ -316,6 +317,30 @@ export async function loadComputers() {
     computers.set([]);
   } finally {
     computersLoading.set(false);
+  }
+}
+
+export async function ensureComputerSession(computerId: string, title?: string) {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId || openingScreenId() || computerScreenSessions()[computerId]) return;
+  openingScreenId.set(computerId);
+  try {
+    const info = await openComputerScreen(host, teamId, computerId, "view");
+    const clean = host.url.replace(/\/+$/, "");
+    const wsBase = clean.replace(/^http/i, "ws");
+    const wsUrl = info.path.startsWith("ws")
+      ? info.path
+      : `${wsBase}${info.path.startsWith("/") ? "" : "/"}${info.path}`;
+    const label = title || computers().find((c) => c.id === computerId)?.machine?.name || "远程画面";
+    computerScreenSessions.update((prev) => ({
+      ...prev,
+      [computerId]: { info, wsUrl, title: label, leaseId: null, interactive: false },
+    }));
+  } catch (err) {
+    showToast(`打不开画面：${errorText(err)}`);
+  } finally {
+    openingScreenId.set(null);
   }
 }
 

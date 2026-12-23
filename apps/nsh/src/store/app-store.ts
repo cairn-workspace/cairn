@@ -299,6 +299,7 @@ export {
   openAttachment,
   openDiagram,
   loadComputers,
+  ensureComputerSession,
   launchComputerScreen,
   toggleComputerControl,
 } from "./app-store/panels";

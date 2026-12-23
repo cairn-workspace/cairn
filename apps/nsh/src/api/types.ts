@@ -471,7 +471,7 @@ export type ActiveView =
   | { kind: "project"; projectId: string }
   | { kind: "worker"; todoId: string; projectId?: string | null };
 
-export type RightTabId = "tasks" | "outputs" | "computers" | "terminal" | "memory";
+export type RightTabId = "tasks" | "outputs" | "browser" | "computers" | "terminal" | "memory";
 
 export type RightPanelTabKind = RightTabId | "output-preview" | "computer-live" | "new-tab";
 
