@@ -1,7 +1,7 @@
 import { Text, View } from "nsh";
 import type { CairnTodo } from "../api/types";
 import { deviceName, formatRelativeAge, phaseTone } from "../lib/format";
-import { taskStanding, withLatinSpaces } from "../lib/task-standing";
+import { formatPreparingElapsed, preparingLabel, taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { bootstrapData } from "../store/app-store";
 import { EngineMark, hasEngineMark, MachineMark } from "../ui/icons";
 import { ShimmerText } from "../ui/loading";
@@ -19,6 +19,11 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
   const status = () => {
     if (over()) return "这个任务没有留下对话记录";
     if (!running()) return withLatinSpaces(taskStanding(props.todo));
+    const preparing = preparingLabel(execution()?.preparing);
+    if (preparing) {
+      const elapsed = formatPreparingElapsed(execution()?.preparing?.since);
+      return elapsed ? `${preparing} · 已用 ${elapsed}` : preparing;
+    }
     const since = formatRelativeAge(props.todo.lastRunAt);
     return `${since ? `${since}开工，` : ""}还没有传来第一条记录`;
   };
