@@ -407,15 +407,16 @@ function brandUri(brand: BrandRef, dark: boolean): string | ImageAsset | null {
   return null;
 }
 
-function BrandIcon(props: { brand: BrandRef; size: number }) {
+function BrandIcon(props: { brand: BrandRef; size: number; ink?: BrandToneKey }) {
   const src = () =>
     brandUri(props.brand, colorScheme() === "dark") ??
     brandUri({ kind: "mark", key: "box" }, colorScheme() === "dark");
-  return <Mark src={src()!} style={{ width: props.size, height: props.size }} />;
+  const ink = () => (props.ink && props.brand.kind !== "harness" ? { tintColor: resolveToneColor(props.ink) } : {});
+  return <Mark src={src()!} style={{ width: props.size, height: props.size, ...ink() }} />;
 }
 
-export function ModelMark(props: { provider?: string | null; modelId: string; size?: number }) {
-  return <BrandIcon brand={modelBrand({ provider: props.provider, modelId: props.modelId })} size={props.size ?? 16} />;
+export function ModelMark(props: { provider?: string | null; modelId: string; size?: number; ink?: BrandToneKey }) {
+  return <BrandIcon brand={modelBrand({ provider: props.provider, modelId: props.modelId })} size={props.size ?? 16} ink={props.ink} />;
 }
 
 export function EngineMark(props: { runtime?: string | null; size?: number }) {

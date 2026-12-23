@@ -253,6 +253,7 @@ export function ModelPickerControl(props: {
               provider={props.selectedProvider}
               modelId={props.selectedModelId ?? props.selectedLabel}
               size={15}
+              ink="fg"
             />
             <Text
               class="min-w-0 shrink text-[13.5px] font-medium text-foreground"

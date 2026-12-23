@@ -1,10 +1,12 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
+import { OAR_MANAGED_HARNESSES } from "../../packages/shared/src/oar-harnesses";
 import { PHASE_VALUES } from "../../packages/shared/src/phase";
 import type { CairnMessage, CairnTodo } from "./src/api/types";
 import { phaseLabel } from "./src/lib/format";
 import { placeStartedTasks } from "./src/lib/started-tasks";
 import { taskStanding, taskTone, withLatinSpaces } from "./src/lib/task-standing";
 import { settling } from "./src/ui/state-sign";
+import { hasEngineMark } from "./src/ui/icons";
 import { open } from "./test/open-app";
 
 const todo = (id: string, title: string, over: Record<string, unknown> = {}) => ({
@@ -193,4 +195,9 @@ test("only tasks that were really created and still exist are listed, each once"
 
 test("every task phase has a label in Chinese", () => {
   for (const phase of PHASE_VALUES) expect([phase, /^[\u4e00-\u9fff]+$/.test(phaseLabel(phase))]).toEqual([phase, true]);
+});
+
+test("every agent Cairn manages has its own logo on a task row, except the three that publish none", () => {
+  const bare = OAR_MANAGED_HARNESSES.map(({ id }) => id).filter((id) => !hasEngineMark(id));
+  expect(bare.sort()).toEqual(["cybion", "dim", "morph"]);
 });
