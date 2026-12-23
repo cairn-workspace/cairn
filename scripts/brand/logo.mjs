@@ -22,7 +22,7 @@ const band = 8.2;
 const smallBand = 10.5;
 const mark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="${band}"><path d="${path}"/></svg>`;
 
-const plate = { fill: '#151615', ink: '#f2f2ed' };
+const plate = { fill: '#000000', ink: '#ffffff' };
 
 const svg = (w, h, body) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${body}</svg>\n`;

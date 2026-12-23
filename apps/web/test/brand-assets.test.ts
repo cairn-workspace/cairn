@@ -38,18 +38,18 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
     }
   });
 
-  it('the home, docs and browser tabs keep the ink tile in both themes', () => {
+  it('the home, docs and browser tabs keep the black tile in both themes', () => {
     const home = readFileSync(resolve(ROOT, 'site/src/components/Home.astro'), 'utf8');
     expect(home).toContain('rel="icon" type="image/svg+xml" href="/logo.svg"');
     for (const file of ['site/public/logo.svg', 'apps/web/public/logo.svg']) {
       const tile = readFileSync(resolve(ROOT, file), 'utf8');
-      expect(tile).toContain('fill="#151615"');
-      expect(tile).toContain('stroke="#f2f2ed"');
+      expect(tile).toContain('fill="#000000"');
+      expect(tile).toContain('stroke="#ffffff"');
       expect(tile).not.toContain('prefers-color-scheme');
     }
   });
 
-  it('the Dock uses warm white on black for every appearance without a cast shadow or specular highlights', () => {
+  it('the Dock uses white on pure black for every appearance without a cast shadow or specular highlights', () => {
     const files = new Map(GENERATED);
     const json = files.get(`${APP_ICON}/icon.json`);
     const layer = files.get(`${APP_ICON}/Assets/cairn.svg`);
@@ -95,6 +95,7 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
     });
     const master = readFileSync(resolve(ROOT, 'apps/tauri/src-tauri/icons/icon.png'));
     expect(slots.find(([type]) => type === 'ic10')?.[1].equals(master)).toBe(true);
+    expect(readFileSync(resolve(ROOT, 'apps/nsh/assets/icon.png')).equals(master)).toBe(true);
     const { pixels } = decodePng(master);
     const inkAt = (x: number, y: number) => pixels[(y * 1024 + x) * 4] ?? 0;
     const upperLeftStroke = inkAt(286, 512);
@@ -124,16 +125,16 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
       ];
       expect(corners).toEqual(shape === 'bleed' ? [255, 255, 255, 255] : [0, 0, 0, 0]);
       expect(alphaAt(px >> 1, px >> 1)).toBe(255);
-      let warmWhite = 0;
+      let white = 0;
       let ink = 0;
       for (let i = 0; i < pixels.length; i += 4) {
         if (pixels[i + 3] !== 255) continue;
         const red = pixels[i] ?? 0;
-        if (red > 230) warmWhite++;
+        if (red > 230) white++;
         if (red < 35) ink++;
       }
       expect(ink).toBeGreaterThan(px * px * 0.55);
-      expect(warmWhite).toBeGreaterThan(px * px * 0.07);
+      expect(white).toBeGreaterThan(px * px * 0.07);
     },
   );
 
