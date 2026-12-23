@@ -1,12 +1,12 @@
 # 09. Clients, Realtime Sync & Local-First Experience
 
-Cairn ships two primary UI clients sharing the same server truth: the React web SPA (`apps/web`, also bundled inside `apps/tauri`) and the native Rust/TSX desktop client (`apps/nsh`). Both render from one bootstrap snapshot and stay live via realtime invalidation.
+Cairn ships one native Rust/TSX desktop client (`apps/nsh`) sharing the same server truth. It renders from one bootstrap snapshot and stays live via realtime invalidation.
 
 ## Snapshot + Invalidation Architecture
 
 ```mermaid
 sequenceDiagram
-  participant U as Client (apps/web or apps/nsh)
+  participant U as Client (apps/nsh)
   participant S as Control Plane (apps/server)
   participant E as TeamStreamHub (events.ts)
 
@@ -18,16 +18,12 @@ sequenceDiagram
   U->>S: Refetch affected queries or append transcript rows
 ```
 
-- **State ownership (`apps/web/AGENTS.md`)**: Server responses are truth, TanStack Query is cache, local state holds in-progress interactions, and URLs represent shareable navigation.
+- **State ownership**: Server responses are truth, `app-store` signals hold client state, and URLs/deep links represent shareable navigation.
 - **No direct Runner connections**: Clients reach devices, PTYs, browsers, and git diffs strictly through `apps/server` routes (`apps/server/src/routes/bootstrap.ts`, `conversations.ts`, `todos.ts`, `oar-streams.ts`, `preview.ts`, `remote.ts`).
 
-## Web Client (`apps/web`)
+## Web Client (retired)
 
-- **Design system**: `apps/web/DESIGN.md` with contextual rule lookup via `scripts/gates/design-rules-for.mjs`.
-- **Stream selection & rendering**: `apps/web/src/kept-range.ts` preserves selections across virtualized scrolls while `apps/web/src/selection-highlight.ts` paints highlights separately.
-- **Live Mermaid diagrams**: `apps/web/src/detail/mermaid-block.tsx` lazy-loads `pele/lazy` and renders diagrams using `--pele-*` theme variables.
-- **Safe reload on deploy**: `apps/web/src/stale-build-reload.ts` detects new server builds and holds reloads during active uploads or unsaved form edits.
-- **Performance ratchets**: `apps/web/perf/BUDGETS.md` and `scripts/gates/perf-budget-ratchet.mjs` guard bundle and smoothness budgets.
+The React SPA and Tauri wrapper have been retired in favor of `apps/nsh`.
 
 ## Native Client (`apps/nsh`)
 

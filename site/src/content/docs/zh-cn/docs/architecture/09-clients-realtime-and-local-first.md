@@ -3,13 +3,13 @@ title: "09. 客户端、实时同步与本地优先"
 description: "Web SPA 与原生 Rust/TSX 客户端共用启动快照 + SSE 失效协议，覆盖 Tailscale/WebRTC 远程访问与主机迁移。"
 ---
 
-Cairn 提供两套共享同一服务端真源的客户端：React Web SPA（`apps/web`，同时用于 `apps/tauri`）与原生 Rust + TSX 桌面端（`apps/nsh`）。两者都遵循「启动快照 + 实时失效」模式。
+Cairn 提供原生 Rust + TSX 桌面端（`apps/nsh`），遵循「启动快照 + 实时失效」模式。
 
 ## 快照与实时失效时序
 
 ```mermaid
 sequenceDiagram
-  participant U as 客户端 (apps/web 或 apps/nsh)
+  participant U as 客户端 (apps/nsh)
   participant S as 控制面 (apps/server)
   participant E as TeamStreamHub (events.ts)
 
@@ -21,16 +21,12 @@ sequenceDiagram
   U->>S: 精准重拉受影响查询或追加记录流
 ```
 
-- **状态归属（`apps/web/AGENTS.md`）**：服务端响应是真源，TanStack Query 是缓存，本地状态仅存交互草稿，URL 表达可分享导航。
+- **状态归属**：服务端响应是真源，`app-store` 信号维护客户端状态，URL / 深链表达可分享导航。
 - **零直连执行机**：浏览器与原生端均通过 `apps/server` 路由（`apps/server/src/routes/bootstrap.ts`、`conversations.ts`、`todos.ts`、`oar-streams.ts`、`preview.ts`、`remote.ts`）访问设备与任务。
 
-## Web 客户端（`apps/web`）
+## Web 客户端（已退役）
 
-- **设计体系**：`apps/web/DESIGN.md` 与按路径查规矩的 `scripts/gates/design-rules-for.mjs`。
-- **虚拟滚动选区保持**：`apps/web/src/kept-range.ts` 按行标识维持选区，`apps/web/src/selection-highlight.ts` 负责独立绘制高亮。
-- **内置 Mermaid 渲染**：`apps/web/src/detail/mermaid-block.tsx` 懒加载 `pele/lazy` 并绑定 `--pele-*` 主题变量。
-- **无痛热更新重载**：`apps/web/src/stale-build-reload.ts` 在上传或编辑进行中自动暂缓重载。
-- **性能棘轮**：`apps/web/perf/BUDGETS.md` 与 `scripts/gates/perf-budget-ratchet.mjs` 守住包体积与流畅度上限。
+旧 React SPA 与 Tauri 壳已退役，统一由 `apps/nsh` 承载。
 
 ## 原生客户端（`apps/nsh`）
 

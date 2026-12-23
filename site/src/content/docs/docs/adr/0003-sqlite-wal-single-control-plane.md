@@ -24,7 +24,7 @@ Use a single SQLite database in WAL mode managed by Drizzle ORM inside `apps/ser
 
 ## Consequences
 
-- Desktop installs (`apps/nsh`, `apps/tauri`) and Docker self-hosting (`infra/compose/docker-compose.yml`) share one identical database engine and migration history (`apps/server/drizzle/`).
+- Desktop installs (`apps/nsh`) and Docker self-hosting (`infra/compose/docker-compose.yml`) share one identical database engine and migration history (`apps/server/drizzle/`).
 - Enum invariants (`OarSessionKind`, `OarSessionStatus`) are guarded directly inside SQLite triggers (`apps/server/drizzle/0352_session_enum_guard.sql`).
 - Off-site durability uses `scripts/ops/deploy/backup-server-db.sh` and optional Litestream (`infra/docker/litestream-config.mjs`).
 
