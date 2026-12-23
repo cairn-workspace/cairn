@@ -283,6 +283,7 @@ const INFERRED_ROUTES = [
   'POST /api/teams/{id}/mcp-servers/parse-paste',
   'POST /api/teams/{teamId}/computers/{computerId}/browser-action',
   'POST /api/teams/{teamId}/computers/{computerId}/clipboard',
+  'POST /api/teams/{teamId}/computers/{computerId}/filechooser',
   'GET /api/teams/{id}/acp/registry',
   'POST /api/teams/{id}/machines/{machineId}/acp/agents',
   'DELETE /api/teams/{id}/machines/{machineId}/acp/agents/{agentId}',
