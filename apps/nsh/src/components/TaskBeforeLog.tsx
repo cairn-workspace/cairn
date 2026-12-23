@@ -4,7 +4,8 @@ import { deviceName, phaseTone } from "../lib/format";
 import { taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { bootstrapData } from "../store/app-store";
 import { EngineMark, hasEngineMark } from "../ui/icons";
-import { DashedRing, ShimmerText } from "../ui/loading";
+import { ShimmerText } from "../ui/loading";
+import { StateSign } from "../ui/state-sign";
 
 export function TaskBeforeLog(props: { todo: CairnTodo }) {
   const execution = () => props.todo.execution;
@@ -20,7 +21,7 @@ export function TaskBeforeLog(props: { todo: CairnTodo }) {
     <View testID="task-before-log-state" class="gap-1">
       <View class="flex-row items-center gap-2">
         <If when={!over()}>
-          <DashedRing turning={moving()} />
+          <StateSign state={moving() ? "turning" : "still"} tone="muted" />
         </If>
         <If when={moving()}>
           <ShimmerText class="text-[14px] leading-[20px] text-muted-foreground">{status()}</ShimmerText>

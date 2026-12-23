@@ -1,0 +1,290 @@
+import { computed, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
+import { renderAttachmentTokensToLabels } from "../../../../packages/shared/src/attachment-token";
+import type { CairnArtifact, CairnMessage } from "../api/types";
+import {
+  extractRunnerOfflineNotice,
+  formatRelativeAge,
+  turnFailureOf,
+  turnFailureText,
+} from "../lib/format";
+import { type ReplyPart, splitReply } from "../lib/message-attachments";
+import { phrase } from "../lib/phrase";
+import type { PlacedWork, TraceItem } from "../lib/work-trace";
+import {
+  type ModelSwitchMark,
+  openArtifact,
+  quotedSnippet,
+  retryingTurn,
+  retryLastTurn,
+  selectView,
+} from "../store/app-store";
+import { CopyButton } from "../ui/copy-button";
+import { Icon, ModelMark } from "../ui/icons";
+import { DividerAction, EventDivider } from "../ui/event-divider";
+import { NoticeCard } from "../ui/notice-card";
+import type { FindBlock } from "../lib/conversation-find";
+import { FindableText, markdownText, plainFindText } from "./ConversationFind";
+import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
+import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
+import { traceText, WorkTraceDisclosure } from "./WorkTrace";
+
+const TEXTVIEW_MENU = [
+  { id: "copy", label: "复制" },
+  { id: "quote", label: "引用追问" },
+] as const;
+
+function hasComplexMarkdown(text: string): boolean {
+  return (
+    text.includes("```") ||
+    text.includes("\n|") ||
+    /^#{1,6}\s/m.test(text) ||
+    /^\s*[-*+]\s/m.test(text) ||
+    /^\s*\d+\.\s/m.test(text) ||
+    /\[[^\]]+\]\([^)]+\)/.test(text) ||
+    text.includes("**") ||
+    text.includes("`")
+  );
+}
+
+const findKeyOf = (msgId: string, part: string) => `${msgId}:${part}`;
+
+export const userFindBlock = (id: string, text: string): FindBlock => ({
+  key: id,
+  text: plainFindText(userWords(text)),
+});
+
+export const replyFindBlocks = (id: string, text: string): FindBlock[] =>
+  splitReply(text).flatMap((part) =>
+    part.kind === "text"
+      ? [{
+          key: findKeyOf(id, part.key),
+          text: hasComplexMarkdown(part.text) ? markdownText(part.text) : plainFindText(part.text),
+        }]
+      : [],
+  );
+
+function ReplyText(props: { text: string; msgId: string; findKey: string }) {
+  return (
+    <View>
+      <If when={hasComplexMarkdown(props.text)}>
+        <FindableText
+          findKey={props.findKey}
+          markdown={props.text}
+          links="open"
+          selectable
+          contextMenu={[...TEXTVIEW_MENU]}
+          onContextMenuSelect={(e) => {
+            if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: props.text.slice(0, 200) });
+          }}
+          class="text-[15px] text-foreground leading-[24px]"
+        />
+      </If>
+      <If when={!hasComplexMarkdown(props.text)}>
+        <FindableText findKey={props.findKey} plain={props.text} class="text-[15px] text-foreground leading-[24px]" />
+      </If>
+    </View>
+  );
+}
+
+export const livePageId = signal<string | null>(null);
+
+function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
+  const text = () => (props.part.kind === "text" ? props.part.text : null);
+  const image = () => (props.part.kind === "image" ? props.part : null);
+  const file = () => (props.part.kind === "file" && props.part.attachmentId !== livePageId() ? props.part : null);
+  const page = () => (props.part.kind === "file" && props.part.attachmentId === livePageId() ? props.part : null);
+  const source = () => (props.part.kind === "diagram" ? props.part.source : null);
+  const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
+  return (
+    <View>
+      <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />}</If>
+      <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
+      <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
+      <If when={page()}>{(value) => <LivePage part={value()} />}</If>
+      <If when={drawing()}>{(value) => <DiagramBlock drawing={value()} source={source() ?? ""} />}</If>
+      <If when={source() !== null && !drawing()}>
+        <ReplyText text={`\`\`\`mermaid\n${source()}\n\`\`\``} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />
+      </If>
+    </View>
+  );
+}
+
+export function CoordinatorWork(props: { work: PlacedWork }) {
+  return (
+    <WorkTraceDisclosure
+      testID="coordinator-work"
+      steps={props.work.steps}
+      state={props.work.state}
+      durationMs={props.work.durationMs}
+    />
+  );
+}
+
+export function AssistantReply(props: { text: string; msgId: string; startsTasks?: boolean }) {
+  return (
+    <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
+      <Each of={splitReply(props.text)} key={(part) => part.key}>
+        {(part) => <ReplyPartView part={part()} msgId={props.msgId} />}
+      </Each>
+      <If when={!props.startsTasks}>
+        <CopyButton
+          testID="copy-reply"
+          text={() => renderAttachmentTokensToLabels(props.text)}
+          label={traceText().copyReply}
+          copiedLabel={traceText().copied}
+          revealOnHover
+          class="-ml-1 -mt-1.5"
+        />
+      </If>
+    </View>
+  );
+}
+
+export function OarRecordRow(props: { item: TraceItem }) {
+  const it = () => props.item;
+
+  return (
+    <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
+      <If when={it().kind === "user"}>
+        <UserBubble text={it().text} at={it().at} findKey={it().key} />
+      </If>
+
+      <If when={it().kind === "work"}>
+        <WorkTraceDisclosure
+          testID="oar-work-group"
+          steps={it().steps ?? []}
+          durationMs={it().durationMs}
+          state={it().state}
+        />
+      </If>
+
+      <If when={it().kind === "assistant"}>
+        <AssistantReply text={it().text} msgId={it().key} />
+      </If>
+
+      <If when={it().kind === "error"}>
+        <EventDivider testID="oar-error-divider">
+          <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 2 }}>
+            {it().text}
+          </Text>
+        </EventDivider>
+      </If>
+
+      <If when={it().kind === "question" || it().kind === "approval"}>
+        <NoticeCard
+          tone="waiting"
+          title={it().title || (it().kind === "approval" ? traceText().approval : traceText().question)}
+          detail={it().text}
+        />
+      </If>
+    </View>
+  );
+}
+
+export function OutputsSummaryCard(props: { items: CairnArtifact[] }) {
+  return (
+    <If when={props.items.length > 0}>
+      <View class="w-full max-w-[540px] rounded-2xl border border-hairline bg-card/60 p-3 gap-2">
+        <Text class="text-[13px] font-semibold text-muted-foreground px-1">网页成果</Text>
+        <Each of={props.items.slice(0, 4)} key={(a) => a.id}>
+          {(art) => (
+            <Button
+              testID={`output-card-${art().id}`}
+              onPress={() => void openArtifact(art())}
+              class="flex-row items-center gap-3 rounded-xl px-1.5 py-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+            >
+              <View class="h-10 w-10 rounded-xl bg-muted/80 items-center justify-center shrink-0">
+                <Icon name="code" size={16} tone="muted" />
+              </View>
+              <View class="flex-1 min-w-0">
+                <Text class="text-[14px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                  {art().fileName}
+                </Text>
+                <Text class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  版本 {art().seq}
+                </Text>
+              </View>
+            </Button>
+          )}
+        </Each>
+      </View>
+    </If>
+  );
+}
+
+export function ModelSwitchDivider(props: { mark: ModelSwitchMark }) {
+  return (
+    <EventDivider testID={`model-switch-${props.mark.id}`}>
+      <ModelMark provider={props.mark.provider} modelId={props.mark.modelId} size={16} />
+      <Text class="text-[14px] text-muted-foreground">已切换到 {props.mark.label}</Text>
+    </EventDivider>
+  );
+}
+
+export function TurnFailureRow(props: { message: CairnMessage; latest: boolean; onSwapModel: () => void }) {
+  const view = () => {
+    const facts = turnFailureOf(props.message.content);
+    return facts ? turnFailureText(facts) : null;
+  };
+  return (
+    <If when={view()}>
+      {(v) => (
+        <View class="w-full gap-1">
+          <EventDivider testID="turn-failure">
+            <Text class="shrink text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {v().title}
+            </Text>
+            <If when={props.latest}>
+              <If when={v().swap}>
+                <DividerAction testID="turn-failure-swap" label="换模型" onPress={props.onSwapModel} />
+              </If>
+              <DividerAction
+                testID="turn-failure-retry"
+                label={retryingTurn() ? "重试中…" : "重试"}
+                disabled={retryingTurn()}
+                onPress={() => void retryLastTurn()}
+              />
+            </If>
+          </EventDivider>
+          <If when={v().why}>
+            <Text class="self-center max-w-[560px] text-center text-[12px] leading-[18px] text-muted-foreground">
+              {v().why}
+            </Text>
+          </If>
+        </View>
+      )}
+    </If>
+  );
+}
+
+export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<typeof extractRunnerOfflineNotice>> }) {
+  const n = () => props.notice;
+  return (
+    <View testID="chief-runner-offline" class="w-full gap-1">
+      <EventDivider testID="chief-runner-offline-divider">
+        <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {n().backAt !== null ? phrase`${n().machineName} 已恢复在线` : phrase`${n().machineName} 已离线`}
+        </Text>
+        <If when={n().todos.length > 0}>
+          <Each of={n().todos} key={(t) => t.id}>
+            {(t) => (
+              <DividerAction
+                testID={`runner-offline-todo-${t().id}`}
+                label={`${t().title}${t().state === "moved" ? "（已改派）" : ""}`}
+                onPress={() => selectView({ kind: "worker", todoId: t().id, projectId: null })}
+              />
+            )}
+          </Each>
+        </If>
+      </EventDivider>
+      <Text class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground">
+        {n().backAt !== null
+          ? "已触发待恢复任务的续连检查。"
+          : n().lastSeenAt > 0
+            ? `最后在线 ${formatRelativeAge(n().lastSeenAt)} · ${n().todos.filter((t) => t.state === "waiting").length} 个任务等待恢复`
+            : "尚未连接到服务器"}
+      </Text>
+    </View>
+  );
+}

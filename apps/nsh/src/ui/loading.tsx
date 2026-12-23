@@ -31,47 +31,20 @@ export function Spinner(props: { size?: number; tone?: SpinnerTone }) {
   );
 }
 
-const RING_DASHES = 8;
-const RING_RADIUS = 5.4;
-const RING_PERIOD = (2 * Math.PI * RING_RADIUS) / RING_DASHES;
-
-function ringUri(): string {
-  return `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="${token("muted-foreground")}" stroke-width="1.3" stroke-dasharray="${RING_PERIOD * 0.6} ${RING_PERIOD * 0.4}"><circle cx="8" cy="8" r="${RING_RADIUS}"/></svg>`,
-  )}`;
-}
-
-export function DashedRing(props: { turning: boolean; testID?: string }) {
-  return (
-    <Image
-      testID={props.testID}
-      src={ringUri()}
-      style={{
-        width: 16,
-        height: 16,
-        animationName: props.turning && !reduceMotion() ? "spin" : "none",
-        animationDuration: "6000ms",
-        animationTimingFunction: "linear",
-        animationIterationCount: "infinite",
-      }}
-    />
-  );
-}
-
-const GLINT = 110;
+const GLINT = 288;
+const GLINT_TRAVEL = 720;
 const GLINT_MS = 1500;
-const GLINT_REST = 0.8;
 
 export function ShimmerText(props: { children: string; class: string; style?: TextStyle; testID?: string }) {
   const width = signal(0);
   const glint = createMotion({ initial: { translateX: -GLINT } });
   const words = createMotion({ initial: { translateX: GLINT } });
   effect(() => {
-    const across = width();
-    if (across === 0 || reduceMotion()) return;
+    if (width() === 0 || reduceMotion()) return;
+    const across = GLINT_TRAVEL - GLINT;
     const timing = { duration: GLINT_MS, easing: Easing.linear, iterations: "infinite", frameRate: 30 } as const;
-    void glint.play({ ...timing, keyframes: { translateX: [-GLINT, { value: across, offset: GLINT_REST }, across] } });
-    void words.play({ ...timing, keyframes: { translateX: [GLINT, { value: -across, offset: GLINT_REST }, -across] } });
+    void glint.play({ ...timing, keyframes: { translateX: [-GLINT, across] } });
+    void words.play({ ...timing, keyframes: { translateX: [GLINT, -across] } });
     cleanup(() => {
       glint.stop();
       words.stop();
