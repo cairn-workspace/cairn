@@ -74,7 +74,6 @@ import {
   isPureSystemNoise,
   turnFailureOf,
   turnFailureText,
-  phaseLabel,
   phaseTone,
 } from "../lib/format";
 import {
@@ -167,6 +166,7 @@ import { OptionDetail, OptionRow } from "../ui/option-row";
 import { FILL, NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { NativeTooltip } from "../ui/native-tooltip";
+import { taskStanding, taskTone, withLatinSpaces } from "../lib/task-standing";
 
 const isMac = platform.os === "macos";
 
@@ -699,13 +699,6 @@ function ThreadTitleMenu(props: { title: string }) {
                 onSelect: () => void retryActiveChief(),
               }
             : false,
-          v.kind === "worker" && todo?.oarSessionId
-            ? {
-                label: "交付",
-                symbol: "paperplane",
-                onSelect: () => void runTodoAction(todo.id, "ship"),
-              }
-            : false,
           v.kind === "worker" && todo
             ? {
                 label: "归档任务",
@@ -736,7 +729,7 @@ function ThreadTitleMenu(props: { title: string }) {
       class={`h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100 ${dimmedBehind()}`}
     >
       <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-        {props.title}
+        {withLatinSpaces(props.title)}
       </Text>
       <Icon name="chevron-down" size={16} tone="muted" />
     </Button>
@@ -1089,24 +1082,12 @@ export function ConversationPane() {
             <ThreadTitleMenu title={headerTitle()} />
             <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
               <StatusBadge
-                label={phaseLabel(currentTodo()?.phase)}
-                tone={phaseTone(currentTodo()?.phase)}
+                label={taskStanding(currentTodo()!)}
+                tone={taskTone(currentTodo())}
               />
             </If>
           </View>
           <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>
-            <If when={activeView().kind === "worker" && !helperView() && currentTodo()?.hasChanges}>
-              <Button
-                style={glassCapsuleStyle}
-                onPress={() => {
-                  const id = currentTodo()?.id;
-                  if (id) void runTodoAction(id, "ship");
-                }}
-                class="h-7 px-2.5 items-center justify-center hover:bg-foreground/[0.055]"
-              >
-                <Text class="text-[12.5px] font-medium text-foreground">交付</Text>
-              </Button>
-            </If>
             <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
               <TaskAccountPopover state={taskAccount} />
             </If>

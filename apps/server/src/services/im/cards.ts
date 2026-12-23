@@ -1,5 +1,5 @@
 import type { Locale, ServerTextKey } from '@cairn/shared';
-import { decisionOfOption, serverText } from '@cairn/shared';
+import { decisionOfOption, serverText, taskShipConflictReasonSchema } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
@@ -9,6 +9,7 @@ import {
   type imConnection,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { newRecordId } from '../../lib/ids.js';
 import {
   answerProposal,
   dispatchActionWakes,
@@ -288,11 +289,25 @@ export function createImCardHandler(ctx: ImCardHandlerDeps) {
       );
     } catch (error) {
       if (error instanceof HttpError) {
-        settleCardUi(connId, action, serverText(ctx.imLocale(), 'im_card_processed'));
+        const mergeRefused = taskShipConflictReasonSchema.safeParse(error.reason).success;
+        if (!mergeRefused) {
+          settleCardUi(connId, action, serverText(ctx.imLocale(), 'im_card_processed'));
+        }
         ctx.enqueueSend(
           connId,
-          { ...chat, text: serverText(ctx.imLocale(), 'im_card_already_handled') },
-          { kind: 'imConnection', id: connId, dedupe: `card-fail:${parsed.requestId}` },
+          {
+            ...chat,
+            text: mergeRefused
+              ? error.message
+              : serverText(ctx.imLocale(), 'im_card_already_handled'),
+          },
+          {
+            kind: 'imConnection',
+            id: connId,
+            dedupe: mergeRefused
+              ? `merge-refused:${parsed.requestId}:${newRecordId()}`
+              : `card-fail:${parsed.requestId}`,
+          },
         );
         return;
       }

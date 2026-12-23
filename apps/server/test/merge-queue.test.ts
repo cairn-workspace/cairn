@@ -371,7 +371,7 @@ describe('a merge that ends before its turn settles still lets the next task go'
       .where(eq(todo.id, 'todo_note'))
       .run();
     const { startOarSessionShip } = await import('../src/services/tasks/task-ship.js');
-    await expect(startOarSessionShip(oarWorkerDispatchOf(t.srv.ctx), 'sess_note')).rejects.toThrow(
+    expect(() => startOarSessionShip(oarWorkerDispatchOf(t.srv.ctx), 'sess_note')).toThrow(
       /not bound to a project task/,
     );
     expect(t.sessionRow('note')?.ship ?? null).toBeNull();

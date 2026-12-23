@@ -1,9 +1,10 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnTodo } from "../api/types";
-import { phaseLabel, phaseTone } from "../lib/format";
+import { phaseTone } from "../lib/format";
+import { mergeState, taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { taskSteps } from "../store/app-store";
-import { Icon } from "../ui/icons";
+import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
 import { DashedRing, ShimmerText } from "../ui/loading";
 import { FILL } from "../ui/surface-tokens";
 import { openTask, openTaskMenu } from "../ui/task-menu";
@@ -14,18 +15,15 @@ const DETAIL = "text-[13px] leading-[19px] text-muted-foreground";
 const ONE_LINE = { numberOfLines: 1 } as const;
 
 function liveStep(todo: CairnTodo): string {
-  return phaseTone(todo.phase) === "running" ? (taskSteps()[todo.oarSessionId ?? ""] ?? "") : "";
-}
-
-function standing(todo: CairnTodo): string {
-  return [phaseLabel(todo.phase), todo.seqNum == null ? "" : `#${todo.seqNum}`, todo.hasChanges ? "有改动" : ""].filter(Boolean).join(" · ");
+  return phaseTone(todo.phase) === "running" && !todo.waitingOn && !todo.quotaWait ? (taskSteps()[todo.oarSessionId ?? ""] ?? "") : "";
 }
 
 type Sign = { icon: string; tone: "muted" | "waiting" | "error" } | { ring: "turning" | "still" };
 
 function signOf(todo: CairnTodo): Sign {
   const tone = phaseTone(todo.phase);
-  if (tone === "running") return { ring: "turning" };
+  if (todo.waitingOn || todo.quotaWait || mergeState(todo) === "queued") return { ring: "still" };
+  if (tone === "running" || mergeState(todo) === "shipping") return { ring: "turning" };
   if (tone === "waiting") return { icon: "help", tone };
   if (tone === "error") return { icon: "x-circle", tone };
   if (todo.phase === "todo" || todo.phase === "queued") return { ring: "still" };
@@ -63,29 +61,36 @@ function TaskRow(props: { todo: CairnTodo }) {
     <View style={ROW_SHAPE} class="bg-foreground/[0.055]">
       <Button
         testID={`started-task-${t().id}`}
-        accessibilityLabel={`${t().title}，${phaseLabel(t().phase)}`}
+        accessibilityLabel={`${t().title}，${taskStanding(t())}`}
         onPress={() => openTask(t())}
         onContextMenu={(e) => openTaskMenu(t(), e)}
         style={{ ...ROW_SHAPE, paddingLeft: 11.5, paddingRight: 11.5, gap: 7.5 }}
         class={`h-[55px] w-full flex-row items-start border-[0.5px] border-foreground/[0.06] pt-2 active:bg-foreground/[0.14] ${FILL.idle}`}
       >
         <View class="h-[19px] shrink-0 justify-center">
-          <Icon name="message" size={15} tone="muted" />
+          <If when={hasEngineMark(t().execution?.runtime)}>
+            <View testID={`task-agent-${t().execution?.runtime}`}>
+              <EngineMark runtime={t().execution?.runtime} size={15} />
+            </View>
+          </If>
+          <If when={!hasEngineMark(t().execution?.runtime)}>
+            <Icon name="message" size={15} tone="muted" />
+          </If>
         </View>
         <View class="min-w-0 flex-1">
           <Text class="text-[13px] font-medium leading-[19px] text-foreground" style={ONE_LINE}>
-            {t().title}
+            {withLatinSpaces(t().title)}
           </Text>
           <If when={step()}>
             {(now) => (
               <ShimmerText testID={`task-step-${t().id}`} class={DETAIL} style={ONE_LINE}>
-                {now()}
+                {withLatinSpaces(now())}
               </ShimmerText>
             )}
           </If>
           <If when={!step()}>
             <Text testID={`task-step-${t().id}`} class={DETAIL} style={ONE_LINE}>
-              {standing(t())}
+              {withLatinSpaces(taskStanding(t()))}
             </Text>
           </If>
         </View>

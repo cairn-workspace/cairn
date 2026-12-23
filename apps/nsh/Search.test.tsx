@@ -77,7 +77,7 @@ test("search opens on what waits for the owner, then recent tasks, and Return op
   await app.keyboard.press("down");
   await app.keyboard.press("enter");
   await app.waitUntil(() => !app.shows("search-palette-overlay"));
-  await app.waitFor("text:进行中的任务 0");
+  await app.waitFor("text:\u200e进行中的任务 0");
 });
 
 test("search finds a finished task by title, number and project, and Return opens it", async () => {
@@ -97,7 +97,7 @@ test("Tab narrows search to tasks, projects or actions", async () => {
   const app = await start();
   await waitForSearch(app);
   await app.keyboard.press("tab");
-  await app.waitUntil(() => app.texts().includes("进行中的任务 8"));
+  await app.waitUntil(() => app.texts().includes("\u200e进行中的任务 8"));
   await app.keyboard.press("tab");
   await app.waitUntil(() => app.texts().includes("主会话"));
   await app.keyboard.press("tab");

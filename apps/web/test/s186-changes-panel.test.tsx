@@ -18,7 +18,6 @@ const READY_VIEW: TaskShipView = {
     reason: null,
   },
   target: 'main',
-  custom: false,
 };
 
 function renderWithProviders(node: React.ReactNode): string {
@@ -74,7 +73,7 @@ describe('s186 changes panel & header craft', () => {
     expect(html).toMatch(/2 个改动文件|2 changed files/);
     expect(html).toContain('data-testid="task-changes-meta"');
     expect(html).toContain('cairn/task-s186');
-    expect(html).toContain('data-testid="task-ship-button"');
+    expect(html).not.toContain('task-ship-button');
     expect(html).toContain('overflow-x-auto');
   });
 

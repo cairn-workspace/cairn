@@ -3,10 +3,11 @@ import { PHASE_VALUES } from "../../packages/shared/src/phase";
 import type { CairnMessage, CairnTodo } from "./src/api/types";
 import { phaseLabel } from "./src/lib/format";
 import { placeStartedTasks } from "./src/lib/started-tasks";
+import { taskStanding, taskTone, withLatinSpaces } from "./src/lib/task-standing";
 import { open } from "./test/open-app";
 
 const todo = (id: string, title: string, over: Record<string, unknown> = {}) => ({
-  id, title, projectId: "p1", section: "running", phase: "building", seqNum: 1, oarSessionId: `oar-${id}`, execution: { runtime: "claude" }, ...over,
+  id, title, projectId: "p1", section: "working", phase: "building", seqNum: 1, oarSessionId: `oar-${id}`, execution: { runtime: "claude" }, ...over,
 });
 const say = (id: string, role: string, content: unknown, at: number) => ({ id, role, content, createdAt: at });
 const made = (id: string, result: unknown, at: number, over: Record<string, unknown> = {}) =>
@@ -69,9 +70,9 @@ test("a running task shows the step it is on and follows it live", async () => {
     "GET *api/oar/sessions/oar-t1/records*": page(bash("oar-t1", 1, "pnpm test auth")),
     "GET *api/oar/sessions/oar-t1/events*": sse([{ body: frame(bash("oar-t1", 2, "git diff --stat")), delay: 300 }]),
   });
-  await app.waitFor("text:运行命令 pnpm test auth");
-  await app.waitFor("text:运行命令 git diff --stat");
-  expect(app.texts()).toContain("排队中 · #1");
+  await app.waitFor("text:\u200e运行命令 pnpm test auth");
+  await app.waitFor("text:\u200e运行命令 git diff --stat");
+  expect(app.texts()).toContain("准备开工");
   expect(app.shows("task-ring-turning") && app.shows("task-ring-still")).toBe(true);
 });
 
@@ -99,12 +100,63 @@ test("each row says what the task needs from the owner, and opens the task", asy
     todo("t1", "修复登录", { phase: "waiting_merge", hasChanges: true, seqNum: 12 }),
     todo("t2", "写更新日志", { phase: "done" }),
   ]);
-  await app.waitFor("text:待确认 · #12 · 有改动");
-  expect(app.texts()).toContain("已完成 · #1");
+  await app.waitFor("text:待确认 · 有改动");
+  expect(app.texts()).toContain("已完成");
   expect(app.shows("task-help") && app.shows("task-check-circle")).toBe(true);
   await app.press("started-task-t1");
   await app.waitUntil(() => !app.shows("task-group"));
   expect(app.texts()).toContain("修复登录");
+});
+
+test("each row carries the logo of the agent doing it", async () => {
+  const app = await start(TWO, [todo("t1", "修复登录"), todo("t2", "写更新日志", { execution: { runtime: "codex" } })]);
+  await app.waitFor("started-task-t2");
+  expect(app.shows("task-agent-claude") && app.shows("task-agent-codex")).toBe(true);
+});
+
+test("text that starts in Chinese keeps the Latin font's narrow space", () => {
+  expect(withLatinSpaces("升级 Node 24")).toBe("\u200e升级 Node 24");
+  expect(withLatinSpaces("待确认 · 有改动")).toBe("待确认 · 有改动");
+  expect(withLatinSpaces("Safari 登录")).toBe("Safari 登录");
+});
+
+test("a task being merged no longer asks for the owner", () => {
+  const merge = (state?: string) => taskTone({ id: "t", title: "t", phase: "waiting_merge", ...(state ? { ship: { state, target: "main" } } : {}) } as never);
+  expect(merge()).toBe("waiting");
+  expect(merge("shipping")).toBe("running");
+  expect(merge("queued")).toBe("done");
+  expect(merge("failed")).toBe("waiting");
+});
+
+test("a task that is held up says by what, and never shows a bare queue or number", () => {
+  const says = (over: Record<string, unknown>) => taskStanding(todo("t", "任务", over) as CairnTodo);
+  const merging = (ship: Record<string, unknown>) => says({ phase: "waiting_merge", hasChanges: true, ship: { at: 1, ...ship } });
+  expect(says({ phase: "queued" })).toBe("准备开工");
+  expect(says({ phase: "queued", section: "up_next" })).toBe("等前置任务完成");
+  expect(says({ waitingOn: { on: "machine" } })).toBe("等待执行机上线");
+  expect(says({ quotaWait: { kind: "quota" } })).toBe("额度用完，等待恢复");
+  expect(merging({ state: "queued", ahead: 2 })).toBe("排队合并，前面还有 2 个");
+  expect(merging({ state: "queued", ahead: 0 })).toBe("排队合并");
+  expect(merging({ state: "shipping" })).toBe("正在合并");
+  expect(merging({ state: "failed" })).toBe("合并没成功");
+  for (const phase of PHASE_VALUES) expect([phase, /#|排队中/.test(says({ phase, seqNum: 14 }))]).toEqual([phase, false]);
+});
+
+test("the task panel and the open task say the same as the row in the conversation", async () => {
+  const app = await start(TWO, [
+    todo("t1", "修复登录", { phase: "queued", seqNum: 14 }),
+    todo("t2", "写更新日志", { phase: "waiting_merge", hasChanges: true, ship: { state: "queued", ahead: 2, at: 1 } }),
+  ]);
+  await app.waitFor("started-task-t2");
+  await app.press("right-toggle-btn");
+  await app.waitFor("task-row-t2");
+  const times = (text: string) => app.texts().filter((shown) => shown.replace("\u200e", "") === text).length;
+  expect(times("准备开工")).toBe(2);
+  expect(times("排队合并，前面还有 2 个")).toBe(2);
+  expect(app.texts().some((shown) => shown.includes("#14"))).toBe(false);
+  await app.press("task-row-t2");
+  await app.waitUntil(() => !app.shows("started-task-t2"));
+  expect(times("排队合并，前面还有 2 个")).toBe(2);
 });
 
 test("only tasks that were really created and still exist are listed, each once", () => {

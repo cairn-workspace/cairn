@@ -27,6 +27,7 @@ import { listLiveModelCatalog } from '../providers/top-models.js';
 import { executeAutomationsTool } from '../schedules/automations-tool.js';
 import { TeamStreamHub } from '../system/events.js';
 import { stopActiveStepsForArchive } from '../tasks/build-stop.js';
+import { mergeCardOf } from '../tasks/merge-confirm.js';
 import { setTodoArchived, setTodoPhase } from '../tasks/todos.js';
 import { searchCoordinatorHistory } from './coordinator-history-search.js';
 import { ASK_PARKED_REASON } from './coordinator-question-store.js';
@@ -748,7 +749,11 @@ export async function handleAutomations(
     ...(enabled !== undefined ? { enabled } : {}),
   });
 }
-export async function handleAskUser(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+export async function handleAskUser(
+  deps: CoordinatorMcpDeps,
+  runtime: CoordinatorQueryRuntime,
+  args: Record<string, unknown>,
+) {
   const questions = parseWith(
     askUserQuestionSchema.array().min(1).max(4),
     args.questions,
@@ -764,6 +769,19 @@ export async function handleAskUser(deps: CoordinatorMcpDeps, args: Record<strin
   const askedFor = ownerIds.length > 0 ? ownerIds : turnId !== null ? [turnId] : [];
   const rawProjectId = deps.turnProjectId?.();
   const projectId = rawProjectId !== undefined ? rawProjectId : (deps.projectId ?? null);
+  const mergeSessionId = str(args, 'mergeSessionId');
+  const [asked] = questions;
+  if (mergeSessionId !== undefined && (asked === undefined || questions.length !== 1)) {
+    throw new HttpError(400, 'a merge confirmation asks exactly one question');
+  }
+  const card =
+    mergeSessionId === undefined || asked === undefined
+      ? { questions }
+      : mergeCardOf(runtime.dispatchDeps, {
+          sessionId: mergeSessionId,
+          question: asked.question,
+          locale: resolveCoordinatorUser(deps).locale ?? 'zh',
+        });
   const questionDeps = {
     db: deps.db,
     ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
@@ -774,7 +792,7 @@ export async function handleAskUser(deps: CoordinatorMcpDeps, args: Record<strin
   createOrGetQuestion(questionDeps, {
     threadId,
     requestId,
-    questions,
+    ...card,
     askedFor,
     projectId,
   });
@@ -812,6 +830,12 @@ export async function handleAskUser(deps: CoordinatorMcpDeps, args: Record<strin
     status: 'answered',
     answer: oarQuestionAnswerText(held),
     answers: held.answers ?? [],
+    ...(held.merge?.shipId !== undefined
+      ? {
+          merge: 'started',
+          note: 'The owner confirmed and Cairn has already started this merge. End your turn; you are woken when it finishes.',
+        }
+      : {}),
   };
 }
 
