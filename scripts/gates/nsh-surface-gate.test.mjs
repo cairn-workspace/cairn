@@ -139,6 +139,7 @@ test('dialogs, switches and spinners come from the shared native controls', () =
     const text = readFileSync(path, 'utf8');
     return [
       [/<Dialog\b/, 'src/ui/app-sheet.tsx'],
+      [/import \{[^}]*\bSlider\b[^}]*\} from "nsh\/base"/, 'src/ui/value-slider.tsx'],
       [/<Switch\b/, 'src/ui/settings-parts.tsx'],
       [/animationName: "spin"/, 'src/ui/loading.tsx'],
       [/\bnativeComponent[<(]/, 'src/ui/native-controls.tsx'],

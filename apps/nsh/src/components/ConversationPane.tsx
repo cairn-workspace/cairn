@@ -14,7 +14,7 @@ import {
   type ViewRef,
   untracked,
 } from "nsh";
-import { Button, TextView } from "nsh/base";
+import { Button } from "nsh/base";
 import { type FindBlock, screensFromEnd } from "../lib/conversation-find";
 import {
   extractMessageText,
@@ -24,6 +24,7 @@ import {
 } from "../lib/format";
 import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
+import { readableReply } from "../lib/reply-ui/readable";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
@@ -31,7 +32,7 @@ import { placeStartedTasks } from "../lib/started-tasks";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { openMacPermissionPane } from "../api/auth-and-machines";
-import { endInView } from "../lib/transcript-follow";
+import { endInView, keepsHold } from "../lib/transcript-follow";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -115,6 +116,7 @@ import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSu
 import { ConversationFind, findBarRoom, LatestButton } from "./ConversationFind";
 import {
   AssistantReply,
+  LiveReply,
   livePageId,
   replyFindBlocks,
   userFindBlock,
@@ -233,6 +235,7 @@ export function ConversationPane() {
   const farFromLatest = signal(false);
   let pinned = true;
   let settling = false;
+  let held = false;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let lastScroll = { y: 0, height: 0 };
   let lastComposerHeight = 68;
@@ -255,6 +258,7 @@ export function ConversationPane() {
     prevViewKey = key;
     prevTailCount = 0;
     pinned = true;
+    held = false;
     void stageMotion.play({
       duration: 180,
       easing: Easing.out(Easing.cubic),
@@ -267,11 +271,18 @@ export function ConversationPane() {
     farFromLatest.set(screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1);
     const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
     if (atEnd === null) return;
+    held = keepsHold(held, { atEnd, moved: y - lastScroll.y });
     const movedUp = y < lastScroll.y - 1 && e.contentSize.height >= lastScroll.height;
     lastScroll = { y, height: e.contentSize.height };
     if (movedUp) settling = false;
     if (atEnd) settling = false;
-    if (!settling) pinned = atEnd;
+    if (!settling) pinned = atEnd && !held;
+  };
+
+  const holdStill = () => {
+    held = true;
+    pinned = false;
+    settling = false;
   };
 
   effect(() => {
@@ -280,6 +291,7 @@ export function ConversationPane() {
       prevHelperId = view?.session.id;
       prevTailCount = 0;
       pinned = true;
+      held = false;
     }
     const count = view
       ? view.records.length
@@ -367,11 +379,11 @@ export function ConversationPane() {
     isOarView()
       ? groupedOar().flatMap((item): ThreadLine[] => {
           if (item.kind === "user") return [{ from: "owner", text: mentionsAsText(item.text) }];
-          return item.kind === "assistant" ? [{ from: "agent", text: item.text }] : [];
+          return item.kind === "assistant" ? [{ from: "agent", text: readableReply(item.text) }] : [];
         })
       : visibleMessages().flatMap((m): ThreadLine[] => {
           if (m.role === "user") return [{ from: "owner", text: mentionsAsText(extractMessageText(m.content)) }];
-          return questionCardOf(m.content) ? [] : [{ from: "agent", text: extractMessageText(visibleReply(m.content)) }];
+          return questionCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
   const taskRequest = () => (currentTodo()?.request ?? currentTodo()?.spec ?? "").trim();
@@ -434,6 +446,7 @@ export function ConversationPane() {
     const quote = quotedSnippet();
     const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${draft()}` : draft();
     pinned = true;
+    held = false;
     const ok = await submitMessage(body);
     if (ok) {
       if (currentDraftScope() === sentScope) {
@@ -646,14 +659,14 @@ export function ConversationPane() {
                                   label: "复制全文",
                                   symbol: "doc.on.doc",
                                   onSelect: () => {
-                                    void Clipboard.writeText(text());
+                                    void Clipboard.writeText(readableReply(text()));
                                   },
                                 },
                                 {
                                   label: "引用追问",
                                   symbol: "quote.bubble",
                                   onSelect: () => {
-                                    quotedSnippet.set({ msgId: msg().id, text: text().slice(0, 200) });
+                                    quotedSnippet.set({ msgId: msg().id, text: readableReply(text()).slice(0, 200) });
                                     focusComposer();
                                   },
                                 },
@@ -685,20 +698,14 @@ export function ConversationPane() {
                 liveStreamText().length > 0
               }
             >
-              <View testID="assistant-streaming" class="w-full max-w-[740px] gap-1.5">
+              <View testID="assistant-streaming" class="w-full gap-1.5">
                 <If when={liveActivity() || (liveStreamThinking() && !liveStreamText())}>
                   <Text class="text-[13.5px] text-muted-foreground" style={{ numberOfLines: 2 }}>
                     {liveActivity() || traceText().thinking}
                   </Text>
                 </If>
                 <If when={liveStreamText().length > 0}>
-                  <TextView
-                    markdown={liveStreamText()}
-                    links="open"
-                    selectable
-                    options={{ streaming: true }}
-                    class="text-[16px] text-foreground leading-[25px]"
-                  />
+                  <LiveReply text={liveStreamText()} onTouch={holdStill} />
                 </If>
               </View>
             </If>
@@ -749,6 +756,7 @@ export function ConversationPane() {
           bottom={composerHeight() + 8}
           onPress={() => {
             pinned = true;
+            held = false;
             scrollRef?.scrollToEnd({ animated: true });
           }}
         />

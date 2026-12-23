@@ -4,3 +4,5 @@ export function endInView(scroll: { offset: number; viewport: number; content: n
   if (scroll.viewport === 0) return null;
   return scroll.offset + scroll.viewport >= scroll.content - NEAR_END_PX;
 }
+
+export const keepsHold = (held: boolean, scroll: { atEnd: boolean; moved: number }): boolean => held && !(scroll.atEnd && scroll.moved > 1);

@@ -46,6 +46,11 @@ export function focusComposer() {
   composerSession?.editor.focus();
 }
 
+export function draftInComposer(text: string) {
+  composerSession?.setText(text);
+  composerSession?.editor.focus();
+}
+
 export function createManagedComposer(onSubmit: () => void) {
   const currentDraftScope = () => draftScopeForView(activeView());
   const draftManager = new ComposerDraftManager({

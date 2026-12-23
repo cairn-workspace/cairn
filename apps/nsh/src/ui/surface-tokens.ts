@@ -44,6 +44,7 @@ export type SurfacePreset =
 
 const TOOLBAR_SHADOW = "0 3px 6px #00000005";
 const THUMB_SHADOW = "0 1px 4px #0000001a";
+export const SLIDER_THUMB: ViewStyle = { backgroundColor: "#ffffff", borderRadius: 999, boxShadow: "0 0 0 0.5px #0000001f, 0 1px 3px #00000033" };
 const PALETTE_SHADOW = "0 0 0 0.5px #00000024, 0 12px 34px #0000002e, 0 2px 8px #00000012";
 const COMPOSER_GLOW = "0 -8px 64px 8px #0000000d";
 export const ATTACHMENT_CARD_SHADOW = "0 2px 6px #0f172a0a, 0 12px 26px #0f172a17";

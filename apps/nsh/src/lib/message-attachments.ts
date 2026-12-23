@@ -3,6 +3,8 @@ import {
   isImageAttachmentExt,
   parseAttachmentTokenLines,
 } from "../../../../packages/shared/src/attachment-token";
+import type { Program } from "acorn";
+import { splitUi, type UiElement } from "./reply-ui/parse";
 
 export interface MessageImage {
   attachmentId: string;
@@ -22,7 +24,7 @@ export type Attachment = ({ kind: "image"; key: string } & MessageImage) | Messa
 
 type AttachmentRef = ReturnType<typeof parseAttachmentTokenLines>[number];
 
-function attachmentOf({ attachmentId, label, ext }: AttachmentRef, index: number): Attachment {
+export function attachmentOf({ attachmentId, label, ext }: AttachmentRef, index: number): Attachment {
   const key = `${attachmentId}-${index}`;
   return isImageAttachmentExt(ext)
     ? { kind: "image", key, attachmentId, label, mime: INLINE_IMAGE_MIME_BY_EXT[ext] ?? `image/${ext}` }
@@ -89,7 +91,7 @@ export function textPreviewHtml(text: string): string {
   return `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{margin:0;padding:16px 18px;font:12.5px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}</style><body>${escaped}</body>`;
 }
 
-export type ReplyPart = { kind: "text"; key: string; text: string } | { kind: "diagram"; key: string; source: string } | Attachment;
+export type ReplyPart = { kind: "text"; key: string; text: string } | { kind: "ui"; key: string; node: UiElement } | { kind: "diagram"; key: string; source: string } | Attachment;
 
 const DIAGRAM_FENCE = /^```mermaid[^\S\n]*\n([\s\S]*?)\n```[^\S\n]*$/gm;
 
@@ -112,9 +114,35 @@ export function newestLivePage(replies: readonly string[]): string | null {
   return null;
 }
 
-export function splitReply(text: string): ReplyPart[] {
+export interface ReadReply {
+  parts: ReplyPart[];
+  scripts: Program[];
+}
+
+export const splitReply = (text: string): ReplyPart[] => readReply(text).parts;
+
+export function readReply(text: string): ReadReply {
+  const read: ReadReply = { parts: [], scripts: [] };
+  for (const piece of splitUi(text)) {
+    if ("text" in piece) addWords(piece.text, read.parts);
+    else if (piece.block.node?.type === "script") read.scripts.push(piece.block.node.ast);
+    else if (piece.block.node) {
+      collectScripts(piece.block.node, read.scripts);
+      read.parts.push({ kind: "ui", key: `ui-${read.parts.length}`, node: piece.block.node });
+    }
+  }
+  return read;
+}
+
+function collectScripts(node: UiElement, scripts: Program[]) {
+  for (const child of node.children) {
+    if (child.type === "script") scripts.push(child.ast);
+    else if (child.type === "element") collectScripts(child, scripts);
+  }
+}
+
+function addWords(text: string, parts: ReplyPart[]) {
   const refs = new Map(parseAttachmentTokenLines(text).map((ref) => [ref.line, ref]));
-  const parts: ReplyPart[] = [];
   let words: string[] = [];
   const flush = () => {
     for (const piece of splitDiagrams(words.join("\n"))) {
@@ -137,5 +165,4 @@ export function splitReply(text: string): ReplyPart[] {
     parts.push(attachmentOf(ref, parts.length));
   }
   flush();
-  return parts;
 }
