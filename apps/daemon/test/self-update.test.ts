@@ -678,6 +678,52 @@ describe('standalone runner self-update', () => {
     updater.stop();
   });
 
+  test('a feed that still lists the running release is asked again soon instead of reported as a failure', async () => {
+    const mod = await import('../src/self-update.js');
+    const home = makeTestTempDir('cairn-su-feed-behind-');
+    tempDirs.push(home);
+    const key = runnerPlatformKey(process.platform, process.arch);
+    let clock = 1_000_000;
+    let listed = '0.1.1578';
+    let manifestReads = 0;
+    const updater = mod.createRunnerSelfUpdater({
+      cairnHome: home,
+      currentVersion: '0.1.1578',
+      scriptPath: join(home, 'base', 'cli.mjs'),
+      install: { supported: true, reason: null },
+      now: () => clock,
+      isIdle: () => true,
+      pauseClaims: () => {},
+      resumeClaims: () => {},
+      exitForSwap: () => {},
+      fetchImpl: async (input) => {
+        if (!String(input).endsWith('/runner-latest.json'))
+          return new Response('', { status: 503 });
+        manifestReads += 1;
+        return new Response(
+          JSON.stringify({
+            version: listed,
+            files: {
+              [key]: { name: 'cairn-runner-0.1.1579.tar.gz', size: 1024, sha256: 'a'.repeat(64) },
+            },
+          }),
+          { status: 200 },
+        );
+      },
+      env: { CAIRN_UPDATE_FEED_URL: 'https://feed.example.test' },
+    });
+    await updater.notifyUpdateAvailable('0.1.1579');
+    expect(updater.report()).toEqual({ supported: true, state: 'idle' });
+    await updater.notifyUpdateAvailable('0.1.1579');
+    expect(manifestReads).toBe(1);
+    listed = '0.1.1579';
+    clock += mod.RUNNER_SELF_UPDATE_FEED_RETRY_MS;
+    await updater.notifyUpdateAvailable('0.1.1579');
+    expect(manifestReads).toBe(2);
+    expect(updater.report().targetVersion).toBe('0.1.1579');
+    updater.stop();
+  });
+
   test('stages a release after a package-manager upgrade deleted the node directory the process resolved to', async () => {
     const mod = await import('../src/self-update.js');
     const home = makeTestTempDir('cairn-su-node-upgrade-');
