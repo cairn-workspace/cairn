@@ -8,8 +8,7 @@ One always-on control plane (`apps/server`, SQLite + Drizzle) coordinates work; 
 |---|---|
 | `apps/server/` | `apps/server/AGENTS.md` |
 | `apps/daemon/` or `packages/oar-runtime/` | `apps/daemon/AGENTS.md` (`packages/oar-runtime/` is the single OAR adapter seam, enforced by `scripts/gates/oar-boundary-gate.mjs`) |
-| `apps/nsh/` | `apps/nsh/AGENTS.md` |
-| `apps/nsh/` | `apps/nsh/AGENTS.md` |
+| `apps/nsh/` | `apps/nsh/AGENTS.md`; every page and how to reach it: `node scripts/testing/nsh-feature-map.mjs list` |
 | `infra/systemd/` | `infra/systemd/AGENTS.md` |
 | Landing on `main` or production checks | `docs/ops/landing.md`, `docs/ops/production-checks.md` (`cairn/task-*` uses `node scripts/ops/landing/ship-cairn-task.mjs`) |
 | `scripts/ops/landing/{land,github-ci-evidence}.mjs` or `.github/workflows/ci.yml` | Must pass `node --test scripts/ops/landing/merge-queue-invariants.test.mjs` |

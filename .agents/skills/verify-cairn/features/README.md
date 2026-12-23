@@ -2,6 +2,8 @@
 
 Use the feature notes in this directory to map a screen or route to its reach steps and recipe. After adding or editing a feature, update `features/` and `../vp-registry.json` together.
 
+For the native client (`apps/nsh`) the map is `node scripts/testing/nsh-feature-map.mjs list`; `show <id>` gives the steps and `shots <id>` a picture from the real macOS host. The notes below cover the web client and the server.
+
 ## Driving conventions
 
 - Single entry: `node .claude/skills/verify-cairn/scripts/vp.mjs drive <feature> [case]` (`vp.mjs list [feature]` lists cases and preconditions).
