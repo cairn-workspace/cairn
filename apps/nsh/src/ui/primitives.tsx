@@ -32,17 +32,6 @@ export const glassCardStyle: ViewStyle = SURFACE_PRESETS.popover;
 
 export const glassPanelStyle: ViewStyle = SURFACE_PRESETS.popover;
 
-export function KeyCap(props: { label: string }) {
-  return (
-    <View
-      style={{ borderCurve: "continuous" }}
-      class="h-5 min-w-5 shrink-0 items-center justify-center rounded-[6px] border border-foreground/20 px-1"
-    >
-      <Text class="text-[11px] font-medium text-muted-foreground">{props.label}</Text>
-    </View>
-  );
-}
-
 export const CONTROL_FILL = `${HOVER_FADE} bg-foreground/[0.08] hover:bg-foreground/[0.12] active:bg-foreground/[0.18]`;
 const CONTROL_SHAPE = "h-[26px] flex-row items-center justify-center rounded-[7px]";
 
@@ -552,7 +541,7 @@ export function BranchLineRow(props: {
       </If>
       <View class="flex-1 min-w-0 gap-0.5">
         <Text
-          class={`${props.subtitle ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "font-medium text-sidebar-accent-foreground" : "text-foreground"}`}
+          class={`${props.subtitle ? "text-[13px] font-medium" : "text-[13px]"} ${props.active ? "text-sidebar-accent-foreground" : "text-foreground/85"}`}
           style={{ numberOfLines: 1 }}
         >
           {props.title}

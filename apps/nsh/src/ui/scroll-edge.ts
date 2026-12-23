@@ -1,0 +1,45 @@
+export const TOP_BAR_HEIGHT = 52;
+
+interface Edge {
+  height: number;
+  middle: number;
+  through: number;
+}
+
+export const SCRIM: Edge = { height: TOP_BAR_HEIGHT + 48, middle: 0.3, through: 0.1 };
+export const SCRIM_INACTIVE: Edge = { ...SCRIM, middle: 0.4, through: 0.07 };
+export const MASK: Edge = { height: TOP_BAR_HEIGHT + 28, middle: 0.5, through: 0.15 };
+
+export const FOOT_SPILL = 28;
+export const footEdge = (foot: number): Edge => ({ height: foot + FOOT_SPILL, middle: 0.5, through: 0.25 });
+
+export const edgeProgress = (offset: number, edge: Edge) => Math.max(0, Math.min(1, offset / edge.height));
+
+const hexAlpha = (alpha: number) =>
+  Math.round(alpha * 255)
+    .toString(16)
+    .padStart(2, "0");
+
+function scrim(side: "top" | "bottom", color: string, offset: number, edge: Edge): string {
+  if (offset <= 0.5) return "none";
+  const at = (alpha: number) => `${color.slice(0, 7)}${hexAlpha(alpha)}`;
+  const middle = (1 - edge.through) * edgeProgress(offset, edge);
+  return `linear-gradient(to ${side === "top" ? "bottom" : "top"}, ${at(1)} 0px, ${at(middle)} ${edge.height * edge.middle}px, ${at(0)} ${edge.height}px)`;
+}
+
+export const topScrim = (color: string, offset: number, edge: Edge = SCRIM) => scrim("top", color, offset, edge);
+export const bottomScrim = (color: string, below: number, foot: number) => scrim("bottom", color, below, footEdge(foot));
+
+export function footMask(below: number, foot: number): string {
+  const edge = footEdge(foot);
+  const progress = edgeProgress(below, edge);
+  if (progress === 0) return "none";
+  const shown = 1 - (1 - edge.through) * progress;
+  return `linear-gradient(to top, #00000000 0px, #000000${hexAlpha(shown)} ${edge.height * edge.middle * progress}px, #000000ff ${edge.height}px)`;
+}
+
+export function topMask(offset: number, edge: Edge = MASK): string {
+  const progress = edgeProgress(offset, edge);
+  const shown = 1 - (1 - edge.through) * progress;
+  return `linear-gradient(to bottom, #00000000 0px, #000000${hexAlpha(shown)} ${edge.height * edge.middle * progress}px, #000000ff ${edge.height}px)`;
+}

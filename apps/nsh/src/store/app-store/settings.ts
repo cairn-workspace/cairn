@@ -246,7 +246,7 @@ async function waitForGithub(host: HostConfig, teamId: string, attemptId: string
     if (status === "pending") continue;
     githubCode.set(null);
     if (status !== "complete") throw new Error("GitHub 没有完成授权");
-    await loadSettingsSection("apps");
+    await Promise.all([loadSettingsSection("apps"), sessionBridge.refreshBootstrapQuiet()]);
   }
 }
 

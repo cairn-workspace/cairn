@@ -1,5 +1,6 @@
 import type { JSX, StyleProp, ViewRef, ViewStyle } from "nsh";
 import { cleanup, context, effect, signal, Text, View } from "nsh";
+import { KeyCap } from "./key-cap";
 import { currentWindow, isAvailable, type WindowRef } from "nsh/desktop";
 import {
   computeAnchoredOrigin,
@@ -268,14 +269,7 @@ export function NativeTooltip(props: {
                 {props.text}
               </Text>
               <Each of={props.keys ?? []} key={(k, i) => `${i}:${k}`}>
-                {(k) => (
-                  <View
-                    class="h-[18px] min-w-[18px] items-center justify-center rounded-[6px] border-[0.5px] border-foreground/[0.1] bg-foreground/[0.06] px-1"
-                    style={{ borderCurve: "continuous" }}
-                  >
-                    <Text class="text-[11px] font-medium text-muted-foreground">{k()}</Text>
-                  </View>
-                )}
+                {(k) => <KeyCap label={k()} />}
               </Each>
             </If>
           </FloatingSurface>

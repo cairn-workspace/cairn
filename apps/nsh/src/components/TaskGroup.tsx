@@ -18,7 +18,7 @@ function liveStep(todo: CairnTodo): string {
   return phaseTone(todo.phase) === "running" && !todo.waitingOn && !todo.quotaWait ? (taskSteps()[todo.oarSessionId ?? ""] ?? "") : "";
 }
 
-function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey } {
+export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey } {
   const tone = phaseTone(todo.phase);
   if (todo.waitingOn || todo.quotaWait || mergeState(todo) === "queued") return { state: "still", tone: "muted" };
   if (tone === "running" || mergeState(todo) === "shipping") return { state: "turning", tone: "muted" };

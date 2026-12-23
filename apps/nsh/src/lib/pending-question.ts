@@ -56,12 +56,35 @@ export function questionCardOf(content: unknown): QuestionCard | null {
   };
 }
 
-export function firstPendingQuestion(messages: readonly CairnMessage[]): QuestionCard | null {
+export type SettledQuestion = { answers: readonly QuestionAnswer[] } | "dismissed";
+
+export function settledCard(card: QuestionCard, settled: SettledQuestion | undefined): QuestionCard {
+  if (!settled || card.status !== "pending") return card;
+  return settled === "dismissed" ? { ...card, status: "cancelled" } : { ...card, status: "answered", answers: [...settled.answers] };
+}
+
+export function firstPendingQuestion(messages: readonly CairnMessage[], settled: ReadonlyMap<string, SettledQuestion>): QuestionCard | null {
   for (const message of messages) {
-    const card = questionCardOf(message.content);
+    const asked = questionCardOf(message.content);
+    const card = asked && settledCard(asked, settled.get(asked.requestId));
     if (card?.status === "pending") return card;
   }
   return null;
+}
+
+const QUICK_OPTIONS = 3;
+const QUICK_LABEL_CHARS = 18;
+
+export function quickAnswersOf(card: QuestionCard): { index: number; label: string }[] | null {
+  const [prompt, ...more] = card.questions;
+  if (!prompt || more.length > 0 || prompt.multiSelect || needsListedChoice(prompt)) return null;
+  const { options } = prompt;
+  if (options.length === 0 || options.length > QUICK_OPTIONS) return null;
+  if (options.some((o) => o.description || o.label.length > QUICK_LABEL_CHARS)) return null;
+  return options
+    .map((o, index) => ({ index, label: o.label, recommended: o.recommended === true }))
+    .sort((a, b) => Number(b.recommended) - Number(a.recommended))
+    .map(({ index, label }) => ({ index, label }));
 }
 
 export function needsListedChoice(prompt: QuestionPrompt): boolean {

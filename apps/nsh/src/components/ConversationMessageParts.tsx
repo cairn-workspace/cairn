@@ -5,6 +5,7 @@ import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../packages/shared/src/pr
 import type { CairnArtifact, CairnMessage } from "../api/types";
 import {
   extractRunnerOfflineNotice,
+  formatMessageTime,
   formatRelativeAge,
   turnFailureOf,
   turnFailureText,
@@ -20,7 +21,7 @@ import {
   retryLastTurn,
   selectView,
 } from "../store/app-store";
-import { CopyButton } from "../ui/copy-button";
+import { MessageActions } from "../ui/copy-button";
 import { Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { NoticeCard } from "../ui/notice-card";
@@ -29,6 +30,7 @@ import { FindableText, markdownText, plainFindText } from "./ConversationFind";
 import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
 import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { READING } from "../ui/surface-tokens";
 
 const TEXTVIEW_MENU = [
   { id: "copy", label: "复制" },
@@ -78,11 +80,11 @@ function ReplyText(props: { text: string; msgId: string; findKey: string }) {
           onContextMenuSelect={(e) => {
             if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: props.text.slice(0, 200) });
           }}
-          class="text-[15px] text-foreground leading-[24px]"
+          class={`${READING} text-foreground/85`}
         />
       </If>
       <If when={!hasComplexMarkdown(props.text)}>
-        <FindableText findKey={props.findKey} plain={props.text} class="text-[15px] text-foreground leading-[24px]" />
+        <FindableText findKey={props.findKey} plain={props.text} class={`${READING} text-foreground/85`} />
       </If>
     </View>
   );
@@ -122,20 +124,20 @@ export function CoordinatorWork(props: { work: PlacedWork }) {
   );
 }
 
-export function AssistantReply(props: { text: string; msgId: string; startsTasks?: boolean }) {
+export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; startsTasks?: boolean }) {
   return (
     <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
       <Each of={splitReply(props.text)} key={(part) => part.key}>
         {(part) => <ReplyPartView part={part()} msgId={props.msgId} />}
       </Each>
       <If when={!props.startsTasks}>
-        <CopyButton
+        <MessageActions
           testID="copy-reply"
           text={() => renderAttachmentTokensToLabels(props.text)}
           label={traceText().copyReply}
           copiedLabel={traceText().copied}
-          revealOnHover
-          class="-ml-1 -mt-1.5"
+          time={formatMessageTime(props.at)}
+          class="-ml-1.5 mt-1"
         />
       </If>
     </View>
@@ -161,7 +163,7 @@ export function OarRecordRow(props: { item: TraceItem }) {
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} />
+        <AssistantReply text={it().text} msgId={it().key} at={it().at} />
       </If>
 
       <If when={it().kind === "error"}>
