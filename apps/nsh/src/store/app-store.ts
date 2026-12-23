@@ -84,7 +84,6 @@ export {
   onboardingOpen,
   onboardingStep,
   macPerms,
-  ollamaState,
   connectedMcpIds,
   providerSaving,
   appearanceMode,
@@ -133,7 +132,6 @@ export {
   applyColorScheme,
   loadLook,
   refreshMacPerms,
-  detectOllama,
   loadOnboardingFlag,
   openOnboarding,
   closeOnboarding,
@@ -161,7 +159,6 @@ export {
 } from "./app-store/ui-state";
 export {
   saveProviderFromOnboarding,
-  testTeamProvider,
   testModelConnection,
   reorderProviders,
   catalogLabel,
@@ -340,6 +337,8 @@ export {
   connectAndBootstrap,
   loadCurrentMessages,
   removePendingAttachment,
+  retryPendingAttachment,
+  uploadDroppedUris,
   uploadPastedFiles,
   pickAndUploadFiles,
   pickAndUploadImages,

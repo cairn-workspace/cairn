@@ -1,6 +1,7 @@
 import type { Bounds, JSX } from "nsh";
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { Icon } from "./icons";
 import { FILL, OPTION_ROW } from "./surface-tokens";
 
 export function OptionContent(props: { icon?: JSX.Element; label: string; detail?: string; trailing?: JSX.Element }) {
@@ -71,6 +72,7 @@ export function OptionHeading(props: { label: string }) {
 export function SegmentButton(props: {
   testID?: string;
   label: string;
+  icon?: string;
   selected: boolean;
   sharedFill?: boolean;
   onLayout?: (bounds: Bounds) => void;
@@ -87,8 +89,9 @@ export function SegmentButton(props: {
         if (e.pressedButton) props.onDragOver?.();
       }}
       style={{ borderCurve: "continuous" }}
-      class={`${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-full px-2.5"} items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
+      class={`${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-full px-2.5"} flex-row gap-1 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
     >
+      <If when={props.icon}>{(name) => <Icon name={name()} size={12} tone={props.selected ? "fg" : "muted"} />}</If>
       <Text
         class={`text-[13px] ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
       >
