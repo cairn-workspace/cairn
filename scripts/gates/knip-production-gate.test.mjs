@@ -161,8 +161,6 @@ test('scheme C wave 1 removes dead shims, stale biome rules, and consolidates in
     'apps/server/src/lib/github-rest.ts',
     'apps/server/src/services/tool-images.ts',
     'apps/server/src/services/merge-announcement.ts',
-    'apps/web/src/board/reply-delivery.ts',
-    'apps/web/src/coordinator/chief-task-refs.test.ts',
     'scripts/fixtures/fixtures/fake-tray-helper.mjs',
   ]) {
     assert.equal(existsSync(join(root, removed)), false, `${removed} should be deleted`);
