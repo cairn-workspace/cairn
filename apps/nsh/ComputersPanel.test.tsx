@@ -140,8 +140,8 @@ test("browser is a first-class right tab showing empty state or live Dot takeove
 
   const live = await openPanel({ withBrowser: true });
   await live.app.keyboard.press("alt+shift+mod+b");
-  await live.app.waitFor("computer-live-observe-pill");
-  expect(live.app.texts().join(" ")).toContain("Cairn 正在控制");
+  await live.app.waitFor("computer-live-switch");
+  expect(live.app.texts().join(" ")).toContain("要自己操作，点「你」或直接点画面");
 });
 
 test("ComputerLiveTab transitions observe -> click-in takeover -> narrow/wide -> click-out release", async () => {
@@ -149,22 +149,33 @@ test("ComputerLiveTab transitions observe -> click-in takeover -> narrow/wide ->
   await app.keyboard.press("alt+shift+mod+c");
   await app.waitFor("screen-d-gui");
   await app.press("screen-d-gui");
-  await app.waitFor("computer-live-observe-pill");
-  expect(app.texts().join(" ")).toContain("Cairn 正在控制");
-  expect(app.texts().join(" ")).toContain("接管");
+  await app.waitFor("computer-live-frame-narrow");
 
   await app.press("computer-live-takeover-overlay");
-  await app.waitFor("computer-live-narrow-bar");
-  expect(stats().acquired).toBe(1);
-  expect(app.texts().join(" ")).toContain("你正在控制");
-  expect(app.texts().join(" ")).toContain("交还控制权");
+  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.waitUntil(() => stats().acquired === 1);
 
   await app.press("right-expand-btn");
-  await app.waitFor("computer-live-wide-chin");
+  await app.waitFor("computer-live-frame-wide");
 
   await app.press("computer-live-backdrop", { position: { x: 8, y: 8 } });
-  await app.waitFor("computer-live-observe-pill");
-  expect(stats().released).toBe(1);
+  await app.waitFor("要自己操作，点「你」或直接点画面");
+  await app.waitUntil(() => stats().released === 1);
+});
+
+test("the switch under the screen hands it over and back, and choosing the same side again does nothing", async () => {
+  const { app, stats } = await openPanel();
+  await app.keyboard.press("alt+shift+mod+b");
+  await app.waitFor("computer-live-switch");
+  await app.press("computer-live-seat-cairn");
+  await app.press("computer-live-seat-owner");
+  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.waitUntil(() => stats().acquired === 1);
+  await app.press("computer-live-seat-owner");
+  await app.press("computer-live-seat-cairn");
+  await app.waitFor("要自己操作，点「你」或直接点画面");
+  await app.waitUntil(() => stats().released === 1);
+  expect(stats()).toEqual({ acquired: 1, released: 1 });
 });
 
 test("the browser tab shows the page of the task on screen, else the one opened last", () => {
@@ -185,15 +196,15 @@ test("a screen that cannot open says why and opens on retry", async () => {
   await app.waitFor("打不开画面");
   refuse = false;
   await app.press("重试");
-  await app.waitFor("computer-live-observe-pill");
+  await app.waitFor("computer-live-switch");
 });
 
 test("leaving the screen while controlling hands control back", async () => {
   const { app, stats } = await openPanel();
   await app.keyboard.press("alt+shift+mod+b");
-  await app.waitFor("computer-live-observe-pill");
+  await app.waitFor("computer-live-switch");
   await app.press("computer-live-takeover-overlay");
-  await app.waitFor("你正在控制");
+  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
   await app.keyboard.press("alt+shift+mod+c");
   await app.waitFor("computers-machines-section");
   expect(stats().released).toBe(1);

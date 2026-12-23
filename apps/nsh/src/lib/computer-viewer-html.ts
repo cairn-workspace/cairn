@@ -95,6 +95,7 @@ ${BROWSER_SCREEN_SCRIPT}
     interactive: () => cfg.interactive,
     send: sendBytes,
     live,
+    acted: (what) => tell({ type: "act", ...what }),
     ended: (message) => {
       ended = true;
       canvas.classList.remove("live");

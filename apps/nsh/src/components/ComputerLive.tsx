@@ -1,56 +1,80 @@
 import {
+  type CanvasRenderingContext2D,
+  Canvas,
   cleanup,
+  colorScheme,
   computed,
-  createMotion,
   effect,
-  Image,
-  type JSX,
+  Path2D,
   reduceMotion,
   signal,
   Text,
   untracked,
   View,
-  type ViewRef,
   WebView,
   type WebViewRef,
 } from "nsh";
 import { Button } from "nsh/base";
+import { actLasts, paintPointer, POINTER_ACTS, type PointerAct } from "../lib/cairn-pointer";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
+import { clamp, mix } from "../lib/curves";
+import { paintTakeover, pointerHome, SEAT, seatInk, type Stage, TAKEOVER_MS } from "../lib/takeover-motion";
 import { errorText, hostConfig } from "../store/app-store/state";
 import { computers, computerScreenSessions, connectComputer, disconnectComputer, showToast } from "../store/app-store";
-import { FloatingSurface } from "../ui/floating-primitives";
 import { EmptyState } from "../ui/search-field";
 import { Spinner } from "../ui/loading";
-import { DOT_CONTROL_BLUE, DOT_VIEWPORT_SHADOW } from "../ui/surface-tokens";
+import { DOT_VIEWPORT_SHADOW, TAKEOVER_COLORS } from "../ui/surface-tokens";
 
-const RING = 2.5;
-const BAR = 48;
-const CHIN = 42;
-const EAR = 18;
 const WIDE_FROM = 500;
 const SCREEN_RATIO = 1.6;
-const WRAP_MS = 360;
+const SEAT_GAP = 8;
+const SAY_GAP = 12;
+const FOOT = SEAT_GAP + SEAT.height + SAY_GAP + 18;
+const FLIGHT_MS = 900;
 
-const ear = (path: string) =>
-  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path d="${path}" fill="${DOT_CONTROL_BLUE}"/></svg>`)}`;
-const EAR_LEFT = ear("M0 0 L18 0 L18 18 A18 18 0 0 0 0 0 Z");
-const EAR_RIGHT = ear("M0 0 L18 0 A18 18 0 0 0 0 18 Z");
+const SEAT_ICONS = {
+  cairn: {
+    path: new Path2D("M13 52C16 23 38 9 48 23C58 37 28 53 33 71C38 89 66 93 84 60M16 77C26 62 52 25 74 23C96 21 82 50 57 61"),
+    size: 100,
+    line: 10.5,
+  },
+  owner: {
+    path: new Path2D("M10.5 4.25a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM8 9.25c-2.245 0-4.318 1.055-5.134 3.046-.419 1.022.529 1.954 1.633 1.954h7.002c1.104 0 2.052-.932 1.633-1.954C12.318 10.305 10.245 9.25 8 9.25Z"),
+    size: 16,
+    line: 1.5,
+  },
+} as const;
 
-function Swapped(props: { shown: boolean; arriveAfter: number; children?: JSX.Element }) {
-  const fade = createMotion({ initial: { opacity: untracked(() => props.shown) ? 1 : 0 } });
-  effect(() => {
-    const shown = props.shown;
-    void fade.play({ keyframes: { opacity: [shown ? 1 : 0] }, duration: shown ? 200 : 120, delay: shown ? props.arriveAfter : 0, easing: "easeOut" });
-  });
+function Seat(props: { who: keyof typeof SEAT_ICONS; label: string; chosen: boolean; color: string; onPress: () => void }) {
+  const draw = (cx: CanvasRenderingContext2D, room: { width: number }) => {
+    const { path, size, line } = SEAT_ICONS[props.who];
+    cx.scale(room.width / size, room.width / size);
+    cx.lineCap = "round";
+    cx.lineJoin = "round";
+    cx.lineWidth = line;
+    cx.strokeStyle = props.color;
+    cx.stroke(path);
+  };
   return (
-    <View
-      style={{ opacity: fade.opacity, pointerEvents: props.shown ? "auto" : "none" }}
-      accessibilityElementsHidden={!props.shown}
-      class="absolute inset-0 items-center justify-center"
+    <Button
+      testID={`computer-live-seat-${props.who}`}
+      role="radio"
+      accessibilityLabel={props.who === "owner" ? "你来操作" : "Cairn 来操作"}
+      accessibilityState={{ checked: props.chosen }}
+      onPress={props.onPress}
+      class="h-full flex-1 flex-row items-center justify-center gap-1.5 rounded-full"
     >
-      {props.children}
-    </View>
+      <Canvas style={{ width: 15, height: 15 }} draw={draw} />
+      <Text class="text-[13px] font-medium" style={{ color: props.color }}>{props.label}</Text>
+    </Button>
   );
+}
+
+interface Flight {
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  at: number;
+  act: PointerAct;
 }
 
 export function ComputerLive(props: { computerId: string }) {
@@ -68,16 +92,22 @@ export function ComputerLive(props: { computerId: string }) {
   cleanup(() => disconnectComputer(mounted));
   const pane = signal({ width: 420, height: 680 });
   const isWide = () => pane().width >= WIDE_FROM;
-  const screenWidth = () => {
+  const stage = computed<Stage>(() => {
+    const { width, height } = pane();
     const side = isWide() ? 32 : 18;
-    const room = Math.max(150, pane().height - BAR - 60);
-    return Math.min(Math.max(220, pane().width - side * 2), Math.round(room * ratio()), 920);
-  };
-  const screenHeight = () => Math.round(screenWidth() / ratio());
-  const framed = () => ({ width: screenWidth() + RING * 2, height: screenHeight() + RING * 2 });
+    const w = Math.min(Math.max(SEAT.width, width - side * 2), Math.round(Math.max(150, height - FOOT - 40) * ratio()), 920);
+    const h = Math.round(w / ratio());
+    const x = Math.round((width - w) / 2);
+    const y = Math.max(12, Math.round((height - h - FOOT) / 2));
+    return {
+      screen: { x, y, w, h },
+      seat: { x: Math.round((width - SEAT.width) / 2), y: y + h + SEAT_GAP, w: SEAT.width, h: SEAT.height },
+      narrow: !isWide(),
+    };
+  });
+  const palette = () => TAKEOVER_COLORS[colorScheme() === "dark" ? "dark" : "light"];
 
   let page: WebViewRef | undefined;
-  let wrap: ViewRef | undefined;
   let shownUrl = "";
   const viewerSession = () => {
     const now = session();
@@ -109,20 +139,79 @@ export function ComputerLive(props: { computerId: string }) {
     }
   };
   const onViewerMessage = (data: unknown) => {
-    const message = JSON.parse(String(data)) as { type: string; width?: number; height?: number };
+    const message = JSON.parse(String(data)) as { type: string; width?: number; height?: number; act?: string; x?: number; y?: number };
     if (message.type === "reconnect") void reconnect();
     if (message.type === "size" && message.width && message.height) ratio.set(message.width / message.height);
+    const act = POINTER_ACTS.find((known) => known === message.act);
+    if (message.type === "act" && act) follow(act, message.x === undefined || message.y === undefined ? null : { x: clamp(message.x), y: clamp(message.y) });
   };
 
-  const blue = createMotion({ initial: { opacity: untracked(controlling) ? 1 : 0 } });
-  let was = untracked(controlling);
-  effect(() => {
-    const now = controlling();
-    if (now === was) return;
-    was = now;
-    void blue.play({ keyframes: { opacity: [now ? 1 : 0] }, duration: 100, delay: now ? 0 : WRAP_MS - 100, easing: "easeOut" });
-    if (!reduceMotion()) wrap?.animateLayout({ type: "easeInEaseOut", duration: WRAP_MS });
+  const moved = signal(untracked(controlling) ? TAKEOVER_MS : 0);
+  const flight = signal<Flight | null>(null);
+  const clock = signal(Date.now());
+  let frame: number | undefined;
+  let last = 0;
+  const flown = (path: Flight, now: number) => {
+    const t = reduceMotion() ? 1 : clamp((now - path.at) / FLIGHT_MS);
+    const eased = 1 - (1 - t) ** 3;
+    const arc = Math.sin(Math.PI * eased) * Math.min(0.09, Math.hypot(path.to.x - path.from.x, path.to.y - path.from.y) * 0.16);
+    return { x: mix(path.from.x, path.to.x, eased), y: mix(path.from.y, path.to.y, eased) - arc, landed: t >= 1 };
+  };
+  const step = () => {
+    frame = undefined;
+    const now = Date.now();
+    const target = controlling() ? TAKEOVER_MS : 0;
+    const by = Math.min(50, now - last);
+    last = now;
+    const at = untracked(moved);
+    if (at !== target) moved.set(reduceMotion() ? target : clamp(at + (target > at ? by : -by), 0, TAKEOVER_MS));
+    clock.set(now);
+    const path = untracked(flight);
+    if (untracked(moved) !== target || (path && now - path.at < FLIGHT_MS + actLasts(path.act))) run();
+  };
+  const run = () => {
+    if (frame === undefined) frame = requestAnimationFrame(step);
+  };
+  const wake = () => {
+    if (frame !== undefined) return;
+    last = Date.now();
+    run();
+  };
+  cleanup(() => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
   });
+  effect(() => {
+    void controlling();
+    untracked(wake);
+  });
+  const follow = (act: PointerAct, to: { x: number; y: number } | null) => {
+    const now = Date.now();
+    const path = untracked(flight);
+    if (!path && !to) return;
+    const from = path ? flown(path, now) : to!;
+    flight.set({ from: { x: from.x, y: from.y }, to: to ?? path!.to, at: to ? now : now - FLIGHT_MS, act });
+    wake();
+  };
+  const paintHand = (cx: CanvasRenderingContext2D) => {
+    const path = flight();
+    if (!path) return;
+    const now = clock();
+    const { screen, seat } = stage();
+    const spot = flown(path, now);
+    const home = pointerHome(moved());
+    const doing = spot.landed && now - path.at < FLIGHT_MS + actLasts(path.act) && home === 0;
+    paintPointer(
+      cx,
+      {
+        x: mix(screen.x + screen.w * spot.x, seat.x + 44, home),
+        y: mix(screen.y + screen.h * spot.y, seat.y + 20, home),
+        scale: 1 - 0.75 * home,
+        opacity: 1 - clamp((home - 0.6) / 0.4),
+      },
+      doing ? path.act : "idle",
+      Math.max(0, now - path.at - FLIGHT_MS),
+    );
+  };
 
   const ask = async (control: boolean) => {
     if (asked() !== null || Boolean(session()?.leaseId) === control) return;
@@ -146,7 +235,7 @@ export function ComputerLive(props: { computerId: string }) {
       <View
         testID="computer-live-container"
         onLayout={(e) => pane.set(e.bounds.size)}
-        class="flex-1 items-center justify-center"
+        class="flex-1"
       >
         <If when={controlling()}>
           <Button
@@ -158,113 +247,63 @@ export function ComputerLive(props: { computerId: string }) {
             <View class="flex-1" />
           </Button>
         </If>
+        <Canvas
+          testID={stage().narrow ? "computer-live-frame-narrow" : "computer-live-frame-wide"}
+          class="absolute inset-0"
+          style={{ pointerEvents: "none" }}
+          draw={(cx) => paintTakeover(cx, stage(), moved(), palette())}
+        />
         <View
-          testID={controlling() ? (isWide() ? "computer-live-wide-chin" : "computer-live-narrow-bar") : undefined}
-          style={{ width: framed().width, height: framed().height + BAR }}
+          style={{
+            position: "absolute",
+            left: stage().screen.x,
+            top: stage().screen.y,
+            width: stage().screen.w,
+            height: stage().screen.h,
+            borderRadius: 12,
+            borderCurve: "continuous",
+            overflow: "hidden",
+            backgroundColor: "#484a4d",
+            boxShadow: DOT_VIEWPORT_SHADOW,
+          }}
         >
-          <View
+          <WebView
+            testID="computer-live-webview"
             ref={(ref) => {
-              wrap = ref ?? undefined;
+              page = ref ?? undefined;
             }}
-            style={{ opacity: blue.opacity, height: controlling() ? framed().height + BAR : BAR, pointerEvents: "none" }}
-            class="absolute bottom-0 left-0 right-0 overflow-hidden"
-          >
-            <View class="absolute bottom-0 left-0 right-0 items-center" style={{ height: framed().height + BAR }}>
-              <View
-                style={{
-                  width: framed().width,
-                  height: framed().height + (isWide() ? 0 : BAR),
-                  borderRadius: 14,
-                  borderCurve: "continuous",
-                  backgroundColor: DOT_CONTROL_BLUE,
-                }}
-              />
-              <If when={isWide()}>
-                <View class="flex-row" style={{ marginTop: -1, height: CHIN }}>
-                  <Image src={EAR_LEFT} style={{ width: EAR, height: EAR }} />
-                  <View
-                    style={{
-                      width: 216,
-                      height: CHIN,
-                      borderBottomLeftRadius: 18,
-                      borderBottomRightRadius: 18,
-                      borderCurve: "continuous",
-                      backgroundColor: DOT_CONTROL_BLUE,
-                    }}
-                  />
-                  <Image src={EAR_RIGHT} style={{ width: EAR, height: EAR }} />
-                </View>
-              </If>
-            </View>
-          </View>
-
-          <View
-            style={{
-              position: "absolute",
-              top: RING,
-              left: RING,
-              width: screenWidth(),
-              height: screenHeight(),
-              borderRadius: 12,
-              borderCurve: "continuous",
-              overflow: "hidden",
-              backgroundColor: "#484a4d",
-              boxShadow: DOT_VIEWPORT_SHADOW,
-            }}
-          >
-            <WebView
-              testID="computer-live-webview"
-              ref={(ref) => {
-                page = ref ?? undefined;
-              }}
-              html={firstPage()}
-              baseUrl={hostConfig()?.url}
-              onMessage={(e) => onViewerMessage(e.data)}
-              class="flex-1"
-            />
-            <If when={!controlling()}>
-              <Button
-                testID="computer-live-takeover-overlay"
-                accessibilityLabel="点画面接管"
-                onPress={() => void ask(true)}
-                class="absolute inset-0"
-              >
-                <View class="flex-1" />
-              </Button>
-            </If>
-          </View>
-
-          <View class="absolute bottom-0 left-0 right-0" style={{ height: isWide() ? BAR : BAR + RING }}>
-            <Swapped shown={!controlling()} arriveAfter={WRAP_MS - 60}>
-              <FloatingSurface
-                preset="capsule"
-                testID={controlling() ? undefined : "computer-live-observe-pill"}
-                class="flex-row items-center gap-2.5 py-1 pl-4 pr-1"
-              >
-                <Text class="text-[13px] font-medium text-foreground">Cairn 正在控制</Text>
-                <Button
-                  testID={controlling() ? undefined : "computer-live-control"}
-                  onPress={() => void ask(true)}
-                  class="h-7 items-center justify-center rounded-full bg-foreground px-3.5 hover:bg-foreground/80"
-                >
-                  <Text class="text-[12.5px] font-medium text-background">接管</Text>
-                </Button>
-              </FloatingSurface>
-            </Swapped>
-            <Swapped shown={controlling()} arriveAfter={60}>
-              <View class="flex-row items-center gap-3" style={{ marginTop: isWide() ? -6 : 0 }}>
-                <Text class="text-[13px] font-medium text-white">你正在控制</Text>
-                <Button
-                  testID={controlling() ? "computer-live-control" : undefined}
-                  onPress={() => void ask(false)}
-                  class="h-7 items-center justify-center rounded-full bg-black/[0.22] px-3.5 hover:opacity-90"
-                >
-                  <Text class="text-[12.5px] font-medium text-white">交还控制权</Text>
-                </Button>
-              </View>
-            </Swapped>
-          </View>
+            html={firstPage()}
+            baseUrl={hostConfig()?.url}
+            onMessage={(e) => onViewerMessage(e.data)}
+            class="flex-1"
+          />
+          <If when={!controlling()}>
+            <Button
+              testID="computer-live-takeover-overlay"
+              accessibilityLabel="点画面接管"
+              onPress={() => void ask(true)}
+              class="absolute inset-0"
+            >
+              <View class="flex-1" />
+            </Button>
+          </If>
         </View>
+        <View
+          testID="computer-live-switch"
+          role="radiogroup"
+          accessibilityLabel="谁来操作"
+          class="flex-row p-1"
+          style={{ position: "absolute", left: stage().seat.x, top: stage().seat.y, width: SEAT.width, height: SEAT.height }}
+        >
+          <Seat who="cairn" label="Cairn" chosen={!controlling()} color={seatInk(moved(), "cairn", palette())} onPress={() => void ask(false)} />
+          <Seat who="owner" label="你" chosen={controlling()} color={seatInk(moved(), "owner", palette())} onPress={() => void ask(true)} />
+        </View>
+        <View class="absolute left-0 right-0 items-center px-4" style={{ top: stage().seat.y + SEAT.height + SAY_GAP, pointerEvents: "none" }}>
+          <Text testID="computer-live-say" class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {controlling() ? "Cairn 已暂停。点画面外或「Cairn」交还" : "要自己操作，点「你」或直接点画面"}
+          </Text>
+        </View>
+        <Canvas testID="computer-live-pointer" class="absolute inset-0" style={{ pointerEvents: "none" }} draw={paintHand} />
       </View>
     </If>
     </View>

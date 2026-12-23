@@ -95,6 +95,10 @@ function createBrowserScreen(host) {
         const line = JSON.parse(raw);
         if (line.type === "frame") void draw(line);
         else if (line.type === "cairn" && line.state === "closed") host.ended("浏览器已关闭");
+        else if (line.type === "cairn" && line.act) {
+          const place = typeof line.x === "number" && typeof line.y === "number";
+          host.acted({ act: line.act, ...(place ? { x: line.x / page.width, y: line.y / page.height } : {}) });
+        }
       }
     },
   };

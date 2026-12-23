@@ -61,7 +61,10 @@ export const SLIDER_THUMB: ViewStyle = { backgroundColor: "#ffffff", borderRadiu
 const COMPOSER_SHADOW = "0 1px 8px -8px #0000001a, 0 4px 12px #0000000d, 0 -8px 64px 8px #0000000d";
 export const ATTACHMENT_CARD_SHADOW = "0 2px 6px #0f172a0a, 0 12px 26px #0f172a17";
 export const ATTACHMENT_CARD_HOVER_SHADOW = "0 4px 10px #0f172a0f, 0 18px 34px #0f172a1f";
-export const DOT_CONTROL_BLUE = "#2f72f5";
+export const TAKEOVER_COLORS = {
+  light: { ink: [22, 22, 24], paper: [255, 255, 255], pill: [236, 236, 235], resting: [74, 74, 78], restingOnInk: [230, 230, 232] },
+  dark: { ink: [244, 244, 245], paper: [24, 24, 27], pill: [44, 44, 46], resting: [190, 190, 194], restingOnInk: [74, 74, 78] },
+} as const;
 export const DOT_VIEWPORT_SHADOW = "0 1px 2px #0f172a0a, 0 8px 24px #0f172a12";
 export type NoticeTone = ToastTone;
 
