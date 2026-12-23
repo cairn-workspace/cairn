@@ -17,10 +17,10 @@ import { createMachineToolService } from '../src/machine-tools/service.js';
 import type { OarWorkerRunInput, OarWorkerRunResult } from '../src/runtime/oar/worker-adapter.js';
 import {
   createOarWorkerStreamEventHandler,
-  normalizeOarComputerCall,
   OarWorkerSessionDispatcher,
   startOarWorkerMachineStream,
 } from '../src/runtime/oar/worker-stream.js';
+import { normalizeOarComputerCall } from '../src/runtime/oar/worker-stream-events.js';
 import { statePaths } from '../src/state.js';
 import { DAEMON_VERSION } from '../src/version.js';
 import { createWorkspaceFileService } from '../src/workspace-file-read.js';

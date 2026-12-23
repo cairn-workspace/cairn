@@ -1,6 +1,6 @@
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
 import { renameCurrentTask, stepTask } from "./src/ui/task-menu";
-import { cleanup, effect, keymap, lifecycle, mount, platform, signal, UrlScheme, View } from "nsh";
+import { cleanup, effect, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
 import trayIcon from "./assets/tray.svg";
@@ -36,6 +36,7 @@ import {
   selectRightTabNumber,
   checkAppUpdate,
   connectAndBootstrap,
+  reconnect,
   loadOnboardingFlag,
   foldAllProjects,
   appZoom,
@@ -106,6 +107,9 @@ function Workspace() {
   void turnOffAutomaticWindowAnimation();
   void loadSystemIcons();
   void connectAndBootstrap();
+  effect(() => {
+    if (lifecycle() === "active") untracked(() => void reconnect());
+  });
   void loadOnboardingFlag();
   void loadProjectOrder();
   void loadZoom();

@@ -145,7 +145,10 @@ describe('execution-plane OAR session git credential invariants and transport', 
       new URL('../src/machine-oar-runner.ts', import.meta.url),
       'utf8',
     );
-    const receiptSrc = readFileSync(new URL('../src/oar-git-receipt.ts', import.meta.url), 'utf8');
+    const receiptSrc = readFileSync(
+      new URL('../src/oar-git-receipt/remote-git.ts', import.meta.url),
+      'utf8',
+    );
     expect(runnerSrc).toContain('openOarSessionGitCredential');
     expect(runnerSrc).toContain('credentials: openedGitCred?.current() ?? null');
     expect(runnerSrc).not.toMatch(/workspaces\.prepare\(\{[^}]*credentials:\s*null/);

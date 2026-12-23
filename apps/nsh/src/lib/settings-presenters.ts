@@ -122,6 +122,7 @@ function normalizeSkillSource(raw?: string | null): { key: string; title: string
   if (clean === "user" || clean === "local" || clean === "personal" || clean === "global") {
     return { key: "local", title: "个人技能", order: 2 };
   }
+  if (clean === "github") return { key: "github", title: "GitHub 技能", order: 3 };
   return { key: clean, title: raw!.trim(), order: 3 };
 }
 

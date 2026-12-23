@@ -11,13 +11,14 @@ import {
   DEFAULT_CADENCE,
   describeCadence,
   describeSchedule,
+  foreignZone,
   HOUR_STEPS,
   momentLabel,
   nextRun,
   parseCadence,
+  scheduleState,
   WEEK_ORDER,
 } from "../lib/automation-cadence";
-import { formatRelativeAge } from "../lib/format";
 import {
   bootstrapData,
   loadSchedules,
@@ -47,6 +48,7 @@ interface Draft {
   projectId: string | null;
   prompt: string;
   cadence: Cadence;
+  zone?: string | null;
 }
 
 const draft = signal<Draft | null>(null);
@@ -78,6 +80,7 @@ function editAutomation(schedule: CairnSchedule) {
     projectId: schedule.projectId,
     prompt: schedule.prompt,
     cadence: scheduleCadence(schedule) ?? DEFAULT_CADENCE,
+    zone: schedule.kind === "cron" ? foreignZone(schedule.tz) : null,
   });
 }
 
@@ -86,15 +89,11 @@ function scheduleCadence(schedule: CairnSchedule): Cadence | null {
   return schedule.kind === "cron" ? parseCadence(schedule.cron) : null;
 }
 
-function lastRunLabel(schedule: CairnSchedule): string {
-  if (schedule.pausedReason) return "已自动暂停";
-  if (schedule.lastRunError) return "上次失败";
-  return schedule.lastRunAt ? `上次 ${formatRelativeAge(schedule.lastRunAt)}` : "还没运行过";
-}
-
 function AutomationRow(props: { schedule: CairnSchedule }) {
   const s = () => props.schedule;
   const editable = () => scheduleCadence(s()) !== null;
+  const state = () => scheduleState(s());
+  const rawError = () => (state().failed ? s().lastRunError || s().pausedReason : null);
   const where = () => s().todo?.title ?? s().thread?.projectName ?? "Coordinator";
   const confirmDelete = async () => {
     const answer = await AlertDialog.show({
@@ -123,10 +122,13 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
             {automationTitle(s().prompt) || where()}
           </Text>
           <Text
-            class={`text-[12px] ${s().lastRunError || s().pausedReason ? "text-status-error" : "text-muted-foreground"}`}
+            class="text-[12px] text-muted-foreground"
             style={{ numberOfLines: 1 }}
           >
-            {`${describeSchedule(s())} · ${where()} · ${lastRunLabel(s())}`}
+            {`${describeSchedule(s())} · ${where()}`}
+            <If when={state().text.length > 0}>
+              <Text class={state().failed ? "text-status-error" : ""}>{` · ${state().text}`}</Text>
+            </If>
           </Text>
         </View>
       </Button>
@@ -143,6 +145,20 @@ function AutomationRow(props: { schedule: CairnSchedule }) {
           openNativeMenu([
             { label: "立即运行", symbol: "play", onSelect: () => void runAutomation(s().id) },
             { label: "编辑", symbol: "pencil", disabled: !editable(), onSelect: () => editAutomation(s()) },
+            ...(rawError()
+              ? [
+                  {
+                    label: "查看失败原因…",
+                    symbol: "exclamationmark.triangle",
+                    onSelect: () =>
+                      void AlertDialog.show({
+                        title: state().text.split("：")[0]!,
+                        description: rawError()!,
+                        actions: [{ id: "ok", label: "好", role: "cancel" }],
+                      }),
+                  } as const,
+                ]
+              : []),
             { type: "separator" },
             { label: "删除", symbol: "trash", destructive: true, onSelect: () => void confirmDelete() },
           ])
@@ -203,7 +219,7 @@ function AutomationSheet() {
       todoId: current().todoId,
       projectId: current().projectId,
       prompt: current().prompt,
-      ...(cadence().every === "once" ? { at: cadence().at ?? undefined } : { cron: cadenceCron(cadence()) }),
+      ...(cadence().every === "once" ? { at: cadence().at ?? undefined } : { cron: cadenceCron(cadence()), tz: current().zone ?? undefined }),
     });
     saving.set(false);
     if (saved) draft.set(null);
@@ -225,7 +241,7 @@ function AutomationSheet() {
       busy={saving()}
       disabled={current().prompt.trim().length === 0 || upcoming() === null}
       footer={
-        <If when={cadence().every === "once" ? null : upcoming()}>
+        <If when={cadence().every === "once" || current().zone ? null : upcoming()}>
           {(at) => <FooterFact testID="automation-next" icon="clock" label="下次运行" value={momentLabel(at())} />}
         </If>
       }
@@ -270,7 +286,7 @@ function AutomationSheet() {
           options={[
             { id: "once", label: "一次" },
             { id: "hours", label: "每隔几小时" },
-            { id: "time", label: "每天" },
+            { id: "time", label: "固定时间" },
           ]}
           onChange={chooseEvery}
         />
@@ -320,7 +336,7 @@ function AutomationSheet() {
         </View>
       </SheetCard>
       <Text testID="automation-summary" class="px-3.5 pt-2.5 text-[12px] text-muted-foreground">
-        {upcoming() === null ? "选一个以后的时间" : `${describeCadence(cadence())}，在 ${projectName()} 运行`}
+        {upcoming() === null ? "选一个以后的时间" : `${describeCadence(cadence())}${cadence().every !== "once" && current().zone ? `（${current().zone} 时间）` : ""}，在 ${projectName()} 运行`}
       </Text>
     </FormSheet>
   );
