@@ -1,10 +1,13 @@
 import { Clipboard, type ContextMenuEvent, signal } from "nsh";
 import { AlertDialog } from "nsh/base";
-import { renameTodo } from "../api/cairn-client";
+import { canMoveTodoProject } from "../../../../packages/shared/src/phase";
+import { moveTodo, renameTodo } from "../api/cairn-client";
 import type { CairnTodo } from "../api/types";
+import { epochMs } from "../lib/format";
 import { threadLink, type ThreadLinkTarget } from "../lib/thread-link";
 import { stepThread } from "../lib/thread-steps";
-import { activeTaskTodo, groupedProjects, hostConfig, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, showToast, todosForProject } from "../store/app-store";
+import { activeProjects, activeTaskTodo, groupedProjects, hostConfig, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, showToast, todosForProject } from "../store/app-store";
+import { withHost } from "../store/app-store/state";
 
 export const renamingTask = signal<CairnTodo | null>(null);
 
@@ -57,11 +60,41 @@ export function openTask(todo: Pick<CairnTodo, "id" | "title" | "projectId">) {
   openTaskTab(todo);
 }
 
+function movesTo(todo: CairnTodo) {
+  const places = activeProjects();
+  const state = {
+    phase: todo.phase ?? "",
+    latestBuildId: todo.latestBuildId ?? null,
+    lastRunAt: epochMs(todo.lastRunAt) ?? null,
+    hasChanges: todo.hasChanges ?? false,
+    hasPlan: todo.hasPlan ?? false,
+    sourceKind: todo.sourceKind,
+  };
+  if (places.length < 2 || !canMoveTodoProject(state)) return null;
+  return {
+    label: "移到项目",
+    symbol: "folder",
+    submenu: places.map((project) => ({
+      label: project.name,
+      checked: project.id === todo.projectId,
+      onSelect: () => void moveTask(todo, project.id, project.name),
+    })),
+  };
+}
+
+async function moveTask(todo: CairnTodo, projectId: string, name: string) {
+  if (projectId === todo.projectId) return;
+  if (!(await withHost("任务没有移动", (host) => moveTodo(host, todo.id, projectId)))) return;
+  await refreshBootstrapQuiet();
+  showToast(`已移到「${name}」`, { tone: "ok" });
+}
+
 export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePosition">) {
   openNativeMenu(
     [
       { label: "打开任务详情", symbol: "arrow.up.right.square", onSelect: () => openTask(todo) },
       { label: "重命名…", symbol: "pencil", onSelect: () => renamingTask.set(todo) },
+      movesTo(todo),
       {
         label: "停止并完成",
         symbol: "checkmark.circle",

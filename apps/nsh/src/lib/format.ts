@@ -507,3 +507,9 @@ export function providerName(key: string, label?: string) {
 }
 
 export const versionNumber = (reported?: string | null): string => reported?.match(/\d+(?:\.\d+)+[^\s)]*/)?.[0] ?? "";
+
+export function epochMs(at: string | number | null | undefined): number | null {
+  if (at == null) return null;
+  const ms = typeof at === "number" ? at : Date.parse(at);
+  return Number.isNaN(ms) ? null : ms;
+}

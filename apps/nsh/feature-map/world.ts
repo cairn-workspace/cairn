@@ -276,6 +276,16 @@ const recordsOf = (sessionId: string) => {
   if (sessionId === "oar-t-ask") return worker(sessionId, "登录页改用通行密钥", "通行密钥已经能注册和登录，还差一个决定。");
   return [];
 };
+const browserStop = (state: string) => {
+  const records = called("oar-coord", 18, "user_computer_browser", { commands: "goto https://bank.example.com" }, `[own-browser-setup: ${state}]`);
+  return {
+    network: {
+      "GET *api/oar/sessions?*": ok({ sessions: [{ id: "oar-coord", parentChiefThreadId: "coord-1", kind: "coordinator", status: "completed" }] }),
+      "GET *api/oar/sessions/*/records*": ok({ records, summary: {}, latestGlobalSeq: 19 }),
+      "GET *api/conversations/coord-1/messages*": ok({ messages: [said("own1", "user", "用我的浏览器看看这个月的账单。", 8 * MIN), said("own2", "assistant", "要先连接你的浏览器，按下面的步骤做完就能继续。", 5 * MIN)] }),
+    },
+  };
+};
 const recordsPage = (url: string) => {
   const records = recordsOf(/sessions\/([^/]+)\/records/.exec(url)?.[1] ?? "");
   return ok({ records, summary: {}, latestGlobalSeq: records.at(-1)?.globalSeq ?? 0 });
@@ -480,6 +490,8 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
   unread: {
     network: { "GET *api/teams/*/notifications": ok({ unreadThreadIds: ["chief-p1", "chief-p2"] }) },
   },
+  "browser-not-connected": browserStop("not-connected"),
+  "browser-pairing": browserStop("pairing 418 206"),
   "message-waiting": {
     network: {
       ...changed({ chiefThreads: BOOTSTRAP.chiefThreads.map((one) => (one.id === "coord-1" ? { ...one, pending: [{ messageId: "u-new", state: "queued" }] } : one)) }),

@@ -1,3 +1,4 @@
+import { cairnTool } from "./tool-words";
 import type { OarStreamRecord } from "../api/types";
 import { describeTool, groupOarRecords, obj, str, type WorkStep } from "./work-trace";
 
@@ -117,14 +118,9 @@ const zh: typeof en = {
     Edit: "编辑",
     "Open Web Page": "打开网页",
     "Search the Web": "搜索网页",
-    "Attach File": "上传附件",
     "Ask a Question": "向你提问",
     "Request Approval": "请求批准",
-    "Inspect Task": "查看任务",
-    "Search Memory": "搜索记忆",
     "Find Tools": "查找工具",
-    "Archive Tasks": "归档任务",
-    "Dispatch Worker": "派发 Worker",
     "Call Helper": "调用助手",
     "Wait for Helpers": "等待助手",
     Tool: "工具",
@@ -160,7 +156,7 @@ const zh: typeof en = {
 export const TRACE_TEXT: Record<TraceLocale, typeof en> = { zh, en };
 
 export function toolTitle(title: string, locale: TraceLocale): string {
-  return TRACE_TEXT[locale].tools[title] ?? title;
+  return TRACE_TEXT[locale].tools[title] ?? cairnTool(title)?.[locale] ?? title;
 }
 
 export function turnTitle(failed: boolean, durationMs: number | undefined, locale: TraceLocale): string {
@@ -217,8 +213,8 @@ export function activityLabel(raw: unknown, locale: TraceLocale) {
   const text = TRACE_TEXT[locale];
   const phase = str(p.phase);
   if (phase === "tool") {
-    const [title, icon] = describeTool(str(p.tool));
-    if (icon === "message") return "";
+    const [title] = describeTool(str(p.tool));
+    if (title === "Ask a Question" || title === "Request Approval") return "";
     return str(p.detail, text.activity[str(p.tool)], str(p.tool) && toolTitle(title, locale), text.working);
   }
   if (phase === "thinking") return text.thinking;

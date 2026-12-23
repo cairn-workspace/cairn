@@ -16,6 +16,8 @@ export type Situation =
   | "every-account-at-its-limit"
   | "long-conversation"
   | "message-waiting"
+  | "browser-not-connected"
+  | "browser-pairing"
   | "unread"
   | "just-updated"
   | "speech-model-unavailable"
@@ -79,6 +81,16 @@ export const FEATURES: readonly Feature[] = [
     id: "unread-marks", title: "未读的对话", given: "unread", enter: [{ press: "nav-coordinator" }], shows: "unread-p2",
     use: "A dot and a heavier name in the sidebar: `unread-coordinator`, `unread-<projectId>`. Opening the conversation while the window is in front clears it. A project with a task waiting for the user shows the amber dot instead.",
     code: ["src/store/app-store/unread.ts", "src/components/Sidebar.tsx"],
+  },
+  {
+    id: "browser-setup", title: "连接用户的浏览器", given: "browser-not-connected", enter: [{ press: "nav-coordinator" }], shows: "browser-setup",
+    use: "Shown when the Coordinator needs the user's own Chrome and it is not connected, waits for Allow, or is paused. `browser-setup-install` opens the extension's page, `browser-setup-continue` lets the Coordinator try again, `browser-setup-skip` asks for another way.",
+    code: ["src/components/BrowserSetupCard.tsx", "src/lib/own-browser-setup.ts"],
+  },
+  {
+    id: "browser-allow", title: "连接用户的浏览器 → 等待允许", given: "browser-pairing", enter: [{ press: "nav-coordinator" }], shows: "browser-setup-code",
+    use: "The code must match the one in the extension's popup before the user presses Allow there.",
+    code: ["src/components/BrowserSetupCard.tsx"],
   },
   {
     id: "waiting-message", title: "还没读到的消息", given: "message-waiting", enter: [{ press: "nav-coordinator" }], shows: "waiting-message",

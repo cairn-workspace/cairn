@@ -1,3 +1,4 @@
+import { cairnTool } from "./tool-words";
 import { inputRepeatFilter } from "../../../../packages/shared/src/records/input-record";
 import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/records/stream";
 import { ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/records/task-request";
@@ -206,26 +207,16 @@ export function describeTool(name: string): [string, WorkStep["icon"]] {
       return ["Ask a Question", "message"];
     case "request_approval":
       return ["Request Approval", "message"];
-    case "inspect_task":
-      return ["Inspect Task", "git-branch"];
     case "toolsearch":
     case "tool_search":
     case "mcp_search_tools":
       return ["Find Tools", "search"];
-    case "archive_tasks":
-      return ["Archive Tasks", "git-branch"];
-    case "memory_search":
-      return ["Search Memory", "search"];
-    case "attach_file":
-      return ["Attach File", "file"];
-    case "dispatch_task":
-      return ["Dispatch Worker", "git-branch"];
     case "call_helper":
       return ["Call Helper", "git-branch"];
     case "wait_helpers":
       return ["Wait for Helpers", "git-branch"];
     default:
-      return [name || "Tool", name.startsWith("git") ? "git-branch" : "plug"];
+      return [name || "Tool", cairnTool(name)?.icon ?? (name.startsWith("git") ? "git-branch" : "plug")];
   }
 }
 const COMMAND_REPORT = /^Command exited with code (-?\d+)\.(?:\s*\n\s*Command output:[ \t]*(?:\n|$)|\s*$)/;
@@ -432,7 +423,7 @@ function workUnderway(items: TraceItem[]): TraceItem | undefined {
   return work?.kind === "work" && isRunning(work) ? work : undefined;
 }
 
-const callIdOf = (p: Data): string =>
+export const callIdOf = (p: Data): string =>
   str(p.toolCallId, p.tool_call_id, p.callId, p.call_id, p.tool_use_id, p.id);
 
 function resumeReplayFilter(): (rec: OarStreamRecord) => boolean {

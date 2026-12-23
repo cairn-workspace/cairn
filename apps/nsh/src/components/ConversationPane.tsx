@@ -95,6 +95,8 @@ import {
   hostConfig,
   settledQuestions,
 } from "../store/app-store";
+import { epochMs } from "../lib/format";
+import { browserSetupStop } from "../lib/own-browser-setup";
 import { wordsSent } from "../lib/message-attachments";
 import { createPlaceKeeper } from "../lib/place-keeper";
 import { EarlierButton } from "../ui/earlier-button";
@@ -120,6 +122,7 @@ import {
 } from "./ConversationComposer";
 import { ComposerPlusMenu, ConversationTopBar } from "./ConversationMenus";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "./ComposerSuggestions";
+import { BrowserSetupCard } from "./BrowserSetupCard";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { ConversationFind, findBarRoom, LatestButton, showMessage } from "./ConversationFind";
 import {
@@ -439,6 +442,11 @@ export function ConversationPane() {
   });
   const ownWords = computed(() => wordsSent(visibleMessages().filter((m) => m.role === "user").map((m) => extractMessageText(m.content))));
   composer.recallFrom(() => (question() ? [] : ownWords()));
+  const browserSetup = computed(() => {
+    const stop = browserSetupStop(coordinatorRecords());
+    const answered = stop && visibleMessages().some((m) => m.role === "user" && (epochMs(m.createdAt) ?? 0) > stop.at);
+    return stop && !answered && !isRunningNow() ? stop.setup : null;
+  });
   const takeBack = async (messageId: string, content: string) => {
     if (!(await withdraw(messageId))) return;
     attachAgain(MAIN_COMPOSER, content);
@@ -693,7 +701,8 @@ export function ConversationPane() {
               </If>
             </View>
           </If>
-          <If when={suggestedReplies().length > 0 && !question()}>
+          <If when={browserSetup()}>{(setup) => <BrowserSetupCard setup={setup()} onReply={submitMessage} />}</If>
+          <If when={suggestedReplies().length > 0 && !question() && !browserSetup()}>
             <ReplyChips
               testID="quick-replies"
               itemID="quick-reply"
