@@ -1,5 +1,5 @@
 import type { HarnessDegradation, RawEvent, Runtime } from '@cairn/oar-runtime';
-import type { SecretBox, UserRecord } from '@cairn/shared';
+import type { MessageTokenUsage, SecretBox, UserRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from '../../../db/client.js';
 import type { createSubdirAgentsSessionTracker } from '../../memory/subdir-agents-lazyload.js';
@@ -49,6 +49,7 @@ export interface CoordinatorTurnResult {
   readonly assistantText: string;
   readonly sealedSegments?: readonly string[];
   readonly minReplyCreatedAt?: number;
+  readonly tokenUsage?: MessageTokenUsage;
   readonly error?: string;
 }
 
