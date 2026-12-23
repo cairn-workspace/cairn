@@ -22,6 +22,7 @@ import {
   isPureSystemNoise,
   phaseTone,
 } from "../lib/format";
+import { animateLayout } from "../lib/animate-layout";
 import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
@@ -136,7 +137,7 @@ import {
   QuestionReceipt,
   type QuestionSession,
 } from "./QuestionPanel";
-import { createDockMove, StartPage, startLift } from "./StartPage";
+import { StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { TaskGroup } from "./TaskGroup";
@@ -416,7 +417,6 @@ export function ConversationPane() {
   const starting = () =>
     !messagesLoading() && !messagesError() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker";
   const dockLift = () => (starting() ? startLift(paneHeight(), composerHeight()) : 0);
-  const dockMove = createDockMove({ view: () => viewKeyOf(activeView()), lift: dockLift });
   const follow = createMotion({ initial: { translateY: 0 } });
   const followDock = (height: number) => {
     const moved = height - composerHeight();
@@ -444,16 +444,18 @@ export function ConversationPane() {
     if (!canSend() || sendingMessage()) return;
     const sentScope = currentDraftScope();
     const quote = quotedSnippet();
-    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${draft()}` : draft();
+    const words = draft();
+    const body = quote ? `> ${quote.text.replace(/\n/g, "\n> ")}\n\n${words}` : words;
     pinned = true;
     held = false;
-    const ok = await submitMessage(body);
-    if (ok) {
-      if (currentDraftScope() === sentScope) {
-        composer.setText("");
-      }
+    if (starting()) animateLayout("dock");
+    composer.setText("");
+    if (await submitMessage(body)) {
       void draftManager.clear(sentScope);
       quotedSnippet.set(null);
+    } else if (currentDraftScope() === sentScope && !draft()) {
+      composer.setText(words);
+      draftManager.edit(sentScope, words);
     }
   };
 
@@ -762,7 +764,7 @@ export function ConversationPane() {
         />
         <View
           onLayout={(e) => followDock(e.bounds.size.height)}
-          style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, pointerEvents: "box-none", transform: dockMove.transform }}
+          style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, pointerEvents: "box-none" }}
           class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
         >
           <View

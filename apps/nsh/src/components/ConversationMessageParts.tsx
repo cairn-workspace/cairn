@@ -28,7 +28,7 @@ import { Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { NoticeCard } from "../ui/notice-card";
 import type { FindBlock } from "../lib/conversation-find";
-import { FindableText, markdownText, plainFindText } from "./ConversationFind";
+import { FindableText, markdownText, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
 import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
 import { draftInComposer } from "./ConversationComposer";
 import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
@@ -39,19 +39,6 @@ const TEXTVIEW_MENU = [
   { id: "copy", label: "复制" },
   { id: "quote", label: "引用追问" },
 ] as const;
-
-function hasComplexMarkdown(text: string): boolean {
-  return (
-    text.includes("```") ||
-    text.includes("\n|") ||
-    /^#{1,6}\s/m.test(text) ||
-    /^\s*[-*+]\s/m.test(text) ||
-    /^\s*\d+\.\s/m.test(text) ||
-    /\[[^\]]+\]\([^)]+\)/.test(text) ||
-    text.includes("**") ||
-    text.includes("`")
-  );
-}
 
 const findKeyOf = (msgId: string, part: string) => `${msgId}:${part}`;
 
@@ -65,33 +52,25 @@ export const replyFindBlocks = (id: string, text: string): FindBlock[] =>
     part.kind === "text"
       ? [{
           key: findKeyOf(id, part.key),
-          text: hasComplexMarkdown(part.text) ? markdownText(part.text) : plainFindText(part.text),
+          text: markdownText(part.text),
         }]
       : [],
   );
 
 function ReplyText(props: { text: string; msgId: string; findKey: string; streaming?: boolean }) {
-  const rich = () => props.streaming || hasComplexMarkdown(props.text);
   return (
-    <View>
-      <If when={rich()}>
-        <FindableText
-          findKey={props.findKey}
-          markdown={props.text}
-          links="open"
-          options={{ streaming: props.streaming ?? false }}
-          selectable
-          contextMenu={[...TEXTVIEW_MENU]}
-          onContextMenuSelect={(e) => {
-            if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: props.text.slice(0, 200) });
-          }}
-          class="text-[15px] text-foreground leading-[24px]"
-        />
-      </If>
-      <If when={!rich()}>
-        <FindableText findKey={props.findKey} plain={props.text} class="text-[15px] text-foreground leading-[24px]" />
-      </If>
-    </View>
+    <FindableText
+      findKey={props.findKey}
+      markdown={props.text}
+      options={{ ...REPLY_MARKDOWN, streaming: props.streaming ?? false }}
+      links="open"
+      selectable
+      contextMenu={[...TEXTVIEW_MENU]}
+      onContextMenuSelect={(e) => {
+        if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: props.text.slice(0, 200) });
+      }}
+      class="text-[15px] text-foreground leading-[24px]"
+    />
   );
 }
 

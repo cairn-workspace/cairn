@@ -1,5 +1,4 @@
 import { expect, type OpenOptions, test } from "nsh/test";
-import { dockStep } from "./src/components/StartPage";
 import { open } from "./test/open-app";
 
 const HEIGHT = 728;
@@ -82,13 +81,19 @@ test("a project without a conversation says so in plain words", async () => {
   await app.waitFor("text:这个项目还没有可用的对话，请稍后再试");
 });
 
-test("sending slides the message box down once: what arrives meanwhile keeps it going, and opening or switching never slides", () => {
-  const start = { view: "coordinator", lifted: true };
-  const talking = { view: "coordinator", lifted: false };
-  expect(dockStep(start, talking)).toBe("slide");
-  expect(dockStep(talking, talking)).toBe("keep");
-  expect(dockStep(talking, start)).toBe("settle");
-  expect(dockStep(start, { view: "p:p1", lifted: false })).toBe("settle");
+test("the box is empty as soon as the message is in the conversation", async () => {
+  const app = await openStart();
+  await app.type("composer-input", "看看登录");
+  await app.press("composer-send-btn");
+  await app.waitFor("text:看看登录");
+  expect(app.value("composer-input") ?? "").toBe("");
+});
+
+test("a message that could not be sent comes back into the box", async () => {
+  const app = await openStart({ network: { "POST *api/conversations/*/messages": { status: 500, body: { error: "x" } } } });
+  await app.type("composer-input", "看看登录");
+  await app.press("composer-send-btn");
+  await app.waitUntil(() => app.value("composer-input") === "看看登录" && app.shows("start-page"));
 });
 
 test("reading the conversation again after sending keeps what is on screen until the answer is here", async () => {
