@@ -1,36 +1,20 @@
 import { join } from 'node:path';
-import {
-  canonicalHarnessWireModel,
-  classifyQuietNoop,
-  isChiefSideThreadId,
-  isHarnessRuntime,
-  redactSecrets,
-} from '@cairn/shared';
+import { classifyQuietNoop, isChiefSideThreadId, redactSecrets } from '@cairn/shared';
 import {
   type PromptCacheAuditEntry,
   type PromptCacheAuditSummary,
   summarizePromptCacheAudit,
 } from '@cairn/shared/prompt-cache-audit';
-import { and, asc, desc, eq, inArray, isNull, notLike, sql } from 'drizzle-orm';
-import {
-  chiefThread,
-  coordinatorInput,
-  type MessageFileSource,
-  project,
-  session,
-  todo,
-} from '../../db/schema.js';
+import { and, desc, eq, isNull, notLike } from 'drizzle-orm';
+import { chiefThread, coordinatorInput, project } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
-import { messageFileReferences } from '../conversations/message-file-references.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
-  connectorSlugs,
   hydrateMissingConnectorTools,
   mcpConnectorDepsOf,
 } from '../integrations/mcp-servers.js';
 import {
   type MachineDeps,
-  publishStepStatus,
   type StepRow,
   upsertChiefRow,
   withFencedTransaction,
@@ -39,51 +23,28 @@ import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
 import { syncCoordinatorPiAgentDir } from '../oar/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../oar/oar-stream-store.js';
 import { generateAndStoreSuggestedReplies } from '../oar/oar-suggested-replies.js';
-import { coordinatorPiProviderIds, resolveHarnessEffort } from '../oar/oar-worker-dispatch.js';
-import { turnProvenance } from '../oar/turn-provenance.js';
+import { coordinatorPiProviderIds } from '../oar/oar-worker-dispatch.js';
 import { stepScopeProjectId } from '../projects/picked-project.js';
 import { ProviderCredentialStateMachine } from '../providers/provider-state-machine.js';
 import { readDeployLease } from '../system/deploy-lease.js';
-import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
 import {
   consumeCoordinatorInput,
-  coordinatorTurnRow,
   promoteOrphanedPendingSteers,
   promoteUndeliveredSteers,
   releasePendingInitialInputs,
   steerQueuedCoordinatorTurns,
 } from './coordinator-inputs.js';
-import {
-  type CoordinatorRouteRefusal,
-  coordinatorRoute,
-  coordinatorRouteVerdict,
-} from './coordinator-route.js';
-import { claimPendingChiefStep, scheduleRowOfStep, serverTurnModel } from './coordinator-steps.js';
-import { parseChiefTrigger } from './coordinator-store.js';
+import { coordinatorRouteVerdict } from './coordinator-route.js';
 import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
-import { hasQueuedChiefInput, STEER_HOLDS, settleChiefActiveRun } from './coordinator-turns.js';
-import {
-  COORDINATOR_WORKSPACE_GC_INTERVAL_MS,
-  ensureCoordinatorWorkspace,
-  sweepCoordinatorWorkspaces,
-} from './coordinator-workspace.js';
-import { coordinatorProviders, scrubProviderError, suggestedRepliesRoute } from './credentials.js';
-import {
-  coordinatorRuntimeBlock,
-  installMissingCoordinatorRuntime,
-  runtimeBlockMessage,
-} from './host-runtime-block.js';
+import { hasQueuedChiefInput } from './coordinator-turns.js';
+import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
+import { scrubProviderError, suggestedRepliesRoute } from './credentials.js';
+import { coordinatorRuntimeBlock } from './host-runtime-block.js';
 import {
   type CoordinatorRuntimeRegistry,
-  createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
 } from './oar-coordinator-runtime.js';
-import {
-  type CoordinatorTurnKind,
-  OarCoordinatorSupervisor,
-} from './oar-coordinator-supervisor.js';
-import { requeueParkedTurnsAhead } from './retry.js';
-import { eventReplyUnseen } from './steps.js';
+import { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
 import { renderWakeState } from './wake-state.js';
 
 const TICK_MS = 5_000;
@@ -129,90 +90,14 @@ export interface Coordinator {
   close(): Promise<void>;
 }
 
-export function resolveCoordinatorReplyFileSource(
-  db: MachineDeps['db'],
-  store: OarStreamStore,
-  row: StepRow,
-  assistantText: string,
-): MessageFileSource | null {
-  const fromSession = (sessionId: string): MessageFileSource | null => {
-    const s = db
-      .select({ id: session.id, machineId: session.machineId })
-      .from(session)
-      .where(eq(session.id, sessionId))
-      .get();
-    if (s === undefined || s.machineId === null) return null;
-    const workspace = store.readSessionMetadata(s.id)?.workspaceFileInstance;
-    if (workspace === undefined) return null;
-    return {
-      stepId: s.id,
-      machineId: s.machineId,
-      generation: null,
-      workspace,
-    };
-  };
+import {
+  isUnseenWakeTurn,
+  resolveCoordinatorReplyFileSource,
+  turnKindForStep,
+} from './coordinator-reply-source.js';
+import { createCoordinatorStepHelpers } from './coordinator-step-helpers.js';
 
-  const threadWorkers = db
-    .select({ id: session.id, machineId: session.machineId })
-    .from(session)
-    .where(and(eq(session.kind, 'worker'), eq(session.parentChiefThreadId, row.buildId)))
-    .orderBy(desc(session.updatedAt))
-    .limit(10)
-    .all();
-  for (const worker of threadWorkers) {
-    const source = fromSession(worker.id);
-    if (source !== null) return source;
-  }
-
-  if (messageFileReferences(assistantText).length > 0) {
-    const scopeProjectId = stepScopeProjectId(row);
-    const candidates = db
-      .select({
-        id: session.id,
-        machineId: session.machineId,
-        projectId: todo.projectId,
-      })
-      .from(session)
-      .leftJoin(todo, eq(todo.latestBuildId, session.id))
-      .where(eq(session.kind, 'worker'))
-      .orderBy(desc(session.updatedAt))
-      .limit(20)
-      .all();
-    const scoped =
-      scopeProjectId !== null
-        ? candidates.filter((c) => c.projectId === scopeProjectId)
-        : candidates;
-    for (const candidate of scoped.length > 0 ? scoped : candidates) {
-      if (candidate.machineId === null) continue;
-      const workspace = store.readSessionMetadata(candidate.id)?.workspaceFileInstance;
-      if (workspace !== undefined) {
-        return {
-          stepId: candidate.id,
-          machineId: candidate.machineId,
-          generation: null,
-          workspace,
-        };
-      }
-    }
-  }
-
-  return null;
-}
-
-function turnKindForStep(row: StepRow): CoordinatorTurnKind {
-  const trigger = parseChiefTrigger(row.prompt);
-  if (trigger === 'user') return 'user';
-  if (trigger === 'settle' || trigger === 'failed') return 'worker_completion';
-  return 'automation_wake';
-}
-
-function isUnseenWakeTurn(db: MachineDeps['db'], row: StepRow): boolean {
-  return (
-    eventReplyUnseen(db, row) &&
-    !turnProvenance(row.prompt)?.startsWith('schedule:') &&
-    scheduleRowOfStep(db, row) === undefined
-  );
-}
+export { resolveCoordinatorReplyFileSource };
 
 export function startCoordinator(options: CoordinatorOptions): Coordinator {
   const { machine, logger } = options;
@@ -282,171 +167,28 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
   const dirty = new Set<string>();
   const inflightSuggestions = new Set<Promise<void>>();
 
-  const threadTeam = (threadId: string): string | null =>
-    db
-      .select({ teamId: chiefThread.teamId })
-      .from(chiefThread)
-      .where(eq(chiefThread.id, threadId))
-      .get()?.teamId ?? null;
-
-  const threadProject = (threadId: string): string | null =>
-    db
-      .select({ projectId: chiefThread.projectId })
-      .from(chiefThread)
-      .where(eq(chiefThread.id, threadId))
-      .get()?.projectId ?? null;
-
-  const threadProviders = (
-    teamId: string,
-    threadId: string,
-    stepModel: Parameters<typeof coordinatorProviders>[3] = null,
-  ) =>
-    coordinatorProviders(
-      { db, box: machine.box },
-      teamId,
-      threadProject(threadId),
-      stepModel,
-      threadId,
-    );
-
-  const liveSteps = (threadId: string) => {
-    const thread = db
-      .select({ projectId: chiefThread.projectId })
-      .from(chiefThread)
-      .where(eq(chiefThread.id, threadId))
-      .get();
-    return db
-      .select()
-      .from(coordinatorInput)
-      .where(
-        and(
-          eq(coordinatorInput.threadId, threadId),
-          eq(coordinatorInput.kind, 'initial'),
-          eq(coordinatorInput.state, 'pending'),
-        ),
-      )
-      .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
-      .all()
-      .map((input) => coordinatorTurnRow(input, thread));
-  };
-
-  const refusalMessage = (
-    refusal: CoordinatorRouteRefusal,
-    providerId: string | null | undefined,
-  ): string => {
-    if (refusal === 'no-api-key-provider') {
-      return 'No Coordinator model provider is configured';
-    }
-    if (refusal === 'rule-provider-has-no-key') {
-      return `Coordinator provider "${providerId ?? 'unknown'}" has no API key`;
-    }
-    return `Coordinator provider "${providerId ?? 'unknown'}" is missing or unavailable`;
-  };
-
-  const settleRuntimeBlocked = (teamId: string, head: StepRow): boolean => {
-    const verdict = coordinatorRouteVerdict(db, teamId, threadProject(head.buildId), head.buildId);
-    const block = installMissingCoordinatorRuntime(machine, teamId, verdict.rule?.provider);
-    if (block === null) return false;
-    withFencedTransaction(machine, (txDeps) => {
-      releasePendingInitialInputs(txDeps.db, head.id);
-      settleCoordinatorTurn(
-        txDeps,
-        head,
-        {
-          status: 'failed',
-          errorMessage: runtimeBlockMessage(block),
-          failureCode: block.reason,
-          sessionId: '',
-        },
-        { runtimeBlock: block },
-      );
-    });
-    return true;
-  };
-
-  const claimHead = (threadId: string): StepRow | null => {
-    if (readDeployLease(db).status === 'draining') return null;
-    const head = liveSteps(threadId)[0];
-    if (head === undefined) return null;
-    if (head.status === 'claimed') return head.machineId === null ? head : null;
-    if (STEER_HOLDS.includes(head.holdReason ?? '')) return null;
-    if (head.holdUntil !== null && head.holdUntil > nowMs()) return null;
-    const teamId = threadTeam(threadId);
-    if (teamId === null) return null;
-    if (head.kind === 'chief' && settleRuntimeBlocked(teamId, head)) return null;
-    if (
-      head.kind === 'chief' &&
-      db.transaction((tx) => requeueParkedTurnsAhead(tx, threadId, head.id)) > 0
-    ) {
-      return claimHead(threadId);
-    }
-    const model = serverTurnModel(db, teamId, head);
-    if (model === null) {
-      if (head.kind === 'chief') {
-        const verdict = coordinatorRouteVerdict(
-          db,
-          teamId,
-          threadProject(head.buildId),
-          head.buildId,
-        );
-        const errorMessage =
-          verdict !== null && 'refusal' in verdict
-            ? refusalMessage(verdict.refusal, verdict.rule?.provider)
-            : 'Coordinator model is not configured';
-        withFencedTransaction(machine, (txDeps) => {
-          releasePendingInitialInputs(txDeps.db, head.id);
-          settleCoordinatorTurn(txDeps, head, {
-            status: 'failed',
-            errorMessage,
-            sessionId: '',
-          });
-        });
-      }
-      return null;
-    }
-    const claimed = claimPendingChiefStep(db, head, {
-      machineId: null,
-      model,
-      mcpGrant: connectorSlugs(db, teamId),
-    });
-    if (claimed === null) return null;
-    publishStepStatus(machine, head.id);
-    machine.hub.publish(teamId, () => ({ type: 'chief.updated' }));
-    return claimed;
-  };
-
-  const resolveThreadLaunchConfig = (
-    teamId: string,
-    threadId: string,
-    projectId: string | null,
-  ) => {
-    const route = coordinatorRoute(db, teamId, projectId, threadId);
-    const providers = threadProviders(teamId, threadId, null);
-    const resolvedProvider = route?.provider ?? providers?.router.provider;
-    const resolvedModelId = route?.modelId ?? providers?.router.modelId;
-    const resolvedThinkingLevel = route?.thinkingLevel ?? providers?.router.thinkingLevel ?? null;
-    const resolvedRuntime =
-      resolvedProvider !== undefined
-        ? harnessRuntimeForTeamProvider(db, teamId, resolvedProvider)
-        : undefined;
-    const runtime =
-      resolvedRuntime !== undefined && isHarnessRuntime(resolvedRuntime)
-        ? resolvedRuntime
-        : undefined;
-    const formattedModel =
-      resolvedProvider !== undefined && resolvedModelId !== undefined
-        ? canonicalHarnessWireModel(runtime ?? 'pi', resolvedModelId, resolvedProvider)
-        : undefined;
-    const effort = resolveHarnessEffort(runtime ?? 'pi', resolvedThinkingLevel);
-    return {
-      providers,
-      resolvedProvider,
-      runtime,
-      formattedModel,
-      effort,
-    };
-  };
-
+  const stepHelpers = createCoordinatorStepHelpers({
+    db,
+    machine: options.machine,
+    storageDir: options.storageDir,
+    logger: options.logger,
+    runningSteps,
+    supervisor,
+    now: options.now ?? nowMs,
+    hasActiveDrain: (threadId) => draining.has(threadId),
+    wake: (threadId) => wake(threadId),
+  });
+  const {
+    threadTeam,
+    threadProject,
+    liveSteps,
+    claimHead,
+    resolveThreadLaunchConfig,
+    settleStaleActiveRunIfIdle,
+    liveThreads,
+    sweepWorkspaces,
+    recoverOrphanedThreadsOnStartup,
+  } = stepHelpers;
   const runStep = async (row: StepRow): Promise<void> => {
     const teamId = threadTeam(row.buildId);
     if (teamId === null) {
@@ -680,27 +422,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     }
   };
 
-  const settleStaleActiveRunIfIdle = (threadId: string): void => {
-    if (runningSteps.has(threadId) || supervisor.hasActiveTurn(threadId)) return;
-    const hasPending =
-      db
-        .select({ id: coordinatorInput.id })
-        .from(coordinatorInput)
-        .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
-        .limit(1)
-        .get() !== undefined;
-    if (hasPending) return;
-    const thread = db
-      .select({ teamId: chiefThread.teamId, activeRun: chiefThread.activeRun })
-      .from(chiefThread)
-      .where(eq(chiefThread.id, threadId))
-      .get();
-    if (thread?.activeRun != null) {
-      settleChiefActiveRun(db, threadId);
-      machine.hub.publish(thread.teamId, () => ({ type: 'chief.updated' }));
-    }
-  };
-
   const drain = async (threadId: string): Promise<void> => {
     for (;;) {
       if (closing) return;
@@ -755,76 +476,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       return;
     }
     queueMicrotask(() => startDrain(threadId));
-  };
-
-  const liveThreads = (): string[] => {
-    const active = db
-      .select({ threadId: chiefThread.id, activeRun: chiefThread.activeRun })
-      .from(chiefThread)
-      .where(isNull(chiefThread.archivedAt))
-      .all()
-      .filter((row) => row.activeRun != null)
-      .map((row) => row.threadId);
-    const pending = db
-      .select({ threadId: coordinatorInput.threadId })
-      .from(coordinatorInput)
-      .where(eq(coordinatorInput.state, 'pending'))
-      .all();
-    return [...new Set([...active, ...pending.map((row) => row.threadId)])];
-  };
-
-  let lastWorkspaceGcAt: number | null = null;
-  const sweepWorkspaces = (): void => {
-    const now = (options.now ?? nowMs)();
-    if (
-      lastWorkspaceGcAt !== null &&
-      now - lastWorkspaceGcAt < COORDINATOR_WORKSPACE_GC_INTERVAL_MS
-    ) {
-      return;
-    }
-    lastWorkspaceGcAt = now;
-    try {
-      sweepCoordinatorWorkspaces(
-        {
-          db: machine.db,
-          streamsDir: options.storageDir,
-          isActiveThread: (threadId) => supervisor.hasActiveTurn(threadId),
-          logger,
-        },
-        { now },
-      );
-    } catch (error) {
-      logger.warn({ error: String(error) }, 'coordinator workspace gc failed');
-    }
-  };
-
-  const recoverOrphanedThreadsOnStartup = (): void => {
-    const lifecycleStore = createCoordinatorLifecycleStore({ db, streamsDir: options.storageDir });
-    const now = (options.now ?? nowMs)();
-    const orphanedSessions = db
-      .select({ id: session.id })
-      .from(session)
-      .where(
-        and(
-          eq(session.kind, 'coordinator'),
-          inArray(session.status, ['opening', 'active', 'stopping']),
-        ),
-      )
-      .all();
-    for (const orphan of orphanedSessions) {
-      db.update(session)
-        .set({ status: 'disposed', closedAt: now, updatedAt: now })
-        .where(eq(session.id, orphan.id))
-        .run();
-      const persisted = lifecycleStore.load(orphan.id);
-      if (persisted !== undefined && persisted.phase !== 'disposed') {
-        lifecycleStore.save({ ...persisted, phase: 'disposed' });
-      }
-    }
-    for (const threadId of liveThreads()) {
-      promoteOrphanedPendingSteers(db, threadId);
-      settleStaleActiveRunIfIdle(threadId);
-    }
   };
 
   const tick = (): void => {
