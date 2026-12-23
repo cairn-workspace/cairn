@@ -27,7 +27,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { buildOarWorkerRuntime, buildProgram, foregroundRunnerOptions } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
-import { CUA_DRIVER_TOOL_SPECS } from '../src/desktop/cua-driver-mcp.js';
+import { CUA_DRIVER_TOOL_SPECS } from '../src/desktop/cua-driver-tool-specs.js';
 import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import type { HostToolDefinition } from '../src/runtime/oar/mcp.js';

@@ -96,7 +96,7 @@ import { LoadingLine, SkeletonMessages } from "../ui/loading";
 import { sidebarSlide } from "../ui/panel-slide";
 import { dimmedBehind } from "../ui/app-focus";
 import { EmptyLine } from "../ui/feedback";
-import { ContextRing, StatusDot } from "../ui/primitives";
+import { ContextRing, MacButton, StatusDot } from "../ui/primitives";
 import { REVEAL_MS, Reveal } from "../ui/reveal";
 import { NOTICE_CARD_STYLE } from "../ui/surface-tokens";
 import { TopBarScroll } from "../ui/top-bar";

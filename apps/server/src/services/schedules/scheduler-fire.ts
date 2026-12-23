@@ -1,0 +1,521 @@
+import { machineOarWorkerInputEventSchema, WAITING_PHASES } from '@cairn/shared';
+import { and, eq, isNull } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { build, chiefThread, schedule, session, todo } from '../../db/schema.js';
+import { HttpError } from '../../lib/errors.js';
+import { scheduleChiefThreadTurn } from '../coordinator/service.js';
+import { dispatchOarWorker } from '../oar/oar-worker-dispatch.js';
+import { projectOfTodo } from '../projects/git.js';
+import { BuildContinuationPhaseError, type BuildDeps, sendBuildSteer } from '../tasks/builds.js';
+import { PhaseTransitionError } from '../tasks/phase.js';
+import {
+  admitAutomationTrigger,
+  latestAutomationRun,
+  markAutomationRunStarted,
+  markAutomationRunWakeFailed,
+  recordAutomationSkippedRunning,
+} from './automation-pipeline.js';
+import {
+  ARCHIVED_SCHEDULE_PAUSE_REASON,
+  assertWorkerScheduleInterval,
+  clearManualTriggerKey,
+  computeNextRunAt,
+  type dueSchedules,
+  formatScheduleFailureNotice,
+  isRecurring,
+  isTriggerKind,
+  isWorkerSchedule,
+  MANUAL_TRIGGER_KEY_PREFIX,
+  notifyScheduleClock,
+  notifyScheduleTarget,
+  pauseSchedule,
+  recordScheduleFailure,
+  type ScheduleDeps,
+  updateNextRunAtIfUnmoved,
+  WORKER_SCHEDULE_MIN_INTERVAL_MS,
+  workerScheduleRunHistory,
+} from './schedules.js';
+
+export const MISFIRE_COALESCE_WINDOW_MS = 12 * 60 * 60_000;
+
+export type SchedulerDeps = BuildDeps & {
+  isCoordinatorThreadActive?: (threadId: string) => boolean;
+};
+
+export type DueScheduleRow = ReturnType<typeof dueSchedules>[number];
+
+const INPUT_ACCEPTING_OAR_WORKER_STATUSES = new Set([
+  'opening',
+  'active',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+]);
+
+const BUSY_OAR_WORKER_STATUSES = new Set([...INPUT_ACCEPTING_OAR_WORKER_STATUSES, 'stopping']);
+
+const SCHEDULE_GATE_PHASES: ReadonlySet<string> = new Set(WAITING_PHASES);
+
+function scheduleArmedWhere(id: string, expectedNextRunAt: number | null) {
+  return and(
+    eq(schedule.id, id),
+    eq(schedule.enabled, true),
+    expectedNextRunAt === null
+      ? isNull(schedule.nextRunAt)
+      : eq(schedule.nextRunAt, expectedNextRunAt),
+  );
+}
+
+function isScheduleStillArmed(db: Db, id: string, expectedNextRunAt: number | null): boolean {
+  return (
+    db
+      .select({ id: schedule.id })
+      .from(schedule)
+      .where(scheduleArmedWhere(id, expectedNextRunAt))
+      .get() !== undefined
+  );
+}
+
+function recordDispatchedScheduleRun(
+  db: Db,
+  rowId: string,
+  expectedNextRunAt: number | null,
+  values: {
+    readonly lastRunAt: number;
+    readonly lastRunStepId: string;
+    readonly nextRunAt: number | null;
+  },
+): void {
+  const updated = db
+    .update(schedule)
+    .set({
+      lastRunAt: values.lastRunAt,
+      lastRunStatus: 'started',
+      lastRunError: null,
+      retryNotBefore: null,
+      lastRunStepId: values.lastRunStepId,
+      nextRunAt: values.nextRunAt,
+    })
+    .where(scheduleArmedWhere(rowId, expectedNextRunAt))
+    .run();
+  if (updated.changes === 0) {
+    db.update(schedule)
+      .set({
+        lastRunAt: values.lastRunAt,
+        lastRunStatus: 'started',
+        lastRunError: null,
+        retryNotBefore: null,
+        lastRunStepId: values.lastRunStepId,
+      })
+      .where(eq(schedule.id, rowId))
+      .run();
+  }
+}
+
+export function applyMisfireCoalescing(
+  deps: ScheduleDeps,
+  row: typeof schedule.$inferSelect,
+  now: number,
+): boolean {
+  if (row.nextRunAt === null) return false;
+  const armedAt = Math.max(row.nextRunAt, row.createdAt ?? row.nextRunAt);
+  const windowMs = row.missedRunWindowMs ?? MISFIRE_COALESCE_WINDOW_MS;
+  if (now - armedAt <= windowMs) return false;
+  let nextRunAt: number | null = null;
+  if (isRecurring(row.kind)) {
+    try {
+      nextRunAt = computeNextRunAt(row.kind, row.at, row.tz, now, row.cron);
+    } catch (err) {
+      pauseSchedule(deps, row.id, err instanceof Error ? err.message : String(err));
+      return true;
+    }
+  }
+  deps.db
+    .update(schedule)
+    .set({
+      lastRunStatus: 'skipped_expired',
+      lastRunError: 'missed the run window',
+      retryNotBefore: null,
+    })
+    .where(eq(schedule.id, row.id))
+    .run();
+  clearManualTriggerKey(deps, row.id, row.lastTriggerKey);
+  updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
+  notifyScheduleClock(deps.db);
+  return true;
+}
+
+export function createScheduleRunner(deps: SchedulerDeps): {
+  runSchedule: (row: DueScheduleRow, now: number) => Promise<void>;
+} {
+  const firing = new Set<string>();
+
+  function targetIsBusy(row: DueScheduleRow): boolean {
+    if (row.chiefThreadId !== null) {
+      const thread = deps.db
+        .select({ activeRun: chiefThread.activeRun })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, row.chiefThreadId))
+        .get();
+      return thread?.activeRun != null;
+    }
+    if (row.todoId === null) return false;
+    const task = deps.db
+      .select({ latestBuildId: todo.latestBuildId })
+      .from(todo)
+      .where(eq(todo.id, row.todoId))
+      .get();
+    if (!task?.latestBuildId) return false;
+    const activeWorker = deps.db
+      .select({ status: session.status })
+      .from(session)
+      .where(and(eq(session.id, task.latestBuildId), eq(session.kind, 'worker')))
+      .get();
+    return activeWorker !== undefined && BUSY_OAR_WORKER_STATUSES.has(activeWorker.status);
+  }
+
+  async function fireSchedule(row: DueScheduleRow, now: number): Promise<void> {
+    let nextRunAt: number | null = row.nextRunAt;
+    if (isRecurring(row.kind)) {
+      try {
+        nextRunAt = computeNextRunAt(row.kind, row.at, row.tz, now, row.cron);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        pauseSchedule(deps, row.id, reason);
+        notifyScheduleTarget(deps, row, formatScheduleFailureNotice(reason));
+        return;
+      }
+    }
+    const isManual = row.lastTriggerKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true;
+    const triggerKind = isManual
+      ? 'manual'
+      : row.kind === 'event' || row.kind === 'webhook'
+        ? row.lastTriggerKey === null
+          ? 'timeout'
+          : row.kind
+        : 'schedule';
+    if (row.skipIfRunning && triggerKind !== 'manual' && targetIsBusy(row)) {
+      recordAutomationSkippedRunning(deps.db, row, { triggerKind, now });
+      deps.db
+        .update(schedule)
+        .set({ lastRunStatus: 'skipped_running', lastRunError: 'target is still running' })
+        .where(eq(schedule.id, row.id))
+        .run();
+      updateNextRunAtIfUnmoved(
+        deps,
+        row.id,
+        row.nextRunAt,
+        isRecurring(row.kind) ? nextRunAt : null,
+        { disable: !isRecurring(row.kind) && triggerKind === 'timeout' },
+      );
+      notifyScheduleClock(deps.db);
+      return;
+    }
+    const wsDir =
+      (deps as { workspacesDir?: string; workspacesDirOf?: () => string }).workspacesDir ??
+      (deps as { workspacesDirOf?: () => string }).workspacesDirOf?.();
+    const dataDirValue = (deps as { dataDir?: unknown }).dataDir;
+    const admission = await admitAutomationTrigger(deps.db, row, {
+      triggerKind,
+      runPrecheck: triggerKind !== 'manual',
+      triggerKey:
+        row.lastTriggerKey !== null && !row.lastTriggerKey.startsWith(MANUAL_TRIGGER_KEY_PREFIX)
+          ? row.lastTriggerKey
+          : row.lastTriggerKey?.startsWith(MANUAL_TRIGGER_KEY_PREFIX) === true
+            ? row.lastTriggerKey
+            : null,
+      filterAlreadyEvaluated:
+        row.kind === 'event' ||
+        row.kind === 'webhook' ||
+        triggerKind === 'manual' ||
+        triggerKind === 'timeout',
+      ...(typeof dataDirValue === 'string' ? { dataDir: dataDirValue } : {}),
+      ...(deps.reposDir !== undefined ? { reposDir: deps.reposDir } : {}),
+      ...(wsDir !== undefined ? { workspacesDir: wsDir } : {}),
+      now,
+    });
+    clearManualTriggerKey(deps, row.id, row.lastTriggerKey);
+    if (admission.decision === 'skip') {
+      if (isRecurring(row.kind)) updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
+      else {
+        updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, null, {
+          disable: triggerKind === 'timeout',
+        });
+      }
+      if (admission.infrastructureError !== undefined) {
+        recordScheduleFailure(deps, row.id, admission.infrastructureError, now);
+      }
+      notifyScheduleClock(deps.db);
+      return;
+    }
+    if (row.chiefThreadId !== null) {
+      const outcome = scheduleChiefThreadTurn(deps, {
+        scheduleId: row.id,
+        teamId: row.teamId,
+        threadId: row.chiefThreadId,
+        prompt: row.prompt,
+        createdBy: row.createdBy,
+        now,
+        expectedNextRunAt: row.nextRunAt,
+        nextRunAt: isRecurring(row.kind) ? nextRunAt : null,
+        recurring:
+          isRecurring(row.kind) ||
+          (triggerKind === 'manual' && (row.kind === 'event' || row.kind === 'webhook')),
+      });
+      if (outcome === 'fired') {
+        const stepped = deps.db.select().from(schedule).where(eq(schedule.id, row.id)).get();
+        markAutomationRunStarted(deps.db, admission.run.id, stepped?.lastRunStepId ?? null, now);
+      } else {
+        markAutomationRunWakeFailed(
+          deps.db,
+          admission.run.id,
+          `schedule target busy or unavailable (${outcome})`,
+          now,
+        );
+      }
+      notifyScheduleClock(deps.db);
+      return;
+    }
+    if (!isScheduleStillArmed(deps.db, row.id, row.nextRunAt)) {
+      markAutomationRunWakeFailed(
+        deps.db,
+        admission.run.id,
+        'schedule paused or updated before dispatch',
+        now,
+      );
+      notifyScheduleClock(deps.db);
+      return;
+    }
+    if (row.todoId === null || row.projectId === null) {
+      deps.db.delete(schedule).where(eq(schedule.id, row.id)).run();
+      notifyScheduleClock(deps.db);
+      return;
+    }
+    const todoRow = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
+    const projectRow = todoRow ? projectOfTodo(deps.db, todoRow) : undefined;
+    if (
+      !todoRow ||
+      todoRow.teamId !== row.teamId ||
+      todoRow.projectId !== row.projectId ||
+      !projectRow ||
+      projectRow.teamId !== row.teamId
+    ) {
+      deps.db.delete(schedule).where(eq(schedule.id, row.id)).run();
+      return;
+    }
+    if (todoRow.archivedAt !== null) {
+      pauseSchedule(deps, row.id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+      return;
+    }
+    const workerCreated = isWorkerSchedule(row.createdBy);
+    const history = workerCreated ? workerScheduleRunHistory(deps, row.todoId) : null;
+    if (workerCreated && history !== null) {
+      if (SCHEDULE_GATE_PHASES.has(todoRow.phase)) {
+        try {
+          const next = isRecurring(row.kind)
+            ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
+            : now + WORKER_SCHEDULE_MIN_INTERVAL_MS;
+          updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, next);
+        } catch (err) {
+          pauseSchedule(deps, row.id, err instanceof Error ? err.message : String(err));
+        }
+        return;
+      }
+      try {
+        assertWorkerScheduleInterval(row, now, false);
+      } catch (err) {
+        pauseSchedule(deps, row.id, err instanceof Error ? err.message : String(err));
+        return;
+      }
+      if (history.lastRunAt !== null && now - history.lastRunAt < WORKER_SCHEDULE_MIN_INTERVAL_MS) {
+        updateNextRunAtIfUnmoved(
+          deps,
+          row.id,
+          row.nextRunAt,
+          history.lastRunAt + WORKER_SCHEDULE_MIN_INTERVAL_MS,
+        );
+        return;
+      }
+    }
+    const prompt = workerCreated
+      ? `Scheduled follow-up you set earlier:\n\n${row.prompt}`
+      : row.prompt || 'Continue this task.';
+    let buildId = todoRow.latestBuildId;
+    const freshAtConfirm = !workerCreated && todoRow.phase === 'confirm';
+    const wake = {
+      id: row.id,
+      createdBy: row.createdBy,
+      at: now,
+      expected: row.nextRunAt,
+      next: isRecurring(row.kind) ? nextRunAt : null,
+      triggered: isTriggerKind(row.kind),
+    };
+    const oar = deps.oarWorkers?.();
+    const machineHub = deps.machineHub;
+    const worker =
+      buildId === null
+        ? undefined
+        : deps.db
+            .select()
+            .from(session)
+            .where(and(eq(session.id, buildId), eq(session.kind, 'worker')))
+            .get();
+    const workerLive =
+      worker !== undefined &&
+      worker.machineId !== null &&
+      machineHub !== undefined &&
+      INPUT_ACCEPTING_OAR_WORKER_STATUSES.has(worker.status) &&
+      machineHub.isConnected(worker.machineId);
+    if (buildId !== null && !freshAtConfirm && workerLive) {
+      if (worker === undefined || worker.machineId === null || machineHub === undefined) {
+        throw new HttpError(409, 'Runner is offline.');
+      }
+      const sent = machineHub.sendToMachine(
+        worker.machineId,
+        machineOarWorkerInputEventSchema.parse({
+          type: 'oar.worker.input',
+          sessionId: worker.id,
+          runEpoch: worker.runEpoch,
+          text: prompt,
+          clientMessageId: `schedule-${row.id}-${now}`,
+        }),
+      );
+      if (!sent) throw new HttpError(409, 'Runner is offline.');
+      recordDispatchedScheduleRun(deps.db, row.id, row.nextRunAt, {
+        lastRunAt: now,
+        lastRunStepId: worker.id,
+        nextRunAt: wake.next,
+      });
+      markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
+    } else if (oar !== undefined) {
+      const targetMachineId = todoRow.routeOverride?.machineId ?? worker?.machineId ?? undefined;
+      const dispatched = await dispatchOarWorker(oar, {
+        prompt,
+        ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),
+        clientMessageId: `schedule-${row.id}-${now}`,
+        projectId: row.projectId,
+        grantAttachmentTexts: [todoRow.spec],
+        routeOverrideModel: todoRow.routeOverride?.model ?? null,
+      });
+      deps.db.transaction(() => {
+        deps.db
+          .update(todo)
+          .set({
+            latestBuildId: dispatched.workerSessionId,
+            phase: 'building',
+            phaseAt: now,
+            lastRunAt: now,
+            v: todoRow.v + 1,
+          })
+          .where(eq(todo.id, todoRow.id))
+          .run();
+        recordDispatchedScheduleRun(deps.db, row.id, row.nextRunAt, {
+          lastRunAt: now,
+          lastRunStepId: dispatched.workerSessionId,
+          nextRunAt: wake.next,
+        });
+        if (freshAtConfirm && buildId !== null) {
+          deps.db
+            .update(build)
+            .set({ errorMessage: 'Cancelled' })
+            .where(eq(build.id, buildId))
+            .run();
+        }
+      });
+      markAutomationRunStarted(deps.db, admission.run.id, dispatched.workerSessionId, now);
+      buildId = dispatched.workerSessionId;
+    } else if (buildId !== null && !freshAtConfirm) {
+      await sendBuildSteer(
+        deps,
+        buildId,
+        { content: prompt },
+        { afterTurn: true, human: false, schedule: wake },
+      );
+      markAutomationRunStarted(deps.db, admission.run.id, buildId, now);
+    } else {
+      throw new HttpError(503, 'Worker runtime is not available.');
+    }
+    if (triggerKind === 'manual' && (row.kind === 'event' || row.kind === 'webhook')) {
+      deps.db
+        .update(schedule)
+        .set({ nextRunAt: null })
+        .where(scheduleArmedWhere(row.id, wake.next))
+        .run();
+    } else if (row.kind === 'event' || row.kind === 'webhook' || triggerKind === 'timeout') {
+      deps.db
+        .update(schedule)
+        .set({ enabled: false, nextRunAt: null })
+        .where(scheduleArmedWhere(row.id, wake.next))
+        .run();
+    }
+    notifyScheduleClock(deps.db);
+  }
+
+  function runSchedule(row: DueScheduleRow, now: number): Promise<void> {
+    if (firing.has(row.id)) return Promise.resolve();
+    if (!targetIsBusy(row) && applyMisfireCoalescing(deps, row, now)) return Promise.resolve();
+    firing.add(row.id);
+    return fireSchedule(row, now)
+      .catch((err: unknown) => {
+        const current = deps.db.select().from(schedule).where(eq(schedule.id, row.id)).get();
+        if (
+          !current?.enabled ||
+          current.lastRunStepId !== row.lastRunStepId ||
+          current.nextRunAt !== row.nextRunAt
+        )
+          return;
+        const task =
+          row.todoId === null
+            ? undefined
+            : deps.db.select({ phase: todo.phase }).from(todo).where(eq(todo.id, row.todoId)).get();
+        if (isWorkerSchedule(row.createdBy) && task && SCHEDULE_GATE_PHASES.has(task.phase)) {
+          updateNextRunAtIfUnmoved(
+            deps,
+            row.id,
+            row.nextRunAt,
+            isRecurring(row.kind)
+              ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
+              : now + WORKER_SCHEDULE_MIN_INTERVAL_MS,
+          );
+          return;
+        }
+        if (
+          !isWorkerSchedule(row.createdBy) &&
+          (err instanceof BuildContinuationPhaseError || err instanceof PhaseTransitionError)
+        ) {
+          if (isRecurring(row.kind))
+            updateNextRunAtIfUnmoved(
+              deps,
+              row.id,
+              row.nextRunAt,
+              computeNextRunAt(row.kind, row.at, row.tz, now, row.cron),
+            );
+          else if (!isTriggerKind(row.kind))
+            deps.db
+              .update(schedule)
+              .set({
+                nextRunAt: null,
+                lastRunStatus: 'skipped',
+                lastRunError: err.message,
+                retryNotBefore: null,
+              })
+              .where(eq(schedule.id, row.id))
+              .run();
+          return;
+        }
+        const reason = err instanceof Error ? err.message : String(err);
+        const latestRun = latestAutomationRun(deps.db, { scheduleId: row.id });
+        if (latestRun !== undefined && latestRun.finishedAt === null) {
+          markAutomationRunWakeFailed(deps.db, latestRun.id, reason, now);
+        }
+        recordScheduleFailure(deps, row.id, reason, now);
+        process.stderr.write(`Schedule ${row.id} failed: ${reason}\n`);
+      })
+      .catch(() => {
+        process.stderr.write(`Schedule ${row.id} failure could not be recorded\n`);
+      })
+      .finally(() => firing.delete(row.id));
+  }
+
+  return { runSchedule };
+}

@@ -9,6 +9,7 @@ import {
   turnFailureText,
 } from "../lib/format";
 import { type ReplyPart, splitReply } from "../lib/message-attachments";
+import { phrase } from "../lib/phrase";
 import type { PlacedWork, TraceItem } from "../lib/work-trace";
 import {
   type ModelSwitchMark,
@@ -271,7 +272,7 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
     <View testID="chief-runner-offline" class="w-full gap-1">
       <EventDivider testID="chief-runner-offline-divider">
         <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {n().backAt !== null ? `${n().machineName} 已恢复在线` : `${n().machineName} 已离线`}
+          {n().backAt !== null ? phrase`${n().machineName} 已恢复在线` : phrase`${n().machineName} 已离线`}
         </Text>
         <If when={n().todos.length > 0}>
           <Each of={n().todos} key={(t) => t.id}>

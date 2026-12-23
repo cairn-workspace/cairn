@@ -5,7 +5,7 @@ import { FILL } from "./surface-tokens";
 import { AppScroll } from "./app-scroll";
 
 export const TOP_BAR_HEIGHT = 52;
-const TOP_BAR_FADE = "linear-gradient(to bottom, transparent 30px, black 54px)";
+const TOP_BAR_FADE = "linear-gradient(to bottom, transparent 36px, black 54px)";
 const UNDER_BAR: ViewStyle = { marginTop: -TOP_BAR_HEIGHT, maskImage: TOP_BAR_FADE };
 
 export function TopBar(props: { class?: string; children?: JSX.Element }) {

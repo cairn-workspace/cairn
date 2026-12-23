@@ -7,7 +7,6 @@ import {
   Image,
   type JSX,
   keymap,
-  LayoutAnimation,
   lifecycle,
   Scroll,
   signal,
@@ -16,6 +15,7 @@ import {
   untracked,
   View,
 } from "nsh";
+import { animateLayout } from "../lib/animate-layout";
 import { Button, TitleBar } from "nsh/base";
 import cuaDriverIcon from "../../assets/cua-driver.png";
 import previewDark from "../../assets/preview-dark.png";
@@ -130,7 +130,7 @@ function ToolsStep() {
   const fadeGradient = () => `linear-gradient(to bottom, transparent 0%, ${token("onboard-bg")} 92%)`;
 
   const toggleAll = () => {
-    LayoutAnimation.easeInEaseOut();
+    animateLayout("ease");
     showAll.update((v) => !v);
   };
 
@@ -473,7 +473,7 @@ export function OnboardingFlow() {
                 class="py-2"
               >
                 <View
-                  class={`h-1 rounded-full transition-all ${
+                  class={`h-1 rounded-full transition-all motion-reduce:transition-none ${
                     step() === idx() ? "w-10 bg-foreground" : "w-3 bg-muted-foreground/30"
                   }`}
                 />
