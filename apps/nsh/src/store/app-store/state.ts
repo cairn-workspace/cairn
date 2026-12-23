@@ -2,7 +2,8 @@ import { resolveTraceLocale } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import type { ChildSession } from "../../lib/work-trace";
 import type { ColorSchemeId } from "../../lib/color-schemes";
-import { linkedSignal, locale, signal } from "nsh";
+import { linkedSignal, locale, signal, Storage } from "nsh";
+import { createPageHeights } from "../../lib/page-heights";
 import { isAvailable, Menu, type MenuItem } from "nsh/desktop";
 import type { MacPermissionStatus, OllamaProbeResult } from "../../api/cairn-client";
 import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HostConfig, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
@@ -84,7 +85,7 @@ export const streamConnected = signal(false);
 
 export const sidebarOpen = signal(true);
 
-export const sidebarWidth = signal(252);
+export const sidebarWidth = signal(264);
 
 export const sidebarLaidWidth = linkedSignal(() => sidebarWidth());
 
@@ -94,7 +95,7 @@ export const foldedGroups = signal<Record<string, boolean>>({});
 
 export const sidebarGroupBy = signal<"project" | "status" | "group">("project");
 
-export const searchOpen = signal<boolean | "tabs">(false);
+export const searchOpen = signal<false | "all" | "tasks" | "tabs">(false);
 
 export const createProjectOpen = signal(false);
 
@@ -102,7 +103,7 @@ export const rightOpen = signal(false);
 
 export const rightExpanded = signal(false);
 
-export const rightWidth = signal(380);
+export const rightWidth = signal(336);
 
 export const rightTabs = signal<RightPanelTab[]>([{ id: "tab-tasks", kind: "tasks", title: "任务" }]);
 
@@ -180,6 +181,8 @@ export const settingsOpen = signal(false);
 export const settingsSection = signal<SettingsSectionId>("account");
 
 export const settingsProjectId = signal<string>("");
+
+export const settingsMachineId = signal<string>("");
 
 export const settingsCache = signal<Record<string, { loading: boolean; data?: unknown; error?: string }>>(
   {},
@@ -370,3 +373,5 @@ export const sessionBridge: {
   refreshBootstrapQuiet: async () => {},
   connectAndBootstrap: async () => {},
 };
+
+export const pageHeights = createPageHeights(Storage);

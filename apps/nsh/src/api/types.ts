@@ -52,11 +52,6 @@ export interface ProjectBranchesResponse {
   branches: ProjectBranchEntry[];
 }
 
-export interface CairnProjectBranchesResponse {
-  defaultBranch: string | null;
-  branches: string[];
-}
-
 export interface PatchProjectInput {
   name?: string;
   instructions?: string | null;
@@ -193,6 +188,7 @@ export interface CairnMachine {
     desktop?: { ready: boolean; reason?: string; screenLocked?: boolean };
     arch?: string;
     hardware?: { cpuCores: number; memoryTotalMb?: number; diskFreeMb: number };
+    workspaceDisk?: { freeMb: number; location?: { volume?: string; totalMb?: number } };
     runtimes?: { runtime: string; installState: string; version?: string; authState: string }[];
     accounts?: Record<string, MachineVendorAccounts | undefined>;
     [k: string]: unknown;

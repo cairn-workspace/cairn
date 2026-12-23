@@ -1,16 +1,19 @@
-import { cleanup, computed, effect, type JSX, type ScrollRef, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, type JSX, type ScrollRef, signal, untracked, View } from "nsh";
 import { exitSuggestion, replaceSuggestion, type RichEditorSession, setSuggestionOpen } from "nsh/base";
 import { deviceName } from "../lib/format";
 import { matchSuggestions, type Mention, startsMention, stepSuggestion, type Suggestion } from "../lib/mentions";
-import { activeProjects, activeTodos, bootstrapData, openSettings, pickAndUploadFiles, pickAndUploadImages, searchOpen, setRightTab, stopActiveRun } from "../store/app-store";
+import { activeProjects, activeTodos, bootstrapData, activeView, openSettings, pickAndUploadFiles, pickAndUploadImages, searchOpen, setRightTab, stopActiveRun } from "../store/app-store";
 import { MENTION_ICONS, SUGGESTION_KEYS, type SuggestionKey } from "../ui/composer-editor";
 import { AppScroll } from "../ui/app-scroll";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon, MachineMark, projectIconName } from "../ui/icons";
-import { OptionHeading, OptionRow } from "../ui/option-row";
+import { OptionDetail, OptionDivider, OptionHeading, OptionRow } from "../ui/option-row";
 import { OPTION_ROW } from "../ui/surface-tokens";
+import { renameCurrentTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
 
+const COMMANDS = "命令";
+const DIVIDER_PX = 9;
 const TOP_CLEARANCE_PX = 60;
 const MAX_LIST_PX = 292;
 const HEADING_PX = 28;
@@ -75,17 +78,28 @@ const mentionRows = (): Row[] => [
   ),
 ];
 
-const commandRows = (running: boolean, pickModel: () => void): Row[] => [
+const commandRows = (state: { running: boolean; inTask: boolean }, pickModel: () => void): Row[] => [
   ...[
-    { id: "files", label: "文件", detail: "从电脑上选择文件", icon: "file", keywords: ["file"], run: () => void pickAndUploadFiles() },
-    { id: "images", label: "图片", detail: "从电脑上选择图片", icon: "image", keywords: ["image", "photo"], run: () => void pickAndUploadImages() },
-    { id: "model", label: "模型", detail: "更换这个对话的模型", icon: "box", keywords: ["model"], run: () => pickModel() },
-    { id: "find", label: "查找", detail: "在这个对话中查找文字", icon: "search", keywords: ["find", "search"], run: openFind },
-    { id: "open", label: "打开", detail: "跳到任务、项目或操作", icon: "folder", keywords: ["open", "go"], run: () => searchOpen.set(true) },
-    { id: "terminal", label: "终端", detail: "在右侧打开终端", icon: "terminal", keywords: ["terminal", "shell"], run: () => setRightTab("terminal") },
-    { id: "usage", label: "用量", detail: "查看各账号的额度", icon: "bar-chart", keywords: ["usage", "quota"], run: () => openSettings("usage") },
-    { id: "stop", label: "停止", detail: "停止正在进行的回复", icon: "close", keywords: ["stop"], blocked: running ? undefined : "没有正在进行的回复", run: () => void stopActiveRun() },
-  ].map((command): Row => ({ ...command, id: `command-${command.id}`, group: "命令", icon: glyph(command.icon) })),
+    { name: "files", detail: "从电脑上选择文件", icon: "file", words: ["文件"], run: () => void pickAndUploadFiles() },
+    { name: "images", detail: "从电脑上选择图片", icon: "image", words: ["图片", "photo"], run: () => void pickAndUploadImages() },
+    { name: "model", detail: "切换模型与推理强度", icon: "box", words: ["模型", "effort"], run: () => pickModel() },
+    { name: "find", detail: "在这个对话中查找文字", icon: "search", words: ["查找", "search"], run: openFind },
+    { name: "open", detail: "跳到任务、项目或操作", icon: "folder", words: ["打开", "go"], run: () => searchOpen.set("all") },
+    { name: "terminal", detail: "在右侧打开终端", icon: "terminal", words: ["终端", "shell"], run: () => setRightTab("terminal") },
+    { name: "memory", detail: "查看和修改记忆", icon: "layers", words: ["记忆"], run: () => setRightTab("memory") },
+    { name: "usage", detail: "查看各账号的额度", icon: "bar-chart", words: ["用量", "quota"], run: () => openSettings("usage") },
+    { name: "rename", detail: "给这个任务改名", icon: "compose", words: ["重命名", "title"], blocked: state.inTask ? undefined : "只能用在任务里", run: renameCurrentTask },
+    { name: "stop", detail: "停止正在进行的回复", icon: "close", words: ["停止"], blocked: state.running ? undefined : "没有正在进行的回复", run: () => void stopActiveRun() },
+  ].map(
+    ({ name, words, icon, ...command }): Row => ({
+      ...command,
+      id: `command-${name}`,
+      group: COMMANDS,
+      label: `/${name}`,
+      keywords: words,
+      icon: glyph(icon),
+    }),
+  ),
   ...skillRows(),
 ];
 
@@ -103,7 +117,7 @@ export function createComposerSuggestions(editor: RichEditorSession, state: { ru
   const rows = computed(() => {
     const now = active();
     if (!now || state.quiet()) return [];
-    return matchSuggestions(now.key === "mention" ? mentionRows() : commandRows(state.running(), state.pickModel), now.query);
+    return matchSuggestions(now.key === "mention" ? mentionRows() : commandRows({ running: state.running(), inTask: activeView().kind === "worker" }, state.pickModel), now.query);
   });
   const choose = (row: Row) => {
     const key = untracked(active)?.key;
@@ -160,7 +174,7 @@ export function createComposerSuggestions(editor: RichEditorSession, state: { ru
 
 function rowTop(rows: readonly Row[], at: number): number {
   const headings = new Set(rows.slice(0, at + 1).map((row) => row.group)).size;
-  return PAD_PX + at * OPTION_ROW.heightPx + headings * HEADING_PX;
+  return PAD_PX + at * OPTION_ROW.heightPx + headings * HEADING_PX + (headings - 1) * DIVIDER_PX;
 }
 
 export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestions; bottom: number; room: number }) {
@@ -182,7 +196,7 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
   return (
     <If when={rows().length > 0}>
       <View style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }} class="px-4">
-        <FloatingSurface preset="popover" testID="composer-suggestions" class="w-full max-w-[820px] self-center">
+        <FloatingSurface preset="palette" testID="composer-suggestions" class="w-full max-w-[820px] self-center">
           <AppScroll
             ref={(view) => {
               scroll = view;
@@ -196,6 +210,9 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
             <Each of={rows()} key={(row) => row.id}>
               {(row, index) => (
                 <View>
+                  <If when={index() > 0 && rows()[index() - 1]?.group !== row().group}>
+                    <OptionDivider />
+                  </If>
                   <If when={rows()[index() - 1]?.group !== row().group}>
                     <OptionHeading label={row().group} />
                   </If>
@@ -209,13 +226,8 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
                       onMouseMove={() => {
                         if (!row().blocked) props.suggestions.highlight(index());
                       }}
-                      trailing={
-                        <If when={row().blocked ?? row().detail}>
-                          <Text class={`${OPTION_ROW.detail} max-w-[68%] shrink-0`} style={{ numberOfLines: 1 }}>
-                            {row().blocked ?? row().detail}
-                          </Text>
-                        </If>
-                      }
+                      detail={row().group === COMMANDS ? undefined : (row().blocked ?? row().detail)}
+                      trailing={row().group === COMMANDS ? <OptionDetail text={row().blocked ?? row().detail ?? ""} /> : undefined}
                     />
                   </View>
                 </View>

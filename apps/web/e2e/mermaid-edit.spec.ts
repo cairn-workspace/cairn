@@ -164,7 +164,7 @@ test('editing the source redraws beside it and saves the editing session as one 
 }) => {
   const { editor, diagram, saves, versions, panel } = await openEditor(page);
 
-  await editor.press('ControlOrMeta+End');
+  await editor.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
   await editor.pressSequentially('  H --> R[回滚演练]');
   await expect(diagram).toContainText('回滚演练');
   await expect.poll(() => saves.length).toBe(1);

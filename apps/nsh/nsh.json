@@ -57,6 +57,7 @@
     "homeDir": true,
     "application": true,
     "statusBar": true,
+    "speech": true,
     "fs": {
       "read": [
         "${homeDir}/Library/Application Support/com.xiechimon.cairn",
@@ -89,7 +90,17 @@
     "infoPlist": {
       "NSAppTransportSecurity": {
         "NSAllowsArbitraryLoads": true
-      }
+      },
+      "NSMicrophoneUsageDescription": "用麦克风听你说话，把话变成消息里的文字。",
+      "NSSpeechRecognitionUsageDescription": "用系统的语音识别把你说的话变成文字，声音可能会发给 Apple 处理。"
+    }
+  },
+  "dependencies": {
+    "nsh-extra": {
+      "version": "^0.10.0",
+      "features": [
+        "speech"
+      ]
     }
   }
 }

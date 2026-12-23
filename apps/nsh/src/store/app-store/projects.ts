@@ -2,8 +2,8 @@ import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/sidebar-project-order";
 import { batch, signal, Storage } from "nsh";
-import { createProject, fetchProjectBranches, patchProject, pickLocalFolder, fetchProjectBranchNames } from "../../api/cairn-client";
-import type { CairnProject, CairnProjectBranchesResponse, CairnTodo, CreateProjectInput, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
+import { createProject, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
+import type { CairnProject, CairnTodo, CreateProjectInput, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
 import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, errorText, sessionBridge } from "./state";
 import { openSettings } from "./settings";
 
@@ -135,23 +135,6 @@ export async function updateProjectBaseBranch(
 export function openProjectSettings(projectId: string) {
   settingsProjectId.set(projectId);
   openSettings("projects");
-}
-
-export const projectBranches = signal<Record<string, CairnProjectBranchesResponse>>({});
-
-const loadingProjectBranches = new Set<string>();
-
-export async function loadProjectBranchNames(projectId: string) {
-  const host = hostConfig();
-  if (!host || loadingProjectBranches.has(projectId)) return;
-  loadingProjectBranches.add(projectId);
-  try {
-    const res = await fetchProjectBranchNames(host, projectId);
-    projectBranches.update((prev) => ({ ...prev, [projectId]: res }));
-  } catch {
-  } finally {
-    loadingProjectBranches.delete(projectId);
-  }
 }
 
 export async function updateProjectGitSettings(

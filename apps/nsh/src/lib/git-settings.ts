@@ -1,4 +1,4 @@
-import type { CairnProject, CairnProjectBranchesResponse, CairnThreadPr } from "../api/types";
+import type { CairnProject, CairnThreadPr } from "../api/types";
 import type { Tone } from "../ui/primitives";
 
 const GITHUB_REPO_REF = /^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/;
@@ -36,25 +36,6 @@ export function normalizeGithubRepoInput(raw: string): string | null {
   if (!owner || !repo) return null;
   if (owner === "." || owner === ".." || repo === "." || repo === "..") return null;
   return `${owner}/${repo}`;
-}
-
-export function mergeBranchOptions(
-  current: string | null | undefined,
-  loaded?: CairnProjectBranchesResponse | null,
-): string[] {
-  const seen = new Set<string>();
-  const ordered: string[] = [];
-  const add = (value: string | null | undefined) => {
-    const clean = (value ?? "").trim();
-    if (!clean || seen.has(clean)) return;
-    seen.add(clean);
-    ordered.push(clean);
-  };
-  add(current);
-  add(loaded?.defaultBranch);
-  for (const branch of loaded?.branches ?? []) add(branch);
-  if (ordered.length === 0) add("main");
-  return ordered;
 }
 
 export function presentCheckSummary(checks: CairnThreadPr["checks"]): string {
