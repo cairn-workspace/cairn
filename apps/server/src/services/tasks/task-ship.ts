@@ -2,6 +2,7 @@ import {
   type GitReceipt,
   latestGitReceipt,
   type OarWorkerShipSpec,
+  resolveDefaultBranch,
   type StreamRecord,
   shipClientMessageId,
   stripWorkerHandBackLines,
@@ -75,7 +76,7 @@ export function buildCoordinatorShipPromptSection(
   if (rows.length === 0) return '';
 
   const blocks = rows.map((row) => {
-    const baseBranch = row.baseBranch?.trim() || 'main';
+    const baseBranch = resolveDefaultBranch(row.baseBranch);
     const customTag = row.shipInstruction?.trim() ? ', custom ship rule' : '';
     return `- ${row.name} (id: ${row.id}, base: ${baseBranch}${customTag})`;
   });
@@ -278,7 +279,7 @@ export function shipPlanOf(
     throwShipConflict('nothing-to-ship', 'Task has no unshipped commits.');
   }
 
-  const targetBranch = projectRow.baseBranch?.trim() || workspace.baseBranch?.trim() || 'main';
+  const targetBranch = resolveDefaultBranch(projectRow.baseBranch, workspace.baseBranch);
   const sessionBranch = workspace.branch ?? taskBranchForSession(sessionId);
   const { prompt, customInstruction } = buildShipTurnPrompt({
     shipInstruction: projectRow.shipInstruction,

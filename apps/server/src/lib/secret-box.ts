@@ -1,11 +1,14 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { SECRET_BOX_ENVELOPE_VERSION, type SecretBox } from '@cairn/shared';
-
-const KEY_BYTES = 32;
-const IV_BYTES = 12;
-const TAG_BYTES = 16;
+import {
+  AES_256_GCM_ALGORITHM,
+  AES_256_GCM_IV_BYTES,
+  AES_256_GCM_KEY_BYTES,
+  AES_256_GCM_TAG_BYTES,
+  SECRET_BOX_ENVELOPE_VERSION,
+  type SecretBox,
+} from '@cairn/shared';
 
 export class SecretBoxError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
@@ -20,8 +23,8 @@ function codec(key: Buffer): KeySecretBox {
   return {
     keyBytes: key,
     seal(plaintext: string): string {
-      const iv = randomBytes(IV_BYTES);
-      const cipher = createCipheriv('aes-256-gcm', key, iv);
+      const iv = randomBytes(AES_256_GCM_IV_BYTES);
+      const cipher = createCipheriv(AES_256_GCM_ALGORITHM, key, iv);
       const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
       const body = Buffer.concat([iv, ciphertext, cipher.getAuthTag()]);
       return `${SECRET_BOX_ENVELOPE_VERSION}:${body.toString('base64')}`;
@@ -33,14 +36,14 @@ function codec(key: Buffer): KeySecretBox {
         throw new SecretBoxError(`unknown envelope version: ${version || '(missing)'}`);
       }
       const body = Buffer.from(envelope.slice(sep + 1), 'base64');
-      if (body.length < IV_BYTES + TAG_BYTES) {
+      if (body.length < AES_256_GCM_IV_BYTES + AES_256_GCM_TAG_BYTES) {
         throw new SecretBoxError('malformed envelope: truncated body');
       }
-      const iv = body.subarray(0, IV_BYTES);
-      const authTag = body.subarray(body.length - TAG_BYTES);
-      const ciphertext = body.subarray(IV_BYTES, body.length - TAG_BYTES);
+      const iv = body.subarray(0, AES_256_GCM_IV_BYTES);
+      const authTag = body.subarray(body.length - AES_256_GCM_TAG_BYTES);
+      const ciphertext = body.subarray(AES_256_GCM_IV_BYTES, body.length - AES_256_GCM_TAG_BYTES);
       try {
-        const decipher = createDecipheriv('aes-256-gcm', key, iv);
+        const decipher = createDecipheriv(AES_256_GCM_ALGORITHM, key, iv);
         decipher.setAuthTag(authTag);
         return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
       } catch (err) {
@@ -55,20 +58,20 @@ function codec(key: Buffer): KeySecretBox {
 export function createKeyfileSecretBox(keyfilePath: string): KeySecretBox {
   mkdirSync(dirname(keyfilePath), { recursive: true });
   if (!existsSync(keyfilePath)) {
-    writeFileSync(keyfilePath, `${randomBytes(KEY_BYTES).toString('base64')}\n`, {
+    writeFileSync(keyfilePath, `${randomBytes(AES_256_GCM_KEY_BYTES).toString('base64')}\n`, {
       mode: 0o600,
     });
     chmodSync(keyfilePath, 0o600); // writeFileSync's mode is trimmed by umask
   }
   const key = Buffer.from(readFileSync(keyfilePath, 'utf8').trim(), 'base64');
-  if (key.length !== KEY_BYTES) {
+  if (key.length !== AES_256_GCM_KEY_BYTES) {
     throw new SecretBoxError(
-      `keyfile malformed (expected base64 of ${KEY_BYTES} bytes): ${keyfilePath}`,
+      `keyfile malformed (expected base64 of ${AES_256_GCM_KEY_BYTES} bytes): ${keyfilePath}`,
     );
   }
   return codec(key);
 }
 
 export function createEphemeralSecretBox(): KeySecretBox {
-  return codec(randomBytes(KEY_BYTES));
+  return codec(randomBytes(AES_256_GCM_KEY_BYTES));
 }

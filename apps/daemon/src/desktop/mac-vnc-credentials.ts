@@ -3,13 +3,17 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
-import { ENV_VARS } from '@cairn/shared';
+import {
+  AES_256_GCM_ALGORITHM,
+  AES_256_GCM_IV_BYTES,
+  AES_256_GCM_KEY_BYTES,
+  ENV_VARS,
+} from '@cairn/shared';
 
 const KEY_FILENAME = '.vnc-key';
 const CRED_FILENAME = 'vnc-credentials.enc.json';
 const KEYCHAIN_SERVICE = 'cairn.desktop.vnc';
 const KEYCHAIN_ACCOUNT = 'cairn-mac-vnc';
-const CIPHER_ALGO = 'aes-256-gcm';
 const SECURITY_COMMAND_TIMEOUT_MS = 3_000;
 const MAX_SECURITY_OUTPUT_BYTES = 1024 * 1024;
 const KEYCHAIN_ITEM_NOT_FOUND_PATTERN = /could not be found in the keychain|errSecItemNotFound/i;
@@ -176,7 +180,7 @@ export interface SaveLocalVncPasswordOptions extends LocalVncCredentialOptions {
 
 interface EncryptedEnvelope {
   readonly v: 1;
-  readonly alg: typeof CIPHER_ALGO;
+  readonly alg: typeof AES_256_GCM_ALGORITHM;
   readonly iv: string;
   readonly tag: string;
   readonly ct: string;
@@ -221,11 +225,11 @@ async function readOrCreateKey(dir: string): Promise<Buffer> {
   try {
     const raw = (await readFile(keyPath, 'utf8')).trim();
     const key = Buffer.from(raw, 'base64');
-    if (key.length === 32) return key;
+    if (key.length === AES_256_GCM_KEY_BYTES) return key;
   } catch (err) {
     if (errorCodeOf(err) !== 'ENOENT') throw err;
   }
-  const key = randomBytes(32);
+  const key = randomBytes(AES_256_GCM_KEY_BYTES);
   await writeOwnerOnly(keyPath, key.toString('base64'));
   return key;
 }
@@ -293,13 +297,13 @@ export async function saveLocalVncPassword(
   }
   const dir = resolveStoreDir(options);
   const key = await readOrCreateKey(dir);
-  const iv = randomBytes(12);
-  const cipher = createCipheriv(CIPHER_ALGO, key, iv);
+  const iv = randomBytes(AES_256_GCM_IV_BYTES);
+  const cipher = createCipheriv(AES_256_GCM_ALGORITHM, key, iv);
   const ct = Buffer.concat([cipher.update(password, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   const envelope: EncryptedEnvelope = {
     v: 1,
-    alg: CIPHER_ALGO,
+    alg: AES_256_GCM_ALGORITHM,
     iv: iv.toString('base64'),
     tag: tag.toString('base64'),
     ct: ct.toString('base64'),
@@ -333,10 +337,11 @@ export async function loadLocalVncPassword(
         readFile(credPath, 'utf8'),
       ]);
       const key = Buffer.from(keyRaw.trim(), 'base64');
-      if (key.length !== 32) continue;
+      if (key.length !== AES_256_GCM_KEY_BYTES) continue;
       const env = JSON.parse(credRaw) as Partial<EncryptedEnvelope>;
-      if (env.v !== 1 || env.alg !== CIPHER_ALGO || !env.iv || !env.tag || !env.ct) continue;
-      const decipher = createDecipheriv(CIPHER_ALGO, key, Buffer.from(env.iv, 'base64'));
+      if (env.v !== 1 || env.alg !== AES_256_GCM_ALGORITHM || !env.iv || !env.tag || !env.ct)
+        continue;
+      const decipher = createDecipheriv(AES_256_GCM_ALGORITHM, key, Buffer.from(env.iv, 'base64'));
       decipher.setAuthTag(Buffer.from(env.tag, 'base64'));
       const plain = Buffer.concat([
         decipher.update(Buffer.from(env.ct, 'base64')),
