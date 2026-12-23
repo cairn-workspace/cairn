@@ -33,6 +33,17 @@ export function withLatinSpaces(text: string): string {
   return /^[\u3000-\u9fff\uff00-\uffef].*? [!-~]/.test(text) ? `${LATIN_FONT_FIRST}${text}` : text;
 }
 
+const LATIN = /[A-Za-z0-9]/;
+const CJK = /[\u3400-\u9fff]/;
+
+export function joinWords(...parts: readonly string[]): string {
+  return parts.reduce((text, part) => {
+    const [end, start] = [text.at(-1) ?? "", part[0] ?? ""];
+    const meets = (LATIN.test(end) && CJK.test(start)) || (CJK.test(end) && LATIN.test(start));
+    return meets ? `${text} ${part}` : text + part;
+  }, "");
+}
+
 export function mergeState(todo: CairnTodo): "queued" | "shipping" | "failed" | null {
   const state = todo.phase === "waiting_merge" ? todo.ship?.state : undefined;
   return state === "queued" || state === "shipping" || state === "failed" ? state : null;

@@ -1,3 +1,4 @@
+import { joinWords } from "../../lib/task-standing";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { readFile, stat } from "fs/promises";
 import { createLiveLink } from "../../lib/live-link";
@@ -967,7 +968,7 @@ export async function uploadDroppedUris(uris: readonly string[]) {
     try {
       const about = await stat(decodedPath);
       if (about.isDirectory() || about.size > MAX_ATTACHMENT_BYTES) {
-        showToast(`${name} ${about.isDirectory() ? "是文件夹，请拖入里面的文件" : "超过 32MB 上限"}`);
+        showToast(joinWords(name, about.isDirectory() ? "是文件夹，请拖入里面的文件" : "超过 32MB 上限"));
         continue;
       }
       const data = await readFile(decodedPath);
@@ -975,7 +976,7 @@ export async function uploadDroppedUris(uris: readonly string[]) {
       const mime = DROP_MIME_BY_EXT[ext] ?? "application/octet-stream";
       uploads.push(uploadPickedFile(new File([new Uint8Array(data)], name, { type: mime })));
     } catch {
-      showToast(`Cairn 读不到 ${name} 所在的位置，请先移到个人文件夹`);
+      showToast(joinWords("Cairn 读不到", name, "所在的位置，请先移到个人文件夹"));
     }
   }
   await Promise.all(uploads);

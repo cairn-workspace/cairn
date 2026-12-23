@@ -1,4 +1,5 @@
 import { type JSX, signal, Text, View } from "nsh";
+import { joinWords } from "../lib/task-standing";
 import { type LocalProbe, type LocalServerKind, localServerRoot, probeLocalModels } from "../api/cairn-client";
 import { THIS_COMPUTER } from "../api/this-computer";
 import { animateLayout } from "../lib/animate-layout";
@@ -425,7 +426,7 @@ function probeProblem(preset: LocalPreset, address: string, probe: LocalProbe): 
 
 function whereTasksRun(): string | null {
   const others = (bootstrapData()?.machines ?? []).filter((m) => m.id !== selfMachineId()).map(deviceName);
-  if (others.length > 0) return `任务会在 ${others.slice(0, 2).join("、")}${others.length > 2 ? ` 等 ${others.length} 台机器` : ""} 上执行`;
+  if (others.length > 0) return joinWords("任务会在", others.slice(0, 2).join("、"), others.length > 2 ? `等 ${others.length} 台机器` : "", "上执行");
   return hostConfig()?.source === "this-computer" ? null : "主对话在 Cairn 服务器上执行";
 }
 
@@ -435,7 +436,7 @@ function ElsewhereNote(props: { address: string }) {
       {(where) => (
         <Text testID="local-elsewhere" class="text-[12px] leading-[17px] text-muted-foreground">
           {isLoopbackOrigin(localServerRoot(props.address))
-            ? `探测的是${THIS_COMPUTER}，但${where()}，那里的 localhost 指它自己。要用${THIS_COMPUTER}上的模型，请填${THIS_COMPUTER}的局域网或 Tailscale 地址。`
+            ? `${where()}，那里的 localhost 指它自己。${joinWords("要用", THIS_COMPUTER, "上的模型，请填它的局域网或 Tailscale 地址。")}`
             : `${where()}，那里也要能访问这个地址。`}
         </Text>
       )}

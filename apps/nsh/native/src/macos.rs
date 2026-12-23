@@ -667,7 +667,7 @@ impl ArrowPopover {
         popover.setBehavior(NSPopoverBehavior::Transient);
         popover.setContentSize(content.frame().size);
         popover.setContentViewController(Some(&controller));
-        popover.showRelativeToRect_ofView_preferredEdge(self.anchor.bounds(), &self.anchor, NSRectEdge::MinY);
+        popover.showRelativeToRect_ofView_preferredEdge(self.anchor.bounds(), &self.anchor, NSRectEdge::MaxX);
         announce(&self.anchor, &format!("{}\n{}", outcome.title, outcome.detail));
         self.popover = Some(popover);
     }

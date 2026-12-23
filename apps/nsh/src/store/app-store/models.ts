@@ -1,4 +1,5 @@
 import type { ConnectionResult } from "../../ui/connection-test";
+import { joinWords } from "../../lib/task-standing";
 import { isConflict } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
 import { providerName } from "../../lib/format";
@@ -18,7 +19,7 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput, exi
   providerSaving.set(true);
   try {
     await (existingId ? updateCairnProvider(host, teamId, existingId, input) : createCairnProvider(host, teamId, input));
-    void sessionBridge.connectAndBootstrap();
+    void sessionBridge.refreshBootstrapQuiet();
     return true;
   } catch (err) {
     showToast(`保存失败：${errorText(err)}`);
@@ -34,7 +35,7 @@ export async function testModelConnection(input: {
   modelId: string;
   label: string;
 }): Promise<ConnectionResult> {
-  const failed = (detail: string) => ({ ok: false, title: `${input.label} 没有回应`, detail });
+  const failed = (detail: string) => ({ ok: false, title: joinWords(input.label, "没有回应"), detail });
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) return failed("还没有连上 Cairn 服务器");
@@ -42,7 +43,7 @@ export async function testModelConnection(input: {
     ? await testProvider(host, teamId, input.providerId, input.modelId)
     : await testSubscriptionModel(host, teamId, input.subscriptionVendor ?? "", input.modelId);
   if (!res || res.ok === false || res.status === "failed") return failed(res?.reason ?? res?.error ?? "服务没有说明原因");
-  return { ok: true, title: `${input.label} 可以用`, detail: typeof res.latencyMs === "number" ? `用时 ${Math.round(res.latencyMs)} ms` : "收到了回答" };
+  return { ok: true, title: joinWords(input.label, "可以用"), detail: typeof res.latencyMs === "number" ? `用时 ${Math.round(res.latencyMs)} ms` : "收到了回答" };
 }
 
 export async function reorderProviders(nextOrder: readonly string[]) {
