@@ -4,6 +4,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { dirname } from 'node:path';
 import { type DiscoveredLanHost, stripTrailingSlashes } from '@cairn/shared';
+
+const DESKTOP_HOST_HEALTH_TIMEOUT_MS = 4_000;
+const DESKTOP_HOST_PROBE_TIMEOUT_MS = 2_500;
+
 import {
   type AwakeController,
   type AwakeMode,
@@ -216,14 +220,14 @@ async function probeRemote(origin: string, fetchImpl: typeof fetch): Promise<Rem
   const base = stripTrailingSlashes(origin);
   try {
     const versionRes = await fetchImpl(`${base}/api/server/version`, {
-      signal: AbortSignal.timeout(4_000),
+      signal: AbortSignal.timeout(DESKTOP_HOST_HEALTH_TIMEOUT_MS),
     });
     if (!versionRes.ok) {
       return { ok: false, kind: 'http_error', status: versionRes.status };
     }
     try {
       const descRes = await fetchImpl(`${base}/api/remote/descriptor`, {
-        signal: AbortSignal.timeout(2_500),
+        signal: AbortSignal.timeout(DESKTOP_HOST_PROBE_TIMEOUT_MS),
       });
       if (descRes.ok) {
         const desc = (await descRes.json()) as { environmentId?: unknown };
