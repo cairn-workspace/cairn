@@ -44,6 +44,7 @@ import {
 
 export const RUNNER_SELF_UPDATE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 export const RUNNER_SELF_UPDATE_DRAIN_CAP_MS = 30 * 60_000;
+export const RUNNER_SELF_UPDATE_FEED_RETRY_MS = 2 * 60_000;
 
 export {
   classifyRunnerInstall,
@@ -182,6 +183,15 @@ export function createRunnerSelfUpdater(opts: {
         process.platform,
         releasesBase,
       );
+      if (asset === null && isServerVersionNewer(version, parsedManifest.data.version)) {
+        state = 'idle';
+        targetVersion = null;
+        backoffUntil.set(version, now() + RUNNER_SELF_UPDATE_FEED_RETRY_MS);
+        opts.log?.(
+          `self-update waits for ${version}: the feed still lists ${parsedManifest.data.version}`,
+        );
+        return;
+      }
       if (asset === null) {
         reason = 'no-asset';
         state = 'failed';
