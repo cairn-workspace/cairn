@@ -23,6 +23,7 @@ import type {
   ResolveGlobalInstructionsConflictBody,
   TeamGlobalInstructionsRecord,
 } from '@cairn/shared';
+import { MAX_SYNC_SKILL_FILE_BYTES } from '@cairn/shared';
 import { sha256Text } from '@cairn/shared/sha256-text';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { and, eq } from 'drizzle-orm';
@@ -68,7 +69,6 @@ export interface SyncMachineRef {
 }
 
 const MAX_SYNC_SKILL_FILES = 100;
-const MAX_SYNC_SKILL_FILE_BYTES = 262_144;
 const MAX_SYNC_SKILL_PATH_CHARS = 300;
 
 export function machineAllowed(

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LocalMergeCommand, LocalMergeResult } from '@cairn/shared';
+import { CLIENT_ERROR_CODES } from '@cairn/shared';
 import { commitEnv, gitPrim, landGitSquash, runGit, runGitOk } from './git.js';
 import { decideLocalMerge } from './merge-decision.js';
 
@@ -128,7 +129,7 @@ export async function landLocalMerge(
       commit: built.commit,
       receipt,
     });
-    if (landed === 'dirty') return { outcome: 'held', reason: 'worktree-dirty' };
+    if (landed === 'dirty') return { outcome: 'held', reason: CLIENT_ERROR_CODES.worktreeDirty };
     if (landed === 'landed') return { outcome: 'merged', commit: built.commit };
   }
   return { outcome: 'failed', reason: '默认分支在合并时更新，请重试' };

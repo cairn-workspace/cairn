@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { redactSecrets } from '@cairn/shared';
+import { ENV_VARS, redactSecrets } from '@cairn/shared';
 import pino, { type DestinationStream, type LoggerOptions } from 'pino';
 
 export const SERVER_STRUCTURED_ERROR_LOG = 'structured-errors.jsonl';
@@ -8,7 +8,7 @@ export const SERVER_STRUCTURED_ERROR_LOG = 'structured-errors.jsonl';
 function resolveServerErrorEventFile(): string | null {
   const explicit = process.env.CAIRN_SERVER_ERROR_EVENT_LOG ?? process.env.CAIRN_ERROR_EVENT_LOG;
   if (explicit && explicit.trim().length > 0) return explicit.trim();
-  const home = process.env.CAIRN_SERVER_HOME ?? process.env.CAIRN_HOME;
+  const home = process.env[ENV_VARS.serverHome] ?? process.env[ENV_VARS.home];
   if (home && home.trim().length > 0) return join(home.trim(), SERVER_STRUCTURED_ERROR_LOG);
   return null;
 }

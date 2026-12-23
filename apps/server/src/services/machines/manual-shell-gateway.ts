@@ -2,10 +2,12 @@ import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import {
+  CLIENT_ERROR_CODES,
   type ManualShellRequest,
   manualShellRequestSchema,
   type OpenManualShellBody,
   openManualShellBodySchema,
+  WS_SUBPROTOCOL_PREFIXES,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
@@ -28,7 +30,7 @@ export const MANUAL_SHELL_MAX_FRAME_BYTES = 1024 * 1024;
 const PAIR_TIMEOUT_MS = 15_000;
 const MAX_CHANNELS = 64;
 const MAX_QUEUED_FRAMES = 128;
-const CAP_PROTOCOL_PREFIX = 'cairn-pty.';
+const CAP_PROTOCOL_PREFIX = WS_SUBPROTOCOL_PREFIXES.pty;
 const CAP_PURPOSE = 'cairn-manual-shell-v1';
 
 const viewerCapabilitySchema = z
@@ -291,7 +293,7 @@ export class ManualShellGateway {
             channel.machine.send(JSON.stringify({ type: 'close' }));
           } catch {}
         }
-        this.revoke(channel, 'session_closed');
+        this.revoke(channel, CLIENT_ERROR_CODES.sessionClosed);
       }
     }
     this.deps.machineHub.sendToMachine(row.id, { type: 'machine.pty.close', sessionKey });

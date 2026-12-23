@@ -392,6 +392,42 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       localApi,
       localApiPort,
       localApiDir,
+      allowPrivateMcpHosts,
+      bootstrap,
+      daemonLogRedirected,
+      deepLinkScheme,
+      desktopBundled,
+      disableDepsTemplate,
+      disableExternalConnectors,
+      errorEventLog,
+      gitCredFile,
+      gitCredHost,
+      gitCredProtocol,
+      gitCredUsername,
+      helperDepth,
+      localRunnerEntry,
+      localServerEntry,
+      mdns,
+      mdnsFqdnType,
+      mdnsProtocol,
+      mdnsType,
+      nativeHomeLink,
+      otelEndpoint,
+      otelEnvFile,
+      otelEnvironment,
+      otelHeaders,
+      parentSessionId,
+      portBase,
+      portEnd,
+      portRange,
+      selfUpdateAttempt,
+      selfUpdateChild,
+      selfUpdateTarget,
+      serverHome,
+      sharedReadonlyHelper,
+      taskTitle,
+      updateFeedUrl,
+      webOrigin,
       ...observed
     } = ENV_VARS;
     expect(observed).toEqual({
@@ -421,6 +457,42 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(localApi).toBe('CAIRN_LOCAL_API');
     expect(localApiPort).toBe('CAIRN_LOCAL_API_PORT');
     expect(localApiDir).toBe('CAIRN_LOCAL_API_DIR');
+    expect(allowPrivateMcpHosts).toBe('CAIRN_ALLOW_PRIVATE_MCP_HOSTS');
+    expect(bootstrap).toBe('CAIRN_BOOTSTRAP');
+    expect(daemonLogRedirected).toBe('CAIRN_DAEMON_LOG_REDIRECTED');
+    expect(deepLinkScheme).toBe('CAIRN_DEEP_LINK_SCHEME');
+    expect(desktopBundled).toBe('CAIRN_DESKTOP_BUNDLED');
+    expect(disableDepsTemplate).toBe('CAIRN_DISABLE_DEPS_TEMPLATE');
+    expect(disableExternalConnectors).toBe('CAIRN_DISABLE_EXTERNAL_CONNECTORS');
+    expect(errorEventLog).toBe('CAIRN_ERROR_EVENT_LOG');
+    expect(gitCredFile).toBe('CAIRN_GIT_CRED_FILE');
+    expect(gitCredHost).toBe('CAIRN_GIT_CRED_HOST');
+    expect(gitCredProtocol).toBe('CAIRN_GIT_CRED_PROTOCOL');
+    expect(gitCredUsername).toBe('CAIRN_GIT_CRED_USERNAME');
+    expect(helperDepth).toBe('CAIRN_HELPER_DEPTH');
+    expect(localRunnerEntry).toBe('CAIRN_LOCAL_RUNNER_ENTRY');
+    expect(localServerEntry).toBe('CAIRN_LOCAL_SERVER_ENTRY');
+    expect(mdns).toBe('CAIRN_MDNS');
+    expect(mdnsFqdnType).toBe('CAIRN_MDNS_FQDN_TYPE');
+    expect(mdnsProtocol).toBe('CAIRN_MDNS_PROTOCOL');
+    expect(mdnsType).toBe('CAIRN_MDNS_TYPE');
+    expect(nativeHomeLink).toBe('CAIRN_NATIVE_HOME_LINK');
+    expect(otelEndpoint).toBe('CAIRN_OTEL_ENDPOINT');
+    expect(otelEnvFile).toBe('CAIRN_OTEL_ENV_FILE');
+    expect(otelEnvironment).toBe('CAIRN_OTEL_ENVIRONMENT');
+    expect(otelHeaders).toBe('CAIRN_OTEL_HEADERS');
+    expect(parentSessionId).toBe('CAIRN_PARENT_SESSION_ID');
+    expect(portBase).toBe('CAIRN_PORT_BASE');
+    expect(portEnd).toBe('CAIRN_PORT_END');
+    expect(portRange).toBe('CAIRN_PORT_RANGE');
+    expect(selfUpdateAttempt).toBe('CAIRN_SELF_UPDATE_ATTEMPT');
+    expect(selfUpdateChild).toBe('CAIRN_SELF_UPDATE_CHILD');
+    expect(selfUpdateTarget).toBe('CAIRN_SELF_UPDATE_TARGET');
+    expect(serverHome).toBe('CAIRN_SERVER_HOME');
+    expect(sharedReadonlyHelper).toBe('CAIRN_SHARED_READONLY_HELPER');
+    expect(taskTitle).toBe('CAIRN_TASK_TITLE');
+    expect(updateFeedUrl).toBe('CAIRN_UPDATE_FEED_URL');
+    expect(webOrigin).toBe('CAIRN_WEB_ORIGIN');
   });
 
   it('credential formats match the observed shapes (key prefix follows the BRAND slot)', () => {

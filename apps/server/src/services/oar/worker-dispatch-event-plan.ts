@@ -4,6 +4,7 @@ import { join, posix } from 'node:path';
 import {
   type AccountVendor,
   canonicalHarnessWireModel,
+  DISPATCH_REJECT_CODES,
   gitReceiptDelivered,
   gitReceiptOfEpoch,
   type HarnessRuntime,
@@ -651,7 +652,7 @@ export async function resolveLocalProjectDispatchTarget(
   throw new HttpError(
     409,
     `Project "${projectRow.name}" is local to machine "${ownerName}" (${ownerMachineId}) and has no git origin to clone on another machine (reason: project-on-other-machine). Tell the owner that this project lives on "${ownerName}" and cannot run until "${ownerName}" is online or the repository has a git origin.`,
-    'project-on-other-machine',
+    DISPATCH_REJECT_CODES.projectOnOtherMachine,
     { machineId: ownerMachineId },
   );
 }

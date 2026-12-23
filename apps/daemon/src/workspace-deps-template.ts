@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 
 export type DepHydrationStrategy =
   | 'apfs-clone'
@@ -37,8 +38,8 @@ export interface HydrateWorktreeDepsResult {
   readonly strategy: DepHydrationStrategy;
 }
 
-const DEPS_TEMPLATE_DIR = 'deps-template';
-const DEPS_HASH_FILE = '.cairn-deps-hash';
+const DEPS_TEMPLATE_DIR = WORKSPACE_MARKERS.depsTemplateDir;
+const DEPS_HASH_FILE = WORKSPACE_MARKERS.depsHashFile;
 const LOCKFILE_CANDIDATES = [
   'pnpm-lock.yaml',
   'package-lock.json',

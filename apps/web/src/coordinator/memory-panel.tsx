@@ -1,4 +1,5 @@
 import type { MemoryEditRecord, MemoryRecord, PatchMemoryBody, ProjectRecord } from '@cairn/shared';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronRight, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -190,7 +191,7 @@ export function MemoryPanel({
   const showEditChanges = (edit: MemoryEditRecord) => {
     const next: Revealed = {};
     for (const receipt of edit.receipts) {
-      const key = `${receipt.scope ?? 'team'}:${receipt.file ?? 'MEMORY.md'}`;
+      const key = `${receipt.scope ?? 'team'}:${receipt.file ?? WORKSPACE_MARKERS.memoryIndex}`;
       const memory = memories.find((m) => `${m.projectId ?? 'team'}:${m.title}` === key);
       if (memory !== undefined)
         next[memory.id] = { before: receipt.before ?? '', after: receipt.after ?? '' };
@@ -714,7 +715,7 @@ export function MemoryPanel({
               embedded
               teamId={teamId}
               projectId={open.projectId}
-              file={isAutoInjected(open.layer) ? 'MEMORY.md' : open.title}
+              file={isAutoInjected(open.layer) ? WORKSPACE_MARKERS.memoryIndex : open.title}
             />
           ) : undefined
         }

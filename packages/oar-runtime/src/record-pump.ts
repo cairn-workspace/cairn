@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { StreamAppendRequest, StreamAppendResponse, StreamRecordInput } from '@cairn/shared';
+import { CLIENT_ERROR_CODES } from '@cairn/shared';
 import type { OarStreamRecordPart } from './stream-mapper.js';
 
 export type OarAppendRecords = (input: StreamAppendRequest) => Promise<StreamAppendResponse>;
@@ -21,9 +22,9 @@ export function isTerminalOarAppendError(error: unknown): boolean {
 }
 
 const OAR_SESSION_CLOSE_CODES = new Set([
-  'session_closed',
-  'session_not_found',
-  'stale_run_epoch',
+  CLIENT_ERROR_CODES.sessionClosed,
+  CLIENT_ERROR_CODES.sessionNotFound,
+  CLIENT_ERROR_CODES.staleRunEpoch,
   'future_run_epoch',
 ]);
 

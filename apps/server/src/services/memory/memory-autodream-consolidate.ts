@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import {
   type AutoDreamZombieReminder,
   extractZombieReferences,
@@ -165,7 +166,7 @@ export function consolidateDocumentContent(
   }
 
   let indexTrimmedLines = 0;
-  if (doc.relPath === 'MEMORY.md') {
+  if (doc.relPath === WORKSPACE_MARKERS.memoryIndex) {
     const formatCurrent = () =>
       resolved.length === 0 ? '' : `${resolved.map((entry) => entry.line).join('\n')}\n`;
     while (resolved.length > maxLines || Buffer.byteLength(formatCurrent(), 'utf8') > maxBytes) {

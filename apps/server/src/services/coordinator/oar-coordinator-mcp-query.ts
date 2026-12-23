@@ -9,6 +9,7 @@ import {
   latestGitReceipt,
   SLICE1_ACTIONS,
   type UserRecord,
+  WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { session, todo } from '../../db/schema.js';
@@ -109,7 +110,7 @@ function defaultMemoryWrite(deps: CoordinatorMcpDeps): MemoryWriteHandler {
       projectId,
       ...(deps.agentId !== undefined ? { agentId: deps.agentId } : {}),
     };
-    const relPath = input.path ?? 'MEMORY.md';
+    const relPath = input.path ?? WORKSPACE_MARKERS.memoryIndex;
     const scope = { teamId: input.teamId, projectId };
     const current = readMemoryDocument(deps.dataDir, scope, relPath);
     if (input.action === 'delete') {
@@ -123,7 +124,7 @@ function defaultMemoryWrite(deps: CoordinatorMcpDeps): MemoryWriteHandler {
     }
     if (input.action === 'append') {
       const text = input.content ?? input.newText;
-      if (relPath === 'MEMORY.md') {
+      if (relPath === WORKSPACE_MARKERS.memoryIndex) {
         return executeMemoryWriteTool(toolDeps, {
           op: 'append_index',
           ...(text !== undefined ? { text } : {}),

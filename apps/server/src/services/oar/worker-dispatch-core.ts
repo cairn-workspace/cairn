@@ -3,6 +3,7 @@ import {
   accountVendorOfHarnessRuntime,
   assertNoServerFilesystemPathInRemoteDispatch,
   canonicalHarnessWireModel,
+  DISPATCH_REJECT_CODES,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   type OarWorkerDispatchResponse,
   oarWorkerDispatchResponseSchema,
@@ -49,8 +50,8 @@ export type WorkerModelFallback = NonNullable<OarWorkerDispatchResponse['modelFa
 type DispatchTarget = Awaited<ReturnType<typeof resolveLocalProjectDispatchTarget>>;
 
 const UNAVAILABLE_DISPATCH_REASONS: ReadonlySet<string> = new Set([
-  'no-signed-in-runner',
-  'runtime_unsupported',
+  DISPATCH_REJECT_CODES.noSignedInRunner,
+  DISPATCH_REJECT_CODES.runtimeUnsupported,
 ]);
 
 function unavailableForRoute(error: unknown): boolean {
@@ -304,7 +305,7 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
             throw new HttpError(
               409,
               `Project "${projectRow.name}" reached its maxConcurrent limit (${projectRow.maxConcurrent}).`,
-              'project_max_concurrent',
+              DISPATCH_REJECT_CODES.projectMaxConcurrent,
             );
           }
         }

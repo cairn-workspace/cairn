@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { createSubagents } from '@botiverse/oar/agents';
 import { createOarHarnessRegistry, type HostToolDefinition } from '@cairn/oar-runtime';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { defaultGitExec, SharedBaselineTracker } from './helper-crew/git-workspace.js';
 import { buildHelperHostTools as buildHelperHostToolsFromTarget } from './helper-crew/host-tools.js';
 import { callHelperImpl } from './helper-crew/launch.js';
@@ -90,7 +91,7 @@ export class HelperCrewManager {
     this.depth = options.depth ?? 0;
     this.maxDepth = Math.min(options.maxDepth ?? MAX_HELPER_DEPTH, MAX_HELPER_DEPTH);
     this.worktreeRoot =
-      options.worktreeRoot ?? path.resolve(options.parentCwd, '..', '.cairn-helpers');
+      options.worktreeRoot ?? path.resolve(options.parentCwd, '..', WORKSPACE_MARKERS.helpersDir);
     const gitExec: GitExec = options.gitExec ?? defaultGitExec;
 
     if (options.machineId !== undefined) this.machineId = options.machineId;

@@ -6,6 +6,7 @@ import {
   acpToolCallBudgetMs,
   BUILTIN_MANAGED_BROWSER_TOOL_NAMES,
   builtinMcpConflictKind,
+  CLIENT_ERROR_CODES,
   type HarnessRuntime,
   type MachineOarSessionStatusBody,
   type MachineOarWorkerEvent,
@@ -844,7 +845,7 @@ export function classifyOarSessionError(error: unknown): OarSessionErrorClassifi
   const message = messageOf(error);
   if (error instanceof SessionNotFoundError) {
     return {
-      code: 'session_not_found',
+      code: CLIENT_ERROR_CODES.sessionNotFound,
       reason: 'not_found',
       recoverableByColdOpen: true,
       message,

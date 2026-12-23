@@ -3,10 +3,12 @@ import { modelUsageSchema, providerConfigSchema, toolCallRecordSchema } from '..
 import { agentTodoReportSchema } from '../agent-todo.js';
 import { backgroundTaskSchema } from '../background-task.js';
 import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
+import { CLIENT_ERROR_CODES } from '../error-codes.js';
 import { addVendorLoginUrlIssue, httpsUrlSchema, vendorLoginUrlSchema } from '../external-url.js';
 import { desiredHarnessVersionsSchema } from '../harness-desired-state.js';
 import { acpAgentSpecSchema } from '../oar-harnesses.js';
 import { epochMs, recordId } from '../records/common.js';
+import { MAX_GLOBAL_INSTRUCTIONS_BYTES } from '../records/global-instructions.js';
 import { inputOriginSchema } from '../records/input-record.js';
 import { hostKeySchema, machineRecordSchema, machineSyncHealthSchema } from '../records/machine.js';
 import {
@@ -25,7 +27,11 @@ import { projectLandingModeSchema } from '../records/project.js';
 import { providerFailureSchema } from '../records/provider.js';
 import { reviewVerdictSchema } from '../records/review.js';
 import { accountLoginQrSchema, accountVendorSchema } from '../records/runner-accounts.js';
-import { MAX_COMPUTER_SKILL_FILES, MAX_COMPUTER_SKILLS } from '../records/skill.js';
+import {
+  MAX_COMPUTER_SKILL_FILES,
+  MAX_COMPUTER_SKILLS,
+  MAX_SKILL_FILE_BYTES,
+} from '../records/skill.js';
 import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
 import {
   harnessRuntimeSchema,
@@ -169,6 +175,8 @@ export function normalizeEnrollCode(code: string): string {
 export const machineMeResponseSchema = machineRecordSchema;
 
 export const MACHINE_ACCESS_TOKEN_PREFIX = 'cmt1.';
+export const MAX_CLIPBOARD_TEXT_BYTES = 262_144;
+export const MAX_SYNC_SKILL_FILE_BYTES = 262_144;
 export const MACHINE_CREDENTIAL_SIGNATURE_PURPOSE = 'cairn-machine-credential-v1';
 
 export const machineCredentialBindBodySchema = z.object({
@@ -223,7 +231,13 @@ export const machinePresenceActionSchema = z.discriminatedUnion('type', [
     sessionId: recordId,
     runEpoch: z.number().int().positive(),
     reason: z
-      .enum(['session_closed', 'stale_run_epoch', 'stopping', 'foreign', 'duplicate'])
+      .enum([
+        CLIENT_ERROR_CODES.sessionClosed,
+        CLIENT_ERROR_CODES.staleRunEpoch,
+        'stopping',
+        'foreign',
+        'duplicate',
+      ])
       .optional(),
   }),
   z.object({
@@ -751,7 +765,7 @@ export type BrowserActionBody = z.infer<typeof browserActionSchema>;
 
 export const computerClipboardBodySchema = z.object({
   leaseId: z.string().min(1).max(200),
-  text: z.string().max(262_144),
+  text: z.string().max(MAX_CLIPBOARD_TEXT_BYTES),
 });
 export type ComputerClipboardBody = z.infer<typeof computerClipboardBodySchema>;
 
@@ -813,7 +827,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('computer.screen'), channel: computerScreenRequestSchema }),
   z.object({
     type: z.literal('computer.clipboard'),
-    text: z.string().max(262_144),
+    text: z.string().max(MAX_CLIPBOARD_TEXT_BYTES),
   }),
   z.object({
     type: z.literal('browser.action'),
@@ -1446,7 +1460,7 @@ export const MACHINE_WIRE_EXTENSIONS = [
 
 export const machineSyncSkillFileSchema = z.object({
   path: z.string().min(1).max(300),
-  content: z.string().max(262_144),
+  content: z.string().max(MAX_SYNC_SKILL_FILE_BYTES),
   executable: z.boolean().optional(),
 });
 export type MachineSyncSkillFile = z.infer<typeof machineSyncSkillFileSchema>;
@@ -1457,7 +1471,7 @@ export const machineDiscoveredSkillSchema = z.object({
   description: z.string().max(1000).optional(),
   harness: z.string().min(1).max(64),
   path: z.string().min(1).max(1000),
-  content: z.string().max(512_000),
+  content: z.string().max(MAX_SKILL_FILE_BYTES),
   files: z.array(machineSyncSkillFileSchema).max(100).optional(),
   updatedAt: z.number().int().nonnegative().optional(),
   scope: z.enum(['global', 'project']).optional(),
@@ -1490,7 +1504,7 @@ export type MachineConnectorAvailabilityReport = z.infer<
 
 export const machineGlobalInstructionsReportSchema = z.object({
   contentHash: z.string().min(1).max(128),
-  content: z.string().max(512_000),
+  content: z.string().max(MAX_GLOBAL_INSTRUCTIONS_BYTES),
   baseHash: z.string().max(128).nullable().optional(),
   sourcePath: z.string().max(1000).optional(),
   updatedAt: z.number().int().nonnegative(),
@@ -1498,7 +1512,7 @@ export const machineGlobalInstructionsReportSchema = z.object({
 export type MachineGlobalInstructionsReport = z.infer<typeof machineGlobalInstructionsReportSchema>;
 
 export const machineDesiredGlobalInstructionsSchema = z.object({
-  content: z.string().max(512_000),
+  content: z.string().max(MAX_GLOBAL_INSTRUCTIONS_BYTES),
   contentHash: z.string().min(1).max(128),
   updatedAt: z.number().int().nonnegative(),
   forceApply: z.boolean().optional(),

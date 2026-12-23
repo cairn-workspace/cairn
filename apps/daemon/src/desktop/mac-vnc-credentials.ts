@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
+import { ENV_VARS } from '@cairn/shared';
 
 const KEY_FILENAME = '.vnc-key';
 const CRED_FILENAME = 'vnc-credentials.enc.json';
@@ -186,7 +187,7 @@ function resolveStoreDir(options: LocalVncCredentialOptions = {}): string {
   if (options.cairnHome !== undefined && options.cairnHome !== '') {
     return resolve(options.cairnHome);
   }
-  const envHome = options.env?.CAIRN_HOME;
+  const envHome = options.env?.[ENV_VARS.home];
   if (envHome !== undefined && envHome !== '') {
     return resolve(envHome);
   }

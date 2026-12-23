@@ -1,4 +1,5 @@
 import type { MemoryLayer, MemoryRecord } from '@cairn/shared';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { ApiError } from '../api/client.js';
 import type { TFunc } from '../i18n/translate.js';
 
@@ -24,7 +25,7 @@ function parseMemoryFileName(
     return { ok: false, issue: 'invalid_path' };
   }
   const normalized = /\.md$/i.test(name) ? `${name.slice(0, -3)}.md` : `${name}.md`;
-  if (normalized === 'MEMORY.md') return { ok: false, issue: 'reserved_index' };
+  if (normalized === WORKSPACE_MARKERS.memoryIndex) return { ok: false, issue: 'reserved_index' };
   if (normalized === '_removed.md') return { ok: false, issue: 'invalid_path' };
   return { ok: true, normalized };
 }
