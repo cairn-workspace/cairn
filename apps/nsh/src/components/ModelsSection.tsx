@@ -151,7 +151,7 @@ function DefaultModel() {
     <SettingsGroup title="默认模型">
       <SettingsRow
         label="模型与推理"
-        description={unavailable() ? "现在用不了，请换一个" : "未单独选过模型的主对话默认使用它"}
+        description={unavailable() ? "当前不可用，请更换" : "未单独选过模型的主对话默认使用它"}
       >
         <View class="flex-row items-center gap-2">
           <If when={fallback()}>

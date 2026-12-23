@@ -14,12 +14,14 @@ export interface TrayMenuInput {
   sections: readonly TraySection[];
   machines: readonly CairnMachine[];
   userName: string | null;
+  localRunnerLabel?: string | null;
 }
 
 export interface TrayMenuActions {
   openCoordinator: () => void;
   openTask: (todo: CairnTodo) => void;
   openSettings: () => void;
+  onToggleLocalRunner?: () => void;
 }
 
 const SHOWN_SECTIONS: Record<string, string> = {
@@ -57,6 +59,12 @@ export function trayMenuItems(input: TrayMenuInput, actions: TrayMenuActions): M
         disabled: true,
       });
     }
+  }
+  if (input.localRunnerLabel && actions.onToggleLocalRunner) {
+    items.push(
+      { type: "separator" },
+      { label: input.localRunnerLabel, symbol: "desktopcomputer", onSelect: actions.onToggleLocalRunner },
+    );
   }
   items.push(
     { type: "separator" },

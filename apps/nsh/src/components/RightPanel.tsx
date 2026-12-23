@@ -352,7 +352,7 @@ function ComputerLiveTab(props: { tab: RightPanelTab }) {
               <StatusDot tone={s().interactive ? "running" : "neutral"} size={6} />
             </If>
             <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {s().interactive ? "你在操作这台电脑" : "只看，不会影响它"}
+              {s().interactive ? "你在操作" : "仅查看"}
             </Text>
             <MacButton
               testID="computer-live-control"

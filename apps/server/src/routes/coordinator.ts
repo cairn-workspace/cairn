@@ -504,7 +504,12 @@ export function createChiefRoutes(ctx: AppContext) {
               texts: ownerAnswerTexts,
               verify: true,
             });
-          } catch {}
+          } catch (err) {
+            ctx.logger?.warn(
+              { workerSessionId: workerRow.id, threadId, err },
+              'failed to grant worker attachments from owner answer',
+            );
+          }
         }
         const resumed = ctx.db
           .update(session)

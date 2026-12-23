@@ -1,5 +1,6 @@
 import {
   type ScrollRef,
+  platform,
   Scroll,
   signal,
   Text,
@@ -8,7 +9,8 @@ import {
 import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import type { HostContent } from "../api/auth-and-machines";
-import { canUseThisComputer, ON_THIS_COMPUTER, THIS_COMPUTER } from "../api/this-computer";
+import { canUseThisComputer, type LocalAwakeMode } from "../api/this-computer";
+import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from "../lib/keep-awake";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { deviceName, formatRelativeAge } from "../lib/format";
@@ -22,26 +24,44 @@ import {
 import {
   appZoom,
   appsCategory,
+  awakeModeLabel,
   backgroundNotifications,
   appearanceMode,
   applyAppearance,
   applyColorScheme,
   bootstrapData,
   checkAppUpdate,
+  clearUnlockCredentials,
   colorSchemeId,
   connectionError,
   getAppVersionInfo,
   hostConfig,
+  hostTrayState,
   leaveOccupiedServer,
+  loadUnlockStatus,
+  localHostBridgeActive,
+  localRunnerError,
+  localRunnerManaged,
   moveToServer,
   occupiedServer,
   pairingBusy,
+  removeSavedHost,
   replaceOccupiedServer,
+  runnerStateLabel,
+  saveUnlockCredentials,
+  savedHosts,
   useOccupiedServer,
   selfMachineId,
   setRunsTasksHere,
   type SignIn,
   signInTo,
+  switchingHostId,
+  switchToSavedHost,
+  toggleLocalRunner,
+  togglingLocalRunner,
+  unlockBusy,
+  unlockError,
+  unlockStatus,
   loadDailyUsage,
   loadSchedules,
   loadServerAccounts,
@@ -52,6 +72,7 @@ import {
   setBackgroundNotifications,
   settingsQuery,
   openOnboarding,
+  isDevelopmentBuild,
   settingsCache,
   settingsOpen,
   settingsSection,
@@ -79,11 +100,13 @@ import { InlineError } from "../ui/feedback";
 import { SkeletonRows } from "../ui/loading";
 import { TooltipZoom } from "../ui/native-tooltip";
 import {
+  LocalBadge,
   GlassCircleButton,
   MacButton,
   NativePopover,
   NavHistoryPill,
   PopoverDetailRow,
+  PopUpButton,
   SettingsGroup,
   SettingsIconBadge,
   SettingsPressRow,
@@ -91,7 +114,8 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import type { BadgeGlyph } from "../ui/badge-glyphs";
-import { FormSheet, HeaderSearch, RowMenuButton, SheetButton, SheetCard, SheetChoice, SheetFooter, ToggleSwitch } from "../ui/settings-parts";
+import { SHEET_INPUT } from "../ui/fields";
+import { FormSheet, HeaderSearch, RowMenuButton, SheetRow, ToggleSwitch, SheetButton, SheetCard, SheetChoice, SheetFooter } from "../ui/settings-parts";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { SignInForm } from "./SignInForm";
 import { AccountLoginSheet } from "./AccountLoginSheet";
@@ -108,6 +132,7 @@ import { worktreesOpen } from "../store/git-settings";
 import { loadWebSearch } from "../store/web-search";
 import { ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
+import { VoiceSection } from "./VoiceSection";
 import { WebSearchSection } from "./WebSearchSection";
 import { FILL } from "../ui/surface-tokens";
 import { phrase } from "../lib/phrase";
@@ -128,6 +153,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: "models", label: "模型与账号", icon: "models" },
       { id: "machines", label: "执行机", icon: "monitor" },
+      { id: "voice", label: "语音输入", icon: "microphone" },
       { id: "automations", label: "自动化", icon: "clock" },
       { id: "skills", label: "技能", icon: "layers" },
     ],
@@ -261,21 +287,21 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
   return (
     <View testID="occupied-server">
       <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
-        {`那里${found() ? `有 ${found()}` : "已有设置或技能"}，还什么都没有动。以后用哪一份？`}
+        {`服务器上${found() ? `有 ${found()}` : "已有设置或技能"}，尚未改动。选择保留哪一份。`}
       </Text>
       <SheetCard>
         <SheetChoice
           testID="occupied-replace"
-          label={`${ON_THIS_COMPUTER}的内容`}
-          hint="服务器先把原有内容存成备份，再换成这一份。"
+          label="本机内容"
+          hint="服务器原有内容先备份，再替换"
           selected={keep() === "here"}
           disabled={pairingBusy()}
           onPress={() => keep.set("here")}
         />
         <SheetChoice
           testID="occupied-use"
-          label="服务器上的内容"
-          hint={`直接连过去，${ON_THIS_COMPUTER}的内容留在原处，不会合并。`}
+          label="服务器内容"
+          hint="本机内容保留，不合并"
           selected={keep() === "server"}
           disabled={pairingBusy()}
           onPress={() => keep.set("server")}
@@ -286,8 +312,8 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
       </If>
       <SheetFooter
         testID="occupied"
-        leading={<SheetButton testID="occupied-other" disabled={pairingBusy()} label="换一台服务器" onPress={leaveOccupiedServer} />}
-        confirm={keep() === "here" ? "备份并替换" : "用服务器的"}
+        leading={<SheetButton testID="occupied-other" disabled={pairingBusy()} label="更换服务器" onPress={leaveOccupiedServer} />}
+        confirm={keep() === "here" ? "备份并替换" : "使用服务器内容"}
         busy={pairingBusy()}
         onConfirm={() => void finish()}
         onCancel={props.onCancel}
@@ -326,14 +352,97 @@ function GeneralSection() {
     await setRunsTasksHere(on);
     changingRunner.set(false);
   };
+  const unlockSheetOpen = signal(false);
+  const unlockUserInput = signal("");
+  const unlockPasswordInput = signal("");
+  if (canUseThisComputer() && platform.os === "macos" && !unlockStatus()) {
+    void loadUnlockStatus();
+  }
+  const closeUnlockSheet = () => {
+    unlockSheetOpen.set(false);
+    unlockPasswordInput.set("");
+  };
+  const openUnlockSheet = () => {
+    unlockUserInput.set(unlockStatus()?.username ?? unlockStatus()?.defaultUsername ?? "");
+    unlockPasswordInput.set("");
+    unlockSheetOpen.set(true);
+  };
+  const submitUnlock = async () => {
+    const password = unlockPasswordInput();
+    const username = unlockUserInput().trim();
+    unlockPasswordInput.set("");
+    if (!password) return;
+    const saved = await saveUnlockCredentials({ ...(username ? { username } : {}), password });
+    if (saved) closeUnlockSheet();
+  };
+  const isCurrentSavedHost = (entry: { id: string; url: string; source: string }) => {
+    const active = hostConfig();
+    if (!active) return false;
+    if (active.source === "this-computer" || entry.source === "this-computer") {
+      return active.source === entry.source;
+    }
+    return active.id === entry.id || active.url.replace(/\/+$/, "") === entry.url.replace(/\/+$/, "");
+  };
+  const awakeSummary = () => {
+    const mode = keepAwakeMode();
+    if (mode === "off") return "按系统设置休眠";
+    if (keepAwakeActive()) return "已生效";
+    return "执行机运行后生效";
+  };
+  const unlockSummary = () => {
+    const st = unlockStatus();
+    if (!st) return "正在读取钥匙串…";
+    if (!st.supported) return "仅支持 macOS";
+    if (st.enabled) return `已保存到钥匙串${st.username ? `（${st.username}）` : ""}`;
+    return "未保存";
+  };
+  const localRunnerChecked = () => {
+    const state = hostTrayState()?.runner;
+    return state === "on" || state === "starting";
+  };
   const scalePercent = () => `${Math.round(appZoom() * 100)}%`;
 
   return (
     <View class="gap-5">
       <FormSheet
+        testID="macos-unlock-sheet"
+        open={unlockSheetOpen()}
+        title="保存 macOS 解锁凭据"
+        width={400}
+        confirm="保存到钥匙串"
+        busy={unlockBusy()}
+        disabled={unlockPasswordInput().length === 0}
+        onConfirm={() => void submitUnlock()}
+        onClose={closeUnlockSheet}
+      >
+        <View class="gap-3">
+          <SheetRow label="用户名">
+            <Input
+              testID="macos-unlock-user-input"
+              value={unlockUserInput()}
+              onChange={(e) => unlockUserInput.set(e.value)}
+              placeholder={unlockStatus()?.defaultUsername ?? "macOS 用户名"}
+              class={SHEET_INPUT}
+            />
+          </SheetRow>
+          <SheetRow label="登录密码" hint="只存入本机钥匙串">
+            <Input
+              testID="macos-unlock-password-input"
+              value={unlockPasswordInput()}
+              masked
+              onChange={(e) => unlockPasswordInput.set(e.value)}
+              placeholder="登录密码"
+              submitBehavior="submit"
+              onSubmit={() => void submitUnlock()}
+              class={SHEET_INPUT}
+            />
+          </SheetRow>
+        </View>
+      </FormSheet>
+      <FormSheet
         testID="server-sheet"
         open={serverSheet() !== null}
-        title={occupiedServer() ? "这台服务器上已经有内容" : moving() ? "搬到服务器" : "切换服务器"}
+        title={occupiedServer() ? "服务器上已有内容" : moving() ? "迁移到服务器" : "切换服务器"}
         icon={<Icon name="server" size={20} tone="fg" />}
         ownFooter
         onClose={closeServerSheet}
@@ -344,10 +453,10 @@ function GeneralSection() {
         <If when={!occupiedServer()}>
         <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
           {moving()
-            ? `把${ON_THIS_COMPUTER}的项目、对话和任务搬到你的服务器。任务继续在${ON_THIS_COMPUTER}执行，原内容也会留着。`
-            : "登录后立即切换过去。"}
+            ? "项目、对话和任务迁移到服务器，任务仍在本机执行，本机内容保留。"
+            : "登录后立即切换。"}
         </Text>
-        <SignInForm label={moving() ? "搬过去" : "连接"} onSubmit={submitServer} onCancel={closeServerSheet} />
+        <SignInForm label={moving() ? "迁移" : "连接"} onSubmit={submitServer} onCancel={closeServerSheet} />
         </If>
       </FormSheet>
       <SettingsGroup title="账号与连接">
@@ -358,12 +467,17 @@ function GeneralSection() {
               <Text testID="account-name" class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                 {name()}
               </Text>
-              <Text class="text-[11px] text-muted-foreground">
-                {hostConfig()?.source === "this-computer" ? `在${ON_THIS_COMPUTER}运行` : hostConfig()?.source === "local-config" ? "本机配对" : "已连接"}
-              </Text>
+              <If when={here()}>
+                <LocalBadge />
+              </If>
+              <If when={!here()}>
+                <Text class="text-[11px] text-muted-foreground">
+                  {hostConfig()?.source === "local-config" ? "本机配对" : "已连接"}
+                </Text>
+              </If>
             </View>
             <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {accountDetail() ?? (here() ? `${ON_THIS_COMPUTER}的用户名，连接 GitHub 后换成 GitHub 账号` : (hostConfig()?.url ?? "未连接服务器"))}
+              {accountDetail() ?? (here() ? "连接 GitHub 后显示 GitHub 账号" : (hostConfig()?.url ?? "未连接服务器"))}
             </Text>
           </View>
           <View class="flex-row items-center gap-2 shrink-0">
@@ -379,15 +493,15 @@ function GeneralSection() {
           </View>
         </View>
         <If when={here()}>
-          <SettingsRow label={`内容保存在${THIS_COMPUTER}`} description="电脑关机或合盖后任务会停下。搬到一直开着的服务器，任务就能继续，别的电脑也能接着用。">
-            <MacButton testID="move-to-server-btn" label="搬到服务器…" onPress={() => openServerSheet(true)} />
+          <SettingsRow label="数据位置：本机" description="关机或合盖后任务会停止；迁移到服务器后可持续运行、多端使用">
+            <MacButton testID="move-to-server-btn" label="迁移到服务器…" onPress={() => openServerSheet(true)} />
           </SettingsRow>
         </If>
         <If when={canUseThisComputer() && !here() && (hostConfig()?.runsTasksHere || selfMachineId() === null)}>
-          <SettingsRow label={`在${ON_THIS_COMPUTER}执行任务`} description="Cairn 打开时，服务器可以把任务派到这里。">
+          <SettingsRow label="本机执行任务" description="Cairn 运行时接收服务器派发的任务">
             <ToggleSwitch
               testID="runs-tasks-here"
-              accessibilityLabel={`在${ON_THIS_COMPUTER}执行任务`}
+              accessibilityLabel="本机执行任务"
               checked={Boolean(hostConfig()?.runsTasksHere)}
               disabled={changingRunner()}
               onChange={(on) => void setRunner(on)}
@@ -396,11 +510,130 @@ function GeneralSection() {
         </If>
       </SettingsGroup>
 
+      <If when={savedHosts().length > 1}>
+        <SettingsGroup title="已保存的服务器">
+          <View testID="saved-hosts-list">
+            <Each of={savedHosts()} key={(h) => h.id}>
+              {(entry) => {
+                const current = () => isCurrentSavedHost(entry());
+                return (
+                  <View
+                    testID={`saved-host-${entry().id}`}
+                    class="min-h-[46px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0"
+                  >
+                    <StatusDot tone={current() ? "running" : "neutral"} size={7} />
+                    <View class="flex-1 min-w-0 gap-0.5">
+                      <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                        {entry().name}
+                      </Text>
+                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {entry().source === "this-computer" ? "数据保存在本机" : entry().url}
+                      </Text>
+                    </View>
+                    <If when={current()}>
+                      <Text class="text-[12px] text-muted-foreground">当前</Text>
+                    </If>
+                    <If when={!current()}>
+                      <View class="flex-row items-center gap-2 shrink-0">
+                        <MacButton
+                          testID={`switch-saved-host-${entry().id}`}
+                          label="切换"
+                          busy={switchingHostId() === entry().id}
+                          disabled={switchingHostId() !== null && switchingHostId() !== entry().id}
+                          onPress={() => void switchToSavedHost(entry().id)}
+                        />
+                        <MacButton
+                          testID={`remove-saved-host-${entry().id}`}
+                          label="移除"
+                          disabled={switchingHostId() !== null}
+                          onPress={() => void removeSavedHost(entry().id)}
+                        />
+                      </View>
+                    </If>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </SettingsGroup>
+      </If>
+
+      <If when={localHostBridgeActive() || platform.os === "macos"}>
+        <SettingsGroup title="本机控制">
+          <View testID="local-host-controls">
+            <SettingsRow label="防休眠" description={awakeSummary()}>
+              <PopUpButton
+                testID="awake-mode-picker"
+                accessibilityLabel="防休眠模式"
+                value={awakeModeLabel(keepAwakeMode())}
+                items={() => {
+                  const modes: LocalAwakeMode[] = ["off", "when_runner_active", "always"];
+                  return modes.map((mode) => ({
+                    label: awakeModeLabel(mode),
+                    checked: keepAwakeMode() === mode,
+                    onSelect: () => void setKeepAwakeMode(mode),
+                  }));
+                }}
+              />
+            </SettingsRow>
+            <If when={Boolean(keepAwakeError())}>
+              <View class="py-2">
+                <InlineError testID="awake-error" message={keepAwakeError()!} />
+              </View>
+            </If>
+            <If when={canUseThisComputer() && platform.os === "macos"}>
+              <SettingsRow label="自动解锁凭据" description={unlockSummary()}>
+                <View class="flex-row items-center gap-2 shrink-0">
+                  <MacButton
+                    testID="macos-unlock-save-btn"
+                    label={unlockStatus()?.enabled ? "更新…" : "保存…"}
+                    disabled={unlockBusy()}
+                    onPress={openUnlockSheet}
+                  />
+                  <If when={Boolean(unlockStatus()?.enabled)}>
+                    <MacButton
+                      testID="macos-unlock-clear-btn"
+                      label="清除"
+                      busy={unlockBusy()}
+                      onPress={() => void clearUnlockCredentials()}
+                    />
+                  </If>
+                </View>
+              </SettingsRow>
+              <If when={Boolean(unlockError())}>
+                <View class="py-2">
+                  <InlineError testID="macos-unlock-error" message={unlockError()!} />
+                </View>
+              </If>
+            </If>
+            <If when={localRunnerManaged()}>
+              <SettingsRow
+                label="本机执行机"
+                description={`当前状态：${runnerStateLabel(hostTrayState()?.runner)}`}
+              >
+                <ToggleSwitch
+                  testID="local-runner-toggle"
+                  accessibilityLabel="开关本机执行机"
+                  checked={localRunnerChecked()}
+                  disabled={togglingLocalRunner()}
+                  onChange={(on) => void toggleLocalRunner(on)}
+                />
+              </SettingsRow>
+              <If when={Boolean(localRunnerError())}>
+                <View class="py-2">
+                  <InlineError testID="local-runner-error" message={localRunnerError()!} />
+                </View>
+              </If>
+            </If>
+          </View>
+        </SettingsGroup>
+      </If>
+
       <SettingsGroup title="外观">
         <SettingsRow label="主题">
           <ThemeCards />
         </SettingsRow>
-        <SettingsRow label="配色" description="发送按钮、重点标记与消息气泡的强调色。">
+        <SettingsRow label="配色" description="发送按钮、标记和气泡的强调色">
           <View class="flex-row items-center gap-2.5">
             <Each of={COLOR_SCHEMES} key={(c) => c.id}>
               {(c) => (
@@ -424,7 +657,7 @@ function GeneralSection() {
             </Each>
           </View>
         </SettingsRow>
-        <SettingsRow label="界面缩放" description="整个窗口等比缩放，也支持 ⌘+ / ⌘− / ⌘0。">
+        <SettingsRow label="界面缩放" description="⌘+ / ⌘− / ⌘0">
           <View class="flex-row items-center gap-1.5">
             <MacButton label="−" onPress={() => stepZoom(-1)} />
             <Text class="w-12 text-center text-[13px] text-foreground">{scalePercent()}</Text>
@@ -434,7 +667,7 @@ function GeneralSection() {
       </SettingsGroup>
 
       <SettingsGroup title="通知">
-        <SettingsRow label="后台通知" description="不在看的对话有结果，或需要你拍板时，弹出系统通知。">
+        <SettingsRow label="后台通知" description="后台对话完成或等待确认时通知">
           <ToggleSwitch
             testID="background-notifications"
             accessibilityLabel="后台通知"
@@ -456,10 +689,12 @@ function GeneralSection() {
             <MacButton testID="check-update-btn" label="检查更新…" onPress={() => void checkAppUpdate(true)} />
           </View>
         </SettingsRow>
-        <SettingsRow label="引导流程" description="重新查看首次启动的模型、工具与权限引导。">
-          <MacButton testID="reopen-onboarding-btn" label="重新体验" onPress={() => openOnboarding()} />
-        </SettingsRow>
-        <SettingsRow label="键盘快捷键" description="查看所有快捷键，也可以按 ⌘/ 打开。">
+        <If when={isDevelopmentBuild()}>
+          <SettingsRow label="引导流程" description="模型、工具与权限设置">
+            <MacButton testID="reopen-onboarding-btn" label="重新打开" onPress={() => openOnboarding()} />
+          </SettingsRow>
+        </If>
+        <SettingsRow label="键盘快捷键" description="⌘/">
           <MacButton testID="open-shortcuts-btn" label="查看…" onPress={() => shortcutsOpen.set(true)} />
         </SettingsRow>
       </SettingsGroup>
@@ -521,7 +756,7 @@ function ImSection() {
       </If>
 
       <If when={requests().length > 0}>
-        <SettingsGroup title="想和 Coordinator 说话的人">
+        <SettingsGroup title="待批准的联系人">
           <Each of={requests()} key={(r) => r.id}>
             {(r) => (
               <SettingsRow label={r().name} description={`来自${r().platform === "wechat" ? "微信" : "Slack"}`}>
@@ -617,7 +852,7 @@ function ImSection() {
                       </Each>
                       <MacButton
                        
-                        label="再加一个账号"
+                        label="添加账号"
                         onPress={() => {
                           managedKey.set("");
                           if (ch().key === "wechat") void openWechatLogin();
@@ -706,7 +941,7 @@ function RemoteSection() {
           <SkeletonRows inGroup label="正在读取设备" count={2} />
         </If>
         <If when={Boolean(entry()?.data) && presented().devices.length === 0}>
-          <SettingsRow label="暂无其他设备" description="点右上角的加号，添加另一台 Mac 或手机" />
+          <SettingsRow label="暂无其他设备" description="点右上角 + 添加" />
         </If>
         <Each of={presented().devices} key={(d) => d.name}>
           {(d) => (
@@ -976,6 +1211,7 @@ export function SettingsWindow() {
       usage: "用量 token 费用 统计 分享图 usage cost",
       models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
       machines: "执行机 runner 电脑 ubuntu arch linux 运行环境 更新 移除 machines",
+      voice: "语音输入 听写 转写 麦克风 词库 引擎 qwen whisper voice transcribe dictation",
       automations: "自动化 定时 cron automations",
       skills: "技能 skills",
       apps: "应用 mcp 连接器 apps",
@@ -1159,6 +1395,9 @@ export function SettingsWindow() {
               </If>
               <If when={activeId() === "machines"}>
                 <MachinesSection onManageAccounts={() => navigateTo("models")} />
+              </If>
+              <If when={activeId() === "voice"}>
+                <VoiceSection />
               </If>
               <If when={activeId() === "automations"}>
                 <AutomationsSection />

@@ -1,7 +1,7 @@
 import { type JSX, signal, Text, View } from "nsh";
 import { joinWords } from "../lib/task-standing";
 import { type LocalProbe, type LocalServerKind, localServerRoot, probeLocalModels } from "../api/cairn-client";
-import { THIS_COMPUTER } from "../api/this-computer";
+import { savedThisComputer } from "../api/this-computer";
 import { animateLayout } from "../lib/animate-layout";
 import { Button, Input } from "nsh/base";
 import {
@@ -436,7 +436,7 @@ function ElsewhereNote(props: { address: string }) {
       {(where) => (
         <Text testID="local-elsewhere" class="text-[12px] leading-[17px] text-muted-foreground">
           {isLoopbackOrigin(localServerRoot(props.address))
-            ? `${where()}，那里的 localhost 指它自己。${joinWords("要用", THIS_COMPUTER, "上的模型，请填它的局域网或 Tailscale 地址。")}`
+            ? `${where()}，那里的 localhost 指它自己。${joinWords("要用", savedThisComputer.name, "上的模型，请填它的局域网或 Tailscale 地址。")}`
             : `${where()}，那里也要能访问这个地址。`}
         </Text>
       )}

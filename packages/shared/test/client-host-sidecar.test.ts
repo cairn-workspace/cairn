@@ -976,4 +976,65 @@ process.on('SIGTERM', () => {
     expect(manager.getState().runnerPid).toBeNull();
     expect(manager.getState().externalRunnerPid).toBe(42424);
   });
+
+  test('setRunnerEnabled restarts a paused remote runner and clears its target on shutdownAll', async () => {
+    const { fs: memFs } = createMemoryFs({
+      '/resources/server/dist/index.mjs': 'console.log(1)',
+      '/resources/runner/dist/cli.mjs': 'console.log(2)',
+      '/resources/node': 'bin',
+      '/home/cairn/remote-runner/machine.json': JSON.stringify({
+        machineId: 'm_remote_1',
+        teamId: 't1',
+        serverUrl: 'https://far.example.test',
+      }),
+      '/home/cairn/remote-runner/device.json': JSON.stringify({ publicKey: 'pk' }),
+    });
+    const spawned: string[] = [];
+    const { clock } = createTestClock();
+    const adapters: SidecarAdapters = {
+      fs: memFs,
+      clock,
+      runnerLock: { heldByOther: () => null },
+      http: {
+        fetch: async () => jsonResponse(200, { machines: [{ id: 'm_remote_1' }] }),
+      },
+      process: {
+        allocateLoopbackPort: async () => 45123,
+        spawn(command: CommandResolution) {
+          spawned.push(command.args.join(' '));
+          return createFakeChild(52000 + spawned.length, command).process;
+        },
+        killProcessGroup() {},
+        isPidAlive: () => true,
+        currentPid: () => 9999,
+      },
+    };
+    const manager = createSidecarLifecycleManager({
+      resourcesRoot: '/resources',
+      homeDir: '/home/cairn',
+      platform: 'darwin',
+      adapters,
+    });
+    const started = await manager.startRemoteRunner({
+      origin: 'https://far.example.test',
+      authToken: 'tok_remote_secret',
+    });
+    expect(started).toBe(true);
+    expect(spawned).toHaveLength(1);
+
+    const disabled = await manager.setRunnerEnabled(false);
+    expect(disabled).toBe(false);
+    expect(manager.getState().runnerPid).toBeNull();
+    expect(manager.getState().runnerDisabledByUser).toBe(true);
+
+    const restarted = await manager.setRunnerEnabled(true);
+    expect(restarted).toBe(true);
+    expect(spawned).toHaveLength(2);
+    expect(manager.getState().runnerPid).not.toBeNull();
+
+    await manager.shutdownAll();
+    const afterShutdown = await manager.setRunnerEnabled(true);
+    expect(afterShutdown).toBe(false);
+    expect(spawned).toHaveLength(2);
+  });
 });

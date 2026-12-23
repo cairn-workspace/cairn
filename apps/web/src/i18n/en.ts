@@ -1446,13 +1446,13 @@ export const EN: Record<string, string> = {
     'This step runs on a Runner that is offline. Make sure the computer is on and Cairn is running; this turn continues once the Runner is back online.',
   打开电脑: 'Open computers',
   查看执行机: 'View Runners',
-  '可能是地址填写有误、网络或代理不可用，或本地模型未启动。':
+  '请检查地址、网络和代理；本地模型需先启动。':
     'The address may be wrong, the network or proxy may be blocking it, or the local model is not running.',
-  '可能是地址填写有误、网络或代理不可用，或本地模型未启动。模型在这台 Mac 或局域网里时，还需在「系统设置 → 隐私与安全性 → 本地网络」里打开 Cairn。':
+  '请检查地址、网络和代理。本地模型需先启动，并在「系统设置 → 隐私与安全性 → 本地网络」中允许 Cairn。':
     'The address may be wrong, the network or proxy may be blocking it, or the local model is not running. If the model is on this Mac or your local network, also turn on Cairn in System Settings → Privacy & Security → Local Network.',
-  'Cairn 无法连接 {provider}。可能是地址填写有误、网络或代理不可用，或本地模型未启动。':
+  'Cairn 无法连接 {provider}。请检查地址、网络和代理；本地模型需先启动。':
     'Cairn cannot connect to {provider}. The address may be wrong, the network or proxy may be blocking it, or the local model is not running.',
-  'Cairn 无法连接 {provider}。可能是地址填写有误、网络或代理不可用，或本地模型未启动。模型在这台 Mac 或局域网里时，还需在「系统设置 → 隐私与安全性 → 本地网络」里打开 Cairn。':
+  'Cairn 无法连接 {provider}。请检查地址、网络和代理。本地模型需先启动，并在「系统设置 → 隐私与安全性 → 本地网络」中允许 Cairn。':
     'Cairn cannot connect to {provider}. The address may be wrong, the network or proxy may be blocking it, or the local model is not running. If the model is on this Mac or your local network, also turn on Cairn in System Settings → Privacy & Security → Local Network.',
   '{model}（{provider}）{minutes} 分钟没有响应，本轮已停止。通常是服务商响应慢，重试即可；频繁出现时，请为 Coordinator 更换模型。':
     '{model} ({provider}) did not respond for {minutes} min, so this turn stopped. The provider is usually slow and a retry works. If this keeps happening, switch the Coordinator to another model.',
@@ -3144,7 +3144,6 @@ export const EN: Record<string, string> = {
   运行时: 'Runtimes',
   未安装: 'Not installed',
   安装: 'Install',
-  未启动: 'Not running',
   启动: 'Start',
   工作: 'Work',
   个人: 'Personal',

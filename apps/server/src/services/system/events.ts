@@ -17,6 +17,7 @@ export type MachinePresenceFacet =
   | 'desktop'
   | 'runtimes'
   | 'tools'
+  | 'speech'
   | 'strain';
 
 export interface TeamStreamConnection<Data = object> {

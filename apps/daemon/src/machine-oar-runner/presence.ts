@@ -82,12 +82,13 @@ export function createPresenceController(options: {
   readonly diskGuard: WorkspaceDiskGuard;
   readonly reclaimOnHeartbeat: () => Promise<number>;
   readonly listCachedProjectIds: () => string[];
+  readonly getTranscribeCapability?: () => MachineCapabilities['transcribe'];
   readonly workspaces?: WorkspaceManager;
   readonly activeSessionIds?: ReadonlySet<string>;
-  readonly skillsSyncHomeDir?: string;
-  readonly mcpChecker?: StdioMcpChecker;
-  readonly presenceIntervalMs?: number;
-  readonly presenceTimeoutMs?: number;
+  readonly skillsSyncHomeDir?: string | undefined;
+  readonly mcpChecker?: StdioMcpChecker | undefined;
+  readonly presenceIntervalMs?: number | undefined;
+  readonly presenceTimeoutMs?: number | undefined;
 }): PresenceController {
   const host = probeHostIdentity(options.paths.home);
   const hostKey = host?.hostKey;
@@ -322,6 +323,10 @@ export function createPresenceController(options: {
             openBrowsers,
             ...(reportedAccounts !== undefined ? { accounts: reportedAccounts } : {}),
             cachedProjectIds: options.listCachedProjectIds(),
+            ...(() => {
+              const transcribe = options.getTranscribeCapability?.();
+              return transcribe !== undefined ? { transcribe } : {};
+            })(),
           }),
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),

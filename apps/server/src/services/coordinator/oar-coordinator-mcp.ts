@@ -407,7 +407,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.updateProject,
       description:
-        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, maxConcurrent, group, icon, color). Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
+        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, maxConcurrent, group, icon, color). Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -428,6 +428,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           githubRepo: { type: 'string' },
           localPath: { type: 'string' },
           localMachineId: { type: ['string', 'null'] },
+          repositories: { type: 'array' },
           landingMode: { type: 'string' },
           evidenceStore: { type: 'object' },
           modelOverrides: { type: 'object' },

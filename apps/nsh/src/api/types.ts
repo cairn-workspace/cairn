@@ -228,8 +228,28 @@ export interface CairnMachine {
     workspaceDisk?: { freeMb: number; location?: { volume?: string; totalMb?: number } };
     runtimes?: { runtime: string; installState: string; version?: string; authState: string }[];
     accounts?: Record<string, MachineVendorAccounts | undefined>;
+    transcribe?: {
+      supported: true;
+      engine?: string;
+      model?: string;
+      sampleRate?: number;
+      languages?: string[];
+      streaming?: boolean;
+      available?: boolean;
+      models?: SpeechModelState[];
+    };
     [k: string]: unknown;
   } | null;
+}
+
+export interface SpeechModelState {
+  id: string;
+  label: string;
+  sizeBytes: number;
+  languages: number;
+  vocabulary: boolean;
+  state: "absent" | "downloading" | "ready" | "failed";
+  progress?: number;
 }
 
 export interface CairnChiefThread {
@@ -579,6 +599,7 @@ export type SettingsSectionId =
   | "projects"
   | "models"
   | "machines"
+  | "voice"
   | "automations"
   | "skills"
   | "git"
@@ -703,4 +724,14 @@ export interface OarHandoffResponse {
   status: string;
   summaryKind?: string;
   brief?: string;
+}
+
+export interface TranscribeSessionResponse {
+  channelId: string;
+  machineId: string;
+  machineName: string;
+  wsPath: string;
+  wsProtocols: string[];
+  hintsCount: number;
+  expiresAt: number;
 }

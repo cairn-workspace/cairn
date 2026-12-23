@@ -1,7 +1,7 @@
 import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
-import { batch, Notifications, setColorScheme, setTheme, Storage, signal } from "nsh";
+import { appInfo, batch, Notifications, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
 import { createAppUpdateController, IDLE_APP_UPDATE, type AppUpdateState } from "../../lib/app-update";
@@ -145,6 +145,14 @@ export async function loadZoom() {
     }
   } catch {
     appZoom.set(1);
+  }
+}
+
+export function isDevelopmentBuild(): boolean {
+  try {
+    return appInfo().development;
+  } catch {
+    return false;
   }
 }
 

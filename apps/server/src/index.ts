@@ -106,6 +106,7 @@ import {
   registerServerAccountsForDb,
   ServerAccountsManager,
 } from './services/machines/server-host-accounts.js';
+import { transcribeGatewayOf } from './services/machines/transcribe-gateway.js';
 import {
   AUTODREAM_BACKGROUND_TICK_MS,
   createAutoDreamBackgroundTick,
@@ -647,6 +648,13 @@ const manualShells = manualShellsOf({
 });
 browserScreens.attach(server);
 manualShells.attach(server);
+const transcribeGateway = transcribeGatewayOf({
+  db,
+  machineHub,
+  secretBox,
+  trustedProxies: new Set(config.trustedProxies),
+});
+transcribeGateway.attach(server);
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
 
@@ -718,6 +726,7 @@ async function shutdown(): Promise<void> {
     release: () => {
       browserScreens.close();
       manualShells.close();
+      transcribeGateway.close();
       stopTeamStreams();
       stopUnclaimedUpgrades();
     },

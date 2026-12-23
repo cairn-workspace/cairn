@@ -92,6 +92,7 @@ import {
   startRunner,
   stopRunner,
 } from './supervisor.js';
+import { runSpeechWorker, SPEECH_WORKER_COMMAND } from './transcribe/speech-worker.js';
 import { OUTSIDE_USAGE_COMMAND, runOutsideUsageScan } from './usage/outside-usage-process.js';
 import { DAEMON_VERSION } from './version.js';
 import {
@@ -430,6 +431,12 @@ export function buildProgram(): Command {
     .action(async (opts: { socket: string }) => {
       await runStdioMcpBridge({ socketPath: opts.socket });
     });
+
+  program
+    .command(SPEECH_WORKER_COMMAND, { hidden: true })
+    .argument('<engine>')
+    .argument('<model>')
+    .action((engine: string, model: string) => runSpeechWorker(engine, model));
 
   program
     .command(OUTSIDE_USAGE_COMMAND, { hidden: true })

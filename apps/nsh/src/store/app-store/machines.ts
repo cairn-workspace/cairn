@@ -406,7 +406,7 @@ export async function approveMachineEnrollment(enrollId: string): Promise<boolea
     await confirmMachineEnrollment(host, { enrollId });
     pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
     if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
-    showToast("已允许这台电脑加入");
+    showToast("已允许加入");
     void sessionBridge.refreshBootstrapQuiet();
     return true;
   } catch (err) {
@@ -429,7 +429,7 @@ export async function denyMachineEnrollment(enrollId: string): Promise<boolean> 
     await rejectMachineEnrollment(host, teamId, enrollId);
     pendingMachineEnrollments.update((list) => list.filter((entry) => entry.enrollId !== enrollId));
     if (prioritizedEnrollmentId() === enrollId) prioritizedEnrollmentId.set(null);
-    showToast("已拒绝这台电脑加入");
+    showToast("已拒绝加入");
     return true;
   } catch (err) {
     const msg = errorText(err);

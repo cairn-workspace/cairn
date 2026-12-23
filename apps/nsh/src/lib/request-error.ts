@@ -6,22 +6,32 @@ export class RequestError extends Error {
     readonly status: number,
     message: string,
     readonly reason: string | null = null,
+    readonly code: string | null = null,
+    readonly fallback: string | null = null,
   ) {
     super(message);
     this.name = "RequestError";
   }
 }
 
-function serverAnswer(body: string): { text: string | null; reason: string | null } {
+function serverAnswer(body: string): { text: string | null; reason: string | null; code: string | null; fallback: string | null } {
   try {
-    const parsed = JSON.parse(body) as { error?: unknown; message?: unknown; reason?: unknown } | null;
+    const parsed = JSON.parse(body) as {
+      error?: unknown;
+      message?: unknown;
+      reason?: unknown;
+      code?: unknown;
+      fallback?: unknown;
+    } | null;
     const text = parsed?.error ?? parsed?.message;
     return {
       text: typeof text === "string" && text.trim() ? text.trim() : null,
       reason: typeof parsed?.reason === "string" ? parsed.reason : null,
+      code: typeof parsed?.code === "string" ? parsed.code : null,
+      fallback: typeof parsed?.fallback === "string" ? parsed.fallback : null,
     };
   } catch {
-    return { text: null, reason: null };
+    return { text: null, reason: null, code: null, fallback: null };
   }
 }
 
@@ -36,8 +46,8 @@ function byStatus(status: number): string {
 
 export function requestError(status: number, body: string): RequestError {
   if (status === 401) return new RequestError(status, "登录已失效，请重新登录");
-  const { text, reason } = serverAnswer(body);
-  return new RequestError(status, text ?? byStatus(status), reason);
+  const { text, reason, code, fallback } = serverAnswer(body);
+  return new RequestError(status, text ?? byStatus(status), reason, code, fallback);
 }
 
 export function unreachableError(url: string): RequestError {
@@ -49,3 +59,6 @@ const hasStatus = (status: number) => (err: unknown): boolean => err instanceof 
 export const isLoginExpired = hasStatus(401);
 export const isConflict = hasStatus(409);
 export const needsModel = (err: unknown): boolean => err instanceof RequestError && err.reason === COORDINATOR_NOT_READY;
+export const isNoCapableRunnerError = (err: unknown): boolean =>
+  err instanceof RequestError &&
+  (err.code === "no_capable_runner" || err.fallback === "system-speech");

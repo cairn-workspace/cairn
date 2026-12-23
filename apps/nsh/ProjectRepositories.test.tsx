@@ -223,7 +223,7 @@ test("worktrees in use or on an offline computer stay, and the bulk removal leav
   });
   await app.press("worktree-menu-w3");
   await app.chooseMenuItem("移除…");
-  await app.waitUntil(() => asked.includes("找不回来"));
+  await app.waitUntil(() => asked.includes("无法恢复"));
   expect(sent(app, "DELETE").length).toBe(0);
 
   app.onDialog(() => "移除");
