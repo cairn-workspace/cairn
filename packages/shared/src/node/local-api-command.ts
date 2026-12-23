@@ -20,6 +20,7 @@ export interface LocalApiCommandIo {
 }
 
 const EXIT = { done: 0, failed: 1, usage: 2, unreachable: 5 } as const;
+const LOCAL_API_TIMEOUT_MS = 30_000;
 
 function localApiUsage(command: string): string {
   return `Usage:
@@ -85,7 +86,7 @@ async function requestLocalApi<T>(
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(LOCAL_API_TIMEOUT_MS),
     });
   } catch {
     throw new CliError(`Local scripts API did not answer at ${target.url}.`, EXIT.unreachable);

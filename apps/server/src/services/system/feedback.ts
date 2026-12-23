@@ -8,7 +8,12 @@ import {
   readFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { type FeedbackSubmitBody, type FeedbackSubmitResponse, redactSecrets } from '@cairn/shared';
+import {
+  type FeedbackSubmitBody,
+  type FeedbackSubmitResponse,
+  HTTP_PROBE_TIMEOUT_MS,
+  redactSecrets,
+} from '@cairn/shared';
 
 const MAX_DIAGNOSTICS_CHARS = 12_000;
 const PER_FILE_TAIL_CHARS = 4_000;
@@ -144,7 +149,7 @@ export async function submitFeedbackReport(input: {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(HTTP_PROBE_TIMEOUT_MS),
       });
       if (res.ok) {
         const remote = (await res.json()) as { id?: string; issueUrl?: string | null };

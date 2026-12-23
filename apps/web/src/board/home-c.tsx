@@ -409,11 +409,13 @@ function DockedPanelSlideSlot({
       return;
     }
     if (open) {
-      const timer = window.setTimeout(() => setSettledOpen(true), 340);
+      const DRAWER_SETTLE_OPEN_MS = 340;
+      const timer = window.setTimeout(() => setSettledOpen(true), DRAWER_SETTLE_OPEN_MS);
       return () => window.clearTimeout(timer);
     }
     setSettledOpen(false);
-    const timer = window.setTimeout(() => setMounted(false), 350);
+    const DRAWER_UNMOUNT_MS = 350;
+    const timer = window.setTimeout(() => setMounted(false), DRAWER_UNMOUNT_MS);
     return () => window.clearTimeout(timer);
   }, [open, dockedAnimatable]);
 

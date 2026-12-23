@@ -28,6 +28,9 @@ import { agentTodoStore } from './agent-todo.js';
 import { useAuth } from './auth.js';
 import { api } from './client.js';
 import { computerQueryKeys } from './computer-query-scope.js';
+
+const STREAM_CLOSE_GRACE_MS = 2_000;
+
 import { connectionStore } from './connection-state.js';
 import {
   attachConnection,
@@ -223,7 +226,7 @@ async function showViaServiceWorker(
   try {
     const registration = await Promise.race([
       navigator.serviceWorker.ready,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), STREAM_CLOSE_GRACE_MS)),
     ]);
     if (registration === null) return false;
     await registration.showNotification(title, {
