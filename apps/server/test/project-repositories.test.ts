@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   findDuplicateProjectRepository,
   gitReceiptStreamPayload,
@@ -61,7 +62,10 @@ describe('project repositories schema, migration and validation (#6369)', () => 
       INSERT INTO project VALUES ('p-local', 'local', NULL, '/tmp/local-app', 'm-1', 'dev');
       INSERT INTO project VALUES ('p-plain', NULL, NULL, NULL, NULL, NULL);
     `);
-    const sql = readFileSync(join(process.cwd(), 'drizzle/0363_project_repositories.sql'), 'utf8');
+    const sql = readFileSync(
+      fileURLToPath(new URL('../drizzle/0363_project_repositories.sql', import.meta.url)),
+      'utf8',
+    );
     for (const stmt of sql.split('--> statement-breakpoint')) {
       const trimmed = stmt.trim();
       if (trimmed) rawDb.exec(trimmed);
@@ -430,7 +434,6 @@ describe('multi-repo dispatch, briefs and partial ship reporting (#6369)', () =>
         machineId: 'm-1',
         clientMessageId: shipClientMessageId('ship-1'),
         text: 'ship',
-        origin: 'coordinator',
         state: 'delivered',
         targetEpoch: 2,
         createdAt: now,

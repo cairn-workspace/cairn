@@ -3,6 +3,7 @@ import type {
   BoundGitCredentials,
   CommitIdentity,
   GitReceipt,
+  OarPreparingStep,
   OarWorkerAdditionalWorkspace,
   OarWorkerShipSpec,
   OarWorkerWorkspace,
@@ -79,7 +80,7 @@ export async function prepareAdditionalWorkspaces(input: {
   commitIdentity: CommitIdentity | undefined;
   primaryGitCred: OarSessionGitCredential | null;
   additionalGitCreds: readonly BoundGitCredentials[];
-  onPreparingStep: (step: 'fetching' | 'worktree' | 'dependencies') => void;
+  onPreparingStep: (step: OarPreparingStep) => void;
 }): Promise<{
   landings: RepoLandingTarget[];
   notes: string[];
@@ -142,6 +143,7 @@ export async function buildCombinedGitReceipt(input: {
   activeCred: OarSessionGitCredential | null;
   activeShip: ActiveWorkspaceShipContext | undefined;
 }): Promise<GitReceipt> {
+  const activeCred = input.activeCred;
   const primaryReceipt = await workspaceGitReceipt({
     cwd: input.primary.cwd,
     branch: input.primary.branch,
@@ -154,10 +156,10 @@ export async function buildCombinedGitReceipt(input: {
     ...(input.primary.taskTitle !== undefined ? { taskTitle: input.primary.taskTitle } : {}),
     commitIdentity: input.primary.commitIdentity,
     workspaces: input.workspaces,
-    ...(input.activeCred !== null
+    ...(activeCred !== null
       ? {
-          credentials: input.activeCred.current(),
-          refreshCredentials: () => input.activeCred.refresh(),
+          credentials: activeCred.current(),
+          refreshCredentials: () => activeCred.refresh(),
         }
       : {}),
     ...(input.activeShip !== undefined ? { ship: input.activeShip } : {}),

@@ -230,7 +230,12 @@ export function projectRepositoryShortName(repo: ProjectRepository): string {
 
 export function projectRepositorySlug(repo: ProjectRepository): string {
   const raw = projectRepositoryShortName(repo).toLowerCase();
-  const cleaned = raw.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+  const normalized = raw.replace(/[^a-z0-9._-]+/g, '-');
+  let start = 0;
+  let end = normalized.length;
+  while (start < end && normalized.charCodeAt(start) === 45) start += 1;
+  while (end > start && normalized.charCodeAt(end - 1) === 45) end -= 1;
+  const cleaned = normalized.slice(start, end);
   return (cleaned || 'repo').slice(0, 40);
 }
 
