@@ -232,7 +232,7 @@ test('simplicity invariant: ci has no retry-state machine or ritual gate job', (
   const ci = read('.github/workflows/ci.yml');
   assert.doesNotMatch(ci, /failed-only|ci-failed-only/);
   assert.doesNotMatch(ci, /^ {2}gates:$/m);
-  assert.doesNotMatch(ci, /plan-gate|doc-refs-gate|feature-map|regression-inversion/);
+  assert.doesNotMatch(ci, /plan-gate|doc-refs-gate|generate-feature-map|feature-map-maintain|regression-inversion/);
 });
 
 test('security invariant: self-hosted or tw-dev runner routing only executes on push events, never pull_request', () => {
