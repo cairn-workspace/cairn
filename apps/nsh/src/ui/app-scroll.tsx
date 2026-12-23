@@ -9,8 +9,7 @@ export interface AppScrollProps extends ScrollProps {
 }
 
 export function AppScroll(props: AppScrollProps) {
-  const { fadeEdges, ...scrollProps } = props;
-  const fadeLength = () => (typeof fadeEdges === "number" ? fadeEdges : fadeEdges ? LIST_FADE_PX : 0);
+  const fadeLength = () => (typeof props.fadeEdges === "number" ? props.fadeEdges : props.fadeEdges ? LIST_FADE_PX : 0);
   const offset = signal(0);
   const extent = signal(0);
   const viewHeight = signal(0);
@@ -20,29 +19,29 @@ export function AppScroll(props: AppScrollProps) {
     extent.set(e.contentSize.height);
     viewHeight.set(e.size.height);
     offset.set(e.offset.y);
-    scrollProps.onScroll?.(e);
+    props.onScroll?.(e);
   };
   const content = () =>
     fadeLength() > 0 ? (
       <View
-        class={scrollProps.contentClass}
+        class={props.contentClass}
         onLayout={(e) => extent.set(e.bounds.size.height)}
       >
-        {scrollProps.children}
+        {props.children}
       </View>
     ) : (
-      scrollProps.children
+      props.children
     );
-  const resolvedContentClass = () => (fadeLength() > 0 ? undefined : scrollProps.contentClass);
+  const resolvedContentClass = () => (fadeLength() > 0 ? undefined : props.contentClass);
   if (!hasNativeControls) {
     return (
       <Scroll
-        {...scrollProps}
+        {...props}
         contentClass={resolvedContentClass()}
-        style={[scrollProps.style, maskStyle()]}
+        style={[props.style, maskStyle()]}
         onLayout={(e) => {
           viewHeight.set(e.bounds.size.height);
-          scrollProps.onLayout?.(e);
+          props.onLayout?.(e);
         }}
         onScroll={handleScroll}
       >
@@ -52,21 +51,21 @@ export function AppScroll(props: AppScrollProps) {
   }
   let view: ScrollRef | undefined;
   return (
-    <View class={scrollProps.class} style={scrollProps.style}>
+    <View class={props.class} style={props.style}>
       <Scroll
-        testID={scrollProps.testID}
+        testID={props.testID}
         ref={(r: ScrollRef) => {
           view = r;
-          if (typeof scrollProps.ref === "function") scrollProps.ref(r);
+          if (typeof props.ref === "function") props.ref(r);
         }}
         class="min-h-0 w-full shrink grow"
         style={maskStyle()}
         contentClass={resolvedContentClass()}
-        fadingEdgeLength={scrollProps.fadingEdgeLength}
+        fadingEdgeLength={props.fadingEdgeLength}
         scrollbar={false}
         onLayout={(e) => {
           viewHeight.set(e.bounds.size.height);
-          scrollProps.onLayout?.(e);
+          props.onLayout?.(e);
         }}
         onScroll={handleScroll}
       >
@@ -76,7 +75,7 @@ export function AppScroll(props: AppScrollProps) {
         style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: BAR_WIDTH }}
         extent={extent()}
         offset={offset()}
-        inset={(scrollProps.scrollbarInset as { top?: number } | undefined)?.top ?? 0}
+        inset={(props.scrollbarInset as { top?: number } | undefined)?.top ?? 0}
         onDrag={(e) => view?.scrollTo({ y: e.offset, animated: false })}
       />
     </View>
