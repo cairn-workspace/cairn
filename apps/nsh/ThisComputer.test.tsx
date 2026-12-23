@@ -140,3 +140,34 @@ test("signing in to another server stops this computer's own", async () => {
   expect(host.starts).toBe(0);
   expect(host.stops).toBe(1);
 });
+
+test("the first message on a new server opens the Coordinator conversation", async () => {
+  const sent: unknown[] = [];
+  const said = { id: "m1", role: "user", content: "检查在线执行机状态" };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1106,
+    height: 728,
+    clock: {},
+    storage: { ...DONE, "cairn.host.v1": JSON.stringify({ url: "http://127.0.0.1:5009", token: "k" }) },
+    network: {
+      "GET *api/bootstrap": () => ({
+        status: 200,
+        body: sent.length > 0 ? BOOTSTRAP : { ...BOOTSTRAP, projects: [], chiefThreads: [], coordinatorChief: null },
+      }),
+      "GET *api/conversations/*": { status: 200, body: { messages: [said] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "POST *api/teams/t/chief/threads": (req) => {
+        sent.push(req.body);
+        return { status: 201, body: { thread: { id: "coord-1" }, message: said } };
+      },
+    },
+  });
+  await app.waitFor("text:检查在线执行机状态");
+  await app.press("text:检查在线执行机状态");
+  await app.press("composer-send-btn");
+  await app.waitUntil(() => sent.length === 1);
+  await app.waitFor("project-open-p1");
+  expect(app.shows("你好，今天想推进什么？")).toBe(false);
+  expect(app.shows("检查在线执行机状态")).toBe(true);
+});

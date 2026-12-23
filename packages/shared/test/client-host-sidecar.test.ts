@@ -885,6 +885,11 @@ process.on('SIGTERM', () => {
     });
     expect(result).toEqual({ enrolled: true, reused: true });
     expect(calls).toEqual(['http://127.0.0.1:52000/api/bootstrap']);
+    expect(JSON.parse(files.get('/home/cairn/machine.json') ?? '')).toEqual({
+      machineId: 'm_local_1',
+      teamId: 't1',
+      serverUrl: 'http://127.0.0.1:52000',
+    });
   });
 
   test('startLocalRunner does not spawn a duplicate runner when another app holds runner.lock', async () => {

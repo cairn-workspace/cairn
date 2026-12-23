@@ -7,7 +7,7 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../../lib/offline-cache";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
+import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
@@ -817,25 +817,24 @@ export async function submitMessage(raw: string): Promise<boolean> {
     }
 
     const convId = currentConversationId();
-    if (!convId) {
-      showToast("这个项目还没有可用的对话，请稍后再试");
-      return false;
-    }
+    const teamId = bootstrapData()?.teamId;
+    if (!teamId) return false;
     const clientMessageId = newClientMessageId();
     const localId = `local-${clientMessageId}`;
     messages.update((prev) => [...prev, { id: localId, role: "user", content, createdAt: Date.now() }]);
     try {
-      await sendConversationMessage(host, convId, {
-        content,
-        clientMessageId,
-        projectId: v.kind === "project" ? v.projectId : null,
-      });
+      const message = { content, clientMessageId, projectId: v.kind === "project" ? v.projectId : null };
+      if (convId) await sendConversationMessage(host, convId, message);
+      else await startConversation(host, teamId, message);
     } catch (err) {
       messages.update((prev) => prev.filter((m) => m.id !== localId));
       throw err;
     }
     pendingAttachments.set([]);
-    if (!streamConnected()) {
+    if (!convId) {
+      await refreshBootstrapQuiet();
+      await loadCurrentMessages();
+    } else if (!streamConnected()) {
       setTimeout(() => void loadCurrentMessages(), 900);
     }
     return true;

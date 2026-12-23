@@ -453,6 +453,15 @@ export async function ensureLocalRunnerEnrolled(
   const existingRaw = options.fs.readText(machinePath);
   if (existingRaw !== null) {
     const parsed = tryReadJson(existingRaw);
+    const reuse = (): RunnerEnrollResult => {
+      if (isRecord(parsed) && parsed.serverUrl !== normalizedOrigin) {
+        options.fs.writeTextPrivate(
+          machinePath,
+          `${JSON.stringify({ ...parsed, serverUrl: normalizedOrigin }, null, 2)}\n`,
+        );
+      }
+      return { enrolled: true, reused: true };
+    };
     if (isRecord(parsed) && typeof parsed.token === 'string' && parsed.token.length > 0) {
       try {
         const meResponse = await options.http.fetch(`${normalizedOrigin}/api/machine/me`, {
@@ -461,7 +470,7 @@ export async function ensureLocalRunnerEnrolled(
           timeoutMs,
         });
         if (meResponse.ok) {
-          return { enrolled: true, reused: true };
+          return reuse();
         }
       } catch {}
     }
@@ -483,13 +492,13 @@ export async function ensureLocalRunnerEnrolled(
             Array.isArray(body.machines) &&
             body.machines.some((m) => isRecord(m) && m.id === parsed.machineId)
           ) {
-            return { enrolled: true, reused: true };
+            return reuse();
           }
         } else if (
           typeof parsed.serverUrl === 'string' &&
           stripTrailingSlashes(parsed.serverUrl) === normalizedOrigin
         ) {
-          return { enrolled: true, reused: true };
+          return reuse();
         }
       } catch {}
     }
