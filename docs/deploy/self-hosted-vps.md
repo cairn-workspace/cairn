@@ -14,7 +14,7 @@ Run the single-tenant Cairn server behind Caddy automatic HTTPS on any Linux VPS
 Clone the repository onto the VPS and create `infra/compose/.env` from the example file:
 
 ```sh
-git clone https://github.com/xiechimon/cairn.git ~/cairn
+git clone https://github.com/cairn-workspace/cairn.git ~/cairn
 cd ~/cairn/infra/compose
 cp .env.example .env
 ```

@@ -1,7 +1,12 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import type { HostToolDefinition } from '@cairn/oar-runtime';
-import { attachmentKindOf, escapeRegExp, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
+import {
+  attachmentKindOf,
+  escapeRegExp,
+  OAR_SESSION_PREFIX,
+  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+} from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { imageSize } from 'image-size';
 import type { Db } from '../../db/client.js';
@@ -152,8 +157,6 @@ export function ownerReferencedAttachment(
   return ownerReferencedAttachmentIdsInThread(db, teamId, threadId).has(attachmentId);
 }
 
-const OAR_SESSION_CREATOR_PREFIX = 'oar-session:';
-
 export function workerDeliverableAuthorizedForThread(
   db: Db,
   teamId: string,
@@ -169,7 +172,7 @@ export function workerDeliverableAuthorizedForThread(
     .from(attachment)
     .where(and(eq(attachment.id, attachmentId), eq(attachment.teamId, teamId)))
     .get();
-  if (att === undefined || !att.createdBy.startsWith(OAR_SESSION_CREATOR_PREFIX)) {
+  if (att === undefined || !att.createdBy.startsWith(OAR_SESSION_PREFIX)) {
     return false;
   }
   const surfaced = db
@@ -185,7 +188,7 @@ export function workerDeliverableAuthorizedForThread(
     .get();
   if (surfaced !== undefined) return true;
 
-  const workerSessionId = att.createdBy.slice(OAR_SESSION_CREATOR_PREFIX.length);
+  const workerSessionId = att.createdBy.slice(OAR_SESSION_PREFIX.length);
   if (workerSessionId === '') return false;
   const workerRow = db
     .select({

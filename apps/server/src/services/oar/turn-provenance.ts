@@ -1,14 +1,12 @@
-import type { TurnOrigin } from '@cairn/shared';
+import { type TurnOrigin, WAKE_PROMPT_PREFIX, WAKE_PROVENANCE_LINE_RE } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
 
-export const WAKE_PROMPT_PREFIX = '[wake:';
+export { WAKE_PROMPT_PREFIX };
 export const CHIEF_ABANDONED_STEP_MS = 120_000;
 export const HAND_BACK_PROVENANCE_PREFIX = 'handback:';
 
-const WAKE_PROVENANCE_RE = /^\[wake:\w+\] provenance=(\S+)\n/;
-
 export function turnProvenance(prompt: string | null): string | null {
-  return WAKE_PROVENANCE_RE.exec(prompt ?? '')?.[1] ?? null;
+  return WAKE_PROVENANCE_LINE_RE.exec(prompt ?? '')?.[1] ?? null;
 }
 
 export function handBackProvenance(todoId: string): string {

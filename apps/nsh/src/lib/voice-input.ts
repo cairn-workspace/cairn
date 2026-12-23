@@ -1,17 +1,28 @@
 import { platform, signal, untracked } from "nsh";
 import { insertContentAt, type RichEditorSession, type RichNodeJSON, setTextSelection } from "nsh/base";
+import { Microphone } from "cairn/native";
 import { Speech, type SpeechErrorCode, type SpeechSession } from "nsh-extra";
 import { connect as wsConnect, type WebSocketConnection } from "websocket";
 import { requestTranscribeSession } from "../api/http";
 import type { CairnMachine, HostConfig, TranscribeSessionResponse } from "../api/types";
 import { isNoCapableRunnerError } from "./request-error";
-import { resolveVoiceLanguage, type VoiceEnginePref, voicePrefs } from "./voice-prefs";
+import {
+  resolveVoiceLanguage,
+  updateVoicePrefs,
+  VOICE_ENGINE_LABELS,
+  VOICE_ENGINE_ORDER,
+  type VoiceEnginePref,
+  voicePrefs,
+} from "./voice-prefs";
 
 export const VOICE_LANGUAGE = "zh-CN";
-export const WAVEFORM_BAR_COUNT = 64;
-const WAVEFORM_TICK_MS = 65;
-const WAVEFORM_DAMPING = 0.52;
-const SPEECH_PULSE_PATTERN = [0.42, 0.78, 0.94, 0.68, 0.86, 0.52, 0.34] as const;
+export const BAR_MS = 50;
+const BARS_KEPT = 240;
+
+export interface HeardLevel {
+  at: number;
+  level: number;
+}
 
 export type VoicePhase = "off" | "asking" | "listening" | "finishing";
 
@@ -61,8 +72,13 @@ export const voiceProblem = (code: SpeechErrorCode): VoiceProblem => PROBLEMS[co
 
 export const clockText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-export function emptyWaveform(): number[] {
-  return Array.from({ length: WAVEFORM_BAR_COUNT }, () => 0);
+export function hearLevel(heard: readonly HeardLevel[], elapsedMs: number, level: number): readonly HeardLevel[] {
+  const last = heard[heard.length - 1]?.at ?? -1;
+  const due = Math.floor(elapsedMs / BAR_MS);
+  if (due <= last) return heard;
+  const first = Math.max(last + 1, due - BARS_KEPT + 1);
+  const next = Array.from({ length: due - first + 1 }, (_, i) => ({ at: first + i, level }));
+  return [...heard, ...next].slice(-BARS_KEPT);
 }
 
 export function selectTranscribeRunner(
@@ -103,6 +119,23 @@ export function selectTranscribeRunner(
     displayName,
     ...(chosen.capabilities?.transcribe?.model ? { model: chosen.capabilities.transcribe.model } : {}),
   };
+}
+
+export function voiceEngineReady(machines: readonly CairnMachine[], engine: VoiceEnginePref): boolean {
+  if (engine === "auto" || engine === "system") return true;
+  return selectTranscribeRunner(machines, engine)?.model?.toLowerCase().includes(engine) === true;
+}
+
+export function voiceEngineItems(machines: readonly CairnMachine[]) {
+  return VOICE_ENGINE_ORDER.map((id) => {
+    const ready = voiceEngineReady(machines, id);
+    return {
+      label: ready ? VOICE_ENGINE_LABELS[id] : `${VOICE_ENGINE_LABELS[id]}（执行机未安装）`,
+      checked: voicePrefs().engine === id,
+      disabled: !ready,
+      onSelect: () => updateVoicePrefs({ engine: id }),
+    };
+  });
 }
 
 export function runnerTranscribeWsUrl(host: HostConfig, wsPath: string): string {
@@ -151,8 +184,7 @@ export function createVoiceInput(input: {
 }) {
   const phase = signal<VoicePhase>("off");
   const seconds = signal(0);
-  const level = signal(0);
-  const waveformLevels = signal<readonly number[]>(emptyWaveform());
+  const heard = signal<readonly HeardLevel[]>([]);
   const source = signal<VoiceSource>("system");
   const machineName = signal<string | null>(null);
   const fallback = signal<VoiceFallbackPrompt | null>(null);
@@ -167,9 +199,7 @@ export function createVoiceInput(input: {
   let runnerToken = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
   let waveTimer: ReturnType<typeof setInterval> | undefined;
-  let pulseQueue: number[] = [];
-  let hasExternalLevel = false;
-  let smoothedLevel = 0;
+  let runnerLevel = 0;
   let pendingSendAfterEnd: (() => void) | null = null;
   let lastVoiceText: string | null = null;
   let place = { from: 0, to: 0 };
@@ -179,50 +209,17 @@ export function createVoiceInput(input: {
 
   const docSize = () => input.editor.characters("nodeSize");
 
-  const pushWaveBar = (targetAmp: number) => {
-    const target = Math.max(0, Math.min(1, targetAmp));
-    smoothedLevel = smoothedLevel + (target - smoothedLevel) * WAVEFORM_DAMPING;
-    const clamped = smoothedLevel < 0.03 ? 0 : Math.min(1, smoothedLevel);
-    waveformLevels.update((prev) => {
-      const next = prev.slice(1);
-      next.push(clamped);
-      return next;
-    });
+  const startHearing = (readLevel: () => number) => {
+    const began = Date.now();
+    heard.set([]);
+    waveTimer = setInterval(() => heard.update((bars) => hearLevel(bars, Date.now() - began, readLevel())), BAR_MS / 2);
   };
 
-  const triggerSpeechPulse = () => {
-    const jitter = 0.85 + Math.random() * 0.25;
-    for (const v of SPEECH_PULSE_PATTERN) {
-      pulseQueue.push(Math.min(1, v * jitter));
-    }
-    if (pulseQueue.length > 24) pulseQueue = pulseQueue.slice(-24);
-  };
-
-  const startWaveLoop = () => {
-    clearInterval(waveTimer);
-    hasExternalLevel = false;
-    smoothedLevel = 0;
-    pulseQueue = [];
-    waveformLevels.set(emptyWaveform());
-    waveTimer = setInterval(() => {
-      if (hasExternalLevel) {
-        pushWaveBar(untracked(level));
-        return;
-      }
-      const next = pulseQueue.shift() ?? 0;
-      level.set(next);
-      pushWaveBar(next);
-    }, WAVEFORM_TICK_MS);
-  };
-
-  const stopWaveLoop = () => {
+  const stopHearing = () => {
+    if (waveTimer === undefined) return;
     clearInterval(waveTimer);
     waveTimer = undefined;
-    pulseQueue = [];
-    hasExternalLevel = false;
-    smoothedLevel = 0;
-    level.set(0);
-    waveformLevels.set(emptyWaveform());
+    Microphone.rest();
   };
 
   const captureSpan = () => {
@@ -252,7 +249,7 @@ export function createVoiceInput(input: {
     runnerToken += 1;
     clearInterval(ticking);
     ticking = undefined;
-    stopWaveLoop();
+    stopHearing();
     partialStable.set("");
     partialTentative.set("");
     machineName.set(null);
@@ -288,6 +285,7 @@ export function createVoiceInput(input: {
     source.set("system");
     machineName.set(null);
     captureSpan();
+    heard.set([]);
     seconds.set(0);
     phase.set("asking");
     input.editor.setEditable(false);
@@ -296,13 +294,13 @@ export function createVoiceInput(input: {
     mine.on("start", () => {
       if (session !== mine) return;
       if (untracked(phase) === "asking") phase.set("listening");
-      startWaveLoop();
+      Microphone.listen();
+      startHearing(Microphone.level);
       ticking = setInterval(() => seconds.update((n) => n + 1), 1000);
     });
     mine.on("result", ({ text }) => {
       if (session !== mine || !text) return;
       if (docSize() !== size) return leave();
-      triggerSpeechPulse();
       write(text);
     });
     mine.on("end", ({ error }) => {
@@ -369,6 +367,7 @@ export function createVoiceInput(input: {
     source.set("runner");
     machineName.set(candidate.displayName);
     captureSpan();
+    heard.set([]);
     seconds.set(0);
     phase.set("asking");
     input.editor.setEditable(false);
@@ -406,7 +405,8 @@ export function createVoiceInput(input: {
         if (!frame) return;
         if (frame.type === "ready") {
           phase.set("listening");
-          startWaveLoop();
+          runnerLevel = 0;
+          startHearing(() => runnerLevel);
           ticking = setInterval(() => seconds.update((n) => n + 1), 1000);
           void audioCapture
             .start({
@@ -414,10 +414,7 @@ export function createVoiceInput(input: {
                 if (runnerToken === myToken) socket?.send(chunk);
               },
               onLevel: (next) => {
-                if (runnerToken === myToken) {
-                  hasExternalLevel = true;
-                  level.set(Math.max(0, Math.min(1, next)));
-                }
+                if (runnerToken === myToken) runnerLevel = Math.max(0, Math.min(1, next));
               },
             })
             .catch(() => {
@@ -433,7 +430,6 @@ export function createVoiceInput(input: {
           if (docSize() !== size) return leave();
           partialStable.set(frame.stable);
           partialTentative.set(frame.tentative);
-          if (!hasExternalLevel) triggerSpeechPulse();
           const merged = `${frame.stable}${frame.tentative}`;
           if (merged) write(merged);
           return;
@@ -469,8 +465,13 @@ export function createVoiceInput(input: {
     runnerSocket = socket;
   };
 
-  const start = () => {
+  const withMicrophone = (begin: () => void) => () => {
     if (session || runnerActive) return;
+    if (!Microphone.present()) return input.onProblem(voiceProblem("audio-capture"));
+    begin();
+  };
+
+  const start = withMicrophone(() => {
     const host = input.host?.() ?? null;
     const teamId = input.teamId?.();
     const pref = untracked(voicePrefs).engine;
@@ -480,9 +481,11 @@ export function createVoiceInput(input: {
       return;
     }
     startSystemSpeech();
-  };
+  });
 
   const finish = () => {
+    if (untracked(phase) === "finishing") return;
+    stopHearing();
     if (runnerActive) {
       phase.set("finishing");
       clearInterval(ticking);
@@ -538,8 +541,7 @@ export function createVoiceInput(input: {
   return {
     phase,
     seconds,
-    level,
-    waveformLevels,
+    heard,
     source,
     machineName,
     fallback,
@@ -553,7 +555,7 @@ export function createVoiceInput(input: {
     cancel,
     leave,
     consumeLastVoiceText,
-    useSystemSpeech: startSystemSpeech,
+    useSystemSpeech: withMicrophone(startSystemSpeech),
     dismissFallback: () => fallback.set(null),
     toggle: () => (session || runnerActive ? finish() : start()),
   };

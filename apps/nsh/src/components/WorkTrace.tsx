@@ -1,14 +1,16 @@
 import { cleanup, createAnimatedValue, Easing, effect, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
-import { Button, Collapsible } from "nsh/base";
+import { Button, Collapsible, TextView } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
-import { groupTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
+import { groupTitle, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
 import type { TraceItem, WorkStep } from "../lib/work-trace";
 import { traceLocale } from "../store/app-store";
 import { CopyButton } from "../ui/copy-button";
 import { Appear } from "../ui/appear";
 import { FoldChevron } from "../ui/fold-chevron";
 import { Icon } from "../ui/icons";
+import { ShimmerText } from "../ui/loading";
+import { READING } from "../ui/surface-tokens";
 
 export const traceText = () => TRACE_TEXT[traceLocale()];
 
@@ -17,6 +19,8 @@ function TraceDisclosure(props: {
   open: boolean;
   toggle: () => void;
   hideTrigger?: boolean;
+  level: "turn" | "row";
+  fixed?: boolean;
   content: JSX.Element;
   children: JSX.Element;
 }) {
@@ -39,7 +43,7 @@ function TraceDisclosure(props: {
       open={props.open}
       reveal
       content={
-        <View style={{ opacity }} class={props.hideTrigger ? "" : "pt-2"}>
+        <View style={{ opacity }} class={props.hideTrigger ? "" : props.level === "turn" ? "pt-4" : "pb-2 pt-2"}>
           {props.content}
         </View>
       }
@@ -48,14 +52,63 @@ function TraceDisclosure(props: {
         <Button
           testID={props.testID}
           accessibilityState={{ expanded: props.open }}
+          disabled={props.fixed}
           onPress={props.toggle}
-          class="self-start max-w-full flex-row items-center gap-1.5 py-0.5 hover:opacity-80 active:opacity-60"
+          class={`group self-start max-w-full flex-row items-center ${props.level === "turn" ? "gap-1" : "-mx-2 gap-2 px-2 py-2"}`}
         >
           {props.children}
-          <FoldChevron open={props.open} ms={150} />
+          <If when={!props.fixed}>
+            <View
+              testID={`${props.testID}-chevron`}
+              class={`${props.level === "turn" ? "" : "-ml-1"} transition-opacity duration-150 ${
+                props.open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+              }`}
+            >
+              <FoldChevron open={props.open} ms={150} />
+            </View>
+          </If>
         </Button>
       </If>
     </Collapsible>
+  );
+}
+
+const ROW_LABEL = "text-[14px] text-muted-foreground transition-colors duration-150 group-hover:text-foreground";
+
+function ThoughtRow(props: { step: WorkStep }) {
+  const open = signal(false);
+  const s = () => props.step;
+  const words = () => s().detail.trim();
+  return (
+    <TraceDisclosure
+      testID="work-thought-row"
+      open={open()}
+      level="row"
+      fixed={words() === ""}
+      toggle={() => open.update((v) => !v)}
+      content={
+        <View testID="work-thought-text" class="flex-row">
+          <View class="ml-2 w-0.5 shrink-0 rounded-[1px] bg-foreground/[0.08]" />
+          <TextView
+            markdown={words()}
+            selectable
+            options={{ streaming: s().underway === true }}
+            class="ml-4 mr-4 flex-1 text-[14px] text-muted-foreground leading-[23px]"
+          />
+        </View>
+      }
+    >
+      <If when={s().underway}>
+        <ShimmerText testID="work-thinking" class="text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {thoughtTitle(s(), traceLocale())}
+        </ShimmerText>
+      </If>
+      <If when={!s().underway}>
+        <Text class={`shrink ${words() ? ROW_LABEL : "text-[14px] text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
+          {thoughtTitle(s(), traceLocale())}
+        </Text>
+      </If>
+    </TraceDisclosure>
   );
 }
 
@@ -159,19 +212,20 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
   );
 }
 
-function ToolStepRow(props: { step: WorkStep; active: boolean; initial?: boolean }) {
-  const open = signal(Boolean(props.initial));
+function ToolStepRow(props: { step: WorkStep; active: boolean }) {
+  const open = signal(false);
   const s = () => props.step;
   const running = () => props.active && s().status === "running";
   return (
     <TraceDisclosure
       testID="work-tool-row"
+      level="row"
       open={open()}
       toggle={() => open.update((v) => !v)}
       content={<StepCard step={s()} running={running()} />}
     >
       <Icon name={s().icon} size={16} tone="muted" />
-      <Text class="shrink-0 text-[14px] text-muted-foreground">
+      <Text class={`shrink-0 ${ROW_LABEL}`}>
         {running() && s().title === "Run Command"
           ? traceText().runningOne
           : s().status === "stopped"
@@ -190,31 +244,43 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; initial?: boolean
   );
 }
 
-function TraceGroup(props: { tools: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean }) {
+function StepRow(props: { step: WorkStep; active: boolean }) {
+  return (
+    <View class="w-full">
+      <If when={props.step.kind === "thinking"}>
+        <ThoughtRow step={props.step} />
+      </If>
+      <If when={props.step.kind !== "thinking"}>
+        <ToolStepRow step={props.step} active={props.active} />
+      </If>
+    </View>
+  );
+}
+
+function TraceGroup(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean }) {
   const inner = signal(false);
   return (
     <TraceDisclosure
       testID="trace-group"
+      level="row"
       open={inner()}
       toggle={() => inner.update((v) => !v)}
       content={
-        <View class="gap-2">
-          <Each of={props.tools} key={(s) => s.key}>
+        <View>
+          <Each of={props.steps} key={(s) => s.key}>
             {(s) => (
               <Appear fresh={props.live()}>
-                <ToolStepRow
-                  step={s()}
-                  active={props.active}
-                  initial={props.active && props.tools.length === 1}
-                />
+                <StepRow step={s()} active={props.active} />
               </Appear>
             )}
           </Each>
         </View>
       }
     >
-      <Text class="text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-        {props.stopped ? traceText().attempted : groupTitle(props.tools, props.active, traceLocale())}
+      <Text class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
+        {props.stopped
+          ? traceText().attempted
+          : groupTitle(props.steps, props.active, traceLocale())}
       </Text>
     </TraceDisclosure>
   );
@@ -237,47 +303,50 @@ export function WorkTraceDisclosure(props: {
   effect(() => {
     if (active()) outer.set(false);
   });
-  const tools = () => props.steps.filter((s) => s.kind === "tool");
   const sections = () => {
-    const blocks: { key: string; note?: string; tools: WorkStep[] }[] = [];
+    const blocks: { key: string; note?: string; steps: WorkStep[] }[] = [];
     for (const step of props.steps) {
-      if (step.kind === "thinking") continue;
-      if (step.kind === "note") blocks.push({ key: step.key, note: step.detail, tools: [] });
+      if (step.kind === "note") blocks.push({ key: step.key, note: step.detail, steps: [] });
       else {
-        if (!blocks.length) blocks.push({ key: step.key, tools: [] });
-        blocks[blocks.length - 1].tools.push(step);
+        if (!blocks.length) blocks.push({ key: step.key, steps: [] });
+        blocks[blocks.length - 1].steps.push(step);
       }
     }
     return blocks;
   };
+  const onlyRow = () => sections().length === 1 && !sections()[0]?.note;
   const title = () => turnTitle(props.state === "failed", props.durationMs, traceLocale());
 
-  const pinned = () => active() || props.state === "stopped";
+  const pinned = () => active() || props.state === "stopped" || (props.state !== "failed" && onlyRow());
   return (
     <If when={active() || sections().length > 0}>
       <View testID={props.testID ?? "oar-work-group"} class="w-full max-w-[740px]">
         <TraceDisclosure
           testID="trace-turn"
+          level="turn"
           open={pinned() || outer()}
           hideTrigger={pinned()}
           toggle={() => outer.update((v) => !v)}
           content={
-            <View class="gap-2.5">
+            <View class="gap-4">
               <Each of={sections()} key={(x) => x.key}>
                 {(section) => (
                   <Appear fresh={live()}>
-                  <View class="gap-2.5">
+                  <View class="gap-4">
                     <If when={Boolean(section().note)}>
-                      <Text class="text-[15px] text-foreground leading-[23px]">{section().note}</Text>
+                      <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
                     </If>
-                    <If when={section().tools.length > 0}>
+                    <If when={section().steps.length === 1 ? section().steps[0] : null}>
+                      {(only) => <StepRow step={only()} active={active()} />}
+                    </If>
+                    <If when={section().steps.length > 1}>
                       <TraceGroup
-                        tools={section().tools}
+                        steps={section().steps}
                         active={active()}
                         live={live}
                         stopped={
                           props.state === "stopped" &&
-                          section().tools.some((t) => t.status === "stopped")
+                          section().steps.some((t) => t.status === "stopped")
                         }
                       />
                     </If>
@@ -285,13 +354,13 @@ export function WorkTraceDisclosure(props: {
                   </Appear>
                 )}
               </Each>
-              <If when={active() && tools().length === 0}>
-                <Text class="text-[14px] text-muted-foreground">{traceText().thinking}</Text>
+              <If when={active() && props.steps.length === 0}>
+                <ShimmerText class="text-[14px] text-muted-foreground">{traceText().thinking}</ShimmerText>
               </If>
             </View>
           }
         >
-          <Text class="text-[14px] text-muted-foreground">{title()}</Text>
+          <Text class={ROW_LABEL}>{title()}</Text>
         </TraceDisclosure>
       </View>
     </If>

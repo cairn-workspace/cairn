@@ -12,16 +12,18 @@ import {
   type InputOrigin,
   type MachineOarWorkerEvent,
   machineOarWorkerEventSchema,
+  NEEDS_OWNER_LABEL,
   type OarWorkerShipSpec,
   type OarWorkerWorkspace,
   parseGithubRepoInput,
   projectMergeConfigSchema,
   type RequiredCapabilities,
+  taskBranchForSession,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { skillState } from '../../db/schema/machines.js';
-import { attachment, machine, project, session, todo } from '../../db/schema.js';
+import { attachment, machine, project, session, team, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import {
   attachmentIdsInUserText,
@@ -177,7 +179,7 @@ const UI_PROTOTYPE_PROMPT_RE =
   /html|prototype|mockup|wireframe|原型|交互页|线框|布局方案|方案对比/i;
 const UI_PROTOTYPE_WORKER_NOTE = [
   'When delivering a standalone self-contained HTML prototype via `attach_file`, size it for a ~1000px full-bleed canvas with ~48px top-right clearance for the floating expand control.',
-  'If the prototype presents options or awaits owner sign-off before coding, call `ask_user` right after `attach_file` (or end your reply with `NEEDS_OWNER: <decision needed>`) so the task stays waiting for the owner instead of being marked finished.',
+  `If the prototype presents options or awaits owner sign-off before coding, call \`ask_user\` right after \`attach_file\` (or end your reply with \`${NEEDS_OWNER_LABEL}: <decision needed>\`) so the task stays waiting for the owner instead of being marked finished.`,
 ].join(' ');
 
 function usableLocalPath(path: string | null | undefined): string | undefined {
@@ -190,7 +192,11 @@ export type OarWorkerPlacement =
   | { kind: 'repo-worktree'; workspace: OarWorkerWorkspace }
   | { kind: 'scratch' };
 
-function resolveFreshProjectPlacement(db: Db, projectId: string): OarWorkerPlacement {
+function resolveFreshProjectPlacement(
+  db: Db,
+  projectId: string,
+  sessionId?: string | null,
+): OarWorkerPlacement {
   const projectRow = db.select().from(project).where(eq(project.id, projectId)).get();
   if (
     projectRow === undefined ||
@@ -201,6 +207,17 @@ function resolveFreshProjectPlacement(db: Db, projectId: string): OarWorkerPlace
   }
   const repo = projectRepoRef(projectRow, '');
   const baseBranch = projectRow.baseBranch?.trim() ? projectRow.baseBranch.trim() : null;
+  const branch =
+    sessionId != null
+      ? taskBranchForSession(
+          sessionId,
+          db
+            .select({ branchPrefix: team.gitBranchPrefix })
+            .from(team)
+            .where(eq(team.id, projectRow.teamId))
+            .get()?.branchPrefix,
+        )
+      : undefined;
   if (projectRow.repoKind === 'local') {
     const localPath = repo?.kind === 'local' ? usableLocalPath(repo.cloneUrl) : undefined;
     if (localPath === undefined) {
@@ -219,6 +236,7 @@ function resolveFreshProjectPlacement(db: Db, projectId: string): OarWorkerPlace
         localPath,
         baseBranch,
         ...(landingMode !== 'branch' ? { landingMode } : {}),
+        ...(branch !== undefined ? { branch } : {}),
       },
     };
   }
@@ -239,6 +257,7 @@ function resolveFreshProjectPlacement(db: Db, projectId: string): OarWorkerPlace
         cloneUrl: repo.cloneUrl,
         baseBranch,
         ...(landingMode !== 'branch' ? { landingMode } : {}),
+        ...(branch !== undefined ? { branch } : {}),
       },
     };
   }
@@ -258,7 +277,7 @@ export function resolveOarWorkerPlacement(
   }
   if (metadata?.prompt !== undefined) return { kind: 'scratch' };
   if (input.projectId !== null) {
-    return resolveFreshProjectPlacement(deps.db, input.projectId);
+    return resolveFreshProjectPlacement(deps.db, input.projectId, input.sessionId);
   }
   return { kind: 'scratch' };
 }
@@ -467,6 +486,7 @@ export function workspaceOnRunner(
       cloneUrl,
       baseBranch: workspace.baseBranch ?? null,
       ...(workspace.landingMode !== undefined ? { landingMode: workspace.landingMode } : {}),
+      ...(workspace.branch !== undefined ? { branch: workspace.branch } : {}),
     },
   };
 }

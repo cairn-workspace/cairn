@@ -3,11 +3,12 @@ import { Dialog } from "nsh/base";
 import { currentWindow, Window } from "nsh/desktop";
 import { type MarkGate, MarksShown } from "./icons";
 import { hasNativeControls, NativeSheet } from "./native-controls";
+import { FLOATING_SHADOW } from "./surface-tokens";
 
 const DRAWN_FRAME = {
   borderRadius: 22,
   borderCurve: "continuous",
-  boxShadow: "0 0 0 0.5px #0000001f, 0 24px 64px #00000038",
+  boxShadow: `0 0 0 0.5px #0000001f, ${FLOATING_SHADOW}`,
 } as const;
 
 function markGate(onSettled: () => void): MarkGate & { settle: () => void } {

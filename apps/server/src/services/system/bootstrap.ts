@@ -1,4 +1,6 @@
 import {
+  DEFAULT_GIT_AUTO_FIX_NEW_PRS,
+  DEFAULT_GIT_BRANCH_PREFIX,
   globalCoordinatorThread,
   type MachineRecord,
   type MachineRunningThread,
@@ -29,6 +31,7 @@ import { nowMs } from '../../lib/ids.js';
 import { svcOf } from '../../routes/helpers.js';
 import { chiefThreadEnvelope } from '../coordinator/coordinator-envelope.js';
 import { listChiefThreads } from '../coordinator/service.js';
+import { githubLoginOf } from '../integrations/github-connection.js';
 import { skillSourceStatus } from '../integrations/skill-import.js';
 import { skillLifecycles } from '../integrations/skill-lifecycle.js';
 import { readAllSkillSources, type SkillSourceRecord } from '../integrations/skill-source-store.js';
@@ -390,10 +393,16 @@ export async function buildBootstrapPayload(
         capabilities: summarizeMachineCapabilities(record.capabilities),
       }))
     : rawMachines;
+  const gitSettings = {
+    branchPrefix: targetTeamRow?.gitBranchPrefix ?? DEFAULT_GIT_BRANCH_PREFIX,
+    autoFixNewPrs: targetTeamRow?.gitAutoFixNewPrs ?? DEFAULT_GIT_AUTO_FIX_NEW_PRS,
+  };
   return {
     user: ctx.user,
+    githubLogin: githubLoginOf(ctx.db, teamId),
     teams,
     teamId,
+    gitSettings,
     projects,
     todos: responseTodos,
     archivedTodos: responseArchivedTodos,

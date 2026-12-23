@@ -4,8 +4,9 @@ import { connectionError, pairingBusy, type SignIn } from "../store/app-store";
 import type { SignInWay } from "../lib/sign-in";
 import { SHEET_INPUT } from "../ui/fields";
 import { MacButton, SegmentedControl } from "../ui/primitives";
-import { SheetButton } from "../ui/settings-parts";
+import { SheetCard, SheetFooter, SheetRow } from "../ui/settings-parts";
 
+const ROW_INPUT_WIDTH = 260;
 const DEFAULT_DEVICE_NAME = "Cairn macOS";
 
 interface WayCopy {
@@ -60,78 +61,106 @@ export function SignInForm(props: {
     secretField?.focus();
   };
 
+  const width = () => (props.onCancel ? { width: ROW_INPUT_WIDTH } : undefined);
+  const ways = () => (
+    <SegmentedControl
+      testIDPrefix="pairing-mode"
+      value={wayId()}
+      options={WAYS}
+      onChange={(id) => {
+        connectionError.set(null);
+        wayId.set(id as SignInWay);
+        (server().trim() ? secretField : serverField)?.focus();
+      }}
+    />
+  );
+  const serverInput = () => (
+    <Input
+      testID="pairing-url-input"
+      autoFocus={!returning}
+      ref={(r: InputRef) => {
+        serverField = r;
+      }}
+      value={server()}
+      onChange={(e) => server.set(e.value)}
+      placeholder="cairn.example.com"
+      submitBehavior="submit"
+      onSubmit={() => void submit()}
+      class={SHEET_INPUT}
+      style={width()}
+    />
+  );
+  const deviceInput = () => (
+    <Input
+      testID="pairing-device-input"
+      value={deviceName()}
+      onChange={(e) => deviceName.set(e.value)}
+      placeholder={DEFAULT_DEVICE_NAME}
+      submitBehavior="submit"
+      onSubmit={() => void submit()}
+      class={SHEET_INPUT}
+      style={width()}
+    />
+  );
+  const secretInput = () => (
+    <Input
+      testID={`pairing-${wayId()}-input`}
+      autoFocus={returning}
+      ref={(r: InputRef) => {
+        secretField = r;
+      }}
+      value={secret()}
+      onChange={(e) => setSecret(e.value)}
+      masked={wayId() !== "code"}
+      placeholder={way().placeholder}
+      submitBehavior="submit"
+      onSubmit={() => void submit()}
+      class={SHEET_INPUT}
+      style={width()}
+    />
+  );
+  const problem = () => (
+    <If when={connectionError()}>
+      {(message) => <Text testID="pairing-connection-error" role="alert" class="text-[12.5px] leading-[16px] text-status-error">{message()}</Text>}
+    </If>
+  );
+
   return (
     <View>
-      <View class="items-center gap-3">
-        <SegmentedControl
-          testIDPrefix="pairing-mode"
-          value={wayId()}
-          options={WAYS}
-          onChange={(id) => {
-            connectionError.set(null);
-            wayId.set(id as SignInWay);
-            (server().trim() ? secretField : serverField)?.focus();
-          }}
+      <If when={props.onCancel}>
+        <SheetCard>
+          <SheetRow label="服务器地址">{serverInput()}</SheetRow>
+          <SheetRow label="登录方式" hint={way().lead}>{ways()}</SheetRow>
+          <SheetRow label={way().secret}>{secretInput()}</SheetRow>
+          <If when={wayId() !== "token"}>
+            <SheetRow label="这台设备的名称">{deviceInput()}</SheetRow>
+          </If>
+        </SheetCard>
+        <SheetFooter
+          testID="pairing"
+          leading={problem()}
+          confirm={props.label}
+          busy={pairingBusy()}
+          disabled={!ready()}
+          onConfirm={() => void submit()}
+          onCancel={props.onCancel}
         />
-        <Text class="text-center text-[13px] text-muted-foreground">{way().lead}</Text>
-      </View>
-
-      <View class="gap-3 pt-5">
-        <Field label="服务器地址">
-          <Input
-            testID="pairing-url-input"
-            autoFocus={!returning}
-            ref={(r: InputRef) => {
-              serverField = r;
-            }}
-            value={server()}
-            onChange={(e) => server.set(e.value)}
-            placeholder="cairn.example.com"
-            submitBehavior="submit"
-            onSubmit={() => void submit()}
-            class={SHEET_INPUT}
-          />
-        </Field>
-        <If when={wayId() !== "token"}>
-          <Field label="这台设备的名称">
-            <Input
-              testID="pairing-device-input"
-              value={deviceName()}
-              onChange={(e) => deviceName.set(e.value)}
-              placeholder={DEFAULT_DEVICE_NAME}
-              submitBehavior="submit"
-              onSubmit={() => void submit()}
-              class={SHEET_INPUT}
-            />
-          </Field>
-        </If>
-        <Field label={way().secret}>
-          <Input
-            testID={`pairing-${wayId()}-input`}
-            autoFocus={returning}
-            ref={(r: InputRef) => {
-              secretField = r;
-            }}
-            value={secret()}
-            onChange={(e) => setSecret(e.value)}
-            masked={wayId() !== "code"}
-            placeholder={way().placeholder}
-            submitBehavior="submit"
-            onSubmit={() => void submit()}
-            class={SHEET_INPUT}
-          />
-        </Field>
-      </View>
-
-      <View class="min-h-[28px] justify-center py-1.5">
-        <If when={Boolean(connectionError())}>
-          <Text testID="pairing-connection-error" class="text-[12.5px] leading-[16px] text-status-error">{connectionError()}</Text>
-        </If>
-      </View>
-
+      </If>
       <If when={!props.onCancel}>
+        <View class="items-center gap-3">
+          {ways()}
+          <Text class="text-center text-[13px] text-muted-foreground">{way().lead}</Text>
+        </View>
+        <View class="gap-3 pt-5">
+          <Field label="服务器地址">{serverInput()}</Field>
+          <If when={wayId() !== "token"}>
+            <Field label="这台设备的名称">{deviceInput()}</Field>
+          </If>
+          <Field label={way().secret}>{secretInput()}</Field>
+        </View>
+        <View class="min-h-[28px] justify-center py-1.5">{problem()}</View>
         <MacButton
-          testID="pairing-submit-btn"
+          testID="pairing-confirm"
           variant="primary"
           class={props.buttonClass}
           label={props.label}
@@ -139,19 +168,6 @@ export function SignInForm(props: {
           disabled={!ready()}
           onPress={() => void submit()}
         />
-      </If>
-      <If when={props.onCancel}>
-        <View class="flex-row items-center justify-end gap-2">
-          <SheetButton testID="pairing-cancel-btn" label="取消" onPress={() => props.onCancel?.()} />
-          <SheetButton
-            testID="pairing-submit-btn"
-            label={props.label}
-            primary
-            busy={pairingBusy()}
-            disabled={!ready()}
-            onPress={() => void submit()}
-          />
-        </View>
       </If>
     </View>
   );

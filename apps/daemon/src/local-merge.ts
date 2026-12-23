@@ -1,8 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { LocalMergeCommand, LocalMergeResult } from '@cairn/shared';
-import { CLIENT_ERROR_CODES } from '@cairn/shared';
+import {
+  CLIENT_ERROR_CODES,
+  type LocalMergeCommand,
+  type LocalMergeResult,
+  localMergeRef,
+} from '@cairn/shared';
 import { commitEnv, gitPrim, landGitSquash, runGit, runGitOk } from './git.js';
 import { decideLocalMerge } from './merge-decision.js';
 
@@ -81,7 +85,7 @@ export async function landLocalMerge(
   }
   await runGitOk(['check-ref-format', `refs/heads/${command.defaultBranch}`], { cwd: dir });
   const ref = `refs/heads/${command.defaultBranch}`;
-  const receipt = `refs/cairn/local-merges/${command.buildId}`;
+  const receipt = localMergeRef(command.buildId);
   await runGitOk(['check-ref-format', receipt], { cwd: dir });
   await runGitOk(['check-ref-format', `refs/heads/${command.workBranch}`], { cwd: dir });
 

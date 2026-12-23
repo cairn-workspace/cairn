@@ -1,8 +1,11 @@
+import {
+  COMPOSER_DRAFT_MAX_CHARS,
+  COMPOSER_DRAFT_SCOPE_RE,
+} from "../../../../packages/shared/src/composer-draft";
 import type { ActiveView } from "../api/types";
 
-export const COMPOSER_DRAFT_MAX_CHARS = 100_000;
+export { COMPOSER_DRAFT_MAX_CHARS, COMPOSER_DRAFT_SCOPE_RE };
 export const COMPOSER_DRAFT_DEBOUNCE_MS = 500;
-export const COMPOSER_DRAFT_SCOPE_RE = /^(chief(:[A-Za-z0-9_-]{1,64})?|todo:[A-Za-z0-9_-]{1,64})$/;
 const STORAGE_PREFIX = "cairn.draft.v1.";
 
 export interface ComposerDraftSnapshot {

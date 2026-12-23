@@ -7,7 +7,8 @@ import {
 } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { canUseThisComputer, ON_THIS_COMPUTER } from "../api/this-computer";
+import type { HostContent } from "../api/auth-and-machines";
+import { canUseThisComputer, ON_THIS_COMPUTER, THIS_COMPUTER } from "../api/this-computer";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { deviceName, formatRelativeAge } from "../lib/format";
@@ -31,7 +32,12 @@ import {
   connectionError,
   getAppVersionInfo,
   hostConfig,
+  leaveOccupiedServer,
   moveToServer,
+  occupiedServer,
+  pairingBusy,
+  replaceOccupiedServer,
+  useOccupiedServer,
   selfMachineId,
   setRunsTasksHere,
   type SignIn,
@@ -66,6 +72,7 @@ import {
 } from "../store/app-store";
 import { FoldChevron } from "../ui/fold-chevron";
 import { AppBrandTile, DeviceMark, Icon } from "../ui/icons";
+import { AccountFace } from "../ui/account-face";
 import { SearchField } from "../ui/search-field";
 import { CopyButton } from "../ui/copy-button";
 import { InlineError } from "../ui/feedback";
@@ -84,7 +91,7 @@ import {
   StatusDot,
 } from "../ui/primitives";
 import type { BadgeGlyph } from "../ui/badge-glyphs";
-import { FormSheet, HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
+import { FormSheet, HeaderSearch, RowMenuButton, SheetButton, SheetCard, SheetChoice, SheetFooter, ToggleSwitch } from "../ui/settings-parts";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { SignInForm } from "./SignInForm";
 import { AccountLoginSheet } from "./AccountLoginSheet";
@@ -151,10 +158,6 @@ function loadDataForSection(id: SettingsSectionId) {
   } else if (id === "apps" || id === "secrets" || id === "remote" || id === "im") {
     void loadSettingsSection(id);
   }
-}
-
-function userInitial(name: string): string {
-  return name.trim().slice(0, 1).toUpperCase() || "C";
 }
 
 const THEME_LOOKS = {
@@ -237,6 +240,63 @@ function ThemeCards() {
   );
 }
 
+function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => void; onCancel: () => void }) {
+  const found = () =>
+    [
+      [props.content.projects, "个项目"],
+      [props.content.tasks, "个任务"],
+      [props.content.messages, "条消息"],
+    ]
+      .filter(([n]) => Number(n) > 0)
+      .map(([n, unit]) => `${n} ${unit}`)
+      .join("、");
+  const keep = signal<"here" | "server">("here");
+  const finish = async () => {
+    if (await (keep() === "here" ? replaceOccupiedServer() : useOccupiedServer())) props.onDone();
+  };
+  return (
+    <View testID="occupied-server">
+      <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
+        {`那里${found() ? `有 ${found()}` : "已有设置或技能"}，还什么都没有动。以后用哪一份？`}
+      </Text>
+      <SheetCard>
+        <SheetChoice
+          testID="occupied-replace"
+          label={`${ON_THIS_COMPUTER}的内容`}
+          hint="服务器先把原有内容存成备份，再换成这一份。"
+          selected={keep() === "here"}
+          disabled={pairingBusy()}
+          onPress={() => keep.set("here")}
+        />
+        <SheetChoice
+          testID="occupied-use"
+          label="服务器上的内容"
+          hint={`直接连过去，${ON_THIS_COMPUTER}的内容留在原处，不会合并。`}
+          selected={keep() === "server"}
+          disabled={pairingBusy()}
+          onPress={() => keep.set("server")}
+        />
+      </SheetCard>
+      <If when={connectionError()}>
+        {(message) => <Text testID="occupied-error" role="alert" class="pt-3 text-[13px] leading-[19px] text-status-error">{message()}</Text>}
+      </If>
+      <SheetFooter
+        testID="occupied"
+        leading={<SheetButton testID="occupied-other" disabled={pairingBusy()} label="换一台服务器" onPress={leaveOccupiedServer} />}
+        confirm={keep() === "here" ? "备份并替换" : "用服务器的"}
+        busy={pairingBusy()}
+        onConfirm={() => void finish()}
+        onCancel={props.onCancel}
+      />
+    </View>
+  );
+}
+
+const accountDetail = () => {
+  const login = bootstrapData()?.githubLogin;
+  return login ? `GitHub · ${login}` : (bootstrapData()?.user?.email ?? null);
+};
+
 function GeneralSection() {
   const user = () => bootstrapData()?.user;
   const name = () => user()?.displayName ?? user()?.name ?? "Cairn";
@@ -246,6 +306,10 @@ function GeneralSection() {
   const openServerSheet = (move: boolean) => {
     connectionError.set(null);
     serverSheet.set(move ? "move" : "switch");
+  };
+  const closeServerSheet = () => {
+    leaveOccupiedServer();
+    serverSheet.set(null);
   };
   const submitServer = async (signIn: SignIn) => {
     const connected = await (moving() ? moveToServer(signIn) : signInTo(signIn));
@@ -265,23 +329,26 @@ function GeneralSection() {
       <FormSheet
         testID="server-sheet"
         open={serverSheet() !== null}
-        title={moving() ? "搬到服务器" : "切换服务器"}
-        width={400}
-        settled
-        onClose={() => serverSheet.set(null)}
+        title={occupiedServer() ? "这台服务器上已经有内容" : moving() ? "搬到服务器" : "切换服务器"}
+        icon={<Icon name="server" size={20} tone="fg" />}
+        ownFooter
+        onClose={closeServerSheet}
       >
+        <If when={occupiedServer()}>
+          {(target) => <OccupiedServer content={target().content} onDone={closeServerSheet} onCancel={closeServerSheet} />}
+        </If>
+        <If when={!occupiedServer()}>
         <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
           {moving()
-            ? `把${ON_THIS_COMPUTER}的项目、对话和任务搬到一台空的服务器。任务继续在${ON_THIS_COMPUTER}执行，原内容也会留着。`
+            ? `把${ON_THIS_COMPUTER}的项目、对话和任务搬到你的服务器。任务继续在${ON_THIS_COMPUTER}执行，原内容也会留着。`
             : "登录后立即切换过去。"}
         </Text>
-        <SignInForm label={moving() ? "搬过去" : "连接"} onSubmit={submitServer} onCancel={() => serverSheet.set(null)} />
+        <SignInForm label={moving() ? "搬过去" : "连接"} onSubmit={submitServer} onCancel={closeServerSheet} />
+        </If>
       </FormSheet>
       <SettingsGroup title="账号与连接">
         <View class="py-3 flex-row items-center gap-3.5">
-          <View class="h-10 w-10 rounded-full bg-background border-[0.5px] border-hairline items-center justify-center shrink-0">
-            <Text class="text-[16px] font-semibold text-foreground">{userInitial(name())}</Text>
-          </View>
+          <AccountFace name={name()} picture={user()?.avatarUrl} size={40} />
           <View class="flex-1 min-w-0 gap-0.5">
             <View class="flex-row items-center gap-2">
               <Text testID="account-name" class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
@@ -292,15 +359,13 @@ function GeneralSection() {
               </Text>
             </View>
             <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {user()?.email ?? hostConfig()?.url ?? "未连接服务器"}
+              {accountDetail() ?? (here() ? `${ON_THIS_COMPUTER}的用户名，连接 GitHub 后换成 GitHub 账号` : (hostConfig()?.url ?? "未连接服务器"))}
             </Text>
           </View>
           <View class="flex-row items-center gap-2 shrink-0">
-            <MacButton
-              testID="switch-server-btn"
-              label={here() ? "搬到服务器…" : "切换服务器…"}
-              onPress={() => openServerSheet(here())}
-            />
+            <If when={!here()}>
+              <MacButton testID="switch-server-btn" label="切换服务器…" onPress={() => openServerSheet(false)} />
+            </If>
             <MacButton
               testID="sign-out-host-btn"
              
@@ -309,6 +374,11 @@ function GeneralSection() {
             />
           </View>
         </View>
+        <If when={here()}>
+          <SettingsRow label={`内容保存在${THIS_COMPUTER}`} description="电脑关机或合盖后任务会停下。搬到一直开着的服务器，任务就能继续，别的电脑也能接着用。">
+            <MacButton testID="move-to-server-btn" label="搬到服务器…" onPress={() => openServerSheet(true)} />
+          </SettingsRow>
+        </If>
         <If when={canUseThisComputer() && !here() && (hostConfig()?.runsTasksHere || selfMachineId() === null)}>
           <SettingsRow label={`在${ON_THIS_COMPUTER}执行任务`} description="Cairn 打开时，服务器可以把任务派到这里。">
             <ToggleSwitch
@@ -984,7 +1054,7 @@ export function SettingsWindow() {
             class="w-[212px] bg-sidebar-tint border-r-[0.5px] border-sidebar-border shrink-0"
           >
             <TopBar />
-            <TopBarScroll contentClass="px-2.5 pb-4 gap-3">
+            <TopBarScroll surface="translucent" contentClass="px-2.5 pb-4 gap-3">
               <SearchField
                 testID="settings-global-search"
                 value={sidebarSearch()}
@@ -997,16 +1067,18 @@ export function SettingsWindow() {
                 style={{ borderCurve: "continuous" }}
                 class="flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 hover:bg-foreground/[0.055]"
               >
-                <View class="h-8 w-8 rounded-full bg-background border-[0.5px] border-hairline items-center justify-center shrink-0">
-                  <Text class="text-[13px] font-semibold text-foreground">{userInitial(userName())}</Text>
-                </View>
+                <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={32} />
                 <View class="flex-1 min-w-0">
                   <Text class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                     {userName()}
                   </Text>
-                  <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                    {bootstrapData()?.user?.email ?? "Cairn 账号"}
-                  </Text>
+                  <If when={accountDetail()}>
+                    {(detail) => (
+                      <Text testID="settings-account-detail" class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {detail()}
+                      </Text>
+                    )}
+                  </If>
                 </View>
               </Button>
 
@@ -1063,6 +1135,7 @@ export function SettingsWindow() {
             </TopBar>
             <TopBarScroll
               testID="settings-page"
+              surface="background"
               ref={(ref) => {
                 scroll = ref;
               }}

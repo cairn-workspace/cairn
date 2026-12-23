@@ -1,3 +1,4 @@
+import { MAIL_WAKE_PROVENANCE_RE } from '../protocol/prompt-protocol-markers.js';
 import { findHistoryMarker } from './history-marker.js';
 import {
   fenceIssueText,
@@ -71,10 +72,8 @@ export function fenceHistoryText(text: string): string {
   return `${HISTORY_FENCE_OPEN}】${HISTORY_FENCE_NOTE}\n${quoteIssueLines(neutralizeIssueAttachmentTokens(text))}\n${HISTORY_FENCE_CLOSE}】`;
 }
 
-const MAIL_WAKE_RE = /^\[wake:\w+\] provenance=mail:\S+/;
-
 export function isMailWakeText(text: string): boolean {
-  return MAIL_WAKE_RE.test(text);
+  return MAIL_WAKE_PROVENANCE_RE.test(text);
 }
 
 function mailFenceSpan(text: string, open: number): { end: number } | null {

@@ -36,11 +36,11 @@ export function phaseLabel(phase?: string | null): string {
   if (!p) return "待命";
   if (p === "todo") return "待开始";
   if (p === "queued") return "排队中";
-  if (p === "confirm") return "待确认";
+  if (p === "confirm") return "等你确认";
   if (p === "closed") return "已归档";
   if (p.includes("run") || p.includes("work") || p.includes("build")) return "运行中";
   if (p.includes("plan")) return "规划中";
-  if (p.includes("wait") || p.includes("ask") || p.includes("need")) return "待确认";
+  if (p.includes("wait") || p.includes("ask") || p.includes("need")) return "等你确认";
   if (p.includes("review")) return "待验收";
   if (p.includes("fail") || p.includes("error")) return "异常";
   if (p.includes("stop") || p.includes("cancel")) return "已停止";
@@ -243,6 +243,22 @@ export function formatTimeShort(ts?: string | number | null): string {
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
   return `${hh}:${mm}`;
+}
+
+const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+export function formatMessageTime(ts?: string | number | null, now = Date.now()): string {
+  const time = formatTimeShort(ts);
+  if (!ts || !time) return "";
+  const at = new Date(ts);
+  const today = new Date(now);
+  const days = Math.round((startOfDay(today) - startOfDay(at)) / 86_400_000);
+  if (days <= 0) return time;
+  if (days === 1) return `昨天 ${time}`;
+  if (days < 7) return `${WEEKDAYS[at.getDay()]} ${time}`;
+  const date = `${at.getMonth() + 1} 月 ${at.getDate()} 日 ${time}`;
+  return at.getFullYear() === today.getFullYear() ? date : `${at.getFullYear()} 年 ${date}`;
 }
 
 export function formatCompactTokens(n: number): string {

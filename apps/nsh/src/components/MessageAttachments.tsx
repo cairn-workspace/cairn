@@ -2,17 +2,17 @@ import { cleanup, createMotion, Easing, effect, Image, keymap, reduceMotion, Scr
 import { Button } from "nsh/base";
 import { attachmentSource } from "../api/cairn-client";
 import type { PendingAttachment } from "../api/types";
-import { formatTimeShort } from "../lib/format";
+import { formatMessageTime } from "../lib/format";
 import { fitImage } from "../lib/image-layout";
 import { type Attachment, fileKindLabel, fileTypeName, isPageFile, isVideoFile, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../lib/message-attachments";
 import { mentionsAsText } from "../lib/mentions";
 import { type Output } from "../lib/outputs";
 import { pageThumbnailDocument } from "../lib/output-preview";
 import { hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, pageHtml, openInDefaultApp, removePendingAttachment } from "../store/app-store";
-import { CopyButton } from "../ui/copy-button";
+import { MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
 import { Skeleton, Spinner } from "../ui/loading";
-import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW } from "../ui/surface-tokens";
+import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING } from "../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
 import { traceText } from "./WorkTrace";
 
@@ -570,18 +570,22 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
         <AttachmentStack items={parts().attachments} />
       </If>
       <If when={parts().text.length > 0 || parts().attachments.length === 0}>
-        <View testID="user-bubble" class="gap-2 rounded-[18px] bg-bubble-user px-3.5 py-2.5" style={{ borderCurve: "continuous" }}>
+        <View testID="user-bubble" class="gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5" style={{ borderCurve: "continuous" }}>
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={quote()} />}</If>
           <If when={quoted().body.length > 0 || !quoted().quote}>
-            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class="text-[15px] text-bubble-user-foreground leading-[23px]" />
+            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} text-bubble-user-foreground/85`} />
           </If>
         </View>
       </If>
       <If when={parts().text.length > 0}>
-        <View class="h-6 -mb-3 flex-row items-center gap-1.5 pr-1">
-          <Text class="text-[12px] text-muted-foreground opacity-0 group-hover:opacity-100">{formatTimeShort(props.at)}</Text>
-          <CopyButton testID="copy-message" text={() => parts().text} label={traceText().copyMessage} copiedLabel={traceText().copied} revealOnHover />
-        </View>
+        <MessageActions
+          testID="copy-message"
+          text={() => parts().text}
+          label={traceText().copyMessage}
+          copiedLabel={traceText().copied}
+          time={formatMessageTime(props.at)}
+          class="-mb-2 pr-1.5"
+        />
       </If>
     </View>
   );

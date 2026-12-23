@@ -66,12 +66,16 @@ export async function pushBranchNoForce(
           timeoutMs: PUSH_TIMEOUT_MS,
         });
         if (result.code === 0) {
-          if (local !== null) await gitPrim.recordPublishedTip(cwd, branch, local);
+          if (local !== null) await gitPrim.recordPublishedTip(cwd, branch, local, branch);
           return;
         }
         const output = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n');
-        if (local !== null && isTaskOwnedBranch(branch) && isPushRejectedNoFastForward(output)) {
-          const lease = await gitPrim.readPublishedTip(cwd, branch);
+        if (
+          local !== null &&
+          isTaskOwnedBranch(branch, branch) &&
+          isPushRejectedNoFastForward(output)
+        ) {
+          const lease = await gitPrim.readPublishedTip(cwd, branch, branch);
           if (lease !== null && lease !== local) {
             const leased = await runGit(
               [
@@ -88,7 +92,7 @@ export async function pushBranchNoForce(
               },
             );
             if (leased.code === 0) {
-              await gitPrim.recordPublishedTip(cwd, branch, local);
+              await gitPrim.recordPublishedTip(cwd, branch, local, branch);
               return;
             }
             throw new Error(gitFailureMessage('push', leased, PUSH_TIMEOUT_MS));

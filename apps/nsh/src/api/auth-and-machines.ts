@@ -1,6 +1,7 @@
 import { openUrl } from "nsh";
 import { run } from "process";
 import { connect as wsConnect } from "websocket";
+import { CAIRN_HEADERS } from "../../../../packages/shared/src/protocol/headers";
 import type {
   PendingMachineEnrollment,
   CairnMachine,
@@ -64,18 +65,27 @@ export async function signInWithToken(serverUrl: string, token: string): Promise
   return { id: "manual", name: url, url, token: secret, source: "manual" };
 }
 
-export async function moveHostData(from: HostConfig, to: HostConfig): Promise<boolean> {
-  const { moved } = await cairnFetch<{ moved: boolean }>(from, "/api/server/host-migration/move", {
+export interface HostContent {
+  projects: number;
+  messages: number;
+  tasks: number;
+}
+
+export function moveHostData(
+  from: HostConfig,
+  to: HostConfig,
+  replace: boolean,
+): Promise<{ moved: boolean; counts: Partial<HostContent> }> {
+  return cairnFetch(from, "/api/server/host-migration/move", {
     method: "POST",
-    body: { targetOrigin: to.url, targetAuthToken: to.token, enrollLocalRunner: true },
+    body: { targetOrigin: to.url, targetAuthToken: to.token, enrollLocalRunner: true, ...(replace ? { replaceTargetData: true } : {}) },
   });
-  return moved;
 }
 
 export async function signOutDevice(host: HostConfig): Promise<void> {
   await cairnFetch<void>(host, "/api/auth/signout?revokeDevice=1", {
     method: "POST",
-    headers: { "x-cairn-browser-auth": "1" },
+    headers: { [CAIRN_HEADERS.browserAuth]: "1" },
   });
 }
 

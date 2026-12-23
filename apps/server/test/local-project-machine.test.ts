@@ -270,6 +270,7 @@ describe('s121 local project records its machine', () => {
       projectId: created.id,
       cloneUrl: originUrl,
       baseBranch: null,
+      branch: `cairn/task-${miniEvents[0]?.sessionId}`,
     });
   });
 

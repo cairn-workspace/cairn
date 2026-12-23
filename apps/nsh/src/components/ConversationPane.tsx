@@ -24,7 +24,7 @@ import {
 } from "../lib/format";
 import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
-import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
+import { firstPendingQuestion, quickAnswersOf, questionCardOf, settledCard } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeStartedTasks } from "../lib/started-tasks";
@@ -32,7 +32,7 @@ import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { learnCorrections } from "../lib/voice-vocab";
 import { openMacPermissionPane } from "../api/auth-and-machines";
-import { endInView } from "../lib/transcript-follow";
+import { endInView, staysPinned } from "../lib/transcript-follow";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -92,15 +92,16 @@ import {
   uploadPastedFiles,
   viewKeyOf,
   hostConfig,
+  settledQuestions,
 } from "../store/app-store";
 import { ON_THIS_COMPUTER } from "../api/this-computer";
 import { ComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { LoadingLine, SkeletonMessages } from "../ui/loading";
+import { LoadingLine, ShimmerText, SkeletonMessages } from "../ui/loading";
 import { sidebarSlide } from "../ui/panel-slide";
 import { dimmedBehind } from "../ui/app-focus";
 import { ContextRing } from "../ui/primitives";
-import { REVEAL_MS, Reveal } from "../ui/reveal";
+import { Arriving, REVEAL_MS, Reveal } from "../ui/reveal";
 import { NoticeCard } from "../ui/notice-card";
 import { openTask } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
@@ -133,8 +134,8 @@ import { PendingAttachments, UserBubble } from "./MessageAttachments";
 import {
   createQuestionSession,
   QuestionActions,
+  QuestionInConversation,
   QuestionPanel,
-  QuestionReceipt,
   type QuestionSession,
 } from "./QuestionPanel";
 import { createDockMove, StartPage, startLift } from "./StartPage";
@@ -143,6 +144,7 @@ import { TaskBeforeLog } from "./TaskBeforeLog";
 import { TaskGroup } from "./TaskGroup";
 import { VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { READING } from "../ui/surface-tokens";
 
 export { focusComposer, modelPickerOpen } from "./ConversationComposer";
 
@@ -243,6 +245,8 @@ export function ConversationPane() {
   let lastScroll = { y: 0, height: 0 };
   let lastComposerHeight = 68;
   let lastSpacerWidth = -1;
+  let lastSpacerTop = 0;
+  let answerSettling = false;
 
   const workerRunning = () =>
     activeView().kind === "worker" &&
@@ -273,11 +277,12 @@ export function ConversationPane() {
     farFromLatest.set(screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1);
     const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
     if (atEnd === null) return;
-    const movedUp = y < lastScroll.y - 1 && e.contentSize.height >= lastScroll.height;
-    lastScroll = { y, height: e.contentSize.height };
-    if (movedUp) settling = false;
-    if (atEnd) settling = false;
-    if (!settling) pinned = atEnd;
+    const now = { y, height: e.contentSize.height };
+    const grew = now.height > lastScroll.height;
+    pinned = staysPinned(pinned, atEnd, lastScroll, now);
+    lastScroll = now;
+    if (!pinned || atEnd) settling = false;
+    else if (grew && !settling) scrollRef?.scrollToEnd({ animated: false });
   };
 
   effect(() => {
@@ -293,6 +298,7 @@ export function ConversationPane() {
     const streaming = liveStreamText().length;
     if (count === 0 && streaming === 0) return;
     const isInitial = prevTailCount === 0;
+    if (streaming > 0 || count > prevTailCount) answerSettling = false;
     prevTailCount = count + streaming;
     if (!pinned) return;
     settling = true;
@@ -304,6 +310,10 @@ export function ConversationPane() {
       if (!pinned) return;
       scrollRef?.scrollToEnd({ animated: !isInitial });
     }, 60);
+  });
+
+  effect(() => {
+    if (settledQuestions().size > 0) answerSettling = true;
   });
 
   const headerTitle = () => {
@@ -322,7 +332,7 @@ export function ConversationPane() {
     ),
   );
   const startedTasks = computed(() =>
-    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? []),
+    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? [], coordinatorWork().folded),
   );
   const startsTasks = (id: string) => {
     const shown = visibleMessages();
@@ -347,6 +357,7 @@ export function ConversationPane() {
       (m) =>
         !isPureSystemNoise(m) &&
         !startedTasks().calls.has(m.id) &&
+        !coordinatorWork().folded.has(m.id) &&
         !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
     );
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
@@ -399,24 +410,33 @@ export function ConversationPane() {
     draft().trim().length > 0 ||
     pendingAttachments().some((a) => !a.uploading && !a.error && Boolean(a.token));
 
-  const pendingCard = computed(() => (isOarView() ? null : firstPendingQuestion(messages())), {
+  const pendingCard = computed(() => (isOarView() ? null : firstPendingQuestion(messages(), settledQuestions())), {
     equals: (a, b) => a?.requestId === b?.requestId,
   });
-  const question = computed(() => {
+  const asked = computed(() => {
     const card = pendingCard();
-    return card ? createQuestionSession(card) : null;
+    return card ? { session: createQuestionSession(card), quick: quickAnswersOf(card) !== null } : null;
   });
+  const thinkingAloud = () => liveStreamThinking() && !asked();
+  const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
   const cardShown = signal<QuestionSession | null>(null);
   const starting = () =>
     !messagesLoading() && !messagesError() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker";
   const dockLift = () => (starting() ? startLift(paneHeight(), composerHeight()) : 0);
   const dockMove = createDockMove({ view: () => viewKeyOf(activeView()), lift: dockLift });
   const follow = createMotion({ initial: { translateY: 0 } });
+  let glide = { from: 0, at: 0 };
+  const easePage = (moved: number) => {
+    if (reduceMotion()) return;
+    const left = Math.max(0, 1 - (Date.now() - glide.at) / REVEAL_MS);
+    glide = { from: moved + glide.from * left * left, at: Date.now() };
+    void follow.play({ keyframes: { translateY: [glide.from, 0] }, duration: REVEAL_MS, easing: "easeOut" });
+  };
   const followDock = (height: number) => {
     const moved = height - composerHeight();
     composerHeight.set(height);
-    if (!cardShown() || !pinned || moved === 0 || reduceMotion()) return;
-    void follow.play({ keyframes: { translateY: [moved, 0] }, duration: REVEAL_MS, easing: "easeOut" });
+    if (!cardShown() || !pinned || moved === 0) return;
+    easePage(moved);
   };
   effect(() => {
     const session = question();
@@ -430,9 +450,9 @@ export function ConversationPane() {
   };
 
   const sendDraft = async () => {
-    const asked = question();
-    if (asked) {
-      answerWithDraft(asked);
+    const waiting = asked();
+    if (waiting && (!waiting.quick || canSend())) {
+      answerWithDraft(waiting.session);
       return;
     }
     if (!canSend() || sendingMessage()) return;
@@ -466,6 +486,8 @@ export function ConversationPane() {
 
       <TopBarScroll
         testID="conversation-scroll"
+        surface="background"
+        foot={starting() || helperView() ? undefined : composerHeight()}
         ref={(ref) => {
           scrollRef = ref;
         }}
@@ -604,7 +626,7 @@ export function ConversationPane() {
                 },
               },
             ]}
-            class="gap-5"
+            class="gap-4"
           >
             <Each of={switchMarksAfter(null)} key={(m) => m.id}>
               {(mark) => <ModelSwitchDivider mark={mark()} />}
@@ -614,10 +636,13 @@ export function ConversationPane() {
                 const isUser = () => msg().role === "user";
                 const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
                 const workSteps = () => extractMessageWorkSteps(msg());
-                const qBlock = () => questionCardOf(msg().content);
+                const qBlock = () => {
+                  const card = questionCardOf(msg().content);
+                  return card && settledCard(card, settledQuestions().get(card.requestId));
+                };
                 const offlineNotice = () => extractRunnerOfflineNotice(msg().content);
                 return (
-                  <View class="gap-5">
+                  <View class="gap-4">
                     <If when={coordinatorWork().before.get(msg().id)}>
                       {(work) => <CoordinatorWork work={work()} />}
                     </If>
@@ -644,7 +669,15 @@ export function ConversationPane() {
                           durationMs={messageDuration(msg().content)}
                         />
                       </If>
-                      <If when={qBlock()}>{(card) => <QuestionReceipt card={card()} />}</If>
+                      <If when={qBlock()}>
+                        {(card) => (
+                          <QuestionInConversation
+                            card={card()}
+                            session={asked()?.session.card.requestId === card().requestId ? (asked()?.session ?? null) : null}
+                            typing={draft().trim().length > 0}
+                          />
+                        )}
+                      </If>
                       <If when={!isUser() && !qBlock() && text().length > 0}>
                         <View
                           class="w-full"
@@ -671,7 +704,7 @@ export function ConversationPane() {
                             )
                           }
                         >
-                          <AssistantReply text={text()} msgId={msg().id} startsTasks={startsTasks(msg().id)} />
+                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} startsTasks={startsTasks(msg().id)} />
                         </View>
                       </If>
                     </View>
@@ -689,16 +722,17 @@ export function ConversationPane() {
             </If>
             <If
               when={
-                (liveActivity() && coordinatorWork().trailing?.state !== "active") ||
-                liveStreamThinking() ||
+                ((liveActivity() || thinkingAloud()) && coordinatorWork().trailing?.state !== "active") ||
                 liveStreamText().length > 0
               }
             >
               <View testID="assistant-streaming" class="w-full max-w-[740px] gap-1.5">
-                <If when={liveActivity() || (liveStreamThinking() && !liveStreamText())}>
-                  <Text class="text-[13.5px] text-muted-foreground" style={{ numberOfLines: 2 }}>
-                    {liveActivity() || traceText().thinking}
-                  </Text>
+                <If when={coordinatorWork().trailing?.state !== "active" && (liveActivity() || (thinkingAloud() && !liveStreamText()))}>
+                  <Arriving>
+                    <ShimmerText class="text-[14px] text-muted-foreground" style={{ numberOfLines: 2 }}>
+                      {liveActivity() || traceText().thinking}
+                    </ShimmerText>
+                  </Arriving>
                 </If>
                 <If when={liveStreamText().length > 0}>
                   <TextView
@@ -706,7 +740,7 @@ export function ConversationPane() {
                     links="open"
                     selectable
                     options={{ streaming: true }}
-                    class="text-[16px] text-foreground leading-[25px]"
+                    class={`${READING} text-foreground/85`}
                   />
                 </If>
               </View>
@@ -722,6 +756,14 @@ export function ConversationPane() {
             const widthResized = lastSpacerWidth >= 0 && sw !== lastSpacerWidth;
             lastComposerHeight = ch;
             lastSpacerWidth = sw;
+            const moved = e.bounds.origin.y - lastSpacerTop;
+            lastSpacerTop = e.bounds.origin.y;
+            const inSight = moved !== 0 && Math.abs(moved) < paneHeight() / 2;
+            if (pinned && inSight && !composerResized && !widthResized && (answerSettling || isRunningNow())) {
+              scrollRef?.scrollToEnd({ animated: false });
+              easePage(moved);
+              return;
+            }
             if (pinned && (settling || isRunningNow() || composerResized || widthResized)) {
               scrollRef?.scrollToEnd({ animated: false });
             }

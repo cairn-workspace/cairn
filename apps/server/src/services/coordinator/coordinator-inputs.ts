@@ -1,3 +1,4 @@
+import { WAKE_PROMPT_PREFIX } from '@cairn/shared';
 import { and, asc, eq, inArray, like, ne, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput } from '../../db/schema.js';
@@ -273,7 +274,7 @@ export function steerQueuedCoordinatorTurns(
         (row) =>
           row.stepId !== runningStepId &&
           (row.ownerMessageIds?.length ?? 0) > 0 &&
-          !(row.content ?? '').startsWith('[wake:'),
+          !(row.content ?? '').startsWith(WAKE_PROMPT_PREFIX),
       );
     for (const row of queued) {
       db.update(coordinatorInput)

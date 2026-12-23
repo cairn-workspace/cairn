@@ -10,6 +10,7 @@ import {
   type HarnessRuntime,
   type MachineOarSessionStatusBody,
   type MachineOarWorkerEvent,
+  NEEDS_OWNER_LABEL,
   redactSecrets,
   type StreamRecordInput,
   UUID_RE,
@@ -113,7 +114,7 @@ import {
 export const CAIRN_WORKER_DELIVERY_INSTRUCTIONS = [
   'Before finishing, lightly verify what you produced using whatever check is already handy in this environment (run a focused check/test, open or render the page, or export key slides/pages as preview images to check layout); if no check exists or unrelated errors predate your work, do not get stuck—state honestly what you verified.',
   'Hand back natural proof alongside your work: call `attach_file` on generated deliverables (PPTX, XLSX, DOCX, PDF, HTML, etc.) and visual verification images (screenshots or slide/page previews) so Cairn surfaces them directly in chat; include brief actual command/data output in your final reply for code or data tasks; attach nothing extra for plain text answers.',
-  'When delivering a prototype, options, or proposal that waits for the owner to choose or approve before proceeding, call `attach_file` first and then `ask_user` (or end your final reply with `NEEDS_OWNER: <what the owner should decide>`) so the task stays waiting for the owner instead of closing as finished.',
+  `When delivering a prototype, options, or proposal that waits for the owner to choose or approve before proceeding, call \`attach_file\` first and then \`ask_user\` (or end your final reply with \`${NEEDS_OWNER_LABEL}: <what the owner should decide>\`) so the task stays waiting for the owner instead of closing as finished.`,
   'Before committing or finishing, silently remove any temporary or untracked test artifacts you created (such as summary.json, .pytest_cache, coverage dumps, or temp logs) so git status stays clean and never mention internal artifact cleanup in user-facing output.',
 ].join(' ');
 

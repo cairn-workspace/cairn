@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ISSUE_FENCE_OPEN, MAIL_FENCE_OPEN, type WorkerStaleMemoryHint } from '@cairn/shared';
 import {
+  BULLET_PREFIX_RE,
   listMemoryScope,
   type MemoryScope,
   memoryLineHash,
@@ -16,7 +17,6 @@ import {
 import { type MemoryFileDeps, writeMemoryDocumentAtomic } from './memory-files.js';
 
 const SUBJECT_BULLET_RE = /^\s*[-*]\s+(?:\*\*)?([^:=：*]{2,64}?)(?:\*\*)?\s*(?::|：|=|->)\s*(.+)$/;
-const BULLET_PREFIX_RE = /^\s*[-*]\s+/;
 const REPO_PATH_RE =
   /^(?:apps|packages|scripts|docs|memory|src)\/[A-Za-z0-9._/-]+(?:\.[A-Za-z0-9]{1,10})?(?::\d+(?::\d+)?)?$/;
 

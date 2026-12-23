@@ -6,6 +6,8 @@ import {
   copyProtectedLines,
   deleteMemoryDocumentLayout,
   listMemoryVersions,
+  MEMORY_INDEX_MAX_BYTES,
+  MEMORY_INDEX_MAX_LINES,
   MEMORY_TRAILING_LINE_BREAK_RE,
   type MemoryScope,
   memoryLineHash,
@@ -220,8 +222,8 @@ export function memoryVersions(
 
 export const MEMORY_REMOVED_FILE = '_removed.md';
 export const MEMORY_REMOVED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-export const MEMORY_INDEX_MAX_LINES = 200;
-export const MEMORY_INDEX_MAX_BYTES = 25 * 1024;
+export { MEMORY_INDEX_MAX_BYTES, MEMORY_INDEX_MAX_LINES };
+
 const REMOVED_MARKER_RE = /^<!-- cairn-removed: (\d+) ([^\s>]+) -->$/;
 
 interface RemovedEntry {

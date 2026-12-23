@@ -1,11 +1,12 @@
-import { cleanup, keymap, signal, Text, View } from "nsh";
+import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { answerFor, answerText, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
+import { answerFor, answerText, quickAnswersOf, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
 import { answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
-import { CONTROL_FILL, KeyCap } from "../ui/primitives";
+import { KeyCap } from "../ui/key-cap";
+import { CONTROL_FILL } from "../ui/primitives";
 import { Reveal } from "../ui/reveal";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
@@ -142,7 +143,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? "收起问题" : "展开问题"} disabled={false} onPress={() => open.set(!open())} />
       </View>
       <Reveal open={open()}>
-        <Text testID="question-text" class="px-2 pb-3 pt-2 text-[15px] leading-[22px] text-foreground">
+        <Text testID="question-text" class="px-2 pb-3 pt-2 text-[14px] leading-[23px] text-foreground">
           {withLatinSpaces(prompt().question)}
         </Text>
         <Each of={prompt().options} key={(o) => o.label}>
@@ -212,24 +213,109 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
   );
 }
 
-export function QuestionReceipt(props: { card: QuestionCard }) {
+function FirstAnswerKey(props: { onPick: () => void }) {
+  cleanup(keymap.bind({ "mod+enter": props.onPick }, { when: "always" }));
+  return null;
+}
+
+function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
+  const answers = () => quickAnswersOf(props.card) ?? [];
+  const pick = (index: number) => props.session?.pick(index);
   return (
-    <View testID={`question-receipt-${props.card.requestId}`} class="gap-2">
-      <Each of={props.card.questions} key={(q) => q.question}>
-        {(question, index) => (
-          <View class="flex-row items-start gap-2">
-            <View class="h-5 justify-center">
-              <Icon name="help" size={16} tone="muted" />
-            </View>
-            <Text class="min-w-0 shrink text-[14px] leading-5 text-muted-foreground" style={{ numberOfLines: 2 }}>
-              {withLatinSpaces(question().question)}
-            </Text>
-            <Text class={`max-w-[50%] shrink-0 text-[14px] leading-5 ${props.card.status === "answered" ? "text-foreground" : "text-muted-foreground/70"}`}>
-              {props.card.status === "pending" ? "等你回答" : props.card.status === "cancelled" ? (props.card.replaced ? "已换成新的确认" : "没有回答") : answerText(props.card.answers[index()])}
-            </Text>
-          </View>
+    <View testID="suggested-answers" role="group" accessibilityLabel="建议的回答" class="flex-row flex-wrap items-center gap-1.5">
+      <If when={props.session && !props.typing}>
+        <FirstAnswerKey onPick={() => pick(answers()[0]?.index ?? 0)} />
+      </If>
+      <Each of={answers()} key={(a) => a.label}>
+        {(answer, place) => (
+          <Button
+            testID={`suggested-answer-${place() + 1}`}
+            accessibilityLabel={answer().label}
+            disabled={!props.session || props.session.busy()}
+            onPress={() => pick(answer().index)}
+            style={{ borderCurve: "continuous" }}
+            class={`h-7 flex-row items-center gap-1.5 rounded-[8px] px-2 ${CONTROL_FILL}`}
+          >
+            <Text class="text-[13px] text-foreground">{withLatinSpaces(answer().label)}</Text>
+            <If when={place() === 0}>
+              <View class="-mr-0.5 flex-row gap-0.5">
+                <KeyCap label="⌘" />
+                <KeyCap label="↵" />
+              </View>
+            </If>
+          </Button>
         )}
       </Each>
+    </View>
+  );
+}
+
+const SETTLE_MS = 240;
+const SETTLE_FADE_MS = 100;
+
+export function QuestionInConversation(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
+  const quick = quickAnswersOf(props.card) !== null;
+  const settled = () => !quick || props.card.status !== "pending";
+  const asking = signal(!settled());
+  const buttons = createMotion({ initial: { opacity: 1 } });
+  effect(() => {
+    const done = settled();
+    untracked(() => {
+      if (!done) {
+        buttons.reset();
+        asking.set(true);
+        return;
+      }
+      if (!asking()) return;
+      void buttons.play({ keyframes: { opacity: [0] }, duration: SETTLE_FADE_MS, easing: "easeOut" }).then(({ finished }) => {
+        if (finished && settled()) asking.set(false);
+      });
+    });
+  });
+  return (
+    <View testID={settled() ? `question-receipt-${props.card.requestId}` : undefined} class="w-full gap-2">
+      <Each of={props.card.questions} key={(q) => q.question}>
+        {(question, index) => (
+          <QuestionLine question={question().question} outcome={settled() ? outcomeOf(props.card, index()) : null} answered={props.card.status === "answered"} />
+        )}
+      </Each>
+      <If when={asking()}>
+        <View class={settled() ? "absolute left-0 top-[31px]" : ""} style={{ opacity: buttons.opacity, pointerEvents: settled() ? "none" : "auto" }}>
+          <SuggestedAnswers card={props.card} session={props.session} typing={props.typing} />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function outcomeOf(card: QuestionCard, index: number): string {
+  if (card.status === "pending") return "等你回答";
+  if (card.status === "answered") return answerText(card.answers[index]);
+  return card.replaced ? "已换成新的确认" : "没有回答";
+}
+
+function QuestionLine(props: { question: string; outcome: string | null; answered: boolean }) {
+  return (
+    <View class="flex-row items-start gap-2">
+      <Text
+        testID="suggested-question"
+        class={`min-w-0 shrink text-[14px] leading-[23px] ${props.outcome === null ? "font-medium text-foreground" : "text-muted-foreground"}`}
+        style={{ transitionProperty: "color", transitionDuration: SETTLE_MS }}
+      >
+        {withLatinSpaces(props.question)}
+      </Text>
+      <If when={props.outcome !== null}>
+        <Outcome text={props.outcome ?? ""} answered={props.answered} />
+      </If>
+    </View>
+  );
+}
+
+function Outcome(props: { text: string; answered: boolean }) {
+  const arrive = createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: SETTLE_MS, easing: "easeOut" } });
+  return (
+    <View class="max-w-[50%] shrink-0" style={{ opacity: arrive.opacity }}>
+      <Text class={`text-[14px] leading-[23px] ${props.answered ? "text-foreground" : "text-muted-foreground/70"}`}>{props.text}</Text>
     </View>
   );
 }
