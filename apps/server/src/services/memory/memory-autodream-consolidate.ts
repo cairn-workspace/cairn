@@ -6,13 +6,17 @@ import {
   normalizeRelativeDates,
 } from './memory-autodream-semantic.js';
 import type { AutoDreamAsyncResult, AutoDreamSkippedReason } from './memory-autodream-state.js';
-import { type MemoryDiskFile, type MemoryScope, splitMemoryLines } from './memory-file-layout.js';
+import {
+  BULLET_PREFIX_RE,
+  type MemoryDiskFile,
+  type MemoryScope,
+  splitMemoryLines,
+} from './memory-file-layout.js';
 
 const STALE_MARKER_RE = /\[(?:deprecated|stale|superseded)\]|(?:已废弃|已过时|不再使用)/i;
 const STRIKETHROUGH_BULLET_RE = /^\s*[-*]\s*~~.+~~\s*$/;
 const EXPIRES_DATE_RE = /(?:\bexpires\s*:\s*|\buntil\s+)(\d{4})-(\d{2})-(\d{2})\b/i;
 const KEY_VALUE_BULLET_RE = /^\s*[-*]\s+([^:=：]{2,64}?)\s*(?::|：|=|->)\s*(.+)$/;
-const BULLET_PREFIX_RE = /^\s*[-*]\s+/;
 const TRAILING_PUNCT_RE = /[.。;；]+$/;
 
 export function lineHash(line: string): string {

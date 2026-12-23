@@ -1,4 +1,9 @@
-import { classifyFences, type LabeledField, parseLabeledFields } from './worker-line-markers.js';
+import {
+  classifyFences,
+  type LabeledField,
+  parseLabeledFields,
+  WORKER_MARKER_MAX_FIELD_CHARS,
+} from './worker-line-markers.js';
 
 export interface WorkerStaleMemoryHint {
   readonly claim: string;
@@ -7,7 +12,6 @@ export interface WorkerStaleMemoryHint {
   readonly evidence?: string;
 }
 
-const MAX_FIELD_CHARS = 500;
 const MAX_HINTS = 10;
 const LABEL_AT =
   /(?:^|\s)(STALE_MEMORY_EVIDENCE|STALE_MEMORY_ACTUAL|STALE_MEMORY_TOPIC|STALE_MEMORY_HINT)\s*[:：]/g;
@@ -25,7 +29,7 @@ function staleMemoryFields(line: string): LabeledField<StaleMemoryLabel>[] | nul
 }
 
 function clip(value: string): string {
-  return [...value].slice(0, MAX_FIELD_CHARS).join('');
+  return [...value].slice(0, WORKER_MARKER_MAX_FIELD_CHARS).join('');
 }
 
 function parseInlineShorthand(raw: string): Partial<WorkerStaleMemoryHint> {

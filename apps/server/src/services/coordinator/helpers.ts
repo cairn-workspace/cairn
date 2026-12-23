@@ -7,6 +7,7 @@ import {
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   threadMessageContentSchema,
   titleAuthor,
+  turnErrorId,
 } from '@cairn/shared';
 import { and, asc, desc, eq, isNull, like, notLike, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -185,7 +186,7 @@ export function turnErrorRecordOf(
   const row = db
     .select({ content: chiefMessage.content, createdAt: chiefMessage.createdAt })
     .from(chiefMessage)
-    .where(eq(chiefMessage.id, `chief-err-${stepId}`))
+    .where(eq(chiefMessage.id, turnErrorId(stepId)))
     .get();
   if (row === undefined) return null;
   let content: unknown = row.content;

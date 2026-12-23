@@ -19,6 +19,7 @@ import {
   redactSecrets,
   type StreamFileRecord,
   streamFileRecordSchema,
+  taskBranch,
 } from '@cairn/shared';
 import type {
   StreamFileFingerprint,
@@ -281,7 +282,7 @@ export function redactStreamRecordPayload(
   const originalReceipt = gitReceiptOfStreamPayload(payload);
   if (
     originalReceipt === null ||
-    originalReceipt.branch !== `cairn/task-${sessionId}` ||
+    originalReceipt.branch !== taskBranch(sessionId) ||
     typeof redacted.value !== 'object' ||
     redacted.value === null ||
     Array.isArray(redacted.value)
