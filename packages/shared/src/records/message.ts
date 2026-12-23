@@ -27,6 +27,7 @@ import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 import { runtimeBlockSchema } from './runtime-block.js';
 import { stepActivitySchema } from './step.js';
 import { oarSessionStatusSchema } from './stream.js';
+import { messageTokenUsageSchema } from './token-usage.js';
 
 export const messageRoleSchema = z.enum(['system', 'user', 'assistant']);
 export type MessageRole = z.infer<typeof messageRoleSchema>;
@@ -50,6 +51,7 @@ export const transcriptRowSchema = messageRecordSchema.extend({
   clientMessageId: z.string().nullish(),
   workspaceFileLinks: z.literal(true).optional(),
   workspaceFilePaths: z.array(workspaceFilePathSchema).optional(),
+  tokenUsage: messageTokenUsageSchema.optional(),
 });
 export type TranscriptRow = z.infer<typeof transcriptRowSchema>;
 
