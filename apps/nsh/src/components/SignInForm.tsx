@@ -61,22 +61,27 @@ export function SignInForm(props: {
   };
 
   return (
-    <View>
-      <View class="items-center gap-3">
-        <SegmentedControl
-          testIDPrefix="pairing-mode"
-          value={wayId()}
-          options={WAYS}
-          onChange={(id) => {
-            connectionError.set(null);
-            wayId.set(id as SignInWay);
-            (server().trim() ? secretField : serverField)?.focus();
-          }}
-        />
-        <Text class="text-center text-[13px] text-muted-foreground">{way().lead}</Text>
+    <View class="gap-4">
+      <View class="gap-2">
+        <View
+          class="self-start rounded-[12px] bg-foreground/[0.05] p-[2px]"
+          style={{ borderCurve: "continuous" }}
+        >
+          <SegmentedControl
+            testIDPrefix="pairing-mode"
+            value={wayId()}
+            options={WAYS}
+            onChange={(id) => {
+              connectionError.set(null);
+              wayId.set(id as SignInWay);
+              (server().trim() ? secretField : serverField)?.focus();
+            }}
+          />
+        </View>
+        <Text class="text-[12.5px] leading-[18px] text-muted-foreground">{way().lead}</Text>
       </View>
 
-      <View class="gap-3 pt-5">
+      <View class="gap-3">
         <Field label="服务器地址">
           <Input
             testID="pairing-url-input"
@@ -123,11 +128,11 @@ export function SignInForm(props: {
         </Field>
       </View>
 
-      <View class="min-h-[28px] justify-center py-1.5">
-        <If when={Boolean(connectionError())}>
-          <Text testID="pairing-connection-error" class="text-[12.5px] leading-[16px] text-status-error">{connectionError()}</Text>
-        </If>
-      </View>
+      <If when={Boolean(connectionError())}>
+        <Text testID="pairing-connection-error" role="alert" class="text-[12.5px] leading-[17px] text-status-error">
+          {connectionError()}
+        </Text>
+      </If>
 
       <If when={!props.onCancel}>
         <MacButton
@@ -141,12 +146,13 @@ export function SignInForm(props: {
         />
       </If>
       <If when={props.onCancel}>
-        <View class="flex-row items-center justify-end gap-2">
+        <View class="flex-row items-center justify-end gap-2 border-t-[0.5px] border-hairline pt-4">
           <SheetButton testID="pairing-cancel-btn" label="取消" onPress={() => props.onCancel?.()} />
           <SheetButton
             testID="pairing-submit-btn"
             label={props.label}
             primary
+            keys="⌘ ↩"
             busy={pairingBusy()}
             disabled={!ready()}
             onPress={() => void submit()}
