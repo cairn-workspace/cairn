@@ -744,7 +744,13 @@ export function createSlackAdapter(boltDeps: SlackBoltDeps = {}): ImAdapter {
           if (stopped) return;
           try {
             await app.client.chat.delete({ channel: ref.chatKey, ts: ref.messageRef });
-          } catch {}
+          } catch (err) {
+            console.warn('[im-slack] failed to delete status message', {
+              channel: ref.chatKey,
+              ts: ref.messageRef,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
         },
         settleCard: async (ref: ImCardMessageRef, rawSummary: string): Promise<void> => {
           if (stopped) return;
@@ -768,7 +774,13 @@ export function createSlackAdapter(boltDeps: SlackBoltDeps = {}): ImAdapter {
               text: fallbackText(text),
               blocks,
             });
-          } catch {}
+          } catch (err) {
+            console.warn('[im-slack] failed to settle card message', {
+              channel: ref.chatKey,
+              ts: ref.messageRef,
+              err: err instanceof Error ? err.message : String(err),
+            });
+          }
         },
         stop: async (): Promise<void> => {
           if (stopped) return;
