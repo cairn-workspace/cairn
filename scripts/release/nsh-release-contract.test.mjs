@@ -97,3 +97,19 @@ test('the nsh canary workflow coalesces main pushes without cancelling in-flight
   assert.equal(workflow.split('node scripts/release/nsh-bundle-local-host.mjs').length - 1, 2);
   assert.equal(workflow.split('dist/nsh-manifest/*.patch').length - 1, 2);
 });
+
+test('non-dispatch nsh releases always publish GitHub Release assets', () => {
+  for (const path of ['.github/workflows/nsh-canary.yml', '.github/workflows/nsh-build.yml']) {
+    const workflow = read(path);
+    assert.doesNotMatch(
+      workflow,
+      /if:\s*\$\{\{\s*inputs\.publish_release\s*!=\s*false\s*\}\}/,
+      path,
+    );
+    assert.match(
+      workflow,
+      /if:\s*\$\{\{\s*github\.event_name\s*!=\s*'workflow_dispatch'\s*\|\|\s*inputs\.publish_release\s*!=\s*false\s*\}\}/,
+      path,
+    );
+  }
+});
