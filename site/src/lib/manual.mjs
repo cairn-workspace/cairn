@@ -72,12 +72,48 @@ const featureSections = [
   },
 ];
 
+const architectureGroupSections = [
+  {
+    title: ['Architecture', '系统架构'],
+    collapsed: false,
+    links: [
+      ['Architecture overview', '系统架构总览', 'docs/architecture'],
+      ['01. System overview', '01. 系统全景与部署拓扑', 'docs/architecture/01-system-overview'],
+      ['02. Coordinator and tasks', '02. Coordinator 与任务编排', 'docs/architecture/02-coordinator-and-tasks'],
+      ['03. Merge queue and delivery', '03. 合并队列与交付闭环', 'docs/architecture/03-merge-queue-and-delivery'],
+      ['04. Runners and workspaces', '04. 执行机与工作区隔离', 'docs/architecture/04-daemon-runners-and-workspaces'],
+      ['05. OAR runtime boundary', '05. OAR 运行时边界', 'docs/architecture/05-oar-runtime-and-harnesses'],
+      ['06. Models and routing', '06. 模型、账号与路由调度', 'docs/architecture/06-models-accounts-and-routing'],
+      ['07. Storage, memory and skills', '07. 存储、记忆与技能', 'docs/architecture/07-storage-memory-and-skills'],
+      ['08. Integrations and computer use', '08. 集成、IM 与电脑控制', 'docs/architecture/08-integrations-channels-and-computer-use'],
+      ['09. Clients and realtime sync', '09. 客户端与实时同步', 'docs/architecture/09-clients-realtime-and-local-first'],
+      ['10. Security, TLA+ and ops', '10. 安全、TLA+ 与运维', 'docs/architecture/10-security-verification-and-operations'],
+    ],
+  },
+  {
+    title: ['Decision records (ADRs)', '架构决策 (ADR)'],
+    collapsed: true,
+    links: [
+      ['ADR overview', 'ADR 总览', 'docs/adr'],
+      ['ADR-0001: Worktrees + CoW', 'ADR-0001: Worktree + CoW', 'docs/adr/0001-git-worktree-and-cow-over-layerfs'],
+      ['ADR-0002: OAR runtime seam', 'ADR-0002: OAR 运行时边界', 'docs/adr/0002-single-oar-runtime-boundary'],
+      ['ADR-0003: SQLite WAL', 'ADR-0003: SQLite WAL', 'docs/adr/0003-sqlite-wal-single-control-plane'],
+      ['ADR-0004: Outbound Runner WS', 'ADR-0004: 纯出站执行机协议', 'docs/adr/0004-outbound-only-runner-websocket'],
+      ['ADR-0005: @cairn/shared SSOT', 'ADR-0005: @cairn/shared 单一真源', 'docs/adr/0005-shared-single-source-of-truth'],
+      ['ADR-0006: Native nsh client', 'ADR-0006: 原生 nsh 客户端', 'docs/adr/0006-native-nsh-client-and-local-first-host'],
+      ['ADR-0007: Commit-bound merge card', 'ADR-0007: 绑定 Commit 合并卡', 'docs/adr/0007-confirmed-merge-card-over-auto-ship'],
+      ['ADR-0008: TLA+ & ratchet CI gates', 'ADR-0008: TLA+ 与棘轮门禁', 'docs/adr/0008-formal-tla-and-ratchet-ci-gates'],
+    ],
+  },
+];
+
 export function manual(lang) {
   const zh = lang === 'zh';
   const locale = zh ? 1 : 0;
   const base = zh ? '/zh-cn/' : '/';
-  const toGroup = ({ title, links }) => ({
+  const toGroup = ({ title, links, collapsed = false }) => ({
     label: title[locale],
+    collapsed,
     entries: links.map(([enLabel, zhLabel, slug, localized = slug]) => ({
       label: zh ? zhLabel : enLabel,
       href: `${base}${zh ? localized : slug}/`,
@@ -85,6 +121,7 @@ export function manual(lang) {
   });
   const groups = sections.map(toGroup);
   const features = featureSections.map(toGroup);
+  const architectureSections = architectureGroupSections.map(toGroup);
   const index = { label: zh ? '全部指南' : 'All guides', href: `${base}guides/` };
   const topics = zh
     ? [
@@ -101,5 +138,5 @@ export function manual(lang) {
     label: zh ? '专题指南' : 'Guides',
     entries: [index, ...topics.map(([label, slug]) => ({ label, href: `${base}guides/${slug}/` }))],
   };
-  return { groups, features, guides, index };
+  return { groups, features, architectureSections, guides, index };
 }

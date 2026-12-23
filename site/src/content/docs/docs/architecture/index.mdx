@@ -1,0 +1,37 @@
+---
+title: Architecture Overview
+description: Ten deep-dive engineering guides covering Cairn's control plane, outbound-only Runners, OAR seam, storage, clients, and CI guardrails.
+---
+
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
+
+Cairn runs one always-on control plane (`apps/server`, SQLite + Drizzle), outbound-only machine Runners (`apps/daemon`, using `packages/oar-runtime`), and thin desktop/browser clients (`apps/web`, `apps/nsh`, `apps/tauri`). Every diagram below renders directly from Mermaid source at build time using `pele`.
+
+```mermaid
+flowchart LR
+  Owner["Owner (Web / nsh / Tauri / IM)"] --> Server["Control Plane (apps/server)"]
+  Server <--> Shared["Shared Contracts (packages/shared)"]
+  Runner["Machine Runner (apps/daemon)"] -->|"Outbound HTTPS / WSS"| Server
+  Runner --> Oar["OAR Seam (packages/oar-runtime)"]
+  Oar --> Agents["Coding Harnesses (Claude / Codex / pi / ACP)"]
+  Runner --> Worktrees["Git Worktrees + CoW"]
+```
+
+## Deep dives (01–10)
+
+<CardGrid>
+  <LinkCard title="01. System Overview & Topology" description="C4 context, container boundaries, and deployment modes." href="/docs/architecture/01-system-overview/" />
+  <LinkCard title="02. Coordinator, Tasks & Helpers" description="Orchestration flow, Todo.phase state machine, and wake coalescing." href="/docs/architecture/02-coordinator-and-tasks/" />
+  <LinkCard title="03. Merge Queue & Delivery" description="Commit-bound merge cards, GitReceipt, and target-branch serialization." href="/docs/architecture/03-merge-queue-and-delivery/" />
+  <LinkCard title="04. Daemon Runners & Workspaces" description="Outbound-only enrollment, git worktrees, CoW templates, and reclaim." href="/docs/architecture/04-daemon-runners-and-workspaces/" />
+  <LinkCard title="05. OAR Runtime & Harnesses" description="Single adapter seam, ACP harnesses, and the 8 KB MCP result gate." href="/docs/architecture/05-oar-runtime-and-harnesses/" />
+  <LinkCard title="06. Models, Accounts & Routing" description="subscriptionModels SSOT, eligibility gating, and quota parking." href="/docs/architecture/06-models-accounts-and-routing/" />
+  <LinkCard title="07. Storage, Memory & Skills" description="SQLite schema domains, AutoDream consolidation, and MCP sync." href="/docs/architecture/07-storage-memory-and-skills/" />
+  <LinkCard title="08. Integrations, IM & Computer Use" description="GitHub App, Composio, Slack/WeChat, schedules, browser, CUA, PTY." href="/docs/architecture/08-integrations-channels-and-computer-use/" />
+  <LinkCard title="09. Clients, Realtime & Local-First" description="Web SPA, native nsh client, SSE invalidation, and host migration." href="/docs/architecture/09-clients-realtime-and-local-first/" />
+  <LinkCard title="10. Security, TLA+ & Operations" description="Trust boundaries, formal verification, ratchet gates, and backups." href="/docs/architecture/10-security-verification-and-operations/" />
+</CardGrid>
+
+## Architecture Decision Records
+
+See [Decision records (ADRs)](/docs/adr/) for the historical trade-offs behind Cairn's core architecture choices.

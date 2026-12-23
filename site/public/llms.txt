@@ -35,6 +35,8 @@ The Mac desktop app bundles the web app, Coordinator, SQLite database, and local
 - [Configuration](https://cairne.org/docs/configuration/): Environment variables for a server or Runner you run yourself, with their defaults.
 - [Keyboard shortcuts](https://cairne.org/docs/shortcuts/): Every key Cairn responds to, in the browser and in the desktop app.
 - [FAQ](https://cairne.org/docs/faq/): Cost, privacy, limitations, and troubleshooting.
+- [Architecture overview](https://cairne.org/docs/architecture/): Ten deep-dive engineering guides with Mermaid diagrams covering control plane, Runners, OAR seam, storage, clients, and CI gates.
+- [Architecture decision records](https://cairne.org/docs/adr/): Eight immutable ADRs explaining Cairn's core trade-offs.
 - [Guides](https://cairne.org/guides/): Workflow hubs, Q&A, comparisons, and troubleshooting guides.
 
 ## Chinese documentation
@@ -63,6 +65,8 @@ The Mac desktop app bundles the web app, Coordinator, SQLite database, and local
 - [Configuration in Chinese](https://cairne.org/zh-cn/docs/configuration/): Environment variables for a server or Runner you run yourself, with their defaults.
 - [Keyboard shortcuts in Chinese](https://cairne.org/zh-cn/docs/shortcuts/): Every key Cairn responds to, in the browser and in the desktop app.
 - [FAQ in Chinese](https://cairne.org/zh-cn/docs/faq/): Common questions and troubleshooting.
+- [Architecture overview in Chinese](https://cairne.org/zh-cn/docs/architecture/): Ten deep-dive engineering guides with build-time rendered Mermaid diagrams.
+- [Architecture decision records in Chinese](https://cairne.org/zh-cn/docs/adr/): Eight immutable ADRs explaining Cairn's core trade-offs.
 - [Chinese guides](https://cairne.org/zh-cn/guides/): Chinese community-sourced Q&A, setups, and comparisons.
 
 ## Source
