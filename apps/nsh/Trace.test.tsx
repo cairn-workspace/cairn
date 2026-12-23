@@ -257,7 +257,7 @@ test("protocol labels a worker writes for the server never reach the owner", () 
 
 test("a file attached to a reply stands on its own between the words around it", () => {
   const parts = splitReply("报告：\n\n![验收报告](attachment:team/oar-1.html)\n\n- 完\n![图](attachment:team/oar-2.png)");
-  expect(parts.map((p) => (p.kind === "text" ? p.text : p.kind === "diagram" ? p.source : `${p.kind}:${p.attachmentId}:${p.label}`))).toEqual([
+  expect(parts.map((p) => (p.kind === "text" ? p.text : p.kind === "diagram" ? p.source : p.kind === "ui" ? p.node.name : `${p.kind}:${p.attachmentId}:${p.label}`))).toEqual([
     "报告：",
     "file:oar-1:验收报告",
     "- 完",

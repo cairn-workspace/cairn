@@ -5,6 +5,7 @@ import {
   type ParsedSearchQuery,
   parseSearchQuery,
   type SearchResponse,
+  SSE_EVENT_TYPES,
   type TodoRecord,
 } from '@cairn/shared';
 import type { QueryKey } from '@tanstack/react-query';
@@ -229,7 +230,7 @@ export function streamEventQueryEffect(
         (kind === 'notifications' || kind === 'chiefThreads' || kind === 'chief')
         ? 'cancel'
         : 'ignore';
-    case 'machine_presence':
+    case SSE_EVENT_TYPES.machinePresence:
       return machinePresenceEffect(kind, id, event.teamId, event.facets);
     case 'computer.state':
       return kind === 'computers' && id === event.teamId ? 'cancel' : 'ignore';
@@ -244,7 +245,7 @@ export function streamEventQueryEffect(
           kind === 'routing-settings')
         ? 'cancel'
         : 'ignore';
-    case 'project.updated':
+    case SSE_EVENT_TYPES.projectUpdated:
       return (id === event.teamId &&
         (kind === 'projects' ||
           kind === 'artifacts' ||
@@ -256,7 +257,7 @@ export function streamEventQueryEffect(
         kind === 'schedules'
         ? 'cancel'
         : 'ignore';
-    case 'todo.deleted':
+    case SSE_EVENT_TYPES.todoDeleted:
       return ((kind === 'todos' || kind === 'tasks' || kind === 'artifacts') &&
         id === event.teamId) ||
         ((kind === 'todo' || kind === 'design' || kind === 'task-model') && id === event.todoId) ||

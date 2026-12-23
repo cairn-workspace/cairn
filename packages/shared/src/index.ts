@@ -33,6 +33,7 @@ export * from './composer-history.js';
 export * from './conversation-href.js';
 export * from './coordinator-identity.js';
 export * from './coordinator-responsiveness.js';
+export * from './default-branch.js';
 export * from './desktop-local-credentials.js';
 export * from './desktop-shell.js';
 export * from './devin-local.js';

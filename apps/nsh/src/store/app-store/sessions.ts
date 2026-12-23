@@ -1,5 +1,6 @@
+import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { createLiveLink } from "../../lib/live-link";
-import { isLoginExpired, needsModel } from "../../lib/request-error";
+import { isLoginExpired, needsModel, RequestError } from "../../lib/request-error";
 import type { SignInWay } from "../../lib/sign-in";
 import type { QuestionAnswer, SettledQuestion } from "../../lib/pending-question";
 import { activityLabel } from "../../lib/trace-text";
@@ -446,7 +447,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       scheduleBootstrapRefresh();
     },
     onTeamEvent: (event) => {
-      if (event.type === "session.updated") scheduleChildrenRefresh(host);
+      if (event.type === SSE_EVENT_TYPES.sessionUpdated) scheduleChildrenRefresh(host);
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
       const oauthOutcome = parseOAuthCallbackEvent(event);
       if (oauthOutcome) {
@@ -788,7 +789,8 @@ async function connect(chosen?: HostConfig) {
   } catch (err) {
     batch(() => {
       connectionState.set("error");
-      connectionError.set(errorText(err));
+      const stoppedHere = hostConfig()?.source === "this-computer" && err instanceof RequestError;
+      connectionError.set(stoppedHere ? `${ON_THIS_COMPUTER}的服务没有运行` : errorText(err));
       loginExpired.set(isLoginExpired(err));
     });
     if (!loginExpired()) retryLater();

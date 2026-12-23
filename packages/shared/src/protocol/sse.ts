@@ -13,6 +13,14 @@ import {
 } from '../records/runner-accounts.js';
 import { stepActivitySchema, stepJournalRowSchema } from '../records/step.js';
 import { todoRecordSchema } from '../records/todo.js';
+import { MACHINE_API_ROUTES } from './machine-api.js';
+
+export const SSE_EVENT_TYPES = {
+  machinePresence: 'machine_presence',
+  sessionUpdated: 'session.updated',
+  projectUpdated: 'project.updated',
+  todoDeleted: 'todo.deleted',
+} as const;
 
 export const SSE_CHANNELS = [
   {
@@ -29,7 +37,7 @@ export const SSE_CHANNELS = [
   },
   {
     id: 'machine',
-    endpoint: '/api/machine/stream',
+    endpoint: MACHINE_API_ROUTES.stream,
     audience: 'daemon',
     note: '机器 wake：低延迟派发唤醒 + sync 命令（M7 #319；r3 §1.5）',
   },
@@ -45,7 +53,7 @@ export const pingEventSchema = z.object({
 });
 
 export const machinePresenceEventSchema = z.object({
-  type: z.literal('machine_presence'),
+  type: z.literal(SSE_EVENT_TYPES.machinePresence),
   machineId: recordId,
   online: z.boolean(),
 });
@@ -90,13 +98,13 @@ export const chiefUpdatedEventSchema = z.object({
 export type ChiefUpdatedEvent = z.infer<typeof chiefUpdatedEventSchema>;
 
 export const projectUpdatedEventSchema = z.object({
-  type: z.literal('project.updated'),
+  type: z.literal(SSE_EVENT_TYPES.projectUpdated),
   projectId: recordId,
 });
 export type ProjectUpdatedEvent = z.infer<typeof projectUpdatedEventSchema>;
 
 export const todoDeletedEventSchema = z.object({
-  type: z.literal('todo.deleted'),
+  type: z.literal(SSE_EVENT_TYPES.todoDeleted),
   todoId: recordId,
 });
 export type TodoDeletedEvent = z.infer<typeof todoDeletedEventSchema>;

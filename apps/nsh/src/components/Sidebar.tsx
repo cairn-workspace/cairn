@@ -365,7 +365,7 @@ export function TopActionsCapsule() {
                   <Text class="px-2 text-[12px] text-muted-foreground">{metaLine()}</Text>
                 </View>
 
-                <AppScroll class="max-h-[380px]" contentClass="gap-2 py-0.5">
+                <AppScroll fadeEdges class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
                     <EmptyLine testID="sidebar-empty-machine-accounts" text="这台执行机还没有账号" align="center" class="py-4" />
                   </If>

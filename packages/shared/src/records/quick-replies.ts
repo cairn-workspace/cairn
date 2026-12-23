@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { IRREVERSIBLE_ACTION } from '../chinese-detection-patterns.js';
+import { TOOL_NAMES } from '../protocol/tool-names.js';
 import { SKILL_INJECTION_CHECK_KIND } from '../skill-injection-check.js';
 import { isChiefReplyId, isChiefStepReplyId } from './chief-reply-ids.js';
 import {
@@ -11,7 +12,7 @@ import {
 
 export const QUICK_REPLIES_KIND = 'quick_replies';
 export const QUICK_REPLIES_ROW_ID_PREFIX = 'quick-replies-';
-export const SUGGEST_REPLIES_TOOL_NAME = 'suggest_replies';
+export const SUGGEST_REPLIES_TOOL_NAME = TOOL_NAMES.suggestReplies;
 export const QUICK_REPLIES_MAX = 3;
 export const QUICK_REPLY_MAX_CHARS = 80;
 

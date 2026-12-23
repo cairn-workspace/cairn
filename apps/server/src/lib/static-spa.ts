@@ -4,32 +4,12 @@ import { lstat, open, realpath, stat } from 'node:fs/promises';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, gzip, constants as zlibConstants } from 'node:zlib';
+import { contentTypeByExtension } from '@cairn/shared';
 import { isWithinRoot } from '@cairn/shared/path-boundary';
 import type { Hono } from 'hono';
 
 const brotliAsync = promisify(brotliCompress);
 const gzipAsync = promisify(gzip);
-
-const CONTENT_TYPES: Readonly<Record<string, string>> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json',
-  '.webmanifest': 'application/manifest+json',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.ttf': 'font/ttf',
-  '.txt': 'text/plain; charset=utf-8',
-  '.map': 'application/json',
-  '.wasm': 'application/wasm',
-};
 
 const API_PREFIXES = ['/api/', '/_mp/'];
 const HASHED_ASSET_CACHE = 'public, max-age=31536000, immutable';
@@ -74,8 +54,7 @@ interface CachedStaticFile {
 
 function contentTypeOf(filePath: string): string {
   const ext = extname(filePath).toLowerCase();
-  if (!Object.hasOwn(CONTENT_TYPES, ext)) return 'application/octet-stream';
-  return CONTENT_TYPES[ext] ?? 'application/octet-stream';
+  return contentTypeByExtension(ext) ?? 'application/octet-stream';
 }
 
 function isCompressibleContentType(contentType: string): boolean {

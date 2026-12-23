@@ -32,7 +32,7 @@ export function collectOutputs(pages: readonly CairnArtifact[], replies: readonl
     found.set(page.attachmentId, { key: page.id, type: "page", name: page.fileName, attachmentId: page.attachmentId, artifact: page });
   for (const text of [...replies].reverse())
     for (const item of splitReply(text)) {
-      if (item.kind === "text" || item.kind === "diagram" || found.has(item.attachmentId)) continue;
+      if (item.kind === "text" || item.kind === "ui" || item.kind === "diagram" || found.has(item.attachmentId)) continue;
       found.set(item.attachmentId, { key: item.attachmentId, type: typeOf(item), name: item.label, attachmentId: item.attachmentId, item });
     }
   return [...found.values()];

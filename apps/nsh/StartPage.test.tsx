@@ -1,5 +1,4 @@
 import { expect, type OpenOptions, test } from "nsh/test";
-import { dockStep } from "./src/components/StartPage";
 import { open } from "./test/open-app";
 
 const HEIGHT = 728;
@@ -91,13 +90,19 @@ test("the first message of a project without a conversation starts one there", a
   expect(started).toEqual(["p1"]);
 });
 
-test("sending slides the message box down once: what arrives meanwhile keeps it going, and opening or switching never slides", () => {
-  const start = { view: "coordinator", lifted: true };
-  const talking = { view: "coordinator", lifted: false };
-  expect(dockStep(start, talking)).toBe("slide");
-  expect(dockStep(talking, talking)).toBe("keep");
-  expect(dockStep(talking, start)).toBe("settle");
-  expect(dockStep(start, { view: "p:p1", lifted: false })).toBe("settle");
+test("the box is empty as soon as the message is in the conversation", async () => {
+  const app = await openStart();
+  await app.type("composer-input", "看看登录");
+  await app.press("composer-send-btn");
+  await app.waitFor("text:看看登录");
+  expect(app.value("composer-input") ?? "").toBe("");
+});
+
+test("a message that could not be sent comes back into the box", async () => {
+  const app = await openStart({ network: { "POST *api/conversations/*/messages": { status: 500, body: { error: "x" } } } });
+  await app.type("composer-input", "看看登录");
+  await app.press("composer-send-btn");
+  await app.waitUntil(() => app.value("composer-input") === "看看登录" && app.shows("start-page"));
 });
 
 test("reading the conversation again after sending keeps what is on screen until the answer is here", async () => {
@@ -123,4 +128,39 @@ test("the command menu is as wide as the box it belongs to", async () => {
   await app.type("composer-input", "/");
   await app.waitFor("composer-suggestions");
   expect(app.layout("composer-suggestions")!.width).toBe(app.layout("composer-bar")!.width);
+});
+
+test("the sent words stay out of the box while the new conversation is fetched", async () => {
+  let started = false;
+  const app = await openStart({
+    network: {
+      "POST *api/teams/*/chief/threads": () => {
+        started = true;
+        return { status: 201, body: {} };
+      },
+      "GET *api/conversations/*": () => ({ status: 200, body: { messages: [] }, delay: started ? 1500 : 0 }),
+    },
+  });
+  await app.press("project-open-p1");
+  await app.waitFor("text:准备处理 cairn");
+  await app.type("composer-input", "你好");
+  await app.press("composer-send-btn");
+  await app.waitUntil(() => started);
+  const seen = new Set<string>();
+  for (let i = 0; i < 10; i++) {
+    seen.add(app.value("composer-input") ?? "");
+    await app.wait(100);
+  }
+  expect([...seen]).toEqual([""]);
+});
+
+test("words typed while a message is on its way are kept", async () => {
+  const app = await openStart({ network: { "POST *api/conversations/*/messages": { status: 201, body: {}, delay: 600 } } });
+  await app.type("composer-input", "看看登录");
+  await app.press("composer-send-btn");
+  await app.waitFor("text:看看登录");
+  await app.type("composer-input", "再看看注册");
+  await app.wait(1200);
+  expect(app.value("composer-input")).toBe("再看看注册");
+  expect(JSON.parse(app.storage()["cairn.draft.v1.chief"]).content).toBe("再看看注册");
 });

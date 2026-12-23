@@ -59,7 +59,7 @@ describe('host-switch pure schemas and validation', () => {
       expect(validateRemoteUrl(loopback).ok).toBe(true);
     }
     for (const nonHttps of [
-      'http://100.106.216.59:5174/',
+      'http://100.64.0.10:5174/',
       'http://192.168.1.20:8787',
       'http://studio-mac.tail4c2a.ts.net',
       'http://0.0.0.0:8787',

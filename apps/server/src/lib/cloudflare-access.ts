@@ -1,3 +1,8 @@
+import {
+  AUTH_JWKS_KEY_CACHE_MS,
+  AUTH_JWKS_KEY_FETCH_TIMEOUT_MS,
+  AUTH_JWKS_KEY_REFETCH_COOLDOWN_MS,
+} from '@cairn/shared';
 import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from 'jose';
 
 export interface CloudflareAccessConfig {
@@ -14,19 +19,15 @@ export type AccessVerdict =
 
 export type AccessVerifier = (assertion: string | undefined) => Promise<AccessVerdict>;
 
-const KEY_FETCH_TIMEOUT_MS = 5_000;
-const KEY_CACHE_MS = 10 * 60_000;
-const KEY_REFETCH_COOLDOWN_MS = 30_000;
-
 function normalizedEmail(value: string): string {
   return value.trim().toLowerCase();
 }
 
 function keysFor(teamDomain: string): JWTVerifyGetKey {
   return createRemoteJWKSet(new URL(`https://${teamDomain}/cdn-cgi/access/certs`), {
-    timeoutDuration: KEY_FETCH_TIMEOUT_MS,
-    cacheMaxAge: KEY_CACHE_MS,
-    cooldownDuration: KEY_REFETCH_COOLDOWN_MS,
+    timeoutDuration: AUTH_JWKS_KEY_FETCH_TIMEOUT_MS,
+    cacheMaxAge: AUTH_JWKS_KEY_CACHE_MS,
+    cooldownDuration: AUTH_JWKS_KEY_REFETCH_COOLDOWN_MS,
   });
 }
 

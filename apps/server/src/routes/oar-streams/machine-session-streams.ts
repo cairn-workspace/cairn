@@ -1,9 +1,11 @@
 import {
   isRecord,
+  MACHINE_API_ROUTES,
   machineOarHelperRegisterBodySchema,
   machineOarHelperWaitSlotRequestSchema,
   machineOarHelperWaitSlotResponseSchema,
   redactSecrets,
+  SSE_EVENT_TYPES,
   streamAppendRequestSchema,
   streamCreateSessionRequestSchema,
   streamCreateSessionResponseSchema,
@@ -52,7 +54,7 @@ import {
 } from './shared.js';
 
 export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext): void {
-  app.post('/api/machine/oar/sessions', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarSessions, async (c) => {
     const runner = machineRow(ctx, c.get('authenticatedMachineId'));
     const body = parseWith(streamCreateSessionRequestSchema, await jsonBody(c), 'body');
     if (body.teamId !== runner.teamId)
@@ -71,7 +73,7 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
     return c.json(streamCreateSessionResponseSchema.parse({ session: created }));
   });
 
-  app.post('/api/machine/oar/sessions/:id/helpers', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarSessionHelpers, async (c) => {
     const parentSessionId = c.req.param('id');
     const body = parseWith(machineOarHelperRegisterBodySchema, await jsonBody(c), 'body');
     const { runner } = machineSession(ctx, c, parentSessionId);
@@ -82,11 +84,12 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
       machineId: runner.id,
       maxRunningHelpers: ctx.maxRunningHelpers,
     });
-    if (registered.created) ctx.hub.publish(runner.teamId, () => ({ type: 'session.updated' }));
+    if (registered.created)
+      ctx.hub.publish(runner.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
     return c.json(streamCreateSessionResponseSchema.parse({ session: registered.session }));
   });
 
-  app.post('/api/machine/oar/sessions/:id/wait-slot', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarSessionWaitSlot, async (c) => {
     const sessionId = c.req.param('id');
     const body = parseWith(
       machineOarHelperWaitSlotRequestSchema,
@@ -130,7 +133,7 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
       });
       if (promoted.promotedHelperIds.length > 0 || promoted.cancelledHelperIds.length > 0) {
         notifyHelperSlotChange(ctx.db, runner.id);
-        ctx.hub.publish(runner.teamId, () => ({ type: 'session.updated' }));
+        ctx.hub.publish(runner.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
       }
       const fresh = sessionRow(ctx, sessionId);
       if (!fresh) {
@@ -158,7 +161,7 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
     );
   });
 
-  app.post('/api/machine/oar/sessions/:id/append', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarSessionAppend, async (c) => {
     const sessionId = c.req.param('id');
     const body = parseWith(streamAppendRequestSchema, await jsonBody(c), 'body');
     if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
@@ -176,7 +179,7 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
       }
       const current = acceptedRecords.length > 0 ? sessionRow(ctx, sessionId) : undefined;
       if (row.kind === 'helper' && current !== undefined && current.status !== row.status) {
-        ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
+        ctx.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
       }
       if (
         row.kind === 'worker' &&
@@ -184,7 +187,7 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
         current?.status === 'active'
       ) {
         publishLinkedTodo(ctx, sessionId);
-        ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
+        ctx.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
         try {
           await drainOarSessionFollowups(oarWorkerDispatchOf(ctx), sessionId);
         } catch (error) {

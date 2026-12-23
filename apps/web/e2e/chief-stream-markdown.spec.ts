@@ -50,7 +50,7 @@ function stubCdnAvatar(page: Page) {
 }
 
 const TEAM = { id: 't1', name: '团队' };
-const USER = { id: 'u1', displayName: 'Xmon Dai', avatarUrl: 'https://cdn.example/me.png' };
+const USER = { id: 'u1', displayName: 'Alice Chen', avatarUrl: 'https://cdn.example/me.png' };
 const AGENT = {
   id: 'agent-1',
   displayName: 'r5-scribe',

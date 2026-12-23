@@ -1,7 +1,7 @@
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
-import { cleanup, effect, signal, Text, View } from "nsh";
+import { cleanup, effect, lifecycle, signal, Text, View } from "nsh";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
@@ -16,7 +16,7 @@ import {
   orderMachines,
 } from "../lib/machine-surfaces";
 import { deviceName } from "../lib/format";
-import { taskStanding, taskTone, withLatinSpaces } from "../lib/task-standing";
+import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
   activeView,
@@ -194,10 +194,14 @@ function NewTabMenu() {
 function TasksTab() {
   const foldedSections = signal<Record<string, boolean>>({ resolved: true });
   const sections = () => tasksBySection();
+  const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
 
   return (
     <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
-      <If when={sections().length === 0}>
+      <If when={!bootstrapData()}>
+        <SkeletonRows label="正在加载任务" />
+      </If>
+      <If when={bootstrapData() && sections().length === 0}>
         <EmptyState title="还没有任务" detail="在对话里交代一件事，任务会出现在这里。" />
       </If>
       <Each of={sections()} key={(s) => s.id}>
@@ -231,7 +235,7 @@ function TasksTab() {
                           return view.kind === "worker" && view.todoId === t().id;
                         })()}
                         title={withLatinSpaces(t().title)}
-                        subtitle={withLatinSpaces(taskStanding(t()))}
+                        subtitle={withLatinSpaces(rowDetail(t(), projectName(t().projectId)))}
                         tone={taskTone(t())}
                         runtime={t().execution?.runtime}
                         onPress={() =>
@@ -684,13 +688,13 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       onContextMenu={(e) => openNativeMenu(tabMenu(), e.pagePosition)}
       class={`group h-7 flex-row items-center rounded-full data-dragging:opacity-40 ${
         props.iconOnly ? "w-8 shrink-0 justify-center" : "flex-1 min-w-0"
-      } ${props.active ? surfaceShellClass("thumb") : FILL.idle}`}
-      style={props.active ? SURFACE_PRESETS.thumb : undefined}
+      } ${props.active ? `${surfaceShellClass("thumb")} ${lifecycle() === "active" ? "bg-toolbar-tab" : "bg-toolbar-tab/85"}` : FILL.idle}`}
+      style={props.active ? { ...SURFACE_PRESETS.thumb, borderCurve: "continuous" } : undefined}
     >
       <Button
         accessibilityLabel={props.tab.title}
         onPress={() => activateRightTab(props.tab.id)}
-        class="h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-6"
+        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-6 ${dimmedBehind()}`}
       >
         <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
         <If when={!props.iconOnly}>
@@ -765,7 +769,7 @@ export function RightToolbar(props: { width: number }) {
           }}
           class={`h-9 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
         >
-          <View class={`min-w-0 flex-1 flex-row items-center gap-0.5 ${dimmedBehind()}`}>
+          <View class="min-w-0 flex-1 flex-row items-center gap-0.5">
             <Each of={visibleTabs()} key={(t) => t.id}>
               {(tab, index) => {
                 const isActive = () => activeRightTabId() === tab().id;

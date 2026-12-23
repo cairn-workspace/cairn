@@ -31,7 +31,7 @@ afterEach(async () => {
 
 const FORBIDDEN = [
   "Owner's team",
-  "Xmon Dai's team",
+  "Alice Chen's team",
   '加入团队',
   '你的团队',
   'Join team',

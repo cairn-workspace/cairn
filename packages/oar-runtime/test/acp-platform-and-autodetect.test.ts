@@ -235,4 +235,39 @@ describe('ACP platform helpers, Windows shim unwrapping, and Doubao auto-detecti
     await terminateChildProcessTree(child, 1000, { platform: process.platform, onExited });
     expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
   });
+
+  test('auto-detects Kiro CLI (kiro-cli acp) when installed in standard CLI directories', () => {
+    const home = makeTempDir('cairn-kiro-autodetect-');
+    const binDir = join(home, '.local', 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const kiroBin = join(binDir, 'kiro-cli');
+    writeFileSync(kiroBin, '#!/bin/sh\nexit 0\n');
+    chmodSync(kiroBin, 0o755);
+    const configFile = acpConfigPath(home);
+
+    const detected = resolveEffectiveAcpAgents(loadAcpConfig(configFile), {
+      platform: 'linux',
+      env: { PATH: '' },
+      homeDir: home,
+    });
+    expect(detected).toEqual([
+      {
+        id: 'kiro',
+        name: 'Kiro CLI',
+        command: 'kiro-cli',
+        args: ['acp'],
+        source: 'auto',
+      },
+    ]);
+
+    removeAcpAgent(configFile, 'kiro');
+    expect(loadAcpConfig(configFile).disabledPresetIds).toContain('kiro');
+    expect(
+      resolveEffectiveAcpAgents(loadAcpConfig(configFile), {
+        platform: 'linux',
+        env: { PATH: '' },
+        homeDir: home,
+      }),
+    ).toEqual([]);
+  });
 });

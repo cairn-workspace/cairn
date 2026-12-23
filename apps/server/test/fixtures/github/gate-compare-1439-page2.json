@@ -9,8 +9,8 @@
     "node_id": "C_kwDOUSKs6doAKGE2YzA4NjVlZGVhNmNjOTVkODZiMzJlYjMzZjZhMjY1YzBmMjBkMjE",
     "commit": {
       "author": {
-        "name": "Xmon Dai",
-        "email": "xiechimon@qq.com",
+        "name": "Alice Chen",
+        "email": "alice@example.com",
         "date": "2026-10-21T04:06:28Z"
       },
       "committer": {
@@ -29,7 +29,7 @@
         "verified": true,
         "reason": "valid",
         "signature": "-----BEGIN PGP SIGNATURE-----\n\nwsFcBAABCAAQBQJq2DpECRC1aQ7uu5UhlAAAwEMQAH9ZUJSefDVZYucuvUZILDt6\nlkUvHaKyGx4Tswn8BMUjVQOSDK+xvEp7qwrOtsBbeGtnLeV9FiUhKPyS/To/IEp3\n6Zgx3w/fg970ovoqY67GMNOGJPmoad3JSXZ29XPTY8PQF3WUheuLCBFazL7OKw0O\nMxf0ns/nTIxRK4y80gSK2vIw8g3ljb6xlETE2UfV2HZbqk3xZ5dyqm+KejyBnRwN\n2BuFH/0bVX69lgf4Z8NzVAnmGO1KKVO8vQNjjY43tqTCsJ1WPAlUAi8plUUOA+On\noSUwP10CRvqinaNXxPi/yiaBYX99Kj83kT+8eI4xNONGuxeNpKrjNQoBxhgctgo4\nrVSExYCY3sHArGyOAAGqP6wCI0aERbqc5mWEJk3OOOZ3rzN99fs7vSUN7Zhmhf7E\nbaQUu6R/1Y1zs4psLPSQ8rc24lqi8hqDM96tAKL437Cj4WgbBY20JcXPfPKFHA7s\n/MTGTwErlVL9nWkCYK31nwdDThi9exwKBdjDWUrSykXqjS5HzohhMFe8KwvUSvF6\nr1ArvP98Y355mfgvrYodr3WIgbSOiaC5m17ShcIvJ4CYmiKq5mn6VFJYsAjjSU6H\n4NgQ5SQ4W6dNE6nU+jY0R/tAqmm72wUw12NDATa4eNeVmhAF0FAg8hi0h8nakXSz\nRx1vh1CV07VBMOqnYmgB\n=K8JU\n-----END PGP SIGNATURE-----\n",
-        "payload": "tree 9c58e7341769b0e737c411eae2027d4a000d51da\nparent e4f6f911a7e14f19789b35911d05302b28c1835b\nauthor Xmon Dai <xiechimon@qq.com> 1792555588 -0700\ncommitter GitHub <noreply@github.com> 1792555588 -0700\n\nci(1440): hold merges while a person's decision is pending\n\npr-evidence turns red while a PR carries the needs-decision label and,\nwhile the label is on, disarms GitHub auto-merge on every run (labeled,\nunlabeled and auto_merge_enabled join the trigger); an unchecked\nAcceptance item adds the label. pr-evidence is now a required status\ncheck on main (pinned to the Actions app), and a zero-dependency shape\ngate keeps it load-bearing: no job-level if or name, no paths filter,\nlabel triggers present.\n\nProcess (AGENTS.md, pr-pacman skill, the GitHub-native auto-merge decision revision): disarm\nauto-merge, add the label, then ask; only a person removes the label.\n\n#1435 merged on 2026-10-21 while the user's decision was still open:\nauto-merge was armed, the orchestrator edited the Acceptance boxes green\nbefore asking, and pr-evidence was advisory then.\n\nFollow-up commits squashed in:\n\n* ci(1440): one run per PR, drafts stay unlabelled, gate reads block-form types\n* ci(1440): contents: write for disablePullRequestAutoMerge, loud disarm failure\n* ci(1440): read the PR from the API every run, judge drafts on ready_for_review\n* docs(1440): merge guard evidence from the live demo on #1441\n\ncloses #1440",
+        "payload": "tree 9c58e7341769b0e737c411eae2027d4a000d51da\nparent e4f6f911a7e14f19789b35911d05302b28c1835b\nauthor Alice Chen <alice@example.com> 1792555588 -0700\ncommitter GitHub <noreply@github.com> 1792555588 -0700\n\nci(1440): hold merges while a person's decision is pending\n\npr-evidence turns red while a PR carries the needs-decision label and,\nwhile the label is on, disarms GitHub auto-merge on every run (labeled,\nunlabeled and auto_merge_enabled join the trigger); an unchecked\nAcceptance item adds the label. pr-evidence is now a required status\ncheck on main (pinned to the Actions app), and a zero-dependency shape\ngate keeps it load-bearing: no job-level if or name, no paths filter,\nlabel triggers present.\n\nProcess (AGENTS.md, pr-pacman skill, the GitHub-native auto-merge decision revision): disarm\nauto-merge, add the label, then ask; only a person removes the label.\n\n#1435 merged on 2026-10-21 while the user's decision was still open:\nauto-merge was armed, the orchestrator edited the Acceptance boxes green\nbefore asking, and pr-evidence was advisory then.\n\nFollow-up commits squashed in:\n\n* ci(1440): one run per PR, drafts stay unlabelled, gate reads block-form types\n* ci(1440): contents: write for disablePullRequestAutoMerge, loud disarm failure\n* ci(1440): read the PR from the API every run, judge drafts on ready_for_review\n* docs(1440): merge guard evidence from the live demo on #1441\n\ncloses #1440",
         "verified_at": "2026-10-21T04:06:28Z"
       }
     },
@@ -91,8 +91,8 @@
     "node_id": "C_kwDOUSKs6doAKGE2YzA4NjVlZGVhNmNjOTVkODZiMzJlYjMzZjZhMjY1YzBmMjBkMjE",
     "commit": {
       "author": {
-        "name": "Xmon Dai",
-        "email": "xiechimon@qq.com",
+        "name": "Alice Chen",
+        "email": "alice@example.com",
         "date": "2026-10-21T04:06:28Z"
       },
       "committer": {
@@ -111,7 +111,7 @@
         "verified": true,
         "reason": "valid",
         "signature": "-----BEGIN PGP SIGNATURE-----\n\nwsFcBAABCAAQBQJq2DpECRC1aQ7uu5UhlAAAwEMQAH9ZUJSefDVZYucuvUZILDt6\nlkUvHaKyGx4Tswn8BMUjVQOSDK+xvEp7qwrOtsBbeGtnLeV9FiUhKPyS/To/IEp3\n6Zgx3w/fg970ovoqY67GMNOGJPmoad3JSXZ29XPTY8PQF3WUheuLCBFazL7OKw0O\nMxf0ns/nTIxRK4y80gSK2vIw8g3ljb6xlETE2UfV2HZbqk3xZ5dyqm+KejyBnRwN\n2BuFH/0bVX69lgf4Z8NzVAnmGO1KKVO8vQNjjY43tqTCsJ1WPAlUAi8plUUOA+On\noSUwP10CRvqinaNXxPi/yiaBYX99Kj83kT+8eI4xNONGuxeNpKrjNQoBxhgctgo4\nrVSExYCY3sHArGyOAAGqP6wCI0aERbqc5mWEJk3OOOZ3rzN99fs7vSUN7Zhmhf7E\nbaQUu6R/1Y1zs4psLPSQ8rc24lqi8hqDM96tAKL437Cj4WgbBY20JcXPfPKFHA7s\n/MTGTwErlVL9nWkCYK31nwdDThi9exwKBdjDWUrSykXqjS5HzohhMFe8KwvUSvF6\nr1ArvP98Y355mfgvrYodr3WIgbSOiaC5m17ShcIvJ4CYmiKq5mn6VFJYsAjjSU6H\n4NgQ5SQ4W6dNE6nU+jY0R/tAqmm72wUw12NDATa4eNeVmhAF0FAg8hi0h8nakXSz\nRx1vh1CV07VBMOqnYmgB\n=K8JU\n-----END PGP SIGNATURE-----\n",
-        "payload": "tree 9c58e7341769b0e737c411eae2027d4a000d51da\nparent e4f6f911a7e14f19789b35911d05302b28c1835b\nauthor Xmon Dai <xiechimon@qq.com> 1792555588 -0700\ncommitter GitHub <noreply@github.com> 1792555588 -0700\n\nci(1440): hold merges while a person's decision is pending\n\npr-evidence turns red while a PR carries the needs-decision label and,\nwhile the label is on, disarms GitHub auto-merge on every run (labeled,\nunlabeled and auto_merge_enabled join the trigger); an unchecked\nAcceptance item adds the label. pr-evidence is now a required status\ncheck on main (pinned to the Actions app), and a zero-dependency shape\ngate keeps it load-bearing: no job-level if or name, no paths filter,\nlabel triggers present.\n\nProcess (AGENTS.md, pr-pacman skill, the GitHub-native auto-merge decision revision): disarm\nauto-merge, add the label, then ask; only a person removes the label.\n\n#1435 merged on 2026-10-21 while the user's decision was still open:\nauto-merge was armed, the orchestrator edited the Acceptance boxes green\nbefore asking, and pr-evidence was advisory then.\n\nFollow-up commits squashed in:\n\n* ci(1440): one run per PR, drafts stay unlabelled, gate reads block-form types\n* ci(1440): contents: write for disablePullRequestAutoMerge, loud disarm failure\n* ci(1440): read the PR from the API every run, judge drafts on ready_for_review\n* docs(1440): merge guard evidence from the live demo on #1441\n\ncloses #1440",
+        "payload": "tree 9c58e7341769b0e737c411eae2027d4a000d51da\nparent e4f6f911a7e14f19789b35911d05302b28c1835b\nauthor Alice Chen <alice@example.com> 1792555588 -0700\ncommitter GitHub <noreply@github.com> 1792555588 -0700\n\nci(1440): hold merges while a person's decision is pending\n\npr-evidence turns red while a PR carries the needs-decision label and,\nwhile the label is on, disarms GitHub auto-merge on every run (labeled,\nunlabeled and auto_merge_enabled join the trigger); an unchecked\nAcceptance item adds the label. pr-evidence is now a required status\ncheck on main (pinned to the Actions app), and a zero-dependency shape\ngate keeps it load-bearing: no job-level if or name, no paths filter,\nlabel triggers present.\n\nProcess (AGENTS.md, pr-pacman skill, the GitHub-native auto-merge decision revision): disarm\nauto-merge, add the label, then ask; only a person removes the label.\n\n#1435 merged on 2026-10-21 while the user's decision was still open:\nauto-merge was armed, the orchestrator edited the Acceptance boxes green\nbefore asking, and pr-evidence was advisory then.\n\nFollow-up commits squashed in:\n\n* ci(1440): one run per PR, drafts stay unlabelled, gate reads block-form types\n* ci(1440): contents: write for disablePullRequestAutoMerge, loud disarm failure\n* ci(1440): read the PR from the API every run, judge drafts on ready_for_review\n* docs(1440): merge guard evidence from the live demo on #1441\n\ncloses #1440",
         "verified_at": "2026-10-21T04:06:28Z"
       }
     },
@@ -178,8 +178,8 @@
       "node_id": "C_kwDOUSKs6doAKGY5YzRmODUyMjkyNTkyMzk1ZTg4MmUxZDkwMGNhMjE1YTFhYWZjZTU",
       "commit": {
         "author": {
-          "name": "Xmon Dai",
-          "email": "xiechimon@qq.com",
+          "name": "Alice Chen",
+          "email": "alice@example.com",
           "date": "2026-10-21T04:06:44Z"
         },
         "committer": {
@@ -198,7 +198,7 @@
           "verified": true,
           "reason": "valid",
           "signature": "-----BEGIN PGP SIGNATURE-----\n\nwsFcBAABCAAQBQJq2DpUCRC1aQ7uu5UhlAAAAw0QABGPcdW0R9LUmNGhA2LqG0dp\nxdgP3S25WgwLP9UFSYYEDBlV6iTPjvIjpJ6iw3Z9ZXPdwV76+Vxh6DDIsERKUad8\nBALT/pnQ3nwynG+VvPhAci+9D3qwOs6vNgMxa1zHUCMmtwcwwHV4KRQ6yJ4EQpJs\nHSnhu0wiCTM3IctkSlN1RkctMlDy8qj7cwzKYrlwTLuNH7pgJqnVH3tIZejwMabf\n45rMnmUbGmMAVMT8OotsrrKkGk/adTffqWhwawFWDvWATuCaPBWVCUU1lenxwqtg\npLRS2cZotzUa5CEmVkUbOtVNqvfGNOn/mFvIhECFcDHmSRyJwzH08FTCezktHbTx\nae8l+n9r61QIUxm+HZduy1zoLGR+rGjud8GxO2dhgoZOATyboi5Pw1+JWHrRzkQc\nXcVdkSNQpebgeTG9Ukvy9QD/t11jGQMAVKJwAK3P1TjM/EbDTE0qxdXZoA5BcYps\nnacWFVI67EnRnQ8IlmPlQuciIeT78r+5VlDWn03NU2wppor33mhjqish706bynf7\nSekwdhTZGgkVxvUlz+nivCR0jG437eJ6MGGVL5l/s8JxYNNNWmHrXZgUZ/aPnaZI\n/TNjeoUlEvD5YTpsxVlVSesWSOaD/dNHXoRR36gdgEXEQKEfXaEejwKvoJ/JokxG\nm/qDDKo9yWEmp7KGH3PU\n=+nzG\n-----END PGP SIGNATURE-----\n",
-          "payload": "tree 8005bf02cfed442fdc66d26771e3f0587a042609\nparent dd67d27a5ca17f9dd2ad6ad9a9d143cae4c030e5\nparent a6c0865edea6cc95d86b32eb33f6a265c0f20d21\nauthor Xmon Dai <xiechimon@qq.com> 1792555604 -0700\ncommitter GitHub <noreply@github.com> 1792555604 -0700\n\nMerge branch 'main' into docs/1430-evidence-cdp",
+          "payload": "tree 8005bf02cfed442fdc66d26771e3f0587a042609\nparent dd67d27a5ca17f9dd2ad6ad9a9d143cae4c030e5\nparent a6c0865edea6cc95d86b32eb33f6a265c0f20d21\nauthor Alice Chen <alice@example.com> 1792555604 -0700\ncommitter GitHub <noreply@github.com> 1792555604 -0700\n\nMerge branch 'main' into docs/1430-evidence-cdp",
           "verified_at": "2026-10-21T04:06:45Z"
         }
       },

@@ -852,7 +852,7 @@ mod tests {
             assert!(validate_remote_url(loopback).is_ok(), "{loopback}");
         }
         for remote in [
-            "http://100.106.216.59:5174/",
+            "http://100.64.0.10:5174/",
             "http://192.168.1.20:8787",
             "http://studio-mac.tail4c2a.ts.net",
             "http://0.0.0.0:8787",
@@ -886,7 +886,7 @@ mod tests {
             remotes: vec![RemoteHost {
                 id: "remote-gcloud".to_string(),
                 name: "gcloud".to_string(),
-                url: "http://100.106.216.59:5173".to_string(),
+                url: "http://100.64.0.10:5173".to_string(),
                 environment_id: None,
             }],
             device_tokens: BTreeMap::new(),
@@ -896,7 +896,7 @@ mod tests {
             resolve_target(&persisted),
             BootTarget::Remote {
                 id: "remote-gcloud".to_string(),
-                url: "http://100.106.216.59:5173".to_string(),
+                url: "http://100.64.0.10:5173".to_string(),
             }
         );
 
@@ -907,14 +907,14 @@ mod tests {
     #[test]
     fn slug_avoids_collisions() {
         let existing = vec![RemoteHost {
-            id: "remote-100-106-216-59".to_string(),
+            id: "remote-100-64-0-10".to_string(),
             name: "gcloud".to_string(),
-            url: "http://100.106.216.59:5173".to_string(),
+            url: "http://100.64.0.10:5173".to_string(),
             environment_id: None,
         }];
         assert_eq!(
-            slug_for_remote("http://100.106.216.59:8788", &existing),
-            "remote-100-106-216-59-2"
+            slug_for_remote("http://100.64.0.10:8788", &existing),
+            "remote-100-64-0-10-2"
         );
     }
 

@@ -10,8 +10,12 @@ import {
   turnFailureOf,
   turnFailureText,
 } from "../lib/format";
-import { type ReplyPart, splitReply } from "../lib/message-attachments";
+import { readReply, type ReplyPart, splitReply } from "../lib/message-attachments";
 import { phrase } from "../lib/phrase";
+import { fillWords, UiView } from "../lib/reply-ui/element";
+import { runScripts, type Scope } from "../lib/reply-ui/evaluate";
+import { hostOf, LIVE_REPLY, memoryOf } from "../lib/reply-ui/memory";
+import { readableReply } from "../lib/reply-ui/readable";
 import type { PlacedWork, TraceItem } from "../lib/work-trace";
 import {
   type ModelSwitchMark,
@@ -26,9 +30,12 @@ import { Icon, ModelMark } from "../ui/icons";
 import { DividerAction, EventDivider } from "../ui/event-divider";
 import { NoticeCard } from "../ui/notice-card";
 import type { FindBlock } from "../lib/conversation-find";
-import { FindableText, markdownText, plainFindText } from "./ConversationFind";
+import { FindableText, markdownText, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
 import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
+import { draftInComposer } from "./ConversationComposer";
 import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
+import { Appear } from "../ui/appear";
+import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
 
@@ -36,19 +43,6 @@ const TEXTVIEW_MENU = [
   { id: "copy", label: "复制" },
   { id: "quote", label: "引用追问" },
 ] as const;
-
-function hasComplexMarkdown(text: string): boolean {
-  return (
-    text.includes("```") ||
-    text.includes("\n|") ||
-    /^#{1,6}\s/m.test(text) ||
-    /^\s*[-*+]\s/m.test(text) ||
-    /^\s*\d+\.\s/m.test(text) ||
-    /\[[^\]]+\]\([^)]+\)/.test(text) ||
-    text.includes("**") ||
-    text.includes("`")
-  );
-}
 
 const findKeyOf = (msgId: string, part: string) => `${msgId}:${part}`;
 
@@ -62,38 +56,33 @@ export const replyFindBlocks = (id: string, text: string): FindBlock[] =>
     part.kind === "text"
       ? [{
           key: findKeyOf(id, part.key),
-          text: hasComplexMarkdown(part.text) ? markdownText(part.text) : plainFindText(part.text),
+          text: markdownText(part.text),
         }]
       : [],
   );
 
-function ReplyText(props: { text: string; msgId: string; findKey: string }) {
+function ReplyText(props: { text: string; msgId: string; findKey: string; streaming?: boolean }) {
   return (
-    <View>
-      <If when={hasComplexMarkdown(props.text)}>
-        <FindableText
-          findKey={props.findKey}
-          markdown={props.text}
-          links="open"
-          selectable
-          contextMenu={[...TEXTVIEW_MENU]}
-          onContextMenuSelect={(e) => {
-            if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: props.text.slice(0, 200) });
-          }}
-          class={`${READING} text-foreground/85`}
-        />
-      </If>
-      <If when={!hasComplexMarkdown(props.text)}>
-        <FindableText findKey={props.findKey} plain={props.text} class={`${READING} text-foreground/85`} />
-      </If>
-    </View>
+    <FindableText
+      findKey={props.findKey}
+      markdown={props.text}
+      options={{ ...REPLY_MARKDOWN, streaming: props.streaming ?? false }}
+      links="open"
+      selectable
+      contextMenu={[...TEXTVIEW_MENU]}
+      onContextMenuSelect={(e) => {
+        if (e.id === "quote") quotedSnippet.set({ msgId: props.msgId, text: props.text.slice(0, 200) });
+      }}
+      class={`${READING} text-foreground/85`}
+    />
   );
 }
 
 export const livePageId = signal<string | null>(null);
 
-function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
-  const text = () => (props.part.kind === "text" ? props.part.text : null);
+function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | null; streaming?: boolean; onReach?: () => void }) {
+  const text = () => (props.part.kind === "text" ? (props.scope ? fillWords(props.part.text, props.scope) : props.part.text) : null);
+  const view = () => (props.part.kind === "ui" && props.scope ? new UiView(props.part.node, props.scope, props.streaming) : null);
   const image = () => (props.part.kind === "image" ? props.part : null);
   const file = () => (props.part.kind === "file" && props.part.attachmentId !== livePageId() ? props.part : null);
   const page = () => (props.part.kind === "file" && props.part.attachmentId === livePageId() ? props.part : null);
@@ -101,7 +90,8 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string }) {
   const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
     <View>
-      <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />}</If>
+      <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} />}</If>
+      <If when={view()}>{(value) => <View onMouseMove={() => props.onReach?.()}><Appear fresh={props.streaming ?? false}><UiPart view={value()} /></Appear></View>}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
       <If when={page()}>{(value) => <LivePage part={value()} />}</If>
@@ -124,16 +114,46 @@ export function CoordinatorWork(props: { work: PlacedWork }) {
   );
 }
 
+function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; onReach?: () => void }) {
+  const reply = computed(() => readReply(props.text));
+  let running = false;
+  const host = hostOf(() => memoryOf(props.msgId, props.text), () => running, draftInComposer);
+  const scope = computed(() => {
+    const { parts, scripts } = reply();
+    if (scripts.length === 0 && !parts.some((part) => part.kind === "ui")) return null;
+    running = true;
+    try {
+      return runScripts(scripts, host);
+    } finally {
+      running = false;
+    }
+  });
+  return (
+    <>
+      <Each of={reply().parts} key={(part) => part.key}>
+        {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} onReach={props.onReach} />}
+      </Each>
+      <If when={props.streaming && reply().waiting}><ReplyWaiting /></If>
+    </>
+  );
+}
+
+export function LiveReply(props: { text: string; onTouch?: () => void }) {
+  return (
+    <View testID="live-reply" onTouchStart={() => props.onTouch?.()} class="w-full pr-6 gap-3">
+      <ReplyBody text={props.text} msgId={LIVE_REPLY} streaming onReach={() => props.onTouch?.()} />
+    </View>
+  );
+}
+
 export function AssistantReply(props: { text: string; msgId: string; at?: string | number | null; startsTasks?: boolean }) {
   return (
     <View testID="assistant-bubble" class="group w-full pr-6 gap-3">
-      <Each of={splitReply(props.text)} key={(part) => part.key}>
-        {(part) => <ReplyPartView part={part()} msgId={props.msgId} />}
-      </Each>
+      <ReplyBody text={props.text} msgId={props.msgId} />
       <If when={!props.startsTasks}>
         <MessageActions
           testID="copy-reply"
-          text={() => renderAttachmentTokensToLabels(props.text)}
+          text={() => renderAttachmentTokensToLabels(readableReply(props.text))}
           label={traceText().copyReply}
           copiedLabel={traceText().copied}
           time={formatMessageTime(props.at)}

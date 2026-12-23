@@ -1,6 +1,6 @@
 {
   "network": {
-    "allowedDomains": ["api.anthropic.com", "opencode.ai", "100.83.149.60:22"],
+    "allowedDomains": ["api.anthropic.com", "opencode.ai", "$MACMINI_SSH_HOST:22"],
     "deniedDomains": [],
     "allowAllUnixSockets": true
   },

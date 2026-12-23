@@ -647,7 +647,7 @@ test('evaluateHealth detects Coordinator core tool drop and local runner disconn
         machines: [
           {
             id: 'mac-headless',
-            name: 'Ians-Mac-mini.local',
+            name: 'macmini.local',
             kind: 'local',
             online: true,
             hubConnected: true,
@@ -657,7 +657,7 @@ test('evaluateHealth detects Coordinator core tool drop and local runner disconn
         ],
       },
     },
-    machines: [{ id: 'mac-headless', name: 'Ians-Mac-mini.local', kind: 'local', online: true }],
+    machines: [{ id: 'mac-headless', name: 'macmini.local', kind: 'local', online: true }],
     deployAlignment: { ok: true, checks: [], errors: [] },
   });
   assert.equal(headlessOnline.ok, true);
@@ -675,7 +675,7 @@ test('evaluateHealth detects Coordinator core tool drop and local runner disconn
         machines: [
           {
             id: 'mac-headless',
-            name: 'Ians-Mac-mini.local',
+            name: 'macmini.local',
             kind: 'local',
             online: true,
             hubConnected: true,
@@ -699,7 +699,7 @@ test('evaluateHealth detects Coordinator core tool drop and local runner disconn
       },
     },
     machines: [
-      { id: 'mac-headless', name: 'Ians-Mac-mini.local', kind: 'local', online: true },
+      { id: 'mac-headless', name: 'macmini.local', kind: 'local', online: true },
       { id: 'mac-laptop', name: 'xmonsMac.local', kind: 'remote', online: true },
     ],
     deployAlignment: { ok: true, checks: [], errors: [] },
@@ -1173,7 +1173,7 @@ test('createTargetClient prod mode invokes ssh BatchMode with shell-safe python3
 
   assert.equal(isProdLocalHost({ AGENT_PASSAGE_PROD_LOCAL: '1' }, 'laptop'), true);
   assert.equal(isProdLocalHost({}, 'tw-dev'), true);
-  assert.equal(isProdLocalHost({}, 'Ians-Mac-mini.local'), false);
+  assert.equal(isProdLocalHost({}, 'macmini.local'), false);
   assert.equal(isProdLocalHost({}, 'MacBook-Pro.local'), false);
 });
 
@@ -2177,7 +2177,7 @@ test('runHealth skips remote-machine local projects and flags missing local or u
           status: 200,
           data: [
             { id: 'm-tw', name: 'tw-dev', online: true, protocolVersion: 6 },
-            { id: 'm-mini', name: 'Ians-Mac-mini.local', online: true, protocolVersion: 6 },
+            { id: 'm-mini', name: 'macmini.local', online: true, protocolVersion: 6 },
           ],
         };
       }
@@ -2198,7 +2198,7 @@ test('runHealth skips remote-machine local projects and flags missing local or u
         id: 'proj-remote',
         name: 'Peer Swarm 实测仓',
         repoKind: 'local',
-        localPath: '/Users/ian/nonexistent-on-tw-dev',
+        localPath: '/Users/alice/nonexistent-on-tw-dev',
         localMachineId: 'm-mini',
         baseBranch: 'main',
         archivedAt: null,
@@ -2208,7 +2208,7 @@ test('runHealth skips remote-machine local projects and flags missing local or u
   );
   const remoteCheck = remotePass.checks.find((c) => c.id === 'project-local-path');
   assert.equal(remoteCheck?.ok, true);
-  assert.match(remoteCheck?.detail ?? '', /remote skipped: Peer Swarm 实测仓@Ians-Mac-mini\.local/);
+  assert.match(remoteCheck?.detail ?? '', /remote skipped: Peer Swarm 实测仓@macmini\.local/);
 
   const localFail = await runHealth(
     mkClient([
@@ -2234,7 +2234,7 @@ test('runHealth skips remote-machine local projects and flags missing local or u
         id: 'proj-unknown-machine',
         name: 'Ghost Machine',
         repoKind: 'local',
-        localPath: '/Users/ian/ghost',
+        localPath: '/Users/alice/ghost',
         localMachineId: 'm-missing',
         baseBranch: 'main',
         archivedAt: null,

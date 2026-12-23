@@ -402,7 +402,7 @@ mod tests {
         ));
         assert!(!is_macos_app_bundle_info(
             Some("com.xiechimon.cairn"),
-            Some("/Users/ian/target/debug")
+            Some("/Users/alice/target/debug")
         ));
         assert!(!is_macos_app_bundle_info(
             None,

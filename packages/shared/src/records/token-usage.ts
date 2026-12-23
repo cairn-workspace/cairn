@@ -22,3 +22,12 @@ export const contextCacheSchema = z.object({
   input: z.number().int().nonnegative(),
 });
 export type ContextCache = z.infer<typeof contextCacheSchema>;
+
+export const messageTokenUsageSchema = z.object({
+  input: z.number().int().nonnegative(),
+  output: z.number().int().nonnegative(),
+  cacheRead: z.number().int().nonnegative(),
+  cacheWrite: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+});
+export type MessageTokenUsage = z.infer<typeof messageTokenUsageSchema>;

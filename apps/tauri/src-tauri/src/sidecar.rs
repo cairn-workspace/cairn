@@ -621,8 +621,8 @@ mod tests {
 
     #[test]
     fn capability_id_is_deterministic_and_alphanumeric() {
-        let u = Url::parse("http://100.106.216.59:5173").unwrap();
-        assert_eq!(capability_id_for_origin(&u), "host-http-100-106-216-59-5173");
+        let u = Url::parse("http://100.64.0.10:5173").unwrap();
+        assert_eq!(capability_id_for_origin(&u), "host-http-100-64-0-10-5173");
     }
 
     #[test]

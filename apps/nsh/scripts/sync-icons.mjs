@@ -34,6 +34,7 @@ const RAYCAST_MAP = {
   "monitor": "Desktop",
   "settings": "Cog",
   "plus": "Plus",
+  "minus": "Minus",
   "arrow-up": "ArrowUp",
   "arrow-left": "ArrowLeft",
   "maximize": "ArrowsExpand",

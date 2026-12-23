@@ -141,7 +141,7 @@ describe('providers UI redesign invariants', () => {
             id: 'p-codex',
             providerId: 'openai-codex',
             label: 'ChatGPT',
-            accountName: 'xmon235@gmail.com',
+            accountName: 'carol.dev@example.com',
             kind: 'custom',
             baseUrl: 'https://chatgpt.com/backend-api/codex',
             api: 'openai-responses',
@@ -171,7 +171,7 @@ describe('providers UI redesign invariants', () => {
     const listHtml = html.slice(0, html.indexOf('data-testid="routing-add-provider"'));
     expect(listHtml).not.toContain('data-testid="provider-subtitle"');
     expect(listHtml).not.toMatch(/(订阅|OAuth|自定义端点|API key) · \d+ 个模型/);
-    expect(listHtml).not.toContain('xmon235@gmail.com');
+    expect(listHtml).not.toContain('carol.dev@example.com');
   });
 
   it('keeps SortableGrip visible at rest', () => {

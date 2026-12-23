@@ -14,6 +14,7 @@ import {
   type HelperWorkspaceMode,
   type MachineOarHelperRegisterBody,
   type MachineOarHelperWaitSlotResponse,
+  machineApiPath,
   type OarSessionStatus,
   type StreamAppendRequest,
   type StreamAppendResponse,
@@ -270,7 +271,7 @@ export async function registerHelperWithServer(
   };
   try {
     const created = await transport.post<StreamCreateSessionResponse>(
-      `/api/machine/oar/sessions/${encodeURIComponent(options.parentSessionId)}/helpers`,
+      machineApiPath.oarSessionHelpers(options.parentSessionId),
       body,
     );
     return {
@@ -299,7 +300,7 @@ export async function waitForHelperSlotOnServer(
   while (!signal.aborted) {
     try {
       const response = await transport.post<MachineOarHelperWaitSlotResponse>(
-        `/api/machine/oar/sessions/${encodeURIComponent(sessionId)}/wait-slot`,
+        machineApiPath.oarSessionWaitSlot(sessionId),
         { timeoutMs },
       );
       backoff = RETRY_BASE_MS;
@@ -336,14 +337,11 @@ export async function reportHelperStatusOnServer(
   let backoff = RETRY_BASE_MS;
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
-      await transport.post(
-        `/api/machine/oar/sessions/${encodeURIComponent(options.sessionId)}/status`,
-        {
-          sessionId: options.sessionId,
-          status: options.status,
-          runEpoch: options.runEpoch,
-        },
-      );
+      await transport.post(machineApiPath.oarSessionStatus(options.sessionId), {
+        sessionId: options.sessionId,
+        status: options.status,
+        runEpoch: options.runEpoch,
+      });
       return;
     } catch (error) {
       if (isTerminalOarAppendError(error)) {
@@ -384,7 +382,7 @@ export async function backfillHelperSpools(options: {
       while (!sent && !options.signal?.aborted) {
         try {
           await options.transport.post<StreamAppendResponse>(
-            `/api/machine/oar/sessions/${encodeURIComponent(entry.sessionId)}/append`,
+            machineApiPath.oarSessionAppend(entry.sessionId),
             {
               sessionId: entry.sessionId,
               runEpoch: entry.runEpoch,
@@ -409,14 +407,11 @@ export async function backfillHelperSpools(options: {
     }
     if (abandoned || options.signal?.aborted) continue;
     try {
-      await options.transport.post(
-        `/api/machine/oar/sessions/${encodeURIComponent(entry.sessionId)}/status`,
-        {
-          sessionId: entry.sessionId,
-          status: 'interrupted' as OarSessionStatus,
-          runEpoch: entry.runEpoch,
-        },
-      );
+      await options.transport.post(machineApiPath.oarSessionStatus(entry.sessionId), {
+        sessionId: entry.sessionId,
+        status: 'interrupted' as OarSessionStatus,
+        runEpoch: entry.runEpoch,
+      });
     } catch {}
     options.store.discard(entry.sessionId);
     backfilled += 1;
@@ -458,7 +453,7 @@ export function uploadHelperSession(options: HelperUploadOptions): HelperUpload 
       workspaceMode: options.workspaceMode,
     };
     const created = await transport.post<StreamCreateSessionResponse>(
-      `/api/machine/oar/sessions/${encodeURIComponent(options.parentSessionId)}/helpers`,
+      machineApiPath.oarSessionHelpers(options.parentSessionId),
       body,
     );
     sessionId = created.session.id;
@@ -471,7 +466,7 @@ export function uploadHelperSession(options: HelperUploadOptions): HelperUpload 
     append: async (request: StreamAppendRequest): Promise<StreamAppendResponse> => {
       const id = await registered();
       const response = await transport.post<StreamAppendResponse>(
-        `/api/machine/oar/sessions/${encodeURIComponent(id)}/append`,
+        machineApiPath.oarSessionAppend(id),
         {
           ...request,
           sessionId: id,
@@ -492,7 +487,7 @@ export function uploadHelperSession(options: HelperUploadOptions): HelperUpload 
     while (!closed) {
       try {
         const id = await registered();
-        await transport.post(`/api/machine/oar/sessions/${encodeURIComponent(id)}/status`, {
+        await transport.post(machineApiPath.oarSessionStatus(id), {
           sessionId: id,
           status,
           runEpoch,
