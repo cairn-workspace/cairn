@@ -3,6 +3,7 @@ import type { LocalFolderActionResult, PlainFolderStepMeta } from './protocol/ma
 import type { CompareFile } from './records/merge-gate.js';
 import type { LocalErrorReason, ProjectRepoKind } from './records/project.js';
 import type { StepKind } from './records/step.js';
+import type { OarPreparingStep } from './records/stream.js';
 import { RETRY_PARKED_MARK } from './task-failure.js';
 
 export interface GitTreeEntry {
@@ -77,6 +78,7 @@ export interface WorktreePrepareInput {
   env?: NodeJS.ProcessEnv;
   sharedDirectories?: readonly string[];
   waitForSetup?: boolean;
+  onPreparingStep?: (step: OarPreparingStep) => void;
 }
 
 export interface PreparedWorkspace {
