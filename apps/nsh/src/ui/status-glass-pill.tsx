@@ -4,7 +4,6 @@ import { Button } from "nsh/base";
 import { FloatingSurface } from "./floating-primitives";
 import { Spinner } from "./loading";
 import { MacButton, StatusDot } from "./primitives";
-import { toastTint } from "./surface-tokens";
 
 export type StatusPillTone = "running" | "neutral" | "waiting" | "error";
 
@@ -54,20 +53,24 @@ export function StatusGlassPill(props: {
       testID={props.buttonTestID ? undefined : props.testID}
       surfaceRef={props.surfaceRef}
       onLayout={props.onLayout}
+      style={{ glassTintColor: `${props.tintColor}14` }}
       class={`${compact() ? "h-8 max-w-full gap-2 pl-3 pr-1" : `min-h-[42px] gap-2.5 py-1.5 pl-4 ${props.action ? "pr-2" : "pr-5"}`} flex-row items-center ${props.class ?? ""}`}
     >
-      <View
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          pointerEvents: "none",
-          ...toastTint(props.tintColor),
-          ...props.tintStyle,
-        }}
-      />
+      <If when={props.tintStyle}>
+        {(tint) => (
+          <View
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              pointerEvents: "none",
+              ...tint(),
+            }}
+          />
+        )}
+      </If>
       <If when={props.bloomStyle}>
         {(bloom) => (
           <View

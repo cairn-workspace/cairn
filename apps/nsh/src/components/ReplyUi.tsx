@@ -67,7 +67,7 @@ const Stack: Part = (props) => (
 );
 
 const Card: Part = (props) => (
-  <View testID="reply-card" class="w-full rounded-[20px] bg-foreground/[0.035] p-4" style={{ borderCurve: "continuous", gap: gapOf(props.view, 12) }}>
+  <View testID="reply-card" class="w-full rounded-[20px] bg-foreground/[0.035] p-5" style={{ borderCurve: "continuous", gap: gapOf(props.view, 14) }}>
     <If when={props.view.words("title")}>
       <Text class="text-[16px] font-semibold leading-[22px] text-foreground">{props.view.words("title")}</Text>
     </If>
@@ -265,7 +265,7 @@ const Choice: Part = (props) => {
               selected={on()}
               onPress={() => cell.change(option().value)}
               style={on() ? { ...SLIDER_THUMB, borderRadius: 999 } : { borderCurve: "continuous" }}
-              class={`h-8 items-center justify-center rounded-full ${even() ? "flex-1 px-2" : "px-3.5"} ${on() ? "" : even() ? FILL.idle : PILL_IDLE}`}
+              class={`h-9 items-center justify-center rounded-full ${even() ? "flex-1 px-2.5" : "px-4"} ${on() ? "" : even() ? FILL.idle : PILL_IDLE}`}
             >
               <Text class={`text-[13.5px] ${on() ? "font-medium text-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>{option().label}</Text>
             </Button>

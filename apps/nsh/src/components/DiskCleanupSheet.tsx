@@ -52,6 +52,7 @@ export function DiskCleanupSheet(props: {
       open={props.open}
       title="清理空间"
       width={440}
+      glass
       icon={
         <View class="relative h-7 w-10 items-center justify-end pb-0.5">
           <View style={{ position: "absolute", top: 0, left: 0 }}>

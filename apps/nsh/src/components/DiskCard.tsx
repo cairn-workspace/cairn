@@ -46,7 +46,7 @@ export function DiskCard() {
                 </View>
               </View>
             </View>
-            <MacButton testID="disk-card-open" label="清理空间" class="rounded-full" onPress={() => cleanupOpen.set(true)} />
+            <MacButton testID="disk-card-open" label="清理空间" class="h-[22px] rounded-full px-2.5 text-[12px]" onPress={() => cleanupOpen.set(true)} />
             <Button
               testID="disk-card-close"
               accessibilityLabel="先不提醒"
