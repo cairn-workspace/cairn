@@ -35,6 +35,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onBrowserAction?: (
     event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
   ) => void | Promise<void>;
+  readonly onBrowserFileChooserRespond?: (
+    event: Extract<MachineStreamEvent, { type: 'browser.filechooser.respond' }>,
+  ) => void | Promise<void>;
   readonly onMachineTool?: (event: MachineToolCallEvent) => void | Promise<void>;
   readonly onWorkspaceFileRead?: (
     event: Extract<MachineStreamEvent, { type: 'workspace.file.read' }>,
@@ -164,6 +167,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'browser.action':
         runAsync(() => options.onBrowserAction?.(event));
+        return;
+      case 'browser.filechooser.respond':
+        runAsync(() => options.onBrowserFileChooserRespond?.(event));
         return;
       case 'machine.tool':
         runAsync(() => options.onMachineTool?.(event));

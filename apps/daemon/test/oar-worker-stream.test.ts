@@ -1123,6 +1123,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onBrowserAction: () => {
         handled.push('browser.action');
       },
+      onBrowserFileChooserRespond: () => {
+        handled.push('browser.filechooser.respond');
+      },
       onMachineTool: () => {
         handled.push('machine.tool');
       },
@@ -1293,6 +1296,13 @@ describe('foreground OAR machine presence heartbeat', () => {
           MachineStreamEvent,
           { type: 'browser.action' }
         >['action'],
+      },
+      'browser.filechooser.respond': {
+        type: 'browser.filechooser.respond',
+        requestId: 'fc-sample-1',
+        scopeKey: 'scope-1',
+        canceled: true,
+        files: [],
       },
       'runtime.update': { type: 'runtime.update', runtime: 'claude-code' },
       'runtime.check-updates': { type: 'runtime.check-updates', runtime: 'claude-code' },
