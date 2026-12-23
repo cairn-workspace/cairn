@@ -495,7 +495,7 @@ function GeneralSection() {
         </If>
       </SettingsGroup>
 
-      <If when={savedHosts().length > 0}>
+      <If when={savedHosts().length > 1}>
         <SettingsGroup title="已保存的服务器">
           <View testID="saved-hosts-list">
             <Each of={savedHosts()} key={(h) => h.id}>
