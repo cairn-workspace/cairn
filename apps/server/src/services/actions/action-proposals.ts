@@ -443,7 +443,12 @@ export function dispatchActionWakes(deps: ChiefDeps & { registry?: readonly Acti
       let binding = null;
       try {
         binding = parseBrowserSecretBinding(JSON.parse(proposal.inputJson));
-      } catch {}
+      } catch (err) {
+        console.warn('[action-proposals] failed to parse browser secret binding', {
+          proposalId: row.proposalId,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
       prompt = browserSecretWakePrompt(row.outcome, binding, row.proposalId);
     } else {
       const entry =
