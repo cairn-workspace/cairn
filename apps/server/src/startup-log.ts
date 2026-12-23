@@ -14,7 +14,7 @@ function formatStartupHost(host: string): string {
 export function startupMessage(target?: { host: string; port: number }): string {
   const origin =
     target === undefined ? null : `http://${formatStartupHost(target.host)}:${target.port}`;
-  const appUrl = origin === null ? 'http://<host>:<port>/app' : `${origin}/app`;
+  const appUrl = origin === null ? 'http://<host>:<port>' : origin;
   const serverArg =
     target === undefined || origin === null || isWildcardHost(target.host)
       ? '<server-url>'

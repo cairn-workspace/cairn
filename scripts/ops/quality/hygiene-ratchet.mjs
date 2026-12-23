@@ -10,7 +10,6 @@ export const DEFAULT_MAX_CLONE_FILES = 14;
 const SCAN_ROOTS = [
   'apps/server/src',
   'apps/daemon/src',
-  'apps/web/src',
   'packages/shared/src',
   'packages/oar-runtime/src',
 ];

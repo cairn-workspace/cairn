@@ -20,7 +20,7 @@ Every Mac release is signed with one self-signed code-signing certificate that C
 
 The repository ignores `*.pem` and `*.key`, which is why the public certificate is committed as `.crt`. Never commit anything from `~/.config/cairn/desktop-signing-*/`.
 
-Pull requests never see the key. Release signing uses the PKCS#12 stored in GitHub environment secrets (for the Tauri 2 desktop build in `apps/tauri/`). The trust boundary is the signing job: every later step in it can use the unlocked keychain, and `security import` takes the PKCS#12 password as a process argument on the runner. So the job runs only code from `main`, and the decoded PKCS#12 and password files are removed when the import step exits, whether it succeeds or not.
+Pull requests never see the key. Release signing uses the PKCS#12 stored in GitHub environment secrets (for the retired Tauri 2 desktop build; native `apps/nsh` builds are signed by `.github/workflows/nsh-build.yml`). The trust boundary is the signing job: every later step in it can use the unlocked keychain, and `security import` takes the PKCS#12 password as a process argument on the runner. So the job runs only code from `main`, and the decoded PKCS#12 and password files are removed when the import step exits, whether it succeeds or not.
 
 ## What the updater accepts
 
@@ -62,7 +62,7 @@ Holding the directory on both owner machines is the backup; there is no separate
    base64 < signing.p12 | tr -d '\n' | gh secret set MAC_SIGNING_P12_BASE64 --repo xiechimon/cairn --env desktop-release
    gh secret set MAC_SIGNING_P12_PASSWORD --repo xiechimon/cairn --env desktop-release < p12-password
    ```
-3. In one PR, update the pinned public certificate/fingerprint in `apps/tauri/` and in this file. Releases fail their signature check until the secrets and the committed certificate match.
+3. In one PR, update the pinned public certificate/fingerprint in the signing config and in this file. Releases fail their signature check until the secrets and the committed certificate match.
 4. Make a new backup and move the old directory out of the way.
 
 ## Checking an installed app

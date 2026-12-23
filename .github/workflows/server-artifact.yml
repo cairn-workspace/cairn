@@ -68,12 +68,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build server and web
+      - name: Build server
         env:
           CAIRN_BUILD_COMMIT: ${{ steps.target.outputs.sha }}
-        run: |
-          (cd apps/server && node build.mjs)
-          pnpm --filter @cairn/web build
+        run: (cd apps/server && node build.mjs)
 
       - name: Stage and pack server release tarball
         id: pack
@@ -96,7 +94,7 @@ jobs:
             gh release create server-artifacts \
               --prerelease \
               --title "Server prebuilt artifacts" \
-              --notes "Rolling CI-built server+web release bundles for self-deploy." \
+              --notes "Rolling CI-built server release bundles for self-deploy." \
               --target main
           fi
           gh release upload server-artifacts \
