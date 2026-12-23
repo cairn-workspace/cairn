@@ -46,7 +46,7 @@ function svgUri(svg: string): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-function resolveToneColor(tone: BrandToneKey): string {
+export function resolveToneColor(tone: BrandToneKey): string {
   switch (tone) {
     case "fg": return token("foreground");
     case "muted": return token("muted-foreground");

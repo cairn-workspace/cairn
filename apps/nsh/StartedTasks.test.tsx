@@ -4,6 +4,7 @@ import type { CairnMessage, CairnTodo } from "./src/api/types";
 import { phaseLabel } from "./src/lib/format";
 import { placeStartedTasks } from "./src/lib/started-tasks";
 import { taskStanding, taskTone, withLatinSpaces } from "./src/lib/task-standing";
+import { settling } from "./src/ui/state-sign";
 import { open } from "./test/open-app";
 
 const todo = (id: string, title: string, over: Record<string, unknown> = {}) => ({
@@ -66,13 +67,13 @@ test("tasks started in one step form one group where they were started, before t
 });
 
 test("a running task shows the step it is on and follows it live", async () => {
-  const app = await start(TWO, [todo("t1", "修复登录"), todo("t2", "写更新日志", { phase: "queued" })], {
+  const app = await start(TWO, [todo("t1", "修复登录"), todo("t2", "写更新日志", { phase: "queued", section: "up_next" })], {
     "GET *api/oar/sessions/oar-t1/records*": page(bash("oar-t1", 1, "pnpm test auth")),
     "GET *api/oar/sessions/oar-t1/events*": sse([{ body: frame(bash("oar-t1", 2, "git diff --stat")), delay: 300 }]),
   });
   await app.waitFor("text:\u200e运行命令 pnpm test auth");
   await app.waitFor("text:\u200e运行命令 git diff --stat");
-  expect(app.texts()).toContain("准备开工");
+  expect(app.texts()).toContain("等前置任务完成");
   expect(app.shows("task-ring-turning") && app.shows("task-ring-still")).toBe(true);
 });
 
@@ -81,7 +82,7 @@ test("each task is a row of its own with the same shape in every state", async (
   const ids = phases.map((_, i) => `t${i}`);
   const app = await start(
     [ASK, PLAN, ...ids.map((id, i) => made(`d${i}`, { id }, 3000 + i))],
-    phases.map((phase, i) => todo(`t${i}`, `任务 ${phase}`, { phase, seqNum: i + 1 })),
+    phases.map((phase, i) => todo(`t${i}`, `任务 ${phase}`, { phase, seqNum: i + 1, ...(phase === "queued" ? { section: "up_next" } : {}) })),
   );
   await app.waitFor("started-task-t5");
   const rows = ids.map((id) => app.layout(`started-task-${id}`)!);
@@ -93,6 +94,18 @@ test("each task is a row of its own with the same shape in every state", async (
   }
   expect(app.count("task-ring-turning")).toBe(1);
   for (const sign of ["task-ring-still", "task-help", "task-x-circle", "task-check-circle", "task-minus-circle"]) expect([sign, app.shows(sign)]).toEqual([sign, true]);
+});
+
+test("a finished ring closes into its circle quickly, slowing at the end", () => {
+  expect([settling(-5), settling(0), settling(200), settling(900)]).toEqual([0, 0, 1, 1]);
+  expect(settling(33) > 0.35 && settling(100) > 0.85 && settling(100) < 1).toBe(true);
+});
+
+test("a task about to start already turns, one behind another task stays still", async () => {
+  const app = await start(TWO, [todo("t1", "修复登录", { phase: "queued" }), todo("t2", "写更新日志", { phase: "queued", section: "up_next" })]);
+  await app.waitFor("text:准备开工");
+  expect(app.texts()).toContain("等前置任务完成");
+  expect([app.count("task-ring-turning"), app.count("task-ring-still")]).toEqual([1, 1]);
 });
 
 test("each row says what the task needs from the owner, and opens the task", async () => {
@@ -144,14 +157,14 @@ test("a task that is held up says by what, and never shows a bare queue or numbe
 
 test("the task panel and the open task say the same as the row in the conversation", async () => {
   const app = await start(TWO, [
-    todo("t1", "修复登录", { phase: "queued", seqNum: 14 }),
+    todo("t1", "修复登录", { phase: "queued", section: "up_next", seqNum: 14 }),
     todo("t2", "写更新日志", { phase: "waiting_merge", hasChanges: true, ship: { state: "queued", ahead: 2, at: 1 } }),
   ]);
   await app.waitFor("started-task-t2");
   await app.press("right-toggle-btn");
   await app.waitFor("task-row-t2");
   const times = (text: string) => app.texts().filter((shown) => shown.replace("\u200e", "") === text).length;
-  expect(times("准备开工")).toBe(2);
+  expect(times("等前置任务完成")).toBe(2);
   expect(times("排队合并，前面还有 2 个")).toBe(2);
   expect(app.texts().some((shown) => shown.includes("#14"))).toBe(false);
   await app.press("task-row-t2");

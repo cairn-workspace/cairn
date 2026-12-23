@@ -1,0 +1,74 @@
+import { cleanup, effect, Image, reduceMotion, signal, untracked } from "nsh";
+import { type BrandToneKey, resolveToneColor } from "./icons";
+
+const DASHES = 8;
+const RADIUS = 5.4;
+const DASH_PERIOD = (2 * Math.PI * RADIUS) / DASHES;
+const DASH_SHARE = 0.6;
+const GLYPH_SCALE = RADIUS / 6.25;
+const SETTLE_MS = 200;
+const TURN_MS = 6000;
+
+const MARKS = {
+  "check-circle": '<path d="M5.4 8.3 7.54 10.43 10.72 6.26"/>',
+  "x-circle": '<path d="M10.25 5.75 8 8m0 0-2.25 2.25M8 8 5.75 5.75M8 8l2.25 2.25"/>',
+  "minus-circle": '<path d="M10.75 8h-5.5"/>',
+  help: '<path d="M6.5 6.25v0c0-.966.784-1.75 1.75-1.75v0c.966 0 1.75.784 1.75 1.75v.125c0 1.036-.84 1.875-1.875 1.875H8V9"/><path stroke-width="1" d="M8.5 11.25a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0Z"/>',
+} as const;
+
+export type SignState = "turning" | "still" | keyof typeof MARKS;
+
+const isRing = (state: SignState): state is "turning" | "still" => state === "turning" || state === "still";
+
+export function settling(elapsed: number): number {
+  const left = 1 - Math.min(1, Math.max(0, elapsed / SETTLE_MS));
+  return 1 - left ** 3;
+}
+
+function signUri(state: SignState, ink: string, settled: number): string {
+  const dash = DASH_PERIOD * (DASH_SHARE + (1 - DASH_SHARE) * settled);
+  const dashes = settled < 1 ? ` stroke-dasharray="${dash} ${DASH_PERIOD - dash}"` : "";
+  const mark = isRing(state) ? "" : `<g opacity="${settled}" stroke-width="1.5" transform="translate(8 8) scale(${GLYPH_SCALE}) translate(-8 -8)">${MARKS[state]}</g>`;
+  const fade = state === "check-circle" || state === "minus-circle" ? 1 - 0.25 * settled : 1;
+  return `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="${ink}" stroke-linecap="${isRing(state) ? "butt" : "round"}" stroke-linejoin="round"><g opacity="${fade}"><circle cx="8" cy="8" r="${RADIUS}" stroke-width="1.3" stroke-linecap="butt"${dashes}/>${mark}</g></svg>`,
+  )}`;
+}
+
+export function StateSign(props: { state: SignState; tone: BrandToneKey }) {
+  const settled = signal(isRing(untracked(() => props.state)) ? 0 : 1);
+  effect(() => {
+    if (isRing(props.state)) {
+      settled.set(0);
+      return;
+    }
+    if (untracked(settled) === 1) return;
+    if (reduceMotion()) {
+      settled.set(1);
+      return;
+    }
+    const began = Date.now();
+    let frame: number | undefined;
+    const step = () => {
+      const now = settling(Date.now() - began);
+      settled.set(now);
+      if (now < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    cleanup(() => cancelAnimationFrame(frame));
+  });
+  return (
+    <Image
+      testID={isRing(props.state) ? `task-ring-${props.state}` : `task-${props.state}`}
+      src={signUri(props.state, resolveToneColor(props.tone), settled())}
+      style={{
+        width: 16,
+        height: 16,
+        animationName: props.state === "turning" && !reduceMotion() ? "spin" : "none",
+        animationDuration: `${TURN_MS}ms`,
+        animationTimingFunction: "linear",
+        animationIterationCount: "infinite",
+      }}
+    />
+  );
+}

@@ -4,8 +4,9 @@ import type { CairnTodo } from "../api/types";
 import { phaseTone } from "../lib/format";
 import { mergeState, taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { taskSteps } from "../store/app-store";
-import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
-import { DashedRing, ShimmerText } from "../ui/loading";
+import { type BrandToneKey, EngineMark, hasEngineMark, Icon } from "../ui/icons";
+import { ShimmerText } from "../ui/loading";
+import { type SignState, StateSign } from "../ui/state-sign";
 import { FILL } from "../ui/surface-tokens";
 import { openTask, openTaskMenu } from "../ui/task-menu";
 
@@ -18,45 +19,22 @@ function liveStep(todo: CairnTodo): string {
   return phaseTone(todo.phase) === "running" && !todo.waitingOn && !todo.quotaWait ? (taskSteps()[todo.oarSessionId ?? ""] ?? "") : "";
 }
 
-type Sign = { icon: string; tone: "muted" | "waiting" | "error" } | { ring: "turning" | "still" };
-
-function signOf(todo: CairnTodo): Sign {
+function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey } {
   const tone = phaseTone(todo.phase);
-  if (todo.waitingOn || todo.quotaWait || mergeState(todo) === "queued") return { ring: "still" };
-  if (tone === "running" || mergeState(todo) === "shipping") return { ring: "turning" };
-  if (tone === "waiting") return { icon: "help", tone };
-  if (tone === "error") return { icon: "x-circle", tone };
-  if (todo.phase === "todo" || todo.phase === "queued") return { ring: "still" };
-  return { icon: todo.phase === "done" ? "check-circle" : "minus-circle", tone: "muted" };
-}
-
-function TaskSign(props: { todo: CairnTodo }) {
-  const sign = () => signOf(props.todo);
-  const ring = () => {
-    const s = sign();
-    return "ring" in s ? s.ring : null;
-  };
-  const mark = () => {
-    const s = sign();
-    return "icon" in s ? s : null;
-  };
-  return (
-    <View testID={`task-state-${props.todo.id}`} class="h-[19px] w-4 shrink-0 justify-center">
-      <If when={ring()}>{(state) => <DashedRing testID={`task-ring-${state()}`} turning={state() === "turning"} />}</If>
-      <If when={mark()}>
-        {(m) => (
-          <View testID={`task-${m().icon}`}>
-            <Icon name={m().icon} size={16} tone={m().tone} />
-          </View>
-        )}
-      </If>
-    </View>
-  );
+  if (todo.waitingOn || todo.quotaWait || mergeState(todo) === "queued") return { state: "still", tone: "muted" };
+  if (tone === "running" || mergeState(todo) === "shipping") return { state: "turning", tone: "muted" };
+  if (tone === "waiting") return { state: "help", tone };
+  if (tone === "error") return { state: "x-circle", tone };
+  if (todo.phase === "queued" && todo.section !== "up_next") return { state: "turning", tone: "muted" };
+  if (todo.phase === "todo" || todo.phase === "queued") return { state: "still", tone: "muted" };
+  return { state: todo.phase === "done" ? "check-circle" : "minus-circle", tone: "muted" };
 }
 
 function TaskRow(props: { todo: CairnTodo }) {
   const t = () => props.todo;
-  const step = () => liveStep(t());
+  const sign = () => signOf(t());
+  const moving = () => sign().state === "turning";
+  const detail = () => withLatinSpaces(liveStep(t()) || taskStanding(t()));
   return (
     <View style={ROW_SHAPE} class="bg-foreground/[0.055]">
       <Button
@@ -81,20 +59,20 @@ function TaskRow(props: { todo: CairnTodo }) {
           <Text class="text-[13px] font-medium leading-[19px] text-foreground" style={ONE_LINE}>
             {withLatinSpaces(t().title)}
           </Text>
-          <If when={step()}>
-            {(now) => (
-              <ShimmerText testID={`task-step-${t().id}`} class={DETAIL} style={ONE_LINE}>
-                {withLatinSpaces(now())}
-              </ShimmerText>
-            )}
+          <If when={moving()}>
+            <ShimmerText testID={`task-step-${t().id}`} class={DETAIL} style={ONE_LINE}>
+              {detail()}
+            </ShimmerText>
           </If>
-          <If when={!step()}>
+          <If when={!moving()}>
             <Text testID={`task-step-${t().id}`} class={DETAIL} style={ONE_LINE}>
-              {withLatinSpaces(taskStanding(t()))}
+              {detail()}
             </Text>
           </If>
         </View>
-        <TaskSign todo={t()} />
+        <View testID={`task-state-${t().id}`} class="h-[19px] w-4 shrink-0 justify-center">
+          <StateSign state={sign().state} tone={sign().tone} />
+        </View>
       </Button>
     </View>
   );
