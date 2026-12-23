@@ -274,7 +274,6 @@ export const EN: Record<string, string> = {
   隐藏密钥: 'Hide secret',
   不提供: 'Not now',
   没有提供: 'Not provided',
-  请求已结束: 'Request ended',
   '这个请求已经结束。': 'This request has already ended.',
   '值不能为空，不能超过 4096 个字符，也不能带换行。':
     'The value cannot be empty, longer than 4096 characters or contain line breaks.',
