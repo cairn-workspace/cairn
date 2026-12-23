@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { ENV_VARS } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 
 export const BOOTSTRAP_PROTOCOL = 1;
@@ -222,7 +223,7 @@ export async function runBootstrapShim(opts: {
           stdio: 'inherit',
           env: {
             ...opts.env,
-            CAIRN_HOME: opts.cairnHome,
+            [ENV_VARS.home]: opts.cairnHome,
             [BOOTSTRAP_ENV.role]: BOOTSTRAP_SUPERVISOR_ROLE,
             [BOOTSTRAP_ENV.attempt]: attemptId,
             [BOOTSTRAP_ENV.id]: choice.id,

@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import {
+  CLIENT_ERROR_CODES,
   DEFAULT_CHECKPOINT_EVERY_RECORDS,
   EMPTY_STREAM_SUMMARY,
   foldStreamSummary,
@@ -383,7 +384,10 @@ export class OarStreamStore implements RecordStream {
           409,
           `OAR session runEpoch ${input.runEpoch} does not match ${row.runEpoch}`,
           undefined,
-          { code: input.runEpoch < row.runEpoch ? 'stale_run_epoch' : 'future_run_epoch' },
+          {
+            code:
+              input.runEpoch < row.runEpoch ? CLIENT_ERROR_CODES.staleRunEpoch : 'future_run_epoch',
+          },
         );
       }
     } else {

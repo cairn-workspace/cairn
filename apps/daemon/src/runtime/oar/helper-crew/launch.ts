@@ -1,3 +1,4 @@
+import { CLIENT_ERROR_CODES } from '@cairn/shared';
 import { cleanupHelperWorktree, createHelperWorktree } from './git-workspace.js';
 import { buildHelperSpawnOptions } from './readonly-runtime.js';
 import type {
@@ -232,7 +233,7 @@ export async function callHelperImpl(
     return {
       ok: false,
       refused: true,
-      code: 'session_closed',
+      code: CLIENT_ERROR_CODES.sessionClosed,
       reason: 'Helper crew is closed.',
     };
   }
@@ -336,7 +337,7 @@ export async function callHelperImpl(
     return {
       ok: false,
       refused: true,
-      code: 'session_closed',
+      code: CLIENT_ERROR_CODES.sessionClosed,
       reason: 'Helper crew is closed.',
     };
   }

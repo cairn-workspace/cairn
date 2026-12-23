@@ -1,4 +1,5 @@
 import type { MemoryEditRecord } from '@cairn/shared';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { diffLines } from 'diff';
@@ -97,7 +98,7 @@ export function memoryEditTouchedFiles(edit: MemoryEditRecord | null | undefined
   if (edit === null || edit === undefined) return keys;
   if (edit.status !== 'done' && edit.status !== 'partial') return keys;
   for (const receipt of edit.receipts) {
-    keys.add(`${receipt.scope ?? 'team'}:${receipt.file ?? 'MEMORY.md'}`);
+    keys.add(`${receipt.scope ?? 'team'}:${receipt.file ?? WORKSPACE_MARKERS.memoryIndex}`);
   }
   return keys;
 }

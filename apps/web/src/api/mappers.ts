@@ -68,6 +68,7 @@ import {
   toolResultValue,
   unwrapCairnToolCall,
   visibleChiefMessageText,
+  WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { formatRetryWhen } from '../board/retry-copy.js';
 import { modelNameFor } from '../components/model-name.js';
@@ -558,7 +559,7 @@ function memoryReceiptItemOf(call: ToolCallRecord, id: string): ChiefStreamItem 
       ? parsed.file
       : typeof args.file === 'string'
         ? args.file
-        : 'MEMORY.md';
+        : WORKSPACE_MARKERS.memoryIndex;
   const memoryId = typeof parsed?.id === 'string' ? parsed.id : null;
   const rawSnippet =
     typeof args.new_str === 'string'

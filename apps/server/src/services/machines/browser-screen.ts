@@ -11,6 +11,7 @@ import {
   lanDirectEndpointSchema,
   type OpenComputerScreen,
   openComputerScreenSchema,
+  WS_SUBPROTOCOL_PREFIXES,
 } from '@cairn/shared';
 import { and, eq, isNotNull, lte } from 'drizzle-orm';
 import { createWebSocketStream, type WebSocket, WebSocketServer } from 'ws';
@@ -36,7 +37,7 @@ const PAIR_TIMEOUT_MS = 15_000;
 const CONTROL_LEASE_TTL_MS = 60_000;
 const CHANNEL_SWEEP_INTERVAL_MS = 250;
 const MAX_TIMEOUT_MS = 2_147_483_647;
-const CAP_PROTOCOL_PREFIX = 'cairn-screen.';
+const CAP_PROTOCOL_PREFIX = WS_SUBPROTOCOL_PREFIXES.screen;
 const CAP_PURPOSE = 'cairn-computer-screen-v1';
 const viewerCapabilitySchema = z
   .object({ purpose: z.literal(CAP_PURPOSE), channel: computerScreenRequestSchema })

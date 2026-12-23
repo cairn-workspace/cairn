@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { redactSecrets } from '@cairn/shared';
+import { redactSecrets, WORKSPACE_MARKERS } from '@cairn/shared';
 import { sha256Text } from '@cairn/shared/sha256-text';
 import { HttpError } from '../../lib/errors.js';
 
@@ -208,7 +208,7 @@ function normalizeMemoryRelPath(relPath: string): string {
 
 function memoryFileKind(relPath: string): MemoryFileKind {
   const normalized = normalizeMemoryRelPath(relPath);
-  if (normalized === 'MEMORY.md') return 'index';
+  if (normalized === WORKSPACE_MARKERS.memoryIndex) return 'index';
   if (normalized === '_removed.md') return 'topic';
   if (/^memory\/[^/]+\.md$/.test(normalized)) return 'topic';
   if (/^journal\/\d{4}-\d{2}\.md$/.test(normalized)) return 'journal';
@@ -228,7 +228,7 @@ function appendMdSuffix(name: string): string {
 export function canonicalMemoryDocumentPath(path: string): string {
   const raw = path.trim();
   if (raw === '') throw new HttpError(400, 'memory path is required');
-  if (raw === 'MEMORY.md') return normalizeMemoryDocumentPath(raw);
+  if (raw === WORKSPACE_MARKERS.memoryIndex) return normalizeMemoryDocumentPath(raw);
   if (!raw.includes('/')) {
     if (raw === '.' || raw === '..' || raw.startsWith('.')) {
       throw new HttpError(400, `invalid memory path ${path}`);
@@ -254,7 +254,7 @@ export function canonicalMemoryDocumentPath(path: string): string {
 export function canonicalMemoryTopicRenamePath(title: string): string {
   const destination = canonicalMemoryDocumentPath(title);
   const fileName = basename(destination);
-  if (destination === 'MEMORY.md' || fileName === 'MEMORY.md') {
+  if (destination === WORKSPACE_MARKERS.memoryIndex || fileName === WORKSPACE_MARKERS.memoryIndex) {
     throw new HttpError(400, 'MEMORY.md is reserved for the index');
   }
   if (fileName === '_removed.md' || !/^memory\/[^/]+\.md$/.test(destination)) {
@@ -672,7 +672,7 @@ function appendScopeFiles(dataDir: string, scope: MemoryScope, out: MemoryDiskFi
       // Non-canonical file names inside memory/ and journal/ are operator data, not memory documents.
     }
   };
-  add('MEMORY.md');
+  add(WORKSPACE_MARKERS.memoryIndex);
   for (const directory of ['memory', 'journal'] as const) {
     const dir = join(root, directory);
     const dirStat = lstatOrNull(dir);

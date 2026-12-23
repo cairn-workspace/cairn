@@ -1,4 +1,9 @@
-import { ISSUE_FENCE_OPEN, MAIL_FENCE_OPEN, memoryToolParamsSchemas } from '@cairn/shared';
+import {
+  ISSUE_FENCE_OPEN,
+  MAIL_FENCE_OPEN,
+  memoryToolParamsSchemas,
+  WORKSPACE_MARKERS,
+} from '@cairn/shared';
 import { z } from 'zod';
 import type { Db } from '../../db/client.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
@@ -295,7 +300,7 @@ export function executeMemorySearchTool(
         version: hit.sha256,
         docKey: hit.docKey,
         kind:
-          hit.relPath === 'MEMORY.md'
+          hit.relPath === WORKSPACE_MARKERS.memoryIndex
             ? 'index'
             : hit.relPath.startsWith('journal/')
               ? 'journal'
@@ -478,15 +483,16 @@ function finalizeWriteResult(
       ? { protectedConflicts: conflicts.protectedConflicts }
       : {}),
   };
-  if (result.document.relPath === 'MEMORY.md') {
+  if (result.document.relPath === WORKSPACE_MARKERS.memoryIndex) {
     const rotated = rotateMemoryFileIfNeededSync(deps, {
       scope,
-      relPath: 'MEMORY.md',
+      relPath: WORKSPACE_MARKERS.memoryIndex,
       maxBytes: MEMORY_INDEX_MAX_BYTES,
       maxLines: MEMORY_INDEX_MAX_LINES,
     });
     purgeExpiredRemovedMemorySync(deps, { scope });
-    const current = readMemoryDocument(deps.dataDir, scope, 'MEMORY.md') ?? result.document;
+    const current =
+      readMemoryDocument(deps.dataDir, scope, WORKSPACE_MARKERS.memoryIndex) ?? result.document;
     const liveBytes = Buffer.byteLength(current.content, 'utf8');
     const liveLines = logicalMemoryLineCount(current.content);
     const overLimitWarning =
@@ -555,20 +561,20 @@ export function executeMemoryWriteTool(
     const text = input.text ?? input.newText;
     if (text === undefined || text.trim() === '')
       throw new HttpError(400, 'append_index requires text');
-    const current = readMemoryDocument(deps.dataDir, scope, 'MEMORY.md');
+    const current = readMemoryDocument(deps.dataDir, scope, WORKSPACE_MARKERS.memoryIndex);
     if (input.baseVersion !== undefined && current?.sha256 !== input.baseVersion) {
-      throw staleMemoryBase('MEMORY.md', current?.sha256);
+      throw staleMemoryBase(WORKSPACE_MARKERS.memoryIndex, current?.sha256);
     }
     const scopeRoot = memoryScopeRoot(deps.dataDir, scope);
     const preWrite = resolvePreWriteConflicts({
       existingContent: current?.content ?? '',
       incomingText: text,
-      relPath: 'MEMORY.md',
-      protectedHashes: protectedMemoryLineHashes(scopeRoot, 'MEMORY.md'),
+      relPath: WORKSPACE_MARKERS.memoryIndex,
+      protectedHashes: protectedMemoryLineHashes(scopeRoot, WORKSPACE_MARKERS.memoryIndex),
     });
     const result = writeMemoryDocumentAtomic(deps, {
       scope,
-      relPath: 'MEMORY.md',
+      relPath: WORKSPACE_MARKERS.memoryIndex,
       content: appended(preWrite.content, text),
       ...(input.baseVersion !== undefined
         ? { expectedBaseVersion: input.baseVersion }
@@ -585,7 +591,10 @@ export function executeMemoryWriteTool(
   if (input.op === 'create_file') {
     if (current !== null) throw new HttpError(409, `memory file ${relPath} already exists`);
     if (input.text === undefined) throw new HttpError(400, 'create_file requires text');
-    if (relPath !== 'MEMORY.md' && Buffer.byteLength(input.text, 'utf8') > MEMORY_TOPIC_MAX_BYTES) {
+    if (
+      relPath !== WORKSPACE_MARKERS.memoryIndex &&
+      Buffer.byteLength(input.text, 'utf8') > MEMORY_TOPIC_MAX_BYTES
+    ) {
       const plan = buildOversizedTopicGuidance(relPath, Buffer.byteLength(input.text, 'utf8'));
       throw new HttpError(400, plan.guidance, 'memory_topic_too_large', {
         code: 'MEMORY_TOPIC_TOO_LARGE',
@@ -617,7 +626,7 @@ export function executeMemoryWriteTool(
   requireBaseVersion(current, relPath, input.baseVersion);
   if (current === null) throw new HttpError(404, `memory file ${relPath}`);
   if (input.op === 'delete') {
-    if (relPath === 'MEMORY.md') {
+    if (relPath === WORKSPACE_MARKERS.memoryIndex) {
       const result = writeMemoryDocumentAtomic(deps, {
         scope,
         relPath,
@@ -645,7 +654,8 @@ export function executeMemoryWriteTool(
     };
   }
   if (input.op === 'rename' || input.op === 'move') {
-    if (relPath === 'MEMORY.md') throw new HttpError(400, 'MEMORY.md cannot move or rename');
+    if (relPath === WORKSPACE_MARKERS.memoryIndex)
+      throw new HttpError(400, 'MEMORY.md cannot move or rename');
     if (input.destination === undefined)
       throw new HttpError(400, `${input.op} requires destination`);
     const written = copyWithinScope(deps, scope, current, input.destination, input.actor);
@@ -692,7 +702,10 @@ export function executeMemoryWriteTool(
     } else {
       throw new HttpError(400, `${input.op} requires text or oldText and newText`);
     }
-    if (relPath !== 'MEMORY.md' && Buffer.byteLength(content, 'utf8') > MEMORY_TOPIC_MAX_BYTES) {
+    if (
+      relPath !== WORKSPACE_MARKERS.memoryIndex &&
+      Buffer.byteLength(content, 'utf8') > MEMORY_TOPIC_MAX_BYTES
+    ) {
       const plan = buildOversizedTopicGuidance(relPath, Buffer.byteLength(content, 'utf8'));
       throw new HttpError(400, plan.guidance, 'memory_topic_too_large', {
         code: 'MEMORY_TOPIC_TOO_LARGE',

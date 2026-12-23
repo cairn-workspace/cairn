@@ -1,4 +1,5 @@
 import {
+  CLIENT_ERROR_CODES,
   type OarSessionKind,
   type OarSessionStatus,
   oarWorkerShipSpecSchema,
@@ -185,7 +186,7 @@ export function admitOarSessionWrite(
       (row.status === 'stopping' && options.allowStopping !== true))
   ) {
     throw new HttpError(409, `OAR session is ${row.status}`, undefined, {
-      code: 'session_closed',
+      code: CLIENT_ERROR_CODES.sessionClosed,
     });
   }
   if (runEpoch < row.runEpoch) {
@@ -193,7 +194,7 @@ export function admitOarSessionWrite(
       409,
       `OAR session runEpoch ${runEpoch} is superseded by ${row.runEpoch}`,
       undefined,
-      { code: 'stale_run_epoch' },
+      { code: CLIENT_ERROR_CODES.staleRunEpoch },
     );
   }
   if (runEpoch > row.runEpoch) {

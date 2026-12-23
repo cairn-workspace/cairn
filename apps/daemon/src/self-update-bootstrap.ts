@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
+import { ENV_VARS } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import {
   clearHealthyRecord,
@@ -140,7 +141,7 @@ export async function runSelfUpdateBootstrap(opts: {
 
       const childEnv: NodeJS.ProcessEnv = {
         ...withoutBootstrapEnv(env),
-        CAIRN_HOME: opts.cairnHome,
+        [ENV_VARS.home]: opts.cairnHome,
         CAIRN_SELF_UPDATE_CHILD: '1',
         ...(attemptId !== null ? { CAIRN_SELF_UPDATE_ATTEMPT: attemptId } : {}),
         ...(launchedVersion !== 'base' ? { CAIRN_SELF_UPDATE_TARGET: launchedVersion } : {}),

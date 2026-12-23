@@ -1,4 +1,5 @@
 import {
+  CLIENT_ERROR_CODES,
   COMPACTION_ROW_KIND,
   type ConversationMessagesResponse,
   conversationMessagesQuerySchema,
@@ -119,7 +120,7 @@ export function createConversationRoutes(ctx: AppContext) {
         if (replay.status === 'expired') {
           return c.json(
             {
-              error: 'cursor_expired',
+              error: CLIENT_ERROR_CODES.cursorExpired,
               afterSeq,
               earliestSeq: replay.earliestSeq,
               latestSeq: replay.latestSeq,

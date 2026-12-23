@@ -1,4 +1,4 @@
-import { accountVendorOfHarnessRuntime, type InputOrigin } from '@cairn/shared';
+import { accountVendorOfHarnessRuntime, CLIENT_ERROR_CODES, type InputOrigin } from '@cairn/shared';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, session, todo } from '../../db/schema.js';
@@ -129,7 +129,7 @@ export function reconcileOarWorkerPresence(
         type: 'close',
         sessionId: h.sessionId,
         runEpoch: h.runEpoch,
-        reason: 'stale_run_epoch',
+        reason: CLIENT_ERROR_CODES.staleRunEpoch,
       });
       continue;
     }
@@ -143,7 +143,7 @@ export function reconcileOarWorkerPresence(
         type: 'close',
         sessionId: h.sessionId,
         runEpoch: h.runEpoch,
-        reason: 'session_closed',
+        reason: CLIENT_ERROR_CODES.sessionClosed,
       });
       continue;
     }
@@ -155,7 +155,7 @@ export function reconcileOarWorkerPresence(
       type: 'close',
       sessionId: h.sessionId,
       runEpoch: h.runEpoch,
-      reason: 'session_closed',
+      reason: CLIENT_ERROR_CODES.sessionClosed,
     });
   }
 
@@ -218,7 +218,7 @@ export function reconcileOarWorkerPresence(
         type: 'close',
         sessionId: row.id,
         runEpoch: heldInfo.runEpoch,
-        reason: 'stale_run_epoch',
+        reason: CLIENT_ERROR_CODES.staleRunEpoch,
       });
     }
 

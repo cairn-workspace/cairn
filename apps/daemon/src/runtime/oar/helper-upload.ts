@@ -8,6 +8,7 @@ import {
   responseErrorCodeOf,
 } from '@cairn/oar-runtime/record-pump';
 import {
+  CLIENT_ERROR_CODES,
   sleep as defaultSleep,
   type HarnessRuntime,
   type HelperWorkspaceMode,
@@ -29,7 +30,11 @@ const SPOOL_PREFIX = 'helper-';
 const SPOOL_SUFFIX = '.jsonl';
 const ORPHAN_SPOOL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const COMPACT_SLACK_LINES = 64;
-const CLOSED_BY_SERVER = ['session_closed', 'session_not_found', 'stale_run_epoch'];
+const CLOSED_BY_SERVER: readonly string[] = [
+  CLIENT_ERROR_CODES.sessionClosed,
+  CLIENT_ERROR_CODES.sessionNotFound,
+  CLIENT_ERROR_CODES.staleRunEpoch,
+];
 
 export interface HelperUploadTransport {
   post<T>(path: string, body: unknown): Promise<T>;

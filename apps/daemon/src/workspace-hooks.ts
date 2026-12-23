@@ -7,6 +7,7 @@ import {
   isMissingCommandHookNote,
   missingSetupCommand,
   type StepFailureCode,
+  WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { childEnv } from './child-env.js';
@@ -218,7 +219,7 @@ export async function runWorkspaceHook(
   input: RunWorkspaceHookInput,
 ): Promise<WorkspaceHookNote | null> {
   const { cwd, name, credentials, timeoutMs, log } = input;
-  const path = join(cwd, '.agents', name);
+  const path = join(cwd, WORKSPACE_MARKERS.agentsDir, name);
   if (!existsSync(path)) return null;
   const st = statSync(path);
   if (!st.isFile()) {

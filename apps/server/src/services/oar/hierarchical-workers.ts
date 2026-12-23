@@ -6,7 +6,7 @@ import type {
   HelperReportOutcome,
   HelperWorkspaceMode,
 } from '@cairn/shared';
-import { DEFAULT_CHECKPOINT_EVERY_RECORDS } from '@cairn/shared';
+import { CLIENT_ERROR_CODES, DEFAULT_CHECKPOINT_EVERY_RECORDS } from '@cairn/shared';
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../../db/client.js';
@@ -213,7 +213,9 @@ export interface RegisterHelperInput {
 }
 
 function refuseHelper(code: string, message: string): never {
-  throw new HttpError(code === 'session_not_found' ? 404 : 409, message, undefined, { code });
+  throw new HttpError(code === CLIENT_ERROR_CODES.sessionNotFound ? 404 : 409, message, undefined, {
+    code,
+  });
 }
 
 export function registerHelperSession(
@@ -232,16 +234,22 @@ export function registerHelperSession(
     )
     .get();
   if (parent === undefined) {
-    refuseHelper('session_not_found', `OAR session ${input.parentSessionId} not found`);
+    refuseHelper(
+      CLIENT_ERROR_CODES.sessionNotFound,
+      `OAR session ${input.parentSessionId} not found`,
+    );
   }
   if (parent.kind !== 'worker') {
     refuseHelper('helper_depth_limit', 'only a worker can start helpers');
   }
   if (STOPPED_PARENT_STATUSES.has(parent.status)) {
-    refuseHelper('session_closed', `the parent worker is ${parent.status}`);
+    refuseHelper(CLIENT_ERROR_CODES.sessionClosed, `the parent worker is ${parent.status}`);
   }
   if (parent.runEpoch !== input.parentRunEpoch) {
-    refuseHelper('stale_run_epoch', `the parent worker is on run ${parent.runEpoch}`);
+    refuseHelper(
+      CLIENT_ERROR_CODES.staleRunEpoch,
+      `the parent worker is on run ${parent.runEpoch}`,
+    );
   }
   const now = input.now ?? Date.now();
   const id = `hs_${randomUUID()}`;

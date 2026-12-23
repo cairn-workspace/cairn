@@ -12,7 +12,12 @@ import {
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { BRAND, type MachineCapabilities, machineCapabilitiesSchema } from '@cairn/shared';
+import {
+  BRAND,
+  ENV_VARS,
+  type MachineCapabilities,
+  machineCapabilitiesSchema,
+} from '@cairn/shared';
 
 const exec = promisify(execFile);
 export const SCRAPLING_VERSION = '0.5.1';
@@ -38,7 +43,7 @@ const UV_ARCHIVES: Record<string, { target: string; sha256: string }> = {
 };
 
 export function webToolsHome(env: NodeJS.ProcessEnv = process.env): string {
-  return resolve(env.CAIRN_HOME ?? join(homedir(), '.cairn'));
+  return resolve(env[ENV_VARS.home] ?? join(homedir(), '.cairn'));
 }
 
 export function agentReachEnabled(home = webToolsHome()): boolean {

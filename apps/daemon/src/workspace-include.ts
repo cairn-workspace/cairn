@@ -13,10 +13,11 @@ import {
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { WorktreeArchiveSummary } from '@cairn/shared';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
 import { isWithinRoot } from '@cairn/shared/path-boundary';
 
-const WORKTREE_INCLUDE_FILENAME = '.worktreeinclude';
-const ARCHIVE_DIR_NAME = '.archived';
+const WORKTREE_INCLUDE_FILENAME = WORKSPACE_MARKERS.worktreeInclude;
+const ARCHIVE_DIR_NAME = WORKSPACE_MARKERS.archivedDir;
 
 /** Parse `.worktreeinclude` lines into normalized include/negation patterns. */
 export function parseWorktreeInclude(content: string): string[] {
