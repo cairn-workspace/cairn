@@ -146,7 +146,7 @@ const BOOTSTRAP = {
         { repoKind: "github", githubRepo: "acme/payments", baseBranch: "main" },
       ],
     },
-    { id: "p2", name: "官网", icon: "globe", color: "slate", group: "项目", repoKind: "local", localPath: "/Users/alex/code/site", localMachineId: "m1", baseBranch: "main", landingMode: "main" },
+    { id: "p2", name: "官网", icon: "globe", color: "slate", group: "项目", repoKind: "local", localPath: "~/code/site", localMachineId: "m1", baseBranch: "main", landingMode: "main" },
     { id: "p3", name: "读书笔记", icon: "book", color: "amber", group: "生活" },
     { id: "p-old", name: "旧版后台", icon: "box", group: "项目", archivedAt: iso(ago(40 * DAY)) },
   ],
