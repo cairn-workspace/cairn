@@ -1,6 +1,6 @@
 use std::{
     io::{BufRead, BufReader},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Mutex, MutexGuard},
 };
@@ -37,8 +37,7 @@ fn folder() -> Option<PathBuf> {
     Some(root.join(FOLDER)).filter(|dir| dir.is_dir())
 }
 
-fn launch() -> Result<Running, String> {
-    let dir = folder().ok_or("this build carries no local server")?;
+fn command_in(dir: &Path) -> Command {
     let node = dir.join(if cfg!(windows) { "node.exe" } else { "node" });
     let runner = dir.join("runner").join("dist").join("cli.mjs");
     let mut command = Command::new(node);
@@ -48,12 +47,18 @@ fn launch() -> Result<Running, String> {
         .env("CAIRN_LOCAL_SERVER_ENTRY", dir.join("server").join("dist").join("index.mjs"))
         .env("CAIRN_LOCAL_RUNNER_ENTRY", &runner)
         .env("CAIRN_PARENT_PID", std::process::id().to_string())
+        .env("JITI_FS_CACHE", "false")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     #[cfg(windows)]
     without_console(&mut command);
-    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    command
+}
+
+fn launch() -> Result<Running, String> {
+    let dir = folder().ok_or("this build carries no local server")?;
+    let mut child = command_in(&dir).spawn().map_err(|e| e.to_string())?;
     match read_address(&mut child) {
         Ok(address) => Ok(Running { child, address }),
         Err(error) => {
@@ -141,6 +146,13 @@ async fn on_worker<R: Send + 'static>(work: fn() -> R) -> Result<R, JsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn running_a_task_writes_nothing_into_the_signed_app() {
+        let command = command_in(Path::new("/Applications/Cairn.app/Contents/Resources/local-host"));
+        let cache = command.get_envs().find(|(name, _)| *name == "JITI_FS_CACHE");
+        assert_eq!(cache.and_then(|(_, value)| value), Some("false".as_ref()));
+    }
 
     #[test]
     fn only_a_ready_line_gives_an_address() {
