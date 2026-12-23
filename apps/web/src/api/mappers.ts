@@ -16,6 +16,7 @@ import type {
 } from '@cairn/shared';
 import {
   ACCOUNT_VENDOR_NAMES,
+  API_ERROR_PREFIX_RE,
   ASK_USER_QUESTION_KIND,
   accountSwitchedContentSchema,
   askUserQuestionContentSchema,
@@ -793,7 +794,6 @@ function settleToolRow(tool: ChiefToolRow): ChiefToolRow {
   return rest;
 }
 
-const RAW_API_ERROR_RE = /^API Error: /;
 const REPLY_ONLY_TOOL_RE = /notify_user|suggest_replies|tool_search/;
 
 export function mapChiefStream(messages: MessageRow[]): ChiefStreamItem[] {
@@ -1365,7 +1365,7 @@ function computeChiefStream(
       if (opening && openingChipsAt === null && isQuickRepliesRow(m)) openingChipsAt = m.createdAt;
       continue;
     }
-    if (RAW_API_ERROR_RE.test(rawText)) {
+    if (API_ERROR_PREFIX_RE.test(rawText)) {
       if (opening) openingFailed = true;
       pendingTools = [];
       items.push({ kind: 'error', text: rawText, id: m.id });

@@ -56,6 +56,7 @@ export * from './noop.js';
 export * from './notification-text.js';
 export * from './oar-harnesses.js';
 export * from './otel-context.js';
+export * from './patterns.js';
 export * from './phase.js';
 export * from './pi-catalog.js';
 export * from './pi-images.js';
