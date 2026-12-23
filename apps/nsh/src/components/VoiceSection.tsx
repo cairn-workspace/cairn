@@ -1,10 +1,9 @@
 import { signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { selectTranscribeRunner } from "../lib/voice-input";
+import { selectTranscribeRunner, voiceEngineItems } from "../lib/voice-input";
 import {
   updateVoicePrefs,
   VOICE_ENGINE_LABELS,
-  VOICE_ENGINE_ORDER,
   VOICE_LANGUAGE_LABELS,
   VOICE_LANGUAGE_ORDER,
   VOICE_TRIGGER_LABELS,
@@ -21,7 +20,8 @@ import {
 import { activeProjects, bootstrapData } from "../store/app-store";
 import { SHEET_INPUT } from "../ui/fields";
 import { Icon, MachineMark } from "../ui/icons";
-import { KeyCap, MacButton, PopUpButton, SettingsGroup, SettingsRow, StatusDot } from "../ui/primitives";
+import { MacButton, PopUpButton, SettingsGroup, SettingsRow } from "../ui/primitives";
+import { KeyCap } from "../ui/key-cap";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { FILL } from "../ui/surface-tokens";
 
@@ -83,54 +83,35 @@ export function VoiceSection() {
     <View testID="voice-settings-section" class="gap-5">
       <SettingsGroup title="语音识别">
         <SettingsRow
-          label="默认引擎"
-          description={
-            prefs().engine === "system"
-              ? "仅在本机使用 macOS 系统语音识别"
-              : "优先路由到在线且支持转写的执行机，不可用时提示回退系统识别"
-          }
+          label="识别引擎"
+          description="自动会优先用执行机上的语音模型，没有就用系统自带的"
         >
           <PopUpButton
             testID="voice-engine-select"
-            accessibilityLabel="默认引擎"
+            accessibilityLabel="识别引擎"
             value={VOICE_ENGINE_LABELS[prefs().engine]}
-            items={() =>
-              VOICE_ENGINE_ORDER.map((id) => ({
-                label: VOICE_ENGINE_LABELS[id],
-                checked: prefs().engine === id,
-                onSelect: () => updateVoicePrefs({ engine: id }),
-              }))
-            }
+            items={() => voiceEngineItems(machines())}
           />
         </SettingsRow>
         <SettingsRow
-          label="当前转写执行机"
-          description={
-            capableRunner()?.model
-              ? capableRunner()!.model
-              : capableRunner()
-                ? "已就绪"
-                : "无在线转写执行机，自动回退 macOS 系统语音识别"
-          }
+          label="现在使用"
+          description={capableRunner() ? "语音在这台执行机上转成文字" : "还没有执行机装好语音模型"}
         >
-          <View class="flex-row items-center gap-2">
-            <If when={runnerMachine()}>
-              {(machine) => (
-                <View class="flex-row items-center gap-1.5">
-                  <MachineMark machine={machine()} size={20} />
-                  <Text class="text-[12.5px] text-foreground">{capableRunner()!.displayName}</Text>
-                </View>
-              )}
-            </If>
-            <StatusDot tone={capableRunner() ? "running" : "waiting"} size={6} testID="voice-runner-status-dot" />
-            <Text class="text-[12.5px] text-muted-foreground">
-              {capableRunner() ? "就绪" : "系统回退"}
-            </Text>
-          </View>
+          <If when={runnerMachine()}>
+            {(machine) => (
+              <View class="flex-row items-center gap-1.5">
+                <MachineMark machine={machine()} size={20} />
+                <Text class="text-[13px] text-muted-foreground">{capableRunner()!.displayName}</Text>
+              </View>
+            )}
+          </If>
+          <If when={!runnerMachine()}>
+            <Text testID="voice-engine-now" class="text-[13px] text-muted-foreground">{VOICE_ENGINE_LABELS.system}</Text>
+          </If>
         </SettingsRow>
         <SettingsRow
           label="识别语言"
-          description="中英混说适合夹杂项目名、代码符号与英文术语的对话"
+          description="话里夹着项目名、代码和英文词时选中英混说"
         >
           <PopUpButton
             testID="voice-language-select"
@@ -147,10 +128,12 @@ export function VoiceSection() {
         </SettingsRow>
         <SettingsRow
           label="触发方式"
-          description="长按超过 300 毫秒松手自动结束；短按切换开始或停止"
+          description="按住说话，松手就结束；点一下开始，再点一下停止"
         >
           <View class="flex-row items-center gap-2">
-            <KeyCap label="⇧⌘D" />
+            <View class="flex-row items-center gap-1">
+              <Each of={["⇧", "⌘", "D"]}>{(key) => <KeyCap label={key()} />}</Each>
+            </View>
             <PopUpButton
               testID="voice-trigger-select"
               accessibilityLabel="触发方式"
@@ -170,7 +153,7 @@ export function VoiceSection() {
       <SettingsGroup title="智能词库">
         <SettingsRow
           label="自动学习修正词"
-          description="发送前手动修改过的英文词、专有名词与项目词会自动加入词库"
+          description="发送前你改过的英文词和专有名词会记进词库"
         >
           <ToggleSwitch
             testID="voice-auto-learn-toggle"

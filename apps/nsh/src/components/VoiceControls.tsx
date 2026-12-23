@@ -1,14 +1,8 @@
-import { cleanup, createMotion, effect, keymap, reduceMotion, Text, untracked, View } from "nsh";
+import { cleanup, computed, createMotion, effect, type JSX, keymap, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { animateLayout } from "../lib/animate-layout";
-import {
-  updateVoicePrefs,
-  VOICE_ENGINE_LABELS,
-  VOICE_ENGINE_ORDER,
-  voicePrefs,
-} from "../lib/voice-prefs";
-import type { VoiceFallbackPrompt, VoiceInput } from "../lib/voice-input";
-import { openNativeMenu, openSettings } from "../store/app-store";
+import { voicePrefs } from "../lib/voice-prefs";
+import { BAR_MS, type HeardLevel, type VoiceFallbackPrompt, voiceEngineItems, type VoiceInput } from "../lib/voice-input";
+import { bootstrapData, openNativeMenu, openSettings } from "../store/app-store";
 import { Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
@@ -17,7 +11,6 @@ import { MacButton } from "../ui/primitives";
 import { FILL } from "../ui/surface-tokens";
 
 const HOLD_THRESHOLD_MS = 300;
-const BAR_MIN_HEIGHT = 2.5;
 const BAR_MAX_HEIGHT = 20;
 
 export function VoiceButton(props: { voice: VoiceInput }) {
@@ -36,11 +29,7 @@ export function VoiceButton(props: { voice: VoiceInput }) {
 
   const openEngineMenu = () => {
     openNativeMenu([
-      ...VOICE_ENGINE_ORDER.map((id) => ({
-        label: VOICE_ENGINE_LABELS[id],
-        checked: voicePrefs().engine === id,
-        onSelect: () => updateVoicePrefs({ engine: id }),
-      })),
+      ...voiceEngineItems(bootstrapData()?.machines ?? []),
       null,
       { label: "语音输入设置…", onSelect: () => openSettings("voice") },
     ]);
@@ -56,7 +45,6 @@ export function VoiceButton(props: { voice: VoiceInput }) {
       holdTimer = undefined;
       if (!untracked(props.voice.active)) {
         holdStarted = true;
-        animateLayout("spring");
         props.voice.start();
       }
     }, HOLD_THRESHOLD_MS);
@@ -81,7 +69,6 @@ export function VoiceButton(props: { voice: VoiceInput }) {
       holdStarted = false;
       return;
     }
-    animateLayout("spring");
     props.voice.start();
   };
 
@@ -141,108 +128,141 @@ export function VoiceFallbackNotice(props: {
   );
 }
 
-function WaveformBar(props: { level: () => number; dim?: () => boolean }) {
-  const speaking = () => props.level() > 0.04;
-  const barHeight = () => {
-    const lv = props.level();
-    if (lv <= 0.04) return BAR_MIN_HEIGHT;
-    return Math.round((4 + lv * (BAR_MAX_HEIGHT - 4)) * 10) / 10;
-  };
+const BAR_PITCH = 4;
+const BAR_WIDTH = 2;
+const LONGEST_MS = 60 * 60 * 1000;
+
+const barHeight = (level: number) => BAR_WIDTH + Math.round(level * (BAR_MAX_HEIGHT - BAR_WIDTH) * 2) / 2;
+
+function Waveform(props: { heard: readonly HeardLevel[]; moving: boolean }) {
+  const roll = createMotion();
+  const width = signal(0);
+  const rolling = computed(() => props.moving && props.heard.length > 0);
+  const steps = () => (reduceMotion() ? (props.heard[props.heard.length - 1]?.at ?? 0) * BAR_PITCH : 0);
+  effect(() => {
+    if (!rolling() || reduceMotion()) return;
+    void roll.play({
+      keyframes: { translateX: [0, (-LONGEST_MS / BAR_MS) * BAR_PITCH] },
+      duration: LONGEST_MS,
+      easing: "linear",
+      iterations: "infinite",
+    });
+    cleanup(() => roll.stop());
+  });
   return (
     <View
-      style={{ width: 2, height: barHeight(), borderRadius: 1 }}
-      class={props.dim?.() ? "bg-foreground/20" : speaking() ? "bg-foreground/85" : "bg-foreground/30"}
-    />
+      testID="voice-waveform"
+      accessibilityElementsHidden
+      class={`h-6 min-w-0 flex-1 overflow-hidden transition-opacity duration-200 ${props.moving ? "" : "opacity-40"}`}
+      style={{ maskImage: "linear-gradient(to right, transparent, black 24px)" }}
+      onLayout={(e) => width.set(e.bounds.size.width)}
+    >
+      <View class="absolute top-0 bottom-0" style={{ left: width() - steps(), width: 0, transform: roll.transform }}>
+        <Each of={props.heard} key={(bar) => bar.at}>
+          {(bar) => (
+            <View
+              class="absolute rounded-full bg-foreground"
+              style={{
+                left: bar().at * BAR_PITCH,
+                top: (24 - barHeight(bar().level)) / 2,
+                width: BAR_WIDTH,
+                height: barHeight(bar().level),
+              }}
+            />
+          )}
+        </Each>
+      </View>
+    </View>
   );
 }
 
-export function VoiceControls(props: { voice: VoiceInput; onSend?: () => void }) {
-  const enter = createMotion({ initial: { opacity: 0, translateY: 4 } });
+export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; onClosed: () => void }) {
+  const fade = createMotion({ initial: { opacity: 0 } });
   effect(() => {
-    if (reduceMotion()) {
-      enter.reset();
-      return;
-    }
-    void enter.play({
-      keyframes: { opacity: [0, 1], translateY: [4, 0] },
-      duration: 180,
-      easing: "easeOut",
-    });
-    cleanup(() => enter.stop());
+    const open = props.voice.active();
+    void fade
+      .play({ keyframes: { opacity: [open ? 1 : 0] }, duration: open ? 200 : 140, easing: "easeOut" })
+      .then(({ finished }) => {
+        if (finished && !open) props.onClosed();
+      });
   });
-  cleanup(
-    keymap.bind(
-      { escape: props.voice.cancel, enter: props.voice.finish },
-      { when: "always", overFocused: true },
-    ),
-  );
-  const phase = () => props.voice.phase();
-  const isFinishing = () => phase() === "finishing";
-  const isAsking = () => phase() === "asking";
+  effect(() => {
+    if (!props.voice.active()) return;
+    cleanup(
+      keymap.bind({ escape: props.voice.cancel, enter: props.voice.finish }, { when: "always", overFocused: true }),
+    );
+  });
+  const listening = () => props.voice.phase() === "listening";
+  const finishing = () => props.voice.phase() === "finishing";
 
   return (
     <View
-      testID="voice-controls"
-      style={{ opacity: enter.opacity, transform: [{ translateY: enter.translateY }] }}
-      class="min-w-0 flex-1 flex-row items-center gap-2"
+      testID={props.voice.active() ? "voice-controls" : "voice-controls-leaving"}
+      style={{ opacity: fade.opacity, pointerEvents: props.voice.active() ? "auto" : "none" }}
+      class="absolute inset-0 flex-row items-center gap-2"
     >
       <NativeTooltip text="取消听写" keys={["Esc"]}>
         <Button
           testID="voice-cancel"
           accessibilityLabel="取消语音输入"
-          onPress={() => {
-            animateLayout("spring");
-            props.voice.cancel();
-          }}
+          onPress={props.voice.cancel}
           class={`h-8 w-8 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.12]`}
         >
           <Icon name="close" size={18} />
         </Button>
       </NativeTooltip>
-
-      <View class="min-w-0 flex-1 h-7 flex-row items-center justify-center overflow-hidden">
-        <View
-          testID="voice-waveform"
-          class="flex-1 h-6 flex-row items-center justify-between overflow-hidden px-1"
-        >
-          <Each of={props.voice.waveformLevels()} key={(_, i) => i}>
-            {(lv) => <WaveformBar level={lv} dim={() => isAsking() || isFinishing()} />}
-          </Each>
-        </View>
-      </View>
-
-      <View class="shrink-0 flex-row items-center gap-2">
+      <Waveform heard={props.voice.heard()} moving={listening()} />
+      <NativeTooltip text="停止并保留文字" keys={["↩"]}>
         <Button
           testID="voice-done"
-          accessibilityLabel={isFinishing() ? "正在整理" : "停止并保留文字"}
-          disabled={isFinishing()}
-          onPress={() => {
-            animateLayout("spring");
-            props.voice.finish();
-          }}
+          accessibilityLabel={finishing() ? "正在整理" : "停止并保留文字"}
+          disabled={finishing()}
+          onPress={props.voice.finish}
           class={`h-8 w-8 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
         >
-          <If when={isFinishing()}>
+          <If when={finishing()}>
             <Spinner size={14} />
           </If>
-          <If when={!isFinishing()}>
-            <View style={{ width: 14, height: 14, borderRadius: 4 }} class="bg-foreground" />
+          <If when={!finishing()}>
+            <View style={{ width: 12, height: 12, borderRadius: 3 }} class="bg-foreground" />
           </If>
         </Button>
+      </NativeTooltip>
+      <NativeTooltip text="停止并发送">
         <Button
           testID="voice-send"
           accessibilityLabel="停止并发送"
-          disabled={isFinishing()}
-          onPress={() => {
-            animateLayout("spring");
-            if (props.onSend) props.onSend();
-            else props.voice.finish();
-          }}
+          disabled={finishing()}
+          onPress={props.onSend}
           class="h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground active:opacity-80"
         >
           <Icon name="arrow-up" size={16} tone="primary-fg" />
         </Button>
-      </View>
+      </NativeTooltip>
+    </View>
+  );
+}
+
+export function UnderVoice(props: { voice: VoiceInput; children?: JSX.Element }) {
+  const fade = createMotion();
+  const covered = signal(false);
+  effect(() => {
+    const listening = props.voice.active();
+    untracked(() => {
+      if (!listening) covered.set(false);
+      void fade
+        .play({ keyframes: { opacity: [listening ? 0 : 1] }, duration: listening ? 120 : 200, easing: "easeOut" })
+        .then(({ finished }) => {
+          if (finished && listening) covered.set(true);
+        });
+    });
+  });
+  return (
+    <View
+      style={{ opacity: fade.opacity, pointerEvents: props.voice.active() ? "none" : "auto" }}
+      class="h-8 flex-row items-center gap-0.5"
+    >
+      <If when={!covered()}>{props.children}</If>
     </View>
   );
 }

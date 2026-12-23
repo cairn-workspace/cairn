@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { isNoCapableRunnerError, requestError } from "../src/lib/request-error";
-import { parseRunnerFrame, runnerTranscribeWsUrl, selectTranscribeRunner } from "../src/lib/voice-input";
+import { parseRunnerFrame, runnerTranscribeWsUrl, selectTranscribeRunner, voiceEngineItems } from "../src/lib/voice-input";
 
 test("selectTranscribeRunner picks online capable runners preferring streaming", () => {
   expect(
@@ -77,4 +77,11 @@ test("requestError preserves structured code and fallback for HTTP 503 no_capabl
   expect(runnerTranscribeWsUrl({ id: "h", name: "Local", url: "http://example.local:8787/", token: "t", source: "local-config" }, "/api/teams/t1/transcriptions/ws/abc")).toBe(
     "ws://example.local:8787/api/teams/t1/transcriptions/ws/abc",
   );
+});
+
+test("an engine no computer has installed is listed but cannot be chosen", () => {
+  const items = voiceEngineItems([]);
+  expect(items.map((item) => item.disabled)).toEqual([false, true, true, false]);
+  const withQwen = [{ id: "m1", online: true, capabilities: { transcribe: { supported: true, available: true, model: "Qwen3-ASR-0.6B" } } }] as never;
+  expect(voiceEngineItems(withQwen).map((item) => item.disabled)).toEqual([false, false, true, false]);
 });

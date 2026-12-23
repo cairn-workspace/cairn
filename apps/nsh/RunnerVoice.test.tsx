@@ -25,6 +25,7 @@ const BOOTSTRAP_WITH_RUNNER = {
 };
 
 const SPEECH = "nsh-extra/speech";
+const MICROPHONE = { "cairn/native": { "Microphone.present": true, "Microphone.listen": null, "Microphone.level": 0.5, "Microphone.rest": null } };
 
 async function openApp(network: Network = {}) {
   const drafts = new Map<string, string>();
@@ -34,6 +35,7 @@ async function openApp(network: Network = {}) {
     width: 1280,
     height: 820,
     storage: { "cairn.onboarded.v1": "1" },
+    modules: MICROPHONE,
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP_WITH_RUNNER },
       "GET *api/conversations/*/messages*": { status: 200, body: { messages: [] } },
@@ -108,6 +110,7 @@ test("Claude Duet voice bar shows waveform and voice-send finishes and sends", a
       "cairn.onboarded.v1": "1",
       "cairn.voice.prefs.v1": JSON.stringify({ engine: "system", language: "zh-en", triggerMode: "both", soundCue: true, customVocabulary: "Cairn Control" }),
     },
+    modules: MICROPHONE,
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP_WITH_RUNNER },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
@@ -134,7 +137,7 @@ test("Claude Duet voice bar shows waveform and voice-send finishes and sends", a
   expect(app.shows("id:voice-cancel")).toBe(true);
   expect(app.shows("id:voice-done")).toBe(true);
   expect(app.shows("id:voice-send")).toBe(true);
-  expect(app.shows("id:composer-send-btn")).toBe(false);
+  await app.waitUntil(() => !app.shows("id:composer-send-btn"));
   await app.fake(SPEECH, "hear", ["把 Cairn Control 的语音条做好"]);
   await app.press("id:voice-send");
   await app.waitUntil(() => sent.length === 1);

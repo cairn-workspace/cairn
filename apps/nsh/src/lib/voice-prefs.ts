@@ -23,10 +23,10 @@ export const DEFAULT_VOICE_PREFS: VoicePrefs = {
 };
 
 export const VOICE_ENGINE_LABELS: Record<VoiceEnginePref, string> = {
-  auto: "自动（优先执行机）",
-  "qwen3-asr": "Qwen3-ASR 0.6B（中英混说）",
+  auto: "自动",
+  "qwen3-asr": "Qwen3-ASR 0.6B",
   "whisper-turbo": "Whisper large-v3-turbo",
-  system: "macOS 系统语音识别",
+  system: "系统语音识别",
 };
 
 export const VOICE_ENGINE_ORDER: readonly VoiceEnginePref[] = ["auto", "qwen3-asr", "whisper-turbo", "system"];

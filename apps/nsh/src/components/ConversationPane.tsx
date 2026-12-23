@@ -142,7 +142,7 @@ import { createDockMove, StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { TaskGroup } from "./TaskGroup";
-import { VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
+import { UnderVoice, VoiceButton, VoiceControls, VoiceFallbackNotice } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
 
@@ -195,6 +195,10 @@ export function ConversationPane() {
       }),
   });
   composerVoice = voice;
+  const voiceBar = signal(false);
+  effect(() => {
+    if (voice.active()) voiceBar.set(true);
+  });
   cleanup(voice.leave);
   effect(() => {
     void currentDraftScope();
@@ -854,14 +858,8 @@ export function ConversationPane() {
                 minHeight={starting() ? START_TEXT_PX : undefined}
                 class={`mx-2 mt-1 ${dimmedBehind()}`}
               />
-              <View class={`flex-row items-center gap-0.5 ${dimmedBehind()}`}>
-                <If when={voice.active()}>
-                  <VoiceControls
-                    voice={voice}
-                    onSend={() => voice.finishAndSend(() => void sendDraft())}
-                  />
-                </If>
-                <If when={!voice.active()}>
+              <View class={dimmedBehind()}>
+                <UnderVoice voice={voice}>
                   <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
                   <View class="flex-1" />
                   <If when={voice.available() && question()}>
@@ -897,6 +895,13 @@ export function ConversationPane() {
                       />
                     </If>
                   </If>
+                </UnderVoice>
+                <If when={voiceBar()}>
+                  <VoiceControls
+                    voice={voice}
+                    onSend={() => voice.finishAndSend(() => void sendDraft())}
+                    onClosed={() => voiceBar.set(false)}
+                  />
                 </If>
               </View>
             </FloatingSurface>

@@ -29,7 +29,7 @@ async function openApp(network: Network = {}, microphone = true) {
     width: 1280,
     height: 820,
     storage: { "cairn.onboarded.v1": "1" },
-    modules: { "cairn/native": { "Microphone.present": microphone } },
+    modules: { "cairn/native": { "Microphone.present": microphone, "Microphone.listen": null, "Microphone.level": 0.5, "Microphone.rest": null } },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*/messages*": { status: 200, body: { messages: [] } },
@@ -66,7 +66,7 @@ test("words appear in the box while speaking and stay after the check mark", asy
   const { app } = await openApp();
   await app.press("id:composer-mic-btn");
   await listening(app);
-  expect(app.shows("id:composer-send-btn")).toBe(false);
+  await app.waitUntil(() => !app.shows("id:composer-send-btn"));
   await hear(app, "把首页");
   expect(draftText(app)).toContain("把首页");
   await hear(app, "把首页的按钮改大一点");
