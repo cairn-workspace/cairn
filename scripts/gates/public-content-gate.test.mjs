@@ -455,3 +455,46 @@ test('rename from an allowlisted path to a public path is scanned in full', (t) 
   git('commit', '-qm', 'move fixture into docs');
   assert.equal(run('--base', base).status, 1);
 });
+
+test('personal PII rules reject owner name, emails, home paths, tailnet IPs, and hostnames even in allowlisted paths', (t) => {
+  const { cwd, git, run } = repository(t);
+  const samples = [
+    ['Xmo' + 'n', 'Da' + 'i'].join(' '),
+    `${'xie' + 'chimon'}@qq.com`,
+    `${'xmo' + 'n'}267@gmail.com`,
+    `${'xie' + 'mom567'}@gmail.com`,
+    `/home/${'xmo' + 'n'}/repo`,
+    `/Users/${'ia' + 'n'}/app`,
+    ['100', '106', '216', '59'].join('.'),
+    ['100', '83', '149', '60'].join('.'),
+    `${'Ians-Mac-' + 'mini'}.local`,
+    `${'xmonsMac-' + '3574'}.local`,
+  ];
+  mkdirSync(join(cwd, 'apps/web/test'), { recursive: true });
+  mkdirSync(join(cwd, 'apps/web/fixtures'), { recursive: true });
+  for (const [index, sample] of samples.entries()) {
+    const file = index % 2 === 0 ? 'apps/web/test/pii.test.ts' : 'apps/web/fixtures/pii.ts';
+    writeFileSync(join(cwd, file), `export const value = ${JSON.stringify(sample)};\n`);
+    git('add', file);
+    const res = run('--staged');
+    assert.equal(res.status, 1, `expected failure for sample #${index} in ${file}`);
+    assert.match(res.stderr, /personal-pii/);
+    git('reset', '-q', 'HEAD', '--', file);
+  }
+  const safePath = 'apps/web/test/safe.test.ts';
+  writeFileSync(
+    join(cwd, safePath),
+    [
+      "export const author = '157263579+xiechimon@users.noreply.github.com';",
+      "export const email = 'alice@example.com';",
+      "export const name = 'Alice Chen';",
+      "export const lin = '/home/alice/repo';",
+      "export const mac = '/Users/alice/app';",
+      "export const ip1 = '100.64.0.10';",
+      "export const ip2 = '100.64.0.20';",
+      "export const host = 'macmini.local';",
+    ].join('\n') + '\n',
+  );
+  git('add', safePath);
+  assert.equal(run('--staged').status, 0);
+});

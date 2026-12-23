@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { chromium } from '@playwright/test';
@@ -42,7 +43,7 @@ function readPortsJson() {
   const candidates = [
     path.resolve('.claude/verify-run/ports.json'),
     path.resolve('../../.claude/verify-run/ports.json'),
-    '/home/xmon/deploy-build/.claude/verify-run/ports.json',
+    path.join(os.homedir(), 'deploy-build', '.claude', 'verify-run', 'ports.json'),
   ];
   for (const p of candidates) {
     if (fs.existsSync(p)) {
@@ -943,7 +944,7 @@ async function runDarwin() {
     await waitForPort(localVncPort, 10_000);
     return await runTarget({
       targetOs: 'darwin',
-      machineName: 'Ians-Mac-mini.local',
+      machineName: process.env.CAIRN_MACMINI_NAME || 'macmini.local',
       initialText,
       cjkText,
       wsUrl: bridge.wsUrl,

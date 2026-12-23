@@ -157,7 +157,7 @@ function transcript12(stamp: string): TranscriptItem[] {
       ],
       footer: { seconds: 28 },
     },
-    { kind: 'note', text: '{name} 发起了合并', vars: { name: 'Xmon Dai' } },
+    { kind: 'note', text: '{name} 发起了合并', vars: { name: 'Alice Chen' } },
     {
       kind: 'fail',
       label: '运行该任务的执行机已离线',
@@ -332,7 +332,7 @@ const RUN1_TO_V2: TranscriptItem[] = [
       },
     ],
   },
-  { kind: 'note', text: '{name} 发起了 AI 审核', vars: { name: 'Xmon Dai' } },
+  { kind: 'note', text: '{name} 发起了 AI 审核', vars: { name: 'Alice Chen' } },
   REVIEW_MESSAGE,
   ADJUST_V2_MESSAGE,
 ];
@@ -376,7 +376,7 @@ const RUN1_FAILED: TranscriptItem[] = [
     ],
     footer: { seconds: 29 },
   },
-  { kind: 'note', text: '{name} 发起了合并', vars: { name: 'Xmon Dai' } },
+  { kind: 'note', text: '{name} 发起了合并', vars: { name: 'Alice Chen' } },
   {
     kind: 'fail',
     label: '运行该任务的执行机已离线',

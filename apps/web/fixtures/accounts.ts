@@ -261,8 +261,8 @@ export const accountsMultiHarnessDemo: FixtureSet = {
               accounts: [
                 {
                   id: 'acct-tw-ag-1',
-                  label: 'xmon267@gmail.com',
-                  identity: 'xmon267@gmail.com',
+                  label: 'alice.dev@example.com',
+                  identity: 'alice.dev@example.com',
                   plan: 'Google AI Ultra',
                   state: 'signed-in',
                   paused: false,
@@ -334,8 +334,8 @@ export const accountsMultiHarnessDemo: FixtureSet = {
               accounts: [
                 {
                   id: 'acct-tw-cc-1',
-                  label: 'xiechimon@outlook.com',
-                  identity: 'xiechimon@outlook.com',
+                  label: 'alice.work@example.com',
+                  identity: 'alice.work@example.com',
                   plan: 'Claude Max',
                   state: 'limited',
                   limitedUntil: NOW + 3 * HOUR + 20 * MINUTE,
@@ -394,8 +394,8 @@ export const accountsMultiHarnessDemo: FixtureSet = {
               accounts: [
                 {
                   id: 'acct-tw-cx-1',
-                  label: 'xmon345@gmail.com',
-                  identity: 'xmon345@gmail.com',
+                  label: 'bob.dev@example.com',
+                  identity: 'bob.dev@example.com',
                   plan: 'ChatGPT Plus',
                   state: 'signed-in',
                   paused: false,
@@ -419,8 +419,8 @@ export const accountsMultiHarnessDemo: FixtureSet = {
               accounts: [
                 {
                   id: 'acct-tw-dv-1',
-                  label: 'xiechimon@qq.com',
-                  identity: 'xiechimon@qq.com',
+                  label: 'alice@example.com',
+                  identity: 'alice@example.com',
                   plan: 'Devin Teams',
                   state: 'signed-in',
                   paused: false,
@@ -432,8 +432,8 @@ export const accountsMultiHarnessDemo: FixtureSet = {
               accounts: [
                 {
                   id: 'acct-tw-oc-1',
-                  label: 'xiechimon@qq.com',
-                  identity: 'xiechimon@qq.com',
+                  label: 'alice@example.com',
+                  identity: 'alice@example.com',
                   plan: 'OpenCode Console',
                   state: 'signed-in',
                   paused: false,
@@ -461,8 +461,8 @@ export const accountsMultiHarnessDemo: FixtureSet = {
               accounts: [
                 {
                   id: 'acct-mini-ag-1',
-                  label: 'xmon235@gmail.com',
-                  identity: 'xmon235@gmail.com',
+                  label: 'carol.dev@example.com',
+                  identity: 'carol.dev@example.com',
                   plan: 'Google AI Ultra',
                   state: 'signed-in',
                   paused: false,
@@ -528,7 +528,7 @@ export const accountsMultiHarnessDemo: FixtureSet = {
         kind: 'remote',
         displayName: "xmon's MacBook Air",
         registeredName: "xmon's MacBook Air",
-        hostname: 'xmonsMac-3574.local',
+        hostname: 'macbook.local',
         online: true,
         enabledRuntimes: ['pi', 'claude-code', 'codex'],
         capabilities: {
@@ -541,8 +541,8 @@ export const accountsMultiHarnessDemo: FixtureSet = {
               accounts: [
                 {
                   id: 'acct-mba-cc-1',
-                  label: 'xiechimon@outlook.com',
-                  identity: 'xiechimon@outlook.com',
+                  label: 'alice.work@example.com',
+                  identity: 'alice.work@example.com',
                   state: 'signed-out',
                   paused: false,
                 },
@@ -553,8 +553,8 @@ export const accountsMultiHarnessDemo: FixtureSet = {
               accounts: [
                 {
                   id: 'acct-mba-cx-1',
-                  label: 'xmon345@gmail.com',
-                  identity: 'xmon345@gmail.com',
+                  label: 'bob.dev@example.com',
+                  identity: 'bob.dev@example.com',
                   plan: 'ChatGPT Plus',
                   state: 'signed-in',
                   paused: false,

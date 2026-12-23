@@ -119,7 +119,7 @@ describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner 
                 {
                   id: 'acct_tw_limited',
                   label: 'tw-dev Agy',
-                  identity: 'xmon267@gmail.com',
+                  identity: 'alice.dev@example.com',
                   state: 'limited',
                   paused: true,
                   usage: {
@@ -162,7 +162,7 @@ describe('dead shipping lock recovery, stop_task guidance, and exhausted-runner 
                 {
                   id: 'acct_mac_ok',
                   label: 'Mac mini Agy',
-                  identity: 'xmon235@gmail.com',
+                  identity: 'carol.dev@example.com',
                   state: 'signed-in',
                   paused: false,
                   usage: {

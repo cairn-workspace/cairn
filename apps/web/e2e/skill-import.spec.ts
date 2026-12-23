@@ -231,7 +231,7 @@ test('import dialog computers tab lists computer-origin skills and imports selec
       teamId: 'team-1',
       name: 'agent-reach',
       description: '联网读取工具链',
-      computerName: 'xmonsMac-3574.local',
+      computerName: 'macbook.local',
     },
   ]);
   await page.goto(SKILLS);
@@ -241,7 +241,7 @@ test('import dialog computers tab lists computer-origin skills and imports selec
 
   const row = dialog.getByTestId('skill-candidate').filter({ hasText: 'agent-reach' });
   await expect(row).toBeVisible();
-  await expect(row).toContainText('xmonsMac-3574.local');
+  await expect(row).toContainText('macbook.local');
   await row.getByRole('checkbox').click();
   await dialog.getByRole('button', { name: '导入 1 个' }).click();
 

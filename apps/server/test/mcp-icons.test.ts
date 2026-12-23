@@ -77,7 +77,7 @@ describe('MCP rows show the icon of the project they run', () => {
     const s = bootServer();
     addStdio(s, 'browsermcp', 'npx', ['-y', '@browsermcp/mcp@latest']);
     addStdio(s, 'playwright', 'npx', ['@playwright/mcp@latest', '--background']);
-    addStdio(s, 'cua-driver', '/Users/xmon/.local/bin/cua-driver', ['mcp']);
+    addStdio(s, 'cua-driver', '/Users/alice/.local/bin/cua-driver', ['mcp']);
     const calls: string[] = [];
 
     await refreshMcpIcons({ db: s.db, fetch: fakeFetch(calls) });
