@@ -1,15 +1,16 @@
-import { type JSX, signal, Text, type TextStyle, View } from "nsh";
+import { createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View } from "nsh";
 import { Button, Checkbox, Input, TextView } from "nsh/base";
 import { parseAttachmentTokenLines } from "../../../../packages/shared/src/attachment-token";
 import { attachmentOf } from "../lib/message-attachments";
 import { tableOf, type UiItem, type UiView } from "../lib/reply-ui/element";
 import { diffWords, wordDiff } from "../lib/reply-ui/word-diff";
+import { APPEAR_MS, Appear } from "../ui/appear";
 import { FIELD_FOCUS } from "../ui/fields";
 import { Icon } from "../ui/icons";
 import { ToggleSwitch } from "../ui/settings-parts";
 import { FILL, HOVER_FADE, SLIDER_THUMB } from "../ui/surface-tokens";
 import { ValueSlider } from "../ui/value-slider";
-import { ShimmerText, Skeleton } from "../ui/loading";
+import { ShimmerText } from "../ui/loading";
 import { BarChart, LineChart, Ranges, ReplyDrawing } from "./ReplyCharts";
 import { AttachmentImage } from "./MessageAttachments";
 
@@ -50,7 +51,11 @@ function Items(props: { items: UiItem[]; inRow?: boolean }) {
             </If>
           }
         >
-          {(view) => <UiPart view={view()} />}
+          {(view) => (
+            <If when={view().arriving && !props.inRow} else={<UiPart view={view()} />}>
+              <Appear fresh><UiPart view={view()} /></Appear>
+            </If>
+          )}
         </If>
       )}
     </Each>
@@ -548,22 +553,18 @@ const PARTS: Record<string, Part> = {
   svg: ReplyDrawing,
 };
 
-export function ReplyWaiting(props: { stage: "start" | "more" }) {
+export function ReplyWaiting() {
+  const motion = createMotion({ initial: { opacity: 1 } });
+  let top: number | undefined;
+  const move = (next: number) => {
+    const moved = top !== undefined && top !== next;
+    top = next;
+    if (moved && !reduceMotion()) void motion.play({ keyframes: { opacity: [0, 1] }, duration: APPEAR_MS, easing: "easeOut" });
+  };
   return (
-    <If
-      when={props.stage === "start"}
-      else={
-        <View testID="reply-waiting-more" role="status" accessibilityLabel="还在写">
-          <ShimmerText class="text-[13px] text-muted-foreground">还在写…</ShimmerText>
-        </View>
-      }
-    >
-      <View testID="reply-waiting-start" role="status" accessibilityLabel="正在生成" class="w-full gap-2.5 py-1">
-        <ShimmerText class="text-[13px] text-muted-foreground">正在展开…</ShimmerText>
-        <Skeleton width="68%" height={12} radius={6} />
-        <Skeleton width="100%" height={20} radius={10} />
-      </View>
-    </If>
+    <View testID="reply-waiting" role="status" accessibilityLabel="正在生成" onLayout={(e) => move(e.bounds.origin.y)} style={{ opacity: motion.opacity }}>
+      <ShimmerText class="text-[13px] text-muted-foreground">正在生成…</ShimmerText>
+    </View>
   );
 }
 

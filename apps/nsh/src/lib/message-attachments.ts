@@ -117,17 +117,17 @@ export function newestLivePage(replies: readonly string[]): string | null {
 export interface ReadReply {
   parts: ReplyPart[];
   scripts: Program[];
-  waiting: "start" | "more" | null;
+  waiting: boolean;
 }
 
 export const splitReply = (text: string): ReplyPart[] => readReply(text).parts;
 
 export function readReply(text: string): ReadReply {
-  const read: ReadReply = { parts: [], scripts: [], waiting: null };
+  const read: ReadReply = { parts: [], scripts: [], waiting: false };
   for (const piece of splitUi(text)) {
     const begun = "block" in piece && (piece.block.closed || hasContent(piece.block.node));
-    if ("block" in piece) read.waiting = piece.block.node?.type !== "element" || !begun ? "start" : piece.block.closed ? null : "more";
-    else if (piece.text.trim()) read.waiting = null;
+    if ("block" in piece) read.waiting = piece.block.node?.type !== "element" || !piece.block.closed;
+    else if (piece.text.trim()) read.waiting = false;
     if ("text" in piece) addWords(piece.text, read.parts);
     else if (piece.block.node?.type === "script") read.scripts.push(piece.block.node.ast);
     else if (piece.block.node && begun) {

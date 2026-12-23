@@ -37,6 +37,7 @@ export class UiView {
   constructor(
     readonly node: UiElement,
     readonly scope: Scope,
+    readonly arriving = false,
   ) {}
 
   get name(): string {
@@ -117,7 +118,7 @@ export class UiView {
         return;
       }
       flush();
-      items.push({ kind: "element", key: `${key}-${node.name}`, element: new UiView(node, scope) });
+      items.push({ kind: "element", key: `${key}-${node.name}`, element: new UiView(node, scope, this.arriving) });
     };
     const addValue = (value: unknown, key: string) => {
       if (isWord(value)) words += String(value);

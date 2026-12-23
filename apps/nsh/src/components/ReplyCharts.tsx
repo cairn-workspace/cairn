@@ -1,7 +1,10 @@
-import { Canvas, type CanvasRenderingContext2D, colorScheme, computed, signal, Text, token, View } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, cleanup, colorScheme, computed, reduceMotion, signal, Text, token, untracked, View } from "nsh";
 import { CHART_COLORS, chartData, labelStride, valueRange } from "../lib/reply-ui/chart";
 import { drawSvg, viewBoxOf } from "../lib/reply-ui/drawing";
 import type { UiView } from "../lib/reply-ui/element";
+import { drawingEntrances } from "../lib/reply-ui/entrances";
+import { APPEAR_MS } from "../ui/appear";
+import { Skeleton } from "../ui/loading";
 
 const FONT = "-apple-system, 'PingFang SC', 'Segoe UI', 'Microsoft YaHei UI', sans-serif";
 const LABEL = `12px ${FONT}`;
@@ -385,10 +388,29 @@ export function Ranges(props: { view: UiView }) {
 
 export function ReplyDrawing(props: { view: UiView }) {
   const width = signal(0);
+  const clock = signal(0);
+  const covered = signal(!untracked(() => props.view.arriving));
+  const entrances = drawingEntrances(reduceMotion() ? 0 : APPEAR_MS);
+  let frame: number | undefined;
+  cleanup(() => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+  });
+  const step = () => {
+    frame = undefined;
+    clock.update((now) => now + 1);
+    if (entrances.started() && !entrances.moving(Date.now())) covered.set(true);
+  };
   const box = () => viewBoxOf(props.view);
   const size = () => {
     const scale = Math.min(1.5, width() / box().width);
     return { width: Math.round(box().width * scale), height: Math.round(box().height * scale) };
+  };
+  const paint = (cx: CanvasRenderingContext2D, room: { width: number }) => {
+    clock();
+    const now = Date.now();
+    const animated = props.view.arriving;
+    drawSvg(cx, props.view, room.width / box().width, ink(), animated ? (path) => entrances.shown(path, now) : undefined);
+    if (animated && frame === undefined && (entrances.moving(now) || (entrances.started() && !untracked(covered)))) frame = requestAnimationFrame(step);
   };
   return (
     <View
@@ -398,11 +420,14 @@ export function ReplyDrawing(props: { view: UiView }) {
       onLayout={(e) => width.set(e.bounds.size.width)}
     >
       <If when={width() > 0}>
-        <Canvas
-          class={`overflow-hidden rounded-[10px] ${props.view.items().some((item) => item.kind === "element" && item.element.name !== "defs") ? "" : "bg-foreground/[0.06]"}`}
-          style={size()}
-          draw={(cx, room) => drawSvg(cx, props.view, room.width / box().width, ink())}
-        />
+        <View style={size()}>
+          <If when={!covered()}>
+            <View testID="reply-drawing-waiting" class="absolute left-0 top-0">
+              <Skeleton width={size().width} height={size().height} radius={10} />
+            </View>
+          </If>
+          <Canvas class="overflow-hidden rounded-[10px]" style={size()} draw={paint} />
+        </View>
       </If>
     </View>
   );

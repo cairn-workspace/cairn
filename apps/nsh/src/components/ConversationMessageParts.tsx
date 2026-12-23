@@ -34,6 +34,7 @@ import { FindableText, markdownText, plainFindText, REPLY_MARKDOWN } from "./Con
 import { DiagramBlock, drawingOf, LivePage } from "./LiveBlocks";
 import { draftInComposer } from "./ConversationComposer";
 import { AttachmentImage, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
+import { Appear } from "../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING } from "../ui/surface-tokens";
@@ -81,7 +82,7 @@ export const livePageId = signal<string | null>(null);
 
 function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | null; streaming?: boolean; onReach?: () => void }) {
   const text = () => (props.part.kind === "text" ? (props.scope ? fillWords(props.part.text, props.scope) : props.part.text) : null);
-  const view = () => (props.part.kind === "ui" && props.scope ? new UiView(props.part.node, props.scope) : null);
+  const view = () => (props.part.kind === "ui" && props.scope ? new UiView(props.part.node, props.scope, props.streaming) : null);
   const image = () => (props.part.kind === "image" ? props.part : null);
   const file = () => (props.part.kind === "file" && props.part.attachmentId !== livePageId() ? props.part : null);
   const page = () => (props.part.kind === "file" && props.part.attachmentId === livePageId() ? props.part : null);
@@ -90,7 +91,7 @@ function ReplyPartView(props: { part: ReplyPart; msgId: string; scope: Scope | n
   return (
     <View>
       <If when={text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} />}</If>
-      <If when={view()}>{(value) => <View onMouseMove={() => props.onReach?.()}><UiPart view={value()} /></View>}</If>
+      <If when={view()}>{(value) => <View onMouseMove={() => props.onReach?.()}><Appear fresh={props.streaming ?? false}><UiPart view={value()} /></Appear></View>}</If>
       <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
       <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
       <If when={page()}>{(value) => <LivePage part={value()} />}</If>
@@ -132,7 +133,7 @@ function ReplyBody(props: { text: string; msgId: string; streaming?: boolean; on
       <Each of={reply().parts} key={(part) => part.key}>
         {(part) => <ReplyPartView part={part()} msgId={props.msgId} scope={scope()} streaming={props.streaming} onReach={props.onReach} />}
       </Each>
-      <If when={props.streaming ? reply().waiting : null}>{(stage) => <ReplyWaiting stage={stage()} />}</If>
+      <If when={props.streaming && reply().waiting}><ReplyWaiting /></If>
     </>
   );
 }
