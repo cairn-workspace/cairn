@@ -26,5 +26,6 @@ Invariants for `apps/daemon` (outbound execution plane). Update this file in the
 ## Permissions, desktop bridge, and outside usage
 
 - Host browser/desktop control lives under `apps/daemon/src/browser/` and `apps/daemon/src/backend/` behind host-permission guards.
-- `@cairn/shared/client-host/*` defines desktop-host contracts exposed by `apps/daemon/src/desktop-host/service.ts` as a loopback bearer-token HTTP/SSE bridge (`cairn desktop-host`), rejecting browser `Origin` headers with `403`.
+- `@cairn/shared/client-host/*` defines desktop-host contracts exposed by `apps/daemon/src/desktop-host/service.ts` as a loopback bearer-token HTTP/SSE bridge (`cairn-runner desktop-host`), rejecting browser `Origin` headers with `403`.
+- The native app starts it with `--local` (`apps/nsh/native/src/local_host.rs`): it then serves this computer's own server and Runner and leaves the active host saved in `cairn-host.json` alone. `POST /host/remote-runner` runs this computer's Runner for a remote server from its own home (`REMOTE_RUNNER_SUBDIR`), so the local Runner's identity stays intact. One app at a time owns the data directory (`runner.lock`), and the whole tree ends with the app through `CAIRN_PARENT_PID`.
 - `packages/oar-runtime/src/usage/outside-usage.ts` runs only via the hidden lowest-priority `usage-scan` command, excludes runner-owned dirs, and reports daily totals only (`packages/oar-runtime/test/outside-usage.test.ts`).

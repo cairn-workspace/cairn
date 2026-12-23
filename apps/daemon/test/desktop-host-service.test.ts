@@ -5,7 +5,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { resolveDesktopHostPaths } from '../src/desktop-host/paths.js';
-import { startDesktopHostServer } from '../src/desktop-host/service.js';
+import {
+  createDesktopHostController,
+  startDesktopHostServer,
+} from '../src/desktop-host/service.js';
+
+test('Windows keeps its data where the old app kept it', () => {
+  const env = { APPDATA: '/Users/a/AppData/Roaming' };
+  expect(resolveDesktopHostPaths({ env, platform: 'win32', home: '/Users/a' }).hostFile).toBe(
+    join(env.APPDATA, 'com.xiechimon.cairn', 'cairn-host.json'),
+  );
+});
 
 describe('desktop-host loopback bridge onto @cairn/shared/client-host (#6007)', () => {
   const cleanups: Array<() => Promise<void> | void> = [];
@@ -185,6 +195,12 @@ describe('desktop-host loopback bridge onto @cairn/shared/client-host (#6007)', 
     expect(status.json.activeId).toBe('remote-1');
     const savedToken = await host.controller.getDeviceToken('https://legacy-host.example.test');
     expect(savedToken).toBe('legacy-token-preserved');
+
+    const own = createDesktopHostController({ paths, platform: 'darwin', localOnly: true });
+    cleanups.push(() => own.close());
+    expect(own.bootState().activeId).toBe('local');
+    expect(own.trayState().activeHostId).toBe('local');
+    expect(JSON.parse(readFileSync(paths.hostFile, 'utf8')).hosts.activeId).toBe('remote-1');
 
     const retiredRoutes = [
       ['GET', '/host/update-channel'],

@@ -31,7 +31,7 @@ function harness(over: Partial<AppUpdateApi> = {}) {
   return { calls, states, controller };
 }
 
-test("a found update downloads in the background and stops at ready", async () => {
+test("a found update downloads and is set to install at quit, without being asked", async () => {
   const { controller, calls, states } = harness();
   await controller.check();
   expect(controller.state()).toEqual({
@@ -40,12 +40,11 @@ test("a found update downloads in the background and stops at ready", async () =
     notes: "修好了",
     progress: 1,
     error: null,
-    quitArmed: false,
   });
   expect(calls.check).toBe(1);
   expect(calls.download).toBe(1);
   expect(calls.restart).toBe(0);
-  expect(calls.quit).toBe(0);
+  expect(calls.quit).toBe(1);
   expect(states[0].phase).toBe("checking");
   expect(states[states.length - 1].phase).toBe("ready");
 });
@@ -97,21 +96,39 @@ test("a failed download reports the error and never installs", async () => {
   expect(calls.quit).toBe(0);
 });
 
-test("relaunch and install-on-quit only act once the update is ready", async () => {
+test("relaunch only acts once the update is ready", async () => {
   const { controller, calls } = harness();
   await controller.relaunch();
-  await controller.armQuit();
   expect(calls.restart).toBe(0);
-  expect(calls.quit).toBe(0);
+});
 
+test("a later check keeps the waiting update, and takes a newer one", async () => {
+  let version = "1.2.0";
+  const { controller, calls, states } = harness({ check: async () => ({ version, canInstall: true }) });
+  await controller.check();
+  const published = states.length;
+  await controller.check();
+  expect(states.length).toBe(published);
+  expect(calls.download).toBe(1);
+  version = "1.3.0";
+  await controller.check();
+  expect(controller.state().version).toBe("1.3.0");
+  expect(calls.download).toBe(2);
+  expect(calls.quit).toBe(2);
+});
+
+test("a check that cannot reach the release keeps the waiting update", async () => {
+  let online = true;
+  const { controller } = harness({
+    check: async () => {
+      if (!online) throw new Error("offline");
+      return { version: "1.2.0", canInstall: true };
+    },
+  });
+  await controller.check();
+  online = false;
   await controller.check();
   expect(controller.state().phase).toBe("ready");
-
-  await controller.armQuit();
-  expect(calls.quit).toBe(1);
-  expect(controller.state().phase).toBe("ready");
-  expect(controller.state().quitArmed).toBe(true);
-  expect(calls.restart).toBe(0);
 });
 
 test("relaunch installs and restarts once ready", async () => {
@@ -122,17 +139,15 @@ test("relaunch installs and restarts once ready", async () => {
   expect(controller.state().phase).toBe("installing");
 });
 
-test("a failed install-on-quit reports why and does not arm", async () => {
+test("an update that cannot be put in place reports why", async () => {
   const { controller } = harness({
     installOnQuit: async () => {
       throw new Error("移不动应用");
     },
   });
   await controller.check();
-  await controller.armQuit();
   expect(controller.state().phase).toBe("failed");
   expect(controller.state().error).toBe("移不动应用");
-  expect(controller.state().quitArmed).toBe(false);
 });
 
 test("a second check while one is running does nothing", async () => {

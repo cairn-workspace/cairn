@@ -14,9 +14,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { stageRunner, stageServer, summarizeStagedDir } from './stage-sidecars.mjs';
+import { stageRunner, stageServer, summarizeStagedDir } from './stage-local-host.mjs';
 
-const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..', '..');
+const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
 const DAEMON_DIR = join(REPO_ROOT, 'apps', 'daemon');
 const DAEMON_PKG = JSON.parse(
   await import('node:fs/promises').then((m) =>
@@ -188,6 +188,31 @@ test('staged real daemon cli runs --version and --help without workspace node_mo
     const help = spawnSync(process.execPath, [stagedCli, '--help'], { encoding: 'utf8' });
     assert.equal(help.status, 0, help.stderr);
     assert.ok(help.stdout.includes('Usage:'));
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('staged scripts are smaller, still run, and keep function names', () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'cairn-stage-minify-'));
+  const fakeDaemon = join(tempRoot, 'daemon');
+  try {
+    mkdirSync(join(fakeDaemon, 'dist'), { recursive: true });
+    const source =
+      '#!/usr/bin/env node\nimport { sep } from "node:path";\n\nfunction readableName(value) {\n      const spaced = value;\n      return spaced;\n}\n\nconsole.log(readableName.name, readableName(1), typeof sep);\n';
+    writeFileSync(join(fakeDaemon, 'dist', 'cli.mjs'), source);
+    writeFileSync(join(fakeDaemon, 'package.json'), '{}');
+    stageRunner('darwin', 'arm64', {
+      daemonDir: fakeDaemon,
+      resourcesDir: join(tempRoot, 'resources'),
+      resolveFromDir: DAEMON_DIR,
+    });
+    const staged = join(tempRoot, 'resources', 'runner', 'dist', 'cli.mjs');
+    assert.ok(statSync(staged).size < source.length);
+    assert.equal(
+      spawnSync(process.execPath, [staged], { encoding: 'utf8' }).stdout,
+      'readableName 1 string\n',
+    );
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }

@@ -33,6 +33,19 @@ test('the nsh release publishes one signed updater manifest for macOS and Window
   assert.doesNotMatch(workflow, /\.nshpkg/);
 });
 
+test('an installed app downloads only what changed since the published version', () => {
+  const workflow = read('.github/workflows/nsh-build.yml');
+  assert.match(workflow, /--previous "\$archive"/);
+  assert.equal(workflow.split('dist/nsh-manifest/*.patch').length - 1, 2);
+});
+
+test('every platform ships its own server and Runner inside the app', () => {
+  const workflow = read('.github/workflows/nsh-build.yml');
+  for (const step of ['stage-local-host.mjs', 'nsh-bundle-local-host.mjs']) {
+    assert.equal(workflow.split(step).length - 1, 2, step);
+  }
+});
+
 test('a dry run builds the dispatched ref and a release builds the decided main tip', () => {
   const workflow = read('.github/workflows/nsh-build.yml');
   const dryRunRef = 'inputs.publish_release == false) && github.sha || needs.decide.outputs.sha';
