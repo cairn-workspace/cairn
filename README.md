@@ -178,7 +178,7 @@ Cairn is built with Cairn: agents inside it pick up tickets and open pull reques
 ## Acknowledgments
 
 Cairn learned from products we read the source or docs of and used ourselves (no code copied; bundled credits below):
-[Amp](https://ampcode.com) · [Paseo](https://github.com/getpaseo/paseo) · [Orca](https://github.com/stablyai/orca) · [T3 Code](https://github.com/pingdotgg/t3code) · [Multica](https://github.com/multica-ai/multica) · [todos.dev](https://todos.dev) · [Claude Code](https://claude.com/product/claude-code) · [Codex](https://github.com/openai/codex) · [pi](https://github.com/badlogic/pi-mono)
+[Raycast Agents](https://www.raycast.com) (desktop UI design reference) · [Amp](https://ampcode.com) · [Paseo](https://github.com/getpaseo/paseo) · [Orca](https://github.com/stablyai/orca) · [T3 Code](https://github.com/pingdotgg/t3code) · [Multica](https://github.com/multica-ai/multica) · [todos.dev](https://todos.dev) · [Claude Code](https://claude.com/product/claude-code) · [Codex](https://github.com/openai/codex) · [pi](https://github.com/badlogic/pi-mono)
 
 ## Third-Party Credits
 

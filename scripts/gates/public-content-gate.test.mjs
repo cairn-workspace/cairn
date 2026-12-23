@@ -469,6 +469,9 @@ test('personal PII rules reject owner name, emails, home paths, tailnet IPs, and
     ['100', '83', '149', '60'].join('.'),
     `${'Ians-Mac-' + 'mini'}.local`,
     `${'xmonsMac-' + '3574'}.local`,
+    `${'ian.' + 'dogfood'}@gmail.com`,
+    `wss://signal.${'xmo' + 'n'}.me`,
+    `https://feedback.${'xmo' + 'n'}.me/submit`,
   ];
   mkdirSync(join(cwd, 'apps/web/test'), { recursive: true });
   mkdirSync(join(cwd, 'apps/web/fixtures'), { recursive: true });
@@ -493,6 +496,8 @@ test('personal PII rules reject owner name, emails, home paths, tailnet IPs, and
       "export const ip1 = '100.64.0.10';",
       "export const ip2 = '100.64.0.20';",
       "export const host = 'macmini.local';",
+      "export const signal = 'wss://signal.cairne.org';",
+      "export const feedback = 'https://feedback.cairne.org/submit';",
     ].join('\n') + '\n',
   );
   git('add', safePath);

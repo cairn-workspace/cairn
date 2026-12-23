@@ -145,7 +145,7 @@ try {
   const inputOk = (await input.getAttribute('placeholder')) === 'owner/repo';
   check(inputOk, `UI: owner/repo input (placeholder ${await input.getAttribute('placeholder')})`);
   await page.locator('#prj-new-name').fill('verify-gh-manual');
-  await input.fill('xiechimon/cairn');
+  await input.fill('cairn-workspace/cairn');
   const submit = page.getByRole('button', { name: '创建项目' });
   const enabled = await submit.isEnabled();
   check(enabled, 'UI:name + 合法 owner/repo(isGithubRepoRef 过闸)→ 创建钮放开');
@@ -163,7 +163,7 @@ try {
   payloads.projectsAfterCreate = list;
   const row = (list.json ?? []).find((p) => p.id === projectId);
   check(
-    row?.repoKind === 'github' && row?.githubRepo === 'xiechimon/cairn',
+    row?.repoKind === 'github' && row?.githubRepo === 'cairn-workspace/cairn',
     `第二只眼:GET /api/projects 行 repoKind=github + githubRepo 原值(实际 ${JSON.stringify({ repoKind: row?.repoKind, githubRepo: row?.githubRepo })})`,
   );
 } finally {

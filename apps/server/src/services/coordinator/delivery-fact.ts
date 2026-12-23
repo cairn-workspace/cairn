@@ -20,7 +20,10 @@ export interface DeliveryFactInput {
   readonly sessionId: string | null;
   readonly branch?: string | null;
   readonly ship: TaskShip | null | undefined;
-  readonly receipt: Pick<GitReceipt, 'branch' | 'headSha' | 'ahead' | 'ship'> | null | undefined;
+  readonly receipt:
+    | Pick<GitReceipt, 'repo' | 'branch' | 'headSha' | 'ahead' | 'ship' | 'additionalReceipts'>
+    | null
+    | undefined;
   readonly hasChanges: boolean;
   readonly unmergedAfterShip?: boolean;
 }
@@ -55,6 +58,40 @@ export function deliveryFact(input: DeliveryFactInput): DeliveryFact {
   const reason = settled?.reason !== undefined ? `（${settled.reason}）` : '';
   const pr = settled?.prUrl !== undefined ? ` ${settled.prUrl}` : '';
 
+  if (receipt?.additionalReceipts !== undefined && receipt.additionalReceipts.length > 0) {
+    const changedExtras = receipt.additionalReceipts.filter(
+      (extra) => extra.ahead > 0 || extra.ship !== undefined,
+    );
+    if (changedExtras.length > 0) {
+      const primaryLabel = receipt.repo ?? 'default';
+      const primaryShip = settled;
+      const primaryOk = primaryShip?.state === 'shipped' && shipLandedOnBase(primaryShip, base);
+      const primaryStatus =
+        primaryShip?.state === 'shipped'
+          ? primaryOk
+            ? `${primaryLabel}: 已合并${shortSha(primaryShip.headSha)}${primaryShip.prUrl ? ` ${primaryShip.prUrl}` : ''}`
+            : `${primaryLabel}: 未合并（推送到 ${primaryShip.target ?? workBranch ?? 'branch'}${primaryShip.prUrl ? ` ${primaryShip.prUrl}` : ''}）`
+          : primaryShip?.state === 'failed'
+            ? `${primaryLabel}: 合并失败${primaryShip.reason ? `（${primaryShip.reason}）` : ''}`
+            : receipt.ahead > 0
+              ? `${primaryLabel}: 未合并（工作分支 ${receipt.branch}${shortSha(receipt.headSha)}）`
+              : `${primaryLabel}: 无改动`;
+      const extraStatuses = changedExtras.map((extra) => {
+        const s = extra.ship;
+        if (s?.state === 'shipped') {
+          return `${extra.repo}: 已合并${shortSha(s.headSha)}${s.prUrl ? ` ${s.prUrl}` : ''}`;
+        }
+        if (s?.state === 'failed') {
+          return `${extra.repo}: 合并失败${s.reason ? `（${s.reason}）` : ''}`;
+        }
+        return `${extra.repo}: 未合并（工作分支 ${extra.branch}${shortSha(extra.headSha)}）`;
+      });
+      const allLanded =
+        (receipt.ahead === 0 && primaryShip === null ? true : primaryOk) &&
+        changedExtras.every((extra) => extra.ship?.state === 'shipped');
+      return { landed: allLanded, text: [primaryStatus, ...extraStatuses].join('；') };
+    }
+  }
   if (settled?.state === 'shipped') {
     const landed = shipLandedOnBase(settled, base);
     const shipText = landed

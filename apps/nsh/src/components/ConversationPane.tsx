@@ -144,6 +144,7 @@ import {
 } from "./QuestionPanel";
 import { StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
+import { preparingLabel } from "../lib/task-standing";
 import { TaskBeforeLog } from "./TaskBeforeLog";
 import { TaskGroup } from "./TaskGroup";
 import { VoiceButton, VoiceControls } from "./VoiceControls";
@@ -569,9 +570,15 @@ export function ConversationPane() {
         <If
           when={
             activeView().kind === "worker" &&
-            !currentTodo()?.oarSessionId &&
-            !currentConversationId() &&
-            currentTodo()
+            currentTodo() &&
+            ((!currentTodo()?.oarSessionId && !currentConversationId()) ||
+              (isOarView() &&
+                !helperView() &&
+                !oarLoading() &&
+                !oarError() &&
+                groupedOar().length === 0 &&
+                unechoedInputs().length === 0 &&
+                Boolean(preparingLabel(currentTodo()?.execution?.preparing))))
           }
         >
           <View testID="task-before-log" class="w-full gap-6">

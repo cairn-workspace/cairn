@@ -142,7 +142,12 @@ export function reconcileOarWorkerPresence(
 
     try {
       void deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });
-    } catch {}
+    } catch (err) {
+      deps.logger?.warn(
+        { err, sessionId: row.id },
+        'failed to update session status while reconciling held runner session',
+      );
+    }
     actions.push({
       type: 'close',
       sessionId: h.sessionId,
@@ -690,7 +695,12 @@ export async function resumeQuotaParkedWorker(
     if (refreshed !== null && deps.hub) {
       try {
         deps.hub.publishTodoDoc(refreshed.teamId, refreshed);
-      } catch {}
+      } catch (err) {
+        deps.logger?.warn(
+          { err, todoId: refreshed.id },
+          'failed to publish refreshed todo doc after quota resume',
+        );
+      }
     }
   }
   deps.machineHub.sendToMachine(targetRunner.id, committed.eventPlan.event);

@@ -24,6 +24,7 @@ import {
   groupedProjects,
   openNativeMenu,
   openOnboarding,
+  isDevelopmentBuild,
   openProjectSettings,
   openSettings,
   searchOpen,
@@ -727,11 +728,15 @@ function AccountMenu() {
             shortcut: "mod+,",
             onSelect: () => openSettings("account"),
           },
-          {
-            label: "引导流程",
-            symbol: "sparkles",
-            onSelect: () => openOnboarding(),
-          },
+          ...(isDevelopmentBuild()
+            ? [
+                {
+                  label: "引导流程",
+                  symbol: "sparkles",
+                  onSelect: () => openOnboarding(),
+                },
+              ]
+            : []),
           {
             label: "刷新数据",
             symbol: "arrow.clockwise",

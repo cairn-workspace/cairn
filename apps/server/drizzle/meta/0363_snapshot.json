@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "c3ba6294-7eed-4b98-9cfc-c88279698632",
+  "id": "2f83e02b-c3a7-4ed3-938a-572463c1ff2f",
   "prevId": "5aad9269-122c-45f9-9030-67e8c885a244",
   "tables": {
     "step": {
@@ -3878,6 +3878,13 @@
         },
         "baseBranch": {
           "name": "baseBranch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "repositories": {
+          "name": "repositories",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -10646,104 +10653,6 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "worker_usage_minute": {
-      "name": "worker_usage_minute",
-      "columns": {
-        "sessionId": {
-          "name": "sessionId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "accountId": {
-          "name": "accountId",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "minuteAt": {
-          "name": "minuteAt",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "input": {
-          "name": "input",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "output": {
-          "name": "output",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "cacheRead": {
-          "name": "cacheRead",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "cacheWrite": {
-          "name": "cacheWrite",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "worker_usage_minute_at_idx": {
-          "name": "worker_usage_minute_at_idx",
-          "columns": [
-            "minuteAt"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "worker_usage_minute_sessionId_session_id_fk": {
-          "name": "worker_usage_minute_sessionId_session_id_fk",
-          "tableFrom": "worker_usage_minute",
-          "tableTo": "session",
-          "columnsFrom": [
-            "sessionId"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "worker_usage_minute_sessionId_model_accountId_minuteAt_pk": {
-          "columns": [
-            "sessionId",
-            "model",
-            "accountId",
-            "minuteAt"
-          ],
-          "name": "worker_usage_minute_sessionId_model_accountId_minuteAt_pk"
-        }
-      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     }

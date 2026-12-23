@@ -40,6 +40,7 @@ export interface SearchAction {
   icon: string;
   shortcut?: string;
   keywords: string[];
+  devOnly?: boolean;
 }
 
 type ActionSection = "reply" | "edit" | "task" | "create" | "window" | "go" | "app";
@@ -90,7 +91,7 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
   { id: "settings", section: "app", label: "打开设置", icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
   { id: "git-settings", section: "app", label: "打开 Git 与 AutoFix 设置", icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
   { id: "shortcuts", section: "app", label: "查看快捷键", icon: "keyboard", shortcut: "mod+/", keywords: ["shortcuts", "keys"] },
-  { id: "onboarding", section: "app", label: "重新体验引导流程", icon: "sparkles", keywords: ["onboarding", "guide"] },
+  { id: "onboarding", section: "app", label: "重新体验引导流程", icon: "sparkles", keywords: ["onboarding", "guide"], devOnly: true },
 ];
 
 const RECENT_LIMIT = 6;
@@ -116,6 +117,7 @@ export function buildSearchItems(input: {
   scope: SearchScope;
   searching: boolean;
   inTask: boolean;
+  includeDevActions?: boolean;
 }): SearchItem[] {
   const projectMap = new Map(input.projects.map((p) => [p.id, p]));
   const byRecency = [...input.todos].sort((a, b) => lastActive(b) - lastActive(a));
@@ -188,7 +190,7 @@ export function buildSearchItems(input: {
     target: { kind: "action", actionId: a.id },
   });
   const here = CONVERSATION_ACTIONS.filter((a) => input.inTask || !a.taskOnly).map(action);
-  const general = SEARCH_ACTIONS.map(action);
+  const general = SEARCH_ACTIONS.filter((a) => input.includeDevActions || !a.devOnly).map(action);
 
   if (input.scope === "tasks") return [...waiting, ...rest];
   if (input.scope === "projects") return projects;

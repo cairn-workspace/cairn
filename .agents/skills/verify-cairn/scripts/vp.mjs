@@ -585,7 +585,7 @@ function git(args) {
 function repoSlug() {
   const url = git(['remote', 'get-url', 'origin']);
   const m = url.match(/github\.com[/:]([^/]+\/[^/.]+?)(?:\.git)?$/) ?? url.match(/\/git\/([^/]+\/[^/.]+?)(?:\.git)?$/);
-  return m ? m[1] : 'xiechimon/cairn';
+  return m ? m[1] : 'cairn-workspace/cairn';
 }
 
 function linksCommand(argv) {

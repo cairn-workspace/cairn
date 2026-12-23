@@ -38,9 +38,10 @@ const githubNodeId = /^(?:PRRT|PRR|PRRC|IC|PR|I|D|DC)_kwDO[A-Za-z0-9_-]+$/;
 const publicRepositoryNodePrefix = '_kwDOUSKs6c';
 const piiName = new RegExp(`\\b${'Xmo' + 'n'} ${'Da' + 'i'}\\b`, 'gi');
 const piiEmail = new RegExp(
-  `(?<![+\\w.-])(?:${'xie' + 'chimon'}@(?:qq|outlook|gmail)\\.com|${'xmo' + 'n'}(?:235|267|345)@gmail\\.com|${'xie' + 'mom567'}@gmail\\.com|${'own' + 'er'}@qq\\.com)\\b`,
+  `(?<![+\\w.-])(?:${'xie' + 'chimon'}@(?:qq|outlook|gmail)\\.com|${'xmo' + 'n'}(?:235|267|345)@gmail\\.com|${'xie' + 'mom567'}@gmail\\.com|${'own' + 'er'}@qq\\.com|${'ian.' + 'dogfood'}@gmail\\.com)\\b`,
   'gi',
 );
+const piiRetiredDomain = new RegExp(`\\b(?:${'xmo' + 'n'}\\.me)\\b`, 'gi');
 const piiPath = new RegExp(
   `(?:/home/${'xmo' + 'n'}|/Users/(?:${'ia' + 'n'}|${'xmo' + 'n'}))(?=$|[/\\s'"\`):;,\\]])`,
   'g',
@@ -62,6 +63,7 @@ const rules = [
   ['identifier', identifier],
   ['personal-pii', piiName],
   ['personal-pii', piiEmail],
+  ['personal-pii', piiRetiredDomain],
   ['personal-pii', piiPath],
   ['personal-pii', piiTailscaleIp],
   ['personal-pii', piiHostname],

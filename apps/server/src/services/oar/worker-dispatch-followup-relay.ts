@@ -130,7 +130,12 @@ export async function resendUnconfirmedOarWorkerInputsForMachine(
     try {
       trackPendingOarWorkerInput({ ...item, sentAt: nowMs() });
       relayOarWorkerInputSync(deps, row, item.text, item.clientMessageId);
-    } catch {}
+    } catch (err) {
+      deps.logger?.warn(
+        { err, sessionId: row.id, clientMessageId: item.clientMessageId },
+        'failed to relay queued worker input after reconnect',
+      );
+    }
   }
 }
 
@@ -157,7 +162,7 @@ export function deliverParkedQuestionOutcome(
 }
 
 export function reopenTodoForFollowup(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'hub' | 'readTodo'>,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'hub' | 'readTodo' | 'logger'>,
   sessionId: string,
 ): TodoRecord | null {
   const linked = deps.db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
@@ -188,7 +193,12 @@ export function reopenTodoForFollowup(
   if (updated !== null && deps.hub) {
     try {
       deps.hub.publishTodoDoc(updated.teamId, updated);
-    } catch {}
+    } catch (err) {
+      deps.logger?.warn(
+        { err, todoId: updated.id },
+        'failed to publish updated todo doc after parked question outcome',
+      );
+    }
   }
   return updated;
 }
@@ -819,7 +829,7 @@ export function relayOarWorkerInputSync(
 }
 
 export async function appendFollowupToParkedOfflineSession(
-  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId' | 'store'>,
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId' | 'store' | 'logger'>,
   row: SessionRow,
   body: { text: string; clientMessageId?: string; attachmentIds?: readonly string[] },
   opts?: {
@@ -859,14 +869,24 @@ export async function appendFollowupToParkedOfflineSession(
         attachmentIds: [...(body.attachmentIds ?? []), ...(opts?.grantAttachmentIds ?? [])],
         verify: true,
       });
-    } catch {}
+    } catch (err) {
+      deps.logger?.warn(
+        { err, sessionId: row.id },
+        'failed to grant worker attachments on followup reopen',
+      );
+    }
   } else if (opts?.grantAttachmentIds !== undefined && opts.grantAttachmentIds.length > 0) {
     try {
       grantWorkerAttachments(deps, row.id, {
         attachmentIds: opts.grantAttachmentIds,
         verify: true,
       });
-    } catch {}
+    } catch (err) {
+      deps.logger?.warn(
+        { err, sessionId: row.id },
+        'failed to grant explicit worker attachments on followup reopen',
+      );
+    }
   }
   const alreadyRecorded = deps.store
     .readAll(row.id)
@@ -974,7 +994,12 @@ export async function relayOarWorkerInput(
           attachmentIds: [...(body.attachmentIds ?? []), ...(opts?.grantAttachmentIds ?? [])],
           verify: true,
         });
-      } catch {}
+      } catch (err) {
+        deps.logger?.warn(
+          { err, sessionId },
+          'failed to grant worker attachments on live followup',
+        );
+      }
       try {
         const existingMeta = deps.store.readSessionMetadata(sessionId);
         const ownerInputs = [
@@ -982,14 +1007,24 @@ export async function relayOarWorkerInput(
           { text: body.text, at: nowMs() },
         ].slice(-100);
         deps.store.writeSessionMetadata(sessionId, { ...(existingMeta ?? {}), ownerInputs });
-      } catch {}
+      } catch (err) {
+        deps.logger?.warn(
+          { err, sessionId },
+          'failed to persist owner input metadata on live followup',
+        );
+      }
     } else if (opts?.grantAttachmentIds !== undefined && opts.grantAttachmentIds.length > 0) {
       try {
         grantWorkerAttachments(deps, sessionId, {
           attachmentIds: opts.grantAttachmentIds,
           verify: true,
         });
-      } catch {}
+      } catch (err) {
+        deps.logger?.warn(
+          { err, sessionId },
+          'failed to grant explicit worker attachments on live followup',
+        );
+      }
     }
     return followup;
   };
