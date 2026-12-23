@@ -431,10 +431,7 @@ install_dependencies_in() {
 }
 
 build_target() {
-  local pkg
-  pkg="$(package_manager "$BUILD_CHECKOUT")" || return 1
-  (cd "$BUILD_CHECKOUT/apps/server" && $(background_command) node build.mjs) || return 1
-  (cd "$BUILD_CHECKOUT" && $(background_command) npx -y "$pkg" --filter @cairn/web build)
+  (cd "$BUILD_CHECKOUT/apps/server" && $(background_command) node build.mjs)
 }
 
 rehearse_migrations() {
