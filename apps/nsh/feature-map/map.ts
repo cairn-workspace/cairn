@@ -267,7 +267,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "rename-account", title: "重命名账号", after: "settings-models", window: "settings", enter: [{ press: "source-claude" }, { press: "account-menu-acc-claude-2 >> nth=0" }, { choose: "重命名…" }], shows: "account-rename-sheet",
-    use: "The name shown for this account everywhere.", code: ["src/components/ModelsSection.tsx"],
+    use: "The name shown for this account everywhere.", code: ["src/components/RenameAccountSheet.tsx", "src/components/ModelsSection.tsx"],
   },
   settings("machines", "电脑", "settings-machines-section", "Computers that run tasks, their state and agent tools. Pressing one opens its page.", ["src/components/MachinesSection.tsx"]),
   {

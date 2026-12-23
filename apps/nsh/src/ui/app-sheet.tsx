@@ -1,7 +1,7 @@
 import { type JSX, signal, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { currentWindow, Window } from "nsh/desktop";
-import { FloatingSurface } from "./floating-primitives";
+import { EscapeDismiss, FloatingSurface } from "./floating-primitives";
 import { type MarkGate, MarksShown } from "./icons";
 import { hasNativeControls, NativeSheet } from "./native-controls";
 import { FLOATING_SHADOW } from "./surface-tokens";
@@ -32,13 +32,14 @@ function markGate(onSettled: () => void): MarkGate & { settle: () => void } {
   };
 }
 
-function SheetBody(props: { testID: string; label: string; width: number; children?: JSX.Element }) {
+function SheetBody(props: { testID: string; label: string; width: number; onEscape: () => void; children?: JSX.Element }) {
   const ready = signal(false);
   const gate = markGate(() => ready.set(true));
   return (
     <MarksShown.Provider value={gate}>
       <View testID={props.testID} role="dialog" accessibilityLabel={props.label} onLayout={() => requestAnimationFrame(gate.settle)} style={{ width: props.width }} class="p-5">
         <NativeSheet ready={ready()} class="absolute left-0 top-0 h-px w-px" />
+        <EscapeDismiss onEscape={props.onEscape} />
         {props.children}
       </View>
     </MarksShown.Provider>
@@ -92,12 +93,14 @@ export function AppSheet(props: {
           titleBar={{ style: "hidden", controls: "app" }}
           resizable={false}
           sizeToContent
-          closeOnEscape
+          closeOnEscape={false}
+          closeOnPress={false}
+          onClosePress={props.onClose}
           onOpenChange={(e) => {
             if (!e.open) props.onClose();
           }}
         >
-          <SheetBody testID={props.testID} label={props.label} width={width()}>
+          <SheetBody testID={props.testID} label={props.label} width={width()} onEscape={props.onClose}>
             {props.children}
           </SheetBody>
         </Window>

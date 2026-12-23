@@ -5,6 +5,8 @@ import {
   connectAndBootstrap,
   loadCurrentMessages,
   messages,
+  messagesLoading,
+  openingConversation,
   refreshBootstrapQuiet,
   selectView,
   signOutHost,
@@ -174,6 +176,28 @@ test("a reload keeps the older messages already on screen, so nothing above the 
       await loadCurrentMessages();
       expect(messages()[0]?.id).toBe("m161");
       expect(messages().length).toBe(40);
+    },
+  );
+});
+
+test("a conversation being opened is known to be opening until its messages are read", async () => {
+  const boot = { ...BASE_BOOT, chiefThreads: [{ id: "coord-1" }, { id: "chief-p1", projectId: "p1" }] };
+  const said = { id: "m1", role: "user", content: "把登录页改用通行密钥", createdAt: "2026-12-01T10:00:00Z" };
+  await withMockFetch(
+    (url) => jsonResponse(url.includes("/bootstrap") ? boot : url.includes("chief-p1/messages") ? { messages: [said] } : { messages: [], sessions: [] }),
+    async () => {
+      await connectAndBootstrap(HOST);
+      await waitUntil(() => !openingConversation() && !messagesLoading());
+      expect(messages()).toHaveLength(0);
+      selectView({ kind: "project", projectId: "p1" });
+      const looksEmpty: boolean[] = [];
+      while (messages().length === 0) {
+        looksEmpty.push(!openingConversation() && !messagesLoading());
+        await Promise.resolve();
+        if (looksEmpty.length % 50 === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+      expect(looksEmpty.filter(Boolean)).toHaveLength(0);
+      expect(openingConversation()).toBe(false);
     },
   );
 });

@@ -15,6 +15,7 @@ export {
   activeView,
   messages,
   messagesLoading,
+  openingConversation,
   messagesError,
   sendingMessage,
   activeRun,

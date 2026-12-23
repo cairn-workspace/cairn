@@ -41,6 +41,7 @@ export const activeView = signal<ActiveView>({ kind: "coordinator" });
 export const messages = signal<CairnMessage[]>([]);
 
 export const messagesLoading = signal(false);
+export const openingConversation = signal(false);
 
 export const messagesError = signal<string | null>(null);
 

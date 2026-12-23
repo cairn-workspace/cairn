@@ -16,7 +16,7 @@ import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, c
 import type { ActiveView, CairnMessage, HostConfig, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
+import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, openingConversation, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { loadConversationModel } from "./models";
@@ -930,6 +930,7 @@ export async function loadCurrentMessages() {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   const v = activeView();
+  openingConversation.set(false);
   if (!host) return;
   void loadConversationModel(host, v);
 
@@ -989,6 +990,7 @@ export async function loadCurrentMessages() {
   activeFetchBuffers.add(fetchBuf);
   const reloading = shownConversation === convId;
   if (!reloading) {
+    openingConversation.set(true);
     const cached = await readCachedMessages(convId);
     if (!sameView(activeView(), v)) {
       activeFetchBuffers.delete(fetchBuf);
@@ -998,8 +1000,11 @@ export async function loadCurrentMessages() {
       }
       return;
     }
-    messagesLoading.set(!cached);
-    messages.set(cached ?? []);
+    batch(() => {
+      openingConversation.set(false);
+      messagesLoading.set(!cached);
+      messages.set(cached ?? []);
+    });
     if (cached) shownConversation = convId;
   }
   messagesError.set(null);

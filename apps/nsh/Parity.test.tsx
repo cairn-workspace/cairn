@@ -279,7 +279,7 @@ test("a pairing code is issued, and a device paired twice is removed whole", asy
   await settings(app, "remote");
   await app.press("pairing-new");
   await app.waitFor("PAIR-ME");
-  await app.press("pairing-sheet-cancel");
+  await app.press("pairing-sheet-confirm");
   app.onDialog(() => "移除");
   await app.press("device-menu-d1");
   await app.chooseMenuItem("移除设备…");

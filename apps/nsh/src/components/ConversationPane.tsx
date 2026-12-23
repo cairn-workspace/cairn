@@ -76,6 +76,7 @@ import {
   messages,
   messagesError,
   messagesLoading,
+  openingConversation,
   modelSwitchMarks,
   oarError,
   oarLoading,
@@ -471,7 +472,7 @@ export function ConversationPane() {
   const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
   const cardShown = signal<QuestionSession | null>(null);
   const starting = () =>
-    !messagesLoading() && !messagesError() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker";
+    !openingConversation() && !messagesLoading() && !messagesError() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker";
   const dockLift = () => (starting() ? startLift(paneHeight(), composerHeight()) : 0);
   const follow = createMotion({ initial: { translateY: 0 } });
   let glide = { from: 0, at: 0 };
