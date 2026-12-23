@@ -85,10 +85,10 @@ export function createPresenceController(options: {
   readonly getTranscribeCapability?: () => MachineCapabilities['transcribe'];
   readonly workspaces?: WorkspaceManager;
   readonly activeSessionIds?: ReadonlySet<string>;
-  readonly skillsSyncHomeDir?: string;
-  readonly mcpChecker?: StdioMcpChecker;
-  readonly presenceIntervalMs?: number;
-  readonly presenceTimeoutMs?: number;
+  readonly skillsSyncHomeDir?: string | undefined;
+  readonly mcpChecker?: StdioMcpChecker | undefined;
+  readonly presenceIntervalMs?: number | undefined;
+  readonly presenceTimeoutMs?: number | undefined;
 }): PresenceController {
   const host = probeHostIdentity(options.paths.home);
   const hostKey = host?.hostKey;

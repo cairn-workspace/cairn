@@ -148,16 +148,10 @@ export async function connectOarMachineRunner(
     getTranscribeCapability: () => speech.transcribeService.capability(),
     workspaces,
     activeSessionIds,
-    ...(options.skillsSyncHomeDir !== undefined
-      ? { skillsSyncHomeDir: options.skillsSyncHomeDir }
-      : {}),
-    ...(options.mcpChecker !== undefined ? { mcpChecker: options.mcpChecker } : {}),
-    ...(options.presenceIntervalMs !== undefined
-      ? { presenceIntervalMs: options.presenceIntervalMs }
-      : {}),
-    ...(options.presenceTimeoutMs !== undefined
-      ? { presenceTimeoutMs: options.presenceTimeoutMs }
-      : {}),
+    skillsSyncHomeDir: options.skillsSyncHomeDir,
+    mcpChecker: options.mcpChecker,
+    presenceIntervalMs: options.presenceIntervalMs,
+    presenceTimeoutMs: options.presenceTimeoutMs,
   });
   isServerShutdown = () => presence.isServerShutdown();
   triggerPresenceIfConnected = () => presence.triggerPresenceIfConnected();
