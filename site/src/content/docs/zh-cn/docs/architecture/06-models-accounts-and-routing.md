@@ -1,6 +1,6 @@
 ---
 title: "06. 模型、账号、限额与路由调度"
-description: "以 subscriptionModels 为唯一真源、单一准入门禁叠加多账号自动切换与限流静默挂起的路由体系。"
+description: "以 subscriptionModels 为唯一真源、单一准入门禁叠加多账号自动切换、限额耗尽零 Token 用量回顾与执行机选路的路由体系。"
 ---
 
 Cairn 不转售任何模型用量。使用者把已有的订阅（ChatGPT / Codex、Claude Code 等）或 API Key 接入多台执行机，服务端结合执行机实时上报的能力清单与单一准入门禁进行路由调度。
@@ -20,6 +20,65 @@ flowchart LR
   Switch -->|"无备选账号"| Park["quota-wait.ts (保持 building 等待恢复)"]
 ```
 
+## 模型、执行机与账号四级选路漏斗
+
+每次 Coordinator 回复或 Worker 任务派发，都会按顺序经过四个阶段，把路由规则、机器健康、热项目缓存与多账号池彼此解耦。
+
+```mermaid
+flowchart TD
+  Start["对话轮次或任务派发请求"] --> Stage1["1. 模型与运行时解析 (routing-rules / model-routing / model-pick)"]
+  Stage1 --> Stage2["2. 执行机准入门禁 (isRunnerEligibleForDispatch)"]
+  Stage2 -->|"指定机器或已绑工作区"| Stage4["4. 在目标执行机上选择账号"]
+  Stage2 -->|"自动选机"| Stage3["3. 执行机排序 (热缓存亲和 + 最少负载 + defaultMachineId)"]
+  Stage3 --> Stage4
+  Stage4 -->|"当前或备选账号可用"| Execute["启动或继续会话"]
+  Stage4 -->|"该机账号全部受阻"| Wait["经 quota-wait.ts 保持 building 等待恢复"]
+```
+
+1. **第 1 阶段——模型与运行时解析**（`apps/server/src/services/providers/routing-rules.ts`、`apps/server/src/services/providers/model-routing.ts`、`apps/server/src/services/providers/model-pick.ts`）：按显式指定、项目/角色路由规则、团队默认值、厂商与运行时映射的优先级确定目标模型。
+2. **第 2 阶段——执行机准入门禁**（`apps/server/src/services/oar/worker-dispatch-runner-selection.ts` 中的 `isRunnerEligibleForDispatch`）：仅保留在线且 WebSocket 已连接、协议版本在支持窗口内、磁盘与内存健康、已安装并授权目标运行时/模型、满足所需能力，且通过 `runnerDispatchAccountEligibility`（当前账号可用，或已开启自动切号且存在至少一个未暂停的可用备选账号）的执行机。
+3. **第 3 阶段——执行机排序与平局裁决**（`apps/server/src/services/oar/worker-dispatch-runner-selection.ts` 中的 `pickLeastBusyRunner`）：
+   - 请求显式指定了机器（或会话已绑定工作区所在执行机）时，严格留在原机，不做静默跨机漂移。
+   - 否则按实时活跃 Worker 数量排序。
+   - **热项目亲和（Warm Project Affinity）**：`capabilities.cachedProjectIds` 包含当前 `projectId` 的执行机会优先承接，直到满足 `warmLoad < WARM_RUNNER_SPILL_LOAD`（`4`）且 `warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA`（`2`）不再成立时，才溢出到全局最空闲的可用执行机。
+   - 负载相同时优先选择 `defaultMachineId`。
+4. **第 4 阶段——执行机内账号选择**（`apps/server/src/services/machines/runner-account-eligibility.ts`、`apps/server/src/services/coordinator/coordinator-account.ts`）：
+   - 若 `activeAccountId` 对当前模型的额度分组可用（`isRunnerVendorAccountUsable`），优先继续使用。
+   - 确认额度耗尽且开启自动切号时，`resolveNextRunnerVendorAccount` 按配置顺序环形推进（`(fromIdx + 1) % list.length`），跳过已暂停或受阻的账号。
+   - `apps/server/src/services/providers/automatic-account-switch.ts` 持久化切换并迁移在途会话；若该机所有同厂商账号均受阻，则由 `apps/server/src/services/providers/quota-wait.ts` 将任务挂起为 `building`，等待最早重置时间点恢复。
+
+## 额度耗尽自动用量回顾架构
+
+当订阅到达窗口耗尽——无论是自动切换到备用账号（`account_switched`），还是全部账号受阻进入挂起等待（`quota_exhausted`）——Cairn 都会在对话流中自动附带一份**零额外 Token 的纯 SQL 用量回顾**。
+
+```mermaid
+flowchart LR
+  UsageDB["token_usage + chief_turn_usage (accountId)"] --> Agg["buildAccountQuotaRecap (五小时 SQL 聚合)"]
+  Agg --> Switch["account-switch-effects.ts (account_switched.recap)"]
+  Agg --> Park["quota-wait.ts + oar-control-plane-hooks.ts (quota_exhausted)"]
+  Agg --> Notify["notifications.ts (通知附带 Top-2 消耗摘要)"]
+  Switch --> Shared["runner-accounts.ts 共享 Schema"]
+  Park --> Shared
+  Shared --> NativeUI["QuotaRecapDivider.tsx (EventDivider + Collapsible)"]
+```
+
+### 为什么采用耗尽后纯 SQL 聚合，而不是提前让模型自述
+
+- **零额外 Token 开销**：窗口已经耗尽时，不会再浪费宝贵的对话轮次让即将触顶的模型自己写总结。
+- **零误报**：在上限以下自然结束的会话不会提前弹出打扰性的预警卡片。
+- **跨任务全局准确**：单轮模型调用看不到共享同一订阅的其他并发 Worker 任务，只有服务端 SQLite 持有完整的 `(teamId, vendor, accountId)` 归属账本（`#6341`）。
+- **单一契约覆盖两种结果**：自动切号和全号挂起复用同一套 `quotaUsageRecapSchema` 与聚合逻辑。
+
+### 投递、防重与原生 UI 稳定性不变量
+
+- **归属与聚合**：`token_usage` 与 `chief_turn_usage` 已记录 `accountId`；`apps/server/src/services/providers/quota-usage-recap.ts`（`buildAccountQuotaRecap`、`formatQuotaRecapNotificationSnippet`）按 `(teamId, vendor, accountId)` 聚合滚动五小时窗口内的总 Token、轮次、账号重置信息与 Top-3 消耗方（任务或 Coordinator）及占比。
+- **共享契约**：`packages/shared/src/records/runner-accounts.ts` 定义 `quotaUsageRecapSchema`、`accountSwitchedContentSchema.recap` 与 `quotaExhaustedContentSchema`。
+- **防重与通知**：自动切号由 `apps/server/src/services/providers/account-switch-effects.ts` 附带 `recap`；全号耗尽由 `apps/server/src/services/providers/quota-wait.ts` 与 `apps/server/src/services/oar/oar-control-plane-hooks.ts` 在首次挂起时写入带 5 分钟窗口防重的 `quota_exhausted` 记录，并由 `apps/server/src/services/notifications/notifications.ts` 在通知摘要中追加前两名消耗方。
+- **原生客户端零跳动约束**（`apps/nsh/src/components/QuotaRecapDivider.tsx`）：
+  - 在 `EventDivider` 中使用**固定宽度触发按钮**（固定文案配合 `FoldChevron` 旋转），点击展开/收起不会造成居中分隔线的水平位移。
+  - 使用原生 `Collapsible`（`reveal`）叠加遵循 `reduceMotion()` 的透明度动画，并将顶部间距放进折叠内容内部，收起时保持零额外纵向空隙。
+  - 账号标题/复制按钮与额度/消耗元数据拆成两行并在窄窗下自动换行；耗尽账号改为独立圆角小卡，避免多行换行时出现多余左边框；可点击任务行显示 `chevron-right` 并与不可点击的 Coordinator 行保持百分比列严格对齐。
+
 ## 单一真源契约
 
 | 关注点 | 权威模块 | 不变量 |
@@ -28,6 +87,7 @@ flowchart LR
 | 账号准入门禁 | `apps/server/src/services/machines/runner-account-eligibility.ts`、`apps/server/src/services/tasks/dispatch-eligibility.ts` | 派发、`getModelSources`、`getModelRouting` 与 `listLiveModelCatalog` 共用同一判定函数 |
 | 多账号自动切换 | `apps/server/src/services/providers/automatic-account-switch.ts`、`automatic-account-switch-eligibility.ts`、`automatic-account-switch-records.ts`、`account-switch-effects.ts` | 当某账号受限时，在同一执行机上自动切换至其他可用账号 |
 | 限流分类与挂起 | `apps/server/src/services/providers/quota-classifier.ts`、`quota-wait.ts`、`apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts` | 等待恢复的会话保持 `building` 而非直接失败；实时心跳自动治愈过期受限标记 |
+| 耗尽自动用量回顾 | `apps/server/src/services/providers/quota-usage-recap.ts`、`packages/shared/src/records/runner-accounts.ts`、`apps/nsh/src/components/QuotaRecapDivider.tsx` | 基于 `accountId` 的五小时窗口纯 SQL 聚合，零额外模型 Token，原生展开零位移 |
 | 路由规则与回退 | `apps/server/src/services/providers/routing-rules.ts`、`routing-defaults.ts`、`model-routing.ts`、`model-fallback.ts`、`model-pick.ts` | 取代已下线的旧版 Agent 路由，按项目与角色绑定机器与模型 |
 | 用量统计 | `apps/server/src/services/providers/token-usage-cost.ts`、`usage-daily.ts`、`outside-usage.ts` | 记录 Token 消耗与账号归属，支撑每日用量视图与外部 CLI 统计 |
 
@@ -37,6 +97,31 @@ flowchart LR
 2. 实时在线心跳与探活自动清除过期的受限状态，无需人工改库。
 3. Coordinator 的 `dispatch_task` 与 `oarWorkerDispatchOf` 共用 `quotaWaitDispatchPorts`，确保两条入口的调度与等待语义完全一致。
 
+## 竞品对比与 Cairn 最佳实践
+
+按仓库参考顺序（Amp → Paseo → Orca，订阅与账号模型已对齐 Orca），下表对比主流产品在多账号切换、执行机路由、用量回顾和消耗策略上的做法。
+
+| 维度 | Amp (`ampcode.com/manual`) | Paseo (`getpaseo/paseo`) | T3 Code (`pingdotgg/t3code`) | Orca (`stablyai/orca`) | Cairn |
+|---|---|---|---|---|---|
+| **多账号与切换** | 手动 CLI 切换；Model Routing 在受限时切向已配连接 | Quota Relay 在多个账号与机器间轮换接力，尽量不断开上下文 | `shadowHomePath` 隔离凭据；目前主要等待重置，社区在推回退链提案 | 隔离账号主目录 + 可选按优先级自动切换 | 按执行机维护账号池 + 优先级顺序自动切换（`automatic-account-switch.ts`） |
+| **执行机 / 拓扑** | 托管云端 Orb 与自托管 runner；线程绑定所属环境 | 本地 Client-Daemon 管理原生进程与 Worktree | 按线程驱动本地 CLI 实例 | 本地机器/Worktree 配账号选择 | 多机纯出站 Runner + 热项目亲和 + 最少负载排序 |
+| **用量可见与回顾** | 按需跑 CLI（`amp usage --details`）或向 Puck 追问 | 提供商与中继状态可见 | Usage → Limits 汇总滚动窗口与周窗口 | 状态栏快切 + 社区轮换脚本 | 耗尽时刻自动插入零 Token 纯 SQL `EventDivider` 回顾卡 + 通知附前两名消耗 |
+| **默认消耗策略** | 单一激活账号 / 路由连接 | 接力轮换 | 单线程固定实例；社区提议预留上限 | 按优先级顺序逐个耗尽 | 按优先级顺序逐个耗尽（支持暂停跳过） |
+
+### 对 Cairn 的最佳实践
+
+1. **用量回顾**：借鉴 Amp 的线程级归属视角，结合 Cairn 事件驱动的原生架构——在窗口耗尽瞬间以零 Token 纯 SQL 插入可展开回顾卡；平时保持对话流干净，切号或挂起时一眼看清消耗去向。
+2. **账号消耗策略——为什么默认必须保持「顺序用尽」**：
+   - **保住 Prompt Cache 命中率**：把请求分散到多个账号会打碎厂商的缓存局部性，反而让总体 Token 消耗更快。
+   - **保留未触碰的备用账号**：先用完当前账号，可以推迟备用账号滚动窗口的起算时机，手里始终留有满额备号应急。
+   - **心智模型最直观**：与 Orca 的优先级顺序和 T3 Code 的显式回退链保持一致。
+3. **什么时候「按余量均衡」更有价值**：高并发任务撞到单账号并发/RPM 瓶颈，或者多个订阅的周额度临近过期需要清掉余量时。后续若确有需求，建议**保持「顺序用尽」为默认**，最多增加一个正交的账号池策略开关（`drain_first` vs `balance_headroom`），或在自动切备号时把「周额度最早过期 / 余量最高」作为备选排序规则，而不把热项目缓存亲和与激进跨号打散混为一谈。
+
+## 已知边界与演进路线
+
+1. **执行机打分与余量感知 / 消耗策略（讨论中）**：当前 `isRunnerEligibleForDispatch` 对账号只做二元门禁判定（可用/受阻），`pickLeastBusyRunner` 仅依据热项目亲和、活跃任务数与 `defaultMachineId` 排序，尚未引入剩余额度权重，也未提供与默认「顺序用尽」并存的可选 `balance_headroom` 策略。
+2. **单机账号全耗尽时的跨机热迁移（`#6144`）**：目前在途 Worker 会话固定绑定在创建工作区的执行机上（`sessionWorkspaceOnRunner`）。如果执行机 A 的同厂商账号全部耗尽而执行机 B 仍有可用账号，任务会先保持 `building` 挂起等待，而不会中途跨机迁移。Backlog Issue `#6144` 已记录基于远端隐藏草稿 `refs/cairn/wip/<sessionId>` 的接力方案：限流或退场前将未提交现场推到隐藏 ref，由执行机 B 拉取恢复并继续完成，交付后自动清理。
+
 ## 服务端本机账号
 
 当服务端主机同时承担执行机或执行 OAuth / 设备码登录时，相关逻辑收口在 `apps/server/src/services/machines/server-host-accounts.ts` 及同目录拆分模块（`server-host-accounts-auth.ts`、`server-host-accounts-login.ts`、`server-host-accounts-providers.ts`、`server-host-accounts-store.ts`、`server-host-accounts-types.ts`）。
@@ -45,4 +130,5 @@ flowchart LR
 
 - [02. Coordinator、任务与助手编排](/zh-cn/docs/architecture/02-coordinator-and-tasks/)
 - [04. 执行机 Daemon 与工作区隔离](/zh-cn/docs/architecture/04-daemon-runners-and-workspaces/)
+- [11. Agent ADE 架构对比](/zh-cn/docs/architecture/11-agent-ade-comparison/)
 - [ADR-0005: 以 @cairn/shared 作为单一真源](/zh-cn/docs/adr/0005-shared-single-source-of-truth/)

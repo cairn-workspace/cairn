@@ -126,13 +126,45 @@ const EXHAUSTED_RECAP = {
   ],
 };
 
+const THREE_ACCOUNT_RECAP = {
+  ...EXHAUSTED_RECAP,
+  accounts: [
+    ...EXHAUSTED_RECAP.accounts,
+    {
+      accountId: "acct-extra",
+      label: "alice-extra",
+      identity: "alice-extra@example.com",
+      windowLabel: "5 小时窗口",
+      usedPercent: 100,
+      resetsAt: "2026-12-23T15:40:00.000Z",
+      weeklyLeftPercent: 45,
+    },
+  ],
+};
+
 const bootstrapBody = {
   teamId: "team-demo",
   user: { id: "u1", name: "Alex Chen", email: "alex@example.com" },
   projects: [{ id: "p1", name: "cairn", group: "项目" }],
   todos: [
-    { id: "t1", title: "通知和授权回跳", projectId: "p1", section: "working", phase: "building", seqNum: 6045, request: "把推送通知和授权回跳里剩下的旧路径全部切到原生深链。" },
-    { id: "t2", title: "macOS 预览包构建", projectId: "p1", section: "working", phase: "building", seqNum: 6064, request: "修复 macOS 预览包构建并打出一个可安装的 Cairn.app。" },
+    {
+      id: "t1",
+      title: "通知和授权回跳",
+      projectId: "p1",
+      section: "working",
+      phase: "building",
+      seqNum: 6045,
+      request: "把推送通知和授权回跳里剩下的旧路径全部切到原生深链。",
+    },
+    {
+      id: "t2",
+      title: "macOS 预览包构建",
+      projectId: "p1",
+      section: "working",
+      phase: "building",
+      seqNum: 6064,
+      request: "修复 macOS 预览包构建并打出一个可安装的 Cairn.app。",
+    },
   ],
   machines: [
     {
@@ -155,25 +187,54 @@ const bootstrapBody = {
   chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
 };
 
-function startWith(messages: readonly Record<string, unknown>[]) {
+function startWith(
+  messages: readonly Record<string, unknown>[],
+  opts?: { width?: number; height?: number },
+) {
   return open("./App.tsx", {
     platform: "macos",
-    width: 1280,
-    height: 820,
+    width: opts?.width ?? 1280,
+    height: opts?.height ?? 820,
     storage: { "cairn.onboarded.v1": "1", "cairn.appearance": "light" },
     network: {
       "GET *api/bootstrap": { status: 200, body: bootstrapBody },
       "GET *api/conversations/*": { status: 200, body: { messages } },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
-      "GET *api/usage*": { status: 200, body: { days: [], totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, models: [], projects: [], providers: [], machines: [], kinds: [], conversations: [] } },
+      "GET *api/usage*": {
+        status: 200,
+        body: {
+          days: [],
+          totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+          models: [],
+          projects: [],
+          providers: [],
+          machines: [],
+          kinds: [],
+          conversations: [],
+        },
+      },
     },
   });
 }
 
-test("renders account_switched divider and expands top 3 usage recap", async () => {
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+test("renders account_switched divider and expands top 3 usage recap with zero layout shift", async () => {
   const app = await startWith([
-    { id: "m-1", role: "user", content: "把通知和授权回跳收尾掉，顺便盯着 macOS 预览包构建。", createdAt: "2026-12-23T11:42:00.000Z" },
-    { id: "m-2", role: "assistant", content: "已经同时派发两个任务：通知和授权回跳在补最后几处跳转链接，macOS 预览包构建正在跑打包流程。有结果我告诉你。", createdAt: "2026-12-23T11:42:04.000Z" },
+    {
+      id: "m-1",
+      role: "user",
+      content: "把通知和授权回跳收尾掉，顺便盯着 macOS 预览包构建。",
+      createdAt: "2026-12-23T11:42:00.000Z",
+    },
+    {
+      id: "m-2",
+      role: "assistant",
+      content: "已经同时派发两个任务：通知和授权回跳在补最后几处跳转链接，macOS 预览包构建正在跑打包流程。有结果我告诉你。",
+      createdAt: "2026-12-23T11:42:04.000Z",
+    },
     {
       id: "sw-1",
       role: "system",
@@ -190,15 +251,33 @@ test("renders account_switched divider and expands top 3 usage recap", async () 
       }),
       createdAt: "2026-12-23T11:48:00.000Z",
     },
-    { id: "m-3", role: "assistant", content: "已经切到备用账号，通知和授权回跳、macOS 预览包构建都在继续跑，没有中断。", createdAt: "2026-12-23T11:48:02.000Z" },
+    {
+      id: "m-3",
+      role: "assistant",
+      content: "已经切到备用账号，通知和授权回跳、macOS 预览包构建都在继续跑，没有中断。",
+      createdAt: "2026-12-23T11:48:02.000Z",
+    },
   ]);
 
   await app.waitFor("account-switched-sw-1");
   expect(app.texts().join(" ")).toContain("已从 alice-work 切至 alice-backup（2 个任务继续）");
-  expect(app.shows("recap-card-sw-1")).toBe(false);
+
+  const collapsedCard = app.layout("recap-card-sw-1");
+  expect(collapsedCard === null || collapsedCard.height === 0).toBe(true);
+
+  const beforeDivider = app.layout("account-switched-sw-1")!;
+  const beforeToggle = app.layout("recap-toggle-sw-1")!;
 
   await app.press("recap-toggle-sw-1");
   await app.waitFor("recap-card-sw-1");
+  await sleep(280);
+
+  const afterDivider = app.layout("account-switched-sw-1")!;
+  const afterToggle = app.layout("recap-toggle-sw-1")!;
+  expect(Math.abs(afterToggle.x - beforeToggle.x)).toBeLessThan(1);
+  expect(Math.abs(afterToggle.width - beforeToggle.width)).toBeLessThan(1);
+  expect(Math.abs(afterDivider.y - beforeDivider.y)).toBeLessThan(1);
+
   const cardText = app.texts().join(" ");
   expect(cardText).toContain("1.4M");
   expect(cardText).toContain("通知和授权回跳");
@@ -208,6 +287,17 @@ test("renders account_switched divider and expands top 3 usage recap", async () 
   expect(cardText).toContain("Coordinator 主对话");
   expect(cardText).toContain("17%");
 
+  await app.press("recap-toggle-sw-1");
+  await sleep(240);
+  const closedDivider = app.layout("account-switched-sw-1")!;
+  const closedToggle = app.layout("recap-toggle-sw-1")!;
+  expect(Math.abs(closedToggle.x - beforeToggle.x)).toBeLessThan(1);
+  expect(Math.abs(closedToggle.width - beforeToggle.width)).toBeLessThan(1);
+  expect(Math.abs(closedDivider.y - beforeDivider.y)).toBeLessThan(1);
+
+  await app.press("recap-toggle-sw-1");
+  await app.waitFor("recap-card-sw-1");
+  await sleep(280);
   await app.press("recap-copy-sw-1");
   await app.press("recap-consumer-t1");
   await app.waitFor("task-before-log-state");
@@ -215,8 +305,18 @@ test("renders account_switched divider and expands top 3 usage recap", async () 
 
 test("renders quota_exhausted divider and opens settings usage from footer", async () => {
   const app = await startWith([
-    { id: "m-1", role: "user", content: "把通知和授权回跳收尾掉，顺便盯着 macOS 预览包构建。", createdAt: "2026-12-23T11:42:00.000Z" },
-    { id: "m-2", role: "assistant", content: "已经同时派发两个任务：通知和授权回跳在补最后几处跳转链接，macOS 预览包构建正在跑打包流程。有结果我告诉你。", createdAt: "2026-12-23T11:42:04.000Z" },
+    {
+      id: "m-1",
+      role: "user",
+      content: "把通知和授权回跳收尾掉，顺便盯着 macOS 预览包构建。",
+      createdAt: "2026-12-23T11:42:00.000Z",
+    },
+    {
+      id: "m-2",
+      role: "assistant",
+      content: "已经同时派发两个任务：通知和授权回跳在补最后几处跳转链接，macOS 预览包构建正在跑打包流程。有结果我告诉你。",
+      createdAt: "2026-12-23T11:42:04.000Z",
+    },
     {
       id: "ex-1",
       role: "system",
@@ -238,6 +338,7 @@ test("renders quota_exhausted divider and opens settings usage from footer", asy
 
   await app.press("recap-toggle-ex-1");
   await app.waitFor("recap-card-ex-1");
+  await sleep(280);
   const text = app.texts().join(" ");
   expect(text).toContain("alice-work");
   expect(text).toContain("alice-backup");
@@ -245,4 +346,47 @@ test("renders quota_exhausted divider and opens settings usage from footer", asy
   expect(text).toContain("通知和授权回跳");
 
   await app.press("recap-open-usage-ex-1");
+});
+
+test("minimum 920x680 window with right panel open and 3 exhausted accounts wraps without clipping", async () => {
+  const app = await startWith(
+    [
+      {
+        id: "m-1",
+        role: "user",
+        content: "检查一下目前三个账号的额度使用情况。",
+        createdAt: "2026-12-23T11:42:00.000Z",
+      },
+      {
+        id: "ex-narrow",
+        role: "system",
+        content: JSON.stringify({
+          kind: "quota_exhausted",
+          machineId: "m1",
+          machineName: "Mac mini",
+          vendor: "claude",
+          pausedTasks: 2,
+          earliestResetAt: "2026-12-23T14:20:00.000Z",
+          recap: THREE_ACCOUNT_RECAP,
+        }),
+        createdAt: "2026-12-23T12:18:00.000Z",
+      },
+    ],
+    { width: 920, height: 680 },
+  );
+
+  await app.waitFor("quota-exhausted-ex-narrow");
+  await app.press("right-toggle-btn");
+  await sleep(220);
+  await app.press("recap-toggle-ex-narrow");
+  await app.waitFor("recap-card-ex-narrow");
+  await sleep(280);
+
+  const card = app.layout("recap-card-ex-narrow")!;
+  const copy = app.layout("recap-copy-ex-narrow")!;
+  const rightPanel = app.layout("right-panel")!;
+  expect(card.x).toBeGreaterThanOrEqual(0);
+  expect(card.x + card.width).toBeLessThanOrEqual(rightPanel.x + 1);
+  expect(copy.x + copy.width).toBeLessThanOrEqual(card.x + card.width + 1);
+  expect(app.texts().join(" ")).toContain("alice-extra");
 });
