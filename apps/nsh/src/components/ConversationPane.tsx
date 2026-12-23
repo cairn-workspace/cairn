@@ -30,7 +30,7 @@ import { animateLayout } from "../lib/animate-layout";
 import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
-import { looksLikeKey, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
+import { keyIn, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
 import { firstPendingQuestion, quickAnswersOf, questionCardOf, settledCard } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
@@ -496,10 +496,12 @@ export function ConversationPane() {
   const keptFromSending = (): boolean => {
     const card = untracked(secretWanted);
     const typed = untracked(draft);
-    if (!card || !looksLikeKey(typed)) return false;
-    handKeyToCard(card.requestId, typed.trim());
-    composer.setText("");
-    void draftManager.clear(untracked(currentDraftScope));
+    const key = card ? keyIn(typed) : null;
+    if (!card || !key) return false;
+    handKeyToCard(card.requestId, key);
+    const words = typed.replace(key, "").replace(/ {2,}/g, " ").trim();
+    composer.setText(words);
+    if (!words) void draftManager.clear(untracked(currentDraftScope));
     void showSecret();
     return true;
   };

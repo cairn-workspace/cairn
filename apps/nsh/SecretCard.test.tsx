@@ -1,3 +1,4 @@
+import { keyIn } from "./src/lib/secret-card";
 import { expect, type OpenOptions, test } from "nsh/test";
 import { open } from "./test/open-app";
 
@@ -136,6 +137,16 @@ test("replacing a saved key can be called off without sending anything", async (
   await app.press("secret-decline");
   await app.waitFor("secret-receipt-secret-1");
   expect(answers(app)).toEqual([]);
+});
+
+test("a key inside a sentence goes to the card and the words stay", async () => {
+  const app = await start();
+  await app.waitFor("secret-card-secret-1");
+  await app.paste("composer-input", { text: `密钥是 ${KEY} 你试试` });
+  await app.waitUntil(() => said(app).includes("已放到这里，没有发出去"));
+  expect(said(app)).toContain("密钥是 你试试");
+  expect(said(app)).not.toContain("tvly-");
+  expect(keyIn("task-learning-2026 的进度")).toBeNull();
 });
 
 test("a key put into the message box goes to the card and is not sent", async () => {

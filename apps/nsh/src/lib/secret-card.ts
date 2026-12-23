@@ -3,10 +3,10 @@ import type { CairnMessage } from "../api/types";
 
 export { type SecretCardContent, secretCardOf };
 
-const KEY_SHAPE = /^(tvly-|sk-|xai-|ghp_|AIza)\S{6,}$/;
+const KEY_SHAPE = /(?<![\w-])(?:tvly-|sk-|xai-|ghp_|AIza)(?=[\w-]*\d)[\w-]{6,}/;
 
-export function looksLikeKey(text: string): boolean {
-  return KEY_SHAPE.test(text.trim());
+export function keyIn(text: string): string | null {
+  return KEY_SHAPE.exec(text)?.[0] ?? null;
 }
 
 export function waitingSecret(messages: readonly CairnMessage[]): SecretCardContent | null {
