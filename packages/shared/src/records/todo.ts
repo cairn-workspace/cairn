@@ -6,7 +6,12 @@ import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import { githubIssueSourceRef, parseGithubIssueSourceRef } from './project.js';
 import { routeOverrideSchema } from './routing-rule.js';
 import { quotaWaitSchema } from './step.js';
-import { oarStructuredErrorSchema, taskMergeConflictSchema, taskShipSchema } from './stream.js';
+import {
+  oarPreparingSchema,
+  oarStructuredErrorSchema,
+  taskMergeConflictSchema,
+  taskShipSchema,
+} from './stream.js';
 import { type TaskDecision, taskDecisionSchema, taskRequestSchema } from './task-request.js';
 import { contextCacheSchema } from './token-usage.js';
 
@@ -102,6 +107,7 @@ export const todoExecutionSchema = z.object({
   modelId: z.string().min(1).optional(),
   provider: z.string().min(1).optional(),
   machineId: recordId.optional(),
+  preparing: oarPreparingSchema.optional(),
 });
 export type TodoExecution = z.infer<typeof todoExecutionSchema>;
 
