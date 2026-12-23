@@ -1,5 +1,5 @@
 body {
-  -webkit-font-smoothing: auto;
+  -webkit-font-smoothing: antialiased;
 }
 
 :focus-visible {
@@ -9,11 +9,16 @@ body {
 }
 
 header.header {
+  background: var(--sheet);
   border-bottom: 1px solid var(--line);
 }
 
 h1#_top {
-  font-weight: 500;
+  font-weight: 620;
+  letter-spacing: -0.04em;
+}
+
+html[lang="zh-CN"] h1#_top {
   letter-spacing: -0.03em;
 }
 
