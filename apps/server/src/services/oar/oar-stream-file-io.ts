@@ -276,12 +276,14 @@ export function fingerprintFrame(input: { at: number; kind: string; payload: unk
 export function redactStreamRecordPayload(
   sessionId: string,
   payload: unknown,
+  expectedBranch?: string | null,
 ): { value: unknown; count: number } {
   const redacted = redactSecrets(payload);
   const originalReceipt = gitReceiptOfStreamPayload(payload);
+  const taskBranch = expectedBranch || `cairn/task-${sessionId}`;
   if (
     originalReceipt === null ||
-    originalReceipt.branch !== `cairn/task-${sessionId}` ||
+    originalReceipt.branch !== taskBranch ||
     typeof redacted.value !== 'object' ||
     redacted.value === null ||
     Array.isArray(redacted.value)

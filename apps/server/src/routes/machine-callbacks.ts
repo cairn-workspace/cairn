@@ -14,6 +14,7 @@ import {
   machineWorkspaceFileReplySchema,
   machineWorkspaceReclaimResponseSchema,
   machineWorkspaceTestMergeReplySchema,
+  machineWorktreesRemoveReplySchema,
   WORKSPACE_FILE_RAW_LIMIT,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -256,6 +257,21 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           const body = parseWith(machineModelCheckReplySchema, decoded, 'body');
           if (!acceptRunnerReply(ctx.machineHub, row.id, 'model-check', requestId, body)) {
             throw new HttpError(404, 'Model check request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/worktrees/remove/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineWorktreesRemoveReplySchema, decoded, 'body');
+          if (!acceptRunnerReply(ctx.machineHub, row.id, 'worktrees-remove', requestId, body)) {
+            throw new HttpError(404, 'Worktree remove request not found');
           }
           return c.json({ ok: true as const });
         },

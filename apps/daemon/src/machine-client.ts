@@ -29,6 +29,8 @@ import {
   type MachineWorkspaceFileReply,
   type MachineWorkspaceReclaimResponse,
   type MachineWorkspaceTestMergeReply,
+  type MachineWorktreeItem,
+  type MachineWorktreesRemoveReply,
   machineBrowserSecretsResponseSchema,
   machineComputerFramesResponseSchema,
   machineEnrollPollResponseSchema,
@@ -665,6 +667,29 @@ export class MachineClient implements MachineApi {
     signal?: AbortSignal,
   ): Promise<unknown> {
     return this.request('POST', `/api/machine/model-check/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async reportWorktrees(
+    machineId: string,
+    worktrees: readonly MachineWorktreeItem[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.request('POST', `/api/machine/${encodeURIComponent(machineId)}/worktrees`, {
+      body: { worktrees },
+      ...(signal ? { signal } : {}),
+      parse: () => undefined,
+    });
+  }
+
+  async worktreesRemoveReply(
+    requestId: string,
+    body: MachineWorktreesRemoveReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/worktrees/remove/${encodeURIComponent(requestId)}`, {
       body,
       ...(signal ? { signal } : {}),
     });

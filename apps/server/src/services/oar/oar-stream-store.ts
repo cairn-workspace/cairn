@@ -401,10 +401,11 @@ export class OarStreamStore implements RecordStream {
     let cursor = position.cursors[key] ?? -1;
     let nextGlobalSeq = position.maxGlobalSeq + 1;
     let duplicates = 0;
+    const expectedBranch = this.readSessionMetadata(input.sessionId)?.workspace?.branch ?? null;
     const accepted: StreamFileRecord[] = [];
     const acceptedFingerprints: Array<[string, string]> = [];
     for (const record of input.records) {
-      const redacted = redactStreamRecordPayload(input.sessionId, record.payload);
+      const redacted = redactStreamRecordPayload(input.sessionId, record.payload, expectedBranch);
       const fingerprint = fingerprintFrame({
         at: record.at,
         kind: record.kind,
