@@ -7,9 +7,9 @@
   "theme": "tokens.json",
   "resolve": {
     "alias": {
-      "pele": "../web/node_modules/pele/dist/pele.js",
-      "acorn": "../web/node_modules/acorn/dist/acorn.mjs",
-      "acorn-jsx": "../web/node_modules/acorn-jsx/index.js"
+      "pele": "../../node_modules/pele/dist/pele.js",
+      "acorn": "../../node_modules/acorn/dist/acorn.mjs",
+      "acorn-jsx": "../../node_modules/acorn-jsx/index.js"
     }
   },
   "icon": {
