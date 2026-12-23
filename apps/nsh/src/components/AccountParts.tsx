@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { AlertDialog } from "nsh/base";
-import { ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER } from "../../../../packages/shared/src/records/runner-accounts";
+import { accountVendorSignsInOncePerRunner } from "../../../../packages/shared/src/records/runner-accounts";
 import type { CairnMachine, MachineAccountEntry } from "../api/types";
 import { accountTitle, canSignIn, type QuotaLine } from "../lib/accounts";
 import { deviceName, providerName } from "../lib/format";
@@ -14,7 +14,6 @@ import {
 } from "../store/app-store";
 import { phrase } from "../lib/phrase";
 
-const ONE_ACCOUNT_VENDORS: readonly string[] = ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER;
 
 export const hostTitle = (host: CairnMachine) => (host.id === SERVER_HOST_ID ? "Cairn 服务器" : deviceName(host));
 
@@ -41,7 +40,7 @@ export async function addAccount(host: CairnMachine, vendor: string, window: Log
   const held = slot?.accounts?.[0];
   const target = { hostId: host.id, hostName: hostTitle(host), vendor, window };
   if (slot?.detected) return beginAccountLogin({ ...target, mode: "import" });
-  if (!held || !ONE_ACCOUNT_VENDORS.includes(vendor)) return beginAccountLogin(target);
+  if (!held || !accountVendorSignsInOncePerRunner(vendor)) return beginAccountLogin(target);
   const answer = await AlertDialog.show({
     title: `替换 ${providerName(vendor)} 账号？`,
     description: `${hostTitle(host)} 只能登录一个 ${providerName(vendor)} 账号，${accountTitle(held)} 会先退出。`,

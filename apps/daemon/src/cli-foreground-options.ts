@@ -9,6 +9,7 @@ import {
 import { createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import {
   CLIENT_ERROR_CODES,
+  MACHINE_API_ROUTES,
   machineOarWorkerCredentialResponseSchema,
   type RunnerAutoUpdateReport,
 } from '@cairn/shared';
@@ -205,7 +206,7 @@ export function foregroundRunnerOptions(
     accounts,
     fetchCredential: async (request) =>
       machineOarWorkerCredentialResponseSchema.parse(
-        await credentialTransport.post('/api/machine/oar/credential', request),
+        await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
       ),
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     worker: buildOarWorkerRuntime({
@@ -216,14 +217,14 @@ export function foregroundRunnerOptions(
       runnerArgs: runner.args,
       fetchCredential: async (request) =>
         machineOarWorkerCredentialResponseSchema.parse(
-          await credentialTransport.post('/api/machine/oar/credential', request),
+          await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
         ),
       createTools: async (worker, live) => {
         let connectorTools: WorkerConnectorToolDescriptor[] = [];
         try {
           const listed = await credentialTransport.post<{
             tools?: WorkerConnectorToolDescriptor[];
-          }>('/api/machine/oar/connectors', {
+          }>(MACHINE_API_ROUTES.oarConnectors, {
             sessionId: worker.sessionId,
             runEpoch: live.runEpoch(),
           });

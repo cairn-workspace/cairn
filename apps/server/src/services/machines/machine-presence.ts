@@ -1,5 +1,10 @@
 import type { ClaudeCodeReport, MachineCapabilities, MachinePresenceBody } from '@cairn/shared';
-import { machineStrain, mergeReportedCapabilities, parseStoredCapabilities } from '@cairn/shared';
+import {
+  machineStrain,
+  mergeReportedCapabilities,
+  parseStoredCapabilities,
+  SSE_EVENT_TYPES,
+} from '@cairn/shared';
 import { and, eq, isNotNull, lt } from 'drizzle-orm';
 import { machine } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
@@ -138,7 +143,12 @@ export function markPresence(
   if (strainChanged) facets.push('strain');
   if (facets.length > 0) {
     const online = admitOnline || row.online;
-    hub.publish(row.teamId, () => ({ type: 'machine_presence', machineId, online, facets }));
+    hub.publish(row.teamId, () => ({
+      type: SSE_EVENT_TYPES.machinePresence,
+      machineId,
+      online,
+      facets,
+    }));
   }
   if (
     row.kind === 'local' &&
@@ -166,7 +176,7 @@ export function markConnected(deps: Pick<MachineDeps, 'db' | 'hub'>, machineId: 
   machineOnlineWakeups.notify(machineId);
   if (!row.online) {
     hub.publish(row.teamId, () => ({
-      type: 'machine_presence',
+      type: SSE_EVENT_TYPES.machinePresence,
       machineId,
       online: true,
       facets: ['online'] satisfies MachinePresenceFacet[],
@@ -180,7 +190,7 @@ export function markOffline(deps: Pick<MachineDeps, 'db' | 'hub'>, machineId: st
   if (!row?.online) return;
   db.update(machine).set({ online: false }).where(eq(machine.id, machineId)).run();
   hub.publish(row.teamId, () => ({
-    type: 'machine_presence',
+    type: SSE_EVENT_TYPES.machinePresence,
     machineId,
     online: false,
     facets: ['online'] satisfies MachinePresenceFacet[],
@@ -207,7 +217,7 @@ export function sweepStaleMachines(
       continue;
     }
     deps.hub.publish(row.teamId, () => ({
-      type: 'machine_presence',
+      type: SSE_EVENT_TYPES.machinePresence,
       machineId,
       online: false,
       facets: ['online'] satisfies MachinePresenceFacet[],

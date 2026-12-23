@@ -1,6 +1,8 @@
 import {
+  MACHINE_API_ROUTES,
   machineOarSessionStatusBodySchema,
   machineOarWorkerControlResultBodySchema,
+  SSE_EVENT_TYPES,
   streamCreateSessionResponseSchema,
   streamWriteCheckpointRequestSchema,
   streamWriteCheckpointResponseSchema,
@@ -94,7 +96,7 @@ function clearSessionPreparing(ctx: AppContext, sessionId: string): boolean {
 }
 
 export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext): void {
-  app.post('/api/machine/oar/sessions/:id/control-result', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarSessionControlResult, async (c) => {
     const sessionId = c.req.param('id');
     const body = parseWith(machineOarWorkerControlResultBodySchema, await jsonBody(c), 'body');
     machineSession(ctx, c, sessionId);
@@ -102,7 +104,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
     return c.json({ ok: true });
   });
 
-  app.post('/api/machine/oar/sessions/:id/checkpoint', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarSessionCheckpoint, async (c) => {
     const sessionId = c.req.param('id');
     const body = parseWith(streamWriteCheckpointRequestSchema, await jsonBody(c), 'body');
     if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
@@ -111,7 +113,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
     return c.json(streamWriteCheckpointResponseSchema.parse({ checkpoint }));
   });
 
-  app.post('/api/machine/oar/sessions/:id/status', async (c) => {
+  app.post(MACHINE_API_ROUTES.oarSessionStatus, async (c) => {
     const sessionId = c.req.param('id');
     const body = parseWith(machineOarSessionStatusBodySchema, await jsonBody(c), 'body');
     if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
@@ -154,7 +156,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           notifyHelperSlotChange(ctx.db, helper.machineId);
         }
       }
-      ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
+      ctx.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
       return c.json(streamCreateSessionResponseSchema.parse({ session: helper }));
     }
     const streamStore = oarStreamStoreOf(ctx);
@@ -314,7 +316,7 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         });
         notifyHelperSlotChange(ctx.db, updated.machineId);
       }
-      ctx.hub.publish(updated.teamId, () => ({ type: 'session.updated' }));
+      ctx.hub.publish(updated.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
     }
 
     if (
