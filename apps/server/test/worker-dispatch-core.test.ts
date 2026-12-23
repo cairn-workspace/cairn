@@ -244,7 +244,7 @@ describe('worker-dispatch-core (#6116)', () => {
     const { s, machineId } = createConnectedServer({ claude: 'signed-in', codex: 'signed-in' });
     const sent: Array<Record<string, unknown>> = [];
     const releaseCapture = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
-      sent.push(ev as unknown as Record<string, unknown>);
+      sent.push({ ...ev });
     });
     disposables.push(releaseCapture);
     const deps = oarWorkerDispatchOf(s.ctx);
