@@ -241,7 +241,12 @@ export function sweepOfflineRunners(deps: ChiefDeps, now: number = nowMs()): voi
     let stored: unknown = null;
     try {
       stored = JSON.parse(String(row.content));
-    } catch {}
+    } catch (err) {
+      console.warn('[runner-offline] failed to parse stored offline notice JSON', {
+        messageId: row.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     const parsed = runnerOfflineContentSchema.safeParse(stored);
     if (!parsed.success) continue;
     const group = byMachine.get(parsed.data.machineId) ?? [];
@@ -320,7 +325,12 @@ export function sweepOfflineRunners(deps: ChiefDeps, now: number = nowMs()): voi
     let stored: unknown = null;
     try {
       stored = JSON.parse(String(row.content));
-    } catch {}
+    } catch (err) {
+      console.warn('[runner-offline] failed to parse open offline notice JSON', {
+        messageId: row.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     const parsed = runnerOfflineContentSchema.safeParse(stored);
     if (!parsed.success || parsed.data.recoveredAt !== null) continue;
     const runner = machines.get(parsed.data.machineId);
