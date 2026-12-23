@@ -11,6 +11,12 @@ import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-
 
 export const hostConfig = signal<HostConfig | null>(null);
 
+export const savedHosts = signal<HostConfig[]>([]);
+
+export const switchingHostId = signal<string | null>(null);
+
+export const hostSwitchError = signal<string | null>(null);
+
 export const connectionState = signal<"idle" | "loading" | "connected" | "error">("idle");
 
 export const connectionError = signal<string | null>(null);

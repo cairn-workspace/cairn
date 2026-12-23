@@ -11,9 +11,10 @@ import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
-import { ON_THIS_COMPUTER, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
+import { canUseThisComputer, ON_THIS_COMPUTER, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
+import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
+import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
@@ -458,24 +459,126 @@ function showView(view: ActiveView) {
 }
 
 const SAVED_HOST_KEY = "cairn.host.v1";
+const SAVED_HOSTS_KEY = "cairn.hosts.v1";
+
+function normalizeHostEntry(parsed: Partial<HostConfig>): HostConfig | null {
+  if (parsed.source === "this-computer") return savedThisComputer;
+  if (!parsed.url || !parsed.token) return null;
+  const cleanUrl = parsed.url.replace(/\/+$/, "");
+  return {
+    id: parsed.id ?? cleanUrl,
+    name: parsed.name ?? cleanUrl,
+    url: cleanUrl,
+    token: parsed.token,
+    source: parsed.source ?? "paired",
+    deviceId: parsed.deviceId,
+    environmentId: parsed.environmentId,
+    runsTasksHere: parsed.runsTasksHere,
+  };
+}
+
+function sameHostEntry(a: HostConfig, b: HostConfig): boolean {
+  if (a.source === "this-computer" || b.source === "this-computer") return a.source === b.source;
+  return a.id === b.id || a.url.replace(/\/+$/, "") === b.url.replace(/\/+$/, "");
+}
+
+function mergeHostIntoList(list: readonly HostConfig[], entry: HostConfig): HostConfig[] {
+  const stored = entry.source === "this-computer" ? savedThisComputer : { ...entry, url: entry.url.replace(/\/+$/, "") };
+  const idx = list.findIndex((item) => sameHostEntry(item, stored));
+  if (idx === -1) return [...list, stored];
+  const next = list.slice();
+  next[idx] = stored;
+  return next;
+}
+
+async function persistSavedHosts(list: readonly HostConfig[]): Promise<void> {
+  savedHosts.set([...list]);
+  await Storage.setItem(SAVED_HOSTS_KEY, JSON.stringify(list)).catch(() => {});
+}
+
+export async function loadSavedHosts(): Promise<HostConfig[]> {
+  let list: HostConfig[] = [];
+  try {
+    const raw = await Storage.getItem(SAVED_HOSTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          const normalized = normalizeHostEntry(item as Partial<HostConfig>);
+          if (normalized) list = mergeHostIntoList(list, normalized);
+        }
+      }
+    }
+  } catch {
+  }
+  const active = await loadSavedHost();
+  if (active) list = mergeHostIntoList(list, active);
+  if (canUseThisComputer() && !list.some((item) => item.source === "this-computer")) {
+    list = [savedThisComputer, ...list];
+  }
+  savedHosts.set(list);
+  return list;
+}
+
+export async function upsertSavedHost(entry: HostConfig): Promise<void> {
+  const current = savedHosts().length > 0 ? savedHosts() : await loadSavedHosts();
+  await persistSavedHosts(mergeHostIntoList(current, entry));
+}
+
+export async function removeSavedHost(id: string): Promise<boolean> {
+  const active = hostConfig();
+  if (active && (active.id === id || (id === "this-computer" && active.source === "this-computer"))) {
+    hostSwitchError.set("不能移除当前正在使用的服务器");
+    return false;
+  }
+  const current = savedHosts().length > 0 ? savedHosts() : await loadSavedHosts();
+  const next = current.filter((item) => item.id !== id);
+  if (next.length === current.length) return false;
+  hostSwitchError.set(null);
+  await persistSavedHosts(next);
+  return true;
+}
+
+export async function switchToSavedHost(id: string): Promise<boolean> {
+  if (switchingHostId()) return false;
+  const list = savedHosts().length > 0 ? savedHosts() : await loadSavedHosts();
+  const target = list.find((item) => item.id === id);
+  if (!target) {
+    hostSwitchError.set("找不到要切换的服务器");
+    return false;
+  }
+  const prev = hostConfig();
+  if (prev && sameHostEntry(prev, target) && connectionState() === "connected") return true;
+  switchingHostId.set(target.id);
+  hostSwitchError.set(null);
+  try {
+    const resolved = target.source === "this-computer" ? await startThisComputer() : target;
+    await fetchBootstrap(resolved);
+    const toStore = target.source === "this-computer" ? savedThisComputer : resolved;
+    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(toStore)).catch(() => {});
+    await upsertSavedHost(toStore);
+    if (prev?.source === "this-computer" && toStore.source !== "this-computer" && !toStore.runsTasksHere) {
+      resetLocalHostState();
+      void stopThisComputer().catch(() => {});
+    }
+    needsPairing.set(false);
+    await connectAndBootstrap(toStore);
+    return true;
+  } catch (err) {
+    const msg = errorText(err);
+    hostSwitchError.set(msg);
+    showToast(`切换服务器失败：${msg}`, { tone: "error" });
+    return false;
+  } finally {
+    switchingHostId.set(null);
+  }
+}
 
 async function loadSavedHost(): Promise<HostConfig | null> {
   try {
     const raw = await Storage.getItem(SAVED_HOST_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<HostConfig>;
-    if (parsed.source === "this-computer") return savedThisComputer;
-    if (!parsed.url || !parsed.token) return null;
-    return {
-      id: parsed.id ?? parsed.url,
-      name: parsed.name ?? parsed.url,
-      url: parsed.url.replace(/\/+$/, ""),
-      token: parsed.token,
-      source: parsed.source ?? "paired",
-      deviceId: parsed.deviceId,
-      environmentId: parsed.environmentId,
-      runsTasksHere: parsed.runsTasksHere,
-    };
+    return normalizeHostEntry(JSON.parse(raw) as Partial<HostConfig>);
   } catch {
     return null;
   }
@@ -484,11 +587,17 @@ async function loadSavedHost(): Promise<HostConfig | null> {
 async function connectWith(request: () => Promise<HostConfig>): Promise<boolean> {
   pairingBusy.set(true);
   connectionError.set(null);
+  hostSwitchError.set(null);
   try {
     const cfg = await request();
-    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
+    const toStore = cfg.source === "this-computer" ? savedThisComputer : cfg;
+    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(toStore)).catch(() => {});
+    await upsertSavedHost(toStore);
     needsPairing.set(false);
-    if (cfg.source !== "this-computer" && !cfg.runsTasksHere) void stopThisComputer().catch(() => {});
+    if (cfg.source !== "this-computer" && !cfg.runsTasksHere) {
+      resetLocalHostState();
+      void stopThisComputer().catch(() => {});
+    }
     await connectAndBootstrap(cfg);
     return true;
   } catch (err) {
@@ -546,7 +655,13 @@ export async function setRunsTasksHere(on: boolean) {
     const next = { ...host, runsTasksHere: on };
     hostConfig.set(next);
     await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(next));
-    if (on) await refreshBootstrapQuiet();
+    await upsertSavedHost(next);
+    if (on) {
+      startHostEventStream();
+      await refreshBootstrapQuiet();
+    } else {
+      resetLocalHostState();
+    }
   } catch (err) {
     showToast(errorText(err), { tone: "error" });
   }
@@ -562,6 +677,7 @@ export async function signOutHost() {
   stopRetrying();
   const activeHost = hostConfig();
   stopLiveStream();
+  resetLocalHostState();
   if (activeHost?.source === "this-computer") {
     await stopThisComputer().catch(() => {});
   } else if (activeHost?.token) {
@@ -569,6 +685,9 @@ export async function signOutHost() {
     await signOutDevice(activeHost).catch(() => {});
   }
   await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
+  if (activeHost && activeHost.source !== "this-computer") {
+    await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
+  }
   closeWorkerStream();
   closeCoordinatorStream();
   closeHelper();
@@ -682,6 +801,11 @@ async function connect(chosen?: HostConfig) {
     await loadCurrentMessages();
     ensureLiveStream(cfg, data.teamId);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
+    void loadSavedHosts();
+    if (host.source === "this-computer" || host.runsTasksHere) {
+      startHostEventStream();
+      void syncDesktopPresence();
+    }
   } catch (err) {
     batch(() => {
       connectionState.set("error");

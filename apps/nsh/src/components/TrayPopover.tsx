@@ -6,12 +6,17 @@ import { buildTrayStatus, type TrayStatusTone } from "../lib/tray-status";
 import {
   bootstrapData,
   closeTrayPopover,
+  hostTrayState,
+  localRunnerManaged,
   modelCatalog,
   openSettings,
+  runnerStateLabel,
   selectedMachineId,
   selfMachineId,
   SERVER_HOST_ID,
+  toggleLocalRunner,
   toggleMachineAcceptDispatch,
+  togglingLocalRunner,
   togglingMachineDispatch,
   trayPopoverAnchor,
   trayPopoverOpen,
@@ -140,6 +145,14 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
     return m.acceptsAutoDispatch === false ? "已暂停" : "接单中";
   };
 
+  const localRunnerTone = (): TrayStatusTone => {
+    const state = hostTrayState()?.runner;
+    if (state === "on" || state === "served") return "running";
+    if (state === "starting") return "waiting";
+    if (state === "failed") return "error";
+    return "neutral";
+  };
+
   return (
     <FloatingWindow
       id="tray-popover"
@@ -169,8 +182,20 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
               testID="tray-section-machines"
               label="执行机"
               meta={`${status().onlineMachineCount}/${status().machines.length} 在线`}
-              empty={status().machines.length === 0 ? "还没有连接执行机" : undefined}
+              empty={status().machines.length === 0 && !localRunnerManaged() ? "还没有连接执行机" : undefined}
             >
+              <If when={localRunnerManaged()}>
+                <TrayRow
+                  testID="tray-local-runner-row"
+                  mark={<SfSymbol name="desktopcomputer" size={14} fallback="monitor" />}
+                  title="本机执行机"
+                  detail={togglingLocalRunner() ? "正在切换…" : "点击开启或关闭"}
+                  own
+                  tone={localRunnerTone()}
+                  status={runnerStateLabel(hostTrayState()?.runner)}
+                  onPress={() => void toggleLocalRunner()}
+                />
+              </If>
               <Each of={status().machines} key={(m) => m.id}>
                 {(m) => (
                   <TrayRow
