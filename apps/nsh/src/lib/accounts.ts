@@ -97,16 +97,46 @@ export interface QuotaLine {
   reset: string;
 }
 
+const ONE_MINUTE_MS = 60_000;
+const ONE_HOUR_MS = 3_600_000;
+const FIVE_HOUR_MS = 18_000_000;
+const ONE_DAY_MS = 86_400_000;
+const SEVEN_DAY_MS = 604_800_000;
+const MONTH_MIN_MS = 27 * ONE_DAY_MS;
+const MONTH_MAX_MS = 32 * ONE_DAY_MS;
+
 function periodOf(w: MachineAccountWindow) {
   const scope = w.scope?.name?.replace(/ models$/i, "").replace("Claude and GPT", "Claude / GPT");
-  const period = w.durationMs === 604800000 ? "每周" : w.durationMs === 18000000 ? "5 小时" : (w.name ?? "额度");
+  let period: string;
+  if (w.durationMs === FIVE_HOUR_MS) {
+    period = "5 小时";
+  } else if (w.durationMs === SEVEN_DAY_MS) {
+    period = "每周";
+  } else if (
+    w.id === "monthly" ||
+    w.id === "billing_period" ||
+    w.name === "monthly" ||
+    (w.durationMs !== undefined && w.durationMs >= MONTH_MIN_MS && w.durationMs <= MONTH_MAX_MS)
+  ) {
+    period = "每月";
+  } else if (w.durationMs === ONE_DAY_MS) {
+    period = "每天";
+  } else if (w.durationMs !== undefined && w.durationMs > 0) {
+    if (w.durationMs % ONE_DAY_MS === 0) period = `${w.durationMs / ONE_DAY_MS} 天`;
+    else if (w.durationMs % ONE_HOUR_MS === 0) period = `${w.durationMs / ONE_HOUR_MS} 小时`;
+    else if (w.durationMs % ONE_MINUTE_MS === 0) period = `${w.durationMs / ONE_MINUTE_MS} 分钟`;
+    else period = w.name ?? "额度";
+  } else {
+    period = w.name ?? "额度";
+  }
   return scope ? `${scope} · ${period}` : period;
 }
 
-function resetOf(w: MachineAccountWindow) {
+function resetOf(w: MachineAccountWindow, now: number = Date.now()) {
   const date = new Date(w.resetsAt ?? "");
   if (!Number.isFinite(date.getTime())) return "";
-  return w.durationMs === 604800000 ? `${date.getMonth() + 1}/${date.getDate()}` : formatTimeShort(date.getTime());
+  const showDate = w.durationMs !== undefined ? w.durationMs >= ONE_DAY_MS : date.getTime() - now >= ONE_DAY_MS;
+  return showDate ? `${date.getMonth() + 1}/${date.getDate()}` : formatTimeShort(date.getTime());
 }
 
 export function quotaLines(account: MachineAccountEntry): QuotaLine[] {
