@@ -72,3 +72,30 @@ test('ci.yml uses HEAD^1 for pull_request merge refs and EVENT_BASE for merge_gr
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a merge-queue run is classified by every entry it lands, not only its own', () => {
+  const snippet = extractBaseRefScript();
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-ci-queue-base-'));
+  try {
+    git(dir, ['init', '-b', 'main']);
+    const commit = (file) => {
+      writeFileSync(join(dir, file), `${file}\n`);
+      git(dir, ['add', file]);
+      git(dir, ['commit', '-m', file]);
+      return git(dir, ['rev-parse', 'HEAD']);
+    };
+    const mainSha = commit('base.txt');
+    git(dir, ['update-ref', 'refs/remotes/origin/main', mainSha]);
+    git(dir, ['checkout', '-b', 'queue']);
+    const entryAhead = commit('web.tsx');
+    commit('docs.md');
+    const base = execFileSync('bash', ['-ec', `${snippet}\nprintf '%s\\n' "$base_ref"`], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, EVENT_NAME: 'merge_group', EVENT_BASE: entryAhead },
+    }).trim();
+    assert.equal(git(dir, ['diff', '--name-only', base, 'HEAD']), 'docs.md\nweb.tsx');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
