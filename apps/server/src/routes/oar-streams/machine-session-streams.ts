@@ -165,6 +165,15 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
     const { row } = machineSession(ctx, c, sessionId);
     try {
       const { acceptedRecords, ...response } = await oarStreamStoreOf(ctx).append(body);
+      if (row.kind === 'worker' && acceptedRecords.length > 0) {
+        const streamStore = oarStreamStoreOf(ctx);
+        const existingMeta = streamStore.readSessionMetadata(sessionId);
+        if (existingMeta?.preparing != null) {
+          const { preparing: _cleared, ...restMeta } = existingMeta;
+          streamStore.writeSessionMetadata(sessionId, restMeta);
+          publishLinkedTodo(ctx, sessionId);
+        }
+      }
       const current = acceptedRecords.length > 0 ? sessionRow(ctx, sessionId) : undefined;
       if (row.kind === 'helper' && current !== undefined && current.status !== row.status) {
         ctx.hub.publish(row.teamId, () => ({ type: 'session.updated' }));
