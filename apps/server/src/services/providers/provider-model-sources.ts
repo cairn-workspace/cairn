@@ -10,6 +10,7 @@ import {
   type ModelSourceRuntime,
   type ModelSourcesEnvelope,
   modelSourceVendor,
+  modelSupportsFastMode,
   normalizeModelDisplayName,
   OAR_RUNNER_ACCOUNT_VENDORS,
   orderByKeys,
@@ -92,12 +93,19 @@ export function listVendorModelSources(
           providerLabel: p.label,
           installed: true,
           hostname: hostname(),
-          models: models.map((m) => ({
-            ...m,
-            liveness: getModelLiveness(teamId, p.providerId, m.id),
-            ...asTask(piThinking(p, m.id)),
-            ...asInServer(inServerThinking(p, m.id)),
-          })),
+          models: models.map((m) => {
+            const supportsFastMode = modelSupportsFastMode(m.id, {
+              runtime: 'pi',
+              provider: p.providerId,
+            });
+            return {
+              ...m,
+              liveness: getModelLiveness(teamId, p.providerId, m.id),
+              ...asTask(piThinking(p, m.id)),
+              ...asInServer(inServerThinking(p, m.id)),
+              ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+            };
+          }),
         },
       };
     }),
@@ -117,13 +125,20 @@ export function listVendorModelSources(
             providerLabel: srv.providerLabel,
             installed: true,
             hostname: hostname(),
-            models: srv.models.map((m) => ({
-              id: m.id,
-              name: normalizeModelDisplayName(m.id, m.name),
-              liveness: getModelLiveness(teamId, srv.providerId, m.id),
-              ...asTask(piThinking(cfg, m.id)),
-              ...asInServer(inServerThinking(cfg, m.id)),
-            })),
+            models: srv.models.map((m) => {
+              const supportsFastMode = modelSupportsFastMode(m.id, {
+                runtime: 'pi',
+                provider: srv.providerId,
+              });
+              return {
+                id: m.id,
+                name: normalizeModelDisplayName(m.id, m.name),
+                liveness: getModelLiveness(teamId, srv.providerId, m.id),
+                ...asTask(piThinking(cfg, m.id)),
+                ...asInServer(inServerThinking(cfg, m.id)),
+                ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
+              };
+            }),
           },
         };
       }),

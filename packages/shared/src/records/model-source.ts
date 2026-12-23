@@ -181,6 +181,7 @@ export const reportedModelSchema = z.object({
   thinkingUnknown: z.literal(true).optional(),
   inServerThinkingLevels: z.array(thinkingLevelSchema).optional(),
   inServerThinkingDefault: thinkingLevelSchema.optional(),
+  supportsFastMode: z.literal(true).optional(),
 });
 
 export const modelSourceModelSchema = reportedModelSchema.extend({

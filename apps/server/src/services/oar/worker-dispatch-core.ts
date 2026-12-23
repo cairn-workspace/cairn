@@ -4,6 +4,7 @@ import {
   assertNoServerFilesystemPathInRemoteDispatch,
   canonicalHarnessWireModel,
   DISPATCH_REJECT_CODES,
+  isFastModeServiceTier,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   type OarWorkerDispatchResponse,
   oarWorkerDispatchResponseSchema,
@@ -417,6 +418,11 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
         runner,
         model: route.model,
         ...(route.effort !== undefined ? { effort: route.effort } : {}),
+        ...(body.serviceTier !== undefined
+          ? { serviceTier: body.serviceTier }
+          : route.serviceTier !== undefined
+            ? { serviceTier: route.serviceTier }
+            : {}),
         accountId: effectiveAccountId,
         ...(body.helperPolicy !== undefined ? { helperPolicy: body.helperPolicy } : {}),
       });
@@ -469,9 +475,13 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
     throw new Error(`OAR worker session ${row.id} has no runner`);
   }
   const dispatchedVendor = accountVendorOfHarnessRuntime(row.runtime);
+  const dispatchedMeta = deps.store.readSessionMetadata(row.id);
   const dispatchedAccountId =
-    dispatchedVendor !== null
-      ? deps.store.readSessionMetadata(row.id)?.accountId?.trim()
+    dispatchedVendor !== null ? dispatchedMeta?.accountId?.trim() : undefined;
+  const dispatchedServiceTier = dispatchedMeta?.serviceTier;
+  const dispatchedFastMode =
+    dispatchedServiceTier !== undefined
+      ? (dispatchedMeta?.fastMode ?? isFastModeServiceTier(dispatchedServiceTier))
       : undefined;
   return oarWorkerDispatchResponseSchema.parse({
     requestId: body.clientMessageId ?? row.id,
@@ -479,10 +489,15 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
     machineId: row.machineId,
     status: row.status,
     ...(dispatchedFallback !== undefined ? { modelFallback: dispatchedFallback } : {}),
-    session:
-      dispatchedVendor !== null && dispatchedAccountId
-        ? { ...row, account: { vendor: dispatchedVendor, accountId: dispatchedAccountId } }
-        : row,
+    session: {
+      ...row,
+      ...(dispatchedVendor !== null && dispatchedAccountId
+        ? { account: { vendor: dispatchedVendor, accountId: dispatchedAccountId } }
+        : {}),
+      ...(dispatchedServiceTier !== undefined
+        ? { serviceTier: dispatchedServiceTier, fastMode: dispatchedFastMode }
+        : {}),
+    },
   });
 }
 
@@ -580,6 +595,7 @@ export function resumeParkedOarWorkersForMachine(
       projectId,
       runner,
       ...(meta.model !== undefined ? { model: meta.model } : {}),
+      ...(meta.serviceTier !== undefined ? { serviceTier: meta.serviceTier } : {}),
       ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
     });
     if (!deps.machineHub.sendToMachine(runner.id, event)) {

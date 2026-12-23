@@ -10,6 +10,7 @@ import {
   type HarnessRuntime,
   type HelperPolicy,
   type InputOrigin,
+  isFastModeServiceTier,
   type MachineOarWorkerEvent,
   machineOarWorkerEventSchema,
   NEEDS_OWNER_LABEL,
@@ -18,6 +19,7 @@ import {
   parseGithubRepoInput,
   projectMergeConfigSchema,
   type RequiredCapabilities,
+  type ServiceTier,
   taskBranchForSession,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -115,6 +117,7 @@ function recordDispatchMetadata(
     workspace?: OarWorkerWorkspace | undefined;
     projectId: string | null;
     model?: string | undefined;
+    serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;
     appendSystemPrompt: string | null;
     memoryIds: readonly string[];
@@ -146,6 +149,9 @@ function recordDispatchMetadata(
       ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
       projectId: input.projectId,
       ...(input.model !== undefined ? { model: input.model } : {}),
+      ...(input.serviceTier !== undefined
+        ? { serviceTier: input.serviceTier, fastMode: isFastModeServiceTier(input.serviceTier) }
+        : {}),
       ...(input.accountId !== undefined ? { accountId: input.accountId } : {}),
       appendSystemPrompt:
         input.appendSystemPrompt === null
@@ -313,6 +319,7 @@ export function buildOarWorkerEventPlan(
     runner: { id: string; name: string } | null;
     model?: string | undefined;
     effort?: string | undefined;
+    serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;
     ship?: OarWorkerShipSpec | undefined;
     helperPolicy?: HelperPolicy | undefined;
@@ -339,6 +346,7 @@ export function buildOarWorkerEventPlan(
           existingMeta?.prompt !== undefined
         ? { model: existingMeta.model, effort: undefined, accountId: existingMeta.accountId }
         : resolveWorkerRoute(deps.db, row.teamId, input.runtime);
+  const effectiveServiceTier = input.serviceTier ?? existingMeta?.serviceTier;
   const resolved = {
     ...resolvedRaw,
     ...(resolvedRaw.model !== undefined
@@ -404,6 +412,7 @@ export function buildOarWorkerEventPlan(
     secretNames: workerDispatchSecretNames(deps.db, row.teamId, projectId),
     ...(resolved.model !== undefined ? { model: resolved.model } : {}),
     ...(resolved.effort !== undefined ? { effort: resolved.effort } : {}),
+    ...(effectiveServiceTier !== undefined ? { serviceTier: effectiveServiceTier } : {}),
     ...(resolved.accountId !== undefined ? { accountId: resolved.accountId } : {}),
     commitIdentity: resolveCommitIdentity(deps, row.teamId),
     ...(taskTitle !== undefined ? { taskTitle } : {}),
@@ -419,6 +428,7 @@ export function buildOarWorkerEventPlan(
         ...(workspace !== undefined ? { workspace } : {}),
         projectId,
         model: resolved.model,
+        ...(effectiveServiceTier !== undefined ? { serviceTier: effectiveServiceTier } : {}),
         accountId: resolved.accountId,
         appendSystemPrompt,
         memoryIds: promptContext.memoryIds,
@@ -443,6 +453,7 @@ export function buildOarWorkerEvent(
     runner: { id: string; name: string } | null;
     model?: string | undefined;
     effort?: string | undefined;
+    serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;
     ship?: OarWorkerShipSpec | undefined;
     helperPolicy?: HelperPolicy | undefined;
