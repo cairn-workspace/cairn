@@ -400,7 +400,7 @@ describe('inbound turns and origin scoping', () => {
     const turn = latestChiefStep();
     expect(turn.prompt).toContain('什么在等对方确认');
     expect(turn.prompt).toContain('不要新建任务');
-    expect(imRows().map((row) => row.content.trim())).toEqual(['/Recap']);
+    expect(imRows().map((row) => String(row.content).trim())).toEqual(['/Recap']);
   });
 
   test('a message that only mentions /recap is passed on as written', async () => {
