@@ -39,7 +39,12 @@ const compact = (n: number): string =>
 
 export function usageText(usage: StepTokenUsage): string {
   const cached = usage.cacheRead + usage.cacheWrite;
-  return `这一轮用了 ${compact(usage.total)} tokens：输入 ${compact(usage.input)}，输出 ${compact(usage.output)}${cached > 0 ? `，缓存 ${compact(cached)}` : ""}`;
+  return [
+    `${compact(usage.total)} tokens`,
+    `输入 ${compact(usage.input)}`,
+    `输出 ${compact(usage.output)}`,
+    ...(cached > 0 ? [`缓存 ${compact(cached)}`] : []),
+  ].join(" · ");
 }
 
 const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif)$/i;
