@@ -86,7 +86,7 @@ describe('worker HostTools', () => {
       'ask_user',
       'request_approval',
       'attach_file',
-      'attachment',
+      'read_attachment',
       'read_mention',
       'get_secret',
     ]);
@@ -350,7 +350,7 @@ describe('worker HostTools', () => {
         content: 'hello',
       });
     });
-    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'read_attachment');
 
     expect(tool.alwaysLoad).toBe(true);
     const result = await tool.invoke({ attachmentId: 'att-1', sessionId: 'other', runEpoch: 99 });
@@ -380,7 +380,7 @@ describe('worker HostTools', () => {
         content: 'iVBORw0=',
       }),
     );
-    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'read_attachment');
 
     const result = await tool.invoke({ attachmentId: 'img-1' });
 

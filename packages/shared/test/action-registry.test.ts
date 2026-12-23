@@ -61,7 +61,8 @@ describe('slice 1 action registry', () => {
     expect(actionByToolName('archive_project')).toBe(projectArchiveAction);
     expect(actionByToolName('unarchive_project')).toBe(projectUnarchiveAction);
     expect(actionByToolName('delete_project')).toBe(projectDeleteAction);
-    expect(actionByToolName('delete_todos')).toBe(todoDeleteAction);
+    expect(actionByToolName('delete_tasks')).toBe(todoDeleteAction);
+    expect(actionByToolName('delete_todos')).toBeUndefined();
     expect(actionByToolName('nonexistent_tool')).toBeUndefined();
 
     expect(

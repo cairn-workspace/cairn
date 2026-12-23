@@ -386,7 +386,7 @@ export function readCoordinatorAttachment(
 
 export function coordinatorAttachmentTool(deps: CoordinatorAttachmentToolDeps): HostToolDefinition {
   return {
-    name: 'attachment',
+    name: 'read_attachment',
     description:
       'Read a file a person attached in this conversation, e.g. a pasted screenshot. ' +
       'Message tokens of the form ![name](attachment:<teamId>/<id>.<ext>) embed an attachment; ' +
@@ -405,10 +405,10 @@ export function coordinatorAttachmentTool(deps: CoordinatorAttachmentToolDeps): 
     },
     invoke: async (args) => {
       const raw = typeof args.attachmentId === 'string' ? args.attachmentId.trim() : '';
-      if (!raw) throw new HttpError(400, 'attachment requires a non-empty attachmentId');
+      if (!raw) throw new HttpError(400, 'read_attachment requires a non-empty attachmentId');
       const cleanId = normalizeAttachmentIdRef(raw);
       if (!/^[A-Za-z0-9_-]+$/.test(cleanId)) {
-        throw new HttpError(400, 'attachment requires a valid attachmentId');
+        throw new HttpError(400, 'read_attachment requires a valid attachmentId');
       }
       const threadId = deps.threadId ?? deps.sessionId;
       if (!isThreadAuthorizedAttachment(deps, threadId, cleanId)) {

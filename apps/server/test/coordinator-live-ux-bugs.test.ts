@@ -255,7 +255,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
     ctrl.emitEvents([
       { kind: 'reasoning', content: { kind: 'text', text: 'checking screenshot' } },
       { kind: 'text_delta', text: '我先看一下你的截图。' },
-      { kind: 'tool_call_started', callId: 'tc-1', tool: 'mcp__acp_cairn__attachment' },
+      { kind: 'tool_call_started', callId: 'tc-1', tool: 'mcp__acp_cairn__read_attachment' },
       { kind: 'tool_call_ended', callId: 'tc-1', result: 'ok' },
       { kind: 'text_delta', text: '已经看完了。' },
       { kind: 'turn_ended', outcome: { kind: 'completed' } },
@@ -271,7 +271,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
       ['awaiting_model', null, false],
       ['thinking', null, false],
       ['responding', null, false],
-      ['tool', 'attachment', false],
+      ['tool', 'read_attachment', false],
       ['awaiting_model', null, false],
       ['responding', null, false],
     ]);
@@ -413,7 +413,7 @@ describe('coordinator live activity, mid-turn steer ordering, and turn settlemen
     await ctrl.prompted;
     ctrl.emitEvents([
       { kind: 'text_delta', text: '我先看一下你的截图。' },
-      { kind: 'tool_call_started', callId: 'tc-1', tool: 'attachment' },
+      { kind: 'tool_call_started', callId: 'tc-1', tool: 'read_attachment' },
     ]);
 
     const user2At = sameMsAt;

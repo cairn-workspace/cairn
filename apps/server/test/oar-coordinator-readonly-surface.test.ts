@@ -136,9 +136,8 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
     }
 
     expect([...COORDINATOR_CORE_TOOL_NAMES].sort()).toEqual([
-      'archive_todos',
+      'archive_tasks',
       'ask_user',
-      'attachment',
       'automations',
       'dispatch_task',
       'inspect_task',
@@ -147,15 +146,15 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       'list_tasks',
       'memory_search',
       'memory_write',
+      'read_attachment',
       'ship_task',
       'steer_task',
       'stop_task',
-      'unarchive_todos',
+      'unarchive_tasks',
       'update_project',
     ]);
     expect([...COORDINATOR_ALWAYS_LOAD_TOOL_NAMES].sort()).toEqual([
       'ask_user',
-      'attachment',
       'automations',
       'dispatch_task',
       'find_thread',
@@ -163,6 +162,7 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       'list_tasks',
       'memory_search',
       'memory_write',
+      'read_attachment',
       'read_thread',
       'search_history',
       'ship_task',

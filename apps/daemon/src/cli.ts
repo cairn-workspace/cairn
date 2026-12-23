@@ -484,7 +484,7 @@ export function createOarHostTools(
       },
     },
     {
-      name: 'attachment',
+      name: 'read_attachment',
       alwaysLoad: true,
       description:
         'Fetch an attachment this task references in human-authored text: the todo spec ' +
@@ -504,7 +504,7 @@ export function createOarHostTools(
       },
       invoke: async (args) => {
         const attachmentId = typeof args.attachmentId === 'string' ? args.attachmentId.trim() : '';
-        if (!attachmentId) throw new Error('attachment requires a non-empty attachmentId');
+        if (!attachmentId) throw new Error('read_attachment requires a non-empty attachmentId');
         const result = await transport.post<{
           id: string;
           filename: string;

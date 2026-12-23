@@ -6,8 +6,8 @@ import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordi
 import { setTodoArchived } from '../src/services/tasks/todos.js';
 import { bootServer, req } from './helpers.js';
 
-describe('archived project blocks MCP archive_todos/unarchive_todos and setTodoArchived', () => {
-  test('rejects archive_todos (normal & close), unarchive_todos, and direct setTodoArchived with 409', async () => {
+describe('archived project blocks MCP archive_tasks/unarchive_tasks and setTodoArchived', () => {
+  test('rejects archive_tasks (normal & close), unarchive_tasks, and direct setTodoArchived with 409', async () => {
     const s = bootServer();
     const projectId = 'proj-arch-mcp-5830';
     const activeTodoId = 'todo-active-5830';
@@ -64,8 +64,8 @@ describe('archived project blocks MCP archive_todos/unarchive_todos and setTodoA
       dataDir: s.dataDir,
       attachmentsDir: s.dataDir,
     });
-    const archiveTool = tools.find((tool) => tool.name === 'archive_todos');
-    const unarchiveTool = tools.find((tool) => tool.name === 'unarchive_todos');
+    const archiveTool = tools.find((tool) => tool.name === 'archive_tasks');
+    const unarchiveTool = tools.find((tool) => tool.name === 'unarchive_tasks');
     expect(archiveTool).toBeDefined();
     expect(unarchiveTool).toBeDefined();
 

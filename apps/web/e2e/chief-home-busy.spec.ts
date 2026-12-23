@@ -1022,7 +1022,7 @@ test.describe('pressing Enter while Coordinator turn runs clears composer immedi
         conversationId: 'chief-home',
         event: {
           type: 'activity',
-          activity: { stepId: 'step-1', phase: 'tool', tool: 'attachment', at: Date.now() },
+          activity: { stepId: 'step-1', phase: 'tool', tool: 'read_attachment', at: Date.now() },
         },
       });
     });
