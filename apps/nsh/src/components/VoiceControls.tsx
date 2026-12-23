@@ -41,7 +41,15 @@ export function VoiceControls(props: { voice: VoiceInput }) {
   const phase = () => props.voice.phase();
   return (
     <View testID="voice-controls" class="shrink-0 flex-row items-center gap-1">
-      <View class="mr-1 flex-row items-center gap-1.5">
+      <Button
+        testID="voice-cancel"
+        accessibilityLabel="取消语音输入"
+        onPress={props.voice.cancel}
+        class={`h-8 w-8 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+      >
+        <Icon name="close" size={16} tone="muted" />
+      </Button>
+      <View class="mr-2 flex-row items-center gap-1.5">
         <If when={phase() === "listening"}>
           <ListeningDot />
         </If>
@@ -52,14 +60,6 @@ export function VoiceControls(props: { voice: VoiceInput }) {
           {phase() === "asking" ? "准备麦克风" : phase() === "finishing" ? "正在整理" : clockText(props.voice.seconds())}
         </Text>
       </View>
-      <Button
-        testID="voice-cancel"
-        accessibilityLabel="取消语音输入"
-        onPress={props.voice.cancel}
-        class={`h-8 w-8 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
-      >
-        <Icon name="close" size={16} tone="muted" />
-      </Button>
       <Button
         testID="voice-done"
         accessibilityLabel="说完了"

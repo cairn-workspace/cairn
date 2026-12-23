@@ -22,6 +22,8 @@ const start = async () => {
         },
       },
       "PATCH *api/todos/t1": { status: 200, body: {} },
+      "POST *api/todos/t1/archive": { status: 200, body: {} },
+      "POST *api/todos/t1/unarchive": { status: 200, body: {} },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
     },
@@ -98,11 +100,24 @@ test("a task without a log shows what was asked as a message, or one line when n
 
 test("a task and the open conversation copy an address that opens in the browser", async () => {
   const app = await start();
-  await app.rightClick("修复登录");
+  await app.rightClick("修复登录 >> nth=0");
   await app.chooseMenuItem("复制链接");
   await app.waitUntil(() => app.clipboard() === "https://cairn.test/app?thread=t1");
   await app.waitFor("已复制链接");
   await app.rightClick("project-row-p1");
   await app.chooseMenuItem("复制链接");
   await app.waitUntil(() => app.clipboard() === "https://cairn.test/app/project/p1");
+});
+
+test("archiving a task says so, leaves its page, and can be undone", async () => {
+  const app = await start();
+  await app.keyboard.press("mod+alt+down");
+  await titleOf(app, "修复登录");
+  await app.rightClick("修复登录 >> nth=0");
+  await app.chooseMenuItem("归档任务");
+  await app.waitFor("已归档「修复登录」");
+  await app.waitUntil(() => app.texts().filter((t) => t === "修复登录").length === 1);
+  await app.press("task-archive-undo");
+  await app.waitFor("已恢复「修复登录」");
+  expect(app.requests().filter((r) => r.url.includes("archive")).map((r) => r.url.split("/").pop())).toEqual(["archive", "unarchive"]);
 });
