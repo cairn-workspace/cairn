@@ -23,6 +23,7 @@ export interface UpsertTokenUsageInput {
   buildId: string;
   teamId: string | null;
   model: string;
+  accountId?: string;
   delta: TokenCounts;
   reportedCost?: ReportedTokenCost;
 }
@@ -75,10 +76,17 @@ export function upsertTokenUsageWithCost(
   input: UpsertTokenUsageInput,
   writer: Pick<Db, 'insert'> = db,
 ): void {
+  const accountId = input.accountId?.trim() ?? '';
   const prior = db
     .select()
     .from(tokenUsage)
-    .where(and(eq(tokenUsage.buildId, input.buildId), eq(tokenUsage.model, input.model)))
+    .where(
+      and(
+        eq(tokenUsage.buildId, input.buildId),
+        eq(tokenUsage.model, input.model),
+        eq(tokenUsage.accountId, accountId),
+      ),
+    )
     .get();
   const tokens: TokenCounts = {
     input: (prior?.input ?? 0) + input.delta.input,
@@ -112,6 +120,7 @@ export function upsertTokenUsageWithCost(
     .values({
       buildId: input.buildId,
       model: input.model,
+      accountId,
       ...tokens,
       costInput: cost?.costInput ?? null,
       costOutput: cost?.costOutput ?? null,
@@ -120,7 +129,7 @@ export function upsertTokenUsageWithCost(
       costTotal: cost?.costTotal ?? null,
     })
     .onConflictDoUpdate({
-      target: [tokenUsage.buildId, tokenUsage.model],
+      target: [tokenUsage.buildId, tokenUsage.model, tokenUsage.accountId],
       set: cost === null ? tokens : { ...tokens, ...cost },
     })
     .run();
@@ -131,6 +140,7 @@ export function backfillTokenUsageCost(db: Db): void {
     .select({
       buildId: tokenUsage.buildId,
       model: tokenUsage.model,
+      accountId: tokenUsage.accountId,
       input: tokenUsage.input,
       output: tokenUsage.output,
       cacheRead: tokenUsage.cacheRead,
@@ -168,7 +178,13 @@ export function backfillTokenUsageCost(db: Db): void {
     if (rates === undefined) continue;
     db.update(tokenUsage)
       .set(costFromRates(row, rates))
-      .where(and(eq(tokenUsage.buildId, row.buildId), eq(tokenUsage.model, row.model)))
+      .where(
+        and(
+          eq(tokenUsage.buildId, row.buildId),
+          eq(tokenUsage.model, row.model),
+          eq(tokenUsage.accountId, row.accountId),
+        ),
+      )
       .run();
   }
 }

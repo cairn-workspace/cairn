@@ -559,7 +559,7 @@ export function recordStepUsage(
             firstReportAt: nowMs(),
           })
           .onConflictDoUpdate({
-            target: [chiefTurnUsage.stepId, chiefTurnUsage.model],
+            target: [chiefTurnUsage.stepId, chiefTurnUsage.model, chiefTurnUsage.accountId],
             set: {
               input: sql`${chiefTurnUsage.input} + ${u.input}`,
               output: sql`${chiefTurnUsage.output} + ${u.output}`,

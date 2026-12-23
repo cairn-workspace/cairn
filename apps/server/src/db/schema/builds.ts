@@ -367,6 +367,7 @@ export const tokenUsage = sqliteTable(
   {
     buildId: text('buildId').notNull(),
     model: text('model').notNull(),
+    accountId: text('accountId').notNull().default(''),
     input: integer('input').notNull().default(0),
     output: integer('output').notNull().default(0),
     cacheRead: integer('cacheRead').notNull().default(0),
@@ -377,5 +378,8 @@ export const tokenUsage = sqliteTable(
     costCacheWrite: real('costCacheWrite'),
     costTotal: real('costTotal'),
   },
-  (t) => [primaryKey({ columns: [t.buildId, t.model] })],
+  (t) => [
+    primaryKey({ columns: [t.buildId, t.model, t.accountId] }),
+    index('token_usage_account_idx').on(t.accountId),
+  ],
 );
