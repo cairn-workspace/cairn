@@ -33,6 +33,7 @@ const CRASH = 'process.exit(3);\n';
 
 async function setup() {
   const su = await import('../src/self-update.js');
+  const suState = await import('../src/self-update/state.js');
   const boot = await import('../src/self-update-bootstrap.js');
   const home = makeTestTempDir('cairn-su-robust-');
   tempDirs.push(home);
@@ -44,8 +45,8 @@ async function setup() {
     mkdirSync(join(versionsDir, version, 'dist'), { recursive: true });
     writeFileSync(join(versionsDir, version, 'dist', 'cli.mjs'), script);
   };
-  const seed = (patch: Partial<ReturnType<typeof su.emptySelfUpdateState>>) =>
-    su.writeSelfUpdateState(home, { ...su.emptySelfUpdateState(), ...patch });
+  const seed = (patch: Partial<ReturnType<typeof suState.emptySelfUpdateState>>) =>
+    suState.writeSelfUpdateState(home, { ...suState.emptySelfUpdateState(), ...patch });
   const run = (extra: Partial<Parameters<typeof boot.runSelfUpdateBootstrap>[0]> = {}) =>
     boot.runSelfUpdateBootstrap({
       cairnHome: home,
