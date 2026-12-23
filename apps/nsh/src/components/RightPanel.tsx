@@ -1,15 +1,22 @@
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
-import { cleanup, signal, Text, View, WebView } from "nsh";
+import { cleanup, Image, signal, Text, View, WebView } from "nsh";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
-import { machineSurfaces, orderMachines } from "../lib/machine-surfaces";
-import { deviceName, machineActivity } from "../lib/format";
+import {
+  appBrowsers,
+  isHeadlessDesktop,
+  isSelfMachine,
+  machineOsSummary,
+  machineSurfaces,
+  orderMachines,
+} from "../lib/machine-surfaces";
+import { deviceName } from "../lib/format";
 import { taskStanding, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
@@ -39,6 +46,7 @@ import {
   rightOpen,
   rightTabs,
   selectView,
+  selfMachineId,
   setRightTab,
   tasksBySection,
   toggleComputerControl,
@@ -66,7 +74,16 @@ import {
 import { rightSlide } from "../ui/panel-slide";
 import { EmptyState } from "../ui/search-field";
 import { openTaskMenu } from "../ui/task-menu";
-import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
+import {
+  DOT_CHIN_SHADOW,
+  DOT_CONTROL_BLUE,
+  DOT_PILL_SHADOW,
+  DOT_VIEWPORT_SHADOW,
+  FILL,
+  OPTION_ROW,
+  SURFACE_PRESETS,
+  surfaceShellClass,
+} from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 
 const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
@@ -315,10 +332,55 @@ function OutputPreviewTab(props: { tab: RightPanelTab }) {
   );
 }
 
+const CHIN_EAR_LEFT_URI = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path d="M0 0 L18 0 L18 18 A18 18 0 0 0 0 0 Z" fill="${DOT_CONTROL_BLUE}"/></svg>`,
+)}`;
+
+const CHIN_EAR_RIGHT_URI = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path d="M0 0 L18 0 A18 18 0 0 0 0 18 Z" fill="${DOT_CONTROL_BLUE}"/></svg>`,
+)}`;
+
+function surfaceBranchUri(isLast: boolean, height: number): string {
+  const mid = height / 2;
+  const stroke = "#00000024";
+  const path = isLast
+    ? `M8 0 V${mid - 6} Q8 ${mid} 14 ${mid} H20`
+    : `M8 0 V${height} M8 ${mid - 6} Q8 ${mid} 14 ${mid} H20`;
+  return `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 ${height}" fill="none"><path d="${path}" stroke="${stroke}" stroke-width="1" stroke-linecap="round"/></svg>`,
+  )}`;
+}
+
+function streamRingUri(width: number, height: number, progress: number): string {
+  const r = 13;
+  const inset = 1.5;
+  const rw = Math.max(2, width - inset * 2);
+  const rh = Math.max(2, height - inset * 2);
+  const perim = Math.round(2 * (rw + rh));
+  const seg = Math.round(perim * 0.42);
+  const offset = Math.round(-perim * progress);
+  return `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" fill="none"><rect x="${inset}" y="${inset}" width="${rw}" height="${rh}" rx="${r}" ry="${r}" stroke="${DOT_CONTROL_BLUE}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${seg} ${perim}" stroke-dashoffset="${offset}"/></svg>`,
+  )}`;
+}
+
 function ComputerLiveTab(props: { tab: RightPanelTab }) {
   const cid = () => props.tab.computerId ?? "";
   const session = () => computerScreenSessions()[cid()];
   const switching = signal(false);
+  const streamProgress = signal<number | null>(null);
+  const paneSize = signal({ width: 420, height: 680 });
+  let streamTimer: ReturnType<typeof setInterval> | null = null;
+
+  const stopStream = () => {
+    if (streamTimer !== null) {
+      clearInterval(streamTimer);
+      streamTimer = null;
+    }
+    streamProgress.set(null);
+  };
+  cleanup(stopStream);
+
   const viewerHtml = () => {
     const s = session();
     if (!s) return "";
@@ -329,36 +391,257 @@ function ComputerLiveTab(props: { tab: RightPanelTab }) {
       interactive: s.interactive,
     });
   };
+  const isWide = () => paneSize().width >= 500;
+  const frameWidth = () => {
+    const size = paneSize();
+    const horizPad = isWide() ? 32 : 18;
+    const vertReserve = isWide() ? 104 : 108;
+    const availW = Math.max(220, size.width - horizPad * 2);
+    const availH = Math.max(150, size.height - vertReserve);
+    return Math.min(availW, Math.round(availH * 1.6), 920);
+  };
+  const frameHeight = () => Math.round(frameWidth() / 1.6);
+
   const toggle = async () => {
     if (switching()) return;
     switching.set(true);
-    await toggleComputerControl(cid());
-    switching.set(false);
+    try {
+      await toggleComputerControl(cid());
+    } finally {
+      switching.set(false);
+    }
+  };
+
+  const takeoverWithStream = async () => {
+    if (switching() || session()?.interactive) return;
+    if (streamTimer !== null) clearInterval(streamTimer);
+    let step = 0;
+    streamProgress.set(0);
+    streamTimer = setInterval(() => {
+      step += 1;
+      if (step >= 10) {
+        stopStream();
+        return;
+      }
+      streamProgress.set(step / 10);
+    }, 28);
+    await toggle();
+    stopStream();
   };
 
   return (
     <If when={session()}>
       {(s) => (
-        <View testID="computer-live-container" class="flex-1">
-          <View class="h-9 flex-row items-center gap-2 pl-4 pr-3">
-            <If when={switching()}>
-              <Spinner size={12} />
-            </If>
-            <If when={!switching()}>
-              <StatusDot tone={s().interactive ? "running" : "neutral"} size={6} />
-            </If>
-            <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {s().interactive ? "你在操作这台电脑" : "只看，不会影响它"}
-            </Text>
-            <MacButton
-              testID="computer-live-control"
-             
-              label={s().interactive ? "交还" : "接管"}
-              disabled={switching()}
+        <View
+          testID="computer-live-container"
+          onLayout={(e) => paneSize.set(e.bounds.size)}
+          class="relative flex-1 items-center justify-center bg-background"
+        >
+          <If when={s().interactive}>
+            <Button
+              testID="computer-live-backdrop"
+              accessibilityLabel="点外侧交还控制权"
               onPress={() => void toggle()}
-            />
+              class="w-full flex-1"
+            >
+              <View class="flex-1" />
+            </Button>
+          </If>
+
+          <View class="flex-row items-center justify-center" style={{ width: "100%" }}>
+            <If when={s().interactive}>
+              <Button
+                accessibilityLabel="点外侧交还控制权"
+                onPress={() => void toggle()}
+                class="flex-1 self-stretch"
+              >
+                <View class="flex-1" />
+              </Button>
+            </If>
+            <View class="items-center">
+            <If when={!s().interactive}>
+              <View class="items-center">
+                <View
+                  style={{
+                    width: frameWidth(),
+                    height: frameHeight(),
+                    borderRadius: 13,
+                    borderCurve: "continuous",
+                    borderWidth: 1,
+                    borderColor: streamProgress() !== null ? DOT_CONTROL_BLUE : "#e2e4e8",
+                    overflow: "hidden",
+                    backgroundColor: "#484a4d",
+                    boxShadow: DOT_VIEWPORT_SHADOW,
+                  }}
+                >
+                  <WebView
+                    testID="computer-live-webview"
+                    html={viewerHtml()}
+                    class="flex-1"
+                    onMessage={(e) => {
+                      try {
+                        const msg = JSON.parse(e.data) as { type?: string };
+                        if (msg.type === "takeover") void takeoverWithStream();
+                      } catch {}
+                    }}
+                  />
+                  <Button
+                    testID="computer-live-takeover-overlay"
+                    accessibilityLabel="点击画面接管控制权"
+                    onPress={() => void takeoverWithStream()}
+                    style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+                  >
+                    <View class="flex-1" />
+                  </Button>
+                  <If when={streamProgress() !== null}>
+                    <Image
+                      src={streamRingUri(frameWidth(), frameHeight(), streamProgress() ?? 0)}
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        left: 0,
+                        width: frameWidth(),
+                        height: frameHeight(),
+                        pointerEvents: "none",
+                      }}
+                    />
+                  </If>
+                </View>
+
+                <View
+                  testID="computer-live-observe-pill"
+                  class="mt-3.5 flex-row items-center gap-3 rounded-full bg-white py-1.5 pl-4 pr-1.5"
+                  style={{ boxShadow: DOT_PILL_SHADOW }}
+                >
+                  <Text class="text-[13px] font-medium text-[#1c1e21]">Cairn 正在控制</Text>
+                  <Button
+                    testID="computer-live-control"
+                    disabled={switching()}
+                    onPress={() => void takeoverWithStream()}
+                    class="h-7 flex-row items-center gap-1.5 rounded-full bg-[#1c1e21] px-3.5 hover:bg-foreground/80"
+                  >
+                    <If when={switching()}>
+                      <Spinner size={11} />
+                    </If>
+                    <Text class="text-[12.5px] font-medium text-white">接管</Text>
+                  </Button>
+                </View>
+              </View>
+            </If>
+
+            <If when={s().interactive && !isWide()}>
+              <View
+                testID="computer-live-narrow-bar"
+                style={{
+                  width: frameWidth() + 5,
+                  borderRadius: 14,
+                  borderCurve: "continuous",
+                  padding: 2.5,
+                  backgroundColor: DOT_CONTROL_BLUE,
+                  boxShadow: DOT_VIEWPORT_SHADOW,
+                }}
+              >
+                <View
+                  style={{
+                    width: frameWidth(),
+                    height: frameHeight(),
+                    borderTopLeftRadius: 11.5,
+                    borderTopRightRadius: 11.5,
+                    borderCurve: "continuous",
+                    overflow: "hidden",
+                    backgroundColor: "#484a4d",
+                  }}
+                >
+                  <WebView testID="computer-live-webview" html={viewerHtml()} class="flex-1" />
+                </View>
+                <View class="h-[46px] flex-row items-center justify-center gap-3 px-4">
+                  <Text class="text-[13px] font-medium text-white">你正在控制</Text>
+                  <Button
+                    testID="computer-live-control"
+                    disabled={switching()}
+                    onPress={() => void toggle()}
+                    class="h-7 flex-row items-center gap-1.5 rounded-full bg-white/[0.22] px-3.5 hover:bg-white/[0.2]"
+                  >
+                    <If when={switching()}>
+                      <Spinner size={11} />
+                    </If>
+                    <Text class="text-[12.5px] font-medium text-white">交还控制权</Text>
+                  </Button>
+                </View>
+              </View>
+            </If>
+
+            <If when={s().interactive && isWide()}>
+              <View testID="computer-live-wide-chin" class="items-center">
+                <View
+                  style={{
+                    width: frameWidth() + 5,
+                    borderRadius: 14,
+                    borderCurve: "continuous",
+                    padding: 2.5,
+                    backgroundColor: DOT_CONTROL_BLUE,
+                    boxShadow: DOT_VIEWPORT_SHADOW,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: frameWidth(),
+                      height: frameHeight(),
+                      borderRadius: 11.5,
+                      borderCurve: "continuous",
+                      overflow: "hidden",
+                      backgroundColor: "#484a4d",
+                    }}
+                  >
+                    <WebView testID="computer-live-webview" html={viewerHtml()} class="flex-1" />
+                  </View>
+                </View>
+                <View class="flex-row items-start" style={{ marginTop: -1 }}>
+                  <Image src={CHIN_EAR_LEFT_URI} style={{ width: 18, height: 18 }} />
+                  <View
+                    class="h-[40px] flex-row items-center gap-3 rounded-b-[18px] px-4"
+                    style={{
+                      backgroundColor: DOT_CONTROL_BLUE,
+                      boxShadow: DOT_CHIN_SHADOW,
+                    }}
+                  >
+                    <Text class="text-[13px] font-medium text-white">你正在控制</Text>
+                    <Button
+                      testID="computer-live-control"
+                      disabled={switching()}
+                      onPress={() => void toggle()}
+                      class="h-7 flex-row items-center gap-1.5 rounded-full bg-white/[0.22] px-3.5 hover:bg-white/[0.2]"
+                    >
+                      <If when={switching()}>
+                        <Spinner size={11} />
+                      </If>
+                      <Text class="text-[12.5px] font-medium text-white">交还控制权</Text>
+                    </Button>
+                  </View>
+                  <Image src={CHIN_EAR_RIGHT_URI} style={{ width: 18, height: 18 }} />
+                </View>
+              </View>
+            </If>
           </View>
-          <WebView testID="computer-live-webview" html={viewerHtml()} class="flex-1" />
+            <If when={s().interactive}>
+              <Button
+                accessibilityLabel="点外侧交还控制权"
+                onPress={() => void toggle()}
+                class="flex-1 self-stretch"
+              >
+                <View class="flex-1" />
+              </Button>
+            </If>
+          </View>
+          <If when={s().interactive}>
+            <Button
+              accessibilityLabel="点外侧交还控制权"
+              onPress={() => void toggle()}
+              class="w-full flex-1"
+            >
+              <View class="flex-1" />
+            </Button>
+          </If>
         </View>
       )}
     </If>
@@ -366,74 +649,202 @@ function ComputerLiveTab(props: { tab: RightPanelTab }) {
 }
 
 function ComputersTab() {
-  const machines = () => orderMachines(bootstrapData()?.machines ?? []);
+  const offlineExpanded = signal(false);
+  const allMachines = () => orderMachines(bootstrapData()?.machines ?? []);
+  const onlineMachines = () => allMachines().filter((m) => Boolean(m.online));
+  const offlineMachines = () => allMachines().filter((m) => !m.online);
+  const browsers = () => appBrowsers(computers());
   const loadingFirst = () => computersLoading() && computers().length === 0;
+  const surfacesFor = (m: (typeof allMachines extends () => (infer T)[] ? T : never)) =>
+    machineSurfaces(m, computers(), { selfMachineId: selfMachineId() }).filter(
+      (s) => s.id !== "browser",
+    );
+
+  const renderMachineCard = (m: (typeof allMachines extends () => (infer T)[] ? T : never)) => {
+    const self = () => isSelfMachine(m, selfMachineId());
+    const headless = () => isHeadlessDesktop(m);
+    const surfaces = () => (loadingFirst() ? [] : surfacesFor(m));
+    const desktopSurface = () => surfaces().find((s) => s.id === "desktop");
+    return (
+      <View testID={`computer-machine-${m.id}`} class={`gap-0.5 ${m.online ? "" : "opacity-60"}`}>
+        <View class="flex-row items-center gap-2 rounded-[10px] px-2 py-1.5">
+          <MachineMark machine={m} size={20} />
+          <View class="min-w-0 flex-1 gap-0.5">
+            <View class="flex-row items-center gap-1.5">
+              <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                {deviceName(m)}
+              </Text>
+              <If when={self()}>
+                <View class="rounded-full bg-foreground/[0.08] px-1.5 py-[1px]">
+                  <Text class="text-[10.5px] font-medium text-muted-foreground">本机</Text>
+                </View>
+              </If>
+            </View>
+            <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {machineOsSummary(m)}
+            </Text>
+          </View>
+          <If when={Boolean(m.online)}>
+            <View class="flex-row items-center gap-1">
+              <If when={Boolean(desktopSurface()?.available && !self() && !headless())}>
+                <MacButton
+                  label="桌面"
+                  onPress={() => {
+                    const target = desktopSurface();
+                    if (target?.computerId) {
+                      void launchComputerScreen(target.computerId, `${deviceName(m)} · 桌面`);
+                    }
+                  }}
+                />
+              </If>
+              <MacButton
+                label="终端"
+                onPress={() => addRightTab("terminal", { id: m.id, name: deviceName(m) })}
+              />
+            </View>
+          </If>
+          <StatusDot tone={m.online ? "running" : "neutral"} size={6} />
+        </View>
+        <If when={loadingFirst() && Boolean(m.online)}>
+          <SkeletonRows label="正在查找桌面和浏览器" count={2} />
+        </If>
+        <Each of={surfaces()} key={(s) => s.computerId ?? s.id}>
+          {(surface, index) => {
+            const busy = () => openingScreenId() !== null && openingScreenId() === surface().computerId;
+            const isLast = () => index() === surfaces().length - 1;
+            const open = () => {
+              const target = surface();
+              if (!target.available) return;
+              if (target.id === "terminal") addRightTab("terminal", { id: m.id, name: deviceName(m) });
+              else if (target.computerId) void launchComputerScreen(target.computerId, `${deviceName(m)} · ${target.label}`);
+            };
+            return (
+              <View class="flex-row items-center pl-2.5">
+                <Image src={surfaceBranchUri(isLast(), 32)} style={{ width: 20, height: 32 }} />
+                <Button
+                  testID={surface().computerId ? `screen-${surface().computerId}` : `machine-terminal-${m.id}`}
+                  disabled={!surface().available}
+                  onPress={open}
+                  style={{ borderCurve: "continuous" }}
+                  class={`group h-[30px] flex-1 min-w-0 flex-row items-center gap-2 rounded-[9px] px-2 ${surface().available ? FILL.idle : ""}`}
+                >
+                  <View class="w-[15px] items-center">
+                    <If when={busy()}>
+                      <Spinner size={12} />
+                    </If>
+                    <If when={!busy()}>
+                      <Icon name={surface().icon} size={16} tone="muted" />
+                    </If>
+                  </View>
+                  <Text class={`text-[12.5px] ${surface().available ? "text-foreground" : "text-muted-foreground"}`}>
+                    {surface().label}
+                  </Text>
+                  <Text class="flex-1 text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {surface().detail}
+                  </Text>
+                  <If when={surface().available}>
+                    <Text class="text-[11.5px] text-muted-foreground opacity-0 group-hover:opacity-100">
+                      {busy() ? "正在打开…" : "打开"}
+                    </Text>
+                  </If>
+                </Button>
+              </View>
+            );
+          }}
+        </Each>
+      </View>
+    );
+  };
+
   return (
-    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-4">
-      <If when={machines().length === 0}>
-        <EmptyState title="还没有连接电脑" detail="在设置的「执行机」里添加一台。" />
-      </If>
+    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-5">
       <If when={computersFailed()}>
         <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
           <Text class="flex-1 text-[12px] text-muted-foreground">桌面和浏览器没有加载出来</Text>
           <MacButton label="重试" onPress={() => void loadComputers()} />
         </View>
       </If>
-      <Each of={machines()} key={(m) => m.id}>
-        {(m) => (
-          <View testID={`computer-machine-${m().id}`} class={`gap-0.5 ${m().online ? "" : "opacity-60"}`}>
-            <View class="flex-row items-center gap-2.5 px-2 pb-1 pt-1.5">
-              <MachineMark machine={m()} size={22} />
-              <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                {deviceName(m())}
-              </Text>
-              <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {machineActivity(m())}
-              </Text>
-              <StatusDot tone={m().online ? "running" : "neutral"} size={6} />
-            </View>
-            <If when={loadingFirst() && m().online}>
-              <SkeletonRows label="正在查找桌面和浏览器" count={2} />
-            </If>
-            <Each of={loadingFirst() ? [] : machineSurfaces(m(), computers())} key={(s) => s.computerId ?? s.id}>
-              {(surface) => {
-                const busy = () => openingScreenId() !== null && openingScreenId() === surface().computerId;
-                const open = () => {
-                  const target = surface();
-                  if (!target.available) return;
-                  if (target.id === "terminal") addRightTab("terminal", { id: m().id, name: deviceName(m()) });
-                  else if (target.computerId) void launchComputerScreen(target.computerId, `${deviceName(m())} · ${target.label}`);
-                };
-                return (
-                  <Button
-                    testID={surface().computerId ? `screen-${surface().computerId}` : `machine-terminal-${m().id}`}
-                    disabled={!surface().available}
-                    onPress={open}
-                    style={{ borderCurve: "continuous" }}
-                    class={`group h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 ${surface().available ? FILL.idle : ""}`}
-                  >
-                    <View class="w-[17px] items-center">
-                      <If when={busy()}>
-                        <Spinner size={14} />
-                      </If>
-                      <If when={!busy()}>
-                        <Icon name={surface().icon} size={16} tone="muted" />
-                      </If>
-                    </View>
-                    <Text class={`text-[13px] ${surface().available ? "text-foreground" : "text-muted-foreground"}`}>{surface().label}</Text>
-                    <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                      {surface().detail}
-                    </Text>
-                    <If when={surface().available}>
-                      <Text class="text-[12px] text-muted-foreground opacity-0 group-hover:opacity-100">{busy() ? "正在打开…" : "打开"}</Text>
-                    </If>
-                  </Button>
-                );
-              }}
-            </Each>
+
+      <View testID="computers-app-browsers" class="gap-2">
+        <View class="flex-row items-center justify-between px-2">
+          <Text class="text-[12px] font-medium text-muted-foreground">当前应用浏览器</Text>
+          <Text class="text-[11px] text-muted-foreground">随应用运行</Text>
+        </View>
+        <If when={loadingFirst()}>
+          <SkeletonRows label="正在查找应用浏览器" count={1} />
+        </If>
+        <If when={!loadingFirst() && browsers().length === 0}>
+          <View class="rounded-[12px] border-[0.5px] border-hairline bg-foreground/[0.025] px-3 py-3 gap-0.5">
+            <Text class="text-[12.5px] text-foreground">暂无正在运行的应用浏览器</Text>
+            <Text class="text-[11.5px] text-muted-foreground">任务打开浏览器后会显示在这里，不与执行机混列。</Text>
           </View>
-        )}
-      </Each>
+        </If>
+        <Each of={loadingFirst() ? [] : browsers()} key={(b) => b.id}>
+          {(b) => {
+            const busy = () => openingScreenId() !== null && openingScreenId() === b().id;
+            const title = () => b().activity?.title?.trim() || b().activity?.url || "应用浏览器";
+            const hostName = () => b().machine?.name ?? "";
+            return (
+              <Button
+                testID={`screen-${b().id}`}
+                onPress={() => void launchComputerScreen(b().id, title())}
+                style={{ borderCurve: "continuous" }}
+                class={`flex-row items-center gap-2.5 rounded-[12px] border-[0.5px] border-hairline bg-background px-3 py-2.5 ${FILL.idle}`}
+              >
+                <View class="h-7 w-7 items-center justify-center rounded-[8px] bg-foreground/[0.06]">
+                  <If when={busy()}>
+                    <Spinner size={13} />
+                  </If>
+                  <If when={!busy()}>
+                    <Icon name="globe" size={16} tone="fg" />
+                  </If>
+                </View>
+                <View class="min-w-0 flex-1 gap-0.5">
+                  <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                    {title()}
+                  </Text>
+                  <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {hostName() ? `运行于 ${hostName()}` : "运行中"}
+                  </Text>
+                </View>
+                <StatusDot tone="running" size={6} />
+                <Text class="text-[12px] text-muted-foreground">{busy() ? "打开中…" : "查看"}</Text>
+              </Button>
+            );
+          }}
+        </Each>
+      </View>
+
+      <View testID="computers-machines-section" class="gap-2.5">
+        <View class="flex-row items-center justify-between px-2">
+          <Text class="text-[12px] font-medium text-muted-foreground">执行机</Text>
+          <Text class="text-[11px] text-muted-foreground">{onlineMachines().length} 台在线</Text>
+        </View>
+        <If when={allMachines().length === 0}>
+          <EmptyState title="还没有连接电脑" detail="在设置的「执行机」里添加一台。" />
+        </If>
+        <Each of={onlineMachines()} key={(m) => m.id}>
+          {(m) => renderMachineCard(m())}
+        </Each>
+        <If when={offlineMachines().length > 0}>
+          <View class="gap-1 pt-1">
+            <Button
+              testID="computers-offline-toggle"
+              onPress={() => offlineExpanded.update((v) => !v)}
+              style={{ borderCurve: "continuous" }}
+              class={`h-8 flex-row items-center gap-1.5 rounded-[9px] px-2 ${FILL.idle}`}
+            >
+              <FoldChevron open={offlineExpanded()} />
+              <Text class="text-[12px] text-muted-foreground">离线 · {offlineMachines().length}</Text>
+            </Button>
+            <If when={offlineExpanded()}>
+              <Each of={offlineMachines()} key={(m) => m.id}>
+                {(m) => renderMachineCard(m())}
+              </Each>
+            </If>
+          </View>
+        </If>
+      </View>
     </TopBarScroll>
   );
 }

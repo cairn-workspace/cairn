@@ -48,6 +48,10 @@ const PALETTE_SHADOW = "0 0 0 0.5px #00000024, 0 12px 34px #0000002e, 0 2px 8px 
 const COMPOSER_GLOW = "0 -8px 64px 8px #0000000d";
 export const ATTACHMENT_CARD_SHADOW = "0 2px 6px #0f172a0a, 0 12px 26px #0f172a17";
 export const ATTACHMENT_CARD_HOVER_SHADOW = "0 4px 10px #0f172a0f, 0 18px 34px #0f172a1f";
+export const DOT_CONTROL_BLUE = "#2f72f5";
+export const DOT_VIEWPORT_SHADOW = "0 1px 2px #0f172a0a, 0 8px 24px #0f172a12";
+export const DOT_PILL_SHADOW = "0 2px 10px #0f172a14, 0 0 0 0.5px #0f172a14";
+export const DOT_CHIN_SHADOW = "0 8px 20px #2f72f538";
 export function toastTint(color: string): ViewStyle {
   return { backgroundImage: `linear-gradient(180deg, ${color}1c 0%, ${color}08 30%, ${color}00 60%)` };
 }

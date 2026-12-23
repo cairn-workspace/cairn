@@ -21,26 +21,30 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #141416; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
-  .stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
-  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: none; outline: none; image-rendering: auto; background: #000; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #484a4d; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+  .stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #484a4d; }
+  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: none; outline: none; image-rendering: auto; background: #fff; }
   canvas.live { display: block; }
-  .status { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; text-align: center; }
-  .status.hidden { display: none; }
-  .dot { width: 8px; height: 8px; border-radius: 99px; background: #eab308; }
-  .dot.err { background: #ef4444; }
-  .msg { font-size: 13px; color: #d4d4d8; }
-  .sub { font-size: 11px; color: #71717a; max-width: 320px; word-break: break-word; }
-  button { margin-top: 6px; padding: 6px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.1); color: #fff; font-size: 12px; cursor: pointer; }
-  button:hover { background: rgba(255,255,255,0.18); }
+  .status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: #484a4d; opacity: 1; transition: opacity 220ms ease-out; }
+  .status.hidden { opacity: 0; pointer-events: none; }
+  .dots { display: flex; align-items: center; gap: 6px; }
+  .dots span { width: 6px; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.88); animation: dotPulse 1.1s infinite ease-in-out; }
+  .dots span:nth-child(2) { animation-delay: 0.16s; }
+  .dots span:nth-child(3) { animation-delay: 0.32s; }
+  @keyframes dotPulse { 0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1); } }
+  .dots.err span { background: #ef4444; animation: none; opacity: 1; }
+  .msg { font-size: 13px; font-weight: 500; color: rgba(255,255,255,0.92); }
+  .sub { font-size: 11px; color: rgba(255,255,255,0.58); max-width: 320px; word-break: break-word; }
+  button { margin-top: 4px; padding: 6px 14px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.14); color: #fff; font-size: 12px; font-weight: 500; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,0.24); }
 </style>
 </head>
 <body>
 <div class="stage">
   <canvas id="screen" tabindex="0"></canvas>
   <div id="status" class="status">
-    <div id="dot" class="dot"></div>
-    <div id="msg" class="msg">正在连接远端画面…</div>
+    <div id="dot" class="dots"><span></span><span></span><span></span></div>
+    <div id="msg" class="msg">正在连接浏览器…</div>
     <div id="sub" class="sub"></div>
     <button id="retry" style="display:none">重新连接</button>
   </div>
@@ -62,7 +66,7 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
     statusEl.classList.remove("hidden");
     msgEl.textContent = msg;
     subEl.textContent = sub || "";
-    dotEl.className = isErr ? "dot err" : "dot";
+    dotEl.className = isErr ? "dots err" : "dots";
     retryBtn.style.display = isErr ? "inline-block" : "none";
   }
 
@@ -202,6 +206,9 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
         canvas.height = Math.max(1, fbH);
         canvas.classList.add("live");
         statusEl.classList.add("hidden");
+        if (window.nsh && window.nsh.postMessage) {
+          window.nsh.postMessage(JSON.stringify({ type: "frame-ready" }));
+        }
         sendSetPixelFormat();
         sendSetEncodings();
         requestUpdate(false);
