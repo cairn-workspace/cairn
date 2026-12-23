@@ -1,0 +1,71 @@
+---
+title: Follow and ship tasks
+description: What each task state means, how to steer a task, merge its changes, and get a stuck one moving.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A task is one piece of work. It runs on a Runner, in its own copy of the repository and on its own branch, so several can run at once without touching each other or your main branch.
+
+## The task list
+
+Open **Tasks** in the side panel. Tasks are grouped by what they need from you:
+
+| Group | What is in it |
+|---|---|
+| **Needs input** | The task asked you something, or its changes are ready to merge. |
+| **Failed** | The run ended with an error and is not retrying by itself. |
+| **In progress** | Queued for a Runner, planning or running. |
+| **Up next** | Created but not started. |
+| **Done** | Finished. |
+
+Click a task to open it. You see each step, the files it read and changed, the commands it ran and how long they took.
+
+The menu on a task row has **Open task**, **Retry**, **Mark done**, **Rename**, **Move to project**, **Archive** and **Delete**. Which ones appear depends on the state:
+
+- **Mark done** on a running task asks first, because it stops the work.
+- **Move to project** works only before the task has started, and not for tasks that came from a GitHub issue.
+- **Archive** can be undone. **Delete** cannot.
+
+Select several tasks to complete them together.
+
+## Steer a running task
+
+Write in **Reply to this task**. Your message reaches the thread while it works, so you can correct it without starting over. After it is done, reply again to ask for more; the task continues on the same branch.
+
+## Review and merge
+
+When a task changed files, its page shows **Changes** with the files, the commits and the difference line by line.
+
+1. Read the changes. **Open Pull Request** appears when there is one.
+2. Click **Merge** (or **Ship**), or tell the Coordinator to merge it. Cairn never merges until you say so.
+3. The task merges the way the project is set up. By default it commits, updates its branch to the latest target branch, resolves conflicts, runs the affected tests again and then merges. If the target branch refuses the push, it opens a pull request and says why.
+
+Merges into the same branch wait their turn; you see **Queued to merge** and how many are ahead. If it says **Could not merge**, read the reason and click **Retry merge**.
+
+To change these steps for a project, edit **Merge method** in [Project settings](/docs/projects/).
+
+## When a task waits or fails
+
+**Queued** always comes with a reason. The usual ones:
+
+| What you see | What to do |
+|---|---|
+| **Runner offline** | Wake the computer and check that Cairn is running there. A project in a local folder can only run on its own Runner. |
+| **Out of quota** or **Rate limited**, with a time | Wait: the task continues by itself at that time. Or click **Switch model**, which resumes it right away. **Cancel auto-resume** stops the automatic restart. |
+| Low disk space on the Runner | Cairn is already clearing finished workspaces. Free some space if it stays. |
+
+A failed run is retried automatically when the cause may pass, such as a provider outage. Cairn stops retrying when that will not help, and tells you what to fix:
+
+| Reason | Fix |
+|---|---|
+| Model unavailable | Choose another model under **Settings → Model**. |
+| Setup script failed | Fix the project's `.agents/setup` script or the environment it needs. |
+| Required tool not found | Install the tool on the Runner. |
+| Sign-in to the provider failed | Reconnect the provider or replace its key. |
+| Spending limit reached | Raise the limit at the provider, or switch. |
+| Repeated failures or a long outage | Open the task, read the error, then click **Retry**. |
+
+<Aside type="tip">
+Ask the Coordinator "why is this task stuck?" It can read the run and tell you.
+</Aside>

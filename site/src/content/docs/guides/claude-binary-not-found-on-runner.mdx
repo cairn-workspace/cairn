@@ -1,6 +1,6 @@
 ---
-title: "Fix 'claude binary: not found' on a Cairn Runner"
-description: Resolve claude binary not found in Cairn Runner logs by putting the claude CLI on the daemon PATH or setting CAIRN_CLAUDE_BIN, then verifying with cairn-runner doctor.
+title: "Fix claude binary: not found on a Cairn Runner"
+description: Install Claude Code on the Runner from Settings, or put your own copy on the PATH the Runner uses, then restart it.
 geo:
   questionId: en-ts-claude-not-found
   template: troubleshoot
@@ -9,31 +9,36 @@ geo:
     - docs/getting-started.md
     - apps/daemon/src/cli.ts
     - site/src/content/docs/docs/models.mdx
-  verifiedVersion: desktop-v0.1.790
-  verifiedDate: 2026-11-27
+  verifiedVersion: desktop-v0.1.9086
+  verifiedDate: 2026-12-22
 head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do I fix claude binary: not found on a Cairn Runner?","acceptedAnswer":{"@type":"Answer","text":"Install the Claude Code CLI on the Runner host, verify its path is visible on the daemon PATH (or set CAIRN_CLAUDE_BIN), restart the Runner (or quit and reopen the Cairn Mac app), and confirm detection with cairn-runner doctor or Settings -> Runners."}}]}'
+    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do I fix claude binary: not found on a Cairn Runner?","acceptedAnswer":{"@type":"Answer","text":"Open Settings, Runners, choose the Runner and click Install next to Claude Code under Harness. If you installed it yourself, make sure its folder is on the PATH of the shell that runs cairn-runner start, then run cairn-runner restart."}}]}'
 ---
 
-When Cairn logs `claude binary: not found` or **Settings -> Runners** lists Claude Code as unavailable, the Runner cannot find an executable `claude` binary on its daemon `PATH`. Install the Claude Code CLI on that machine (or expose its install folder via `PATH` / `CAIRN_CLAUDE_BIN`), then restart the Runner so capabilities refresh.
+When a Cairn Runner says the `claude` binary is not found, or shows Claude Code as **Not installed**, that machine has no Claude Code the Runner can start. The quickest fix is to let Cairn install it: open **Settings → Runners**, choose the Runner and click **Install** next to Claude Code under **Harness**.
 
-## Step-by-step fix
+## If you installed it yourself
 
-1. **Check if `claude` is installed in your shell:**
+1. Check that it works in a terminal on that machine:
+
    ```sh
    command -v claude
    ```
-   If nothing prints, install Claude Code on that host first.
-2. **Fix non-interactive `PATH` mismatches:** Daemons launched from macOS Finder (`Cairn.app`) or Linux `systemd` do not always inherit shell additions in `.zshrc` or `.bashrc` (such as `~/.local/bin` or NVM paths). Either:
-   - Symlink or install `claude` into a standard path like `/usr/local/bin` or `~/.local/bin`, or
-   - Set `CAIRN_CLAUDE_BIN` to the exact binary path on CLI Runners, or ensure the systemd unit `Environment=PATH=...` includes the directory containing `claude`.
-3. **Restart and verify:**
-   - On Mac desktop: quit Cairn from the menu bar and reopen it, then check **Settings -> Runners**.
-   - On a CLI Runner: run `cairn-runner restart && cairn-runner doctor` and check `cairn-runner logs -f` for `claude binary: <path>`.
 
-Remember that bundled **pi** runs ChatGPT and API-key tasks without `claude`; only Claude Code tasks require the `claude` CLI ([Claude token setup](/guides/setup-claude-code-subscription-token/)).
+   If nothing prints, it is not installed there.
+2. A background service does not read everything your terminal does. The Runner uses the `PATH` of the shell where you ran `cairn-runner start`, and the usual install folders. Run `cairn-runner restart` in a terminal where `claude` works.
+3. With the desktop app, quit Cairn from the menu bar icon and open it again.
+4. Look at **Settings → Runners** again. Claude Code should show its version.
 
-Written with AI assistance from the Cairn source, verified on 2026-11-27 against desktop-v0.1.790.
+If it says **Not signed in** now, add your account; see [Connect a Claude Code subscription](/guides/setup-claude-code-subscription-token/).
+
+## If installing fails
+
+Check that the machine is online and has free disk space. `cairn-runner doctor` checks the disk, Node.js and Git; it does not check agents. `cairn-runner logs -f` shows what the installer did.
+
+Tasks that use ChatGPT or an API key do not need Claude Code. If you only want to get going, choose one of those models under **Settings → Model**.
+
+Written with AI assistance from the Cairn source, verified on 2026-12-22 against desktop-v0.1.9086.

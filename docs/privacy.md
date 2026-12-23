@@ -4,7 +4,7 @@ Cairn is self-hosted and has no built-in product analytics, advertising trackers
 
 ## What Cairn stores locally
 
-- **Server data directory** (`~/.cairn/server` for npm, `~/Library/Application Support/@cairn/desktop` on macOS, `$XDG_CONFIG_HOME/@cairn/desktop` on Linux, or `/data` in Docker):
+- **Server data directory** (`~/.cairn/server` for npm, `~/Library/Application Support/com.xiechimon.cairn/server` on macOS, `%APPDATA%\com.xiechimon.cairn\server` on Windows, or `/data` in Docker):
   - `server.db`: SQLite database holding conversations, tasks, projects, schedules, memory documents, routing rules, and encrypted credentials.
   - `secretbox.key`: encryption key used to seal model API keys, subscription tokens, secrets & environment variables, and integration credentials stored in `server.db`.
   - `vapid.json`: Web Push key pair generated on first start.

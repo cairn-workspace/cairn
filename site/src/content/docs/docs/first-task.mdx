@@ -5,13 +5,13 @@ description: Create a project, say one thing, and follow it until the task is do
 
 import { Aside } from '@astrojs/starlight/components';
 
-Before you start, [connect a model](/docs/models/), review the Coordinator model in **Confirm settings** (tasks default to it), then click **Confirm and start chatting**. A fresh ChatGPT-only setup uses GPT-6.1 Sol, with pi running tasks. You also need [a Runner](/docs/runner/) online. Desktop starts that Runner for you; npm does not.
+Before you start, [connect a model](/docs/models/) and click **Confirm and start chatting**. You also need [a Runner](/docs/runner/) online: the desktop app has one, a server you run yourself does not.
 
-This walk uses a local repository and goes from a request to a finished task, in a few minutes.
+This walk uses a local repository and takes a few minutes from request to finished task.
 
 ## 1. Create a project
 
-Use a small existing Git repository, or create a throwaway one on the Runner machine:
+Use a small Git repository you have, or make a throwaway one on the Runner's computer:
 
 ```sh
 mkdir -p "$HOME/cairn-first-task"
@@ -21,52 +21,57 @@ git -C "$HOME/cairn-first-task" add README.md
 git -C "$HOME/cairn-first-task" -c user.name='Cairn demo' -c user.email=demo@localhost commit -m 'Initialize demo'
 ```
 
-The identity applies only to this initialization command, not your global Git configuration. Cairn supplies its task commit identity to subsequent agent commands. Use a new directory, not a repository with existing work.
+The name and email apply to this one commit only. They do not change your Git settings.
 
-A project is one code repository. Click `New project` in the sidebar and fill in:
+Click **New project** in the sidebar and fill in:
 
-- **Project name**, for example `My App`;
-- **Repo** → `Select repo`, one of two:
-  - `GitHub repo`: authenticate GitHub, or type `owner/repo`. Progress lives on GitHub, so any Runner can pick the work up.
-  - `Local folder`: the absolute path of a git repository on the Runner's machine, or `Browse`. Only that Runner can run it, and if the machine is lost, progress goes with it.
+- **Project name**, for example `My App`.
+- **Repo**, one of three:
+  - **GitHub repo**: click **Connect GitHub**, or type `owner/repo`. Progress is on GitHub, so any Runner can continue the work.
+  - **Local folder**: the full path of a Git repository on the Runner's computer, or **Browse**. For the throwaway repository above, choose this. Only that Runner can run it, and if the computer is lost, progress goes with it.
+  - **No repository for now**: for work without code.
 
-Click `Create project`. The project appears under the Coordinator in the sidebar, and the conversation moves into it.
+Click **Create project**. It appears in the sidebar and the conversation moves into it. More about this is in [Projects](/docs/projects/).
 
 <Aside type="tip">
-For the first run, use a small repository or a throwaway copy, and see how the agent changes things before you point it at one that matters.
+For the first run, use a small repository or a copy. See how the agent changes things before you point it at one that matters.
 </Aside>
 
 ## 2. Say one thing
 
-Type what you want in one sentence, for example:
+Type what you want in one sentence:
 
 ```text
 Change the title in the README to Hello. Do not push or merge.
 ```
 
-The Coordinator opens a task, and its reply shows the task title with its state. The `Tasks` panel at the top right lists it too; click it to open the task and see what the thread is doing.
+The Coordinator opens a task. Its reply shows the task's title and state, and the **Tasks** panel at the top right lists it too. Click it to see what is happening.
 
 ## 3. Watch it work
 
-The task starts `Queued` until a Runner claims it, then runs in that Runner's own git worktree. Open the task to see which files it read, what it changed, which commands it ran and how long each step took.
+The task is **Queued** until a Runner takes it. Then it works in its own copy of the repository. The task page shows which files it read, what it changed, which commands it ran and how long each took.
 
-While it runs, the thread may stop to ask you something:
+It may stop to ask you something:
 
-- `Needs input`: it is missing information, or a decision is yours. Answer in `Reply to this task` at the bottom of the task, and it carries on.
+- **Needs input**: it is missing information, or a decision is yours. Answer in **Reply to this task** and it carries on.
 - *Needs your decision* at the end of a report: at most three items, each with options and a recommendation.
 
 <Aside type="caution" title="Stuck in Queued">
-If the task stays `Queued`, check the reason shown next to it and inspect **Settings → Runners** to confirm an eligible Runner is online. For a local-folder project, the bound Runner must be online; for an optional runtime such as Claude Code, confirm that runtime is installed on the Runner and check `cairn-runner logs -f`.
+Read the reason next to it. Usually the Runner is offline: check **Settings → Runners**. A project in a local folder needs exactly the Runner that has the folder. More causes are in [Tasks](/docs/tasks/#when-a-task-waits-or-fails).
 </Aside>
 
 ## 4. When it is done
 
-When the work succeeds, the task turns `Done`. The thread commits on its own branch and never edits your main branch directly.
+The task turns **Done**. Its work is committed on its own branch; your main branch is unchanged.
 
-- To ask for more: say so in `Reply to this task`.
-- To merge: say so in the conversation.
+- Look at what changed under **Changes** on the task page.
+- To ask for more, write in **Reply to this task**.
+- To keep it, click **Merge**, or say so in the conversation. Nothing is merged before that.
+- If you do not want it, archive the task.
 
 ## Next
 
-- Follow along and decide from your phone: put Tailscale Serve in front of the server; see [Install](/docs/install/#reach-it-from-your-phone).
-- Stuck: read the [FAQ](/docs/faq/), or ask in [GitHub Discussions](https://github.com/cairn-workspace/cairn/discussions).
+- [The Coordinator](/docs/coordinator/): what else you can ask for, and how approvals work.
+- [Memory](/docs/memory/): correct it once and it remembers.
+- [Remote access](/docs/remote-access/): follow and decide from your phone.
+- Stuck? Read the [FAQ](/docs/faq/) or ask in [GitHub Discussions](https://github.com/cairn-workspace/cairn/discussions).

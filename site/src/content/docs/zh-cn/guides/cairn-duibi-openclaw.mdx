@@ -18,16 +18,16 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Cairn 对比 OpenClaw：代码工程工作站与聊天软件私人助理有什么区别？","acceptedAnswer":{"@type":"Answer","text":"OpenClaw 以 Gateway 为核心直接住进 WhatsApp、Discord、Telegram 等 20 多种聊天软件；Cairn 则是以代码工程为核心、覆盖 macOS、Windows 和 Linux 的桌面应用与 Web 工作站，每个任务跑在独立 git worktree，你的纠正会变成记忆和仓库检查提案，撤不回的合并等动作等你点头，聊天软件只是它的远程入口。"}}]}'
+    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Cairn 对比 OpenClaw：代码工程工作站与聊天软件私人助理有什么区别？","acceptedAnswer":{"@type":"Answer","text":"OpenClaw 以 Gateway 为核心直接住进 WhatsApp、Discord、Telegram 等 20 多种聊天软件；Cairn 则是以代码工程为核心、覆盖 macOS 和 Windows 的桌面应用与 Web 工作站，每个任务跑在独立 git worktree，你的纠正会变成记忆和仓库检查提案，撤不回的合并等动作等你点头，聊天软件只是它的远程入口。"}}]}'
 ---
 
-**Cairn** 和 **OpenClaw** 都是运行在自己设备上的开源个人 AI 助理，但两者的核心战场不同：**OpenClaw** 把“家”直接安在各种聊天软件里，主打跨平台生活与自动化网关；**Cairn** 则是为写代码的人设计的跨平台桌面端工程工作站（macOS、Windows、Linux），把微信和 Slack 只当成远程派活与审批的入口。
+**Cairn** 和 **OpenClaw** 都是运行在自己设备上的开源个人 AI 助理，但两者的核心战场不同：**OpenClaw** 把“家”直接安在各种聊天软件里，主打跨平台生活与自动化网关；**Cairn** 则是为写代码的人设计的跨平台桌面端工程工作站（macOS、Windows），把微信和 Slack 只当成远程派活与审批的入口。
 
 ## 关键架构差异（2026-11-27 实测核对）
 
 | 对比维度 | Cairn | OpenClaw |
 |---|---|---|
-| **主战场** | 桌面应用（macOS、Windows、Linux）与 Web 面板（Coordinator、任务列表、线程追踪、Diff 与记忆） | 聊天应用本身（Discord、WhatsApp、Telegram、Slack、iMessage 等 20+） |
+| **主战场** | 桌面应用（macOS、Windows）与 Web 面板（Coordinator、任务列表、线程追踪、Diff 与记忆） | 聊天应用本身（Discord、WhatsApp、Telegram、Slack、iMessage 等 20+） |
 | **代码隔离与学习** | 每次任务独立 git worktree + 独立分支；纠正变成记忆，重复的错变成仓库检查提案；不可逆动作等你审批 | Gateway 插件调度多种 Agent harness |
 | **非代码个人事务** | 邮件、日程、求职目前标注为**规划中（尚未上线）** | 现阶段已广泛用于热点抓取、内容发布等通用生活自动化 |
 | **使用人数边界** | 严格面向个人（单人一份实例） | 支持个人模式，也支持共享配置的多人模式（multiplayer claw） |

@@ -1,0 +1,50 @@
+---
+title: Apps
+description: Connect outside services so agents can use them, through the app list or your own MCP server.
+---
+
+An app gives agents tools from another service, such as reading issues or searching your notes. Cairn connects them through MCP, the Model Context Protocol. What you connect is available to the Coordinator and to tasks on your Runners.
+
+Find them under **Settings → Apps**.
+
+## Connect an app from the list
+
+1. Search for the app and click **Connect**.
+2. Sign in in the browser window that opens, or paste a token if the app uses one.
+3. Wait for **Connected** and the number of tools.
+
+Some apps in the list go through Composio, a separate service. The first time, Cairn asks for a **Composio API key**; **Get key** opens the page where you create it.
+
+**GitHub** uses a short code: open GitHub, enter the code, authorize, then choose the repositories Cairn may use. Cairn also opens pull requests with this grant, so do not revoke it on GitHub while you use it.
+
+Before you sign in, check that the address belongs to the service you expect.
+
+## Add your own MCP server
+
+Open **Custom MCP**, click **Add MCP server** and choose a connection:
+
+- **Remote HTTP**: the **Server URL**. Public addresses must use `https://`. Add **Headers** if the server needs a key, or use **Sign in with browser**.
+- **Local command (stdio)**: a **Command** and **Arguments** that run on your Runners. Cairn starts only `npx`, `uvx`, `bunx`, `node`, `python`, `docker`, `pnpm` and its own `cua-driver`.
+
+You can paste an existing MCP configuration into the first field and Cairn fills in the rest. Saved keys are encrypted and never shown again.
+
+For an `http://` address on your own network, the server must allow the host first: set `CAIRN_ALLOW_PRIVATE_MCP_HOSTS`, listed in [Configuration](/docs/configuration/).
+
+MCP servers already set up in other tools on a Runner appear under **Local config**. **Import** adds one to Cairn.
+
+## Approvals
+
+When an agent wants to do something in an app that others can see or that cannot be undone, you get an approval card. **Always allow** skips it for that action from then on.
+
+## If it does not connect
+
+| Message | What to do |
+|---|---|
+| **Needs sign-in** | Click **Reconnect** and sign in again. |
+| The token was rejected | Create a new token and check that it has not expired. |
+| The token works but lacks permissions | Add the missing permissions at the service, then reconnect. |
+| GitHub refused access | Your organization may need to approve Cairn or require SSO. |
+| **Command not found** | Install the command on that Runner. |
+| **Not synced to this runner yet** | Wait a moment, and check that the Runner is online. |
+
+Deleting a connection removes only what Cairn stored. To withdraw the permission completely, revoke it in the service's own settings too.

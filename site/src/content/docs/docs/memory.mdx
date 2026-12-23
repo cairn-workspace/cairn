@@ -1,0 +1,46 @@
+---
+title: Memory
+description: What Cairn remembers between conversations, how to read and change it, and where written instructions belong.
+---
+
+The Coordinator keeps notes that should still matter in a month: your preferences, decisions and facts you ask it to keep. It skips progress updates and anything it can read from the repository.
+
+## Two scopes
+
+- **Team** memory is used in every project.
+- **Project** memory is used only in that project.
+
+In each scope, `MEMORY.md` is the index. It is loaded into every conversation (up to 200 lines or 25 KB). Other files hold details; the Coordinator searches them when they are relevant.
+
+## Add or change a memory
+
+Tell the Coordinator in any conversation: "Remember that we deploy on Thursdays." The reply shows **Remembered** with an **Undo** button.
+
+You can also open **Memory** in the side panel:
+
+- Write in **Tell the Coordinator what to remember or change**, and it edits the right file for you. **See changes** shows what it did.
+- Open a memory to **Edit** or **Delete** it yourself. Deleting a memory does not delete the conversation it came from.
+- **Used this turn** lists the memories that were loaded for the latest answer. Look here when an answer surprises you.
+
+Memory is stored on your server as plain Markdown. Keys and tokens it recognizes are removed before saving, but do not put passwords in memory: use [Secrets](/docs/secrets/).
+
+## Turn a repeated correction into a check
+
+When you correct the same thing more than once, it appears under **Corrections & check rules**. **Create check task** starts a task that adds an automatic check to the repository, so the mistake is caught by a test instead of by you. Nothing is added until you ask for it.
+
+## Written instructions
+
+Memory is what Cairn learned. For rules you already know, write them down directly:
+
+| Where | Applies to |
+|---|---|
+| **Settings → Model → Global instructions (AGENTS.md)** | Every agent on every Runner. |
+| **Project settings → Instructions** | Every conversation in one project. |
+| `AGENTS.md` or `CLAUDE.md` in the repository | Anyone, and any tool, working in that repository. |
+
+Global instructions are linked into each installed agent on your Runners. If a Runner already has its own version, the card shows a conflict. Choose **Keep team canonical**, use that Runner's version, or **Merge manually…**. A replaced local file is backed up first.
+
+## If something goes wrong
+
+- **Memories are read-only until you reconnect**: you are offline. Reconnect to edit.
+- **It keeps using an old fact**: tell the Coordinator what changed. It replaces the old note rather than adding a second one.

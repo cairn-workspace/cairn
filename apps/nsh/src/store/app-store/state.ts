@@ -1,0 +1,377 @@
+import { resolveTraceLocale } from "../../lib/trace-text";
+import { showToast } from "../../lib/toast";
+import type { ChildSession } from "../../lib/work-trace";
+import type { ColorSchemeId } from "../../lib/color-schemes";
+import { linkedSignal, locale, signal, Storage } from "nsh";
+import { createPageHeights } from "../../lib/page-heights";
+import { isAvailable, Menu, type MenuItem } from "nsh/desktop";
+import type { MacPermissionStatus, OllamaProbeResult } from "../../api/cairn-client";
+import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HostConfig, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
+import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
+
+export const hostConfig = signal<HostConfig | null>(null);
+
+export const connectionState = signal<"idle" | "loading" | "connected" | "error">("idle");
+
+export const connectionError = signal<string | null>(null);
+
+export const needsPairing = signal(false);
+export const loginExpired = signal(false);
+export const reconnecting = signal(false);
+
+export const pairingBusy = signal(false);
+
+export const bootstrapData = signal<CairnBootstrap | null>(null);
+
+export const activeView = signal<ActiveView>({ kind: "coordinator" });
+
+export const messages = signal<CairnMessage[]>([]);
+
+export const messagesLoading = signal(false);
+
+export const messagesError = signal<string | null>(null);
+
+export const sendingMessage = signal(false);
+
+export const activeRun = signal<unknown>(null);
+
+export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale, locale());
+
+export const helperSessions = signal<ChildSession[]>([]);
+
+export const nativeAgents = signal<string[][]>([]);
+
+export const helperView = signal<{
+  session: ChildSession;
+  records: OarStreamRecord[];
+  loading: boolean;
+  reconnecting?: boolean;
+  error?: string;
+} | null>(null);
+
+export const liveActivity = signal("");
+
+export const oarReconnecting = signal(false);
+
+export const pendingInputs = signal<{ sessionId: string; id: string; text: string }[]>([]);
+
+export const currentOarSession = signal<CairnOarSession | null>(null);
+
+export const switchingSessionAccount = signal<string | null>(null);
+
+export const oarRecords = signal<OarStreamRecord[]>([]);
+
+export const oarLoading = signal(false);
+
+export const oarError = signal<string | null>(null);
+
+export const earlierLoading = signal(false);
+
+export const handoffTargets = signal<OarHandoffTarget[]>([]);
+
+export const handoffTargetsLoading = signal(false);
+
+export const handoffTargetsError = signal<string | null>(null);
+
+export const handoffBusyMachineId = signal<string | null>(null);
+
+export const handoffError = signal<string | null>(null);
+
+export const liveStreamText = signal("");
+
+export const liveStreamThinking = signal(false);
+
+export const streamConnected = signal(false);
+
+export const sidebarOpen = signal(true);
+
+export const sidebarWidth = signal(264);
+
+export const sidebarLaidWidth = linkedSignal(() => sidebarWidth());
+
+export const foldedProjects = signal<Record<string, boolean>>({});
+
+export const foldedGroups = signal<Record<string, boolean>>({});
+
+export const sidebarGroupBy = signal<"project" | "status" | "group">("project");
+
+export const searchOpen = signal<false | "all" | "tasks" | "tabs">(false);
+
+export const createProjectOpen = signal(false);
+
+export const rightOpen = signal(false);
+
+export const rightExpanded = signal(false);
+
+export const rightWidth = signal(336);
+
+export const rightTabs = signal<RightPanelTab[]>([{ id: "tab-tasks", kind: "tasks", title: "任务" }]);
+
+export const activeRightTabId = signal<string>("tab-tasks");
+
+export const pendingAttachments = signal<PendingAttachment[]>([]);
+
+export const computerScreenSessions = signal<
+  Record<
+    string,
+    {
+      info: ComputerScreenResponse;
+      wsUrl: string;
+      title: string;
+      leaseId: string | null;
+      interactive: boolean;
+    }
+  >
+>({});
+
+export const quotedSnippet = signal<{ msgId: string; text: string } | null>(null);
+
+export const selectionQuote = signal<{
+  text: string;
+  pageBounds?: { origin: { x: number; y: number }; size: { width: number; height: number } };
+} | null>(null);
+
+export const artifacts = signal<CairnArtifact[]>([]);
+
+export const artifactStatus = signal<"loading" | "failed" | "ready">("ready");
+
+export const memories = signal<CairnMemory[]>([]);
+
+export const memoriesLoading = signal(false);
+
+export const memoriesError = signal<string | null>(null);
+
+export const computers = signal<ComputerRecord[]>([]);
+
+export const computersFailed = signal(false);
+
+export const computersLoading = signal(false);
+
+export const activeComputerScreenUrl = signal<string | null>(null);
+
+export const dailyUsage = signal<DailyUsageResponse | null>(null);
+
+export const dailyUsageLoading = signal(false);
+
+export const dailyUsageError = signal<string | null>(null);
+
+export const conversationUsage = signal<ConversationUsageResponse | null>(null);
+
+export const composioToolkits = signal<readonly RawComposioToolkit[] | null>(null);
+
+export const selectedMachineId = signal<string | null>(null);
+
+export const selectedModelLabel = signal<string>("自动路由");
+
+export interface ModelChoiceView {
+  provider: string;
+  modelId: string;
+  label: string;
+  thinkingLevel?: string | null;
+}
+
+export const selectedModelChoice = signal<ModelChoiceView | null>(null);
+
+export const selectedThinkingLevel = signal<string | null>(null);
+
+export const computerSubTab = signal<"screen" | "browser" | "terminal">("screen");
+
+export const settingsOpen = signal(false);
+
+export const settingsSection = signal<SettingsSectionId>("account");
+
+export const settingsProjectId = signal<string>("");
+
+export const settingsMachineId = signal<string>("");
+
+export const settingsCache = signal<Record<string, { loading: boolean; data?: unknown; error?: string }>>(
+  {},
+);
+
+export const onboardingOpen = signal(false);
+
+export const onboardingStep = signal(0);
+
+export const macPerms = signal<MacPermissionStatus>({
+  checked: false,
+  accessibility: false,
+  screenRecording: false,
+  cuaInstalled: false,
+});
+
+
+export const ollamaState = signal<OllamaProbeResult & { checking: boolean }>({
+  checking: false,
+  reachable: false,
+  url: "http://127.0.0.1:11434",
+  models: [],
+});
+
+export const connectedMcpIds = signal<Record<string, boolean>>({});
+
+export const providerSaving = signal(false);
+
+export const appearanceMode = signal<"system" | "light" | "dark">("system");
+
+export const colorSchemeId = signal<ColorSchemeId>("graphite");
+
+
+export function openNativeMenu(
+  items: readonly (MenuItem | null | undefined | false)[],
+  at?: { x: number; y: number },
+) {
+  if (!isAvailable) return;
+  void Menu.popup(items, at);
+}
+
+export const providerOrderOverride = signal<string[] | null>(null);
+
+export function activeProjects(): CairnProject[] {
+  const all = bootstrapData()?.projects ?? [];
+  return all.filter((p) => !p.archivedAt);
+}
+
+export function activeTodos(): CairnTodo[] {
+  const all = bootstrapData()?.todos ?? [];
+  return all.filter((t) => !t.archivedAt);
+}
+
+export function viewKeyOf(v: ActiveView): string {
+  return v.kind === "worker" ? `w:${v.todoId}` : v.kind === "project" ? `p:${v.projectId}` : "coord";
+}
+
+export function currentTodo(): CairnTodo | null {
+  const v = activeView();
+  if (v.kind !== "worker") return null;
+  return activeTodos().find((t) => t.id === v.todoId) ?? null;
+}
+
+export function currentProject(): CairnProject | null {
+  const v = activeView();
+  const pid = v.kind === "project" ? v.projectId : v.kind === "worker" ? v.projectId : null;
+  if (!pid) return null;
+  return activeProjects().find((p) => p.id === pid) ?? null;
+}
+
+export function currentMachine(): CairnMachine | null {
+  const list = bootstrapData()?.machines ?? [];
+  if (list.length === 0) return null;
+  const id = selectedMachineId();
+  return list.find((m) => m.id === id) ?? list.find((m) => m.online) ?? list[0] ?? null;
+}
+
+export function currentConversationId(): string | null {
+  const boot = bootstrapData();
+  if (!boot) return null;
+  const v = activeView();
+  if (v.kind === "coordinator") {
+    return boot.coordinatorChief?.threadId ?? boot.chiefThreads?.[0]?.id ?? null;
+  }
+  if (v.kind === "project") {
+    return boot.chiefThreads.find((t) => t.projectId === v.projectId)?.id ?? null;
+  }
+  const todo = activeTodos().find((t) => t.id === v.todoId);
+  return todo?.latestBuildId ?? null;
+}
+
+export function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export const serverAccounts = signal<Record<string, MachineVendorAccounts> | null>(null);
+
+export const shortcutsOpen = signal(false);
+
+type ClosedTab = { index: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact };
+
+export const recentlyClosed: ClosedTab[] = [];
+
+export const selfMachineId = signal<string | null>(null);
+
+export const trayPopoverOpen = signal(false);
+
+export const trayPopoverAnchor = signal<{
+  origin: { x: number; y: number };
+  size: { width: number; height: number };
+} | null>(null);
+
+export const togglingMachineDispatch = signal(false);
+
+export const backgroundNotifications = signal(true);
+
+export const notificationPermission = signal<"default" | "granted" | "denied" | "unavailable">("default");
+
+export function sameView(a: ActiveView, b: ActiveView): boolean {
+  if (a.kind === "coordinator" || b.kind === "coordinator") return a.kind === b.kind;
+  if (a.kind === "project" || b.kind === "project") {
+    return a.kind === b.kind && a.projectId === b.projectId;
+  }
+  return a.todoId === b.todoId;
+}
+
+export const appZoom = signal(1);
+
+export const pendingMachineEnrollments = signal<PendingMachineEnrollment[]>([]);
+
+export const dismissedEnrollmentIds = signal<Record<string, true>>({});
+
+export const enrollmentActionBusy = signal(false);
+
+export const enrollmentError = signal<string | null>(null);
+
+export const retryingTurn = signal(false);
+
+export const openingScreenId = signal<string | null>(null);
+
+export const settingsQuery = signal("");
+
+export const appsCategory = signal<DirectoryFilterCategory>("all");
+
+export const schedules = signal<CairnSchedule[]>([]);
+
+export const schedulesStatus = signal<"idle" | "loading" | "ready" | "error">("idle");
+
+export const schedulesError = signal("");
+
+export async function withHost(failure: string, work: (host: HostConfig, teamId: string) => Promise<unknown>): Promise<boolean> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return false;
+  try {
+    await work(host, teamId);
+    return true;
+  } catch (err) {
+    showToast(`${failure}：${errorText(err)}`);
+    return false;
+  }
+}
+
+export const coordinatorDraft = signal<string | null>(null);
+
+export const connectingAppId = signal("");
+
+export const composioKeyFor = signal<ConnectAppInput | null>(null);
+
+export const githubCode = signal<{ code: string; url: string } | null>(null);
+
+export const secretFormOpen = signal(false);
+
+export const secretBeingChanged = signal<{ id: string; name: string } | null>(null);
+
+export const pairingCode = signal<{ code: string; expiresAt: number } | null>(null);
+
+export const slackFormOpen = signal(false);
+
+export const wechatLogin = signal<{ loginId: string; qr: string; expired: boolean } | null>(null);
+
+export const globalInstructions = signal<{ text: string; conflicts: number } | null>(null);
+
+export const sessionBridge: {
+  refreshBootstrapQuiet: () => Promise<void>;
+  connectAndBootstrap: (chosen?: HostConfig) => Promise<void>;
+} = {
+  refreshBootstrapQuiet: async () => {},
+  connectAndBootstrap: async () => {},
+};
+
+export const pageHeights = createPageHeights(Storage);

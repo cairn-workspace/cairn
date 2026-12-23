@@ -4,21 +4,24 @@ import { pathToFileURL } from 'node:url';
 import YAML from 'yaml';
 
 const ALLOWED_TEMPLATES = new Set(['hub', 'qa', 'how-to', 'compare', 'troubleshoot']);
-const ALLOWED_CAIRN_SUBCOMMANDS = new Set([
+const SERVER_SUBCOMMANDS = new Set(['token', 'password', 'pair', 'local-api']);
+export const ALLOWED_RUNNER_SUBCOMMANDS = new Set([
   'start',
-  'supervise',
   'stop',
   'restart',
   'logs',
   'logout',
   'status',
   'token',
+  'password',
+  'vnc-password',
+  'macos-unlock',
+  'local-api',
   'doctor',
   'version',
   'provider',
-  'agent-config',
-  'claude',
   'web-tools',
+  'discover',
 ]);
 const STATIC_ROUTES = new Set(['/', '/zh-cn/', '/robots.txt', '/llms.txt', '/sitemap-index.xml']);
 const MIN_EN_WORDS = 150;
@@ -255,9 +258,11 @@ function extractCliViolations(body) {
   const errors = [];
   const checkLine = (rawLine) => {
     const line = rawLine.trim().replace(/^\$\s*/, '');
-    const cairnMatch = /^cairn\s+([a-z0-9-]+)/.exec(line);
-    if (cairnMatch && !ALLOWED_CAIRN_SUBCOMMANDS.has(cairnMatch[1])) {
-      errors.push(`unknown cairn CLI subcommand "${cairnMatch[1]}"`);
+    const cairnMatch = /^(cairn|cairn-runner)\s+([a-z0-9-]+)/.exec(line);
+    if (cairnMatch) {
+      const [, command, name] = cairnMatch;
+      const allowed = command === 'cairn' ? SERVER_SUBCOMMANDS : ALLOWED_RUNNER_SUBCOMMANDS;
+      if (!allowed.has(name)) errors.push(`unknown ${command} CLI subcommand "${name}"`);
     }
     const npxMatch = /^npx\s+(?:--yes\s+)?(@xiechimon\/[a-z0-9-]+)/.exec(line);
     if (npxMatch) {

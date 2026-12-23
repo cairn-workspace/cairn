@@ -1,30 +1,44 @@
 ---
 title: Install
-description: Start the Cairn server and open the web app.
+description: Install the desktop app, or run the Cairn server yourself, and know where your data is kept.
 ---
 
-import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
+import { Steps, Aside } from '@astrojs/starlight/components';
 
-The desktop app is the recommended starting point: it bundles the web app, Coordinator, SQLite database, and local pi Runner with owner sign-in built in, and ships for macOS (Apple silicon) and Windows x64. Running a standalone server from source (`pnpm start`) or with Docker on a headless host is the advanced path once you want to separate the server or attach extra machines.
+Start with the desktop app if you can. It contains everything: the web app, the Coordinator, the database and a Runner. Run the server yourself when it should live on a Linux machine, or stay on without a desktop.
 
 ## Desktop app (recommended)
 
-On **macOS (Apple silicon)**, download the latest `.dmg` from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview). Drag Cairn to Applications and open it. It is not notarized: if macOS blocks it, use System Settings → Privacy & Security → Open Anyway (on macOS 14 and earlier, right-click the app and choose Open). The app starts its server and pi Runner and signs you in as the owner. Node.js, a separate pi installation and the Codex CLI are not required. Continue with [Connect a model](/docs/models/).
+Download it from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview).
 
-On **Windows x64**, download the `_x64_en-US.msi` installer from the [preview release](https://github.com/cairn-workspace/cairn/releases/tag/desktop-preview) and run it (you can choose a custom installation directory during setup). It starts its own server and Runner, signs you in as the owner, and updates itself in place.
+| System | File | Install |
+|---|---|---|
+| **macOS 13+**, Apple silicon | `_aarch64.dmg` | Drag Cairn to Applications and open it from there. |
+| **Windows**, x64 | `_x64_en-US.msi` | Run the installer. You can choose the folder. |
 
-On **Linux**, prebuilt desktop packages are currently paused while the preview channel focuses on macOS and Windows. You can build [`apps/tauri`](https://github.com/cairn-workspace/cairn/tree/main/apps/tauri) from source if you need a graphical desktop client, or use the standalone server / Docker route below for headless hosts.
+On a Mac the app is not notarized, so macOS may block the first launch. Go to **System Settings → Privacy & Security** and choose **Open Anyway**. On macOS 14 and earlier, right-click the app and choose **Open**.
 
-## Advanced: self-hosted server requirements
+You do not need Node.js, an agent program or an account with us. The app signs you in as the owner and updates itself; see [Desktop app](/docs/desktop-app/).
 
-- **Node.js 22.19+ on the 22 or 24 LTS line, and Git.** These LTS lines ship prebuilt `better-sqlite3` binaries; other versions may fall back to compiling from source and need a build toolchain.
-- Linux or macOS for the server. Windows needs the pairing step below.
+There is no ready-made desktop app for **Linux** at the moment. Run the server as described below and use a browser, or build [`apps/tauri`](https://github.com/cairn-workspace/cairn/tree/main/apps/tauri) from source.
 
-## Advanced: start the standalone server
+## The first launch
+
+A short setup asks for three things:
+
+1. **Connect models**: sign in with ChatGPT, or add a provider. See [Connect a model](/docs/models/).
+2. **Confirm settings**: check the Coordinator's model. Cairn sends a short test message to it.
+3. **Allow on this Mac**, on a Mac only: lets the Coordinator see the screen and use apps. **Not now** is fine; you can do it [later](/docs/computers/).
+
+**Skip for now** leaves setup. The Coordinator cannot answer until a model is connected. If you already have Cairn on another computer, choose **Connect existing Cairn host** instead.
+
+## Run the server yourself
+
+You need Git, pnpm, and Node.js 22.19 or later on the 22 or 24 line. Other Node.js versions may have to compile the database driver.
 
 <Steps>
 
-1. Run Cairn from source (needs Node.js 22.19+, pnpm and Git):
+1. Get the source and start it:
 
    ```sh
    git clone https://github.com/cairn-workspace/cairn.git
@@ -33,67 +47,56 @@ On **Linux**, prebuilt desktop packages are currently paused while the preview c
    pnpm start
    ```
 
-   It builds the web UI and serves it on loopback. It prints no URL; the address is below. The first boot creates the database under `~/.cairn`, runs migrations and seeds a default team. To use another port: `PORT=9000 pnpm start`; Runners then need `--server http://127.0.0.1:9000`.
+   This builds the web app and starts the server. The first start creates the database.
 
-2. Open **[http://127.0.0.1:8787/app](http://127.0.0.1:8787/app)** in a browser on the same machine.
+2. On the same computer, open **[http://127.0.0.1:8787/app](http://127.0.0.1:8787/app)**. You are signed in already, on every system.
 
-3. Sign in the browser:
-
-   <Tabs syncKey="os">
-   <TabItem label="Linux">
-   A browser on the server's own machine is signed in automatically through a loopback session. There is nothing to paste.
-   </TabItem>
-   <TabItem label="macOS / Windows">
-   These systems have no loopback peer proof, so the first browser session uses a pairing code minted with the owner token. The first start writes that token to `~/.cairn/token` (mode 0600):
-
-   ```sh
-   curl -s -X POST -H "Authorization: Bearer $(cat ~/.cairn/token)" \
-     http://127.0.0.1:8787/api/remote/pairing
-   ```
-
-   Open the returned code on the browser's pairing page.
-   </TabItem>
-   </Tabs>
+3. [Connect a Runner](/docs/runner/). The server does not run tasks itself; the Runner can be on the same computer.
 
 </Steps>
 
-The interface follows your browser's language. The first-run wizard shows **Connect models**, then **Confirm settings** for Coordinator (tasks default to the Coordinator model). Follow [Connect a model](/docs/models/), then confirm the selection. A separate npm install also needs [a Runner](/docs/runner/) online.
-
-On macOS and Windows the paired npm browser is not an owner session: it cannot yet add model connections or approve Runners. Use the owner-token API as described in [getting started](https://github.com/cairn-workspace/cairn/blob/main/docs/getting-started.md#run-the-server), or use the desktop app for owner access. Do not interpret browser pairing as completion of model setup.
+To use another port, start with `PORT=9000 pnpm start` and give Runners `--server http://127.0.0.1:9000`. All other options are in [Configuration](/docs/configuration/).
 
 <Aside type="caution">
-The server listens on `127.0.0.1` only and always requires a token for non-browser clients. Do not bind it to a public address without a token; see [Run it in Docker](#run-it-in-docker) and [Reach it from your phone](#reach-it-from-your-phone).
+The server listens only on its own computer. It refuses any other address unless a token is set. To reach it from elsewhere, use [Tailscale](#reach-it-from-your-phone) rather than opening a port.
 </Aside>
-
-## Where your data lives
-
-For npm, everything is under `~/.cairn` (set `CAIRN_HOME` to move it): the server keeps `server/server.db` and `server/secretbox.key`; a Runner keeps `machine.json`, `daemon.log` and `workspaces/`. Desktop uses `~/Library/Application Support/@cairn/desktop` on macOS and `$XDG_CONFIG_HOME/@cairn/desktop` (normally `~/.config/@cairn/desktop`) on Linux. **To back up, copy the whole data directory.** The database is useless without the key file, because secrets are stored encrypted.
 
 ## Run it in Docker
 
-Only the server and web app are containerized; agents still run through a Runner on your own machines. The image binds `0.0.0.0`, keeps all state under `/data` and refuses to start without a token:
+The container holds the server and web app. Agents still run on a [Runner](/docs/runner/) on your own machine. In a checkout of the repository:
 
 ```sh
-docker build -t cairn .
+docker build -t cairn -f infra/docker/Dockerfile .
 docker run -d --name cairn -v cairn-data:/data \
-  -e CAIRN_TOKEN="$(openssl rand -hex 32)" -p 8787:8787 cairn
+  -e CAIRN_TOKEN="$(openssl rand -hex 32)" \
+  -e CAIRN_PASSWORD="<a password you choose>" \
+  -p 127.0.0.1:8787:8787 cairn
 ```
 
-Build from a checkout of the [repository](https://github.com/cairn-workspace/cairn). Terminate TLS in front of the container, since the token travels in a header. Back up the whole `/data` volume.
+It does not start without a token, and every browser signs in with the password. Put HTTPS in front before you open it to other computers. `infra/compose/` has a setup that does this with Caddy and your own domain.
+
+## Where your data lives
+
+| Installation | Folder |
+|---|---|
+| Desktop app, macOS | `~/Library/Application Support/com.xiechimon.cairn` |
+| Desktop app, Windows | `%APPDATA%\com.xiechimon.cairn` |
+| Server or Runner you run yourself | `~/.cairn`, or `CAIRN_HOME` |
+| Docker | the `/data` volume |
+
+The server keeps `server.db` and `secretbox.key` in the `server` folder inside. A Runner keeps its sign-in, its log and `workspaces`, the copies tasks work in.
+
+**To back up, quit Cairn and copy the whole folder.** Stored keys are encrypted with `secretbox.key`, so the database alone is not enough.
 
 ## Reach it from your phone
 
-Put [Tailscale Serve](https://github.com/cairn-workspace/cairn/blob/main/docs/deploy/tailscale-mobile.md) in front of the loopback server. It makes Cairn reachable on your private tailnet without a public address; each new device still signs in with a one-time pairing code from `Remote access` in settings. HTTPS through Serve also lets iOS add Cairn to the home screen and receive push.
+Put Tailscale in front of the server, then pair the phone under **Settings → Remote access**. The steps are in [Remote access and notifications](/docs/remote-access/).
 
-## Build from source
+## If it does not start
 
-Requires Node.js 22.19 or later and pnpm (for example through `corepack enable`):
-
-```sh
-git clone https://github.com/cairn-workspace/cairn
-cd cairn
-pnpm install --frozen-lockfile --ignore-scripts
-pnpm start
-```
-
-`pnpm start` builds the web UI and starts the server hosting it on the same origin. Every server and Runner environment variable is listed in [configuration.md](https://github.com/cairn-workspace/cairn/blob/main/docs/configuration.md).
+| Problem | What to do |
+|---|---|
+| macOS says the app cannot be opened | See [First launch on macOS](/guides/macos-gatekeeper-blocks-cairn-first-launch/). |
+| The port is in use | Start with another `PORT`. |
+| The server refuses to start because of a token | `HOST` is not local, or `CAIRN_REQUIRE_TOKEN` is on. Set `CAIRN_TOKEN`. |
+| The browser asks you to sign in | You are not on the server's own computer, or the server requires sign-in. Pair the device, or run `cairn password` on the server's computer. |

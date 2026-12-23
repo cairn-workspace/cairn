@@ -1,0 +1,61 @@
+---
+title: Schedules
+description: Run a saved prompt at a time you choose or when an event happens, and see what each run did.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+A schedule sends a saved prompt to a task or to a Coordinator conversation, either at set times or when something happens. The server must be running at that time. Work that needs a Runner also needs that Runner online.
+
+## Create one
+
+The quickest way is to ask: "Every weekday at 9, check for new issues and tell me which are urgent." The Coordinator creates the schedule. To do it yourself:
+
+<Steps>
+
+1. Open **Schedules** in the side panel and click **New schedule**.
+2. Choose the task to run. Asking the Coordinator is the way to schedule a Coordinator conversation.
+3. Pick **By time** or **By event** and fill in the details.
+4. Write the **Saved prompt**: what to do each time.
+5. Click **Save**.
+
+</Steps>
+
+A task can have one schedule.
+
+## When it runs
+
+| Trigger | Details |
+|---|---|
+| **Once** | One future date and time. |
+| **Hourly**, **Daily**, **Weekdays**, **Weekly** | Pick the minute, time or day. |
+| **Custom cron** | Five fields: minute, hour, day, month, weekday. |
+| **Task event** | Runs once when a build on the chosen task completes. |
+| **Webhook** | Runs once for each POST request to a private URL. |
+
+Times use the time zone shown in the dialog. Runs on the hour may start a few minutes late.
+
+**Task event** and **Webhook** work for tasks, not for Coordinator conversations.
+
+The webhook URL is shown once, after you save. Copy it then. If you lose it or it leaks, use **Rotate URL**: the old address stops working at once.
+
+## Check before spending quota
+
+**Preflight command** runs before the model does. If it exits with 0, the run goes ahead. Anything else records the run as **Preflight did not pass** and uses no model quota. For example, `test -f report-needed` runs the prompt only when that file exists. The command has 60 seconds by default.
+
+## Manage and review
+
+The menu on a schedule has **Run now**, **Pause schedule**, **Resume schedule**, **Edit** and **Delete**. Open it to see **Next run**, **Last run** and **Recent runs** with the result and token use of each.
+
+## When it stops or skips
+
+| What you see | Why |
+|---|---|
+| **Skipped, still running** | The previous run had not finished. |
+| **Skipped, past due** | The server was off or asleep for more than 12 hours past the time. A shorter gap is caught up. |
+| **Paused after failures** | Three runs in a row failed. A run that hits a passing error is tried up to two more times first. |
+| **Paused after 10 scheduled runs with no reply from a person** | Nobody answered in that conversation. Reply, then resume. |
+| **Paused by human takeover** | You took over the conversation. Resume it when you are done. |
+| **The task was archived, so the schedule stopped** | Unarchive the task, or create a new schedule. |
+
+Fix the cause, then choose **Resume schedule**. Schedules in an archived project do not run.
