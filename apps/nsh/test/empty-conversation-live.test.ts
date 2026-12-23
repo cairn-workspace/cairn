@@ -158,6 +158,7 @@ test("a reload keeps the older messages already on screen, so nothing above the 
             content: `第 ${n} 条`,
             createdAt: n,
           })),
+          nextCursor: newest > 40 ? `m${newest - 39}` : null,
         });
       }
       if (url.includes("/api/oar/sessions")) return jsonResponse({ sessions: [] });
