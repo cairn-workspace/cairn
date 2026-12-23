@@ -1,0 +1,834 @@
+import { isLoginExpired } from "../../lib/request-error";
+import type { QuestionAnswer } from "../../lib/pending-question";
+import { activityLabel } from "../../lib/trace-text";
+import { showToast } from "../../lib/toast";
+import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
+import { notificationBanner, type NotificationRecordLike, notificationTarget } from "../../lib/notification-banner";
+import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../../lib/offline-cache";
+import { batch, Notifications, Picker, signal, Storage } from "nsh";
+import { isAvailable, Window } from "nsh/desktop";
+import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
+import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
+import { extractMessageText } from "../../lib/format";
+import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
+import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
+import { loadConversationModel } from "./models";
+import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
+import { outputType, outputs } from "./panels";
+import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
+import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
+
+export async function runTodoAction(
+  todoId: string,
+  action: "archive" | "stop-and-done" | "delete",
+) {
+  const host = hostConfig();
+  if (!host) return;
+  try {
+    if (action === "archive") {
+      await archiveTodo(host, todoId);
+    } else if (action === "stop-and-done") {
+      await stopAndDoneTodo(host, todoId);
+    } else if (action === "delete") {
+      await deleteTodo(host, todoId);
+      const v = activeView();
+      if (v.kind === "worker" && v.todoId === todoId) {
+        selectView({ kind: "coordinator" });
+      }
+    }
+    await refreshBootstrapQuiet();
+  } catch (err) {
+    showToast(`操作失败：${errorText(err)}`);
+  }
+}
+
+export async function stopActiveRun() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return;
+  const v = activeView();
+  try {
+    if (v.kind === "worker") {
+      const sid = currentTodo()?.oarSessionId;
+      if (sid) {
+        await stopOarSession(host, sid);
+        await loadCurrentMessages();
+        return;
+      }
+    }
+    const tid = currentConversationId();
+    if (tid && v.kind !== "worker") {
+      await stopChiefThread(host, teamId, tid);
+      activeRun.set(null);
+      liveStreamText.set("");
+      liveStreamThinking.set(false);
+      liveActivity.set("");
+    }
+  } catch (err) {
+    showToast(`停止失败：${errorText(err)}`);
+  }
+}
+
+export async function retryActiveChief() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const tid = currentConversationId();
+  if (!host || !teamId || !tid || activeView().kind === "worker") return;
+  try {
+    await retryChiefThread(host, teamId, tid);
+  } catch (err) {
+    showToast(`重试失败：${errorText(err)}`);
+  }
+}
+
+async function settleQuestion(failure: string, send: (host: HostConfig, teamId: string, threadId: string) => Promise<unknown>) {
+  const threadId = currentConversationId();
+  if (!threadId) return;
+  await withHost(failure, (host, teamId) => send(host, teamId, threadId));
+  await loadCurrentMessages();
+}
+
+export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[]) {
+  return settleQuestion("提交失败", (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
+}
+
+export function dismissQuestion(requestId: string) {
+  return settleQuestion("没能跳过这个问题", (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
+}
+
+let activeStream: { close: () => void; teamId: string; url: string } | null = null;
+
+let streamConnectionId: string | null = null;
+
+let streamRevision = 0;
+
+let teamRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+let notifListenerBound = false;
+
+let pendingDeepLink: { route: DeepLinkRoute; onFocus?: () => void } | null = null;
+
+function setWorkspaceData(data: ReturnType<typeof bootstrapData>) {
+  const prior = bootstrapData();
+  if (!data || (prior && (prior.teamId !== data.teamId || prior.user?.id !== data.user?.id))) {
+    recentlyClosed.length = 0;
+  }
+  bootstrapData.set(data);
+  if (!data) selfMachineId.set(null);
+  else if (data.teamId && prior?.teamId !== data.teamId) void refreshSelfMachineId(data.teamId);
+  const session = activeView().kind === "worker" ? currentTodo()?.oarSessionId : null;
+  if (session && session !== getWorkerSessionId()) {
+    closeHelper();
+    void loadCurrentMessages();
+  }
+  if (data && pendingDeepLink) {
+    const queued = pendingDeepLink;
+    pendingDeepLink = null;
+    void applyDeepLinkRoute(queued.route, queued.onFocus);
+  }
+}
+
+export async function refreshBootstrapQuiet() {
+  const host = hostConfig();
+  if (!host) return;
+  try {
+    const data = await fetchBootstrap(host);
+    setWorkspaceData(data);
+  } catch {
+  }
+}
+
+function syncFollowedConversation() {
+  const host = hostConfig();
+  const convId = currentConversationId();
+  if (!host || !streamConnectionId) return;
+  streamRevision += 1;
+  void followStreamConversations(host, streamConnectionId, convId ? [convId] : [], streamRevision);
+}
+
+function scheduleBootstrapRefresh() {
+  if (teamRefreshTimer) clearTimeout(teamRefreshTimer);
+  teamRefreshTimer = setTimeout(() => {
+    void refreshBootstrapQuiet();
+  }, 1500);
+}
+
+function isWatching(target: { kind: "thread" | "todo"; id: string }): boolean {
+  if (!Window.get("main")?.state()?.focused) return false;
+  const view = activeView();
+  return target.kind === "todo" ? view.kind === "worker" && view.todoId === target.id : currentConversationId() === target.id;
+}
+
+function openNotification(id: string) {
+  Window.get("main")?.focus();
+  const target = notificationTarget(id);
+  if (!target) return;
+  if (target.kind === "todo") {
+    if (activeTodos().some((t) => t.id === target.id)) selectView({ kind: "worker", todoId: target.id });
+    return;
+  }
+  const projectId = bootstrapData()?.chiefThreads.find((t) => t.id === target.id)?.projectId;
+  selectView(projectId ? { kind: "project", projectId } : { kind: "coordinator" });
+}
+
+function focusForDeepLink(onFocus?: () => void) {
+  if (onFocus) {
+    onFocus();
+    return;
+  }
+  Window.get("main")?.focus();
+}
+
+async function refreshAuthTarget(authKind: DeepLinkAuthKind) {
+  if (authKind === "github-connection") {
+    githubCode.set(null);
+    await Promise.all([refreshBootstrapQuiet(), loadSettingsSection("apps")]);
+    return;
+  }
+  if (authKind === "mcp-connector") {
+    await Promise.all([refreshBootstrapQuiet(), loadSettingsSection("apps")]);
+    return;
+  }
+  await Promise.all([refreshBootstrapQuiet(), loadServerAccounts()]);
+}
+
+async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): Promise<void> {
+  focusForDeepLink(onFocus);
+  if (route.kind === "todo") {
+    let todo = activeTodos().find((t) => t.id === route.todoId);
+    if (!todo) {
+      await refreshBootstrapQuiet();
+      todo = activeTodos().find((t) => t.id === route.todoId);
+    }
+    if (todo) {
+      selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
+      return;
+    }
+    showToast("找不到这个任务，它可能已被删除");
+    return;
+  }
+  if (route.kind === "chief") {
+    let thread = route.chiefId
+      ? bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId)
+      : undefined;
+    if (route.chiefId && !thread) {
+      await refreshBootstrapQuiet();
+      thread = bootstrapData()?.chiefThreads.find((t) => t.id === route.chiefId);
+    }
+    const projectId = thread?.projectId ?? null;
+    selectView(projectId ? { kind: "project", projectId } : { kind: "coordinator" });
+    return;
+  }
+  if (route.kind === "machine-authorize") {
+    await openMachineEnrollmentFromDeepLink(route.enrollId);
+    return;
+  }
+  await applyAuthOutcomeRoute(route);
+}
+
+async function applyAuthOutcomeRoute(
+  route: Extract<DeepLinkRoute, { kind: "auth-done" | "auth-error" }>,
+): Promise<void> {
+  if (route.kind === "auth-done") {
+    await refreshAuthTarget(route.authKind);
+    showToast(formatAuthDoneMessage(route.authKind));
+    return;
+  }
+  await refreshBootstrapQuiet();
+  showToast(route.message);
+}
+
+export async function handleDeepLink(rawUrl: string, onFocus?: () => void): Promise<boolean> {
+  const parsed = parseDeepLink(rawUrl);
+  if (!parsed.ok) return false;
+  if (!bootstrapData()) {
+    pendingDeepLink = { route: parsed.route, onFocus };
+    focusForDeepLink(onFocus);
+    return true;
+  }
+  await applyDeepLinkRoute(parsed.route, onFocus);
+  return true;
+}
+
+function showNotification(record: NotificationRecordLike | undefined) {
+  const banner = notificationBanner(record);
+  if (!isAvailable || !banner || !backgroundNotifications()) return;
+  if (isWatching(notificationTarget(banner.id)!)) return;
+  void Notifications.show(banner).catch(() => refreshNotificationPermission());
+}
+
+function bindNativeNotifications() {
+  if (!isAvailable || notifListenerBound) return;
+  notifListenerBound = true;
+  Notifications.on("press", (press) => openNotification(press.id));
+  if (backgroundNotifications() && notificationPermission() === "default") void setBackgroundNotifications(true);
+}
+
+export function stopLiveStream() {
+  if (teamRefreshTimer) {
+    clearTimeout(teamRefreshTimer);
+    teamRefreshTimer = null;
+  }
+  if (activeStream) {
+    activeStream.close();
+    activeStream = null;
+  }
+  streamConnectionId = null;
+  streamConnected.set(false);
+}
+
+function ensureLiveStream(host: HostConfig, teamId: string) {
+  if (!isAvailable) return;
+  bindNativeNotifications();
+  if (activeStream && activeStream.teamId === teamId && activeStream.url === host.url) {
+    syncFollowedConversation();
+    return;
+  }
+  stopLiveStream();
+  const handle = connectTeamStream(host, teamId, {
+    onStatus: (connected) => streamConnected.set(connected),
+    onHello: (connId) => {
+      streamConnectionId = connId;
+      syncFollowedConversation();
+      if (activeView().kind === "worker" && oarError()) void loadCurrentMessages();
+    },
+    onConversationEvent: (conversationId, ev) => {
+      if (conversationId !== currentConversationId()) return;
+      const type = ev.type;
+      if (type === "activity") {
+        const activity = ev.activity as { resetLive?: boolean } | undefined;
+        if (activity?.resetLive) {
+          liveStreamText.set("");
+          liveStreamThinking.set(false);
+        }
+        if (!liveActivity()) void loadCoordinatorRecords(host, conversationId);
+        liveActivity.set(activityLabel(activity, traceLocale()));
+      } else if (type === "text_delta" && typeof ev.text === "string") {
+        liveActivity.set("");
+        liveStreamThinking.set(false);
+        liveStreamText.update((prev) => prev + ev.text);
+      } else if (type === "thinking_delta" && typeof ev.text === "string") {
+        liveStreamThinking.set(true);
+      } else if (type === "message" && ev.message && typeof ev.message === "object") {
+        const incoming = ev.message as CairnMessage;
+        const incomingText = extractMessageText(incoming.content);
+        messages.update((prev) => {
+          const withoutDup = prev.filter((m) => {
+            if (m.id === incoming.id) return false;
+            if (
+              incoming.role === "user" &&
+              m.id.startsWith("local-") &&
+              extractMessageText(m.content) === incomingText
+            ) {
+              return false;
+            }
+            return true;
+          });
+          return [...withoutDup, incoming];
+        });
+        if (incoming.role === "assistant" && incomingText.trim().length > 0) {
+          liveActivity.set("");
+          liveStreamThinking.set(false);
+          liveStreamText.set("");
+        }
+      } else if (type === "step") {
+        const step = ev.step as { status?: string } | undefined;
+        if (step?.status === "done" || step?.status === "failed" || step?.status === "stopped") {
+          activeRun.set(null);
+          liveStreamText.set("");
+          liveStreamThinking.set(false);
+          liveActivity.set("");
+          void loadCurrentMessages();
+          scheduleBootstrapRefresh();
+        }
+      }
+    },
+    onNotification: (ev) => {
+      showNotification(ev.notification as NotificationRecordLike | undefined);
+      scheduleBootstrapRefresh();
+    },
+    onTeamEvent: (event) => {
+      if (event.type === "session.updated") scheduleChildrenRefresh(host);
+      if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
+      const oauthOutcome = parseOAuthCallbackEvent(event);
+      if (oauthOutcome) {
+        void applyAuthOutcomeRoute(oauthOutcome);
+        return;
+      }
+      scheduleBootstrapRefresh();
+    },
+  });
+  activeStream = { ...handle, teamId, url: host.url };
+}
+
+const viewBackStack = signal<ActiveView[]>([]);
+
+const viewForwardStack = signal<ActiveView[]>([]);
+
+export const canGoBack = () => viewBackStack().length > 0;
+
+export const canGoForward = () => viewForwardStack().length > 0;
+
+export function goBack() {
+  const back = viewBackStack();
+  const target = back.at(-1);
+  if (!target) return;
+  batch(() => {
+    viewBackStack.set(back.slice(0, -1));
+    viewForwardStack.update((f) => [...f, activeView()]);
+  });
+  showView(target);
+}
+
+export function goForward() {
+  const forward = viewForwardStack();
+  const target = forward.at(-1);
+  if (!target) return;
+  batch(() => {
+    viewForwardStack.set(forward.slice(0, -1));
+    viewBackStack.update((b) => [...b, activeView()]);
+  });
+  showView(target);
+}
+
+export function selectView(view: ActiveView) {
+  if (sameView(activeView(), view)) return;
+  batch(() => {
+    viewBackStack.update((b) => [...b.slice(-49), activeView()]);
+    viewForwardStack.set([]);
+  });
+  showView(view);
+}
+
+function showView(view: ActiveView) {
+  batch(() => {
+    activeView.set(view);
+    resetWorkerRecordState();
+    outputType.set("all");
+    closeWorkerStream();
+    closeCoordinatorStream();
+    closeHelper();
+    helperSessions.set([]);
+    nativeAgents.set([]);
+    bumpArtifactRequest();
+    artifacts.set([]);
+    artifactStatus.set("ready");
+    messagesError.set(null);
+    oarError.set(null);
+    oarRecords.set([]);
+    liveStreamText.set("");
+    liveStreamThinking.set(false);
+    liveActivity.set("");
+    activeRun.set(null);
+    selectionQuote.set(null);
+  });
+  syncFollowedConversation();
+  void loadCurrentMessages();
+  if (rightTabs().some((t) => t.kind === "outputs" || t.kind === "output-preview")) {
+    void loadArtifactsForActiveView();
+  }
+}
+
+const SAVED_HOST_KEY = "cairn.host.v1";
+
+async function loadSavedHost(): Promise<HostConfig | null> {
+  try {
+    const raw = await Storage.getItem(SAVED_HOST_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<HostConfig>;
+    if (!parsed.url || !parsed.token) return null;
+    return {
+      id: parsed.id ?? parsed.url,
+      name: parsed.name ?? parsed.url,
+      url: parsed.url.replace(/\/+$/, ""),
+      token: parsed.token,
+      source: parsed.source ?? "paired",
+      deviceId: parsed.deviceId,
+      environmentId: parsed.environmentId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function connectWith(request: () => Promise<HostConfig>): Promise<boolean> {
+  pairingBusy.set(true);
+  connectionError.set(null);
+  try {
+    const cfg = await request();
+    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
+    needsPairing.set(false);
+    await connectAndBootstrap(cfg);
+    return true;
+  } catch (err) {
+    connectionError.set(errorText(err));
+    return false;
+  } finally {
+    pairingBusy.set(false);
+  }
+}
+
+export function pairAndConnect(serverUrl: string, code: string, deviceName: string): Promise<boolean> {
+  return connectWith(() => pairWithCode(serverUrl, code, deviceName));
+}
+
+export function tokenAndConnect(serverUrl: string, token: string): Promise<boolean> {
+  return connectWith(() => signInWithToken(serverUrl, token));
+}
+
+export function signInAndConnect(serverUrl: string, password: string, deviceName: string): Promise<boolean> {
+  return connectWith(() => signInWithPassword(serverUrl, password, deviceName));
+}
+
+export async function signOutHost() {
+  stopRetrying();
+  const activeHost = hostConfig();
+  stopLiveStream();
+  if (activeHost?.token) {
+    await signOutDevice(activeHost).catch(() => {});
+  }
+  await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
+  closeWorkerStream();
+  closeCoordinatorStream();
+  closeHelper();
+  batch(() => {
+    hostConfig.set(null);
+    serverAccounts.set(null);
+    settingsCache.set({});
+    setWorkspaceData(null);
+    messages.set([]);
+    oarRecords.set([]);
+    pendingAttachments.set([]);
+    pendingMachineEnrollments.set([]);
+    dismissedEnrollmentIds.set({});
+    enrollmentError.set(null);
+    computerScreenSessions.set({});
+    connectionState.set("idle");
+    connectionError.set(null);
+    needsPairing.set(true);
+    settingsOpen.set(false);
+  });
+}
+
+const RETRY_FIRST_MS = 2000;
+const RETRY_LONGEST_MS = 30_000;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryMs = RETRY_FIRST_MS;
+
+function stopRetrying() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  retryMs = RETRY_FIRST_MS;
+}
+
+function retryLater() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => void reconnect(), retryMs);
+  retryMs = Math.min(retryMs * 2, RETRY_LONGEST_MS);
+}
+
+export async function reconnect() {
+  if (connectionState() !== "error" || loginExpired() || reconnecting()) return;
+  reconnecting.set(true);
+  await connect(hostConfig() ?? undefined);
+  reconnecting.set(false);
+}
+
+export function signInAgain() {
+  stopRetrying();
+  batch(() => {
+    connectionState.set("idle");
+    connectionError.set(null);
+    needsPairing.set(true);
+  });
+}
+
+export async function connectAndBootstrap(chosen?: HostConfig) {
+  stopRetrying();
+  loginExpired.set(false);
+  connectionState.set("loading");
+  connectionError.set(null);
+  await connect(chosen);
+}
+
+async function connect(chosen?: HostConfig) {
+  try {
+    const cfg = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
+    if (!cfg) {
+      batch(() => {
+        connectionState.set("idle");
+        needsPairing.set(true);
+      });
+      return;
+    }
+    needsPairing.set(false);
+    if (hostConfig()?.url !== cfg.url) {
+      serverAccounts.set(null);
+      settingsCache.set({});
+    }
+    hostConfig.set(cfg);
+    const host = cfg;
+    if (!bootstrapData()) {
+      const cached = await readCachedBootstrap(host.url);
+      if (cached && !bootstrapData()) {
+        setWorkspaceData(cached);
+        void loadCurrentMessages();
+      }
+    }
+    const data = await fetchBootstrap(host);
+    stopRetrying();
+    writeCachedBootstrap(host.url, data);
+    batch(() => {
+      setWorkspaceData(data);
+      connectionState.set("connected");
+      connectionError.set(null);
+      if (!selectedMachineId()) {
+        const firstOnline = data.machines.find((m) => m.online) ?? data.machines[0];
+        if (firstOnline) selectedMachineId.set(firstOnline.id);
+      }
+      if (Object.keys(foldedProjects()).length === 0) {
+        const initial: Record<string, boolean> = {};
+        data.projects.forEach((p, idx) => {
+          if (idx > 0) initial[p.id] = true;
+        });
+        foldedProjects.set(initial);
+      }
+    });
+    await loadCurrentMessages();
+    ensureLiveStream(cfg, data.teamId);
+    void refreshPendingMachineEnrollments(cfg, data.teamId);
+  } catch (err) {
+    batch(() => {
+      connectionState.set("error");
+      connectionError.set(errorText(err));
+      loginExpired.set(isLoginExpired(err));
+    });
+    if (!loginExpired()) retryLater();
+  }
+}
+
+export async function loadCurrentMessages() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const v = activeView();
+  if (!host) return;
+  void loadConversationModel(host, v);
+
+  if (v.kind === "worker") {
+    const todo = activeTodos().find((t) => t.id === v.todoId);
+    if (todo?.oarSessionId) {
+      messages.set([]);
+      messagesLoading.set(false);
+      await loadWorkerRecords(host, todo.oarSessionId);
+      return;
+    }
+    oarRecords.set([]);
+    oarLoading.set(false);
+  } else {
+    oarRecords.set([]);
+  }
+
+  let convId = currentConversationId();
+  if (!convId && v.kind === "project" && teamId) {
+    try {
+      const ch = await ensureProjectChannel(host, teamId, v.projectId);
+      convId = ch.threadId ?? ch.id ?? null;
+      await refreshBootstrapQuiet();
+    } catch {
+    }
+  }
+
+  if (!convId) {
+    messages.set([]);
+    activeRun.set(null);
+    messagesLoading.set(false);
+    return;
+  }
+  const cached = await readCachedMessages(convId);
+  if (!sameView(activeView(), v)) return;
+  if (cached) messages.set(cached);
+  messagesLoading.set(!cached);
+  messagesError.set(null);
+  try {
+    const res = await fetchMessages(host, convId, 40);
+    if (!sameView(activeView(), v)) return;
+    messages.set(res.messages);
+    activeRun.set(res.activeRun ?? null);
+    if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
+    void writeCachedMessages(convId, res.messages);
+  } catch (err) {
+    if (!cached) messages.set([]);
+    activeRun.set(null);
+    messagesError.set(errorText(err));
+  } finally {
+    messagesLoading.set(false);
+  }
+}
+
+export function removePendingAttachment(id: string) {
+  pendingAttachments.update((prev) => prev.filter((a) => a.id !== id));
+}
+
+async function uploadPickedFile(file: File) {
+  const host = hostConfig();
+  if (!host) {
+    showToast("请先连接 Cairn 服务器");
+    return;
+  }
+  const localId = `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  pendingAttachments.update((prev) => [
+    ...prev,
+    {
+      id: localId,
+      fileName: file.name,
+      mimeType: file.type || "application/octet-stream",
+      sizeBytes: file.size,
+      uploading: true,
+    },
+  ]);
+  try {
+    const uploaded = await uploadAttachment(host, file, "message");
+    pendingAttachments.update((prev) =>
+      prev.map((a) =>
+        a.id === localId
+          ? {
+              ...a,
+              uploading: false,
+              token: uploaded.token,
+              key: uploaded.key,
+              attachmentId: uploaded.attachmentId,
+            }
+          : a,
+      ),
+    );
+  } catch (err) {
+    const msg = errorText(err);
+    pendingAttachments.update((prev) =>
+      prev.map((a) => (a.id === localId ? { ...a, uploading: false, error: msg } : a)),
+    );
+    showToast(`附件上传失败：${msg}`);
+  }
+}
+
+export async function uploadPastedFiles(paste: { files: readonly { name: string; mime: string; data: Uint8Array }[] }) {
+  for (const file of paste.files) await uploadPickedFile(new File([file.data], file.name, { type: file.mime }));
+}
+
+export async function pickAndUploadFiles() {
+  try {
+    const picked = await Picker.pickFiles({ multiple: true, maxSize: 32 * 1024 * 1024 });
+    for (const item of picked) {
+      if (item.status === "tooLarge" || !item.file) {
+        showToast(`${item.name} 超过 32MB 上限`);
+        continue;
+      }
+      await uploadPickedFile(item.file);
+    }
+  } catch (err) {
+    showToast(`选择文件失败：${errorText(err)}`);
+  }
+}
+
+export async function pickAndUploadImages() {
+  try {
+    const picked = await Picker.pickImages({ multiple: true, maxDimension: 2560 });
+    for (const item of picked) {
+      await uploadPickedFile(item.file);
+    }
+  } catch (err) {
+    showToast(`选择图片失败：${errorText(err)}`);
+  }
+}
+
+export async function retryLastTurn() {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  const threadId = currentConversationId();
+  if (!host || !teamId || !threadId || retryingTurn()) return;
+  retryingTurn.set(true);
+  try {
+    await retryFailedTurns(host, teamId, threadId);
+    await loadCurrentMessages();
+  } catch (err) {
+    showToast(`重试失败：${errorText(err)}`);
+  } finally {
+    retryingTurn.set(false);
+  }
+}
+
+export async function submitMessage(raw: string): Promise<boolean> {
+  const readyAtts = pendingAttachments().filter((a) => !a.uploading && !a.error && a.token);
+  const attTokens = readyAtts.map((a) => a.token!).join("\n");
+  const trimmed = raw.trim();
+  const content = trimmed && attTokens ? `${trimmed}\n\n${attTokens}` : trimmed || attTokens;
+  if (!content) return false;
+  if (pendingAttachments().some((a) => a.uploading)) {
+    showToast("请等待附件上传完成");
+    return false;
+  }
+  const host = hostConfig();
+  if (!host) return false;
+
+  const v = activeView();
+  sendingMessage.set(true);
+  try {
+    if (v.kind === "worker") {
+      const todo = activeTodos().find((t) => t.id === v.todoId);
+      if (todo?.oarSessionId) {
+        const cid = newClientMessageId();
+        const sessionId = todo.oarSessionId;
+        pendingInputs.update((prev) => [...prev, { sessionId, id: cid, text: content }]);
+        try {
+          await sendOarInput(host, sessionId, content, cid);
+        } catch (err) {
+          pendingInputs.update((prev) => prev.filter((p) => p.id !== cid));
+          throw err;
+        }
+        pendingAttachments.set([]);
+        return true;
+      }
+      await sendTodoMessage(host, v.todoId, content);
+      pendingAttachments.set([]);
+      setTimeout(() => void loadCurrentMessages(), 1200);
+      return true;
+    }
+
+    const convId = currentConversationId();
+    if (!convId) {
+      showToast("这个项目还没有可用的对话，请稍后再试");
+      return false;
+    }
+    const clientMessageId = newClientMessageId();
+    const localId = `local-${clientMessageId}`;
+    messages.update((prev) => [...prev, { id: localId, role: "user", content, createdAt: Date.now() }]);
+    try {
+      await sendConversationMessage(host, convId, {
+        content,
+        clientMessageId,
+        projectId: v.kind === "project" ? v.projectId : null,
+      });
+    } catch (err) {
+      messages.update((prev) => prev.filter((m) => m.id !== localId));
+      throw err;
+    }
+    pendingAttachments.set([]);
+    if (!streamConnected()) {
+      setTimeout(() => void loadCurrentMessages(), 900);
+    }
+    return true;
+  } catch (err) {
+    showToast(`发送失败：${errorText(err)}`);
+    return false;
+  } finally {
+    sendingMessage.set(false);
+  }
+}
+
+export function startCoordinatorDraft(text: string) {
+  settingsOpen.set(false);
+  selectView({ kind: "coordinator" });
+  coordinatorDraft.set(text);
+}
+
+sessionBridge.refreshBootstrapQuiet = refreshBootstrapQuiet;
+sessionBridge.connectAndBootstrap = connectAndBootstrap;
