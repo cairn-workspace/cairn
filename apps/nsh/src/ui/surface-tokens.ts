@@ -53,7 +53,7 @@ export function toastTint(color: string): ViewStyle {
   return { backgroundImage: `linear-gradient(180deg, ${color}12 0%, ${color}06 45%, ${color}00 100%)` };
 }
 export function toastSweep(color: string): ViewStyle {
-  return { backgroundImage: `linear-gradient(90deg, ${color}00 0%, ${color}0f 28%, #ffffffb3 50%, ${color}0f 72%, ${color}00 100%)` };
+  return { backgroundImage: `linear-gradient(90deg, ${color}00 0%, ${color}07 20%, ${color}1a 42%, ${color}1a 58%, ${color}07 80%, ${color}00 100%)` };
 }
 
 export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {

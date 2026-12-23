@@ -22,14 +22,14 @@ import {
 } from "../lib/toast";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Spinner } from "../ui/loading";
-import { toastSweep, toastTint } from "../ui/surface-tokens";
+import { SURFACE_PRESETS, toastSweep, toastTint } from "../ui/surface-tokens";
 import { MacButton, StatusDot } from "../ui/primitives";
 
 const ENTER_MS = 240;
 const EXIT_MS = 180;
 const ENTER_OFFSET_Y = -8;
-const SWEEP_MS = 900;
-const SWEEP_WIDTH = 150;
+const SWEEP_MS = 1400;
+const SWEEP_WIDTH = 180;
 
 const DOT: Record<ToastTone, "running" | "neutral" | "waiting" | "error"> = { ok: "running", info: "neutral", warn: "waiting", error: "error" };
 
@@ -50,7 +50,7 @@ export function ToastBanner() {
     initial: { opacity: initial ? 1 : 0, translateY: initial ? 0 : ENTER_OFFSET_Y },
   });
   const textMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
-  const sweepMotion = createMotion({ initial: { translateX: -SWEEP_WIDTH, rotate: 14 } });
+  const sweepMotion = createMotion({ initial: { translateX: -SWEEP_WIDTH - 20, rotate: 14 } });
   const width = signal(0);
   const sweep = () => {
     if (reduceMotion()) return;
@@ -58,7 +58,7 @@ export function ToastBanner() {
       duration: SWEEP_MS,
       delay: 80,
       easing: Easing.inOut(Easing.sin),
-      keyframes: { translateX: [-SWEEP_WIDTH, Math.max(untracked(width), 200) + 30], rotate: [14, 14] },
+      keyframes: { translateX: [-SWEEP_WIDTH - 20, Math.max(untracked(width), 200) + 20], rotate: [14, 14] },
     });
   };
   let pillEl: ViewRef | undefined;
@@ -136,7 +136,6 @@ export function ToastBanner() {
             class={`min-h-[42px] flex-row items-center gap-2.5 py-1.5 pl-4 ${item().action ? "pr-2" : "pr-5"}`}
           >
             <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none", ...toastTint(TINT[toastTone(item())]) }} />
-            <View style={{ position: "absolute", top: -30, bottom: -30, left: 0, width: SWEEP_WIDTH, pointerEvents: "none", ...toastSweep(TINT[toastTone(item())]), ...sweepMotion.style }} />
             <Button
               testID="toast-banner"
               accessibilityLabel={item().message}
@@ -163,6 +162,9 @@ export function ToastBanner() {
               {(action) => <MacButton testID={action().testID} label={action().label} onPress={action().onPress} />}
             </If>
           </FloatingSurface>
+          <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, overflow: "hidden", borderRadius: SURFACE_PRESETS.toast.borderRadius, pointerEvents: "none" }}>
+            <View style={{ position: "absolute", top: -30, bottom: -30, left: 0, width: SWEEP_WIDTH, ...toastSweep(TINT[toastTone(item())]), ...sweepMotion.style }} />
+          </View>
         </View>
       )}
     </If>
