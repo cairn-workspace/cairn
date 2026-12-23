@@ -3,10 +3,14 @@ import {
   type RouteOverride,
   renderForwardedWorkerPrompt,
   renderTaskText,
+  type TaskDecision,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
+import { chiefThread } from '../../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
+import { nowMs } from '../../lib/ids.js';
 import {
+  type DispatchOrigin,
   hasSubstantiveSegmentContent,
   inheritTodoRequestState,
 } from '../oar/dispatch-request-lineage.js';
@@ -33,6 +37,7 @@ import {
 } from './oar-coordinator-mcp-todo-link.js';
 import {
   type CoordinatorMcpDeps,
+  findTeamProjectByIdOrName,
   resolveDispatchTodoOrigin,
   str,
   threadAuthorizedAttachmentIdsInText,
