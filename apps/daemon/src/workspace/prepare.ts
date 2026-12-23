@@ -4,6 +4,7 @@ import {
   type BoundGitCredentials,
   conversationBranch,
   type GitCredentialSource,
+  type OarPreparingStep,
   type PreparedWorkspace,
   READONLY_EXPORT_MARKER,
   RETRY_PARKED_MARK,
@@ -228,7 +229,14 @@ export async function prepareWorktreeWorkspace(
   const cloneUrl = input.cloneUrl;
   const branch = input.branch ?? conversationBranch(input.conversationId);
   const convDir = join(input.workspacesRoot, input.conversationId);
+  let lastStep: OarPreparingStep | undefined;
+  const emitStep = (step: OarPreparingStep): void => {
+    if (lastStep === step) return;
+    lastStep = step;
+    input.onPreparingStep?.(step);
+  };
 
+  emitStep('fetching');
   if (input.repoKind === 'local') {
     await assertLocalRepoAccessible(cloneUrl);
   }
@@ -325,6 +333,7 @@ export async function prepareWorktreeWorkspace(
     }
     const defaultBranch = input.baseBranch ?? (await gitPrim.remoteDefaultBranch(baseRepoDir));
     if (input.readonly === true) {
+      emitStep('worktree');
       const reused = await materializeReadonlyExport(
         ctx.logger,
         baseRepoDir,
@@ -346,8 +355,10 @@ export async function prepareWorktreeWorkspace(
     }
 
     if (isWorktreeDir(convDir) && !isReadonlyExportDir(convDir)) {
+      emitStep('worktree');
       await reconcileReusedWorktree(ctx.logger, baseRepoDir, convDir, branch, defaultBranch);
       ctx.logger.workspace('Worktree reused');
+      emitStep('dependencies');
       const hooks = await runWorkspaceHookStage(
         ctx,
         convDir,
@@ -370,6 +381,7 @@ export async function prepareWorktreeWorkspace(
     if (input.baseBranch != null && !(await gitPrim.hasRemoteBranch(baseRepoDir, defaultBranch))) {
       throw new Error(`remote has no base branch (origin/${defaultBranch} missing)`);
     }
+    emitStep('worktree');
     if (existsSync(convDir)) rmSync(convDir, { recursive: true, force: true });
     await gitPrim.worktreePrune(baseRepoDir);
     const remoteHas = await gitPrim.hasRemoteBranch(baseRepoDir, branch);
@@ -407,8 +419,10 @@ export async function prepareWorktreeWorkspace(
         ...(input.sharedDirectories !== undefined
           ? { sharedDirectories: input.sharedDirectories }
           : {}),
+        onBeforeDependencies: () => emitStep('dependencies'),
       },
     );
+    emitStep('dependencies');
     const hookCredentials =
       input.hookCredentials === undefined ? input.credentials : input.hookCredentials;
     if (input.waitForSetup === false) {
