@@ -539,7 +539,7 @@ export type ActiveView =
 
 export type RightTabId = "tasks" | "outputs" | "computers" | "terminal" | "memory";
 
-export type RightPanelTabKind = RightTabId | "output-preview" | "computer-live" | "new-tab";
+export type RightPanelTabKind = RightTabId | "output-preview" | "computer-live" | "new-tab" | "task-thread";
 
 export interface RightPanelTab {
   id: string;
@@ -548,6 +548,8 @@ export interface RightPanelTab {
   outputItem?: OutputPreviewItem;
   computerId?: string;
   machineId?: string;
+  todoId?: string;
+  projectId?: string | null;
 }
 
 export interface PendingAttachment {

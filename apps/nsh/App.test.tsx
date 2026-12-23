@@ -252,11 +252,11 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
   expect(app.menu()?.map((m) => m.label)).toEqual(["pi · Done · 123456", "内置 · Explore"]);
   await app.chooseMenuItem("pi · Done · 123456");
   await app.waitFor("已核对助手目录");
-  expect(app.shows("composer-input")).toBe(false);
-  await app.press("work-tool-row");
+  expect(app.shows("task-thread-composer-input")).toBe(false);
+  await app.press("id:helper-inspector >> work-tool-row");
   await app.waitFor("/helper");
   await app.press("close-helper");
-  await app.waitFor("composer-input");
+  await app.waitFor("task-thread-composer-input");
   expect(app.shows("helper-inspector")).toBe(false);
 });
 
@@ -434,7 +434,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.press("work-tool-row");
   await app.waitUntil(() => !app.shows("work-tool-card"));
 
-  await app.press("展开右侧面板");
+  expect(app.shows("right-pill-task-thread")).toBe(true);
   expect(app.shows("right-pill-tasks")).toBe(true);
   await app.keyboard.press("alt+shift+mod+o");
   expect(app.shows("right-pill-tasks")).toBe(true);
