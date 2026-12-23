@@ -83,7 +83,7 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/machines/machine-workspaces.ts:TERMINAL_OAR_SESSION_STATUSES':
     'constant lookup table',
-  'apps/server/src/services/oar/oar-worker-todo-sync.ts:LIVE_OR_RESUMED_STATUSES':
+  'apps/server/src/services/oar/worker-todo-sync-lifecycle.ts:LIVE_OR_RESUMED_STATUSES':
     'constant lookup table',
   'apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts:lastRunnerBootId':
     'per-machine last-seen runner bootId keyed on unique machineId for reconnect reconciliation',

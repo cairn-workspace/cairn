@@ -20,15 +20,17 @@ import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { drainOarSessionFollowups } from '../src/services/oar/oar-worker-dispatch.js';
 import {
-  gitReceiptHasChanges,
-  hasUnmergedRepoChanges,
-  OAR_WORKER_RESULT_MAX_CHARS,
-  receiptLandedOnBase,
   reconcileLandedWaitingMergeTodos,
   reconcileOpeningWorkerSessions,
   settleOarWorkerTodoStopped,
   syncOarWorkerTodoStatus,
 } from '../src/services/oar/oar-worker-todo-sync.js';
+import {
+  gitReceiptHasChanges,
+  hasUnmergedRepoChanges,
+  OAR_WORKER_RESULT_MAX_CHARS,
+  receiptLandedOnBase,
+} from '../src/services/oar/worker-todo-sync-state.js';
 import { ensureResearchProject } from '../src/services/projects/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
