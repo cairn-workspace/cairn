@@ -1,5 +1,5 @@
 import { lstatSync } from 'node:fs';
-import { BRAND } from '@cairn/shared';
+import { BRAND, isTaskBranchName } from '@cairn/shared';
 import {
   gitFailureMessage as sharedGitFailureMessage,
   runGit as sharedRunGit,
@@ -92,10 +92,11 @@ export async function runGitOk(
   throw new Error(gitFailureMessage(args[0], r, opts.timeoutMs));
 }
 
-export function isTaskOwnedBranch(branch: string): boolean {
+export function isTaskOwnedBranch(branch: string, expectedBranch?: string): boolean {
   return (
     (branch.startsWith(TASK_BRANCH_PREFIX) && branch.length > TASK_BRANCH_PREFIX.length) ||
-    (branch.startsWith(BRAND.branchPrefix) && branch.length > BRAND.branchPrefix.length)
+    (branch.startsWith(BRAND.branchPrefix) && branch.length > BRAND.branchPrefix.length) ||
+    (expectedBranch !== undefined && branch === expectedBranch && isTaskBranchName(branch))
   );
 }
 

@@ -39,8 +39,7 @@ export type PatchGitSettingsBody = z.infer<typeof patchGitSettingsBodySchema>;
 
 export function taskBranchForSession(sessionId: string, prefix?: string | null): string {
   const clean = prefix?.trim();
-  const resolved =
-    clean && branchPrefixProblem(clean) === null ? clean : DEFAULT_GIT_BRANCH_PREFIX;
+  const resolved = clean && branchPrefixProblem(clean) === null ? clean : DEFAULT_GIT_BRANCH_PREFIX;
   return `${resolved}/task-${sessionId}`;
 }
 
