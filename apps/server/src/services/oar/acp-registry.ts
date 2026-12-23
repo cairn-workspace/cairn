@@ -15,6 +15,7 @@ export const DEFAULT_ACP_REGISTRY_URL =
 
 const DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000;
 const DEFAULT_FAILURE_TTL_MS = 60_000;
+const REGISTRY_FETCH_TIMEOUT_MS = 8_000;
 
 export interface AcpContractMatrixEntry {
   readonly id: string;
@@ -321,7 +322,7 @@ export class AcpRegistryService {
         }
         const res = await fetchFn(this.registryUrl, {
           headers,
-          signal: AbortSignal.timeout(8_000),
+          signal: AbortSignal.timeout(REGISTRY_FETCH_TIMEOUT_MS),
         });
         const completedAt = Date.now();
         if (res.status === 304) {

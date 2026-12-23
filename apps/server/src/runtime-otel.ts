@@ -42,6 +42,8 @@ import {
   toolOutputOfPayload,
 } from './services/oar/run-timeline-shared.js';
 
+const OTEL_HEALTH_TIMEOUT_MS = 3_000;
+
 const SCOPE = 'cairn.server';
 const tracings = createTracingPool(SCOPE);
 let sealed = false;
@@ -217,7 +219,7 @@ export function emitLangfuseScore(
         ? { comment: String(redactSecrets(score.comment).value) }
         : {}),
     }),
-    signal: AbortSignal.timeout(3_000),
+    signal: AbortSignal.timeout(OTEL_HEALTH_TIMEOUT_MS),
   }).catch(() => {});
 }
 

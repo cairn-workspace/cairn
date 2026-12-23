@@ -1,6 +1,7 @@
 import { mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  GITHUB_HTTP_TIMEOUT_MS,
   isServerVersionNewer,
   isValidSemverVersion,
   type RunnerAutoUpdateReason,
@@ -153,12 +154,12 @@ export function createRunnerSelfUpdater(opts: {
     try {
       let manifestRes = await fetchFn(runnerManifestUrl, {
         headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(GITHUB_HTTP_TIMEOUT_MS),
       });
       if (manifestRes.status === 404) {
         manifestRes = await fetchFn(desktopRunnerManifestUrl, {
           headers: { accept: 'application/json' },
-          signal: AbortSignal.timeout(15_000),
+          signal: AbortSignal.timeout(GITHUB_HTTP_TIMEOUT_MS),
         });
       }
       if (!manifestRes.ok) {
