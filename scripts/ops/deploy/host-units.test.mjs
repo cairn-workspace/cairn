@@ -25,7 +25,7 @@ test('the unit paths from the 2026-12-20 incident are caught against the current
     );
     writeFileSync(
       join(dir, 'cairn-placement-alarm.service'),
-      '[Service]\nExecStart=/usr/bin/env node /home/xmon/deploy-build/scripts/ops/placement.mjs --check-alarm\n',
+      '[Service]\nExecStart=/usr/bin/env node /home/alice/deploy-build/scripts/ops/placement.mjs --check-alarm\n',
     );
     assert.deepEqual(missingTreePaths(dir, REPO_ROOT), [
       { unit: 'cairn-placement-alarm.service', path: 'scripts/ops/placement.mjs' },

@@ -626,7 +626,7 @@ export function reapStaleMiniWorktrees({
   fsImpl = fs,
   host = process.env.PLACEMENT_MINI_HOST ?? 'macmini',
   worktreesRoot = process.env.PLACEMENT_WORKTREES_ROOT ??
-    '/home/xmon/Code/AgentProjects/cairn/.claude/worktrees',
+    path.join(os.homedir(), 'Code', 'AgentProjects', 'cairn', '.claude', 'worktrees'),
   stampPath = process.env.PLACEMENT_MINI_REAP_STAMP_PATH ?? '/tmp/cairn-mini-reap.stamp',
   nowMs = Date.now(),
   intervalMs = DEFAULT_MINI_REAP_INTERVAL_MS,

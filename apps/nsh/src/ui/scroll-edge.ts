@@ -30,6 +30,8 @@ function scrim(side: "top" | "bottom", color: string, offset: number, edge: Edge
 export const topScrim = (color: string, offset: number, edge: Edge = SCRIM) => scrim("top", color, offset, edge);
 export const bottomScrim = (color: string, below: number, foot: number) => scrim("bottom", color, below, footEdge(foot));
 
+export const LIST_FADE_PX = 20;
+
 export function footMask(below: number, foot: number): string {
   const edge = footEdge(foot);
   const progress = edgeProgress(below, edge);
@@ -42,4 +44,17 @@ export function topMask(offset: number, edge: Edge = MASK): string {
   const progress = edgeProgress(offset, edge);
   const shown = 1 - (1 - edge.through) * progress;
   return `linear-gradient(to bottom, #00000000 0px, #000000${hexAlpha(shown)} ${edge.height * edge.middle * progress}px, #000000ff ${edge.height}px)`;
+}
+
+export function scrollEdgeMask(topPx: number, bottomPx: number, viewHeight: number, length = LIST_FADE_PX): string {
+  if (viewHeight <= 0) return "none";
+  const top = Math.round(Math.max(0, Math.min(length, topPx)));
+  const bottom = Math.round(Math.max(0, Math.min(length, bottomPx)));
+  if (top <= 0 && bottom <= 0) return "none";
+  const stops: string[] = [];
+  if (top > 0) stops.push("#00000000 0px", `#000000ff ${top}px`);
+  else stops.push("#000000ff 0px");
+  if (bottom > 0) stops.push(`#000000ff ${Math.max(top, viewHeight - bottom)}px`, `#00000000 ${viewHeight}px`);
+  else stops.push(`#000000ff ${viewHeight}px`);
+  return `linear-gradient(to bottom, ${stops.join(", ")})`;
 }

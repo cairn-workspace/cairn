@@ -255,7 +255,7 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: () => void }) {
         class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
         style={{ height: 156, borderCurve: "continuous" }}
       >
-        <AppScroll class="flex-1" fadingEdgeLength={{ start: 0, end: 14 }} contentClass="p-1.5 flex-row flex-wrap gap-1">
+        <AppScroll class="flex-1" fadeEdges={18} contentClass="p-1.5 flex-row flex-wrap gap-1">
           <Each of={filtered()} key={(p) => p.id}>
             {(p) => (
               <Button

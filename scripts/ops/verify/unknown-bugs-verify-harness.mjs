@@ -25,8 +25,9 @@ import {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const MACMINI_NODE_BIN =
-  '/Users/ian/Library/Application Support/fnm/node-versions/v24.14.0/installation/bin/node';
-const MACMINI_REPO_DIR = '/Users/ian/cairn-runner';
+  process.env.CAIRN_MACMINI_NODE_BIN ||
+  '$HOME/Library/Application Support/fnm/node-versions/v24.14.0/installation/bin/node';
+const MACMINI_REPO_DIR = process.env.CAIRN_MACMINI_REPO_DIR || '$HOME/cairn-runner';
 
 export function allocateFreePort() {
   return new Promise((resolvePort, rejectPort) => {
@@ -695,8 +696,8 @@ export async function runRealDifferentialRuns({ repoRoot, stack } = {}) {
     const miniEntry = `${MACMINI_REPO_DIR}/packages/shared/src/records/todo.ts`;
     const miniJsB64 = Buffer.from(buildEvalLine(miniEntry), 'utf8').toString('base64');
     const miniCmd = [
-      `NODE=${JSON.stringify(MACMINI_NODE_BIN)}`,
-      `REPO=${JSON.stringify(MACMINI_REPO_DIR)}`,
+      `NODE="${MACMINI_NODE_BIN}"`,
+      `REPO="${MACMINI_REPO_DIR}"`,
       `TSX="$REPO/apps/daemon/node_modules/tsx/dist/cli.mjs"`,
       `CODE=$(printf '%s' ${JSON.stringify(miniJsB64)} | base64 --decode)`,
       `"$NODE" "$TSX" -e "$CODE"`,

@@ -1,6 +1,7 @@
 import { type JSX, signal, View } from "nsh";
 import { Dialog } from "nsh/base";
 import { currentWindow, Window } from "nsh/desktop";
+import { FloatingSurface } from "./floating-primitives";
 import { type MarkGate, MarksShown } from "./icons";
 import { hasNativeControls, NativeSheet } from "./native-controls";
 import { FLOATING_SHADOW } from "./surface-tokens";
@@ -49,11 +50,33 @@ export function AppSheet(props: {
   open: boolean;
   label: string;
   width?: number;
+  glass?: boolean;
   keepOnBackdropPress?: boolean;
   onClose: () => void;
   children?: JSX.Element;
 }) {
   const width = () => props.width ?? 568;
+  if (props.glass) {
+    return (
+      <Dialog
+        testID={props.testID}
+        open={props.open}
+        animation="fade"
+        accessibilityLabel={props.label}
+        closeOnBackdropPress={!props.keepOnBackdropPress}
+        onOpenChange={(e) => {
+          if (!e.open) props.onClose();
+        }}
+        backdropClass="bg-black/20"
+        style={{ width: width(), backgroundColor: "transparent" }}
+        class="my-auto self-center p-0"
+      >
+        <FloatingSurface preset="sheet" width={width()} class="p-5">
+          {props.children}
+        </FloatingSurface>
+      </Dialog>
+    );
+  }
   if (hasNativeControls) {
     const host = currentWindow();
     return (

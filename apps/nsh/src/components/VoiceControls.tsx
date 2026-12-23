@@ -92,7 +92,7 @@ export function VoiceButton(props: { voice: VoiceInput }) {
         onPressUp={handleMouseUp}
         onPress={handlePress}
         onContextMenu={openEngineMenu}
-        class={`h-8 w-8 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
       >
         <Icon name="microphone" size={18} tone="muted" />
       </Button>
@@ -206,7 +206,7 @@ export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; on
           testID="voice-cancel"
           accessibilityLabel="取消语音输入"
           onPress={props.voice.cancel}
-          class={`h-8 w-8 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.12]`}
+          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.12]`}
         >
           <Icon name="close" size={18} />
         </Button>
@@ -218,7 +218,7 @@ export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; on
           accessibilityLabel={finishing() ? "正在整理" : "停止并保留文字"}
           disabled={finishing()}
           onPress={props.voice.finish}
-          class={`h-8 w-8 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
         >
           <If when={finishing()}>
             <Spinner size={14} />
@@ -234,7 +234,7 @@ export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; on
           accessibilityLabel="停止并发送"
           disabled={finishing()}
           onPress={props.onSend}
-          class="h-8 w-8 shrink-0 items-center justify-center rounded-full bg-foreground active:opacity-80"
+          class="h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground active:opacity-80"
         >
           <Icon name="arrow-up" size={16} tone="primary-fg" />
         </Button>
@@ -260,7 +260,7 @@ export function UnderVoice(props: { voice: VoiceInput; children?: JSX.Element })
   return (
     <View
       style={{ opacity: fade.opacity, pointerEvents: props.voice.active() ? "none" : "auto" }}
-      class="h-8 flex-row items-center gap-0.5"
+      class="h-7 flex-row items-center gap-0.5"
     >
       <If when={!covered()}>{props.children}</If>
     </View>

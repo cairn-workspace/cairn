@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { bottomScrim, edgeProgress, footMask, MASK, SCRIM, SCRIM_INACTIVE, topMask, topScrim } from "../src/ui/scroll-edge";
+import { bottomScrim, edgeProgress, footMask, MASK, SCRIM, SCRIM_INACTIVE, scrollEdgeMask, topMask, topScrim } from "../src/ui/scroll-edge";
 
 test("text under the title fades along Raycast's three stops", () => {
   expect(topScrim("#ffffff", 100)).toBe("linear-gradient(to bottom, #ffffffff 0px, #ffffffe6 30px, #ffffff00 100px)");
@@ -20,6 +20,14 @@ test("a list on a translucent sidebar is masked, so no colour is laid over the m
 test("text going under the message box fades from below the same way, and is clear at the end", () => {
   expect(bottomScrim("#ffffff", 0, 72)).toBe("none");
   expect(bottomScrim("#ffffff", 100, 72)).toBe("linear-gradient(to top, #ffffffff 0px, #ffffffbf 50px, #ffffff00 100px)");
+});
+
+test("popup and modal lists fade only the edges that have hidden content", () => {
+  expect(scrollEdgeMask(0, 0, 220)).toBe("none");
+  expect(scrollEdgeMask(0, 40, 220)).toBe("linear-gradient(to bottom, #000000ff 0px, #000000ff 200px, #00000000 220px)");
+  expect(scrollEdgeMask(30, 40, 220)).toBe("linear-gradient(to bottom, #00000000 0px, #000000ff 20px, #000000ff 200px, #00000000 220px)");
+  expect(scrollEdgeMask(30, 0, 220)).toBe("linear-gradient(to bottom, #00000000 0px, #000000ff 20px, #000000ff 220px)");
+  expect(scrollEdgeMask(10, 12, 220, 24)).toBe("linear-gradient(to bottom, #00000000 0px, #000000ff 10px, #000000ff 208px, #00000000 220px)");
 });
 
 test("a list under floating buttons fades below them and not at its end", () => {

@@ -4,7 +4,6 @@ import { Button } from "nsh/base";
 import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
 import {
   FILL,
-  glassFill,
   SURFACE_PRESETS,
   type SurfacePreset,
   surfaceShellClass,
@@ -103,23 +102,60 @@ export function FloatingSurface(props: {
   children?: JSX.Element;
 }) {
   const z = () => props.zoom ?? 1;
+  const presetStyle = SURFACE_PRESETS[props.preset];
+  const hasShadow = Boolean(presetStyle.boxShadow);
+  const innerStyle: ViewStyle = { ...presetStyle };
+  delete innerStyle.boxShadow;
+  const overrideRadius = () => {
+    const s = props.style;
+    if (s && !Array.isArray(s) && typeof s === "object" && "borderRadius" in s && typeof s.borderRadius === "number") {
+      return s.borderRadius;
+    }
+    return presetStyle.borderRadius;
+  };
+  const widthStyle = () => (props.width !== undefined ? { width: props.width } : undefined);
+  const maxWidthStyle = () => (props.maxWidth !== undefined ? { maxWidth: props.maxWidth } : undefined);
+  const heightStyle = () => (props.fixedHeight !== undefined ? { height: props.fixedHeight } : undefined);
+  const zoomStyle = () => (z() === 1 ? undefined : { transform: `scale(${z()})`, transformOrigin: "top left" });
+
+  if (!hasShadow) {
+    return (
+      <View
+        testID={props.testID}
+        ref={(el) => props.surfaceRef?.(el)}
+        onLayout={props.onLayout}
+        class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
+        style={[presetStyle, widthStyle(), maxWidthStyle(), heightStyle(), zoomStyle(), props.style]}
+      >
+        {props.children}
+      </View>
+    );
+  }
+
   return (
     <View
-      testID={props.testID}
-      ref={props.surfaceRef}
-      onLayout={props.onLayout}
-      class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
+      class={props.width === undefined ? "w-full" : undefined}
       style={[
-        SURFACE_PRESETS[props.preset],
-        props.width !== undefined ? { width: props.width } : undefined,
-        props.maxWidth !== undefined ? { maxWidth: props.maxWidth } : undefined,
-        props.fixedHeight !== undefined ? { height: props.fixedHeight } : undefined,
-        z() === 1 ? undefined : { transform: `scale(${z()})`, transformOrigin: "top left" },
-        props.style,
+        {
+          boxShadow: presetStyle.boxShadow,
+          borderRadius: overrideRadius(),
+          borderCurve: presetStyle.borderCurve,
+        },
+        widthStyle(),
+        maxWidthStyle(),
+        heightStyle(),
+        zoomStyle(),
       ]}
     >
-      <If when={glassFill(props.preset)}>{(fill) => <View class={fill().class} style={fill().style} />}</If>
-      {props.children}
+      <View
+        testID={props.testID}
+        ref={(el) => props.surfaceRef?.(el)}
+        onLayout={props.onLayout}
+        class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
+        style={[innerStyle, props.style]}
+      >
+        {props.children}
+      </View>
     </View>
   );
 }

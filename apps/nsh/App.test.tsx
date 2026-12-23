@@ -459,7 +459,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.keyboard.press("alt+shift+mod+m");
   expect(app.shows("memory-search")).toBe(true);
   await app.waitFor("架构共识");
-  expect(app.texts().join(" ")).toContain("自动注入");
+  expect(app.texts().join(" ")).not.toContain("自动注入");
   await app.type("memory-search", "WebView");
   expect(app.texts().join(" ")).toContain("架构共识");
   await app.type("memory-search", "000");
@@ -567,7 +567,8 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.waitFor("别处刚改过默认模型，已显示最新的，请再选一次");
   expect(app.texts().join(" ")).toContain("未选择");
   await app.press("settings-nav-git");
-  expect(app.shows("git-refresh")).toBe(true);
+  expect(app.shows("git-refresh")).toBe(false);
+  expect(app.shows("git-search")).toBe(false);
   await app.press("settings-nav-machines");
   expect(app.shows("machines-refresh")).toBe(true);
   await app.press("inspect-idle");
@@ -766,7 +767,7 @@ test("the menu bar icon counts what waits for the owner and lists it with the ma
   const tray = trays[trays.length - 1];
   expect(tray?.title?.[0]?.text).toBe("1");
   const labels = (tray?.menu ?? []).map((item) => item.label ?? "");
-  expect(labels).toContain("待你回答 1");
+  expect(labels).toContain("等你处理 1");
   expect(labels.some((l) => l.startsWith("Studio Mac mini · 运行中 1"))).toBe(true);
   expect(labels).toContain("退出 Cairn");
   expect(labels).toContain("双缓冲影子压缩");
@@ -919,7 +920,7 @@ test("a restart shows the last synced sidebar and conversation before the server
   });
   await second.waitFor("project-open-p2");
   await second.waitFor("text:上次同步的回复");
-  await second.waitFor("text:连不上服务器，正在显示上次同步的内容");
+  await second.waitFor("connection-notice");
 });
 
 test("a message the owner sends passes the server's send contract", async () => {

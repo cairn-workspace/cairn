@@ -149,7 +149,7 @@ function probeTools(expanded: boolean): TranscriptItem {
 }
 
 const PROBE_MERGE_ROUND: TranscriptItem[] = [
-  { kind: 'note', text: '{name} 发起了合并', vars: { name: 'Xmon Dai' } },
+  { kind: 'note', text: '{name} 发起了合并', vars: { name: 'Alice Chen' } },
   {
     kind: 'robot',
     paragraphs: [

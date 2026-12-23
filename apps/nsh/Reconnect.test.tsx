@@ -35,7 +35,7 @@ test("a server that was away when the app started is tried again until it answer
   let up = false;
   const { app, asked } = await openAgainst(() => (up ? { status: 200, body: BOOTSTRAP } : { status: 502, body: "<html>" }));
   await app.waitFor("connection-retry");
-  expect(app.shows("服务器暂时出错（502），正在自动重新连接。")).toBe(true);
+  expect(app.shows("服务器暂时出错（502），正在重连")).toBe(true);
   expect(app.texts().join(" ")).not.toContain("HTTP");
   const before = asked.count;
   await app.wait(2100);
@@ -89,5 +89,42 @@ test("an expired login leads to the sign-in page with the address filled in, and
   expect(asked.count).toBe(before);
   await app.press("connection-sign-in");
   await app.waitFor("pairing-view");
-  expect(app.shows("text:https://cairn.test")).toBe(true);
+  await app.waitFor("text:https://cairn.test");
+});
+
+test("the notice about a lost server moves nothing in the conversation", async () => {
+  let up = true;
+  const network = {
+    "GET *api/bootstrap": () => (up ? { status: 200, body: BOOTSTRAP } : { status: 503, body: {} }),
+    "GET *api/conversations/*": () =>
+      up ? { status: 200, body: { messages: [{ id: "a1", role: "assistant", content: "改好了" }] } } : { status: 503, body: {} },
+    "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+  };
+  const window = { platform: "macos", width: 1106, height: 728 } as const;
+  const first = await open("./App.tsx", { ...window, storage: { "cairn.onboarding.done.v1": "1" }, network });
+  await first.waitFor("text:改好了");
+  up = false;
+  const app = await open("./App.tsx", { ...window, storage: first.storage(), network });
+  await app.waitFor("connection-notice");
+  await app.waitFor("text:改好了");
+  const places = () => ["text:改好了", "composer-bar"].map((name) => app.layout(name)!.y);
+  const lost = places();
+  await app.keyboard.press("mod+shift+c");
+  await app.waitFor("toast-banner");
+  await app.waitUntil(() => {
+    const toast = app.layout("toast-banner")!;
+    return app.layout("connection-notice")!.y >= toast.y + toast.height;
+  });
+  up = true;
+  await app.press("connection-retry");
+  await app.waitUntil(() => !app.shows("connection-notice"));
+  expect(places()).toEqual(lost);
+});
+
+test("the task list does not claim to be empty before the server has answered", async () => {
+  const { app } = await openAgainst(() => ({ status: 503, body: {} }));
+  await app.waitFor("connection-retry");
+  await app.press("right-toggle-btn");
+  await app.waitFor("right-close-btn");
+  expect(app.shows("还没有任务")).toBe(false);
 });

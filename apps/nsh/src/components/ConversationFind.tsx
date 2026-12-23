@@ -62,8 +62,10 @@ const search = (value: string) => {
   revealCurrent();
 };
 
+export const REPLY_MARKDOWN = { preserveLineBreaks: true } as const;
+
 export function markdownText(markdown: string): string {
-  return TextView.plainText(TextView.parse(markdown));
+  return TextView.plainText(TextView.parse(markdown, REPLY_MARKDOWN));
 }
 
 function documentOf(text: string): TextViewDocument {
@@ -99,6 +101,7 @@ export function FindableText(props: { findKey?: string; markdown?: string; plain
           }}
           markdown={props.markdown}
           document={props.plain === undefined ? undefined : documentOf(props.plain)}
+          options={props.options}
           links={props.links}
           selectable={props.selectable}
           contextMenu={props.contextMenu}

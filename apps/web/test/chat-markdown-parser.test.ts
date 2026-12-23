@@ -80,14 +80,14 @@ describe('markdown blocks through the maintained parser', () => {
 
   it('names a local file link by its file name, never by its path', () => {
     const link = (target: string, label = 'probe.mjs') => inlineSegments(`[${label}](${target})`);
-    expect(link('file:///Users/xmon/.cairn/workspaces/3f6a/probe.mjs')).toEqual([
+    expect(link('file:///Users/alice/.cairn/workspaces/3f6a/probe.mjs')).toEqual([
       { text: 'probe.mjs', style: 'link' },
     ]);
-    expect(link('file:///Users/xmon/my%20notes/run%20report.md', '打开')).toEqual([
+    expect(link('file:///Users/alice/my%20notes/run%20report.md', '打开')).toEqual([
       { text: 'run report.md', style: 'link' },
     ]);
     expect(link('~/notes/plan.md')).toEqual([{ text: 'plan.md', style: 'link' }]);
-    expect(link('/Users/xmon/.cairn/workspaces/3f6a/probe.mjs?plain=1#L12')).toEqual([
+    expect(link('/Users/alice/.cairn/workspaces/3f6a/probe.mjs?plain=1#L12')).toEqual([
       { text: 'probe.mjs', style: 'link' },
     ]);
     expect(link(String.raw`C:\Users\xmon\probe.mjs`)).toEqual([
@@ -96,8 +96,8 @@ describe('markdown blocks through the maintained parser', () => {
     expect(link('./scripts/check.mjs')).toEqual([{ text: 'check.mjs', style: 'link' }]);
     expect(
       JSON.stringify([
-        ...link('file:///Users/xmon/.cairn/workspaces/3f6a/probe.mjs'),
-        ...link('/Users/xmon/.cairn/workspaces/3f6a/deep/probe.mjs'),
+        ...link('file:///Users/alice/.cairn/workspaces/3f6a/probe.mjs'),
+        ...link('/Users/alice/.cairn/workspaces/3f6a/deep/probe.mjs'),
       ]),
     ).not.toContain('/Users/');
   });

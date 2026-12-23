@@ -672,7 +672,7 @@ export function ModelsSection() {
           style={{ height: 460, borderCurve: "continuous" }}
         >
           <View class="w-[188px] shrink-0 border-r-[0.5px] border-hairline p-2 gap-1.5">
-            <AppScroll class="flex-1" contentClass="gap-0.5">
+            <AppScroll fadeEdges class="flex-1" contentClass="gap-0.5">
               <Each of={shown()} key={(s) => s.key}>
                 {(s) => (
                   <SourceRow
@@ -703,7 +703,7 @@ export function ModelsSection() {
               <Text class="text-[13px] text-foreground">添加服务商…</Text>
             </Button>
           </View>
-          <AppScroll class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
+          <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="gap-3 p-3.5">
             <If when={!current()}>
               <EmptyLine
                 testID="models-empty-sources"

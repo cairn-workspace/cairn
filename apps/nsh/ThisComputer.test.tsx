@@ -212,7 +212,7 @@ test("the next launch starts this computer's server by itself", async () => {
 test("a server that ended is started again and its new address is used", async () => {
   const { app, local } = await openHere(SAVED, { up: false });
   await app.waitFor("connection-retry");
-  expect(app.shows("这台 Mac 上的服务没有运行")).toBe(true);
+  expect(app.shows("这台 Mac 上的服务没有运行，正在重连")).toBe(true);
   local.serverRunning = false;
   const failedOnce = local.retries;
   local.error = HOME_IN_USE;

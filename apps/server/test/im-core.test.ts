@@ -1912,12 +1912,12 @@ describe('honest IM turn failures', () => {
     sessions[0]?.handlers.onMessage(inbound('55', 'unknown failure'));
     failTurn(
       latestChiefStep().id,
-      'boom https://provider.example/x at /Users/ian/secret/file.ts:12\nsecond line',
+      'boom https://provider.example/x at /Users/alice/secret/file.ts:12\nsecond line',
     );
 
     await vi.waitFor(() => expect(sentTexts()).toContain(failureText('boom at')));
     expect(sentTexts().every((text) => !text.includes('http'))).toBe(true);
-    expect(sentTexts().every((text) => !text.includes('/Users/ian'))).toBe(true);
+    expect(sentTexts().every((text) => !text.includes('/Users/alice'))).toBe(true);
     expect(sentTexts().every((text) => !text.includes('second line'))).toBe(true);
   });
 

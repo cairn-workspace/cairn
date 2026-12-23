@@ -7,6 +7,7 @@ import { createProviderResourceRoutes } from './resources/providers.js';
 import { createSchedulesAndMachinesRoutes } from './resources/schedules-and-machines.js';
 import { createSecretResourceRoutes } from './resources/secrets.js';
 import { createSkillResourceRoutes } from './resources/skills.js';
+import { createWebSearchResourceRoutes } from './resources/web-search.js';
 
 export function createResourceRoutes(ctx: AppContext) {
   return new Hono()
@@ -16,5 +17,6 @@ export function createResourceRoutes(ctx: AppContext) {
     .route('/', createProviderResourceRoutes(ctx))
     .route('/', createGithubOAuthResourceRoutes(ctx))
     .route('/', createMcpConnectorResourceRoutes(ctx))
-    .route('/', createSecretResourceRoutes(ctx));
+    .route('/', createSecretResourceRoutes(ctx))
+    .route('/', createWebSearchResourceRoutes(ctx));
 }

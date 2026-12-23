@@ -35,6 +35,7 @@ import {
   steerQueuedCoordinatorTurns,
 } from './coordinator-inputs.js';
 import { coordinatorRouteVerdict } from './coordinator-route.js';
+import { CHIEF_MSG_ID_PREFIX, chiefTurnTokenUsageByStep } from './coordinator-rows.js';
 import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
 import { hasQueuedChiefInput } from './coordinator-turns.js';
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
@@ -298,16 +299,21 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             settledRow,
             assistantText,
           );
+          const replyId = `${CHIEF_MSG_ID_PREFIX}${row.id}`;
+          const tokenUsage = chiefTurnTokenUsageByStep(txDeps.db, row.buildId, [replyId]).get(
+            row.id,
+          );
           upsertChiefRow(
             txDeps,
             {
-              id: `chief-msg-${row.id}`,
+              id: replyId,
               threadId: row.buildId,
               role: 'assistant',
               content: [{ type: 'text', text: assistantText }],
               createdAt: Math.max(nowMs(), result.minReplyCreatedAt ?? 0),
               projectId: scopeProjectId,
               ...(fileSource !== null ? { fileSource } : {}),
+              ...(tokenUsage !== undefined ? { tokenUsage } : {}),
             },
             !hasQueuedChiefInput(txDeps.db, row.buildId),
           );
