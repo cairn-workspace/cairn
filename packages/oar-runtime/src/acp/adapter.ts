@@ -8,6 +8,7 @@ import {
   type AcpAgentSource,
   type AcpAuthState,
   DOUBAO_ACP_AGENT_ID,
+  INLINE_IMAGE_MIME_BY_EXT,
   isAcpHistoryOnlySessionError,
   THINKING_LEVELS,
   type ThinkingLevel,
@@ -105,13 +106,6 @@ const THOUGHT_LEVEL_OPTION_IDS = new Set([
   'thinking',
 ]);
 const THINKING_LEVEL_SET: ReadonlySet<string> = new Set(THINKING_LEVELS);
-const IMAGE_MIME_BY_EXT: Readonly<Record<string, string>> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-};
 
 export interface SessionRuntime<CatalogSnapshot, Session, OpenOptions> {
   readonly runtimeId: string;
@@ -789,7 +783,7 @@ function isSessionMissingRpcError(error: unknown): boolean {
 }
 
 function inferImageMimeType(path: string): string | null {
-  return IMAGE_MIME_BY_EXT[extname(path).toLowerCase()] ?? null;
+  return INLINE_IMAGE_MIME_BY_EXT[extname(path).slice(1).toLowerCase()] ?? null;
 }
 
 function toPromptContentBlocks(

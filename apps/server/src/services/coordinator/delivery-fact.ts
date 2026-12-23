@@ -1,4 +1,4 @@
-import { type GitReceipt, type TaskShip, taskBranchForSession } from '@cairn/shared';
+import { type GitReceipt, resolveDefaultBranch, type TaskShip, taskBranchForSession } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
@@ -30,7 +30,7 @@ export function baseBranchOf(db: Db, projectId: string): string {
     .from(project)
     .where(eq(project.id, projectId))
     .get();
-  return row?.baseBranch?.trim() || 'main';
+  return resolveDefaultBranch(row?.baseBranch);
 }
 
 export function shipLandedOnBase(ship: TaskShip | null | undefined, base: string): boolean {

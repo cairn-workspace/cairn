@@ -13,6 +13,10 @@ import {
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  AES_256_GCM_ALGORITHM,
+  AES_256_GCM_IV_BYTES,
+  AES_256_GCM_KEY_BYTES,
+  AES_256_GCM_TAG_BYTES,
   chiefIdFormat,
   type HostMigrationCounts,
   type HostMigrationEnrollRunner,
@@ -21,6 +25,7 @@ import {
   type HostMigrationStatus,
   hostMigrationStatusSchema,
   REMOTE_RUNNER_SUBDIR,
+  SECRET_BOX_ENVELOPE_VERSION,
 } from '@cairn/shared';
 import * as tar from 'tar';
 import type { Db } from '../../db/client.js';
@@ -136,26 +141,26 @@ function unb64(s: string): Buffer {
 
 function makeEphemeralBox(key: Buffer) {
   // same envelope format as SecretBox but standalone
-  const KEY_BYTES = 32;
-  if (key.length !== KEY_BYTES) throw new Error('bad ephemeral key');
+  if (key.length !== AES_256_GCM_KEY_BYTES) throw new Error('bad ephemeral key');
   return {
     key,
     seal(plaintext: string): string {
-      const iv = randomBytes(12);
-      const cipher = createCipheriv('aes-256-gcm', key, iv);
+      const iv = randomBytes(AES_256_GCM_IV_BYTES);
+      const cipher = createCipheriv(AES_256_GCM_ALGORITHM, key, iv);
       const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
       const body = Buffer.concat([iv, ciphertext, cipher.getAuthTag()]);
-      return `v1:${body.toString('base64')}`;
+      return `${SECRET_BOX_ENVELOPE_VERSION}:${body.toString('base64')}`;
     },
     open(envelope: string): string {
       const sep = envelope.indexOf(':');
       const version = sep >= 0 ? envelope.slice(0, sep) : '';
-      if (version !== 'v1') throw new Error(`unknown envelope version: ${version}`);
+      if (version !== SECRET_BOX_ENVELOPE_VERSION)
+        throw new Error(`unknown envelope version: ${version}`);
       const body = Buffer.from(envelope.slice(sep + 1), 'base64');
-      const iv = body.subarray(0, 12);
-      const authTag = body.subarray(body.length - 16);
-      const ciphertext = body.subarray(12, body.length - 16);
-      const decipher = createDecipheriv('aes-256-gcm', key, iv);
+      const iv = body.subarray(0, AES_256_GCM_IV_BYTES);
+      const authTag = body.subarray(body.length - AES_256_GCM_TAG_BYTES);
+      const ciphertext = body.subarray(AES_256_GCM_IV_BYTES, body.length - AES_256_GCM_TAG_BYTES);
+      const decipher = createDecipheriv(AES_256_GCM_ALGORITHM, key, iv);
       decipher.setAuthTag(authTag);
       return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
     },

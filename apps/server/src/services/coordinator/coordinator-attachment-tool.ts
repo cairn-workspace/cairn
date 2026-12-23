@@ -4,6 +4,7 @@ import type { HostToolDefinition } from '@cairn/oar-runtime';
 import {
   attachmentKindOf,
   escapeRegExp,
+  INLINE_IMAGE_MIME_BY_EXT,
   OAR_SESSION_PREFIX,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
 } from '@cairn/shared';
@@ -28,12 +29,6 @@ export const COORDINATOR_ATTACHMENT_IMAGE_MAX_BYTES = 3_750_000;
 export const COORDINATOR_ATTACHMENT_IMAGE_MAX_EDGE = 1568;
 const PROVIDER_IMAGE_MAX_EDGE = 8000;
 const IMAGE_SOURCE_MAX_BYTES = 25 * 1024 * 1024;
-const MODEL_IMAGE_MIME_BY_TYPE: Readonly<Record<string, string>> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-};
 
 export interface CoordinatorAttachmentToolDeps {
   readonly db: Db;
@@ -323,7 +318,7 @@ function viewableImage(
   } catch {
     return null;
   }
-  const mimeType = MODEL_IMAGE_MIME_BY_TYPE[info.type ?? ''];
+  const mimeType = INLINE_IMAGE_MIME_BY_EXT[info.type ?? ''];
   if (mimeType === undefined) return null;
   const withinEdge =
     info.width <= PROVIDER_IMAGE_MAX_EDGE && info.height <= PROVIDER_IMAGE_MAX_EDGE;
