@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -10,7 +11,7 @@ function runJsonGate(scriptPath, args, cwd) {
   const res = spawnSync(process.execPath, [scriptPath, ...args, '--json'], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, TMPDIR: process.env.TMPDIR || '/home/xmon/.cache/ctl' },
+    env: { ...process.env, TMPDIR: process.env.TMPDIR || path.join(os.homedir(), '.cache', 'ctl') },
   });
   let parsed = null;
   try {

@@ -253,7 +253,7 @@ describe('#2057 insecureBindWarning leaves no dangerous case unwarned', () => {
 });
 
 describe('#2057 the Tailscale identity header grants nothing', () => {
-  const headers = { 'Tailscale-User-Login': 'xiechimon@github', 'x-forwarded-for': '127.0.0.1' };
+  const headers = { 'Tailscale-User-Login': 'alice@github', 'x-forwarded-for': '127.0.0.1' };
 
   test.each(['127.0.0.1', '::1', '::ffff:127.0.0.1'])(
     'a forged header from loopback peer %s is rejected on /api/*',

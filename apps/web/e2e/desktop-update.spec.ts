@@ -64,7 +64,7 @@ test.describe('desktop shell', () => {
     const footer = page.getByTestId('sidebar-footer');
     const account = footer.getByTestId('sidebar-account');
     await expect(account.locator('[data-slot="avatar-initial"]')).toHaveText('X');
-    await expect(account.locator('span.truncate')).toHaveText('Xmon Dai');
+    await expect(account.locator('span.truncate')).toHaveText('Alice Chen');
     const update = footer.getByTestId('desktop-update');
     await expect(update).toHaveCount(0);
 
@@ -389,7 +389,7 @@ test('in the browser the footer shows the user account and has no update button'
   await page.goto('/app?scenario=providers-fleet');
   const footer = page.getByTestId('sidebar-footer');
   await expect(footer.getByTestId('sidebar-settings')).toBeVisible();
-  await expect(footer.getByTestId('sidebar-account').locator('span.truncate')).toHaveText('Xmon Dai');
+  await expect(footer.getByTestId('sidebar-account').locator('span.truncate')).toHaveText('Alice Chen');
   await expect(footer.getByTestId('sidebar-footer-brand')).toHaveCount(0);
   await expect(footer.getByTestId('desktop-update')).toHaveCount(0);
 });

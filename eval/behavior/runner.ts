@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -293,7 +294,7 @@ async function runOpenCodeWithModel(
   parsed: ParsedModelTurn;
   usage: { prompt: number; completion: number; cached: number };
 }> {
-  const opencodeBin = process.env.OPENCODE_BIN ?? '/home/xmon/.local/bin/opencode';
+  const opencodeBin = process.env.OPENCODE_BIN ?? join(homedir(), '.local', 'bin', 'opencode');
   const args = [
     'run',
     '--standalone',

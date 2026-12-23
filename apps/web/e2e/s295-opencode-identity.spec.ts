@@ -37,8 +37,8 @@ function makeServer(mode: 'before' | 'after') {
               }
             : {
                 id: 'acct_51fba595fed1',
-                label: 'xiechimon@qq.com',
-                identity: 'xiechimon@qq.com',
+                label: 'alice@example.com',
+                identity: 'alice@example.com',
                 plan: 'OpenCode Console',
                 state: 'signed-in',
                 paused: false,
@@ -52,7 +52,7 @@ function makeServer(mode: 'before' | 'after') {
         installState: 'available',
         version: 'opencode v2.4.1',
         authState: mode === 'before' ? 'unsupported' : 'logged_in',
-        ...(mode === 'after' ? { accountLabel: 'xiechimon@qq.com' } : {}),
+        ...(mode === 'after' ? { accountLabel: 'alice@example.com' } : {}),
         models: [{ id: 'opencode/big-pickle', name: 'Big Pickle' }],
       },
     ],
@@ -98,7 +98,7 @@ for (const theme of ['light', 'dark'] as const) {
       await mountAccounts(page, makeServer('after'));
       await page.goto('/app/settings/routing?item=account%3Aopencode');
       const row = page.getByTestId('account-row').first();
-      await expect(row).toContainText('xiechimon@qq.com');
+      await expect(row).toContainText('alice@example.com');
       await expect(row.getByTestId('account-plan')).toHaveText('Console');
       await expect(row).not.toContainText('Default');
       if (SHOTS_DIR) {
@@ -110,7 +110,7 @@ for (const theme of ['light', 'dark'] as const) {
 
       await page.goto('/app/settings/machines');
       await page.getByTestId('machine-item-open').first().click();
-      await expect(page.getByText('已登录（xiechimon@qq.com）').first()).toBeVisible();
+      await expect(page.getByText('已登录（alice@example.com）').first()).toBeVisible();
       if (SHOTS_DIR) {
         await page.screenshot({
           path: `${SHOTS_DIR}/after-machines-${viewport.name}-${theme}.png`,

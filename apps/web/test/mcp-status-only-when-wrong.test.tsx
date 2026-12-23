@@ -16,7 +16,7 @@ function stdioConnector(overrides: Partial<McpConnectorRecord>): McpConnectorRec
     catalogId: null,
     transport: 'stdio',
     url: null,
-    command: '/Users/xmon/.local/bin/cua-driver',
+    command: '/Users/alice/.local/bin/cua-driver',
     args: ['mcp'],
     origin: 'local',
     sourceHarness: 'claude',
@@ -69,7 +69,7 @@ describe('已接入 list shows an MCP status only when something is wrong', () =
         machineAvailability: {
           'm-tw': {
             available: false,
-            reason: 'command not found: /Users/xmon/.local/bin/cua-driver',
+            reason: 'command not found: /Users/alice/.local/bin/cua-driver',
             checkedAt: NOW,
           },
           'm-mac': { available: true, reason: null, checkedAt: NOW },
@@ -77,7 +77,7 @@ describe('已接入 list shows an MCP status only when something is wrong', () =
       }),
     );
     expect(html).toContain('无法连接');
-    expect(html).toContain('tw-dev：找不到命令 /Users/xmon/.local/bin/cua-driver');
+    expect(html).toContain('tw-dev：找不到命令 /Users/alice/.local/bin/cua-driver');
     expect(html).not.toContain('xmonsMac');
   });
 

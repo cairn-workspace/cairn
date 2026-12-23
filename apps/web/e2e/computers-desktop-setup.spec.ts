@@ -915,8 +915,8 @@ test('switching runners clears stale canvas frames and surfaces macOS screen-sha
       threads: [THREAD],
       messages: [],
       machines: [
-        runner('m-mini', 'Ians-Mac-mini.local', 'darwin', { ready: true }),
-        runner('m-mac', 'xmonsMac-3574.local', 'darwin', {
+        runner('m-mini', 'macmini.local', 'darwin', { ready: true }),
+        runner('m-mac', 'macbook.local', 'darwin', {
           ready: false,
           reason: 'screen-sharing-off',
           detail: 'macOS Screen Sharing (127.0.0.1:5900) unavailable: connect ECONNREFUSED',
@@ -935,7 +935,7 @@ test('switching runners clears stale canvas frames and surfaces macOS screen-sha
               state: 'running',
               controlHolder: 'none',
               handoffReason: null,
-              machine: { id: 'm-mini', name: 'Ians-Mac-mini.local', online: true },
+              machine: { id: 'm-mini', name: 'macmini.local', online: true },
               activity: null,
             },
           ],
@@ -968,7 +968,7 @@ test('switching runners clears stale canvas frames and surfaces macOS screen-sha
   });
   await expect(page.locator('[data-stale-probe="mini-frame"]')).toHaveCount(1);
 
-  await panel(page).getByTestId('runner-row').filter({ hasText: 'xmonsMac-3574.local' }).click();
+  await panel(page).getByTestId('runner-row').filter({ hasText: 'macbook.local' }).click();
   await expect(screen(page)).toHaveAttribute('data-state', 'screen-sharing-off');
   await expect(panel(page).getByTestId('desktop-live')).toHaveCount(0);
   await expect(page.locator('[data-stale-probe="mini-frame"]')).toBeHidden();

@@ -28,7 +28,7 @@ describe('sanitized feedback submission', () => {
     mkdirSync(join(home, 'logs'), { recursive: true });
     writeFileSync(
       join(home, 'logs', 'server.log'),
-      'Error at /Users/ian/Code/cairn using token sk-ant-api03-1234567890abcdef1234567890abcdef cairn_dev_secret42 cairn_session=sess123 ownerTokenXYZ\n',
+      'Error at /Users/alice/Code/cairn using token sk-ant-api03-1234567890abcdef1234567890abcdef cairn_dev_secret42 cairn_session=sess123 ownerTokenXYZ\n',
     );
     const outside = join(home, 'secret.txt');
     writeFileSync(outside, 'TOP_SECRET_OUTSIDE_FILE');
@@ -41,7 +41,7 @@ describe('sanitized feedback submission', () => {
     });
     expect(diag).toContain('server.log');
     expect(diag).toContain('/Users/~/Code/cairn');
-    expect(diag).not.toContain('/Users/ian/');
+    expect(diag).not.toContain('/Users/alice/');
     expect(diag).not.toContain('sk-ant-api03-1234567890');
     expect(diag).not.toContain('cairn_dev_secret42');
     expect(diag).not.toContain('sess123');
@@ -57,7 +57,7 @@ describe('sanitized feedback submission', () => {
     let capturedBody = '';
     const result = await submitFeedbackReport({
       body: {
-        message: 'Bug in /Users/ian/app',
+        message: 'Bug in /Users/alice/app',
         route: '/app?token=leakme999',
         includeLogs: true,
       },
@@ -82,7 +82,7 @@ describe('sanitized feedback submission', () => {
       issueUrl: 'https://github.com/xiechimon/cairn/issues/9999',
     });
     expect(capturedBody).toContain('/Users/~/app');
-    expect(capturedBody).not.toContain('/Users/ian');
+    expect(capturedBody).not.toContain('/Users/alice');
     expect(capturedBody).not.toContain('leakme999');
 
     const badUrlResult = await submitFeedbackReport({
