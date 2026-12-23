@@ -1,3 +1,4 @@
+import { GIT_SHA40_RE } from '@cairn/shared';
 import { RequestError } from 'octokit';
 import type { FetchLike } from '../fetch-type.js';
 import { githubApiBaseUrl } from '../github-api-base.js';
@@ -36,10 +37,8 @@ export async function githubPullState(
   return page?.pull ? { state: page.pull.state, merged: page.pull.merged } : null;
 }
 
-const FULL_SHA = /^[0-9a-f]{40}$/;
-
 export function isFullSha(value: string): boolean {
-  return FULL_SHA.test(value);
+  return GIT_SHA40_RE.test(value);
 }
 
 export interface GithubPull extends GithubPullState {

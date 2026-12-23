@@ -11,6 +11,7 @@ import {
   type MachineOarWorkerEvent,
   redactSecrets,
   type StreamRecordInput,
+  UUID_RE,
 } from '@cairn/shared';
 
 export const VERIFIER_DISALLOWED_TOOLS = [
@@ -807,8 +808,6 @@ async function retryTransientRuntimeOpen<T>(
     }
   }
 }
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const OPTIONAL_REFUSABLE_OPTIONS: ReadonlySet<string> = new Set<keyof SessionOptions>([
   'appendSystemPrompt',
