@@ -12,6 +12,7 @@ import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
+  activeTaskTodo,
   appZoom,
   activeView,
   bootstrapData,
@@ -69,7 +70,7 @@ import {
 } from "../ui/primitives";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
-import { copyThreadLink, openTaskMenu } from "../ui/task-menu";
+import { copyThreadLink, openTask, openTaskMenu } from "../ui/task-menu";
 import { AccountFace } from "../ui/account-face";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
@@ -684,10 +685,7 @@ function ProjectRow(props: {
         <View class="pl-2 gap-0">
           <Each of={workers()} key={(w) => w.id}>
             {(w, idx) => {
-              const selected = () => {
-                const v = activeView();
-                return v.kind === "worker" && v.todoId === w().id;
-              };
+              const selected = () => activeTaskTodo()?.id === w().id;
               return (
                 <BranchLineRow
                   testID={`worker-row-${w().id}`}
@@ -696,9 +694,7 @@ function ProjectRow(props: {
                   tone={taskTone(w())}
                   runtime={w().execution?.runtime}
                   active={selected()}
-                  onPress={() =>
-                    selectView({ kind: "worker", todoId: w().id, projectId: props.projectId })
-                  }
+                  onPress={() => openTask(w())}
                   onContextMenu={(e) => openTaskMenu(w(), e)}
                 />
               );
