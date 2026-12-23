@@ -131,6 +131,7 @@ import { ConnectSheets } from "./ConnectSheets";
 import { worktreesOpen } from "../store/git-settings";
 import { ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
+import { VoiceSection } from "./VoiceSection";
 import { FILL } from "../ui/surface-tokens";
 import { phrase } from "../lib/phrase";
 
@@ -150,6 +151,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: "models", label: "模型与账号", icon: "models" },
       { id: "machines", label: "执行机", icon: "monitor" },
+      { id: "voice", label: "语音输入", icon: "microphone" },
       { id: "automations", label: "自动化", icon: "clock" },
       { id: "skills", label: "技能", icon: "layers" },
     ],
@@ -1204,6 +1206,7 @@ export function SettingsWindow() {
       usage: "用量 token 费用 统计 分享图 usage cost",
       models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
       machines: "执行机 runner 电脑 ubuntu arch linux 运行环境 更新 移除 machines",
+      voice: "语音输入 听写 转写 麦克风 词库 引擎 qwen whisper voice transcribe dictation",
       automations: "自动化 定时 cron automations",
       skills: "技能 skills",
       apps: "应用 mcp 连接器 apps",
@@ -1387,6 +1390,9 @@ export function SettingsWindow() {
               </If>
               <If when={activeId() === "machines"}>
                 <MachinesSection onManageAccounts={() => navigateTo("models")} />
+              </If>
+              <If when={activeId() === "voice"}>
+                <VoiceSection />
               </If>
               <If when={activeId() === "automations"}>
                 <AutomationsSection />

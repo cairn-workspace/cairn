@@ -5318,6 +5318,102 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "channel": {
+          "additionalProperties": false,
+          "properties": {
+            "channels": {
+              "const": 1,
+              "type": "number",
+            },
+            "expiresAt": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer",
+            },
+            "hints": {
+              "items": {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string",
+              },
+              "maxItems": 128,
+              "type": "array",
+            },
+            "id": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string",
+            },
+            "language": {
+              "maxLength": 32,
+              "minLength": 1,
+              "type": "string",
+            },
+            "machineId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string",
+            },
+            "model": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string",
+            },
+            "sampleRate": {
+              "const": 16000,
+              "type": "number",
+            },
+          },
+          "required": [
+            "id",
+            "machineId",
+            "sampleRate",
+            "channels",
+            "hints",
+            "expiresAt",
+          ],
+          "type": "object",
+        },
+        "type": {
+          "const": "machine.transcribe.open",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "channel",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "install",
+            "remove",
+          ],
+          "type": "string",
+        },
+        "modelId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.speech_model",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "modelId",
+        "action",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "accountId": {
           "maxLength": 64,
           "minLength": 1,
@@ -15767,6 +15863,26 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "path": "/api/machines/{id}/pty/{sessionKey}",
   },
   {
+    "method": "POST",
+    "note": "downloads a speech model onto the machine; progress arrives with machine presence",
+    "path": "/api/machines/{id}/speech-models/{modelId}",
+  },
+  {
+    "method": "DELETE",
+    "note": "stops the download or deletes the speech model from the machine",
+    "path": "/api/machines/{id}/speech-models/{modelId}",
+  },
+  {
+    "method": "POST",
+    "note": "transcribes one recorded clip on a runner that has a speech engine; 503 no_capable_runner when none has",
+    "path": "/api/teams/{id}/transcriptions",
+  },
+  {
+    "method": "POST",
+    "note": "opens a short-lived WebSocket channel that streams microphone audio to a runner and partial text back",
+    "path": "/api/teams/{id}/transcriptions/session",
+  },
+  {
     "method": "GET",
     "note": "runners a worker stopped on its quota can continue on: online, passing the worker dispatch check for its runtime and model, and reachable by its pushed work -> {targets: [{machineId, name}]}",
     "path": "/api/oar/sessions/{id}/handoff-targets",
@@ -20654,6 +20770,102 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                 "type": "string",
               },
               "type": "array",
+            },
+            "transcribe": {
+              "additionalProperties": false,
+              "properties": {
+                "available": {
+                  "type": "boolean",
+                },
+                "engine": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "languages": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "model": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "models": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "pattern": "^[a-z0-9][a-z0-9.-]{0,63}$",
+                        "type": "string",
+                      },
+                      "label": {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      "languages": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 1000,
+                        "type": "integer",
+                      },
+                      "progress": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number",
+                      },
+                      "sizeBytes": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer",
+                      },
+                      "state": {
+                        "enum": [
+                          "absent",
+                          "downloading",
+                          "ready",
+                          "failed",
+                        ],
+                        "type": "string",
+                      },
+                      "vocabulary": {
+                        "type": "boolean",
+                      },
+                    },
+                    "required": [
+                      "id",
+                      "label",
+                      "sizeBytes",
+                      "languages",
+                      "vocabulary",
+                      "state",
+                    ],
+                    "type": "object",
+                  },
+                  "maxItems": 32,
+                  "type": "array",
+                },
+                "sampleRate": {
+                  "const": 16000,
+                  "type": "number",
+                },
+                "streaming": {
+                  "type": "boolean",
+                },
+                "supported": {
+                  "const": true,
+                  "type": "boolean",
+                },
+              },
+              "required": [
+                "supported",
+              ],
+              "type": "object",
             },
             "workspaceDisk": {
               "additionalProperties": false,

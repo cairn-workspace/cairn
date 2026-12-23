@@ -20,6 +20,7 @@ import { createResourceRoutes } from './resources.js';
 import { createRunRoutes } from './runs.js';
 import { createScheduleWebhookRoutes } from './schedule-webhook.js';
 import { createTodoRoutes } from './todos.js';
+import { createTranscriptionRoutes } from './transcriptions.js';
 import { createUploadRoutes } from './uploads.js';
 
 export function createRoutes(ctx: AppContext) {
@@ -43,7 +44,8 @@ export function createRoutes(ctx: AppContext) {
     .route('/', createImRoutes(ctx))
     .route('/', createOarStreamRoutes(ctx))
     .route('/', createOarRuntimeRoutes(ctx))
-    .route('/', createScheduleWebhookRoutes(ctx));
+    .route('/', createScheduleWebhookRoutes(ctx))
+    .route('/', createTranscriptionRoutes(ctx));
   registerArtifactRoutes(app as unknown as Hono, ctx);
   return app;
 }
