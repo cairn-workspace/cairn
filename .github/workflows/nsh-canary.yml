@@ -114,6 +114,7 @@ jobs:
         with:
           workspaces: |
             apps/nsh/native
+            apps/nsh/.nsh/rust
             apps/nsh/.nsh/rust-describe
 
       - name: Stamp the release version and canary updater source into nsh.json
@@ -226,6 +227,7 @@ jobs:
         with:
           workspaces: |
             apps/nsh/native
+            apps/nsh/.nsh/rust
             apps/nsh/.nsh/rust-describe
 
       - name: Stamp the release version and canary updater source into nsh.json

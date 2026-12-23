@@ -3,7 +3,7 @@ import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
 import { cleanup, lifecycle, signal, Text, View, WebView } from "nsh";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
-import type { MenuItem } from "nsh/desktop";
+import { currentWindow, type MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
@@ -638,7 +638,8 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
 }
 
 export function RightToolbar(props: { width: number }) {
-  const tabSpace = () => props.width - 20 - TOOLBAR_ACTIONS_PX - TRACK_CHROME_PX;
+  const windowRightInset = () => currentWindow().titleBar().right;
+  const tabSpace = () => props.width - 20 - windowRightInset() - TOOLBAR_ACTIONS_PX - TRACK_CHROME_PX;
   const compact = () => rightTabs().length * TAB_LABEL_MIN_PX > tabSpace();
   const overflow = () =>
     rightTabs().length > 1 && (rightTabs().length - 1) * TAB_ICON_ONLY_PX + TAB_LABEL_MIN_PX > tabSpace();
@@ -667,8 +668,8 @@ export function RightToolbar(props: { width: number }) {
             ...SURFACE_PRESETS.track,
             position: "absolute",
             top: 8,
-            right: 10 + TOOLBAR_ACTIONS_PX,
-            width: props.width - 20 - TOOLBAR_ACTIONS_PX,
+            right: 10 + windowRightInset() + TOOLBAR_ACTIONS_PX,
+            width: Math.max(0, props.width - 20 - windowRightInset() - TOOLBAR_ACTIONS_PX),
             opacity: rightSlide.fade(),
             ...rightSlide.panel(props.width),
           }}
@@ -714,7 +715,7 @@ export function RightToolbar(props: { width: number }) {
           </View>
         </View>
       </If>
-      <View testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 }}>
+      <View testID="right-toolbar" style={{ position: "absolute", top: 8, right: 10 + windowRightInset() }}>
         <GlassPillGroup>
           <If when={rightOpen()}>
             <GlassIconButton

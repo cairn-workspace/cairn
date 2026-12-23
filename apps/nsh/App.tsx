@@ -18,7 +18,7 @@ import { MachineEnrollmentSheet } from "./src/components/MachineEnrollmentSheet"
 import { CreateProjectSheet } from "./src/components/CreateProjectSheet";
 import { SettingsWindow } from "./src/components/SettingsWindow";
 import { ShortcutsSheet } from "./src/components/ShortcutsSheet";
-import { Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
+import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/components/Sidebar";
 import { TrayPopover } from "./src/components/TrayPopover";
 import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
@@ -272,7 +272,7 @@ function Workspace() {
           </ResizablePanelGroup>
         </View>
         <TopActionsCapsule />
-        <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? 232 : 0)} />
+        <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? COLLAPSED_ACTIONS_RIGHT + 64 : 0)} />
       </If>
 
       <MediaViewer width={rootSize().width} height={rootSize().height} />
@@ -446,7 +446,7 @@ function App() {
         defaultSize={{ width: 1280, height: 820 }}
         minSize={{ width: 920, height: 600 }}
         backdrop={isMac ? "sidebar" : "none"}
-        titleBar={isMac ? { style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } } : undefined}
+        titleBar={{ style: "hidden", height: 52, controlsOffset: { x: 19, y: 19 } }}
       >
         <Workspace />
       </Window>
