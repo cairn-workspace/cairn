@@ -1,6 +1,7 @@
 import {
   type GitReceipt,
   isEndedPhase,
+  isSettledTodoPhase as isSharedSettledTodoPhase,
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
   parseWorkerHandBack,
   parseWorkerStaleMemoryHints,
@@ -166,10 +167,7 @@ async function syncOarWorkerTodoStatusInner(
     status === 'disposed' &&
     (options.fromStatus === 'warm_idle' || options.fromStatus === 'completed');
   const isSettledTodoPhase = (phase: string) =>
-    isEndedPhase(phase) ||
-    phase === 'failed' ||
-    phase === 'waiting_merge' ||
-    (phase === 'needs_input' && warmIdleDisposal);
+    isSharedSettledTodoPhase(phase) || (phase === 'needs_input' && warmIdleDisposal);
   const disposalAfterSettled = status === 'disposed' && isSettledTodoPhase(record.phase);
   const duplicateCompleted =
     status === 'completed' &&
