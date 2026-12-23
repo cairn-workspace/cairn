@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APP_ICON, ICNS_SLOTS, WEB_ICONS } from './logo.mjs';
@@ -9,6 +9,7 @@ import { decodePng, encodeIcns, encodePng } from './raster.mjs';
 const ROOT = join(import.meta.dirname, '../..');
 const ICTOOL =
   '/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool';
+const XCODE = '/Applications/Xcode.app/Contents/Developer';
 const MACOS_BODY = 824 / 1024;
 const BLEED_ZOOM = 1.2;
 const scratch = mkdtempSync(join(tmpdir(), 'cairn-app-icon-'));
@@ -64,14 +65,32 @@ function web({ px, rendition, shape }) {
   return place(art, px, -Math.floor((zoomed - px) / 2));
 }
 
+function compileForMacos() {
+  const args = ['actool', join(ROOT, APP_ICON), '--compile', scratch, '--app-icon', 'AppIcon'];
+  args.push(
+    '--platform',
+    'macosx',
+    '--target-device',
+    'mac',
+    '--minimum-deployment-target',
+    '14.0',
+  );
+  args.push('--output-partial-info-plist', join(scratch, 'icon.plist'));
+  execFileSync('xcrun', args, { env: { ...process.env, DEVELOPER_DIR: XCODE } });
+  for (const name of ['Assets.car', 'AppIcon.icns']) {
+    copyFileSync(join(scratch, name), join(ROOT, 'apps/nsh/assets/macos', name));
+  }
+}
+
 const sizes = [...new Set(ICNS_SLOTS.map(([, px]) => px))];
 const mac = new Map(sizes.map((px) => [px, macos(px)]));
-writeFileSync(join(ROOT, 'apps/tauri/src-tauri/icons/icon.png'), mac.get(1024));
+for (const path of ['apps/tauri/src-tauri/icons/icon.png', 'apps/nsh/assets/icon.png']) {
+  writeFileSync(join(ROOT, path), mac.get(1024));
+}
+compileForMacos();
 writeFileSync(
   join(ROOT, 'apps/tauri/src-tauri/icons/icon.icns'),
   encodeIcns(ICNS_SLOTS.map(([type, px]) => [type, mac.get(px)])),
 );
 for (const icon of WEB_ICONS) writeFileSync(join(ROOT, icon.path), web(icon));
-console.log(
-  `wrote apps/tauri/src-tauri/icons/icon.png, apps/tauri/src-tauri/icons/icon.icns and ${WEB_ICONS.length} web icons`,
-);
+console.log(`wrote the Tauri, nsh and macOS app icons and ${WEB_ICONS.length} web icons`);
