@@ -1,6 +1,6 @@
 ---
 title: 系统架构总览
-description: 10 篇深度架构专题覆盖 Cairn 控制面、出站执行机、OAR 适配层、存储记忆、多端实时协议与形式化 CI 门禁。
+description: 11 篇深度架构专题覆盖 Cairn 控制面、出站执行机、OAR 适配层、存储记忆、多端实时协议、形式化 CI 门禁与 Agent ADE 架构对比。
 ---
 
 import { LinkCard, CardGrid } from '@astrojs/starlight/components';
@@ -17,7 +17,7 @@ flowchart LR
   Runner --> Worktrees["Git Worktree + CoW 工作区"]
 ```
 
-## 专题深潜（01–10）
+## 专题深潜（01–11）
 
 <CardGrid>
   <LinkCard title="01. 系统全景与部署拓扑" description="C4 上下文、容器边界与本地优先 / 自托管部署形态。" href="/zh-cn/docs/architecture/01-system-overview/" />
@@ -30,6 +30,7 @@ flowchart LR
   <LinkCard title="08. 外部集成、IM、定时与电脑控制" description="GitHub App、Composio、Slack/微信、定时任务、浏览器/CUA/PTY。" href="/zh-cn/docs/architecture/08-integrations-channels-and-computer-use/" />
   <LinkCard title="09. 客户端、实时同步与本地优先" description="Web SPA、原生 nsh 客户端、SSE 失效与主机迁移。" href="/zh-cn/docs/architecture/09-clients-realtime-and-local-first/" />
   <LinkCard title="10. 安全边界、形式化验证与运维" description="信任边界、TLA+ 模型、棘轮 CI 门禁、备份与发布。" href="/zh-cn/docs/architecture/10-security-verification-and-operations/" />
+  <LinkCard title="11. Agent ADE 架构对比" description="对比 T3 Code、Amp Spaces、Conductor、Vibe Kanban 与 Crystal / Nimbalyst 的架构范式。" href="/zh-cn/docs/architecture/11-agent-ade-comparison/" />
 </CardGrid>
 
 ## 架构决策记录（ADR）
