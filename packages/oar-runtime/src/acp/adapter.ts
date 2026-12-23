@@ -658,7 +658,7 @@ function classifyAcpAuthState(args: {
     return 'keychain_locked';
   }
   if (
-    /(?:not[\s_-]*logged[\s_-]*in|login[\s_-]*required|unauthenticated|unauthorized|auth_required|\b401\b|doubao\s+login|请先登录|未登录|需要登录)/iu.test(
+    /(?:not[\s_-]*logged[\s_-]*in|login[\s_-]*required|unauthenticated|unauthorized|auth_required|\b401\b|doubao\s+login|kiro(?:-cli)?\s+login|请先登录|未登录|需要登录)/iu.test(
       combined,
     ) ||
     rpcCode === ACP_RPC_ERROR_CODE.unanswerable
