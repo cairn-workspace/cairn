@@ -355,16 +355,8 @@ function BrowserTab() {
         </View>
       </If>
       <If when={!loadingFirst() && !browser()}>
-        <View testID="browser-tab-empty" class="flex-1 items-center justify-center px-6">
-          <View class="items-center gap-2 rounded-[16px] border-[0.5px] border-hairline bg-foreground/[0.025] px-6 py-7">
-            <View class="h-10 w-10 items-center justify-center rounded-full bg-foreground/[0.06]">
-              <Icon name="globe" size={18} tone="muted" />
-            </View>
-            <Text class="text-[13.5px] font-medium text-foreground">当前没有正在运行的应用浏览器</Text>
-            <Text class="text-center text-[12px] text-muted-foreground">
-              随应用运行，任务启动浏览器后会直接显示在这里。
-            </Text>
-          </View>
+        <View testID="browser-tab-empty" class="flex-1">
+          <EmptyState title="当前没有正在运行的应用浏览器" detail="任务打开浏览器后会直接显示在这里。" />
         </View>
       </If>
       <If when={browser()}>

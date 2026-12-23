@@ -31,8 +31,7 @@ export function isSelfMachine(machine: CairnMachine, selfMachineId?: string | nu
 
 export function isHeadlessDesktop(machine: CairnMachine): boolean {
   const desktop = machine.capabilities?.desktop;
-  if (!desktop) return true;
-  return !desktop.ready && HEADLESS_REASONS.has(desktop.reason ?? "");
+  return desktop != null && !desktop.ready && HEADLESS_REASONS.has(desktop.reason ?? "");
 }
 
 function desktopDetail(machine: CairnMachine): { available: boolean; detail: string } {

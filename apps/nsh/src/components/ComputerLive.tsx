@@ -220,7 +220,7 @@ export function ComputerLive(props: { computerId: string }) {
                 <Button
                   testID={controlling() ? "computer-live-control" : undefined}
                   onPress={() => void ask(false)}
-                  class="h-7 items-center justify-center rounded-full bg-black/[0.22] px-3.5 hover:bg-black/[0.3]"
+                  class="h-7 items-center justify-center rounded-full bg-black/[0.22] px-3.5 hover:opacity-90"
                 >
                   <Text class="text-[12.5px] font-medium text-white">交还控制权</Text>
                 </Button>
