@@ -4,12 +4,10 @@ import {
   effect,
   reduceMotion,
   signal,
-  Text,
   untracked,
   View,
   type ViewRef,
 } from "nsh";
-import { Button } from "nsh/base";
 import {
   dismissToast,
   pauseToastDismiss,
@@ -17,21 +15,16 @@ import {
   type ToastItem,
   toastMessage,
   toastState,
-  type ToastTone,
+  toastRoom,
   toastTone,
 } from "../lib/toast";
-import { FloatingSurface } from "../ui/floating-primitives";
-import { Spinner } from "../ui/loading";
-import { toastTint } from "../ui/surface-tokens";
-import { MacButton, StatusDot } from "../ui/primitives";
+import { StatusGlassPill } from "../ui/status-glass-pill";
 
-const ENTER_MS = 240;
+const TOAST_TOP = 40;
+const ENTER_MS = 300;
 const EXIT_MS = 180;
-const ENTER_OFFSET_Y = -8;
-
-const DOT: Record<ToastTone, "running" | "neutral" | "waiting" | "error"> = { ok: "running", info: "neutral", warn: "waiting", error: "error" };
-
-const TINT: Record<ToastTone, string> = { ok: "#0f766e", info: "#64748b", warn: "#c2570c", error: "#c81e1e" };
+const ENTER_OFFSET_Y = -5;
+const GLOW_MS = 1200;
 
 function activeToast(): ToastItem | null {
   const msg = toastMessage();
@@ -48,8 +41,20 @@ export function ToastBanner() {
     initial: { opacity: initial ? 1 : 0, translateY: initial ? 0 : ENTER_OFFSET_Y },
   });
   const textMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
+  const glowMotion = createMotion({ initial: { opacity: 1 } });
+  const swell = () => {
+    void glowMotion.play({
+      duration: GLOW_MS,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+      keyframes: { opacity: [0, 1] },
+    });
+  };
   let pillEl: ViewRef | undefined;
   let seq = 0;
+
+  effect(() => {
+    if (!shown()) toastRoom.set(0);
+  });
 
   effect(() => {
     const next = activeToast();
@@ -61,10 +66,12 @@ export function ToastBanner() {
       if (changed && !isNew && !reduceMotion()) {
         pillEl?.animateLayout({ type: "spring", stiffness: 360, damping: 32, mass: 1 });
       }
+      const finished = Boolean(prev?.loading) && !next.loading;
       shown.set(next);
       if (reduceMotion()) {
         motion.reset();
         textMotion.reset();
+        glowMotion.reset();
         return;
       }
       if (isNew) {
@@ -73,12 +80,14 @@ export function ToastBanner() {
           easing: Easing.out(Easing.cubic),
           keyframes: { opacity: [0, 1], translateY: [ENTER_OFFSET_Y, 0] },
         });
+        swell();
       } else if (changed) {
         void textMotion.play({
           duration: 160,
           easing: Easing.out(Easing.cubic),
           keyframes: { opacity: [0.25, 1], translateY: [3, 0] },
         });
+        if (finished || toastTone(prev!) !== toastTone(next)) swell();
       }
       return;
     }
@@ -103,48 +112,35 @@ export function ToastBanner() {
     <If when={shown()}>
       {(item) => (
         <View
+          onLayout={(e) => toastRoom.set(TOAST_TOP + e.bounds.size.height)}
           style={{
             position: "absolute",
-            top: 14,
+            top: TOAST_TOP,
             alignSelf: "center",
             maxWidth: 460,
             ...motion.style,
           }}
         >
-          <FloatingSurface
+          <StatusGlassPill
             preset="toast"
+            testID="toast-banner"
+            buttonTestID="toast-banner"
+            accessibilityLabel={item().message}
+            tone={toastTone(item())}
+            loading={item().loading}
+            message={item().message}
+            action={item().action}
             surfaceRef={(el) => {
               pillEl = el;
             }}
-            class={`min-h-[42px] flex-row items-center gap-2.5 py-1.5 pl-4 ${item().action ? "pr-2" : "pr-5"}`}
-          >
-            <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none", ...toastTint(TINT[toastTone(item())]) }} />
-            <Button
-              testID="toast-banner"
-              accessibilityLabel={item().message}
-              onMouseEnter={pauseToastDismiss}
-              onMouseLeave={resumeToastDismiss}
-              onPress={() => {
-                if (activeToast()) dismissToast();
-              }}
-              class="min-h-[28px] min-w-0 shrink flex-row items-center gap-2.5"
-            >
-              <If when={item().loading}>
-                <Spinner size={12} />
-              </If>
-              <If when={!item().loading}>
-                <StatusDot tone={DOT[toastTone(item())]} size={6} />
-              </If>
-              <View style={textMotion.style} class="min-w-0 shrink">
-                <Text class="min-w-0 shrink text-[13.5px] leading-[19px] text-foreground" style={{ numberOfLines: 3 }}>
-                  {item().message}
-                </Text>
-              </View>
-            </Button>
-            <If when={item().action}>
-              {(action) => <MacButton testID={action().testID} label={action().label} onPress={action().onPress} />}
-            </If>
-          </FloatingSurface>
+            textStyle={textMotion.style}
+            glowStyle={glowMotion.style}
+            onMouseEnter={pauseToastDismiss}
+            onMouseLeave={resumeToastDismiss}
+            onPress={() => {
+              if (activeToast()) dismissToast();
+            }}
+          />
         </View>
       )}
     </If>

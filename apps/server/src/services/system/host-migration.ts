@@ -1,5 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import {
+  chmodSync,
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -29,6 +31,7 @@ import {
 } from '@cairn/shared';
 import * as tar from 'tar';
 import type { Db } from '../../db/client.js';
+import { defaultOwnerName, seed } from '../../db/seed.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId } from '../../lib/ids.js';
 import { newMachineToken } from '../../lib/keys.js';
@@ -129,6 +132,7 @@ export function hostMigrationStatus(
 }
 
 const MANIFEST_VERSION = 1;
+const REPLACED_DATA_SUBDIR = 'replaced-by-move';
 
 type CredentialMap = Record<string, Record<string, Record<string, string>>>; // table -> rowId -> column -> sealed
 
@@ -333,6 +337,11 @@ export async function exportHostMigrationBundle(ctx: HostMigrationCtx): Promise<
       staged.pragma('foreign_keys = OFF');
       const ephemeral = makeEphemeralBox(randomBytes(32));
       const creds = resealAndStripExportDb(staged, ctx.secretBox, ephemeral);
+      staged
+        .prepare(
+          'UPDATE user SET displayNameEdited = 0 WHERE displayNameEdited IS NULL AND displayName = ?',
+        )
+        .run(defaultOwnerName());
       staged.pragma('foreign_keys = ON');
       writeFileSync(join(root, 'credentials.json'), JSON.stringify(creds));
       writeFileSync(join(root, 'credentials.key'), `${b64(ephemeral.key)}\n`);
@@ -563,7 +572,7 @@ function remapIds(sqlite: SqliteDb, target: { teamId: string; userId: string }):
   }
 }
 
-function copyTableFromAttached(main: SqliteDb, table: string): void {
+function copyTableFromAttached(main: SqliteDb, table: string, keepExisting: boolean): void {
   const mainCols = getColumns(main, table);
   const migratedColsRows = main.prepare(`PRAGMA migrated.table_info("${table}")`).all() as Array<{
     name: string;
@@ -572,7 +581,7 @@ function copyTableFromAttached(main: SqliteDb, table: string): void {
   const cols = [...mainCols].filter((c) => migratedCols.has(c));
   if (cols.length === 0) return;
   const colList = cols.map((c) => `"${c}"`).join(',');
-  main.exec(`DELETE FROM main."${table}"`);
+  if (!keepExisting) main.exec(`DELETE FROM main."${table}"`);
   main
     .prepare(`INSERT INTO main."${table}" (${colList}) SELECT ${colList} FROM migrated."${table}"`)
     .run();
@@ -606,7 +615,7 @@ function attachCopyStagedIntoLive(live: SqliteDb, stagedDbPath: string): void {
       for (const table of tables) {
         if (hostLocalAccessTables.has(table)) continue;
         if (!migratedTables.has(table)) continue;
-        copyTableFromAttached(live, table);
+        copyTableFromAttached(live, table, table === 'machine' || table === 'machine_enrollment');
       }
       live.exec('COMMIT');
     } catch (err) {
@@ -625,10 +634,23 @@ function attachCopyStagedIntoLive(live: SqliteDb, stagedDbPath: string): void {
   }
 }
 
+async function backUpBeforeReplace(ctx: HostMigrationCtx): Promise<void> {
+  const { bundlePath, cleanup } = await exportHostMigrationBundle(ctx);
+  try {
+    const dir = join(ctx.dataDir, REPLACED_DATA_SUBDIR);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const kept = join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}.tar.gz`);
+    copyFileSync(bundlePath, kept);
+    chmodSync(kept, 0o600);
+  } finally {
+    cleanup();
+  }
+}
+
 export async function importHostMigrationBundle(
   ctx: HostMigrationCtx,
   bundleBytes: Buffer,
-  opts?: { enrollRunner?: HostMigrationEnrollRunner },
+  opts?: { enrollRunner?: HostMigrationEnrollRunner; replaceExisting?: boolean },
 ): Promise<{
   imported: true;
   counts: HostMigrationCounts;
@@ -636,7 +658,7 @@ export async function importHostMigrationBundle(
 }> {
   if (bundleBytes.length === 0) throw new HttpError(400, 'migration bundle is empty');
   const status = hostMigrationStatus(ctx);
-  if (!status.empty) {
+  if (!status.empty && !opts?.replaceExisting) {
     throw new HttpError(409, 'target host already has data', undefined, {
       code: 'target_has_data',
     });
@@ -681,8 +703,12 @@ export async function importHostMigrationBundle(
       staged.close();
     }
 
+    if (!status.empty) await backUpBeforeReplace(ctx);
     const live = sqliteOf(ctx.db);
     attachCopyStagedIntoLive(live, stagedDbPath);
+    const moved = seed(ctx.db);
+    Object.assign(ctx.user, moved.user);
+    Object.assign(ctx.team, moved.team);
 
     safeReplaceDir(join(root, 'streams'), join(ctx.homeDir, 'streams'));
     clearOarStreamTailCache();
@@ -747,7 +773,7 @@ export async function moveHostMigration(
   }
   const statusJson = (await statusRes.json()) as unknown;
   const status = hostMigrationStatusSchema.parse(statusJson);
-  if (!status.empty) {
+  if (!status.empty && !body.replaceTargetData) {
     return { moved: false, reason: 'target_has_data', counts: status.counts };
   }
 
@@ -763,6 +789,7 @@ export async function moveHostMigration(
       : undefined;
     const url = new URL(`${target}/api/server/host-migration/import`);
     if (enrollRunner) url.searchParams.set('enrollRunnerName', enrollRunner.name);
+    if (body.replaceTargetData) url.searchParams.set('replaceExisting', '1');
 
     const importRes = await fetch(url.toString(), {
       method: 'POST',
@@ -782,6 +809,11 @@ export async function moveHostMigration(
         typeof importJson === 'object' &&
         importJson.code === 'target_has_data'
       ) {
+        if (body.replaceTargetData) {
+          throw new HttpError(409, 'target server is too old to replace its data', undefined, {
+            code: 'target_too_old',
+          });
+        }
         return {
           moved: false,
           reason: 'target_has_data',

@@ -3,6 +3,7 @@ import {
   type OarSessionKind,
   type OarSessionStatus,
   oarPreparingSchema,
+  oarWorkerAdditionalWorkspaceSchema,
   oarWorkerShipSpecSchema,
   oarWorkerWorkspaceSchema,
   type RunUsage,
@@ -129,6 +130,7 @@ export interface ListOarSessionsInput {
 export const oarSessionStreamMetadataSchema = z.object({
   prompt: z.string().optional(),
   workspace: oarWorkerWorkspaceSchema.optional(),
+  additionalWorkspaces: z.array(oarWorkerAdditionalWorkspaceSchema).optional(),
   workspaceFileInstance: workspaceFileInstanceSchema.optional(),
   projectId: z.string().nullable().optional(),
   model: z.string().optional(),

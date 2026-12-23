@@ -1,6 +1,7 @@
 import { cleanup, computed, effect, type JSX, type ScrollRef, signal, untracked, View } from "nsh";
 import { exitSuggestion, replaceSuggestion, type RichEditorSession, setSuggestionOpen } from "nsh/base";
 import { deviceName } from "../lib/format";
+import { type ListMetrics, rowTop, wholeRowsHeight } from "../lib/option-list";
 import { matchSuggestions, type Mention, startsMention, stepSuggestion, type Suggestion } from "../lib/mentions";
 import { activeProjects, activeTodos, bootstrapData, activeView, openSettings, pickAndUploadFiles, pickAndUploadImages, searchOpen, setRightTab, stopActiveRun } from "../store/app-store";
 import { MENTION_ICONS, SUGGESTION_KEYS, type SuggestionKey } from "../ui/composer-editor";
@@ -13,11 +14,10 @@ import { renameCurrentTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
 
 const COMMANDS = "命令";
-const DIVIDER_PX = 9;
 const TOP_CLEARANCE_PX = 60;
 const MAX_LIST_PX = 292;
-const HEADING_PX = 28;
 const PAD_PX = 8;
+const LIST_METRICS: ListMetrics = { row: OPTION_ROW.heightPx, divider: OPTION_ROW.dividerPx, pad: PAD_PX, heading: () => OPTION_ROW.headingPx };
 
 interface Row extends Suggestion {
   icon: () => JSX.Element;
@@ -172,18 +172,14 @@ export function createComposerSuggestions(editor: RichEditorSession, state: { ru
   return { rows, highlighted, highlight: (at) => highlighted.set(at), choose };
 }
 
-function rowTop(rows: readonly Row[], at: number): number {
-  const headings = new Set(rows.slice(0, at + 1).map((row) => row.group)).size;
-  return PAD_PX + at * OPTION_ROW.heightPx + headings * HEADING_PX + (headings - 1) * DIVIDER_PX;
-}
-
 export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestions; width: string; bottom: number; room: number }) {
   let scroll: ScrollRef | undefined;
   let offset = 0;
   const rows = () => props.suggestions.rows();
-  const listHeight = () => Math.min(MAX_LIST_PX, Math.max(OPTION_ROW.heightPx * 3, props.room - props.bottom - TOP_CLEARANCE_PX));
+  const listHeight = () =>
+    wholeRowsHeight(rows(), Math.min(MAX_LIST_PX, Math.max(OPTION_ROW.heightPx * 3, props.room - props.bottom - TOP_CLEARANCE_PX)), LIST_METRICS);
   const reveal = (at: number) => {
-    const top = rowTop(rows(), at);
+    const top = rowTop(rows(), at, LIST_METRICS);
     const from = at === 0 ? 0 : top - PAD_PX;
     const to = top + OPTION_ROW.heightPx + PAD_PX;
     if (from < offset) scroll?.scrollTo({ y: from, animated: false });
@@ -196,45 +192,48 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
   return (
     <If when={rows().length > 0}>
       <View style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }} class="px-4">
-        <FloatingSurface preset="palette" testID="composer-suggestions" class={`w-full self-center ${props.width}`}>
-          <AppScroll
-            ref={(view) => {
-              scroll = view;
-            }}
-            onScroll={(e) => {
-              offset = e.offset.y;
-            }}
-            style={{ maxHeight: listHeight() }}
-            contentClass="p-2"
-          >
-            <Each of={rows()} key={(row) => row.id}>
-              {(row, index) => (
-                <View>
-                  <If when={index() > 0 && rows()[index() - 1]?.group !== row().group}>
-                    <OptionDivider />
-                  </If>
-                  <If when={rows()[index() - 1]?.group !== row().group}>
-                    <OptionHeading label={row().group} />
-                  </If>
-                  <View class={row().blocked ? "opacity-40" : ""}>
-                    <OptionRow
-                      testID={`suggest-${row().id}`}
-                      icon={row().icon()}
-                      label={row().label}
-                      selected={props.suggestions.highlighted() === index()}
-                      onPressDown={() => props.suggestions.choose(row())}
-                      onMouseMove={() => {
-                        if (!row().blocked) props.suggestions.highlight(index());
-                      }}
-                      detail={row().group === COMMANDS ? undefined : (row().blocked ?? row().detail)}
-                      trailing={row().group === COMMANDS ? <OptionDetail text={row().blocked ?? row().detail ?? ""} /> : undefined}
-                    />
+        <View class={`w-full self-center ${props.width}`}>
+          <FloatingSurface preset="palette" testID="composer-suggestions" class="w-full">
+            <AppScroll
+              fadeEdges
+              ref={(view) => {
+                scroll = view;
+              }}
+              onScroll={(e) => {
+                offset = e.offset.y;
+              }}
+              style={{ maxHeight: listHeight() }}
+              contentClass="p-2"
+            >
+              <Each of={rows()} key={(row) => row.id}>
+                {(row, index) => (
+                  <View>
+                    <If when={index() > 0 && rows()[index() - 1]?.group !== row().group}>
+                      <OptionDivider />
+                    </If>
+                    <If when={rows()[index() - 1]?.group !== row().group}>
+                      <OptionHeading label={row().group} />
+                    </If>
+                    <View class={row().blocked ? "opacity-40" : ""}>
+                      <OptionRow
+                        testID={`suggest-${row().id}`}
+                        icon={row().icon()}
+                        label={row().label}
+                        selected={props.suggestions.highlighted() === index()}
+                        onPressDown={() => props.suggestions.choose(row())}
+                        onMouseMove={() => {
+                          if (!row().blocked) props.suggestions.highlight(index());
+                        }}
+                        detail={row().group === COMMANDS ? undefined : (row().blocked ?? row().detail)}
+                        trailing={row().group === COMMANDS ? <OptionDetail text={row().blocked ?? row().detail ?? ""} /> : undefined}
+                      />
+                    </View>
                   </View>
-                </View>
-              )}
-            </Each>
-          </AppScroll>
-        </FloatingSurface>
+                )}
+              </Each>
+            </AppScroll>
+          </FloatingSurface>
+        </View>
       </View>
     </If>
   );

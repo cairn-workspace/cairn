@@ -2486,6 +2486,13 @@
       "when": 1798011572443,
       "tag": "0362_team_git_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 363,
+      "version": "6",
+      "when": 1798027002040,
+      "tag": "0363_project_repositories",
+      "breakpoints": true
     }
   ]
 }

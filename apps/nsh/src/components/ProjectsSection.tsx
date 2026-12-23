@@ -139,9 +139,9 @@ export function ProjectsSection() {
             <ProjectNameRow project={project()} />
             <ProjectTextField project={project()} field="description" />
             <ProjectTextField project={project()} field="instructions" />
-
             <ProjectGitSettings project={project()} source={projectSubtitle(project())} />
             <ProjectMemories projectId={project().id} />
+
             <ProjectArchiveRow project={project()} />
           </View>
         )}

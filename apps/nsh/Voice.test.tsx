@@ -20,7 +20,7 @@ const SPEECH = "nsh-extra/speech";
 const hear = (app: App, text: string) => app.fake(SPEECH, "hear", [text]);
 const end = (app: App, error?: string) => app.fake(SPEECH, "end", error ? [error] : []);
 
-async function openApp(network: Network = {}) {
+async function openApp(network: Network = {}, microphone = true) {
   const drafts = new Map<string, string>();
   const sent: string[] = [];
   const scopeOf = (url: string) => url.split("/drafts/")[1]?.split("?")[0] ?? "";
@@ -29,6 +29,7 @@ async function openApp(network: Network = {}) {
     width: 1280,
     height: 820,
     storage: { "cairn.onboarded.v1": "1" },
+    modules: { "cairn/native": { "Microphone.present": microphone } },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*/messages*": { status: 200, body: { messages: [] } },
@@ -53,6 +54,13 @@ async function openApp(network: Network = {}) {
 const draftText = (app: App) => app.value("id:composer-input") ?? "";
 const listening = (app: App) => app.waitUntil(() => app.shows("id:voice-controls"));
 const done = (app: App) => app.waitUntil(() => !app.shows("id:voice-controls"));
+
+test("a computer without a microphone says so instead of starting to listen", async () => {
+  const { app } = await openApp({}, false);
+  await app.press("id:composer-mic-btn");
+  await app.waitUntil(() => app.shows("没有可用的麦克风，请接上或换一个后再试"));
+  expect(app.shows("id:voice-controls")).toBe(false);
+});
 
 test("words appear in the box while speaking and stay after the check mark", async () => {
   const { app } = await openApp();

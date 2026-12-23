@@ -97,3 +97,42 @@ test('the nsh canary workflow coalesces main pushes without cancelling in-flight
   assert.equal(workflow.split('node scripts/release/nsh-bundle-local-host.mjs').length - 1, 2);
   assert.equal(workflow.split('dist/nsh-manifest/*.patch').length - 1, 2);
 });
+
+test('non-dispatch nsh releases always publish GitHub Release assets', () => {
+  for (const path of ['.github/workflows/nsh-canary.yml', '.github/workflows/nsh-build.yml']) {
+    const workflow = read(path);
+    assert.doesNotMatch(
+      workflow,
+      /if:\s*\$\{\{\s*inputs\.publish_release\s*!=\s*false\s*\}\}/,
+      path,
+    );
+    assert.match(
+      workflow,
+      /if:\s*\$\{\{\s*github\.event_name\s*!=\s*'workflow_dispatch'\s*\|\|\s*inputs\.publish_release\s*!=\s*false\s*\}\}/,
+      path,
+    );
+  }
+});
+
+test('nsh release workflows capture and upload separate macOS arm64 and Windows screenshot artifacts', () => {
+  const canary = read('.github/workflows/nsh-canary.yml');
+  assert.match(canary, /nsh test scripts\/_release-screenshots\.test\.tsx --target macos/);
+  assert.match(canary, /nsh test scripts\/_release-screenshots\.test\.tsx --target windows/);
+  assert.match(canary, /name:\s*cairn-screenshots-canary-darwin-arm64/);
+  assert.match(canary, /name:\s*cairn-screenshots-canary-windows-x86_64/);
+  assert.doesNotMatch(canary, /name:\s*cairn-nsh-canary-screenshots-/);
+
+  const build = read('.github/workflows/nsh-build.yml');
+  assert.match(build, /if:\s*matrix\.platform == 'darwin-arm64'/);
+  assert.match(build, /nsh test scripts\/_release-screenshots\.test\.tsx --target macos/);
+  assert.match(build, /nsh test scripts\/_release-screenshots\.test\.tsx --target windows/);
+  assert.match(
+    build,
+    /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'preview'\s*\}\}-\$\{\{\s*matrix\.platform\s*\}\}/,
+  );
+  assert.match(
+    build,
+    /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'preview'\s*\}\}-windows-x86_64/,
+  );
+  assert.doesNotMatch(build, /name:\s*cairn-nsh-.*screenshots-/);
+});

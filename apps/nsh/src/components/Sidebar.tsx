@@ -24,6 +24,7 @@ import {
   groupedProjects,
   openNativeMenu,
   openOnboarding,
+  isDevelopmentBuild,
   openProjectSettings,
   openSettings,
   searchOpen,
@@ -69,6 +70,7 @@ import {
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
 import { copyThreadLink, openTaskMenu } from "../ui/task-menu";
+import { AccountFace } from "../ui/account-face";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { addAccount, QuotaRow } from "./AccountParts";
@@ -364,7 +366,7 @@ export function TopActionsCapsule() {
                   <Text class="px-2 text-[12px] text-muted-foreground">{metaLine()}</Text>
                 </View>
 
-                <AppScroll class="max-h-[380px]" contentClass="gap-2 py-0.5">
+                <AppScroll fadeEdges class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
                     <EmptyLine testID="sidebar-empty-machine-accounts" text="这台执行机还没有账号" align="center" class="py-4" />
                   </If>
@@ -663,7 +665,7 @@ function ProjectRow(props: {
         >
           <Text
             class={`text-[13px] ${
-              isSelected() ? "font-semibold text-sidebar-accent-foreground" : "text-sidebar-foreground"
+              isSelected() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
             }`}
             style={{ numberOfLines: 1 }}
           >
@@ -726,11 +728,15 @@ function AccountMenu() {
             shortcut: "mod+,",
             onSelect: () => openSettings("account"),
           },
-          {
-            label: "引导流程",
-            symbol: "sparkles",
-            onSelect: () => openOnboarding(),
-          },
+          ...(isDevelopmentBuild()
+            ? [
+                {
+                  label: "引导流程",
+                  symbol: "sparkles",
+                  onSelect: () => openOnboarding(),
+                },
+              ]
+            : []),
           {
             label: "刷新数据",
             symbol: "arrow.clockwise",
@@ -742,11 +748,7 @@ function AccountMenu() {
       }
       class="shrink min-w-0 h-8 flex-row items-center gap-2 rounded-full pl-1 pr-3 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
     >
-      <View class="h-6 w-6 rounded-full bg-muted items-center justify-center shrink-0">
-        <Text class="text-[12px] font-semibold text-foreground">
-          {userName().slice(0, 1).toUpperCase()}
-        </Text>
-      </View>
+      <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={24} />
       <Text class="shrink min-w-0 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
         {userName()}
       </Text>
@@ -810,19 +812,19 @@ export function Sidebar() {
     >
       <TopBar />
 
-      <TopBarScroll contentClass={`px-2 pt-1.5 pb-3 gap-2 ${dimmedBehind()}`}>
+      <TopBarScroll surface="translucent" contentClass={`px-2 pt-1.5 pb-3 gap-2 ${dimmedBehind()}`}>
         <Button
           testID="nav-coordinator"
           onPressDown={() => selectView({ kind: "coordinator" })}
           onPress={() => selectView({ kind: "coordinator" })}
-          class={`h-8 flex-row items-center gap-2 rounded-[9px] px-2.5 ${
-            isCoord() ? "bg-foreground/[0.08]" : "hover:bg-foreground/[0.055]"
+          class={`h-8 flex-row items-center gap-2 rounded-[10px] px-2.5 ${
+            isCoord() ? FILL.selected : FILL.idle
           }`}
         >
           <CairnMark size={16} tone="fg" />
           <Text
             class={`flex-1 text-[13px] ${
-              isCoord() ? "font-semibold text-sidebar-accent-foreground" : "text-sidebar-foreground"
+              isCoord() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
             }`}
           >
             Coordinator
@@ -844,13 +846,13 @@ export function Sidebar() {
                     const drag = reorderDragOf(e.value, SIDEBAR_PROJECT_DRAG_GROUP);
                     if (drag) moveSidebarProject(drag.id, { group: group().name, beforeId: null });
                   }}
-                  class="flex-row items-center justify-between px-2 py-1 gap-1 rounded-[8px] data-drag-over:bg-sidebar-accent/55"
+                  class="flex-row items-center justify-between px-2.5 py-1 gap-1 rounded-[8px] data-drag-over:bg-sidebar-accent/55"
                 >
                   <Button
                     onPress={() => toggleGroupFold(group().name)}
                     class="flex-1 flex-row items-center gap-1"
                   >
-                    <Text class="text-[12px] font-semibold text-muted-foreground">{group().name}</Text>
+                    <Text class="text-[13px] text-muted-foreground">{group().name}</Text>
                     <FoldChevron open={!gFolded()} />
                   </Button>
                   <If when={group().name === "项目"}>

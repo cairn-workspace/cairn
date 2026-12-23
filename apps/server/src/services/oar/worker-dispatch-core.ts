@@ -404,7 +404,9 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
           attachmentIds: body.grantAttachmentIds ?? [],
           verify: true,
         });
-      } catch {}
+      } catch (err) {
+        deps.logger?.warn({ err, sessionId: row.id }, 'failed to grant worker attachments');
+      }
       const runnerAccountId =
         runner === null ? undefined : workerAccountOnRunner(deps, runner, row.runtime, route.model);
       const effectiveAccountId = requestedAccountId ?? route.accountId ?? runnerAccountId;

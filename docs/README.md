@@ -22,6 +22,10 @@ This tree is intentionally small. It documents the current system for users and 
 - `security/agent-isolation.md` — agent isolation and prompt-injection threat model
 - `tla/README.md` — TLA+ formal verification models (`runtime/`, `merge-gate/`, `step-claim/`)
 
+## Design
+
+- `reply-ui-vs-html.md` — when a reply uses components and when it becomes an HTML page
+
 ## Architecture documentation
 
 Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the 5-minute bird's-eye view and monorepo codemap.

@@ -1,5 +1,5 @@
 import type { CairnProject, CairnTodo } from "../api/types";
-import { phaseTone } from "./format";
+import { phaseLabel, phaseTone } from "./format";
 import { taskStanding, taskTone } from "./task-standing";
 
 export type SearchScope = "all" | "tasks" | "projects" | "actions";
@@ -25,6 +25,9 @@ export interface SearchItem {
   detail: string;
   shortcut?: string;
   icon: string;
+  projectIcon?: string;
+  projectColor?: string | null;
+  model?: string;
   tone?: "running" | "waiting" | "error" | "done";
   keywords: string[];
   target: SearchTarget;
@@ -37,6 +40,7 @@ export interface SearchAction {
   icon: string;
   shortcut?: string;
   keywords: string[];
+  devOnly?: boolean;
 }
 
 type ActionSection = "reply" | "edit" | "task" | "create" | "window" | "go" | "app";
@@ -87,10 +91,11 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
   { id: "settings", section: "app", label: "打开设置", icon: "settings", shortcut: "mod+,", keywords: ["settings", "preferences"] },
   { id: "git-settings", section: "app", label: "打开 Git 与 AutoFix 设置", icon: "git-branch", keywords: ["git", "autofix", "pr", "branch", "repo"] },
   { id: "shortcuts", section: "app", label: "查看快捷键", icon: "keyboard", shortcut: "mod+/", keywords: ["shortcuts", "keys"] },
-  { id: "onboarding", section: "app", label: "重新体验引导流程", icon: "sparkles", keywords: ["onboarding", "guide"] },
+  { id: "onboarding", section: "app", label: "重新体验引导流程", icon: "sparkles", keywords: ["onboarding", "guide"], devOnly: true },
 ];
 
 const RECENT_LIMIT = 6;
+const WAITING_GROUP = "等你处理";
 
 function lastActive(todo: CairnTodo): number {
   const at = todo.lastRunAt ? new Date(todo.lastRunAt).getTime() : 0;
@@ -112,26 +117,37 @@ export function buildSearchItems(input: {
   scope: SearchScope;
   searching: boolean;
   inTask: boolean;
+  includeDevActions?: boolean;
 }): SearchItem[] {
-  const projectName = new Map(input.projects.map((p) => [p.id, p.name]));
+  const projectMap = new Map(input.projects.map((p) => [p.id, p]));
   const byRecency = [...input.todos].sort((a, b) => lastActive(b) - lastActive(a));
 
   const task = (todo: CairnTodo, group: string): SearchItem => {
-    const project = (todo.projectId && projectName.get(todo.projectId)) || "";
+    const project = todo.projectId ? projectMap.get(todo.projectId) : undefined;
+    const projectName = project?.name ?? "";
     const status = taskStanding(todo);
+    const labelOfPhase = phaseLabel(todo.phase);
+    const told = status
+      .split(" · ")
+      .filter((part) => !(part === "运行中" || (group === WAITING_GROUP && part === labelOfPhase)));
+    const modelId = todo.execution?.modelId?.trim();
+    const shortModel = modelId ? modelId.split("/").pop() ?? modelId : undefined;
     return {
       id: `task:${todo.id}`,
       label: todo.title,
       group,
-      detail: project ? `${project} · ${status}` : status,
+      detail: [projectName, ...told].filter(Boolean).join(" · "),
       icon: "",
+      projectIcon: project?.icon ?? undefined,
+      projectColor: project?.color ?? null,
+      model: shortModel,
       tone: taskTone(todo),
-      keywords: [project, status, todo.seqNum != null ? `#${todo.seqNum}` : ""].filter(Boolean),
+      keywords: [projectName, status, shortModel ?? "", todo.seqNum != null ? `#${todo.seqNum}` : ""].filter(Boolean),
       target: { kind: "task", todoId: todo.id, projectId: todo.projectId ?? null },
     };
   };
 
-  const waiting = byRecency.filter(needsOwner).map((t) => task(t, "等你处理"));
+  const waiting = byRecency.filter(needsOwner).map((t) => task(t, WAITING_GROUP));
   const others = byRecency.filter((t) => !needsOwner(t));
   const showAllTasks = input.searching || input.scope === "tasks";
   const rest = (showAllTasks ? others : others.slice(0, RECENT_LIMIT)).map((t) =>
@@ -154,7 +170,9 @@ export function buildSearchItems(input: {
         label: p.name,
         group: "项目",
         detail: "",
-        icon: "folder",
+        icon: p.icon ?? "folder",
+        projectIcon: p.icon ?? undefined,
+        projectColor: p.color ?? null,
         keywords: ["项目"],
         target: { kind: "project", projectId: p.id },
       }),
@@ -172,7 +190,7 @@ export function buildSearchItems(input: {
     target: { kind: "action", actionId: a.id },
   });
   const here = CONVERSATION_ACTIONS.filter((a) => input.inTask || !a.taskOnly).map(action);
-  const general = SEARCH_ACTIONS.map(action);
+  const general = SEARCH_ACTIONS.filter((a) => input.includeDevActions || !a.devOnly).map(action);
 
   if (input.scope === "tasks") return [...waiting, ...rest];
   if (input.scope === "projects") return projects;

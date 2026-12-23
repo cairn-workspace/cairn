@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
+  FEEDBACK_ENDPOINT,
   type FeedbackSubmitBody,
   type FeedbackSubmitResponse,
   HTTP_PROBE_TIMEOUT_MS,
@@ -17,7 +18,7 @@ import {
 
 const MAX_DIAGNOSTICS_CHARS = 12_000;
 const PER_FILE_TAIL_CHARS = 4_000;
-export const DEFAULT_FEEDBACK_ENDPOINT = 'https://feedback.xmon.me/submit';
+export const DEFAULT_FEEDBACK_ENDPOINT = FEEDBACK_ENDPOINT;
 
 function isHttpsUrl(raw: string): boolean {
   try {

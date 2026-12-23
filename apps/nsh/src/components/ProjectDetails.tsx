@@ -63,7 +63,7 @@ const TEXTS = {
   instructions: {
     title: "项目说明",
     hint: "每个任务开始前都会读到。",
-    placeholder: "例如：改动后运行 pnpm lint；不要 force push。",
+    placeholder: "例如：改动后运行 pnpm lint；等检查全绿再用 squash 合并。",
     max: 16_000,
   },
 } as const;

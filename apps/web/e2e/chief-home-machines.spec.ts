@@ -189,7 +189,7 @@ test('a remote runner waiting on a login offers 接管, and 接管 takes the scr
 // his MacBook, whose runner the server matches to his page's address.
 const OWNER_RUNNERS = [
   { id: 'm-tw', kind: 'local', name: 'tw-dev', online: true },
-  { id: 'm-mini', kind: 'remote', name: 'Ians-Mac-mini', online: true },
+  { id: 'm-mini', kind: 'remote', name: 'mac-mini', online: true },
   { id: 'm-mac', kind: 'remote', name: 'xmonsMac', online: true },
 ];
 const MINI_BROWSER = {
@@ -199,7 +199,7 @@ const MINI_BROWSER = {
   state: 'running',
   controlHolder: 'bot',
   handoffReason: null,
-  machine: { id: 'm-mini', name: 'Ians-Mac-mini', online: true },
+  machine: { id: 'm-mini', name: 'mac-mini', online: true },
   activity: null,
 };
 
@@ -234,16 +234,16 @@ test('this computer’s runner opens first on browser, remote runners default to
   await expect(panel(page).getByTestId('computer-view-browser')).toHaveAttribute('aria-selected', 'true');
   await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('xmonsMac');
   await expect(empty(page)).toHaveText(['本机', 'Coordinator 在本机打开浏览器后，会显示在这里']);
-  await expect(screen(page)).not.toContainText('Ians-Mac-mini');
+  await expect(screen(page)).not.toContainText('mac-mini');
 
   await panel(page).getByTestId('computer-view-desktop').click();
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(empty(page)).toHaveText(['本机', '这台执行机的桌面接通后，会显示在这里']);
 
-  await rows(page).filter({ hasText: 'Ians-Mac-mini' }).click();
+  await rows(page).filter({ hasText: 'mac-mini' }).click();
   await expect(screen(page)).toHaveAttribute('data-state', 'not-streamed');
   await expect(panel(page).getByTestId('computer-view-desktop')).toHaveAttribute('aria-selected', 'true');
-  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('Ians-Mac-mini');
+  await expect(panel(page).getByTestId('computer-screen-caption')).toHaveText('mac-mini');
   await expect(empty(page)).toHaveText(['执行机在线', '这台执行机的桌面接通后，会显示在这里']);
   await expect(panel(page).getByTestId('browser-pane-frame')).toHaveCount(0);
 
@@ -279,7 +279,7 @@ test('a page on no runner of its own opens on the Coordinator’s runner and dra
 test('a page open on the computer where the browser runs shows that browser, as on any runner', async ({ page }) => {
   await ownerRunners(page, 'm-mini');
   await page.goto('/app?pane=machines');
-  await expect(rows(page).filter({ hasText: 'Ians-Mac-mini' })).toHaveAttribute(
+  await expect(rows(page).filter({ hasText: 'mac-mini' })).toHaveAttribute(
     'aria-current',
     'true',
   );

@@ -384,7 +384,12 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           endedAt: updated.updatedAt,
           records,
         });
-      } catch {}
+      } catch (err) {
+        ctx.logger?.warn(
+          { err, sessionId: updated.id },
+          'failed to capture completed session archive',
+        );
+      }
     }
     const parkedForQuestion =
       updated.kind === 'worker' &&

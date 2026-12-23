@@ -1,5 +1,5 @@
 import type { QuotaWait } from "../../../../packages/shared/src/records/step";
-import type { TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
+import type { OarPreparing, TaskMergeConflict, TaskShip } from "../../../../packages/shared/src/records/stream";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/records/todo";
 export interface HostConfig {
   id: string;
@@ -18,9 +18,37 @@ export interface CairnUser {
   email?: string | null;
   displayName?: string | null;
   locale?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface ProjectRepository {
+  repoKind: "github" | "local";
+  githubRepo?: string | null;
+  localPath?: string | null;
+  localMachineId?: string | null;
+  baseBranch?: string | null;
+}
+
+export interface GitSettings {
+  branchPrefix: string;
+  autoFixNewPrs: boolean;
+  autoArchiveMerged?: boolean;
+}
+
+export interface MachineWorktree {
+  id: string;
+  machineId: string;
+  projectId?: string | null;
+  branch: string;
+  todoId?: string | null;
+  lastUsedAt?: number | null;
+  sizeBytes?: number | null;
+  running?: boolean;
+  onlyHere?: boolean;
 }
 
 export interface CairnProject {
+  repositories?: ProjectRepository[];
   id: string;
   name: string;
   group?: string | null;
@@ -54,6 +82,7 @@ export interface ProjectBranchesResponse {
 }
 
 export interface PatchProjectInput {
+  repositories?: ProjectRepository[];
   name?: string;
   instructions?: string | null;
   icon?: string | null;
@@ -108,6 +137,7 @@ export interface CairnTodoExecution {
   modelId?: string | null;
   provider?: string | null;
   machineId?: string | null;
+  preparing?: OarPreparing | null;
 }
 
 export interface CairnTodo {
@@ -161,6 +191,11 @@ export interface MachineVendorAccounts {
   canSignIn?: boolean;
 }
 
+export interface CleanupGroup {
+  id: "worktrees" | "caches" | "logs";
+  sizeMb: number;
+}
+
 export interface CairnMachine {
   id: string;
   name?: string | null;
@@ -189,6 +224,7 @@ export interface CairnMachine {
     desktop?: { ready: boolean; reason?: string; screenLocked?: boolean };
     arch?: string;
     hardware?: { cpuCores: number; memoryTotalMb?: number; diskFreeMb: number };
+    cleanup?: CleanupGroup[];
     workspaceDisk?: { freeMb: number; location?: { volume?: string; totalMb?: number } };
     runtimes?: { runtime: string; installState: string; version?: string; authState: string }[];
     accounts?: Record<string, MachineVendorAccounts | undefined>;
@@ -282,7 +318,9 @@ export interface CairnProvider {
 
 export interface CairnBootstrap {
   teamId: string;
+  gitSettings?: GitSettings | null;
   user?: CairnUser | null;
+  githubLogin?: string | null;
   teams?: { id: string; name?: string | null }[];
   projects: CairnProject[];
   todos: CairnTodo[];

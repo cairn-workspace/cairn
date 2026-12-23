@@ -42,10 +42,30 @@ export const oarWorkerWorkspaceSchema = z.discriminatedUnion('repoKind', [
 ]);
 export type OarWorkerWorkspace = z.infer<typeof oarWorkerWorkspaceSchema>;
 
+export const oarWorkerAdditionalWorkspaceSchema = z.discriminatedUnion('repoKind', [
+  oarWorkerLocalWorkspaceSchema.extend({
+    repoKey: z.string().min(1).max(200),
+    slug: z.string().min(1).max(64),
+  }),
+  oarWorkerGithubWorkspaceSchema.extend({
+    repoKey: z.string().min(1).max(200),
+    slug: z.string().min(1).max(64),
+  }),
+]);
+export type OarWorkerAdditionalWorkspace = z.infer<typeof oarWorkerAdditionalWorkspaceSchema>;
+
 export const oarWorkerShipSpecSchema = z.object({
   shipId: z.string().min(1).max(128),
   targetBranch: z.string().min(1).max(256),
   customInstruction: z.boolean(),
+  additionalTargets: z
+    .array(
+      z.object({
+        repoKey: z.string().min(1).max(200),
+        targetBranch: z.string().min(1).max(256),
+      }),
+    )
+    .optional(),
 });
 export type OarWorkerShipSpec = z.infer<typeof oarWorkerShipSpecSchema>;
 
@@ -68,6 +88,7 @@ export const machineOarWorkerEventSchema = z
     runtime: harnessRuntimeSchema,
     prompt: oarWorkerDispatchRequestSchema.shape.prompt,
     workspace: oarWorkerWorkspaceSchema.optional(),
+    additionalWorkspaces: z.array(oarWorkerAdditionalWorkspaceSchema).optional(),
     runEpoch: z.number().int().positive(),
     clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,
     promptOrigin: inputOriginSchema.optional(),
@@ -130,6 +151,13 @@ export function assertNoServerFilesystemPathInRemoteDispatch(
   if (event.workspace?.repoKind === 'local') {
     checkValue('workspace.localPath', event.workspace.localPath);
   }
+  if (event.additionalWorkspaces !== undefined) {
+    for (const [index, extra] of event.additionalWorkspaces.entries()) {
+      if (extra.repoKind === 'local') {
+        checkValue(`additionalWorkspaces.${index}.localPath`, extra.localPath);
+      }
+    }
+  }
 }
 
 export const machineOarWorkerCredentialRequestSchema = z.object({
@@ -175,6 +203,7 @@ export const machineOarWorkerCredentialResponseSchema = z
     piAgent: machineOarWorkerCredentialPiAgentSchema.optional(),
     stdioMcpServers: z.array(machineOarStdioMcpServerSchema).max(64).optional(),
     git: machineOarGitCredentialSchema.optional(),
+    additionalGit: z.array(machineOarGitCredentialSchema).optional(),
   })
   .superRefine((val, ctx) => {
     const badKey = findForbiddenServerPathEnvKey(val.env);

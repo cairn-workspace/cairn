@@ -14,12 +14,18 @@ import {
   type MachineOarWorkerEvent,
   machineOarWorkerEventSchema,
   NEEDS_OWNER_LABEL,
+  type OarWorkerAdditionalWorkspace,
   type OarWorkerShipSpec,
   type OarWorkerWorkspace,
+  type ProjectRepository,
   parseGithubRepoInput,
   projectMergeConfigSchema,
+  projectRepositoryKey,
+  projectRepositorySlug,
   type RequiredCapabilities,
+  resolveDefaultBranch,
   type ServiceTier,
+  selectTaskRepositories,
   taskBranchForSession,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -34,7 +40,12 @@ import {
 import { scanLocalSkills } from '../integrations/skills.js';
 import { machineRowDisplayName } from '../machines/machine-display.js';
 import { resolveCommitIdentity } from '../projects/commit-identity.js';
-import { githubCloneUrl, projectRepoRef, readLocalCheckoutOriginUrl } from '../projects/git.js';
+import {
+  githubCloneUrl,
+  projectRepoRef,
+  readLocalCheckoutOriginUrl,
+  repositoriesOfProjectRow,
+} from '../projects/git.js';
 import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import type { OarStreamStore } from './oar-stream-store.js';
@@ -115,6 +126,7 @@ function recordDispatchMetadata(
     sessionId: string;
     prompt: string;
     workspace?: OarWorkerWorkspace | undefined;
+    additionalWorkspaces?: readonly OarWorkerAdditionalWorkspace[] | undefined;
     projectId: string | null;
     model?: string | undefined;
     serviceTier?: ServiceTier | undefined;
@@ -147,6 +159,11 @@ function recordDispatchMetadata(
       ...(existing?.modelChoice !== undefined ? { modelChoice: existing.modelChoice } : {}),
       prompt: input.prompt,
       ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
+      ...(input.additionalWorkspaces !== undefined && input.additionalWorkspaces.length > 0
+        ? { additionalWorkspaces: [...input.additionalWorkspaces] }
+        : existing?.additionalWorkspaces !== undefined
+          ? { additionalWorkspaces: existing.additionalWorkspaces }
+          : {}),
       projectId: input.projectId,
       ...(input.model !== undefined ? { model: input.model } : {}),
       ...(input.serviceTier !== undefined
@@ -398,6 +415,13 @@ export function buildOarWorkerEventPlan(
           ),
         );
   const workspace = placement.kind === 'repo-worktree' ? placement.workspace : undefined;
+  const additionalWorkspaces = resolveAdditionalWorkspacesForRunner(deps, {
+    sessionId: input.sessionId,
+    projectId,
+    runnerId: input.runner?.id ?? null,
+    primaryWorkspace: workspace,
+    taskText: [taskTitle ?? '', input.prompt].filter(Boolean).join('\n'),
+  });
   const event = machineOarWorkerEventSchema.parse({
     type: 'oar.worker',
     sessionId: input.sessionId,
@@ -405,6 +429,7 @@ export function buildOarWorkerEventPlan(
     prompt: input.prompt,
     ...(input.promptOrigin !== undefined ? { promptOrigin: input.promptOrigin } : {}),
     ...(workspace !== undefined ? { workspace } : {}),
+    ...(additionalWorkspaces.length > 0 ? { additionalWorkspaces } : {}),
     runEpoch: input.runEpoch,
     clientMessageId: input.clientMessageId,
     ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
@@ -426,6 +451,7 @@ export function buildOarWorkerEventPlan(
         sessionId: input.sessionId,
         prompt: input.prompt,
         ...(workspace !== undefined ? { workspace } : {}),
+        ...(additionalWorkspaces.length > 0 ? { additionalWorkspaces } : {}),
         projectId,
         model: resolved.model,
         ...(effectiveServiceTier !== undefined ? { serviceTier: effectiveServiceTier } : {}),
@@ -436,6 +462,96 @@ export function buildOarWorkerEventPlan(
       });
     },
   };
+}
+
+function uniqueRepoSlugs(repos: readonly ProjectRepository[]): string[] {
+  const used = new Map<string, number>();
+  return repos.map((repo) => {
+    const base = projectRepositorySlug(repo);
+    const seen = used.get(base) ?? 0;
+    used.set(base, seen + 1);
+    return seen === 0 ? base : `${base}-${seen + 1}`;
+  });
+}
+
+function resolveAdditionalWorkspacesForRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  input: {
+    sessionId: string;
+    projectId: string | null;
+    runnerId: string | null;
+    primaryWorkspace: OarWorkerWorkspace | undefined;
+    taskText: string;
+  },
+): OarWorkerAdditionalWorkspace[] {
+  const { primaryWorkspace } = input;
+  if (primaryWorkspace === undefined || input.projectId === null) return [];
+  const existing = deps.store.readSessionMetadata(input.sessionId)?.additionalWorkspaces;
+  if (existing !== undefined && existing.length > 0) return [...existing];
+  const projectRow = deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
+  if (projectRow === undefined) return [];
+  const allRepos = repositoriesOfProjectRow(projectRow);
+  if (allRepos === undefined || allRepos.length < 2) return [];
+  const selected = selectTaskRepositories(allRepos, input.taskText);
+  if (selected === null || selected.secondary.length === 0) return [];
+  const primaryBranch = primaryWorkspace.branch ?? taskBranchForSession(input.sessionId);
+  const { landingMode } = projectMergeConfigSchema.parse(projectRow.autonomy ?? {});
+  const slugs = uniqueRepoSlugs(selected.secondary);
+  const resolved: OarWorkerAdditionalWorkspace[] = [];
+  for (const [index, repo] of selected.secondary.entries()) {
+    const slug = slugs[index] ?? `repo-${index + 1}`;
+    const repoKey = projectRepositoryKey(repo);
+    const branch = `${primaryBranch}-${slug}`;
+    const baseBranch = repo.baseBranch?.trim()
+      ? repo.baseBranch.trim()
+      : resolveDefaultBranch(null);
+    if (repo.repoKind === 'github') {
+      const ref = repo.githubRepo ? parseGithubRepoInput(repo.githubRepo) : null;
+      if (ref === null) continue;
+      resolved.push({
+        repoKind: 'github',
+        projectId: input.projectId,
+        cloneUrl: githubCloneUrl(ref),
+        baseBranch: repo.baseBranch?.trim() ? repo.baseBranch.trim() : null,
+        ...(landingMode !== 'branch' ? { landingMode } : {}),
+        branch,
+        repoKey,
+        slug,
+      });
+      continue;
+    }
+    const localPath = usableLocalPath(repo.localPath);
+    if (localPath === undefined) continue;
+    const holder = repo.localMachineId ?? null;
+    if (input.runnerId !== null && holder !== null && holder !== input.runnerId) {
+      const rawOriginUrl = readLocalCheckoutOriginUrl(localPath);
+      if (rawOriginUrl === null) continue;
+      const parsedGithub = parseGithubRepoInput(rawOriginUrl);
+      const cloneUrl = parsedGithub !== null ? githubCloneUrl(parsedGithub) : rawOriginUrl;
+      resolved.push({
+        repoKind: 'github',
+        projectId: input.projectId,
+        cloneUrl,
+        baseBranch: baseBranch === 'main' ? (repo.baseBranch ?? null) : baseBranch,
+        ...(landingMode !== 'branch' ? { landingMode } : {}),
+        branch,
+        repoKey,
+        slug,
+      });
+      continue;
+    }
+    resolved.push({
+      repoKind: 'local',
+      projectId: input.projectId,
+      localPath,
+      baseBranch: repo.baseBranch?.trim() ? repo.baseBranch.trim() : null,
+      ...(landingMode !== 'branch' ? { landingMode } : {}),
+      branch,
+      repoKey,
+      slug,
+    });
+  }
+  return resolved;
 }
 
 export function buildOarWorkerEvent(

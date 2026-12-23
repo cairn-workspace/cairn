@@ -30,6 +30,7 @@ describe('resources route split contract (#6125)', () => {
       'schedules-and-machines.ts',
       'secrets.ts',
       'skills.ts',
+      'web-search.ts',
     ]);
     for (const file of subFiles) {
       expect(countLines(join(resourcesSubDir, file))).toBeLessThanOrEqual(500);
@@ -70,6 +71,7 @@ describe('resources route split contract (#6125)', () => {
         'POST /api/teams/:id/mcp-connectors/github/bind',
         'GET /api/teams/:id/secrets',
         'POST /api/teams/:id/secret-requests',
+        'GET /api/teams/:id/web-search',
       ];
       for (const route of expectedRoutes) {
         expect(registered.has(route), `missing route: ${route}`).toBe(true);

@@ -1,7 +1,7 @@
 import { clearRegisteredSecretsForTest, registerSecretValue } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { build, chiefMessage, message, project, todo } from '../src/db/schema.js';
+import { build, chiefMessage, message, project, secret, todo } from '../src/db/schema.js';
 import { createServerLogger } from '../src/lib/logger.js';
 import { insertMessageRow } from '../src/services/conversations/transcript.js';
 import { buildCoordinatorDiagnostics } from '../src/services/coordinator/coordinator-diagnostics.js';
@@ -13,7 +13,12 @@ import {
 import { createSlackAdapter } from '../src/services/im/slack.js';
 import type { ImOutboundMessage } from '../src/services/im/types.js';
 import { createWechatAdapter } from '../src/services/im/wechat.js';
-import { createSecret, deleteSecret, updateSecret } from '../src/services/integrations/secrets.js';
+import {
+  createSecret,
+  deleteSecret,
+  syncRegisteredTeamSecrets,
+  updateSecret,
+} from '../src/services/integrations/secrets.js';
 import { upsertMessage } from '../src/services/machines/machine-deps.js';
 import { readRunTrace } from '../src/services/oar/run-trace.js';
 import { bootServer } from './helpers.js';
@@ -266,5 +271,49 @@ describe('centralized secret redaction wiring', () => {
     );
     deletedLogger.info(`deleted=${rotatedVal}`);
     expect(deletedLines[0]).toContain(rotatedVal);
+  });
+
+  test('syncRegisteredTeamSecrets logs a warning on undecryptable ciphertext and still registers valid secrets', () => {
+    const s = bootServer();
+    const validVal = ['cairn-valid', 'secret-4433'].join('-');
+    const created = createSecret(
+      { db: s.db, box: s.secretBox },
+      { teamId: s.team.id, name: 'VALID_KEY', value: validVal },
+    );
+    const broken = createSecret(
+      { db: s.db, box: s.secretBox },
+      { teamId: s.team.id, name: 'BROKEN_KEY', value: 'temp-value-1234' },
+    );
+    s.db
+      .update(secret)
+      .set({ valueCipher: 'corrupted-ciphertext-not-valid' })
+      .where(eq(secret.id, broken.id))
+      .run();
+
+    const warnings: Array<{ obj: Record<string, unknown>; msg: string }> = [];
+    syncRegisteredTeamSecrets({
+      db: s.db,
+      box: s.secretBox,
+      logger: {
+        warn(obj, msg) {
+          warnings.push({ obj, msg });
+        },
+      },
+    });
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.obj.secretId).toBe(broken.id);
+    expect(warnings[0]?.msg).toContain('decrypt');
+    expect(created.id).not.toBe(broken.id);
+
+    const logLines: string[] = [];
+    const logger = createServerLogger(
+      [],
+      { level: 'info' },
+      { write: (line) => logLines.push(line) },
+    );
+    logger.info(`still-redacted=${validVal}`);
+    expect(logLines[0]).not.toContain(validVal);
+    expect(logLines[0]).toContain('[REDACTED]');
   });
 });

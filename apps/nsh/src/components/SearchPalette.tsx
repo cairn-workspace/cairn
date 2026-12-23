@@ -1,5 +1,7 @@
-import { cleanup, effect, keymap, Overlay, signal, Text, View } from "nsh";
+import { colorScheme, cleanup, effect, keymap, Overlay, signal, Text, View } from "nsh";
 import { Button, Command } from "nsh/base";
+import { type ListMetrics, wholeRowsHeight } from "../lib/option-list";
+import { projectColorValue } from "../lib/project-colors";
 import {
   buildSearchItems,
   isActionGroup,
@@ -26,6 +28,7 @@ import {
   toggleRightPanel,
   toggleSidebar,
   openOnboarding,
+  isDevelopmentBuild,
   openSettings,
   rightTabs,
   searchOpen,
@@ -33,17 +36,24 @@ import {
   setRightTab,
 } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { CairnMark, Icon } from "../ui/icons";
+import { CairnMark, Icon, projectIconName } from "../ui/icons";
 import { copyThreadLink, renameCurrentTask, stepTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
 import { copyConversation, copyLatestReply, modelPickerOpen, toggleVoiceInput } from "./ConversationPane";
 import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
-import { KeyCap, StatusDot } from "../ui/primitives";
+import { KeyCap } from "../ui/key-cap";
+import { StatusDot } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
 
 const PANEL_WIDTH = 500;
 const LIST_MAX_HEIGHT = 304;
+const LIST_METRICS: ListMetrics = {
+  row: OPTION_ROW.heightPx,
+  divider: OPTION_ROW.dividerPx,
+  pad: 8,
+  heading: (group) => (isActionGroup(group) ? 0 : OPTION_ROW.headingPx),
+};
 const TOP_PX = 110;
 
 function onCurrentTask(action: "stop-and-done" | "archive") {
@@ -80,7 +90,9 @@ const ACTIONS: Record<string, () => void> = {
   memory: () => setRightTab("memory"),
   settings: () => openSettings("account"),
   "git-settings": () => openSettings("git"),
-  onboarding: () => openOnboarding(),
+  onboarding: () => {
+    if (isDevelopmentBuild()) openOnboarding();
+  },
 };
 
 const keysOf = (label: string) => label.match(/[⌃⌥⇧⌘]|[^⌃⌥⇧⌘]+/g) ?? [];
@@ -102,14 +114,61 @@ function openTarget(target: SearchTarget, onNewConversation: () => void) {
 
 function SearchIcon(props: { item: SearchItem | undefined }) {
   const name = () => props.item?.icon ?? "search";
+  const dark = () => colorScheme() === "dark";
   return (
     <>
       <If when={props.item?.tone}>{(tone) => <StatusDot tone={tone()} size={7} />}</If>
       <If when={!props.item?.tone && name() === "cairn"}>
         <CairnMark size={OPTION_ROW.iconPx} tone="fg" />
       </If>
-      <If when={!props.item?.tone && name() !== "cairn"}>
+      <If when={!props.item?.tone && name() !== "cairn" && props.item?.target.kind === "project"}>
+        <Icon
+          name={projectIconName(props.item?.projectIcon ?? props.item?.icon, props.item?.label)}
+          size={OPTION_ROW.iconPx}
+          tone="fg"
+          color={projectColorValue(props.item?.projectColor ?? null, dark())}
+        />
+      </If>
+      <If when={!props.item?.tone && name() !== "cairn" && props.item?.target.kind !== "project"}>
         <Icon name={name()} size={OPTION_ROW.iconPx} tone="fg" />
+      </If>
+    </>
+  );
+}
+
+function SearchTrailing(props: { item: SearchItem | undefined; shortcutLabel?: string | null }) {
+  const dark = () => colorScheme() === "dark";
+  const isTask = () => props.item?.target.kind === "task";
+  return (
+    <>
+      <If when={props.shortcutLabel}>
+        <View class="shrink-0 flex-row gap-1">
+          <Each of={keysOf(props.shortcutLabel ?? "")} key={(k) => k}>{(k) => <KeyCap label={k()} />}</Each>
+        </View>
+      </If>
+      <If when={!props.shortcutLabel}>
+        <View class="shrink-0 flex-row items-center gap-1.5">
+          <If when={isTask() && props.item?.projectIcon}>
+            <Icon
+              name={projectIconName(props.item?.projectIcon, props.item?.detail)}
+              size={12}
+              tone="muted"
+              color={projectColorValue(props.item?.projectColor ?? null, dark())}
+            />
+          </If>
+          <If when={props.item?.detail}>
+            <OptionDetail text={props.item?.detail ?? ""} />
+          </If>
+          <If when={props.item?.model}>
+            {(model) => (
+              <View class="rounded-[5px] bg-foreground/[0.06] px-1.5 py-[1px]" style={{ borderCurve: "continuous" }}>
+                <Text class="text-[11px] leading-[15px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  {model()}
+                </Text>
+              </View>
+            )}
+          </If>
+        </View>
       </If>
     </>
   );
@@ -151,7 +210,10 @@ function SearchPanel(props: { onNewConversation: () => void }) {
           scope: scope(),
           searching: query().trim().length > 0,
           inTask: activeView().kind === "worker",
+          includeDevActions: isDevelopmentBuild(),
         });
+
+  const listHeight = () => (query().trim() ? LIST_MAX_HEIGHT : wholeRowsHeight(items(), LIST_MAX_HEIGHT, LIST_METRICS) || LIST_MAX_HEIGHT);
 
   const itemOf = (id: string) => items().find((i) => i.id === id);
 
@@ -176,7 +238,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
       searchBarClass="flex-row flex-wrap items-center"
       searchClass="h-10 basis-full border-b-[0.5px] border-foreground/[0.08] px-4 text-[14px] text-foreground"
       listClass="p-2"
-      listStyle={{ maxHeight: LIST_MAX_HEIGHT }}
+      listStyle={{ maxHeight: listHeight() }}
       itemClass={`${OPTION_ROW.shape} focus:bg-foreground/[0.1]`}
       itemStyle={{ borderCurve: "continuous" }}
       renderGroup={(g) => (
@@ -188,15 +250,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
         <OptionContent
           icon={<SearchIcon item={itemOf(entry.id)} />}
           label={withLatinSpaces(entry.label)}
-          trailing={
-            entry.shortcutLabel ? (
-              <View class="shrink-0 flex-row gap-1">
-                <Each of={keysOf(entry.shortcutLabel)} key={(k) => k}>{(k) => <KeyCap label={k()} />}</Each>
-              </View>
-            ) : (
-              <OptionDetail text={itemOf(entry.id)?.detail ?? ""} />
-            )
-          }
+          trailing={<SearchTrailing item={itemOf(entry.id)} shortcutLabel={entry.shortcutLabel} />}
         />
       )}
       empty={<Text class="py-8 text-center text-[13px] text-muted-foreground">没有匹配的结果</Text>}
