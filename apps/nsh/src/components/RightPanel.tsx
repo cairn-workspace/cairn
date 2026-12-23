@@ -8,7 +8,7 @@ import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
 import {
-  appBrowsers,
+  browserToShow,
   isHeadlessDesktop,
   isSelfMachine,
   machineOsSummary,
@@ -19,6 +19,7 @@ import { deviceName } from "../lib/format";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
+  activeTodos,
   activeView,
   activateRightTab,
   activeRightTabId,
@@ -31,16 +32,13 @@ import {
   bootstrapData,
   closeRightTab,
   computers,
-  computerScreenSessions,
   computersFailed,
   computersLoading,
-  ensureComputerSession,
   hostConfig,
   launchComputerScreen,
   loadArtifactsForActiveView,
   loadComputers,
   moveRightTab,
-  openingScreenId,
   openNativeMenu,
   rightExpanded,
   rightOpen,
@@ -335,21 +333,12 @@ function ComputerLiveTab(props: { tab: RightPanelTab }) {
 }
 
 function BrowserTab() {
-  const browser = () => appBrowsers(computers())[0] ?? null;
+  const viewedSession = () => {
+    const view = activeView();
+    return view.kind === "worker" ? activeTodos().find((t) => t.id === view.todoId)?.oarSessionId : null;
+  };
+  const browser = () => browserToShow(computers(), viewedSession());
   const loadingFirst = () => computersLoading() && computers().length === 0;
-  let requestedId = "";
-
-  effect(() => {
-    const b = browser();
-    if (!b) {
-      requestedId = "";
-      return;
-    }
-    if (computerScreenSessions()[b.id] || requestedId === b.id) return;
-    requestedId = b.id;
-    const title = b.activity?.title?.trim() || b.activity?.url || "应用浏览器";
-    void ensureComputerSession(b.id, title);
-  });
 
   return (
     <View class="flex-1">
@@ -363,21 +352,9 @@ function BrowserTab() {
           <EmptyState title="当前没有正在运行的应用浏览器" detail="任务打开浏览器后会直接显示在这里。" />
         </View>
       </If>
-      <If when={browser()}>
-        {(b) => (
-          <View class="flex-1">
-            <If when={!computerScreenSessions()[b().id]}>
-              <View class="flex-1 items-center justify-center gap-2.5 px-6">
-                <Spinner size={16} />
-                <Text class="text-[12.5px] text-muted-foreground">正在打开应用浏览器…</Text>
-              </View>
-            </If>
-            <If when={Boolean(computerScreenSessions()[b().id])}>
-              <ComputerLive computerId={b().id} />
-            </If>
-          </View>
-        )}
-      </If>
+      <Each of={browser() ? [browser()!.id] : []} key={(id) => id}>
+        {(id) => <ComputerLive computerId={id()} />}
+      </Each>
     </View>
   );
 }
@@ -421,10 +398,6 @@ function ComputersTab() {
         (s) => s.id === "desktop",
       );
     };
-    const busy = () => {
-      const id = desktopSurface()?.computerId;
-      return Boolean(id) && openingScreenId() === id;
-    };
     const parts = () => machineSubtitleParts(m, self(), headless(), desktopSurface());
     return (
       <View
@@ -459,12 +432,12 @@ function ComputersTab() {
             <If when={Boolean(desktopSurface())}>
               <MacButton
                 testID={desktopSurface()?.computerId ? `screen-${desktopSurface()!.computerId}` : undefined}
-                label={busy() ? "打开中…" : "桌面"}
-                disabled={!desktopSurface()?.available || busy()}
+                label="桌面"
+                disabled={!desktopSurface()?.available}
                 onPress={() => {
                   const target = desktopSurface();
                   if (target?.computerId && target.available) {
-                    void launchComputerScreen(target.computerId, `${deviceName(m)} · 桌面`);
+                    launchComputerScreen(target.computerId, `${deviceName(m)} · 桌面`);
                   }
                 }}
               />
@@ -531,6 +504,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   let child: ChildProcess | null = null;
   let remote: RemotePty | null = null;
   let attempt = 0;
+  let size = { cols: 80, rows: 24 };
   const state = signal<"starting" | "live" | "ended" | "failed">("starting");
   const problem = signal("");
 
@@ -547,7 +521,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   };
 
   const startLocal = (ref: TerminalRef, mine: number) => {
-    const proc = spawn("/usr/bin/script", ["-q", "/dev/null", "/bin/zsh", "-o", "no_prompt_sp", "-i"], { cwd: homedir(), stdin: "pipe" });
+    const proc = spawn("/usr/bin/script", ["-q", "/dev/null", "/bin/zsh", "-c", `stty cols ${size.cols} rows ${size.rows}; exec /bin/zsh -o no_prompt_sp -i`], { cwd: homedir(), stdin: "pipe" });
     child = proc;
     proc.on("stdout", (chunk) => ref.write(chunk));
     proc.on("stderr", (chunk) => ref.write(chunk));
@@ -562,7 +536,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   const startRemote = async (ref: TerminalRef, machineId: string, mine: number) => {
     const host = hostConfig();
     if (!host) throw new Error("还没有连接 Cairn");
-    const info = await openMachinePtyToken(host, machineId, { sessionKey: `nsh-${props.tab.id}`, cols: 80, rows: 24 });
+    const info = await openMachinePtyToken(host, machineId, { sessionKey: `nsh-${props.tab.id}`, cwd: startingFolder(machineId), ...size });
     if (mine !== attempt) return;
     const conn = await connectMachinePty(host, info, {
       onReady: () => mine === attempt && state.set("live"),
@@ -573,16 +547,26 @@ function TerminalTab(props: { tab: RightPanelTab }) {
         ended("连接已断开");
       },
     });
-    if (mine === attempt) remote = conn;
-    else conn.close();
+    if (mine !== attempt) return conn.close();
+    remote = conn;
+    conn.resize(size.cols, size.rows);
   };
+
+  const startingFolder = (machineId: string) => {
+    const view = activeView();
+    const projectId = view.kind === "coordinator" ? null : view.projectId;
+    const project = bootstrapData()?.projects.find((p) => p.id === projectId);
+    return (project?.localMachineId === machineId && project.localPath) || "~";
+  };
+  const ownRunner = () => (bootstrapData()?.machines ?? []).find((m) => m.online && isSelfMachine(m, selfMachineId()))?.id;
 
   const start = async (ref: TerminalRef) => {
     teardown();
     const mine = attempt;
     state.set("starting");
+    const machineId = props.tab.machineId ?? ownRunner();
     try {
-      if (props.tab.machineId) await startRemote(ref, props.tab.machineId, mine);
+      if (machineId) await startRemote(ref, machineId, mine);
       else startLocal(ref, mine);
     } catch (err) {
       if (mine !== attempt) return;
@@ -598,7 +582,12 @@ function TerminalTab(props: { tab: RightPanelTab }) {
       <Terminal
         ref={(ref) => {
           term = ref;
-          if (!child && !remote) void start(ref);
+        }}
+        onResize={(next) => {
+          const first = attempt === 0;
+          size = { cols: next.cols, rows: next.rows };
+          if (first && term) void start(term);
+          else remote?.resize(size.cols, size.rows);
         }}
         accessibilityLabel="终端"
         cursorClass="bg-foreground"

@@ -1,4 +1,5 @@
 import {
+  cleanup,
   computed,
   createMotion,
   effect,
@@ -15,8 +16,11 @@ import {
 } from "nsh";
 import { Button } from "nsh/base";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
-import { computerScreenSessions, toggleComputerControl } from "../store/app-store";
+import { errorText } from "../store/app-store/state";
+import { computers, computerScreenSessions, connectComputer, disconnectComputer, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
+import { EmptyState } from "../ui/search-field";
+import { Spinner } from "../ui/loading";
 import { DOT_CONTROL_BLUE, DOT_VIEWPORT_SHADOW } from "../ui/surface-tokens";
 
 const RING = 2.5;
@@ -52,42 +56,63 @@ function Swapped(props: { shown: boolean; arriveAfter: number; children?: JSX.El
 export function ComputerLive(props: { computerId: string }) {
   const session = () => computerScreenSessions()[props.computerId];
   const asked = signal<boolean | null>(null);
-  const controlling = computed(() => asked() ?? session()?.interactive ?? false);
+  const controlling = computed(() => asked() ?? Boolean(session()?.leaseId));
+  const failure = signal<string | null>(null);
+  const ratio = signal(SCREEN_RATIO);
+  const connect = () => {
+    failure.set(null);
+    return connectComputer(props.computerId, false).catch((err) => void failure.set(errorText(err)));
+  };
+  untracked(() => void connect());
+  const mounted = untracked(() => props.computerId);
+  cleanup(() => disconnectComputer(mounted));
   const pane = signal({ width: 420, height: 680 });
   const isWide = () => pane().width >= WIDE_FROM;
   const screenWidth = () => {
     const side = isWide() ? 32 : 18;
     const room = Math.max(150, pane().height - BAR - 60);
-    return Math.min(Math.max(220, pane().width - side * 2), Math.round(room * SCREEN_RATIO), 920);
+    return Math.min(Math.max(220, pane().width - side * 2), Math.round(room * ratio()), 920);
   };
-  const screenHeight = () => Math.round(screenWidth() / SCREEN_RATIO);
+  const screenHeight = () => Math.round(screenWidth() / ratio());
   const framed = () => ({ width: screenWidth() + RING * 2, height: screenHeight() + RING * 2 });
 
   let page: WebViewRef | undefined;
   let wrap: ViewRef | undefined;
   let shownUrl = "";
-  const html = computed(() => {
-    const first = untracked(session);
-    if (!props.computerId || !first) return "";
-    shownUrl = first.wsUrl;
-    return buildComputerViewerHtml({
-      wsUrl: first.wsUrl,
-      wsProtocols: first.info.wsProtocols ?? [],
-      title: first.title,
-      interactive: first.interactive,
-    });
-  });
-  effect(() => {
+  const viewerSession = () => {
     const now = session();
+    return now && { wsUrl: now.wsUrl, wsProtocols: now.info.wsProtocols ?? [], interactive: Boolean(now.leaseId) };
+  };
+  const firstPage = () =>
+    untracked(() => {
+      const first = viewerSession();
+      if (!first) return "";
+      const computer = computers().find((c) => c.id === props.computerId);
+      shownUrl = first.wsUrl;
+      return buildComputerViewerHtml({
+        ...first,
+        kind: computer?.kind === "browser" ? "browser" : "desktop",
+        title: computer?.machine?.name ?? "",
+      });
+    });
+  effect(() => {
+    const now = viewerSession();
     if (!now || !page || now.wsUrl === shownUrl) return;
     shownUrl = now.wsUrl;
-    const next = JSON.stringify({
-      wsUrl: now.wsUrl,
-      wsProtocols: now.info.wsProtocols ?? [],
-      interactive: now.interactive,
-    }).replace(/</g, "\\u003c");
-    page.injectJavaScript(`window.cairnSession(${next})`);
+    page.injectJavaScript(`window.cairnSession(${JSON.stringify(now).replace(/</g, "\\u003c")})`);
   });
+  const reconnect = async () => {
+    try {
+      await connectComputer(props.computerId, Boolean(session()?.leaseId));
+    } catch (err) {
+      page?.injectJavaScript(`window.cairnFailed(${JSON.stringify(errorText(err)).replace(/</g, "\\u003c")})`);
+    }
+  };
+  const onViewerMessage = (data: unknown) => {
+    const message = JSON.parse(String(data)) as { type: string; width?: number; height?: number };
+    if (message.type === "reconnect") void reconnect();
+    if (message.type === "size" && message.width && message.height) ratio.set(message.width / message.height);
+  };
 
   const blue = createMotion({ initial: { opacity: untracked(controlling) ? 1 : 0 } });
   let was = untracked(controlling);
@@ -100,13 +125,23 @@ export function ComputerLive(props: { computerId: string }) {
   });
 
   const ask = async (control: boolean) => {
-    if (asked() !== null || session()?.interactive === control) return;
+    if (asked() !== null || Boolean(session()?.leaseId) === control) return;
     asked.set(control);
-    await toggleComputerControl(props.computerId);
+    await connectComputer(props.computerId, control).catch((err) => showToast(`控制切换失败：${errorText(err)}`));
     asked.set(null);
   };
 
   return (
+    <View class="flex-1">
+    <If when={!session() && failure() === null}>
+      <View class="flex-1 items-center justify-center gap-2.5 px-6">
+        <Spinner size={16} />
+        <Text class="text-[12.5px] text-muted-foreground">正在连接画面…</Text>
+      </View>
+    </If>
+    <If when={!session() ? failure() : null}>
+      {(message) => <EmptyState title="打不开画面" detail={message()} action={{ label: "重试", onPress: () => void connect() }} />}
+    </If>
     <If when={session()}>
       <View
         testID="computer-live-container"
@@ -182,7 +217,8 @@ export function ComputerLive(props: { computerId: string }) {
               ref={(ref) => {
                 page = ref ?? undefined;
               }}
-              html={html()}
+              html={firstPage()}
+              onMessage={(e) => onViewerMessage(e.data)}
               class="flex-1"
             />
             <If when={!controlling()}>
@@ -230,5 +266,6 @@ export function ComputerLive(props: { computerId: string }) {
         </View>
       </View>
     </If>
+    </View>
   );
 }

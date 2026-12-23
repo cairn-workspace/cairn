@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { browserToShow } from "./src/lib/machine-surfaces";
 import { open } from "./test/open-app";
 
 const SELF_MACHINE = {
@@ -42,7 +43,7 @@ const OFFLINE = {
   capabilities: { osPlatform: "darwin" },
 };
 
-async function openPanel(opts: { width?: number; height?: number; withBrowser?: boolean } = {}) {
+async function openPanel(opts: { width?: number; height?: number; withBrowser?: boolean; screen?: () => { status: number; body: unknown } | null } = {}) {
   let acquired = 0;
   let released = 0;
   const computers: Record<string, unknown>[] = [
@@ -96,14 +97,8 @@ async function openPanel(opts: { width?: number; height?: number; withBrowser?: 
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m-self" } },
       "GET *api/computers*": { status: 200, body: { computers } },
-      "POST *api/teams/team-demo/computers/*/screen": (req) => ({
-        status: 200,
-        body: {
-          path: "/ws/screen/mock",
-          wsProtocols: [],
-          mode: JSON.parse(String(req.body ?? "{}")).mode ?? "view",
-        },
-      }),
+      "POST *api/teams/team-demo/computers/*/screen": () =>
+        opts.screen?.() ?? { status: 200, body: { path: "/ws/screen/mock", wsProtocols: [] } },
       "POST *api/teams/team-demo/computers/*/control": () => {
         acquired += 1;
         return { status: 200, body: { leaseId: `lease-${acquired}` } };
@@ -169,6 +164,38 @@ test("ComputerLiveTab transitions observe -> click-in takeover -> narrow/wide ->
 
   await app.press("computer-live-backdrop", { position: { x: 8, y: 8 } });
   await app.waitFor("computer-live-observe-pill");
+  expect(stats().released).toBe(1);
+});
+
+test("the browser tab shows the page of the task on screen, else the one opened last", () => {
+  const at = (id: string, scopeKey: string, state = "running") => ({ id, scopeKey, kind: "browser", state }) as never;
+  const list = [at("a", "browser:worker-1"), at("b", "browser:worker-2"), at("c", "browser:worker-3", "stopped")];
+  expect(browserToShow(list, "1")?.id).toBe("a");
+  expect(browserToShow(list, "3")?.id).toBe("b");
+  expect(browserToShow(list)?.id).toBe("b");
+  expect(browserToShow([], "1")).toBe(null);
+});
+
+test("a screen that cannot open says why and opens on retry", async () => {
+  let refuse = true;
+  const { app } = await openPanel({
+    screen: () => (refuse ? { status: 409, body: { error: "the browser host is not connected" } } : null),
+  });
+  await app.keyboard.press("alt+shift+mod+b");
+  await app.waitFor("打不开画面");
+  refuse = false;
+  await app.press("重试");
+  await app.waitFor("computer-live-observe-pill");
+});
+
+test("leaving the screen while controlling hands control back", async () => {
+  const { app, stats } = await openPanel();
+  await app.keyboard.press("alt+shift+mod+b");
+  await app.waitFor("computer-live-observe-pill");
+  await app.press("computer-live-takeover-overlay");
+  await app.waitFor("你正在控制");
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("computers-machines-section");
   expect(stats().released).toBe(1);
 });
 

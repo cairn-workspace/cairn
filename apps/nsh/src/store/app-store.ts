@@ -61,7 +61,6 @@ export {
   computers,
   computersFailed,
   computersLoading,
-  activeComputerScreenUrl,
   dailyUsage,
   dailyUsageLoading,
   dailyUsageError,
@@ -107,7 +106,6 @@ export {
   enrollmentActionBusy,
   enrollmentError,
   retryingTurn,
-  openingScreenId,
   settingsQuery,
   appsCategory,
   schedules,
@@ -301,9 +299,9 @@ export {
   openAttachment,
   openDiagram,
   loadComputers,
-  ensureComputerSession,
+  connectComputer,
+  disconnectComputer,
   launchComputerScreen,
-  toggleComputerControl,
 } from "./app-store/panels";
 export {
   runTodoAction,

@@ -45,6 +45,12 @@ export function appBrowsers(computers: readonly ComputerRecord[]): ComputerRecor
   return computers.filter((c) => c.kind === "browser" && c.state === "running");
 }
 
+export function browserToShow(computers: readonly ComputerRecord[], sessionId?: string | null): ComputerRecord | null {
+  const open = appBrowsers(computers);
+  const own = sessionId ? open.find((c) => c.scopeKey === `browser:worker-${sessionId}`) : undefined;
+  return own ?? open.at(-1) ?? null;
+}
+
 export function machineOsSummary(machine: CairnMachine): string {
   const os = machine.capabilities?.osPlatform?.toLowerCase() ?? "";
   const osLabel =
