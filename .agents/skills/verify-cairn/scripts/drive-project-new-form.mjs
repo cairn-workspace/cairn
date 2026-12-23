@@ -163,7 +163,7 @@ try {
     '切到 GitHub 形态:本地路径输入面退场(无陈旧态骑提交)',
   );
   const ghInput = page.locator('input[aria-label="GitHub 仓库"]');
-  await ghInput.fill('xiechimon/cairn');
+  await ghInput.fill('cairn-workspace/cairn');
   check(
     (await nameValue()) === 'cairn',
     `github 回填:项目名 = repo 段(实际「${await nameValue()}」)`,
@@ -246,14 +246,14 @@ try {
 
   await gotoNew();
   await selectGithubInput();
-  await page.locator('input[aria-label="GitHub 仓库"]').fill('xiechimon/cairn');
+  await page.locator('input[aria-label="GitHub 仓库"]').fill('cairn-workspace/cairn');
   await page.getByRole('button', { name: '创建项目' }).click();
   await waitProjectUrl();
   const listB = await getJson(`${API}/api/projects`);
   const ghRow = listB.find((p) => p.name === 'cairn');
   payloads.githubProject = { url: page.url(), record: ghRow ?? null };
   check(
-    ghRow?.repoKind === 'github' && ghRow?.githubRepo === 'xiechimon/cairn',
+    ghRow?.repoKind === 'github' && ghRow?.githubRepo === 'cairn-workspace/cairn',
     `github 创建链:record repoKind=github + githubRepo 落库(实际 ${JSON.stringify(ghRow ?? null)})`,
   );
 
