@@ -4,7 +4,12 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { type BoundGitCredentials, type CommitIdentity, RETRY_PARKED_MARK } from '@cairn/shared';
+import {
+  type BoundGitCredentials,
+  type CommitIdentity,
+  pushCheckRef,
+  RETRY_PARKED_MARK,
+} from '@cairn/shared';
 import {
   commitEnv,
   GitPushHookError,
@@ -301,7 +306,7 @@ export const gitPublishPrim = {
       )
         throw rejection;
       const proofId = randomUUID();
-      const proofRef = `refs/cairn/push-check/${proofId}`;
+      const proofRef = pushCheckRef(proofId);
       const proofRemote = `cairn-proof-${proofId}`;
       const configIndex = inheritedGitConfigCount(env);
       let remote = '';

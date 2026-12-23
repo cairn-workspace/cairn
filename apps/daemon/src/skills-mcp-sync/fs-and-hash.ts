@@ -29,10 +29,9 @@ import type {
   MachineSyncDesiredSkill,
   MachineSyncSkillFile,
 } from '@cairn/shared';
-import { isRecord } from '@cairn/shared';
+import { isRecord, MAX_GLOBAL_INSTRUCTIONS_BYTES, MAX_SYNC_SKILL_FILE_BYTES } from '@cairn/shared';
 
-export const MAX_SKILL_FILE_BYTES = 262_144;
-export const MAX_GLOBAL_INSTRUCTIONS_BYTES = 512_000;
+export { MAX_GLOBAL_INSTRUCTIONS_BYTES, MAX_SYNC_SKILL_FILE_BYTES };
 export const WINDOWS_DRIVE_RE = /^[a-zA-Z]:/;
 
 export type SkillFileEntry = MachineSyncSkillFile;

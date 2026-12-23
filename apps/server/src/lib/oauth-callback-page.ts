@@ -1,3 +1,5 @@
+import { CAIRN_HEADERS } from '@cairn/shared';
+
 export type OAuthCallbackKind = 'github-connection' | 'mcp-connector' | 'providers';
 export type OAuthCallbackReason = 'denied' | 'state' | 'exchange' | 'conflict';
 
@@ -87,14 +89,14 @@ export function oauthCallbackHeaders(input: OAuthCallbackPageInput): Record<stri
     'referrer-policy': 'no-referrer',
     'content-security-policy':
       "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
-    'x-cairn-oauth-status': input.status,
-    'x-cairn-oauth-kind': resolvedKind,
+    [CAIRN_HEADERS.oauthStatus]: input.status,
+    [CAIRN_HEADERS.oauthKind]: resolvedKind,
   };
   if (input.status === 'error' && input.reason !== undefined) {
-    headers['x-cairn-oauth-reason'] = input.reason;
+    headers[CAIRN_HEADERS.oauthReason] = input.reason;
   }
   if (input.status === 'connected' && input.connectorId !== undefined && input.connectorId !== '') {
-    headers['x-cairn-oauth-connector'] = input.connectorId;
+    headers[CAIRN_HEADERS.oauthConnector] = input.connectorId;
   }
   return headers;
 }

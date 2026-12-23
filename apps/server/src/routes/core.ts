@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import {
   BROWSER_AUTH_HEADER,
+  CAIRN_HEADERS,
   type ClerkAuthConfigResponse,
   DEVICE_TOKEN_PATH,
   DEVICE_TOKEN_PREFIX,
@@ -501,7 +502,7 @@ export function createCoreRoutes(ctx: AppContext) {
       c.header('cache-control', 'no-store');
       const bytes = Buffer.from(await c.req.arrayBuffer());
       const enrollRunnerName =
-        c.req.query('enrollRunnerName') ?? c.req.header('x-cairn-enroll-runner-name');
+        c.req.query('enrollRunnerName') ?? c.req.header(CAIRN_HEADERS.enrollRunnerName);
       const enrollRunnerHostKey = c.req.query('enrollRunnerHostKey') ?? undefined;
       const enrollRunnerOsPlatform = c.req.query('enrollRunnerOsPlatform') ?? undefined;
       const enrollRunner = enrollRunnerName

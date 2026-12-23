@@ -1,6 +1,7 @@
 import { openUrl } from "nsh";
 import { run } from "process";
 import { connect as wsConnect } from "websocket";
+import { CAIRN_HEADERS } from "../../../../packages/shared/src/protocol/headers";
 import type {
   PendingMachineEnrollment,
   CairnMachine,
@@ -67,7 +68,7 @@ export async function signInWithToken(serverUrl: string, token: string): Promise
 export async function signOutDevice(host: HostConfig): Promise<void> {
   await cairnFetch<void>(host, "/api/auth/signout?revokeDevice=1", {
     method: "POST",
-    headers: { "x-cairn-browser-auth": "1" },
+    headers: { [CAIRN_HEADERS.browserAuth]: "1" },
   });
 }
 

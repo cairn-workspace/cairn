@@ -3,7 +3,9 @@ import {
   type CommitIdentity,
   type GitReceipt,
   localCommitIdentity,
+  localMergeRef,
   type ProjectLandingMode,
+  shipObjectsRef,
 } from '@cairn/shared';
 import { gitFailureMessage, gitPrim, landGitSquash, runGit, runGitOk } from '../git.js';
 import { landLocalMerge } from '../local-merge.js';
@@ -168,7 +170,7 @@ export async function buildWorkspaceGitReceipt(
         });
       }
       const { files } = await readFiles();
-      const stagingRef = `refs/cairn/ship-objects/${input.ship.spec.shipId}`;
+      const stagingRef = shipObjectsRef(input.ship.spec.shipId);
       const staged = await runRemoteGit(
         ['push', '--no-force', 'origin', `${headSha}:${stagingRef}`],
         {
@@ -226,7 +228,7 @@ export async function buildWorkspaceGitReceipt(
           currentBranch,
           base: baseSha,
           commit: built.commit,
-          receipt: `refs/cairn/local-merges/${input.ship.spec.shipId}`,
+          receipt: localMergeRef(input.ship.spec.shipId),
         });
         if (landed !== 'landed') {
           return receiptOf({

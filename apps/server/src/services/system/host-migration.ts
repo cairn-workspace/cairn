@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  CAIRN_HEADERS,
   type HostMigrationCounts,
   type HostMigrationEnrollRunner,
   type HostMigrationMoveBody,
@@ -748,7 +749,7 @@ export async function moveHostMigration(
       : undefined;
     const url = new URL(`${target}/api/server/host-migration/import`);
     if (enrollRunner) url.searchParams.set('enrollRunnerName', enrollRunner.name);
-    if (enrollRunner) importHeaders['x-cairn-enroll-runner-name'] = enrollRunner.name;
+    if (enrollRunner) importHeaders[CAIRN_HEADERS.enrollRunnerName] = enrollRunner.name;
 
     const importRes = await fetch(url.toString(), {
       method: 'POST',

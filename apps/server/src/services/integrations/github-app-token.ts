@@ -1,5 +1,5 @@
 import { request } from 'node:http';
-import { GITHUB_REPOSITORY_RENAMED } from '@cairn/shared';
+import { CAIRN_HEADERS, GITHUB_REPOSITORY_RENAMED } from '@cairn/shared';
 import { z } from 'zod';
 import {
   appTokenScopeKey,
@@ -136,7 +136,7 @@ async function mintToken(socketPath: string, force: boolean, scope: MintScope) {
         socketPath,
         path: `/token?${query.toString()}`,
         method: 'GET',
-        headers: force ? { 'x-cairn-refresh': '1' } : {},
+        headers: force ? { [CAIRN_HEADERS.refresh]: '1' } : {},
         signal: AbortSignal.timeout(15_000),
       },
       (res) => {
