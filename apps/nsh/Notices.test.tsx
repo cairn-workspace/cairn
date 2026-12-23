@@ -31,7 +31,10 @@ const start = (todo: Record<string, unknown> = {}) =>
 test("a full disk stays in the sidebar until it is looked at or put away", async () => {
   const app = await start();
   await app.waitFor("disk-card");
-  expect(app.texts().join(" ")).toContain("还剩 21 GB · studio-mini");
+  expect(app.shows("text:磁盘还剩 21 GB")).toBe(true);
+  expect(app.shows("text:studio-mini")).toBe(true);
+  const mark = app.layout("disk-card-machine")!;
+  expect(mark.x < app.layout("text:studio-mini")!.x).toBe(true);
   await app.press("disk-card-open");
   await app.waitFor("machine-detail-back");
   await app.press("disk-card-close");

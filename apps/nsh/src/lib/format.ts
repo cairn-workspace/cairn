@@ -37,12 +37,14 @@ export function phaseLabel(phase?: string | null): string {
   if (p === "todo") return "待开始";
   if (p === "queued") return "排队中";
   if (p === "confirm") return "待确认";
+  if (p === "needs_input") return "待回答";
+  if (p === "waiting_merge") return "待合并";
   if (p === "closed") return "已归档";
   if (p.includes("run") || p.includes("work") || p.includes("build")) return "运行中";
   if (p.includes("plan")) return "规划中";
   if (p.includes("wait") || p.includes("ask") || p.includes("need")) return "待确认";
   if (p.includes("review")) return "待验收";
-  if (p.includes("fail") || p.includes("error")) return "异常";
+  if (p.includes("fail") || p.includes("error")) return "失败";
   if (p.includes("stop") || p.includes("cancel")) return "已停止";
   if (p.includes("done") || p.includes("complete") || p.includes("merged") || p.includes("landed"))
     return "已完成";

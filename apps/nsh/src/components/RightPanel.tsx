@@ -10,7 +10,7 @@ import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
 import { machineSurfaces, orderMachines } from "../lib/machine-surfaces";
 import { deviceName, machineActivity } from "../lib/format";
-import { taskStanding, taskTone, withLatinSpaces } from "../lib/task-standing";
+import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
   activeView,
@@ -183,6 +183,7 @@ function NewTabMenu() {
 function TasksTab() {
   const foldedSections = signal<Record<string, boolean>>({ resolved: true });
   const sections = () => tasksBySection();
+  const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
 
   return (
     <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-3">
@@ -220,7 +221,7 @@ function TasksTab() {
                           return view.kind === "worker" && view.todoId === t().id;
                         })()}
                         title={withLatinSpaces(t().title)}
-                        subtitle={withLatinSpaces(taskStanding(t()))}
+                        subtitle={withLatinSpaces(rowDetail(t(), projectName(t().projectId)))}
                         tone={taskTone(t())}
                         runtime={t().execution?.runtime}
                         onPress={() =>

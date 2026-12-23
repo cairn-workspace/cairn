@@ -12,7 +12,7 @@ export interface DiskNotice {
   machine: string;
   level: "low" | "critical";
   usedPercent: number;
-  detail: string;
+  title: string;
 }
 
 export function diskNotice(machines: readonly CairnMachine[]): DiskNotice | null {
@@ -30,7 +30,7 @@ export function diskNotice(machines: readonly CairnMachine[]): DiskNotice | null
         machine: deviceName(machine),
         level: critical ? "critical" : "low",
         usedPercent: Math.min(100, Math.round(used * 100)),
-        detail: disk.freeMb < DISK_STOPS_TASKS_MB ? `只剩 ${free}，新任务会停` : `还剩 ${free}`,
+        title: disk.freeMb < DISK_STOPS_TASKS_MB ? `磁盘只剩 ${free}，新任务会停` : `磁盘还剩 ${free}`,
         freeMb: disk.freeMb,
       },
     ];

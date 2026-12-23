@@ -27,12 +27,17 @@ export function DiskCard() {
                 <Text class="text-[11.5px] font-medium text-foreground">{`${now().usedPercent}%`}</Text>
               </View>
               <View>
-                <Text class="text-[12px] font-medium leading-[15px] text-foreground" style={{ numberOfLines: 1 }}>
-                  磁盘快满了
+                <Text class="text-[12px] font-medium leading-[15px] text-foreground" style={{ numberOfLines: 2 }}>
+                  {now().title}
                 </Text>
-                <Text class="text-[12px] leading-[15px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {`${now().detail} · ${now().machine}`}
-                </Text>
+                <View class="flex-row items-center gap-1">
+                  <View testID="disk-card-machine">
+                    <Icon name="monitor" size={12} tone="muted" />
+                  </View>
+                  <Text class="min-w-0 shrink text-[12px] leading-[15px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {now().machine}
+                  </Text>
+                </View>
               </View>
             </View>
             <MacButton testID="disk-card-open" label="查看" class="rounded-full" onPress={() => openMachineSettings(now().machineId)} />

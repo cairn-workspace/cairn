@@ -17,7 +17,7 @@ export function UpdatedNotice() {
     <If when={updatedTo()}>
       {(version) => (
         <View class="px-2 pt-3">
-          <FloatingSurface preset="capsule" testID="updated-notice" class="h-7 flex-row items-center gap-1 pl-1.5 pr-1">
+          <FloatingSurface preset="pill" testID="updated-notice" class="h-7 flex-row items-center gap-1 pl-1.5 pr-1">
             <View class="h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-emerald-800 dark:bg-emerald-600">
               <Icon name="check" size={12} color="#ffffff" />
             </View>
