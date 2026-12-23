@@ -113,3 +113,26 @@ test('non-dispatch nsh releases always publish GitHub Release assets', () => {
     );
   }
 });
+
+test('nsh release workflows capture and upload separate macOS arm64 and Windows screenshot artifacts', () => {
+  const canary = read('.github/workflows/nsh-canary.yml');
+  assert.match(canary, /nsh test scripts\/_release-screenshots\.test\.tsx --target macos/);
+  assert.match(canary, /nsh test scripts\/_release-screenshots\.test\.tsx --target windows/);
+  assert.match(canary, /name:\s*cairn-screenshots-canary-darwin-arm64/);
+  assert.match(canary, /name:\s*cairn-screenshots-canary-windows-x86_64/);
+  assert.doesNotMatch(canary, /name:\s*cairn-nsh-canary-screenshots-/);
+
+  const build = read('.github/workflows/nsh-build.yml');
+  assert.match(build, /if:\s*matrix\.platform == 'darwin-arm64'/);
+  assert.match(build, /nsh test scripts\/_release-screenshots\.test\.tsx --target macos/);
+  assert.match(build, /nsh test scripts\/_release-screenshots\.test\.tsx --target windows/);
+  assert.match(
+    build,
+    /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'preview'\s*\}\}-\$\{\{\s*matrix\.platform\s*\}\}/,
+  );
+  assert.match(
+    build,
+    /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'preview'\s*\}\}-windows-x86_64/,
+  );
+  assert.doesNotMatch(build, /name:\s*cairn-nsh-.*screenshots-/);
+});
