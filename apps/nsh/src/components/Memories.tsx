@@ -28,7 +28,9 @@ function MemorySheet(props: { memory: CairnMemory | null; onClose: () => void })
     busy.set(false);
     if (done) props.onClose();
   };
-  const remove = async (memory: CairnMemory) => {
+  const askToRemove = async () => {
+    const memory = editing();
+    if (!memory) return;
     const answer = await AlertDialog.show({
       title: `删除「${nameOf(memory)}」？`,
       description: "以后的任务不再读到它，删除后找不回来。",
@@ -37,7 +39,7 @@ function MemorySheet(props: { memory: CairnMemory | null; onClose: () => void })
         { id: "delete", label: "删除", role: "destructive" },
       ],
     });
-    return answer.action === "delete" && removeMemory(memory.id);
+    if (answer.action === "delete") await run((held) => removeMemory(held.id));
   };
   return (
     <FormSheet
@@ -54,7 +56,7 @@ function MemorySheet(props: { memory: CairnMemory | null; onClose: () => void })
       disabled={!draft().trim() || (editing() !== null && draft() === textOf(editing()!))}
       onConfirm={() => void run((memory) => saveMemoryEdit(memory.id, draft(), memory.title ?? undefined))}
       onClose={props.onClose}
-      footer={<SheetButton testID="memory-delete" label="删除…" disabled={busy()} onPress={() => void run(remove)} />}
+      footer={<SheetButton testID="memory-delete" label="删除…" disabled={busy()} onPress={() => void askToRemove()} />}
     >
       <Input
         testID="memory-editor"

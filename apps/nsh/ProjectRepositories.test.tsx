@@ -148,6 +148,29 @@ test("a memory opens in a sheet, saves with ⌘↩ and can be put away unchanged
   await app.waitUntil(() => app.requests().some((r) => r.url.includes("mem2") && JSON.stringify(r).includes("改过的内容")));
 });
 
+test("deleting a memory asks first, and nothing looks busy until the answer", async () => {
+  const app = await start();
+  await projectPage(app);
+  await app.waitFor("memory-row-mem1");
+  await app.press("memory-row-mem1");
+  await app.waitFor("memory-editor");
+  let answer = "取消";
+  let blocked: boolean | undefined;
+  app.onDialog(() => {
+    blocked = !app.enabled("memory-delete");
+    return answer;
+  });
+  await app.press("memory-delete");
+  await app.waitUntil(() => blocked !== undefined);
+  expect(blocked).toBe(false);
+  expect(app.shows("memory-editor")).toBe(true);
+  expect(sent(app, "DELETE")).toEqual([]);
+  answer = "删除";
+  await app.press("memory-delete");
+  await app.waitUntil(() => sent(app, "DELETE").length === 1);
+  expect(JSON.stringify(sent(app, "DELETE")[0])).toContain("mem1");
+});
+
 test("a server without Git settings gets no switch, prefix or worktree list", async () => {
   const app = await start();
   await settings(app, "git");
