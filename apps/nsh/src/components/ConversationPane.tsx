@@ -223,6 +223,8 @@ export function ConversationPane() {
           ? "发送消息…"
           : "发送消息，@ 提及工具或 / 输入命令…";
 
+  const boxWidth = () => (starting() ? "max-w-[608px]" : "max-w-[820px]");
+
   let scrollRef: ScrollRef | undefined;
   const stageMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
   let prevViewKey = "";
@@ -741,7 +743,7 @@ export function ConversationPane() {
             }}
           />
         </If>
-        <ComposerSuggestionPanel suggestions={suggestions} bottom={dockLift() + composerHeight() + 2} room={paneHeight()} />
+        <ComposerSuggestionPanel suggestions={suggestions} width={boxWidth()} bottom={dockLift() + composerHeight() + 2} room={paneHeight()} />
         <LatestButton
           shown={farFromLatest()}
           bottom={composerHeight() + 8}
@@ -756,7 +758,7 @@ export function ConversationPane() {
           class={`pb-3 pt-1.5 gap-2 ${narrow() ? "px-2.5" : "px-4"}`}
         >
           <View
-            class={`w-full self-center ${starting() ? "max-w-[608px]" : "max-w-[820px]"}`}
+            class={`w-full self-center ${boxWidth()}`}
             onLayout={(e) => composerWidth.set(e.bounds.size.width)}
           >
             <If when={cardShown()}>

@@ -108,3 +108,10 @@ test("reading the conversation again after sending keeps what is on screen until
   await app.wait(1600);
   expect(app.shows("start-page")).toBe(false);
 });
+
+test("the command menu is as wide as the box it belongs to", async () => {
+  const app = await openStart();
+  await app.type("composer-input", "/");
+  await app.waitFor("composer-suggestions");
+  expect(app.layout("composer-suggestions")!.width).toBe(app.layout("composer-bar")!.width);
+});
