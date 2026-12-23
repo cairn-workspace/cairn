@@ -41,6 +41,7 @@ export * from './error-codes.js';
 export * from './external-url.js';
 export * from './git-ops.js';
 export * from './git-refs.js';
+export * from './git-settings.js';
 export * from './handoff-memo.js';
 export * from './harness-desired-state.js';
 export * from './i18n/approval-choice.js';

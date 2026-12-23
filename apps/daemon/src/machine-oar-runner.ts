@@ -5,7 +5,7 @@ import {
   type BoundGitCredentials,
   gitReceiptStreamPayload,
   type OarWorkerShipSpec,
-  taskBranch,
+  taskBranchForSession,
 } from '@cairn/shared';
 import {
   baseBranchGuardEnv,
@@ -170,6 +170,8 @@ export async function connectOarMachineRunner(
     accountProber,
     probeCapabilities: options.probeCapabilities,
     presence,
+    activeSessionIds,
+    portAllocator,
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),
   });
   const unwatchAccounts = accounts.watch(handlers.presentFreshAccounts);
@@ -332,6 +334,7 @@ export async function connectOarMachineRunner(
       const { workspace, ...eventWithoutWorkspace } = event;
       let resolvedEvent: OarWorkerRunInput;
       if (workspace !== undefined) {
+        const taskBranch = workspace.branch ?? taskBranchForSession(event.sessionId);
         try {
           preparing.report('fetching');
           const isLocal = workspace.repoKind === 'local';
@@ -357,7 +360,7 @@ export async function connectOarMachineRunner(
             ...(refreshGitCred !== undefined ? { refresh: refreshGitCred } : {}),
             ...(isLocal ? {} : { machineCredentialFallback: openedGitCred === null }),
             baseBranch: workspace.baseBranch ?? null,
-            branch: taskBranch(event.sessionId),
+            branch: taskBranch,
             onPreparingStep: preparing.report,
           });
           if (runnerDisposeStarted) {
@@ -484,7 +487,7 @@ export async function connectOarMachineRunner(
               kind: 'tool',
               payload: gitReceiptStreamPayload(
                 repoMissingGitReceipt({
-                  branch: taskBranch(event.sessionId),
+                  branch: taskBranch,
                   detail,
                 }),
               ),
@@ -523,6 +526,7 @@ export async function connectOarMachineRunner(
       revokeShipTurn(options.paths.home, event.sessionId);
       keepAwake.sync();
       await reclaimFinishedWorkspaces();
+      handlers.refreshWorktrees();
     }
   };
 
@@ -549,7 +553,10 @@ export async function connectOarMachineRunner(
     client: authenticated.client,
     signal: options.signal,
     log: (line) => options.logger.wake(line),
-    onHello: presence.handleHello,
+    onHello: (connectionId) => {
+      presence.handleHello(connectionId);
+      handlers.refreshWorktrees();
+    },
     onDisconnected: presence.handleDisconnected,
     onShutdown: presence.handleShutdown,
     ...handlers.callbacks,

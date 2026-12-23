@@ -83,6 +83,7 @@ import {
   workspaceFileReadEventSchema,
 } from './workspace-file.js';
 import { workspaceTestMergeEventSchema } from './workspace-test-merge.js';
+import { machineWorktreesRemoveEventSchema } from './worktrees-wire.js';
 
 const legacyHostKeysSchema = z.array(hostKeySchema).max(8);
 const retireMachineTokenSchema = z.string().regex(MACHINE_TOKEN_PATTERN);
@@ -495,6 +496,7 @@ export const oarWorkerLocalWorkspaceSchema = z.object({
   localPath: z.string().min(1).max(4096),
   baseBranch: z.string().min(1).max(256).nullable().optional(),
   landingMode: projectLandingModeSchema.optional(),
+  branch: z.string().min(1).max(256).optional(),
 });
 export type OarWorkerLocalWorkspace = z.infer<typeof oarWorkerLocalWorkspaceSchema>;
 
@@ -504,6 +506,7 @@ export const oarWorkerGithubWorkspaceSchema = z.object({
   cloneUrl: z.string().min(1).max(4096),
   baseBranch: z.string().min(1).max(256).nullable().optional(),
   landingMode: projectLandingModeSchema.optional(),
+  branch: z.string().min(1).max(256).optional(),
 });
 export type OarWorkerGithubWorkspace = z.infer<typeof oarWorkerGithubWorkspaceSchema>;
 
@@ -857,6 +860,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('machine.pty.open'), channel: manualShellRequestSchema }),
   z.object({ type: z.literal('machine.pty.close'), sessionKey: z.string().min(1).max(256) }),
   machineModelCheckEventSchema,
+  machineWorktreesRemoveEventSchema,
   z.object({
     type: z.literal('machine.account.set_active'),
     vendor: accountVendorSchema,
@@ -1383,6 +1387,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/{id}/worktrees',
+    reason: '[design] #6370 runner report of local worktrees and their measured disk size',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/offline',
     reason:
       '[design] #4596 Runner goodbye on clean shutdown: ends only the caller machine connection named by connectionId (docs/design/runner-offline-grace.md)',
@@ -1421,6 +1430,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
     path: '/api/machine/model-check/{requestId}',
     reason:
       "[design] Correlated runner answer to one real model turn the owner asked for from a subscription's 模型 section",
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/worktrees/remove/{requestId}',
+    reason: '[design] #6370 correlated runner reply after removing a requested worktree',
   },
   {
     method: 'POST',

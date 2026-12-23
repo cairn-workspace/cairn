@@ -93,6 +93,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onModelCheck?: (
     event: Extract<MachineStreamEvent, { type: 'machine.model.check' }>,
   ) => void | Promise<void>;
+  readonly onWorktreesRemove?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.worktrees.remove' }>,
+  ) => void | Promise<void>;
   readonly onAccountSetActive?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.set_active' }>,
   ) => void | Promise<void>;
@@ -218,6 +221,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.model.check':
         runAsync(() => options.onModelCheck?.(event));
+        return;
+      case 'machine.worktrees.remove':
+        runAsync(() => options.onWorktreesRemove?.(event));
         return;
       case 'machine.account.set_active':
         runAsync(() => options.onAccountSetActive?.(event));

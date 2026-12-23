@@ -51,6 +51,8 @@ export const team = sqliteTable('team', {
   accountSwitchRunningSessions: text('accountSwitchRunningSessions').notNull().default('ask'),
   automaticAccountSwitching: bool('automaticAccountSwitching').notNull().default(false),
   desiredHarnessVersions: json<DesiredHarnessVersions | null>('desiredHarnessVersions'),
+  gitBranchPrefix: text('gitBranchPrefix').notNull().default('cairn'),
+  gitAutoFixNewPrs: bool('gitAutoFixNewPrs').notNull().default(true),
 });
 
 export const project = sqliteTable('project', {

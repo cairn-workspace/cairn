@@ -131,8 +131,13 @@ export const gitWorktreePrim = {
     });
   },
 
-  async recordPublishedTip(dir: string, branch: string, sha: string): Promise<void> {
-    if (!isTaskOwnedBranch(branch)) return;
+  async recordPublishedTip(
+    dir: string,
+    branch: string,
+    sha: string,
+    expectedBranch?: string,
+  ): Promise<void> {
+    if (!isTaskOwnedBranch(branch, expectedBranch)) return;
     if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)) return;
     const ref = publishedBranchRef(branch);
     const valid = await runGit(['check-ref-format', ref], {

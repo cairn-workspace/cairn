@@ -35,3 +35,4 @@ export * from './worker-stale-memory.js';
 export * from './workspace-file.js';
 export * from './workspace-sync.js';
 export * from './workspace-test-merge.js';
+export * from './worktrees-wire.js';

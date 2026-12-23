@@ -55,6 +55,7 @@ describe('s114 project worktree placement with pre-dispatch attachment metadata 
         cloneUrl: 'https://github.com/xiechimon/cairn.git',
         baseBranch: 'main',
         landingMode: 'main',
+        branch: `cairn/task-${sessionId}`,
       },
     });
 
@@ -80,6 +81,7 @@ describe('s114 project worktree placement with pre-dispatch attachment metadata 
       cloneUrl: 'https://github.com/xiechimon/cairn.git',
       baseBranch: 'main',
       landingMode: 'main',
+      branch: `cairn/task-${sessionId}`,
     });
   });
 });
