@@ -7,7 +7,7 @@
   "theme": "tokens.json",
   "resolve": {
     "alias": {
-      "pele": "../web/node_modules/pele/dist/pele.js"
+      "pele": "../../node_modules/pele/dist/pele.js"
     }
   },
   "icon": {

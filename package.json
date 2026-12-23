@@ -8,12 +8,11 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dev": "concurrently -n web,server,daemon -c blue,magenta,green \"pnpm dev:web\" \"pnpm dev:server\" \"pnpm dev:daemon\"",
-    "dev:web": "pnpm --filter @cairn/web dev",
+    "dev": "concurrently -n server,daemon -c magenta,green \"pnpm dev:server\" \"pnpm dev:daemon\"",
     "dev:server": "pnpm --filter @xiechimon/cairn dev",
     "dev:daemon": "pnpm --filter @xiechimon/cairn-cli dev",
     "build": "pnpm -r build",
-    "start": "pnpm --filter @cairn/web build && pnpm --filter @xiechimon/cairn start",
+    "start": "pnpm --filter @xiechimon/cairn start",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "lint": "biome ci .",
@@ -40,6 +39,7 @@
     "fast-check": "4.11.0",
     "knip": "^6.53.0",
     "lucide-static": "^1.48.0",
+    "pele": "1.13.0",
     "tsx": "4.23.15",
     "typescript": "catalog:",
     "vitest": "catalog:",
