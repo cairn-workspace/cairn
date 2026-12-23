@@ -9,7 +9,7 @@ import type {
   OarWorkerWorkspace,
   SecondaryGitReceipt,
 } from '@cairn/shared';
-import { parseGithubRepoInput, projectRepositoryLabel, taskBranchForSession } from '@cairn/shared';
+import { parseGithubRepoInput, projectRepositoryLabel } from '@cairn/shared';
 import type { OarSessionGitCredential } from '../oar-git-credential.js';
 import type { ActiveWorkspaceShipContext } from '../oar-git-receipt.js';
 import { listRemoteHeadRefs, workspaceGitReceipt } from '../oar-git-receipt.js';
@@ -219,8 +219,4 @@ export async function buildCombinedGitReceipt(input: {
     repo: input.primary.repoLabel,
     additionalReceipts,
   };
-}
-
-export function fallbackBranchForAdditional(sessionId: string, slug: string): string {
-  return `${taskBranchForSession(sessionId)}-${slug}`;
 }
