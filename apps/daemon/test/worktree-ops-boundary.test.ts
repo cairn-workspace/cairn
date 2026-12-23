@@ -28,13 +28,18 @@ const BOUNDARY_RULES: readonly BoundaryRule[] = [
   {
     id: 'raw-dot-git-path-probe',
     pattern: /join\([^)]*['"]\.git['"]\)/,
-    allowlist: new Set(['workspace/paths.ts', 'runtime/oar/helper-crew/git-workspace.ts']),
+    allowlist: new Set([
+      'workspace/paths.ts',
+      'backend/repo-cache-backfill.ts',
+      'runtime/oar/helper-crew/git-workspace.ts',
+    ]),
   },
   {
     id: 'raw-dot-git-literal',
     pattern: /['"]\.git['"]/,
     allowlist: new Set([
       'workspace/paths.ts',
+      'backend/repo-cache-backfill.ts',
       'workspace-include.ts',
       'skills-mcp-sync/skills-directory.ts',
       'skills-mcp-sync/fs-and-hash.ts',

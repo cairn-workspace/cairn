@@ -1,12 +1,26 @@
-import { type Dirent, existsSync, readdirSync, realpathSync } from 'node:fs';
+import { type Dirent, existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { READONLY_EXPORT_MARKER } from '@cairn/shared';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { gitPrim } from '../git.js';
-import { hasGitEntry, isValidRepoMetadataDir, resolveRepoMetadataDir } from '../workspace.js';
+import { hasGitEntry } from '../workspace/paths.js';
 
 async function hasVerifiedRefs(cache: string, prefix: string): Promise<boolean> {
   return gitPrim.hasRefsUnderPrefix(cache, prefix, 15_000);
+}
+
+function resolveRepoMetadataDir(dir: string): string {
+  const gitDir = join(dir, '.git');
+  return existsSync(gitDir) ? gitDir : dir;
+}
+
+function isValidRepoMetadataDir(metadata: string): boolean {
+  return (
+    realpathSync(metadata) === metadata &&
+    lstatSync(metadata).isDirectory() &&
+    existsSync(join(metadata, 'HEAD')) &&
+    existsSync(join(metadata, 'objects'))
+  );
 }
 
 export async function backfillRepositoryCaches(

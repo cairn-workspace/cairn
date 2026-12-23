@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { LocalRepoUnreachableError, READONLY_EXPORT_MARKER } from '@cairn/shared';
 import { protectedFolderReason } from '@cairn/shared/plain-folder-path';
@@ -63,20 +63,6 @@ export function hasGitEntry(dir: string): boolean {
 
 export function hasGitRepoOrBare(dir: string): boolean {
   return hasGitEntry(dir) || isBareish(dir);
-}
-
-export function resolveRepoMetadataDir(dir: string): string {
-  const gitDir = join(dir, '.git');
-  return existsSync(gitDir) ? gitDir : dir;
-}
-
-export function isValidRepoMetadataDir(metadata: string): boolean {
-  return (
-    realpathSync(metadata) === metadata &&
-    lstatSync(metadata).isDirectory() &&
-    existsSync(join(metadata, 'HEAD')) &&
-    existsSync(join(metadata, 'objects'))
-  );
 }
 
 export function baseRepoDirFromCommonGitDir(commonDir: string): string {
