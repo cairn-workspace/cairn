@@ -92,6 +92,8 @@ import {
   sidebarWidth,
   toggleRightPanel,
   tasksBySection,
+  loadUnread,
+  readWhatIsOpen,
   toggleSidebar,
   toggleTrayPopover,
   pageHeights,
@@ -108,6 +110,7 @@ function refreshOnReturn() {
     if (state === "active" && away) {
       void refreshBootstrapQuiet();
       void refreshNotificationPermission();
+      void loadUnread();
       if (settingsOpen() && settingsSection() === "apps") void loadSettingsSection("apps");
     }
     away = state !== "active";
@@ -132,6 +135,9 @@ function Workspace() {
   void connectAndBootstrap();
   effect(() => {
     if (lifecycle() === "active") untracked(() => void reconnect());
+  });
+  effect(() => {
+    if (lifecycle() === "active") readWhatIsOpen();
   });
   void loadOnboardingFlag();
   void loadProjectOrder();

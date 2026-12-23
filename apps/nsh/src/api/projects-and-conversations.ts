@@ -80,6 +80,19 @@ export function stopChiefThread(host: HostConfig, teamId: string, threadId: stri
   );
 }
 
+export async function fetchUnread(host: HostConfig, teamId: string): Promise<string[]> {
+  const found = await cairnFetch<{ unreadThreadIds?: string[] }>(host, `/api/teams/${encodeURIComponent(teamId)}/notifications`);
+  return found.unreadThreadIds ?? [];
+}
+
+export function markRead(host: HostConfig, teamId: string, entityId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/notifications/${encodeURIComponent(entityId)}/read`,
+    { method: "POST", body: {} },
+  );
+}
+
 export function withdrawMessage(host: HostConfig, teamId: string, threadId: string, messageId: string): Promise<unknown> {
   return cairnFetch(
     host,

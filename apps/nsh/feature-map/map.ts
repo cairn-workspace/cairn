@@ -16,6 +16,7 @@ export type Situation =
   | "every-account-at-its-limit"
   | "long-conversation"
   | "message-waiting"
+  | "unread"
   | "just-updated"
   | "speech-model-unavailable"
   | "system-speech"
@@ -73,6 +74,11 @@ export const FEATURES: readonly Feature[] = [
     id: "earlier-messages", title: "更早的消息", given: "long-conversation", enter: [{ press: "nav-coordinator" }], shows: "load-earlier-messages",
     use: "A conversation opens on its newest 40 messages. This button at the top reads the 40 before them and keeps the reader's place.",
     code: ["src/store/app-store/message-history.ts", "src/lib/place-keeper.ts", "src/ui/earlier-button.tsx"],
+  },
+  {
+    id: "unread-marks", title: "未读的对话", given: "unread", enter: [{ press: "nav-coordinator" }], shows: "unread-p2",
+    use: "A dot and a heavier name in the sidebar: `unread-coordinator`, `unread-<projectId>`. Opening the conversation while the window is in front clears it. A project with a task waiting for the user shows the amber dot instead.",
+    code: ["src/store/app-store/unread.ts", "src/components/Sidebar.tsx"],
   },
   {
     id: "waiting-message", title: "还没读到的消息", given: "message-waiting", enter: [{ press: "nav-coordinator" }], shows: "waiting-message",

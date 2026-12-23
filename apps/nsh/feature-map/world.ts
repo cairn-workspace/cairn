@@ -477,6 +477,9 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
       }),
     },
   },
+  unread: {
+    network: { "GET *api/teams/*/notifications": ok({ unreadThreadIds: ["chief-p1", "chief-p2"] }) },
+  },
   "message-waiting": {
     network: {
       ...changed({ chiefThreads: BOOTSTRAP.chiefThreads.map((one) => (one.id === "coord-1" ? { ...one, pending: [{ messageId: "u-new", state: "queued" }] } : one)) }),

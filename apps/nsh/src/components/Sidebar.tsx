@@ -44,6 +44,7 @@ import {
   sidebarOpen,
   sidebarLaidWidth,
   toggleSidebar,
+  conversationUnread,
 } from "../store/app-store";
 import { archiveProject } from "../store/project-settings";
 import { FoldChevron } from "../ui/fold-chevron";
@@ -666,7 +667,7 @@ function ProjectRow(props: {
         >
           <Text
             class={`text-[13px] ${
-              isSelected() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
+              isSelected() ? "text-sidebar-accent-foreground" : conversationUnread(props.projectId) ? "font-medium text-foreground" : "text-sidebar-foreground/85"
             }`}
             style={{ numberOfLines: 1 }}
           >
@@ -675,6 +676,9 @@ function ProjectRow(props: {
         </Button>
         <If when={props.hasWaiting}>
           <StatusDot tone="waiting" size={6} />
+        </If>
+        <If when={!props.hasWaiting && conversationUnread(props.projectId)}>
+          <StatusDot testID={`unread-${props.projectId}`} tone="accent" size={6} />
         </If>
         <If when={workers().length > 0}>
           <Text class="text-[12px] text-muted-foreground pr-1.5">{workers().length}</Text>
@@ -820,13 +824,16 @@ export function Sidebar() {
           <CairnMark size={16} tone="fg" />
           <Text
             class={`flex-1 text-[13px] ${
-              isCoord() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
+              isCoord() ? "text-sidebar-accent-foreground" : conversationUnread(null) ? "font-medium text-foreground" : "text-sidebar-foreground/85"
             }`}
           >
             Coordinator
           </Text>
           <If when={connectionState() === "error"}>
             <StatusDot tone="error" size={6} />
+          </If>
+          <If when={connectionState() !== "error" && conversationUnread(null)}>
+            <StatusDot testID="unread-coordinator" tone="accent" size={6} />
           </If>
         </Button>
 

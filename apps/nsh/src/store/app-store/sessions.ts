@@ -22,6 +22,7 @@ import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
+import { loadUnread, noteUnread } from "./unread";
 import { wasWithdrawn } from "./waiting-messages";
 import { hasEarlierMessages, MESSAGE_PAGE, readConversation } from "./message-history";
 import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
@@ -379,6 +380,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       streamConnectionId = connId;
       void syncFollowedConversation(undefined, { catchUp: true });
       reloadErroredTaskThreads(openTaskTabIds());
+      void loadUnread();
     },
     onConversationEvent: (conversationId, ev) => {
       if (conversationId !== currentConversationId()) return;
@@ -436,6 +438,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       }
     },
     onNotification: (ev) => {
+      noteUnread(ev.notification as NotificationRecordLike | undefined);
       showNotification(ev.notification as NotificationRecordLike | undefined);
       scheduleBootstrapRefresh();
     },
@@ -873,6 +876,7 @@ async function connect(chosen?: HostConfig) {
     writeCachedBootstrap(host.url, data);
     batch(() => {
       setWorkspaceData(data, { syncConversation: false });
+      void loadUnread();
       connectionState.set("connected");
       connectionError.set(null);
       if (!selectedMachineId()) {
