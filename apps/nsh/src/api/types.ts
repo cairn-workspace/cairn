@@ -18,6 +18,7 @@ export interface CairnUser {
   email?: string | null;
   displayName?: string | null;
   locale?: string | null;
+  avatarUrl?: string | null;
 }
 
 export interface CairnProject {
@@ -283,6 +284,7 @@ export interface CairnProvider {
 export interface CairnBootstrap {
   teamId: string;
   user?: CairnUser | null;
+  githubLogin?: string | null;
   teams?: { id: string; name?: string | null }[];
   projects: CairnProject[];
   todos: CairnTodo[];

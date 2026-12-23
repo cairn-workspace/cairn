@@ -51,6 +51,7 @@ export function createCoordinatorDispatchRuntime(
     }
     const key = JSON.stringify(
       [
+        'title',
         'prompt',
         'briefing',
         'projectId',

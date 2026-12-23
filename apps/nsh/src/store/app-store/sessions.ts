@@ -13,7 +13,7 @@ import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, c
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { ON_THIS_COMPUTER, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
+import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, occupiedServer, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
@@ -478,11 +478,12 @@ async function loadSavedHost(): Promise<HostConfig | null> {
   }
 }
 
-async function connectWith(request: () => Promise<HostConfig>): Promise<boolean> {
+async function connectWith(request: () => Promise<HostConfig | null>): Promise<boolean> {
   pairingBusy.set(true);
   connectionError.set(null);
   try {
     const cfg = await request();
+    if (!cfg) return false;
     await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
     needsPairing.set(false);
     if (cfg.source !== "this-computer" && !cfg.runsTasksHere) void stopThisComputer().catch(() => {});
@@ -520,18 +521,48 @@ export async function moveToServer(signIn: SignIn): Promise<boolean> {
   if (from?.source !== "this-computer") return false;
   const moved = await connectWith(async () => {
     const to = await requestSignIn(signIn);
-    const done = await moveHostData(from, to).catch(async (err: unknown) => {
-      if (signIn.way !== "token") await signOutDevice(to).catch(() => {});
+    const release = () => (signIn.way === "token" ? Promise.resolve() : signOutDevice(to).catch(() => {}));
+    const answer = await moveHostData(from, to, false).catch(async (err: unknown) => {
+      await release();
       throw err;
     });
-    if (!done) {
-      if (signIn.way !== "token") await signOutDevice(to).catch(() => {});
-      throw new Error("那台服务器上已经有内容，所以什么都没有搬。请换一台空的服务器。");
-    }
-    return { ...to, runsTasksHere: true };
+    if (answer.moved) return { ...to, runsTasksHere: true };
+    occupiedServer.set({ to, content: answer.counts, release });
+    return null;
   });
-  if (moved) showToast(`已搬到服务器，${ON_THIS_COMPUTER}的原内容还留着`, { tone: "ok" });
+  if (moved) announceMove();
   return moved;
+}
+
+const announceMove = () => showToast(`已搬到服务器，${ON_THIS_COMPUTER}的原内容还留着`, { tone: "ok" });
+
+export async function replaceOccupiedServer(): Promise<boolean> {
+  const from = hostConfig();
+  const target = occupiedServer();
+  if (from?.source !== "this-computer" || !target) return false;
+  const moved = await connectWith(async () => {
+    const { moved: done } = await moveHostData(from, target.to, true);
+    if (!done) throw new Error("那台服务器的版本太旧，还不能替换内容。先更新它，再试一次。");
+    return { ...target.to, runsTasksHere: true };
+  });
+  if (!moved) return false;
+  occupiedServer.set(null);
+  announceMove();
+  return true;
+}
+
+export async function useOccupiedServer(): Promise<boolean> {
+  const target = occupiedServer();
+  if (!target) return false;
+  const connected = await connectWith(async () => target.to);
+  if (connected) occupiedServer.set(null);
+  return connected;
+}
+
+export function leaveOccupiedServer(): void {
+  void occupiedServer()?.release();
+  occupiedServer.set(null);
+  connectionError.set(null);
 }
 
 export async function setRunsTasksHere(on: boolean) {

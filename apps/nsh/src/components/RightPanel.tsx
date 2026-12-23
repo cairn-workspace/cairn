@@ -185,7 +185,7 @@ function TasksTab() {
   const sections = () => tasksBySection();
 
   return (
-    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-3">
+    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
       <If when={sections().length === 0}>
         <EmptyState title="还没有任务" detail="在对话里交代一件事，任务会出现在这里。" />
       </If>
@@ -257,7 +257,7 @@ function OutputsTab() {
   };
   const empty = () => outputs().length === 0;
   return (
-    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-3">
+    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
       <If when={!empty()}>
         <NativePressButton
           testID="output-type"
@@ -369,7 +369,7 @@ function ComputersTab() {
   const machines = () => orderMachines(bootstrapData()?.machines ?? []);
   const loadingFirst = () => computersLoading() && computers().length === 0;
   return (
-    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-4">
+    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-4">
       <If when={machines().length === 0}>
         <EmptyState title="还没有连接电脑" detail="在设置的「执行机」里添加一台。" />
       </If>

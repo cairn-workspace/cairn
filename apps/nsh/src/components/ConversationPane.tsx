@@ -24,14 +24,14 @@ import {
 } from "../lib/format";
 import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
-import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
+import { firstPendingQuestion, quickAnswersOf, questionCardOf } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { placeStartedTasks } from "../lib/started-tasks";
 import { resolveTaskAccountState } from "../lib/task-account";
 import { createVoiceInput, type VoiceInput } from "../lib/voice-input";
 import { openMacPermissionPane } from "../api/auth-and-machines";
-import { endInView } from "../lib/transcript-follow";
+import { endInView, staysPinned } from "../lib/transcript-follow";
 import {
   extractMessageWorkSteps,
   groupOarRecords,
@@ -95,7 +95,7 @@ import {
 import { ON_THIS_COMPUTER } from "../api/this-computer";
 import { ComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { LoadingLine, SkeletonMessages } from "../ui/loading";
+import { LoadingLine, ShimmerText, SkeletonMessages } from "../ui/loading";
 import { sidebarSlide } from "../ui/panel-slide";
 import { dimmedBehind } from "../ui/app-focus";
 import { ContextRing } from "../ui/primitives";
@@ -132,8 +132,8 @@ import { PendingAttachments, UserBubble } from "./MessageAttachments";
 import {
   createQuestionSession,
   QuestionActions,
+  QuestionInConversation,
   QuestionPanel,
-  QuestionReceipt,
   type QuestionSession,
 } from "./QuestionPanel";
 import { createDockMove, StartPage, startLift } from "./StartPage";
@@ -142,6 +142,7 @@ import { TaskBeforeLog } from "./TaskBeforeLog";
 import { TaskGroup } from "./TaskGroup";
 import { VoiceButton, VoiceControls } from "./VoiceControls";
 import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
+import { READING } from "../ui/surface-tokens";
 
 export { focusComposer, modelPickerOpen } from "./ConversationComposer";
 
@@ -269,11 +270,12 @@ export function ConversationPane() {
     farFromLatest.set(screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1);
     const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
     if (atEnd === null) return;
-    const movedUp = y < lastScroll.y - 1 && e.contentSize.height >= lastScroll.height;
-    lastScroll = { y, height: e.contentSize.height };
-    if (movedUp) settling = false;
-    if (atEnd) settling = false;
-    if (!settling) pinned = atEnd;
+    const now = { y, height: e.contentSize.height };
+    const grew = now.height > lastScroll.height;
+    pinned = staysPinned(pinned, atEnd, lastScroll, now);
+    lastScroll = now;
+    if (!pinned || atEnd) settling = false;
+    else if (grew && !settling) scrollRef?.scrollToEnd({ animated: false });
   };
 
   effect(() => {
@@ -318,7 +320,7 @@ export function ConversationPane() {
     ),
   );
   const startedTasks = computed(() =>
-    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? []),
+    placeStartedTasks(messages().filter((m) => !isPureSystemNoise(m)), bootstrapData()?.todos ?? [], coordinatorWork().folded),
   );
   const startsTasks = (id: string) => {
     const shown = visibleMessages();
@@ -343,6 +345,7 @@ export function ConversationPane() {
       (m) =>
         !isPureSystemNoise(m) &&
         !startedTasks().calls.has(m.id) &&
+        !coordinatorWork().folded.has(m.id) &&
         !(isStoredCall(m) && new Date(m.createdAt ?? 0).getTime() >= coveredSince()),
     );
   const chiefWorkState = (id: string, steps: WorkStep[]): TraceItem["state"] => {
@@ -398,10 +401,12 @@ export function ConversationPane() {
   const pendingCard = computed(() => (isOarView() ? null : firstPendingQuestion(messages())), {
     equals: (a, b) => a?.requestId === b?.requestId,
   });
-  const question = computed(() => {
+  const asked = computed(() => {
     const card = pendingCard();
-    return card ? createQuestionSession(card) : null;
+    return card ? { session: createQuestionSession(card), quick: quickAnswersOf(card) !== null } : null;
   });
+  const thinkingAloud = () => liveStreamThinking() && !asked();
+  const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
   const cardShown = signal<QuestionSession | null>(null);
   const starting = () =>
     !messagesLoading() && !messagesError() && visibleMessages().length === 0 && connectionState() === "connected" && activeView().kind !== "worker";
@@ -426,9 +431,9 @@ export function ConversationPane() {
   };
 
   const sendDraft = async () => {
-    const asked = question();
-    if (asked) {
-      answerWithDraft(asked);
+    const waiting = asked();
+    if (waiting && (!waiting.quick || canSend())) {
+      answerWithDraft(waiting.session);
       return;
     }
     if (!canSend() || sendingMessage()) return;
@@ -459,6 +464,8 @@ export function ConversationPane() {
 
       <TopBarScroll
         testID="conversation-scroll"
+        surface="background"
+        foot={starting() || helperView() ? undefined : composerHeight()}
         ref={(ref) => {
           scrollRef = ref;
         }}
@@ -597,7 +604,7 @@ export function ConversationPane() {
                 },
               },
             ]}
-            class="gap-5"
+            class="gap-4"
           >
             <Each of={switchMarksAfter(null)} key={(m) => m.id}>
               {(mark) => <ModelSwitchDivider mark={mark()} />}
@@ -610,7 +617,7 @@ export function ConversationPane() {
                 const qBlock = () => questionCardOf(msg().content);
                 const offlineNotice = () => extractRunnerOfflineNotice(msg().content);
                 return (
-                  <View class="gap-5">
+                  <View class="gap-4">
                     <If when={coordinatorWork().before.get(msg().id)}>
                       {(work) => <CoordinatorWork work={work()} />}
                     </If>
@@ -637,7 +644,15 @@ export function ConversationPane() {
                           durationMs={messageDuration(msg().content)}
                         />
                       </If>
-                      <If when={qBlock()}>{(card) => <QuestionReceipt card={card()} />}</If>
+                      <If when={qBlock()}>
+                        {(card) => (
+                          <QuestionInConversation
+                            card={card()}
+                            session={asked()?.session.card.requestId === card().requestId ? (asked()?.session ?? null) : null}
+                            typing={draft().trim().length > 0}
+                          />
+                        )}
+                      </If>
                       <If when={!isUser() && !qBlock() && text().length > 0}>
                         <View
                           class="w-full"
@@ -664,7 +679,7 @@ export function ConversationPane() {
                             )
                           }
                         >
-                          <AssistantReply text={text()} msgId={msg().id} startsTasks={startsTasks(msg().id)} />
+                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} startsTasks={startsTasks(msg().id)} />
                         </View>
                       </If>
                     </View>
@@ -682,16 +697,15 @@ export function ConversationPane() {
             </If>
             <If
               when={
-                (liveActivity() && coordinatorWork().trailing?.state !== "active") ||
-                liveStreamThinking() ||
+                ((liveActivity() || thinkingAloud()) && coordinatorWork().trailing?.state !== "active") ||
                 liveStreamText().length > 0
               }
             >
               <View testID="assistant-streaming" class="w-full max-w-[740px] gap-1.5">
-                <If when={liveActivity() || (liveStreamThinking() && !liveStreamText())}>
-                  <Text class="text-[13.5px] text-muted-foreground" style={{ numberOfLines: 2 }}>
+                <If when={coordinatorWork().trailing?.state !== "active" && (liveActivity() || (thinkingAloud() && !liveStreamText()))}>
+                  <ShimmerText class="text-[14px] text-muted-foreground" style={{ numberOfLines: 2 }}>
                     {liveActivity() || traceText().thinking}
-                  </Text>
+                  </ShimmerText>
                 </If>
                 <If when={liveStreamText().length > 0}>
                   <TextView
@@ -699,7 +713,7 @@ export function ConversationPane() {
                     links="open"
                     selectable
                     options={{ streaming: true }}
-                    class="text-[16px] text-foreground leading-[25px]"
+                    class={`${READING} text-foreground/85`}
                   />
                 </If>
               </View>

@@ -1,6 +1,6 @@
-import { cleanup, keymap, signal, Text, View } from "nsh";
+import { cleanup, keymap, platform, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { answerFor, answerText, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
+import { answerFor, answerText, quickAnswersOf, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
 import { answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
@@ -142,7 +142,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? "收起问题" : "展开问题"} disabled={false} onPress={() => open.set(!open())} />
       </View>
       <Reveal open={open()}>
-        <Text testID="question-text" class="px-2 pb-3 pt-2 text-[15px] leading-[22px] text-foreground">
+        <Text testID="question-text" class="px-2 pb-3 pt-2 text-[14px] leading-[23px] text-foreground">
           {withLatinSpaces(prompt().question)}
         </Text>
         <Each of={prompt().options} key={(o) => o.label}>
@@ -212,7 +212,66 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
   );
 }
 
-export function QuestionReceipt(props: { card: QuestionCard }) {
+function FirstAnswerKey(props: { onPick: () => void }) {
+  cleanup(keymap.bind({ "mod+enter": props.onPick }, { when: "always" }));
+  return null;
+}
+
+function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
+  const answers = () => quickAnswersOf(props.card) ?? [];
+  const pick = (index: number) => props.session?.pick(index);
+  return (
+    <View testID="suggested-answers" role="group" accessibilityLabel="建议的回答" class="gap-2">
+      <If when={props.session && !props.typing}>
+        <FirstAnswerKey onPick={() => pick(answers()[0]?.index ?? 0)} />
+      </If>
+      <Text testID="suggested-question" class="text-[14px] font-medium leading-[23px] text-foreground">
+        {withLatinSpaces(props.card.questions[0]?.question ?? "")}
+      </Text>
+      <View class="flex-row flex-wrap items-center gap-1.5">
+        <Each of={answers()} key={(a) => a.label}>
+          {(answer, place) => (
+            <Button
+              testID={`suggested-answer-${place() + 1}`}
+              accessibilityLabel={answer().label}
+              disabled={!props.session || props.session.busy()}
+              onPress={() => pick(answer().index)}
+              style={{ borderCurve: "continuous" }}
+              class={`h-7 flex-row items-center gap-1.5 rounded-[8px] px-2 ${CONTROL_FILL}`}
+            >
+              <Text class="text-[13px] font-medium text-foreground">{withLatinSpaces(answer().label)}</Text>
+              <If when={place() === 0}>
+                <View class="-mr-0.5 flex-row gap-0.5">
+                  <KeyCap label={platform.os === "macos" ? "⌘" : "Ctrl"} />
+                  <KeyCap label="↵" />
+                </View>
+              </If>
+            </Button>
+          )}
+        </Each>
+      </View>
+    </View>
+  );
+}
+
+export function QuestionInConversation(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
+  const quick = quickAnswersOf(props.card) !== null;
+  const answered = signal(!quick || props.card.status !== "pending");
+  return (
+    <View class="w-full">
+      <If when={!answered()}>
+        <Reveal open={props.card.status === "pending"} onClosed={() => answered.set(true)}>
+          <SuggestedAnswers card={props.card} session={props.session} typing={props.typing} />
+        </Reveal>
+      </If>
+      <If when={answered()}>
+        <QuestionReceipt card={props.card} />
+      </If>
+    </View>
+  );
+}
+
+function QuestionReceipt(props: { card: QuestionCard }) {
   return (
     <View testID={`question-receipt-${props.card.requestId}`} class="gap-2">
       <Each of={props.card.questions} key={(q) => q.question}>

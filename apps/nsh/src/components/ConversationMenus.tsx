@@ -1,7 +1,8 @@
 import { cleanup, Clipboard, createMotion, Easing, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
-import { taskStanding, taskTone } from "../lib/task-standing";
+import type { CairnTodo } from "../api/types";
+import { taskStanding } from "../lib/task-standing";
 import type { TaskAccountState } from "../lib/task-account";
 import { childrenOf, groupOarRecords } from "../lib/work-trace";
 import {
@@ -35,9 +36,11 @@ import { Icon } from "../ui/icons";
 import { copyThreadLink, renamingTask } from "../ui/task-menu";
 import { SkeletonMessages } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
+import { StateSign } from "../ui/state-sign";
+import { signOf } from "./TaskGroup";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { rightSlide, sidebarSlide } from "../ui/panel-slide";
-import { glassCapsuleStyle, NativePopover, NativePressButton, StatusBadge } from "../ui/primitives";
+import { glassCapsuleStyle, NativePopover, NativePressButton } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar } from "../ui/top-bar";
@@ -171,8 +174,9 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
             )}
           </Each>
         </View>
-        <View class="border-t-[0.5px] border-foreground/[0.08] px-2.5 py-1.5">
+        <View class="border-t-[0.5px] border-foreground/[0.08]">
           <SearchField
+            bare
             testID="composer-plus-search"
             autoFocus
             value={query()}
@@ -321,6 +325,22 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
   );
 }
 
+function TaskStateButton(props: { todo: CairnTodo }) {
+  const sign = () => signOf(props.todo);
+  return (
+    <NativeTooltip text={taskStanding(props.todo)} placement="bottom" testID="tooltip-task-state">
+      <View
+        testID="task-state"
+        role="image"
+        accessibilityLabel={taskStanding(props.todo)}
+        class="h-7 w-7 shrink-0 items-center justify-center"
+      >
+        <StateSign state={sign().state} tone={sign().tone} />
+      </View>
+    </NativeTooltip>
+  );
+}
+
 export function ConversationTopBar(props: { title: () => string; taskAccount: () => TaskAccountState; onCopyConversation: () => void }) {
   return (
     <TopBar>
@@ -334,10 +354,7 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
           </If>
           <ThreadTitleMenu title={props.title()} onCopyConversation={props.onCopyConversation} />
           <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
-            <StatusBadge
-              label={taskStanding(currentTodo()!)}
-              tone={taskTone(currentTodo())}
-            />
+            <TaskStateButton todo={currentTodo()!} />
           </If>
         </View>
         <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>

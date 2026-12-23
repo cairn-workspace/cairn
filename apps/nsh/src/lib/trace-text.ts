@@ -1,21 +1,23 @@
 import type { OarStreamRecord } from "../api/types";
-import { groupOarRecords, obj, str, type WorkStep } from "./work-trace";
+import { describeTool, groupOarRecords, obj, str, type WorkStep } from "./work-trace";
 
 export type TraceLocale = "zh" | "en";
 
-export function resolveTraceLocale(chosen: string | null | undefined, system: string): TraceLocale {
-  if (chosen === "zh" || chosen === "en") return chosen;
-  return system.toLowerCase().startsWith("zh") ? "zh" : "en";
+export function resolveTraceLocale(chosen: string | null | undefined): TraceLocale {
+  return chosen === "en" ? "en" : "zh";
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const en = {
   thinking: "Thinking",
+  thinkingAbout: (headline: string) => `Thinking: ${headline}`,
+  thought: "Thought",
+  thoughtFor: (time: string) => `Thought for ${time}`,
+  minutes: (min: number, sec: number) => [min ? `${min}m` : "", sec ? `${sec}s` : ""].filter(Boolean).join(" "),
   working: "Working",
   worked: "Worked",
-  workedFor: (min: number, sec: number) =>
-    "Worked for " + [min ? `${min}m` : "", sec ? `${sec}s` : ""].filter(Boolean).join(" "),
+  workedFor: (time: string) => `Worked for ${time}`,
   workFailed: "Work failed",
   attempted: "Attempted to run commands",
   stopped: "Command stopped",
@@ -73,9 +75,13 @@ const en = {
 
 const zh: typeof en = {
   thinking: "思考中",
+  thinkingAbout: (headline) => `思考中：${headline}`,
+  thought: "已思考",
+  thoughtFor: (time) => `思考了 ${time}`,
+  minutes: (min, sec) => [min ? `${min} 分` : "", sec ? `${sec} 秒` : ""].filter(Boolean).join(" "),
   working: "处理中",
   worked: "已处理",
-  workedFor: (min, sec) => "用时 " + [min ? `${min} 分` : "", sec ? `${sec} 秒` : ""].filter(Boolean).join(" "),
+  workedFor: (time) => `用时 ${time}`,
   workFailed: "处理失败",
   attempted: "尝试运行命令",
   stopped: "命令已停止",
@@ -162,11 +168,28 @@ export function turnTitle(failed: boolean, durationMs: number | undefined, local
   if (failed) return text.workFailed;
   if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs <= 0) return text.worked;
   const sec = Math.max(1, Math.round(durationMs / 1000));
-  return text.workedFor(Math.floor(sec / 60), sec % 60);
+  return text.workedFor(text.minutes(Math.floor(sec / 60), sec % 60));
 }
 
-export function groupTitle(steps: WorkStep[], active: boolean, locale: TraceLocale): string {
+const headlineOf = (thought: string): string =>
+  [...thought.matchAll(/^\s*\*\*([^*\n]+)\*\*\s*$/gm)].at(-1)?.[1]?.trim() ?? "";
+
+export function thoughtTitle(step: WorkStep, locale: TraceLocale): string {
   const text = TRACE_TEXT[locale];
+  if (step.underway) {
+    const headline = headlineOf(step.detail);
+    return headline ? text.thinkingAbout(headline) : text.thinking;
+  }
+  const sec = Math.round((step.durationMs ?? 0) / 1000);
+  return sec < 1 ? text.thought : text.thoughtFor(text.minutes(Math.floor(sec / 60), sec % 60));
+}
+
+export function groupTitle(all: WorkStep[], active: boolean, locale: TraceLocale): string {
+  const text = TRACE_TEXT[locale];
+  const steps = all.filter((s) => s.kind === "tool");
+  const lastThought = all.at(-1);
+  if (steps.length === 0 && lastThought)
+    return thoughtTitle({ ...lastThought, durationMs: all.reduce((sum, s) => sum + (s.durationMs ?? 0), 0) }, locale);
   const first = steps[0];
   const n = steps.length;
   if (!first) return text.thinking;
@@ -185,7 +208,7 @@ export function groupTitle(steps: WorkStep[], active: boolean, locale: TraceLoca
 export function latestStep(records: OarStreamRecord[], locale: TraceLocale): string {
   const step = groupOarRecords(records, true).findLast((item) => item.kind === "work")?.steps?.at(-1);
   if (!step) return "";
-  if (step.kind === "thinking") return TRACE_TEXT[locale].thinking;
+  if (step.kind === "thinking") return thoughtTitle({ ...step, underway: true }, locale);
   return [toolTitle(step.title, locale), step.command?.replace(/\s+/g, " ").slice(0, 120)].filter(Boolean).join(" ");
 }
 
@@ -193,7 +216,11 @@ export function activityLabel(raw: unknown, locale: TraceLocale) {
   const p = obj(raw);
   const text = TRACE_TEXT[locale];
   const phase = str(p.phase);
-  if (phase === "tool") return str(p.detail, text.activity[str(p.tool)], p.tool, text.working);
+  if (phase === "tool") {
+    const [title, icon] = describeTool(str(p.tool));
+    if (icon === "message") return "";
+    return str(p.detail, text.activity[str(p.tool)], str(p.tool) && toolTitle(title, locale), text.working);
+  }
   if (phase === "thinking") return text.thinking;
   if (phase === "retrying") return text.retrying(String(p.attempt ?? 1));
   return ["preparing", "starting", "awaiting_model", "compacting"].includes(phase) ? text.activity[phase] : "";
