@@ -19,6 +19,9 @@ import { outputType, outputs } from "./panels";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 
+const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
+const MESSAGE_REFRESH_RETRY_FAST_MS = 900;
+
 async function restoreTodo(todoId: string, title: string) {
   const host = hostConfig();
   if (!host) return;
@@ -821,7 +824,7 @@ export async function submitMessage(raw: string): Promise<boolean> {
       }
       await sendTodoMessage(host, v.todoId, content);
       pendingAttachments.set([]);
-      setTimeout(() => void loadCurrentMessages(), 1200);
+      setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
       return true;
     }
 
@@ -845,7 +848,7 @@ export async function submitMessage(raw: string): Promise<boolean> {
     }
     pendingAttachments.set([]);
     if (!streamConnected()) {
-      setTimeout(() => void loadCurrentMessages(), 900);
+      setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_FAST_MS);
     }
     return true;
   } catch (err) {

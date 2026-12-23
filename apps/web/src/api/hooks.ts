@@ -337,7 +337,8 @@ export function useWarmConversationMessages(
         window.cancelIdleCallback?.(idleId);
       };
     } else {
-      const timerId = setTimeout(warm, 50);
+      const WARM_PREFETCH_DELAY_MS = 50;
+      const timerId = setTimeout(warm, WARM_PREFETCH_DELAY_MS);
       cancelWarm = () => {
         clearTimeout(timerId);
       };
