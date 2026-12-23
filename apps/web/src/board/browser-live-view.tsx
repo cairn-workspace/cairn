@@ -124,7 +124,7 @@ interface FrameLine {
   type: 'frame';
   seq?: unknown;
   data?: unknown;
-  metadata?: { deviceWidth?: unknown; deviceHeight?: unknown };
+  metadata?: { deviceWidth?: unknown };
 }
 
 function numberOr(value: unknown, fallback: number): number {
@@ -241,15 +241,13 @@ export function BrowserLiveView({
     const draw = async (line: FrameLine) => {
       if (typeof line.data !== 'string') return;
       scheduleSettle();
-      viewport.current = {
-        width: numberOr(line.metadata?.deviceWidth, BROWSER_PAGE_WIDTH),
-        height: numberOr(line.metadata?.deviceHeight, 720),
-      };
       const bitmap = await createImageBitmap(jpegBlob(line.data)).catch(() => null);
       if (ws?.readyState === WebSocket.OPEN)
         ws.send(new TextEncoder().encode(`${JSON.stringify({ type: 'ack', seq: line.seq })}\n`));
       const target = canvas.current;
       if (bitmap === null || cancelled || target === null) return;
+      const width = numberOr(line.metadata?.deviceWidth, BROWSER_PAGE_WIDTH);
+      viewport.current = { width, height: Math.round((width * bitmap.height) / bitmap.width) };
       if (target.width !== bitmap.width) target.width = bitmap.width;
       if (target.height !== bitmap.height) target.height = bitmap.height;
       target.getContext('2d')?.drawImage(bitmap, 0, 0);
@@ -289,12 +287,6 @@ export function BrowserLiveView({
               setStatus('live');
               void draw(line as unknown as FrameLine);
               continue;
-            }
-            if (line.type === 'status') {
-              viewport.current = {
-                width: numberOr(line.viewportWidth, viewport.current.width),
-                height: numberOr(line.viewportHeight, viewport.current.height),
-              };
             }
             if (line.type === 'tabs' && Array.isArray(line.tabs)) {
               const parsedTabs: BrowserTab[] = [];

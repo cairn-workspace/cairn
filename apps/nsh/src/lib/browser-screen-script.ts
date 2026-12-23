@@ -26,13 +26,13 @@ function createBrowserScreen(host) {
   async function draw(frame) {
     if (typeof frame.data !== "string") return;
     page.width = positive(frame.metadata && frame.metadata.deviceWidth, page.width);
-    page.height = positive(frame.metadata && frame.metadata.deviceHeight, page.height);
     clearTimeout(settle);
     settle = setTimeout(() => post([{ type: "config", quality: 88 }]), 400);
     const bytes = Uint8Array.from(atob(frame.data), (c) => c.charCodeAt(0));
     const picture = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" })).catch(() => null);
     post([{ type: "ack", seq: frame.seq }]);
     if (!picture) return;
+    page.height = Math.round((page.width * picture.height) / picture.width);
     if (canvas.width !== picture.width) canvas.width = picture.width;
     if (canvas.height !== picture.height) canvas.height = picture.height;
     canvas.getContext("2d").drawImage(picture, 0, 0);

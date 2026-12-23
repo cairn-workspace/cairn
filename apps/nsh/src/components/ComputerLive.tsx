@@ -16,7 +16,7 @@ import {
 } from "nsh";
 import { Button } from "nsh/base";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
-import { errorText } from "../store/app-store/state";
+import { errorText, hostConfig } from "../store/app-store/state";
 import { computers, computerScreenSessions, connectComputer, disconnectComputer, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { EmptyState } from "../ui/search-field";
@@ -218,6 +218,7 @@ export function ComputerLive(props: { computerId: string }) {
                 page = ref ?? undefined;
               }}
               html={firstPage()}
+              baseUrl={hostConfig()?.url}
               onMessage={(e) => onViewerMessage(e.data)}
               class="flex-1"
             />

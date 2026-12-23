@@ -576,6 +576,9 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   };
 
   cleanup(teardown);
+  effect(() => {
+    if (state() === "live" && activeRightTabId() === props.tab.id) term?.focus();
+  });
 
   return (
     <View testID="terminal-pane" class="flex-1">
@@ -683,7 +686,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       <Button
         accessibilityLabel={props.tab.title}
         onPress={() => activateRightTab(props.tab.id)}
-        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-6 ${dimmedBehind()}`}
+        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-5 ${dimmedBehind()}`}
       >
         <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
         <If when={!props.iconOnly}>
