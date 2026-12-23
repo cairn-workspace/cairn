@@ -26,6 +26,7 @@ import {
   BRAND,
   CLIENT_ERROR_CODES,
   ENV_VARS,
+  MACHINE_API_ROUTES,
   machineOarWorkerCredentialResponseSchema,
   OAR_WORKER_ASK_PARKED_REASON,
   PROVIDER_COMMAND_NOTICE,
@@ -419,7 +420,7 @@ export function createOarHostTools(
           cancelled?: boolean;
           parked?: boolean;
           reason?: string;
-        }>('/api/machine/oar/questions', {
+        }>(MACHINE_API_ROUTES.oarQuestions, {
           ...sessionBinding(),
           requestId: requestIdOf(args),
           questions,
@@ -445,12 +446,15 @@ export function createOarHostTools(
         required: [],
       },
       invoke: async (args) => {
-        const result = await transport.post<{ approved: boolean }>('/api/machine/oar/approvals', {
-          ...sessionBinding(),
-          requestId: requestIdOf(args),
-          ...(typeof args.text === 'string' ? { text: args.text } : {}),
-          ...(typeof args.type === 'string' ? { type: args.type } : {}),
-        });
+        const result = await transport.post<{ approved: boolean }>(
+          MACHINE_API_ROUTES.oarApprovals,
+          {
+            ...sessionBinding(),
+            requestId: requestIdOf(args),
+            ...(typeof args.text === 'string' ? { text: args.text } : {}),
+            ...(typeof args.type === 'string' ? { type: args.type } : {}),
+          },
+        );
         return JSON.stringify({ approved: result.approved === true });
       },
     },
@@ -477,7 +481,7 @@ export function createOarHostTools(
           key: string;
           token: string;
           sha256: string;
-        }>('/api/machine/oar/attachments', {
+        }>(MACHINE_API_ROUTES.oarAttachments, {
           ...prepared,
           requestId: requestIdOf(args),
           ...sessionBinding(),
@@ -514,7 +518,7 @@ export function createOarHostTools(
           sizeBytes: number;
           encoding: 'utf8' | 'base64';
           content: string;
-        }>('/api/machine/oar/attachments/read', { ...sessionBinding(), attachmentId });
+        }>(MACHINE_API_ROUTES.oarAttachmentsRead, { ...sessionBinding(), attachmentId });
         if (result.mimeType.startsWith('image/') && result.encoding === 'base64') {
           return {
             __mcpContent: [
@@ -550,7 +554,7 @@ export function createOarHostTools(
         const ref = typeof args.ref === 'string' ? args.ref.trim() : '';
         if (!ref) throw new Error('read_mention requires a ref such as skill:<id>');
         const result = await transport.post<Record<string, unknown>>(
-          '/api/machine/oar/mentions/read',
+          MACHINE_API_ROUTES.oarMentionsRead,
           { ...sessionBinding(), ref },
         );
         return JSON.stringify(result);
@@ -573,7 +577,7 @@ export function createOarHostTools(
         const name = typeof args.name === 'string' ? args.name.trim() : '';
         if (!name) throw new Error('get_secret requires a non-empty secret name');
         const result = await transport.post<{ name: string; value: string }>(
-          '/api/machine/oar/secrets',
+          MACHINE_API_ROUTES.oarSecrets,
           { ...sessionBinding(), requestId: requestIdOf(args), name },
         );
         return JSON.stringify(result);
@@ -586,12 +590,15 @@ export function createOarHostTools(
     inputSchema: tool.inputSchema,
     ...(tool.annotations !== undefined ? { annotations: tool.annotations as never } : {}),
     invoke: async (args) => {
-      const result = await transport.post<{ output: string }>('/api/machine/oar/connectors/call', {
-        ...sessionBinding(),
-        requestId: requestIdOf(args),
-        toolName: tool.name,
-        arguments: args,
-      });
+      const result = await transport.post<{ output: string }>(
+        MACHINE_API_ROUTES.oarConnectorsCall,
+        {
+          ...sessionBinding(),
+          requestId: requestIdOf(args),
+          toolName: tool.name,
+          arguments: args,
+        },
+      );
       return result.output;
     },
   }));
@@ -762,7 +769,7 @@ export function foregroundRunnerOptions(
     accounts,
     fetchCredential: async (request) =>
       machineOarWorkerCredentialResponseSchema.parse(
-        await credentialTransport.post('/api/machine/oar/credential', request),
+        await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
       ),
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     worker: buildOarWorkerRuntime({
@@ -773,14 +780,14 @@ export function foregroundRunnerOptions(
       runnerArgs: runner.args,
       fetchCredential: async (request) =>
         machineOarWorkerCredentialResponseSchema.parse(
-          await credentialTransport.post('/api/machine/oar/credential', request),
+          await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
         ),
       createTools: async (worker, live) => {
         let connectorTools: WorkerConnectorToolDescriptor[] = [];
         try {
           const listed = await credentialTransport.post<{
             tools?: WorkerConnectorToolDescriptor[];
-          }>('/api/machine/oar/connectors', {
+          }>(MACHINE_API_ROUTES.oarConnectors, {
             sessionId: worker.sessionId,
             runEpoch: live.runEpoch(),
           });

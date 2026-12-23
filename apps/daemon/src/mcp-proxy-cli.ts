@@ -1,5 +1,6 @@
 import process from 'node:process';
 import type { Readable, Writable } from 'node:stream';
+import { machineApiPath } from '@cairn/shared';
 import { readDeviceKey } from '@cairn/shared/runner-credential';
 import {
   isJSONRPCRequest,
@@ -127,10 +128,7 @@ export async function runStdioMcpProxyCli(options: StdioMcpProxyCliOptions): Pro
     fetchImpl = access.fetch(baseFetch);
   }
 
-  const endpoint = new URL(
-    `/api/machine/mcp-proxy/${encodeURIComponent(slug)}`,
-    machine.serverUrl,
-  ).toString();
+  const endpoint = new URL(machineApiPath.mcpProxy(slug), machine.serverUrl).toString();
 
   const input = (options.input ?? process.stdin) as Readable;
   const output = (options.output ?? process.stdout) as Writable;

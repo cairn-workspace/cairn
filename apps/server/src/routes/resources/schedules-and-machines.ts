@@ -5,6 +5,7 @@ import {
   PHASE_VALUES,
   patchMachineBodySchema,
   patchScheduleBodySchema,
+  SSE_EVENT_TYPES,
   THINKING_LEVELS,
   updateScheduleBodySchema,
 } from '@cairn/shared';
@@ -269,7 +270,7 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       };
       ctx.db.update(machine).set({ capabilities: nextCaps }).where(eq(machine.id, row.id)).run();
       ctx.hub.publish(row.teamId, () => ({
-        type: 'machine_presence',
+        type: SSE_EVENT_TYPES.machinePresence,
         machineId: row.id,
         online: row.online,
         facets: ['desktop'] satisfies MachinePresenceFacet[],

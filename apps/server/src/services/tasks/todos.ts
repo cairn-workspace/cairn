@@ -18,6 +18,7 @@ import {
   PLACEHOLDER_TITLE_FALLBACK,
   renderTaskText,
   runnerOsOf,
+  SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNotNull, isNull, max, min } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -680,6 +681,6 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
       }
     }
   });
-  deps.hub.publish(existing.teamId, () => ({ type: 'todo.deleted', todoId: id }));
+  deps.hub.publish(existing.teamId, () => ({ type: SSE_EVENT_TYPES.todoDeleted, todoId: id }));
   return true;
 }

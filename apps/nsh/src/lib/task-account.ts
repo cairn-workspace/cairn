@@ -1,6 +1,6 @@
 import {
   ACCOUNT_SWITCH_EVENT,
-  ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER,
+  accountVendorSignsInOncePerRunner,
   type AccountSwitchRecord,
   accountSwitchRecordSchema,
   isAccountVendor,
@@ -38,7 +38,6 @@ export interface TaskAccountState {
   latestSwitch: AccountSwitchRecord | null;
 }
 
-const ONE_ACCOUNT_VENDORS: readonly string[] = ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER;
 
 export function accountSwitchRecordOf(rec: OarStreamRecord): AccountSwitchRecord | null {
   if (rec.kind !== "lifecycle") return null;
@@ -97,7 +96,7 @@ export function accountLoginModeFor(
   slot: MachineVendorAccounts | null | undefined,
 ): "import" | "replace" | undefined {
   if (slot?.detected) return "import";
-  if (slot?.accounts?.length && ONE_ACCOUNT_VENDORS.includes(vendor)) return "replace";
+  if (slot?.accounts?.length && accountVendorSignsInOncePerRunner(vendor)) return "replace";
   return undefined;
 }
 
