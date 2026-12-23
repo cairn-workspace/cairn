@@ -13,3 +13,10 @@ test("a reply keeps its size and its lines when it stops being written", async (
     await app.press("next");
   }
 });
+
+test("a reply is as wide while it is being written as when it is done", async () => {
+  const app = await open("./test/reply-width-entry.tsx", { platform: "macos", width: 1000, height: 700 });
+  await app.waitFor("live-reply");
+  await app.waitUntil(() => app.layout("live-reply")!.width > 0);
+  expect(app.layout("live-reply")!.width).toBe(app.layout("assistant-bubble")!.width);
+});

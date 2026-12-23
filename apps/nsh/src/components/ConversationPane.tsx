@@ -689,7 +689,7 @@ export function ConversationPane() {
                 liveStreamText().length > 0
               }
             >
-              <View testID="assistant-streaming" class="w-full max-w-[740px] gap-1.5">
+              <View testID="assistant-streaming" class="w-full gap-1.5">
                 <If when={coordinatorWork().trailing?.state !== "active" && (liveActivity() || (thinkingAloud() && !liveStreamText()))}>
                   <ShimmerText class="text-[14px] text-muted-foreground" style={{ numberOfLines: 2 }}>
                     {liveActivity() || traceText().thinking}
