@@ -31,6 +31,7 @@ export * from './subagent.js';
 export * from './tool-names.js';
 export * from './tool-parameters.js';
 export * from './tool-result.js';
+export * from './transcribe-wire.js';
 export * from './worker-hand-back.js';
 export { WORKER_MARKER_MAX_FIELD_CHARS } from './worker-line-markers.js';
 export * from './worker-stale-memory.js';

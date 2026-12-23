@@ -24,6 +24,7 @@ import {
   groupedProjects,
   openNativeMenu,
   openOnboarding,
+  isDevelopmentBuild,
   openProjectSettings,
   openSettings,
   searchOpen,
@@ -130,7 +131,7 @@ function machineQuietSummary(m: CairnMachine): { text: string; attention: boolea
   return { text: machineActivity(m), attention: false };
 }
 
-const SIDEBAR_TOGGLE_LEFT = 90;
+const SIDEBAR_TOGGLE_LEFT = platform.os === "macos" ? 90 : 10;
 const SIDEBAR_ACTIONS_INSET = 10;
 export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 
@@ -727,11 +728,15 @@ function AccountMenu() {
             shortcut: "mod+,",
             onSelect: () => openSettings("account"),
           },
-          {
-            label: "引导流程",
-            symbol: "sparkles",
-            onSelect: () => openOnboarding(),
-          },
+          ...(isDevelopmentBuild()
+            ? [
+                {
+                  label: "引导流程",
+                  symbol: "sparkles",
+                  onSelect: () => openOnboarding(),
+                },
+              ]
+            : []),
           {
             label: "刷新数据",
             symbol: "arrow.clockwise",

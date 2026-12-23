@@ -1,5 +1,6 @@
 import {
   ACCOUNT_VENDOR_NAMES,
+  accountVendorOfHarnessRuntime,
   type ModelRef,
   type QuotaBlock,
   type QuotaWait,
@@ -23,10 +24,15 @@ import {
 import { nowMs } from '../../lib/ids.js';
 import { meteredDispatchCard, oarMeteredDispatchAction } from '../actions/action-registry.js';
 import { proposalCardId, proposeAction } from '../actions/proposal-store.js';
+import { earliestResumeAt } from '../coordinator/coordinator-account.js';
 import { announceQuestion } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
+import { machineRowDisplayName } from '../machines/machine-display.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
-import { runnerHasUsableVendorAccount } from '../machines/runner-account-eligibility.js';
+import {
+  isRunnerVendorAccountUsable,
+  runnerHasUsableVendorAccount,
+} from '../machines/runner-account-eligibility.js';
 import type { VapidKeys } from '../notifications/push.js';
 import {
   oarLifecycleTargetOf,
@@ -45,12 +51,19 @@ import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
 import { isEndedOarSessionStatus } from '../tasks/queued-send.js';
 import { getTodo } from '../tasks/todo-read.js';
-import { isTeamAutomaticAccountSwitchingEnabled } from './account-switch-effects.js';
+import {
+  isTeamAutomaticAccountSwitchingEnabled,
+  writeCoordinatorQuotaExhaustedNotice,
+} from './account-switch-effects.js';
 import {
   OAR_QUOTA_CONTROL_KIND,
   OAR_QUOTA_CONTROL_PREFIX,
   TERMINAL_QUOTA_PHASES,
 } from './quota-classifier.js';
+import {
+  buildAccountQuotaRecap,
+  formatQuotaRecapNotificationSnippet,
+} from './quota-usage-recap.js';
 
 export { isQuotaOrRateLimitError, quotaResetsAtOf } from './quota-classifier.js';
 
@@ -303,6 +316,90 @@ function isProjectArchived(db: Db, projectId: string | null | undefined): boolea
   return r?.archivedAt != null;
 }
 
+function announceQuotaExhausted(
+  deps: QuotaWaitDeps,
+  input: { row: typeof session.$inferSelect; resetsAt: number | null; now: number },
+): string | null {
+  const { row, now } = input;
+  const vendor = accountVendorOfHarnessRuntime(row.runtime);
+  if (vendor === null) return null;
+  try {
+    const owner = row.machineId
+      ? deps.db.select().from(machine).where(eq(machine.id, row.machineId)).get()
+      : undefined;
+    const pool = owner?.capabilities?.accounts?.[vendor];
+    const accounts = pool?.accounts ?? [];
+    const metadata = deps.store?.readSessionMetadata(row.id);
+    const failedId = metadata?.accountId?.trim() || pool?.activeAccountId?.trim() || '';
+    const failed = accounts.find((account) => account.id === failedId);
+    const scope = { vendor, model: metadata?.model };
+    const othersHaveQuota = accounts.some(
+      (account) => account.id !== failedId && isRunnerVendorAccountUsable(account, now, scope),
+    );
+    const resumable =
+      !othersHaveQuota && isTeamAutomaticAccountSwitchingEnabled(deps, row.teamId)
+        ? accounts
+        : failed !== undefined
+          ? [failed]
+          : [];
+    const resets = [
+      input.resetsAt,
+      earliestResumeAt(resumable, now, scope, pool?.activeAccountId ?? null),
+    ].filter((at): at is number => at !== null && at > now);
+    const recap = buildAccountQuotaRecap(deps.db, {
+      teamId: row.teamId,
+      vendor,
+      accountIds:
+        !othersHaveQuota && accounts.length > 0
+          ? accounts.map((account) => account.id)
+          : [failedId],
+      machineRow: owner ?? null,
+      now,
+    });
+    const paused = deps.db
+      .select({ id: session.id })
+      .from(session)
+      .where(
+        and(
+          eq(session.teamId, row.teamId),
+          eq(session.kind, 'worker'),
+          eq(session.status, 'rate_limited'),
+          eq(session.runtime, row.runtime),
+          row.machineId === null ? isNull(session.machineId) : eq(session.machineId, row.machineId),
+        ),
+      )
+      .all().length;
+    writeCoordinatorQuotaExhaustedNotice(deps, {
+      teamId: row.teamId,
+      ...(owner !== undefined
+        ? { machineId: owner.id, machineName: machineRowDisplayName(owner) }
+        : {}),
+      vendor,
+      ...(othersHaveQuota
+        ? {
+            exhaustedAccountLabel:
+              failed?.label?.trim() || failedId || ACCOUNT_VENDOR_NAMES[vendor],
+          }
+        : {}),
+      pausedTasks: paused,
+      ...(resets.length > 0
+        ? { earliestResetAt: new Date(Math.min(...resets)).toISOString() }
+        : {}),
+      recap,
+      now,
+    });
+    return formatQuotaRecapNotificationSnippet(recap, localeOfTeam(deps.db));
+  } catch (err) {
+    deps
+      .oarWorkers?.()
+      .logger?.warn(
+        { component: 'quota-wait', event: 'quota_recap_failed', sessionId: row.id, err },
+        'quota recap could not be written; the task still waits for quota',
+      );
+    return null;
+  }
+}
+
 export function applyOarQuotaWait(
   deps: QuotaWaitDeps,
   input: {
@@ -361,6 +458,10 @@ export function applyOarQuotaWait(
     writeControl(deps, control);
   });
   if (attempts === 1) {
+    const recapSnippet =
+      input.block.kind === 'quota'
+        ? announceQuotaExhausted(deps, { row, resetsAt: explicitResetsAt, now })
+        : null;
     routeOarLifecycleOutcome(
       deps,
       oarLifecycleTargetOf(deps.db, {
@@ -370,6 +471,7 @@ export function applyOarQuotaWait(
       }),
       'rate_limited',
       now,
+      recapSnippet,
     );
     proposeMeteredFallback(deps, { sessionId: input.sessionId, teamId: input.teamId, row });
   }

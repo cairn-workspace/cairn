@@ -46,7 +46,7 @@ async function mergeCommit(
   const candidate = join(temp, 'candidate');
   let added = false;
   try {
-    await runGitOk(['worktree', 'add', '--detach', candidate, base], { cwd: dir });
+    await gitPrim.worktreeAddDetached(dir, candidate, base);
     added = true;
     const merged = await runGit(['merge', '--no-ff', '--no-commit', command.judgedHead], {
       cwd: candidate,

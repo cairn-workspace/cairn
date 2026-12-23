@@ -133,6 +133,9 @@ export function markPresence(
   const machineToolsChanged =
     merged !== undefined &&
     JSON.stringify(merged.machineTools) !== JSON.stringify(row.capabilities?.machineTools);
+  const speechChanged =
+    merged !== undefined &&
+    JSON.stringify(merged.transcribe) !== JSON.stringify(row.capabilities?.transcribe);
   const accountsChanged =
     merged !== undefined &&
     JSON.stringify(normalizeAccountsForDiff(merged.accounts)) !==
@@ -145,6 +148,7 @@ export function markPresence(
   if (desktopChanged || computerChanged) facets.push('desktop');
   if (runtimeUpdateChanged || antigravityChanged) facets.push('runtimes');
   if (machineToolsChanged || githubPushChanged) facets.push('tools');
+  if (speechChanged) facets.push('speech');
   if (strainChanged) facets.push('strain');
   if (facets.length > 0) {
     const online = admitOnline || row.online;

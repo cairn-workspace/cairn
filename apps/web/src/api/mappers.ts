@@ -15,10 +15,8 @@ import type {
   TodoRecord as WireTodo,
 } from '@cairn/shared';
 import {
-  ACCOUNT_VENDOR_NAMES,
   API_ERROR_PREFIX_RE,
   ASK_USER_QUESTION_KIND,
-  accountSwitchedContentSchema,
   askUserQuestionContentSchema,
   CHIEF_TURN_ERROR_KIND,
   COMPACTION_ROW_KIND,
@@ -86,6 +84,7 @@ import {
   type TodoRecord as DisplayTodo,
   todoFailureFields,
 } from '../types/records.js';
+import { accountNoteOf } from './account-notes.js';
 import { activityLabel } from './activity.js';
 import { createChiefStreamMemo } from './chief-stream-cache.js';
 import { isStartingOwnerTurn, outageMachinesOf } from './chief-turn-state.js';
@@ -1092,26 +1091,9 @@ function computeChiefStream(
         }
         continue;
       }
-      const accountSwitch = accountSwitchedContentSchema.safeParse(parsed);
-      if (accountSwitch.success) {
-        const row = accountSwitch.data;
-        items.push({
-          kind: 'note',
-          text: row.automatic
-            ? '{host} 的 {vendor} {from} 额度用完，已自动切换到 {to}'
-            : row.moved > 0
-              ? '你把 {host} 的 {vendor} 切换到 {to}，{n} 个任务已在 {to} 上继续'
-              : '你把 {host} 的 {vendor} 切换到 {to}',
-          vars: {
-            host: row.machineName,
-            vendor: ACCOUNT_VENDOR_NAMES[row.vendor],
-            from: row.fromLabel,
-            to: row.toLabel,
-            n: String(row.moved),
-          },
-          machineVars: { host: row.machineId },
-          id: m.id,
-        });
+      const accountNote = accountNoteOf(parsed);
+      if (accountNote !== null) {
+        items.push({ ...accountNote, id: m.id });
         continue;
       }
       const switched = chiefModelFallbackContentSchema.safeParse(parsed);

@@ -1,7 +1,7 @@
 import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
-import { batch, Notifications, setColorScheme, setTheme, Storage, signal } from "nsh";
+import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
 import { createAppUpdateController, IDLE_APP_UPDATE, type AppUpdateState } from "../../lib/app-update";
@@ -38,6 +38,8 @@ export async function loadLook() {
   if (known && known.id !== "graphite") {
     colorSchemeId.set(known.id);
     setTheme(colorSchemeTheme(known.id));
+  } else if (platform.os === "windows") {
+    setTheme(colorSchemeTheme(known?.id ?? "graphite"));
   }
 }
 
@@ -154,6 +156,14 @@ export async function loadZoom() {
     }
   } catch {
     appZoom.set(1);
+  }
+}
+
+export function isDevelopmentBuild(): boolean {
+  try {
+    return appInfo().development;
+  } catch {
+    return false;
   }
 }
 

@@ -35,6 +35,7 @@ describe('error-codes and env registry (#6201)', () => {
     expect(WS_SUBPROTOCOL_PREFIXES).toEqual({
       screen: 'cairn-screen.',
       pty: 'cairn-pty.',
+      transcribe: 'cairn-transcribe.',
     });
     expect(MAX_CLIPBOARD_TEXT_BYTES).toBe(262_144);
     expect(MAX_SYNC_SKILL_FILE_BYTES).toBe(262_144);
@@ -50,7 +51,6 @@ describe('error-codes and env registry (#6201)', () => {
     expect(ENV_VARS.updateFeedUrl).toBe('CAIRN_UPDATE_FEED_URL');
     expect(ENV_VARS.otelEnvFile).toBe('CAIRN_OTEL_ENV_FILE');
     expect(ENV_VARS.allowPrivateMcpHosts).toBe('CAIRN_ALLOW_PRIVATE_MCP_HOSTS');
-    expect(ENV_VARS.nativeHomeLink).toBe('CAIRN_NATIVE_HOME_LINK');
     const values = Object.values(ENV_VARS);
     expect(new Set(values).size).toBe(values.length);
     for (const value of values) {

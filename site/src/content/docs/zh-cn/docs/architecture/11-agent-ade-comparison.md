@@ -60,6 +60,7 @@ flowchart TD
 
 ## 相关架构决策
 
+- [06. 模型、账号、限额与路由调度](/zh-cn/docs/architecture/06-models-accounts-and-routing/)
 - [ADR-0001: 坚持 Git Worktree + CoW 而非 LayerFS](/zh-cn/docs/adr/0001-git-worktree-and-cow-over-layerfs/)
 - [ADR-0002: 通过单一边界隔离 @botiverse/oar](/zh-cn/docs/adr/0002-single-oar-runtime-boundary/)
 - [ADR-0004: 纯出站执行机 WebSocket 协议](/zh-cn/docs/adr/0004-outbound-only-runner-websocket/)

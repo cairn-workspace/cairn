@@ -1,0 +1,275 @@
+import { computed, signal } from "nsh";
+import {
+  canUseThisComputer,
+  clearMacosUnlock,
+  type DesktopPresenceState,
+  fetchHostAwake,
+  fetchHostTrayState,
+  fetchMacosUnlockStatus,
+  type HostTrayState,
+  type LocalAwakeMode,
+  type LocalRunnerState,
+  type MacosUnlockStatus,
+  pushHostPresence,
+  saveMacosUnlock,
+  setHostAwake,
+  setHostRunnerEnabled,
+  subscribeHostEvents,
+  updateHostPresenceWindow,
+} from "../../api/this-computer";
+import { applyKeepAwakeSnapshot, configureKeepAwakeBridge } from "../../lib/keep-awake";
+import { showToast } from "../../lib/toast";
+import {
+  backgroundNotifications,
+  bootstrapData,
+  connectionState,
+  currentConversationId,
+  errorText,
+  hostConfig,
+  notificationPermission,
+} from "./state";
+
+export const hostTrayState = signal<HostTrayState | null>(null);
+export const togglingLocalRunner = signal(false);
+export const localRunnerError = signal<string | null>(null);
+
+export const unlockStatus = signal<MacosUnlockStatus | null>(null);
+export const unlockBusy = signal(false);
+export const unlockError = signal<string | null>(null);
+
+export const desktopPresence = signal<DesktopPresenceState>({
+  mainWindowOpen: true,
+  windowFocused: true,
+  canNotify: true,
+  sleeping: false,
+  locked: false,
+  systemIdleSec: 0,
+});
+
+let eventStreamAbort: AbortController | null = null;
+let eventStreamRunning = false;
+
+export const localHostBridgeActive = computed(() => {
+  if (!canUseThisComputer()) return false;
+  const host = hostConfig();
+  return Boolean(host && (host.source === "this-computer" || host.runsTasksHere));
+});
+
+export const localRunnerManaged = computed(() => localHostBridgeActive() && hostTrayState() !== null);
+
+export function runnerStateLabel(state: LocalRunnerState | undefined): string {
+  switch (state) {
+    case "on":
+      return "运行中";
+    case "starting":
+      return "启动中";
+    case "served":
+      return "托管中";
+    case "failed":
+      return "启动失败";
+    case "off":
+      return "已关闭";
+    default:
+      return "未连接";
+  }
+}
+
+export function awakeModeLabel(mode: LocalAwakeMode): string {
+  switch (mode) {
+    case "always":
+      return "始终开启";
+    case "when_runner_active":
+      return "执行机运行时";
+    case "off":
+      return "关闭";
+  }
+}
+
+configureKeepAwakeBridge({
+  isActive: () => localHostBridgeActive(),
+  setMode: async (mode) => {
+    const next = await setHostAwake({ mode });
+    return { mode: next.mode, active: next.active };
+  },
+});
+
+export async function refreshHostTrayState(): Promise<HostTrayState | null> {
+  if (!localHostBridgeActive()) return null;
+  try {
+    const next = await fetchHostTrayState();
+    hostTrayState.set(next);
+    return next;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncKeepAwakeStatus(): Promise<void> {
+  if (!localHostBridgeActive()) return;
+  try {
+    const status = await fetchHostAwake();
+    applyKeepAwakeSnapshot({ mode: status.mode, active: status.active });
+  } catch {
+  }
+}
+
+export async function toggleLocalRunner(enabled?: boolean): Promise<boolean> {
+  if (togglingLocalRunner() || !localHostBridgeActive()) return false;
+  const prev = hostTrayState();
+  const currentlyActive = prev?.runner === "on" || prev?.runner === "starting";
+  const target = enabled ?? !currentlyActive;
+  const optimistic: LocalRunnerState = target ? "starting" : "off";
+  togglingLocalRunner.set(true);
+  localRunnerError.set(null);
+  if (prev) hostTrayState.set({ ...prev, runner: optimistic });
+  try {
+    const res = await setHostRunnerEnabled(target);
+    hostTrayState.set(res.tray);
+    return res.enabled;
+  } catch (err) {
+    hostTrayState.set(prev);
+    const msg = errorText(err);
+    localRunnerError.set(msg);
+    showToast(`切换本机执行机失败：${msg}`, { tone: "error" });
+    return false;
+  } finally {
+    togglingLocalRunner.set(false);
+  }
+}
+
+export async function loadUnlockStatus(): Promise<MacosUnlockStatus | null> {
+  if (!canUseThisComputer()) return null;
+  try {
+    const next = await fetchMacosUnlockStatus();
+    unlockStatus.set(next);
+    unlockError.set(null);
+    return next;
+  } catch (err) {
+    unlockError.set(errorText(err));
+    return null;
+  }
+}
+
+export async function saveUnlockCredentials(input: { username?: string; password: string }): Promise<boolean> {
+  if (unlockBusy() || !canUseThisComputer()) return false;
+  unlockBusy.set(true);
+  unlockError.set(null);
+  try {
+    const next = await saveMacosUnlock({
+      ...(input.username?.trim() ? { username: input.username.trim() } : {}),
+      password: input.password,
+    });
+    unlockStatus.set(next);
+    showToast("已保存到 macOS 钥匙串", { tone: "ok" });
+    return true;
+  } catch (err) {
+    const msg = errorText(err);
+    unlockError.set(msg);
+    showToast(`保存解锁凭据失败：${msg}`, { tone: "error" });
+    return false;
+  } finally {
+    unlockBusy.set(false);
+  }
+}
+
+export async function clearUnlockCredentials(): Promise<boolean> {
+  if (unlockBusy() || !canUseThisComputer()) return false;
+  unlockBusy.set(true);
+  unlockError.set(null);
+  try {
+    const next = await clearMacosUnlock();
+    unlockStatus.set(next);
+    showToast("已清除解锁凭据", { tone: "ok" });
+    return true;
+  } catch (err) {
+    const msg = errorText(err);
+    unlockError.set(msg);
+    showToast(`清除解锁凭据失败：${msg}`, { tone: "error" });
+    return false;
+  } finally {
+    unlockBusy.set(false);
+  }
+}
+
+export async function syncDesktopPresence(patch?: Partial<DesktopPresenceState>): Promise<boolean> {
+  const prev = desktopPresence();
+  const next: DesktopPresenceState = {
+    ...prev,
+    canNotify: backgroundNotifications() && notificationPermission() !== "denied",
+    ...patch,
+  };
+  desktopPresence.set(next);
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!localHostBridgeActive() || !host || !teamId || connectionState() !== "connected") return false;
+  try {
+    await updateHostPresenceWindow({
+      mainWindowOpen: next.mainWindowOpen,
+      windowFocused: next.windowFocused,
+      canNotify: next.canNotify,
+      sleeping: next.sleeping,
+      locked: next.locked,
+      systemIdleSec: next.systemIdleSec,
+    });
+    const pushed = await pushHostPresence({
+      teamId,
+      activeThreadId: currentConversationId(),
+      ...(host.source === "this-computer" ? {} : { origin: host.url, token: host.token }),
+    });
+    return pushed.ok;
+  } catch {
+    return false;
+  }
+}
+
+export function reportSystemLocked(locked: boolean): Promise<boolean> {
+  return syncDesktopPresence({ locked });
+}
+
+export function reportSystemSleeping(sleeping: boolean): Promise<boolean> {
+  return syncDesktopPresence({ sleeping });
+}
+
+export function reportSystemIdle(systemIdleSec: number): Promise<boolean> {
+  const clamped = Number.isFinite(systemIdleSec) && systemIdleSec >= 0 ? Math.floor(systemIdleSec) : 0;
+  return syncDesktopPresence({ systemIdleSec: clamped });
+}
+
+export function stopHostEventStream() {
+  eventStreamRunning = false;
+  eventStreamAbort?.abort();
+  eventStreamAbort = null;
+}
+
+export function startHostEventStream() {
+  if (!localHostBridgeActive() || eventStreamRunning) return;
+  eventStreamRunning = true;
+  const controller = new AbortController();
+  eventStreamAbort = controller;
+  void refreshHostTrayState();
+  void syncKeepAwakeStatus();
+  void subscribeHostEvents((event, data) => {
+    if (event === "tray" && data && typeof data === "object") {
+      hostTrayState.set(data as HostTrayState);
+    } else if (event === "awake" && data && typeof data === "object") {
+      const payload = data as { mode?: LocalAwakeMode; active?: boolean };
+      if (payload.mode === "off" || payload.mode === "when_runner_active" || payload.mode === "always") {
+        applyKeepAwakeSnapshot({ mode: payload.mode, active: Boolean(payload.active) });
+      }
+    }
+  }, controller.signal)
+    .catch(() => {})
+    .finally(() => {
+      if (eventStreamAbort === controller) {
+        eventStreamAbort = null;
+        eventStreamRunning = false;
+      }
+    });
+}
+
+export function resetLocalHostState() {
+  stopHostEventStream();
+  hostTrayState.set(null);
+  localRunnerError.set(null);
+  togglingLocalRunner.set(false);
+}

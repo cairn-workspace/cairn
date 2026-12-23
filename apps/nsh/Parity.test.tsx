@@ -548,7 +548,7 @@ test("permissions granted in System Settings show as soon as the window is back"
   await firstRun(app);
   await app.press("onboard-next-btn");
   await app.press("onboard-next-btn");
-  await app.waitFor("text:还差授权");
+  await app.waitFor("text:待授权");
   expect(app.shows("onboard-grant-accessibility")).toBe(false);
   expect(app.enabled("onboard-grant-screen")).toBe(true);
   await app.setLifecycle("background");

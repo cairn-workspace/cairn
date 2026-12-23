@@ -1,6 +1,8 @@
 import { DESKTOP_SHELL_USER_AGENT } from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
 
+const USER_NAME = 'Alice Chen';
+
 type Calls = { install: number; check: number; remoteRetry: number };
 
 async function fakeBridge(page: Page, initialRemoteState: Record<string, unknown> | null = null) {
@@ -63,8 +65,8 @@ test.describe('desktop shell', () => {
     await page.goto('/app?scenario=providers-fleet');
     const footer = page.getByTestId('sidebar-footer');
     const account = footer.getByTestId('sidebar-account');
-    await expect(account.locator('[data-slot="avatar-initial"]')).toHaveText('X');
-    await expect(account.locator('span.truncate')).toHaveText('Alice Chen');
+    await expect(account.locator('[data-slot="avatar-initial"]')).toHaveText(USER_NAME.charAt(0));
+    await expect(account.locator('span.truncate')).toHaveText(USER_NAME);
     const update = footer.getByTestId('desktop-update');
     await expect(update).toHaveCount(0);
 
@@ -389,7 +391,7 @@ test('in the browser the footer shows the user account and has no update button'
   await page.goto('/app?scenario=providers-fleet');
   const footer = page.getByTestId('sidebar-footer');
   await expect(footer.getByTestId('sidebar-settings')).toBeVisible();
-  await expect(footer.getByTestId('sidebar-account').locator('span.truncate')).toHaveText('Alice Chen');
+  await expect(footer.getByTestId('sidebar-account').locator('span.truncate')).toHaveText(USER_NAME);
   await expect(footer.getByTestId('sidebar-footer-brand')).toHaveCount(0);
   await expect(footer.getByTestId('desktop-update')).toHaveCount(0);
 });

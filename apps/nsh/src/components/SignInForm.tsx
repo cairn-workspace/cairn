@@ -1,4 +1,4 @@
-import { type InputRef, type JSX, signal, Text, View } from "nsh";
+import { type InputRef, type JSX, platform, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { connectionError, pairingBusy, type SignIn } from "../store/app-store";
 import type { SignInWay } from "../lib/sign-in";
@@ -7,7 +7,7 @@ import { MacButton, SegmentedControl } from "../ui/primitives";
 import { SheetCard, SheetFooter, SheetRow } from "../ui/settings-parts";
 
 const ROW_INPUT_WIDTH = 260;
-const DEFAULT_DEVICE_NAME = "Cairn macOS";
+const DEFAULT_DEVICE_NAME = platform.os === "macos" ? "Cairn macOS" : platform.os === "windows" ? "Cairn Windows" : "Cairn";
 
 interface WayCopy {
   id: SignInWay;

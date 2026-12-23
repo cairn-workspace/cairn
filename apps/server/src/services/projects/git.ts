@@ -13,6 +13,7 @@ export {
   readLocalCheckoutOriginUrl,
   removeHostedRepoDir,
   repoDirFor,
+  repositoriesOfProjectRow,
   toProjectRecord,
   validateLocalRepoPath,
   validateRemoteLocalRepoPath,

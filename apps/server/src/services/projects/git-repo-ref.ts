@@ -7,6 +7,7 @@ import {
   type GithubRepoRef,
   gitHostedRepoPath,
   type ProjectRecord,
+  type ProjectRepository,
   parseGithubRepoRef,
   projectMergeConfigSchema,
   type SecretBox,
@@ -103,22 +104,62 @@ export function githubCloneUrl(ref: GithubRepoRef): string {
   return `https://github.com/${ref.owner}/${ref.repo}.git`;
 }
 
+export function repositoriesOfProjectRow(
+  row: Pick<
+    ProjectRow,
+    'repoKind' | 'githubRepo' | 'localPath' | 'localMachineId' | 'baseBranch' | 'repositories'
+  >,
+): ProjectRepository[] | undefined {
+  if (row.repoKind === 'hosted') return undefined;
+  if (row.repositories !== null && row.repositories !== undefined) {
+    return row.repositories;
+  }
+  if (row.repoKind === 'github' && row.githubRepo !== null && row.githubRepo.trim() !== '') {
+    return [
+      {
+        repoKind: 'github',
+        githubRepo: row.githubRepo,
+        baseBranch: row.baseBranch,
+      },
+    ];
+  }
+  if (row.repoKind === 'local' && row.localPath !== null && row.localPath.trim() !== '') {
+    return [
+      {
+        repoKind: 'local',
+        localPath: row.localPath,
+        localMachineId: row.localMachineId,
+        baseBranch: row.baseBranch,
+      },
+    ];
+  }
+  return undefined;
+}
+
 export function activeTeamGithubRepos(db: Pick<Db, 'select'>, teamId: string): string[] {
   const rows = db
-    .select({ githubRepo: project.githubRepo })
+    .select({
+      repoKind: project.repoKind,
+      githubRepo: project.githubRepo,
+      repositories: project.repositories,
+    })
     .from(project)
-    .where(
-      and(eq(project.teamId, teamId), eq(project.repoKind, 'github'), isNull(project.archivedAt)),
-    )
+    .where(and(eq(project.teamId, teamId), isNull(project.archivedAt)))
     .all();
   const deduped = new Map<string, string>();
-  for (const row of rows) {
-    if (row.githubRepo === null) continue;
-    const ref = parseGithubRepoRef(row.githubRepo);
-    if (ref === null) continue;
+  const addRef = (raw: string | null | undefined) => {
+    if (raw == null) return;
+    const ref = parseGithubRepoRef(raw);
+    if (ref === null) return;
     const slug = `${ref.owner}/${ref.repo}`;
     const key = slug.toLowerCase();
     if (!deduped.has(key)) deduped.set(key, slug);
+  };
+  for (const row of rows) {
+    if (row.repoKind === 'github') addRef(row.githubRepo);
+    for (const repo of row.repositories ?? []) {
+      if (repo.repoKind === 'github') addRef(repo.githubRepo);
+    }
   }
   return [...deduped.values()].sort().slice(0, GITHUB_PUSH_MAX_REPOS);
 }
@@ -213,6 +254,7 @@ export function readLocalCheckoutOriginUrl(localPath: string): string | null {
 
 export function toProjectRecord(row: ProjectRow, origin: string | undefined): ProjectRecord {
   const githubRef = githubRepoOfProject(row);
+  const repositories = repositoriesOfProjectRow(row);
   return {
     id: row.id,
     name: row.name,
@@ -221,6 +263,7 @@ export function toProjectRecord(row: ProjectRow, origin: string | undefined): Pr
     evidenceStore: row.evidenceStore,
     baseBranch: row.baseBranch,
     shipInstruction: row.shipInstruction ?? null,
+    ...(repositories !== undefined ? { repositories } : {}),
     ...(row.icon !== null ? { icon: row.icon } : {}),
     ...(row.color !== null ? { color: row.color } : {}),
     archivedAt: row.archivedAt,

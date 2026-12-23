@@ -781,7 +781,12 @@ export async function executeTurn(
             ),
           )
           .run();
-      } catch {}
+      } catch (err) {
+        state.deps.logger?.warn?.(
+          { threadId: managed.threadId, stepId: usageStepId, err },
+          'failed to persist coordinator turn TTFT',
+        );
+      }
     }
     const ttftBucket = classifyTtftBucket({
       coldOpen: timing?.coldOpen ?? false,
@@ -869,7 +874,12 @@ export async function executeTurn(
           records,
           state.deps.env,
         );
-      } catch {}
+      } catch (err) {
+        state.deps.logger?.warn?.(
+          { threadId: managed.threadId, stepId: input.messageId, err },
+          'failed to emit coordinator turn OTel spans',
+        );
+      }
     }
     if (
       finalStatus === 'completed' &&

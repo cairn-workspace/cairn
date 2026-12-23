@@ -127,7 +127,15 @@ async function readFreshCertPair(
         if (validToMs - Date.now() <= CERT_REFRESH_BEFORE_EXPIRY_MS) return null;
         return { cert, key };
       }
-    } catch {}
+    } catch (err) {
+      console.warn(
+        '[lan-direct-tls] failed to parse cached X509 certificate; falling back to mtime check',
+        {
+          certPath,
+          err: err instanceof Error ? err.message : String(err),
+        },
+      );
+    }
     if (Date.now() - stat.mtimeMs > 60 * 24 * 60 * 60 * 1000 - CERT_REFRESH_BEFORE_EXPIRY_MS) {
       return null;
     }
@@ -192,7 +200,16 @@ async function resolveTailscaleEndpoint(
             ? selfDns
             : firstDomain;
         return { bin, socketArgs, dnsName };
-      } catch {}
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+        if (code !== 'ENOENT') {
+          console.warn('[lan-direct-tls] tailscale status probe failed', {
+            bin,
+            err: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     }
   }
   return null;
@@ -222,7 +239,12 @@ async function provisionTailscaleCert(
       ],
       TAILSCALE_CERT_TIMEOUT_MS,
     );
-    await fs.chmod(keyPath, 0o600).catch(() => {});
+    await fs.chmod(keyPath, 0o600).catch((err: unknown) => {
+      console.warn('[lan-direct-tls] failed to restrict TLS key permissions', {
+        keyPath,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    });
     const [cert, key] = await Promise.all([
       fs.readFile(certPath, 'utf8'),
       fs.readFile(keyPath, 'utf8'),
@@ -230,7 +252,12 @@ async function provisionTailscaleCert(
     if (cert.includes('BEGIN CERTIFICATE') && key.includes('BEGIN')) {
       return { cert, key };
     }
-  } catch {}
+  } catch (err) {
+    console.warn('[lan-direct-tls] tailscale certificate provisioning failed', {
+      dnsName: endpoint.dnsName,
+      err: err instanceof Error ? err.message : String(err),
+    });
+  }
   return null;
 }
 

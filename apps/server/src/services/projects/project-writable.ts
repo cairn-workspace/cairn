@@ -3,7 +3,11 @@ import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
 import { HttpError, taskArchived } from '../../lib/errors.js';
 
-export function assertProjectWritable(db: Db, teamId: string, projectId: string): void {
+export function assertProjectWritable(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  projectId: string,
+): void {
   const row = db
     .select({ archivedAt: project.archivedAt })
     .from(project)

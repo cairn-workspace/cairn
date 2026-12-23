@@ -157,6 +157,7 @@ export async function openOarSessionGitCredential(input: {
   fetchCredential: FetchOarWorkerCredential;
   now?: () => number;
   log?: (line: string) => void;
+  onAdditionalGit?: (creds: BoundGitCredentials[]) => void;
 }): Promise<OarSessionGitCredential | null> {
   const request = (forceGitRefresh: boolean): MachineOarWorkerCredentialRequest => ({
     sessionId: input.sessionId,
@@ -166,7 +167,19 @@ export async function openOarSessionGitCredential(input: {
   });
   let initial: BoundGitCredentials | null = null;
   try {
-    initial = toBoundGitCredentials(await input.fetchCredential(request(false)));
+    const response = await input.fetchCredential(request(false));
+    initial = toBoundGitCredentials(response);
+    if (response.additionalGit && response.additionalGit.length > 0) {
+      input.onAdditionalGit?.(
+        response.additionalGit.map((git) => ({
+          username: git.username,
+          password: git.password,
+          url: git.url,
+          ...(git.kind !== undefined ? { kind: git.kind } : {}),
+          ...(git.expiresAt !== undefined ? { expiresAt: git.expiresAt } : {}),
+        })),
+      );
+    }
   } catch (error) {
     const detail = error instanceof Error && error.message !== '' ? error.message : String(error);
     input.log?.(`OAR session ${input.sessionId} git credential fetch skipped: ${detail}`);

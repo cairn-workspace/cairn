@@ -129,7 +129,7 @@ test('settings: a project without a repository says so in one row and has only t
 
 const RUNNERS = [
   { id: 'm-host', teamId: TEAM_ID, name: 'tw-dev', kind: 'local', online: true, lastSeenAt: 1, enabledRuntimes: ['pi'] },
-  { id: 'm-mini', teamId: TEAM_ID, name: 'Ians-Mac-mini', kind: 'remote', online: true, lastSeenAt: 1, enabledRuntimes: ['pi'] },
+  { id: 'm-mini', teamId: TEAM_ID, name: 'mac-mini', kind: 'remote', online: true, lastSeenAt: 1, enabledRuntimes: ['pi'] },
 ];
 
 function localProject(id: string, localMachineId?: string): WireProject & { localPath: string; localMachineId?: string } {
@@ -168,7 +168,7 @@ test('settings: a local project names the runner its folder is on under the path
   const unsetRow = page.getByTestId('project-local-machine');
   await expect(unsetRow).toContainText('选择执行机');
   await page.getByTestId('project-local-machine-select').click();
-  await page.getByRole('option', { name: /Ians-Mac-mini/ }).click();
+  await page.getByRole('option', { name: /mac-mini/ }).click();
   await expect.poll(() => stub.patches.at(-1)?.body).toEqual({ localMachineId: 'm-mini' });
-  await expect(unsetRow).toContainText('Ians-Mac-mini');
+  await expect(unsetRow).toContainText('mac-mini');
 });

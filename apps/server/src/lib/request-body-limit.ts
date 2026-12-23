@@ -2,6 +2,7 @@ import {
   ATTACHMENT_MAX_BYTES,
   MACHINE_API_ROUTES,
   MAX_BROWSER_FILECHOOSER_TOTAL_BYTES,
+  TRANSCRIBE_MAX_AUDIO_BYTES,
 } from '@cairn/shared';
 import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -43,6 +44,10 @@ function budgetOf(c: Context): number {
       return 16 * KIB;
     case MACHINE_API_ROUTES.computerCall:
       return 24 * MIB;
+    case '/api/teams/:id/transcriptions':
+      return TRANSCRIBE_MAX_AUDIO_BYTES + 64 * KIB;
+    case '/api/teams/:id/transcriptions/session':
+      return 64 * KIB;
     case MACHINE_API_ROUTES.computerAttachment:
     case '/api/uploads/upload':
       return MULTIPART_BODY_BYTES;
