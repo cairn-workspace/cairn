@@ -38,6 +38,7 @@ import {
   harnessRuntimeSchema,
   helperPolicySchema,
   helperWorkspaceModeSchema,
+  oarPreparingSchema,
   oarSessionStatusSchema,
   oarWorkerDispatchRequestSchema,
   oarWorkerInputRequestSchema,
@@ -725,6 +726,7 @@ export const machineOarSessionStatusBodySchema = z.object({
   runEpoch: z.number().int().positive(),
   runtimeSessionId: z.string().min(1).optional(),
   workspace: workspaceFileInstanceSchema.optional(),
+  preparing: oarPreparingSchema.optional(),
   error: z
     .object({
       code: z.string().min(1).max(200),

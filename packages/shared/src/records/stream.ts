@@ -387,6 +387,21 @@ export const OAR_SESSION_STATUS_VALUES = [
 export const oarSessionStatusSchema = z.enum(OAR_SESSION_STATUS_VALUES);
 export type OarSessionStatus = z.infer<typeof oarSessionStatusSchema>;
 
+export const OAR_PREPARING_STEPS = [
+  'fetching',
+  'worktree',
+  'dependencies',
+  'starting-agent',
+] as const;
+export const oarPreparingStepSchema = z.enum(OAR_PREPARING_STEPS);
+export type OarPreparingStep = z.infer<typeof oarPreparingStepSchema>;
+
+export const oarPreparingSchema = z.object({
+  step: oarPreparingStepSchema,
+  since: epochMs,
+});
+export type OarPreparing = z.infer<typeof oarPreparingSchema>;
+
 export const ENDED_OAR_SESSION_STATUSES = [
   'completed',
   'failed',
