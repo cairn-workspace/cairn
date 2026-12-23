@@ -149,7 +149,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
             </View>
             <If when={props.card.engine}>{(engine) => <KeyPageButton engine={engine()} />}</If>
           </View>
-          <FieldFrame class={`pr-1 ${problem() ? "border-status-error" : ""}`}>
+          <FieldFrame class="pr-1" wrong={problem().length > 0}>
             <Input
               testID="secret-input"
               ref={(ref) => {
