@@ -16,9 +16,9 @@ import { newRecordId } from '../src/lib/ids.js';
 import { coordinatorRoute } from '../src/services/coordinator/coordinator-route.js';
 import { builtinModelIds } from '../src/services/providers/provider-catalog.js';
 import { createProvider } from '../src/services/providers/providers.js';
+import { anthropicCoordinatorChoice } from '../src/services/providers/routing-defaults.js';
 import { seedDefaultRouting } from '../src/services/providers/routing-migration.js';
 import {
-  anthropicCoordinatorChoice,
   coordinatorMemoryOwner,
   coordinatorProfile,
   listRoutingSettings,
