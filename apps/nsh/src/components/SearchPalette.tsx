@@ -1,5 +1,6 @@
 import { cleanup, effect, keymap, Overlay, signal, Text, View } from "nsh";
 import { Button, Command } from "nsh/base";
+import { type ListMetrics, wholeRowsHeight } from "../lib/option-list";
 import {
   buildSearchItems,
   isActionGroup,
@@ -44,6 +45,12 @@ import { withLatinSpaces } from "../lib/task-standing";
 
 const PANEL_WIDTH = 500;
 const LIST_MAX_HEIGHT = 304;
+const LIST_METRICS: ListMetrics = {
+  row: OPTION_ROW.heightPx,
+  divider: OPTION_ROW.dividerPx,
+  pad: 8,
+  heading: (group) => (isActionGroup(group) ? 0 : OPTION_ROW.headingPx),
+};
 const TOP_PX = 110;
 
 function onCurrentTask(action: "stop-and-done" | "archive") {
@@ -153,6 +160,8 @@ function SearchPanel(props: { onNewConversation: () => void }) {
           inTask: activeView().kind === "worker",
         });
 
+  const listHeight = () => (query().trim() ? LIST_MAX_HEIGHT : wholeRowsHeight(items(), LIST_MAX_HEIGHT, LIST_METRICS) || LIST_MAX_HEIGHT);
+
   const itemOf = (id: string) => items().find((i) => i.id === id);
 
   return (
@@ -176,7 +185,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
       searchBarClass="flex-row flex-wrap items-center"
       searchClass="h-10 basis-full border-b-[0.5px] border-foreground/[0.08] px-4 text-[14px] text-foreground"
       listClass="p-2"
-      listStyle={{ maxHeight: LIST_MAX_HEIGHT }}
+      listStyle={{ maxHeight: listHeight() }}
       itemClass={`${OPTION_ROW.shape} focus:bg-foreground/[0.1]`}
       itemStyle={{ borderCurve: "continuous" }}
       renderGroup={(g) => (

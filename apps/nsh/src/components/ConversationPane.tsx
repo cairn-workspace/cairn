@@ -786,7 +786,7 @@ export function ConversationPane() {
               surfaceRef={(r) => {
                 composerBarRef = r;
               }}
-              class="px-1.5 pt-1.5 pb-1.5 gap-1"
+              class="pl-1.5 pr-1 pt-1.5 pb-1 gap-1"
             >
               <ComposerQuoteChip />
               <If when={pendingAttachments().length > 0}>
@@ -827,7 +827,7 @@ export function ConversationPane() {
                       testID="composer-stop-btn"
                       accessibilityLabel="停止运行"
                       onPress={() => void stopActiveRun()}
-                      class="h-8 w-8 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
+                      class="h-7 w-7 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
                     >
                       <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
                     </Button>

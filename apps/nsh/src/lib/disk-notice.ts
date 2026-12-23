@@ -1,5 +1,4 @@
 import type { CairnMachine } from "../api/types";
-import { deviceName } from "./format";
 
 const GB = 1024;
 const LOW_FREE_MB = 50 * GB;
@@ -8,8 +7,7 @@ const URGENT_FREE_MB = 10 * GB;
 export const DISK_STOPS_TASKS_MB = 5 * GB;
 
 export interface DiskNotice {
-  machineId: string;
-  machine: string;
+  machine: CairnMachine;
   level: "low" | "critical";
   usedPercent: number;
   detail: string;
@@ -26,11 +24,10 @@ export function diskNotice(machines: readonly CairnMachine[]): DiskNotice | null
     const free = disk.freeMb < GB ? "不到 1 GB" : `${Math.floor(disk.freeMb / GB)} GB`;
     return [
       {
-        machineId: machine.id,
-        machine: deviceName(machine),
+        machine,
         level: critical ? "critical" : "low",
         usedPercent: Math.min(100, Math.round(used * 100)),
-        detail: disk.freeMb < DISK_STOPS_TASKS_MB ? `只剩 ${free}，新任务会停` : `还剩 ${free}`,
+        detail: disk.freeMb < DISK_STOPS_TASKS_MB ? `磁盘只剩 ${free}，新任务会停` : `磁盘还剩 ${free}`,
         freeMb: disk.freeMb,
       },
     ];

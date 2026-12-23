@@ -1,5 +1,5 @@
 import type { CairnProject, CairnTodo } from "../api/types";
-import { phaseTone } from "./format";
+import { phaseLabel, phaseTone } from "./format";
 import { taskStanding, taskTone } from "./task-standing";
 
 export type SearchScope = "all" | "tasks" | "projects" | "actions";
@@ -91,6 +91,7 @@ export const SEARCH_ACTIONS: readonly SearchAction[] = [
 ];
 
 const RECENT_LIMIT = 6;
+const WAITING_GROUP = "等你处理";
 
 function lastActive(todo: CairnTodo): number {
   const at = todo.lastRunAt ? new Date(todo.lastRunAt).getTime() : 0;
@@ -119,11 +120,12 @@ export function buildSearchItems(input: {
   const task = (todo: CairnTodo, group: string): SearchItem => {
     const project = (todo.projectId && projectName.get(todo.projectId)) || "";
     const status = taskStanding(todo);
+    const told = group === WAITING_GROUP ? status.split(" · ").filter((part) => part !== phaseLabel(todo.phase)) : [status];
     return {
       id: `task:${todo.id}`,
       label: todo.title,
       group,
-      detail: project ? `${project} · ${status}` : status,
+      detail: [project, ...told].filter(Boolean).join(" · "),
       icon: "",
       tone: taskTone(todo),
       keywords: [project, status, todo.seqNum != null ? `#${todo.seqNum}` : ""].filter(Boolean),
@@ -131,7 +133,7 @@ export function buildSearchItems(input: {
     };
   };
 
-  const waiting = byRecency.filter(needsOwner).map((t) => task(t, "等你处理"));
+  const waiting = byRecency.filter(needsOwner).map((t) => task(t, WAITING_GROUP));
   const others = byRecency.filter((t) => !needsOwner(t));
   const showAllTasks = input.searching || input.scope === "tasks";
   const rest = (showAllTasks ? others : others.slice(0, RECENT_LIMIT)).map((t) =>

@@ -1,6 +1,7 @@
 import { cleanup, computed, effect, type JSX, type ScrollRef, signal, untracked, View } from "nsh";
 import { exitSuggestion, replaceSuggestion, type RichEditorSession, setSuggestionOpen } from "nsh/base";
 import { deviceName } from "../lib/format";
+import { type ListMetrics, rowTop, wholeRowsHeight } from "../lib/option-list";
 import { matchSuggestions, type Mention, startsMention, stepSuggestion, type Suggestion } from "../lib/mentions";
 import { activeProjects, activeTodos, bootstrapData, activeView, openSettings, pickAndUploadFiles, pickAndUploadImages, searchOpen, setRightTab, stopActiveRun } from "../store/app-store";
 import { MENTION_ICONS, SUGGESTION_KEYS, type SuggestionKey } from "../ui/composer-editor";
@@ -13,11 +14,10 @@ import { renameCurrentTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
 
 const COMMANDS = "命令";
-const DIVIDER_PX = 9;
 const TOP_CLEARANCE_PX = 60;
 const MAX_LIST_PX = 292;
-const HEADING_PX = 28;
 const PAD_PX = 8;
+const LIST_METRICS: ListMetrics = { row: OPTION_ROW.heightPx, divider: OPTION_ROW.dividerPx, pad: PAD_PX, heading: () => OPTION_ROW.headingPx };
 
 interface Row extends Suggestion {
   icon: () => JSX.Element;
@@ -172,18 +172,14 @@ export function createComposerSuggestions(editor: RichEditorSession, state: { ru
   return { rows, highlighted, highlight: (at) => highlighted.set(at), choose };
 }
 
-function rowTop(rows: readonly Row[], at: number): number {
-  const headings = new Set(rows.slice(0, at + 1).map((row) => row.group)).size;
-  return PAD_PX + at * OPTION_ROW.heightPx + headings * HEADING_PX + (headings - 1) * DIVIDER_PX;
-}
-
 export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestions; width: string; bottom: number; room: number }) {
   let scroll: ScrollRef | undefined;
   let offset = 0;
   const rows = () => props.suggestions.rows();
-  const listHeight = () => Math.min(MAX_LIST_PX, Math.max(OPTION_ROW.heightPx * 3, props.room - props.bottom - TOP_CLEARANCE_PX));
+  const listHeight = () =>
+    wholeRowsHeight(rows(), Math.min(MAX_LIST_PX, Math.max(OPTION_ROW.heightPx * 3, props.room - props.bottom - TOP_CLEARANCE_PX)), LIST_METRICS);
   const reveal = (at: number) => {
-    const top = rowTop(rows(), at);
+    const top = rowTop(rows(), at, LIST_METRICS);
     const from = at === 0 ? 0 : top - PAD_PX;
     const to = top + OPTION_ROW.heightPx + PAD_PX;
     if (from < offset) scroll?.scrollTo({ y: from, animated: false });

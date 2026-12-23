@@ -163,17 +163,25 @@ const GAUGE_SWEEP_DEG = 208;
 
 export function DiskGauge(props: { percent: number; tone: BrandToneKey }) {
   const uri = () => {
-    const lit = Math.round((props.percent / 100) * GAUGE_TICKS);
+    const lit = (props.percent / 100) * GAUGE_TICKS;
     const on = resolveToneColor(props.tone);
     const off = resolveToneColor("muted");
     const ticks = Array.from({ length: GAUGE_TICKS }, (_, i) => {
       const at = ((GAUGE_FROM_DEG - (i * GAUGE_SWEEP_DEG) / (GAUGE_TICKS - 1)) * Math.PI) / 180;
       const point = (r: number) => `${(24 + r * Math.cos(at)).toFixed(2)} ${(24 - r * Math.sin(at)).toFixed(2)}`;
-      return `<path d="M${point(18.5)}L${point(22.5)}" stroke="${i < lit ? on : off}" stroke-opacity="${i < lit ? 1 : 0.3}" stroke-width="2.1" stroke-linecap="round"/>`;
+      return `<path d="M${point(19.6)}L${point(22.2)}" stroke="${i < lit ? on : off}" stroke-opacity="${i + 1 <= lit ? 1 : i < lit ? Math.max(0.25, lit - i).toFixed(2) : 0.25}" stroke-width="2" stroke-linecap="round"/>`;
     });
     return svgUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 32" fill="none">${ticks.join("")}</svg>`);
   };
   return <Mark src={uri()} style={{ width: 48, height: 32 }} />;
+}
+
+export function SendArrow(props: { tone: BrandToneKey }) {
+  const uri = () =>
+    svgUri(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><path d="M3.4 5.7 8 1l4.6 4.7M8 1v14" stroke="${resolveToneColor(props.tone)}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    );
+  return <Mark src={uri()} style={{ width: 16, height: 16 }} />;
 }
 
 export function DocumentShape(props: { height: number }) {

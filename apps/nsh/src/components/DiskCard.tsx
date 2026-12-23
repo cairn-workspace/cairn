@@ -1,13 +1,14 @@
 import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { deviceName } from "../lib/format";
 import { type DiskNotice, diskNotice } from "../lib/disk-notice";
 import { bootstrapData, openMachineSettings } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { DiskGauge, Icon } from "../ui/icons";
+import { DiskGauge, Icon, MachineMark } from "../ui/icons";
 import { MacButton } from "../ui/primitives";
 
 const dismissed = signal<string | null>(null);
-const keyOf = (notice: DiskNotice) => `${notice.machineId}:${notice.level}`;
+const keyOf = (notice: DiskNotice) => `${notice.machine.id}:${notice.level}`;
 
 export function DiskCard() {
   const notice = () => {
@@ -20,22 +21,25 @@ export function DiskCard() {
         <View class="group px-2 pt-1">
           <FloatingSurface preset="notice" testID="disk-card" class="relative flex-row items-center gap-2 px-2 py-2.5">
             <View class="min-w-0 flex-1 gap-1">
-              <View class="relative h-8 w-12 items-center justify-end">
-                <View style={{ position: "absolute", top: 0, left: 0 }}>
+              <View class="relative h-8 w-12 items-center justify-end pb-1">
+                <View style={{ position: "absolute", top: 0, left: 1 }}>
                   <DiskGauge percent={now().usedPercent} tone={now().level === "critical" ? "error" : "waiting"} />
                 </View>
                 <Text class="text-[11.5px] font-medium text-foreground">{`${now().usedPercent}%`}</Text>
               </View>
               <View>
-                <Text class="text-[12px] font-medium leading-[15px] text-foreground" style={{ numberOfLines: 1 }}>
-                  磁盘快满了
-                </Text>
+                <View testID="disk-card-machine" class="flex-row items-center gap-1">
+                  <MachineMark machine={now().machine} size={14} />
+                  <Text class="min-w-0 shrink text-[12px] font-medium leading-[15px] text-foreground" style={{ numberOfLines: 1 }}>
+                    {deviceName(now().machine)}
+                  </Text>
+                </View>
                 <Text class="text-[12px] leading-[15px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {`${now().detail} · ${now().machine}`}
+                  {now().detail}
                 </Text>
               </View>
             </View>
-            <MacButton testID="disk-card-open" label="查看" class="rounded-full" onPress={() => openMachineSettings(now().machineId)} />
+            <MacButton testID="disk-card-open" label="查看" class="rounded-full" onPress={() => openMachineSettings(now().machine.id)} />
             <Button
               testID="disk-card-close"
               accessibilityLabel="先不提醒"

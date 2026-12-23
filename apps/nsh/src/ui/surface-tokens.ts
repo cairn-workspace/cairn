@@ -9,7 +9,9 @@ export const OPTION_ROW = {
   label: "text-[13.5px] font-normal text-foreground",
   detail: "text-[13px] text-muted-foreground",
   heading: "text-[12px] text-muted-foreground",
-  divider: "mx-2 my-1 h-px bg-foreground/[0.08]",
+  headingPx: 28,
+  dividerPx: 17,
+  divider: "mx-2 my-2 h-px bg-foreground/[0.08]",
 } as const;
 
 export const HOVER_FADE = "transition-colors duration-150 ease-out hover:duration-0 active:duration-0";

@@ -33,7 +33,7 @@ import {
 } from "../store/app-store";
 import { type ComposerEditorSession, createComposerEditor } from "../ui/composer-editor";
 import { FloatingSurface } from "../ui/floating-primitives";
-import { Icon } from "../ui/icons";
+import { Icon, SendArrow } from "../ui/icons";
 import { FILL } from "../ui/surface-tokens";
 import { mentionIcon } from "./ComposerSuggestions";
 import { ModelPickerControl } from "./ModelPickerControl";
@@ -134,11 +134,13 @@ export function SendButton(props: { testID: string; enabled: boolean; busy: bool
       accessibilityLabel="发送消息"
       disabled={props.busy}
       onPress={props.onPress}
-      class={`h-[34px] w-[34px] rounded-full items-center justify-center shrink-0 ${
+      class={`h-7 w-7 rounded-full items-center justify-center shrink-0 ${
         props.enabled ? "bg-primary active:bg-primary/75" : "bg-foreground/[0.11]"
       }`}
     >
-      <Icon name="arrow-up" size={20} tone={props.enabled ? "primary-fg" : "muted"} />
+      <View class={props.enabled ? "" : "opacity-60"}>
+        <SendArrow tone={props.enabled ? "primary-fg" : "muted"} />
+      </View>
     </Button>
   );
 }
