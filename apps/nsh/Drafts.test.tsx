@@ -73,18 +73,23 @@ test("isolates composer drafts across coordinator, project, and worker chats", a
   expect(app.value("composer-input")).toBe("Project draft");
 
   await app.press("worker-row-t1");
-  await app.waitUntil(() => app.value("composer-input") === "");
-  await app.type("composer-input", "Worker draft");
-  expect(app.value("composer-input")).toBe("Worker draft");
+  await app.waitFor("task-thread-composer-input");
+  expect(app.value("composer-input")).toBe("Project draft");
+  await app.type("task-thread-composer-input", "Worker draft");
+  expect(app.value("task-thread-composer-input")).toBe("Worker draft");
 
   await app.press("nav-coordinator");
   await app.waitUntil(() => app.value("composer-input") === "Coord draft");
+  expect(app.value("task-thread-composer-input")).toBe("Worker draft");
 
   await app.press("project-open-p1");
   await app.waitUntil(() => app.value("composer-input") === "Project draft");
 
+  await app.keyboard.press("mod+w");
+  await app.waitUntil(() => !app.shows("task-thread-composer-input"));
   await app.press("worker-row-t1");
-  await app.waitUntil(() => app.value("composer-input") === "Worker draft");
+  await app.waitFor("task-thread-composer-input");
+  await app.waitUntil(() => app.value("task-thread-composer-input") === "Worker draft");
 });
 
 test("restores server and local drafts across client restarts", async () => {

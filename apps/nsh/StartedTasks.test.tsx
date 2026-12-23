@@ -119,7 +119,9 @@ test("each row says what the task needs from the owner, and opens the task", asy
   expect(app.texts()).toContain("已完成");
   expect(app.shows("task-help") && app.shows("task-check-circle")).toBe(true);
   await app.press("started-task-t1");
-  await app.waitUntil(() => !app.shows("task-group"));
+  await app.waitFor("task-thread-tab-t1");
+  expect(app.shows("right-pill-task-thread")).toBe(true);
+  expect(app.shows("task-group")).toBe(true);
   expect(app.texts()).toContain("修复登录");
 });
 
@@ -172,8 +174,9 @@ test("the task panel and the open task say the same as the row in the conversati
   expect(times("排队合并，前面还有 2 个")).toBe(2);
   expect(app.texts().some((shown) => shown.includes("#14"))).toBe(false);
   await app.press("task-row-t2");
-  await app.waitUntil(() => !app.shows("started-task-t2"));
-  expect(times("排队合并，前面还有 2 个")).toBe(1);
+  await app.waitFor("task-thread-tab-t2");
+  expect(app.shows("started-task-t2")).toBe(true);
+  expect(times("排队合并，前面还有 2 个")).toBe(2);
   expect(app.shows("排队合并，前面还有 2 个")).toBe(true);
   expect(app.shows("task-state")).toBe(true);
 });

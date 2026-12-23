@@ -4,7 +4,7 @@ import { renameTodo } from "../api/cairn-client";
 import type { ActiveView, CairnTodo } from "../api/types";
 import { threadLink } from "../lib/thread-link";
 import { stepThread } from "../lib/thread-steps";
-import { activeView, currentTodo, groupedProjects, hostConfig, openNativeMenu, refreshBootstrapQuiet, runTodoAction, selectView, showToast, todosForProject } from "../store/app-store";
+import { activeTaskTodo, groupedProjects, hostConfig, openNativeMenu, openTaskTab, refreshBootstrapQuiet, runTodoAction, showToast, todosForProject } from "../store/app-store";
 
 export const renamingTask = signal<CairnTodo | null>(null);
 
@@ -22,14 +22,14 @@ export async function renameTask(todoId: string, title: string): Promise<boolean
 }
 
 export function renameCurrentTask() {
-  const todo = currentTodo();
-  if (activeView().kind === "worker" && todo) renamingTask.set(todo);
+  const todo = activeTaskTodo();
+  if (todo) renamingTask.set(todo);
 }
 
 export function stepTask(by: 1 | -1) {
   const tasks = groupedProjects().flatMap((group) => group.projects.flatMap((project) => todosForProject(project.id)));
-  const view = activeView();
-  const at = view.kind === "worker" ? tasks.findIndex((task) => task.id === view.todoId) : -1;
+  const current = activeTaskTodo();
+  const at = current ? tasks.findIndex((task) => task.id === current.id) : -1;
   const next = stepThread(tasks, at, by);
   if (next) openTask(next);
 }
@@ -53,11 +53,11 @@ export function copyThreadLink(view: ActiveView) {
   showToast("已复制链接", { tone: "ok" });
 }
 
-export function openTask(todo: CairnTodo) {
-  selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId });
+export function openTask(todo: Pick<CairnTodo, "id" | "title" | "projectId">) {
+  openTaskTab(todo);
 }
 
-export function openTaskMenu(todo: CairnTodo, e: ContextMenuEvent) {
+export function openTaskMenu(todo: CairnTodo, e?: Pick<ContextMenuEvent, "pagePosition">) {
   openNativeMenu(
     [
       { label: "打开任务详情", symbol: "arrow.up.right.square", onSelect: () => openTask(todo) },
@@ -75,6 +75,6 @@ export function openTaskMenu(todo: CairnTodo, e: ContextMenuEvent) {
       { type: "separator" },
       { label: "删除任务…", symbol: "trash", destructive: true, onSelect: () => void confirmAndDelete(todo) },
     ],
-    e.pagePosition,
+    e?.pagePosition,
   );
 }

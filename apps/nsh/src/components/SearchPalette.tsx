@@ -14,12 +14,12 @@ import {
 import {
   catalogLabel,
   activateRightTab,
+  activeTaskTodo,
   activeView,
   pickAndUploadFiles,
   activeProjects,
   activeTodos,
   createProjectOpen,
-  currentTodo,
   goBack,
   goForward,
   openNewTab,
@@ -38,7 +38,7 @@ import {
 } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { CairnMark, Icon, projectIconName } from "../ui/icons";
-import { copyThreadLink, renameCurrentTask, stepTask } from "../ui/task-menu";
+import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
 import { copyConversation, copyLatestReply, modelPickerOpen, toggleVoiceInput } from "./ConversationPane";
 import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
@@ -58,7 +58,7 @@ const LIST_METRICS: ListMetrics = {
 const TOP_PX = 110;
 
 function onCurrentTask(action: "stop-and-done" | "archive") {
-  const todo = currentTodo();
+  const todo = activeTaskTodo();
   if (todo) void runTodoAction(todo.id, action);
 }
 
@@ -104,8 +104,10 @@ function openTarget(target: SearchTarget, onNewConversation: () => void) {
       return selectView({ kind: "coordinator" });
     case "project":
       return selectView({ kind: "project", projectId: target.projectId });
-    case "task":
-      return selectView({ kind: "worker", todoId: target.todoId, projectId: target.projectId });
+    case "task": {
+      const todo = activeTodos().find((t) => t.id === target.todoId);
+      return openTask(todo ?? { id: target.todoId, title: target.todoId, projectId: target.projectId });
+    }
     case "tab":
       return activateRightTab(target.tabId);
     case "action":
@@ -196,23 +198,23 @@ function SearchPanel(props: { onNewConversation: () => void }) {
 
   const items = (): SearchItem[] =>
     tabsOnly()
-      ? rightTabs().map((tab, i) => ({
-          id: tab.id,
-          label: tab.title,
-          group: "右侧标签页",
-          detail: String(i + 1),
-          icon: "layers",
-          keywords: [`标签页 ${i + 1}`],
-          target: { kind: "tab", tabId: tab.id },
-        }))
-      : buildSearchItems({
-          todos: activeTodos(),
-          projects: activeProjects(),
-          scope: scope(),
-          searching: query().trim().length > 0,
-          inTask: activeView().kind === "worker",
-          includeDevActions: isDevelopmentBuild(),
-        });
+        ? rightTabs().map((tab, i) => ({
+            id: tab.id,
+            label: tab.kind === "task-thread" && tab.todoId ? (activeTodos().find((t) => t.id === tab.todoId)?.title ?? tab.title) : tab.title,
+            group: "右侧标签页",
+            detail: String(i + 1),
+            icon: tab.kind === "task-thread" ? "message" : "layers",
+            keywords: [`标签页 ${i + 1}`],
+            target: { kind: "tab", tabId: tab.id },
+          }))
+        : buildSearchItems({
+            todos: activeTodos(),
+            projects: activeProjects(),
+            scope: scope(),
+            searching: query().trim().length > 0,
+            inTask: Boolean(activeTaskTodo()),
+            includeDevActions: isDevelopmentBuild(),
+          });
 
   const listHeight = () => (query().trim() ? LIST_MAX_HEIGHT : wholeRowsHeight(items(), LIST_MAX_HEIGHT, LIST_METRICS) || LIST_MAX_HEIGHT);
 

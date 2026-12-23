@@ -21,7 +21,8 @@ import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
-import { outputType, outputs } from "./panels";
+import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
+import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 
@@ -51,6 +52,7 @@ export async function runTodoAction(
     if (action === "archive") {
       const title = activeTodos().find((t) => t.id === todoId)?.title ?? "任务";
       await archiveTodo(host, todoId);
+      closeTaskTabByTodoId(todoId, { recordClosed: false });
       const v = activeView();
       if (v.kind === "worker" && v.todoId === todoId) selectView({ kind: "coordinator" });
       showToast(`已归档「${title}」`, { tone: "ok", action: { label: "撤销", testID: "task-archive-undo", onPress: () => void restoreTodo(todoId, title) } });
@@ -58,6 +60,7 @@ export async function runTodoAction(
       await stopAndDoneTodo(host, todoId);
     } else if (action === "delete") {
       await deleteTodo(host, todoId);
+      closeTaskTabByTodoId(todoId, { recordClosed: false });
       const v = activeView();
       if (v.kind === "worker" && v.todoId === todoId) {
         selectView({ kind: "coordinator" });
@@ -179,10 +182,13 @@ function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncC
   const prevConvId = prior ? currentConversationId() : null;
   if (!data || (prior && (prior.teamId !== data.teamId || prior.user?.id !== data.user?.id))) {
     recentlyClosed.length = 0;
+    disposeAllTaskThreads();
+    rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
   }
   bootstrapData.set(data);
   if (!data) selfMachineId.set(null);
   else if (data.teamId && prior?.teamId !== data.teamId) void refreshSelfMachineId(data.teamId);
+  if (data) syncOpenTaskThreads(openTaskTabIds());
   const v = activeView();
   if (v.kind === "worker") {
     const session = currentTodo()?.oarSessionId;
@@ -247,8 +253,7 @@ function scheduleBootstrapRefresh() {
 
 function isWatching(target: { kind: "thread" | "todo"; id: string }): boolean {
   if (!Window.get("main")?.state()?.focused) return false;
-  const view = activeView();
-  return target.kind === "todo" ? view.kind === "worker" && view.todoId === target.id : currentConversationId() === target.id;
+  return target.kind === "todo" ? activeTaskTodo()?.id === target.id : currentConversationId() === target.id;
 }
 
 function openNotification(id: string) {
@@ -256,7 +261,8 @@ function openNotification(id: string) {
   const target = notificationTarget(id);
   if (!target) return;
   if (target.kind === "todo") {
-    if (activeTodos().some((t) => t.id === target.id)) selectView({ kind: "worker", todoId: target.id });
+    const todo = activeTodos().find((t) => t.id === target.id);
+    if (todo) openTaskTab(todo);
     return;
   }
   const projectId = bootstrapData()?.chiefThreads.find((t) => t.id === target.id)?.projectId;
@@ -293,7 +299,7 @@ async function applyDeepLinkRoute(route: DeepLinkRoute, onFocus?: () => void): P
       todo = activeTodos().find((t) => t.id === route.todoId);
     }
     if (todo) {
-      selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
+      openTaskTab(todo);
       return;
     }
     showToast("找不到这个任务，它可能已被删除");
@@ -390,6 +396,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       streamConnectionId = connId;
       void syncFollowedConversation(undefined, { catchUp: true });
       if (activeView().kind === "worker" && oarError()) void loadCurrentMessages();
+      reloadErroredTaskThreads(openTaskTabIds());
     },
     onConversationEvent: (conversationId, ev) => {
       if (conversationId !== currentConversationId()) return;
@@ -450,7 +457,10 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
       scheduleBootstrapRefresh();
     },
     onTeamEvent: (event) => {
-      if (event.type === SSE_EVENT_TYPES.sessionUpdated) scheduleChildrenRefresh(host);
+      if (event.type === SSE_EVENT_TYPES.sessionUpdated) {
+        scheduleChildrenRefresh(host);
+        refreshOpenTaskThreadChildren(host, openTaskTabIds());
+      }
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
       const oauthOutcome = parseOAuthCallbackEvent(event);
       if (oauthOutcome) {
@@ -795,6 +805,7 @@ export async function signOutHost() {
   closeWorkerStream();
   closeCoordinatorStream();
   closeHelper();
+  disposeAllTaskThreads();
   batch(() => {
     hostConfig.set(null);
     serverAccounts.set(null);

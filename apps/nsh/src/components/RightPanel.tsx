@@ -13,7 +13,8 @@ import { deviceName, machineActivity } from "../lib/format";
 import { rowDetail, taskTone, withLatinSpaces } from "../lib/task-standing";
 import {
   RIGHT_TAB_LABELS,
-  activeView,
+  activeTaskTodo,
+  activeTodos,
   activateRightTab,
   activeRightTabId,
   activeRightTabObj,
@@ -38,7 +39,7 @@ import {
   rightExpanded,
   rightOpen,
   rightTabs,
-  selectView,
+  runTodoAction,
   setRightTab,
   tasksBySection,
   toggleComputerControl,
@@ -47,9 +48,10 @@ import {
 } from "../store/app-store";
 import { OutputCard } from "./MessageAttachments";
 import { PageView } from "./LiveBlocks";
+import { TaskThreadTab } from "./TaskThreadTab";
 import { dimmedBehind } from "../ui/app-focus";
 import { FoldChevron } from "../ui/fold-chevron";
-import { Icon, MachineMark } from "../ui/icons";
+import { EngineMark, hasEngineMark, Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionRow } from "../ui/option-row";
 import { KeyCap } from "../ui/key-cap";
@@ -65,7 +67,7 @@ import {
 } from "../ui/primitives";
 import { rightSlide } from "../ui/panel-slide";
 import { EmptyState } from "../ui/search-field";
-import { openTaskMenu } from "../ui/task-menu";
+import { copyThreadLink, openTask, openTaskMenu, renamingTask } from "../ui/task-menu";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 
@@ -92,6 +94,8 @@ function tabIconName(kind: RightPanelTabKind): string {
       return "terminal";
     case "memory":
       return "sparkles";
+    case "task-thread":
+      return "message";
     case "new-tab":
       return "plus";
   }
@@ -219,17 +223,12 @@ function TasksTab() {
                       <BranchLineRow
                         testID={`task-row-${t().id}`}
                         isLast={idx() === shownItems().length - 1}
-                        active={(() => {
-                          const view = activeView();
-                          return view.kind === "worker" && view.todoId === t().id;
-                        })()}
+                        active={activeTaskTodo()?.id === t().id}
                         title={withLatinSpaces(t().title)}
                         subtitle={withLatinSpaces(rowDetail(t(), projectName(t().projectId)))}
                         tone={taskTone(t())}
                         runtime={t().execution?.runtime}
-                        onPress={() =>
-                          selectView({ kind: "worker", todoId: t().id, projectId: t().projectId })
-                        }
+                        onPress={() => openTask(t())}
                         onContextMenu={(e) => openTaskMenu(t(), e)}
                       />
                     )}
@@ -544,7 +543,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
 }
 
 const TAB_ICON_ONLY_PX = 32;
-const TAB_LABEL_MIN_PX = 88;
+const TAB_LABEL_MIN_PX = 120;
 const TOOLBAR_ACTIONS_PX = 70;
 const TRACK_CHROME_PX = 40;
 
@@ -557,16 +556,34 @@ function tabDragOf(value: unknown): TabDrag | null {
 
 function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: boolean; divider: boolean; nextId: string | null }) {
   const dropEdge = signal<"before" | "after" | null>(null);
-  const tabMenu = (): MenuItem[] => [
-    { label: "关闭", symbol: "xmark", onSelect: () => closeRightTab(props.tab.id) },
-    {
-      label: "关闭其他标签页",
-      disabled: rightTabs().length < 2,
-      onSelect: () => {
-        for (const t of rightTabs()) if (t.id !== props.tab.id) closeRightTab(t.id);
+  const taskTodo = () =>
+    props.tab.kind === "task-thread" && props.tab.todoId
+      ? activeTodos().find((t) => t.id === props.tab.todoId)
+      : undefined;
+  const tabTitle = () => taskTodo()?.title ?? props.tab.title;
+  const taskRuntime = () => taskTodo()?.execution?.runtime;
+  const tabMenu = (): MenuItem[] => {
+    const todo = taskTodo();
+    return [
+      { label: "关闭", symbol: "xmark", onSelect: () => closeRightTab(props.tab.id) },
+      {
+        label: "关闭其他标签页",
+        disabled: rightTabs().length < 2,
+        onSelect: () => {
+          for (const t of rightTabs()) if (t.id !== props.tab.id) closeRightTab(t.id);
+        },
       },
-    },
-  ];
+      ...(todo
+        ? [
+            { type: "separator" as const },
+            { label: "重命名…", symbol: "pencil", onSelect: () => renamingTask.set(todo) },
+            { label: "停止并完成", symbol: "checkmark.circle", onSelect: () => void runTodoAction(todo.id, "stop-and-done") },
+            { label: "归档任务", symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
+            { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
+          ]
+        : []),
+    ];
+  };
   return (
     <View
       testID={`right-pill-${props.tab.kind}`}
@@ -575,8 +592,13 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       dragValue={{ kind: "right-tab", id: props.tab.id } satisfies TabDrag}
       dragPreview={
         <View class="h-7 flex-row items-center gap-1.5 rounded-full bg-toolbar-tab px-3">
-          <Icon name={tabIconName(props.tab.kind)} size={16} tone="fg" />
-          <Text class="text-[13px] font-medium text-foreground">{props.tab.title}</Text>
+          <If when={hasEngineMark(taskRuntime())}>
+            <EngineMark runtime={taskRuntime()} size={14} />
+          </If>
+          <If when={!hasEngineMark(taskRuntime())}>
+            <Icon name={tabIconName(props.tab.kind)} size={16} tone="fg" />
+          </If>
+          <Text class="text-[13px] font-medium text-foreground">{tabTitle()}</Text>
         </View>
       }
       canDrop={(value) => {
@@ -597,24 +619,30 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       style={props.active ? { ...SURFACE_PRESETS.thumb, borderCurve: "continuous" } : undefined}
     >
       <Button
-        accessibilityLabel={props.tab.title}
+        testID={props.tab.todoId ? `right-task-tab-${props.tab.todoId}` : undefined}
+        accessibilityLabel={tabTitle()}
         onPress={() => activateRightTab(props.tab.id)}
-        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-6 ${dimmedBehind()}`}
+        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 ${props.iconOnly ? "" : "pl-6 pr-3"} ${dimmedBehind()}`}
       >
-        <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
+        <If when={hasEngineMark(taskRuntime())}>
+          <EngineMark runtime={taskRuntime()} size={14} />
+        </If>
+        <If when={!hasEngineMark(taskRuntime())}>
+          <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
+        </If>
         <If when={!props.iconOnly}>
           <Text
             class={`min-w-0 shrink text-[13px] font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
             style={{ numberOfLines: 1 }}
           >
-            {props.tab.title}
+            {tabTitle()}
           </Text>
         </If>
       </Button>
       <If when={!props.iconOnly}>
         <Button
           testID={`right-close-tab-${props.tab.id}`}
-          accessibilityLabel={`关闭 ${props.tab.title}`}
+          accessibilityLabel={`关闭 ${tabTitle()}`}
           onPress={() => closeRightTab(props.tab.id)}
           style={{ position: "absolute", left: 5, top: 5 }}
           class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
@@ -777,6 +805,9 @@ export function RightPanel() {
         <If when={kindIs("memory")}>
           <MemoryPanel />
         </If>
+        <Each of={kindIs("task-thread") && activeTab()?.todoId ? [activeTab()!] : []} key={(t) => t.id}>
+          {(tab) => <TaskThreadTab todoId={tab().todoId!} />}
+        </Each>
       </View>
     </View>
   );

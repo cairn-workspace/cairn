@@ -26,6 +26,9 @@ export function applyColorScheme(id: ColorSchemeId) {
 }
 
 export async function loadLook() {
+  if (platform.os === "windows") {
+    setTheme(colorSchemeTheme("graphite"));
+  }
   const [mode, scheme] = await Promise.all([
     Storage.getItem(APPEARANCE_KEY).catch(() => null),
     Storage.getItem(COLOR_SCHEME_KEY).catch(() => null),
@@ -38,8 +41,6 @@ export async function loadLook() {
   if (known && known.id !== "graphite") {
     colorSchemeId.set(known.id);
     setTheme(colorSchemeTheme(known.id));
-  } else if (platform.os === "windows") {
-    setTheme(colorSchemeTheme(known?.id ?? "graphite"));
   }
 }
 
