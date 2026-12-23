@@ -3144,7 +3144,6 @@ export const EN: Record<string, string> = {
   运行时: 'Runtimes',
   未安装: 'Not installed',
   安装: 'Install',
-  未启动: 'Not running',
   启动: 'Start',
   工作: 'Work',
   个人: 'Personal',
