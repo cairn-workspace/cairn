@@ -19,7 +19,33 @@ export interface CairnUser {
   locale?: string | null;
 }
 
+export interface ProjectRepository {
+  repoKind: "github" | "local";
+  githubRepo?: string | null;
+  localPath?: string | null;
+  localMachineId?: string | null;
+  baseBranch?: string | null;
+}
+
+export interface GitSettings {
+  branchPrefix: string;
+  autoFixNewPrs: boolean;
+}
+
+export interface MachineWorktree {
+  id: string;
+  machineId: string;
+  projectId?: string | null;
+  branch: string;
+  todoId?: string | null;
+  lastUsedAt?: number | null;
+  sizeBytes?: number | null;
+  running?: boolean;
+  onlyHere?: boolean;
+}
+
 export interface CairnProject {
+  repositories?: ProjectRepository[];
   id: string;
   name: string;
   group?: string | null;
@@ -53,6 +79,7 @@ export interface ProjectBranchesResponse {
 }
 
 export interface PatchProjectInput {
+  repositories?: ProjectRepository[];
   name?: string;
   instructions?: string | null;
   icon?: string | null;
@@ -281,6 +308,7 @@ export interface CairnProvider {
 
 export interface CairnBootstrap {
   teamId: string;
+  gitSettings?: GitSettings | null;
   user?: CairnUser | null;
   teams?: { id: string; name?: string | null }[];
   projects: CairnProject[];

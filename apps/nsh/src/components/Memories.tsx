@@ -74,9 +74,13 @@ function MemoryRow(props: { memory: CairnMemory; editing: boolean; onEdit: (on: 
   );
 }
 
+const FIRST_MEMORIES = 3;
+
 export function ProjectMemories(props: { projectId: string }) {
   const editingId = signal<string | null>(null);
+  const all = signal(false);
   const mine = () => memories().filter((m) => m.projectId === props.projectId);
+  const shown = () => (all() ? mine() : mine().slice(0, FIRST_MEMORIES));
   effect(() => {
     if (props.projectId) untracked(() => void loadMemories());
   });
@@ -88,9 +92,19 @@ export function ProjectMemories(props: { projectId: string }) {
             {memoriesError() ? "记忆没有加载出来" : memoriesLoading() ? "正在加载…" : "Cairn 在这个项目里记住的约定会出现在这里。"}
           </Text>
         </If>
-        <Each of={mine()} key={(m) => m.id}>
+        <Each of={shown()} key={(m) => m.id}>
           {(m) => <MemoryRow memory={m()} editing={editingId() === m().id} onEdit={(on) => editingId.set(on ? m().id : null)} />}
         </Each>
+        <If when={mine().length > FIRST_MEMORIES}>
+          <Button
+            testID="project-memories-all"
+            onPress={() => all.update((on) => !on)}
+            style={{ borderCurve: "continuous" }}
+            class={`rounded-[10px] px-2 py-2 ${FILL.idle}`}
+          >
+            <Text class="text-[13px] text-muted-foreground">{all() ? "收起" : `显示全部 ${mine().length} 条`}</Text>
+          </Button>
+        </If>
       </View>
     </SettingsGroup>
   );

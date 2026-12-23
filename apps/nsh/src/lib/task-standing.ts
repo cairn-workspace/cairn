@@ -13,6 +13,7 @@ export function mergeState(todo: CairnTodo): "queued" | "shipping" | "failed" | 
 }
 
 export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof phaseTone> {
+  if (todo?.waitingOn?.on === "machine" || todo?.quotaWait) return "done";
   const merging = todo && todo.mergeConflict?.state !== "stuck" ? mergeState(todo) : null;
   if (merging === "shipping") return "running";
   if (merging === "queued") return "done";

@@ -412,6 +412,7 @@ export function SettingsPressRow(props: {
 export function SettingsRow(props: {
   label: string;
   description?: string;
+  problem?: string | null;
   iconBadge?: JSX.Element;
   disclosure?: boolean;
   children?: JSX.Element;
@@ -421,7 +422,10 @@ export function SettingsRow(props: {
       <If when={props.iconBadge}>{props.iconBadge}</If>
       <View class="flex-1 min-w-0 gap-0.5">
         <Text class="text-[13px] font-normal text-foreground">{props.label}</Text>
-        <If when={props.description}>
+        <If when={props.problem}>
+          <Text class="text-[12px] text-status-error">{props.problem}</Text>
+        </If>
+        <If when={!props.problem && props.description}>
           <Text class="text-[12px] text-muted-foreground">{props.description}</Text>
         </If>
       </View>

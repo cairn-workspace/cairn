@@ -141,6 +141,8 @@ test("a task being merged no longer asks for the owner", () => {
   expect(merge("shipping")).toBe("running");
   expect(merge("queued")).toBe("done");
   expect(merge("failed")).toBe("waiting");
+  expect(taskTone(todo("t", "任务", { waitingOn: { on: "machine" } }) as CairnTodo)).toBe("done");
+  expect(taskTone(todo("t", "任务", { quotaWait: { kind: "quota" } }) as CairnTodo)).toBe("done");
 });
 
 test("a task that is held up says by what, and never shows a bare queue or number", () => {
