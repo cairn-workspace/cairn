@@ -14,7 +14,7 @@ const PLATFORMS = {
   options: [{ label: "macOS" }, { label: "Windows" }, { label: "Linux" }],
 };
 
-const start = (questions: unknown[]) => {
+const start = (questions: unknown[], server: "answers" | "lags" | "refuses" = "answers") => {
   let settled: Record<string, unknown> = { status: "pending", answers: null };
   const card = () => ({ kind: "ask_user_question", requestId: "ask-1", questions, ...settled });
   const network: OpenOptions["network"] = {
@@ -35,6 +35,8 @@ const start = (questions: unknown[]) => {
       body: { messages: [{ id: "ask-1", role: "assistant", content: JSON.stringify(card()), createdAt: 1 }] },
     }),
     "POST *questions/ask-1/answer": (request) => {
+      if (server === "refuses") return { status: 500, body: { error: "disk full" } };
+      if (server === "lags") return { status: 200, body: card() };
       settled = { status: "answered", answers: JSON.parse(String(request.body)).answers };
       return { status: 200, body: card() };
     },
@@ -144,4 +146,52 @@ test("a merge card that a newer version replaced says so", () => {
   const row = { kind: "ask_user_question", requestId: "ask-1", questions: [CHANNEL], status: "cancelled", answers: null };
   expect(questionCardOf({ ...row, cancelKind: "replaced" })?.replaced).toBe(true);
   expect(questionCardOf({ ...row, cancelKind: "task_ended" })?.replaced).toBe(false);
+});
+
+const DUPLICATE = { header: "重复", question: "要停掉重复的任务吗？", options: [{ label: "先留着" }, { label: "停掉", recommended: true }] };
+
+test("a short question sits in the conversation with its answers as buttons, the recommended one first", async () => {
+  const app = await start([DUPLICATE]);
+  await app.waitFor("suggested-answers");
+  expect(app.shows("question-panel")).toBe(false);
+  expect(app.shows("composer-send-btn")).toBe(true);
+  const shown = app.texts();
+  expect(shown.indexOf("停掉") < shown.indexOf("先留着")).toBe(true);
+  await app.keyboard.press("mod+enter");
+  await app.waitUntil(() => answers(app).length === 1);
+  expect(answers(app)[0]).toEqual({ answers: [{ header: "重复", choices: ["停掉"] }] });
+  await app.waitFor("question-receipt-ask-1");
+  expect(app.shows("suggested-answers")).toBe(false);
+});
+
+test("pressing the second answer or typing one's own both answer a short question", async () => {
+  const pressed = await start([DUPLICATE]);
+  await pressed.waitFor("suggested-answer-2");
+  await pressed.press("suggested-answer-2");
+  await pressed.waitUntil(() => answers(pressed).length === 1);
+  expect(answers(pressed)[0].answers[0].choices).toEqual(["先留着"]);
+  const typed = await start([DUPLICATE]);
+  await typed.waitFor("suggested-answers");
+  await typed.type("composer-input", "只停新的那个");
+  await typed.press("composer-send-btn");
+  await typed.waitUntil(() => answers(typed).length === 1);
+  expect(answers(typed)[0].answers[0].choices).toEqual(["只停新的那个"]);
+});
+
+test("pressing an answer settles the question at once, before the server's record catches up", async () => {
+  const app = await start([DUPLICATE], "lags");
+  await app.waitFor("suggested-answers");
+  await app.press("suggested-answer-1");
+  await app.waitFor("question-receipt-ask-1");
+  await app.waitUntil(() => !app.shows("suggested-answers"));
+  expect(answers(app).length).toBe(1);
+});
+
+test("an answer the server refuses brings the question back", async () => {
+  const app = await start([DUPLICATE], "refuses");
+  await app.waitFor("suggested-answers");
+  await app.press("suggested-answer-1");
+  await app.waitUntil(() => answers(app).length === 1 && !app.shows("question-receipt-ask-1"));
+  await app.press("suggested-answer-1");
+  await app.waitUntil(() => answers(app).length === 2);
 });

@@ -1,5 +1,6 @@
 import { platform, signal, untracked } from "nsh";
 import { insertContentAt, type RichEditorSession, type RichNodeJSON, setTextSelection } from "nsh/base";
+import { Microphone } from "cairn/native";
 import { Speech, type SpeechErrorCode, type SpeechSession } from "nsh-extra";
 
 export const VOICE_LANGUAGE = "zh-CN";
@@ -59,6 +60,7 @@ export function createVoiceInput(input: { editor: RichEditorSession; onProblem: 
 
   const start = () => {
     if (session || !untracked(available)) return;
+    if (!Microphone.present()) return input.onProblem(voiceProblem("audio-capture"));
     const { anchor = 0, head = docSize() } = input.editor.selection;
     const from = Math.min(anchor, head);
     const to = Math.max(anchor, head);

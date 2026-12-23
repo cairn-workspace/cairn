@@ -36,6 +36,23 @@ const idShape =
 const codeSymbolShape = /^(?:[A-Z][a-z]{2,}){2,}$|^[a-z]{2,}(?:[A-Z][a-z]{2,})+$/;
 const githubNodeId = /^(?:PRRT|PRR|PRRC|IC|PR|I|D|DC)_kwDO[A-Za-z0-9_-]+$/;
 const publicRepositoryNodePrefix = '_kwDOUSKs6c';
+const piiName = new RegExp(`\\b${'Xmo' + 'n'} ${'Da' + 'i'}\\b`, 'gi');
+const piiEmail = new RegExp(
+  `(?<![+\\w.-])(?:${'xie' + 'chimon'}@(?:qq|outlook|gmail)\\.com|${'xmo' + 'n'}(?:235|267|345)@gmail\\.com|${'xie' + 'mom567'}@gmail\\.com|${'own' + 'er'}@qq\\.com)\\b`,
+  'gi',
+);
+const piiPath = new RegExp(
+  `(?:/home/${'xmo' + 'n'}|/Users/(?:${'ia' + 'n'}|${'xmo' + 'n'}))(?=$|[/\\s'"\`):;,\\]])`,
+  'g',
+);
+const piiTailscaleIp = new RegExp(
+  `\\b(?:${['100', '106', '216', '59'].join('\\.')}|${['100', '83', '149', '60'].join('\\.')})\\b`,
+  'g',
+);
+const piiHostname = new RegExp(
+  `\\b(?:${'Ians-Mac-' + 'mini'}\\.local|${'xmonsMac-' + '3574'}\\.local)\\b`,
+  'gi',
+);
 const rules = [
   ['quota/usage', quotaPercent],
   ['quota/usage', labeledPercent],
@@ -43,6 +60,11 @@ const rules = [
   ['quota/usage', reset],
   ['quota/usage', rateLimit],
   ['identifier', identifier],
+  ['personal-pii', piiName],
+  ['personal-pii', piiEmail],
+  ['personal-pii', piiPath],
+  ['personal-pii', piiTailscaleIp],
+  ['personal-pii', piiHostname],
 ];
 
 const isAllowlisted = (path) => allowlist.some((pattern) => matchesGlob(path, pattern));

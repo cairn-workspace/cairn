@@ -1,4 +1,4 @@
-import { redactText } from '@cairn/shared';
+import { MACHINE_API_ROUTES, redactText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
@@ -225,7 +225,7 @@ export function createOarRuntimeRoutes(ctx: AppContext) {
 
 /** Store a daemon's redacted AGY snapshot for the owner's team to read later. */
 export function registerMachineOarRuntimeRoutes(app: Hono, ctx: AppContext): void {
-  app.post('/api/machine/oar/runtimes/antigravity', zodJson(inventoryReportSchema), (c) => {
+  app.post(MACHINE_API_ROUTES.oarRuntimesAntigravity, zodJson(inventoryReportSchema), (c) => {
     const machineId = c.get('authenticatedMachineId');
     const row = ctx.db.select().from(machine).where(eq(machine.id, machineId)).get();
     if (row === undefined) throw new HttpError(401, 'unauthorized');

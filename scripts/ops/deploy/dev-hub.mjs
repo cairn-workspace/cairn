@@ -303,7 +303,7 @@ async function main() {
     return owned;
   };
 
-  const defaultOtelEnvFile = '/home/xmon/.config/cairn/otel.env';
+  const defaultOtelEnvFile = join(homedir(), '.config', 'cairn', 'otel.env');
   const otelEnvFile =
     process.env.CAIRN_OTEL_ENV_FILE ||
     (existsSync(defaultOtelEnvFile) ? defaultOtelEnvFile : undefined);

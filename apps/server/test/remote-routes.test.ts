@@ -45,15 +45,15 @@ describe('buildRemoteRoutes', () => {
       listenPort: 8787,
       interfaces: {
         en0: [ipv4('10.140.0.3')],
-        utun3: [ipv4('100.106.216.59'), ipv4('100.64.0.12'), ipv4('100.127.255.254')],
+        utun3: [ipv4('100.64.0.10'), ipv4('100.64.0.12'), ipv4('100.127.255.254')],
         utun9: [ipv4('100.128.0.1')],
       },
     });
     expect(res.routes).toEqual([
       { kind: 'lan', url: 'http://10.140.0.3:8787' },
       { kind: 'lan', url: 'http://100.128.0.1:8787' },
-      { kind: 'tailnet', url: 'http://100.106.216.59:8787' },
       { kind: 'tailnet', url: 'http://100.127.255.254:8787' },
+      { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
       { kind: 'tailnet', url: 'http://100.64.0.12:8787' },
     ]);
   });
@@ -89,14 +89,14 @@ describe('buildRemoteRoutes', () => {
       listenPort: 8787,
       interfaces: {
         en0: [ipv4('10.140.0.3')],
-        utun3: [ipv4('100.106.216.59')],
+        utun3: [ipv4('100.64.0.10')],
       },
       tailscaleServeJson: serveJson,
     });
     expect(res.routes).toEqual([
       { kind: 'tailnet', url: 'https://gcloud-devbox.tailac09a9.ts.net:10000' },
       { kind: 'lan', url: 'http://10.140.0.3:8787' },
-      { kind: 'tailnet', url: 'http://100.106.216.59:8787' },
+      { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
     ]);
   });
 

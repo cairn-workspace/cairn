@@ -168,6 +168,11 @@ export const machineMeResponseSchema = machineRecordSchema;
 
 export const MACHINE_ACCESS_TOKEN_PREFIX = 'cmt1.';
 export const MAX_CLIPBOARD_TEXT_BYTES = 262_144;
+export const MAX_BROWSER_FILECHOOSER_FILES = 10;
+export const MAX_BROWSER_FILECHOOSER_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_BROWSER_FILECHOOSER_TOTAL_BYTES = 20 * 1024 * 1024;
+export const MAX_BROWSER_FILECHOOSER_BASE64_BYTES =
+  4 * Math.ceil(MAX_BROWSER_FILECHOOSER_FILE_BYTES / 3);
 export const MACHINE_CREDENTIAL_SIGNATURE_PURPOSE = 'cairn-machine-credential-v1';
 
 export const machineCredentialBindBodySchema = z.object({
@@ -492,6 +497,25 @@ export const computerClipboardBodySchema = z.object({
 });
 export type ComputerClipboardBody = z.infer<typeof computerClipboardBodySchema>;
 
+export const browserFileChooserFileSchema = z
+  .object({
+    name: z.string().min(1).max(255),
+    mimeType: z.string().max(200).optional(),
+    contentBase64: z.string().max(MAX_BROWSER_FILECHOOSER_BASE64_BYTES),
+  })
+  .strict();
+export type BrowserFileChooserFile = z.infer<typeof browserFileChooserFileSchema>;
+
+export const browserFileChooserBodySchema = z
+  .object({
+    leaseId: z.string().min(1).max(200),
+    requestId: z.string().min(1).max(128),
+    canceled: z.boolean().optional(),
+    files: z.array(browserFileChooserFileSchema).max(MAX_BROWSER_FILECHOOSER_FILES).optional(),
+  })
+  .strict();
+export type BrowserFileChooserBody = z.infer<typeof browserFileChooserBodySchema>;
+
 export const manualShellRequestSchema = z.object({
   id: z.string().regex(/^[a-f0-9]{64}$/),
   machineId: recordId,
@@ -557,6 +581,13 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     requestId: z.string().uuid(),
     scopeKey: z.string().min(1).max(256),
     action: browserActionSchema,
+  }),
+  z.object({
+    type: z.literal('browser.filechooser.respond'),
+    requestId: z.string().min(1).max(128),
+    scopeKey: z.string().min(1).max(256),
+    canceled: z.boolean().optional(),
+    files: z.array(browserFileChooserFileSchema).max(MAX_BROWSER_FILECHOOSER_FILES).optional(),
   }),
   z.object({ type: z.literal('runtime.update'), runtime: managedUpdateRuntimeSchema }),
   z.object({

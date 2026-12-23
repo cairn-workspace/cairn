@@ -7,6 +7,7 @@ import {
   probeProviderModelsRequestSchema,
   providerOrderBodySchema,
   putSubscriptionModelsBodySchema,
+  SSE_EVENT_TYPES,
   testProviderBodySchema,
   testSubscriptionModelBodySchema,
 } from '@cairn/shared';
@@ -247,7 +248,7 @@ export function createProviderResourceRoutes(ctx: AppContext) {
         }
       }
       ctx.hub.publish(teamId, () => ({
-        type: 'machine_presence',
+        type: SSE_EVENT_TYPES.machinePresence,
         machineId: pushedMachines[0] ?? '',
         online: true,
         facets: ['runtimes'] satisfies MachinePresenceFacet[],

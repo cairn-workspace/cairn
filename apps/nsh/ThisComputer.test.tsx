@@ -6,7 +6,8 @@ const SAVED = { "cairn.host.v1": JSON.stringify({ source: "this-computer" }), "c
 const DONE = { "cairn.onboarding.done.v1": "1" };
 const BOOTSTRAP = {
   teamId: "t",
-  user: { id: "u1", name: "Alex Chen" },
+  githubLogin: "octocat",
+  user: { id: "u1", name: "Alex Chen", displayName: "Ada Lovelace", avatarUrl: "https://avatars.githubusercontent.com/u/1?v=4" },
   projects: [{ id: "p1", name: "cairn", icon: "cloud", group: "项目", baseBranch: "main" }],
   todos: [],
   machines: [],
@@ -68,7 +69,10 @@ async function openHere(storage: Record<string, string>, { bundled = true, up = 
       },
       "POST *api/server/host-migration/move": (req) => {
         far.moves.push({ url: req.url, body: JSON.parse(String(req.body)) });
-        return { status: 200, body: targetEmpty ? { moved: true, counts: {} } : { moved: false, reason: "target_has_data", counts: {} } };
+        const { replaceTargetData } = JSON.parse(String(req.body));
+        return targetEmpty || replaceTargetData
+          ? { status: 200, body: { moved: true, counts: {} } }
+          : { status: 200, body: { moved: false, reason: "target_has_data", counts: { projects: 3, tasks: 8, messages: 120 } } };
       },
       "POST *api/auth/signout*": () => {
         far.signOuts += 1;
@@ -86,7 +90,7 @@ async function openHere(storage: Record<string, string>, { bundled = true, up = 
 async function signInFar(app: Awaited<ReturnType<typeof openHere>>["app"]) {
   await app.type("pairing-url-input", FAR);
   await app.type("pairing-password-input", "secret");
-  await app.press("pairing-submit-btn");
+  await app.press("pairing-confirm");
 }
 
 test("the first page starts on this computer; a server is the small choice, with a way back", async () => {
@@ -113,7 +117,7 @@ test("moving takes this computer's content to the server and keeps this computer
   await app.waitFor("project-open-p1");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-general");
-  await app.press("switch-server-btn");
+  await app.press("move-to-server-btn");
   await signInFar(app);
   await app.waitUntil(() => far.runners.length === 1);
   expect(far.moves).toEqual([
@@ -128,17 +132,44 @@ test("moving takes this computer's content to the server and keeps this computer
   expect(saved.runsTasksHere).toBe(true);
 });
 
-test("a server that already has content gets nothing, and this computer stays in use", async () => {
-  const { app, far, host } = await openHere(SAVED, { targetEmpty: false });
-  await app.waitFor("project-open-p1");
-  await app.keyboard.press("mod+,");
-  await app.press("settings-nav-general");
-  await app.press("switch-server-btn");
-  await signInFar(app);
-  await app.waitFor("text:那台服务器上已经有内容，所以什么都没有搬。请换一台空的服务器。");
-  expect(far.signOuts).toBe(1);
+async function meetOccupied() {
+  const opened = await openHere(SAVED, { targetEmpty: false });
+  await opened.app.waitFor("project-open-p1");
+  await opened.app.keyboard.press("mod+,");
+  await opened.app.press("settings-nav-general");
+  await opened.app.press("move-to-server-btn");
+  await signInFar(opened.app);
+  await opened.app.waitFor("occupied-server");
+  return opened;
+}
+
+test("a server with content says what is there, and leaving it changes nothing", async () => {
+  const { app, far, host } = await meetOccupied();
+  expect(app.texts().join(" ")).toContain("3 个项目、8 个任务、120 条消息");
+  await app.press("occupied-other");
+  await app.waitFor("pairing-url-input");
+  await app.waitUntil(() => far.signOuts === 1);
+  expect(far.moves.length).toBe(1);
   expect(far.runners.length).toBe(0);
   expect(host.stops).toBe(0);
+});
+
+test("replacing the server's content asks once more and then moves, without signing in again", async () => {
+  const { app, far } = await meetOccupied();
+  await app.press("occupied-confirm");
+  await app.waitUntil(() => far.runners.length === 1);
+  expect(far.moves.map((m) => (m as { body: { replaceTargetData?: boolean } }).body.replaceTargetData)).toEqual([undefined, true]);
+  expect(far.signOuts).toBe(0);
+  expect(JSON.parse(app.storage()["cairn.host.v1"]).url).toBe(FAR);
+});
+
+test("the server's own content can be used instead of moving", async () => {
+  const { app, far } = await meetOccupied();
+  await app.press("occupied-use");
+  await app.press("occupied-confirm");
+  await app.waitUntil(() => JSON.parse(app.storage()["cairn.host.v1"]).url === FAR);
+  expect(far.moves.length).toBe(1);
+  expect(JSON.parse(app.storage()["cairn.host.v1"]).runsTasksHere).toBe(undefined);
 });
 
 test("after moving, the next launch runs tasks here again", async () => {
@@ -181,7 +212,7 @@ test("the next launch starts this computer's server by itself", async () => {
 test("a server that ended is started again and its new address is used", async () => {
   const { app, local } = await openHere(SAVED, { up: false });
   await app.waitFor("connection-retry");
-  expect(app.shows("这台 Mac 上的服务没有运行")).toBe(true);
+  expect(app.shows("这台 Mac 上的服务没有运行，正在重连")).toBe(true);
   local.serverRunning = false;
   const failedOnce = local.retries;
   local.error = HOME_IN_USE;
@@ -246,4 +277,15 @@ test("the first message on a new server asks for a model, then opens the Coordin
   await app.waitFor("project-open-p1");
   expect(app.shows("你好，今天想推进什么？")).toBe(false);
   expect(app.shows("梳理今日待办")).toBe(true);
+});
+
+test("the account shows the GitHub name, picture and login once GitHub is connected", async () => {
+  const { app } = await openHere(SAVED);
+  await app.waitFor("project-open-p1");
+  expect(app.shows("Ada Lovelace")).toBe(true);
+  expect(app.shows("account-picture")).toBe(true);
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-account-detail");
+  expect(app.shows("GitHub · octocat")).toBe(true);
+  expect(app.texts().join(" ")).not.toContain("Cairn 账号");
 });

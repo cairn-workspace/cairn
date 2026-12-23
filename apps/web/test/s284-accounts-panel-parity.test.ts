@@ -24,7 +24,7 @@ describe('s284 accounts panel consistency, email dedup, and quota parity', () =>
     const account = {
       id: 'acct_agy',
       label: 'Antigravity',
-      identity: 'xmon267@gmail.com',
+      identity: 'alice.dev@example.com',
       plan: 'Google AI Ultra',
       state: 'signed-in' as const,
       paused: false,
@@ -102,8 +102,8 @@ describe('s284 accounts panel consistency, email dedup, and quota parity', () =>
             accounts: [
               {
                 id: 'a1',
-                label: 'xmon345@gmail.com',
-                identity: 'xmon345@gmail.com',
+                label: 'bob.dev@example.com',
+                identity: 'bob.dev@example.com',
                 plan: 'plus',
                 state: 'signed-in',
                 paused: false,

@@ -22,7 +22,7 @@ const claudeGpt = { kind: 'models' as const, name: 'Claude and GPT models' };
 const antigravityWithSpentPool: MachineAccountEntry = {
   id: 'acct_agy',
   label: 'Antigravity',
-  identity: 'xmon267@gmail.com',
+  identity: 'alice.dev@example.com',
   plan: 'Google AI Ultra',
   state: 'signed-in',
   paused: false,
@@ -92,12 +92,12 @@ describe('account popover shows every quota window', () => {
   test('Devin has no quota to fetch, so its row claims no failure', () => {
     const html = renderPopoverRow('devin', {
       id: 'acct_devin',
-      label: 'xiechimon@qq.com',
+      label: 'alice@example.com',
       plan: 'Free',
       state: 'signed-in',
       paused: false,
     });
-    expect(html).toContain('xiechimon@qq.com');
+    expect(html).toContain('alice@example.com');
     expect(html).not.toContain('未获取配额');
   });
 });

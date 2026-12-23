@@ -11,6 +11,7 @@ import {
   parseStoredCapabilities,
   quotaGroupOfModel,
   quotaWindowMetersModel,
+  SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -198,7 +199,7 @@ export function activateCoordinatorAccount(
     .where(eq(machine.id, row.id))
     .run();
   ctx.hub.publish(input.teamId, () => ({
-    type: 'machine_presence',
+    type: SSE_EVENT_TYPES.machinePresence,
     machineId: row.id,
     online: row.online,
     facets: ['accounts'],

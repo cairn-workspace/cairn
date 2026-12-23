@@ -114,7 +114,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'POST',
     path: '/api/server/host-migration/import',
-    note: 'import a host migration bundle into an empty target host',
+    note: 'import a host migration bundle; replaceExisting=1 backs up and replaces a target that has data',
   },
   {
     method: 'POST',

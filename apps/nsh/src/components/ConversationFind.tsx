@@ -4,7 +4,7 @@ import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
 import { Icon } from "../ui/icons";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { FILL, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
-import { TOP_BAR_HEIGHT } from "../ui/top-bar";
+import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
 
 const open = signal(false);
 const query = signal("");
@@ -62,8 +62,10 @@ const search = (value: string) => {
   revealCurrent();
 };
 
+export const REPLY_MARKDOWN = { preserveLineBreaks: true } as const;
+
 export function markdownText(markdown: string): string {
-  return TextView.plainText(TextView.parse(markdown));
+  return TextView.plainText(TextView.parse(markdown, REPLY_MARKDOWN));
 }
 
 function documentOf(text: string): TextViewDocument {
@@ -99,6 +101,7 @@ export function FindableText(props: { findKey?: string; markdown?: string; plain
           }}
           markdown={props.markdown}
           document={props.plain === undefined ? undefined : documentOf(props.plain)}
+          options={props.options}
           links={props.links}
           selectable={props.selectable}
           contextMenu={props.contextMenu}

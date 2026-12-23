@@ -68,3 +68,48 @@ test('the retired desktop-host updater chain is gone', () => {
   assert.doesNotMatch(read('apps/daemon/src/desktop-host/service.ts'), /\/host\/update/);
   assert.doesNotMatch(read('apps/daemon/src/desktop-host/paths.ts'), /updaterStateFile|updatesDir/);
 });
+
+test('the nsh canary workflow coalesces main pushes without cancelling in-flight builds for arm64 macOS and Windows', () => {
+  const workflow = read('.github/workflows/nsh-canary.yml');
+  assert.match(workflow, /group:\s*nsh-canary\b/);
+  assert.match(workflow, /cancel-in-progress:\s*false/);
+  assert.match(workflow, /push:\s*\n\s*branches:\s*\n\s*-\s*main\b/);
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /NSH_CHANNEL:\s*canary/);
+  assert.match(workflow, /nsh_arch:\s*arm64/);
+  assert.doesNotMatch(workflow, /nsh_arch:\s*x86_64/);
+  assert.doesNotMatch(workflow, /macos-15-intel/);
+  assert.match(workflow, /build-windows:/);
+  assert.match(workflow, /--target windows/);
+  assert.doesNotMatch(workflow, /--target windows\s+--arch/);
+  assert.match(workflow, /windows-x86_64/);
+  assert.match(workflow, /--channel "\$NSH_CHANNEL"/);
+  assert.match(workflow, /--previous "\$archive"/);
+  assert.match(workflow, /nsh update-manifest/);
+  assert.match(workflow, /latest\.json\.sig/);
+  assert.match(workflow, /package-manager-cache:\s*false/);
+  assert.match(workflow, /environment:\s*desktop-release/);
+  assert.match(workflow, /test "\$#" = "2"/);
+  assert.match(workflow, /"macos-aarch64"/);
+  assert.doesNotMatch(workflow, /"macos-x86_64"/);
+  assert.match(workflow, /"windows-x86_64"/);
+  assert.equal(workflow.split('node scripts/release/stage-local-host.mjs').length - 1, 2);
+  assert.equal(workflow.split('node scripts/release/nsh-bundle-local-host.mjs').length - 1, 2);
+  assert.equal(workflow.split('dist/nsh-manifest/*.patch').length - 1, 2);
+});
+
+test('non-dispatch nsh releases always publish GitHub Release assets', () => {
+  for (const path of ['.github/workflows/nsh-canary.yml', '.github/workflows/nsh-build.yml']) {
+    const workflow = read(path);
+    assert.doesNotMatch(
+      workflow,
+      /if:\s*\$\{\{\s*inputs\.publish_release\s*!=\s*false\s*\}\}/,
+      path,
+    );
+    assert.match(
+      workflow,
+      /if:\s*\$\{\{\s*github\.event_name\s*!=\s*'workflow_dispatch'\s*\|\|\s*inputs\.publish_release\s*!=\s*false\s*\}\}/,
+      path,
+    );
+  }
+});

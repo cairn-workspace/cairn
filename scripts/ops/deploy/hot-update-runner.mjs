@@ -31,8 +31,8 @@ const RSYNC_ATTEMPTS = 3;
 
 export const TARGETS = Object.freeze({
   'tw-dev': Object.freeze({
-    installDir: '/home/xmon/cairn-runner',
-    cairnHome: '/home/xmon/.cairn',
+    installDir: posix.join(homedir(), 'cairn-runner'),
+    cairnHome: posix.join(homedir(), '.cairn'),
     machineName: 'tw-dev',
     platform: 'linux',
     arch: 'x64',
@@ -40,9 +40,9 @@ export const TARGETS = Object.freeze({
     restartCommand: ['systemctl', '--user', 'restart', 'cairn-daemon'],
   }),
   macmini: Object.freeze({
-    installDir: '/Users/ian/.cairn-runner',
-    cairnHome: '/Users/ian/.cairn',
-    machineName: 'Ians-Mac-mini.local',
+    installDir: posix.join(process.env.CAIRN_MACMINI_HOME || '/Users/runner', '.cairn-runner'),
+    cairnHome: posix.join(process.env.CAIRN_MACMINI_HOME || '/Users/runner', '.cairn'),
+    machineName: process.env.CAIRN_MACMINI_NAME || 'macmini.local',
     platform: 'darwin',
     arch: 'arm64',
     sshHost: 'macmini',
@@ -53,9 +53,9 @@ export const TARGETS = Object.freeze({
     ],
   }),
   macbook: Object.freeze({
-    installDir: '/Users/xmon/.cairn-runner',
-    cairnHome: '/Users/xmon/.cairn',
-    machineName: 'xmonsMac-3574.local',
+    installDir: posix.join(process.env.CAIRN_MACBOOK_HOME || '/Users/runner', '.cairn-runner'),
+    cairnHome: posix.join(process.env.CAIRN_MACBOOK_HOME || '/Users/runner', '.cairn'),
+    machineName: process.env.CAIRN_MACBOOK_NAME || 'macbook.local',
     platform: 'darwin',
     arch: 'arm64',
     sshHost: 'macbook',

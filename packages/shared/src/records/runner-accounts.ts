@@ -34,9 +34,13 @@ export const ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER: readonly AccountVendor[
   'doubao',
 ];
 
-export function accountVendorSignsInOncePerRunner(vendor: AccountVendor): boolean {
-  return ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER.includes(vendor);
+export function accountVendorSignsInOncePerRunner(vendor: string): boolean {
+  return isAccountVendor(vendor) && ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER.includes(vendor);
 }
+
+export const PROVIDER_SOLD_BY: Readonly<Record<string, string>> = {
+  'opencode-go': 'opencode',
+};
 
 export const ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT: readonly AccountVendor[] = [
   'claude',

@@ -64,7 +64,7 @@ function resolveWebDistDir(hostRepoRoot: string): string | undefined {
   const candidates = [
     process.env.CAIRN_BENCH_WEB_DIR?.trim(),
     join(hostRepoRoot, 'apps', 'web', 'dist'),
-    '/home/xmon/deploy-build/apps/web/dist',
+    join(homedir(), 'deploy-build', 'apps', 'web', 'dist'),
   ].filter((p): p is string => Boolean(p));
   for (const dir of candidates) {
     if (existsSync(join(dir, 'index.html'))) return dir;
@@ -112,7 +112,7 @@ function loadPlaywrightChromium(hostRepoRoot: string): PlaywrightChromium {
   const candidates = [
     '@playwright/test',
     join(hostRepoRoot, 'node_modules', '@playwright', 'test'),
-    '/home/xmon/deploy-build/node_modules/@playwright/test',
+    join(homedir(), 'deploy-build', 'node_modules', '@playwright', 'test'),
   ];
   for (const id of candidates) {
     try {

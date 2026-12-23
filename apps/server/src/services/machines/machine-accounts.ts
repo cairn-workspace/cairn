@@ -9,6 +9,7 @@ import {
   type MachineCapabilities,
   parseStoredCapabilities,
   runnerProtocolOf,
+  SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import type { AppContext } from '../../context.js';
@@ -113,7 +114,7 @@ function updateStoredAccounts(
   if (next === null) return;
   ctx.db.update(machine).set({ capabilities: next }).where(eq(machine.id, row.id)).run();
   ctx.hub.publish(row.teamId, () => ({
-    type: 'machine_presence',
+    type: SSE_EVENT_TYPES.machinePresence,
     machineId: row.id,
     online: row.online,
     facets: ['accounts'] satisfies MachinePresenceFacet[],

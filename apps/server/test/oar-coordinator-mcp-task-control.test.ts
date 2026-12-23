@@ -40,6 +40,14 @@ describe('oar-coordinator-mcp-task-control', () => {
       expect(second).toEqual({ call: 1 });
       expect(calls).toBe(1);
 
+      const signIn = await runtime.dispatchOncePerTurn({ title: '修复登录', projectId: 'p' }, run);
+      const changelog = await runtime.dispatchOncePerTurn(
+        { title: '写更新日志', projectId: 'p' },
+        run,
+      );
+      expect([signIn, changelog]).toEqual([{ call: 2 }, { call: 3 }]);
+      calls = 1;
+
       currentTurn = 'turn-2';
       const third = await runtime.dispatchOncePerTurn({ prompt: 'check status' }, run);
       expect(third).toEqual({ call: 2 });

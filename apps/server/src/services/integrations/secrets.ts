@@ -32,11 +32,12 @@ import { assertProjectWritable } from '../projects/project-writable.js';
 export interface SecretDeps {
   db: Db;
   box: SecretBox;
+  logger?: { warn(obj: Record<string, unknown>, msg: string): void };
 }
 
 type SecretRow = typeof secret.$inferSelect;
 
-const RESERVED_WORKER_SECRET_PREFIXES = ['im.', 'oauth.', 'mail.'] as const;
+const RESERVED_WORKER_SECRET_PREFIXES = ['im.', 'oauth.', 'mail.', 'web_search.'] as const;
 
 function isReservedWorkerSecretName(name: string): boolean {
   const lower = name.toLowerCase();
@@ -365,7 +366,12 @@ export function syncRegisteredTeamSecrets(deps: SecretDeps): void {
     try {
       const plaintext = deps.box.open(row.valueCipher);
       if (plaintext !== '') values.push(plaintext);
-    } catch {}
+    } catch (err) {
+      deps.logger?.warn(
+        { err, secretId: row.id },
+        'failed to decrypt team secret while refreshing redaction list',
+      );
+    }
   }
   replaceSecretValueGroup('team-secrets', [{ values }]);
 }

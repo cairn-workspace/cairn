@@ -225,7 +225,7 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
       /omit machine names on default dispatch replies/i,
     );
     expect(sanitizeDisplayMachineName('verify-mac-e7005f22')).toBeNull();
-    expect(sanitizeDisplayMachineName('Ians-Mac-mini.local')).toBe('Ians-Mac-mini');
+    expect(sanitizeDisplayMachineName('macmini.local')).toBe('macmini');
     expect(sanitizeDisplayMachineName('Mac mini')).toBe('Mac mini');
     const dispatchOutcome = describeDispatchOutcome({
       status: 'opening',

@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 import { mockLive } from './chief-home-mock';
 
-const SHOT_DIR = '/Users/xmon/Pictures/cairn-review/copy-as-markdown';
+const SHOT_DIR = '/Users/alice/Pictures/cairn-review/copy-as-markdown';
 
 async function saveShot(page: Page, name: string) {
   if (process.env.CI || process.platform !== 'darwin') return;

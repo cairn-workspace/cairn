@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -528,7 +529,10 @@ export function runBuiltinDiffMutator(
     let status = 'NoCoverage';
     try {
       fs.writeFileSync(m.absPath, mutatedContent, 'utf8');
-      const runEnv = { ...process.env, TMPDIR: process.env.TMPDIR || '/home/xmon/.cache/ctl' };
+      const runEnv = {
+        ...process.env,
+        TMPDIR: process.env.TMPDIR || path.join(os.homedir(), '.cache', 'ctl'),
+      };
       if (testCmd) {
         const res = runCommandInProcessGroupSync('bash', ['-c', testCmd], {
           cwd: repoRoot,

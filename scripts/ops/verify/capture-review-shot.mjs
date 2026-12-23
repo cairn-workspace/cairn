@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -38,7 +39,7 @@ function loadPlaywright() {
   const candidates = [
     '@playwright/test',
     path.resolve(process.cwd(), 'node_modules', '@playwright', 'test'),
-    '/home/xmon/deploy-build/node_modules/@playwright/test',
+    path.join(os.homedir(), 'deploy-build', 'node_modules', '@playwright', 'test'),
   ];
   for (const id of candidates) {
     try {

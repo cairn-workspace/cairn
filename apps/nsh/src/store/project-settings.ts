@@ -1,6 +1,6 @@
 import { batch, signal } from "nsh";
 import { fetchAllProjects, patchProject, setProjectArchived } from "../api/projects-and-conversations";
-import type { CairnProject, PatchProjectInput } from "../api/types";
+import type { CairnProject, PatchProjectInput, ProjectRepository } from "../api/types";
 import { showToast } from "../lib/toast";
 import { activeView, bootstrapData, hostConfig, refreshBootstrapQuiet, selectView, settingsProjectId } from "./app-store";
 
@@ -25,6 +25,12 @@ export async function saveProjectDetails(projectId: string, patch: PatchProjectI
     showToast(`项目没有保存：${reason(err)}`, { tone: "error" });
     return false;
   }
+}
+
+export async function saveRepositories(projectId: string, repositories: ProjectRepository[]): Promise<boolean> {
+  const saved = await saveProjectDetails(projectId, { repositories });
+  if (saved) await refreshBootstrapQuiet();
+  return saved;
 }
 
 export async function loadArchivedProjects() {

@@ -176,7 +176,7 @@ function attachRfbServer(ws: WebSocket, recorded: RecordedInput) {
         if (pending.length < 1) return;
         pending = pending.subarray(1);
         stage = 'normal';
-        const name = Buffer.from('Ians-Mac-mini.local');
+        const name = Buffer.from('macmini.local');
         ws.send(Buffer.from([...u16(FB.width), ...u16(FB.height), ...PIXEL_FORMAT, ...u32(name.length), ...name]));
       } else {
         const length = clientMessageLength(pending);
@@ -250,7 +250,7 @@ async function startHttpsAppProxy(targetOrigin: string, tls: { cert: string; key
 const runner = {
   id: 'm-mini',
   kind: 'remote',
-  name: 'Ians-Mac-mini.local',
+  name: 'macmini.local',
   online: true,
   capabilities: {
     mcpServers: [],
@@ -267,7 +267,7 @@ const desktopComputer = {
   state: 'running',
   controlHolder: 'none',
   handoffReason: null,
-  machine: { id: 'm-mini', name: 'Ians-Mac-mini.local', online: true },
+  machine: { id: 'm-mini', name: 'macmini.local', online: true },
   activity: null,
 };
 

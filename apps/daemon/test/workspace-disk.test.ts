@@ -68,14 +68,14 @@ describe('the disk that holds the workspaces', () => {
       '/': 1,
       '/System/Volumes/Data': 5,
       '/Users': 5,
-      '/Users/ian': 5,
-      '/Users/ian/.cairn': 5,
+      '/Users/alice': 5,
+      '/Users/alice/.cairn': 5,
       '/Volumes': 1,
       '/Volumes/Work': 7,
       '/Volumes/Work/cairn': 7,
     };
     const macDev = (path: string) => mac[path];
-    expect(diskVolumeOf('/Users/ian/.cairn', 'darwin', macDev)).toBe('/');
+    expect(diskVolumeOf('/Users/alice/.cairn', 'darwin', macDev)).toBe('/');
     expect(diskVolumeOf('/Volumes/Work/cairn', 'darwin', macDev)).toBe('/Volumes/Work');
   });
 });

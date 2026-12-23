@@ -508,7 +508,12 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     } else if (sibling.status === 'rate_limited') {
       try {
         releaseOarQuotaWaitForHandoff(input.quotaDeps, sibling.id);
-      } catch {}
+      } catch (err) {
+        ctx.logger?.warn(
+          { err, sessionId: sibling.id },
+          'failed to release quota wait during account switch handoff',
+        );
+      }
     }
     const movedSibling = await restartSessionOnNewAccount(sibling, sibling.runEpoch);
     if (movedSibling !== null) movedSessionIds.push(movedSibling.id);

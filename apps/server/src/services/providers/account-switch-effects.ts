@@ -13,6 +13,7 @@ import {
   type QuotaUsageRecap,
   quotaExhaustedContentSchema,
   quotaGroupOfModel,
+  SSE_EVENT_TYPES,
   type UserRecord,
 } from '@cairn/shared';
 import { and, desc, eq, gte } from 'drizzle-orm';
@@ -80,7 +81,7 @@ function publishRunnerAccounts(
     .where(eq(machine.id, machineRow.id))
     .run();
   ctx.hub.publish(machineRow.teamId, () => ({
-    type: 'machine_presence',
+    type: SSE_EVENT_TYPES.machinePresence,
     machineId: machineRow.id,
     online: machineRow.online,
     facets: ['accounts'] satisfies MachinePresenceFacet[],

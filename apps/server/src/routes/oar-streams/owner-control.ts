@@ -6,6 +6,7 @@ import {
   oarSessionListQuerySchema,
   oarSessionListResponseSchema,
   oarWorkerInputRequestSchema,
+  SSE_EVENT_TYPES,
   streamCreateSessionResponseSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -254,7 +255,9 @@ export async function stopOarSessionByOwner(
       reason: 'owner_abort',
       offlineTolerant: true,
     });
-  } catch {}
+  } catch (err) {
+    ctx.logger?.warn({ err, sessionId }, 'failed to send owner abort control to runner');
+  }
   const now = Date.now();
   try {
     const store = oarStreamStoreOf(ctx);
@@ -275,7 +278,9 @@ export async function stopOarSessionByOwner(
         },
       ],
     });
-  } catch {}
+  } catch (err) {
+    ctx.logger?.warn({ err, sessionId }, 'failed to append owner abort lifecycle record');
+  }
   const stoppedHelpers =
     row.kind === 'worker'
       ? cascadeStopHelpersForParent(ctx.db, sessionId, now).stoppedHelperIds.length
@@ -317,11 +322,13 @@ export async function stopOarSessionByOwner(
         teamId: ctx.team.id,
         kind: 'worker',
       });
-    } catch {}
+    } catch (err) {
+      ctx.logger?.warn({ err, sessionId }, 'failed to settle stopped worker todo');
+    }
     endMergeOfStoppedSession(oarWorkerDispatchOf(ctx), sessionId);
   }
   if (row.kind === 'helper' || stoppedHelpers > 0) {
-    ctx.hub.publish(ctx.team.id, () => ({ type: 'session.updated' }));
+    ctx.hub.publish(ctx.team.id, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
   const fresh = sessionRow(ctx, sessionId);
   return { ok: true, aborted: true, status: fresh?.status ?? 'failed', sent };
