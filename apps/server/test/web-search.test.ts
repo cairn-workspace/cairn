@@ -176,7 +176,8 @@ describe('built-in multi-engine web search backend (#6440)', () => {
       },
     });
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      if (String(input).includes('tavily.com')) return jsonResponse({ error: 'rate limited' }, 429);
+      if (new URL(String(input)).hostname === 'api.tavily.com')
+        return jsonResponse({ error: 'rate limited' }, 429);
       return jsonResponse(mockProviderPayload('brave'));
     });
     const output = await executeWebSearch(

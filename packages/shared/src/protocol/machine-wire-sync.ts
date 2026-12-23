@@ -115,6 +115,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/web-search',
+    reason: '[design] OAR runner built-in multi-engine web search relay for its owned session',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/connectors',
     reason: '[design] OAR runner host-tool connector list lookup for its owned session',
   },
