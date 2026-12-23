@@ -52,6 +52,7 @@ import {
   setBackgroundNotifications,
   settingsQuery,
   openOnboarding,
+  isDevelopmentBuild,
   settingsCache,
   settingsOpen,
   settingsSection,
@@ -451,9 +452,11 @@ function GeneralSection() {
             <MacButton testID="check-update-btn" label="检查更新…" onPress={() => void checkAppUpdate(true)} />
           </View>
         </SettingsRow>
-        <SettingsRow label="引导流程" description="重新查看首次启动的模型、工具与权限引导。">
-          <MacButton testID="reopen-onboarding-btn" label="重新体验" onPress={() => openOnboarding()} />
-        </SettingsRow>
+        <If when={isDevelopmentBuild()}>
+          <SettingsRow label="引导流程" description="重新查看首次启动的模型、工具与权限引导。">
+            <MacButton testID="reopen-onboarding-btn" label="重新体验" onPress={() => openOnboarding()} />
+          </SettingsRow>
+        </If>
         <SettingsRow label="键盘快捷键" description="查看所有快捷键，也可以按 ⌘/ 打开。">
           <MacButton testID="open-shortcuts-btn" label="查看…" onPress={() => shortcutsOpen.set(true)} />
         </SettingsRow>
