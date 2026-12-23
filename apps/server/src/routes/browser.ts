@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
   browserActionSchema,
+  browserFileChooserBodySchema,
   type ComputerRecord,
   computerClipboardBodySchema,
   computerControlLeaseSchema,
+  MAX_BROWSER_FILECHOOSER_FILE_BYTES,
+  MAX_BROWSER_FILECHOOSER_TOTAL_BYTES,
   openComputerScreenSchema,
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -19,6 +22,27 @@ import { machineRowDisplayName } from '../services/machines/machine-display.js';
 import { zodJson } from './helpers.js';
 
 const leaseIdBodySchema = computerControlLeaseSchema.pick({ leaseId: true }).strict();
+const FILECHOOSER_BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
+
+function validateFileChooserFiles(
+  files: ReadonlyArray<{ name: string; contentBase64: string }>,
+): void {
+  let totalBytes = 0;
+  for (const file of files) {
+    const normalized = file.contentBase64.replace(/[\r\n\t ]+/g, '');
+    if (normalized.length % 4 !== 0 || !FILECHOOSER_BASE64_RE.test(normalized)) {
+      throw new HttpError(400, 'invalid base64 file content');
+    }
+    const bytes = Buffer.from(normalized, 'base64').byteLength;
+    if (bytes > MAX_BROWSER_FILECHOOSER_FILE_BYTES) {
+      throw new HttpError(400, 'file exceeds maximum allowed size');
+    }
+    totalBytes += bytes;
+    if (totalBytes > MAX_BROWSER_FILECHOOSER_TOTAL_BYTES) {
+      throw new HttpError(400, 'total upload size exceeds maximum allowed size');
+    }
+  }
+}
 
 export function createBrowserRoutes(ctx: AppContext) {
   const checkedTeam = (c: Context): string => {
@@ -169,6 +193,49 @@ export function createBrowserRoutes(ctx: AppContext) {
           text: body.text,
         });
         if (!sent) throw new HttpError(409, 'the computer host is not connected');
+        return c.json({ ok: true as const });
+      },
+    )
+    .post(
+      '/api/teams/:teamId/computers/:computerId/filechooser',
+      zodJson(browserFileChooserBodySchema),
+      (c) => {
+        const teamId = checkedTeam(c);
+        const computerId = c.req.param('computerId');
+        const body = c.req.valid('json');
+        browserScreensOf(ctx).renewControl(teamId, ctx.user.id, computerId, body.leaseId);
+        const row = ctx.db
+          .select({ row: computer })
+          .from(computer)
+          .innerJoin(machine, eq(machine.id, computer.machineId))
+          .where(
+            and(
+              eq(computer.id, computerId),
+              eq(computer.teamId, teamId),
+              eq(machine.teamId, teamId),
+            ),
+          )
+          .get()?.row;
+        if (row?.kind !== 'browser') throw new HttpError(404, 'browser not found');
+        if (!ctx.machineHub.isConnected(row.machineId)) {
+          throw new HttpError(409, 'the browser host is not connected');
+        }
+        const canceled = body.canceled === true;
+        const files = body.files ?? [];
+        if (!canceled && files.length === 0) {
+          throw new HttpError(400, 'at least one file is required unless canceled');
+        }
+        if (!canceled) {
+          validateFileChooserFiles(files);
+        }
+        const sent = ctx.machineHub.sendToMachine(row.machineId, {
+          type: 'browser.filechooser.respond',
+          requestId: body.requestId,
+          scopeKey: row.scopeKey,
+          canceled,
+          files: canceled ? [] : files,
+        });
+        if (!sent) throw new HttpError(409, 'the browser host is not connected');
         return c.json({ ok: true as const });
       },
     );

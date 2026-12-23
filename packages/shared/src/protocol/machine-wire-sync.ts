@@ -243,6 +243,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/disk-cleanup/{requestId}',
+    reason: '[design] #6437 correlated runner reply after running machine disk cleanup',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/worktrees/remove/{requestId}',
     reason: '[design] #6370 correlated runner reply after removing a requested worktree',
   },
