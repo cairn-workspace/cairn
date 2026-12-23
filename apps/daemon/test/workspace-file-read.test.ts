@@ -2,6 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  promises as fsPromises,
   linkSync,
   mkdirSync,
   readdirSync,
@@ -15,7 +16,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
 const reader = await import('../src/workspace-file-read.js');
@@ -283,6 +284,53 @@ describe('workspace file reader', () => {
       swapper.kill('SIGKILL');
     }
   }, 60_000);
+
+  test('a directory swapped for a symlink only while the file is opened leaks nothing', async () => {
+    mkdirSync(join(root, 'a'));
+    writeFileSync(join(root, 'a', 'note.txt'), 'INSIDE');
+    writeFileSync(join(outside, 'note.txt'), 'OUTSIDE SWAPPED');
+    symlinkSync(outside, join(root, 'link'));
+    const service = await ready();
+    const instance = bound(service);
+    let swapped = false;
+    const swap = (next: boolean) => {
+      if (next === swapped) return;
+      swapped = next;
+      const moves = next
+        ? [
+            ['a', 'kept'],
+            ['link', 'a'],
+          ]
+        : [
+            ['a', 'link'],
+            ['kept', 'a'],
+          ];
+      for (const [from, to] of moves) renameSync(join(root, from ?? ''), join(root, to ?? ''));
+    };
+    const { open, realpath, lstat } = fsPromises;
+    const spies = [
+      vi.spyOn(fsPromises, 'open').mockImplementation((path, ...rest) => {
+        swap(String(path).endsWith('note.txt'));
+        return open(path, ...rest);
+      }),
+      vi.spyOn(fsPromises, 'realpath').mockImplementation(((path: string) => {
+        swap(false);
+        return realpath(path);
+      }) as typeof realpath),
+      vi.spyOn(fsPromises, 'lstat').mockImplementation(((path: string, options: object) => {
+        swap(true);
+        return lstat(path, options);
+      }) as typeof lstat),
+    ];
+    try {
+      expect(JSON.stringify(await service.read(instance, 'a/note.txt'))).not.toContain('OUTSIDE');
+      swap(false);
+      const raw = await service.openRaw(instance, 'a/note.txt');
+      if (raw.status === 'ok') expect(await new Response(raw.stream).text()).toBe('INSIDE');
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
 
   test('a file with another hard link is refused', async () => {
     linkSync(join(outside, 'secret.txt'), join(root, 'linked.txt'));

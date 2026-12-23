@@ -198,6 +198,35 @@ function isInside(root: string, target: string): boolean {
   );
 }
 
+const FILE_FLAGS = constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY;
+const DARWIN_O_NOFOLLOW_ANY = 0x20000000;
+
+async function openBeneath(rootFd: number, root: string, parts: string[]): Promise<FileHandle> {
+  if (process.platform === 'darwin') {
+    return fsPromises.open(join(root, ...parts), FILE_FLAGS | DARWIN_O_NOFOLLOW_ANY);
+  }
+  if (process.platform !== 'linux') {
+    return fsPromises.open(join(root, ...parts), FILE_FLAGS | constants.O_NOFOLLOW);
+  }
+  let parent: FileHandle | null = null;
+  try {
+    for (const name of parts.slice(0, -1)) {
+      const next: FileHandle = await fsPromises.open(
+        `/proc/self/fd/${parent?.fd ?? rootFd}/${name}`,
+        constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+      );
+      await parent?.close();
+      parent = next;
+    }
+    return await fsPromises.open(
+      `/proc/self/fd/${parent?.fd ?? rootFd}/${parts.at(-1)}`,
+      FILE_FLAGS | constants.O_NOFOLLOW,
+    );
+  } finally {
+    await parent?.close();
+  }
+}
+
 async function classifyOpenError(error: unknown, targetPath: string): Promise<WorkspaceFileResult> {
   const code = (error as NodeJS.ErrnoException).code;
   if (code === 'ENOENT') return { status: 'gone' };
@@ -346,53 +375,9 @@ export function createWorkspaceFileService(
         return { ok: false, error: { status: 'gone' } };
       }
 
-      let currentPath = root;
-      for (const dirName of parts.slice(0, -1)) {
-        if (signal?.aborted) {
-          closeSync(opened.fd);
-          return { ok: false, error: { status: 'unavailable' } };
-        }
-        currentPath = join(currentPath, dirName);
-        let dirHandle: FileHandle;
-        try {
-          dirHandle = await fsPromises.open(
-            currentPath,
-            constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-          );
-        } catch (error) {
-          closeSync(opened.fd);
-          const classified = await classifyOpenError(error, currentPath);
-          return {
-            ok: false,
-            error: classified.status === 'ok' ? { status: 'unavailable' } : classified,
-          };
-        }
-        try {
-          const dirStat = await dirHandle.stat({ bigint: true });
-          if (!dirStat.isDirectory()) {
-            closeSync(opened.fd);
-            return { ok: false, error: { status: 'unsupported' } };
-          }
-          const realDir = await fsPromises.realpath(currentPath);
-          if (realDir !== currentPath) {
-            closeSync(opened.fd);
-            return { ok: false, error: { status: 'unsupported' } };
-          }
-        } finally {
-          await dirHandle.close();
-        }
-      }
-
-      if (signal?.aborted) {
-        closeSync(opened.fd);
-        return { ok: false, error: { status: 'unavailable' } };
-      }
-      const targetPath = join(currentPath, parts[parts.length - 1] ?? '');
+      const targetPath = join(root, ...parts);
       try {
-        fileHandle = await fsPromises.open(
-          targetPath,
-          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_NOCTTY,
-        );
+        fileHandle = await openBeneath(opened.fd, root, parts);
       } catch (error) {
         closeSync(opened.fd);
         const classified = await classifyOpenError(error, targetPath);
@@ -400,6 +385,11 @@ export function createWorkspaceFileService(
           ok: false,
           error: classified.status === 'ok' ? { status: 'unavailable' } : classified,
         };
+      }
+      if (signal?.aborted) {
+        await fileHandle.close();
+        closeSync(opened.fd);
+        return { ok: false, error: { status: 'unavailable' } };
       }
 
       const info = await fileHandle.stat({ bigint: true });
@@ -409,7 +399,6 @@ export function createWorkspaceFileService(
         return { ok: false, error: { status: 'unsupported' } };
       }
 
-      // Guard against an ancestor directory being swapped for a symlink before open().
       const realTarget = await fsPromises.realpath(targetPath);
       if (realTarget !== targetPath) {
         await fileHandle.close();
