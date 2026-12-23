@@ -213,9 +213,9 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
             <TraySection
               testID="tray-section-accounts"
               label="订阅账号"
-              meta={`${status().accounts.length}`}
+              meta={status().accounts.length === 0 ? "还没有登录账号" : `${status().accounts.length}`}
               last={status().providers.length === 0}
-              empty={status().accounts.length === 0 ? "还没有登录账号" : undefined}
+              empty={undefined}
             >
               <Each of={status().accounts} key={(a) => a.key}>
                 {(a) => (

@@ -35,7 +35,6 @@ import {
   connectionError,
   getAppVersionInfo,
   hostConfig,
-  hostSwitchError,
   hostTrayState,
   loadUnlockStatus,
   localHostBridgeActive,
@@ -470,11 +469,6 @@ function GeneralSection() {
                 );
               }}
             </Each>
-            <If when={Boolean(hostSwitchError())}>
-              <View class="py-2">
-                <InlineError testID="host-switch-error" message={hostSwitchError()!} />
-              </View>
-            </If>
           </View>
         </SettingsGroup>
       </If>

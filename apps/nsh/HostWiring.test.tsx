@@ -218,7 +218,8 @@ test("saved servers switch cleanly, roll back on failure, and can remove inactiv
   expect(app.shows("saved-host-remote-b")).toBe(true);
 
   await app.press("switch-saved-host-remote-b");
-  await app.waitFor("host-switch-error");
+  await app.waitFor("text:切换服务器失败：Unreachable staging");
+  expect(app.count("host-switch-error")).toBe(0);
   expect(JSON.parse(app.storage()["cairn.host.v1"]).url).toBe(REMOTE_A);
   expect(state.stops).toBe(0);
 
@@ -265,6 +266,9 @@ test("tray popover shows local runner state and rolls back on failure", async ()
   await app.waitFor("project-open-p-a");
   await app.keyboard.press("mod+shift+s");
   await app.waitFor("tray-local-runner-row");
+  expect(app.shows("订阅账号")).toBe(true);
+  expect(app.shows("还没有登录账号")).toBe(true);
+  expect(app.texts().includes("0")).toBe(false);
   await app.press("tray-local-runner-row");
   await app.waitUntil(() => state.runnerPosts.length === 1);
   expect(state.runner).toBe("on");
