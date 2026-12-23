@@ -10,16 +10,12 @@ export const EXEC_MAX_BUFFER = 32 * 1024 * 1024;
 const MAX_BACKTRACK_COMMITS = 50;
 
 export const DESKTOP_BUNDLE_PATHS = [
-  'apps/tauri/',
-  'apps/web/',
   'apps/server/',
   'apps/daemon/',
   'packages/shared/',
   'packages/oar-runtime/',
   'package.json',
   'pnpm-lock.yaml',
-  '.github/workflows/tauri-mac-build.yml',
-  '.github/workflows/tauri-win-build.yml',
   'scripts/ops/release/desktop-preview-decide.mjs',
   ':(exclude)apps/*/test/*',
   ':(exclude)packages/*/test/*',

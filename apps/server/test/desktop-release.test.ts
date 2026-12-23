@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   createDesktopReleaseReader,
@@ -114,18 +112,6 @@ describe('s164c: GET /api/release/desktop exposes latest desktop release metadat
     expect(body.available).toBe(false);
     expect(body.releaseUrl).toBe('https://github.com/xiechimon/cairn/releases/tag/desktop-preview');
     expect(body.assets).toEqual([]);
-  });
-
-  test('tauri-mac-build workflow uploads DMG without wildcard parent directories so publish-release finds *.dmg', () => {
-    const workflowPath = resolve(
-      import.meta.dirname,
-      '../../../.github/workflows/tauri-mac-build.yml',
-    );
-    const yaml = readFileSync(workflowPath, 'utf8');
-    expect(yaml).not.toContain('target/*/release/bundle/dmg/*.dmg');
-    expect(yaml).toContain('aarch64-apple-darwin');
-    expect(yaml).toContain('x86_64-apple-darwin');
-    expect(yaml).toContain('release-assets');
   });
 
   test('caches GET /api/release/desktop across consecutive and concurrent calls', async () => {

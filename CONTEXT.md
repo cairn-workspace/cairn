@@ -1,6 +1,6 @@
 # Cairn domain model and vocabulary
 
-Canonical Chinese UI, English UI, and internal names (`packages/shared/src/phase.ts`, `apps/web/src/board/tasks-sections.ts`, `packages/shared/src/records/`, `packages/shared/src/protocol/`).
+Canonical Chinese UI, English UI, and internal names (`packages/shared/src/phase.ts`, `packages/shared/src/records/`, `packages/shared/src/protocol/`).
 
 ## Core entities
 

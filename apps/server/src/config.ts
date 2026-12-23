@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   ACCESS_TOKEN_FILE_NAME,
   appBotIdentity,
@@ -58,7 +57,6 @@ export const serverConfigSchema = z.object({
   pingIntervalMs: z.number().int().positive(),
   claimHoldMs: z.number().int().positive(),
   schedulerTickMs: z.number().int().positive(),
-  webDir: z.string().nullable(),
   runnerPackagesDir: z.string(),
   githubAppTokenSocket: z.string().min(1).nullable().default(null),
   cloudflareAccess: z
@@ -273,15 +271,6 @@ function envAuthOff(): boolean {
   throw new Error(`${ENV_VARS.auth} accepts only "off" (got "${raw}") — unset it to keep auth on`);
 }
 
-function defaultWebDir(): string | null {
-  const here = resolve(fileURLToPath(import.meta.url), '../..');
-  const candidates = [join(here, '..', 'web', 'dist'), join(here, 'web')];
-  for (const candidate of candidates) {
-    if (existsSync(join(candidate, 'index.html'))) return resolve(candidate);
-  }
-  return null;
-}
-
 export function accessTokenFilePath(homeDir: string): string {
   return join(homeDir, ACCESS_TOKEN_FILE_NAME);
 }
@@ -314,7 +303,6 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
   const skillsDirEnv = envStr(ENV_VARS.skillsDir);
   const skillsDir =
     skillsDirEnv === null ? resolve(home, 'skills') : resolve(expandHome(skillsDirEnv));
-  const webDirEnv = process.env[ENV_VARS.webDir];
   const oauthId = process.env[ENV_VARS.githubOauthClientId] || undefined;
   const oauthSecret = process.env[ENV_VARS.githubOauthClientSecret] || undefined;
   if ((oauthId === undefined) !== (oauthSecret === undefined)) {
@@ -353,7 +341,6 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     pingIntervalMs: TEAM_STREAM_PING_INTERVAL_MS,
     claimHoldMs: CLAIM_POLL_INTERVAL_MS,
     schedulerTickMs: 15_000,
-    webDir: webDirEnv !== undefined && webDirEnv !== '' ? resolve(webDirEnv) : defaultWebDir(),
     runnerPackagesDir: resolve(
       envStr('CAIRN_RUNNER_PACKAGES_DIR') ?? join(home, 'runner-packages'),
     ),

@@ -117,7 +117,6 @@ export async function bootRealServer(opts: {
   bare?: boolean;
   claimHoldMs?: number;
   agentDescription?: string;
-  webDir?: string;
   scheduler?: boolean;
   dbPath?: string;
   homeDir?: string;
@@ -172,7 +171,6 @@ export async function bootRealServer(opts: {
       dataDir,
       skillSourcesPath,
       homeDir,
-      webDir: opts.webDir ?? null,
       authToken: null,
       providerTestFetch: opts.providerTestFetch ?? defaultProviderTestFetch,
       providerCredentialStateMachine: new ProviderCredentialStateMachine(db),

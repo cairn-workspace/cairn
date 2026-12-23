@@ -66,7 +66,7 @@ Architecture rules live next to the code they govern and are loaded automaticall
 - `../AGENTS.md` — system shape and the repository ownership map
 - `../apps/server/AGENTS.md` — control plane invariants (data, tasks, channels, MCP)
 - `../apps/daemon/AGENTS.md` — runner invariants (machines, runtimes, accounts)
-- `../apps/web/AGENTS.md` + `../apps/web/DESIGN.md` — UI architecture and design
+- `../apps/nsh/AGENTS.md` — native client architecture and guidelines
 - `../apps/nsh/AGENTS.md` — native macOS client rules
 - `../infra/systemd/AGENTS.md` — host systemd unit rules
 

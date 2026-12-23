@@ -6,7 +6,7 @@
 
 ## Context
 
-Across `apps/server`, `apps/daemon`, `apps/web`, `apps/nsh`, and `site`, duplicated enums, phase arrays, HTTP headers, timeout literals, regexes, and brand URLs repeatedly drifted out of sync and caused subtle bugs (such as reclaiming wrong workspaces or disagreeing on superseded memory bullets).
+Across `apps/server`, `apps/daemon`, `apps/nsh`, and `site`, duplicated enums, phase arrays, HTTP headers, timeout literals, regexes, and brand URLs repeatedly drifted out of sync and caused subtle bugs (such as reclaiming wrong workspaces or disagreeing on superseded memory bullets).
 
 ## Decision
 
