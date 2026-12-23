@@ -205,7 +205,16 @@ describe('provider-harness-sources', () => {
             installable: true,
             probedAt: 1,
             reason: 'sign in required',
-            models: [{ id: 'gpt-5-codex', name: 'GPT-5 Codex' }],
+            models: [
+              { id: 'gpt-5-codex', name: 'GPT-5 Codex' },
+              {
+                id: 'custom-fast-alias',
+                name: 'Custom Fast Alias',
+                supportsFastMode: true,
+                thinkingUnknown: true,
+              },
+              { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol' },
+            ],
           },
           {
             runtime: 'kimi',
@@ -248,6 +257,14 @@ describe('provider-harness-sources', () => {
     const codexEntry = catalogAll.find((c) => c.runtime === 'codex');
     expect(claudeEntry?.auth).toEqual({ state: 'logged-in' });
     expect(codexEntry?.auth).toEqual({ state: 'not-logged-in', reason: 'sign in required' });
+    expect(
+      codexEntry?.models.find((m) => m.id === 'gpt-5-codex')?.supportsFastMode,
+    ).toBeUndefined();
+    expect(codexEntry?.models.find((m) => m.id === 'custom-fast-alias')).toMatchObject({
+      supportsFastMode: true,
+      thinkingUnknown: true,
+    });
+    expect(codexEntry?.models.find((m) => m.id === 'gpt-6.1-sol')?.supportsFastMode).toBe(true);
     expect(catalogAll.some((c) => c.provider === 'kimi')).toBe(false);
     expect(catalogAll.some((c) => c.provider === 'pi')).toBe(false);
 

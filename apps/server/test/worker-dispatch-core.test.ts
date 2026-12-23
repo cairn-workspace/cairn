@@ -7,6 +7,7 @@ import {
   dispatchOarWorker,
   isDeterministicDispatchError,
   recordDeterministicDispatchFailure,
+  resumeParkedOarWorkersForMachine,
 } from '../src/services/oar/worker-dispatch-core.js';
 import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine } from './helpers.js';
@@ -237,5 +238,59 @@ describe('worker-dispatch-core (#6116)', () => {
         clientMessageId: 'core-all-unavail-1',
       }),
     ).rejects.toMatchObject({ reason: 'no-signed-in-runner' });
+  });
+
+  test('forwards serviceTier on dispatch and parked-worker resume, and omits when unset', async () => {
+    const { s, machineId } = createConnectedServer({ claude: 'signed-in', codex: 'signed-in' });
+    const sent: Array<Record<string, unknown>> = [];
+    const releaseCapture = s.machineHub.subscribeMachine(s.team.id, machineId, (ev) => {
+      sent.push(ev as unknown as Record<string, unknown>);
+    });
+    disposables.push(releaseCapture);
+    const deps = oarWorkerDispatchOf(s.ctx);
+
+    const fastRes = await dispatchOarWorker(deps, {
+      machineId,
+      runtime: 'codex',
+      prompt: 'Run fast codex job',
+      cwd: '/tmp/project',
+      serviceTier: 'fast',
+      clientMessageId: 'fast-dispatch-1',
+    });
+    expect(fastRes.session.serviceTier).toBe('fast');
+    expect(fastRes.session.fastMode).toBe(true);
+    expect(fastRes.session.account).toMatchObject({ vendor: 'codex', accountId: 'system' });
+    expect(sent.find((e) => e.sessionId === fastRes.session.id)?.serviceTier).toBe('fast');
+
+    const defaultRes = await dispatchOarWorker(deps, {
+      machineId,
+      runtime: 'codex',
+      prompt: 'Run standard codex job',
+      cwd: '/tmp/project',
+      clientMessageId: 'std-dispatch-1',
+    });
+    expect(defaultRes.session.serviceTier).toBeUndefined();
+    expect(defaultRes.session.fastMode).toBeUndefined();
+    expect(sent.find((e) => e.sessionId === defaultRes.session.id)?.serviceTier).toBeUndefined();
+
+    const parked = await deps.store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'codex',
+    });
+    await deps.store.updateSessionStatus({ sessionId: parked.id, status: 'parked_offline' });
+    deps.store.writeSessionMetadata(parked.id, {
+      prompt: 'Resume fast parked job',
+      serviceTier: 'fast',
+      fastMode: true,
+    });
+    s.db
+      .update(machineTable)
+      .set({ online: true, acceptsAutoDispatch: true })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    const resumed = resumeParkedOarWorkersForMachine(deps, machineId);
+    expect(resumed).toBe(1);
+    expect(sent.find((e) => e.sessionId === parked.id)?.serviceTier).toBe('fast');
   });
 });
