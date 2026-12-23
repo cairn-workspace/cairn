@@ -25,6 +25,8 @@ export function resolveDesktopAppDataDir(
   if (platform === 'darwin') {
     return join(home, 'Library', 'Application Support', 'com.xiechimon.cairn');
   }
+  const roaming = platform === 'win32' ? env.APPDATA?.trim() : undefined;
+  if (roaming) return join(roaming, 'com.xiechimon.cairn');
   const xdg = env.XDG_CONFIG_HOME?.trim() || join(home, '.config');
   return join(xdg, 'com.xiechimon.cairn');
 }

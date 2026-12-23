@@ -7,6 +7,7 @@ import {
 } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
+import { canUseThisComputer, ON_THIS_COMPUTER } from "../api/this-computer";
 import type { SettingsSectionId } from "../api/types";
 import { COLOR_SCHEMES } from "../lib/color-schemes";
 import { deviceName, formatRelativeAge } from "../lib/format";
@@ -30,8 +31,11 @@ import {
   connectionError,
   getAppVersionInfo,
   hostConfig,
-  pairingBusy,
-  tokenAndConnect,
+  moveToServer,
+  selfMachineId,
+  setRunsTasksHere,
+  type SignIn,
+  signInTo,
   loadDailyUsage,
   loadSchedules,
   loadServerAccounts,
@@ -79,10 +83,10 @@ import {
   SettingsRow,
   StatusDot,
 } from "../ui/primitives";
-import { SHEET_INPUT } from "../ui/fields";
 import type { BadgeGlyph } from "../ui/badge-glyphs";
-import { HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
+import { FormSheet, HeaderSearch, RowMenuButton, ToggleSwitch } from "../ui/settings-parts";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
+import { SignInForm } from "./SignInForm";
 import { AccountLoginSheet } from "./AccountLoginSheet";
 import { MachinesPageActions, MachinesSection } from "./MachinesSection";
 import { ProjectsSection } from "./ProjectsSection";
@@ -234,21 +238,43 @@ function ThemeCards() {
 function GeneralSection() {
   const user = () => bootstrapData()?.user;
   const name = () => user()?.displayName ?? user()?.name ?? "Cairn";
-  const manualUrl = signal("");
-  const manualToken = signal("");
-  const switchOpen = signal(false);
-  const switchError = signal<string | null>(null);
-  const switchServer = async () => {
-    switchError.set(null);
-    const token = manualToken();
-    manualToken.set("");
-    if (await tokenAndConnect(manualUrl(), token)) switchOpen.set(false);
-    else switchError.set(connectionError());
+  const serverSheet = signal<"move" | "switch" | null>(null);
+  const moving = () => serverSheet() === "move";
+  const here = () => hostConfig()?.source === "this-computer";
+  const openServerSheet = (move: boolean) => {
+    connectionError.set(null);
+    serverSheet.set(move ? "move" : "switch");
+  };
+  const submitServer = async (signIn: SignIn) => {
+    const connected = await (moving() ? moveToServer(signIn) : signInTo(signIn));
+    if (connected) serverSheet.set(null);
+    return connected;
+  };
+  const changingRunner = signal(false);
+  const setRunner = async (on: boolean) => {
+    changingRunner.set(true);
+    await setRunsTasksHere(on);
+    changingRunner.set(false);
   };
   const scalePercent = () => `${Math.round(appZoom() * 100)}%`;
 
   return (
     <View class="gap-5">
+      <FormSheet
+        testID="server-sheet"
+        open={serverSheet() !== null}
+        title={moving() ? "搬到服务器" : "切换服务器"}
+        width={400}
+        settled
+        onClose={() => serverSheet.set(null)}
+      >
+        <Text class="pb-4 text-[13px] leading-[19px] text-muted-foreground">
+          {moving()
+            ? `把${ON_THIS_COMPUTER}的项目、对话和任务搬到一台空的服务器。任务继续在${ON_THIS_COMPUTER}执行，原内容也会留着。`
+            : "登录后立即切换过去。"}
+        </Text>
+        <SignInForm label={moving() ? "搬过去" : "连接"} onSubmit={submitServer} onCancel={() => serverSheet.set(null)} />
+      </FormSheet>
       <SettingsGroup title="账号与连接">
         <View class="py-3 flex-row items-center gap-3.5">
           <View class="h-10 w-10 rounded-full bg-background border-[0.5px] border-hairline items-center justify-center shrink-0">
@@ -260,7 +286,7 @@ function GeneralSection() {
                 {name()}
               </Text>
               <Text class="text-[11px] text-muted-foreground">
-                {hostConfig()?.source === "local-config" ? "本机配对" : "已连接"}
+                {hostConfig()?.source === "this-computer" ? `在${ON_THIS_COMPUTER}运行` : hostConfig()?.source === "local-config" ? "本机配对" : "已连接"}
               </Text>
             </View>
             <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
@@ -268,67 +294,11 @@ function GeneralSection() {
             </Text>
           </View>
           <View class="flex-row items-center gap-2 shrink-0">
-            <NativePopover
-              testID="switch-server-popover"
-              open={switchOpen()}
-              onOpenChange={(next) => {
-                switchError.set(null);
-                switchOpen.set(next);
-              }}
-              zoom={1}
-              width={340}
-              estimatedHeight={220}
-              placement="bottom"
-              align="end"
-              offset={8}
-              trigger={({ measure, toggle }) => (
-                <View class="relative">
-                  {measure}
-                  <MacButton
-                   
-                    label="切换服务器"
-                    onPress={toggle}
-                  />
-                </View>
-              )}
-            >
-              <View class="p-4 gap-3">
-                <View class="gap-0.5">
-                  <Text class="text-[13px] font-semibold text-foreground">连接其他服务器</Text>
-                  <Text class="text-[12px] text-muted-foreground">
-                    输入服务器地址和设备令牌，切换后立即刷新。
-                  </Text>
-                </View>
-                <View class="gap-2">
-                  <Input
-                    testID="switch-server-url"
-                    value={manualUrl()}
-                    onChange={(e) => manualUrl.set(e.value)}
-                    placeholder="cairn.example.com"
-                    class={SHEET_INPUT}
-                  />
-                  <Input
-                    testID="switch-server-token"
-                    value={manualToken()}
-                    onChange={(e) => manualToken.set(e.value)}
-                    masked
-                    placeholder="设备令牌"
-                    class={SHEET_INPUT}
-                  />
-                </View>
-                <If when={switchError()}>
-                  {(message) => <InlineError testID="switch-server-error" message={message()} />}
-                </If>
-                <MacButton
-                  testID="switch-server-connect"
-                  variant="primary"
-                  label="连接"
-                  busy={pairingBusy()}
-                  disabled={!manualUrl().trim() || !manualToken().trim()}
-                  onPress={() => void switchServer()}
-                />
-              </View>
-            </NativePopover>
+            <MacButton
+              testID="switch-server-btn"
+              label={here() ? "搬到服务器…" : "切换服务器…"}
+              onPress={() => openServerSheet(here())}
+            />
             <MacButton
               testID="sign-out-host-btn"
              
@@ -337,6 +307,17 @@ function GeneralSection() {
             />
           </View>
         </View>
+        <If when={canUseThisComputer() && !here() && (hostConfig()?.runsTasksHere || selfMachineId() === null)}>
+          <SettingsRow label={`在${ON_THIS_COMPUTER}执行任务`} description="Cairn 打开时，服务器可以把任务派到这里。">
+            <ToggleSwitch
+              testID="runs-tasks-here"
+              accessibilityLabel={`在${ON_THIS_COMPUTER}执行任务`}
+              checked={Boolean(hostConfig()?.runsTasksHere)}
+              disabled={changingRunner()}
+              onChange={(on) => void setRunner(on)}
+            />
+          </SettingsRow>
+        </If>
       </SettingsGroup>
 
       <SettingsGroup title="外观">

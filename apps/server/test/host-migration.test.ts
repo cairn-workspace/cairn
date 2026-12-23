@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { chiefIdFormat } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
@@ -58,7 +59,7 @@ function sqliteOf(s: { db: unknown }) {
 }
 
 function insertChiefConversation(s: ReturnType<typeof bootFileBacked>) {
-  const chiefId = `chief-${newRecordId()}`;
+  const chiefId = chiefIdFormat(s.user.id, s.team.id);
   const threadId = `thread-${newRecordId()}`;
   const sqlite = sqliteOf(s);
   const now = Date.now();
@@ -151,7 +152,7 @@ describe('host migration', () => {
         body: JSON.stringify({
           targetOrigin: 'http://target.test',
           enrollLocalRunner: true,
-          runnerName: 'Local-Mac',
+          runnerName: '小明的 Mac',
         }),
       });
       expect(moveRes.status).toBe(200);
@@ -329,7 +330,7 @@ describe('host migration', () => {
         body: JSON.stringify({
           targetOrigin: 'http://target.test',
           enrollLocalRunner: true,
-          runnerName: 'Local-Mac',
+          runnerName: '小明的 Mac',
         }),
       });
       const moveText = await moveRes.clone().text();
@@ -362,6 +363,9 @@ describe('host migration', () => {
       .prepare(`SELECT * FROM chief_message WHERE role='user'`)
       .all() as unknown[];
     expect(targetMsgs.length).toBeGreaterThan(0);
+    const opened = await j(await target.app.request('http://localhost/api/bootstrap'));
+    expect(opened.coordinatorChief).not.toBeNull();
+    expect(opened.chiefThreads.length).toBeGreaterThan(0);
     const targetTodos = target.db.select().from(todo).all() as Array<{ id: string }>;
     expect(targetTodos.some((r) => r.id === todoId)).toBe(true);
     expect(existsSync(join(target.homeDir, 'streams', `${sessionId}.jsonl`))).toBe(true);

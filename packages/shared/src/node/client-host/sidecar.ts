@@ -2,8 +2,10 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { hostname } from 'node:os';
 import { dirname, posix, win32 } from 'node:path';
 import { ENV_VARS } from '../../brand.js';
+import { HOME_IN_USE, REMOTE_RUNNER_SUBDIR } from '../../protocol/local-host.js';
 import { isRecord } from '../../record.js';
 import { stripTrailingSlashes } from '../../text.js';
 import { nodeExecPath } from '../node-exec-path.js';
@@ -148,12 +150,12 @@ export interface SidecarLifecycleOptions {
   readonly serverEntry?: string;
   readonly runnerEntry?: string;
   readonly webDir?: string;
-  readonly env?: Readonly<Record<string, string | undefined>>;
   readonly adapters?: SidecarAdapters;
   readonly healthMaxAttempts?: number;
   readonly healthIntervalMs?: number;
   readonly healthTimeoutMs?: number;
   readonly shutdownGraceMs?: number;
+  readonly soleOwnerWaitMs?: number;
 }
 
 export interface SidecarLifecycleManager {
@@ -164,6 +166,10 @@ export interface SidecarLifecycleManager {
   subscribe(listener: (snapshot: SidecarSnapshot) => void): () => void;
   startLocal(): Promise<string>;
   startLocalRunner(originOverride?: string): Promise<boolean>;
+  startRemoteRunner(remote: {
+    readonly origin: string;
+    readonly authToken: string;
+  }): Promise<boolean>;
   setRunnerEnabled(enabled?: boolean): Promise<boolean>;
   retryBoot(): Promise<string>;
   reapOrphans(candidatePids?: readonly number[]): Promise<readonly number[]>;
@@ -188,12 +194,6 @@ export function resolvePlatform(platform: NodeJS.Platform = process.platform): S
 
 function pathLibForPlatform(platform: SidecarPlatform): typeof posix | typeof win32 {
   return platform === 'win32' ? win32 : posix;
-}
-
-function defaultHostNameForPlatform(platform: SidecarPlatform): string {
-  if (platform === 'darwin') return 'cairn-mac';
-  if (platform === 'win32') return 'cairn-win';
-  return 'cairn-linux';
 }
 
 function formatErrorMessage(error: unknown): string {
@@ -445,10 +445,12 @@ export async function ensureLocalRunnerEnrolled(
     readonly fs: SidecarFsAdapter;
     readonly http: SidecarHttpAdapter;
     readonly platform?: NodeJS.Platform;
-    readonly env?: Readonly<Record<string, string | undefined>>;
     readonly timeoutMs?: number;
+    readonly authToken?: string;
   },
 ): Promise<RunnerEnrollResult> {
+  const signedIn: Record<string, string> =
+    options.authToken === undefined ? {} : { Authorization: `Bearer ${options.authToken}` };
   const platform = resolvePlatform(options.platform);
   const pathLib = pathLibForPlatform(platform);
   const timeoutMs = options.timeoutMs ?? DEFAULT_ENROLL_TIMEOUT_MS;
@@ -458,6 +460,15 @@ export async function ensureLocalRunnerEnrolled(
   const existingRaw = options.fs.readText(machinePath);
   if (existingRaw !== null) {
     const parsed = tryReadJson(existingRaw);
+    const reuse = (): RunnerEnrollResult => {
+      if (isRecord(parsed) && parsed.serverUrl !== normalizedOrigin) {
+        options.fs.writeTextPrivate(
+          machinePath,
+          `${JSON.stringify({ ...parsed, serverUrl: normalizedOrigin }, null, 2)}\n`,
+        );
+      }
+      return { enrolled: true, reused: true };
+    };
     if (isRecord(parsed) && typeof parsed.token === 'string' && parsed.token.length > 0) {
       try {
         const meResponse = await options.http.fetch(`${normalizedOrigin}/api/machine/me`, {
@@ -466,7 +477,7 @@ export async function ensureLocalRunnerEnrolled(
           timeoutMs,
         });
         if (meResponse.ok) {
-          return { enrolled: true, reused: true };
+          return reuse();
         }
       } catch {}
     }
@@ -479,6 +490,7 @@ export async function ensureLocalRunnerEnrolled(
       try {
         const bsResponse = await options.http.fetch(`${normalizedOrigin}/api/bootstrap`, {
           method: 'GET',
+          headers: signedIn,
           timeoutMs,
         });
         if (bsResponse.ok) {
@@ -488,27 +500,23 @@ export async function ensureLocalRunnerEnrolled(
             Array.isArray(body.machines) &&
             body.machines.some((m) => isRecord(m) && m.id === parsed.machineId)
           ) {
-            return { enrolled: true, reused: true };
+            return reuse();
           }
         } else if (
           typeof parsed.serverUrl === 'string' &&
           stripTrailingSlashes(parsed.serverUrl) === normalizedOrigin
         ) {
-          return { enrolled: true, reused: true };
+          return reuse();
         }
       } catch {}
     }
   }
 
-  const env = options.env ?? process.env;
-  const rawHost = env.HOSTNAME?.trim() || env.COMPUTERNAME?.trim();
-  const hostName = rawHost && rawHost.length > 0 ? rawHost : defaultHostNameForPlatform(platform);
-
   const startResponse = await options.http
     .fetch(`${normalizedOrigin}/api/machine/enroll/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: hostName }),
+      body: JSON.stringify({ name: hostname() }),
       timeoutMs,
     })
     .catch((error: unknown) => {
@@ -533,6 +541,7 @@ export async function ensureLocalRunnerEnrolled(
         'Content-Type': 'application/json',
         Origin: normalizedOrigin,
         'Sec-Fetch-Site': 'same-origin',
+        ...signedIn,
       },
       body: JSON.stringify({ enrollId: startBody.enrollId }),
       timeoutMs,
@@ -750,11 +759,14 @@ export function createSidecarLifecycleManager(
   const knownPids = new Set<number>();
   const listeners = new Set<(snapshot: SidecarSnapshot) => void>();
 
+  const livePid = (child: ManagedChildHandle | null): number | null =>
+    child === null || child.isExited() ? null : child.pid;
+
   const getState = (): SidecarSnapshot => ({
     status,
     origin,
-    serverPid: server?.pid ?? null,
-    runnerPid: runner?.pid ?? null,
+    serverPid: livePid(server),
+    runnerPid: livePid(runner),
     externalRunnerPid,
     runnerStarting,
     runnerDisabledByUser,
@@ -803,6 +815,14 @@ export function createSidecarLifecycleManager(
     emit();
   };
 
+  const waitToOwnHome = async (waitMs: number): Promise<void> => {
+    const deadline = adapters.clock.now() + waitMs;
+    while ((adapters.runnerLock?.heldByOther(options.homeDir) ?? null) !== null) {
+      if (adapters.clock.now() >= deadline) throw new Error(HOME_IN_USE);
+      await adapters.clock.sleep(DEFAULT_HEALTH_INTERVAL_MS);
+    }
+  };
+
   const startLocal = async (): Promise<string> => {
     clearBootError();
     if (server !== null || runner !== null) {
@@ -814,6 +834,7 @@ export function createSidecarLifecycleManager(
     emit();
 
     try {
+      if (options.soleOwnerWaitMs !== undefined) await waitToOwnHome(options.soleOwnerWaitMs);
       const paths = resolveSidecarPaths({
         resourcesRoot: options.resourcesRoot,
         homeDir: options.homeDir,
@@ -885,10 +906,11 @@ export function createSidecarLifecycleManager(
     }
   };
 
-  const startLocalRunner = async (originOverride?: string): Promise<boolean> => {
-    const targetOrigin = originOverride ?? origin;
-    if (targetOrigin === null) return false;
-
+  const startRunner = async (
+    targetOrigin: string,
+    subdir: string | null,
+    authToken?: string,
+  ): Promise<boolean> => {
     const paths = resolveSidecarPaths({
       resourcesRoot: options.resourcesRoot,
       homeDir: options.homeDir,
@@ -899,6 +921,8 @@ export function createSidecarLifecycleManager(
       runnerEntry: options.runnerEntry,
       webDir: options.webDir,
     });
+    const home =
+      subdir === null ? paths.homeDir : pathLibForPlatform(platform).join(paths.homeDir, subdir);
     if (!adapters.fs.exists(paths.runnerEntry)) {
       return false;
     }
@@ -906,7 +930,7 @@ export function createSidecarLifecycleManager(
       return runner !== null;
     }
 
-    const externalHolderPid = adapters.runnerLock?.heldByOther(paths.homeDir) ?? null;
+    const externalHolderPid = adapters.runnerLock?.heldByOther(home) ?? null;
     if (externalHolderPid !== null) {
       externalRunnerPid = externalHolderPid;
       emit();
@@ -918,16 +942,17 @@ export function createSidecarLifecycleManager(
     emit();
 
     try {
-      await ensureLocalRunnerEnrolled(targetOrigin, paths.homeDir, {
+      adapters.fs.mkdir(home);
+      await ensureLocalRunnerEnrolled(targetOrigin, home, {
         fs: adapters.fs,
         http: adapters.http,
         platform,
-        env: options.env,
+        ...(authToken !== undefined ? { authToken } : {}),
       });
-    } catch {
+    } catch (error) {
       runnerStarting = false;
       emit();
-      return false;
+      throw error;
     }
 
     if (runnerDisabledByUser || origin !== targetOrigin) {
@@ -937,7 +962,7 @@ export function createSidecarLifecycleManager(
     }
 
     const env: Record<string, string> = {
-      [ENV_VARS.home]: paths.homeDir,
+      [ENV_VARS.home]: home,
       [ENV_VARS.server]: targetOrigin,
       CAIRN_DESKTOP_BUNDLED: '1',
       [ENV_VARS.parentPid]: String(adapters.process.currentPid()),
@@ -972,6 +997,24 @@ export function createSidecarLifecycleManager(
       emit();
       return false;
     }
+  };
+
+  const startLocalRunner = async (originOverride?: string): Promise<boolean> => {
+    const targetOrigin = originOverride ?? origin;
+    if (targetOrigin === null) return false;
+    return startRunner(targetOrigin, null).catch(() => false);
+  };
+
+  const startRemoteRunner = async (remote: {
+    readonly origin: string;
+    readonly authToken: string;
+  }): Promise<boolean> => {
+    const targetOrigin = stripTrailingSlashes(remote.origin);
+    const runningThere = origin === targetOrigin && server === null;
+    if (runningThere && (runnerStarting || (runner !== null && !runner.isExited()))) return true;
+    await shutdownAll();
+    origin = targetOrigin;
+    return startRunner(targetOrigin, REMOTE_RUNNER_SUBDIR, remote.authToken);
   };
 
   const setRunnerEnabled = async (enabled?: boolean): Promise<boolean> => {
@@ -1041,6 +1084,7 @@ export function createSidecarLifecycleManager(
     },
     startLocal,
     startLocalRunner,
+    startRemoteRunner,
     setRunnerEnabled,
     retryBoot,
     reapOrphans,

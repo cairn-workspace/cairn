@@ -38,13 +38,15 @@ export function retryFailedTurns(host: HostConfig, teamId: string, threadId: str
   );
 }
 
-export function sendConversationMessage(
-  host: HostConfig,
-  conversationId: string,
-  message: { content: string; clientMessageId: string; projectId?: string | null },
-): Promise<unknown> {
+interface OutgoingMessage {
+  content: string;
+  clientMessageId: string;
+  projectId?: string | null;
+}
+
+function postMessage(host: HostConfig, path: string, message: OutgoingMessage): Promise<unknown> {
   const tz = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return cairnFetch(host, `/api/conversations/${encodeURIComponent(conversationId)}/messages`, {
+  return cairnFetch(host, path, {
     method: "POST",
     body: {
       content: message.content,
@@ -53,6 +55,18 @@ export function sendConversationMessage(
       ...(tz ? { tz } : {}),
     },
   });
+}
+
+export function sendConversationMessage(
+  host: HostConfig,
+  conversationId: string,
+  message: OutgoingMessage,
+): Promise<unknown> {
+  return postMessage(host, `/api/conversations/${encodeURIComponent(conversationId)}/messages`, message);
+}
+
+export function startConversation(host: HostConfig, teamId: string, message: OutgoingMessage): Promise<unknown> {
+  return postMessage(host, `/api/teams/${encodeURIComponent(teamId)}/chief/threads`, message);
 }
 
 export function stopChiefThread(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {

@@ -29,9 +29,11 @@ test("fresh client signs in with owner password, approves a pending machine enro
     width: 1280,
     height: 820,
     storage: {},
+    modules: { os: { homedir: () => "/nobody" } },
     network: {
       "POST *api/auth/password": (req) => {
         passwordReqs.push(req);
+        if (req.headers["x-cairn-browser-auth"] !== "1") return { status: 403, body: "" };
         return { status: 201, body: { token: "cairn_dev_fresh", deviceId: "dev-fresh" } };
       },
       "GET *api/bootstrap": (req) => {
@@ -141,6 +143,7 @@ test("wrong owner password surfaces server error and stays on sign-in screen", a
     width: 1280,
     height: 820,
     storage: {},
+    modules: { os: { homedir: () => "/nobody" } },
     network: {
       "POST *api/auth/password": { status: 401, body: { error: "wrong password", code: "wrong-password" } },
     },
@@ -192,6 +195,7 @@ test("the sign-in page keeps its height in every way to sign in, and Enter goes 
     width: 1106,
     height: 728,
     storage: {},
+    modules: { os: { homedir: () => "/nobody" } },
     network: { "POST *api/remote/pair": { status: 401, body: { error: "pairing code is invalid or expired" } } },
   });
   await app.waitFor("pairing-view");
@@ -228,10 +232,11 @@ test("an address nobody answers at is named, and a token is checked before it re
   await app.waitFor("Coordinator");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-general");
-  await app.press("text:切换服务器");
-  await app.type("switch-server-url", "other.test");
-  await app.type("switch-server-token", "old");
-  await app.press("switch-server-connect");
+  await app.press("switch-server-btn");
+  await app.press("pairing-mode-token");
+  await app.type("pairing-url-input", "other.test");
+  await app.type("pairing-token-input", "old");
+  await app.press("pairing-submit-btn");
   await app.waitFor("text:这个设备令牌已失效，请换一个或用密码登录。");
   expect(app.storage()["cairn.host.v1"]).toContain("https://cairn.test");
 });

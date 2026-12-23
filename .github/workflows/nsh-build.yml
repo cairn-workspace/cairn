@@ -77,9 +77,11 @@ jobs:
           - platform: darwin-arm64
             runner: macos-latest
             nsh_arch: arm64
+            node_arch: arm64
           - platform: darwin-x64
             runner: macos-15-intel
             nsh_arch: x86_64
+            node_arch: x64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
@@ -124,6 +126,14 @@ jobs:
             --repo "${{ github.repository }}" \
             --channel "$NSH_CHANNEL"
 
+      - name: Build the server and Runner that ship inside the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --filter @xiechimon/cairn build
+          pnpm --filter @xiechimon/cairn-cli build
+          node scripts/release/stage-local-host.mjs --platform darwin --arch ${{ matrix.node_arch }} --out dist/nsh-local-host
+
       - name: Package Cairn.app with its update archive and build the DMG
         env:
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
@@ -135,6 +145,7 @@ jobs:
           rm -rf dist/nsh-release
           mkdir -p "$PKG_OUT"
           nsh package apps/nsh --target macos --arch "$NSH_ARCH" --sign - --out "$PKG_OUT"
+          node scripts/release/nsh-bundle-local-host.mjs dist/nsh-local-host "$PKG_OUT"
           APP_BUNDLE=$(find "$PKG_OUT" -maxdepth 2 -name '*.app' | head -n 1)
           test -n "$APP_BUNDLE"
           ACTUAL_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_BUNDLE/Contents/Info.plist")
@@ -211,6 +222,14 @@ jobs:
             --repo "${{ github.repository }}" \
             --channel "$NSH_CHANNEL"
 
+      - name: Build the server and Runner that ship inside the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --filter @xiechimon/cairn build
+          pnpm --filter @xiechimon/cairn-cli build
+          node scripts/release/stage-local-host.mjs --platform win32 --arch x64 --out dist/nsh-local-host
+
       - name: Package the Windows app with its update archive
         shell: bash
         env:
@@ -221,6 +240,7 @@ jobs:
           rm -rf dist/nsh-release
           mkdir -p "$PKG_OUT"
           nsh package apps/nsh --target windows --out "$PKG_OUT"
+          node scripts/release/nsh-bundle-local-host.mjs dist/nsh-local-host "$PKG_OUT"
           UPDATE_ARCHIVE=$(find "$PKG_OUT" -maxdepth 1 -name "Cairn-${BUILD_VERSION}-windows-*.zip" | head -n 1)
           test -n "$UPDATE_ARCHIVE"
           cp "$UPDATE_ARCHIVE" "dist/nsh-release/$(basename "$UPDATE_ARCHIVE")"
@@ -262,6 +282,25 @@ jobs:
           merge-multiple: true
           path: dist/nsh-release
 
+      - name: Fetch the published version so installed apps download only what changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-preview' }}
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/nsh-previous
+          ASSETS="$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' || true)"
+          if grep -qx 'latest.json' <<< "$ASSETS"; then
+            PUBLISHED="$(gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --pattern latest.json --output - | jq -er .version)"
+            if [ "$PUBLISHED" != "$BUILD_VERSION" ]; then
+              gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir dist/nsh-previous \
+                --pattern "Cairn-$PUBLISHED-macos-*.tar.gz" \
+                --pattern "Cairn-$PUBLISHED-windows-*.zip"
+            fi
+          fi
+          ls -l dist/nsh-previous
+
       - name: Write the signed updater manifest for every platform
         env:
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
@@ -269,6 +308,7 @@ jobs:
           NSH_CHANNEL: ${{ inputs.channel || 'preview' }}
           RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-preview' }}
           CAIRN_NSH_UPDATE_PRIVATE_KEY: ${{ secrets.CAIRN_NSH_UPDATE_PRIVATE_KEY }}
+          PREVIOUS_DIR: dist/nsh-previous
         run: |
           set -euo pipefail
           test -n "$CAIRN_NSH_UPDATE_PRIVATE_KEY" || { echo "::error::missing secret CAIRN_NSH_UPDATE_PRIVATE_KEY"; exit 1; }
@@ -286,6 +326,9 @@ jobs:
           printf 'Cairn nsh %s build %s from main commit %s.\n' "$NSH_CHANNEL" "$BUILD_VERSION" "$BUILD_SHA" > "$NOTES_FILE"
           set -- dist/nsh-release/Cairn-"$BUILD_VERSION"-macos-*.tar.gz dist/nsh-release/Cairn-"$BUILD_VERSION"-windows-*.zip
           test "$#" = "3"
+          for archive in "$PREVIOUS_DIR"/*; do
+            if [ -f "$archive" ]; then set -- "$@" --previous "$archive"; fi
+          done
           nsh update-manifest "$@" \
             --entry apps/nsh \
             --key "$KEY_FILE" \
@@ -304,6 +347,7 @@ jobs:
           path: |
             dist/nsh-manifest/latest.json
             dist/nsh-manifest/latest.json.sig
+            dist/nsh-manifest/*.patch
 
       - name: Publish GitHub Release assets
         if: ${{ inputs.publish_release != false }}
@@ -321,7 +365,7 @@ jobs:
           cat > "$NOTES_FILE" <<EOF
           Native ${NSH_CHANNEL} build (${BUILD_VERSION}, commit ${BUILD_SHA}): ad-hoc signed macOS apps and an unsigned Windows app.
 
-          Installed apps update themselves from this release's signed manifest: the app checks it in the background, downloads the update and installs it when you ask it to or when you quit.
+          Installed apps update themselves from this release's signed manifest: the app checks it in the background, downloads what changed, and installs it when you quit. The next launch is the new version.
 
           ## First Launch (macOS Gatekeeper)
           1. Open the \`.dmg\` for your Mac (\`darwin-arm64\` for Apple silicon, \`darwin-x64\` for Intel) and drag **Cairn.app** into **Applications**.
@@ -352,7 +396,9 @@ jobs:
               --title "$TITLE" \
               --notes-file "$NOTES_FILE"
           fi
+          shopt -s nullglob
           gh release upload "$RELEASE_TAG" \
+            dist/nsh-manifest/*.patch \
             dist/nsh-release/*.dmg \
             dist/nsh-release/*.tar.gz \
             dist/nsh-release/*.zip \

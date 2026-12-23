@@ -1,5 +1,6 @@
 import { createLiveLink } from "../../lib/live-link";
-import { isLoginExpired } from "../../lib/request-error";
+import { isLoginExpired, needsModel } from "../../lib/request-error";
+import type { SignInWay } from "../../lib/sign-in";
 import type { QuestionAnswer } from "../../lib/pending-question";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
@@ -8,15 +9,16 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../../lib/offline-cache";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
+import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
+import { ON_THIS_COMPUTER, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
 import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { outputType, outputs } from "./panels";
-import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
+import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 
 async function restoreTodo(todoId: string, title: string) {
@@ -155,12 +157,12 @@ export async function refreshBootstrapQuiet() {
   }
 }
 
-function syncFollowedConversation() {
+async function syncFollowedConversation() {
   const host = hostConfig();
   const convId = currentConversationId();
   if (!host || !streamConnectionId) return;
   streamRevision += 1;
-  void followStreamConversations(host, streamConnectionId, convId ? [convId] : [], streamRevision);
+  await followStreamConversations(host, streamConnectionId, convId ? [convId] : [], streamRevision);
 }
 
 function scheduleBootstrapRefresh() {
@@ -299,7 +301,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
   if (!isAvailable) return;
   bindNativeNotifications();
   if (activeStream && activeStream.teamId === teamId && activeStream.url === host.url) {
-    syncFollowedConversation();
+    void syncFollowedConversation();
     return;
   }
   stopLiveStream();
@@ -312,7 +314,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     },
     onHello: (connId) => {
       streamConnectionId = connId;
-      syncFollowedConversation();
+      void syncFollowedConversation();
       if (activeView().kind === "worker" && oarError()) void loadCurrentMessages();
     },
     onConversationEvent: (conversationId, ev) => {
@@ -445,7 +447,7 @@ function showView(view: ActiveView) {
     activeRun.set(null);
     selectionQuote.set(null);
   });
-  syncFollowedConversation();
+  void syncFollowedConversation();
   void loadCurrentMessages();
   if (rightTabs().some((t) => t.kind === "outputs" || t.kind === "output-preview")) {
     void loadArtifactsForActiveView();
@@ -459,6 +461,7 @@ async function loadSavedHost(): Promise<HostConfig | null> {
     const raw = await Storage.getItem(SAVED_HOST_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<HostConfig>;
+    if (parsed.source === "this-computer") return savedThisComputer;
     if (!parsed.url || !parsed.token) return null;
     return {
       id: parsed.id ?? parsed.url,
@@ -468,6 +471,7 @@ async function loadSavedHost(): Promise<HostConfig | null> {
       source: parsed.source ?? "paired",
       deviceId: parsed.deviceId,
       environmentId: parsed.environmentId,
+      runsTasksHere: parsed.runsTasksHere,
     };
   } catch {
     return null;
@@ -481,6 +485,7 @@ async function connectWith(request: () => Promise<HostConfig>): Promise<boolean>
     const cfg = await request();
     await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(cfg)).catch(() => {});
     needsPairing.set(false);
+    if (cfg.source !== "this-computer" && !cfg.runsTasksHere) void stopThisComputer().catch(() => {});
     await connectAndBootstrap(cfg);
     return true;
   } catch (err) {
@@ -491,23 +496,73 @@ async function connectWith(request: () => Promise<HostConfig>): Promise<boolean>
   }
 }
 
-export function pairAndConnect(serverUrl: string, code: string, deviceName: string): Promise<boolean> {
-  return connectWith(() => pairWithCode(serverUrl, code, deviceName));
+export interface SignIn {
+  way: SignInWay;
+  url: string;
+  secret: string;
+  deviceName: string;
 }
 
-export function tokenAndConnect(serverUrl: string, token: string): Promise<boolean> {
-  return connectWith(() => signInWithToken(serverUrl, token));
+const SIGN_IN: Record<SignInWay, typeof pairWithCode> = {
+  password: signInWithPassword,
+  code: pairWithCode,
+  token: signInWithToken,
+};
+
+const requestSignIn = (signIn: SignIn) => SIGN_IN[signIn.way](signIn.url, signIn.secret, signIn.deviceName);
+
+export function signInTo(signIn: SignIn): Promise<boolean> {
+  return connectWith(() => requestSignIn(signIn));
 }
 
-export function signInAndConnect(serverUrl: string, password: string, deviceName: string): Promise<boolean> {
-  return connectWith(() => signInWithPassword(serverUrl, password, deviceName));
+export async function moveToServer(signIn: SignIn): Promise<boolean> {
+  const from = hostConfig();
+  if (from?.source !== "this-computer") return false;
+  const moved = await connectWith(async () => {
+    const to = await requestSignIn(signIn);
+    const done = await moveHostData(from, to).catch(async (err: unknown) => {
+      if (signIn.way !== "token") await signOutDevice(to).catch(() => {});
+      throw err;
+    });
+    if (!done) {
+      if (signIn.way !== "token") await signOutDevice(to).catch(() => {});
+      throw new Error("那台服务器上已经有内容，所以什么都没有搬。请换一台空的服务器。");
+    }
+    return { ...to, runsTasksHere: true };
+  });
+  if (moved) showToast(`已搬到服务器，${ON_THIS_COMPUTER}的原内容还留着`, { tone: "ok" });
+  return moved;
+}
+
+export async function setRunsTasksHere(on: boolean) {
+  const host = hostConfig();
+  if (!host || host.source === "this-computer") return;
+  try {
+    if (on) await runTasksHereFor(host);
+    else await stopThisComputer();
+    const next = { ...host, runsTasksHere: on };
+    hostConfig.set(next);
+    await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(next));
+    if (on) await refreshBootstrapQuiet();
+  } catch (err) {
+    showToast(errorText(err), { tone: "error" });
+  }
+}
+
+export async function useThisComputer(): Promise<boolean> {
+  const connected = await connectWith(startThisComputer);
+  if (bootstrapData()?.coordinatorChief === null) openOnboarding();
+  return connected;
 }
 
 export async function signOutHost() {
   stopRetrying();
   const activeHost = hostConfig();
   stopLiveStream();
-  if (activeHost?.token) {
+  if (activeHost?.source === "this-computer") {
+    await stopThisComputer().catch(() => {});
+  } else if (activeHost?.token) {
+    if (activeHost.runsTasksHere) await stopThisComputer().catch(() => {});
     await signOutDevice(activeHost).catch(() => {});
   }
   await Storage.removeItem(SAVED_HOST_KEY).catch(() => {});
@@ -577,7 +632,9 @@ export async function connectAndBootstrap(chosen?: HostConfig) {
 
 async function connect(chosen?: HostConfig) {
   try {
-    const cfg = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
+    const found = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
+    if (found?.source === "this-computer") hostConfig.set(found);
+    const cfg = found?.source === "this-computer" ? await startThisComputer() : found;
     if (!cfg) {
       batch(() => {
         connectionState.set("idle");
@@ -601,6 +658,7 @@ async function connect(chosen?: HostConfig) {
     }
     const data = await fetchBootstrap(host);
     stopRetrying();
+    if (host.runsTasksHere) void runTasksHereFor(host).catch((err: unknown) => showToast(errorText(err), { tone: "error" }));
     writeCachedBootstrap(host.url, data);
     batch(() => {
       setWorkspaceData(data);
@@ -661,6 +719,7 @@ export async function loadCurrentMessages() {
       const ch = await ensureProjectChannel(host, teamId, v.projectId);
       convId = ch.threadId ?? ch.id ?? null;
       await refreshBootstrapQuiet();
+      await syncFollowedConversation();
     } catch {
     }
   }
@@ -826,30 +885,35 @@ export async function submitMessage(raw: string): Promise<boolean> {
     }
 
     const convId = currentConversationId();
-    if (!convId) {
-      showToast("这个项目还没有可用的对话，请稍后再试");
-      return false;
-    }
+    const teamId = bootstrapData()?.teamId;
+    if (!teamId) return false;
     const clientMessageId = newClientMessageId();
     const localId = `local-${clientMessageId}`;
     messages.update((prev) => [...prev, { id: localId, role: "user", content, createdAt: Date.now() }]);
     try {
-      await sendConversationMessage(host, convId, {
-        content,
-        clientMessageId,
-        projectId: v.kind === "project" ? v.projectId : null,
-      });
+      const message = { content, clientMessageId, projectId: v.kind === "project" ? v.projectId : null };
+      if (convId) await sendConversationMessage(host, convId, message);
+      else await startConversation(host, teamId, message);
     } catch (err) {
       messages.update((prev) => prev.filter((m) => m.id !== localId));
       throw err;
     }
     pendingAttachments.set([]);
-    if (!streamConnected()) {
+    if (!convId) {
+      await refreshBootstrapQuiet();
+      await syncFollowedConversation();
+      await loadCurrentMessages();
+    } else if (!streamConnected()) {
       setTimeout(() => void loadCurrentMessages(), 900);
     }
     return true;
   } catch (err) {
-    showToast(`发送失败：${errorText(err)}`);
+    if (needsModel(err)) {
+      showToast("先接入一个模型，再发送这条消息");
+      openOnboarding();
+    } else {
+      showToast(`发送失败：${errorText(err)}`);
+    }
     return false;
   } finally {
     sendingMessage.set(false);
