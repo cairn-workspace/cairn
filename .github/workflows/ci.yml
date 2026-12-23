@@ -191,6 +191,8 @@ jobs:
         run: pnpm check:oar-zero-stale
       - name: OAR boundary gate
         run: pnpm check:oar-boundary
+      - name: Magic constants gate
+        run: pnpm check:magic-constants
       - name: OAR exhaustive coverage & drift gate (s248)
         run: pnpm check:oar-drift
       - name: Feature inventory, simulation & mutation gates (s175)
@@ -262,7 +264,7 @@ jobs:
       - name: Landing and merge-queue tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace
-        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/ops/landing/land.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/release/prepush.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
+        run: node --import=./scripts/testing/ops-test-trace.mjs --test scripts/ops/landing/merge-queue-invariants.test.mjs scripts/ops/landing/land.test.mjs scripts/gates/oar-zero-stale-scan.test.mjs scripts/gates/oar-boundary-gate.test.mjs scripts/gates/magic-constants-gate.test.mjs scripts/ops/quality/oar-drift-audit.test.mjs scripts/gates/knip-production-gate.test.mjs scripts/release/prepush.test.mjs scripts/ops/release/runner-release-decide.test.mjs scripts/ops/release/check-runner-runtime.test.mjs scripts/ops/release/check-virtual-store.test.mjs
       - name: Production operations tests
         env:
           CAIRN_OPS_TRACE_DIR: ${{ runner.temp }}/ops-test-trace

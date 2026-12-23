@@ -24,6 +24,8 @@ import type { TFunc } from '../i18n/translate.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { safeExternalHref } from '../lib/open-external.js';
 
+const SKELETON_DELAY_MS = 200;
+
 const ACTIVE_STATUSES = new Set(['installing', 'enrolling', 'starting']);
 const ROW_CLS =
   'flex h-auto min-h-13 w-full items-center gap-3 rounded-none px-3.5 py-3 text-left whitespace-normal pointer-coarse:min-h-11 aria-pressed:bg-secondary/40 disabled:hover:bg-transparent';
@@ -540,7 +542,7 @@ export function useTailnetRunnerWizardView({
       setShowSkeleton(false);
       return;
     }
-    const timer = window.setTimeout(() => setShowSkeleton(true), 200);
+    const timer = window.setTimeout(() => setShowSkeleton(true), SKELETON_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [loading]);
 

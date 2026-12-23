@@ -1,4 +1,9 @@
-import { machineOarWorkerInputEventSchema, WAITING_PHASES } from '@cairn/shared';
+import {
+  ACTIVE_WORKER_SLOT_STATUSES,
+  INPUT_ACCEPTING_OAR_WORKER_STATUSES,
+  machineOarWorkerInputEventSchema,
+  WAITING_PHASES,
+} from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, chiefThread, schedule, session, todo } from '../../db/schema.js';
@@ -43,16 +48,6 @@ export type SchedulerDeps = BuildDeps & {
 };
 
 export type DueScheduleRow = ReturnType<typeof dueSchedules>[number];
-
-const INPUT_ACCEPTING_OAR_WORKER_STATUSES = new Set([
-  'opening',
-  'active',
-  'waiting_approval',
-  'waiting_question',
-  'needs_attention',
-]);
-
-const BUSY_OAR_WORKER_STATUSES = new Set([...INPUT_ACCEPTING_OAR_WORKER_STATUSES, 'stopping']);
 
 const SCHEDULE_GATE_PHASES: ReadonlySet<string> = new Set(WAITING_PHASES);
 
@@ -171,7 +166,10 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       .from(session)
       .where(and(eq(session.id, task.latestBuildId), eq(session.kind, 'worker')))
       .get();
-    return activeWorker !== undefined && BUSY_OAR_WORKER_STATUSES.has(activeWorker.status);
+    return (
+      activeWorker !== undefined &&
+      (ACTIVE_WORKER_SLOT_STATUSES as readonly string[]).includes(activeWorker.status)
+    );
   }
 
   async function fireSchedule(row: DueScheduleRow, now: number): Promise<void> {
@@ -364,7 +362,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       worker !== undefined &&
       worker.machineId !== null &&
       machineHub !== undefined &&
-      INPUT_ACCEPTING_OAR_WORKER_STATUSES.has(worker.status) &&
+      (INPUT_ACCEPTING_OAR_WORKER_STATUSES as readonly string[]).includes(worker.status) &&
       machineHub.isConnected(worker.machineId);
     if (buildId !== null && !freshAtConfirm && workerLive) {
       if (worker === undefined || worker.machineId === null || machineHub === undefined) {

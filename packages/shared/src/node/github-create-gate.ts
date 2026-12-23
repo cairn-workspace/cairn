@@ -2,7 +2,6 @@ import { mkdir, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { ENV_VARS } from '../brand.js';
 
 export function parseGithubCreateRateLimit(
   res: { status: number; headers: { get(name: string): string | null } },
@@ -63,8 +62,7 @@ function asGateNotWritable(directory: string, error: unknown): unknown {
 
 export async function acquireGithubCreateSlot(options: GithubCreateOptions = {}): Promise<number> {
   const directory =
-    options.directory ??
-    join(process.env[ENV_VARS.home] ?? join(homedir(), '.cairn'), 'github-create');
+    options.directory ?? join(process.env.CAIRN_HOME ?? join(homedir(), '.cairn'), 'github-create');
   const interval =
     options.minIntervalMs ?? Number(process.env.CAIRN_GITHUB_CREATE_MIN_INTERVAL_MS ?? 3000);
   const cap = options.hourlyCap ?? Number(process.env.CAIRN_GITHUB_CREATE_HOURLY_CAP ?? 300);

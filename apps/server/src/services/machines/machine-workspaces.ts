@@ -1,26 +1,13 @@
+import { isEndedOarSessionStatus, isNonEndedOarSessionStatus } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, project, session, todo } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
 
-const ACTIVE_OAR_SESSION_STATUSES = new Set<string>([
-  'opening',
-  'active',
-  'stopping',
-  'running',
-  'warm_idle',
-  'waiting_approval',
-  'waiting_question',
-  'needs_attention',
-  'rate_limited',
-  'parked_offline',
-]);
-
 function isSettledTodoPhase(phase: string): boolean {
   return phase === 'done' || phase === 'stopped' || phase === 'closed';
 }
 
-const TERMINAL_OAR_SESSION_STATUSES = new Set<string>(['completed', 'failed', 'disposed']);
 export const DEFAULT_ARCHIVED_PROJECT_REPO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const DEFAULT_PUSHED_WORKTREE_WARM_WINDOW_MS = 2 * 60 * 60 * 1000;
 
@@ -100,7 +87,7 @@ export function listReclaimableMachineWorkspaces(
 
   const activeTodoIds = new Set<string>();
   for (const worker of allTeamWorkers) {
-    if (!ACTIVE_OAR_SESSION_STATUSES.has(worker.status)) continue;
+    if (!isNonEndedOarSessionStatus(worker.status)) continue;
     const linked = todoByBuildId.get(worker.id);
     if (linked !== undefined) activeTodoIds.add(linked.id);
   }
@@ -136,7 +123,7 @@ export function listReclaimableMachineWorkspaces(
   for (const worker of candidates) {
     if (worker.teamId !== input.teamId) continue;
     if (worker.machineId !== null && worker.machineId !== input.machineId) continue;
-    if (ACTIVE_OAR_SESSION_STATUSES.has(worker.status)) continue;
+    if (isNonEndedOarSessionStatus(worker.status)) continue;
     const hasGitReceipt =
       input.hasRequiredGitReceipt === undefined
         ? true
@@ -149,7 +136,7 @@ export function listReclaimableMachineWorkspaces(
     if (linkedTodo !== undefined && activeTodoIds.has(linkedTodo.id)) continue;
 
     if (linkedTodo === undefined) {
-      if (TERMINAL_OAR_SESSION_STATUSES.has(worker.status)) reclaimable.push(worker.id);
+      if (isEndedOarSessionStatus(worker.status)) reclaimable.push(worker.id);
       continue;
     }
     const isOpenTodo =
@@ -189,7 +176,7 @@ export function listReclaimableArchivedProjects(
     .where(and(eq(session.teamId, input.teamId), eq(session.kind, 'worker')))
     .all();
   for (const row of activeSessions) {
-    if (row.projectId !== null && ACTIVE_OAR_SESSION_STATUSES.has(row.status)) {
+    if (row.projectId !== null && isNonEndedOarSessionStatus(row.status)) {
       activeProjectIds.add(row.projectId);
     }
   }

@@ -79,28 +79,12 @@ const ALLOWED: Record<string, string> = {
     'bounded LRU stat-validated cache of skill directory content digests keyed on resolved filesystem path',
   'apps/server/src/services/notifications/push.ts:GONE_STATUSES': 'constant lookup table',
   'apps/server/src/services/tasks/thread-pr.ts:PASSING_CONCLUSIONS': 'constant lookup table',
-  'apps/server/src/services/machines/machine-workspaces.ts:ACTIVE_OAR_SESSION_STATUSES':
-    'constant lookup table',
-  'apps/server/src/services/machines/machine-workspaces.ts:TERMINAL_OAR_SESSION_STATUSES':
-    'constant lookup table',
-  'apps/server/src/services/oar/worker-todo-sync-lifecycle.ts:LIVE_OR_RESUMED_STATUSES':
-    'constant lookup table',
   'apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts:lastRunnerBootId':
     'per-machine last-seen runner bootId keyed on unique machineId for reconnect reconciliation',
-  'apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts:LIVE_STATUSES_FOR_RECONCILE':
-    'constant lookup table',
-  'apps/server/src/services/oar/worker-dispatch-followup-store.ts:LIVE_OAR_INPUT_STATUS_SET':
-    'constant lookup table',
   'apps/server/src/services/oar/worker-dispatch-followup-store.ts:SETTLED_OAR_FOLLOWUP_STATUSES':
-    'constant lookup table',
-  'apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts:WAITING_HOLD':
     'constant lookup table',
   'apps/server/src/services/oar/worker-dispatch-followup-store.ts:pendingOarInputs':
     'in-flight runner input ack waiters keyed on unique inputId; cleared on settle or timeout',
-  'apps/server/src/services/machines/runner-offline.ts:OAR_WAITING_HOLD_STATUSES':
-    'constant lookup table',
-  'apps/server/src/services/oar/oar-worker-wake-coalesce.ts:LIVE_WORKER_STATUSES':
-    'constant lookup table',
   'apps/server/src/services/oar/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':
     'per-thread sibling-active coalesce debounce timers keyed on unique threadIds; cleared on flush and by clearWorkerWakeCoalesceTimers()',
   'apps/server/src/routes/helpers.ts:SINGLETON_INSTANCE_ALIASES': 'constant lookup table',
@@ -109,10 +93,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar/oar-pi-turn-lock-extension.ts:PASSTHROUGH_TOOLS':
     'constant lookup table inside the generated extension source',
   'apps/server/src/services/oar/oar-stream-compact.ts:PRESERVED_METADATA_KEYS':
-    'constant lookup table',
-  'apps/server/src/services/schedules/scheduler-fire.ts:INPUT_ACCEPTING_OAR_WORKER_STATUSES':
-    'constant lookup table',
-  'apps/server/src/services/schedules/scheduler-fire.ts:BUSY_OAR_WORKER_STATUSES':
     'constant lookup table',
   'apps/server/src/services/integrations/connector-url-safety.ts:BLOCKED_HOSTNAMES':
     'constant lookup table',
@@ -129,7 +109,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/integrations/mcp-paste-normalize.ts:SENSITIVE_QUERY_KEYS':
     'constant lookup table',
   'apps/server/src/routes/message-files.ts:SANDBOXED_EXTS': 'constant lookup table',
-  'apps/server/src/services/tasks/task-ship.ts:RUNNING_STATUSES': 'constant lookup table',
   'apps/server/src/services/providers/automatic-account-switch.ts:pendingAutomaticSwitches':
     'in-flight automatic account switch states keyed on unique sessionId:runEpoch; cleared on settle',
   'apps/server/src/services/providers/automatic-account-switch.ts:manualSelectionSeqByScope':

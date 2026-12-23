@@ -381,7 +381,8 @@ export function SortableList<T>({
       setOptimisticIds(null);
       return;
     }
-    const timer = setTimeout(() => setOptimisticIds(null), 150);
+    const OPTIMISTIC_REORDER_CLEAR_MS = 150;
+    const timer = setTimeout(() => setOptimisticIds(null), OPTIMISTIC_REORDER_CLEAR_MS);
     return () => clearTimeout(timer);
   }, [optimisticIds, sameOrder]);
 

@@ -1,4 +1,10 @@
-import { accountVendorOfHarnessRuntime, CLIENT_ERROR_CODES, type InputOrigin } from '@cairn/shared';
+import {
+  accountVendorOfHarnessRuntime,
+  CLIENT_ERROR_CODES,
+  type InputOrigin,
+  isNonEndedOarSessionStatus,
+  WAITING_HOLD_OAR_STATUSES,
+} from '@cairn/shared';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine, session, todo } from '../../db/schema.js';
@@ -34,20 +40,6 @@ import {
 } from './worker-dispatch-runner-selection.js';
 
 const lastRunnerBootId = new Map<string, string>();
-
-const LIVE_STATUSES_FOR_RECONCILE = new Set([
-  'opening',
-  'active',
-  'warm_idle',
-  'stopping',
-  'waiting_approval',
-  'waiting_question',
-  'needs_attention',
-  'rate_limited',
-  'parked_offline',
-]);
-
-const WAITING_HOLD = new Set(['waiting_approval', 'waiting_question', 'rate_limited']);
 
 export interface PresenceReconcileResult {
   interrupted: Array<{
@@ -174,7 +166,7 @@ export function reconcileOarWorkerPresence(
   const finishedTurns = new Map<string, 'completed' | 'failed'>();
   const statusBefore = new Map(rows.map((row) => [row.id, row.status]));
   for (const row of rows) {
-    if (!LIVE_STATUSES_FOR_RECONCILE.has(row.status)) continue;
+    if (!isNonEndedOarSessionStatus(row.status)) continue;
     const heldInfo = heldBySession.get(row.id);
     if (heldInfo && heldInfo.runEpoch === row.runEpoch) {
       if (row.status === 'opening' && heldInfo.phase === 'opening') {
@@ -231,7 +223,7 @@ export function reconcileOarWorkerPresence(
       });
       continue;
     }
-    if (WAITING_HOLD.has(row.status)) {
+    if ((WAITING_HOLD_OAR_STATUSES as readonly string[]).includes(row.status)) {
       continue;
     }
     if (row.status === 'needs_attention' || row.status === 'interrupted') continue;
