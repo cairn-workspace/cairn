@@ -51,7 +51,6 @@
 - Draw UI icons through `Icon`: 16 by default, 18 in toolbars, 12 for a mark inside something small. The stroke weight belongs to the set, so `IconSize` lists the sizes and there is no weight to pass.
 - Coloured settings tiles are `SettingsIconBadge`; `src/ui/badge-glyphs.ts` draws each tile whole. A tile picks one of its seven skins (never a new colour), pictures a concrete object, and tints the picture with the skin's ink.
 - Images of our own data are `Mark`, so sheets can wait for them.
-- Never hand-code inline brand SVG paths in components.
 - App/connector tiles use `AppBrandTile` with strict 3-tier fallback: `BRAND_REGISTRY` vector → remote/Composio `logoUrl` `<Image>` with `failedLogoUrls` cache → neutral 2-letter monogram.
 
 ## Shared Domain Reuse
@@ -63,7 +62,7 @@
 
 - The app updates itself through `nsh/updater` alone: `src/lib/app-update.ts` is the state machine and `src/store/app-store.ts` wires it to `checkForUpdate` / `downloadUpdate` / `installAndRestart` / `installOnQuit`.
 - UI reads the `appUpdate*` signals and calls the update functions beside them; it imports no `nsh/updater` module and keeps no version, download or skip state of its own.
-- Checks and downloads run in the background; an update installs only when the user asks, or on quit after `armUpdateOnQuit()`. Nothing restarts on its own.
+- Checks and downloads run in the background; an update installs only when the user asks, or on quit after `armUpdateOnQuit()`.
 - `nsh.json` `updater` names the manifest and the public key the app trusts; the release workflow stamps version and manifest URL at package time, so the repository's `version` is not the released one.
 - An install that cannot replace the app leaves it as it was, and there is no trial-boot rollback: a bad build is fixed by shipping the next one.
 
