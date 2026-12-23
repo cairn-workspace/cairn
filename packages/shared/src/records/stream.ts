@@ -114,7 +114,25 @@ export type GitReceiptReason = z.infer<typeof gitReceiptReasonSchema>;
 /** Upper bound on `files` in one receipt; longer lists are cut and counted in `omittedFiles`. */
 export const GIT_RECEIPT_MAX_FILES = 10_000;
 
+export const secondaryGitReceiptSchema = z.object({
+  repo: z.string().min(1).max(200),
+  branch: z.string().min(1).max(256),
+  headSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)
+    .nullable(),
+  ahead: z.number().int().min(0),
+  files: z.array(z.string().min(1)).max(GIT_RECEIPT_MAX_FILES),
+  omittedFiles: z.number().int().min(1).optional(),
+  pushed: z.boolean(),
+  reason: gitReceiptReasonSchema.nullable(),
+  detail: z.string().max(2000).optional(),
+  ship: taskShipSchema.optional(),
+});
+export type SecondaryGitReceipt = z.infer<typeof secondaryGitReceiptSchema>;
+
 export const gitReceiptSchema = z.object({
+  repo: z.string().min(1).max(200).optional(),
   branch: z.string().min(1).max(256),
   headSha: z
     .string()
@@ -128,6 +146,7 @@ export const gitReceiptSchema = z.object({
   reason: gitReceiptReasonSchema.nullable(),
   detail: z.string().max(2000).optional(),
   ship: taskShipSchema.optional(),
+  additionalReceipts: z.array(secondaryGitReceiptSchema).optional(),
 });
 export type GitReceipt = z.infer<typeof gitReceiptSchema>;
 
@@ -137,8 +156,9 @@ export const GIT_RECEIPT_STREAM_TYPE = 'git_receipt';
 export function formatGitReceiptLine(receipt: GitReceipt): string {
   const files = receipt.files.join(',');
   const omitted = receipt.omittedFiles === undefined ? '' : ` omittedFiles=${receipt.omittedFiles}`;
+  const repoPrefix = receipt.repo !== undefined ? `repo=${receipt.repo} ` : '';
   const parts = [
-    `Git receipt: branch=${receipt.branch} headSha=${receipt.headSha ?? 'none'} ahead=${receipt.ahead} files=${files}${omitted} pushed=${receipt.pushed}`,
+    `Git receipt: ${repoPrefix}branch=${receipt.branch} headSha=${receipt.headSha ?? 'none'} ahead=${receipt.ahead} files=${files}${omitted} pushed=${receipt.pushed}`,
   ];
   if (receipt.reason !== null) parts.push(`reason=${receipt.reason}`);
   if (receipt.ship !== undefined) {
@@ -147,6 +167,13 @@ export function formatGitReceiptLine(receipt: GitReceipt): string {
     if (receipt.ship.headSha !== undefined) parts.push(`shipHeadSha=${receipt.ship.headSha}`);
     if (receipt.ship.prUrl !== undefined) parts.push(`shipPrUrl=${receipt.ship.prUrl}`);
     if (receipt.ship.reason !== undefined) parts.push(`shipReason=${receipt.ship.reason}`);
+  }
+  if (receipt.additionalReceipts !== undefined && receipt.additionalReceipts.length > 0) {
+    const extras = receipt.additionalReceipts.map((extra) => {
+      const shipPart = extra.ship !== undefined ? `,ship=${extra.ship.state}` : '';
+      return `${extra.repo}:${extra.branch}(pushed=${extra.pushed}${extra.reason !== null ? `,reason=${extra.reason}` : ''}${shipPart})`;
+    });
+    parts.push(`additional=[${extras.join(';')}]`);
   }
   return parts.join(' ');
 }
@@ -181,7 +208,13 @@ export function gitReceiptOfStreamPayload(payload: unknown): GitReceipt | null {
  * A pushed receipt that still names a reason (failed auto-commit) left work behind.
  */
 export function gitReceiptDelivered(receipt: GitReceipt): boolean {
-  return receipt.reason === 'no_changes' || (receipt.pushed && receipt.reason === null);
+  const primaryOk =
+    receipt.reason === 'no_changes' || (receipt.pushed && receipt.reason === null);
+  if (!primaryOk) return false;
+  if (receipt.additionalReceipts === undefined) return true;
+  return receipt.additionalReceipts.every(
+    (extra) => extra.reason === 'no_changes' || (extra.pushed && extra.reason === null),
+  );
 }
 
 /** The receipt a given epoch recorded, or null when that epoch has none. */
