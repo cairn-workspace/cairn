@@ -1,5 +1,6 @@
 import { isOarHarnessRuntimeId, resolveOarHarnessRuntime } from '@cairn/oar-runtime';
 import {
+  ACTIVE_WORKER_SLOT_STATUSES,
   type AccountVendor,
   accountVendorOfHarnessRuntime,
   type ClaudeCodeReport,
@@ -293,15 +294,6 @@ export function missingCapabilityItems(
   };
 }
 
-const ACTIVE_WORKER_SESSION_STATUSES = [
-  'opening',
-  'active',
-  'stopping',
-  'waiting_approval',
-  'waiting_question',
-  'needs_attention',
-] as const;
-
 export function machineRunningCount(db: Db, machineId: string): number {
   const row = db
     .select({ count: sql<number>`count(*)` })
@@ -310,7 +302,7 @@ export function machineRunningCount(db: Db, machineId: string): number {
       and(
         eq(session.machineId, machineId),
         eq(session.kind, 'worker'),
-        inArray(session.status, [...ACTIVE_WORKER_SESSION_STATUSES]),
+        inArray(session.status, [...ACTIVE_WORKER_SLOT_STATUSES]),
       ),
     )
     .get();
@@ -334,7 +326,7 @@ export function machineRunningCounts(db: Db, machineIds: readonly string[]): Map
         and(
           inArray(session.machineId, chunk),
           eq(session.kind, 'worker'),
-          inArray(session.status, [...ACTIVE_WORKER_SESSION_STATUSES]),
+          inArray(session.status, [...ACTIVE_WORKER_SLOT_STATUSES]),
         ),
       )
       .groupBy(session.machineId)

@@ -365,7 +365,7 @@ export type HelperReportDeliveryState = z.infer<typeof helperReportDeliveryState
 export const agentProfileRoleSchema = z.enum(['worker', 'helper']);
 export type AgentProfileRole = z.infer<typeof agentProfileRoleSchema>;
 
-export const oarSessionStatusSchema = z.enum([
+export const OAR_SESSION_STATUS_VALUES = [
   'opening',
   'active',
   'stopping',
@@ -379,8 +379,99 @@ export const oarSessionStatusSchema = z.enum([
   'completed',
   'failed',
   'interrupted',
-]);
+] as const;
+
+export const oarSessionStatusSchema = z.enum(OAR_SESSION_STATUS_VALUES);
 export type OarSessionStatus = z.infer<typeof oarSessionStatusSchema>;
+
+export const ENDED_OAR_SESSION_STATUSES = [
+  'completed',
+  'failed',
+  'disposed',
+  'interrupted',
+] as const satisfies readonly OarSessionStatus[];
+
+export const NON_ENDED_OAR_SESSION_STATUSES = [
+  'opening',
+  'active',
+  'stopping',
+  'warm_idle',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+  'rate_limited',
+  'parked_offline',
+] as const satisfies readonly OarSessionStatus[];
+
+export const ACTIVE_WORKER_SLOT_STATUSES = [
+  'opening',
+  'active',
+  'stopping',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+] as const satisfies readonly OarSessionStatus[];
+
+export const INPUT_ACCEPTING_OAR_WORKER_STATUSES = [
+  'opening',
+  'active',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+] as const satisfies readonly OarSessionStatus[];
+
+export const TURN_RUNNING_OAR_SESSION_STATUSES = [
+  'opening',
+  'active',
+  'waiting_approval',
+  'waiting_question',
+] as const satisfies readonly OarSessionStatus[];
+
+export const LIVE_OR_WARM_OAR_SESSION_STATUSES = [
+  'opening',
+  'active',
+  'warm_idle',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+] as const satisfies readonly OarSessionStatus[];
+
+export const WAITING_FOR_RUNNER_OAR_STATUSES = [
+  'opening',
+  'active',
+  'stopping',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+  'rate_limited',
+  'parked_offline',
+] as const satisfies readonly OarSessionStatus[];
+
+export const WAITING_HOLD_OAR_STATUSES = [
+  'waiting_approval',
+  'waiting_question',
+  'rate_limited',
+] as const satisfies readonly OarSessionStatus[];
+
+export const STOPPED_PARENT_OAR_STATUSES = [
+  'stopping',
+  'failed',
+  'interrupted',
+  'disposed',
+] as const satisfies readonly OarSessionStatus[];
+
+const ENDED_OAR_SESSION_STATUS_SET: ReadonlySet<string> = new Set(ENDED_OAR_SESSION_STATUSES);
+const NON_ENDED_OAR_SESSION_STATUS_SET: ReadonlySet<string> = new Set(
+  NON_ENDED_OAR_SESSION_STATUSES,
+);
+
+export function isEndedOarSessionStatus(status: string): boolean {
+  return ENDED_OAR_SESSION_STATUS_SET.has(status);
+}
+
+export function isNonEndedOarSessionStatus(status: string): boolean {
+  return NON_ENDED_OAR_SESSION_STATUS_SET.has(status);
+}
 
 export const harnessRuntimeSchema = z.enum([
   'claude',
