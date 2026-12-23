@@ -542,6 +542,7 @@ export type SettingsSectionId =
   | "projects"
   | "models"
   | "machines"
+  | "voice"
   | "automations"
   | "skills"
   | "git"

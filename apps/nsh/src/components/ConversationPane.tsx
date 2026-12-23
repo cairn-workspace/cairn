@@ -809,42 +809,47 @@ export function ConversationPane() {
                 class={`mx-2 mt-1 ${dimmedBehind()}`}
               />
               <View class={`flex-row items-center gap-0.5 ${dimmedBehind()}`}>
-                <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
-                <View class="flex-1" />
                 <If when={voice.active()}>
-                  <VoiceControls voice={voice} />
+                  <VoiceControls
+                    voice={voice}
+                    onSend={() => voice.finishAndSend(() => void sendDraft())}
+                  />
                 </If>
-                <If when={!voice.active() && voice.available() && question()}>
-                  <VoiceButton voice={voice} />
-                </If>
-                <If when={voice.active() ? null : question()}>
-                  {(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}
-                </If>
-                <If when={!voice.active() && !question()}>
-                  <ModelPickerPopover />
-                  <If when={conversationContext()}>
-                    {(context) => <ContextRing context={context()} zoom={appZoom()} />}
-                  </If>
-                  <If when={voice.available()}>
+                <If when={!voice.active()}>
+                  <ComposerPlusMenu quiet={question() !== null} popupWidth={composerWidth()} composer={() => composerBarRef} />
+                  <View class="flex-1" />
+                  <If when={voice.available() && question()}>
                     <VoiceButton voice={voice} />
                   </If>
-                  <If when={isRunningNow() && !canSend()}>
-                    <Button
-                      testID="composer-stop-btn"
-                      accessibilityLabel="停止运行"
-                      onPress={() => void stopActiveRun()}
-                      class="h-8 w-8 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
-                    >
-                      <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
-                    </Button>
+                  <If when={question()}>
+                    {(session) => <QuestionActions session={session()} onAnswer={() => answerWithDraft(session())} />}
                   </If>
-                  <If when={!isRunningNow() || canSend()}>
-                    <SendButton
-                      testID="composer-send-btn"
-                      enabled={canSend()}
-                      busy={sendingMessage()}
-                      onPress={() => void sendDraft()}
-                    />
+                  <If when={!question()}>
+                    <ModelPickerPopover />
+                    <If when={conversationContext()}>
+                      {(context) => <ContextRing context={context()} zoom={appZoom()} />}
+                    </If>
+                    <If when={voice.available()}>
+                      <VoiceButton voice={voice} />
+                    </If>
+                    <If when={isRunningNow() && !canSend()}>
+                      <Button
+                        testID="composer-stop-btn"
+                        accessibilityLabel="停止运行"
+                        onPress={() => void stopActiveRun()}
+                        class="h-8 w-8 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
+                      >
+                        <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
+                      </Button>
+                    </If>
+                    <If when={!isRunningNow() || canSend()}>
+                      <SendButton
+                        testID="composer-send-btn"
+                        enabled={canSend()}
+                        busy={sendingMessage()}
+                        onPress={() => void sendDraft()}
+                      />
+                    </If>
                   </If>
                 </If>
               </View>

@@ -5,8 +5,12 @@ import { connect as wsConnect, type WebSocketConnection } from "websocket";
 import { requestTranscribeSession } from "../api/http";
 import type { CairnMachine, HostConfig, TranscribeSessionResponse } from "../api/types";
 import { isNoCapableRunnerError } from "./request-error";
+import { resolveVoiceLanguage, type VoiceEnginePref, voicePrefs } from "./voice-prefs";
 
 export const VOICE_LANGUAGE = "zh-CN";
+export const WAVEFORM_BAR_COUNT = 64;
+const WAVEFORM_TICK_MS = 75;
+const SPEECH_PULSE_PATTERN = [0.42, 0.78, 0.94, 0.68, 0.86, 0.52, 0.34] as const;
 
 export type VoicePhase = "off" | "asking" | "listening" | "finishing";
 
@@ -56,7 +60,15 @@ export const voiceProblem = (code: SpeechErrorCode): VoiceProblem => PROBLEMS[co
 
 export const clockText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-export function selectTranscribeRunner(machines: readonly CairnMachine[] | undefined): SelectedTranscribeRunner | null {
+export function emptyWaveform(): number[] {
+  return Array.from({ length: WAVEFORM_BAR_COUNT }, () => 0);
+}
+
+export function selectTranscribeRunner(
+  machines: readonly CairnMachine[] | undefined,
+  preferredEngine: VoiceEnginePref = "auto",
+): SelectedTranscribeRunner | null {
+  if (preferredEngine === "system") return null;
   if (!machines || machines.length === 0) return null;
   const eligible = machines.filter(
     (m) =>
@@ -66,6 +78,13 @@ export function selectTranscribeRunner(machines: readonly CairnMachine[] | undef
   );
   if (eligible.length === 0) return null;
   eligible.sort((a, b) => {
+    const aModel = (a.capabilities?.transcribe?.model ?? "").toLowerCase();
+    const bModel = (b.capabilities?.transcribe?.model ?? "").toLowerCase();
+    if (preferredEngine !== "auto") {
+      const aMatch = aModel.includes(preferredEngine) ? 1 : 0;
+      const bMatch = bModel.includes(preferredEngine) ? 1 : 0;
+      if (aMatch !== bMatch) return bMatch - aMatch;
+    }
     const aStream = a.capabilities?.transcribe?.streaming === true ? 1 : 0;
     const bStream = b.capabilities?.transcribe?.streaming === true ? 1 : 0;
     return bStream - aStream;
@@ -132,6 +151,7 @@ export function createVoiceInput(input: {
   const phase = signal<VoicePhase>("off");
   const seconds = signal(0);
   const level = signal(0);
+  const waveformLevels = signal<readonly number[]>(emptyWaveform());
   const source = signal<VoiceSource>("system");
   const machineName = signal<string | null>(null);
   const fallback = signal<VoiceFallbackPrompt | null>(null);
@@ -145,12 +165,58 @@ export function createVoiceInput(input: {
   let runnerActive = false;
   let runnerToken = 0;
   let ticking: ReturnType<typeof setInterval> | undefined;
+  let waveTimer: ReturnType<typeof setInterval> | undefined;
+  let pulseQueue: number[] = [];
+  let hasExternalLevel = false;
+  let pendingSendAfterEnd: (() => void) | null = null;
   let place = { from: 0, to: 0 };
   let before: { doc: RichNodeJSON; from: number; to: number } | null = null;
   let lead = "";
   let size = 0;
 
   const docSize = () => input.editor.characters("nodeSize");
+
+  const pushWaveBar = (amp: number) => {
+    const clamped = Math.max(0, Math.min(1, amp));
+    waveformLevels.update((prev) => {
+      const next = prev.slice(1);
+      next.push(clamped);
+      return next;
+    });
+  };
+
+  const triggerSpeechPulse = () => {
+    const jitter = 0.85 + Math.random() * 0.25;
+    for (const v of SPEECH_PULSE_PATTERN) {
+      pulseQueue.push(Math.min(1, v * jitter));
+    }
+    if (pulseQueue.length > 24) pulseQueue = pulseQueue.slice(-24);
+  };
+
+  const startWaveLoop = () => {
+    clearInterval(waveTimer);
+    hasExternalLevel = false;
+    pulseQueue = [];
+    waveformLevels.set(emptyWaveform());
+    waveTimer = setInterval(() => {
+      if (hasExternalLevel) {
+        pushWaveBar(untracked(level));
+        return;
+      }
+      const next = pulseQueue.shift() ?? 0;
+      level.set(next);
+      pushWaveBar(next);
+    }, WAVEFORM_TICK_MS);
+  };
+
+  const stopWaveLoop = () => {
+    clearInterval(waveTimer);
+    waveTimer = undefined;
+    pulseQueue = [];
+    hasExternalLevel = false;
+    level.set(0);
+    waveformLevels.set(emptyWaveform());
+  };
 
   const captureSpan = () => {
     const { anchor = 0, head = docSize() } = input.editor.selection;
@@ -169,14 +235,16 @@ export function createVoiceInput(input: {
     size = docSize();
   };
 
-  const close = () => {
+  const close = (runPendingSend = false) => {
+    const sendCb = runPendingSend ? pendingSendAfterEnd : null;
+    pendingSendAfterEnd = null;
     session = null;
     runnerSocket = null;
     runnerActive = false;
     runnerToken += 1;
     clearInterval(ticking);
     ticking = undefined;
-    level.set(0);
+    stopWaveLoop();
     partialStable.set("");
     partialTentative.set("");
     machineName.set(null);
@@ -184,6 +252,7 @@ export function createVoiceInput(input: {
     phase.set("off");
     input.editor.setEditable(true);
     input.editor.focus();
+    if (sendCb) sendCb();
   };
 
   const restoreBefore = () => {
@@ -202,30 +271,35 @@ export function createVoiceInput(input: {
     });
   };
 
+  const activeLanguage = () => resolveVoiceLanguage(untracked(voicePrefs).language);
+
   const startSystemSpeech = () => {
     if (session || runnerActive || !untracked(available)) return;
     fallback.set(null);
+    pendingSendAfterEnd = null;
     source.set("system");
     machineName.set(null);
     captureSpan();
     seconds.set(0);
     phase.set("asking");
     input.editor.setEditable(false);
-    const mine = Speech.start({ lang: VOICE_LANGUAGE, interim: true });
+    const mine = Speech.start({ lang: activeLanguage(), interim: true });
     session = mine;
     mine.on("start", () => {
       if (session !== mine) return;
       if (untracked(phase) === "asking") phase.set("listening");
+      startWaveLoop();
       ticking = setInterval(() => seconds.update((n) => n + 1), 1000);
     });
     mine.on("result", ({ text }) => {
       if (session !== mine || !text) return;
       if (docSize() !== size) return leave();
+      triggerSpeechPulse();
       write(text);
     });
     mine.on("end", ({ error }) => {
       if (session !== mine) return;
-      close();
+      close(!error);
       if (error) input.onProblem(voiceProblem(error));
     });
   };
@@ -281,6 +355,7 @@ export function createVoiceInput(input: {
 
   const startRunnerSpeech = async (host: HostConfig, teamId: string, candidate: SelectedTranscribeRunner) => {
     fallback.set(null);
+    pendingSendAfterEnd = null;
     runnerActive = true;
     const myToken = (runnerToken += 1);
     source.set("runner");
@@ -293,10 +368,10 @@ export function createVoiceInput(input: {
     const request = input.requestSession ?? requestTranscribeSession;
     let sessionResp: TranscribeSessionResponse;
     try {
-      sessionResp = await request(host, teamId, VOICE_LANGUAGE);
+      sessionResp = await request(host, teamId, activeLanguage());
     } catch (err) {
       if (runnerToken !== myToken) return;
-      close();
+      close(false);
       if (isNoCapableRunnerError(err)) {
         showFallback("无可用转写执行机", "当前没有在线且支持语音转写的执行机");
         return;
@@ -308,7 +383,7 @@ export function createVoiceInput(input: {
 
     const audioCapture = input.audioCapture;
     if (!audioCapture) {
-      close();
+      close(false);
       showFallback("当前客户端未接入原生录音", "执行机转写会话已就绪，原生音频采集尚未接入");
       return;
     }
@@ -323,6 +398,7 @@ export function createVoiceInput(input: {
         if (!frame) return;
         if (frame.type === "ready") {
           phase.set("listening");
+          startWaveLoop();
           ticking = setInterval(() => seconds.update((n) => n + 1), 1000);
           void audioCapture
             .start({
@@ -330,14 +406,17 @@ export function createVoiceInput(input: {
                 if (runnerToken === myToken) socket?.send(chunk);
               },
               onLevel: (next) => {
-                if (runnerToken === myToken) level.set(Math.max(0, Math.min(1, next)));
+                if (runnerToken === myToken) {
+                  hasExternalLevel = true;
+                  level.set(Math.max(0, Math.min(1, next)));
+                }
               },
             })
             .catch(() => {
               if (runnerToken !== myToken) return;
               socket?.send(JSON.stringify({ type: "cancel" }));
               socket?.close();
-              close();
+              close(false);
               input.onProblem(voiceProblem("audio-capture"));
             });
           return;
@@ -346,6 +425,7 @@ export function createVoiceInput(input: {
           if (docSize() !== size) return leave();
           partialStable.set(frame.stable);
           partialTentative.set(frame.tentative);
+          if (!hasExternalLevel) triggerSpeechPulse();
           const merged = `${frame.stable}${frame.tentative}`;
           if (merged) write(merged);
           return;
@@ -353,12 +433,12 @@ export function createVoiceInput(input: {
         if (frame.type === "final") {
           if (docSize() === size && frame.text) write(frame.text);
           socket?.close();
-          close();
+          close(true);
           return;
         }
         if (frame.type === "error") {
           socket?.close();
-          close();
+          close(false);
           if (frame.code === "engine_unavailable" || frame.code === "runner_offline") {
             showFallback("无可用转写执行机", "执行机转写引擎当前不可用");
             return;
@@ -369,12 +449,12 @@ export function createVoiceInput(input: {
       onClose() {
         if (runnerToken !== myToken) return;
         audioCapture.abort();
-        close();
+        close(false);
       },
       onError() {
         if (runnerToken !== myToken) return;
         audioCapture.abort();
-        close();
+        close(false);
         showFallback("无可用转写执行机", "语音转写连接已中断");
       },
     });
@@ -385,7 +465,8 @@ export function createVoiceInput(input: {
     if (session || runnerActive) return;
     const host = input.host?.() ?? null;
     const teamId = input.teamId?.();
-    const candidate = selectTranscribeRunner(input.machines?.());
+    const pref = untracked(voicePrefs).engine;
+    const candidate = selectTranscribeRunner(input.machines?.(), pref);
     if (host && teamId && candidate) {
       void startRunnerSpeech(host, teamId, candidate);
       return;
@@ -408,18 +489,28 @@ export function createVoiceInput(input: {
     session.stop();
   };
 
+  const finishAndSend = (onSend: () => void) => {
+    if (!session && !runnerActive) {
+      onSend();
+      return;
+    }
+    pendingSendAfterEnd = onSend;
+    finish();
+  };
+
   const leave = () => {
+    pendingSendAfterEnd = null;
     if (runnerActive) {
       const sock = runnerSocket;
       input.audioCapture?.abort();
-      close();
+      close(false);
       sock?.send(JSON.stringify({ type: "cancel" }));
       sock?.close();
       return;
     }
     const mine = session;
     if (!mine) return;
-    close();
+    close(false);
     mine.abort();
   };
 
@@ -433,6 +524,7 @@ export function createVoiceInput(input: {
     phase,
     seconds,
     level,
+    waveformLevels,
     source,
     machineName,
     fallback,
@@ -442,6 +534,7 @@ export function createVoiceInput(input: {
     active: () => phase() !== "off",
     start,
     finish,
+    finishAndSend,
     cancel,
     leave,
     useSystemSpeech: startSystemSpeech,

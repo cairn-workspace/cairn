@@ -95,3 +95,48 @@ test("cancelling fallback notice hides it without starting speech", async () => 
   await app.waitUntil(() => !app.shows("id:voice-fallback-notice"));
   expect(app.shows("id:voice-controls")).toBe(false);
 });
+
+test("Claude Duet voice bar shows waveform and voice-send finishes and sends", async () => {
+  const sent: string[] = [];
+  const drafts = new Map<string, string>();
+  const scopeOf = (url: string) => url.split("/drafts/")[1]?.split("?")[0] ?? "";
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: {
+      "cairn.onboarded.v1": "1",
+      "cairn.voice.prefs.v1": JSON.stringify({ engine: "system", language: "zh-en", triggerMode: "both", soundCue: true, customVocabulary: "Cairn Control" }),
+    },
+    network: {
+      "GET *api/bootstrap": { status: 200, body: BOOTSTRAP_WITH_RUNNER },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *api/conversations/*/messages*": { status: 200, body: { messages: [] } },
+      "GET *api/todos/*/messages*": { status: 200, body: { messages: [] } },
+      "POST *api/conversations/*/messages": (req) => {
+        sent.push(req.body ?? "");
+        return { status: 201, body: { id: "m1" } };
+      },
+      "GET *api/teams/team-demo/drafts/*": (req) => ({
+        status: 200,
+        body: { content: drafts.get(scopeOf(req.url)) ?? "", updatedAt: 1 },
+      }),
+      "PUT *api/teams/team-demo/drafts/*": (req) => {
+        const content = (JSON.parse(req.body ?? "{}") as { content?: string }).content ?? "";
+        drafts.set(scopeOf(req.url), content);
+        return { status: 200, body: { content, updatedAt: 2 } };
+      },
+    },
+  });
+  await app.waitFor("id:composer-mic-btn");
+  await app.press("id:composer-mic-btn");
+  await app.waitFor("id:voice-waveform");
+  expect(app.shows("id:voice-cancel")).toBe(true);
+  expect(app.shows("id:voice-done")).toBe(true);
+  expect(app.shows("id:voice-send")).toBe(true);
+  expect(app.shows("id:composer-send-btn")).toBe(false);
+  await app.fake(SPEECH, "hear", ["把 Cairn Control 的语音条做好"]);
+  await app.press("id:voice-send");
+  await app.waitUntil(() => sent.length === 1);
+  expect(sent[0]).toContain("Cairn Control");
+});
