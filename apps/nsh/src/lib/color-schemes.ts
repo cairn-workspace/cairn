@@ -1,7 +1,7 @@
 import { platform, type Theme } from "nsh";
 import baseTheme from "../../tokens.json";
 
-export const WINDOWS_FONT_SANS = "'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif";
+export const WINDOWS_FONT_SANS = "Microsoft YaHei UI";
 
 export type ColorSchemeId = "graphite" | "ocean" | "coral";
 

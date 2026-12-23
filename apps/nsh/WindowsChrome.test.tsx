@@ -46,7 +46,8 @@ test("windows sidebar toggle sits at the left edge without macOS traffic-light p
   expect(bounds.x).toBeLessThanOrEqual(20);
 });
 
-test("windows theme injects Microsoft YaHei UI font-sans fallback while macOS leaves default", async () => {
-  expect(colorSchemeTheme("graphite", "windows").cssVars.theme?.["font-sans"] ?? "").toContain("Microsoft YaHei UI");
+test("windows theme sets Microsoft YaHei UI as a single font-sans family while macOS leaves default", async () => {
+  expect(colorSchemeTheme("graphite", "windows").cssVars.theme?.["font-sans"]).toBe("Microsoft YaHei UI");
+  expect(colorSchemeTheme("ocean", "windows").cssVars.theme?.["font-sans"]).toBe("Microsoft YaHei UI");
   expect(colorSchemeTheme("graphite", "macos").cssVars.theme?.["font-sans"]).toBeUndefined();
 });
