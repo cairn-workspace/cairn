@@ -11,6 +11,7 @@ import {
   orchestratedTodoIdOf,
   stripTurnContext,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+  turnErrorId,
 } from '@cairn/shared';
 import type { OtelObservation } from '@cairn/shared/genai-conventions';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
@@ -421,7 +422,7 @@ export function finishCoordinatorTurn(
     );
   if (outcome.status === 'failed') {
     upsertChiefRow(deps, {
-      id: `chief-err-${stepRow.id}`,
+      id: turnErrorId(stepRow.id),
       threadId: stepRow.buildId,
       projectId: stepScopeProjectId(stepRow),
       role: 'system',

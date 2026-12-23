@@ -3,6 +3,7 @@ import {
   type LabeledField,
   parseLabeledFields,
   unwrapMarkdown,
+  WORKER_MARKER_MAX_FIELD_CHARS,
 } from './worker-line-markers.js';
 
 export type WorkerHandBackScope = 'whole' | 'part';
@@ -13,7 +14,6 @@ export interface WorkerHandBack {
   readonly followUp?: string;
 }
 
-const MAX_FIELD_CHARS = 500;
 const LABEL_AT = /(?:^|\s)(HAND_BACK_FOLLOW_UP|HAND_BACK_SCOPE|HAND_BACK)\s*[:：]/g;
 const STARTS_WITH_LABEL = /^(?:HAND_BACK_FOLLOW_UP|HAND_BACK_SCOPE|HAND_BACK)\s*[:：]/;
 
@@ -30,7 +30,7 @@ export function linesOutsideCodeFences(text: string): string[] {
 }
 
 function clip(value: string): string {
-  return [...value].slice(0, MAX_FIELD_CHARS).join('');
+  return [...value].slice(0, WORKER_MARKER_MAX_FIELD_CHARS).join('');
 }
 
 export function parseWorkerHandBack(text: string | null | undefined): WorkerHandBack | null {

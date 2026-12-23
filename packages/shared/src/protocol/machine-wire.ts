@@ -31,6 +31,7 @@ import {
   MAX_COMPUTER_SKILL_FILES,
   MAX_COMPUTER_SKILLS,
   MAX_SKILL_FILE_BYTES,
+  MAX_SYNC_SKILL_FILE_BYTES,
 } from '../records/skill.js';
 import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
 import {
@@ -176,7 +177,6 @@ export const machineMeResponseSchema = machineRecordSchema;
 
 export const MACHINE_ACCESS_TOKEN_PREFIX = 'cmt1.';
 export const MAX_CLIPBOARD_TEXT_BYTES = 262_144;
-export const MAX_SYNC_SKILL_FILE_BYTES = 262_144;
 export const MACHINE_CREDENTIAL_SIGNATURE_PURPOSE = 'cairn-machine-credential-v1';
 
 export const machineCredentialBindBodySchema = z.object({

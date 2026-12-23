@@ -1,4 +1,5 @@
 import {
+  CAIRN_HEADERS,
   computerCallIdSchema,
   gitReceiptDelivered,
   gitReceiptOfEpoch,
@@ -182,11 +183,11 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       }
       const token = bearer(c) ?? '';
       const row = me(c);
-      const connectionId = c.req.header('x-cairn-connection-id') ?? '';
-      const totalSize = Number(c.req.header('x-cairn-total-size'));
-      const start = Number(c.req.header('x-cairn-range-start'));
-      const end = Number(c.req.header('x-cairn-range-end'));
-      const partial = c.req.header('x-cairn-partial') === '1';
+      const connectionId = c.req.header(CAIRN_HEADERS.connectionId) ?? '';
+      const totalSize = Number(c.req.header(CAIRN_HEADERS.totalSize));
+      const start = Number(c.req.header(CAIRN_HEADERS.rangeStart));
+      const end = Number(c.req.header(CAIRN_HEADERS.rangeEnd));
+      const partial = c.req.header(CAIRN_HEADERS.partial) === '1';
       if (
         !connectionId ||
         !Number.isSafeInteger(totalSize) ||

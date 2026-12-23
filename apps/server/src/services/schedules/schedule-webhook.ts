@@ -1,4 +1,4 @@
-import { isChiefSideThreadId } from '@cairn/shared';
+import { CAIRN_HEADERS, isChiefSideThreadId } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefThread, project, schedule, todo } from '../../db/schema.js';
@@ -94,7 +94,7 @@ export function fireScheduleWebhook(
   const causedByAutomationId =
     typeof bodyObject.causedByAutomationId === 'string'
       ? bodyObject.causedByAutomationId
-      : (input.headers?.['x-cairn-automation-id'] ?? null);
+      : (input.headers?.[CAIRN_HEADERS.automationId] ?? null);
   const triggerKey = automationTriggerKey({
     triggerKind: 'webhook',
     deliveryId,

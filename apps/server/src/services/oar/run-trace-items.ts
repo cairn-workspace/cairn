@@ -18,6 +18,7 @@ import {
   type RunTraceItem,
   runTracePath,
   systemRowOf,
+  TURN_ERROR_ID_PREFIX,
 } from '@cairn/shared';
 import { and, asc, desc, eq, notLike, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -40,7 +41,7 @@ import {
 
 export type Row = { id: string; role: string; content: unknown; createdAt: number };
 
-export const CHIEF_ERROR_PREFIX = 'chief-err-';
+export const CHIEF_ERROR_PREFIX = TURN_ERROR_ID_PREFIX;
 const PREVIEW_BUDGET_CHARS = 128 * 1024;
 
 export const VISIBLE_THREAD = and(

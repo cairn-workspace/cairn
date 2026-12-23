@@ -1,6 +1,7 @@
 import {
   attachmentExtOf,
   neutralizeIssueAttachmentTokens,
+  oarSessionCreator,
   redactSecrets,
   type TodoRecord,
 } from '@cairn/shared';
@@ -206,7 +207,7 @@ export function listSessionDeliverables(
 ): SessionDeliverableRow[] {
   const filters = [];
   if (args.sessionId) {
-    filters.push(eq(attachment.createdBy, `oar-session:${args.sessionId}`));
+    filters.push(eq(attachment.createdBy, oarSessionCreator(args.sessionId)));
   }
   if (args.todoId) {
     filters.push(and(eq(attachment.todoId, args.todoId), eq(attachment.scope, 'deliverable')));
