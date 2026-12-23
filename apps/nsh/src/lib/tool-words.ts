@@ -1,8 +1,10 @@
 import type { ToolName } from "../../../../packages/shared/src/protocol/tool-names";
-import type { TraceLocale } from "./trace-text";
-import type { WorkStep } from "./work-trace";
 
-type ToolWords = Record<TraceLocale, string> & { icon: WorkStep["icon"] };
+interface ToolWords {
+  zh: string;
+  en: string;
+  icon: "terminal" | "file" | "search" | "git-branch" | "plug" | "message" | "globe";
+}
 
 const CAIRN_TOOLS: Record<ToolName, ToolWords> = {
   dispatch_task: { zh: "派发任务", en: "Start a task", icon: "message" },
