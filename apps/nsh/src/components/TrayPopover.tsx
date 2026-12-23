@@ -153,6 +153,19 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
     return "neutral";
   };
 
+  const hasSelfMachine = () => status().machines.some((m) => m.isSelf);
+
+  const machinesMeta = () => {
+    const total = status().machines.length;
+    const online = status().onlineMachineCount;
+    if (total > 0) return online === total ? `${online} 台在线` : `${online}/${total} 在线`;
+    if (localRunnerManaged()) {
+      const r = hostTrayState()?.runner;
+      return r === "on" || r === "served" ? "1 台在线" : "0 台在线";
+    }
+    return "0 台";
+  };
+
   return (
     <FloatingWindow
       id="tray-popover"
@@ -181,10 +194,10 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
             <TraySection
               testID="tray-section-machines"
               label="执行机"
-              meta={`${status().onlineMachineCount}/${status().machines.length} 在线`}
+              meta={machinesMeta()}
               empty={status().machines.length === 0 && !localRunnerManaged() ? "还没有连接执行机" : undefined}
             >
-              <If when={localRunnerManaged()}>
+              <If when={localRunnerManaged() && !hasSelfMachine()}>
                 <TrayRow
                   testID="tray-local-runner-row"
                   mark={<SfSymbol name="desktopcomputer" size={14} fallback="monitor" />}
@@ -199,13 +212,14 @@ export function TrayPopover(props: { onShowMain?: () => void }) {
               <Each of={status().machines} key={(m) => m.id}>
                 {(m) => (
                   <TrayRow
-                    testID={`tray-machine-${m().id}`}
+                    testID={m().isSelf && localRunnerManaged() ? "tray-local-runner-row" : `tray-machine-${m().id}`}
                     mark={<MachineMark machine={m().machine} size={16} />}
                     title={m().name}
+                    detail={m().isSelf && localRunnerManaged() ? (togglingLocalRunner() ? "正在切换…" : "点击开启或关闭") : undefined}
                     own={m().isSelf}
-                    tone={m().tone}
-                    status={m().statusText}
-                    onPress={() => openTarget("machines")}
+                    tone={m().isSelf && localRunnerManaged() ? localRunnerTone() : m().tone}
+                    status={m().isSelf && localRunnerManaged() ? runnerStateLabel(hostTrayState()?.runner) : m().statusText}
+                    onPress={() => (m().isSelf && localRunnerManaged() ? void toggleLocalRunner() : openTarget("machines"))}
                   />
                 )}
               </Each>

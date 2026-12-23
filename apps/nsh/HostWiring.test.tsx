@@ -11,7 +11,10 @@ const BOOTSTRAP_A = {
   user: { id: "u1", name: "Alex Chen", email: "alex@cairn.test" },
   projects: [{ id: "p-a", name: "alpha", icon: "cloud", group: "项目", baseBranch: "main" }],
   todos: [],
-  machines: [{ id: "m-local", name: "Mac mini", kind: "local", online: true, acceptsAutoDispatch: true }],
+  machines: [
+    { id: "m-local", name: "Mac mini", kind: "local", online: true, acceptsAutoDispatch: true },
+    { id: "m-remote", name: "Studio Mac", kind: "remote", online: true, acceptsAutoDispatch: true },
+  ],
   chiefThreads: [{ id: "coord-a", title: "Coordinator" }],
   coordinatorChief: { threadId: "coord-a", chief: {} },
 };
@@ -266,6 +269,14 @@ test("tray popover shows local runner state and rolls back on failure", async ()
   await app.waitFor("project-open-p-a");
   await app.keyboard.press("mod+shift+s");
   await app.waitFor("tray-local-runner-row");
+  expect(app.shows("2 台在线")).toBe(true);
+  expect(app.texts().join(" ")).not.toContain("2/2 在线");
+  expect(app.texts().join(" ")).not.toContain("1/1 在线");
+  expect(app.texts().filter((t) => t === "本机").length).toBe(1);
+  expect(app.texts().join(" ")).not.toContain("本机执行机");
+  expect(app.shows("Mac mini")).toBe(true);
+  expect(app.shows("Studio Mac")).toBe(true);
+  expect(app.shows("tray-machine-m-remote")).toBe(true);
   expect(app.shows("订阅账号")).toBe(true);
   expect(app.shows("还没有登录账号")).toBe(true);
   expect(app.texts().includes("0")).toBe(false);
