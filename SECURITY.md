@@ -7,13 +7,13 @@ Cairn is pre-1.0. Only the latest published release of each package gets securit
 | Package | Supported |
 |---|---|
 | Server and web UI, built from source or the Docker image | latest |
-| Runner (machine daemon), released as `cairn-runner-*` archives on [GitHub Releases](https://github.com/xiechimon/cairn/releases/latest) | latest |
+| Runner (machine daemon), released as `cairn-runner-*` archives on [GitHub Releases](https://github.com/cairn-workspace/cairn/releases/latest) | latest |
 
 ## Reporting a vulnerability
 
 Do not open a public issue, pull request or discussion for a security problem.
 
-Report it privately through GitHub: open the repository's [Security tab](https://github.com/xiechimon/cairn/security) and choose **Report a vulnerability**. Include:
+Report it privately through GitHub: open the repository's [Security tab](https://github.com/cairn-workspace/cairn/security) and choose **Report a vulnerability**. Include:
 
 - the affected package and version, or the commit SHA;
 - what an attacker can do, and what access they need first;

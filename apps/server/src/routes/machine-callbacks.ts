@@ -1,4 +1,5 @@
 import {
+  CAIRN_HEADERS,
   computerCallIdSchema,
   gitReceiptDelivered,
   gitReceiptOfEpoch,
@@ -14,6 +15,7 @@ import {
   machineWorkspaceFileReplySchema,
   machineWorkspaceReclaimResponseSchema,
   machineWorkspaceTestMergeReplySchema,
+  machineWorktreesRemoveReplySchema,
   WORKSPACE_FILE_RAW_LIMIT,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -182,11 +184,11 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
       }
       const token = bearer(c) ?? '';
       const row = me(c);
-      const connectionId = c.req.header('x-cairn-connection-id') ?? '';
-      const totalSize = Number(c.req.header('x-cairn-total-size'));
-      const start = Number(c.req.header('x-cairn-range-start'));
-      const end = Number(c.req.header('x-cairn-range-end'));
-      const partial = c.req.header('x-cairn-partial') === '1';
+      const connectionId = c.req.header(CAIRN_HEADERS.connectionId) ?? '';
+      const totalSize = Number(c.req.header(CAIRN_HEADERS.totalSize));
+      const start = Number(c.req.header(CAIRN_HEADERS.rangeStart));
+      const end = Number(c.req.header(CAIRN_HEADERS.rangeEnd));
+      const partial = c.req.header(CAIRN_HEADERS.partial) === '1';
       if (
         !connectionId ||
         !Number.isSafeInteger(totalSize) ||
@@ -256,6 +258,21 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           const body = parseWith(machineModelCheckReplySchema, decoded, 'body');
           if (!acceptRunnerReply(ctx.machineHub, row.id, 'model-check', requestId, body)) {
             throw new HttpError(404, 'Model check request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/worktrees/remove/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineWorktreesRemoveReplySchema, decoded, 'body');
+          if (!acceptRunnerReply(ctx.machineHub, row.id, 'worktrees-remove', requestId, body)) {
+            throw new HttpError(404, 'Worktree remove request not found');
           }
           return c.json({ ok: true as const });
         },

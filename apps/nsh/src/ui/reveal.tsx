@@ -45,3 +45,8 @@ export function Reveal(props: { open: boolean; testID?: string; onClosed?: () =>
     </View>
   );
 }
+
+export function Arriving(props: { children?: JSX.Element }) {
+  const motion = createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: REVEAL_MS, delay: 140, easing: "easeOut" } });
+  return <View style={{ opacity: motion.opacity }}>{props.children}</View>;
+}

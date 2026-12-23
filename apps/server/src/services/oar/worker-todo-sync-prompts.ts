@@ -2,6 +2,7 @@ import {
   fencedTitle,
   formatGitReceiptLine,
   type GitReceipt,
+  HAND_BACK_LABEL,
   isEndedPhase,
   parseWorkerHandBack,
   redactSecrets,
@@ -155,7 +156,7 @@ function handBackLines(record: TodoRecord, result: string | null): string[] {
   const handBack = parseWorkerHandBack(result);
   if (handBack === null) return [];
   return [
-    `Worker 用 HAND_BACK 交回了一项不属于本任务的工作（todoId: ${record.id}）：${handBack.reason}${handBack.followUp !== undefined ? `；followUp: ${handBack.followUp}` : ''}`,
+    `Worker 用 ${HAND_BACK_LABEL} 交回了一项不属于本任务的工作（todoId: ${record.id}）：${handBack.reason}${handBack.followUp !== undefined ? `；followUp: ${handBack.followUp}` : ''}`,
     handBackInstruction(),
   ];
 }

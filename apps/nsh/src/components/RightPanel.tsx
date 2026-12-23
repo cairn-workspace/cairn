@@ -1,13 +1,11 @@
 import { MemoryPanel } from "./Memories";
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
-import { cleanup, createMotion, Easing, effect, Image, reduceMotion, signal, Text, View, WebView } from "nsh";
+import { cleanup, effect, signal, Text, View } from "nsh";
 import { Button, Terminal, type TerminalRef } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { connectMachinePty, openMachinePtyToken } from "../api/cairn-client";
 import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../api/types";
-import { animateLayout } from "../lib/animate-layout";
-import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../lib/outputs";
 import {
   appBrowsers,
@@ -51,10 +49,10 @@ import {
   selfMachineId,
   setRightTab,
   tasksBySection,
-  toggleComputerControl,
   toggleRightExpanded,
   toggleRightPanel,
 } from "../store/app-store";
+import { ComputerLive } from "./ComputerLive";
 import { OutputCard } from "./MessageAttachments";
 import { PageView } from "./LiveBlocks";
 import { dimmedBehind } from "../ui/app-focus";
@@ -63,12 +61,12 @@ import { FoldChevron } from "../ui/fold-chevron";
 import { Icon, MachineMark } from "../ui/icons";
 import { SkeletonRows, Spinner } from "../ui/loading";
 import { OptionRow } from "../ui/option-row";
+import { KeyCap } from "../ui/key-cap";
 import {
   PanelToggleButton,
   BranchLineRow,
   GlassIconButton,
   GlassPillGroup,
-  KeyCap,
   MacButton,
   NativePopover,
   NativePressButton,
@@ -77,15 +75,7 @@ import {
 import { rightSlide } from "../ui/panel-slide";
 import { EmptyState } from "../ui/search-field";
 import { openTaskMenu } from "../ui/task-menu";
-import {
-  DOT_CHIN_SHADOW,
-  DOT_CONTROL_BLUE,
-  DOT_VIEWPORT_SHADOW,
-  FILL,
-  OPTION_ROW,
-  SURFACE_PRESETS,
-  surfaceShellClass,
-} from "../ui/surface-tokens";
+import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 
 const RIGHT_TAB_DEFS: { id: RightTabId; label: string; icon: string; keys: string[] }[] = [
@@ -206,7 +196,7 @@ function TasksTab() {
   const sections = () => tasksBySection();
 
   return (
-    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-3">
+    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
       <If when={sections().length === 0}>
         <EmptyState title="还没有任务" detail="在对话里交代一件事，任务会出现在这里。" />
       </If>
@@ -278,7 +268,7 @@ function OutputsTab() {
   };
   const empty = () => outputs().length === 0;
   return (
-    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-3">
+    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
       <If when={!empty()}>
         <NativePressButton
           testID="output-type"
@@ -336,332 +326,8 @@ function OutputPreviewTab(props: { tab: RightPanelTab }) {
   );
 }
 
-const CHIN_EAR_LEFT_URI = `data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path d="M0 0 L18 0 L18 18 A18 18 0 0 0 0 0 Z" fill="${DOT_CONTROL_BLUE}"/></svg>`,
-)}`;
-
-const CHIN_EAR_RIGHT_URI = `data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><path d="M0 0 L18 0 A18 18 0 0 0 0 18 Z" fill="${DOT_CONTROL_BLUE}"/></svg>`,
-)}`;
-
-function streamRingUri(width: number, height: number, progress: number): string {
-  const r = 13;
-  const inset = 1.5;
-  const rw = Math.max(2, width - inset * 2);
-  const rh = Math.max(2, height - inset * 2);
-  const perim = Math.round(2 * (rw + rh));
-  const seg = Math.round(perim * Math.min(1, 0.28 + progress * 0.72));
-  const offset = Math.round(-perim * progress * 0.35);
-  return `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" fill="none"><rect x="${inset}" y="${inset}" width="${rw}" height="${rh}" rx="${r}" ry="${r}" stroke="${DOT_CONTROL_BLUE}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${seg} ${perim}" stroke-dashoffset="${offset}"/></svg>`,
-  )}`;
-}
-
-function ComputerLiveCanvas(props: { computerId: string }) {
-  const cid = () => props.computerId;
-  const session = () => computerScreenSessions()[cid()];
-  const switching = signal(false);
-  const streamProgress = signal<number | null>(null);
-  const paneSize = signal({ width: 420, height: 680 });
-  const controlMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
-  let streamTimer: ReturnType<typeof setInterval> | null = null;
-  let lastInteractive: boolean | null = null;
-
-  const stopStream = () => {
-    if (streamTimer !== null) {
-      clearInterval(streamTimer);
-      streamTimer = null;
-    }
-    streamProgress.set(null);
-  };
-  cleanup(stopStream);
-
-  effect(() => {
-    const active = session()?.interactive ?? false;
-    if (lastInteractive !== null && lastInteractive !== active) {
-      animateLayout("ease");
-      if (!reduceMotion()) {
-        void controlMotion.play({
-          duration: 220,
-          easing: Easing.out(Easing.cubic),
-          keyframes: { opacity: [0.4, 1], translateY: [4, 0] },
-        });
-      }
-    }
-    lastInteractive = active;
-  });
-
-  const viewerHtml = () => {
-    const s = session();
-    if (!s) return "";
-    return buildComputerViewerHtml({
-      wsUrl: s.wsUrl,
-      wsProtocols: s.info.wsProtocols ?? [],
-      title: s.title,
-      interactive: s.interactive,
-    });
-  };
-  const isWide = () => paneSize().width >= 500;
-  const frameWidth = () => {
-    const size = paneSize();
-    const horizPad = isWide() ? 32 : 18;
-    const vertReserve = isWide() ? 104 : 108;
-    const availW = Math.max(220, size.width - horizPad * 2);
-    const availH = Math.max(150, size.height - vertReserve);
-    return Math.min(availW, Math.round(availH * 1.6), 920);
-  };
-  const frameHeight = () => Math.round(frameWidth() / 1.6);
-
-  const toggle = async () => {
-    if (switching()) return;
-    switching.set(true);
-    try {
-      animateLayout("ease");
-      await toggleComputerControl(cid());
-    } finally {
-      switching.set(false);
-    }
-  };
-
-  const playStreamSweep = () =>
-    new Promise<void>((resolve) => {
-      if (reduceMotion()) {
-        resolve();
-        return;
-      }
-      if (streamTimer !== null) clearInterval(streamTimer);
-      let step = 0;
-      const totalSteps = 12;
-      streamProgress.set(0);
-      streamTimer = setInterval(() => {
-        step += 1;
-        if (step >= totalSteps) {
-          streamProgress.set(1);
-          stopStream();
-          resolve();
-          return;
-        }
-        streamProgress.set(step / totalSteps);
-      }, 30);
-    });
-
-  const takeoverWithStream = async () => {
-    if (switching() || session()?.interactive) return;
-    switching.set(true);
-    try {
-      const sweep = playStreamSweep();
-      const acquire = toggleComputerControl(cid());
-      await Promise.all([sweep, acquire]);
-      animateLayout("ease");
-    } finally {
-      stopStream();
-      switching.set(false);
-    }
-  };
-
-  return (
-    <If when={session()}>
-      {(s) => {
-        const active = () => s().interactive;
-        const framingBlue = () => active() || streamProgress() !== null;
-        return (
-          <View
-            testID="computer-live-container"
-            onLayout={(e) => paneSize.set(e.bounds.size)}
-            class="relative flex-1 items-center justify-center bg-background"
-          >
-            <If when={active()}>
-              <Button
-                testID="computer-live-backdrop"
-                accessibilityLabel="点外侧交还控制权"
-                onPress={() => void toggle()}
-                class="w-full flex-1"
-              >
-                <View class="flex-1" />
-              </Button>
-            </If>
-
-            <View class="flex-row items-center justify-center" style={{ width: "100%" }}>
-              <If when={active()}>
-                <Button
-                  accessibilityLabel="点外侧交还控制权"
-                  onPress={() => void toggle()}
-                  class="flex-1 self-stretch"
-                >
-                  <View class="flex-1" />
-                </Button>
-              </If>
-
-              <View
-                testID={active() ? (isWide() ? "computer-live-wide-chin" : "computer-live-narrow-bar") : undefined}
-                class="items-center"
-              >
-                <View
-                  style={{
-                    width: active() ? frameWidth() + 5 : frameWidth(),
-                    borderRadius: active() ? 14 : 13,
-                    borderCurve: "continuous",
-                    padding: active() ? 2.5 : 0,
-                    borderWidth: active() ? 0 : 1,
-                    borderColor: framingBlue() ? DOT_CONTROL_BLUE : "#e2e4e8",
-                    backgroundColor: active() ? DOT_CONTROL_BLUE : "#484a4d",
-                    overflow: "hidden",
-                    boxShadow: DOT_VIEWPORT_SHADOW,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: frameWidth(),
-                      height: frameHeight(),
-                      borderTopLeftRadius: active() ? 11.5 : 12,
-                      borderTopRightRadius: active() ? 11.5 : 12,
-                      borderBottomLeftRadius: active() && !isWide() ? 0 : active() ? 11.5 : 12,
-                      borderBottomRightRadius: active() && !isWide() ? 0 : active() ? 11.5 : 12,
-                      borderCurve: "continuous",
-                      overflow: "hidden",
-                      backgroundColor: "#484a4d",
-                    }}
-                  >
-                    <WebView
-                      testID="computer-live-webview"
-                      html={viewerHtml()}
-                      class="flex-1"
-                      onMessage={(e) => {
-                        try {
-                          const msg = JSON.parse(e.data) as { type?: string };
-                          if (msg.type === "takeover") void takeoverWithStream();
-                        } catch {}
-                      }}
-                    />
-                    <If when={!active()}>
-                      <Button
-                        testID="computer-live-takeover-overlay"
-                        accessibilityLabel="点击画面接管控制权"
-                        onPress={() => void takeoverWithStream()}
-                        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-                      >
-                        <View class="flex-1" />
-                      </Button>
-                    </If>
-                    <If when={!active() && streamProgress() !== null}>
-                      <Image
-                        src={streamRingUri(frameWidth(), frameHeight(), streamProgress() ?? 0)}
-                        style={{
-                          position: "absolute",
-                          top: 0,
-                          left: 0,
-                          width: frameWidth(),
-                          height: frameHeight(),
-                          pointerEvents: "none",
-                        }}
-                      />
-                    </If>
-                  </View>
-
-                  <If when={active() && !isWide()}>
-                    <View
-                      class="h-[46px] flex-row items-center justify-center gap-3 px-4"
-                      style={controlMotion.style}
-                    >
-                      <Text class="text-[13px] font-medium text-white">你正在控制</Text>
-                      <Button
-                        testID="computer-live-control"
-                        disabled={switching()}
-                        onPress={() => void toggle()}
-                        class="h-7 flex-row items-center gap-1.5 rounded-full bg-white/[0.22] px-3.5 hover:bg-white/[0.2]"
-                      >
-                        <If when={switching()}>
-                          <Spinner size={11} />
-                        </If>
-                        <Text class="text-[12.5px] font-medium text-white">交还控制权</Text>
-                      </Button>
-                    </View>
-                  </If>
-                </View>
-
-                <If when={active() && isWide()}>
-                  <View
-                    class="flex-row items-start"
-                    style={[{ marginTop: -1 }, controlMotion.style]}
-                  >
-                    <Image src={CHIN_EAR_LEFT_URI} style={{ width: 18, height: 18 }} />
-                    <View
-                      class="h-[40px] flex-row items-center gap-3 rounded-b-[18px] px-4"
-                      style={{
-                        backgroundColor: DOT_CONTROL_BLUE,
-                        boxShadow: DOT_CHIN_SHADOW,
-                      }}
-                    >
-                      <Text class="text-[13px] font-medium text-white">你正在控制</Text>
-                      <Button
-                        testID="computer-live-control"
-                        disabled={switching()}
-                        onPress={() => void toggle()}
-                        class="h-7 flex-row items-center gap-1.5 rounded-full bg-white/[0.22] px-3.5 hover:bg-white/[0.2]"
-                      >
-                        <If when={switching()}>
-                          <Spinner size={11} />
-                        </If>
-                        <Text class="text-[12.5px] font-medium text-white">交还控制权</Text>
-                      </Button>
-                    </View>
-                    <Image src={CHIN_EAR_RIGHT_URI} style={{ width: 18, height: 18 }} />
-                  </View>
-                </If>
-
-                <If when={!active()}>
-                  <View style={controlMotion.style}>
-                    <FloatingSurface
-                      preset="capsule"
-                      testID="computer-live-observe-pill"
-                      class="mt-3.5 flex-row items-center gap-2.5 py-1 pl-4 pr-1"
-                    >
-                      <Text class="text-[13px] font-medium text-foreground">Cairn 正在控制</Text>
-                      <Button
-                        testID="computer-live-control"
-                        disabled={switching()}
-                        onPress={() => void takeoverWithStream()}
-                        class="h-7 flex-row items-center gap-1.5 rounded-full bg-foreground px-3.5 hover:bg-foreground/80"
-                      >
-                        <If when={switching()}>
-                          <Spinner size={11} />
-                        </If>
-                        <Text class="text-[12.5px] font-medium text-background">接管</Text>
-                      </Button>
-                    </FloatingSurface>
-                  </View>
-                </If>
-              </View>
-
-              <If when={active()}>
-                <Button
-                  accessibilityLabel="点外侧交还控制权"
-                  onPress={() => void toggle()}
-                  class="flex-1 self-stretch"
-                >
-                  <View class="flex-1" />
-                </Button>
-              </If>
-            </View>
-
-            <If when={active()}>
-              <Button
-                accessibilityLabel="点外侧交还控制权"
-                onPress={() => void toggle()}
-                class="w-full flex-1"
-              >
-                <View class="flex-1" />
-              </Button>
-            </If>
-          </View>
-        );
-      }}
-    </If>
-  );
-}
-
 function ComputerLiveTab(props: { tab: RightPanelTab }) {
-  return <ComputerLiveCanvas computerId={props.tab.computerId ?? ""} />;
+  return <ComputerLive computerId={props.tab.computerId ?? ""} />;
 }
 
 function BrowserTab() {
@@ -711,7 +377,7 @@ function BrowserTab() {
               </View>
             </If>
             <If when={Boolean(computerScreenSessions()[b().id])}>
-              <ComputerLiveCanvas computerId={b().id} />
+              <ComputerLive computerId={b().id} />
             </If>
           </View>
         )}
@@ -820,7 +486,7 @@ function ComputersTab() {
   };
 
   return (
-    <TopBarScroll contentClass="grow px-3 pt-1 pb-6 gap-4">
+    <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-4">
       <If when={computersFailed()}>
         <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
           <Text class="flex-1 text-[12px] text-muted-foreground">执行机状态没有加载出来</Text>
@@ -869,7 +535,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
   let child: ChildProcess | null = null;
   let remote: RemotePty | null = null;
   let attempt = 0;
-  const state = signal<"starting" | "live" | "ended">("starting");
+  const state = signal<"starting" | "live" | "ended" | "failed">("starting");
   const problem = signal("");
 
   const teardown = () => {
@@ -923,7 +589,9 @@ function TerminalTab(props: { tab: RightPanelTab }) {
       if (props.tab.machineId) await startRemote(ref, props.tab.machineId, mine);
       else startLocal(ref, mine);
     } catch (err) {
-      if (mine === attempt) ended(`连接失败：${err instanceof Error ? err.message : String(err)}`);
+      if (mine !== attempt) return;
+      problem.set(err instanceof Error ? err.message : String(err));
+      state.set("failed");
     }
   };
 
@@ -951,12 +619,23 @@ function TerminalTab(props: { tab: RightPanelTab }) {
           <Text class="text-[12px] text-muted-foreground">正在连接 {props.tab.title}…</Text>
         </View>
       </If>
+      <If when={state() === "failed"}>
+        <View testID="terminal-failed" class="absolute inset-0 bg-background">
+          <EmptyState
+            title={`连不上${props.tab.machineId ? ` ${props.tab.title}` : "终端"}`}
+            detail={problem()}
+            action={{ label: "重新连接", onPress: () => term && void start(term) }}
+          />
+        </View>
+      </If>
       <If when={state() === "ended"}>
-        <View testID="terminal-ended" class="mx-3 mb-3 flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.05] py-1.5 pl-3 pr-1.5">
-          <Text class="flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 2 }}>
-            {problem()}
-          </Text>
-          <MacButton testID="terminal-restart" label={props.tab.machineId ? "重新连接" : "重新打开"} onPress={() => term && void start(term)} />
+        <View testID="terminal-ended" class="absolute left-3 right-3 top-1">
+          <FloatingSurface preset="capsule" class="flex-row items-center gap-2 py-1 pl-4 pr-1">
+            <Text class="flex-1 text-[12.5px] text-foreground" style={{ numberOfLines: 1 }}>
+              {problem()}
+            </Text>
+            <MacButton testID="terminal-restart" label={props.tab.machineId ? "重新连接" : "重新打开"} onPress={() => term && void start(term)} />
+          </FloatingSurface>
         </View>
       </If>
     </View>

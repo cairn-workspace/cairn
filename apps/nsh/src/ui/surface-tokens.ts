@@ -12,6 +12,8 @@ export const OPTION_ROW = {
   divider: "mx-2 my-1 h-px bg-foreground/[0.08]",
 } as const;
 
+export const READING = "text-[14px] leading-[23px]";
+
 export const HOVER_FADE = "transition-colors duration-150 ease-out hover:duration-0 active:duration-0";
 
 export const FILL = {
@@ -42,15 +44,20 @@ export type SurfacePreset =
   | "track"
   | "thumb";
 
+export const FLOATING_SHADOW = [
+  "0 1px 1px -1px #0000000d",
+  "0 4px 2px -3px #0000000d",
+  "0 8px 4px -6px #0000000d",
+  "0 12px 40px -12px #0000001a",
+  "0 24px 64px -24px #00000033",
+].join(", ");
 const TOOLBAR_SHADOW = "0 3px 6px #00000005";
 const THUMB_SHADOW = "0 1px 4px #0000001a";
-const PALETTE_SHADOW = "0 0 0 0.5px #00000024, 0 12px 34px #0000002e, 0 2px 8px #00000012";
-const COMPOSER_GLOW = "0 -8px 64px 8px #0000000d";
+const COMPOSER_SHADOW = "0 1px 8px -8px #0000001a, 0 4px 12px #0000000d, 0 -8px 64px 8px #0000000d";
 export const ATTACHMENT_CARD_SHADOW = "0 2px 6px #0f172a0a, 0 12px 26px #0f172a17";
 export const ATTACHMENT_CARD_HOVER_SHADOW = "0 4px 10px #0f172a0f, 0 18px 34px #0f172a1f";
 export const DOT_CONTROL_BLUE = "#2f72f5";
 export const DOT_VIEWPORT_SHADOW = "0 1px 2px #0f172a0a, 0 8px 24px #0f172a12";
-export const DOT_CHIN_SHADOW = "0 8px 20px #2f72f538";
 export function toastTint(color: string): ViewStyle {
   return { backgroundImage: `linear-gradient(180deg, ${color}1c 0%, ${color}08 30%, ${color}00 60%)` };
 }
@@ -60,8 +67,8 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
     ? { glassEffect: "regular", borderRadius: 20, borderCurve: "continuous" }
     : { borderRadius: 20 },
   palette: isMac
-    ? { glassEffect: "regular", borderRadius: 20, borderCurve: "continuous", boxShadow: PALETTE_SHADOW }
-    : { borderRadius: 20, boxShadow: PALETTE_SHADOW },
+    ? { glassEffect: "regular", borderRadius: 20, borderCurve: "continuous", boxShadow: FLOATING_SHADOW }
+    : { borderRadius: 20, boxShadow: FLOATING_SHADOW },
   toast: isMac ? { glassEffect: "regular", borderRadius: 15, borderCurve: "continuous" } : { borderRadius: 15 },
   notice: isMac ? { glassEffect: "regular", borderRadius: 13, borderCurve: "continuous" } : { borderRadius: 13 },
   tooltip: isMac
@@ -72,7 +79,7 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
     : { borderRadius: 14 },
   bar: isMac ? { glassEffect: "regular", borderRadius: 999 } : { borderRadius: 999 },
   composer: isMac
-    ? { glassEffect: "regular interactive", borderRadius: 20, borderCurve: "continuous", boxShadow: COMPOSER_GLOW }
+    ? { glassEffect: "regular interactive", borderRadius: 20, borderCurve: "continuous", boxShadow: COMPOSER_SHADOW }
     : { borderRadius: 20 },
   question: isMac
     ? { glassEffect: "regular", borderRadius: 20, borderCurve: "continuous" }

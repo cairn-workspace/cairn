@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { formatMessageTime } from "./src/lib/format";
 import { open } from "./test/open-app";
 import type { RichNodeJSON } from "nsh/base";
 import { composerDocText } from "./src/lib/composer-doc";
@@ -155,7 +156,7 @@ test("several sent files fan out as three cards and open into a grid of all of t
 test("a sent message offers its time and a copy without the attachment tokens", async () => {
   const app = await start(FILES, [SENT]);
   await app.waitFor("copy-message");
-  await app.waitFor("text:09:05");
+  await app.waitFor(`text:${formatMessageTime(SENT.createdAt)}`);
   await app.press("copy-message");
   await app.waitUntil(() => app.clipboard() === "看看");
 });

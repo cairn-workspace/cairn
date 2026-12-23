@@ -24,7 +24,7 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #484a4d; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
   .stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #484a4d; }
   canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: none; outline: none; image-rendering: auto; background: #fff; }
-  canvas.live { display: block; }
+  canvas.live { display: block; transform: scale(1.004); }
   .status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: #484a4d; opacity: 1; transition: opacity 220ms ease-out; }
   .status.hidden { opacity: 0; pointer-events: none; }
   .dots { display: flex; align-items: center; gap: 6px; }
@@ -44,7 +44,7 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
   <canvas id="screen" tabindex="0"></canvas>
   <div id="status" class="status">
     <div id="dot" class="dots"><span></span><span></span><span></span></div>
-    <div id="msg" class="msg">正在连接浏览器…</div>
+    <div id="msg" class="msg">正在连接画面…</div>
     <div id="sub" class="sub"></div>
     <button id="retry" style="display:none">重新连接</button>
   </div>
@@ -71,6 +71,7 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
   }
 
   let ws = null;
+  let swapping = false;
   let closed = false;
   let buf = new Uint8Array(0);
   let state = "ver";
@@ -202,8 +203,11 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
         const len = Number(state.slice(10));
         if (!need(len)) return;
         take(len);
-        canvas.width = Math.max(1, fbW);
-        canvas.height = Math.max(1, fbH);
+        swapping = false;
+        if (canvas.width !== fbW || canvas.height !== fbH) {
+          canvas.width = Math.max(1, fbW);
+          canvas.height = Math.max(1, fbH);
+        }
         canvas.classList.add("live");
         statusEl.classList.add("hidden");
         if (window.nsh && window.nsh.postMessage) {
@@ -334,29 +338,42 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
     closed = false;
     buf = new Uint8Array(0);
     state = "ver";
-    setStatus("正在连接远端画面…", cfg.title || "", false);
+    if (!swapping) setStatus("正在连接远端画面…", cfg.title || "", false);
     try {
       ws = cfg.wsProtocols && cfg.wsProtocols.length > 0 ? new WebSocket(cfg.wsUrl, cfg.wsProtocols) : new WebSocket(cfg.wsUrl);
     } catch (err) {
       setStatus("无法创建画面连接", String(err), true);
       return;
     }
+    const mine = ws;
     ws.binaryType = "arraybuffer";
     ws.onmessage = (ev) => {
+      if (mine !== ws) return;
       if (ev.data instanceof ArrayBuffer) {
         append(ev.data);
         pump();
       }
     };
     ws.onerror = () => {
+      if (mine !== ws) return;
       setStatus("画面连接异常", "请确认目标执行机在线并支持画面通道。", true);
     };
     ws.onclose = (ev) => {
-      if (closed) return;
+      if (closed || mine !== ws) return;
       canvas.classList.remove("live");
       setStatus("画面连接已断开", "code " + ev.code + (ev.reason ? " · " + ev.reason : ""), true);
     };
   }
+
+  window.cairnSession = (next) => {
+    Object.assign(cfg, next);
+    const old = ws;
+    swapping = canvas.classList.contains("live");
+    buttons = 0;
+    connect();
+    if (old) { try { old.close(); } catch {} }
+    if (cfg.interactive) canvas.focus();
+  };
 
   retryBtn.onclick = () => {
     if (ws) { try { ws.close(); } catch {} }

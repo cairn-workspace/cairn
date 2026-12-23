@@ -141,6 +141,7 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
       projectId: 'proj-dispatch-local',
       localPath: '/srv/local-checkout',
       baseBranch: null,
+      branch: `cairn/task-${(events[0] as Record<string, unknown>).sessionId}`,
     });
     expect('cwd' in ((events[0] ?? {}) as Record<string, unknown>)).toBe(false);
   });

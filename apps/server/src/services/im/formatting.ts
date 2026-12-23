@@ -10,6 +10,7 @@ import {
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
   serverText,
+  turnErrorId,
 } from '@cairn/shared';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -157,7 +158,7 @@ export function turnFailureText(db: Db, locale: Locale, stepRow: ImStepRow): str
   const row = db
     .select({ content: chiefMessage.content })
     .from(chiefMessage)
-    .where(eq(chiefMessage.id, `chief-err-${stepRow.id}`))
+    .where(eq(chiefMessage.id, turnErrorId(stepRow.id)))
     .get();
   let message = '';
   if (typeof row?.content === 'string') {

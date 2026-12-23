@@ -1,5 +1,5 @@
 import type { ActiveRun, ChiefThread } from '@cairn/shared';
-import { isChiefSideThreadId } from '@cairn/shared';
+import { isChiefSideThreadId, TURN_ERROR_ID_PREFIX } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput, imTurnOrigin } from '../../db/schema.js';
@@ -21,7 +21,7 @@ import {
 } from './helpers.js';
 import { toLiveChiefThreadRecord } from './status.js';
 
-export const TURN_ERROR_ID_PREFIX = 'chief-err-';
+export { TURN_ERROR_ID_PREFIX };
 
 interface FailedTurn {
   readonly stepId: string;

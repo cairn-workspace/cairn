@@ -143,10 +143,10 @@ export function ComposerEditor(props: { testID: string; session: ComposerEditorS
       style={{ height: Math.min(MAX_TEXT_PX, Math.max(props.minHeight ?? LINE_PX, contentHeight())) }}
       class={props.class}
       classes={{
-        content: "p-0 text-[15px] leading-[22px] text-foreground",
+        content: "p-0 text-[14px] leading-[22px] text-foreground",
         placeholder: "text-muted-foreground/70",
-        orderedMarker: "text-[15px] leading-[22px] text-muted-foreground",
-        bulletMarker: "text-[15px] leading-[22px] text-muted-foreground",
+        orderedMarker: "text-[14px] leading-[22px] text-muted-foreground",
+        bulletMarker: "text-[14px] leading-[22px] text-muted-foreground",
         nodes: { paragraph: "my-0", orderedList: LIST_CLASS, bulletList: LIST_CLASS, listItem: "my-0" },
       }}
     />

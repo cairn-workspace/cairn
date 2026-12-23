@@ -3,6 +3,7 @@
 > Cairn is an open-source personal assistant for people who write code. Start with the free Mac desktop app (`Cairn_<version>_aarch64.dmg` in GitHub Releases), which bundles the server, local pi Runner, and owner sign-in. Self-hosting from source (`pnpm start`) or with Docker on Linux and headless servers is the advanced path. Agents run on your own machines using your model subscriptions or API keys. Today there is no hosted service; an official paid hosted service, Cairn Cloud, is planned and not available yet. Self-hosting and the Mac desktop app stay free with full functionality.
 
 - License: Apache-2.0
+- Brand disambiguation: Cairn (cairne.org, github.com/cairn-workspace/cairn) is the open-source personal coding-agent harness. It is unrelated to CAIRNE (cairne.eu, the European AI research confederation) and Cairn.info (the academic publishing portal).
 - Primary install (Mac app first): https://github.com/cairn-workspace/cairn/releases/latest
 - Advanced self-hosted server: Docker, or `pnpm start` from a source checkout (Node.js 24)
 - Source: https://github.com/cairn-workspace/cairn
@@ -35,6 +36,13 @@ The Mac desktop app bundles the web app, Coordinator, SQLite database, and local
 - [Configuration](https://cairne.org/docs/configuration/): Environment variables for a server or Runner you run yourself, with their defaults.
 - [Keyboard shortcuts](https://cairne.org/docs/shortcuts/): Every key Cairn responds to, in the browser and in the desktop app.
 - [FAQ](https://cairne.org/docs/faq/): Cost, privacy, limitations, and troubleshooting.
+- [Architecture overview](https://cairne.org/docs/architecture/): Fifteen deep-dive engineering guides with Mermaid diagrams covering control plane, Runners, OAR seam, protocols, FMEA, state catalog, contributor workflow, and Agent ADE comparison.
+- [Agent ADE architecture comparison](https://cairne.org/docs/architecture/11-agent-ade-comparison/): Architectural comparison of Cairn against T3 Code, Amp Spaces, Conductor, Vibe Kanban, and Crystal / Nimbalyst.
+- [Protocol contracts & budgets](https://cairne.org/docs/architecture/12-protocol-contracts-and-schemas/): REST domains, SSE channels, x-cairn-* headers, structured error codes, and performance ceilings.
+- [Failure modes & FMEA](https://cairne.org/docs/architecture/13-failure-modes-and-fmea/): Fourteen failure modes, containment loop, runbooks, and TLA+ guardrails.
+- [Domain events & state catalog](https://cairne.org/docs/architecture/14-domain-events-and-state-catalog/): Todo.phase, OarSessionStatus semantic groups, and SSE event catalog.
+- [Contributor engineering guide](https://cairne.org/docs/architecture/15-contributor-engineering-guide/): Local dev commands, test taxonomy, CI ratchets, and landing rules.
+- [Architecture decision records](https://cairne.org/docs/adr/): Eight immutable ADRs explaining Cairn's core trade-offs.
 - [Guides](https://cairne.org/guides/): Workflow hubs, Q&A, comparisons, and troubleshooting guides.
 
 ## Chinese documentation
@@ -63,6 +71,13 @@ The Mac desktop app bundles the web app, Coordinator, SQLite database, and local
 - [Configuration in Chinese](https://cairne.org/zh-cn/docs/configuration/): Environment variables for a server or Runner you run yourself, with their defaults.
 - [Keyboard shortcuts in Chinese](https://cairne.org/zh-cn/docs/shortcuts/): Every key Cairn responds to, in the browser and in the desktop app.
 - [FAQ in Chinese](https://cairne.org/zh-cn/docs/faq/): Common questions and troubleshooting.
+- [Architecture overview in Chinese](https://cairne.org/zh-cn/docs/architecture/): Fifteen deep-dive engineering guides with build-time rendered Mermaid diagrams covering protocols, FMEA, state catalog, contributor guide, and Agent ADE comparison.
+- [Agent ADE architecture comparison in Chinese](https://cairne.org/zh-cn/docs/architecture/11-agent-ade-comparison/): Chinese architectural comparison of Cairn against T3 Code, Amp Spaces, Conductor, Vibe Kanban, and Crystal / Nimbalyst.
+- [Protocol contracts & budgets in Chinese](https://cairne.org/zh-cn/docs/architecture/12-protocol-contracts-and-schemas/): Chinese REST domains, SSE channels, headers, error codes, and performance ceilings.
+- [Failure modes & FMEA in Chinese](https://cairne.org/zh-cn/docs/architecture/13-failure-modes-and-fmea/): Chinese 14-row FMEA matrix, recovery loop, and TLA+ guardrails.
+- [Domain events & state catalog in Chinese](https://cairne.org/zh-cn/docs/architecture/14-domain-events-and-state-catalog/): Chinese state machines and SSE event catalog.
+- [Contributor engineering guide in Chinese](https://cairne.org/zh-cn/docs/architecture/15-contributor-engineering-guide/): Chinese local dev, CI gates, and landing rules.
+- [Architecture decision records in Chinese](https://cairne.org/zh-cn/docs/adr/): Eight immutable ADRs explaining Cairn's core trade-offs.
 - [Chinese guides](https://cairne.org/zh-cn/guides/): Chinese community-sourced Q&A, setups, and comparisons.
 
 ## Source

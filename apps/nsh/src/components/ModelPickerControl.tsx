@@ -78,7 +78,7 @@ function EffortRail(props: {
         lastWheelAt = now;
         stepBy(delta > 0 ? 1 : -1);
       }}
-      class="h-10 border-t-[0.5px] border-foreground/[0.08] px-3 flex-row items-center justify-between gap-2.5"
+      class="h-10 border-t-[0.5px] border-foreground/[0.08] pl-4 pr-3 flex-row items-center justify-between gap-2.5"
     >
       <Text class="text-[12px] text-muted-foreground shrink-0">推理</Text>
       <View class="flex-row items-center gap-0.5">
@@ -354,8 +354,9 @@ export function ModelPickerControl(props: {
           active={props.selectedEffort}
           onSelect={props.onChooseEffort}
         />
-        <View class="border-t-[0.5px] border-foreground/[0.08] px-2.5 py-1.5">
+        <View class="border-t-[0.5px] border-foreground/[0.08]">
           <SearchField
+            bare
             testID="model-picker-search"
             autoFocus
             value={query()}

@@ -19,6 +19,15 @@ function safeSegment(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9._-]/g, '_');
 }
 
+function tryParseHttpsHostname(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'https:' && parsed.hostname !== '' ? parsed.hostname : null;
+  } catch {
+    return null;
+  }
+}
+
 export class OarSessionGitCredential {
   private credential: BoundGitCredentials;
   private readonly tokenFile: string;
@@ -101,27 +110,25 @@ export class OarSessionGitCredential {
     }
     writePrivateFile(this.tokenFile, credential.password);
     this.hasGhConfig = false;
-    try {
-      const parsed = new URL(credential.url);
-      if (parsed.protocol === 'https:' && parsed.hostname !== '') {
-        writePrivateFile(
-          join(this.configDir, 'hosts.yml'),
-          JSON.stringify({
-            [parsed.hostname]: {
-              oauth_token: credential.password,
-              user: credential.username,
-              git_protocol: 'https',
-              users: {
-                [credential.username]: {
-                  oauth_token: credential.password,
-                },
+    const hostname = tryParseHttpsHostname(credential.url);
+    if (hostname !== null) {
+      writePrivateFile(
+        join(this.configDir, 'hosts.yml'),
+        JSON.stringify({
+          [hostname]: {
+            oauth_token: credential.password,
+            user: credential.username,
+            git_protocol: 'https',
+            users: {
+              [credential.username]: {
+                oauth_token: credential.password,
               },
             },
-          }),
-        );
-        this.hasGhConfig = true;
-      }
-    } catch {}
+          },
+        }),
+      );
+      this.hasGhConfig = true;
+    }
     this.credential = {
       ...credential,
       passwordFile: this.tokenFile,

@@ -65,6 +65,11 @@ function getRow(db: Db, teamId: string) {
   return db.select().from(githubConnection).where(eq(githubConnection.teamId, teamId)).get();
 }
 
+export function githubLoginOf(db: Db, teamId: string): string | null {
+  const row = getRow(db, teamId);
+  return row === undefined || row.disconnectedReason !== null ? null : row.login;
+}
+
 export function upsertGithubConnection(
   deps: GithubConnectionDeps,
   input: {

@@ -167,7 +167,18 @@ test("ComputerLiveTab transitions observe -> click-in takeover -> narrow/wide ->
   await app.press("right-expand-btn");
   await app.waitFor("computer-live-wide-chin");
 
-  await app.press("computer-live-backdrop");
+  await app.press("computer-live-backdrop", { position: { x: 8, y: 8 } });
   await app.waitFor("computer-live-observe-pill");
   expect(stats().released).toBe(1);
+});
+
+test("a terminal that cannot connect says so in the middle with a way to try again", async () => {
+  const { app } = await openPanel();
+  await app.keyboard.press("alt+shift+mod+c");
+  await app.waitFor("machine-terminal-m-linux");
+  await app.press("machine-terminal-m-linux");
+  await app.waitFor("terminal-failed");
+  expect(app.texts().join(" ")).toContain("连不上 Build Box");
+  expect(app.shows("重新连接")).toBe(true);
+  expect(app.shows("terminal-ended")).toBe(false);
 });
