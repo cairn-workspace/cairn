@@ -348,6 +348,9 @@ export async function buildWorkspaceGitReceipt(
       ...(taskPushError !== null ? { detail: `push failed: ${taskPushError}` } : {}),
       ship: {
         state: 'failed',
+        reasonCode: input.ship.spec.customInstruction
+          ? 'custom_instruction_no_update'
+          : 'direct_push_failed',
         target: taskPushed ? input.branch : targetBranch,
         ...(finalHeadSha !== null ? { headSha: finalHeadSha } : {}),
         reason: failReason,

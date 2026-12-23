@@ -774,14 +774,13 @@ export function settleOarSessionShipIfPending(input: {
     } else {
       const reason = (
         assistantText !== '' &&
-        (receipt.ship.reason === undefined ||
-          receipt.ship.reason.startsWith('未能直接推送到') ||
-          receipt.ship.reason.startsWith('Failed to push'))
+        (receipt.ship.reason === undefined || receipt.ship.reasonCode === 'direct_push_failed')
           ? assistantText
           : receipt.ship.reason || assistantText || errorText || '合并未完成'
       ).slice(0, 2000);
       settled = taskShipSchema.parse({
         state: 'failed',
+        ...(receipt.ship.reasonCode !== undefined ? { reasonCode: receipt.ship.reasonCode } : {}),
         ...(receipt.ship.target !== undefined ? { target: receipt.ship.target } : {}),
         ...(receipt.ship.headSha !== undefined ? { headSha: receipt.ship.headSha } : {}),
         reason,
