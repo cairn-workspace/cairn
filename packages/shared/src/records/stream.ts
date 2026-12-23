@@ -65,8 +65,11 @@ export const TASK_SHIP_CONFLICT_REASONS = [
 export const taskShipConflictReasonSchema = z.enum(TASK_SHIP_CONFLICT_REASONS);
 export type TaskShipConflictReason = z.infer<typeof taskShipConflictReasonSchema>;
 
+const taskShipReasonCodeSchema = z.enum(['direct_push_failed', 'custom_instruction_no_update']);
+
 export const taskShipSchema = z.object({
   state: taskShipStateSchema,
+  reasonCode: taskShipReasonCodeSchema.optional(),
   target: z.string().min(1).max(256).optional(),
   headSha: z
     .string()

@@ -11974,6 +11974,13 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                       "minLength": 1,
                       "type": "string",
                     },
+                    "reasonCode": {
+                      "enum": [
+                        "direct_push_failed",
+                        "custom_instruction_no_update",
+                      ],
+                      "type": "string",
+                    },
                     "state": {
                       "enum": [
                         "queued",
@@ -22949,6 +22956,13 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             "reason": {
               "maxLength": 2000,
               "minLength": 1,
+              "type": "string",
+            },
+            "reasonCode": {
+              "enum": [
+                "direct_push_failed",
+                "custom_instruction_no_update",
+              ],
               "type": "string",
             },
             "state": {

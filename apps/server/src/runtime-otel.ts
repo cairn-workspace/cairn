@@ -1,6 +1,7 @@
 import {
   dropMailFence,
   isMailWakeText,
+  MAIL_EVENT_LINE_PREFIX,
   mailFenceBlock,
   redactSecrets,
   type StreamRecord,
@@ -85,7 +86,9 @@ export function spansDroppedBySeal(): number {
 }
 
 const MAIL_PROVENANCE = /provenance=(mail:[A-Za-z0-9_-]+)/;
-const MAIL_IDS = /邮件事件 ([^，\s]+)，账户 ([^，\s]+)，外部编号 ([^，\s]+)，规则 ([^。\n]+)。/;
+const MAIL_IDS = new RegExp(
+  `${MAIL_EVENT_LINE_PREFIX}([^，\\s]+)，账户 ([^，\\s]+)，外部编号 ([^，\\s]+)，规则 ([^。\\n]+)。`,
+);
 
 function decodeObservation(value: unknown): unknown {
   if (typeof value !== 'string') return value;
