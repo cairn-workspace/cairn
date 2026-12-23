@@ -52,7 +52,9 @@ export const UI_COMPONENTS = [
   "Image",
 ] as const;
 
-const BLOCK_START = new RegExp(`^[ \\t]*<(?:${UI_COMPONENTS.join("|")}|svg|script)(?=[\\s/>]|$)`);
+const BLOCK_START = new RegExp(`^[ \\t]*<(?:${UI_COMPONENTS.join("|")}|svg|[Ss][Cc][Rr][Ii][Pp][Tt])(?=[\\s/>]|$)`);
+const SCRIPT_START = /^<script(?=[\s/>]|$)/i;
+const SCRIPT_END = /<\/script\b[^>]*>/i;
 
 const JsxParser = Parser.extend(jsx());
 const OPTIONS = { ecmaVersion: 2024 } as const;
@@ -132,12 +134,13 @@ function startTagAt(text: string, from: number): { element: UiElement; end: numb
 }
 
 function scriptAt(text: string, from: number): UiBlock {
-  const head = /^<script\b[^>]*>/.exec(text.slice(from));
-  const close = text.indexOf("</script>", from);
-  if (!head || close < 0) return { node: null, end: text.length, closed: false };
-  const end = close + "</script>".length;
+  const written = text.slice(from);
+  const open = written.indexOf(">");
+  const tail = SCRIPT_END.exec(written);
+  if (open < 0 || !tail) return { node: null, end: text.length, closed: false };
+  const end = from + tail.index + tail[0].length;
   try {
-    const ast = JsxParser.parse(text.slice(from + head[0].length, close), { ...OPTIONS, sourceType: "script", allowReturnOutsideFunction: true });
+    const ast = JsxParser.parse(written.slice(open + 1, tail.index), { ...OPTIONS, sourceType: "script", allowReturnOutsideFunction: true });
     return { node: { type: "script", ast }, end, closed: true };
   } catch {
     return { node: null, end, closed: true };
@@ -146,7 +149,7 @@ function scriptAt(text: string, from: number): UiBlock {
 
 export function readUiBlock(text: string, start: number): UiBlock {
   const from = start + /^\s*/.exec(text.slice(start))![0].length;
-  if (/^<script\b/.test(text.slice(from, from + 8))) return scriptAt(text, from);
+  if (SCRIPT_START.test(text.slice(from, from + 8))) return scriptAt(text, from);
   let root: UiElement | null = null;
   const open: UiElement[] = [];
   let at = from;
@@ -189,7 +192,7 @@ export function readUiBlock(text: string, start: number): UiBlock {
         if (open.length === 0) return { node: root, end: at, closed: true };
         continue;
       }
-      if (/^<script[\s>]/.test(rest)) {
+      if (SCRIPT_START.test(rest)) {
         const script = scriptAt(text, at);
         if (!script.closed) return cut();
         flush();

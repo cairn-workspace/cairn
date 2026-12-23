@@ -128,3 +128,12 @@ test("a growing reply says when the reader is waiting for something that does no
   expect(waiting("</Card>")).toBe(false);
   expect(waiting("完。")).toBe(false);
 });
+
+test("a script is read as one however its tag is written", () => {
+  const code = "const [n, setN] = useState(3);";
+  const alone = readReply(`<SCRIPT>${code}</Script >\n<Card>\n<Text>{n}</Text>\n</Card>`);
+  expect(alone.scripts.length).toBe(1);
+  expect(alone.parts.map((part) => part.kind)).toEqual(["ui"]);
+  const inside = readReply(`<Card>\n<SCRIPT>${code}</SCRIPT>\n<Text>{n}</Text>\n</Card>`);
+  expect(inside.scripts.length).toBe(1);
+});
