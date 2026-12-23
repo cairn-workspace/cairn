@@ -1,5 +1,31 @@
+import type { OarPreparing } from "../../../../packages/shared/src/records/stream";
 import type { CairnTodo } from "../api/types";
 import { formatRelativeAge, phaseLabel, phaseTone } from "./format";
+
+export function preparingLabel(preparing?: OarPreparing | null): string {
+  switch (preparing?.step) {
+    case "fetching":
+      return "正在拉取代码";
+    case "worktree":
+      return "正在准备工作区";
+    case "dependencies":
+      return "正在安装依赖";
+    case "starting-agent":
+      return "正在启动代理";
+    default:
+      return "";
+  }
+}
+
+export function formatPreparingElapsed(since?: number | null, now = Date.now()): string {
+  if (typeof since !== "number" || !Number.isFinite(since)) return "";
+  const totalSec = Math.max(0, Math.floor((now - since) / 1000));
+  if (totalSec < 1) return "";
+  if (totalSec < 60) return `${totalSec} 秒`;
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return sec === 0 ? `${min} 分钟` : `${min} 分 ${sec} 秒`;
+}
 
 const LATIN_FONT_FIRST = "\u200e";
 
@@ -45,6 +71,10 @@ export function taskStanding(todo: CairnTodo): string {
   const merge = mergeStanding(todo);
   if (merge) return merge;
   if (asksWhileRunning(todo)) return "待回答";
+  if (phaseTone(todo.phase) === "running" || todo.phase === "queued") {
+    const preparing = preparingLabel(todo.execution?.preparing);
+    if (preparing) return preparing;
+  }
   if (todo.phase === "queued") return todo.section === "up_next" ? "等前置任务完成" : "准备开工";
   return todo.hasChanges && todo.phase !== "waiting_merge" ? `${phaseLabel(todo.phase)} · 有改动` : phaseLabel(todo.phase);
 }

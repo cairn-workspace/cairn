@@ -142,6 +142,8 @@ export async function connectOarMachineRunner(
     diskGuard,
     reclaimOnHeartbeat: () => reclaimFinishedWorkspaces({ includeOrphans: true }),
     listCachedProjectIds: () => workspaces.listCachedProjectIds(options.paths.workspacesDir),
+    workspaces,
+    activeSessionIds,
     ...(options.skillsSyncHomeDir !== undefined
       ? { skillsSyncHomeDir: options.skillsSyncHomeDir }
       : {}),
@@ -172,6 +174,7 @@ export async function connectOarMachineRunner(
     presence,
     activeSessionIds,
     portAllocator,
+    workspaces,
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),
   });
   const unwatchAccounts = accounts.watch(handlers.presentFreshAccounts);

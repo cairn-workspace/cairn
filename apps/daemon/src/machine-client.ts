@@ -11,6 +11,7 @@ import {
   type MachineBrowserSecretsResponse,
   type MachineComputerFramesBody,
   type MachineComputerFramesResponse,
+  type MachineDiskCleanupReply,
   type MachineEnrollBody,
   type MachineEnrollResponse,
   type MachineModelCheckReply,
@@ -673,6 +674,17 @@ export class MachineClient implements MachineApi {
     signal?: AbortSignal,
   ): Promise<unknown> {
     return this.request('POST', `/api/machine/worktrees/remove/${encodeURIComponent(requestId)}`, {
+      body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async diskCleanupReply(
+    requestId: string,
+    body: MachineDiskCleanupReply,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', `/api/machine/disk-cleanup/${encodeURIComponent(requestId)}`, {
       body,
       ...(signal ? { signal } : {}),
     });

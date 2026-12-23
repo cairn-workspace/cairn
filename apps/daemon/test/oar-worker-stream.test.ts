@@ -1123,6 +1123,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onBrowserAction: () => {
         handled.push('browser.action');
       },
+      onBrowserFileChooserRespond: () => {
+        handled.push('browser.filechooser.respond');
+      },
       onMachineTool: () => {
         handled.push('machine.tool');
       },
@@ -1179,6 +1182,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       onWorktreesRemove: () => {
         handled.push('machine.worktrees.remove');
+      },
+      onDiskCleanup: () => {
+        handled.push('machine.disk.cleanup');
       },
       onAccountSetActive: () => {
         handled.push('machine.account.set_active');
@@ -1294,6 +1300,13 @@ describe('foreground OAR machine presence heartbeat', () => {
           { type: 'browser.action' }
         >['action'],
       },
+      'browser.filechooser.respond': {
+        type: 'browser.filechooser.respond',
+        requestId: 'fc-sample-1',
+        scopeKey: 'scope-1',
+        canceled: true,
+        files: [],
+      },
       'runtime.update': { type: 'runtime.update', runtime: 'claude-code' },
       'runtime.check-updates': { type: 'runtime.check-updates', runtime: 'claude-code' },
       'runtime.reconcile': {
@@ -1400,6 +1413,11 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'machine.worktrees.remove',
         requestId: 'req_wt_remove_012345',
         worktreeId: 'wt-1',
+      },
+      'machine.disk.cleanup': {
+        type: 'machine.disk.cleanup',
+        requestId: 'req_disk_clean_012345',
+        groups: ['worktrees', 'logs'],
       },
     };
 
