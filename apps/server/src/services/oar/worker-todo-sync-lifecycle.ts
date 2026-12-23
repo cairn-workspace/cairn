@@ -1,6 +1,7 @@
 import {
   type GitReceipt,
   isEndedPhase,
+  LIVE_OR_WARM_OAR_SESSION_STATUSES,
   parseWorkerHandBack,
   parseWorkerStaleMemoryHints,
   type TodoRecord,
@@ -68,15 +69,6 @@ import {
   wakeUnlessQuiet,
   workerRecords,
 } from './worker-todo-sync-state.js';
-
-const LIVE_OR_RESUMED_STATUSES = new Set([
-  'opening',
-  'active',
-  'warm_idle',
-  'waiting_approval',
-  'waiting_question',
-  'needs_attention',
-]);
 
 function isSystemFailureStatus(status: OarWorkerTerminalStatus): boolean {
   return status === 'failed' || status === 'rate_limited' || status === 'interrupted';
@@ -168,7 +160,8 @@ async function syncOarWorkerTodoStatusInner(
     );
   }
   const resumedFromLive =
-    options.fromStatus !== undefined && LIVE_OR_RESUMED_STATUSES.has(options.fromStatus);
+    options.fromStatus !== undefined &&
+    (LIVE_OR_WARM_OAR_SESSION_STATUSES as readonly string[]).includes(options.fromStatus);
   const warmIdleDisposal =
     status === 'disposed' &&
     (options.fromStatus === 'warm_idle' || options.fromStatus === 'completed');

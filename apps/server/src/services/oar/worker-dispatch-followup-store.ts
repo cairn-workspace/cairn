@@ -1,4 +1,5 @@
 import {
+  LIVE_OR_WARM_OAR_SESSION_STATUSES,
   machineOarWorkerDisposeEventSchema,
   type OarWorkerShipSpec,
   type StreamRecord,
@@ -112,17 +113,8 @@ export type FollowupRow = {
   updatedAt: number;
 };
 
-export const LIVE_OAR_INPUT_STATUSES = [
-  'opening',
-  'active',
-  'warm_idle',
-  'waiting_approval',
-  'waiting_question',
-  'needs_attention',
-] as const;
+export const LIVE_OAR_INPUT_STATUSES = LIVE_OR_WARM_OAR_SESSION_STATUSES;
 export type LiveOarInputStatus = (typeof LIVE_OAR_INPUT_STATUSES)[number];
-
-const LIVE_OAR_INPUT_STATUS_SET = new Set<string>(LIVE_OAR_INPUT_STATUSES);
 
 const SETTLED_OAR_FOLLOWUP_STATUSES = new Set<string>([
   'completed',
@@ -137,7 +129,7 @@ const SETTLED_OAR_FOLLOWUP_STATUSES = new Set<string>([
 const OFFLINE_FOLLOWUP_REASON = 'Runner is offline; queued to run as soon as it reconnects.';
 
 export function isLiveOarInputStatus(status: string): status is LiveOarInputStatus {
-  return LIVE_OAR_INPUT_STATUS_SET.has(status);
+  return (LIVE_OR_WARM_OAR_SESSION_STATUSES as readonly string[]).includes(status);
 }
 
 export function isSettledOarFollowupStatus(status: string): boolean {

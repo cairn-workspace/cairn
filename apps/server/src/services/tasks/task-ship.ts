@@ -7,6 +7,7 @@ import {
   stripWorkerHandBackLines,
   type TaskShip,
   type TaskShipConflictReason,
+  TURN_RUNNING_OAR_SESSION_STATUSES,
   taskShipSchema,
 } from '@cairn/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -35,14 +36,6 @@ import {
   shippingCanProgress,
 } from './merge-queue.js';
 import { toTodoRecord } from './todo-read.js';
-
-const RUNNING_STATUSES = new Set<string>([
-  'opening',
-  'active',
-  'stopping',
-  'waiting_approval',
-  'waiting_question',
-]);
 
 const PR_URL_RE = new RegExp(
   `${['ht', 'tps?://'].join('')}[^\\s<>()"'\`]+\\/(?:pull|pulls|merge_requests)\\/\\d+`,
@@ -303,7 +296,11 @@ export function shipPlanOf(
 }
 
 function sessionIsBusy(deps: OarWorkerDispatchDeps, sessionId: string, status: string): boolean {
-  if (RUNNING_STATUSES.has(status)) return true;
+  if (
+    (TURN_RUNNING_OAR_SESSION_STATUSES as readonly string[]).includes(status) ||
+    status === 'stopping'
+  )
+    return true;
   return (
     deps.db
       .select({ id: oarSessionFollowup.id })

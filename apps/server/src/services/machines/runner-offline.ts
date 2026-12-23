@@ -3,6 +3,8 @@ import {
   type RunnerOfflineContent,
   runnerOfflineContentSchema,
   type StepKind,
+  WAITING_FOR_RUNNER_OAR_STATUSES,
+  WAITING_HOLD_OAR_STATUSES,
 } from '@cairn/shared';
 import { and, eq, inArray, like } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -52,17 +54,6 @@ function canonicalNotice(group: NoticeRow[], machineId: string): NoticeRow {
   });
 }
 
-const OAR_WAITING_STATUSES = [
-  'opening',
-  'active',
-  'stopping',
-  'waiting_approval',
-  'waiting_question',
-  'needs_attention',
-  'rate_limited',
-  'parked_offline',
-] as const;
-
 function syntheticStep(): PendingRow['stepRow'] {
   return { kind: 'session', prompt: null, fallback: null };
 }
@@ -74,7 +65,12 @@ function waitingByMachine(db: Db): Map<string, Map<string, PendingRow>> {
     .select({ sessionRow: session, todoRow: todo })
     .from(session)
     .innerJoin(todo, eq(todo.latestBuildId, session.id))
-    .where(and(eq(session.kind, 'worker'), inArray(session.status, [...OAR_WAITING_STATUSES])))
+    .where(
+      and(
+        eq(session.kind, 'worker'),
+        inArray(session.status, [...WAITING_FOR_RUNNER_OAR_STATUSES]),
+      ),
+    )
     .all();
   for (const row of rows) {
     if (row.sessionRow.machineId === null || row.todoRow.archivedAt !== null) continue;
@@ -90,8 +86,6 @@ function waitingByMachine(db: Db): Map<string, Map<string, PendingRow>> {
   }
   return waiting;
 }
-
-const OAR_WAITING_HOLD_STATUSES = new Set(['waiting_approval', 'waiting_question', 'rate_limited']);
 
 export function publishLinkedTodo(deps: TodoDeps, sessionId: string): void {
   const linked = deps.db
@@ -136,7 +130,7 @@ function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
       continue;
     // Keep waiting/rate_limited truthful; they are not "running" and must not be
     // flipped to active with a synthetic resume input on reconnect.
-    if (OAR_WAITING_HOLD_STATUSES.has(sessionRow.status)) continue;
+    if ((WAITING_HOLD_OAR_STATUSES as readonly string[]).includes(sessionRow.status)) continue;
     if (!machineRow.online && sessionRow.status !== 'parked_offline') {
       const parked = deps.db
         .update(session)
@@ -175,7 +169,10 @@ function todoState(
   if (linked === undefined) return { state: 'gone', oarStatus: null };
   if (linked.machineId === runner.id && linked.status === 'parked_offline')
     return { state: 'waiting', oarStatus };
-  if (linked.machineId === runner.id && OAR_WAITING_STATUSES.includes(linked.status as never))
+  if (
+    linked.machineId === runner.id &&
+    WAITING_FOR_RUNNER_OAR_STATUSES.includes(linked.status as never)
+  )
     return { state: 'started', oarStatus };
   return { state: linked.machineId === runner.id ? 'gone' : 'moved', oarStatus };
 }
