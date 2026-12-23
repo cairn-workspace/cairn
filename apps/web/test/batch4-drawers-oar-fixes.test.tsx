@@ -16,7 +16,6 @@ import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { EN } from '../src/i18n/en.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
-import { shipOarSession } from '../src/oar/api.js';
 import { scheduleCountdown } from '../src/pages/schedule-summary.js';
 import { WebhookUrlRevealDialog } from '../src/schedules/schedule-dialog.js';
 import { descendants, installDom, TestEvent, createHostRoot } from './mini-dom.js';
@@ -85,7 +84,6 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
         reason: null,
       },
       target: 'main',
-      custom: false,
     };
     const html = render(
       <TaskChangesPanel sessionId="sess-b4" view={view} diffFixture={null} onClose={() => {}} />,
@@ -95,7 +93,7 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
     expect(html).toContain('data-testid="task-changes-meta"');
     expect(html).toContain('abcdef1');
     expect(html).toContain('main');
-    expect(html).toContain('data-testid="task-ship-button"');
+    expect(html).not.toContain('task-ship-button');
 
     const headHtml = render(
       <DrawerHead toolbarSlot={null} onClose={() => {}}>
@@ -107,17 +105,6 @@ describe('batch 4 drawer, task, viewer, and schedule regression suite', () => {
     expect(headHtml).toContain('h-8.5');
     expect(headHtml).not.toContain('border-b');
     expect(headHtml).toContain('data-testid="task-stream-title"');
-
-    let calledUrl = '';
-    const shipped = await shipOarSession('sess-b4', async (input) => {
-      calledUrl = String(input);
-      return new Response(JSON.stringify({ shipId: 'ship_b4' }), {
-        status: 202,
-        headers: { 'content-type': 'application/json' },
-      });
-    });
-    expect(calledUrl).toBe('/api/oar/sessions/sess-b4/ship');
-    expect(shipped).toEqual({ shipId: 'ship_b4' });
   });
 
   test('P0-07: lightbox & docx CSS isolate ink', () => {

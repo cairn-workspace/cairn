@@ -236,13 +236,6 @@ export function extractMessageText(content: unknown): string {
   return "";
 }
 
-export function todoSummarySubtitle(todo: CairnTodo): string {
-  const parts: string[] = [phaseLabel(todo.phase)];
-  if (todo.seqNum != null) parts.push(`#${todo.seqNum}`);
-  if (todo.hasChanges) parts.push("有改动");
-  return parts.join(" · ");
-}
-
 export function formatTimeShort(ts?: string | number | null): string {
   if (!ts) return "";
   const d = new Date(ts);

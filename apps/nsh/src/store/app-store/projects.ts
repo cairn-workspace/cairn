@@ -1,9 +1,10 @@
+import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/sidebar-project-order";
 import { batch, signal, Storage } from "nsh";
 import { createProject, fetchProjectBranches, patchProject, pickLocalFolder, fetchProjectBranchNames } from "../../api/cairn-client";
 import type { CairnProject, CairnProjectBranchesResponse, CairnTodo, CreateProjectInput, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
-import { hostConfig, bootstrapData, settingsProjectId, animateLayout, activeProjects, activeTodos, errorText, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, errorText, sessionBridge } from "./state";
 import { openSettings } from "./settings";
 
 export function todoSection(t: CairnTodo): string {

@@ -1,5 +1,6 @@
 import type { CairnProject, CairnTodo } from "../api/types";
-import { phaseLabel, phaseTone } from "./format";
+import { phaseTone } from "./format";
+import { taskStanding, taskTone } from "./task-standing";
 
 export type SearchScope = "all" | "tasks" | "projects" | "actions";
 
@@ -39,6 +40,7 @@ export interface SearchAction {
 
 export const CONVERSATION_ACTIONS: readonly (SearchAction & { taskOnly?: boolean })[] = [
   { id: "copy-reply", label: "复制最新回复", icon: "copy", keywords: ["copy", "reply", "response"] },
+  { id: "copy-link", label: "复制链接", icon: "link", keywords: ["copy", "link", "url", "share"] },
   { id: "copy-conversation", label: "复制整段对话", icon: "copy", keywords: ["copy", "thread", "conversation"] },
   { id: "add-files", label: "添加文件…", icon: "paperclip", keywords: ["file", "attach"] },
   { id: "rename", label: "重命名任务…", icon: "compose", shortcut: "mod+alt+r", keywords: ["rename", "title"], taskOnly: true },
@@ -85,14 +87,14 @@ export function buildSearchItems(input: {
 
   const task = (todo: CairnTodo, group: string): SearchItem => {
     const project = (todo.projectId && projectName.get(todo.projectId)) || "";
-    const status = phaseLabel(todo.phase);
+    const status = taskStanding(todo);
     return {
       id: `task:${todo.id}`,
       label: todo.title,
       group,
       detail: project ? `${project} · ${status}` : status,
       icon: "",
-      tone: phaseTone(todo.phase),
+      tone: taskTone(todo),
       keywords: [project, status, todo.seqNum != null ? `#${todo.seqNum}` : ""].filter(Boolean),
       target: { kind: "task", todoId: todo.id, projectId: todo.projectId ?? null },
     };

@@ -6,7 +6,7 @@ import type {
   MachineVendorAccounts,
 } from "../api/types";
 import { projectColorValue } from "../lib/project-colors";
-import { deviceName, machineActivity, phaseTone, providerName } from "../lib/format";
+import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
 import {
@@ -35,7 +35,7 @@ import {
   toggleGroupFold,
   toggleProjectFold,
   sidebarOpen,
-  sidebarWidth,
+  sidebarLaidWidth,
   toggleSidebar,
 } from "../store/app-store";
 import { archiveProject } from "../store/project-settings";
@@ -62,13 +62,14 @@ import {
 } from "../ui/primitives";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
-import { openTaskMenu } from "../ui/task-menu";
+import { copyThreadLink, openTaskMenu } from "../ui/task-menu";
 import { MenuActionRow, TopBar, TopBarScroll } from "../ui/top-bar";
 import { ReorderableRow, reorderDragOf } from "../ui/drag-reorder";
 import { addAccount, QuotaRow } from "./AccountParts";
 import { EmptyLine } from "../ui/feedback";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { AppScroll } from "../ui/app-scroll";
+import { taskTone, withLatinSpaces } from "../lib/task-standing";
 
 function activeAccountOf(slot?: MachineVendorAccounts): MachineAccountEntry | null {
   if (!slot || !slot.accounts || slot.accounts.length === 0) return null;
@@ -165,8 +166,8 @@ export function TopActionsCapsule() {
         style={{
           position: "absolute",
           top: 8,
-          left: sidebarOpen() ? sidebarWidth() - SIDEBAR_ACTIONS_INSET - 64 : COLLAPSED_ACTIONS_RIGHT - 36,
-          ...sidebarSlide.rider(sidebarWidth() - SIDEBAR_ACTIONS_INSET - COLLAPSED_ACTIONS_RIGHT),
+          left: sidebarOpen() ? sidebarLaidWidth() - SIDEBAR_ACTIONS_INSET - 64 : COLLAPSED_ACTIONS_RIGHT - 36,
+          ...sidebarSlide.rider(sidebarLaidWidth() - SIDEBAR_ACTIONS_INSET - COLLAPSED_ACTIONS_RIGHT),
         }}
       >
       <GlassPillGroup class="shrink-0">
@@ -583,6 +584,11 @@ function ProjectRow(props: {
         },
         { type: "separator" },
         {
+          label: "复制链接",
+          symbol: "link",
+          onSelect: () => copyThreadLink({ kind: "project", projectId: props.projectId }),
+        },
+        {
           label: "复制项目 ID",
           symbol: "doc.on.doc",
           onSelect: () => {
@@ -684,8 +690,8 @@ function ProjectRow(props: {
                 <BranchLineRow
                   testID={`worker-row-${w().id}`}
                   isLast={idx() === workers().length - 1}
-                  title={w().title}
-                  tone={phaseTone(w().phase)}
+                  title={withLatinSpaces(w().title)}
+                  tone={taskTone(w())}
                   runtime={w().execution?.runtime}
                   active={selected()}
                   onPress={() =>

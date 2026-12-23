@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { isRunnerWorkIdle } from '../src/self-update/install.js';
+import { writeSelfUpdateState } from '../src/self-update/state.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -123,7 +125,7 @@ describe('standalone runner self-update', () => {
     ).toEqual({ supported: true, reason: null });
 
     const statePath = mod.selfUpdatePaths(home).stateFile;
-    mod.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: '0.1.720',
       previousVersion: '0.1.710',
       pending: null,
@@ -264,7 +266,7 @@ describe('standalone runner self-update', () => {
     expect(mod.readSelfUpdateState(home).pending).toBe('0.1.726');
 
     expect(
-      mod.isRunnerWorkIdle({
+      isRunnerWorkIdle({
         inFlightSteps: 0,
         pendingUploads: [
           { state: 'awaiting-upload', stepId: 'exhausted' },
@@ -279,7 +281,7 @@ describe('standalone runner self-update', () => {
     ).toBe(true);
 
     expect(
-      mod.isRunnerWorkIdle({
+      isRunnerWorkIdle({
         inFlightSteps: 0,
         pendingUploads: [],
         strandedAttempts: new Map(),
@@ -341,7 +343,7 @@ describe('standalone runner self-update', () => {
       join(paths.versionsDir, '0.1.725', 'dist', 'cli.mjs'),
       makeSlotScript('0.1.725', 'confirm'),
     );
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: null,
       previousVersion: null,
       pending: null,
@@ -371,7 +373,7 @@ describe('standalone runner self-update', () => {
       join(paths.versionsDir, '0.1.725', 'dist', 'cli.mjs'),
       makeSlotScript('0.1.725', 'confirm'),
     );
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: '0.1.725',
       previousVersion: '0.1.720',
       pending: '0.1.726',
@@ -425,7 +427,7 @@ describe('standalone runner self-update', () => {
     outageUpdater.recordPresenceResult(true);
     expect(su.readHealthyRecord(home)?.status).toBe('confirmed');
 
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: '0.1.999-missing',
       previousVersion: null,
       pending: null,
@@ -444,7 +446,7 @@ describe('standalone runner self-update', () => {
     expect(fallbackCode).toBe(0);
     expect(su.readSelfUpdateState(home).activeVersion).toBeNull();
 
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: null,
       previousVersion: null,
       pending: '0.1.728',
@@ -602,7 +604,7 @@ describe('standalone runner self-update', () => {
         }, 1_100);
       `,
     );
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: '0.1.800',
       previousVersion: null,
       pending: '0.1.811',
@@ -869,7 +871,7 @@ describe('standalone runner self-update', () => {
     expect(su.readSelfUpdateState(home).pending).toBe('0.1.1306');
     updater.stop();
 
-    su.writeSelfUpdateState(home, {
+    writeSelfUpdateState(home, {
       activeVersion: '0.1.1306',
       previousVersion: null,
       pending: null,

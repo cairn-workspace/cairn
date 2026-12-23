@@ -1,4 +1,5 @@
-import { cleanup, type InputRef, type JSX, keymap, LayoutAnimation, signal, Text, View } from "nsh";
+import { cleanup, type InputRef, type JSX, keymap, reduceMotion, signal, Text, View } from "nsh";
+import { animateLayout } from "../lib/animate-layout";
 import { Button, Input, Switch } from "nsh/base";
 import { Icon } from "./icons";
 import { Spinner } from "./loading";
@@ -21,12 +22,7 @@ export function HeaderSearch(props: {
   const open = signal(props.value.length > 0);
   let input: InputRef | undefined;
   const show = (next: boolean) => {
-    LayoutAnimation.configureNext({
-      duration: 240,
-      update: { type: "easeInEaseOut" },
-      create: { type: "easeOut", property: "opacity", duration: 160 },
-      delete: { type: "easeIn", property: "opacity", duration: 100 },
-    });
+    animateLayout("ease");
     open.set(next);
   };
   const expand = () => {
@@ -121,7 +117,7 @@ function DrawnSwitch(props: ToggleProps) {
         style={{
           transform: `translateX(${props.checked ? 11 : 0}px)`,
           transitionProperty: "transform",
-          transitionDuration: "160ms",
+          transitionDuration: reduceMotion() ? "0ms" : "160ms",
           boxShadow: "0 1px 2px #00000033",
         }}
       />

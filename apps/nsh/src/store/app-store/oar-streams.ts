@@ -1,3 +1,4 @@
+import { phrase } from "../../lib/phrase";
 import { latestStep } from "../../lib/trace-text";
 import { traceLocale, errorText } from "./state";
 import { showToast } from "../../lib/toast";
@@ -308,7 +309,7 @@ export async function runMachineHandoff(
   try {
     await handoffOarSession(host, sessionId, { machineId: target.machineId });
     handoffBusyMachineId.set(null);
-    showToast(`已换到 ${target.name} 继续`);
+    showToast(phrase`已换到 ${target.name} 继续`);
     await sessionBridge.refreshBootstrapQuiet();
     if (currentTodo()?.oarSessionId === sessionId) {
       await loadWorkerRecords(host, sessionId);

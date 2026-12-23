@@ -1,5 +1,5 @@
 import { RenameTaskSheet } from "./src/components/RenameTaskSheet";
-import { renameCurrentTask, stepTask } from "./src/ui/task-menu";
+import { copyThreadLink, renameCurrentTask, stepTask } from "./src/ui/task-menu";
 import { cleanup, effect, keymap, lifecycle, mount, platform, signal, untracked, UrlScheme, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 import { Application, focusedWindow, isAvailable, Menu, Tray, Window } from "nsh/desktop";
@@ -23,6 +23,7 @@ import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
 import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
+import { SidebarPeek } from "./src/components/SidebarPeek";
 import { ToastBanner } from "./src/components/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
@@ -39,6 +40,7 @@ import {
   reconnect,
   loadOnboardingFlag,
   foldAllProjects,
+  activeView,
   appZoom,
   loadLook,
   loadNotificationPrefs,
@@ -69,6 +71,7 @@ import {
   selectView,
   setRightTab,
   sidebarOpen,
+  sidebarLaidWidth,
   sidebarWidth,
   toggleRightPanel,
   tasksBySection,
@@ -213,16 +216,23 @@ function Workspace() {
               onResize={(e) => sidebarWidth.set(e.size)}
               style={{ zIndex: sidebarSlide.moving() ? 1 : 0, overflow: "visible" }}
             >
-              <SlidingPanel slide={sidebarSlide} side="left" width={sidebarWidth()}>
-                <Sidebar />
-              </SlidingPanel>
+              <View
+                class="flex-1"
+                onLayout={(e) => {
+                  if (e.bounds.size.width > 0) sidebarLaidWidth.set(e.bounds.size.width);
+                }}
+              >
+                <SlidingPanel slide={sidebarSlide} side="left" width={sidebarLaidWidth()}>
+                  <Sidebar />
+                </SlidingPanel>
+              </View>
             </ResizablePanel>
 
             <ResizablePanel visible={!rightExpanded()} minSize={360} style={{ overflow: "visible" }}>
               <View
                 class="flex-1"
                 style={{
-                  marginLeft: sidebarSlide.leaving() ? -(sidebarWidth() + DIVIDER_PX) : 0,
+                  marginLeft: sidebarSlide.leaving() ? -(sidebarLaidWidth() + DIVIDER_PX) : 0,
                   marginRight: rightSlide.leaving() ? -(railWidth() + DIVIDER_PX) : 0,
                 }}
               >
@@ -253,6 +263,7 @@ function Workspace() {
             </ResizablePanel>
           </ResizablePanelGroup>
         </View>
+        <SidebarPeek />
         <TopActionsCapsule />
         <RightToolbar width={railWidth() - (rightExpanded() && !sidebarOpen() ? 232 : 0)} />
       </If>
@@ -357,6 +368,7 @@ function App() {
           { role: "paste" },
           { role: "selectAll" },
           { type: "separator" },
+          { label: "复制链接", onSelect: () => copyThreadLink(activeView()) },
           { label: "复制整段对话", onSelect: copyConversation },
           { label: "在对话中查找…", shortcut: "mod+f", onSelect: openFind },
           { label: "查找下一个", shortcut: "mod+g", onSelect: () => stepFind(1) },

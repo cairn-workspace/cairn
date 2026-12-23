@@ -2,7 +2,7 @@ import { resolveTraceLocale } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import type { ChildSession } from "../../lib/work-trace";
 import type { ColorSchemeId } from "../../lib/color-schemes";
-import { LayoutAnimation, locale, signal } from "nsh";
+import { linkedSignal, locale, signal } from "nsh";
 import { isAvailable, Menu, type MenuItem } from "nsh/desktop";
 import type { MacPermissionStatus, OllamaProbeResult } from "../../api/cairn-client";
 import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HostConfig, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
@@ -85,6 +85,8 @@ export const streamConnected = signal(false);
 export const sidebarOpen = signal(true);
 
 export const sidebarWidth = signal(252);
+
+export const sidebarLaidWidth = linkedSignal(() => sidebarWidth());
 
 export const foldedProjects = signal<Record<string, boolean>>({});
 
@@ -210,18 +212,6 @@ export const appearanceMode = signal<"system" | "light" | "dark">("system");
 
 export const colorSchemeId = signal<ColorSchemeId>("graphite");
 
-export function animateLayout() {
-  try {
-    LayoutAnimation.configureNext({
-      duration: 300,
-      update: { type: "spring", springDamping: 0.96 },
-      create: { type: "easeOut", property: "opacity", duration: 180 },
-      delete: { type: "easeIn", property: "opacity", duration: 140 },
-    });
-  } catch {
-    LayoutAnimation.easeInEaseOut();
-  }
-}
 
 export function openNativeMenu(
   items: readonly (MenuItem | null | undefined | false)[],

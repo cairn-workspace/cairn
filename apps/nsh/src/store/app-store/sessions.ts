@@ -7,7 +7,7 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../../lib/offline-cache";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, sendOarInput, sendTodoMessage, shipOarSession, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
+import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { hostConfig, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
@@ -20,7 +20,7 @@ import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } 
 
 export async function runTodoAction(
   todoId: string,
-  action: "archive" | "stop-and-done" | "delete" | "ship",
+  action: "archive" | "stop-and-done" | "delete",
 ) {
   const host = hostConfig();
   if (!host) return;
@@ -35,13 +35,6 @@ export async function runTodoAction(
       if (v.kind === "worker" && v.todoId === todoId) {
         selectView({ kind: "coordinator" });
       }
-    } else if (action === "ship") {
-      const todo = activeTodos().find((t) => t.id === todoId);
-      if (!todo?.oarSessionId) {
-        showToast("这个任务还没有可以交付的改动");
-        return;
-      }
-      await shipOarSession(host, todo.oarSessionId);
     }
     await refreshBootstrapQuiet();
   } catch (err) {

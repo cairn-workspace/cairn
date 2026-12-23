@@ -25,12 +25,13 @@ import {
 } from "../store/app-store";
 import { FloatingSurface, FloatingWindow } from "../ui/floating-primitives";
 import { CairnMark, Icon } from "../ui/icons";
-import { renameCurrentTask } from "../ui/task-menu";
+import { copyThreadLink, renameCurrentTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
 import { copyConversation, copyLatestReply, modelPickerOpen } from "./ConversationPane";
 import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
 import { KeyCap, StatusDot } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
+import { withLatinSpaces } from "../lib/task-standing";
 
 const PANEL_WIDTH = 560;
 const LIST_MAX_HEIGHT = 330;
@@ -38,6 +39,7 @@ const TOP_RATIO = 0.16;
 
 const ACTIONS: Record<string, () => void> = {
   "copy-reply": () => copyLatestReply(),
+  "copy-link": () => copyThreadLink(activeView()),
   "copy-conversation": () => copyConversation(),
   "add-files": () => void pickAndUploadFiles(),
   rename: () => renameCurrentTask(),
@@ -151,7 +153,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
       renderItem={(entry) => (
         <OptionContent
           icon={<SearchIcon item={itemOf(entry.id)} />}
-          label={entry.label}
+          label={withLatinSpaces(entry.label)}
           trailing={
             entry.shortcutLabel ? (
               <View class="shrink-0 flex-row gap-1">

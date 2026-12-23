@@ -149,3 +149,11 @@ test("the transcript stays at its end through every way of resizing it", async (
   await app.wait(400);
   atEnd("zoomed");
 });
+
+test("the toolbar stays inside a sidebar that a tight window made narrower", async () => {
+  const app = await start();
+  for (let i = 0; i < 6; i++) await app.keyboard.press("mod+=");
+  await app.keyboard.press("mod+alt+shift+t");
+  await app.wait(400);
+  expect(right(app, "sidebar") - right(app, "sidebar-actions")).toBeGreaterThan(8);
+});

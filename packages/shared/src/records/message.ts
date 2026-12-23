@@ -561,6 +561,7 @@ export const ASK_USER_CANCEL_KINDS = [
   'superseded_by_message',
   'task_ended',
   'turn_ended',
+  'replaced',
 ] as const;
 export const askUserCancelKindSchema = z.enum(ASK_USER_CANCEL_KINDS);
 export type AskUserCancelKind = z.infer<typeof askUserCancelKindSchema>;
@@ -575,6 +576,14 @@ export function resolveAskUserCancelKind(item: {
   if (item.cancelReason === AGENT_TURN_END_REASON) return 'turn_ended';
   return 'skipped';
 }
+
+export const mergeConfirmationSchema = z.object({
+  sessionId: z.string().min(1),
+  headSha: z.string().min(1),
+  option: z.string().min(1),
+  shipId: z.string().min(1).optional(),
+});
+export type MergeConfirmation = z.infer<typeof mergeConfirmationSchema>;
 
 export const askUserQuestionContentSchema = z.object({
   kind: z.literal(ASK_USER_QUESTION_KIND),
@@ -592,6 +601,7 @@ export const askUserQuestionContentSchema = z.object({
   deliveredVia: answerDeliveryViaSchema.optional(),
   deliveredStepId: z.string().optional(),
   askedFor: z.array(z.string().min(1)).optional(),
+  merge: mergeConfirmationSchema.optional(),
   forwardedFrom: z
     .object({
       todoId: z.string().min(1),

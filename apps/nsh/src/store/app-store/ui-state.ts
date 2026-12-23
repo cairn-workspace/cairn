@@ -1,3 +1,4 @@
+import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
 import { batch, Notifications, setColorScheme, setTheme, Storage, signal } from "nsh";
@@ -5,7 +6,7 @@ import { isAvailable } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
 import { createAppUpdateController, IDLE_APP_UPDATE, type AppUpdateState } from "../../lib/app-update";
 import { checkMacPermissions, openMacPermissionPane, probeOllama } from "../../api/cairn-client";
-import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, ollamaState, appearanceMode, colorSchemeId, animateLayout, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
+import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, ollamaState, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 
 const APPEARANCE_KEY = "cairn.appearance";
 

@@ -1,4 +1,5 @@
 import { expect, type OpenOptions, test } from "nsh/test";
+import { questionCardOf } from "./src/lib/pending-question";
 import { open } from "./test/open-app";
 
 const CHANNEL = {
@@ -137,4 +138,10 @@ test("folding the card leaves one line that still says what is asked", async () 
   expect(app.texts()).toContain("这次发布走哪个渠道？");
   await app.press("question-collapse");
   await app.waitUntil(() => app.texts().includes("需要你回答"));
+});
+
+test("a merge card that a newer version replaced says so", () => {
+  const row = { kind: "ask_user_question", requestId: "ask-1", questions: [CHANNEL], status: "cancelled", answers: null };
+  expect(questionCardOf({ ...row, cancelKind: "replaced" })?.replaced).toBe(true);
+  expect(questionCardOf({ ...row, cancelKind: "task_ended" })?.replaced).toBe(false);
 });

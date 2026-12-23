@@ -28,7 +28,7 @@ import { mentionsAsText } from "../lib/mentions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
 import { EmptyLine } from "../ui/feedback";
 import { dimmedBehind } from "../ui/app-focus";
-import { renamingTask } from "../ui/task-menu";
+import { copyThreadLink, renamingTask } from "../ui/task-menu";
 import { firstPendingQuestion, questionCardOf } from "../lib/pending-question";
 import { REVEAL_MS, Reveal } from "../ui/reveal";
 import { createQuestionSession, QuestionActions, QuestionPanel, QuestionReceipt, type QuestionSession } from "./QuestionPanel";
@@ -74,7 +74,6 @@ import {
   isPureSystemNoise,
   turnFailureOf,
   turnFailureText,
-  phaseLabel,
   phaseTone,
 } from "../lib/format";
 import {
@@ -139,7 +138,7 @@ import {
   setRightTab,
   settingsCache,
   sidebarOpen,
-  sidebarWidth,
+  sidebarLaidWidth,
   stopActiveRun,
   retryingTurn,
   retryLastTurn,
@@ -167,6 +166,8 @@ import { OptionDetail, OptionRow } from "../ui/option-row";
 import { FILL, NOTICE_CARD_STYLE, OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 import { NativeTooltip } from "../ui/native-tooltip";
+import { taskStanding, taskTone, withLatinSpaces } from "../lib/task-standing";
+import { phrase } from "../lib/phrase";
 
 const isMac = platform.os === "macos";
 
@@ -699,13 +700,6 @@ function ThreadTitleMenu(props: { title: string }) {
                 onSelect: () => void retryActiveChief(),
               }
             : false,
-          v.kind === "worker" && todo?.oarSessionId
-            ? {
-                label: "交付",
-                symbol: "paperplane",
-                onSelect: () => void runTodoAction(todo.id, "ship"),
-              }
-            : false,
           v.kind === "worker" && todo
             ? {
                 label: "归档任务",
@@ -714,6 +708,7 @@ function ThreadTitleMenu(props: { title: string }) {
               }
             : false,
           v.kind === "worker" && todo ? { label: "重命名任务…", symbol: "pencil", onSelect: () => renamingTask.set(todo) } : false,
+          { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink(v) },
           { label: "复制整段对话", symbol: "doc.on.doc", onSelect: copyConversation },
           convId || todo?.oarSessionId
             ? {
@@ -736,7 +731,7 @@ function ThreadTitleMenu(props: { title: string }) {
       class={`h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100 ${dimmedBehind()}`}
     >
       <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-        {props.title}
+        {withLatinSpaces(props.title)}
       </Text>
       <Icon name="chevron-down" size={16} tone="muted" />
     </Button>
@@ -1083,30 +1078,18 @@ export function ConversationPane() {
         <View class="flex-1 flex-row items-center justify-between gap-2 px-3">
           <View
             class="flex-row items-center gap-2 flex-1 min-w-0"
-            style={sidebarSlide.rider(sidebarWidth() - COLLAPSED_ACTIONS_RIGHT)}
+            style={sidebarSlide.rider(sidebarLaidWidth() - COLLAPSED_ACTIONS_RIGHT)}
           >
             <If when={!sidebarOpen()}><View class="shrink-0" style={{ width: collapsedTitleRoom() }} /></If>
             <ThreadTitleMenu title={headerTitle()} />
             <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
               <StatusBadge
-                label={phaseLabel(currentTodo()?.phase)}
-                tone={phaseTone(currentTodo()?.phase)}
+                label={taskStanding(currentTodo()!)}
+                tone={taskTone(currentTodo())}
               />
             </If>
           </View>
           <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>
-            <If when={activeView().kind === "worker" && !helperView() && currentTodo()?.hasChanges}>
-              <Button
-                style={glassCapsuleStyle}
-                onPress={() => {
-                  const id = currentTodo()?.id;
-                  if (id) void runTodoAction(id, "ship");
-                }}
-                class="h-7 px-2.5 items-center justify-center hover:bg-foreground/[0.055]"
-              >
-                <Text class="text-[12.5px] font-medium text-foreground">交付</Text>
-              </Button>
-            </If>
             <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
               <TaskAccountPopover state={taskAccount} />
             </If>
@@ -1300,8 +1283,8 @@ export function ConversationPane() {
                           <EventDivider testID="chief-runner-offline-divider">
                             <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                               {notice().backAt !== null
-                                ? `${notice().machineName} 已恢复在线`
-                                : `${notice().machineName} 已离线`}
+                                ? phrase`${notice().machineName} 已恢复在线`
+                                : phrase`${notice().machineName} 已离线`}
                             </Text>
                             <If when={notice().todos.length > 0}>
                               <Each of={notice().todos} key={(t) => t.id}>

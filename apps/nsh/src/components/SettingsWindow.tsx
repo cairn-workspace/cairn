@@ -95,6 +95,7 @@ import { ConnectSheets } from "./ConnectSheets";
 import { ToastBanner } from "./ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { FILL } from "../ui/surface-tokens";
+import { phrase } from "../lib/phrase";
 
 type NavItem = { id: SettingsSectionId; label: string; icon: BadgeGlyph };
 
@@ -550,7 +551,7 @@ function ImSection() {
                               label="断开"
                               onPress={() => {
                                 managedKey.set("");
-                                void confirmThen(`断开 ${c().label}？`, "断开后不再收发这个账号的消息。", "断开", () => removeIm(c().id));
+                                void confirmThen(phrase`断开 ${c().label}？`, "断开后不再收发这个账号的消息。", "断开", () => removeIm(c().id));
                               }}
                             />
                           </View>
@@ -674,7 +675,7 @@ function RemoteSection() {
                         label: "移除设备…",
                         onSelect: () =>
                           void confirmThen(
-                            `移除 ${d().name}？`,
+                            phrase`移除 ${d().name}？`,
                             d().pairings > 1
                               ? `它有 ${d().pairings} 次配对，会一起移除，之后要重新配对才能连接。`
                               : "这台设备要重新配对才能再连接。",
@@ -824,7 +825,7 @@ function SecretsSection() {
                       label="删除…"
                       onPress={() => {
                         inspectedId.set("");
-                        void confirmThen(`删除 ${r().name}？`, "用到它的任务会读不到这个值。", "删除", () => removeSecret(r().id));
+                        void confirmThen(phrase`删除 ${r().name}？`, "用到它的任务会读不到这个值。", "删除", () => removeSecret(r().id));
                       }}
                     />
                     <MacButton

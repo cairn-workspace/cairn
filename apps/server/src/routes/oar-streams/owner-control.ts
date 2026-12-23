@@ -89,7 +89,7 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
 
     .post('/api/oar/sessions/:id/ship', async (c) => {
       const sessionId = c.req.param('id');
-      const result = await startOarSessionShip(oarWorkerDispatchOf(ctx), sessionId);
+      const result = startOarSessionShip(oarWorkerDispatchOf(ctx), sessionId);
       return c.json(result, 202);
     })
 

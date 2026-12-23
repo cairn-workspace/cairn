@@ -80,11 +80,13 @@ export function QuestionReceipt({
   const unanswered =
     cancelKind === 'superseded_by_message'
       ? t('因新消息关闭')
-      : cancelKind === 'task_ended'
-        ? t('任务已结束')
-        : cancelKind === 'turn_ended'
-          ? t('回合已结束')
-          : t('已跳过');
+      : cancelKind === 'replaced'
+        ? t('已换成新的确认')
+        : cancelKind === 'task_ended'
+          ? t('任务已结束')
+          : cancelKind === 'turn_ended'
+            ? t('回合已结束')
+            : t('已跳过');
 
   const lines = item.questions.map((question, n) => {
     const view = answerViewOf(item.answers?.[n]);

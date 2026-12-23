@@ -32,6 +32,7 @@ const HANG_BEFORE_CONFIRM = `${RECORD_RUN}\nsetInterval(() => {}, 1000);\n`;
 
 async function setup() {
   const su = await import('../src/self-update.js');
+  const suState = await import('../src/self-update/state.js');
   const shim = await import('../src/self-update-shim.js');
   const boot = await import('../src/self-update-bootstrap.js');
   const home = makeTestTempDir('cairn-su-handoff-');
@@ -48,8 +49,8 @@ async function setup() {
         : `if (process.argv.includes("--bootstrap-protocol")) { console.log(${bootstrapProtocol}); process.exit(0); }\n`;
     writeFileSync(join(versionsDir, version, 'dist', 'cli.mjs'), `${probe}${script}`);
   };
-  const seed = (patch: Partial<ReturnType<typeof su.emptySelfUpdateState>>) =>
-    su.writeSelfUpdateState(home, { ...su.emptySelfUpdateState(), ...patch });
+  const seed = (patch: Partial<ReturnType<typeof suState.emptySelfUpdateState>>) =>
+    suState.writeSelfUpdateState(home, { ...suState.emptySelfUpdateState(), ...patch });
   const seedShim = (state: { confirmed: string | null }) =>
     writeFileSync(
       join(su.selfUpdatePaths(home).root, 'bootstrap.json'),

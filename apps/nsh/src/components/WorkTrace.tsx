@@ -1,4 +1,5 @@
-import { createAnimatedValue, Easing, effect, LayoutAnimation, reduceMotion, signal, Text, View, type JSX } from "nsh";
+import { createAnimatedValue, Easing, effect, reduceMotion, signal, Text, View, type JSX } from "nsh";
+import { animateLayout } from "../lib/animate-layout";
 import { Button, Collapsible } from "nsh/base";
 import { type ShellToken, shellTokens } from "../lib/shell-tokens";
 import { groupTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
@@ -152,7 +153,7 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
       <If when={long()}>
         <Button
           onPress={() => {
-            if (!reduceMotion()) LayoutAnimation.easeInEaseOut();
+            animateLayout("ease");
             expanded.update((v) => !v);
           }}
           class="items-center py-1 rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
