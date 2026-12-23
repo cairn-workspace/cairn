@@ -8,7 +8,7 @@ import {
   type McpServer,
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
-import { ASK_USER_TOOL_INPUT_SCHEMA, TOOL_NAMES } from '@cairn/shared';
+import { ASK_USER_TOOL_INPUT_SCHEMA, REQUEST_SECRET_TOOL_DEF, TOOL_NAMES } from '@cairn/shared';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { BUNDLED_FORM } from '../../bundle-form.js';
 import type { Db } from '../../db/client.js';
@@ -40,6 +40,7 @@ import {
   handleListTasks,
   handleMemorySearch,
   handleMemoryWrite,
+  handleRequestSecret,
   handleUnarchiveTodos,
   handleUpdateProject,
   readThreadTool,
@@ -83,6 +84,7 @@ export function resolveCairnOarMcpBridgeScript(): string {
 
 export const COORDINATOR_CORE_TOOL_NAMES = [
   TOOL_NAMES.askUser,
+  TOOL_NAMES.requestSecret,
   TOOL_NAMES.dispatchTask,
   TOOL_NAMES.steerTask,
   TOOL_NAMES.shipTask,
@@ -512,6 +514,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         'Ask the owner structured questions; rendered as a Needs You card above the composer. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (delegate HTML prototypes to a worker via dispatch_task so Cairn renders them inline above the card). To ask whether a finished task may be merged, pass its workerSessionId as mergeSessionId with one question and empty options: Cairn writes the options, shows the exact version, and starts the merge itself when the owner confirms, so never call ship_task after that answer.',
       inputSchema: COORDINATOR_ASK_USER_INPUT_SCHEMA,
       invoke: (args) => handleAskUser(deps, queryRuntime, args),
+    },
+    {
+      name: TOOL_NAMES.requestSecret,
+      description: REQUEST_SECRET_TOOL_DEF.description,
+      inputSchema: REQUEST_SECRET_TOOL_DEF.parameters,
+      invoke: (args) => handleRequestSecret(deps, args),
     },
   ];
 

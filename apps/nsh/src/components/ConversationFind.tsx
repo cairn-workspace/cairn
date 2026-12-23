@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, type JSX, keymap, signal, Text, untracked, View } from "nsh";
 import { Button, Input, TextView, type TextViewDocument, type TextViewProps, type TextViewRef } from "nsh/base";
 import { type FindBlock, hitsIn, stepHit } from "../lib/conversation-find";
 import { Icon } from "../ui/icons";
@@ -197,12 +197,13 @@ export function ConversationFind(props: { conversation: string; blocks: () => Fi
   );
 }
 
-export function LatestButton(props: { shown: boolean; bottom: number; onPress: () => void }) {
+export function LatestButton(props: { shown: boolean; bottom: number; onPress: () => void; children?: JSX.Element }) {
   return (
     <View
       style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }}
-      class="items-center"
+      class="flex-row items-center justify-center gap-2"
     >
+      {props.children}
       <If when={props.shown}>
         <FloatingSurface preset="capsule">
           <Button

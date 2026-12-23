@@ -30,6 +30,7 @@ import { animateLayout } from "../lib/animate-layout";
 import { mentionsAsText } from "../lib/mentions";
 import { newestLivePage } from "../lib/message-attachments";
 import { readableReply } from "../lib/reply-ui/readable";
+import { looksLikeKey, secretCardOf, secretTitle, waitingSecret } from "../lib/secret-card";
 import { firstPendingQuestion, quickAnswersOf, questionCardOf, settledCard } from "../lib/pending-question";
 import { startSuggestions } from "../lib/start-suggestions";
 import { type ThreadLine, threadTranscript } from "../lib/thread-steps";
@@ -107,6 +108,8 @@ import { ContextRing } from "../ui/primitives";
 import { Arriving, REVEAL_MS, Reveal } from "../ui/reveal";
 import { NoticeCard } from "../ui/notice-card";
 import { openTask } from "../ui/task-menu";
+import { Icon } from "../ui/icons";
+import { TOP_BAR_HEIGHT } from "../ui/scroll-edge";
 import { TopBarScroll } from "../ui/top-bar";
 import {
   ComposerQuoteChip,
@@ -144,6 +147,7 @@ import {
   QuestionPanel,
   type QuestionSession,
 } from "./QuestionPanel";
+import { handKeyToCard, SecretCard } from "./SecretCard";
 import { StartPage, startLift } from "./StartPage";
 import { TaskAccountLimitNotice } from "./TaskAccountControls";
 import { preparingLabel } from "../lib/task-standing";
@@ -158,6 +162,8 @@ import { liveQuickReplies } from "../../../../packages/shared/src/records/quick-
 import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../lib/message-attachments";
 
 export { focusComposer, modelPickerOpen } from "./ConversationComposer";
+
+const SECRET_BUTTONS_PX = 44;
 
 let readLines: (() => ThreadLine[]) | undefined;
 
@@ -301,6 +307,7 @@ export function ConversationPane() {
   };
   const onTranscriptScroll = (e: ScrollEvent) => {
     const y = e.offset.y;
+    if (secretWanted()) void placeSecret();
     farFromLatest.set(screensFromEnd({ offset: y, viewport: e.size.height, content: e.contentSize.height }) > 1);
     const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
     if (atEnd === null) return;
@@ -415,7 +422,7 @@ export function ConversationPane() {
       if (switched) return replyFindBlocks(m.id, accountSwitchedHeadline(switched));
       const exhausted = extractQuotaExhaustedNotice(m.content);
       if (exhausted) return replyFindBlocks(m.id, quotaExhaustedHeadline(exhausted));
-      return questionCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
+      return questionCardOf(m.content) || secretCardOf(m.content) ? [] : replyFindBlocks(m.id, extractMessageText(visibleReply(m.content)));
     });
   };
 
@@ -431,7 +438,7 @@ export function ConversationPane() {
           if (switched) return [{ from: "agent", text: accountSwitchedHeadline(switched) }];
           const exhausted = extractQuotaExhaustedNotice(m.content);
           if (exhausted) return [{ from: "agent", text: quotaExhaustedHeadline(exhausted) }];
-          return questionCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
+          return questionCardOf(m.content) || secretCardOf(m.content) ? [] : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
         });
 
   const taskRequest = () => (currentTodo()?.request ?? currentTodo()?.spec ?? "").trim();
@@ -459,6 +466,49 @@ export function ConversationPane() {
   const asked = computed(() => {
     const card = pendingCard();
     return card ? { session: createQuestionSession(card), quick: quickAnswersOf(card) !== null } : null;
+  });
+  const secretWanted = computed(() => (isOarView() ? null : waitingSecret(messages())), {
+    equals: (a, b) => a?.requestId === b?.requestId,
+  });
+  const secretViews = new Map<string, ViewRef>();
+  const secretAbove = signal(false);
+  const secretBox = async () => {
+    const card = untracked(secretWanted);
+    const [box, page] = await Promise.all([card ? secretViews.get(card.requestId)?.measure() : null, scrollRef?.measure()]);
+    return box && page ? { top: box.pagePosition.y - page.pagePosition.y, height: box.bounds.size.height } : null;
+  };
+  const placeSecret = async () => {
+    const box = await secretBox();
+    secretAbove.set(box !== null && box.top + box.height < TOP_BAR_HEIGHT + SECRET_BUTTONS_PX);
+  };
+  const showSecret = async () => {
+    const box = await secretBox();
+    if (!box) return;
+    pinned = false;
+    settling = false;
+    scrollRef?.scrollTo({ y: Math.max(0, lastScroll.y + box.top - TOP_BAR_HEIGHT - 24), animated: true });
+  };
+  effect(() => {
+    void secretWanted();
+    void messages().length;
+    setTimeout(() => void placeSecret(), 0);
+  });
+  const keptFromSending = (): boolean => {
+    const card = untracked(secretWanted);
+    const typed = untracked(draft);
+    if (!card || !looksLikeKey(typed)) return false;
+    handKeyToCard(card.requestId, typed.trim());
+    composer.setText("");
+    void draftManager.clear(untracked(currentDraftScope));
+    void showSecret();
+    return true;
+  };
+  let draftLength = 0;
+  effect(() => {
+    const { length } = draft();
+    const pasted = length - draftLength > 1;
+    draftLength = length;
+    if (pasted) queueMicrotask(keptFromSending);
   });
   const thinkingAloud = () => liveStreamThinking() && !asked();
   const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
@@ -497,7 +547,7 @@ export function ConversationPane() {
       answerWithDraft(waiting.session);
       return;
     }
-    if (!canSend() || sendingMessage()) return;
+    if (!canSend() || sendingMessage() || keptFromSending()) return;
     const quote = quotedSnippet();
     const words = draft();
     const lastVoice = voice.consumeLastVoiceText();
@@ -741,7 +791,19 @@ export function ConversationPane() {
                           />
                         )}
                       </If>
-                      <If when={!isUser() && !qBlock() && text().length > 0}>
+                      <If when={isUser() ? null : secretCardOf(msg().content)}>
+                        {(card) => (
+                          <SecretCard
+                            card={card()}
+                            onView={(view) => {
+                              if (view) secretViews.set(card().requestId, view);
+                              else secretViews.delete(card().requestId);
+                              void placeSecret();
+                            }}
+                          />
+                        )}
+                      </If>
+                      <If when={!isUser() && !qBlock() && !secretCardOf(msg().content) && text().length > 0}>
                         <View
                           class="w-full"
                           onContextMenu={(e) =>
@@ -873,7 +935,23 @@ export function ConversationPane() {
             held = false;
             scrollRef?.scrollToEnd({ animated: true });
           }}
-        />
+        >
+          <If when={secretAbove() ? secretWanted() : null}>
+            {(card) => (
+              <FloatingSurface preset="capsule">
+                <Button
+                  testID="secret-jump"
+                  onPress={() => void showSecret()}
+                  class="h-[34px] flex-row items-center gap-2 rounded-full pl-3 pr-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                >
+                  <Icon name="key" size={16} tone="fg" />
+                  <Text class="text-[13px] text-foreground">{`还缺 ${secretTitle(card())}`}</Text>
+                  <Icon name="arrow-up" size={12} tone="muted" />
+                </Button>
+              </FloatingSurface>
+            )}
+          </If>
+        </LatestButton>
         <View
           onLayout={(e) => followDock(e.bounds.size.height)}
           style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, pointerEvents: "box-none" }}

@@ -48,13 +48,13 @@ import {
   replyQuoteText,
   reportAckContentSchema,
   runnerOfflineContentSchema,
-  SECRET_REQUEST_CANCELLED,
-  SECRET_REQUEST_SAVED_PREFIX,
+  type SecretCardContent,
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
   STALL_TEXT_KEYS,
   SUBAGENT_TOOL_NAME,
   SUGGEST_REPLIES_TOOL_NAME,
+  secretCardOf,
   stallNoticeSchema,
   subagentLabelOf,
   subagentLiveProgressSchema,
@@ -589,30 +589,15 @@ function memoryReceiptItemOf(call: ToolCallRecord, id: string): ChiefStreamItem 
   };
 }
 
-function secretRequestItemOf(call: ToolCallRecord, id: string): ChiefStreamItem {
-  const args = call.arguments as {
-    name?: unknown;
-    scope?: unknown;
-    projectId?: unknown;
-    description?: unknown;
-  } | null;
-  const finished = call.result !== undefined || call.endedAt !== undefined || call.isError === true;
-  const text = call.isError === true ? '' : (toolResultText(call.result) ?? '');
-  const projectId = typeof args?.projectId === 'string' ? args.projectId : null;
+function secretRequestItemOf(card: SecretCardContent): ChiefStreamItem {
   return {
     kind: 'secret-request',
-    id,
-    name: typeof args?.name === 'string' ? args.name : '',
-    scope: args?.scope === 'project' && projectId !== null ? 'project' : 'team',
-    projectId: args?.scope === 'project' ? projectId : null,
-    description: typeof args?.description === 'string' ? args.description : '',
-    outcome: !finished
-      ? 'waiting'
-      : text.startsWith(SECRET_REQUEST_SAVED_PREFIX)
-        ? 'saved'
-        : text === SECRET_REQUEST_CANCELLED
-          ? 'cancelled'
-          : 'failed',
+    id: card.requestId,
+    name: card.name,
+    scope: card.projectId === null ? 'team' : 'project',
+    projectId: card.projectId,
+    description: card.description,
+    outcome: card.status,
   };
 }
 
@@ -1234,7 +1219,6 @@ function computeChiefStream(
       continue;
     }
     if (call?.name === REQUEST_SECRET_TOOL) {
-      items.push(secretRequestItemOf(call, m.id));
       continue;
     }
     const memoryReceipt = call !== null ? memoryReceiptItemOf(call, m.id) : null;
@@ -1277,6 +1261,11 @@ function computeChiefStream(
       const handoffTodoId = handoffTodoOf(call);
       if (handoffTodoId !== null)
         items.push({ kind: 'handoff', todoId: handoffTodoId, id: `${m.id}:handoff` });
+      continue;
+    }
+    const secret = m.role === 'assistant' ? secretCardOf(m.content) : null;
+    if (secret !== null) {
+      items.push(secretRequestItemOf(secret));
       continue;
     }
     const ask = m.role === 'assistant' ? askQuestionOfContent(m.content) : null;

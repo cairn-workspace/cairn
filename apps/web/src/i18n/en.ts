@@ -278,6 +278,8 @@ export const EN: Record<string, string> = {
   '这个请求已经结束。': 'This request has already ended.',
   '值不能为空，不能超过 4096 个字符，也不能带换行。':
     'The value cannot be empty, longer than 4096 characters or contain line breaks.',
+  '对方没有接受这个密钥，没有保存。检查后再试。':
+    'The key was refused, so it was not saved. Check it and try again.',
   '只有这台 Cairn 的所有者能保存密钥。': 'Only the owner of this Cairn can save secrets.',
   '未能保存，请稍后重试。': 'Could not save. Try again later.',
   发送邮件: 'Send email',

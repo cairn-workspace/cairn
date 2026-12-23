@@ -27,7 +27,7 @@ const DETAILS: Record<WebProvider, string> = {
 
 const editing = signal<WebSearchProviderStatus | null>(null);
 
-function EngineIconBadge(props: { id: string }) {
+export function EngineIconBadge(props: { id: string }) {
   const src = () => {
     const entry = SEARCH_ENGINE_MARKS[props.id];
     if (!entry) return "";

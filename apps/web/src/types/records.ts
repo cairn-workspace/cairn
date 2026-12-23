@@ -663,7 +663,7 @@ export type ChiefStreamItem =
       scope: 'team' | 'project';
       projectId: string | null;
       description: string;
-      outcome: 'waiting' | 'saved' | 'cancelled' | 'failed';
+      outcome: 'waiting' | 'saved' | 'declined';
     }
   | {
       kind: 'task-card';

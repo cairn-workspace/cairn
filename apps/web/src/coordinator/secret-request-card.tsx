@@ -1,5 +1,5 @@
 import { secretRequestAnswerSchema } from '@cairn/shared';
-import { Ban, CircleAlert, CircleCheck, Eye, EyeOff } from 'lucide-react';
+import { Ban, CircleCheck, Eye, EyeOff } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { useApiMutations, useProjects, useSecrets } from '../api/hooks.js';
@@ -20,7 +20,7 @@ import type { ApprovalCardModel } from './approval-card-model.js';
 type SecretRequestItem = Extract<ChiefStreamItem, { kind: 'secret-request' }>;
 
 type Decision = 'save' | 'cancel';
-type Problem = 'invalid' | 'owner-only' | 'closed' | 'failed' | null;
+type Problem = 'invalid' | 'rejected' | 'owner-only' | 'closed' | 'failed' | null;
 
 const SAVE_TEST_ID = 'chief-secret-request-save';
 const CANCEL_TEST_ID = 'chief-secret-request-cancel';
@@ -64,8 +64,8 @@ export function SecretRequestCard({ item }: { item: SecretRequestItem }) {
   const send = (decision: Decision) => {
     const parsed = secretRequestAnswerSchema.safeParse(
       decision === 'save'
-        ? { decision, name: item.name, projectId: item.projectId, value }
-        : { decision, name: item.name, projectId: item.projectId },
+        ? { decision, requestId: item.id, value }
+        : { decision, requestId: item.id },
     );
     if (!parsed.success) {
       setProblem('invalid');
@@ -73,7 +73,11 @@ export function SecretRequestCard({ item }: { item: SecretRequestItem }) {
     }
     setProblem(null);
     answerSecretRequest.mutate(parsed.data, {
-      onSuccess: () => {
+      onSuccess: (answered) => {
+        if (answered.outcome === 'rejected') {
+          setProblem('rejected');
+          return;
+        }
         setValue('');
         setDecided(decision);
       },
@@ -96,30 +100,27 @@ export function SecretRequestCard({ item }: { item: SecretRequestItem }) {
   const problemText =
     problem === 'invalid'
       ? t('值不能为空，不能超过 4096 个字符，也不能带换行。')
-      : problem === 'owner-only'
-        ? t('只有这台 Cairn 的所有者能保存密钥。')
-        : problem === 'closed'
-          ? t('这个请求已经结束。')
-          : problem === 'failed'
-            ? t('未能保存，请稍后重试。')
-            : null;
+      : problem === 'rejected'
+        ? t('对方没有接受这个密钥，没有保存。检查后再试。')
+        : problem === 'owner-only'
+          ? t('只有这台 Cairn 的所有者能保存密钥。')
+          : problem === 'closed'
+            ? t('这个请求已经结束。')
+            : problem === 'failed'
+              ? t('未能保存，请稍后重试。')
+              : null;
 
   const outcome =
-    decided === 'save' ? 'saved' : decided === 'cancel' && waiting ? 'cancelled' : item.outcome;
+    decided === 'save' ? 'saved' : decided === 'cancel' && waiting ? 'declined' : item.outcome;
   const history =
     outcome === 'saved'
       ? {
           status: t('已保存'),
           icon: <CircleCheck strokeWidth={1.75} className={HISTORY_ICON_CLS} />,
         }
-      : outcome === 'cancelled'
+      : outcome === 'declined'
         ? { status: t('没有提供'), icon: <Ban strokeWidth={1.75} className={HISTORY_ICON_CLS} /> }
-        : outcome === 'failed'
-          ? {
-              status: t('请求已结束'),
-              icon: <CircleAlert strokeWidth={1.75} className={HISTORY_ICON_CLS} />,
-            }
-          : null;
+        : null;
   const busy = answerSecretRequest.isPending
     ? answerSecretRequest.variables?.decision === 'cancel'
       ? CANCEL_TEST_ID

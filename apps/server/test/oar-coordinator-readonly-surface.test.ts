@@ -147,6 +147,7 @@ describe('Coordinator MCP strict read-only + orchestration tool surface', () => 
       'memory_search',
       'memory_write',
       'read_attachment',
+      'request_secret',
       'ship_task',
       'steer_task',
       'stop_task',

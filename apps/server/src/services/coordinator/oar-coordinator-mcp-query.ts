@@ -7,6 +7,7 @@ import {
   askUserQuestionSchema,
   isChiefConversationId,
   latestGitReceipt,
+  SECRET_REQUEST_POSTED,
   SLICE1_ACTIONS,
   TOOL_NAMES,
   type UserRecord,
@@ -66,6 +67,7 @@ import {
   sessionOrTodo,
   str,
 } from './oar-coordinator-mcp-validation.js';
+import { postSecretCard } from './secret-cards.js';
 import { safeTaskLink } from './service.js';
 import { findThread, readThread } from './thread-search-index.js';
 
@@ -839,6 +841,33 @@ export async function handleAskUser(
         }
       : {}),
   };
+}
+
+export function handleRequestSecret(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+  const { threadId } = deps;
+  if (!threadId || !isChiefConversationId(threadId)) {
+    throw new HttpError(400, 'request_secret requires a Coordinator thread');
+  }
+  const ownerIds = [...(deps.turnOwnerMessageIds?.() ?? [])];
+  const turnId = deps.turnId?.() ?? null;
+  const turnProjectId = deps.turnProjectId?.();
+  const card = postSecretCard(
+    {
+      db: deps.db,
+      ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+      ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+      ...(deps.user !== undefined ? { user: deps.user } : {}),
+      ...(deps.vapidKeys !== undefined ? { vapidKeys: deps.vapidKeys } : {}),
+    },
+    {
+      teamId: deps.teamId,
+      threadId,
+      projectId: turnProjectId !== undefined ? turnProjectId : (deps.projectId ?? null),
+      askedFor: ownerIds.length > 0 ? ownerIds : turnId !== null ? [turnId] : [],
+      params: args,
+    },
+  );
+  return { requestId: card.requestId, status: card.status, note: SECRET_REQUEST_POSTED };
 }
 
 export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {

@@ -34,6 +34,7 @@
 - Tests drive a native control with `app.nativeEvent(testID, "change", { … })`.
 - Forms are `FormSheet` with `SheetRow`, `SheetHeading`, the `SHEET_INPUT` skin and `SheetButton`, following Raycast Agents' New Automation, Create Project and New MCP Connector sheets. ⌘↩ confirms. Clear its state right at close.
 - A Coordinator question (`ask_user_question` message, `src/lib/pending-question.ts`) is answered in `QuestionPanel` above the composer; while one waits, the composer is its answer field.
+- A key the Coordinator asks for (`request_secret` message, `src/lib/secret-card.ts`) is given in its `SecretCard` in the conversation and never blocks the composer; text that looks like a key goes from the composer to the waiting card instead of being sent.
 - Before building or changing a feature, form or card, use the same thing in a reference product by hand and put its picture beside ours in the report. Compare with both apps active, enlarged to the control: macOS greys glass in inactive windows.
 
 ## Composer, Attachments & Right Panel

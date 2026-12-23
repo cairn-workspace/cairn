@@ -1,4 +1,3 @@
-import { SECRET_REQUEST_CANCELLED, SECRET_REQUEST_NOT_SAVED } from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
 import { HISTORY, mockLive, type Row, THREAD } from './chief-home-mock';
 import { evidencePanelShot } from './evidence';
@@ -7,27 +6,28 @@ const SENTINEL = 'sk-live-sentinel-5384-b7c1e9f04a';
 const NAME = 'STRIPE_API_KEY';
 const DESCRIPTION = '要创建测试订单，需要 Stripe 的密钥，在 Stripe 后台的开发者页面领取。';
 
-const requestRow = (result?: string, args: Record<string, unknown> = {}): Row => ({
+const card = (over: Record<string, unknown> = {}) => ({
+  kind: 'request_secret',
+  requestId: 'm-secret',
+  status: 'waiting',
+  name: NAME,
+  label: NAME,
+  projectId: null,
+  description: DESCRIPTION,
+  askedFor: [],
+  ...over,
+});
+
+const requestRow = (over: Record<string, unknown> = {}): Row => ({
   id: 'm-secret',
   role: 'assistant',
-  content: {
-    kind: 'toolcall',
-    call: {
-      id: 'c-secret',
-      name: 'request_secret',
-      arguments: { name: NAME, scope: 'team', description: DESCRIPTION, ...args },
-      startedAt: 40,
-      ...(result === undefined
-        ? {}
-        : { endedAt: 50, result: [{ type: 'text', text: result }] }),
-    },
-  },
+  content: JSON.stringify(card(over)),
   createdAt: 40,
 });
 
 async function open(
   page: Page,
-  opts: { row?: Row; status?: number; secrets?: unknown[] } = {},
+  opts: { row?: Row; status?: number; rejected?: boolean; secrets?: unknown[] } = {},
 ) {
   const answers: unknown[] = [];
   const urls: string[] = [];
@@ -41,13 +41,19 @@ async function open(
       if (route.request().method() !== 'POST') return json({ error: 'method' }, 405);
       answers.push(route.request().postDataJSON());
       const status = opts.status ?? 200;
-      return status === 200 ? json({ name: NAME }) : json({ error: 'refused' }, status);
+      if (status !== 200) return json({ error: 'refused' }, status);
+      if (opts.rejected === true) return json({ outcome: 'rejected', error: 'HTTP 401' });
+      const { decision } = route.request().postDataJSON();
+      return json({
+        outcome: 'settled',
+        card: card({ status: decision === 'save' ? 'saved' : 'declined' }),
+      });
     },
   );
   await page.goto('/app');
-  const card = page.getByTestId('home-c').getByTestId('chief-secret-request');
-  await expect(card).toBeVisible();
-  return { card, answers, urls };
+  const shown = page.getByTestId('home-c').getByTestId('chief-secret-request');
+  await expect(shown).toBeVisible();
+  return { card: shown, answers, urls };
 }
 
 test.describe('secret card in the Coordinator chat', () => {
@@ -69,36 +75,45 @@ test.describe('secret card in the Coordinator chat', () => {
     await expect(card).toHaveAttribute('data-outcome', 'saved');
     await expect(card).toContainText(`已保存 · 提供密钥 ${NAME}`);
     await expect(card.getByTestId('chief-secret-request-input')).toHaveCount(0);
-    expect(answers).toEqual([{ decision: 'save', name: NAME, projectId: null, value: SENTINEL }]);
+    expect(answers).toEqual([{ decision: 'save', requestId: 'm-secret', value: SENTINEL }]);
     expect(await page.content()).not.toContain(SENTINEL);
     expect(urls.filter((url) => url.includes(SENTINEL))).toEqual([]);
     await evidencePanelShot(page, 'secret-request-card-saved.png', card);
   });
 
-  test('cancelled: Not now ends the request without a value', async ({ page }) => {
+  test('declined: Not now ends the request without a value', async ({ page }) => {
     const { card, answers } = await open(page);
     await card.getByTestId('chief-secret-request-cancel').click();
-    await expect(card).toHaveAttribute('data-outcome', 'cancelled');
+    await expect(card).toHaveAttribute('data-outcome', 'declined');
     await expect(card).toContainText('没有提供');
-    expect(answers).toEqual([{ decision: 'cancel', name: NAME, projectId: null }]);
+    expect(answers).toEqual([{ decision: 'cancel', requestId: 'm-secret' }]);
   });
 
-  test('settled rows from history show the cancelled and failed lines', async ({ page }) => {
-    for (const [text, outcome, line] of [
-      [SECRET_REQUEST_CANCELLED, 'cancelled', '没有提供'],
-      [SECRET_REQUEST_NOT_SAVED, 'failed', '请求已结束'],
+  test('settled rows from history show how the request ended', async ({ page }) => {
+    for (const [status, line] of [
+      ['saved', '已保存'],
+      ['declined', '没有提供'],
     ] as const) {
-      const { card } = await open(page, { row: requestRow(text) });
-      await expect(card).toHaveAttribute('data-outcome', outcome);
+      const { card } = await open(page, { row: requestRow({ status }) });
+      await expect(card).toHaveAttribute('data-outcome', status);
       await expect(card).toContainText(line);
       await expect(card.getByTestId('chief-secret-request-input')).toHaveCount(0);
-      if (outcome === 'failed') await evidencePanelShot(page, 'secret-request-card-failed.png', card);
     }
+  });
+
+  test('a key the service refuses stays on the card to be corrected', async ({ page }) => {
+    const { card } = await open(page, { rejected: true });
+    await card.getByTestId('chief-secret-request-input').fill(SENTINEL);
+    await card.getByTestId('chief-secret-request-save').click();
+    await expect(card.getByTestId('approval-card-problem')).toHaveText(
+      '对方没有接受这个密钥，没有保存。检查后再试。',
+    );
+    await expect(card).toHaveAttribute('data-outcome', 'waiting');
   });
 
   test('a project request with an existing secret says it replaces the value', async ({ page }) => {
     const { card } = await open(page, {
-      row: requestRow(undefined, { scope: 'project', projectId: 'p1' }),
+      row: requestRow({ projectId: 'p1' }),
       secrets: [{ id: 's1', teamId: 't1', projectId: 'p1', name: NAME, description: null }],
     });
     await expect(card).toContainText('，会替换现有的值');

@@ -12,7 +12,7 @@ import { notificationBanner, type NotificationRecordLike, notificationTarget } f
 import { readCachedBootstrap, readCachedMessages, writeCachedBootstrap, writeCachedMessages } from "../../lib/offline-cache";
 import { batch, Notifications, Picker, signal, Storage } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
-import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
+import { answerChiefQuestion, answerSecretRequest, cancelChiefQuestion, archiveTodo, unarchiveTodo, connectTeamStream, deleteTodo, ensureProjectChannel, fetchBootstrap, fetchMessages, followStreamConversations, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice, retryChiefThread, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, stopAndDoneTodo, stopChiefThread, stopOarSession, uploadAttachment } from "../../api/cairn-client";
 import type { ActiveView, CairnMessage, HostConfig, PendingAttachment } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
@@ -132,6 +132,25 @@ export function answerQuestion(requestId: string, answers: readonly QuestionAnsw
 
 export function dismissQuestion(requestId: string) {
   return settleQuestion(requestId, "dismissed", "没能跳过这个问题", (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
+}
+
+export async function saveSecret(requestId: string, value: string): Promise<{ rejected: boolean; reason: string } | null> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return { rejected: false, reason: "还没有连上服务器" };
+  try {
+    const answered = await answerSecretRequest(host, teamId, { decision: "save", requestId, value });
+    if (answered.outcome === "rejected") return { rejected: true, reason: answered.error };
+  } catch (err) {
+    return { rejected: false, reason: errorText(err) };
+  }
+  await loadCurrentMessages();
+  return null;
+}
+
+export async function declineSecret(requestId: string) {
+  await withHost("没能跳过", (host, teamId) => answerSecretRequest(host, teamId, { decision: "cancel", requestId }));
+  await loadCurrentMessages();
 }
 
 let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; teamId: string; url: string } | null = null;
