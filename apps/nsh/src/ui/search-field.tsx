@@ -9,6 +9,7 @@ export function SearchField(props: {
   placeholder: string;
   autoFocus?: boolean;
   compact?: boolean;
+  bare?: boolean;
   class?: string;
   onChange: (value: string) => void;
   onSubmit?: () => void;
@@ -17,10 +18,12 @@ export function SearchField(props: {
   return (
     <View
       role="search"
-      style={SURFACE_PRESETS.capsule}
-      class={`${props.compact ? "h-7 gap-1.5 px-2" : "h-8 gap-2 px-2.5"} flex-row items-center ${surfaceShellClass("capsule")} ${props.class ?? ""}`}
+      style={props.bare ? {} : SURFACE_PRESETS.capsule}
+      class={`${props.bare ? "h-10 px-4" : props.compact ? "h-7 gap-1.5 px-2" : "h-8 gap-2 px-2.5"} flex-row items-center ${props.bare ? "" : surfaceShellClass("capsule")} ${props.class ?? ""}`}
     >
-      <Icon name="search" size={16} tone="muted" />
+      <If when={!props.bare}>
+        <Icon name="search" size={16} tone="muted" />
+      </If>
       <Input
         testID={props.testID}
         value={props.value}

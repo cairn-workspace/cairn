@@ -1,7 +1,7 @@
 import { createLiveLink } from "../../lib/live-link";
 import { isLoginExpired, needsModel } from "../../lib/request-error";
 import type { SignInWay } from "../../lib/sign-in";
-import type { QuestionAnswer } from "../../lib/pending-question";
+import type { QuestionAnswer, SettledQuestion } from "../../lib/pending-question";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
@@ -13,7 +13,7 @@ import { answerChiefQuestion, cancelChiefQuestion, archiveTodo, unarchiveTodo, c
 import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { canUseThisComputer, ON_THIS_COMPUTER, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { extractMessageText } from "../../lib/format";
-import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge } from "./state";
+import { hostConfig, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, messagesError, sendingMessage, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, pendingInputs, oarRecords, oarLoading, oarError, liveStreamText, liveStreamThinking, streamConnected, foldedProjects, rightTabs, pendingAttachments, computerScreenSessions, selectionQuote, artifacts, artifactStatus, selectedMachineId, settingsOpen, settingsCache, activeTodos, currentTodo, currentConversationId, serverAccounts, recentlyClosed, selfMachineId, backgroundNotifications, notificationPermission, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, retryingTurn, errorText, withHost, coordinatorDraft, githubCode, sessionBridge, occupiedServer, settledQuestions } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, loadWorkerRecords, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { loadConversationModel } from "./models";
@@ -24,6 +24,7 @@ import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } 
 
 const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
 const MESSAGE_REFRESH_RETRY_FAST_MS = 900;
+const FOLLOW_RETRY_MS = 2_000;
 
 async function restoreTodo(todoId: string, title: string) {
   const host = hostConfig();
@@ -104,19 +105,30 @@ export async function retryActiveChief() {
   }
 }
 
-async function settleQuestion(failure: string, send: (host: HostConfig, teamId: string, threadId: string) => Promise<unknown>) {
+async function settleQuestion(
+  requestId: string,
+  settled: SettledQuestion,
+  failure: string,
+  send: (host: HostConfig, teamId: string, threadId: string) => Promise<unknown>,
+) {
   const threadId = currentConversationId();
   if (!threadId) return;
-  await withHost(failure, (host, teamId) => send(host, teamId, threadId));
+  settledQuestions.set(new Map(settledQuestions()).set(requestId, settled));
+  const sent = await withHost(failure, (host, teamId) => send(host, teamId, threadId));
+  if (!sent) {
+    const left = new Map(settledQuestions());
+    left.delete(requestId);
+    settledQuestions.set(left);
+  }
   await loadCurrentMessages();
 }
 
 export function answerQuestion(requestId: string, answers: readonly QuestionAnswer[]) {
-  return settleQuestion("提交失败", (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
+  return settleQuestion(requestId, { answers }, "提交失败", (host, teamId, threadId) => answerChiefQuestion(host, teamId, threadId, requestId, answers));
 }
 
 export function dismissQuestion(requestId: string) {
-  return settleQuestion("没能跳过这个问题", (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
+  return settleQuestion(requestId, "dismissed", "没能跳过这个问题", (host, teamId, threadId) => cancelChiefQuestion(host, teamId, threadId, requestId));
 }
 
 let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; teamId: string; url: string } | null = null;
@@ -125,24 +137,64 @@ let streamConnectionId: string | null = null;
 
 let streamRevision = 0;
 
+let followRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+let loadingConversation: string | null = null;
+
+let loadingToken: symbol | null = null;
+
+const activeFetchBuffers = new Set<{ convId: string; items: CairnMessage[] }>();
+
 let teamRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 let notifListenerBound = false;
 
 let pendingDeepLink: { route: DeepLinkRoute; onFocus?: () => void } | null = null;
 
-function setWorkspaceData(data: ReturnType<typeof bootstrapData>) {
+function clearFollowRetry() {
+  if (followRetryTimer) {
+    clearTimeout(followRetryTimer);
+    followRetryTimer = null;
+  }
+}
+
+function keepLoadedMessages(shown: CairnMessage[], latest: CairnMessage[]): CairnMessage[] {
+  if (latest.length < MESSAGE_PAGE) return latest;
+  const overlap = shown.findIndex((m) => m.id === latest[0]?.id);
+  return overlap > 0 ? [...shown.slice(0, overlap), ...latest] : latest;
+}
+
+function mergeArrivedMessages(server: CairnMessage[], arrived: readonly CairnMessage[]): CairnMessage[] {
+  if (arrived.length === 0) return server;
+  const seen = new Set(server.map((m) => m.id));
+  const extra = arrived.filter((m) => !seen.has(m.id));
+  return extra.length > 0 ? [...server, ...extra] : server;
+}
+
+function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: { syncConversation?: boolean }) {
   const prior = bootstrapData();
+  const prevConvId = prior ? currentConversationId() : null;
   if (!data || (prior && (prior.teamId !== data.teamId || prior.user?.id !== data.user?.id))) {
     recentlyClosed.length = 0;
   }
   bootstrapData.set(data);
   if (!data) selfMachineId.set(null);
   else if (data.teamId && prior?.teamId !== data.teamId) void refreshSelfMachineId(data.teamId);
-  const session = activeView().kind === "worker" ? currentTodo()?.oarSessionId : null;
-  if (session && session !== getWorkerSessionId()) {
-    closeHelper();
-    void loadCurrentMessages();
+  const v = activeView();
+  if (v.kind === "worker") {
+    const session = currentTodo()?.oarSessionId;
+    if (session && session !== getWorkerSessionId()) {
+      closeHelper();
+      void loadCurrentMessages();
+    }
+  } else if (opts?.syncConversation !== false && prior && data) {
+    const nextConvId = currentConversationId();
+    if (nextConvId && nextConvId !== prevConvId) {
+      void syncFollowedConversation(nextConvId);
+      if (nextConvId !== shownConversation && nextConvId !== loadingConversation) {
+        void loadCurrentMessages();
+      }
+    }
   }
   if (data && pendingDeepLink) {
     const queued = pendingDeepLink;
@@ -161,12 +213,26 @@ export async function refreshBootstrapQuiet() {
   }
 }
 
-async function syncFollowedConversation() {
+async function syncFollowedConversation(preferredConvId?: string | null, opts?: { catchUp?: boolean }) {
+  clearFollowRetry();
   const host = hostConfig();
-  const convId = currentConversationId();
-  if (!host || !streamConnectionId) return;
+  const connId = streamConnectionId;
+  if (!host || !connId) return;
+  const convId = preferredConvId !== undefined ? preferredConvId : currentConversationId();
   streamRevision += 1;
-  await followStreamConversations(host, streamConnectionId, convId ? [convId] : [], streamRevision);
+  const rev = streamRevision;
+  const ok = await followStreamConversations(host, connId, convId ? [convId] : [], rev);
+  if (streamConnectionId !== connId || streamRevision !== rev) return;
+  if (!ok) {
+    followRetryTimer = setTimeout(() => {
+      followRetryTimer = null;
+      void syncFollowedConversation(undefined, { catchUp: true });
+    }, FOLLOW_RETRY_MS);
+    return;
+  }
+  if (opts?.catchUp && convId && activeView().kind !== "worker") {
+    void loadCurrentMessages();
+  }
 }
 
 function scheduleBootstrapRefresh() {
@@ -288,6 +354,7 @@ function bindNativeNotifications() {
 }
 
 export function stopLiveStream() {
+  clearFollowRetry();
   if (teamRefreshTimer) {
     clearTimeout(teamRefreshTimer);
     teamRefreshTimer = null;
@@ -318,7 +385,7 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
     },
     onHello: (connId) => {
       streamConnectionId = connId;
-      void syncFollowedConversation();
+      void syncFollowedConversation(undefined, { catchUp: true });
       if (activeView().kind === "worker" && oarError()) void loadCurrentMessages();
     },
     onConversationEvent: (conversationId, ev) => {
@@ -340,6 +407,9 @@ function ensureLiveStream(host: HostConfig, teamId: string) {
         liveStreamThinking.set(true);
       } else if (type === "message" && ev.message && typeof ev.message === "object") {
         const incoming = ev.message as CairnMessage;
+        for (const buf of activeFetchBuffers) {
+          if (buf.convId === conversationId) buf.items.push(incoming);
+        }
         const incomingText = extractMessageText(incoming.content);
         messages.update((prev) => {
           const withoutDup = prev.filter((m) => {
@@ -584,12 +654,13 @@ async function loadSavedHost(): Promise<HostConfig | null> {
   }
 }
 
-async function connectWith(request: () => Promise<HostConfig>): Promise<boolean> {
+async function connectWith(request: () => Promise<HostConfig | null>): Promise<boolean> {
   pairingBusy.set(true);
   connectionError.set(null);
   hostSwitchError.set(null);
   try {
     const cfg = await request();
+    if (!cfg) return false;
     const toStore = cfg.source === "this-computer" ? savedThisComputer : cfg;
     await Storage.setItem(SAVED_HOST_KEY, JSON.stringify(toStore)).catch(() => {});
     await upsertSavedHost(toStore);
@@ -632,18 +703,48 @@ export async function moveToServer(signIn: SignIn): Promise<boolean> {
   if (from?.source !== "this-computer") return false;
   const moved = await connectWith(async () => {
     const to = await requestSignIn(signIn);
-    const done = await moveHostData(from, to).catch(async (err: unknown) => {
-      if (signIn.way !== "token") await signOutDevice(to).catch(() => {});
+    const release = () => (signIn.way === "token" ? Promise.resolve() : signOutDevice(to).catch(() => {}));
+    const answer = await moveHostData(from, to, false).catch(async (err: unknown) => {
+      await release();
       throw err;
     });
-    if (!done) {
-      if (signIn.way !== "token") await signOutDevice(to).catch(() => {});
-      throw new Error("那台服务器上已经有内容，所以什么都没有搬。请换一台空的服务器。");
-    }
-    return { ...to, runsTasksHere: true };
+    if (answer.moved) return { ...to, runsTasksHere: true };
+    occupiedServer.set({ to, content: answer.counts, release });
+    return null;
   });
-  if (moved) showToast(`已搬到服务器，${ON_THIS_COMPUTER}的原内容还留着`, { tone: "ok" });
+  if (moved) announceMove();
   return moved;
+}
+
+const announceMove = () => showToast(`已搬到服务器，${ON_THIS_COMPUTER}的原内容还留着`, { tone: "ok" });
+
+export async function replaceOccupiedServer(): Promise<boolean> {
+  const from = hostConfig();
+  const target = occupiedServer();
+  if (from?.source !== "this-computer" || !target) return false;
+  const moved = await connectWith(async () => {
+    const { moved: done } = await moveHostData(from, target.to, true);
+    if (!done) throw new Error("那台服务器的版本太旧，还不能替换内容。先更新它，再试一次。");
+    return { ...target.to, runsTasksHere: true };
+  });
+  if (!moved) return false;
+  occupiedServer.set(null);
+  announceMove();
+  return true;
+}
+
+export async function useOccupiedServer(): Promise<boolean> {
+  const target = occupiedServer();
+  if (!target) return false;
+  const connected = await connectWith(async () => target.to);
+  if (connected) occupiedServer.set(null);
+  return connected;
+}
+
+export function leaveOccupiedServer(): void {
+  void occupiedServer()?.release();
+  occupiedServer.set(null);
+  connectionError.set(null);
 }
 
 export async function setRunsTasksHere(on: boolean) {
@@ -697,6 +798,8 @@ export async function signOutHost() {
     settingsCache.set({});
     setWorkspaceData(null);
     shownConversation = null;
+    loadingConversation = null;
+    loadingToken = null;
     messages.set([]);
     oarRecords.set([]);
     pendingAttachments.set([]);
@@ -774,7 +877,7 @@ async function connect(chosen?: HostConfig) {
     if (!bootstrapData()) {
       const cached = await readCachedBootstrap(host.url);
       if (cached && !bootstrapData()) {
-        setWorkspaceData(cached);
+        setWorkspaceData(cached, { syncConversation: false });
         void loadCurrentMessages();
       }
     }
@@ -783,7 +886,7 @@ async function connect(chosen?: HostConfig) {
     if (host.runsTasksHere) void runTasksHereFor(host).catch((err: unknown) => showToast(errorText(err), { tone: "error" }));
     writeCachedBootstrap(host.url, data);
     batch(() => {
-      setWorkspaceData(data);
+      setWorkspaceData(data, { syncConversation: false });
       connectionState.set("connected");
       connectionError.set(null);
       if (!selectedMachineId()) {
@@ -817,6 +920,7 @@ async function connect(chosen?: HostConfig) {
 }
 
 let shownConversation: string | null = null;
+const MESSAGE_PAGE = 40;
 
 export async function loadCurrentMessages() {
   const host = hostConfig();
@@ -841,36 +945,64 @@ export async function loadCurrentMessages() {
   }
 
   let convId = currentConversationId();
+  let token: symbol | null = null;
   if (!convId && v.kind === "project" && teamId) {
     try {
       const ch = await ensureProjectChannel(host, teamId, v.projectId);
       convId = ch.threadId ?? ch.id ?? null;
+      if (convId) {
+        token = Symbol(convId);
+        loadingConversation = convId;
+        loadingToken = token;
+      }
       await refreshBootstrapQuiet();
-      await syncFollowedConversation();
+      await syncFollowedConversation(convId);
     } catch {
+      if (token && loadingToken === token) {
+        loadingConversation = null;
+        loadingToken = null;
+      }
     }
   }
 
   if (!convId) {
+    if (token && loadingToken === token) {
+      loadingConversation = null;
+      loadingToken = null;
+    }
     shownConversation = null;
     messages.set([]);
     activeRun.set(null);
     messagesLoading.set(false);
     return;
   }
+  if (!token) {
+    token = Symbol(convId);
+    loadingConversation = convId;
+    loadingToken = token;
+  }
+  const fetchBuf = { convId, items: [] as CairnMessage[] };
+  activeFetchBuffers.add(fetchBuf);
   const reloading = shownConversation === convId;
   if (!reloading) {
     const cached = await readCachedMessages(convId);
-    if (!sameView(activeView(), v)) return;
+    if (!sameView(activeView(), v)) {
+      activeFetchBuffers.delete(fetchBuf);
+      if (loadingToken === token) {
+        loadingConversation = null;
+        loadingToken = null;
+      }
+      return;
+    }
     messagesLoading.set(!cached);
     messages.set(cached ?? []);
     if (cached) shownConversation = convId;
   }
   messagesError.set(null);
   try {
-    const res = await fetchMessages(host, convId, 40);
+    const res = await fetchMessages(host, convId, MESSAGE_PAGE);
     if (!sameView(activeView(), v)) return;
-    messages.set(res.messages);
+    messages.set(mergeArrivedMessages(keepLoadedMessages(messages(), res.messages), fetchBuf.items));
     shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
@@ -879,6 +1011,11 @@ export async function loadCurrentMessages() {
     activeRun.set(null);
     messagesError.set(errorText(err));
   } finally {
+    activeFetchBuffers.delete(fetchBuf);
+    if (loadingToken === token) {
+      loadingConversation = null;
+      loadingToken = null;
+    }
     messagesLoading.set(false);
   }
 }

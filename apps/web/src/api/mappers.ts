@@ -40,6 +40,7 @@ import {
   isOwnComputerTool,
   isSilentWakePrompt,
   liveQuickReplies,
+  OAR_QUESTION_SESSION_PREFIX,
   OWN_BROWSER_TOOL,
   ownBrowserSetupOf,
   PLACEHOLDER_TITLE_FALLBACK,
@@ -69,6 +70,7 @@ import {
   toolResultValue,
   unwrapCairnToolCall,
   visibleChiefMessageText,
+  WATCH_PROVENANCE_PREFIX,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
 import { formatRetryWhen } from '../board/retry-copy.js';
@@ -457,8 +459,6 @@ export function chiefTurnErrorOfContent(content: unknown): TurnErrorFacts | null
   return facts;
 }
 
-const WATCH_PROVENANCE_PREFIX = 'watch:';
-
 export function askQuestionOfContent(content: unknown): {
   requestId: string;
   status: 'pending' | 'answered' | 'cancelled';
@@ -508,8 +508,6 @@ export function askQuestionOfContent(content: unknown): {
     ...askingSessionOf(row.data.askedFor),
   };
 }
-
-const OAR_QUESTION_SESSION_PREFIX = 'oar-question-session:';
 
 function askingSessionOf(askedFor: readonly string[] | undefined): { askingSessionId?: string } {
   const marker = askedFor?.find((entry) => entry.startsWith(OAR_QUESTION_SESSION_PREFIX));

@@ -1,8 +1,10 @@
 import { resolveTraceLocale } from "../../lib/trace-text";
+import type { SettledQuestion } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
+import type { HostContent } from "../../api/auth-and-machines";
 import type { ChildSession } from "../../lib/work-trace";
 import type { ColorSchemeId } from "../../lib/color-schemes";
-import { linkedSignal, locale, signal, Storage } from "nsh";
+import { linkedSignal, signal, Storage } from "nsh";
 import { createPageHeights } from "../../lib/page-heights";
 import { isAvailable, Menu, type MenuItem } from "nsh/desktop";
 import type { MacPermissionStatus, OllamaProbeResult } from "../../api/cairn-client";
@@ -26,6 +28,11 @@ export const loginExpired = signal(false);
 export const reconnecting = signal(false);
 
 export const pairingBusy = signal(false);
+export const occupiedServer = signal<{
+  to: HostConfig;
+  content: Partial<HostContent>;
+  release: () => Promise<void>;
+} | null>(null);
 
 export const bootstrapData = signal<CairnBootstrap | null>(null);
 
@@ -41,7 +48,7 @@ export const sendingMessage = signal(false);
 
 export const activeRun = signal<unknown>(null);
 
-export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale, locale());
+export const traceLocale = () => resolveTraceLocale(bootstrapData()?.user?.locale);
 
 export const helperSessions = signal<ChildSession[]>([]);
 
@@ -351,6 +358,8 @@ export async function withHost(failure: string, work: (host: HostConfig, teamId:
     return false;
   }
 }
+
+export const settledQuestions = signal<ReadonlyMap<string, SettledQuestion>>(new Map());
 
 export const coordinatorDraft = signal<string | null>(null);
 

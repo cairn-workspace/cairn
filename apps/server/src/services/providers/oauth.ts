@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  CAIRN_HEADERS,
   GITHUB_CONNECTION_OAUTH,
   MCP_OAUTH_RELAY_CALLBACK_PATH,
   type McpOAuthRelayResult,
@@ -429,15 +430,15 @@ export async function completeMcpOAuthRelay(
     return flow.result;
   }
   await response.body?.cancel().catch(() => {});
-  const headerStatus = response.headers.get('x-cairn-oauth-status');
+  const headerStatus = response.headers.get(CAIRN_HEADERS.oauthStatus);
   if (headerStatus === 'connected') {
-    const connectorId = response.headers.get('x-cairn-oauth-connector');
+    const connectorId = response.headers.get(CAIRN_HEADERS.oauthConnector);
     if (connectorId !== null && connectorId !== '') {
       flow.result = { status: 'connected', connectorId };
       return flow.result;
     }
   } else if (headerStatus === 'error') {
-    const reason = response.headers.get('x-cairn-oauth-reason');
+    const reason = response.headers.get(CAIRN_HEADERS.oauthReason);
     flow.result = {
       status: 'error',
       reason: reason !== null && reason !== '' ? reason : 'exchange',

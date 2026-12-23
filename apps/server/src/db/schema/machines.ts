@@ -12,6 +12,7 @@ import type {
   GlobalInstructionConflict,
   MachineCapabilities,
   MachineSyncHealth,
+  MachineWorktreeItem,
   McpConnectorAuthKind,
   McpConnectorOAuthMeta,
   McpConnectorStatus,
@@ -62,6 +63,7 @@ export const machine = sqliteTable(
     detectedMcp: json<DetectedMcpEntry[] | null>('detectedMcp'),
     roleNote: text('roleNote'),
     tags: json<string[] | null>('tags'),
+    worktrees: json<MachineWorktreeItem[] | null>('worktrees'),
   },
   (t) => [
     index('machine_online_lastSeenAt_idx').on(t.online, t.lastSeenAt),

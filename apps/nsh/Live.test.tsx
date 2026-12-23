@@ -12,7 +12,7 @@ const todo = (id: string, oarSessionId: string, title: string) => ({
 });
 const BOOTSTRAP = {
   teamId: "team-demo",
-  user: { id: "u1", name: "Alex Chen", email: "alex@example.com" },
+  user: { id: "u1", name: "Alex Chen", email: "alex@example.com", locale: "en" },
   projects: [{ id: "p1", name: "cairn", icon: "cloud", group: "项目", baseBranch: "main" }],
   todos: [todo("t1", "oar-1", "任务甲"), todo("t2", "oar-2", "任务乙")],
   machines: [],
@@ -89,7 +89,7 @@ test("an open worker keeps updating without a reload and settles when its turn e
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("目录已核对");
-  expect(app.shows("Worked for 5s")).toBe(true);
+  expect(app.shows("work-tool-row")).toBe(true);
   expect(reads).toBe(1);
   expect(seen.length).toBe(1);
   expect(seen[0].url).toContain("afterSeq=2");
@@ -304,7 +304,7 @@ test("stopping, failing and waiting each settle the live trace without a reload"
   await app.waitFor("Running command");
   await app.press("composer-stop-btn");
   expect(stops).toBe(1);
-  await app.waitFor("Attempted to run commands");
+  await app.waitFor("Command stopped");
   expect(app.shows("Running command")).toBe(false);
   await app.press("worker-row-t2");
   await app.waitFor("额度用尽");
@@ -444,14 +444,14 @@ test("copying turns the button into a checkmark for a moment and shows a glass t
     "GET *api/oar/sessions/oar-1/events*": sse([]),
   });
   await app.press("worker-row-t1");
-  await app.press("trace-turn");
-  await app.press("trace-group");
   await app.press("work-tool-row");
   await app.press("copy-step-input");
   await app.waitFor("copy-step-input-done");
   expect(app.clipboard()).toBe("ls -la");
   expect(app.shows("toast-banner")).toBe(false);
   await app.waitUntil(() => !app.shows("copy-step-input-done"), { timeout: 4000 });
+  expect(app.shows("copy-reply-time")).toBe(true);
+  expect(app.shows("copy-message-time")).toBe(true);
   await app.press("copy-reply");
   await app.waitFor("copy-reply-done");
   expect(app.clipboard()).toBe("跑完了。");
@@ -468,7 +468,7 @@ const coordinatorNetwork = (messages: unknown[], sessions: unknown[], pages: Rec
   "GET *api/oar/sessions/*/events*": sse([]),
 });
 
-test("the Coordinator's conversation shows every step between the replies it led to", async () => {
+test("the Coordinator's conversation keeps a turn's steps and passing words in one block, then the tasks, then the answer", async () => {
   const call = { id: "dispatch-w", name: "dispatch_task", arguments: { title: "修复登录" }, result: { id: "t1" }, startedAt: 7000, endedAt: 8000 };
   const app = await start(
     coordinatorNetwork(
@@ -488,8 +488,12 @@ test("the Coordinator's conversation shows every step between the replies it led
   await app.waitFor("coordinator-work");
   expect(app.count("coordinator-work")).toBe(1);
   expect(app.shows("chief-work-group")).toBe(false);
-  const y = app.layout("coordinator-work")!.y;
-  expect(app.layout("text:先看看现状。")!.y < y && y < app.layout("text:已派发。")!.y).toBe(true);
+  const top = (id: string) => app.layout(id)!.y;
+  expect(top("text:去修登录") < top("coordinator-work")).toBe(true);
+  expect(top("coordinator-work") < top("started-task-t1") && top("started-task-t1") < top("text:已派发。")).toBe(true);
+  expect(app.shows("先看看现状。")).toBe(false);
+  await app.press("trace-turn");
+  await app.waitFor("text:先看看现状。");
 });
 
 test("the newest message stays in view when the Coordinator's past steps arrive after it", async () => {
@@ -632,4 +636,67 @@ test("a project conversation shows its own model and context, not the Coordinato
   expect(asked.some((url) => url.includes("proj-1"))).toBe(true);
   await app.press("nav-coordinator");
   await app.waitUntil(() => /helium/i.test(model() || ""));
+});
+
+const LIVE = "GET *api/oar/sessions/oar-1/events*";
+const RECORDS = "GET *api/oar/sessions/oar-1/records*";
+
+test("a lone thought is one row that opens to the reasoning, without a turn around it", async () => {
+  const app = await start({
+    [RECORDS]: page(
+      rec("oar-1", 1, "user", { control: "prompt", text: "停哪一个？" }),
+      rec("oar-1", 2, "thinking", { text: "两个线程重复了，" }),
+      rec("oar-1", 5, "thinking", { text: "先问再停。" }),
+      rec("oar-1", 6, "assistant", { text: "要停掉重复的吗？" }),
+      rec("oar-1", 7, "lifecycle", { event: "turn_ended" }),
+    ),
+    [LIVE]: sse([]),
+  });
+  await app.press("worker-row-t1");
+  await app.waitFor("work-thought-row");
+  expect(app.texts().filter((s) => /^(Thought|Worked)/.test(s))).toEqual(["Thought for 4s"]);
+  expect(app.shows("work-thought-text")).toBe(false);
+  await app.press("work-thought-row");
+  await app.waitFor("work-thought-text");
+  expect(app.texts().join(" ")).toContain("两个线程重复了，先问再停。");
+});
+
+test("a turn with several pieces of work folds under its time and keeps the order thought, words, commands", async () => {
+  const app = await start({
+    [RECORDS]: page(
+      rec("oar-1", 1, "user", { control: "prompt", text: "跑一下" }),
+      rec("oar-1", 2, "thinking", { text: "先看目录" }),
+      rec("oar-1", 4, "assistant", { text: "我先看目录。" }),
+      rec("oar-1", 5, "tool", { tool: "bash", callId: "a", stage: "ended", result: "ok", command: "ls" }),
+      rec("oar-1", 6, "tool", { tool: "bash", callId: "b", stage: "ended", result: "ok", command: "pwd" }),
+      rec("oar-1", 7, "assistant", { text: "看完了。" }),
+      rec("oar-1", 8, "lifecycle", { event: "turn_ended" }),
+    ),
+    [LIVE]: sse([]),
+  });
+  await app.press("worker-row-t1");
+  await app.waitFor("trace-turn");
+  expect(app.shows("work-thought-row")).toBe(false);
+  await app.press("trace-turn");
+  await app.waitFor("trace-group");
+  const shown = app.texts();
+  const order = ["Thought for 2s", "我先看目录。", "Ran 2 commands", "看完了。"].map((t) => shown.indexOf(t));
+  expect(order.every((at, i) => at >= 0 && (i === 0 || at > (order[i - 1] ?? 0)))).toBe(true);
+});
+
+test("a running thought names what it is about and settles into its time", async () => {
+  const app = await start({
+    [RECORDS]: page(
+      rec("oar-1", 1, "user", { control: "prompt", text: "查一下" }),
+      rec("oar-1", 2, "thinking", { text: "**Checking the sign-in flow**\n\nThe token" }),
+    ),
+    [LIVE]: sse([
+      { delay: 400, body: frame(rec("oar-1", 5, "assistant", { text: "查到了" })) },
+      { delay: 50, body: frame(rec("oar-1", 6, "lifecycle", { event: "turn_ended" })) },
+    ]),
+  });
+  await app.press("worker-row-t1");
+  await app.waitFor("Thinking: Checking the sign-in flow");
+  await app.waitFor("Thought for 3s");
+  expect(app.shows("Thinking: Checking the sign-in flow")).toBe(false);
 });

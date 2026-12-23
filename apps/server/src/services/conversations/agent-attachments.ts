@@ -7,6 +7,7 @@ import {
   inlineImageMimeOfBytes,
   isArtifactName,
   isImageAttachmentExt,
+  oarSessionCreator,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import {
@@ -285,7 +286,7 @@ export function attachOarWorkerFile(
   });
   const matchesRequest = (row: typeof attachment.$inferSelect) =>
     row.teamId === teamId &&
-    row.createdBy === `oar-session:${sessionId}` &&
+    row.createdBy === oarSessionCreator(sessionId) &&
     row.fileName === fileName &&
     row.sha256 === sha256 &&
     row.storageKey === key;
@@ -309,7 +310,7 @@ export function attachOarWorkerFile(
           teamId,
           todoId,
           sha256,
-          createdBy: `oar-session:${sessionId}`,
+          createdBy: oarSessionCreator(sessionId),
           fileName,
           mimeType,
           sizeBytes: bytes.length,
@@ -336,7 +337,7 @@ export function attachOarWorkerFile(
           fileName,
           attachmentId: id,
           sha256,
-          createdBy: `oar-session:${sessionId}`,
+          createdBy: oarSessionCreator(sessionId),
           createdAt: now,
         });
       }

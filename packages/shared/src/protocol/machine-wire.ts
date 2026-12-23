@@ -31,12 +31,14 @@ import {
   MAX_COMPUTER_SKILL_FILES,
   MAX_COMPUTER_SKILLS,
   MAX_SKILL_FILE_BYTES,
+  MAX_SYNC_SKILL_FILE_BYTES,
 } from '../records/skill.js';
 import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
 import {
   harnessRuntimeSchema,
   helperPolicySchema,
   helperWorkspaceModeSchema,
+  oarPreparingSchema,
   oarSessionStatusSchema,
   oarWorkerDispatchRequestSchema,
   oarWorkerInputRequestSchema,
@@ -81,6 +83,7 @@ import {
   workspaceFileReadEventSchema,
 } from './workspace-file.js';
 import { workspaceTestMergeEventSchema } from './workspace-test-merge.js';
+import { machineWorktreesRemoveEventSchema } from './worktrees-wire.js';
 
 const legacyHostKeysSchema = z.array(hostKeySchema).max(8);
 const retireMachineTokenSchema = z.string().regex(MACHINE_TOKEN_PATTERN);
@@ -176,7 +179,6 @@ export const machineMeResponseSchema = machineRecordSchema;
 
 export const MACHINE_ACCESS_TOKEN_PREFIX = 'cmt1.';
 export const MAX_CLIPBOARD_TEXT_BYTES = 262_144;
-export const MAX_SYNC_SKILL_FILE_BYTES = 262_144;
 export const MACHINE_CREDENTIAL_SIGNATURE_PURPOSE = 'cairn-machine-credential-v1';
 
 export const machineCredentialBindBodySchema = z.object({
@@ -494,6 +496,7 @@ export const oarWorkerLocalWorkspaceSchema = z.object({
   localPath: z.string().min(1).max(4096),
   baseBranch: z.string().min(1).max(256).nullable().optional(),
   landingMode: projectLandingModeSchema.optional(),
+  branch: z.string().min(1).max(256).optional(),
 });
 export type OarWorkerLocalWorkspace = z.infer<typeof oarWorkerLocalWorkspaceSchema>;
 
@@ -503,6 +506,7 @@ export const oarWorkerGithubWorkspaceSchema = z.object({
   cloneUrl: z.string().min(1).max(4096),
   baseBranch: z.string().min(1).max(256).nullable().optional(),
   landingMode: projectLandingModeSchema.optional(),
+  branch: z.string().min(1).max(256).optional(),
 });
 export type OarWorkerGithubWorkspace = z.infer<typeof oarWorkerGithubWorkspaceSchema>;
 
@@ -725,6 +729,7 @@ export const machineOarSessionStatusBodySchema = z.object({
   runEpoch: z.number().int().positive(),
   runtimeSessionId: z.string().min(1).optional(),
   workspace: workspaceFileInstanceSchema.optional(),
+  preparing: oarPreparingSchema.optional(),
   error: z
     .object({
       code: z.string().min(1).max(200),
@@ -855,6 +860,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('machine.pty.open'), channel: manualShellRequestSchema }),
   z.object({ type: z.literal('machine.pty.close'), sessionKey: z.string().min(1).max(256) }),
   machineModelCheckEventSchema,
+  machineWorktreesRemoveEventSchema,
   z.object({
     type: z.literal('machine.account.set_active'),
     vendor: accountVendorSchema,
@@ -1381,6 +1387,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/{id}/worktrees',
+    reason: '[design] #6370 runner report of local worktrees and their measured disk size',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/offline',
     reason:
       '[design] #4596 Runner goodbye on clean shutdown: ends only the caller machine connection named by connectionId (docs/design/runner-offline-grace.md)',
@@ -1419,6 +1430,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
     path: '/api/machine/model-check/{requestId}',
     reason:
       "[design] Correlated runner answer to one real model turn the owner asked for from a subscription's 模型 section",
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/worktrees/remove/{requestId}',
+    reason: '[design] #6370 correlated runner reply after removing a requested worktree',
   },
   {
     method: 'POST',

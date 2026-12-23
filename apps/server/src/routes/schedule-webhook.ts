@@ -1,3 +1,4 @@
+import { CAIRN_HEADERS } from '@cairn/shared';
 import { Hono } from 'hono';
 import type { AppContext } from '../context.js';
 import { fireScheduleWebhook } from '../services/schedules/schedule-webhook.js';
@@ -26,7 +27,7 @@ export function createScheduleWebhookRoutes(ctx: Pick<AppContext, 'db' | 'hub'>)
     const result = fireScheduleWebhook(
       { db: ctx.db, hub: ctx.hub },
       c.req.param('token'),
-      c.req.header('x-cairn-delivery') ?? c.req.header('x-github-delivery'),
+      c.req.header(CAIRN_HEADERS.delivery) ?? c.req.header('x-github-delivery'),
       { payload, headers: headerMap(c.req.raw), parseError },
     );
     if (result.result === 'unknown') {

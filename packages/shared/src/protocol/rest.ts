@@ -114,7 +114,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'POST',
     path: '/api/server/host-migration/import',
-    note: 'import a host migration bundle into an empty target host',
+    note: 'import a host migration bundle; replaceExisting=1 backs up and replaces a target that has data',
   },
   {
     method: 'POST',
@@ -190,6 +190,21 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     method: 'PATCH',
     path: '/api/teams/{id}/work-policies/{use}',
     note: 'D60 PR8: upsert a work_policy by use',
+  },
+  {
+    method: 'PATCH',
+    path: '/api/teams/{id}/git-settings',
+    note: 'update team branchPrefix and autoFixNewPrs default (#6370)',
+  },
+  {
+    method: 'GET',
+    path: '/api/teams/{id}/worktrees',
+    note: 'list worktrees reported by team runners (#6370)',
+  },
+  {
+    method: 'DELETE',
+    path: '/api/teams/{id}/worktrees/{machineId}/{worktreeId}',
+    note: 'ask a runner to safely remove an idle worktree (#6370)',
   },
   { method: 'GET', path: '/api/teams/{id}/notifications', note: '→ {unreadThreadIds}（02 §9.1）' },
   { method: 'GET', path: '/api/teams/{id}/progress' },

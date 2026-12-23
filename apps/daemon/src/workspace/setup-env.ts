@@ -132,9 +132,11 @@ export async function applyWorktreeEnvAndIncludes(
     workspacesRoot: string;
     projectId: string;
     sharedDirectories?: readonly string[];
+    onBeforeDependencies?: () => void;
   },
 ): Promise<{ copiedIncludeFiles: string[]; linkedSharedDirectories: string[] }> {
-  const { sourceDir, convDir, workspacesRoot, projectId, sharedDirectories } = opts;
+  const { sourceDir, convDir, workspacesRoot, projectId, sharedDirectories, onBeforeDependencies } =
+    opts;
   const sourceIsBare = isBareish(sourceDir) && !existsSync(join(sourceDir, '.git'));
   const includeFileDir = existsSync(join(convDir, WORKSPACE_MARKERS.worktreeInclude))
     ? convDir
@@ -157,6 +159,7 @@ export async function applyWorktreeEnvAndIncludes(
           directories: sharedDirectories,
         })
       : [];
+  onBeforeDependencies?.();
   if (process.env.CAIRN_DISABLE_DEPS_TEMPLATE !== '1') {
     const depResult = await hydrateWorktreeDeps({
       workspacesRoot,

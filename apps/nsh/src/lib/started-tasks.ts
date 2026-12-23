@@ -10,12 +10,13 @@ export interface PlacedTasks {
   calls: Set<string>;
 }
 
-export function placeStartedTasks(messages: CairnMessage[], todos: CairnTodo[]): PlacedTasks {
+export function placeStartedTasks(messages: CairnMessage[], todos: CairnTodo[], folded: ReadonlySet<string>): PlacedTasks {
   const known = new Map(todos.filter((t) => !t.archivedAt).map((t) => [t.id, t]));
   const before = new Map<string, CairnTodo[]>();
   const calls = new Set<string>();
   let waiting: CairnTodo[] = [];
   for (const msg of messages) {
+    if (folded.has(msg.id)) continue;
     if (!isStoredCall(msg)) {
       if (waiting.length) before.set(msg.id, waiting);
       waiting = [];

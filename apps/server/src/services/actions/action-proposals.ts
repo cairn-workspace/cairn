@@ -1,5 +1,6 @@
 import { dirname } from 'node:path';
 import {
+  ACTION_PROPOSAL_CARD_MARKER,
   type ActionEntry,
   agentProposalApprovedWithArguments,
   agentProposalExecuted,
@@ -466,7 +467,7 @@ export function dispatchActionWakes(deps: ChiefDeps & { registry?: readonly Acti
         ownerMessageIds: [],
         turnOrigin: 'woken',
         trigger: 'wake',
-        provenance: `action-proposal:${row.proposalId}`,
+        provenance: `${ACTION_PROPOSAL_CARD_MARKER}${row.proposalId}`,
       });
       markWake(deps.db, row.id, 'delivered');
       delivered += 1;

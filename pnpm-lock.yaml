@@ -809,6 +809,9 @@ importers:
       astro:
         specifier: 7.4.12
         version: 7.4.12(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.0)
+      pele:
+        specifier: 1.13.0
+        version: 1.13.0
 
 packages:
 
