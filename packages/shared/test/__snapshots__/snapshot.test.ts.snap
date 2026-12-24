@@ -9676,6 +9676,11 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "triggerSpec": {
           "additionalProperties": false,
           "properties": {
+            "codeKey": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string",
+            },
             "filter": {
               "additionalProperties": false,
               "properties": {
@@ -9746,9 +9751,69 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
               },
               "type": "object",
             },
+            "rules": {
+              "additionalProperties": false,
+              "properties": {
+                "exclude_contains": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "from_users": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 100,
+                  "type": "array",
+                },
+                "label": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "labels": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "pattern": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "type": "object",
+            },
+            "source": {
+              "enum": [
+                "github",
+                "slack",
+                "wechat",
+                "linear",
+              ],
+              "type": "string",
+            },
             "topic": {
               "enum": [
                 "todo.build.completed",
+                "github.issue",
+                "github.pull_request",
+                "github.check_run",
+                "github.workflow_run",
+                "slack.mention",
+                "wechat.mention",
+                "linear.issue",
+                "linear.comment",
               ],
               "type": "string",
             },
@@ -9846,6 +9911,11 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "triggerSpec": {
           "additionalProperties": false,
           "properties": {
+            "codeKey": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string",
+            },
             "filter": {
               "additionalProperties": false,
               "properties": {
@@ -9916,9 +9986,69 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
               },
               "type": "object",
             },
+            "rules": {
+              "additionalProperties": false,
+              "properties": {
+                "exclude_contains": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "from_users": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 100,
+                  "type": "array",
+                },
+                "label": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "labels": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "pattern": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "type": "object",
+            },
+            "source": {
+              "enum": [
+                "github",
+                "slack",
+                "wechat",
+                "linear",
+              ],
+              "type": "string",
+            },
             "topic": {
               "enum": [
                 "todo.build.completed",
+                "github.issue",
+                "github.pull_request",
+                "github.check_run",
+                "github.workflow_run",
+                "slack.mention",
+                "wechat.mention",
+                "linear.issue",
+                "linear.comment",
               ],
               "type": "string",
             },
@@ -24519,6 +24649,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
         {
           "additionalProperties": false,
           "properties": {
+            "codeKey": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string",
+            },
             "filter": {
               "additionalProperties": false,
               "properties": {
@@ -24589,9 +24724,69 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
               },
               "type": "object",
             },
+            "rules": {
+              "additionalProperties": false,
+              "properties": {
+                "exclude_contains": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "from_users": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 100,
+                  "type": "array",
+                },
+                "label": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "labels": {
+                  "items": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "pattern": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string",
+                },
+              },
+              "type": "object",
+            },
+            "source": {
+              "enum": [
+                "github",
+                "slack",
+                "wechat",
+                "linear",
+              ],
+              "type": "string",
+            },
             "topic": {
               "enum": [
                 "todo.build.completed",
+                "github.issue",
+                "github.pull_request",
+                "github.check_run",
+                "github.workflow_run",
+                "slack.mention",
+                "wechat.mention",
+                "linear.issue",
+                "linear.comment",
               ],
               "type": "string",
             },
