@@ -11,7 +11,7 @@ async function projectPage(fail = false) {
     platform: "macos",
     width: 1280,
     height: 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     network: {
       "GET *api/bootstrap": () => ({
         status: 200,

@@ -80,7 +80,7 @@ async function openPanel(opts: { width?: number; height?: number; withBrowser?: 
     colorScheme: "light",
     width: opts.width ?? 1280,
     height: opts.height ?? 820,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

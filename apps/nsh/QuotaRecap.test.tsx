@@ -199,7 +199,7 @@ function startWith(
     platform: "macos",
     width: opts?.width ?? 1280,
     height: opts?.height ?? 820,
-    storage: { "cairn.onboarded.v1": "1", "cairn.appearance": "light" },
+    storage: { "cairn.nsh.onboarding.done": "1", "cairn.appearance": "light" },
     network: {
       "GET *api/bootstrap": { status: 200, body: bootstrapBody },
       "GET *api/conversations/*": { status: 200, body: { messages } },

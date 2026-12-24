@@ -4,7 +4,7 @@ import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/c
 import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isAvailable } from "nsh/desktop";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
-import { createAppUpdateController, formatUpdatePercent, IDLE_APP_UPDATE, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState } from "../../lib/app-update";
+import { createAppUpdateController, fetchReleaseNotesForVersion, formatUpdatePercent, IDLE_APP_UPDATE, parseStructuredReleaseNotes, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { stopThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
@@ -49,12 +49,20 @@ export async function refreshMacPerms() {
   macPerms.set(await checkMacPermissions());
 }
 
-const ONBOARD_KEY = "cairn.nsh.onboarding.done";
+export const ONBOARD_KEY = "cairn.nsh.onboarding.done";
 
 export async function loadOnboardingFlag() {
   try {
     const done = await Storage.getItem(ONBOARD_KEY);
     if (done === "1") onboardingOpen.set(false);
+  } catch {
+  }
+}
+
+export async function ensureOnboardingIfPending() {
+  try {
+    const done = await Storage.getItem(ONBOARD_KEY);
+    if (done !== "1" && !onboardingOpen()) openOnboarding();
   } catch {
   }
 }
@@ -217,6 +225,14 @@ export async function noteAppVersion(version = getAppVersionInfo().version) {
     const matched = meta && meta.version === version ? meta : { version, notes: null };
     updatedMeta.set(matched);
     updatedTo.set(version);
+    if (!matched.notes || parseStructuredReleaseNotes(matched.notes).length === 0) {
+      void fetchReleaseNotesForVersion(configuredUpdaterUrl(), version).then((notes) => {
+        if (!notes || updatedTo() !== version) return;
+        const hydrated = { version, notes };
+        saveUpdatedMeta(hydrated);
+        updatedMeta.set(hydrated);
+      });
+    }
   }
   void Storage.setItem(APP_VERSION_KEY, version).catch(() => {});
 }

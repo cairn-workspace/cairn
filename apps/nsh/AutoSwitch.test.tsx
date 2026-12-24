@@ -10,7 +10,7 @@ async function openModels(automaticAccountSwitching: boolean | undefined, networ
     platform: "macos",
     width: 1200,
     height: 900,
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: { "cairn.nsh.onboarding.done": "1" },
     network: {
       "GET *api/bootstrap": {
         status: 200,

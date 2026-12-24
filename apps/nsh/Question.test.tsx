@@ -45,7 +45,7 @@ const start = (questions: unknown[], server: "answers" | "lags" | "refuses" = "a
       return { status: 200, body: { ok: true } };
     },
   };
-  return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { "cairn.onboarded.v1": "1" }, network });
+  return open("./App.tsx", { platform: "macos", width: 1280, height: 820, storage: { "cairn.nsh.onboarding.done": "1" }, network });
 };
 
 const answers = (app: Awaited<ReturnType<typeof start>>) =>

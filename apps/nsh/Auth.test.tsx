@@ -165,6 +165,7 @@ test("sign out still clears local credentials when server revoke fails", async (
     height: 820,
     storage: {
       "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "cairn_dev_stale", name: "test" }),
+      "cairn.nsh.onboarding.done": "1",
     },
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
@@ -187,6 +188,7 @@ test("sign out still clears local credentials when server revoke fails", async (
 
 const signedIn = {
   "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "cairn_dev_ok", name: "test" }),
+  "cairn.nsh.onboarding.done": "1",
 };
 
 test("the sign-in page keeps its height in every way to sign in, and Enter goes to the field that is still empty", async () => {

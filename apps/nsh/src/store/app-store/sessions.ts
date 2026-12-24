@@ -23,7 +23,7 @@ import { loadConversationModel } from "./models";
 import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshSelfMachineId, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, closeTaskTabByTodoId, openTaskTab, openTaskTabIds, outputType, outputs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
-import { openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
+import { ensureOnboardingIfPending, openOnboarding, refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest } from "./settings";
 
 const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
@@ -807,9 +807,7 @@ export async function setRunsTasksHere(on: boolean) {
 }
 
 export async function useThisComputer(): Promise<boolean> {
-  const connected = await connectWith(startThisComputer);
-  if (bootstrapData()?.coordinatorChief === null) openOnboarding();
-  return connected;
+  return connectWith(startThisComputer);
 }
 
 export async function signOutHost() {
@@ -988,6 +986,7 @@ async function connect(chosen?: HostConfig) {
       }
     });
     await loadCurrentMessages();
+    void ensureOnboardingIfPending();
     ensureLiveStream(cfg, data.teamId);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
     void loadSavedHosts();
