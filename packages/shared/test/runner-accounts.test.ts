@@ -311,3 +311,45 @@ describe('machine capabilities account slots', () => {
     );
   });
 });
+
+describe('P1 Coding Plan and subscription account vendors (#6490)', () => {
+  it('registers all 7 P1 vendors with explicit login-only quota semantics and harness/server classification', async () => {
+    const {
+      ACCOUNT_COPY_MODE,
+      ACCOUNT_VENDOR_NAMES,
+      PROVIDER_SOLD_BY,
+      accountVendorReportsQuota,
+    } = await import('../src/records/runner-accounts.js');
+    const { OAR_HARNESS_ACCOUNT_VENDORS, accountVendorOfHarnessRuntime } = await import(
+      '../src/oar-harnesses.js'
+    );
+
+    const p1HarnessVendors = ['cursor', 'qwen', 'kimi', 'minimax-code', 'qoder', 'factory'] as const;
+    for (const vendor of p1HarnessVendors) {
+      expect(isAccountVendor(vendor)).toBe(true);
+      expect(ACCOUNT_VENDOR_NAMES[vendor as keyof typeof ACCOUNT_VENDOR_NAMES]).toBeTruthy();
+      expect(ACCOUNT_COPY_MODE[vendor as keyof typeof ACCOUNT_COPY_MODE]).toBe('sign-in');
+      expect(accountVendorReportsQuota(vendor as never)).toBe(false);
+      expect(OAR_HARNESS_ACCOUNT_VENDORS).toContain(vendor);
+      expect(OAR_RUNNER_ACCOUNT_VENDORS).toContain(vendor);
+    }
+
+    expect(isAccountVendor('z-ai')).toBe(true);
+    expect(ACCOUNT_VENDOR_NAMES['z-ai' as keyof typeof ACCOUNT_VENDOR_NAMES]).toBeTruthy();
+    expect(ACCOUNT_COPY_MODE['z-ai' as keyof typeof ACCOUNT_COPY_MODE]).toBe('sign-in');
+    expect(accountVendorReportsQuota('z-ai' as never)).toBe(false);
+    expect(OAR_SERVER_ONLY_ACCOUNT_VENDORS).toContain('z-ai');
+
+    expect(PROVIDER_SOLD_BY['kimi-coding']).toBe('kimi');
+    expect(PROVIDER_SOLD_BY['qwen-token-plan']).toBe('qwen');
+    expect(PROVIDER_SOLD_BY['qwen-token-plan-cn']).toBe('qwen');
+    expect(PROVIDER_SOLD_BY['qwen-token-plan-individual']).toBe('qwen');
+    expect(PROVIDER_SOLD_BY['z-ai-coding-cn']).toBe('z-ai');
+
+    expect(accountVendorOfHarnessRuntime('kimi-coding')).toBe('kimi');
+    expect(accountVendorOfHarnessRuntime('qwen-token-plan')).toBe('qwen');
+    expect(accountVendorOfHarnessRuntime('mcode')).toBe('minimax-code');
+    expect(accountVendorOfHarnessRuntime('qodercli')).toBe('qoder');
+    expect(accountVendorOfHarnessRuntime('droid')).toBe('factory');
+  });
+});
