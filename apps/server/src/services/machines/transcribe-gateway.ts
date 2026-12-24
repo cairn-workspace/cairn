@@ -31,6 +31,11 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { deviceStreamsOf } from './paired-devices.js';
 import { normalizeRawData } from './websocket-data.js';
 
+function warnTranscribeWsError(context: string, err: unknown): void {
+  const detail = err instanceof Error ? err.message : String(err);
+  console.warn(`[transcribe-gateway] ${context}: ${detail}`);
+}
+
 const CAP_PROTOCOL_PREFIX = WS_SUBPROTOCOL_PREFIXES.transcribe;
 const CAP_PURPOSE = 'cairn-transcribe-v1';
 const PAIR_TIMEOUT_MS = 15_000;
@@ -326,10 +331,14 @@ export function createTranscribeGateway(deps: TranscribeGatewayDeps): Transcribe
     channel.pendingToMachine.length = 0;
     try {
       channel.client?.close(1000, reason);
-    } catch {}
+    } catch (err) {
+      warnTranscribeWsError('close client socket failed', err);
+    }
     try {
       channel.machine?.close(1000, reason);
-    } catch {}
+    } catch (err) {
+      warnTranscribeWsError('close machine socket failed', err);
+    }
     channel.internalSink?.onRunnerClose();
     channel.internalSink = undefined;
   };
@@ -475,7 +484,9 @@ export function createTranscribeGateway(deps: TranscribeGatewayDeps): Transcribe
       if (!frame) break;
       try {
         socket.send(frame.data, { binary: frame.isBinary });
-      } catch {}
+      } catch (err) {
+        warnTranscribeWsError('flush queued frame failed', err);
+      }
     }
   };
 
@@ -497,7 +508,9 @@ export function createTranscribeGateway(deps: TranscribeGatewayDeps): Transcribe
                 message: 'Recording exceeds maximum audio size',
               }),
             );
-          } catch {}
+          } catch (err) {
+            warnTranscribeWsError('send invalid_audio error to client failed', err);
+          }
           revoke(channel, 'invalid_audio');
           return;
         }
@@ -505,7 +518,9 @@ export function createTranscribeGateway(deps: TranscribeGatewayDeps): Transcribe
       if (channel.machine?.readyState === 1) {
         try {
           channel.machine.send(payload, { binary: isBinary });
-        } catch {}
+        } catch (err) {
+          warnTranscribeWsError('forward client frame to machine failed', err);
+        }
         return;
       }
       if (channel.pendingToMachine.length >= MAX_QUEUED_FRAMES) {
@@ -532,7 +547,9 @@ export function createTranscribeGateway(deps: TranscribeGatewayDeps): Transcribe
       if (channel.client?.readyState === 1) {
         try {
           channel.client.send(payload, { binary: isBinary });
-        } catch {}
+        } catch (err) {
+          warnTranscribeWsError('forward machine frame to client failed', err);
+        }
         return;
       }
       if (channel.pendingToClient.length >= MAX_QUEUED_FRAMES) {
