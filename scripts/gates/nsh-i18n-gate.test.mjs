@@ -22,10 +22,7 @@ test('scanNshHardcodedChinese flags hardcoded CJK outside i18n/ and ignores clea
       join(root, 'apps/nsh/src/lib/clean.ts'),
       'import { t } from "../i18n";\nexport const msg = () => t("hello");\n',
     );
-    writeFileSync(
-      join(root, 'apps/nsh/src/lib/dirty.ts'),
-      'export const bad = "硬编码文案";\n',
-    );
+    writeFileSync(join(root, 'apps/nsh/src/lib/dirty.ts'), 'export const bad = "硬编码文案";\n');
 
     const hits = scanNshHardcodedChinese(root);
     assert.deepEqual(hits, ['apps/nsh/src/lib/dirty.ts']);
@@ -51,7 +48,11 @@ test('extractPlaceholders extracts sorted unique interpolation tokens', () => {
 
 test('repo nsh-i18n gate passes against committed baseline and migrated files are clean', () => {
   const res = validateNshI18nGate({ rootDir: process.cwd() });
-  assert.equal(res.ok, true, `Unexpected new hardcoded Chinese files: ${res.newViolations.join(', ')}`);
+  assert.equal(
+    res.ok,
+    true,
+    `Unexpected new hardcoded Chinese files: ${res.newViolations.join(', ')}`,
+  );
   assert.equal(
     res.detectedFiles.includes('apps/nsh/src/lib/start-suggestions.ts'),
     false,
