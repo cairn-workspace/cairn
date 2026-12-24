@@ -12,7 +12,7 @@ import { dirname, resolve } from 'node:path';
 import { SITE_URL, serverText } from '@cairn/shared';
 import { fchmodPosixSync } from '@cairn/shared/posix-fs';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
 import {
