@@ -7,7 +7,6 @@ import {
   type RunnerAutoUpdateReason,
   type RunnerAutoUpdateReport,
   type RunnerAutoUpdateState,
-  type RunnerUpdatePolicy,
   resolveUpdateFeedBase,
   runnerReleaseManifestSchema,
   runnerUpdateFrom,
@@ -26,13 +25,18 @@ import {
   syncBaseBinaryOverride,
 } from './self-update/install.js';
 import {
+  type CreateRunnerSelfUpdaterOptions,
+  idleRunnerAutoUpdateReport,
+  type RunnerSelfUpdater,
+  type RunnerUpdateNotifyOptions,
+} from './self-update/report.js';
+import {
   clearHealthyRecord,
   clearSettledFailures,
   isVersionSuppressed,
   RUNNER_PREBOOT_DEADLINE_MS,
   RUNNER_PROBATION_SUSTAINED_MS,
   RUNNER_SELF_UPDATE_BACKOFF_MS,
-  type RunnerInstallClassification,
   readHealthyRecord,
   readSelfUpdateState,
   recordVersionFailure,
@@ -48,12 +52,16 @@ export const RUNNER_SELF_UPDATE_DRAIN_CAP_MS = 30 * 60_000;
 export const RUNNER_SELF_UPDATE_FEED_RETRY_MS = 2 * 60_000;
 
 export {
+  type CreateRunnerSelfUpdaterOptions,
   classifyRunnerInstall,
   clearHealthyRecord,
   clearSettledFailures,
+  idleRunnerAutoUpdateReport,
   pruneOldVersionSlots,
   RUNNER_PREBOOT_DEADLINE_MS,
   RUNNER_PROBATION_SUSTAINED_MS,
+  type RunnerSelfUpdater,
+  type RunnerUpdateNotifyOptions,
   readHealthyRecord,
   readRunnerReleaseVersion,
   readSelfUpdateState,
@@ -65,67 +73,7 @@ export {
   updateSelfUpdateState,
 };
 
-/**
- * What a runner reports while no update is in flight: whether this install can update
- * itself, and the rollback notice the bootstrap left on disk after a failed swap.
- */
-export function idleRunnerAutoUpdateReport(
-  cairnHome: string,
-  install: RunnerInstallClassification,
-  at: number = Date.now(),
-): RunnerAutoUpdateReport {
-  if (!install.supported) {
-    return { supported: false, state: 'unsupported', reason: install.reason };
-  }
-  const disk = readSelfUpdateState(cairnHome);
-  const { notice } = disk;
-  if (notice !== null && isVersionSuppressed(disk, notice.failedVersion, at)) {
-    return {
-      supported: true,
-      state: 'rolled-back',
-      reason: 'blocked',
-      failedVersion: notice.failedVersion,
-      restoredVersion: notice.restoredVersion,
-    };
-  }
-  return { supported: true, state: 'idle' };
-}
-
-export interface RunnerUpdateNotifyOptions {
-  readonly updatePolicy?: RunnerUpdatePolicy;
-  readonly forceRetry?: boolean;
-  readonly keepTerminals?: boolean;
-}
-
-export interface RunnerSelfUpdater {
-  report(): RunnerAutoUpdateReport;
-  notifyUpdateAvailable(targetVersion: string, options?: RunnerUpdateNotifyOptions): Promise<void>;
-  tickDrain(): Promise<void>;
-  shouldKeepTerminals(): boolean;
-  markBooted(): void;
-  recordPresenceResult(ok: boolean): void;
-  stop(): void;
-}
-
-export function createRunnerSelfUpdater(opts: {
-  cairnHome: string;
-  currentVersion: string | null;
-  scriptPath?: string;
-  install?: RunnerInstallClassification;
-  attemptId?: string | null;
-  env?: NodeJS.ProcessEnv;
-  fetchImpl?: typeof fetch;
-  now?: () => number;
-  isIdle: () => boolean;
-  activeTaskCount?: () => number;
-  pauseClaims: () => void;
-  resumeClaims: () => void;
-  exitForSwap: (code: number) => void;
-  drainCapMs?: number;
-  probationMs?: number;
-  onStateChange?: () => void;
-  log?: (line: string) => void;
-}): RunnerSelfUpdater {
+export function createRunnerSelfUpdater(opts: CreateRunnerSelfUpdaterOptions): RunnerSelfUpdater {
   const env = opts.env ?? process.env;
   const fetchFn = opts.fetchImpl ?? globalThis.fetch;
   const now = opts.now ?? Date.now;
