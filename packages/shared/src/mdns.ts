@@ -1,4 +1,5 @@
 import { isLoopbackHost } from './loopback.js';
+import { stripTrailingSlashes } from './text.js';
 
 export const CAIRN_MDNS_TYPE = 'cairn';
 export const CAIRN_MDNS_PROTOCOL = 'tcp' as const;
@@ -206,7 +207,7 @@ export function normalizeDiscoveredLanHosts(
   const seenUrls = new Set<string>();
   for (const host of hosts) {
     const instanceId = host.instanceId.trim();
-    const normalizedUrl = host.url.trim().replace(/\/+$/, '');
+    const normalizedUrl = stripTrailingSlashes(host.url.trim());
     if (instanceId === '' || normalizedUrl === '') continue;
     if (seenUrls.has(normalizedUrl)) continue;
     seenUrls.add(normalizedUrl);
