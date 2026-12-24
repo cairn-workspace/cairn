@@ -173,6 +173,21 @@
           "purpose": "Team GitHub device sign-in, profile adoption, repo list, refresh rotation and revocation against the in-repo githubAuthFake over loopback HTTP through CAIRN_GITHUB_OAUTH_BASE_URL; a real Chromium leg approves the code on the fake /login/device page."
         }
       }
+    },
+    "nsh-native": {
+      "recipe": "features/nsh-native.md",
+      "cases": {
+        "live": {
+          "script": ".claude/skills/verify-cairn/scripts/drive-nsh-live.mjs",
+          "args": [],
+          "needs": [
+            "stack"
+          ],
+          "status": "current",
+          "purpose": "Drives native apps/nsh against the isolated live backend via nsh test --target macos (without --foreground) using testID selectors and captures real AppKit Light-mode screenshots.",
+          "usage": "[-- --target=macos|headless --scheme=light|dark --screens=coordinator,settings]; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR"
+        }
+      }
     }
   }
 }
