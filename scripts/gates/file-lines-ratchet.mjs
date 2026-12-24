@@ -153,7 +153,9 @@ export function runFileLinesRatchet({
       Object.entries(nextBaseline).sort(([a], [b]) => a.localeCompare(b)),
     );
     writeFileSync(baselinePath, `${JSON.stringify(sorted, null, 2)}\n`, 'utf8');
-    log(`[file-lines-ratchet] updated baseline at ${baselinePath} (${Object.keys(sorted).length} files > ${maxLines} lines)`);
+    log(
+      `[file-lines-ratchet] updated baseline at ${baselinePath} (${Object.keys(sorted).length} files > ${maxLines} lines)`,
+    );
     return { counts: sorted, exitCode: 0 };
   }
 

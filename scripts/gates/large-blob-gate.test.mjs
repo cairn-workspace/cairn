@@ -19,7 +19,8 @@ function tempGitRepo(files) {
   return dir;
 }
 
-const run = (dir) => spawnSync(process.execPath, [SCRIPT_PATH, '--root', dir], { encoding: 'utf8' });
+const run = (dir) =>
+  spawnSync(process.execPath, [SCRIPT_PATH, '--root', dir], { encoding: 'utf8' });
 
 afterEach(() => {
   while (tempDirs.length > 0) rmSync(tempDirs.pop(), { force: true, recursive: true });
