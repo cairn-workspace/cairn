@@ -167,9 +167,35 @@ test("speaking over the answer stops it, and what was said is the next message",
   expect(sent[1]).toBe("等一下，先改登录页");
 });
 
+test("typing while the answer is read sends it like any message, and half a sentence is left alone", async () => {
+  const { app, sent } = await start(SPOKEN, 0.1);
+  await app.press("composer-talk-btn");
+  await app.waitFor("talk-say");
+  await hear(app, "什么时候能好");
+  await app.waitUntil(() => sent.length === 1 && playedFiles(app, "open").length === 1);
+  await app.type("composer-input", "顺便");
+  await app.endAudio();
+  await app.wait(2500);
+  expect(sent.length).toBe(1);
+  expect(app.value("composer-input")).toContain("顺便");
+  await app.type("composer-input", "改登录页");
+  await app.press("talk-say");
+  await app.waitUntil(() => sent.length === 2);
+  expect(sent[1]).toBe("顺便改登录页");
+  await app.waitUntil(() => playedFiles(app, "open").length === 2);
+  await app.type("composer-input", "停一下");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sent.length === 3);
+  expect(sent[2]).toBe("停一下");
+  expect(app.shows("talk-end")).toBe(true);
+});
+
 test("a noise that is no word only holds the answer for a moment", async () => {
   const { app, sent } = await start(SPOKEN);
   await ask(app, "什么时候能好");
+  await app.waitUntil(() => playedFiles(app, "open").length === 1);
+  await app.wait(300);
+  expect(playedFiles(app, "resume").length).toBe(0);
   await app.waitUntil(() => playedFiles(app, "resume").length === 1);
   const held = app.audio().filter((call) => call.command === "pause").length;
   await app.wait(1000);

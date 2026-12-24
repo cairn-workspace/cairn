@@ -1,4 +1,5 @@
 import { cleanup, computed, createMotion, effect, type JSX, keymap, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { captionLine } from "../lib/caption-line";
 import { voicePrefs } from "../lib/voice-prefs";
 import { BAR_MS, type HeardLevel, type VoiceFallbackPrompt, voiceEngineItems, type VoiceInput } from "../lib/voice-input";
 import type { VoiceConversation } from "../lib/voice-conversation";
@@ -72,7 +73,7 @@ export function DictateButton(props: { testID: string; voice: VoiceInput }) {
         openNativeMenu([
           ...voiceEngineItems(bootstrapData()?.machines ?? []),
           null,
-          { label: "语音输入设置…", onSelect: () => openSettings("voice") },
+          { label: "语音设置…", onSelect: () => openSettings("voice") },
         ])
       }
     />
@@ -232,6 +233,25 @@ export function VoiceStrip(props: { voice: VoiceInput; talk: VoiceConversation }
   );
 }
 
+function TalkLine(props: { children: JSX.Element }) {
+  return (
+    <Text testID="talk-line" class="min-w-0 flex-1 text-lead text-muted-foreground" style={{ numberOfLines: 1 }}>
+      {props.children}
+    </Text>
+  );
+}
+
+function RollingCaption(props: { sentence: string; part: number | null }) {
+  const line = () => captionLine(props.sentence, props.part);
+  return (
+    <TalkLine>
+      <Text class="text-muted-foreground/20">{line().gone}</Text>
+      <Text class="text-muted-foreground/55">{line().going}</Text>
+      {line().now}
+    </TalkLine>
+  );
+}
+
 function StripLine(props: { use: "voice" | "talk"; voice: VoiceInput; talk: VoiceConversation; onClosed: () => void }) {
   const open = () => props.voice.active() || props.talk.active();
   const motion = createMotion({ initial: { opacity: 0, translateX: reduceMotion() ? 0 : 16 } });
@@ -261,10 +281,10 @@ function StripLine(props: { use: "voice" | "talk"; voice: VoiceInput; talk: Voic
         <Waveform heard={props.voice.heard()} moving={props.voice.phase() === "listening"} />
       </If>
       <If when={waiting()}>
-        <TalkBars speaking={speaking()} />
-        <Text testID="talk-line" class="min-w-0 flex-1 text-lead text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {speaking() ? props.talk.caption() : traceText().thinking}
-        </Text>
+        <TalkBars speaking={speaking() && props.talk.caption() !== ""} />
+        <If when={speaking() ? props.talk.caption() : ""} else={<TalkLine>{traceText().thinking}</TalkLine>}>
+          {(sentence) => <RollingCaption sentence={sentence()} part={props.talk.spokenPart()} />}
+        </If>
       </If>
     </View>
   );

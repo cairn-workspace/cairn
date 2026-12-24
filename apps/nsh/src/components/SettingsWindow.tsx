@@ -163,7 +163,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: "models", label: "模型与账号", icon: "models" },
       { id: "machines", label: "电脑", icon: "monitor" },
-      { id: "voice", label: "语音输入", icon: "microphone" },
+      { id: "voice", label: "语音", icon: "microphone" },
       { id: "automations", label: "自动化", icon: "clock" },
       { id: "skills", label: "技能", icon: "layers" },
     ],
@@ -1328,7 +1328,7 @@ export function SettingsWindow() {
       usage: "用量 token 费用 统计 分享图 usage cost",
       models: "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
       machines: "电脑 runner 执行任务 ubuntu arch linux 运行环境 更新 移除 machines",
-      voice: "语音输入 听写 转写 麦克风 词库 引擎 qwen whisper voice transcribe dictation",
+      voice: "语音输入 语音对话 朗读 听写 转写 麦克风 词库 引擎 qwen whisper voice transcribe dictation",
       automations: "自动化 定时 cron automations",
       skills: "技能 skills",
       apps: "应用 mcp 连接器 apps",

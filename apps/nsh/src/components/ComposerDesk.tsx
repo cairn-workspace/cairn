@@ -141,6 +141,7 @@ export function createComposerDesk(input: DeskInput) {
     words: text,
     send: () => sendDraft("interrupt"),
     stop: input.stop,
+    sending: input.sending,
     running: input.running,
     reply: input.reply,
     writing: input.writing ?? (() => ""),

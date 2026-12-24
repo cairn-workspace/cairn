@@ -2,6 +2,14 @@ export const DONE_MS = 600;
 export const PAUSE_MS = 1200;
 export const UNFINISHED_MS = 4000;
 const QUIET_LEVEL = 0.35;
+const CUT_IN_LEVEL = 0.15;
+const CUT_IN_MS = 400;
+const CUT_IN_WITHIN_MS = 700;
+const ECHO_SETTLES_MS = 500;
+const LEAST_VOICE = 0.08;
+const VOICE_SHARE = 0.4;
+const FLOOR_RISE = 0.01;
+const PEAK_FALL = 0.01;
 
 const AUTOMATIC_STOP = /[\s.。]+$/;
 const ASKED =
@@ -22,6 +30,36 @@ export function turnWaitMs(words: string): number {
   return ASKED.test(said) || EITHER_OR.test(said) ? DONE_MS : PAUSE_MS;
 }
 
-export function endOfTurn(now: { words: string; unchangedMs: number; level: number }): boolean {
-  return now.words.trim().length > 0 && now.unchangedMs >= turnWaitMs(now.words) && now.level < QUIET_LEVEL;
+export function createVoiceWatch() {
+  let floor: number | null = null;
+  let peak = 0;
+  let voiceAt = 0;
+  return (level: number, at: number): number => {
+    if (floor === null) {
+      floor = level;
+      peak = level;
+      voiceAt = at;
+    }
+    floor = level < floor ? level : floor + (level - floor) * FLOOR_RISE;
+    peak = level > peak ? level : peak - (peak - floor) * PEAK_FALL;
+    if (level > floor + Math.max(LEAST_VOICE, (peak - floor) * VOICE_SHARE)) voiceAt = at;
+    return at - voiceAt;
+  };
+}
+
+export const isLoud = (level: number) => level > CUT_IN_LEVEL;
+
+export function createCutInWatch(everyMs: number) {
+  let loud: number[] = [];
+  return (level: number, at: number, playingSince: number): boolean => {
+    if (isLoud(level) && at - playingSince > ECHO_SETTLES_MS) loud.push(at);
+    loud = loud.filter((then) => at - then < CUT_IN_WITHIN_MS);
+    if (loud.length * everyMs < CUT_IN_MS) return false;
+    loud = [];
+    return true;
+  };
+}
+
+export function endOfTurn(now: { words: string; unchangedMs: number; quietMs: number; level: number }): boolean {
+  return now.words.trim().length > 0 && Math.min(now.unchangedMs, now.quietMs) >= turnWaitMs(now.words) && now.level < QUIET_LEVEL;
 }

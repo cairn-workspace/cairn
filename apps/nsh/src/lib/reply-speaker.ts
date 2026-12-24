@@ -66,7 +66,8 @@ async function readBySystem(text: string, signal: AbortSignal, onPiece: (piece: 
   }
 }
 
-export function createReplySpeaker(input: { onSentence: (sentence: string) => void }) {
+export function createReplySpeaker(input: { onSentence: (sentence: string) => void; onProgress?: (part: number) => void }) {
+  let playingSince = 0;
   let current: { stop: () => void; pause: () => void; resume: () => void } | null = null;
 
   const say = async (
@@ -96,6 +97,7 @@ export function createReplySpeaker(input: { onSentence: (sentence: string) => vo
       },
       resume: () => {
         paused = false;
+        playingSince = Date.now();
         void player?.play().catch(() => endPiece());
       },
     };
@@ -129,7 +131,11 @@ export function createReplySpeaker(input: { onSentence: (sentence: string) => vo
         await new Promise<void>((done) => {
           endPiece = done;
           playing.on("end", done);
+          playing.on("progress", ({ currentTime, duration }) => {
+            if (player === playing && duration > 0 && Number.isFinite(duration)) input.onProgress?.(Math.min(1, currentTime / duration));
+          });
           playing.on("error", () => done());
+          playingSince = Date.now();
           if (!paused) void playing.play().catch(() => done());
           if (control.signal.aborted) done();
         });
@@ -163,5 +169,5 @@ export function createReplySpeaker(input: { onSentence: (sentence: string) => vo
     return said > 0 ? "spoken" : "unspoken";
   };
 
-  return { say, stop: () => current?.stop(), pause: () => current?.pause(), resume: () => current?.resume() };
+  return { say, playingSince: () => playingSince, stop: () => current?.stop(), pause: () => current?.pause(), resume: () => current?.resume() };
 }

@@ -168,7 +168,10 @@ export function Composer(props: { desk: ComposerDesk; placeholder: string; child
     };
   };
   const placeholder = () => {
-    if (desk.talk.active()) return desk.talk.phase() === "listening" && desk.voice.active() ? "请说话…" : "";
+    if (desk.talk.active()) {
+      if (desk.talk.phase() === "speaking") return desk.talk.canCutIn() ? "直接说话就能打断，也可以打字" : "可以打字，或点右边的按钮打断";
+      return desk.talk.phase() === "listening" && desk.voice.active() ? "请说话…" : "";
+    }
     if (desk.voice.active()) return "请说话…";
     const session = desk.question();
     if (!session) return props.placeholder;

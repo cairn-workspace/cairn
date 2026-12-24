@@ -3,7 +3,7 @@ import { VOICE_DEFAULT_MAX_SENTENCES } from "../../../../packages/shared/src/pro
 import { extractSpokenSummary } from "../../../../packages/shared/src/voice-summary";
 import type { HostConfig } from "../api/types";
 import { createReplySpeaker } from "./reply-speaker";
-import { endOfTurn, turnWaitMs, UNFINISHED_MS } from "./turn-end";
+import { createCutInWatch, createVoiceWatch, endOfTurn, isLoud, turnWaitMs, UNFINISHED_MS } from "./turn-end";
 import type { VoiceInput } from "./voice-input";
 import { voicePrefs } from "./voice-prefs";
 
@@ -16,11 +16,9 @@ export interface SpokenReply {
 
 const REPLY_LANDS_MS = 1500;
 const WATCH_MS = 50;
-const CUT_IN_LEVEL = 0.15;
-const CUT_IN_MS = 200;
 const FALSE_ALARM_MS = 1500;
 const LONGEST_TRY_MS = 3000;
-const BEFORE_CUT_IN_MS = 800;
+const BEFORE_CUT_IN_MS = 1200;
 
 const FENCE = /```|~~~/g;
 const SENTENCE_DONE = /[.!?。！？；]$/;
@@ -36,6 +34,7 @@ export function createVoiceConversation(input: {
   words: () => string;
   send: () => Promise<unknown>;
   stop: () => Promise<unknown>;
+  sending: () => boolean;
   running: () => boolean;
   reply: () => SpokenReply | null;
   writing: () => string;
@@ -47,13 +46,21 @@ export function createVoiceConversation(input: {
   const caption = signal("");
   const muted = signal(false);
   const holding = signal(false);
-  const speaker = createReplySpeaker({ onSentence: (sentence) => caption.set(sentence) });
+  const queued = signal(false);
+  const typing = signal(false);
+  const spokenPart = signal<number | null>(null);
+  const speaker = createReplySpeaker({
+    onSentence: (sentence) => {
+      spokenPart.set(null);
+      caption.set(sentence);
+    },
+    onProgress: (part) => spokenPart.set(part),
+  });
   let before: string | null = null;
   let ran = false;
   let toldUnspoken = false;
   let said: string | null = null;
   let trying = false;
-  let loudMs = 0;
   let loudAt = 0;
   let triedAt = 0;
   let noisy = false;
@@ -75,8 +82,10 @@ export function createVoiceConversation(input: {
 
   const listen = () => {
     caption.set("");
+    const typed = spokenWords() !== "";
+    typing.set(typed);
     phase.set("listening");
-    if (untracked(muted)) return;
+    if (untracked(muted) || typed) return;
     hear();
     if (!untracked(voice.active)) end();
   };
@@ -92,13 +101,24 @@ export function createVoiceConversation(input: {
     before = untracked(input.reply)?.id ?? null;
     ran = false;
     said = null;
+    typing.set(false);
     phase.set("thinking");
+    if (untracked(input.sending)) queued.set(true);
+    else await deliver();
+  };
+
+  const deliver = async () => {
     await input.send();
     if (now() === "thinking" && spokenWords()) end();
   };
 
   const saidIt = () => {
-    if (now() !== "listening" || !spokenWords()) return;
+    if (now() === "off" || trying || !spokenWords()) return;
+    if (now() !== "listening") {
+      speaker.stop();
+      phase.set("listening");
+      return void sendWords();
+    }
     voice.finishAndSend(() => void sendWords());
   };
 
@@ -146,6 +166,8 @@ export function createVoiceConversation(input: {
     openedAt = null;
     holding.set(false);
     muted.set(false);
+    queued.set(false);
+    typing.set(false);
     phase.set("off");
     voice.hangUp();
   };
@@ -201,16 +223,18 @@ export function createVoiceConversation(input: {
     if (phase() !== "listening") return;
     let words = "";
     let changedAt = Date.now();
+    const quietFor = createVoiceWatch();
     const watch = setInterval(() => {
       const heardNow = untracked(input.words);
       if (heardNow !== words) {
         words = heardNow;
         changedAt = Date.now();
       }
-      if (untracked(holding)) return;
+      if (untracked(holding) || untracked(typing)) return;
       const resolved = untracked(muted) ? !untracked(voice.active) && turnWaitMs(words) < UNFINISHED_MS : untracked(voice.phase) === "listening";
       const level = untracked(muted) ? 0 : (untracked(voice.heard).at(-1)?.level ?? 0);
-      if (resolved && endOfTurn({ words, unchangedMs: Date.now() - changedAt, level })) saidIt();
+      const quietMs = quietFor(level, Date.now());
+      if (resolved && endOfTurn({ words, unchangedMs: Date.now() - changedAt, quietMs, level })) saidIt();
     }, 100);
     cleanup(() => clearInterval(watch));
   });
@@ -220,7 +244,12 @@ export function createVoiceConversation(input: {
     untracked(mute);
   });
   effect(() => {
-    if (phase() !== "listening" || voice.active()) return;
+    if (!typing() || input.words().trim()) return;
+    typing.set(false);
+    if (untracked(phase) === "listening" && !untracked(muted)) untracked(hear);
+  });
+  effect(() => {
+    if (phase() !== "listening" || voice.active() || typing()) return;
     queueMicrotask(() => {
       if (now() !== "listening" || untracked(voice.active) || untracked(muted)) return;
       if (openedAt === null) return end();
@@ -232,9 +261,11 @@ export function createVoiceConversation(input: {
   effect(() => {
     if ((phase() !== "speaking" && phase() !== "thinking") || muted()) return;
     const known = untracked(input.words);
+    const cutsIn = createCutInWatch(WATCH_MS);
     const watch = setInterval(() => {
       if (!voice.hearsOverSpeaker()) return;
-      const loud = voice.level() > CUT_IN_LEVEL;
+      const level = voice.level();
+      const loud = isLoud(level);
       if (loud) loudAt = Date.now();
       else noisy = false;
       if (trying) {
@@ -246,9 +277,7 @@ export function createVoiceConversation(input: {
         }
         return;
       }
-      loudMs = loud && !noisy ? loudMs + WATCH_MS : 0;
-      if (loudMs < CUT_IN_MS) return;
-      loudMs = 0;
+      if (!cutsIn(noisy ? 0 : level, Date.now(), speaker.playingSince())) return;
       trying = true;
       triedAt = Date.now();
       if (now() === "speaking") speaker.pause();
@@ -273,11 +302,21 @@ export function createVoiceConversation(input: {
       cleanup(() => clearTimeout(waiting));
     }
   });
+  effect(() => {
+    if (!queued() || input.sending()) return;
+    queueMicrotask(() => {
+      if (!untracked(queued)) return;
+      queued.set(false);
+      void deliver();
+    });
+  });
   cleanup(end);
 
   return {
     phase,
     caption,
+    spokenPart,
+    canCutIn: () => voice.hearsOverSpeaker() && !muted(),
     muted,
     holding,
     active: () => phase() !== "off",
