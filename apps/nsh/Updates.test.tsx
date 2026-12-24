@@ -78,6 +78,7 @@ test("checking for updates by hand always answers", async () => {
   await app.waitFor("settings-nav-general");
   await app.press("settings-nav-general");
   await app.waitFor("check-update-btn");
+  expect(app.texts().join(" ")).toContain("Preview");
   await app.press("check-update-btn");
   await app.waitFor("settings-update-action");
   await app.press("settings-update-action");
@@ -177,6 +178,7 @@ test("downloading, ready, and installing update states stay visible in sidebar a
   await app.waitFor("settings-nav-general");
   await app.press("settings-nav-general");
   await app.waitFor("check-update-btn");
+  expect(app.texts().join(" ")).toContain("Preview");
   await app.press("check-update-btn");
   await app.waitFor("settings-update-action");
   await app.press("settings-update-action");
@@ -224,6 +226,7 @@ test("failed update surfaces retry control in sidebar and settings and recovers 
   await app.waitFor("settings-nav-general");
   await app.press("settings-nav-general");
   await app.waitFor("check-update-btn");
+  expect(app.texts().join(" ")).toContain("Preview");
   await app.press("check-update-btn");
   await app.waitFor("settings-update-action");
   await app.press("settings-update-action");

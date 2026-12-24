@@ -1,6 +1,11 @@
 import { createMotion, Easing, openUrl, reduceMotion, signal, Text, token, View } from "nsh";
-import { Button } from "nsh/base";
-import { parseStructuredReleaseNotes, type ReleaseNoteKind } from "../lib/app-update";
+import { Button, TextView } from "nsh/base";
+import {
+  formatReleaseNoteItemMarkdown,
+  parseReleaseMeta,
+  parseStructuredReleaseNotes,
+  type ReleaseNoteKind,
+} from "../lib/app-update";
 import { showToast } from "../lib/toast";
 import {
   appReleaseChannel,
@@ -10,18 +15,20 @@ import {
   updatedMeta,
   updatedTo,
 } from "../store/app-store";
+import { AppScroll } from "../ui/app-scroll";
+import { AppSheet } from "../ui/app-sheet";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { BrandMark, CheckSeal, Icon } from "../ui/icons";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { CONTROL_FILL, MacButton } from "../ui/primitives";
-import { FormSheet, SheetCard } from "../ui/settings-parts";
+import { SheetFooter } from "../ui/settings-parts";
 
-const BADGE_CLASS: Record<ReleaseNoteKind, { wrap: string; text: string }> = {
-  highlights: { wrap: "bg-violet-500/12", text: "text-violet-700 dark:text-violet-300" },
-  new: { wrap: "bg-emerald-500/12", text: "text-emerald-700 dark:text-emerald-300" },
-  improved: { wrap: "bg-sky-500/12", text: "text-sky-700 dark:text-sky-300" },
-  fixed: { wrap: "bg-amber-500/12", text: "text-amber-700 dark:text-amber-300" },
-  other: { wrap: "bg-foreground/[0.06]", text: "text-muted-foreground" },
+const SECTION_ICON: Record<ReleaseNoteKind, string> = {
+  highlights: "sparkles",
+  new: "plus",
+  improved: "zap",
+  fixed: "wrench",
+  other: "layers",
 };
 
 function UpdatedNoticePill(props: { version: string; onOpen: () => void; onClose: () => void }) {
@@ -61,8 +68,10 @@ export function UpdatedNotice() {
   const sheetOpen = signal(false);
   const channel = () => appReleaseChannel();
   const releaseUrl = () => appReleasePageUrl();
-  const sections = () => parseStructuredReleaseNotes(updatedMeta()?.notes ?? null, traceLocale());
-  const itemCount = () => sections().reduce((sum, section) => sum + section.items.length, 0);
+  const rawNotes = () => updatedMeta()?.notes ?? null;
+  const meta = () => parseReleaseMeta(rawNotes());
+  const sections = () => parseStructuredReleaseNotes(rawNotes(), traceLocale());
+  const subtitle = () => (meta().date ? `${channel()} · ${meta().date}` : channel());
 
   const openChangelog = () => {
     sheetOpen.set(true);
@@ -86,86 +95,88 @@ export function UpdatedNotice() {
             onOpen={openChangelog}
             onClose={dismissAll}
           />
-          <FormSheet
+          <AppSheet
             testID="changelog-sheet"
             open={sheetOpen()}
-            closeOnBackdropPress
-            width={480}
-            named
-            settled
-            confirm="知道了"
-            onConfirm={dismissAll}
+            label={meta().headline ?? `已更新到 ${version()}`}
+            width={540}
             onClose={dismissAll}
-            listHeight={itemCount() > 7 ? 320 : undefined}
-            icon={<CheckSeal size={20} color={token("update-seal")} />}
-            title={`已更新到 ${version()}`}
-            headerAccessory={
-              <View class="rounded-full bg-foreground/[0.06] px-2 py-0.5">
-                <Text class="text-[11px] font-medium text-muted-foreground">{channel()}</Text>
-              </View>
-            }
-            footer={
-              <NativeTooltip text="在 GitHub 查看完整发布记录" placement="top" testID="tooltip-changelog-github">
-                <Button
-                  testID="changelog-open-github"
-                  accessibilityLabel="在 GitHub 查看完整发布记录"
-                  onPress={openExternal}
-                  class={`h-[30px] flex-row items-center gap-1 rounded-full px-2.5 ${CONTROL_FILL}`}
-                >
-                  <BrandMark vendor="github" size={14} />
-                  <Icon name="external-link" size={12} tone="muted" />
-                </Button>
-              </NativeTooltip>
-            }
           >
-            <If
-              when={sections().length > 0}
-              else={
-                <SheetCard>
-                  <View class="py-3">
-                    <Text class="text-[13px] leading-5 text-muted-foreground">
+            <View class="gap-4">
+              <View class="gap-1.5">
+                <Text class="text-[18px] font-semibold leading-[24px] text-foreground">
+                  {meta().headline ?? `已更新到 ${version()}`}
+                </Text>
+                <View class="flex-row items-center gap-2">
+                  <View class="rounded-full bg-foreground/[0.06] px-2 py-0.5">
+                    <Text class="font-mono text-[11.5px] font-medium text-muted-foreground">{version()}</Text>
+                  </View>
+                  <Text class="text-[12px] text-muted-foreground">{subtitle()}</Text>
+                </View>
+              </View>
+
+              <If
+                when={sections().length > 0}
+                else={
+                  <View class="py-4">
+                    <Text class="text-[13px] leading-[20px] text-muted-foreground">
                       本次更新未附带详细说明，点击左下角 GitHub 图标查看完整提交记录。
                     </Text>
                   </View>
-                </SheetCard>
-              }
-            >
-              <View class="gap-3">
-                <Each of={sections()} key={(section) => `${section.kind}:${section.label}`}>
-                  {(section) => (
-                    <SheetCard>
-                      <View class="gap-2.5 py-3">
-                        <View class="flex-row items-center">
-                          <View class={`rounded-full px-2 py-0.5 ${BADGE_CLASS[section().kind].wrap}`}>
-                            <Text class={`text-[11px] font-semibold ${BADGE_CLASS[section().kind].text}`}>
-                              {section().label}
-                            </Text>
+                }
+              >
+                <AppScroll testID="changelog-scroll" style={{ maxHeight: 420 }} class="pr-1">
+                  <View class="gap-5 pb-2 pt-1">
+                    <Each of={sections()} key={(section) => `${section.kind}:${section.label}`}>
+                      {(section) => (
+                        <View class="gap-2">
+                          <View class="flex-row items-center gap-1.5">
+                            <Icon name={SECTION_ICON[section().kind]} size={16} tone="muted" />
+                            <Text class="text-[14px] font-semibold text-foreground">{section().label}</Text>
+                          </View>
+                          <View class="gap-2 pl-0.5">
+                            <Each of={section().items} key={(item, idx) => `${idx}:${item.text}`}>
+                              {(item) => (
+                                <View class="flex-row items-start gap-2">
+                                  <Text class="mt-[1px] text-[13px] leading-[20px] text-foreground/70">•</Text>
+                                  <TextView
+                                    selectable
+                                    markdown={formatReleaseNoteItemMarkdown(item())}
+                                    class="min-w-0 flex-1 text-[13px] leading-[20px] text-foreground"
+                                  />
+                                </View>
+                              )}
+                            </Each>
                           </View>
                         </View>
-                        <View class="gap-2">
-                          <Each of={section().items} key={(item, idx) => `${idx}:${item.text}`}>
-                            {(item) => (
-                              <View class="flex-row items-start gap-2">
-                                <Text class="mt-[1px] text-[13px] leading-5 text-muted-foreground">•</Text>
-                                <Text class="min-w-0 flex-1 text-[13px] leading-5 text-foreground">{item().text}</Text>
-                                <If when={item().pr}>
-                                  {(pr) => (
-                                    <Text class="shrink-0 pt-[2px] font-mono text-[11px] text-muted-foreground">
-                                      {pr()}
-                                    </Text>
-                                  )}
-                                </If>
-                              </View>
-                            )}
-                          </Each>
-                        </View>
-                      </View>
-                    </SheetCard>
-                  )}
-                </Each>
+                      )}
+                    </Each>
+                  </View>
+                </AppScroll>
+              </If>
+
+              <View class="border-t-[0.5px] border-hairline">
+                <SheetFooter
+                  testID="changelog-sheet"
+                  confirm="知道了"
+                  onConfirm={dismissAll}
+                  leading={
+                    <NativeTooltip text="在 GitHub 查看完整发布记录" placement="top" testID="tooltip-changelog-github">
+                      <Button
+                        testID="changelog-open-github"
+                        accessibilityLabel="在 GitHub 查看完整发布记录"
+                        onPress={openExternal}
+                        class={`h-[30px] flex-row items-center gap-1 rounded-full px-2.5 ${CONTROL_FILL}`}
+                      >
+                        <BrandMark vendor="github" size={14} />
+                        <Icon name="external-link" size={12} tone="muted" />
+                      </Button>
+                    </NativeTooltip>
+                  }
+                />
               </View>
-            </If>
-          </FormSheet>
+            </View>
+          </AppSheet>
         </>
       )}
     </If>

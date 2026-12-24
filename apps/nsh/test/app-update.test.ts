@@ -1,7 +1,9 @@
 import { expect, test } from "nsh/test";
 import {
   createAppUpdateController,
+  formatReleaseNoteItemMarkdown,
   IDLE_APP_UPDATE,
+  parseReleaseMeta,
   parseReleaseNotesLines,
   parseStructuredReleaseNotes,
   RELEASE_CANARY_URL,
@@ -223,7 +225,34 @@ test("parseStructuredReleaseNotes parses bilingual categories, strips details, a
   ]);
   expect(parseStructuredReleaseNotes(md, "en")).toEqual([
     { kind: "new", label: "New", items: [{ text: "add canvas rings", pr: "#6596" }] },
-    { kind: "fixed", label: "Fixed", items: [{ text: "avoid flicker", pr: "#6597" }] },
+    { kind: "fixed", label: "Fixes", items: [{ text: "avoid flicker", pr: "#6597" }] },
   ]);
   expect(parseStructuredReleaseNotes("Cairn Canary (金丝雀版) 0.1.9290: 0 user-facing update(s), 0 internal change(s).", "zh")).toEqual([]);
+});
+
+test("parseStructuredReleaseNotes parses topic prefixes, Improvements/Fixes, and inline code", () => {
+  const md = [
+    "# Multiple Claude and ChatGPT accounts",
+    "2026-12-24",
+    "## English",
+    "### New",
+    "- **Chat:** Type `/side` to open a side chat",
+    "### Improvements",
+    "- Updater: Show download progress in toast (#6572)",
+    "### Fixes",
+    "- Files: Fixed links breaking after moving folders",
+  ].join("\n");
+
+  expect(parseReleaseMeta(md)).toEqual({
+    headline: "Multiple Claude and ChatGPT accounts",
+    date: "2026-12-24",
+  });
+  const sections = parseStructuredReleaseNotes(md, "en");
+  expect(sections).toEqual([
+    { kind: "new", label: "New", items: [{ topic: "Chat", separator: ":", text: "Type `/side` to open a side chat" }] },
+    { kind: "improved", label: "Improvements", items: [{ topic: "Updater", separator: ":", text: "Show download progress in toast", pr: "#6572" }] },
+    { kind: "fixed", label: "Fixes", items: [{ topic: "Files", separator: ":", text: "Fixed links breaking after moving folders" }] },
+  ]);
+  expect(formatReleaseNoteItemMarkdown(sections[0]!.items[0]!)).toBe("**Chat:** Type `/side` to open a side chat");
+  expect(formatReleaseNoteItemMarkdown(sections[1]!.items[0]!)).toBe("**Updater:** Show download progress in toast #6572");
 });
