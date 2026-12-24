@@ -60,7 +60,7 @@ class MockOarSession implements OarRuntimeSession {
   readonly deliverCalls: { input: string; inputId: string | undefined }[] = [];
   readonly log: RawEvent[] = [];
   disposed = false;
-  private status: 'idle' | 'running' = 'idle';
+  private turn: 'idle' | 'running' = 'idle';
   private observer: ((record: RawEvent) => void) | undefined;
   private nextSeq = 0;
 
