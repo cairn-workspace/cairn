@@ -1,13 +1,3 @@
-export const AGENT_SKILL_CREATE_WORD = '创建';
-
-export const AGENT_SKILL_UPDATE_WORD = '更新';
-
-export const AGENT_MAIL_SEND_LABEL = '邮件: send';
-
-export const AGENT_MAIL_SEARCH_LABEL = '邮件: search';
-
-export const AGENT_MAIL_READ_LABEL = '邮件: read';
-
 export const AGENT_TURN_END_REASON = '回合已结束';
 
 export const OAR_TASK_ENDED_REASON = '任务已结束';
@@ -46,8 +36,4 @@ export function agentProposalRejected(proposalId: string, outcome: string): stri
 
 export function agentMemoryLine(title: string, content: string): string {
   return `- ${title}：${content}`;
-}
-
-export function agentSkillNotPermitted(agent: string, tool: string, action: string): string {
-  return `${agent} 未获「${tool}」授权（工作策略 tools），无法${action}技能`;
 }
