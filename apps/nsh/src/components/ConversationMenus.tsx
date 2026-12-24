@@ -9,6 +9,7 @@ import { childrenOf, groupOarRecords } from "../lib/work-trace";
 import {
   activeView,
   appZoom,
+  bootstrapData,
   closeHelper,
   currentConversationId,
   currentProject,
@@ -29,7 +30,6 @@ import {
   selectView,
   setRightTab,
   settingsCache,
-  selectView,
   sidebarOpen,
   traceLocale,
   sidebarLaidWidth,

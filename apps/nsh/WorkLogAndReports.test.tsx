@@ -70,7 +70,7 @@ test("mixed steps read as a sentence, toolSummary carries description + duration
         name: "git_receipt",
         stage: "ended",
         result: "ok",
-        output: { branch: "feat/readable-work-log", headSha: "abcdef1", ahead: 1, files: ["apps/nsh/src/lib/trace-text.ts"], pushed: true, reason: null },
+        output: { branch: "feat/readable-work-log", headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ahead: 1, files: ["apps/nsh/src/lib/trace-text.ts"], pushed: true, reason: null },
       },
     },
   ];
@@ -143,7 +143,7 @@ test("conversation renders reported-back task cards and pressing opens the task 
         name: "git_receipt",
         stage: "ended",
         result: "ok",
-        output: { branch: "feat/parser-edge-cases", headSha: "1234567", ahead: 1, files: ["src/a.ts"], pushed: true, reason: null },
+        output: { branch: "feat/parser-edge-cases", headSha: "1111111111111111111111111111111111111111", ahead: 1, files: ["src/a.ts"], pushed: true, reason: null },
       },
     },
     { sessionId: "oar-t1", runEpoch: 1, oarSeq: 10, globalSeq: 10, at: 6000, kind: "assistant", payload: { text: "All parser tests pass." } },
@@ -214,5 +214,83 @@ test("conversation renders reported-back task cards and pressing opens the task 
   await maybeShoot(app, "03-expanded-thinking-icon-and-summary-duration");
 
   await app.press("task-origin-link");
+  await app.waitFor("reported-tasks-heading");
+});
+
+test("standalone task view shows top-bar origin breadcrumb that navigates back to parent conversation", async () => {
+  const oarRecords: OarStreamRecord[] = [
+    { sessionId: "oar-t1", runEpoch: 1, oarSeq: 1, globalSeq: 1, at: 1000, kind: "user", payload: { text: "Fix the parser edge cases" } },
+    {
+      sessionId: "oar-t1",
+      runEpoch: 1,
+      oarSeq: 2,
+      globalSeq: 2,
+      at: 2000,
+      kind: "tool",
+      payload: {
+        type: GIT_RECEIPT_STREAM_TYPE,
+        name: "git_receipt",
+        stage: "ended",
+        result: "ok",
+        output: {
+          branch: "feat/parser-edge-cases",
+          headSha: "1111111111111111111111111111111111111111",
+          ahead: 1,
+          files: ["src/a.ts"],
+          pushed: true,
+          reason: null,
+        },
+      },
+    },
+    { sessionId: "oar-t1", runEpoch: 1, oarSeq: 3, globalSeq: 3, at: 3000, kind: "assistant", payload: { text: "All parser tests pass." } },
+  ];
+
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    urlScheme: "cairn://todo/t1",
+    storage: { "cairn.onboarded.v1": "1" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", locale: "en" },
+          projects: [{ id: "p1", name: "cairn" }],
+          todos: [
+            { id: "t1", title: "Fix parser", projectId: "p1", phase: "done", oarSessionId: "oar-t1", sourceRef: "chief:chief-1" },
+          ],
+          machines: [],
+          chiefThreads: [{ id: "chief-1", projectId: null, title: "Release Prep" }],
+          coordinatorChief: { threadId: "chief-1" },
+        },
+      },
+      "GET *conversations/chief-1/messages*": {
+        status: 200,
+        body: {
+          messages: [
+            { id: "m-user", role: "user", content: "Run parser task", createdAt: 1 },
+            { id: "rep-1", role: "system", content: { kind: "thread-report", todoId: "t1", phase: "done", seqNum: 1, title: "Fix parser", line: "All parser tests pass." }, createdAt: 2 },
+          ],
+        },
+      },
+      "GET *api/oar/sessions/oar-t1/records*": { status: 200, body: { records: oarRecords } },
+      "GET *api/oar/sessions/oar-t1": { status: 200, body: { id: "oar-t1", status: "completed" } },
+    },
+  });
+
+  await app.waitFor("task-origin-breadcrumb");
+  await app.waitFor("task-origin-link");
+  await app.waitFor("task-checkout-branch");
+  const texts = app.texts().join(" ");
+  expect(texts).toContain("Release Prep");
+  expect(texts).toContain("From Release Prep");
+  expect(texts).toContain("Working directory created");
+  expect(texts).toContain("feat/parser-edge-cases");
+  await maybeShoot(app, "04-standalone-task-origin-breadcrumb");
+
+  await app.press("task-origin-breadcrumb");
   await app.waitFor("reported-tasks-heading");
 });
