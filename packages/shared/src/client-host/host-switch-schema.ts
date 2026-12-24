@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hostTransportEndpointSchema } from '../e2ee-relay/transport-race.js';
 import { isLoopbackHost } from '../loopback.js';
 import { DEVICE_TOKEN_PREFIX } from '../remote-access.js';
 
@@ -12,6 +13,7 @@ export const remoteHostSchema = z.object({
   name: z.string().default(''),
   url: z.string().min(1),
   environmentId: z.string().min(1).optional(),
+  endpoints: z.array(hostTransportEndpointSchema).optional(),
 });
 export type RemoteHost = z.infer<typeof remoteHostSchema>;
 
@@ -249,6 +251,7 @@ export function sanitizePersistedHosts(hosts: PersistedHosts): {
       name,
       url,
       ...(remote.environmentId !== undefined ? { environmentId: remote.environmentId } : {}),
+      ...(remote.endpoints !== undefined ? { endpoints: remote.endpoints } : {}),
     });
   }
 
