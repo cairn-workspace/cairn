@@ -1,0 +1,71 @@
+name: tests-clock-ahead
+run-name: tests with the clock ahead (${{ github.event_name }})
+
+on:
+  schedule:
+    - cron: '23 4 * * 0'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/tests-clock-ahead.yml'
+
+concurrency:
+  group: tests-clock-ahead-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: ${{ matrix.days }} days ahead, shard ${{ matrix.shard }}/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        days: [30, 365]
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install faketime
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq faketime
+      - name: Unit tests
+        env:
+          DAYS: ${{ matrix.days }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/faketime/libfaketimeMT.so.1
+          export FAKETIME="+${DAYS}d" FAKETIME_DONT_FAKE_MONOTONIC=1
+          node -e 'console.log("the tests see", new Date().toISOString())'
+          VITEST_PROJECT_SET=light node scripts/testing/test-temp-run.mjs -- pnpm test --shard="$SHARD/3"
+
+  report:
+    needs: unit
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open an issue, or add this run to the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='Unit tests fail with the clock 30 or 365 days ahead'
+          body="A test passes today and will fail after a date it has written down. The failing jobs name the file: $RUN_URL"
+          open=$(gh issue list --state open --label auto:failure --limit 200 --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "$title" --label auto:failure --body "$body"
+          fi
