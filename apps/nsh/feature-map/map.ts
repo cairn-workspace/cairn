@@ -18,7 +18,8 @@ export type Situation =
   | "speech-model-unavailable"
   | "system-speech"
   | "nothing-connected"
-  | "desktop-app";
+  | "desktop-app"
+  | "agent-asks-for-a-key";
 
 export interface Feature {
   id: string;
@@ -77,6 +78,11 @@ export const FEATURES: readonly Feature[] = [
     id: "composer-mention", title: "@ 和 / 列表", after: "coordinator", enter: [{ type: "/", into: "composer-input" }], shows: "composer-suggestions",
     use: "`/` lists skills, `@` lists projects, tasks and computers. ↑↓ moves, ↩ inserts, Esc closes.",
     code: ["src/components/ComposerSuggestions.tsx", "src/lib/mentions.ts"],
+  },
+  {
+    id: "secret-card", title: "填写密钥", given: "agent-asks-for-a-key", after: "coordinator", enter: [], shows: "secret-card-key-1", also: ["open-key-page"],
+    use: "Paste the key into `secret-input`, ↩ or `secret-save` tests and keeps it, `secret-decline` goes on without it. Afterwards `secret-reopen` replaces it.",
+    code: ["src/components/SecretCard.tsx", "src/lib/secret-card.ts"],
   },
   {
     id: "model-picker", title: "模型与推理强度", after: "coordinator", enter: [{ key: "mod+shift+m" }], shows: "model-picker-search",
