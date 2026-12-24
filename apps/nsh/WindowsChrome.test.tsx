@@ -63,8 +63,8 @@ for (const [os, zoom, help] of [
       width: 1280,
       height: 820,
       storage: {
-        "cairn.nsh.onboarding.done": "1",
-        "cairn.host.v1": JSON.stringify({ url: "https://cairn.test", token: "k" }),
+        [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+        [STORAGE_KEYS.HOST]: JSON.stringify({ url: "https://cairn.test", token: "k" }),
       },
       network: {
         "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
