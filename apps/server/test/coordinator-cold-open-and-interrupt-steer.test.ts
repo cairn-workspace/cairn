@@ -35,7 +35,7 @@ import {
   sendChiefMessageFromComposer,
 } from '../src/services/coordinator/service.js';
 import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { bootServer, seedRoute, type TestServer } from './helpers.js';
+import { bootServer, req, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-coord-cold-open-interrupt';
 const ACCEPTED_OUTCOME = { kind: 'accepted' } as unknown as ControlOutcome;
@@ -614,7 +614,7 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
 
   describe('a message sent while the Coordinator is writing', () => {
     function writingCoordinator(name: string) {
-      const s = bootServer({ authToken: OWNER_TOKEN });
+      const s = bootServer();
       disposables.push(() => s.dispose());
       const threadId = seedThread(s, name);
       const log: string[] = [];
@@ -682,14 +682,15 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
         kind === 'steer' ? coordinator.signalSteer(id) : coordinator.signalStop(id),
       );
       disposables.push(() => coordinator.close());
-      const say = (content: string, arrival?: 'interrupt' | 'queue') => {
-        const sent = sendChiefMessageFromComposer(deps, s.team.id, {
-          threadId,
+      const say = async (content: string, arrival?: 'interrupt' | 'queue') => {
+        const sent = await req(s.app, 'POST', `/api/conversations/${threadId}/messages`, {
           content,
+          clientMessageId: `say-${content}`,
           ...(arrival !== undefined ? { arrival } : {}),
         });
+        expect(sent.status).toBe(201);
         coordinator.wake(threadId);
-        return sent.result.message.id;
+        return ((await sent.json()) as { message: { id: string } }).message.id;
       };
       const finish = (text: string) => {
         running = false;
@@ -720,11 +721,11 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
 
     test('interrupting cuts the answer, keeps what was written and answers the new message', async () => {
       const c = writingCoordinator('chief-interrupt-writing');
-      c.say('count the stairs');
+      await c.say('count the stairs');
       await waitFor(() => c.log.length === 1);
       c.type('He went down, counting ninety-one and');
 
-      c.say('make the keeper a cat', 'interrupt');
+      await c.say('make the keeper a cat', 'interrupt');
       await waitFor(() => c.log.length === 3);
       c.finish('The cat went down.');
       await c.coordinator.idle();
@@ -743,9 +744,9 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
 
     test('a queued message waits for the answer to end', async () => {
       const c = writingCoordinator('chief-queue-writing');
-      c.say('count the stairs');
+      await c.say('count the stairs');
       await waitFor(() => c.log.length === 1);
-      const queued = c.say('then the attic', 'queue');
+      const queued = await c.say('then the attic', 'queue');
       expect(chiefPendingMessages(c.s.db, c.threadId)).toEqual([
         { messageId: queued, state: 'queued' },
       ]);
@@ -774,10 +775,10 @@ describe('Coordinator cold-open active window and InterruptBatch steering', () =
 
     test('sending one queued message now leaves the other queued', async () => {
       const c = writingCoordinator('chief-send-now');
-      c.say('count the stairs');
+      await c.say('count the stairs');
       await waitFor(() => c.log.length === 1);
-      const first = c.say('then the attic', 'queue');
-      const second = c.say('then the cellar', 'queue');
+      const first = await c.say('then the attic', 'queue');
+      const second = await c.say('then the cellar', 'queue');
       steerChiefMessage(c.deps, c.s.team.id, c.threadId, second, 'interrupt');
       await waitFor(() => c.log.length === 3);
       expect(c.log).toEqual(['prompt:count', 'abort', 'next turn:then the cellar']);
