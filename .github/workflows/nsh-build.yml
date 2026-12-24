@@ -387,7 +387,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
-      models: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -495,6 +494,9 @@ jobs:
           TITLE="Cairn Native ${NSH_CHANNEL} (${BUILD_VERSION})"
           NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
           trap 'rm -f "$NOTES_FILE"' EXIT
+          RELEASE_NOTES_API_KEY="${{ secrets.RELEASE_NOTES_API_KEY }}" \
+          RELEASE_NOTES_AI_URL="${{ vars.RELEASE_NOTES_AI_URL }}" \
+          RELEASE_NOTES_AI_MODEL="${{ vars.RELEASE_NOTES_AI_MODEL }}" \
           node scripts/ops/release/generate-release-notes.mjs \
             --channel "$NSH_CHANNEL" \
             --version "$BUILD_VERSION" \

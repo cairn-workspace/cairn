@@ -106,17 +106,16 @@ export function groupPrs(prs = []) {
 function firstLaunchSection(channel) {
   if (channel === 'canary') {
     return [
-      '## First Launch / 首次启动',
-      '- **macOS**: `curl -fsSL https://cairne.org/install.sh | sh` (or `xattr -cr /Applications/Cairn.app` if downloaded manually).',
-      '- **Windows**: `irm https://cairne.org/install.ps1 | iex` (or click **More info -> Run anyway** on SmartScreen).',
+      '## Install / 安装',
+      '- **macOS**: `curl -fsSL https://cairne.org/install.sh | sh`',
+      '- **Windows**: `irm https://cairne.org/install.ps1 | iex`',
     ].join('\n');
   }
   return [
-    '## Install & First Launch / 安装与首次启动',
-    '- **macOS (Recommended / 推荐)**: `curl -fsSL https://cairne.org/install.sh | sh` — verifies SHA-256 and clears quarantine so macOS opens cleanly.',
-    '- **Homebrew Tap**: `brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn`',
-    '- **Windows (Recommended / 推荐)**: `irm https://cairne.org/install.ps1 | iex` — verifies SHA-256 and installs to `%LOCALAPPDATA%\\Cairn`.',
-    '- Installed apps update themselves automatically from the signed manifest.',
+    '## Install / 安装',
+    '- **macOS**: `curl -fsSL https://cairne.org/install.sh | sh`',
+    '- **Homebrew**: `brew tap cairn-workspace/tap && HOMEBREW_CASK_OPTS="--no-quarantine" brew install --cask cairn`',
+    '- **Windows**: `irm https://cairne.org/install.ps1 | iex`',
   ].join('\n');
 }
 
@@ -207,9 +206,8 @@ export async function generateWithAi({
   const userPrs = [...g.new, ...g.improved, ...g.fixed];
   if (!token || userPrs.length === 0) return null;
 
-  const endpoint =
-    process.env.RELEASE_NOTES_AI_URL || 'https://models.github.ai/inference/chat/completions';
-  const modelId = model || process.env.RELEASE_NOTES_AI_MODEL || 'openai/gpt-4.1-mini';
+  const endpoint = process.env.RELEASE_NOTES_AI_URL || 'https://api.openai.com/v1/chat/completions';
+  const modelId = model || process.env.RELEASE_NOTES_AI_MODEL || 'gpt-4.1-mini';
   const systemPrompt = [
     'You write Raycast-style bilingual (English and Simplified Chinese) GitHub Release Notes for Cairn, a native desktop workspace for coding agents.',
     'Rules:',
@@ -304,13 +302,7 @@ function loadPrsFromGitHub({ repo, limit = 25 }) {
 
 export async function generateReleaseNotes(options) {
   const { channel, version, sha, repo, prs = [], noAi = false, fetchImpl = fetch, token } = options;
-  const aiToken = noAi
-    ? ''
-    : (token ??
-      process.env.RELEASE_NOTES_API_KEY ??
-      process.env.GH_TOKEN ??
-      process.env.GITHUB_TOKEN ??
-      '');
+  const aiToken = noAi ? '' : (token ?? process.env.RELEASE_NOTES_API_KEY ?? '');
   if (aiToken) {
     try {
       const aiResult = await generateWithAi({
