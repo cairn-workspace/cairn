@@ -2,7 +2,11 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadLocalVncPassword, saveLocalVncPassword } from '../src/desktop/mac-vnc-credentials.js';
+import {
+  getMacUnlockStatus,
+  loadLocalVncPassword,
+  saveLocalVncPassword,
+} from '../src/desktop/mac-vnc-credentials.js';
 
 describe('mac-vnc-credentials error handling (#6365)', () => {
   const dirs: string[] = [];
@@ -58,5 +62,21 @@ describe('mac-vnc-credentials error handling (#6365)', () => {
 
     expect(loaded).toBeUndefined();
     expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('warns without leaking secrets when Keychain unlock credential JSON is corrupted', async () => {
+    const rawCorrupted = '{corrupt-secret-unlock-password-42';
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const status = await getMacUnlockStatus({
+      platform: 'darwin',
+      runSecurity: async () => rawCorrupted,
+    });
+
+    expect(status).toEqual({ enabled: false });
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const logged = String(warnSpy.mock.calls[0]?.[0] ?? '');
+    expect(logged).toContain('corrupted Keychain unlock credential');
+    expect(logged).not.toContain(rawCorrupted);
   });
 });
