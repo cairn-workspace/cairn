@@ -6,7 +6,7 @@ const isMac = platform.os === "macos";
 export const OPTION_ROW = {
   heightPx: 36,
   iconPx: 16,
-  shape: "h-9 flex-row items-center rounded-[10px] px-2",
+  shape: "h-9 flex-row items-center rounded-[10px] first:rounded-t-[12px] last:rounded-b-[12px] px-2",
   label: "text-[13.5px] font-normal text-foreground",
   detail: "text-[13px] text-muted-foreground",
   heading: "text-[12px] text-muted-foreground",
@@ -71,6 +71,35 @@ export const TAKEOVER_COLORS = {
 } as const;
 export const DOT_VIEWPORT_GROUND = "#484a4d";
 export const DOT_VIEWPORT_SHADOW = "0 1px 2px #0f172a0a, 0 8px 24px #0f172a12";
+export const MOBILE_BEZEL_COLORS = {
+  chassisTop: "#52535a",
+  chassisMid: "#2c2d33",
+  chassisBottom: "#1b1c20",
+  rimLight: "#ffffff54",
+  rimMid: "#ffffff20",
+  rimDark: "#00000070",
+  innerBezel: "#09090b",
+  innerRing: "#ffffff12",
+  antenna: "#ffffff24",
+  buttonTop: "#5b5c63",
+  buttonBottom: "#2b2c32",
+  buttonRim: "#ffffff38",
+  screenGround: "#0a0b0e",
+  screenGlowTop: "#1c2230",
+  screenGlowBottom: "#090a0d",
+  screenPillBg: "#ffffff14",
+  screenPillBorder: "#ffffff1f",
+  cutoutFill: "#040406",
+  cutoutBorder: "#ffffff14",
+  lensOuter: "#141a29",
+  lensCore: "#28406e",
+  lensGlint: "#93c5fd66",
+  statusInk: "#ffffff",
+  statusMuted: "#ffffff88",
+  statusSubtle: "#ffffff5c",
+  batteryFill: "#34d399",
+  homeIndicator: "#ffffff88",
+} as const;
 export type NoticeTone = ToastTone;
 
 export const NOTICE_INK: Record<NoticeTone, { glow: string; dot: string; darkDot: string }> = {

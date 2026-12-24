@@ -499,6 +499,13 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
     expect(() => assertSafeStdioCommand('/tmp/x/cua-driver-evil', ['mcp'])).toThrow(
       PasteParseError,
     );
+    expect(
+      assertSafeStdioCommand('~/Applications/iPhoneUse.app/Contents/MacOS/iphone-use-mcp', []),
+    ).toEqual({
+      command: '~/Applications/iPhoneUse.app/Contents/MacOS/iphone-use-mcp',
+      args: [],
+    });
+    expect(() => assertSafeStdioCommand('/tmp/x/iphone-use-mcp-evil', [])).toThrow(PasteParseError);
   });
 
   test('parse-paste with probe:true sums every HTTP tools/list page and reports a stalled list as timeout', async () => {

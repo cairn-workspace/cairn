@@ -5,7 +5,6 @@ import {
   colorScheme,
   computed,
   effect,
-  Path2D,
   reduceMotion,
   signal,
   Text,
@@ -18,60 +17,27 @@ import { Button } from "nsh/base";
 import { actLasts, flightLasts, paintPointer, POINTER_ACTS, type PointerAct } from "../lib/cairn-pointer";
 import { buildComputerViewerHtml } from "../lib/computer-viewer-html";
 import { clamp, mix } from "../lib/curves";
-import { paintTakeover, pointerHome, SEAT, seatInk, type Stage, TAKEOVER_MS } from "../lib/takeover-motion";
+import {
+  COMPUTER_SAY_GAP,
+  computeComputerStage,
+  paintTakeover,
+  pointerHome,
+  SEAT,
+  type Stage,
+  TAKEOVER_MS,
+} from "../lib/takeover-motion";
 import { errorText, hostConfig } from "../store/app-store/state";
 import { computers, computerScreenSessions, connectComputer, disconnectComputer, showToast } from "../store/app-store";
 import { EmptyState } from "../ui/search-field";
 import { Spinner } from "../ui/loading";
 import { DOT_VIEWPORT_GROUND, DOT_VIEWPORT_SHADOW, TAKEOVER_COLORS } from "../ui/surface-tokens";
+import { TakeoverHint, TakeoverSwitch } from "../ui/takeover-seat";
 
-const WIDE_FROM = 500;
 const SCREEN_RATIO = 1.6;
-const SEAT_GAP = 8;
-const SAY_GAP = 12;
-const FOOT = SEAT_GAP + SEAT.height + SAY_GAP + 18;
 const FULL_POINTER_FROM = 820;
 const SMALLEST_POINTER = 0.7;
 
 const LANDS_FIRST: ReadonlySet<PointerAct> = new Set(["click", "drag"]);
-
-const SEAT_ICONS = {
-  cairn: {
-    path: new Path2D("M13 52C16 23 38 9 48 23C58 37 28 53 33 71C38 89 66 93 84 60M16 77C26 62 52 25 74 23C96 21 82 50 57 61"),
-    size: 100,
-    line: 10.5,
-  },
-  owner: {
-    path: new Path2D("M10.5 4.25a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM8 9.25c-2.245 0-4.318 1.055-5.134 3.046-.419 1.022.529 1.954 1.633 1.954h7.002c1.104 0 2.052-.932 1.633-1.954C12.318 10.305 10.245 9.25 8 9.25Z"),
-    size: 16,
-    line: 1.5,
-  },
-} as const;
-
-function Seat(props: { who: keyof typeof SEAT_ICONS; label: string; chosen: boolean; color: string; onPress: () => void }) {
-  const draw = (cx: CanvasRenderingContext2D, room: { width: number }) => {
-    const { path, size, line } = SEAT_ICONS[props.who];
-    cx.scale(room.width / size, room.width / size);
-    cx.lineCap = "round";
-    cx.lineJoin = "round";
-    cx.lineWidth = line;
-    cx.strokeStyle = props.color;
-    cx.stroke(path);
-  };
-  return (
-    <Button
-      testID={`computer-live-seat-${props.who}`}
-      role="radio"
-      accessibilityLabel={props.who === "owner" ? "你来操作" : "Cairn 来操作"}
-      accessibilityState={{ checked: props.chosen }}
-      onPress={props.onPress}
-      class="h-full flex-1 flex-row items-center justify-center gap-1.5 rounded-full"
-    >
-      <Canvas style={{ width: 15, height: 15 }} draw={draw} />
-      <Text class="text-[13px] font-medium" style={{ color: props.color }}>{props.label}</Text>
-    </Button>
-  );
-}
 
 interface Flight {
   from: { x: number; y: number };
@@ -95,20 +61,9 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
   const mounted = untracked(() => props.computerId);
   cleanup(() => disconnectComputer(mounted));
   const pane = signal({ width: 420, height: 680 });
-  const isWide = () => pane().width >= WIDE_FROM;
-  const stage = computed<Stage>(() => {
-    const { width, height } = pane();
-    const side = isWide() ? 32 : 18;
-    const w = Math.min(Math.max(SEAT.width, width - side * 2), Math.round(Math.max(150, height - FOOT - 40) * ratio()), 920);
-    const h = Math.round(w / ratio());
-    const x = Math.round((width - w) / 2);
-    const y = Math.max(12, Math.round((height - h - FOOT) / 2));
-    return {
-      screen: { x, y, w, h },
-      seat: { x: Math.round((width - SEAT.width) / 2), y: y + h + SEAT_GAP, w: SEAT.width, h: SEAT.height },
-      narrow: !isWide(),
-    };
-  });
+  const stage = computed<Stage>(() => computeComputerStage(pane().width, pane().height, ratio()));
+  const stageForRoom = (room: { width: number; height: number }): Stage =>
+    room.width > 0 && room.height > 0 ? computeComputerStage(room.width, room.height, ratio()) : stage();
   const palette = () => TAKEOVER_COLORS[colorScheme() === "dark" ? "dark" : "light"];
 
   const computer = () => computers().find((c) => c.id === props.computerId);
@@ -201,11 +156,11 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     flight.set({ from: { x: from.x, y: from.y }, to: target, at: now, lasts, act });
     wake();
   };
-  const paintHand = (cx: CanvasRenderingContext2D) => {
+  const paintHand = (cx: CanvasRenderingContext2D, room: { width: number; height: number }) => {
     const path = flight();
     if (!path) return;
     const now = clock();
-    const { screen, seat } = stage();
+    const { screen, seat } = stageForRoom(room);
     const spot = flown(path, now);
     const home = pointerHome(moved());
     const since = now - path.at - (LANDS_FIRST.has(path.act) ? path.lasts : 0);
@@ -261,7 +216,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
           testID={stage().narrow ? "computer-live-frame-narrow" : "computer-live-frame-wide"}
           class="absolute inset-0"
           style={{ pointerEvents: "none" }}
-          draw={(cx) => paintTakeover(cx, stage(), moved(), palette())}
+          draw={(cx, room) => paintTakeover(cx, stageForRoom(room), moved(), palette())}
         />
         <View
           style={{
@@ -298,21 +253,19 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
             </Button>
           </If>
         </View>
-        <View
-          testID="computer-live-switch"
-          role="radiogroup"
-          accessibilityLabel="谁来操作"
-          class="flex-row p-1"
-          style={{ position: "absolute", left: stage().seat.x, top: stage().seat.y, width: SEAT.width, height: SEAT.height }}
-        >
-          <Seat who="cairn" label="Cairn" chosen={!controlling()} color={seatInk(moved(), "cairn", palette())} onPress={() => void ask(false)} />
-          <Seat who="owner" label="你" chosen={controlling()} color={seatInk(moved(), "owner", palette())} onPress={() => void ask(true)} />
-        </View>
-        <View class="absolute left-0 right-0 items-center px-4" style={{ top: stage().seat.y + SEAT.height + SAY_GAP, pointerEvents: "none" }}>
-          <Text testID="computer-live-say" class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-            {controlling() ? "Cairn 已暂停。点画面外或「Cairn」交还" : "要自己操作，点「你」或直接点画面"}
-          </Text>
-        </View>
+        <TakeoverSwitch
+          testIDPrefix="computer-live"
+          seat={stage().seat}
+          moved={moved()}
+          controlling={controlling()}
+          palette={palette()}
+          onSelect={(next) => void ask(next)}
+        />
+        <TakeoverHint
+          testID="computer-live-say"
+          top={stage().seat.y + SEAT.height + COMPUTER_SAY_GAP}
+          controlling={controlling()}
+        />
         <Canvas testID="computer-live-pointer" class="absolute inset-0" style={{ pointerEvents: "none" }} draw={paintHand} />
       </View>
     </If>

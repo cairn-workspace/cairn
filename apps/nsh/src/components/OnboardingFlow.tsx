@@ -17,7 +17,6 @@ import {
 } from "nsh";
 import { animateLayout } from "../lib/animate-layout";
 import { Button, TitleBar } from "nsh/base";
-import cuaDriverIcon from "../../assets/cua-driver.png";
 import previewDark from "../../assets/preview-dark.png";
 import previewLight from "../../assets/preview-light.png";
 import { openMacPermissionPane } from "../api/cairn-client";
@@ -27,20 +26,19 @@ import {
   composioToolkits,
   connectingAppId,
   loadSettingsSection,
-  macPerms,
   notificationPermission,
   onboardingStep,
   openSettings,
-  refreshMacPerms,
   refreshNotificationPermission,
   setBackgroundNotifications,
   settingsCache,
   showToast,
 } from "../store/app-store";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry } from "../lib/mcp-directory";
+import { CuaDriverPermissionsCard, PermissionCardRow } from "../ui/cua-permissions-card";
 import { AppBrandTile, BrandMark, Icon, SourceMark, SystemIcon } from "../ui/icons";
 import { SearchField } from "../ui/search-field";
-import { glassCapsuleStyle, MacButton, StatusBadge, StatusDot } from "../ui/primitives";
+import { glassCapsuleStyle, MacButton, StatusBadge } from "../ui/primitives";
 import { ComposioKeySheet, GithubCodeSheet } from "./AppsSection";
 import { ProviderChoices } from "./ProviderChoices";
 import { ELEVATION, FILL, surfaceShellClass } from "../ui/surface-tokens";
@@ -242,38 +240,20 @@ function ToolsStep() {
   );
 }
 
-function PermissionRow(props: { icon: JSX.Element; title: string; detail: string; last?: boolean; children?: JSX.Element }) {
-  return (
-    <View class={`flex-row items-center gap-3 px-4 py-3.5 ${props.last ? "" : "border-b border-onboard-divider"}`}>
-      {props.icon}
-      <View class="flex-1 gap-0.5">
-        <Text class="text-[14.5px] font-semibold text-foreground">{props.title}</Text>
-        <Text class="text-[12.5px] text-muted-foreground">{props.detail}</Text>
-      </View>
-      {props.children}
-    </View>
-  );
-}
-
 function PermissionsStep() {
-  const perms = () => macPerms();
-  const canOperate = () => perms().accessibility && perms().screenRecording;
-
   effect(() => {
     if (lifecycle() !== "active") return;
     untracked(() => {
-      void refreshMacPerms();
       void refreshNotificationPermission();
     });
   });
 
-  const grantPane = async (pane: "accessibility" | "screen" | "notifications", label: string) => {
-    const opened = await openMacPermissionPane(pane);
-    if (!opened) showToast(`请手动在系统设置 → 隐私与安全性中开启「${label}」`);
-  };
   const askForNotifications = async () => {
     if (notificationPermission() === "default") await setBackgroundNotifications(true);
-    else await grantPane("notifications", "通知");
+    else {
+      const opened = await openMacPermissionPane("notifications");
+      if (!opened) showToast("请手动在系统设置 → 隐私与安全性中开启「通知」");
+    }
   };
 
   return (
@@ -282,74 +262,26 @@ function PermissionsStep() {
         <SystemIcon name="privacy" size={64} fallback="shield" />
       </StepHero>
 
-      <View class="w-full rounded-2xl bg-onboard-card border border-onboard-divider overflow-hidden">
-        <PermissionRow
-          icon={
-            <View
-              class="h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[9px] border-[0.5px] border-hairline bg-white"
-              style={{ borderCurve: "continuous" }}
-            >
-              <Image src={cuaDriverIcon} style={{ width: 35, height: 35 }} />
-            </View>
-          }
-          title="CuaDriver"
-          detail={perms().checked && !perms().cuaInstalled ? "本机未安装" : "开启以下两项后可用"}
-        >
-          <If when={perms().checked}>
-            <StatusBadge
-              label={!perms().cuaInstalled ? "未安装" : canOperate() ? "可以使用" : "待授权"}
-              tone={!perms().cuaInstalled ? "neutral" : canOperate() ? "running" : "waiting"}
-            />
-          </If>
-        </PermissionRow>
-        <PermissionRow
-          icon={<SystemIcon name="accessibility" size={36} fallback="accessibility" />}
-          title="辅助功能"
-          detail="点击和输入"
-        >
-          <If when={perms().accessibility}>
-            <StatusBadge label="已授权" tone="running" />
-          </If>
-          <If when={!perms().accessibility}>
-            <MacButton
-              testID="onboard-grant-accessibility"
-              disabled={!perms().cuaInstalled}
-              onPress={() => void grantPane("accessibility", "辅助功能")}
-              label="前往授权"
-            />
-          </If>
-        </PermissionRow>
-        <PermissionRow
-          icon={<SystemIcon name="screenshot" size={36} fallback="eye" />}
-          title="屏幕录制"
-          detail="看到窗口里的内容"
-        >
-          <If when={perms().screenRecording}>
-            <StatusBadge label="已授权" tone="running" />
-          </If>
-          <If when={!perms().screenRecording}>
-            <MacButton
-              testID="onboard-grant-screen"
-              disabled={!perms().cuaInstalled}
-              onPress={() => void grantPane("screen", "屏幕录制")}
-              label="前往授权"
-            />
-          </If>
-        </PermissionRow>
-        <PermissionRow
-          last
-          icon={<SystemIcon name="notifications" size={36} fallback="bell" />}
-          title="通知"
-          detail="任务做完，或需要你决定时提醒你"
-        >
-          <If when={notificationPermission() === "granted"}>
-            <StatusBadge label="已授权" tone="running" />
-          </If>
-          <If when={notificationPermission() !== "granted"}>
-            <MacButton testID="onboard-grant-notifications" onPress={() => void askForNotifications()} label="前往授权" />
-          </If>
-        </PermissionRow>
-      </View>
+      <CuaDriverPermissionsCard
+        variant="onboarding"
+        testIdPrefix="onboard"
+        extraRows={
+          <PermissionCardRow
+            variant="onboarding"
+            last
+            icon={<SystemIcon name="notifications" size={36} fallback="bell" />}
+            title="通知"
+            detail="任务做完，或需要你决定时提醒你"
+          >
+            <If when={notificationPermission() === "granted"}>
+              <StatusBadge label="已授权" tone="running" />
+            </If>
+            <If when={notificationPermission() !== "granted"}>
+              <MacButton testID="onboard-grant-notifications" onPress={() => void askForNotifications()} label="前往授权" />
+            </If>
+          </PermissionCardRow>
+        }
+      />
     </AppScroll>
   );
 }
