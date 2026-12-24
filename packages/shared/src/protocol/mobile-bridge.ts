@@ -170,6 +170,53 @@ export const mobileControlLockStateSchema = z.object({
 });
 export type MobileControlLockState = z.infer<typeof mobileControlLockStateSchema>;
 
+export function emptyMobileControlLock(): MobileControlLockState {
+  return { holder: null, holderId: null, fence: 0, acquiredAt: null };
+}
+
+export function acquireMobileControlLock(
+  current: MobileControlLockState,
+  holder: MobileControlHolder,
+  holderId: string,
+  nowMs: number,
+  options?: { forceTakeover?: boolean },
+): { ok: boolean; state: MobileControlLockState } {
+  if (current.holder === holder && current.holderId === holderId) {
+    return { ok: true, state: { ...current } };
+  }
+  const canPreempt =
+    current.holder === null ||
+    (holder === 'human' && current.holder === 'agent' && options?.forceTakeover === true);
+  if (!canPreempt) {
+    return { ok: false, state: { ...current } };
+  }
+  return {
+    ok: true,
+    state: {
+      holder,
+      holderId,
+      fence: current.fence + 1,
+      acquiredAt: nowMs,
+    },
+  };
+}
+
+export function releaseMobileControlLock(
+  current: MobileControlLockState,
+  holder: MobileControlHolder,
+  holderId: string,
+): MobileControlLockState {
+  if (current.holder === holder && current.holderId === holderId) {
+    return {
+      holder: null,
+      holderId: null,
+      fence: current.fence,
+      acquiredAt: null,
+    };
+  }
+  return { ...current };
+}
+
 export const mobileStreamCodecSchema = z.enum(['h264', 'jpeg', 'png']);
 export type MobileStreamCodec = z.infer<typeof mobileStreamCodecSchema>;
 

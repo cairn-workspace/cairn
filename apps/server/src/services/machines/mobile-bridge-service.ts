@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
+  acquireMobileControlLock,
+  emptyMobileControlLock,
   type MobileBackendKind,
   type MobileControlHolder,
   type MobileControlLockState,
@@ -9,6 +11,7 @@ import {
   mobileBackendForDeviceKind,
   mobileHostCapabilitiesSchema,
   mobileStreamFrameSchema,
+  releaseMobileControlLock,
 } from '@cairn/shared';
 
 export interface MobileServerSession {
@@ -66,7 +69,7 @@ export function createMobileBridgeService(options?: { now?: () => number }) {
       deviceId: input.deviceId,
       deviceKind: input.deviceKind,
       backend: mobileBackendForDeviceKind(input.deviceKind),
-      lock: { holder: null, holderId: null, fence: 0, acquiredAt: null },
+      lock: emptyMobileControlLock(),
       lastFrameSeq: 0,
       subscribers: new Set(),
     };
@@ -104,23 +107,9 @@ export function createMobileBridgeService(options?: { now?: () => number }) {
   ): { ok: boolean; state: MobileControlLockState } {
     const session = sessions.get(sessionId);
     if (!session) throw new Error(`mobile session ${sessionId} not found`);
-    const current = session.lock;
-    if (current.holder === holder && current.holderId === holderId) {
-      return { ok: true, state: { ...current } };
-    }
-    const canPreempt =
-      current.holder === null ||
-      (holder === 'human' && current.holder === 'agent' && opts?.forceTakeover === true);
-    if (!canPreempt) {
-      return { ok: false, state: { ...current } };
-    }
-    session.lock = {
-      holder,
-      holderId,
-      fence: current.fence + 1,
-      acquiredAt: now(),
-    };
-    return { ok: true, state: { ...session.lock } };
+    const result = acquireMobileControlLock(session.lock, holder, holderId, now(), opts);
+    if (result.ok) session.lock = result.state;
+    return result;
   }
 
   function releaseControl(
@@ -130,14 +119,7 @@ export function createMobileBridgeService(options?: { now?: () => number }) {
   ): MobileControlLockState {
     const session = sessions.get(sessionId);
     if (!session) throw new Error(`mobile session ${sessionId} not found`);
-    if (session.lock.holder === holder && session.lock.holderId === holderId) {
-      session.lock = {
-        holder: null,
-        holderId: null,
-        fence: session.lock.fence,
-        acquiredAt: null,
-      };
-    }
+    session.lock = releaseMobileControlLock(session.lock, holder, holderId);
     return { ...session.lock };
   }
 
