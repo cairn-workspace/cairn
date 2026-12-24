@@ -97,15 +97,15 @@ test("mixed steps read as a sentence, toolSummary carries description + duration
   expect(reportedBackHeading(2, "en")).toBe("2 tasks reported back");
 
   const origin = taskOriginConversation(
-    { id: "t1", title: "Fix parser", sourceRef: "chief:chief-1" },
+    { id: "t1", title: "Fix parser", sourceRef: "chief:release-prep" },
     {
       teamId: "team-demo",
       user: { id: "u1", name: "Alex", locale: "en" },
       projects: [],
       todos: [],
       machines: [],
-      chiefThreads: [{ id: "chief-1", projectId: null, title: "Release Prep" }],
-      coordinatorChief: { threadId: "chief-1" },
+      chiefThreads: [{ id: "chief_release-prep", projectId: null, title: "Release Prep" }],
+      coordinatorChief: { threadId: "chief_release-prep" },
     },
     "en",
   );
@@ -163,15 +163,15 @@ test("conversation renders reported-back task cards and pressing opens the task 
           user: { id: "u1", name: "Alex Chen", locale: "en" },
           projects: [{ id: "p1", name: "cairn" }],
           todos: [
-            { id: "t1", title: "Fix parser", projectId: "p1", phase: "done", oarSessionId: "oar-t1", sourceRef: "chief:chief-1" },
-            { id: "t2", title: "Update docs", projectId: "p1", phase: "review", oarSessionId: "oar-t2", sourceRef: "chief:chief-1" },
+            { id: "t1", title: "Fix parser", projectId: "p1", phase: "done", oarSessionId: "oar-t1", sourceRef: "chief:release-prep" },
+            { id: "t2", title: "Update docs", projectId: "p1", phase: "review", oarSessionId: "oar-t2", sourceRef: "chief:release-prep" },
           ],
           machines: [],
-          chiefThreads: [{ id: "chief-1", projectId: null, title: "Release Prep" }],
-          coordinatorChief: { threadId: "chief-1" },
+          chiefThreads: [{ id: "chief_release-prep", projectId: null, title: "Release Prep" }],
+          coordinatorChief: { threadId: "chief_release-prep" },
         },
       },
-      "GET *conversations/chief-1/messages*": {
+      "GET *conversations/chief_release-prep/messages*": {
         status: 200,
         body: {
           messages: [
@@ -250,8 +250,10 @@ test("standalone task view shows top-bar origin breadcrumb that navigates back t
     colorScheme: "light",
     width: 1280,
     height: 820,
-    urlScheme: "cairn://todo/t1",
-    storage: { "cairn.onboarded.v1": "1" },
+    storage: {
+      "cairn.onboarded.v1": "1",
+      "cairn.active-view.v1": JSON.stringify({ cacheKey: "https://cairn.test", view: { kind: "worker", todoId: "t1", projectId: "p1" } }),
+    },
     network: {
       "GET *api/bootstrap": {
         status: 200,
@@ -260,14 +262,14 @@ test("standalone task view shows top-bar origin breadcrumb that navigates back t
           user: { id: "u1", name: "Alex Chen", locale: "en" },
           projects: [{ id: "p1", name: "cairn" }],
           todos: [
-            { id: "t1", title: "Fix parser", projectId: "p1", phase: "done", oarSessionId: "oar-t1", sourceRef: "chief:chief-1" },
+            { id: "t1", title: "Fix parser", projectId: "p1", phase: "done", oarSessionId: "oar-t1", sourceRef: "chief:release-prep" },
           ],
           machines: [],
-          chiefThreads: [{ id: "chief-1", projectId: null, title: "Release Prep" }],
-          coordinatorChief: { threadId: "chief-1" },
+          chiefThreads: [{ id: "chief_release-prep", projectId: null, title: "Release Prep" }],
+          coordinatorChief: { threadId: "chief_release-prep" },
         },
       },
-      "GET *conversations/chief-1/messages*": {
+      "GET *conversations/chief_release-prep/messages*": {
         status: 200,
         body: {
           messages: [
