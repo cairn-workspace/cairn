@@ -116,10 +116,6 @@ export function createIosVoiceInterruptionGuard(
   };
 }
 
-/**
- * Normalizes a dBFS audio meter reading to [0, 1] using the same [-50, -12] dB
- * curve as `apps/nsh/native/src/microphone.rs` (`loudness()`).
- */
 export function normalizeAudioLevelToBar(
   decibels: number | null,
   bounds?: { quietDb?: number; loudDb?: number },
