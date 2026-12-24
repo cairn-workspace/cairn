@@ -8,13 +8,13 @@ import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plan
 import { bootServer } from './helpers.js';
 
 describe('ReplyUi vs HTML/SVG system prompt wiring', () => {
-  it('wires REPLY_UI_VS_HTML_PROMPT into Coordinator system prompt before SUGGESTED_REPLIES_PROMPT', () => {
+  it('wires REPLY_UI_VS_HTML_PROMPT into Coordinator system prompt before SUGGESTED_REPLIES_PROMPT', async () => {
     const s = bootServer();
     try {
       const loader = defaultAppendSystemPromptLoader(s.db);
-      const prompt = loader({ teamId: s.team.id, projectId: null });
+      const prompt = await loader({ teamId: s.team.id, threadId: 'thread-1', projectId: null });
       expect(prompt).toContain(REPLY_UI_VS_HTML_PROMPT);
-      expect(prompt.endsWith(SUGGESTED_REPLIES_PROMPT)).toBe(true);
+      expect(prompt?.endsWith(SUGGESTED_REPLIES_PROMPT)).toBe(true);
     } finally {
       s.dispose();
     }
