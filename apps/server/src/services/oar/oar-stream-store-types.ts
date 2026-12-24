@@ -13,6 +13,7 @@ import {
   type StreamServerEvent,
   type StreamViewCheckpointAccumulator,
   type StreamWriteCheckpointRequest,
+  serviceTierSchema,
   topModelSchema,
   workspaceFileInstanceSchema,
 } from '@cairn/shared';
@@ -133,6 +134,8 @@ export const oarSessionStreamMetadataSchema = z.object({
   workspaceFileInstance: workspaceFileInstanceSchema.optional(),
   projectId: z.string().nullable().optional(),
   model: z.string().optional(),
+  serviceTier: serviceTierSchema.optional(),
+  fastMode: z.boolean().optional(),
   preparing: oarPreparingSchema.nullable().optional(),
   modelChoice: topModelSchema.nullable().optional(),
   pendingModelSwitchEpoch: z.number().int().nonnegative().optional(),

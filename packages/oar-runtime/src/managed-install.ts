@@ -18,6 +18,7 @@ import {
   MANAGED_INSTALL_RUNTIME_IDS,
   type ManagedCliRuntime,
   type ManagedInstallRuntime,
+  modelSupportsFastMode,
   normalizeModelDisplayName,
   normalizeThinkingLevels,
   OAR_HARNESS_CATALOG,
@@ -510,6 +511,10 @@ export async function probeManagedRuntime(
         if (!id) continue;
         const name = normalizeModelDisplayName(id, m.displayName).slice(0, 256) || id;
         const thinkingLevels = mapThinkingLevels(m.effortLevels);
+        const supportsFastMode = modelSupportsFastMode(id, {
+          runtime,
+          serviceTiers: m.serviceTiers,
+        });
         mapped.push({
           id,
           name,
@@ -517,6 +522,7 @@ export async function probeManagedRuntime(
           ...(thinkingLevels === undefined && m.effortUnavailableReason !== undefined
             ? { thinkingUnknown: true as const }
             : {}),
+          ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
         });
       }
       models = mapped;

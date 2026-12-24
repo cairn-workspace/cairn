@@ -1,5 +1,7 @@
 import {
   conversationModelBodySchema,
+  type HarnessRuntime,
+  isFastModeServiceTier,
   oarHandoffTargetsResponseSchema,
   oarSessionAccountSwitchRequestSchema,
   oarSessionAccountSwitchResponseSchema,
@@ -60,6 +62,20 @@ import {
 } from './schemas.js';
 import { dispatchOarWorkerControlWithResult, oarControlPlaneDepsOf, sessionRow } from './shared.js';
 
+function withOarSessionMetadata<T extends { id: string; runtime: HarnessRuntime }>(
+  store: ReturnType<typeof oarStreamStoreOf>,
+  row: T,
+) {
+  const withAccount = withOarSessionAccount(store, row);
+  const meta = store.readSessionMetadata(row.id);
+  if (meta?.serviceTier === undefined) return withAccount;
+  return {
+    ...withAccount,
+    serviceTier: meta.serviceTier,
+    fastMode: meta.fastMode ?? isFastModeServiceTier(meta.serviceTier),
+  };
+}
+
 export function createOwnerOarControlRoutes(ctx: AppContext) {
   return new Hono()
     .get('/api/oar/sessions', async (c) => {
@@ -73,7 +89,7 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
           ...(query.status !== undefined ? { status: query.status } : {}),
           limit: query.limit,
         })
-      ).map((s) => withOarSessionAccount(store, s));
+      ).map((s) => withOarSessionMetadata(store, s));
       return c.json(oarSessionListResponseSchema.parse({ sessions }));
     })
 
@@ -213,7 +229,7 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
       return c.json(
         streamCreateSessionResponseSchema.parse({
           session: {
-            ...withOarSessionAccount(oarStreamStoreOf(ctx), row),
+            ...withOarSessionMetadata(oarStreamStoreOf(ctx), row),
             queuedInputs: listFollowupsWaitingTheirTurn(ctx.db, sessionId).map((waiting) => ({
               clientMessageId: waiting.clientMessageId,
               text: waiting.text,

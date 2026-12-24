@@ -8,6 +8,7 @@ import {
   parseAcpWireModel,
   type RouteOverride,
   type SecretBox,
+  type ServiceTier,
   type TopModel,
 } from '@cairn/shared';
 import { and, eq, sql } from 'drizzle-orm';
@@ -30,6 +31,7 @@ export interface ResolvedWorkerRoute {
   runtime: HarnessRuntime;
   model?: string;
   effort?: string;
+  serviceTier?: ServiceTier;
   accountId?: string;
 }
 
