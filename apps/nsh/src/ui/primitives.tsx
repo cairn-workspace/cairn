@@ -410,10 +410,13 @@ export function SettingsRow(props: {
   problem?: string | null;
   iconBadge?: JSX.Element;
   disclosure?: boolean;
+  bordered?: boolean;
   children?: JSX.Element;
 }) {
   return (
-    <View class="min-h-[46px] flex-row items-center gap-3 py-2 border-b-[0.5px] border-hairline last:border-b-0">
+    <View
+      class={`min-h-[46px] flex-row items-center gap-3 py-2 ${props.bordered === false ? "" : "border-b-[0.5px] border-hairline last:border-b-0"}`}
+    >
       <If when={props.iconBadge}>{props.iconBadge}</If>
       <View class="flex-1 min-w-0 gap-0.5">
         <Text class="text-[13px] font-normal text-foreground">{props.label}</Text>

@@ -1,6 +1,6 @@
 import { DiskCard } from "./DiskCard";
 import { UpdatedNotice } from "./UpdatedNotice";
-import { Clipboard, colorScheme, platform, signal, Text, View } from "nsh";
+import { Clipboard, colorScheme, createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import type {
   CairnMachine,
@@ -30,7 +30,10 @@ import {
   openSettings,
   searchOpen,
   appUpdatePhase,
-  appUpdateVersion,
+  appUpdateProgress,
+  appUpdateSidebarFailed,
+  appUpdateSnapshot,
+  checkAppUpdate,
   relaunchIntoUpdate,
   selectedMachineId,
   moveSidebarProject,
@@ -55,7 +58,10 @@ import {
   machineIconName,
   MachineMark,
   projectIconName,
+  UpdateProgressRing,
 } from "../ui/icons";
+import { Spinner } from "../ui/loading";
+import { type AppUpdatePhase, appUpdateTooltip } from "../lib/app-update";
 import {
   PanelToggleButton,
   TOOLBAR_BUTTON,
@@ -753,22 +759,103 @@ function AccountMenu() {
 }
 
 function UpdateButton() {
+  const state = () => appUpdateSnapshot();
+  const phase = () => appUpdatePhase();
+  const visible = () => {
+    const p = phase();
+    return p === "downloading" || p === "ready" || p === "installing" || appUpdateSidebarFailed();
+  };
+  const motion = createMotion({ initial: { opacity: 1, scale: 1 } });
+  let prevVisible = false;
+  let prevPhase: AppUpdatePhase = "idle";
+
+  effect(() => {
+    const shown = visible();
+    const p = phase();
+    untracked(() => {
+      if (shown && !prevVisible) {
+        if (reduceMotion()) {
+          motion.reset();
+        } else {
+          void motion.play({
+            duration: 220,
+            easing: Easing.bezier(0.16, 1, 0.3, 1),
+            keyframes: { opacity: [0, 1], scale: [0.82, 1] },
+          });
+        }
+      } else if (shown && p === "ready" && prevPhase !== "ready") {
+        if (!reduceMotion()) {
+          void motion.play({
+            duration: 260,
+            easing: Easing.out(Easing.cubic),
+            keyframes: { scale: [0.86, 1.08, 1] },
+          });
+        }
+      }
+      prevVisible = shown;
+      prevPhase = p;
+    });
+  });
+
+  const tooltipText = () => appUpdateTooltip(state());
+
   return (
-    <If when={appUpdatePhase() === "ready"}>
-      <NativeTooltip text={appUpdateVersion() ? `重启并更新到 ${appUpdateVersion()}` : "重启并更新"} placement="top" testID="tooltip-update">
-        <NativePressButton
-          testID="sidebar-update-btn"
-          accessibilityLabel="重启并更新"
-          onPress={() => void relaunchIntoUpdate()}
-          class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
-        >
-          <View class="h-[15px] w-[15px] items-center justify-center rounded-full bg-[#0a6cff]">
-            <View style={{ transform: [{ rotate: "180deg" }] }}>
-              <Icon name="arrow-up" size={12} color="#ffffff" />
-            </View>
-          </View>
-        </NativePressButton>
-      </NativeTooltip>
+    <If when={visible()}>
+      <View style={motion.style}>
+        <NativeTooltip text={tooltipText()} placement="top" testID="tooltip-update">
+          <If when={phase() === "downloading"}>
+            <NativePressButton
+              testID="sidebar-update-downloading"
+              accessibilityLabel={tooltipText()}
+              onPress={() => openSettings("general")}
+              class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
+            >
+              <If when={appUpdateProgress() !== null}>
+                <UpdateProgressRing progress={appUpdateProgress()!} size={16} />
+              </If>
+              <If when={appUpdateProgress() === null}>
+                <Spinner size={14} />
+              </If>
+            </NativePressButton>
+          </If>
+          <If when={phase() === "ready"}>
+            <NativePressButton
+              testID="sidebar-update-btn"
+              accessibilityLabel={tooltipText()}
+              onPress={() => void relaunchIntoUpdate()}
+              class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
+            >
+              <View class="h-[16px] w-[16px] items-center justify-center rounded-full bg-[#0a6cff]">
+                <View style={{ transform: [{ rotate: "180deg" }] }}>
+                  <Icon name="arrow-up" size={12} color="#ffffff" />
+                </View>
+              </View>
+            </NativePressButton>
+          </If>
+          <If when={phase() === "installing"}>
+            <NativePressButton
+              testID="sidebar-update-installing"
+              disabled
+              accessibilityLabel={tooltipText()}
+              class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
+            >
+              <Spinner size={14} />
+            </NativePressButton>
+          </If>
+          <If when={appUpdateSidebarFailed()}>
+            <NativePressButton
+              testID="sidebar-update-retry-btn"
+              accessibilityLabel={tooltipText()}
+              onPress={() => void checkAppUpdate(true)}
+              class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
+            >
+              <View class="h-[16px] w-[16px] items-center justify-center rounded-full bg-status-error-soft border-[0.5px] border-status-error/35">
+                <Icon name="refresh-cw" size={12} tone="error" />
+              </View>
+            </NativePressButton>
+          </If>
+        </NativeTooltip>
+      </View>
     </If>
   );
 }

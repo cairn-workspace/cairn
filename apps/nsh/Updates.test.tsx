@@ -1,4 +1,11 @@
 import { expect, open, test } from "nsh/test";
+import {
+  appUpdateSettingsSummary,
+  appUpdateTooltip,
+  createAppUpdateController,
+  formatUpdatePercent,
+  type AppUpdateState,
+} from "./src/lib/app-update";
 import { open as openApp } from "./test/open-app";
 
 const launch = (storage: Record<string, string> = {}) => open("./test/updated-notice-entry.tsx", { platform: "macos", storage });
@@ -88,3 +95,159 @@ for (const platform of ["macos", "windows"] as const) {
     expect(calls.installs).toBe(1);
   });
 }
+
+const UPDATE_NETWORK = {
+  "GET *api/bootstrap": {
+    status: 200,
+    body: {
+      teamId: "t",
+      user: { id: "u", name: "Alex" },
+      projects: [],
+      todos: [],
+      machines: [],
+      chiefThreads: [],
+      coordinatorChief: { threadId: "c" },
+    },
+  },
+  "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+  "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+};
+
+test("downloading, ready, and installing update states stay visible in sidebar and settings", async () => {
+  let duringDownload: { sidebar: boolean; text: string } | undefined;
+  let duringInstall: { sidebar: boolean; text: string } | undefined;
+  let restarted = 0;
+
+  const app = await openApp("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: { "cairn.nsh.onboarding.done": "1" },
+    modules: {
+      os: { homedir: () => "/nobody" },
+      "nsh/updater": {
+        checkForUpdate: async () => ({ version: "9.9.9", canInstall: true }),
+        downloadUpdate: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 80));
+          duringDownload = {
+            sidebar: app.shows("sidebar-update-downloading"),
+            text: app.texts().join(" "),
+          };
+        },
+        installOnQuit: async () => {},
+        installAndRestart: async () => {
+          restarted += 1;
+          await new Promise((resolve) => setTimeout(resolve, 80));
+          duringInstall = {
+            sidebar: app.shows("sidebar-update-installing"),
+            text: app.texts().join(" "),
+          };
+        },
+      },
+    },
+    network: UPDATE_NETWORK,
+  });
+
+  await app.waitFor("sidebar");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-general");
+  await app.press("settings-nav-general");
+  await app.waitFor("check-update-btn");
+  await app.press("check-update-btn");
+
+  await app.waitFor("sidebar-update-btn");
+  expect(duringDownload?.sidebar).toBe(true);
+  expect(duringDownload?.text).toContain("正在下载新版本 9.9.9");
+  expect(duringDownload?.text).toContain("下载中");
+  expect(app.texts().join(" ")).toContain("新版本 9.9.9 已就绪");
+  expect(app.texts().join(" ")).toContain("重启并更新");
+
+  await app.press("sidebar-update-btn");
+  await app.waitUntil(() => restarted === 1 && duringInstall !== undefined);
+  expect(duringInstall?.sidebar).toBe(true);
+  expect(duringInstall?.text).toContain("正在重启并更新到 9.9.9");
+});
+
+test("failed update surfaces retry control in sidebar and settings and recovers on retry", async () => {
+  let attempt = 0;
+  let restarted = 0;
+
+  const app = await openApp("./App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: { "cairn.nsh.onboarding.done": "1" },
+    modules: {
+      os: { homedir: () => "/nobody" },
+      "nsh/updater": {
+        checkForUpdate: async () => ({ version: "9.9.9", canInstall: true }),
+        downloadUpdate: async () => {
+          attempt += 1;
+          if (attempt === 1) throw new Error("network timeout");
+        },
+        installOnQuit: async () => {},
+        installAndRestart: async () => {
+          restarted += 1;
+        },
+      },
+    },
+    network: UPDATE_NETWORK,
+  });
+
+  await app.waitFor("sidebar");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-general");
+  await app.press("settings-nav-general");
+  await app.waitFor("check-update-btn");
+  await app.press("check-update-btn");
+
+  await app.waitFor("sidebar-update-retry-btn");
+  expect(app.texts().join(" ")).toContain("更新失败：network timeout");
+  expect(app.texts().join(" ")).toContain("重试");
+
+  await app.press("sidebar-update-retry-btn");
+  await app.waitFor("sidebar-update-btn");
+  expect(attempt).toBe(2);
+
+  await app.press("check-update-btn");
+  await app.waitUntil(() => restarted === 1);
+  expect(restarted).toBe(1);
+});
+
+test("update controller and presenters track clamped download percentages and all phases", async () => {
+  const seen: AppUpdateState[] = [];
+  const controller = createAppUpdateController(
+    {
+      check: async () => ({ version: "0.1.9274", canInstall: true }),
+      download: async (onProgress) => {
+        onProgress({ received: 0, total: 100 });
+        onProgress({ received: 64, total: 100 });
+        onProgress({ received: 120, total: 100 });
+      },
+      installOnQuit: async () => {},
+      installAndRestart: async () => {},
+    },
+    (next) => seen.push(next),
+  );
+
+  await controller.check();
+  const downloading = seen.filter((s) => s.phase === "downloading");
+  expect(downloading.map((s) => formatUpdatePercent(s.progress))).toEqual([null, "0%", "64%", "100%"]);
+  const mid = downloading[2]!;
+  expect(appUpdateTooltip(mid)).toBe("正在下载 0.1.9274 · 64%");
+  expect(appUpdateSettingsSummary(mid)).toEqual({
+    detail: "正在下载新版本 0.1.9274（64%）",
+    actionLabel: "下载中 64%",
+    tone: "accent",
+    busy: true,
+    primary: false,
+    canRelaunch: false,
+    showProgress: true,
+  });
+
+  const ready = controller.state();
+  expect(ready.phase).toBe("ready");
+  expect(appUpdateTooltip(ready)).toBe("重启并更新到 0.1.9274");
+  expect(appUpdateSettingsSummary(ready).canRelaunch).toBe(true);
+  expect(appUpdateSettingsSummary(ready).primary).toBe(true);
+});
