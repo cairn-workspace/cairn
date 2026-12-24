@@ -434,6 +434,7 @@ jobs:
           NSH_CHANNEL: ${{ inputs.channel || 'preview' }}
           RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-preview' }}
           CAIRN_NSH_UPDATE_PRIVATE_KEY: ${{ secrets.CAIRN_NSH_UPDATE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREVIOUS_DIR: dist/nsh-previous
         run: |
           set -euo pipefail
@@ -455,7 +456,7 @@ jobs:
             --sha "$BUILD_SHA" \
             --repo "${{ github.repository }}" \
             --no-ai \
-            --summary-out "$NOTES_FILE" > /dev/null
+            --in-app-out "$NOTES_FILE" > /dev/null
           set -- dist/nsh-release/Cairn-"$BUILD_VERSION"-macos-*.tar.gz dist/nsh-release/Cairn-"$BUILD_VERSION"-windows-*.zip
           test "$#" = "3"
           for archive in "$PREVIOUS_DIR"/*; do

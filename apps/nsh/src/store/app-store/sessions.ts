@@ -503,7 +503,10 @@ export function goForward() {
   showView(target);
 }
 
+let activeViewTouched = false;
+
 export function selectView(view: ActiveView) {
+  activeViewTouched = true;
   if (sameView(activeView(), view)) return;
   batch(() => {
     viewBackStack.update((b) => [...b.slice(-49), activeView()]);
@@ -794,6 +797,7 @@ export async function signOutHost() {
   const activeHost = hostConfig();
   stopLiveStream();
   resetLocalHostState();
+  activeViewTouched = false;
   if (activeHost?.source === "this-computer") {
     await stopThisComputer().catch(() => {});
   } else if (activeHost?.token) {
@@ -879,9 +883,9 @@ async function hydrateCachedWorkspace(found: HostConfig) {
     readSavedActiveView(key),
   ]);
   if (!cached || bootstrapData()) return;
-  const nextView = reconcileActiveView(savedView, cached);
+  const nextView = activeViewTouched ? activeView() : reconcileActiveView(savedView, cached);
   batch(() => {
-    if (!sameView(activeView(), nextView)) activeView.set(nextView);
+    if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
     setWorkspaceData(cached, { syncConversation: false });
     if (!selectedMachineId()) {
       const firstOnline = cached.machines.find((m) => m.online) ?? cached.machines[0];
@@ -933,9 +937,9 @@ async function connect(chosen?: HostConfig) {
         readSavedActiveView(cacheKey),
       ]);
       if (cached && !bootstrapData()) {
-        const nextView = reconcileActiveView(savedView, cached);
+        const nextView = activeViewTouched ? activeView() : reconcileActiveView(savedView, cached);
         batch(() => {
-          if (!sameView(activeView(), nextView)) activeView.set(nextView);
+          if (!activeViewTouched && !sameView(activeView(), nextView)) activeView.set(nextView);
           setWorkspaceData(cached, { syncConversation: false });
         });
         void loadCurrentMessages();
