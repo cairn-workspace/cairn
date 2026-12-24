@@ -1,32 +1,73 @@
 #!/usr/bin/env node
-// A hotspot file may only shrink: each file in the baseline has a line ceiling, a check fails when the file grows past
-// it, and `--update-baseline` lowers the ceiling to the file's current size. Same mechanism as type-escape-ratchet.mjs;
-// it runs on its own so its exit code says whether a hotspot grew. New code goes into its own module instead.
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
 const DEFAULT_BASELINE_REL = 'scripts/gates/file-lines-baseline.json';
+export const DEFAULT_SOFT_LINES = 600;
+export const DEFAULT_MAX_LINES = 800;
 
-/** Lines as `wc -l` counts them for a file that ends with a newline, and the last line too when it does not. */
+const SCAN_ROOTS = [
+  'apps/server/src',
+  'apps/daemon/src',
+  'apps/nsh/src',
+  'packages/shared/src',
+  'packages/oar-runtime/src',
+];
+
+const SKIP_DIRS = new Set(['node_modules', '__tests__', 'test', 'generated', 'dist']);
+
 export function countLines(text) {
   if (text === '') return 0;
   const breaks = text.split('\n').length - 1;
   return text.endsWith('\n') ? breaks : breaks + 1;
 }
 
+function walkProdFiles(rootDir, dir, out = []) {
+  if (!existsSync(dir)) return out;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      walkProdFiles(rootDir, full, out);
+    } else if (
+      /\.(ts|tsx|rs|mjs)$/.test(entry.name) &&
+      !/\.(test|spec|d)\.(ts|tsx|rs|mjs)$/.test(entry.name)
+    ) {
+      out.push(relative(rootDir, full).replace(/\\/g, '/'));
+    }
+  }
+  return out;
+}
+
+export function scanProdFiles(rootDir) {
+  const files = [];
+  for (const relRoot of SCAN_ROOTS) {
+    walkProdFiles(rootDir, join(rootDir, relRoot), files);
+  }
+  return files.sort();
+}
+
 export function parseArgs(argv) {
   let rootDir = DEFAULT_ROOT;
   let baselineArg = null;
   let updateBaseline = false;
+  let maxLines = DEFAULT_MAX_LINES;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--root' || arg === '--baseline') {
+    if (arg === '--root' || arg === '--baseline' || arg === '--max-lines') {
       const val = argv[i + 1];
       if (!val) throw new Error(`Missing value for ${arg}`);
       if (arg === '--root') rootDir = resolve(val);
-      else baselineArg = val;
+      else if (arg === '--baseline') baselineArg = val;
+      else {
+        const parsed = Number(val);
+        if (!Number.isSafeInteger(parsed) || parsed < 1) {
+          throw new Error(`Invalid value for --max-lines: ${val}`);
+        }
+        maxLines = parsed;
+      }
       i += 1;
     } else if (arg === '--update-baseline') {
       updateBaseline = true;
@@ -38,6 +79,7 @@ export function parseArgs(argv) {
     baselinePath: resolve(rootDir, baselineArg ?? DEFAULT_BASELINE_REL),
     rootDir,
     updateBaseline,
+    maxLines,
   };
 }
 
@@ -60,6 +102,7 @@ export function runFileLinesRatchet({
   rootDir = DEFAULT_ROOT,
   baselinePath = resolve(rootDir, DEFAULT_BASELINE_REL),
   updateBaseline = false,
+  maxLines = DEFAULT_MAX_LINES,
   log = (msg) => console.log(msg),
   error = (msg) => console.error(msg),
 } = {}) {
@@ -73,37 +116,74 @@ export function runFileLinesRatchet({
 
   const missing = [];
   const counts = {};
+  const baselineMap = new Map(entries);
   for (const [file] of entries) {
     const full = resolve(rootDir, file);
     if (!existsSync(full)) missing.push(file);
     else counts[file] = countLines(readFileSync(full, 'utf8'));
   }
-  if (missing.length > 0) {
+  if (missing.length > 0 && !updateBaseline) {
     error(
       `[file-lines-ratchet] FAIL: the baseline names files that are gone; remove them from ${baselinePath}:\n${missing.map((file) => `  - ${file}`).join('\n')}`,
     );
     return { counts, exitCode: 2 };
   }
 
+  const scannedFiles = scanProdFiles(rootDir);
+  const newOverLimit = [];
+  const softWarnings = [];
+  const nextBaseline = {};
+  for (const file of scannedFiles) {
+    const current = countLines(readFileSync(resolve(rootDir, file), 'utf8'));
+    counts[file] = current;
+    if (current > maxLines) {
+      if (baselineMap.has(file)) {
+        nextBaseline[file] = Math.min(baselineMap.get(file), current);
+      } else {
+        newOverLimit.push({ file, current, ceiling: maxLines });
+        nextBaseline[file] = current;
+      }
+    } else if (current > DEFAULT_SOFT_LINES) {
+      softWarnings.push({ file, current });
+    }
+  }
+
   if (updateBaseline) {
-    writeFileSync(baselinePath, `${JSON.stringify(counts, null, 2)}\n`, 'utf8');
-    log(`[file-lines-ratchet] updated baseline at ${baselinePath}`);
-    return { counts, exitCode: 0 };
+    const sorted = Object.fromEntries(
+      Object.entries(nextBaseline).sort(([a], [b]) => a.localeCompare(b)),
+    );
+    writeFileSync(baselinePath, `${JSON.stringify(sorted, null, 2)}\n`, 'utf8');
+    log(
+      `[file-lines-ratchet] updated baseline at ${baselinePath} (${Object.keys(sorted).length} files > ${maxLines} lines)`,
+    );
+    return { counts: sorted, exitCode: 0 };
   }
 
   const grown = [];
   for (const [file, ceiling] of entries) {
     const current = counts[file];
-    log(`[file-lines-ratchet] ${file}: ${current} lines (ceiling ${ceiling})`);
     if (current > ceiling) grown.push({ ceiling, current, file });
     else if (current < ceiling) {
-      log(`[file-lines-ratchet] ${file} shrank; run with --update-baseline to lower its ceiling`);
+      log(`[file-lines-ratchet] ${file} shrank (${current}/${ceiling}); run --update-baseline`);
     }
+  }
+  for (const item of newOverLimit) grown.push(item);
+
+  log(
+    `[file-lines-ratchet] scanned ${scannedFiles.length} production files (soft ${DEFAULT_SOFT_LINES}, hard ${maxLines}, baselined ${entries.length})`,
+  );
+  if (softWarnings.length > 0) {
+    log(
+      [
+        `[file-lines-ratchet] WARN: ${softWarnings.length} file(s) between ${DEFAULT_SOFT_LINES + 1}-${maxLines} lines (soft reminder):`,
+        ...softWarnings.map(({ file, current }) => `  - ${file}: ${current} lines`),
+      ].join('\n'),
+    );
   }
   if (grown.length > 0) {
     error(
       [
-        '[file-lines-ratchet] FAIL: a hotspot file grew; put the new code in its own module:',
+        '[file-lines-ratchet] FAIL: file exceeded line ceiling; split new code into its own module:',
         ...grown.map(
           ({ ceiling, current, file }) =>
             `  - ${file}: ${current} lines > ceiling ${ceiling} (+${current - ceiling})`,

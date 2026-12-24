@@ -3,9 +3,9 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const DEFAULT_MAX_UNUSED_EXPORTS = 90;
-export const DEFAULT_MAX_CLONE_WINDOWS_12 = 41;
-export const DEFAULT_MAX_CLONE_FILES = 14;
+export const DEFAULT_MAX_UNUSED_EXPORTS = 70;
+export const DEFAULT_MAX_CLONE_WINDOWS_12 = 39;
+export const DEFAULT_MAX_CLONE_FILES = 13;
 
 const SCAN_ROOTS = [
   'apps/server/src',
