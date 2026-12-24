@@ -21,6 +21,7 @@ import {
   connectAndBootstrap,
   connectionState,
   createProjectOpen,
+  DEFAULT_PROJECT_GROUP,
   currentMachine,
   foldedGroups,
   foldedProjects,
@@ -51,6 +52,8 @@ import {
   conversationUnread,
 } from "../store/app-store";
 import { archiveProject } from "../store/project-settings";
+import { dissolveGroup, editingName, groupingProject, isEditing, putInGroup, renameGroup, renameProject } from "../store/sidebar-names";
+import { InlineName } from "./SidebarNames";
 import { FoldChevron } from "../ui/fold-chevron";
 import { dimmedBehind } from "../ui/app-focus";
 import { MenuPopover } from "../ui/menu-popover";
@@ -573,6 +576,8 @@ function ProjectRow(props: {
     return v.kind === "project" && v.projectId === props.projectId;
   };
   const workers = () => todosForProject(props.projectId);
+  const editing = () => isEditing("project", props.projectId);
+  const rename = () => editingName.set({ kind: "project", id: props.projectId });
 
   const openProjectContextMenu = (at: { x: number; y: number }) => {
     openNativeMenu(
@@ -581,6 +586,20 @@ function ProjectRow(props: {
           label: "打开项目对话",
           symbol: "bubble.left",
           onSelect: () => selectView({ kind: "project", projectId: props.projectId }),
+        },
+        { label: "重命名", symbol: "pencil", onSelect: rename },
+        {
+          label: "移到分组",
+          symbol: "folder",
+          submenu: [
+            ...groupedProjects().map(({ name }) => ({
+              label: name,
+              checked: name === props.group,
+              onSelect: () => putInGroup(props.projectId, name),
+            })),
+            { type: "separator" as const },
+            { label: "新建分组…", onSelect: () => groupingProject.set(props.projectId) },
+          ],
         },
         {
           label: "项目设置…",
@@ -662,22 +681,35 @@ function ProjectRow(props: {
             />
           </If>
         </Button>
-        <Button
-          testID={`project-open-${props.projectId}`}
-          onPressDown={() => selectView({ kind: "project", projectId: props.projectId })}
-          onPress={() => selectView({ kind: "project", projectId: props.projectId })}
-          onContextMenu={(e) => openProjectContextMenu(e.pagePosition)}
-          class="flex-1 h-7 justify-center"
-        >
-          <Text
-            class={`text-body ${
-              isSelected() ? "text-sidebar-accent-foreground" : conversationUnread(props.projectId) ? "font-medium text-foreground" : "text-sidebar-foreground/85"
-            }`}
-            style={{ numberOfLines: 1 }}
+        <If when={editing()}>
+          <InlineName
+            testID={`project-name-${props.projectId}`}
+            label="项目名称"
+            name={props.name}
+            onDone={(typed) => renameProject({ id: props.projectId, name: props.name }, typed)}
+          />
+        </If>
+        <If when={!editing()}>
+          <View
+            role="button"
+            focusable
+            accessibilityLabel={props.name}
+            testID={`project-open-${props.projectId}`}
+            onPressDown={() => selectView({ kind: "project", projectId: props.projectId })}
+            onPress={(e) => (e.clickCount === 2 ? rename() : selectView({ kind: "project", projectId: props.projectId }))}
+            onContextMenu={(e) => openProjectContextMenu(e.pagePosition)}
+            class="flex-1 h-7 justify-center"
           >
-            {props.name}
-          </Text>
-        </Button>
+            <Text
+              class={`text-body ${
+                isSelected() ? "text-sidebar-accent-foreground" : conversationUnread(props.projectId) ? "font-medium text-foreground" : "text-sidebar-foreground/85"
+              }`}
+              style={{ numberOfLines: 1 }}
+            >
+              {props.name}
+            </Text>
+          </View>
+        </If>
         <If when={props.hasWaiting}>
           <StatusDot tone="waiting" size={6} />
         </If>
@@ -708,6 +740,64 @@ function ProjectRow(props: {
               );
             }}
           </Each>
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function GroupHeading(props: { name: string }) {
+  const hovered = signal(false);
+  const isDefault = () => props.name === DEFAULT_PROJECT_GROUP;
+  const openMenu = (at: { x: number; y: number }) => {
+    if (isDefault()) return;
+    openNativeMenu(
+      [
+        { label: "重命名分组", symbol: "pencil", onSelect: () => editingName.set({ kind: "group", name: props.name }) },
+        { label: "解散分组", symbol: "folder.badge.minus", onSelect: () => dissolveGroup(props.name) },
+      ],
+      at,
+    );
+  };
+  return (
+    <View
+      testID={`project-group-${props.name}`}
+      canDrop={(value) => reorderDragOf(value, SIDEBAR_PROJECT_DRAG_GROUP) !== null}
+      onDrop={(e) => {
+        const drag = reorderDragOf(e.value, SIDEBAR_PROJECT_DRAG_GROUP);
+        if (drag) moveSidebarProject(drag.id, { group: props.name, beforeId: null });
+      }}
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
+      onContextMenu={(e) => openMenu(e.pagePosition)}
+      class="flex-row items-center justify-between px-2.5 py-1 gap-1 rounded-small data-drag-over:bg-sidebar-accent/55"
+    >
+      <If
+        when={isEditing("group", props.name)}
+        else={
+          <Button
+            testID={`group-fold-${props.name}`}
+            onPress={() => toggleGroupFold(props.name)}
+            onContextMenu={(e) => openMenu(e.pagePosition)}
+            class="flex-1 flex-row items-center gap-1"
+          >
+            <Text class="text-body text-muted-foreground">{props.name}</Text>
+            <FoldChevron open={!foldedGroups()[props.name]} />
+          </Button>
+        }
+      >
+        <InlineName testID={`group-name-${props.name}`} label="分组名称" name={props.name} onDone={(typed) => renameGroup(props.name, typed)} />
+      </If>
+      <If when={isDefault()}>
+        <View class={`transition-opacity duration-100 ${hovered() ? "opacity-100" : "opacity-0"}`} testID="new-project-shown">
+          <Button
+            testID="new-project-btn"
+            onPress={() => createProjectOpen.set(true)}
+            accessibilityLabel="新建项目"
+            class="h-5 w-5 rounded-md items-center justify-center hover:bg-fill"
+          >
+            <Icon name="plus" size={12} tone="muted" />
+          </Button>
         </View>
       </If>
     </View>
@@ -921,33 +1011,7 @@ export function Sidebar() {
             const gFolded = () => Boolean(foldedGroups()[group().name]);
             return (
               <View class="gap-0.5">
-                <View
-                  testID={`project-group-${group().name}`}
-                  canDrop={(value) => reorderDragOf(value, SIDEBAR_PROJECT_DRAG_GROUP) !== null}
-                  onDrop={(e) => {
-                    const drag = reorderDragOf(e.value, SIDEBAR_PROJECT_DRAG_GROUP);
-                    if (drag) moveSidebarProject(drag.id, { group: group().name, beforeId: null });
-                  }}
-                  class="flex-row items-center justify-between px-2.5 py-1 gap-1 rounded-small data-drag-over:bg-sidebar-accent/55"
-                >
-                  <Button
-                    onPress={() => toggleGroupFold(group().name)}
-                    class="flex-1 flex-row items-center gap-1"
-                  >
-                    <Text class="text-body text-muted-foreground">{group().name}</Text>
-                    <FoldChevron open={!gFolded()} />
-                  </Button>
-                  <If when={group().name === "项目"}>
-                    <Button
-                      testID="new-project-btn"
-                      onPress={() => createProjectOpen.set(true)}
-                      accessibilityLabel="新建项目"
-                      class="h-5 w-5 rounded-md items-center justify-center hover:bg-fill"
-                    >
-                      <Icon name="plus" size={12} tone="muted" />
-                    </Button>
-                  </If>
-                </View>
+                <GroupHeading name={group().name} />
                 <If when={!gFolded()}>
                   <View class="gap-0.5">
                     <Each of={group().projects} key={(p) => p.id}>
@@ -963,7 +1027,7 @@ export function Sidebar() {
                         />
                       )}
                     </Each>
-                    <If when={group().projects.length === 0 && connectionState() === "connected"}>
+                    <If when={group().projects.length === 0 && groupedProjects().length === 1 && connectionState() === "connected"}>
                       <EmptyLine testID="sidebar-empty-projects" text="暂无项目" class="px-3 py-2" />
                     </If>
                   </View>

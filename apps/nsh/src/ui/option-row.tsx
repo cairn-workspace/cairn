@@ -1,4 +1,4 @@
-import type { Bounds, JSX } from "nsh";
+import type { Bounds, JSX, ViewStyle } from "nsh";
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "./icons";
@@ -31,6 +31,7 @@ export function OptionRow(props: {
   trailing?: JSX.Element;
   selected: boolean;
   shape?: string;
+  corners?: ViewStyle;
   onPress?: () => void;
   onPressDown?: () => void;
   onMouseMove?: () => void;
@@ -42,7 +43,7 @@ export function OptionRow(props: {
       onPress={props.onPress}
       onPressDown={props.onPressDown}
       onMouseMove={() => props.onMouseMove?.()}
-      style={{ borderCurve: "continuous" }}
+      style={{ borderCurve: "continuous", ...props.corners }}
       class={`${props.shape ?? OPTION_ROW.shape} ${props.selected ? FILL.selected : FILL.idle}`}
     >
       <OptionContent icon={props.icon} label={props.label} detail={props.detail} trailing={props.trailing} />
