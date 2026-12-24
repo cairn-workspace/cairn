@@ -79,7 +79,7 @@ export function PhoneShell() {
   const tasksPanelLayout = resolvePhonePanelLayout("tasks");
   const serverConnectLayout = resolvePhoneServerConnectLayout();
   const controlBackend = resolveIosControlBackend(platform.os);
-  const androidSurface = resolveAndroidSurfaceFallback("composer", false);
+  const androidSurface = resolveAndroidSurfaceFallback("composer", "light");
   const androidEdgePadding = computeAndroidEdgeToEdgePadding({
     statusBarTop: platform.os === "android" ? 24 : 0,
     navBarBottom: platform.os === "android" ? 16 : 0,
@@ -162,7 +162,6 @@ export function PhoneShell() {
   const taskMoreMenu = computed(() =>
     buildPhoneTaskMoreMenu({
       accounts: [{ id: "default", label: "默认账号", selected: true }],
-      currentAccountId: "default",
       onSwitchAccount: () => {},
       onRename: () => {},
       onCopyLink: () => {},

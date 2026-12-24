@@ -1,6 +1,6 @@
 import { computed, platform, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
-import { bootstrapData, closeSettings, settingsOpen } from "../store/app-store";
+import { bootstrapData, settingsOpen } from "../store/app-store";
 import { AppScroll } from "../ui/app-scroll";
 import { buildIosHeaderBarItem, resolveIosSheetPresentation } from "../mobile/ios-controls";
 import {
@@ -55,7 +55,7 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
   });
   const closeItem = buildIosHeaderBarItem({
     id: "close-settings",
-    label: "完成",
+    title: "完成",
     sfSymbol: "checkmark",
     role: "primary",
   });
@@ -176,7 +176,7 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
               class="items-center justify-center rounded-lg px-2"
               style={{ minWidth: PHONE_BAR_BUTTON_SIZE_PT, minHeight: PHONE_BAR_BUTTON_SIZE_PT }}
             >
-              <Text class="text-[15px] font-medium text-primary">{closeItem.label}</Text>
+              <Text class="text-[15px] font-medium text-primary">{closeItem.title}</Text>
             </Button>
           </View>
         </View>
@@ -258,7 +258,7 @@ export function PhoneSettingsSheet(props: { viewportWidth: number }) {
                       <View class="flex-row items-center justify-between">
                         <Text class="text-[16px] font-medium text-foreground">{m.name}</Text>
                         <Text class="text-[13px] text-muted-foreground">
-                          {`${resolvePairedDeviceIconName(m.capabilities?.osPlatform ?? m.kind)} · ${m.online ? "在线" : "离线"}`}
+                          {`${resolvePairedDeviceIconName(m.capabilities?.osPlatform ?? m.kind ?? "unknown")} · ${m.online ? "在线" : "离线"}`}
                         </Text>
                       </View>
                     </View>
