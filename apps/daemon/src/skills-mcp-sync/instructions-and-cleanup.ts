@@ -74,23 +74,63 @@ export function discoverGlobalInstructionsReport(
   return null;
 }
 
+export const DEFAULT_INSTRUCTION_BACKUP_KEEP = 3;
+
+function parseInstructionBackupTimestamp(fileName: string): number {
+  const dashIdx = fileName.indexOf('-');
+  if (dashIdx <= 0) return 0;
+  const n = Number(fileName.slice(0, dashIdx));
+  return Number.isFinite(n) ? n : 0;
+}
+
+export function pruneInstructionBackups(
+  backupDir: string,
+  safeName: string,
+  keep = DEFAULT_INSTRUCTION_BACKUP_KEEP,
+): void {
+  const boundedKeep = Math.max(1, keep);
+  const marker = `-${safeName}-`;
+  let files: string[];
+  try {
+    files = readdirSync(backupDir).filter((f) => f.includes(marker) && f.endsWith('.md'));
+  } catch {
+    return;
+  }
+  if (files.length <= boundedKeep) return;
+  files.sort((a, b) => {
+    const diff = parseInstructionBackupTimestamp(a) - parseInstructionBackupTimestamp(b);
+    return diff !== 0 ? diff : a.localeCompare(b);
+  });
+  for (const oldest of files.slice(0, files.length - boundedKeep)) {
+    try {
+      unlinkSync(join(backupDir, oldest));
+    } catch {
+      // Best-effort pruning of oldest instruction backup.
+    }
+  }
+}
+
 export function backupGlobalInstructionFile(
   homeDir: string,
   sourceLabel: string,
   content: string,
+  opts: { keep?: number; nowMs?: number } = {},
 ): void {
   const backupDir = join(homeDir, '.cairn', 'backups', 'instructions');
   mkdirSync(backupDir, { recursive: true });
   const hash12 = sha256Text(content).slice(0, 12);
   const safeName = basename(sourceLabel).replace(/[^a-zA-Z0-9._-]+/g, '_') || 'AGENTS.md';
+  const keep = opts.keep ?? DEFAULT_INSTRUCTION_BACKUP_KEEP;
   try {
     const existing = readdirSync(backupDir);
     if (existing.some((f) => f.endsWith(`-${safeName}-${hash12}.md`))) {
+      pruneInstructionBackups(backupDir, safeName, keep);
       return;
     }
   } catch {}
-  const dest = join(backupDir, `${Date.now()}-${safeName}-${hash12}.md`);
+  const dest = join(backupDir, `${opts.nowMs ?? Date.now()}-${safeName}-${hash12}.md`);
   writeFileSync(dest, content, 'utf8');
+  pruneInstructionBackups(backupDir, safeName, keep);
 }
 
 export function writeCanonicalInstructionFile(canonicalPath: string, content: string): void {
