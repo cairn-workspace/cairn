@@ -14,7 +14,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { onTestFinished } from 'vitest';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
 import { createApp } from '../src/app.js';

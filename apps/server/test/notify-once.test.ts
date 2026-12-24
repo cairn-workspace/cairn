@@ -1,7 +1,10 @@
 import { SILENT_NOTIFICATION_TYPES } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
+
+vi.mock('web-push', { spy: true });
+
 import {
   build,
   chief,
