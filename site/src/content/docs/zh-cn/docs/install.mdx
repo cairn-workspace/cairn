@@ -5,7 +5,7 @@ description: 安装桌面应用，或自己跑 Cairn 服务端，并弄清数据
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-能用原生桌面应用就先用它，客户端、Coordinator、数据库和一台执行机都在里面。想让服务端住在 Linux 机器上，或没有桌面也一直开着，再自己跑。
+能用原生桌面应用就先用它，客户端、Coordinator、数据库和一台电脑上的 Runner都在里面。想让服务端住在 Linux 电脑上，或没有桌面也一直开着，再自己跑。
 
 ## 让 Agent 帮你安装（最快）
 
@@ -85,11 +85,11 @@ Mac 应用尚未公证，浏览器直接下载的 DMG 在 macOS Sequoia 及以�
 
 2. 在同一台电脑上打开 Cairn App，连接 `http://127.0.0.1:8787`。
 
-3. [连接执行机](/zh-cn/docs/runner/)。服务端自己不跑任务；执行机可以就装在同一台电脑上。
+3. [连接电脑](/zh-cn/docs/runner/)。服务端自己不跑任务；Runner 可以就装在同一台电脑上。
 
 </Steps>
 
-换端口用 `PORT=9000 pnpm start`，执行机那边加 `--server http://127.0.0.1:9000`。其他选项都在[配置项](/zh-cn/docs/configuration/)。
+换端口用 `PORT=9000 pnpm start`，Runner 那边加 `--server http://127.0.0.1:9000`。其他选项都在[配置项](/zh-cn/docs/configuration/)。
 
 <Aside type="caution">
 服务端只在自己那台电脑上能打开。没有设令牌时，它拒绝监听别的地址。想从别处访问，用 [Tailscale](#在手机上访问)，不要直接开端口。
@@ -97,7 +97,7 @@ Mac 应用尚未公证，浏览器直接下载的 DMG 在 macOS Sequoia 及以�
 
 ## 用 Docker 跑
 
-容器里是服务端和网页应用，agent 还是在你自己机器的[执行机](/zh-cn/docs/runner/)上干活。在仓库目录里运行：
+容器里是服务端和网页应用，agent 还是在你自己的[电脑](/zh-cn/docs/runner/)上干活。在仓库目录里运行：
 
 ```sh
 docker build -t cairn -f infra/docker/Dockerfile .
@@ -115,10 +115,10 @@ docker run -d --name cairn -v cairn-data:/data \
 |---|---|
 | 桌面应用，macOS | `~/Library/Application Support/com.xiechimon.cairn` |
 | 桌面应用，Windows | `%APPDATA%\com.xiechimon.cairn` |
-| 自己跑的服务端或执行机 | `~/.cairn`，或 `CAIRN_HOME` |
+| 自己跑的服务端或 Runner | `~/.cairn`，或 `CAIRN_HOME` |
 | Docker | `/data` 卷 |
 
-服务端的 `server.db` 和 `secretbox.key` 在里面的 `server` 文件夹。执行机存着它的登录信息、日志，以及 `workspaces`，也就是任务干活用的副本。
+服务端的 `server.db` 和 `secretbox.key` 在里面的 `server` 文件夹。Runner 存着它的登录信息、日志，以及 `workspaces`，也就是任务干活用的副本。
 
 **备份时先退出 Cairn，再复制整个文件夹。** 存下的密钥是用 `secretbox.key` 加密的，只拷数据库不够。
 

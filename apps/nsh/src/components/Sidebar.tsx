@@ -1,13 +1,15 @@
 import { DiskCard } from "./DiskCard";
 import { UpdatedNotice } from "./UpdatedNotice";
-import { Clipboard, colorScheme, createMotion, Easing, effect, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { Clipboard, colorScheme, createMotion, Easing, effect, openUrl, platform, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import type {
   CairnMachine,
   MachineAccountEntry,
   MachineVendorAccounts,
 } from "../api/types";
+import { showToast } from "../lib/toast";
 import { projectColorValue } from "../lib/project-colors";
+import { CAIRN_LINKS } from "../lib/links";
 import { deviceName, machineActivity, providerName } from "../lib/format";
 import { quotaLines } from "../lib/accounts";
 import { partitionMachineVendors } from "../lib/machine-popover";
@@ -24,11 +26,10 @@ import {
   foldedProjects,
   groupedProjects,
   openNativeMenu,
-  openOnboarding,
-  isDevelopmentBuild,
   openProjectSettings,
   openSettings,
   searchOpen,
+  appReleasePageUrl,
   appUpdatePhase,
   appUpdateProgress,
   appUpdateSidebarFailed,
@@ -47,10 +48,12 @@ import {
   sidebarOpen,
   sidebarLaidWidth,
   toggleSidebar,
+  conversationUnread,
 } from "../store/app-store";
 import { archiveProject } from "../store/project-settings";
 import { FoldChevron } from "../ui/fold-chevron";
 import { dimmedBehind } from "../ui/app-focus";
+import { MenuPopover } from "../ui/menu-popover";
 import {
   CairnMark,
   EngineMark,
@@ -73,6 +76,7 @@ import {
   GlassPillGroup,
   MacButton,
   StatusDot,
+  Tag,
 } from "../ui/primitives";
 import { sidebarSlide } from "../ui/panel-slide";
 import { FILL, ELEVATION } from "../ui/surface-tokens";
@@ -209,7 +213,7 @@ export function TopActionsCapsule() {
             active={open()}
             onHover={warmAnchor}
             onPressDown={toggle}
-            accessibilityLabel="查看执行机与账号"
+            accessibilityLabel="查看电脑与账号"
             class={`${TOOLBAR_BUTTON} rounded-full items-center justify-center shrink-0`}
           >
             {measure}
@@ -234,8 +238,8 @@ export function TopActionsCapsule() {
         <If when={drilledMachine() === null}>
           <View testID="place-popover-list" class="gap-1">
             <View class="flex-row items-center justify-between px-2.5 pt-1 pb-1.5">
-              <Text class="text-[13px] font-semibold text-foreground">执行机</Text>
-              <Text class="text-[12px] text-muted-foreground">
+              <Text class="text-body font-semibold text-foreground">电脑</Text>
+              <Text class="text-note text-muted-foreground">
                 {machines().filter((m) => m.online).length}/{machines().length} 在线
               </Text>
             </View>
@@ -254,13 +258,13 @@ export function TopActionsCapsule() {
                 return (
                   <Button
                     testID={`place-option-${m().id}`}
-                    accessibilityLabel={`查看执行机账号 ${deviceName(m())}`}
+                    accessibilityLabel={`查看电脑账号 ${deviceName(m())}`}
                     onPress={() => openDrill(m().id)}
                     style={{ borderCurve: "continuous" }}
-                    class={`flex-row items-center gap-2.5 rounded-[11px] px-2.5 py-2 ${
+                    class={`flex-row items-center gap-2.5 rounded-row px-2.5 py-2 ${
                       isSelected()
-                        ? "bg-background/75 border-[0.5px] border-foreground/[0.08]"
-                        : "hover:bg-foreground/[0.055] border-[0.5px] border-transparent"
+                        ? "bg-background/75 border-[0.5px] border-line"
+                        : "hover:bg-fill border-[0.5px] border-transparent"
                     }`}
                   >
                     <View class="relative h-8 w-8 items-center justify-center shrink-0">
@@ -273,25 +277,20 @@ export function TopActionsCapsule() {
                     <View class="flex-1 min-w-0 gap-0.5">
                       <View class="flex-row items-center gap-1.5">
                         <Text
-                          class={`text-[13px] shrink ${isSelected() ? "font-medium text-foreground" : "font-normal text-foreground"}`}
+                          class={`text-body shrink ${isSelected() ? "font-medium text-foreground" : "font-normal text-foreground"}`}
                           style={{ numberOfLines: 1 }}
                         >
                           {deviceName(m())}
                         </Text>
                         <If when={isSelected()}>
-                          <View
-                            class="rounded-[5px] bg-foreground/[0.07] px-1.5 py-[1px] shrink-0"
-                            style={{ borderCurve: "continuous" }}
-                          >
-                            <Text class="text-[11px] font-medium text-muted-foreground">默认</Text>
-                          </View>
+                          <Tag label="默认" />
                         </If>
                       </View>
                       <View class="flex-row items-center gap-1.5">
                         <If when={summary().attention}>
                           <View class="h-[5.5px] w-[5.5px] rounded-full bg-status-waiting shrink-0" />
                         </If>
-                        <Text class="text-[12px] text-muted-foreground flex-1" style={{ numberOfLines: 1 }}>
+                        <Text class="text-note text-muted-foreground flex-1" style={{ numberOfLines: 1 }}>
                           {line2()}
                         </Text>
                       </View>
@@ -302,12 +301,12 @@ export function TopActionsCapsule() {
               }}
             </Each>
             <If when={machines().length > 0}>
-              <View class="h-[0.5px] bg-foreground/[0.08] my-1 mx-1" />
+              <View class="h-[0.5px] bg-fill-strong my-1 mx-1" />
             </If>
             <MenuActionRow
               testID="place-connect-more-btn"
               icon="settings"
-              label="管理执行机…"
+              label="管理电脑…"
               onPress={() => {
                 open.set(false);
                 openSettings("machines");
@@ -337,7 +336,7 @@ export function TopActionsCapsule() {
             };
             return (
               <View testID="place-popover-accounts" class="gap-2">
-                <View class="gap-1 pb-1.5 border-b-[0.5px] border-foreground/[0.08]">
+                <View class="gap-1 pb-1.5 border-b-[0.5px] border-line">
                   <View class="flex-row items-center justify-between gap-2">
                     <Button
                       onPressDown={() => {
@@ -345,19 +344,19 @@ export function TopActionsCapsule() {
                         unmanagedOpen.set(false);
                       }}
                       style={{ borderCurve: "continuous" }}
-                      class="flex-1 min-w-0 flex-row items-center gap-1 rounded-[8px] px-1.5 h-7 hover:bg-foreground/[0.055]"
+                      class="flex-1 min-w-0 flex-row items-center gap-1 rounded-small px-1.5 h-7 hover:bg-fill"
                     >
                       <Icon name="chevron-left" size={16} tone="muted" />
                       <StatusDot tone={m().online ? "running" : "neutral"} size={6} />
                       <Text
-                        class="text-[13px] font-medium text-foreground flex-1"
+                        class="text-body font-medium text-foreground flex-1"
                         style={{ numberOfLines: 1 }}
                       >
                         {deviceName(m())}
                       </Text>
                     </Button>
                     <If when={isDefault()}>
-                      <Text class="text-[12px] text-muted-foreground pr-1 shrink-0">默认执行机</Text>
+                      <Text class="text-note text-muted-foreground pr-1 shrink-0">默认电脑</Text>
                     </If>
                     <If when={!isDefault()}>
                       <MacButton
@@ -370,12 +369,12 @@ export function TopActionsCapsule() {
                       />
                     </If>
                   </View>
-                  <Text class="px-2 text-[12px] text-muted-foreground">{metaLine()}</Text>
+                  <Text class="px-2 text-note text-muted-foreground">{metaLine()}</Text>
                 </View>
 
                 <AppScroll fadeEdges class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
-                    <EmptyLine testID="sidebar-empty-machine-accounts" text="这台执行机还没有账号" align="center" class="py-4" />
+                    <EmptyLine testID="sidebar-empty-machine-accounts" text="这台电脑还没有账号" align="center" class="py-4" />
                   </If>
                   <Each of={parts().managed} key={(entry) => entry[0]}>
                     {(entry) => {
@@ -384,11 +383,11 @@ export function TopActionsCapsule() {
                       return (
                         <View
                           style={{ borderCurve: "continuous" }}
-                          class="gap-1.5 rounded-[11px] bg-background/75 border-[0.5px] border-foreground/[0.08] p-2.5"
+                          class="gap-1.5 rounded-row bg-background/75 border-[0.5px] border-line p-2.5"
                         >
                           <View class="flex-row items-center gap-1.5 px-0.5">
                             <EngineMark runtime={vendor()} size={14} />
-                            <Text class="text-[12px] font-semibold text-foreground flex-1">
+                            <Text class="text-note font-semibold text-foreground flex-1">
                               {providerName(vendor())}
                             </Text>
                             <If when={m().online && (slot().detected || slot().canSignIn !== false)}>
@@ -396,7 +395,7 @@ export function TopActionsCapsule() {
                                 testID={`account-add-${vendor()}`}
                                 accessibilityLabel={`再添加一个 ${providerName(vendor())} 账号`}
                                 onPress={() => signIn(m(), vendor())}
-                                class="h-5 w-5 items-center justify-center rounded-md hover:bg-foreground/[0.055]"
+                                class="h-5 w-5 items-center justify-center rounded-md hover:bg-fill"
                               >
                                 <Icon name="plus" size={12} tone="muted" />
                               </Button>
@@ -418,19 +417,19 @@ export function TopActionsCapsule() {
                                       );
                                     }}
                                     style={{ borderCurve: "continuous" }}
-                                    class={`flex-row items-center gap-2 rounded-[8px] px-2 py-1.5 ${
-                                      isCurrent() ? FILL.selected : "hover:bg-foreground/[0.055]"
+                                    class={`flex-row items-center gap-2 rounded-small px-2 py-1.5 ${
+                                      isCurrent() ? FILL.selected : "hover:bg-fill"
                                     }`}
                                   >
                                     <View class="flex-1 min-w-0">
                                       <Text
-                                        class="text-[13px] font-medium text-foreground"
+                                        class="text-body font-medium text-foreground"
                                         style={{ numberOfLines: 1 }}
                                       >
                                         {acc().identity ?? acc().label ?? acc().id}
                                       </Text>
                                       <Text
-                                        class="text-[12px] text-muted-foreground"
+                                        class="text-note text-muted-foreground"
                                         style={{ numberOfLines: 1 }}
                                       >
                                         {acc().plan ||
@@ -467,10 +466,10 @@ export function TopActionsCapsule() {
                         testID="place-unmanaged-toggle"
                         onPressDown={() => unmanagedOpen.update((v) => !v)}
                         style={{ borderCurve: "continuous" }}
-                        class="h-7 flex-row items-center gap-1.5 rounded-[8px] px-1.5 hover:bg-foreground/[0.055]"
+                        class="h-7 flex-row items-center gap-1.5 rounded-small px-1.5 hover:bg-fill"
                       >
                         <FoldChevron open={unmanagedOpen()} />
-                        <Text class="text-[12px] text-muted-foreground">
+                        <Text class="text-note text-muted-foreground">
                           未托管账号 · {parts().unmanaged.length}
                         </Text>
                       </Button>
@@ -478,17 +477,17 @@ export function TopActionsCapsule() {
                         <View
                           testID="place-unmanaged-list"
                           style={{ borderCurve: "continuous" }}
-                          class="rounded-[10px] border-[0.5px] border-foreground/[0.07] bg-foreground/[0.025] px-2.5 py-1 gap-0.5"
+                          class="rounded-row border-[0.5px] border-line bg-fill px-2.5 py-1 gap-0.5"
                         >
                           <Each of={parts().unmanaged} key={(entry) => entry[0]}>
                             {(entry) => (
                               <View class="h-8 flex-row items-center gap-2 border-b-[0.5px] border-hairline/70 last:border-b-0">
                                 <EngineMark runtime={entry()[0]} size={13} />
-                                <Text class="text-[12px] font-medium text-muted-foreground shrink-0">
+                                <Text class="text-note font-medium text-muted-foreground shrink-0">
                                   {providerName(entry()[0])}
                                 </Text>
                                 <Text
-                                  class="flex-1 text-right text-[11px] text-muted-foreground"
+                                  class="flex-1 text-right text-mini text-muted-foreground"
                                   style={{ numberOfLines: 1 }}
                                 >
                                   {entry()[1]?.detected?.identity ?? ""}
@@ -529,7 +528,7 @@ export function TopActionsCapsule() {
                   testID="place-manage-accounts"
                   icon="settings"
                   label="管理账号…"
-                  class="border-t-[0.5px] border-foreground/[0.08]"
+                  class="border-t-[0.5px] border-line"
                   onPress={() => {
                     open.set(false);
                     openSettings("models");
@@ -633,16 +632,16 @@ function ProjectRow(props: {
         onMouseLeave={() => hovered.set(false)}
         onContextMenu={(e) => openProjectContextMenu(e.pagePosition)}
         preview={
-          <View class={`h-8 flex-row items-center gap-1.5 rounded-[10px] bg-sidebar-accent px-2.5 ${ELEVATION.floating}`}>
+          <View class={`h-8 flex-row items-center gap-1.5 rounded-row bg-sidebar-accent px-2.5 ${ELEVATION.floating}`}>
             <Icon name={projectIconName(props.icon, props.name)} size={16} tone="fg" color={projectColorValue(props.color, colorScheme() === "dark")} />
-            <Text class="text-[13px] text-sidebar-accent-foreground">{props.name}</Text>
+            <Text class="text-body text-sidebar-accent-foreground">{props.name}</Text>
           </View>
         }
         onReorder={(draggedId, _targetId, edge) => {
           moveSidebarProject(draggedId, { group: props.group, beforeId: edge === "before" ? props.projectId : props.nextId });
         }}
-        class={`h-8 flex-row items-center rounded-[10px] px-1.5 gap-1 ${
-          isSelected() ? FILL.selected : "hover:bg-foreground/[0.055]"
+        class={`h-8 flex-row items-center rounded-row px-1.5 gap-1 ${
+          isSelected() ? FILL.selected : "hover:bg-fill"
         }`}
       >
         <Button
@@ -671,8 +670,8 @@ function ProjectRow(props: {
           class="flex-1 h-7 justify-center"
         >
           <Text
-            class={`text-[13px] ${
-              isSelected() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
+            class={`text-body ${
+              isSelected() ? "text-sidebar-accent-foreground" : conversationUnread(props.projectId) ? "font-medium text-foreground" : "text-sidebar-foreground/85"
             }`}
             style={{ numberOfLines: 1 }}
           >
@@ -682,8 +681,11 @@ function ProjectRow(props: {
         <If when={props.hasWaiting}>
           <StatusDot tone="waiting" size={6} />
         </If>
+        <If when={!props.hasWaiting && conversationUnread(props.projectId)}>
+          <StatusDot testID={`unread-${props.projectId}`} tone="accent" size={6} />
+        </If>
         <If when={workers().length > 0}>
-          <Text class="text-[12px] text-muted-foreground pr-1.5">{workers().length}</Text>
+          <Text class="text-note text-muted-foreground pr-1.5">{workers().length}</Text>
         </If>
       </ReorderableRow>
 
@@ -718,43 +720,37 @@ function AccountMenu() {
     return u?.displayName ?? u?.name ?? u?.email ?? "Cairn";
   };
 
+  const web = (url: string) => () => void openUrl(url).catch(() => showToast("无法打开链接"));
+
   return (
-    <Button
-      testID="open-settings-btn"
-      accessibilityLabel="账号与设置菜单"
-      onPress={() =>
-        openNativeMenu([
-          {
-            label: "设置…",
-            symbol: "gearshape",
-            shortcut: "mod+,",
-            onSelect: () => openSettings("account"),
-          },
-          ...(isDevelopmentBuild()
-            ? [
-                {
-                  label: "引导流程",
-                  symbol: "sparkles",
-                  onSelect: () => openOnboarding(),
-                },
-              ]
-            : []),
-          {
-            label: "刷新数据",
-            symbol: "arrow.clockwise",
-            onSelect: () => {
-              void connectAndBootstrap();
-            },
-          },
-        ])
-      }
-      class="shrink min-w-0 h-8 flex-row items-center gap-2 rounded-full pl-1 pr-3 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-    >
-      <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={24} />
-      <Text class="shrink min-w-0 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-        {userName()}
-      </Text>
-    </Button>
+    <MenuPopover
+      testID="account-menu"
+      width={226}
+      placement="top"
+      items={() => [
+        { id: "settings", label: "设置…", icon: "settings", keys: ["⌘", ","], onSelect: () => openSettings("account") },
+        { id: "manual", label: "使用手册", icon: "book-open", onSelect: web(CAIRN_LINKS.manual) },
+        { id: "feedback", label: "发送反馈…", icon: "message", onSelect: web(CAIRN_LINKS.feedback) },
+        { id: "community", label: "加入社区", icon: "people", after: "divider", onSelect: web(CAIRN_LINKS.community) },
+        { id: "changelog", label: "更新日志", icon: "megaphone", onSelect: web(appReleasePageUrl()) },
+      ]}
+      trigger={({ measure, toggle, warmAnchor, open }) => (
+        <NativePressButton
+          testID="open-settings-btn"
+          accessibilityLabel="账号与设置菜单"
+          active={open}
+          onHover={warmAnchor}
+          onPressDown={toggle}
+          class="h-8 min-w-0 shrink flex-row items-center gap-2 rounded-full pl-1 pr-3"
+        >
+          {measure}
+          <AccountFace name={userName()} picture={bootstrapData()?.user?.avatarUrl} size={24} />
+          <Text class="min-w-0 shrink text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
+            {userName()}
+          </Text>
+        </NativePressButton>
+      )}
+    />
   );
 }
 
@@ -900,20 +896,23 @@ export function Sidebar() {
           testID="nav-coordinator"
           onPressDown={() => selectView({ kind: "coordinator" })}
           onPress={() => selectView({ kind: "coordinator" })}
-          class={`h-8 flex-row items-center gap-2 rounded-[10px] px-2.5 ${
+          class={`h-8 flex-row items-center gap-2 rounded-row px-2.5 ${
             isCoord() ? FILL.selected : FILL.idle
           }`}
         >
           <CairnMark size={16} tone="fg" />
           <Text
-            class={`flex-1 text-[13px] ${
-              isCoord() ? "text-sidebar-accent-foreground" : "text-sidebar-foreground/85"
+            class={`flex-1 text-body ${
+              isCoord() ? "text-sidebar-accent-foreground" : conversationUnread(null) ? "font-medium text-foreground" : "text-sidebar-foreground/85"
             }`}
           >
             Coordinator
           </Text>
           <If when={connectionState() === "error"}>
             <StatusDot tone="error" size={6} />
+          </If>
+          <If when={connectionState() !== "error" && conversationUnread(null)}>
+            <StatusDot testID="unread-coordinator" tone="accent" size={6} />
           </If>
         </Button>
 
@@ -929,13 +928,13 @@ export function Sidebar() {
                     const drag = reorderDragOf(e.value, SIDEBAR_PROJECT_DRAG_GROUP);
                     if (drag) moveSidebarProject(drag.id, { group: group().name, beforeId: null });
                   }}
-                  class="flex-row items-center justify-between px-2.5 py-1 gap-1 rounded-[8px] data-drag-over:bg-sidebar-accent/55"
+                  class="flex-row items-center justify-between px-2.5 py-1 gap-1 rounded-small data-drag-over:bg-sidebar-accent/55"
                 >
                   <Button
                     onPress={() => toggleGroupFold(group().name)}
                     class="flex-1 flex-row items-center gap-1"
                   >
-                    <Text class="text-[13px] text-muted-foreground">{group().name}</Text>
+                    <Text class="text-body text-muted-foreground">{group().name}</Text>
                     <FoldChevron open={!gFolded()} />
                   </Button>
                   <If when={group().name === "项目"}>
@@ -943,7 +942,7 @@ export function Sidebar() {
                       testID="new-project-btn"
                       onPress={() => createProjectOpen.set(true)}
                       accessibilityLabel="新建项目"
-                      class="h-5 w-5 rounded-md items-center justify-center hover:bg-foreground/[0.055]"
+                      class="h-5 w-5 rounded-md items-center justify-center hover:bg-fill"
                     >
                       <Icon name="plus" size={12} tone="muted" />
                     </Button>

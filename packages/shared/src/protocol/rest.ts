@@ -457,7 +457,7 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'POST',
     path: '/api/teams/{id}/skills/import',
-    note: '#1170：导入通道——body {localPath} / {url} / {computerSkillId} 三选一（本地目录 / GitHub 公共仓子目录 / 复制执行机技能为 Cairn 技能）；落盘复用 createLocalSkill 校验；SSRF/路径守卫见 services/skill-import.ts',
+    note: '#1170：导入通道——body {localPath} / {url} / {computerSkillId} 三选一（本地目录 / GitHub 公共仓子目录 / 复制电脑技能为 Cairn 技能）；落盘复用 createLocalSkill 校验；SSRF/路径守卫见 services/skill-import.ts',
   },
   {
     method: 'POST',

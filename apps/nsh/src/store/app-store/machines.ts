@@ -3,12 +3,13 @@ import { homedir } from "os";
 import { run as runProcess } from "process";
 import { resolveLocalMachineId } from "../../lib/local-machine-id";
 import { phrase } from "../../lib/phrase";
+import { resolveTaskAccountState, type TaskAccountState } from "../../lib/task-account";
 import { showToast } from "../../lib/toast";
 import { batch, computed, openUrl, signal } from "nsh";
-import { fetchSelfMachineId, switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
-import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, selfMachineId, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
-import { updateTaskThreadSession } from "./task-threads";
+import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
+import type { AccountLoginStatus, CairnTodo, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
+import { hostConfig, bootstrapData, switchingSessionAccount, errorText, serverAccounts, machineIdOnDisk, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, withHost, sessionBridge } from "./state";
+import { taskThreadOf, updateTaskThreadSession } from "./task-threads";
 
 export const SERVER_HOST_ID = "server";
 const ACCOUNT_LOGIN_POLL_MS = 1_000;
@@ -45,7 +46,7 @@ export async function switchMachineAccount(hostId: string, vendor: string, accou
 }
 
 export async function removeMachine(machineId: string, name: string): Promise<boolean> {
-  return withHost("移除执行机失败", async (host) => {
+  return withHost("移除电脑失败", async (host) => {
     await deleteMachine(host, machineId);
     bootstrapData.update((boot) =>
       boot ? { ...boot, machines: boot.machines.filter((m) => m.id !== machineId) } : boot,
@@ -66,7 +67,7 @@ export async function checkMachineRuntimeUpdates(machineId?: string, runtime?: s
 export async function updateMachineRuntime(machineId: string, runtime: string): Promise<boolean> {
   return withHost(`更新 ${runtime} 失败`, async (host, teamId) => {
     await triggerRuntimeUpdate(host, teamId, runtime, machineId);
-    showToast(`已向执行机发送 ${runtime} 更新指令`);
+    showToast(`已向电脑发送 ${runtime} 更新指令`);
     await sessionBridge.refreshBootstrapQuiet();
   });
 }
@@ -80,7 +81,7 @@ export async function updateAllMachineRuntimes(machineId: string, runtimes: read
     const ok = results.filter((r) => r.status === "fulfilled").length;
     const fail = results.length - ok;
     if (fail === 0) {
-      showToast(`已向执行机发送 ${ok} 个运行环境的更新指令`);
+      showToast(`已向电脑发送 ${ok} 个运行环境的更新指令`);
     } else if (ok === 0) {
       throw new Error(`${fail} 个运行环境更新指令发送失败`);
     } else {
@@ -126,6 +127,11 @@ export async function reorderMachineAccounts(
 
 export type LoginSheetWindow = "main" | "settings";
 
+export function taskAccountOf(todo: CairnTodo): TaskAccountState {
+  const { session, records } = taskThreadOf(todo.id);
+  return resolveTaskAccountState({ session, todo, machines: bootstrapData()?.machines ?? [], serverHost: serverAccountHost(), records });
+}
+
 export async function switchTaskSessionAccount(
   sessionId: string,
   accountId: string,
@@ -136,7 +142,6 @@ export async function switchTaskSessionAccount(
   switchingSessionAccount.set(accountId);
   try {
     const res = await switchOarSessionAccount(host, sessionId, accountId);
-    if (currentTodo()?.oarSessionId === sessionId) currentOarSession.set(res.session);
     updateTaskThreadSession(sessionId, res.session);
     const target = label?.trim() || accountId;
     showToast(res.restarted ? `已切换到 ${target}，正在原工作区继续任务` : `已切换到 ${target}`);
@@ -323,7 +328,6 @@ export async function refreshSelfMachineId(teamId: string) {
   const host = hostConfig();
   if (!host) return;
   const machines = bootstrapData()?.machines ?? [];
-  const serverSelfId = await fetchSelfMachineId(host, teamId).catch(() => null);
   let homeDir: string | null = null;
   try {
     homeDir = homedir();
@@ -332,7 +336,6 @@ export async function refreshSelfMachineId(teamId: string) {
   let resolved = await resolveLocalMachineId({
     machines,
     homeDir,
-    serverSelfId,
     readText,
   });
   if (!resolved && machines.length > 0) {
@@ -341,13 +344,12 @@ export async function refreshSelfMachineId(teamId: string) {
       resolved = await resolveLocalMachineId({
         machines,
         homeDir,
-        serverSelfId,
         localHostname,
         readText,
       });
     }
   }
-  if (bootstrapData()?.teamId === teamId) selfMachineId.set(resolved);
+  if (bootstrapData()?.teamId === teamId) machineIdOnDisk.set(resolved);
 }
 
 export async function toggleMachineAcceptDispatch(machineId: string) {
@@ -406,7 +408,7 @@ export async function openMachineEnrollmentFromDeepLink(enrollId: string): Promi
   await refreshPendingMachineEnrollments();
   if (!pendingMachineEnrollments().some((entry) => entry.enrollId === enrollId)) {
     prioritizedEnrollmentId.set(null);
-    showToast("这个加入请求已过期，请在那台电脑上重新发起");
+    showToast("请求已过期，请在那台电脑上重新发起");
   }
 }
 

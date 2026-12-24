@@ -1,5 +1,8 @@
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
-import { AlertDialog, Input } from "nsh/base";
+import { confirmed } from "../ui/confirm";
+import { removeAccount } from "./AccountParts";
+import { RenameAccountSheet, renamingAccount } from "./RenameAccountSheet";
+import { Input } from "nsh/base";
 import {
   confirmMachineEnrollment,
   fetchLanHosts,
@@ -11,7 +14,7 @@ import {
 } from "../api/cairn-client";
 import type { CairnMachine } from "../api/types";
 import { accountDisplay } from "../lib/accounts";
-import { deviceName, machineActivity, providerName } from "../lib/format";
+import { deviceName, machineActivity, providerName, versionNumber } from "../lib/format";
 import { collectRunnerInstallOrigins, type RunnerInstallCandidate } from "../lib/remote-url";
 import { linuxDistroLabel } from "../lib/system-icons";
 import { PUBLISHED_PACKAGES } from "../../../../packages/shared/src/brand";
@@ -26,7 +29,6 @@ import {
   openSettings,
   removeMachine,
   settingsMachineId,
-  renameMachineAccount,
   showToast,
   updateAllMachineRuntimes,
   updateMachineRuntime,
@@ -34,7 +36,7 @@ import {
 import { CopyButton } from "../ui/copy-button";
 import { Icon, MachineMark, SourceMark } from "../ui/icons";
 import { SegmentButton } from "../ui/option-row";
-import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusDot } from "../ui/primitives";
+import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, StatusDot, Tag } from "../ui/primitives";
 import { BackButton } from "../ui/top-bar";
 import { RefreshButton } from "../ui/refresh-button";
 import { SHEET_INPUT } from "../ui/fields";
@@ -64,15 +66,12 @@ function machineSpecLine(machine: CairnMachine): string {
 
 async function confirmRemoveMachine(machine: CairnMachine, onDone: () => void) {
   const name = deviceName(machine);
-  const answer = await AlertDialog.show({
-    title: `移除执行机「${name}」？`,
-    description: "移除后它不再接收任务，需要重新配对才能再连接。",
-    actions: [
-      { id: "cancel", label: "取消", role: "cancel" },
-      { id: "remove", label: "移除", role: "destructive" },
-    ],
+  const sure = await confirmed({
+    title: `移除电脑「${name}」？`,
+    description: "它不再接收任务，重新配对才能再连接。",
+    action: "移除",
   });
-  if (answer.action === "remove") {
+  if (sure) {
     const ok = await removeMachine(machine.id, name);
     if (ok) onDone();
   }
@@ -96,11 +95,11 @@ export function MachinesPageActions() {
       <GlassIconButton
         testID="machines-refresh"
         icon="refresh"
-        accessibilityLabel="刷新执行机"
+        accessibilityLabel="刷新电脑"
         loading={refreshing()}
         onPress={() => void refreshAll()}
       />
-      <GlassIconButton testID="machines-add-btn" icon="plus" accessibilityLabel="添加执行机" onPress={() => addOpen.set(true)} />
+      <GlassIconButton testID="machines-add-btn" icon="plus" accessibilityLabel="添加电脑" onPress={() => addOpen.set(true)} />
     </GlassPillGroup>
   );
 }
@@ -126,8 +125,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const bootstrappingPeerId = signal("");
   const approveCode = signal("");
   const approvingCode = signal(false);
-  const renameAcc = signal<{ hostId: string; vendor: string; accountId: string; initial: string } | null>(null);
-  const renameValue = signal("");
 
   const loadTailnet = (showSpinner = true) => {
     const host = hostConfig();
@@ -196,7 +193,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     try {
       await confirmMachineEnrollment(host, { code: cleaned });
       approveCode.set("");
-      showToast("已批准，执行机即将上线");
+      showToast("已批准，电脑即将上线");
       void refreshBootstrapQuiet();
     } catch (err) {
       showToast(`批准失败：${err instanceof Error ? err.message : String(err)}`);
@@ -255,18 +252,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     }
   };
 
-  const submitRename = async () => {
-    const target = renameAcc();
-    if (!target) return;
-    const next = (renameValue().trim() || target.initial).trim();
-    if (!next) return;
-    const ok = await renameMachineAccount(target.hostId, target.vendor, target.accountId, next);
-    if (ok) {
-      renameValue.set("");
-      renameAcc.set(null);
-    }
-  };
-
   return (
     <View testID="settings-machines-section" class="gap-4">
       <If when={!selected()}>
@@ -274,11 +259,11 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           <SettingsGroup>
             <View class="py-8 items-center gap-2.5">
               <Icon name="monitor" size={20} tone="muted" />
-              <Text class="text-[13px] font-medium text-foreground">暂无执行机</Text>
-              <Text class="text-[12px] text-muted-foreground">在目标设备上安装并运行 CLI，配对后将显示在这里。</Text>
+              <Text class="text-body font-medium text-foreground">暂无电脑</Text>
+              <Text class="text-note text-muted-foreground">在目标设备上安装并运行 CLI，配对后将显示在这里。</Text>
               <MacButton
                 testID="machines-empty-add-btn"
-                label="添加执行机…"
+                label="添加电脑…"
                 variant="primary"
                 onPress={() => addOpen.set(true)}
               />
@@ -300,20 +285,20 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     <MachineMark machine={m()} size={30} />
                     <View class="flex-1 min-w-0 gap-0.5">
                       <View class="flex-row items-center gap-2">
-                        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                        <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
                           {deviceName(m())}
                         </Text>
                         <If when={m().acceptsAutoDispatch === false}>
-                          <Text class="text-[11px] text-status-waiting">已暂停派单</Text>
+                          <Text class="text-mini text-status-waiting">已暂停派单</Text>
                         </If>
                       </View>
-                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {spec() || m().hostname || m().id}
+                      <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {spec() || m().hostname || ""}
                       </Text>
                     </View>
                     <View class="shrink-0 flex-row items-center gap-1.5">
                       <StatusDot tone={m().online ? "running" : m().starting ? "waiting" : "neutral"} size={7} />
-                      <Text class="text-[12px] text-muted-foreground">
+                      <Text class="text-note text-muted-foreground">
                         {m().online ? machineActivity(m()) : m().starting ? "启动中" : "离线"}
                       </Text>
                     </View>
@@ -325,7 +310,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                           { label: "查看详情", onSelect: () => settingsMachineId.set(m().id) },
                           { type: "separator" },
                           {
-                            label: "移除执行机…",
+                            label: "移除电脑…",
                             destructive: true,
                             onSelect: () => void confirmRemoveMachine(m(), () => {}),
                           },
@@ -353,7 +338,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           return (
             <View testID={`machine-detail-${machine().id}`} class="gap-4">
               <View class="flex-row items-center gap-2.5">
-                <BackButton testID="machine-detail-back" label="执行机" onPress={() => settingsMachineId.set("")} />
+                <BackButton testID="machine-detail-back" label="电脑" onPress={() => settingsMachineId.set("")} />
               </View>
 
               <SettingsGroup>
@@ -361,28 +346,27 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   <MachineMark machine={machine()} size={36} />
                   <View class="flex-1 min-w-0 gap-0.5">
                     <View class="flex-row items-center gap-2">
-                      <Text class="text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                      <Text class="text-lead font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                         {deviceName(machine())}
                       </Text>
                       <StatusDot
                         tone={machine().online ? "running" : machine().starting ? "waiting" : "neutral"}
                         size={7}
                       />
-                      <Text class="text-[12px] text-muted-foreground">
+                      <Text class="text-note text-muted-foreground">
                         {machine().online ? machineActivity(machine()) : machine().starting ? "启动中" : "离线"}
                       </Text>
                     </View>
-                    <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                      {spec() || machine().hostname || machine().id}
+                    <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
+                      {spec() || machine().hostname || ""}
                     </Text>
                   </View>
                 </View>
                 <View class="pb-1 border-t-[0.5px] border-hairline">
-                  <PopoverDetailRow label="主机名" value={machine().hostname ?? machine().id} mono />
-                  <PopoverDetailRow label="CLI 版本" value={machine().latestCliVersion ?? "—"} mono />
-                  <If when={Boolean(spec())}>
-                    <PopoverDetailRow label="系统与配置" value={spec()} />
+                  <If when={machine().hostname}>
+                    {(hostname) => <PopoverDetailRow label="主机名" value={hostname()} mono />}
                   </If>
+                  <PopoverDetailRow label="CLI 版本" value={machine().latestCliVersion ?? "—"} mono />
                   <If when={Boolean(machine().syncHealth)}>
                     <PopoverDetailRow
                       label="同步状态"
@@ -394,7 +378,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
 
               <SettingsGroup title="运行环境">
                 <View class="py-2 flex-row items-center justify-between border-b-[0.5px] border-hairline">
-                  <Text class="text-[12px] text-muted-foreground">
+                  <Text class="text-note text-muted-foreground">
                     {installed().length > 0 ? `已检测到 ${installed().length} 个运行环境` : "暂未检测到可用运行环境"}
                   </Text>
                   <View class="flex-row items-center gap-2">
@@ -422,11 +406,11 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     return (
                       <View class="min-h-[42px] flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
                         <SourceMark provider={r().runtime} size={15} />
-                        <Text class="flex-1 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                        <Text class="flex-1 text-body text-foreground" style={{ numberOfLines: 1 }}>
                           {providerName(r().runtime)}
                         </Text>
-                        <Text class="text-[11.5px] text-muted-foreground font-mono">{r().version ?? ""}</Text>
-                        <Text class="w-14 text-right text-[11.5px] text-muted-foreground">
+                        <Text class="text-note text-muted-foreground font-mono">{versionNumber(r().version)}</Text>
+                        <Text class="w-14 text-right text-note text-muted-foreground">
                           {r().authState === "logged_in"
                             ? "已登录"
                             : r().authState === "logged_out"
@@ -453,7 +437,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               <If when={accounts().length > 0}>
                 <SettingsGroup title="账号">
                   <View class="py-2 flex-row items-center justify-between border-b-[0.5px] border-hairline">
-                    <Text class="text-[12px] text-muted-foreground">{`共 ${accounts().length} 个账号`}</Text>
+                    <Text class="text-note text-muted-foreground">{`共 ${accounts().length} 个账号`}</Text>
                     <MacButton
                       testID={`machine-accounts-${machine().id}`}
                       label="管理账号…"
@@ -467,21 +451,19 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         <View class="min-h-[42px] flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
                           <SourceMark provider={a().vendor} size={15} />
                           <View class="flex-1 min-w-0 flex-row items-center gap-1.5">
-                            <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                            <Text class="shrink text-body text-foreground" style={{ numberOfLines: 1 }}>
                               {info().primary}
                             </Text>
                             <If when={info().secondary}>
                               {(sec) => (
-                                <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                                <Text class="shrink text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                                   {sec()}
                                 </Text>
                               )}
                             </If>
                             <If when={a().account.plan}>
                               {(plan) => (
-                                <Text class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[10.5px] text-muted-foreground">
-                                  {plan()}
-                                </Text>
+                                <Tag label={plan()} />
                               )}
                             </If>
                           </View>
@@ -493,8 +475,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                                   label: "重命名…",
                                   disabled: !machine().online,
                                   onSelect: () => {
-                                    renameValue.set(info().primary);
-                                    renameAcc.set({
+                                    renamingAccount.set({
                                       hostId: machine().id,
                                       vendor: a().vendor,
                                       accountId: a().account.id,
@@ -508,18 +489,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                                   destructive: true,
                                   disabled: !machine().online,
                                   onSelect: () =>
-                                    void AlertDialog.show({
-                                      title: `移除 ${info().primary}？`,
-                                      description: "移除后需要重新登录才能使用该账号。",
-                                      actions: [
-                                        { id: "cancel", label: "取消", role: "cancel" },
-                                        { id: "remove", label: "移除", role: "destructive" },
-                                      ],
-                                    }).then((ans) => {
-                                      if (ans.action === "remove") {
-                                        void dropMachineAccount(machine().id, a().vendor, a().account.id, info().primary);
-                                      }
-                                    }),
+                                    void removeAccount(machine(), a().vendor, a().account),
                                 },
                               ])
                             }
@@ -534,8 +504,8 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               <SettingsGroup title="危险操作">
                 <View class="min-h-[48px] flex-row items-center justify-between gap-3 py-2">
                   <View class="flex-1 min-w-0 gap-0.5">
-                    <Text class="text-[13px] text-foreground">移除这台执行机</Text>
-                    <Text class="text-[12px] text-muted-foreground">从当前团队断开配对，不再接收任务</Text>
+                    <Text class="text-body text-foreground">移除这台电脑</Text>
+                    <Text class="text-note text-muted-foreground">从当前团队断开配对，不再接收任务</Text>
                   </View>
                   <MacButton
                     testID={`machine-remove-${machine().id}`}
@@ -554,13 +524,14 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         open={addOpen()}
         width={600}
         icon={<Icon name="monitor" size={18} tone="fg" />}
-        title="添加执行机"
+        title="添加电脑"
+        settled
         confirm="完成"
         onConfirm={() => addOpen.set(false)}
         onClose={() => addOpen.set(false)}
       >
         <View class="gap-3">
-          <View class="flex-row items-center gap-1 rounded-[9px] bg-foreground/[0.06] p-1 self-start">
+          <View class="flex-row items-center gap-1 rounded-row bg-fill p-1 self-start">
             <SegmentButton
               testID="add-machine-tab-desktop"
               label="桌面端（免 CLI）"
@@ -584,7 +555,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           <If when={addTab() !== "tailnet" && resolvingRoute() && candidates().length === 0}>
             <SheetCard>
               <View class="px-3.5 py-4">
-                <Text class="text-[12.5px] text-muted-foreground">正在检测可用的访问地址…</Text>
+                <Text class="text-note text-muted-foreground">正在检测可用的访问地址…</Text>
               </View>
             </SheetCard>
           </If>
@@ -595,9 +566,9 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 <View class="flex-row items-start gap-2">
                   <Icon name="info" size={16} tone="waiting" />
                   <View class="flex-1 gap-1">
-                    <Text class="text-[13px] font-medium text-foreground">未检测到可用的远程地址</Text>
-                    <Text class="text-[12px] text-muted-foreground">
-                      当前服务器仅绑定在本机回环地址，其他设备无法访问，已隐藏无效命令。请在「远程访问」中开启 Tailscale 或局域网地址后再添加执行机。
+                    <Text class="text-body font-medium text-foreground">未检测到可用的远程地址</Text>
+                    <Text class="text-note text-muted-foreground">
+                      当前服务器仅绑定在本机回环地址，其他设备无法访问，已隐藏无效命令。请在「远程访问」中开启 Tailscale 或局域网地址后再添加电脑。
                     </Text>
                   </View>
                 </View>
@@ -617,7 +588,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
 
           <If when={addTab() !== "tailnet" && candidates().length > 1}>
             <View class="flex-row items-center justify-between gap-2 px-0.5">
-              <Text class="text-[12px] text-muted-foreground">连接地址</Text>
+              <Text class="text-note text-muted-foreground">连接地址</Text>
               <PopUpButton
                 testID="add-machine-origin-picker"
                 accessibilityLabel="选择连接地址"
@@ -638,8 +609,8 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               <SheetCard>
                 <View class="flex-row items-center justify-between gap-3 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
                   <View class="flex-1 min-w-0 gap-0.5">
-                    <Text class="text-[12.5px] font-medium text-foreground">1. 在另一台电脑安装并打开 Cairn 桌面端</Text>
-                    <Text class="text-[12px] text-muted-foreground">支持 macOS、Windows 和 Linux，无需手动装命令行。</Text>
+                    <Text class="text-note font-medium text-foreground">1. 在另一台电脑安装并打开 Cairn 桌面端</Text>
+                    <Text class="text-note text-muted-foreground">支持 macOS、Windows 和 Linux，无需手动装命令行。</Text>
                   </View>
                   <MacButton
                     testID="add-machine-download-desktop"
@@ -649,13 +620,13 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 </View>
                 <View class="gap-1.5 px-3.5 py-2.5">
                   <View class="flex-row items-center justify-between">
-                    <Text class="text-[12.5px] font-medium text-foreground">2. 复制服务器地址并登录</Text>
-                    <Text class="text-[11px] text-muted-foreground">{activeCandidate()?.label ?? ""}</Text>
+                    <Text class="text-note font-medium text-foreground">2. 复制服务器地址并登录</Text>
+                    <Text class="text-mini text-muted-foreground">{activeCandidate()?.label ?? ""}</Text>
                   </View>
                   <View class="flex-row items-center gap-2">
                     <Text
                       testID="desktop-server-url"
-                      class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
+                      class="flex-1 min-w-0 font-mono text-note text-foreground"
                       style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
                     >
                       {activeOrigin()}
@@ -667,25 +638,25 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                       copiedLabel="已复制服务器地址"
                     />
                   </View>
-                  <Text class="text-[11.5px] text-muted-foreground">
-                    在那台电脑的 Cairn 登录页填入这个地址并登录，它会自动作为执行机上线。
+                  <Text class="text-note text-muted-foreground">
+                    在那台电脑的 Cairn 登录页填入这个地址并登录，它会自动出现在这里。
                   </Text>
                 </View>
               </SheetCard>
               <If when={lanHosts().length > 0}>
                 <SheetCard>
                   <View class="px-3.5 py-2 border-b-[0.5px] border-hairline/70">
-                    <Text class="text-[11.5px] font-medium text-muted-foreground">局域网发现的 Cairn 服务器</Text>
+                    <Text class="text-note font-medium text-muted-foreground">局域网发现的 Cairn 服务器</Text>
                   </View>
                   <Each of={lanHosts()} key={(h) => h.instanceId}>
                     {(h) => (
                       <View class="flex-row items-center gap-2.5 px-3.5 py-2 border-b-[0.5px] border-hairline/60 last:border-b-0">
                         <Icon name="laptop" size={16} tone="muted" />
                         <View class="flex-1 min-w-0">
-                          <Text class="text-[12.5px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                          <Text class="text-note font-medium text-foreground" style={{ numberOfLines: 1 }}>
                             {h().hostName}
                           </Text>
-                          <Text class="text-[11.5px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
+                          <Text class="text-note font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
                             {h().url}
                           </Text>
                         </View>
@@ -706,7 +677,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           <If when={addTab() === "tailnet"}>
             <SheetCard>
               <View class="flex-row items-center justify-between px-3.5 py-2 border-b-[0.5px] border-hairline/70">
-                <Text class="text-[12px] font-medium text-muted-foreground">
+                <Text class="text-note font-medium text-muted-foreground">
                   {tailnetPeers().length > 0 ? `在 Tailscale 中发现 ${tailnetPeers().length} 台设备` : "Tailscale 自动发现"}
                 </Text>
                 <RefreshButton
@@ -718,10 +689,10 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               </View>
               <If when={tailnetPeers().length === 0}>
                 <View testID="tailnet-empty-state" class="px-3.5 py-5 gap-1.5 items-center">
-                  <Text class="text-[13px] font-medium text-foreground">
+                  <Text class="text-body font-medium text-foreground">
                     {tailnetLoading() ? "正在扫描 Tailscale 设备…" : "暂未发现可直连的 Tailscale 设备"}
                   </Text>
-                  <Text class="text-[12px] text-muted-foreground text-center">
+                  <Text class="text-note text-muted-foreground text-center">
                     确保本机与目标机登录同一 Tailscale 账号并开启 Tailscale SSH；或切换到「桌面端」/「命令行 CLI」。
                   </Text>
                 </View>
@@ -746,10 +717,10 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     >
                       <Icon name={p().os === "linux" ? "server" : "laptop"} size={16} tone="muted" />
                       <View class="flex-1 min-w-0 gap-0.5">
-                        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                        <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
                           {p().name}
                         </Text>
-                        <Text class="text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                           {`${p().os} · ${badge()}`}
                         </Text>
                       </View>
@@ -774,15 +745,15 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               <SheetCard>
                 <View class="gap-1.5 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
                   <View class="flex-row items-center justify-between">
-                    <Text class="text-[12px] font-medium text-muted-foreground">1. 安装 CLI（适用于无桌面 Linux / VPS）</Text>
-                    <Text testID="cli-install-source" class="text-[11px] text-muted-foreground">
+                    <Text class="text-note font-medium text-muted-foreground">1. 安装 CLI（适用于无桌面 Linux / VPS）</Text>
+                    <Text testID="cli-install-source" class="text-mini text-muted-foreground">
                       {activeCandidate()?.label ?? ""}
                     </Text>
                   </View>
                   <View class="flex-row items-center gap-2">
                     <Text
                       testID="cli-install-cmd"
-                      class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
+                      class="flex-1 min-w-0 font-mono text-note text-foreground"
                       style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
                     >
                       {installCmd()}
@@ -796,11 +767,11 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   </View>
                 </View>
                 <View class="gap-1.5 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
-                  <Text class="text-[12px] font-medium text-muted-foreground">2. 启动执行机</Text>
+                  <Text class="text-note font-medium text-muted-foreground">2. 启动 Cairn</Text>
                   <View class="flex-row items-center gap-2">
                     <Text
                       testID="cli-start-cmd"
-                      class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
+                      class="flex-1 min-w-0 font-mono text-note text-foreground"
                       style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
                     >
                       {startCmd()}
@@ -814,7 +785,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   </View>
                 </View>
                 <View class="gap-1.5 px-3.5 py-2.5">
-                  <Text class="text-[12px] font-medium text-muted-foreground">3. 输入终端批准码（可选）</Text>
+                  <Text class="text-note font-medium text-muted-foreground">3. 输入终端批准码（可选）</Text>
                   <View class="flex-row items-center gap-2">
                     <Input
                       testID="cli-approve-code-input"
@@ -834,7 +805,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                   </View>
                 </View>
               </SheetCard>
-              <Text class="px-1 text-[12px] text-muted-foreground">
+              <Text class="px-1 text-note text-muted-foreground">
                 脚本由当前 Cairn 服务器实时下发并指向同一地址，确保 Runner 版本与服务器协议完全匹配。
               </Text>
             </View>
@@ -842,32 +813,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         </View>
       </FormSheet>
 
-      <FormSheet
-        testID="machine-account-rename-sheet"
-        open={renameAcc() !== null}
-        icon={<Icon name="user" size={18} tone="fg" />}
-        title="重命名账号"
-        confirm="保存"
-        disabled={!(renameValue().trim() || renameAcc()?.initial?.trim())}
-        onConfirm={() => void submitRename()}
-        onClose={() => {
-          renameValue.set("");
-          renameAcc.set(null);
-        }}
-      >
-        <SheetCard>
-          <SheetRow label="账号名称">
-            <Input
-              autoFocus
-              value={renameValue()}
-              onChange={(e) => renameValue.set(e.value)}
-              onSubmit={() => void submitRename()}
-              class={SHEET_INPUT}
-              style={{ width: 220 }}
-            />
-          </SheetRow>
-        </SheetCard>
-      </FormSheet>
+      <RenameAccountSheet />
     </View>
   );
 }

@@ -1,22 +1,12 @@
 import { cleanup, Clipboard, createMotion, Easing, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
-import type { CairnTodo } from "../api/types";
-import { taskStanding } from "../lib/task-standing";
-import type { TaskAccountState } from "../lib/task-account";
-import { childrenOf, groupOarRecords } from "../lib/work-trace";
 import {
   activeView,
   appZoom,
-  closeHelper,
   currentConversationId,
   currentProject,
-  currentTodo,
-  helperSessions,
-  helperView,
-  inspectHelper,
   loadCurrentMessages,
-  nativeAgents,
   openNativeMenu,
   openSettings,
   pickAndUploadFiles,
@@ -24,7 +14,6 @@ import {
   retryActiveChief,
   rightOpen,
   rightWidth,
-  runTodoAction,
   selectView,
   setRightTab,
   settingsCache,
@@ -33,21 +22,16 @@ import {
 } from "../store/app-store";
 import { dimmedBehind } from "../ui/app-focus";
 import { Icon } from "../ui/icons";
-import { copyThreadLink, renamingTask } from "../ui/task-menu";
-import { SkeletonMessages } from "../ui/loading";
+import { copyThreadLink } from "../ui/task-menu";
 import { NativeTooltip } from "../ui/native-tooltip";
-import { StateSign } from "../ui/state-sign";
-import { signOf } from "./TaskGroup";
 import { OptionDetail, OptionRow } from "../ui/option-row";
 import { rightSlide, sidebarSlide } from "../ui/panel-slide";
-import { glassCapsuleStyle, NativePopover, NativePressButton } from "../ui/primitives";
+import { NativePopover, NativePressButton } from "../ui/primitives";
 import { SearchField } from "../ui/search-field";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { TopBar } from "../ui/top-bar";
-import { OarRecordRow } from "./ConversationMessageParts";
+import type { ComposerDesk } from "./ComposerDesk";
 import { COLLAPSED_ACTIONS_RIGHT } from "./Sidebar";
-import { TaskAccountPopover } from "./TaskAccountControls";
-import { TraceReconnecting, traceText } from "./WorkTrace";
 
 interface ComposerAction {
   id: string;
@@ -66,7 +50,8 @@ function ArrowKeys(props: { onMove: (by: number) => void }) {
   return null;
 }
 
-export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; composer: () => ViewRef | undefined }) {
+export function ComposerPlusMenu(props: { desk: ComposerDesk; popupWidth: number; composer: () => ViewRef | undefined }) {
+  const id = (name: string) => `${props.desk.prefix}composer-${name}`;
   const open = signal(false);
   const query = signal("");
   const highlighted = signal(0);
@@ -96,8 +81,8 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
 
   const actions = (): ComposerAction[] => {
     const list: ComposerAction[] = [
-      { id: "files", label: "文件", icon: "file", run: () => void pickAndUploadFiles() },
-      { id: "images", label: "图片", icon: "image", run: () => void pickAndUploadImages() },
+      { id: "files", label: "文件", icon: "file", run: () => void pickAndUploadFiles(props.desk.files) },
+      { id: "images", label: "图片", icon: "image", run: () => void pickAndUploadImages(props.desk.files) },
       { id: "computers", label: "远程桌面与浏览器", icon: "monitor", run: () => setRightTab("computers") },
       {
         id: "mcp",
@@ -119,7 +104,7 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
 
   return (
     <NativePopover
-      testID="composer-plus-popover"
+      testID={id("plus-popover")}
       zoom={appZoom()}
       placeAgainst={props.composer}
       open={open()}
@@ -133,9 +118,9 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
       align="start"
       offset={10}
       trigger={({ measure, toggle, warmAnchor }) => (
-        <NativeTooltip text="添加" disabled={open()} testID="tooltip-composer-plus">
+        <NativeTooltip text="添加" disabled={open()} testID={`tooltip-${id("plus")}`}>
           <NativePressButton
-            testID="composer-plus-btn"
+            testID={id("plus-btn")}
             active={open()}
             onHover={warmAnchor}
             onPressDown={toggle}
@@ -143,23 +128,23 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
             class="h-[34px] w-[34px] rounded-full items-center justify-center shrink-0"
           >
             {measure}
-            <View testID="composer-plus-glyph" style={{ transform: glyph.transform }}>
-              <Icon name="plus-20" size={20} tone={props.quiet ? "muted" : "fg"} />
+            <View testID={id("plus-glyph")} style={{ transform: glyph.transform }}>
+              <Icon name="plus-20" size={20} tone={props.desk.question() ? "muted" : "fg"} />
             </View>
           </NativePressButton>
         </NativeTooltip>
       )}
     >
-      <View testID="composer-plus-popover-body" class="w-full">
+      <View testID={id("plus-popover-body")} class="w-full">
         <ArrowKeys onMove={move} />
         <View class="p-2">
           <If when={actions().length === 0}>
-            <Text class="px-3 py-4 text-[13.5px] text-muted-foreground">没有匹配的操作</Text>
+            <Text class="px-3 py-4 text-body text-muted-foreground">没有匹配的操作</Text>
           </If>
           <Each of={actions()} key={(a) => a.id}>
             {(a, index) => (
               <OptionRow
-                testID={`composer-action-${a().id}`}
+                testID={id(`action-${a().id}`)}
                 icon={<Icon name={a().icon} size={OPTION_ROW.iconPx} tone="fg" />}
                 label={a().label}
                 selected={highlighted() === index()}
@@ -174,10 +159,10 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
             )}
           </Each>
         </View>
-        <View class="border-t-[0.5px] border-foreground/[0.08]">
+        <View class="border-t-[0.5px] border-line">
           <SearchField
             bare
-            testID="composer-plus-search"
+            testID={id("plus-search")}
             autoFocus
             value={query()}
             onChange={(v) => query.set(v)}
@@ -194,75 +179,6 @@ export function ComposerPlusMenu(props: { quiet: boolean; popupWidth: number; co
   );
 }
 
-const helperState = (status = "") => traceText().helperStates[status] ?? status;
-
-export function WorkerHelpersMenu() {
-  const sessions = () => childrenOf(currentTodo()?.oarSessionId ?? "", helperSessions());
-  return (
-    <If when={sessions().length > 0 || nativeAgents().length > 0}>
-      <Button
-        testID="show-helpers"
-        style={glassCapsuleStyle}
-        class="h-7 px-2.5 flex-row items-center gap-1 hover:bg-foreground/[0.055]"
-        onPress={() =>
-          openNativeMenu([
-            ...sessions().map((h) => ({
-              label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
-              onSelect: () => void inspectHelper(h),
-            })),
-            ...nativeAgents().map((path) => ({ label: "内置 · " + path.join(" / "), disabled: true })),
-          ])
-        }
-      >
-        <Text class="text-[12.5px] font-medium text-muted-foreground">
-          {[
-            "助手 " + sessions().length,
-            ...(nativeAgents().length ? ["内置 " + nativeAgents().length] : []),
-          ].join(" · ")}
-        </Text>
-      </Button>
-    </If>
-  );
-}
-
-export function HelperTrace() {
-  const h = () => helperView();
-  return (
-    <If when={h()}>
-      <View class="gap-3 w-full" testID="helper-inspector">
-        <Button
-          testID="close-helper"
-          onPress={closeHelper}
-          class="self-start flex-row gap-1 items-center"
-        >
-          <Icon name="chevron-left" size={16} tone="muted" />
-          <Text class="text-[14px] text-muted-foreground">
-            {traceText().helperBack}　/　{traceText().helper} · {h()?.session.runtime} · {helperState(h()?.session.status)}
-          </Text>
-        </Button>
-        <If when={h()?.error}>
-          <Text class="text-[14px] text-status-error">{h()?.error}</Text>
-        </If>
-        <If when={h()?.loading}>
-          <SkeletonMessages label="正在读取助手会话" />
-        </If>
-        <If when={!h()?.loading && !h()?.error && !h()?.records.length}>
-          <Text class="text-[14px] text-muted-foreground">暂无执行记录</Text>
-        </If>
-        <Each
-          of={groupOarRecords(h()?.records ?? [], h()?.session.status === "active")}
-          key={(r) => r.key}
-        >
-          {(item) => <OarRecordRow item={item()} />}
-        </Each>
-        <If when={h()?.reconnecting}>
-          <TraceReconnecting />
-        </If>
-      </View>
-    </If>
-  );
-}
-
 export function ThreadTitleMenu(props: { title: string; onCopyConversation: () => void }) {
   return (
     <Button
@@ -271,7 +187,6 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
         const v = activeView();
         const convId = currentConversationId();
         const project = currentProject();
-        const todo = currentTodo();
         openNativeMenu([
           {
             label: "刷新对话",
@@ -280,32 +195,10 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
               void loadCurrentMessages();
             },
           },
-          v.kind !== "worker"
-            ? {
-                label: "重试本轮",
-                symbol: "arrow.triangle.2.circlepath",
-                onSelect: () => void retryActiveChief(),
-              }
-            : false,
-          v.kind === "worker" && todo
-            ? {
-                label: "归档任务",
-                symbol: "archivebox",
-                onSelect: () => void runTodoAction(todo.id, "archive"),
-              }
-            : false,
-          v.kind === "worker" && todo ? { label: "重命名任务…", symbol: "pencil", onSelect: () => renamingTask.set(todo) } : false,
+          { label: "重试本轮", symbol: "arrow.triangle.2.circlepath", onSelect: () => void retryActiveChief() },
           { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink(v) },
           { label: "复制整段对话", symbol: "doc.on.doc", onSelect: props.onCopyConversation },
-          convId || todo?.oarSessionId
-            ? {
-                label: "复制会话 ID",
-                symbol: "number",
-                onSelect: () => {
-                  void Clipboard.writeText(todo?.oarSessionId ?? convId ?? "");
-                },
-              }
-            : false,
+          convId ? { label: "复制会话 ID", symbol: "number", onSelect: () => void Clipboard.writeText(convId) } : false,
           project
             ? {
                 label: "打开所属项目",
@@ -315,9 +208,9 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
             : false,
         ]);
       }}
-      class={`h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14] transition-colors duration-100 ${dimmedBehind()}`}
+      class={`h-7 min-w-0 shrink rounded-lg px-2 flex-row items-center gap-1.5 hover:bg-fill active:bg-fill-press transition-colors duration-100 ${dimmedBehind()}`}
     >
-      <Text class="min-w-0 shrink text-[15px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+      <Text class="min-w-0 shrink text-lead font-semibold text-foreground" style={{ numberOfLines: 1 }}>
         {props.title}
       </Text>
       <Icon name="chevron-down" size={16} tone="muted" />
@@ -325,23 +218,7 @@ export function ThreadTitleMenu(props: { title: string; onCopyConversation: () =
   );
 }
 
-function TaskStateButton(props: { todo: CairnTodo }) {
-  const sign = () => signOf(props.todo);
-  return (
-    <NativeTooltip text={taskStanding(props.todo)} placement="bottom" testID="tooltip-task-state">
-      <View
-        testID="task-state"
-        role="image"
-        accessibilityLabel={taskStanding(props.todo)}
-        class="h-7 w-7 shrink-0 items-center justify-center"
-      >
-        <StateSign state={sign().state} tone={sign().tone} />
-      </View>
-    </NativeTooltip>
-  );
-}
-
-export function ConversationTopBar(props: { title: () => string; taskAccount: () => TaskAccountState; onCopyConversation: () => void }) {
+export function ConversationTopBar(props: { title: () => string; onCopyConversation: () => void }) {
   return (
     <TopBar>
       <View class="flex-1 flex-row items-center justify-between gap-2 px-3">
@@ -353,17 +230,8 @@ export function ConversationTopBar(props: { title: () => string; taskAccount: ()
             <View class="shrink-0" style={{ width: collapsedTitleRoom() }} />
           </If>
           <ThreadTitleMenu title={props.title()} onCopyConversation={props.onCopyConversation} />
-          <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
-            <TaskStateButton todo={currentTodo()!} />
-          </If>
         </View>
         <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>
-          <If when={activeView().kind === "worker" && !helperView() && currentTodo()}>
-            <TaskAccountPopover state={props.taskAccount} />
-          </If>
-          <If when={activeView().kind === "worker" && currentTodo()}>
-            <WorkerHelpersMenu />
-          </If>
           <If when={!rightOpen()}>
             <View class="w-9 shrink-0" />
           </If>

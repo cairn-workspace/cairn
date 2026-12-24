@@ -4,7 +4,6 @@ export interface ResolveLocalMachineIdInput {
   readonly machines: readonly CairnMachine[];
   readonly homeDir?: string | null;
   readonly localHostname?: string | null;
-  readonly serverSelfId?: string | null;
   readonly readText?: (path: string) => Promise<string | null>;
 }
 
@@ -19,7 +18,7 @@ function hasMachine(machines: readonly CairnMachine[], id: string | null | undef
 export async function resolveLocalMachineId(
   input: ResolveLocalMachineIdInput,
 ): Promise<string | null> {
-  const { machines, homeDir, localHostname, serverSelfId, readText } = input;
+  const { machines, homeDir, localHostname, readText } = input;
   if (machines.length === 0) return null;
 
   if (homeDir && readText) {
@@ -33,10 +32,6 @@ export async function resolveLocalMachineId(
         }
       } catch {}
     }
-  }
-
-  if (hasMachine(machines, serverSelfId)) {
-    return serverSelfId;
   }
 
   const targetHost = normalizeHost(localHostname);

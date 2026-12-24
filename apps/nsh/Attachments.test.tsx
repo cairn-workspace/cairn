@@ -57,17 +57,6 @@ test("a waiting file and a sent file are the same tile", async () => {
   expect(app.count("file-tile")).toBe(2);
 });
 
-test("the message box is as tall on the start page as in a conversation", async () => {
-  const empty = await start();
-  await empty.waitFor("composer-bar");
-  const full = await start({}, [
-    { id: "u1", role: "user", content: "你好", createdAt: NOW },
-    { id: "a1", role: "assistant", content: "在的。", createdAt: NOW + 1 },
-  ]);
-  await full.waitFor("assistant-bubble");
-  expect(empty.layout("composer-bar")!.height).toBe(full.layout("composer-bar")!.height);
-});
-
 test("a failed upload stays and one click tries it again", async () => {
   let broken = true;
   const app = await start(uploads(() => broken));

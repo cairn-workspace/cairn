@@ -41,6 +41,20 @@ export function openFind() {
   open.set(true);
 }
 
+export function showMessage(messageId: string, words: string) {
+  const own = (hit: { key: string }) => hit.key === messageId || hit.key.startsWith(`${messageId}:`);
+  open.set(true);
+  for (const wanted of [words, ...words.split(/\s+/)]) {
+    query.set(wanted);
+    const at = hits().findIndex(own);
+    if (at < 0) continue;
+    index.set(at);
+    revealCurrent();
+    return;
+  }
+  closeFind();
+}
+
 export function closeFind() {
   open.set(false);
   query.set("");
@@ -123,7 +137,7 @@ function FindButton(props: { testID: string; label: string; icon: string; disabl
       accessibilityLabel={props.label}
       disabled={props.disabled}
       onPress={props.onPress}
-      class={`h-6 w-6 items-center justify-center rounded-full ${props.disabled ? "opacity-40" : `${FILL.idle} active:bg-foreground/[0.14]`}`}
+      class={`h-6 w-6 items-center justify-center rounded-full ${props.disabled ? "opacity-40" : FILL.press}`}
     >
       <Icon name={props.icon} size={props.icon === "close" ? 12 : 16} tone="muted" />
     </Button>
@@ -169,9 +183,9 @@ function FindBar(props: { onClose: () => void }) {
         onChange={(e) => search(e.value)}
         onSubmit={() => stepFind(1)}
         submitBehavior="submit"
-        class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
+        class="h-6 min-w-0 flex-1 text-body text-foreground"
       />
-      <Text testID="find-count" class="shrink-0 text-[12px] text-muted-foreground tabular-nums">{count()}</Text>
+      <Text testID="find-count" class="shrink-0 text-note text-muted-foreground tabular-nums">{count()}</Text>
       <View class="shrink-0 flex-row items-center">
         <FindButton testID="find-previous" label="上一个" icon="chevron-up" disabled={hits().length === 0} onPress={() => stepFind(-1)} />
         <FindButton testID="find-next" label="下一个" icon="chevron-down" disabled={hits().length === 0} onPress={() => stepFind(1)} />
@@ -197,7 +211,7 @@ export function ConversationFind(props: { conversation: string; blocks: () => Fi
   );
 }
 
-export function LatestButton(props: { shown: boolean; bottom: number; onPress: () => void; children?: JSX.Element }) {
+export function LatestButton(props: { testID: string; shown: boolean; bottom: number; onPress: () => void; children?: JSX.Element }) {
   return (
     <View
       style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }}
@@ -207,10 +221,10 @@ export function LatestButton(props: { shown: boolean; bottom: number; onPress: (
       <If when={props.shown}>
         <FloatingSurface preset="capsule">
           <Button
-            testID="scroll-to-latest"
+            testID={props.testID}
             accessibilityLabel="回到最新消息"
             onPress={props.onPress}
-            class="h-[34px] w-[34px] items-center justify-center rounded-full hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+            class="h-[34px] w-[34px] items-center justify-center rounded-full hover:bg-fill active:bg-fill-press"
           >
             <View style={{ transform: [{ rotate: "180deg" }] }}>
               <Icon name="arrow-up" size={16} tone="fg" />

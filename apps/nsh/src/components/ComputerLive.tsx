@@ -68,7 +68,7 @@ function Seat(props: { who: keyof typeof SEAT_ICONS; label: string; chosen: bool
       class="h-full flex-1 flex-row items-center justify-center gap-1.5 rounded-full"
     >
       <Canvas style={{ width: 15, height: 15 }} draw={draw} />
-      <Text class="text-[13px] font-medium" style={{ color: props.color }}>{props.label}</Text>
+      <Text class="text-body font-medium" style={{ color: props.color }}>{props.label}</Text>
     </Button>
   );
 }
@@ -235,7 +235,7 @@ export function ComputerLive(props: { computerId: string }) {
     <If when={!session() && failure() === null}>
       <View class="flex-1 items-center justify-center gap-2.5 px-6">
         <Spinner size={16} />
-        <Text class="text-[12.5px] text-muted-foreground">正在连接画面…</Text>
+        <Text class="text-note text-muted-foreground">正在连接画面…</Text>
       </View>
     </If>
     <If when={!session() ? failure() : null}>
@@ -309,7 +309,7 @@ export function ComputerLive(props: { computerId: string }) {
           <Seat who="owner" label="你" chosen={controlling()} color={seatInk(moved(), "owner", palette())} onPress={() => void ask(true)} />
         </View>
         <View class="absolute left-0 right-0 items-center px-4" style={{ top: stage().seat.y + SEAT.height + SAY_GAP, pointerEvents: "none" }}>
-          <Text testID="computer-live-say" class="text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text testID="computer-live-say" class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
             {controlling() ? "Cairn 已暂停。点画面外或「Cairn」交还" : "要自己操作，点「你」或直接点画面"}
           </Text>
         </View>

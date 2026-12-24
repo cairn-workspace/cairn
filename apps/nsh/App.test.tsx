@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { open } from "./test/open-app";
+import { taskTabMenu } from "./test/task-tab-menu";
 import type { DailyUsageDay } from "./src/api/types";
 import { computeTooltipBounds } from "./src/ui/native-tooltip";
 import { shouldMovePopup } from "./src/ui/floating-primitives";
@@ -245,11 +246,9 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
   await app.press("work-tool-row");
   await app.waitFor("/project");
   await app.press("worker-row-t1");
-  await app.waitFor("助手 1 · 内置 1");
-  await app.press("show-helpers");
-  await app.waitUntil(() => app.menu() !== null);
-  expect(app.menu()?.map((m) => m.label)).toEqual(["pi · Done · 123456", "内置 · Explore"]);
-  await app.chooseMenuItem("pi · Done · 123456");
+  await app.waitFor("task-thread-composer-input");
+  expect((await taskTabMenu(app, "t1", "助手")).map((m) => m.label)).toEqual(["pi · Done · 123456", "内置 · Explore"]);
+  await app.chooseMenuItem("助手 > pi · Done · 123456");
   await app.waitFor("已核对助手目录");
   expect(app.shows("task-thread-composer-input")).toBe(false);
   await app.press("id:helper-inspector >> work-tool-row");
@@ -563,7 +562,7 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.waitFor("default-model-picker");
   await app.press("model-provider-antigravity");
   await app.press("model-option-gemini-helium");
-  await app.waitFor("别处刚改过默认模型，已显示最新的，请再选一次");
+  await app.waitFor("默认模型刚在别处改过，请再选一次");
   expect(app.texts().join(" ")).toContain("未选择");
   await app.press("settings-nav-git");
   expect(app.shows("git-refresh")).toBe(false);
@@ -598,7 +597,7 @@ test("minimum window keeps all toolbar and composer controls inside their panes"
   inside("right-panel", "workspace-root");
   inside("place-menu-trigger", "sidebar");
   inside("right-close-btn", "right-panel");
-  inside("composer-send-btn", "composer-bar");
+  inside("composer-talk-btn", "composer-bar");
   inside("model-picker-trigger", "composer-bar");
   expect(app.layout("composer-input")!.width >= 110).toBe(true);
   await app.press("sidebar-collapse-btn");
@@ -606,7 +605,7 @@ test("minimum window keeps all toolbar and composer controls inside their panes"
   expect(app.shows("sidebar-expand-btn")).toBe(true);
   await app.press("sidebar-expand-btn");
   await app.press("right-expand-btn");
-  inside("composer-send-btn", "composer-bar");
+  inside("composer-talk-btn", "composer-bar");
 });
 
 test("right tabs use browser shortcuts from the composer, and ⌘T offers the tab kinds", async () => {
@@ -1085,14 +1084,14 @@ test("the model picker lists only usable providers, puts recently used models on
   });
   await app.waitFor("composer-plus-btn");
   const rowGap = () => app.layout("composer-input")!.y - app.layout("composer-plus-btn")!.y;
-  const twoRows = rowGap();
-  expect(twoRows).toBeLessThan(-20);
+  await app.waitUntil(() => Math.abs(rowGap()) < 12);
+  const oneRow = rowGap();
   await app.type("composer-input", "第一行");
   await app.keyboard.press("shift+enter");
   await app.type("composer-input", "第二行");
   await app.waitUntil(() => rowGap() < -20);
   await app.clear("composer-input");
-  await app.waitUntil(() => rowGap() === twoRows);
+  await app.waitUntil(() => rowGap() === oneRow);
 
   await app.press("composer-plus-btn");
   await app.waitFor("composer-plus-popover");
@@ -1409,7 +1408,7 @@ test("machine popover drills in without switching default machine and keeps unma
   await app.press("place-option-m2");
   await app.waitFor("place-set-default-m2");
   await app.press("place-set-default-m2");
-  await app.waitFor("默认执行机");
+  await app.waitFor("默认电脑");
 });
 
 test("partial usage cost hides misleading tiny totals on huge token volumes", () => {
@@ -1611,7 +1610,6 @@ test("menu bar popover shows providers, machines and accounts with Runner, awake
     height: 820,
     network: {
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
-      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },
       "GET *api/bootstrap": { status: 200, body: boot },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "PATCH *api/machines/*": (req) => {
@@ -1678,7 +1676,6 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
     storage: { "cairn.host.v1": JSON.stringify({ url: "http://127.0.0.1:4310", token: "t", name: "test" }) },
     network: {
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
-      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },
       "GET *api/bootstrap": { status: 200, body: boot },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "GET *api/remote/tailscale": { status: 200, body: { state: "ready", url: "https://mac-mini.tail-demo.ts.net", consentUrl: null } },
@@ -1753,7 +1750,6 @@ test("add-machine sheet hides loopback install commands and routes to remote set
     storage: { "cairn.host.v1": JSON.stringify({ url: "http://127.0.0.1:4310", token: "t", name: "test" }) },
     network: {
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
-      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m1" } },
       "GET *api/bootstrap": { status: 200, body: MOCK_BOOTSTRAP },
       "GET *api/remote/tailscale": { status: 200, body: { state: "off", url: null, consentUrl: null } },
       "GET *api/remote/routes": { status: 200, body: { environmentId: "env-1", routes: [{ kind: "lan", url: "http://127.0.0.1:4310" }] } },

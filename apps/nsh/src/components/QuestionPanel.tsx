@@ -1,12 +1,11 @@
 import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { answerFor, answerText, quickAnswersOf, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
+import { answerFor, answerText, type QuestionAnswer, type QuestionCard, needsListedChoice } from "../lib/pending-question";
 import { answerQuestion, dismissQuestion, showToast } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { Icon } from "../ui/icons";
 import { KeyCaps } from "../ui/key-cap";
 import { SheetButton } from "../ui/settings-parts";
-import { ReplyChips } from "../ui/reply-chips";
 import { Reveal } from "../ui/reveal";
 import { FILL, OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
@@ -27,7 +26,8 @@ export interface QuestionSession {
 export function createQuestionSession(card: QuestionCard): QuestionSession {
   const step = signal(0);
   const busy = signal(false);
-  const highlighted = signal(0);
+  const readyIn = (at: number) => Math.max(0, card.questions[at]?.options.findIndex((o) => o.recommended) ?? 0);
+  const highlighted = signal(readyIn(0));
   const checked = signal<readonly string[]>([]);
   const answers: (QuestionAnswer | undefined)[] = card.questions.map(() => undefined);
   const prompt = () => card.questions[step()]!;
@@ -37,7 +37,7 @@ export function createQuestionSession(card: QuestionCard): QuestionSession {
     const options = card.questions[to]!.options;
     step.set(to);
     checked.set(card.questions[to]!.multiSelect ? earlier : []);
-    highlighted.set(Math.max(0, options.findIndex((o) => earlier.includes(o.label))));
+    highlighted.set(earlier.length > 0 ? Math.max(0, options.findIndex((o) => earlier.includes(o.label))) : readyIn(to));
   };
   const submit = (typed: string): boolean => {
     if (busy()) return false;
@@ -128,14 +128,14 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         <Icon name="help" size={16} tone="fg" />
         <Text
           testID="question-heading"
-          class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
+          class={`min-w-0 flex-1 text-body ${open() ? "text-muted-foreground" : "text-foreground"}`}
           style={{ numberOfLines: 1 }}
         >
           {open() ? "需要你回答" : withLatinSpaces(prompt().question)}
         </Text>
         <If when={total() > 1}>
           <PagerButton testID="question-prev" icon="chevron-left" label="上一个问题" disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
-          <Text testID="question-step" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+          <Text testID="question-step" class="text-note text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
             {`${props.session.step() + 1} / ${total()}`}
           </Text>
           <PagerButton testID="question-next" icon="chevron-right" label="下一个问题" disabled={props.session.step() === total() - 1} onPress={() => props.session.goTo(props.session.step() + 1)} />
@@ -143,7 +143,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
         <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? "收起问题" : "展开问题"} disabled={false} onPress={() => open.set(!open())} />
       </View>
       <Reveal open={open()}>
-        <Text testID="question-text" class="px-2 pb-3 pt-2 text-[14px] leading-[23px] text-foreground">
+        <Text testID="question-text" class="px-2 pb-3 pt-2 text-read leading-[23px] text-foreground">
           {withLatinSpaces(prompt().question)}
         </Text>
         <Each of={prompt().options} key={(o) => o.label}>
@@ -154,12 +154,12 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
               selected={prompt().multiSelect ? props.session.checked().includes(option().label) : props.session.highlighted() === index()}
               onPress={() => props.session.pick(index())}
               style={{ borderCurve: "continuous" }}
-              class={`min-h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 active:bg-foreground/[0.14] ${props.session.highlighted() === index() ? FILL.selected : FILL.idle}`}
+              class={`min-h-9 flex-row items-center gap-2.5 rounded-row px-2 py-1.5 active:bg-fill-press ${props.session.highlighted() === index() ? FILL.selected : FILL.idle}`}
             >
               <If when={prompt().multiSelect}>
                 <View
-                  class={`h-4 w-4 items-center justify-center rounded-[5px] ${
-                    props.session.checked().includes(option().label) ? "bg-primary" : "border border-foreground/[0.28]"
+                  class={`h-4 w-4 items-center justify-center rounded-mark ${
+                    props.session.checked().includes(option().label) ? "bg-primary" : "border border-line-strong"
                   }`}
                 >
                   <If when={props.session.checked().includes(option().label)}>
@@ -168,7 +168,7 @@ export function QuestionPanel(props: { session: QuestionSession; typing: boolean
                 </View>
               </If>
               <If when={!prompt().multiSelect}>
-                <Text class="w-2 text-[12px] text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>{index() + 1}</Text>
+                <Text class="w-2 text-note text-muted-foreground/70" style={{ fontVariant: ["tabular-nums"] }}>{index() + 1}</Text>
               </If>
               <Text class={`shrink-0 ${OPTION_ROW.label}`}>{withLatinSpaces(option().label)}</Text>
               <Text class={`min-w-0 flex-1 ${OPTION_ROW.detail}`} style={{ numberOfLines: 2 }}>
@@ -190,9 +190,9 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
         testID="question-dismiss"
         onPress={props.session.dismiss}
         disabled={props.session.busy()}
-        class={`h-[30px] flex-row items-center gap-2 rounded-full pl-3 pr-[5px] ${FILL.idle} active:bg-foreground/[0.14]`}
+        class={`h-8 flex-row items-center gap-2 rounded-full pl-3 pr-1.5 ${FILL.press}`}
       >
-        <Text class="text-[13px] text-foreground">不回答</Text>
+        <Text class="text-body text-foreground">不回答</Text>
         <KeyCaps keys={["Esc"]} />
       </Button>
       <SheetButton
@@ -207,55 +207,14 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
   );
 }
 
-function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
-  const answers = () => quickAnswersOf(props.card) ?? [];
-  return (
-    <ReplyChips
-      testID="suggested-answers"
-      itemID="suggested-answer"
-      label="建议的回答"
-      replies={answers().map((answer) => answer.label)}
-      disabled={!props.session || props.session.busy()}
-      keyed={!props.typing}
-      onPick={(index) => props.session?.pick(answers()[index]?.index ?? 0)}
-    />
-  );
-}
-
 const SETTLE_MS = 240;
-const SETTLE_FADE_MS = 100;
 
-export function QuestionInConversation(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
-  const quick = quickAnswersOf(props.card) !== null;
-  const settled = () => !quick || props.card.status !== "pending";
-  const asking = signal(!settled());
-  const buttons = createMotion({ initial: { opacity: 1 } });
-  effect(() => {
-    const done = settled();
-    untracked(() => {
-      if (!done) {
-        buttons.reset();
-        asking.set(true);
-        return;
-      }
-      if (!asking()) return;
-      void buttons.play({ keyframes: { opacity: [0] }, duration: SETTLE_FADE_MS, easing: "easeOut" }).then(({ finished }) => {
-        if (finished && settled()) asking.set(false);
-      });
-    });
-  });
+export function QuestionInConversation(props: { card: QuestionCard }) {
   return (
-    <View testID={settled() ? `question-receipt-${props.card.requestId}` : undefined} class="w-full gap-2">
+    <View testID={`question-receipt-${props.card.requestId}`} class="w-full gap-2">
       <Each of={props.card.questions} key={(q) => q.question}>
-        {(question, index) => (
-          <QuestionLine question={question().question} outcome={settled() ? outcomeOf(props.card, index()) : null} answered={props.card.status === "answered"} />
-        )}
+        {(question, index) => <QuestionLine question={question().question} outcome={outcomeOf(props.card, index())} answered={props.card.status === "answered"} />}
       </Each>
-      <If when={asking()}>
-        <View class={settled() ? "absolute left-0 top-[31px]" : ""} style={{ opacity: buttons.opacity, pointerEvents: settled() ? "none" : "auto" }}>
-          <SuggestedAnswers card={props.card} session={props.session} typing={props.typing} />
-        </View>
-      </If>
     </View>
   );
 }
@@ -266,19 +225,11 @@ function outcomeOf(card: QuestionCard, index: number): string {
   return card.replaced ? "已换成新的确认" : "没有回答";
 }
 
-function QuestionLine(props: { question: string; outcome: string | null; answered: boolean }) {
+function QuestionLine(props: { question: string; outcome: string; answered: boolean }) {
   return (
     <View class="flex-row items-start gap-2">
-      <Text
-        testID="suggested-question"
-        class={`min-w-0 shrink text-[14px] leading-[23px] ${props.outcome === null ? "font-medium text-foreground" : "text-muted-foreground"}`}
-        style={{ transitionProperty: "color", transitionDuration: SETTLE_MS }}
-      >
-        {withLatinSpaces(props.question)}
-      </Text>
-      <If when={props.outcome !== null}>
-        <Outcome text={props.outcome ?? ""} answered={props.answered} />
-      </If>
+      <Text class="min-w-0 shrink text-read leading-[23px] text-muted-foreground">{withLatinSpaces(props.question)}</Text>
+      <Outcome text={props.outcome} answered={props.answered} />
     </View>
   );
 }
@@ -287,7 +238,7 @@ function Outcome(props: { text: string; answered: boolean }) {
   const arrive = createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: SETTLE_MS, easing: "easeOut" } });
   return (
     <View class="max-w-[50%] shrink-0" style={{ opacity: arrive.opacity }}>
-      <Text class={`text-[14px] leading-[23px] ${props.answered ? "text-foreground" : "text-muted-foreground/70"}`}>{props.text}</Text>
+      <Text class={`text-read leading-[23px] ${props.answered ? "text-foreground" : "text-muted-foreground/70"}`}>{props.text}</Text>
     </View>
   );
 }

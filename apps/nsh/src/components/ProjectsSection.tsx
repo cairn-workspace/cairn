@@ -28,7 +28,7 @@ function projectSubtitle(project: CairnProject): string {
 
 function ProjectTile(props: { project: CairnProject }) {
   return (
-    <View class="h-7 w-7 items-center justify-center rounded-[8px] bg-foreground/[0.06] shrink-0">
+    <View class="h-7 w-7 items-center justify-center rounded-small bg-fill shrink-0">
       <Icon
         name={projectIconName(props.project.icon, props.project.name)}
         size={16}
@@ -83,17 +83,17 @@ export function ProjectsSection() {
                 >
                   <ProjectTile project={p()} />
                   <View class="flex-1 min-w-0 gap-0.5">
-                    <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                    <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
                       {p().name}
                     </Text>
-                    <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                       {projectSubtitle(p())}
                     </Text>
                   </View>
                   <If when={hasRepo(p())}>
                     <View class="shrink-0 flex-row items-center gap-1.5">
                       <Icon name="git-branch" size={12} tone="muted" />
-                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                      <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                         {formatBaseBranchTriggerLabel(p().baseBranch)}
                       </Text>
                     </View>
@@ -130,7 +130,7 @@ export function ProjectsSection() {
                   tone="fg"
                   color={projectColorValue(project().color, dark())}
                 />
-                <Text class="text-[14px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                <Text class="text-read font-semibold text-foreground" style={{ numberOfLines: 1 }}>
                   {project().name}
                 </Text>
               </View>

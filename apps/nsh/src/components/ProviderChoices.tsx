@@ -139,12 +139,12 @@ function Choice(props: {
         testID={`provider-choice-${props.id}`}
         expanded={props.open}
         onPress={props.onToggle}
-        class="-mx-3.5 min-h-[56px] flex-row items-center gap-3 px-3.5 py-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+        class="-mx-3.5 min-h-[56px] flex-row items-center gap-3 px-3.5 py-2 hover:bg-fill active:bg-fill-press"
       >
         <View class="h-8 w-8 shrink-0 items-center justify-center">{props.icon}</View>
         <View class="min-w-0 flex-1 gap-0.5">
-          <Text class="text-[13px] font-medium text-foreground">{props.title}</Text>
-          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          <Text class="text-body font-medium text-foreground">{props.title}</Text>
+          <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
             {props.detail}
           </Text>
         </View>
@@ -172,24 +172,24 @@ function Subscriptions(props: { window: LoginSheetWindow; onStart: () => void })
                 disabled={!ready()}
                 onPress={() => openNativeMenu(signInItems(vendor(), props.window, props.onStart))}
                 style={{ borderCurve: "continuous" }}
-                class={`h-8 flex-row items-center gap-2 rounded-[8px] px-2.5 ${
+                class={`h-8 flex-row items-center gap-2 rounded-small px-2.5 ${
                   ready()
-                    ? "bg-foreground/[0.06] hover:bg-foreground/[0.12] active:bg-foreground/[0.15]"
-                    : "bg-foreground/[0.03] opacity-45"
+                    ? "bg-fill hover:bg-fill-strong active:bg-fill-press"
+                    : "bg-fill opacity-45"
                 }`}
               >
                 <SourceMark provider={sourceOfVendor(vendor())} size={15} />
-                <Text class="text-[13px] text-foreground">{providerName(vendor())}</Text>
+                <Text class="text-body text-foreground">{providerName(vendor())}</Text>
               </Button>
             );
           }}
         </Each>
       </View>
       <If when={!anyReady()}>
-        <Text class="text-[11.5px] text-muted-foreground">没有在线的执行机可以登录账号，先在执行机安装并启动 Runner</Text>
+        <Text class="text-note text-muted-foreground">没有在线的电脑，请先添加一台</Text>
       </If>
       <If when={anyReady()}>
-        <Text class="text-[11.5px] text-muted-foreground">灰显的服务商需先在在线执行机安装对应 CLI 后即可登录</Text>
+        <Text class="text-note text-muted-foreground">灰色的要先在电脑上安装它的 CLI</Text>
       </If>
     </>
   );
@@ -258,7 +258,7 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: (providerId?: string)
         placeholder={`搜索 ${API_PRESETS.length} 个服务商预设…`}
       />
       <View
-        class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
+        class="overflow-hidden rounded-row border-[0.5px] border-hairline bg-background/60"
         style={{ height: 156, borderCurve: "continuous" }}
       >
         <AppScroll class="flex-1" fadeEdges={18} contentClass="p-1.5 flex-row flex-wrap gap-1">
@@ -272,14 +272,14 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: (providerId?: string)
                   baseUrl.set("");
                 }}
                 style={{ borderCurve: "continuous" }}
-                class={`h-7 flex-row items-center gap-1.5 rounded-[7px] px-2 ${
+                class={`h-7 flex-row items-center gap-1.5 rounded-small px-2 ${
                   presetId() === p().id
-                    ? "bg-foreground/[0.13] border border-foreground/[0.22]"
+                    ? "bg-fill-press border border-line-strong"
                     : `${FILL.idle} border border-transparent`
                 }`}
               >
                 <SourceMark provider={p().id} size={13} />
-                <Text class="text-[12px] text-foreground">{p().label}</Text>
+                <Text class="text-note text-foreground">{p().label}</Text>
               </Button>
             )}
           </Each>
@@ -310,12 +310,12 @@ function ApiKey(props: { window: LoginSheetWindow; onDone: (providerId?: string)
         {(oauth) => (
           <View
             testID="provider-oauth-box"
-            class="flex-row items-center justify-between gap-3 rounded-[10px] bg-foreground/[0.045] px-3 py-2.5"
+            class="flex-row items-center justify-between gap-3 rounded-row bg-fill px-3 py-2.5"
             style={{ borderCurve: "continuous" }}
           >
             <View class="min-w-0 flex-1 gap-0.5">
-              <Text class="text-[12.5px] font-medium text-foreground">{oauth().label}</Text>
-              <Text class="text-[11.5px] text-muted-foreground">{oauth().detail}</Text>
+              <Text class="text-note font-medium text-foreground">{oauth().label}</Text>
+              <Text class="text-note text-muted-foreground">{oauth().detail}</Text>
             </View>
             <MacButton
               testID="provider-oauth-signin"
@@ -426,7 +426,7 @@ function probeProblem(preset: LocalPreset, address: string, probe: LocalProbe): 
 
 function whereTasksRun(): string | null {
   const others = (bootstrapData()?.machines ?? []).filter((m) => m.id !== selfMachineId()).map(deviceName);
-  if (others.length > 0) return joinWords("任务会在", others.slice(0, 2).join("、"), others.length > 2 ? `等 ${others.length} 台机器` : "", "上执行");
+  if (others.length > 0) return joinWords("任务会在", others.slice(0, 2).join("、"), others.length > 2 ? `等 ${others.length} 台电脑` : "", "上执行");
   return hostConfig()?.source === "this-computer" ? null : "主对话在 Cairn 服务器上执行";
 }
 
@@ -434,7 +434,7 @@ function ElsewhereNote(props: { address: string }) {
   return (
     <If when={whereTasksRun()}>
       {(where) => (
-        <Text testID="local-elsewhere" class="text-[12px] leading-[17px] text-muted-foreground">
+        <Text testID="local-elsewhere" class="text-note leading-[17px] text-muted-foreground">
           {isLoopbackOrigin(localServerRoot(props.address))
             ? `${where()}，那里的 localhost 指它自己。${joinWords("要用", savedThisComputer.name, "上的模型，请填它的局域网或 Tailscale 地址。")}`
             : `${where()}，那里也要能访问这个地址。`}
@@ -538,20 +538,20 @@ function LocalModels(props: { onDone: (providerId?: string) => void }) {
               <If when={presetId() === "ollama"}>
                 <BrandMark vendor="ollama" size={15} />
               </If>
-              <Text class="text-[12px] text-muted-foreground">
+              <Text class="text-note text-muted-foreground">
                 {`找到 ${result().models.length} 个模型${result().embeddings > 0 ? `，另有 ${result().embeddings} 个向量模型不能对话，已略过` : ""}`}
               </Text>
             </View>
             <View
               testID="local-model-list"
-              class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background/60"
+              class="overflow-hidden rounded-row border-[0.5px] border-hairline bg-background/60"
               style={{ borderCurve: "continuous" }}
             >
               <AppScroll fadeEdges={18} style={{ maxHeight: 156 }} contentClass="px-3 py-1.5">
                 <Each of={result().models} key={(name) => name}>
                   {(name) => (
                     <View class="h-7 justify-center">
-                      <Text class="text-[12.5px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+                      <Text class="text-note text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
                         {name()}
                       </Text>
                     </View>
@@ -564,7 +564,7 @@ function LocalModels(props: { onDone: (providerId?: string) => void }) {
       </If>
       <If when={found() ? null : probe()}>
         {(result) => (
-          <Text testID="local-problem" class="text-[12px] leading-[17px] text-muted-foreground">
+          <Text testID="local-problem" class="text-note leading-[17px] text-muted-foreground">
             {probeProblem(preset(), url().trim(), result())}
           </Text>
         )}

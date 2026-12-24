@@ -5,6 +5,7 @@ import { open } from "./test/open-app";
 const SELF_MACHINE = {
   id: "m-self",
   name: "Mac mini",
+  hostname: "Desk-Mini",
   kind: "local",
   online: true,
   capabilities: {
@@ -81,6 +82,7 @@ async function openPanel(opts: { width?: number; height?: number; withBrowser?: 
     width: opts.width ?? 1280,
     height: opts.height ?? 820,
     storage: { "cairn.onboarded.v1": "1" },
+    modules: { os: { homedir: () => "/nobody" }, process: { run: async () => ({ code: 0, stdout: "desk-mini.local\n", stderr: "" }) } },
     network: {
       "GET *api/bootstrap": {
         status: 200,
@@ -95,7 +97,6 @@ async function openPanel(opts: { width?: number; height?: number; withBrowser?: 
       },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
-      "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m-self" } },
       "GET *api/computers*": { status: 200, body: { computers } },
       "POST *api/teams/team-demo/computers/*/screen": () =>
         opts.screen?.() ?? { status: 200, body: { path: "/ws/screen/mock", wsProtocols: [] } },

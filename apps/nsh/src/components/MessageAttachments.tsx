@@ -14,8 +14,9 @@ import { MessageActions } from "../ui/copy-button";
 import { DocumentShape, Icon } from "../ui/icons";
 import { Skeleton, Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
-import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, READING, REMOVE_SHADOW, VIEWER_CONTROL } from "../ui/surface-tokens";
+import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, REMOVE_SHADOW, VIEWER_CONTROL } from "../ui/surface-tokens";
 import { FindableText } from "./ConversationFind";
+import { SendQueuedNow } from "./QueuedMessageActions";
 import { traceText } from "./WorkTrace";
 
 type Pixels = { width: number; height: number };
@@ -73,10 +74,10 @@ function LoadedImage(props: {
         />
       </If>
       <If when={failed()}>
-        <View class="flex-1 items-center justify-center gap-1.5 bg-foreground/[0.05] px-3" style={{ borderRadius: props.radius }}>
+        <View class="flex-1 items-center justify-center gap-1.5 bg-fill px-3" style={{ borderRadius: props.radius }}>
           <Icon name="image" size={18} tone="muted" />
           <If when={box().width > 80}>
-            <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
               无法加载 {props.image.label}
             </Text>
           </If>
@@ -148,7 +149,7 @@ function AttachmentCard(props: {
       <If when={image()}>{(value) => <LoadedImage outlined image={value()} radius={12} box={() => CARD} />}</If>
       <If when={file()}>
         {(value) => (
-          <View class="flex-1 overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.09]" style={{ borderRadius: 12, borderCurve: "continuous" }}>
+          <View class="flex-1 overflow-hidden border-[0.5px] border-hairline bg-fill-strong" style={{ borderRadius: 12, borderCurve: "continuous" }}>
             <View class="flex-1 items-center justify-center">
               <If when={opening()}>
                 <Spinner size={18} />
@@ -163,10 +164,10 @@ function AttachmentCard(props: {
               </If>
             </View>
             <View class="bg-background/85 px-2 py-1.5" style={{ borderRadius: 10, borderCurve: "continuous" }}>
-              <Text class="text-[11.5px] font-medium text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+              <Text class="text-note font-medium text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
                 {value().label}
               </Text>
-              <Text class="text-[11px] text-muted-foreground">{fileTypeName(value().ext)}</Text>
+              <Text class="text-mini text-muted-foreground">{fileTypeName(value().ext)}</Text>
             </View>
           </View>
         )}
@@ -197,7 +198,7 @@ function PageThumbnail(props: { attachmentId: string; width: number }) {
       </If>
       <If when={html()}>
         {(text) => (
-          <View class="flex-1" style={{ opacity: shown() ? 1 : 0, pointerEvents: "none" }}>
+          <View class="flex-1 bg-white" style={{ opacity: shown() ? 1 : 0, pointerEvents: "none" }}>
             <WebView
               testID={`output-thumbnail-${props.attachmentId}`}
               html={pageThumbnailDocument(text(), props.width)}
@@ -228,7 +229,7 @@ export function OutputCard(props: { output: Output; among: readonly Output[]; wi
   return (
     <Button testID={`artifact-${props.output.key}`} accessibilityLabel={`打开 ${props.output.name}`} onPress={() => void open()} class="gap-1.5 hover:opacity-90">
       <View
-        class="overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.05]"
+        class="overflow-hidden border-[0.5px] border-hairline bg-fill"
         style={{ width: props.width, height: height(), borderRadius: 12, borderCurve: "continuous" }}
       >
         <If when={image()}>{(value) => <LoadedImage image={value()} radius={12} box={() => ({ width: props.width, height: height() })} />}</If>
@@ -252,11 +253,11 @@ export function OutputCard(props: { output: Output; among: readonly Output[]; wi
         </If>
       </View>
       <View class="flex-row items-baseline gap-2 px-0.5">
-        <Text class="shrink text-[13px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+        <Text class="shrink text-body text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
           {props.output.name}
         </Text>
         <If when={(props.output.artifact?.seq ?? 0) > 1}>
-          <Text class="shrink-0 text-[12px] text-muted-foreground">版本 {props.output.artifact?.seq}</Text>
+          <Text class="shrink-0 text-note text-muted-foreground">版本 {props.output.artifact?.seq}</Text>
         </If>
       </View>
     </Button>
@@ -338,9 +339,9 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
           <Button
             testID="attachment-stack-toggle"
             onPress={toggle}
-            class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+            class="flex-row items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:bg-fill active:bg-fill-press"
           >
-            <Text class="text-[12.5px] text-muted-foreground">
+            <Text class="text-note text-muted-foreground">
               {spread() ? "收起" : `显示全部 ${props.items.length} 个`}
             </Text>
             <Icon name={spread() ? "layers" : "grid"} size={16} tone="muted" />
@@ -408,7 +409,7 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
 
 const TILE = 56;
 const REMOVE_OVERHANG = 6;
-const FILE_TILE = "overflow-hidden bg-foreground/[0.07] hover:bg-foreground/[0.12]";
+const FILE_TILE = "overflow-hidden bg-fill hover:bg-fill-strong";
 const extOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";
 
 function FileTile(props: { name: string; ext: string; detail: string; busy: boolean; failed?: boolean }) {
@@ -420,10 +421,10 @@ function FileTile(props: { name: string; ext: string; detail: string; busy: bool
         </If>
       </View>
       <View class="min-w-0 max-w-[200px] shrink">
-        <Text class="text-[13px] leading-[17px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+        <Text class="text-body leading-[17px] text-foreground" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
           {props.name}
         </Text>
-        <Text class={`text-[12px] leading-[16px] ${props.failed ? "text-status-error" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
+        <Text class={`text-note leading-[16px] ${props.failed ? "text-status-error" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
           {props.detail}
         </Text>
       </View>
@@ -522,8 +523,8 @@ export function PendingAttachments(props: { files: readonly PendingAttachment[] 
 export function QuoteBlock(props: { text: string; lines?: number }) {
   return (
     <View testID="quote-block" class="flex-row gap-2.5">
-      <View class="w-[2px] shrink-0 rounded-full bg-foreground/[0.18]" />
-      <Text class="shrink text-[13.5px] text-muted-foreground leading-[20px]" style={{ numberOfLines: props.lines ?? 4 }}>
+      <View class="w-[2px] shrink-0 rounded-full bg-fill-press" />
+      <Text class="shrink text-body text-muted-foreground leading-[20px]" style={{ numberOfLines: props.lines ?? 4 }}>
         {props.text}
       </Text>
     </View>
@@ -574,7 +575,7 @@ const wordsOf = (body: string) => body || "(空消息)";
 
 export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(mentionsAsText(text)).text).body);
 
-export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string }) {
+export function UserBubble(props: { text: string; at?: string | number | null; findKey?: string; onSendQueued?: () => Promise<unknown> }) {
   const parts = () => splitMessageAttachments(mentionsAsText(props.text));
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
@@ -595,22 +596,31 @@ export function UserBubble(props: { text: string; at?: string | number | null; f
         <AttachmentStack items={parts().attachments} />
       </If>
       <If when={parts().text.length > 0 || parts().attachments.length === 0}>
-        <View testID="user-bubble" class="gap-2 rounded-[14px] bg-bubble-user px-3 py-1.5" style={{ borderCurve: "continuous" }}>
+        <View
+          testID={props.onSendQueued ? "queued-message" : "user-bubble"}
+          class={`gap-2 rounded-card bg-bubble-user px-3 py-[6.5px] ${props.onSendQueued ? "opacity-50" : ""}`}
+          style={{ borderCurve: "continuous" }}
+        >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={quote()} />}</If>
           <If when={quoted().body.length > 0 || !quoted().quote}>
-            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} text-bubble-user-foreground/85`} />
+            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class="text-read leading-[21px] text-bubble-user-foreground/85" />
           </If>
         </View>
       </If>
-      <If when={parts().text.length > 0}>
-        <MessageActions
-          testID="copy-message"
-          text={() => parts().text}
-          label={traceText().copyMessage}
-          copiedLabel={traceText().copied}
-          time={formatMessageTime(props.at)}
-          class="-mb-2 pr-1.5"
-        />
+      <If when={props.onSendQueued} else={
+        <View class="-mb-2 flex-row items-center pr-1.5">
+          <If when={parts().text.length > 0}>
+            <MessageActions
+              testID="copy-message"
+              text={() => parts().text}
+              label={traceText().copyMessage}
+              copiedLabel={traceText().copied}
+              time={formatMessageTime(props.at)}
+            />
+          </If>
+        </View>
+      }>
+        {(send) => <SendQueuedNow onSend={send()} />}
       </If>
     </View>
   );
@@ -647,7 +657,7 @@ function ViewerVideo(props: { file: MessageFile; width: number; height: number }
         <Spinner size={22} />
       </If>
       <If when={failed()}>
-        <Text class="text-[13px] text-white/70">无法播放 {props.file.label}</Text>
+        <Text class="text-body text-white/70">无法播放 {props.file.label}</Text>
       </If>
       <If when={failed() ? null : src()}>
         {(path) => (
@@ -732,11 +742,11 @@ export function MediaViewer(props: { width: number; height: number }) {
             }}
             class={`h-9 flex-row items-center gap-2.5 rounded-full px-4 ${VIEWER_CONTROL.plain}`}
           >
-            <Text class="shrink text-[14.5px] font-medium text-white" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
+            <Text class="shrink text-read font-medium text-white" style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}>
               {item().label}
             </Text>
             <If when={count() > 1}>
-              <Text class="shrink-0 text-[13.5px] font-medium text-white/75" style={{ fontVariant: ["tabular-nums"] }}>
+              <Text class="shrink-0 text-body font-medium text-white/75" style={{ fontVariant: ["tabular-nums"] }}>
                 {`${(shown()?.index ?? 0) + 1} / ${count()}`}
               </Text>
             </If>
@@ -749,7 +759,7 @@ export function MediaViewer(props: { width: number; height: number }) {
               class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
             >
               <Icon name="external-link" size={15} tone="viewer" />
-              <Text class="text-[13.5px] font-medium text-white">用默认应用打开</Text>
+              <Text class="text-body font-medium text-white">用默认应用打开</Text>
             </Button>
             <Button
               testID="media-viewer-close"

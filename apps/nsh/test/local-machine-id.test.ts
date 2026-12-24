@@ -12,7 +12,6 @@ test("prefers ~/.cairn/machine.json machineId when present in the server machine
   const id = await resolveLocalMachineId({
     machines,
     homeDir: "/Users/dev",
-    serverSelfId: "m-studio",
     localHostname: "build-box-01",
     readText: async (path) =>
       path === "/Users/dev/.cairn/machine.json" ? JSON.stringify({ machineId: "m-mini" }) : null,
@@ -20,31 +19,10 @@ test("prefers ~/.cairn/machine.json machineId when present in the server machine
   expect(id).toBe("m-mini");
 });
 
-test("falls back to serverSelfId when machine.json is missing or belongs to another server", async () => {
-  const missing = await resolveLocalMachineId({
-    machines,
-    homeDir: "/Users/dev",
-    serverSelfId: "m-studio",
-    localHostname: "build-box-01",
-    readText: async () => null,
-  });
-  expect(missing).toBe("m-studio");
-
-  const foreign = await resolveLocalMachineId({
-    machines,
-    homeDir: "/Users/dev",
-    serverSelfId: "m-studio",
-    localHostname: "build-box-01",
-    readText: async () => JSON.stringify({ machineId: "m-other-server" }),
-  });
-  expect(foreign).toBe("m-studio");
-});
-
 test("falls back to normalized hostname matching across remote servers", async () => {
   const macId = await resolveLocalMachineId({
     machines,
     homeDir: "/Users/dev",
-    serverSelfId: null,
     localHostname: "DESK-MAC-MINI",
     readText: async () => "{broken json",
   });
@@ -53,7 +31,6 @@ test("falls back to normalized hostname matching across remote servers", async (
   const linuxId = await resolveLocalMachineId({
     machines,
     homeDir: "/Users/dev",
-    serverSelfId: null,
     localHostname: "build-box-01.local",
     readText: async () => null,
   });
@@ -64,7 +41,6 @@ test("returns null when no local identifier matches any machine", async () => {
   const id = await resolveLocalMachineId({
     machines,
     homeDir: "/Users/dev",
-    serverSelfId: "m-ghost",
     localHostname: "unrelated-host",
     readText: async () => null,
   });

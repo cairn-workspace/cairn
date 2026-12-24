@@ -3,14 +3,14 @@ title: "03. 合并队列与交付闭环"
 description: "基于 Daemon GitReceipt、绑定精确 commit SHA 的 ask_user 合并确认卡与按分支串行的合并队列。"
 ---
 
-不可逆的合并动作绝不会在主人不知情时静默执行。Cairn 在每个项目的同一目标分支上强制串行合并，并将确认卡片严格绑定到精确的 commit SHA，依赖执行机采集的真实 Git 回执而非模型自述。
+不可逆的合并动作绝不会在主人不知情时静默执行。Cairn 在每个项目的同一目标分支上强制串行合并，并将确认卡片严格绑定到精确的 commit SHA，依赖 Runner 采集的真实 Git 回执而非模型自述。
 
 ## 合并确认时序
 
 ```mermaid
 sequenceDiagram
   participant W as Worker 会话
-  participant R as 执行机 (oar-git-receipt)
+  participant R as Runner (oar-git-receipt)
   participant S as 服务端 (task-ship / merge-queue)
   participant O as 主人 (Web / nsh / 聊天应用)
 

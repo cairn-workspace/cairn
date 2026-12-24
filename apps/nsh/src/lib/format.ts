@@ -49,7 +49,6 @@ export function phaseLabel(phase?: string | null): string {
   if (p === "queued") return "排队中";
   if (p === "confirm") return "待确认";
   if (p === "needs_input") return "待回答";
-  if (p === "waiting_merge") return "待合并";
   if (p === "closed") return "已归档";
   if (p.includes("run") || p.includes("work") || p.includes("build")) return "运行中";
   if (p.includes("plan")) return "规划中";
@@ -464,7 +463,7 @@ export function machineActivity(machine: CairnMachine) {
 }
 
 export function deviceName(m?: CairnMachine) {
-  if (!m) return "执行机";
+  if (!m) return "电脑";
   return machineDisplayName({ name: m.name || m.hostname || m.id, capabilities: m.capabilities });
 }
 
@@ -505,4 +504,12 @@ export const effortName = (level: string | null) => effortNames[level ?? "auto"]
 
 export function providerName(key: string, label?: string) {
   return providerNames[key] ?? label ?? key;
+}
+
+export const versionNumber = (reported?: string | null): string => reported?.match(/\d+(?:\.\d+)+[^\s)]*/)?.[0] ?? "";
+
+export function epochMs(at: string | number | null | undefined): number | null {
+  if (at == null) return null;
+  const ms = typeof at === "number" ? at : Date.parse(at);
+  return Number.isNaN(ms) ? null : ms;
 }

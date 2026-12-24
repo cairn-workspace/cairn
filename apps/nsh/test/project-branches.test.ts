@@ -20,7 +20,7 @@ test("builds deduplicated options with default branch first", () => {
     null,
   );
   expect(options).toEqual([
-    { value: "", label: "main（默认）", isDefault: true, isCurrent: true },
+    { value: "", label: "main", isDefault: true, isCurrent: true },
     { value: "develop", label: "develop", isDefault: false, isCurrent: false },
     { value: "release/v2", label: "release/v2", isDefault: false, isCurrent: false },
   ]);
@@ -50,7 +50,7 @@ test("preserves a configured baseBranch that is absent from fetched branches", (
     "legacy/hotfix",
   );
   expect(options).toEqual([
-    { value: "", label: "main（默认）", isDefault: true, isCurrent: false },
+    { value: "", label: "main", isDefault: true, isCurrent: false },
     { value: "legacy/hotfix", label: "legacy/hotfix", isDefault: false, isCurrent: true },
   ]);
 });

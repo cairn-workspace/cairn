@@ -125,13 +125,15 @@ test("⌘K opens and closes while the message box has the focus", async () => {
   expect(app.value("composer-input")).toContain("草稿");
 });
 
-test("Tab narrows search to tasks, projects or actions", async () => {
+test("Tab narrows search to tasks, projects, messages or actions", async () => {
   const app = await start();
   await waitForSearch(app);
   await app.keyboard.press("tab");
   await app.waitUntil(() => app.texts().includes("\u200e进行中的任务 8"));
   await app.keyboard.press("tab");
   await app.waitUntil(() => app.texts().includes("主会话"));
+  await app.keyboard.press("tab");
+  await app.waitFor("text:输入文字，搜索所有对话里的消息");
   await app.keyboard.press("tab");
   await app.waitUntil(() => app.texts().includes("复制最新回复") && !app.texts().includes("主会话"));
 });

@@ -53,8 +53,8 @@ function StepHero(props: { title: string; detail: string; children?: JSX.Element
     <View class="items-center gap-4">
       <View class="h-14 flex-row items-center justify-center gap-2.5">{props.children}</View>
       <View class="items-center gap-1.5">
-        <Text class="text-[30px] font-semibold text-foreground">{props.title}</Text>
-        <Text class="text-[14.5px] text-muted-foreground text-center">{props.detail}</Text>
+        <Text class="text-hero font-semibold text-foreground">{props.title}</Text>
+        <Text class="text-read text-muted-foreground text-center">{props.detail}</Text>
       </View>
     </View>
   );
@@ -63,7 +63,7 @@ function StepHero(props: { title: string; detail: string; children?: JSX.Element
 function HeroTile(props: { children?: JSX.Element }) {
   return (
     <View
-      class="h-14 w-14 items-center justify-center rounded-[14px] border-[0.5px] border-hairline bg-card"
+      class="h-14 w-14 items-center justify-center rounded-card border-[0.5px] border-hairline bg-card"
       style={{ borderCurve: "continuous" }}
     >
       {props.children}
@@ -166,7 +166,7 @@ function ToolsStep() {
         >
           <If when={visibleItems().length === 0}>
             <View class="py-8 items-center">
-              <Text class="text-[13px] text-muted-foreground">没有匹配的应用。进入后可以在「设置 → 应用」里添加自己的 MCP。</Text>
+              <Text class="text-body text-muted-foreground">没有匹配的应用。进入后可以在「设置 → 应用」里添加自己的 MCP。</Text>
             </View>
           </If>
           <Each of={rowStarts()} key={(i) => String(i)}>
@@ -180,10 +180,10 @@ function ToolsStep() {
                       <View class="flex-1 flex-row items-center gap-2.5 min-w-0">
                         <AppBrandTile slug={tool().id} name={tool().name} logoUrl={tool().logoUrl} size={32} />
                         <View class="flex-1 min-w-0">
-                          <Text class="text-[14px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                          <Text class="text-read font-medium text-foreground" style={{ numberOfLines: 1 }}>
                             {tool().name}
                           </Text>
-                          <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                          <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
                             {tool().description || tool().categories.map((c) => CATEGORY_LABELS[c]).join(" · ")}
                           </Text>
                         </View>
@@ -228,9 +228,9 @@ function ToolsStep() {
         <Button
           testID="mcp-show-all-btn"
           onPress={toggleAll}
-          class="h-8 rounded-full px-4 hover:bg-foreground/[0.055] items-center justify-center transition-colors"
+          class="h-8 rounded-full px-4 hover:bg-fill items-center justify-center transition-colors"
         >
-          <Text class="text-[13.5px] font-medium text-muted-foreground">
+          <Text class="text-body font-medium text-muted-foreground">
             {showAll() ? "收起列表" : "查看全部"}
           </Text>
         </Button>
@@ -247,8 +247,8 @@ function PermissionRow(props: { icon: JSX.Element; title: string; detail: string
     <View class={`flex-row items-center gap-3 px-4 py-3.5 ${props.last ? "" : "border-b border-onboard-divider"}`}>
       {props.icon}
       <View class="flex-1 gap-0.5">
-        <Text class="text-[14.5px] font-semibold text-foreground">{props.title}</Text>
-        <Text class="text-[12.5px] text-muted-foreground">{props.detail}</Text>
+        <Text class="text-read font-semibold text-foreground">{props.title}</Text>
+        <Text class="text-note text-muted-foreground">{props.detail}</Text>
       </View>
       {props.children}
     </View>
@@ -278,7 +278,7 @@ function PermissionsStep() {
 
   return (
     <AppScroll class="w-full max-w-[600px]" contentClass="items-center gap-5 py-4 px-2">
-      <StepHero title="允许 Cairn 操作本机" detail="点击、输入和读屏由 CuaDriver 执行，权限授予它即可，也可稍后开启。">
+      <StepHero title="允许 Cairn 操作本机" detail="由 CuaDriver 点击、输入和读屏，把权限给它即可，也可稍后开启。">
         <SystemIcon name="privacy" size={64} fallback="shield" />
       </StepHero>
 
@@ -286,7 +286,7 @@ function PermissionsStep() {
         <PermissionRow
           icon={
             <View
-              class="h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[9px] border-[0.5px] border-hairline bg-white"
+              class="h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-row border-[0.5px] border-hairline bg-white"
               style={{ borderCurve: "continuous" }}
             >
               <Image src={cuaDriverIcon} style={{ width: 35, height: 35 }} />
@@ -358,12 +358,12 @@ function PreviewStep() {
   return (
     <AppScroll class="w-full max-w-[760px]" contentClass="items-center gap-6 pt-4 pb-10 px-10">
       <View class="items-center gap-1.5">
-        <Text class="text-[30px] font-semibold text-foreground">可以开始了</Text>
-        <Text class="text-[14.5px] text-muted-foreground text-center">
+        <Text class="text-hero font-semibold text-foreground">可以开始了</Text>
+        <Text class="text-read text-muted-foreground text-center">
           把事情告诉 Coordinator。它会直接回答，或者派一个任务去做，做完再来找你。
         </Text>
       </View>
-      <View class={`overflow-hidden rounded-[14px] border border-onboard-divider ${ELEVATION.card}`}>
+      <View class={`overflow-hidden rounded-card border border-onboard-divider ${ELEVATION.card}`}>
         <Image
           testID="onboard-preview"
           accessibilityLabel="Cairn 主窗口"
@@ -457,7 +457,7 @@ export function OnboardingFlow() {
               accessibilityLabel="上一步"
               onPress={goBack}
               style={{ ...glassCapsuleStyle, width: 42, height: 42 }}
-              class={`${surfaceShellClass("capsule")} items-center justify-center ${FILL.idle} active:bg-foreground/[0.14]`}
+              class={`${surfaceShellClass("capsule")} items-center justify-center ${FILL.press}`}
             >
               <Icon name="chevron-left" size={16} tone="fg" />
             </Button>
@@ -487,9 +487,9 @@ export function OnboardingFlow() {
             testID="onboard-next-btn"
             onPress={goNext}
             style={glassCapsuleStyle}
-            class={`h-10 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.idle} active:bg-foreground/[0.14]`}
+            class={`h-10 flex-row items-center gap-2 ${surfaceShellClass("capsule")} px-5 ${FILL.press}`}
           >
-            <Text class="text-[14px] font-medium text-foreground">{isLast() ? "进入 Cairn" : "继续"}</Text>
+            <Text class="text-read font-medium text-foreground">{isLast() ? "进入 Cairn" : "继续"}</Text>
             <Icon name="return" size={16} tone="muted" />
           </Button>
         </View>

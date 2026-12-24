@@ -1,4 +1,6 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
+import { writeFile } from "fs/promises";
+import { homedir } from "os";
 import { open } from "./test/open-app";
 
 const say = (id: string, role: string, content: unknown, at: number) => ({ id, role, content, createdAt: at });
@@ -46,7 +48,7 @@ const COORD_MESSAGES = [
 
 type Route = StubResponse | ((req: StubRequest) => StubResponse);
 
-const start = (extraNetwork: Record<string, Route> = {}) =>
+const start = (extraNetwork: Record<string, Route> = {}, extraBoot: Record<string, unknown> = {}) =>
   open("./App.tsx", {
     platform: "macos",
     width: 1280,
@@ -64,6 +66,7 @@ const start = (extraNetwork: Record<string, Route> = {}) =>
           machines: [{ id: "m1", name: "Mac mini", kind: "local", online: true }],
           chiefThreads: [{ id: "coord-1", title: "Coordinator" }],
           coordinatorChief: { threadId: "coord-1", chief: {} },
+          ...extraBoot,
         },
       },
       "GET *api/conversations/*": { status: 200, body: { messages: COORD_MESSAGES } },
@@ -177,25 +180,135 @@ test("sending a follow-up inside TaskThreadTab posts to that task without mutati
   await app.waitFor("task-thread-composer-input");
 
   await app.type("task-thread-composer-input", "顺便补一条单元测试");
-  await app.press("task-thread-send-btn");
+  await app.press("task-thread-composer-send-btn");
 
   await app.waitUntil(() => sent.length === 1);
   expect(String(sent[0]!.body)).toContain("顺便补一条单元测试");
   expect(app.shows("主对话保持在线，两个任务已经并行派发。")).toBe(true);
 });
 
-test("a long task keeps its state and its menu in reach at the end of the record", async () => {
+const uploads: Record<string, Route> = {
+  "POST *api/uploads/grant": { status: 200, body: { uploadUrl: "/up", grant: "g", key: "team-demo/x1.md", attachmentId: "x1" } },
+  "POST *up/upload": { status: 200, body: {} },
+};
+
+const CATALOG = {
+  modelSources: {
+    sources: [
+      {
+        provider: "anthropic",
+        providerLabel: "Anthropic",
+        runnable: true,
+        models: [
+          { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6", thinkingLevels: ["low", "high"] },
+          { id: "claude-opus-4-6", name: "Claude Opus 4.6", thinkingLevels: ["low", "high"] },
+        ],
+      },
+    ],
+  },
+};
+
+test("the model picked in a task is that task's, and the Coordinator keeps its own", async () => {
+  const chosen: string[] = [];
+  const app = await start(
+    {
+      "GET *api/oar/sessions/oar-t1/model": { status: 200, body: { choice: { provider: "anthropic", modelId: "claude-sonnet-4-6", thinkingLevel: null } } },
+      "PUT *": (req) => {
+        chosen.push(`${req.url.replace(/^.*\/api/, "")} ${String(req.body)}`);
+        return { status: 200, body: {} };
+      },
+    },
+    CATALOG,
+  );
+  await app.press("started-task-t1");
+  await app.waitFor("task-model-trigger");
+  await app.waitUntil(() => app.texts().includes("Claude Sonnet 4.6"));
+  await app.press("task-model-trigger");
+  await app.waitFor("Claude Opus 4.6");
+  await app.press("Claude Opus 4.6");
+  await app.waitUntil(() => chosen.length === 1);
+  expect(chosen[0]).toContain("/oar/sessions/oar-t1/model");
+  expect(chosen[0]).toContain("claude-opus-4-6");
+  await app.waitUntil(() => app.texts().includes("Claude Opus 4.6"));
+});
+
+test("a file dropped on a task waits in that task's box and is sent there", async () => {
+  await writeFile(`${homedir()}/task-notes.md`, "hi");
+  const sent: string[] = [];
   const app = await start({
-    "GET *api/oar/sessions/oar-t1/records*": page(
-      rec("oar-t1", 1, "user", { text: "修复 OAuth 登录完成后未跳回原页面。" }),
-      rec("oar-t1", 2, "assistant", { text: Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 段说明。`).join("\n\n") }),
-    ),
+    ...uploads,
+    "POST *api/oar/sessions/oar-t1/input": (req) => {
+      sent.push(String(req.body));
+      return { status: 200, body: { ok: true } };
+    },
   });
   await app.press("started-task-t1");
-  await app.waitFor("第 60 段说明。");
-  await app.wait(900);
-  const tab = app.layout("task-thread-tab-t1")!;
-  const menu = app.layout("task-thread-menu-btn")!;
-  expect(menu.y).toBeGreaterThan(tab.y - 1);
-  expect(menu.y + menu.height).toBeLessThan(tab.y + 60);
+  await app.waitFor("task-thread-composer-input");
+  await app.dropFiles("task-thread-tab-t1", [`file://${homedir()}/task-notes.md`]);
+  await app.waitFor("text:Markdown");
+  expect(app.layout("file-tile")!.x).toBeGreaterThan(app.layout("task-thread-tab-t1")!.x - 1);
+  await app.waitUntil(() => !app.texts().includes("上传中…"));
+  await app.press("task-thread-composer-send-btn");
+  await app.waitUntil(() => sent.length === 1);
+  expect(sent[0]!).toContain("task-notes.md");
+  await app.waitUntil(() => !app.shows("pending-attachments"));
+});
+
+test("a task held by a limit says when it goes on, and that can be switched off and on", async () => {
+  const back = Date.now() + 2 * 3_600_000;
+  let resumeAt: number | null = back;
+  const asked: unknown[] = [];
+  const held = () => TODOS.map((one) => (one.id === "t1" ? { ...one, quotaWait: { kind: "quota", providerId: "claude", label: null, retryAfterMs: null, probeAt: back, userResumeAt: resumeAt } } : one));
+  const app = await start({
+    "GET *api/bootstrap": () => ({
+      status: 200,
+      body: {
+        teamId: "team-demo", user: { id: "u1", name: "Alex Chen" }, projects: [{ id: "p1", name: "cairn" }], todos: held(),
+        machines: [{ id: "m1", name: "Mac mini", kind: "local", online: true }],
+        chiefThreads: [{ id: "coord-1", title: "Coordinator" }], coordinatorChief: { threadId: "coord-1", chief: {} },
+      },
+    }),
+    "POST *api/todos/t1/resume": (req) => {
+      const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+      asked.push(body);
+      resumeAt = body.resume ? back : null;
+      return { status: 200, body: { userResumeAt: resumeAt } };
+    },
+  });
+  await app.waitFor("started-task-t1");
+  await app.press("started-task-t1");
+  await app.waitFor("task-auto-continue");
+  expect(app.texts().join("\n")).toContain("到时自动继续");
+  await app.press("task-auto-continue-toggle");
+  await app.waitUntil(() => app.texts().join("\n").includes("不会自动继续"));
+  await app.press("task-auto-continue-toggle");
+  await app.waitUntil(() => app.texts().join("\n").includes("到时自动继续"));
+  expect(asked).toEqual([{ resume: false }, { resume: true }]);
+});
+
+test("a task that is not held says nothing about going on", async () => {
+  const app = await start();
+  await app.waitFor("started-task-t1");
+  await app.press("started-task-t1");
+  await app.waitFor("task-thread-tab-t1");
+  expect(app.shows("task-auto-continue")).toBe(false);
+});
+
+test("the record being read stays where it is while earlier ones arrive above it", async () => {
+  const all = Array.from({ length: 80 }, (_, i) => rec("oar-t1", i + 1, "error", { message: `第 ${i + 1} 条：${"用来撑高的内容。".repeat(12)}` }));
+  const app = await start({
+    "GET *api/oar/sessions/oar-t1/records*": (req) => (req.url.includes("beforeSeq") ? page(...all.slice(0, 40)) : page(...all.slice(40))),
+  });
+  await app.waitFor("started-task-t1");
+  await app.press("started-task-t1");
+  await app.waitFor("load-earlier-records");
+  await app.wait(700);
+  await app.scroll("task-thread-scroll-t1", -20_000);
+  await app.wait(300);
+  const line = `text:${(all[40]!.payload as { message: string }).message}`;
+  const before = app.layout(line)!.y;
+  await app.press("load-earlier-records");
+  await app.waitUntil(() => !app.shows("load-earlier-records"));
+  await app.wait(700);
+  expect(Math.abs(app.layout(line)!.y - before)).toBeLessThan(60);
 });

@@ -41,6 +41,7 @@ import {
   loadComputers,
   moveRightTab,
   openNativeMenu,
+  openTaskTabIds,
   rightExpanded,
   rightOpen,
   rightTabs,
@@ -75,7 +76,8 @@ import {
 } from "../ui/primitives";
 import { rightSlide } from "../ui/panel-slide";
 import { EmptyState } from "../ui/search-field";
-import { copyThreadLink, openTask, openTaskMenu, renamingTask } from "../ui/task-menu";
+import { MenuPopover } from "../ui/menu-popover";
+import { openTask, openTaskMenu, taskMenuItems } from "../ui/task-menu";
 import { FILL, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../ui/surface-tokens";
 import { TopBar, TopBarScroll } from "../ui/top-bar";
 
@@ -210,12 +212,12 @@ function TasksTab() {
                 onPress={() =>
                   foldedSections.update((prev) => ({ ...prev, [sec().id]: !prev[sec().id] }))
                 }
-                class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
+                class={`h-8 self-start flex-row items-center gap-2 rounded-row px-2 ${FILL.idle}`}
               >
                 <FoldChevron open={!isFolded()} />
-                <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
-                <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
-                  <Text class="text-[11px] text-muted-foreground">{sec().items.length}</Text>
+                <Text class="text-body text-muted-foreground">{sec().label}</Text>
+                <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-fill-strong px-1.5">
+                  <Text class="text-mini text-muted-foreground">{sec().items.length}</Text>
                 </View>
               </Button>
               <If when={!isFolded()}>
@@ -264,23 +266,33 @@ function OutputsTab() {
   return (
     <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-3">
       <If when={!empty()}>
-        <NativePressButton
-          testID="output-type"
-          accessibilityLabel={`成果类型：${label()}`}
-          onPressDown={() =>
-            openNativeMenu(
-              (["all", ...types()] as const).map((type) => ({
-                label: type === "all" ? "全部" : OUTPUT_TYPE_NAMES[type],
-                checked: chosen() === type,
-                onSelect: () => outputType.set(type),
-              })),
-            )
+        <MenuPopover
+          testID="output-type-menu"
+          width={180}
+          placement="bottom"
+          items={() =>
+            (["all", ...types()] as const).map((type) => ({
+              id: type,
+              label: type === "all" ? "全部" : OUTPUT_TYPE_NAMES[type],
+              checked: chosen() === type,
+              onSelect: () => outputType.set(type),
+            }))
           }
-          class={`h-7 flex-row items-center gap-1 self-start rounded-[8px] px-2 ${FILL.idle}`}
-        >
-          <Text class="text-[13px] text-muted-foreground">{label()}</Text>
-          <Icon name="chevron-down" size={16} tone="muted" />
-        </NativePressButton>
+          trigger={({ measure, toggle, warmAnchor, open }) => (
+            <NativePressButton
+              testID="output-type"
+              accessibilityLabel={`成果类型：${label()}`}
+              active={open}
+              onHover={warmAnchor}
+              onPressDown={toggle}
+              class="h-7 flex-row items-center gap-1 self-start rounded-small px-2"
+            >
+              {measure}
+              <Text class="text-body text-muted-foreground">{label()}</Text>
+              <Icon name="chevron-down" size={16} tone="muted" />
+            </NativePressButton>
+          )}
+        />
       </If>
       <If when={artifactStatus() === "loading" && empty()}>
         <SkeletonRows label="正在加载成果" />
@@ -325,11 +337,8 @@ function ComputerLiveTab(props: { tab: RightPanelTab }) {
 }
 
 function BrowserTab() {
-  const viewedSession = () => {
-    const view = activeView();
-    return view.kind === "worker" ? activeTodos().find((t) => t.id === view.todoId)?.oarSessionId : null;
-  };
-  const browser = () => browserToShow(computers(), viewedSession());
+  const openSession = () => activeTodos().find((t) => t.id === openTaskTabIds().at(-1))?.oarSessionId;
+  const browser = () => browserToShow(computers(), openSession());
   const loadingFirst = () => computersLoading() && computers().length === 0;
 
   return (
@@ -395,26 +404,26 @@ function ComputersTab() {
       <View
         testID={`computer-machine-${m.id}`}
         style={{ borderCurve: "continuous" }}
-        class={`flex-row items-center gap-2.5 rounded-[12px] px-2.5 py-2 ${m.online ? FILL.idle : "opacity-60"}`}
+        class={`flex-row items-center gap-2.5 rounded-card px-2.5 py-2 ${m.online ? FILL.idle : "opacity-60"}`}
       >
         <MachineMark machine={m} size={22} />
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="flex-row items-center gap-1.5">
-            <Text class="shrink text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="shrink text-body font-semibold text-foreground" style={{ numberOfLines: 1 }}>
               {deviceName(m)}
             </Text>
             <If when={self()}>
-              <View class="rounded-full bg-foreground/[0.08] px-1.5 py-[1px]">
-                <Text class="text-[10.5px] font-medium text-muted-foreground">本机</Text>
+              <View class="rounded-full bg-fill-strong px-1.5 py-[1px]">
+                <Text class="text-mini font-medium text-muted-foreground">本机</Text>
               </View>
             </If>
           </View>
           <View class="flex-row items-center gap-1">
             <If when={Boolean(parts().os)}>
-              <Text class="text-[11.5px] text-muted-foreground">{parts().os}</Text>
-              <Text class="text-[11.5px] text-muted-foreground">·</Text>
+              <Text class="text-note text-muted-foreground">{parts().os}</Text>
+              <Text class="text-note text-muted-foreground">·</Text>
             </If>
-            <Text class="shrink text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="shrink text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
               {parts().state}
             </Text>
           </View>
@@ -449,19 +458,19 @@ function ComputersTab() {
   return (
     <TopBarScroll surface="panel" contentClass="grow px-3 pt-1 pb-6 gap-4">
       <If when={computersFailed()}>
-        <View class="flex-row items-center gap-2 rounded-[12px] bg-foreground/[0.04] py-1.5 pl-3 pr-1.5">
-          <Text class="flex-1 text-[12px] text-muted-foreground">执行机状态没有加载出来</Text>
+        <View class="flex-row items-center gap-2 rounded-card bg-fill py-1.5 pl-3 pr-1.5">
+          <Text class="flex-1 text-note text-muted-foreground">电脑状态没有加载出来</Text>
           <MacButton label="重试" onPress={() => void loadComputers()} />
         </View>
       </If>
 
       <View testID="computers-machines-section" class="gap-1.5">
         <View class="flex-row items-center justify-between px-2 pb-0.5">
-          <Text class="text-[12px] font-medium text-muted-foreground">执行机</Text>
-          <Text class="text-[11px] text-muted-foreground">{onlineMachines().length} 台在线</Text>
+          <Text class="text-note font-medium text-muted-foreground">电脑</Text>
+          <Text class="text-mini text-muted-foreground">{onlineMachines().length} 台在线</Text>
         </View>
         <If when={allMachines().length === 0}>
-          <EmptyState title="还没有连接电脑" detail="在设置的「执行机」里添加一台。" />
+          <EmptyState title="还没有连接电脑" detail="在设置的「电脑」里添加一台。" />
         </If>
         <Each of={onlineMachines()} key={(m) => m.id}>
           {(m) => renderMachineRow(m())}
@@ -472,10 +481,10 @@ function ComputersTab() {
               testID="computers-offline-toggle"
               onPress={() => offlineExpanded.update((v) => !v)}
               style={{ borderCurve: "continuous" }}
-              class={`h-8 flex-row items-center gap-1.5 rounded-[9px] px-2 ${FILL.idle}`}
+              class={`h-8 flex-row items-center gap-1.5 rounded-row px-2 ${FILL.idle}`}
             >
               <FoldChevron open={offlineExpanded()} />
-              <Text class="text-[12px] text-muted-foreground">离线 · {offlineMachines().length}</Text>
+              <Text class="text-note text-muted-foreground">离线 · {offlineMachines().length}</Text>
             </Button>
             <If when={offlineExpanded()}>
               <Each of={offlineMachines()} key={(m) => m.id}>
@@ -596,7 +605,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
       <If when={state() === "starting" && props.tab.machineId}>
         <View class="flex-row items-center gap-2" style={{ position: "absolute", top: 4, left: 16 }}>
           <Spinner size={13} />
-          <Text class="text-[12px] text-muted-foreground">正在连接 {props.tab.title}…</Text>
+          <Text class="text-note text-muted-foreground">正在连接 {props.tab.title}…</Text>
         </View>
       </If>
       <If when={state() === "failed"}>
@@ -611,7 +620,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
       <If when={state() === "ended"}>
         <View testID="terminal-ended" class="absolute left-3 right-3 top-1">
           <FloatingSurface preset="capsule" class="flex-row items-center gap-2 py-1 pl-4 pr-1">
-            <Text class="flex-1 text-[12.5px] text-foreground" style={{ numberOfLines: 1 }}>
+            <Text class="flex-1 text-note text-foreground" style={{ numberOfLines: 1 }}>
               {problem()}
             </Text>
             <MacButton testID="terminal-restart" label={props.tab.machineId ? "重新连接" : "重新打开"} onPress={() => term && void start(term)} />
@@ -623,7 +632,7 @@ function TerminalTab(props: { tab: RightPanelTab }) {
 }
 
 const TAB_ICON_ONLY_PX = 32;
-const TAB_LABEL_MIN_PX = 88;
+const TAB_LABEL_MIN_PX = 120;
 const TOOLBAR_ACTIONS_PX = 70;
 const TRACK_CHROME_PX = 40;
 
@@ -642,7 +651,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       : undefined;
   const tabTitle = () => taskTodo()?.title ?? props.tab.title;
   const taskRuntime = () => taskTodo()?.execution?.runtime;
-  const tabMenu = (): MenuItem[] => {
+  const tabMenu = (): (MenuItem | null)[] => {
     const todo = taskTodo();
     return [
       { label: "关闭", symbol: "xmark", onSelect: () => closeRightTab(props.tab.id) },
@@ -653,15 +662,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           for (const t of rightTabs()) if (t.id !== props.tab.id) closeRightTab(t.id);
         },
       },
-      ...(todo
-        ? [
-            { type: "separator" as const },
-            { label: "重命名…", symbol: "pencil", onSelect: () => renamingTask.set(todo) },
-            { label: "停止并完成", symbol: "checkmark.circle", onSelect: () => void runTodoAction(todo.id, "stop-and-done") },
-            { label: "归档任务", symbol: "archivebox", onSelect: () => void runTodoAction(todo.id, "archive") },
-            { label: "复制链接", symbol: "link", onSelect: () => copyThreadLink({ kind: "worker", todoId: todo.id }) },
-          ]
-        : []),
+      ...(todo ? [{ type: "separator" as const }, ...taskMenuItems(todo)] : []),
     ];
   };
   return (
@@ -678,7 +679,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           <If when={!hasEngineMark(taskRuntime())}>
             <Icon name={tabIconName(props.tab.kind)} size={16} tone="fg" />
           </If>
-          <Text class="text-[13px] font-medium text-foreground">{tabTitle()}</Text>
+          <Text class="text-body font-medium text-foreground">{tabTitle()}</Text>
         </View>
       }
       canDrop={(value) => {
@@ -702,7 +703,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         testID={props.tab.todoId ? `right-task-tab-${props.tab.todoId}` : undefined}
         accessibilityLabel={tabTitle()}
         onPress={() => activateRightTab(props.tab.id)}
-        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 px-5 ${dimmedBehind()}`}
+        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center gap-1.5 ${props.iconOnly ? "" : "px-2.5"} ${dimmedBehind()}`}
       >
         <If when={hasEngineMark(taskRuntime())}>
           <EngineMark runtime={taskRuntime()} size={14} />
@@ -712,7 +713,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         </If>
         <If when={!props.iconOnly}>
           <Text
-            class={`min-w-0 shrink text-[13px] font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
+            class={`min-w-0 shrink text-body font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
             style={{ numberOfLines: 1 }}
           >
             {tabTitle()}
@@ -725,13 +726,13 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           accessibilityLabel={`关闭 ${tabTitle()}`}
           onPress={() => closeRightTab(props.tab.id)}
           style={{ position: "absolute", left: 5, top: 5 }}
-          class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-foreground/[0.12] active:bg-foreground/[0.16]"
+          class="h-[18px] w-[18px] items-center justify-center rounded-full opacity-0 group-hover:opacity-100 hover:bg-fill-strong active:bg-fill-press"
         >
           <Icon name="close" size={12} tone="muted" />
         </Button>
       </If>
       <If when={props.divider}>
-        <View class="h-3.5 w-px bg-foreground/[0.12]" style={{ position: "absolute", right: -1, top: 7, pointerEvents: "none" }} />
+        <View class="h-3.5 w-px bg-fill-strong" style={{ position: "absolute", right: -1, top: 7, pointerEvents: "none" }} />
       </If>
       <If when={dropEdge()}>
         {(edge) => (
@@ -801,22 +802,33 @@ export function RightToolbar(props: { width: number }) {
             </Each>
           </View>
           <If when={overflow()}>
-            <NativePressButton
-              testID="right-tab-list"
-              accessibilityLabel="所有标签页"
-              onPress={() =>
-                openNativeMenu(
-                  rightTabs().map((t) => ({
-                    label: t.title,
-                    checked: t.id === activeRightTabId(),
-                    onSelect: () => activateRightTab(t.id),
-                  })),
-                )
+            <MenuPopover
+              testID="right-tab-menu"
+              width={232}
+              placement="bottom"
+              align="end"
+              items={() =>
+                rightTabs().map((t) => ({
+                  id: t.id,
+                  label: t.title,
+                  checked: t.id === activeRightTabId(),
+                  onSelect: () => activateRightTab(t.id),
+                }))
               }
-              class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
-            >
-              <Icon name="chevron-down" size={16} tone="fg" />
-            </NativePressButton>
+              trigger={({ measure, toggle, warmAnchor, open }) => (
+                <NativePressButton
+                  testID="right-tab-list"
+                  accessibilityLabel="所有标签页"
+                  active={open}
+                  onHover={warmAnchor}
+                  onPressDown={toggle}
+                  class="h-7 w-7 shrink-0 items-center justify-center rounded-full"
+                >
+                  {measure}
+                  <Icon name="chevron-down" size={16} tone="fg" />
+                </NativePressButton>
+              )}
+            />
           </If>
           <View class={dimmedBehind()}>
             <NewTabMenu />

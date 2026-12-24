@@ -162,6 +162,6 @@ test("shows empty target state when original machine is offline and no online ta
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("machine-handoff-banner");
-  await app.waitFor("暂无其他可用的在线执行机");
+  await app.waitFor("暂无其他可用的在线电脑");
   expect(app.shows("machine-handoff-targets")).toBe(false);
 });

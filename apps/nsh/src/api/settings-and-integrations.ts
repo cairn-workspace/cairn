@@ -1,5 +1,6 @@
 import { run } from "process";
 import type {
+  ArchivedSkill,
   CairnSchedule,
   ConnectAppInput,
   ConnectAppResult,
@@ -233,6 +234,16 @@ export function setSkillEnabled(host: HostConfig, teamId: string, skillId: strin
   return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/skills/${encodeURIComponent(skillId)}/state`, {
     method: "PATCH",
     body: { enabled },
+  });
+}
+
+export function fetchArchivedSkills(host: HostConfig, teamId: string): Promise<ArchivedSkill[]> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/archived-skills`);
+}
+
+export function restoreSkill(host: HostConfig, teamId: string, skillId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/archived-skills/${encodeURIComponent(skillId)}/restore`, {
+    method: "POST",
   });
 }
 

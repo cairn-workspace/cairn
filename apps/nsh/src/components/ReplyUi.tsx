@@ -16,10 +16,10 @@ import { AttachmentImage } from "./MessageAttachments";
 
 type Part = (props: { view: UiView }) => JSX.Element;
 
-const WORDS = "text-[15px] leading-[23px]";
-const LINE = "border-foreground/[0.12]";
+const WORDS = "text-lead leading-[23px]";
+const LINE = "border-line";
 const PILL = "h-9 flex-row items-center justify-center rounded-full px-4";
-const PILL_IDLE = `border ${LINE} ${FILL.idle} active:bg-foreground/[0.14]`;
+const PILL_IDLE = `border ${LINE} ${FILL.press}`;
 const PILL_FULL = `${HOVER_FADE} bg-primary hover:bg-primary/90 active:bg-primary/75`;
 
 const TONES: Record<string, string> = {
@@ -74,7 +74,7 @@ const Stack: Part = (props) => (
 const Card: Part = (props) => (
   <View testID="reply-card" class="w-full" style={{ gap: gapOf(props.view, 14) }}>
     <If when={props.view.words("title")}>
-      <Text class="text-[16px] font-semibold leading-[22px] text-foreground">{props.view.words("title")}</Text>
+      <Text class="text-lead font-semibold leading-[22px] text-foreground">{props.view.words("title")}</Text>
     </If>
     <Items items={props.view.items()} />
   </View>
@@ -94,17 +94,18 @@ const Columns: Part = (props) => (
 
 const Row: Part = (props) => {
   const justify = () => ({ between: "justify-between", center: "justify-center", end: "justify-end" })[props.view.words("justify")] ?? "";
+  const ofNumbers = () => props.view.items().every((item) => item.kind === "element" && item.element.name === "Stat");
   return (
-    <View class={`w-full flex-row flex-wrap items-center ${justify()}`} style={{ gap: gapOf(props.view, 10) }}>
+    <View class={`w-full flex-row flex-wrap items-center ${justify()}`} style={{ gap: gapOf(props.view, ofNumbers() ? 28 : 10) }}>
       <Items items={props.view.items()} inRow />
     </View>
   );
 };
 
-const Divider: Part = () => <View class="h-px w-full bg-foreground/[0.1]" />;
+const Divider: Part = () => <View class="h-px w-full bg-fill-strong" />;
 
 const Title: Part = (props) => (
-  <Text class={`font-semibold text-foreground ${props.view.words("size") === "large" ? "text-[22px] leading-[28px]" : "text-[17px] leading-[23px]"}`}>{props.view.text()}</Text>
+  <Text class={`font-semibold text-foreground ${props.view.words("size") === "large" ? "text-big leading-[28px]" : "text-title leading-[23px]"}`}>{props.view.text()}</Text>
 );
 
 const alignOf = (view: UiView) => ({ center: "text-center", right: "text-right", end: "text-right" })[view.words("align")] ?? "";
@@ -116,14 +117,14 @@ const PlainText: Part = (props) => {
       markdown={props.view.text()}
       links="open"
       selectable
-      class={`${quiet() ? "text-[14px] leading-[20px] text-muted-foreground" : `${WORDS} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
+      class={`${quiet() ? "text-read leading-[20px] text-muted-foreground" : `${WORDS} ${TONES[toneOf(props.view)] ?? "text-foreground"}`} ${props.view.flag("strong") ? "font-semibold" : ""} ${alignOf(props.view)}`}
     />
   );
 };
 
 const Badge: Part = (props) => (
-  <View class={`h-6 flex-row items-center self-start rounded-full px-2.5 ${TONE_FILLS[toneOf(props.view)] ?? "bg-foreground/[0.07]"}`}>
-    <Text class={`text-[13px] font-medium ${TONES[toneOf(props.view)] ?? "text-foreground"}`}>{props.view.text() || props.view.words("label")}</Text>
+  <View class={`h-6 flex-row items-center self-start rounded-full px-2.5 ${TONE_FILLS[toneOf(props.view)] ?? "bg-fill-strong"}`}>
+    <Text class={`text-body font-medium ${TONES[toneOf(props.view)] ?? "text-foreground"}`}>{props.view.text() || props.view.words("label")}</Text>
   </View>
 );
 
@@ -132,12 +133,12 @@ const Stat: Part = (props) => {
   const side = () => ({ right: "items-end", end: "items-end", center: "items-center" })[props.view.words("align")] ?? "items-start";
   return (
     <View testID="reply-stat" class={`min-w-0 shrink gap-0.5 ${side()}`}>
-      <Text class="text-[13px] leading-[18px] text-muted-foreground">{props.view.words("label")}</Text>
-      <Text class={`font-semibold text-foreground ${large() ? "text-[34px] leading-[40px]" : "text-[20px] leading-[26px]"}`} style={{ fontVariant: ["tabular-nums"] }}>
+      <Text class="text-body leading-[18px] text-muted-foreground">{props.view.words("label")}</Text>
+      <Text class={`font-semibold text-foreground ${large() ? "text-hero leading-[40px]" : "text-big leading-[26px]"}`} style={{ fontVariant: ["tabular-nums"] }}>
         {props.view.words("value") || props.view.text()}
       </Text>
       <If when={props.view.words("detail")}>
-        <Text class={`text-[13px] leading-[18px] ${TONES[toneOf(props.view)] ?? "text-muted-foreground"}`}>{props.view.words("detail")}</Text>
+        <Text class={`text-body leading-[18px] ${TONES[toneOf(props.view)] ?? "text-muted-foreground"}`}>{props.view.words("detail")}</Text>
       </If>
     </View>
   );
@@ -153,7 +154,7 @@ const PressButton: Part = (props) => {
       onPress={() => props.view.call("onClick")}
       class={`${PILL} ${props.view.flag("wide") ? "w-full" : "self-start"} ${full() ? PILL_FULL : PILL_IDLE} disabled:opacity-40`}
     >
-      <Text class={`text-[14px] font-medium ${full() ? "text-primary-foreground" : "text-foreground"}`}>{props.view.text() || props.view.words("label")}</Text>
+      <Text class={`text-read font-medium ${full() ? "text-primary-foreground" : "text-foreground"}`}>{props.view.text() || props.view.words("label")}</Text>
     </Button>
   );
 };
@@ -183,8 +184,8 @@ const SliderPart: Part = (props) => {
     <View class="w-full gap-2">
       <If when={props.view.words("label")}>
         <View class="flex-row items-baseline justify-between gap-3">
-          <Text class="text-[14px] text-muted-foreground">{props.view.words("label")}</Text>
-          <Text class="text-[15px] font-semibold text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.view.format(cell.value())}</Text>
+          <Text class="text-read text-muted-foreground">{props.view.words("label")}</Text>
+          <Text class="text-lead font-semibold text-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.view.format(cell.value())}</Text>
         </View>
       </If>
       <ValueSlider
@@ -201,7 +202,7 @@ const SliderPart: Part = (props) => {
       <If when={ends().length > 0}>
         <View class="flex-row justify-between">
           <Each of={ends()} key="index">
-            {(end) => <Text class="text-[13px] text-muted-foreground">{String(end())}</Text>}
+            {(end) => <Text class="text-body text-muted-foreground">{String(end())}</Text>}
           </Each>
         </View>
       </If>
@@ -230,7 +231,7 @@ const Counter: Part = (props) => {
       </If>
       <View class="flex-row items-center gap-2">
         <RoundButton testID="reply-counter-less" label="减少" icon="minus" disabled={cell.value() <= min()} onPress={() => move(-step())} />
-        <Text testID="reply-counter-value" class="min-w-[36px] text-center text-[15px] font-semibold text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+        <Text testID="reply-counter-value" class="min-w-[36px] text-center text-lead font-semibold text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
           {props.view.format(cell.value())}
         </Text>
         <RoundButton testID="reply-counter-more" label="增加" icon="plus" disabled={cell.value() >= max()} onPress={() => move(step())} />
@@ -257,7 +258,7 @@ const Choice: Part = (props) => {
   const even = () => options().length <= 8 && options().every((option) => option.label.length <= 10);
   return (
     <View
-      class={`w-full flex-row ${even() ? "rounded-full bg-foreground/[0.055] p-[3px] gap-0.5" : "flex-wrap gap-1.5"}`}
+      class={`w-full flex-row ${even() ? "rounded-full bg-fill p-[3px] gap-0.5" : "flex-wrap gap-1.5"}`}
       style={even() ? { borderCurve: "continuous" } : undefined}
     >
       <Each of={options()} key="index">
@@ -272,7 +273,7 @@ const Choice: Part = (props) => {
               style={on() ? { ...SLIDER_THUMB, borderRadius: 999 } : { borderCurve: "continuous" }}
               class={`h-9 items-center justify-center rounded-full ${even() ? "flex-1 px-2.5" : "px-4"} ${on() ? "" : even() ? FILL.idle : PILL_IDLE}`}
             >
-              <Text class={`text-[13.5px] ${on() ? "font-medium text-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>{option().label}</Text>
+              <Text class={`text-body ${on() ? "font-medium text-foreground" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>{option().label}</Text>
             </Button>
           );
         }}
@@ -283,7 +284,7 @@ const Choice: Part = (props) => {
 
 function TabRow(props: { labels: string[]; at: number; onPick: (index: number) => void }) {
   return (
-    <View class="self-start flex-row flex-wrap gap-0.5 rounded-full bg-foreground/[0.055] p-[3px]">
+    <View class="self-start flex-row flex-wrap gap-0.5 rounded-full bg-fill p-[3px]">
       <Each of={props.labels} key="index">
         {(label, index) => (
           <Button
@@ -294,7 +295,7 @@ function TabRow(props: { labels: string[]; at: number; onPick: (index: number) =
             style={props.at === index() ? { ...SLIDER_THUMB, borderRadius: 999 } : undefined}
             class={`h-7 items-center justify-center rounded-full px-3.5 ${props.at === index() ? "" : FILL.idle}`}
           >
-            <Text class={`text-[13.5px] ${props.at === index() ? "font-medium text-foreground" : "text-muted-foreground"}`}>{label()}</Text>
+            <Text class={`text-body ${props.at === index() ? "font-medium text-foreground" : "text-muted-foreground"}`}>{label()}</Text>
           </Button>
         )}
       </Each>
@@ -323,8 +324,8 @@ const Steps: Part = (props) => {
   const last = () => now() >= steps().length - 1;
   return (
     <View testID="reply-steps" class="w-full gap-3">
-      <Text class="text-[13px] text-muted-foreground">{`第 ${now() + 1} 步，共 ${steps().length} 步`}</Text>
-      <View class="self-start flex-row gap-1 rounded-full bg-foreground/[0.055] p-[3px]">
+      <Text class="text-body text-muted-foreground">{`第 ${now() + 1} 步，共 ${steps().length} 步`}</Text>
+      <View class="self-start flex-row gap-1 rounded-full bg-fill p-[3px]">
         <Each of={steps()} key="index">
           {(_, index) => (
             <Button
@@ -335,7 +336,7 @@ const Steps: Part = (props) => {
               style={now() === index() ? { ...SLIDER_THUMB, borderRadius: 999 } : undefined}
               class={`h-7 w-10 items-center justify-center rounded-full ${now() === index() ? "" : FILL.idle}`}
             >
-              <Text class={`text-[13px] font-medium ${now() === index() ? "text-foreground" : "text-muted-foreground"}`}>{String(index() + 1)}</Text>
+              <Text class={`text-body font-medium ${now() === index() ? "text-foreground" : "text-muted-foreground"}`}>{String(index() + 1)}</Text>
             </Button>
           )}
         </Each>
@@ -344,7 +345,7 @@ const Steps: Part = (props) => {
         {(one) => (
           <View class="gap-2">
             <If when={one().view.words("title")}>
-              <Text class="text-[17px] font-semibold leading-[23px] text-foreground">{one().view.words("title")}</Text>
+              <Text class="text-title font-semibold leading-[23px] text-foreground">{one().view.words("title")}</Text>
             </If>
             <Stack view={one().view} />
           </View>
@@ -356,7 +357,7 @@ const Steps: Part = (props) => {
         onPress={() => at.set(last() ? 0 : now() + 1)}
         class={`${PILL} w-full ${PILL_IDLE}`}
       >
-        <Text class="text-[14px] font-medium text-foreground">{last() ? "从头再看" : "下一步"}</Text>
+        <Text class="text-read font-medium text-foreground">{last() ? "从头再看" : "下一步"}</Text>
       </Button>
     </View>
   );
@@ -367,7 +368,7 @@ const CheckRow: Part = (props) => {
   const label = () => props.view.words("label") || props.view.text();
   return (
     <Checkbox testID={`reply-check-${label()}`} accessibilityLabel={label()} checked={cell.value()} onChange={() => cell.change(!cell.value())} class="w-full flex-row items-start gap-2.5 p-0">
-      <View class={`mt-[2px] h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] ${cell.value() ? "bg-primary" : `border border-foreground/25 ${FILL.idle}`}`}>
+      <View class={`mt-[2px] h-[18px] w-[18px] shrink-0 items-center justify-center rounded-small ${cell.value() ? "bg-primary" : `border border-line-strong ${FILL.idle}`}`}>
         <If when={cell.value()}>
           <Icon name="check" size={12} tone="primary-fg" />
         </If>
@@ -393,7 +394,7 @@ const InputPart: Part = (props) => {
   return (
     <View class="w-full gap-1.5">
       <If when={props.view.words("label")}>
-        <Text class="text-[14px] text-muted-foreground">{props.view.words("label")}</Text>
+        <Text class="text-read text-muted-foreground">{props.view.words("label")}</Text>
       </If>
       <Input
         testID="reply-input"
@@ -401,7 +402,7 @@ const InputPart: Part = (props) => {
         value={cell.value()}
         placeholder={props.view.words("placeholder")}
         onChange={(e) => cell.change(props.view.words("type") === "number" ? Number(e.value) : e.value)}
-        class={`h-9 w-full rounded-[13px] border bg-field px-3 text-[15px] text-foreground ${LINE} ${FIELD_FOCUS}`}
+        class={`h-9 w-full rounded-card border bg-field px-3 text-lead text-foreground ${LINE} ${FIELD_FOCUS}`}
       />
     </View>
   );
@@ -417,7 +418,7 @@ const TablePart: Part = (props) => {
   const Cell = (cell: { text: string; index: number; head?: boolean }) => (
     <View class="min-w-0 py-2.5" style={{ flexGrow: weight(cell.index), flexShrink: 1, flexBasis: 0 }}>
       <Text
-        class={`text-[14px] leading-[20px] text-foreground ${cell.head || cell.index === 0 ? "font-semibold" : ""} ${table().columns[cell.index]?.right ? "text-right" : ""}`}
+        class={`text-read leading-[20px] text-foreground ${cell.head || cell.index === 0 ? "font-semibold" : ""} ${table().columns[cell.index]?.right ? "text-right" : ""}`}
         style={{ fontVariant: ["tabular-nums"] }}
       >
         {cell.text}
@@ -426,7 +427,7 @@ const TablePart: Part = (props) => {
   );
   return (
     <View testID="reply-table" class="w-full">
-      <View class="flex-row gap-3 border-b border-foreground/[0.18]">
+      <View class="flex-row gap-3 border-b border-line-strong">
         <Each of={table().columns} key="index">{(column, index) => <Cell text={column().label} index={index()} head />}</Each>
       </View>
       <Each of={table().rows} key="index">
@@ -447,11 +448,11 @@ const Progress: Part = (props) => {
     <View class="w-full gap-2">
       <If when={props.view.words("label")}>
         <View class="flex-row items-baseline justify-between gap-3">
-          <Text class="text-[14px] text-foreground">{props.view.words("label")}</Text>
-          <Text class="text-[14px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.view.words("detail") || `${Math.round(share() * 100)}%`}</Text>
+          <Text class="text-read text-foreground">{props.view.words("label")}</Text>
+          <Text class="text-read text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{props.view.words("detail") || `${Math.round(share() * 100)}%`}</Text>
         </View>
       </If>
-      <View class="h-2 w-full overflow-hidden rounded-full bg-foreground/[0.09]">
+      <View class="h-2 w-full overflow-hidden rounded-full bg-fill-strong">
         <View class="h-2 rounded-full bg-foreground" style={{ width: `${share() * 100}%` }} />
       </View>
     </View>
@@ -471,19 +472,19 @@ const Diff: Part = (props) => {
     <View testID="reply-diff" class="w-full gap-2.5">
       <TabRow labels={DIFF_VIEWS} at={at()} onPick={at.set} />
       <If when={at() !== 0}>
-        <Text class="text-[16px] leading-[26px] text-foreground">{pieces()[0]!.text}</Text>
+        <Text class="text-lead leading-[26px] text-foreground">{pieces()[0]!.text}</Text>
       </If>
       <If when={at() === 0}>
         <View accessibilityLabel={pieces().map((piece) => piece.text).join("")} class="w-full flex-row flex-wrap items-center">
           <Each of={diffWords(pieces())} key="index">
             {(word) => (
               <View
-                class={`${word().kind === "added" ? "bg-status-running/20" : ""} ${word().first ? "rounded-l-[5px] pl-[2px]" : ""} ${word().last ? "rounded-r-[5px] pr-[2px]" : ""} ${word().blank ? "h-6 w-[4.5px]" : ""}`}
+                class={`${word().kind === "added" ? "bg-status-running/20" : ""} ${word().first ? "rounded-l-mark pl-[2px]" : ""} ${word().last ? "rounded-r-mark pr-[2px]" : ""} ${word().blank ? "h-6 w-[4.5px]" : ""}`}
                 style={{ borderCurve: "continuous" }}
               >
                 <If when={!word().blank}>
                   <Text
-                    class={`text-[16px] leading-[24px] ${word().kind === "removed" ? "text-muted-foreground" : "text-foreground"}`}
+                    class={`text-lead leading-[24px] ${word().kind === "removed" ? "text-muted-foreground" : "text-foreground"}`}
                     style={{ textDecorationLine: word().kind === "removed" ? "line-through" : "none" }}
                   >
                     {word().text}
@@ -496,10 +497,10 @@ const Diff: Part = (props) => {
       </If>
       <If when={at() === 0}>
         <View class="flex-row items-center gap-3">
-          <Text class="text-[13px] text-muted-foreground" style={{ textDecorationLine: "line-through" }}>删去</Text>
+          <Text class="text-body text-muted-foreground" style={{ textDecorationLine: "line-through" }}>删去</Text>
           <View class="flex-row items-center gap-1.5">
-            <View class="h-3 w-3 rounded-[4px] bg-status-running/20" />
-            <Text class="text-[13px] text-muted-foreground">新增</Text>
+            <View class="h-3 w-3 rounded-mark bg-status-running/20" />
+            <Text class="text-body text-muted-foreground">新增</Text>
           </View>
         </View>
       </If>
@@ -518,7 +519,7 @@ const Picture: Part = (props) => {
     <View class="min-w-0 shrink gap-1.5">
       <If when={image()}>{(file) => <AttachmentImage image={file()} />}</If>
       <If when={props.view.words("caption")}>
-        <Text class="text-[13px] text-muted-foreground">{props.view.words("caption")}</Text>
+        <Text class="text-body text-muted-foreground">{props.view.words("caption")}</Text>
       </If>
     </View>
   );
@@ -563,7 +564,7 @@ export function ReplyWaiting() {
   };
   return (
     <View testID="reply-waiting" role="status" accessibilityLabel="正在生成" onLayout={(e) => move(e.bounds.origin.y)} style={{ opacity: motion.opacity }}>
-      <ShimmerText class="text-[13px] text-muted-foreground">正在生成…</ShimmerText>
+      <ShimmerText class="text-body text-muted-foreground">正在生成…</ShimmerText>
     </View>
   );
 }

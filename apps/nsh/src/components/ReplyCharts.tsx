@@ -63,7 +63,7 @@ function Legend(props: { view: UiView }) {
           {(one, index) => (
             <View class="flex-row items-center gap-1.5">
               <View class="h-2 w-2 rounded-full" style={{ backgroundColor: palette()[index()] }} />
-              <Text class="text-[13px] text-muted-foreground">{one().label}</Text>
+              <Text class="text-body text-muted-foreground">{one().label}</Text>
             </View>
           )}
         </Each>
@@ -354,8 +354,8 @@ export function Ranges(props: { view: UiView }) {
       <Each of={rows()} key="index">
         {(row) => (
           <View class="flex-row items-center gap-3">
-            <Text class="w-[88px] shrink-0 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>{row().label ?? ""}</Text>
-            <View class="relative h-3 flex-1 rounded-[3px] bg-foreground/[0.07]">
+            <Text class="w-[88px] shrink-0 text-body text-foreground" style={{ numberOfLines: 1 }}>{row().label ?? ""}</Text>
+            <View class="relative h-3 flex-1 rounded-[3px] bg-fill-strong">
               <Each of={spans(row())} key="index">
                 {(span) => (
                   <View
@@ -376,7 +376,7 @@ export function Ranges(props: { view: UiView }) {
           <Each of={props.view.list("ticks")} key="index">
             {(tick, index) => (
               <View class={`absolute top-0 w-0 ${edgeOf(tickAt(tick(), index()))}`} style={{ left: tickAt(tick(), index()) }}>
-                <Text class={`w-[64px] ${wordsAt(tickAt(tick(), index()))} text-[12px] text-muted-foreground`} style={{ numberOfLines: 1 }}>{tickText(tick())}</Text>
+                <Text class={`w-[64px] ${wordsAt(tickAt(tick(), index()))} text-note text-muted-foreground`} style={{ numberOfLines: 1 }}>{tickText(tick())}</Text>
               </View>
             )}
           </Each>
@@ -426,7 +426,7 @@ export function ReplyDrawing(props: { view: UiView }) {
               <Skeleton width={size().width} height={size().height} radius={10} />
             </View>
           </If>
-          <Canvas class="overflow-hidden rounded-[10px]" style={size()} draw={paint} />
+          <Canvas class="overflow-hidden rounded-row" style={size()} draw={paint} />
         </View>
       </If>
     </View>

@@ -15,12 +15,12 @@ import { MacButton } from "../ui/primitives";
 import { SignInForm } from "./SignInForm";
 
 const FORM_HEIGHT = 480;
-const BIG_BUTTON = "h-[34px] rounded-[13px]";
+const BIG_BUTTON = "h-[34px] rounded-card";
 
 function TextButton(props: { testID: string; label: string; onPress: () => void }) {
   return (
-    <Button testID={props.testID} disabled={pairingBusy()} onPress={props.onPress} class="h-[26px] items-center justify-center rounded-[7px] px-2 hover:bg-foreground/[0.055]">
-      <Text class="text-[13px] text-muted-foreground">{props.label}</Text>
+    <Button testID={props.testID} disabled={pairingBusy()} onPress={props.onPress} class="h-[26px] items-center justify-center rounded-small px-2 hover:bg-fill">
+      <Text class="text-body text-muted-foreground">{props.label}</Text>
     </Button>
   );
 }
@@ -29,8 +29,8 @@ function Welcome(props: { onServer: () => void }) {
   return (
     <View testID="welcome" class="w-full max-w-[340px] items-center">
       <CairnMark size={48} tone="fg" />
-      <Text class="pt-5 text-[28px] font-medium tracking-tight leading-[35px] text-foreground">欢迎使用 Cairn</Text>
-      <Text class="pt-2 text-center text-[14px] leading-[21px] text-muted-foreground">
+      <Text class="pt-5 text-hero font-medium tracking-tight leading-[35px] text-foreground">欢迎使用 Cairn</Text>
+      <Text class="pt-2 text-center text-read leading-[21px] text-muted-foreground">
         {"对话、任务和文件保存在本机，\n之后可随时迁移到服务器。"}
       </Text>
       <View class="w-[220px] gap-2 pt-7">
@@ -47,7 +47,7 @@ function Welcome(props: { onServer: () => void }) {
       </View>
       <View class="min-h-[40px] pt-2">
         <If when={Boolean(connectionError())}>
-          <Text testID="pairing-connection-error" class="text-center text-[12.5px] leading-[16px] text-status-error">{connectionError()}</Text>
+          <Text testID="pairing-connection-error" class="text-center text-note leading-[16px] text-status-error">{connectionError()}</Text>
         </If>
       </View>
     </View>
@@ -75,7 +75,7 @@ export function PairingView() {
           <View class="w-full max-w-[340px]" style={{ height: FORM_HEIGHT }}>
             <View class="items-center gap-3 pb-3">
               <CairnMark size={36} tone="fg" />
-              <Text class="text-[28px] font-medium tracking-tight leading-[35px] text-foreground">连接服务器</Text>
+              <Text class="text-hero font-medium tracking-tight leading-[35px] text-foreground">连接服务器</Text>
             </View>
             <SignInForm url={lastServer} label="连接" buttonClass={BIG_BUTTON} onSubmit={signInTo} />
             <View class="gap-2 pt-2">

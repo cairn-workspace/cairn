@@ -1,3 +1,4 @@
+import { cairnTool } from "./tool-words";
 import type { OarStreamRecord } from "../api/types";
 import { describeTool, groupOarRecords, obj, str, type WorkStep } from "./work-trace";
 
@@ -58,6 +59,12 @@ const en = {
     compacting: "Compacting context",
   } as Record<string, string>,
   retrying: (n: string) => `Retrying · ${n}`,
+  sendNow: "Send Now",
+  voiceStart: "Talk",
+  voiceEnd: "End conversation",
+  voiceSay: "Send",
+  voiceBreakIn: "Interrupt",
+  voiceUnspoken: "No voice is set up yet, replies are text only",
   helperBack: "Back to worker",
   helper: "Helper",
   helperStates: {
@@ -117,15 +124,10 @@ const zh: typeof en = {
     Edit: "编辑",
     "Open Web Page": "打开网页",
     "Search the Web": "搜索网页",
-    "Attach File": "上传附件",
     "Ask a Question": "向你提问",
     "Request a Key": "向你要密钥",
     "Request Approval": "请求批准",
-    "Inspect Task": "查看任务",
-    "Search Memory": "搜索记忆",
     "Find Tools": "查找工具",
-    "Archive Tasks": "归档任务",
-    "Dispatch Worker": "派发 Worker",
     "Call Helper": "调用助手",
     "Wait for Helpers": "等待助手",
     Tool: "工具",
@@ -143,7 +145,13 @@ const zh: typeof en = {
     compacting: "正在压缩上下文",
   },
   retrying: (n) => `正在重试 · ${n}`,
-  helperBack: "返回 Worker",
+  sendNow: "现在发送",
+  voiceStart: "语音对话",
+  voiceEnd: "结束语音对话",
+  voiceSay: "发送",
+  voiceBreakIn: "打断",
+  voiceUnspoken: "还没有配置朗读语音，回复只显示文字",
+  helperBack: "返回任务",
   helper: "助手",
   helperStates: {
     opening: "正在启动",
@@ -161,7 +169,7 @@ const zh: typeof en = {
 export const TRACE_TEXT: Record<TraceLocale, typeof en> = { zh, en };
 
 export function toolTitle(title: string, locale: TraceLocale): string {
-  return TRACE_TEXT[locale].tools[title] ?? title;
+  return TRACE_TEXT[locale].tools[title] ?? cairnTool(title)?.[locale] ?? title;
 }
 
 export function turnTitle(failed: boolean, durationMs: number | undefined, locale: TraceLocale): string {
@@ -218,8 +226,8 @@ export function activityLabel(raw: unknown, locale: TraceLocale) {
   const text = TRACE_TEXT[locale];
   const phase = str(p.phase);
   if (phase === "tool") {
-    const [title, icon] = describeTool(str(p.tool));
-    if (icon === "message") return "";
+    const [title] = describeTool(str(p.tool));
+    if (title === "Ask a Question" || title === "Request Approval") return "";
     return str(p.detail, text.activity[str(p.tool)], str(p.tool) && toolTitle(title, locale), text.working);
   }
   if (phase === "thinking") return text.thinking;

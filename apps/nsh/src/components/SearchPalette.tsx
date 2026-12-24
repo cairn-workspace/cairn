@@ -1,5 +1,6 @@
-import { colorScheme, cleanup, effect, keymap, Overlay, signal, Text, View } from "nsh";
+import { colorScheme, cleanup, effect, keymap, Overlay, signal, Text, untracked, View } from "nsh";
 import { Button, Command } from "nsh/base";
+import type { SearchMessageHit } from "../../../../packages/shared/src/protocol/search";
 import { type ListMetrics, wholeRowsHeight } from "../lib/option-list";
 import { projectColorValue } from "../lib/project-colors";
 import {
@@ -12,9 +13,11 @@ import {
   type SearchTarget,
 } from "../lib/search-items";
 import {
+  catalogLabel,
   activateRightTab,
   activeTaskTodo,
   activeView,
+  MAIN_COMPOSER,
   pickAndUploadFiles,
   activeProjects,
   activeTodos,
@@ -34,15 +37,19 @@ import {
   searchOpen,
   selectView,
   setRightTab,
+  searchMessages,
+  soughtMessage,
+  viewOfConversation,
 } from "../store/app-store";
 import { FloatingSurface } from "../ui/floating-primitives";
 import { CairnMark, Icon, projectIconName } from "../ui/icons";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "../ui/task-menu";
 import { openFind } from "./ConversationFind";
-import { copyConversation, copyLatestReply, modelPickerOpen, toggleVoiceInput } from "./ConversationPane";
+import { openModelPicker, toggleVoiceInput } from "./ComposerDesk";
+import { copyConversation, copyLatestReply } from "./ConversationPane";
 import { OptionContent, OptionDetail, OptionHeading, SegmentButton } from "../ui/option-row";
 import { KeyCaps } from "../ui/key-cap";
-import { StatusDot } from "../ui/primitives";
+import { StatusDot, Tag } from "../ui/primitives";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { withLatinSpaces } from "../lib/task-standing";
 
@@ -55,6 +62,7 @@ const LIST_METRICS: ListMetrics = {
   heading: (group) => (isActionGroup(group) ? 0 : OPTION_ROW.headingPx),
 };
 const TOP_PX = 110;
+const TYPING_PAUSE_MS = 180;
 
 function onCurrentTask(action: "stop-and-done" | "archive") {
   const todo = activeTaskTodo();
@@ -65,9 +73,9 @@ const ACTIONS: Record<string, () => void> = {
   "copy-reply": () => copyLatestReply(),
   "copy-link": () => copyThreadLink(activeView()),
   "copy-conversation": () => copyConversation(),
-  "add-files": () => void pickAndUploadFiles(),
+  "add-files": () => void pickAndUploadFiles(MAIN_COMPOSER),
   rename: () => renameCurrentTask(),
-  model: () => modelPickerOpen.set(true),
+  model: () => openModelPicker(),
   voice: () => toggleVoiceInput(),
   "mark-done": () => onCurrentTask("stop-and-done"),
   archive: () => onCurrentTask("archive"),
@@ -106,6 +114,12 @@ function openTarget(target: SearchTarget, onNewConversation: () => void) {
     case "task": {
       const todo = activeTodos().find((t) => t.id === target.todoId);
       return openTask(todo ?? { id: target.todoId, title: target.todoId, projectId: target.projectId });
+    }
+    case "message": {
+      const view = viewOfConversation(target.threadId);
+      if (!view) return;
+      selectView(view);
+      return soughtMessage.set({ threadId: target.threadId, messageId: target.messageId, query: target.query });
     }
     case "tab":
       return activateRightTab(target.tabId);
@@ -159,11 +173,7 @@ function SearchTrailing(props: { item: SearchItem | undefined; shortcutLabel?: s
           </If>
           <If when={props.item?.model}>
             {(model) => (
-              <View class="rounded-[5px] bg-foreground/[0.06] px-1.5 py-[1px]" style={{ borderCurve: "continuous" }}>
-                <Text class="text-[11px] leading-[15px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {model()}
-                </Text>
-              </View>
+              <Tag label={catalogLabel("", model())} />
             )}
           </If>
         </View>
@@ -191,6 +201,41 @@ function SearchPanel(props: { onNewConversation: () => void }) {
     );
   });
 
+  const found = signal<{ query: string; messages: readonly SearchMessageHit[] }>({ query: "", messages: [] });
+  const messagesState = signal<"idle" | "searching" | "failed">("idle");
+  const wantsMessages = () => !tabsOnly() && (scope() === "all" || scope() === "messages");
+  effect(() => {
+    const words = query().trim();
+    if (!words || !wantsMessages()) {
+      messagesState.set("idle");
+      return;
+    }
+    if (untracked(found).query === words) return;
+    messagesState.set("searching");
+    let current = true;
+    const timer = setTimeout(() => {
+      searchMessages(words).then(
+        (messages) => {
+          if (!current) return;
+          found.set({ query: words, messages });
+          messagesState.set("idle");
+        },
+        () => {
+          if (current) messagesState.set("failed");
+        },
+      );
+    }, TYPING_PAUSE_MS);
+    cleanup(() => {
+      current = false;
+      clearTimeout(timer);
+    });
+  });
+  const nothing = () => {
+    if (messagesState() === "searching") return "正在搜索消息…";
+    if (messagesState() === "failed") return "消息搜索失败，请重试";
+    return scope() === "messages" && !query().trim() ? "输入文字，搜索所有对话里的消息" : "没有匹配的结果";
+  };
+
   const items = (): SearchItem[] =>
     tabsOnly()
         ? rightTabs().map((tab, i) => ({
@@ -209,6 +254,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
             searching: query().trim().length > 0,
             inTask: Boolean(activeTaskTodo()),
             includeDevActions: isDevelopmentBuild(),
+            found: found(),
           });
 
   const listHeight = () => (query().trim() ? LIST_MAX_HEIGHT : wholeRowsHeight(items(), LIST_MAX_HEIGHT, LIST_METRICS) || LIST_MAX_HEIGHT);
@@ -228,16 +274,16 @@ function SearchPanel(props: { onNewConversation: () => void }) {
         close();
         if (chosen) openTarget(chosen.target, props.onNewConversation);
       }}
-      placeholder={tabsOnly() ? "搜索右侧标签页…" : "搜索任务、项目或操作…"}
+      placeholder={tabsOnly() ? "搜索右侧标签页…" : "搜索任务、项目、消息或操作…"}
       accessibilityLabel="搜索结果"
       searchAccessibilityLabel="搜索内容"
       separator={!query().trim()}
       separatorClass={OPTION_ROW.divider}
       searchBarClass="flex-row flex-wrap items-center"
-      searchClass="h-10 basis-full border-b-[0.5px] border-foreground/[0.08] px-4 text-[14px] text-foreground"
+      searchClass="h-10 basis-full border-b-[0.5px] border-line px-4 text-read text-foreground"
       listClass="p-2"
       listStyle={{ maxHeight: listHeight() }}
-      itemClass={`${OPTION_ROW.shape} focus:bg-foreground/[0.1]`}
+      itemClass={`${OPTION_ROW.shape} focus:bg-fill-strong`}
       itemStyle={{ borderCurve: "continuous" }}
       renderGroup={(g) => (
         <If when={!isActionGroup(g.heading)}>
@@ -251,7 +297,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
           trailing={<SearchTrailing item={itemOf(entry.id)} shortcutLabel={entry.shortcutLabel} />}
         />
       )}
-      empty={<Text class="py-8 text-center text-[13px] text-muted-foreground">没有匹配的结果</Text>}
+      empty={<Text class="py-8 text-center text-body text-muted-foreground">{nothing()}</Text>}
       searchSuffix={
         <If when={!tabsOnly()}>
           <View testID="search-palette-scopes" class="basis-full flex-row items-center gap-0.5 px-2 pt-2">

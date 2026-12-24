@@ -27,7 +27,7 @@ function CardBadge(props: { card: SecretCardContent; saved?: boolean }) {
       <If
         when={props.card.engine}
         else={
-          <View style={{ borderCurve: "continuous" }} class="h-7 w-7 items-center justify-center rounded-[7px] border-[0.5px] border-hairline bg-background">
+          <View style={{ borderCurve: "continuous" }} class="h-7 w-7 items-center justify-center rounded-small border-[0.5px] border-hairline bg-background">
             <Icon name="key" size={16} tone="fg" />
           </View>
         }
@@ -152,7 +152,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
         frame = ref ?? undefined;
       }}
       style={{ borderCurve: "continuous" }}
-      class={`relative z-10 mt-1 max-w-full self-start overflow-hidden rounded-[16px] bg-background ${asking() ? "w-[520px]" : ""}`}
+      class={`relative z-10 mt-1 max-w-full self-start overflow-hidden rounded-card bg-background ${asking() ? "w-[520px]" : ""}`}
     >
       <View class={`absolute inset-0 ${CARD_ROW.fill}`} />
       <View testID="secret-badge" class="absolute left-2.5 top-2.5 z-10">
@@ -198,7 +198,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
               onSubmit={() => void save()}
               submitBehavior="submit"
               placeholder={`粘贴 ${secretTitle(props.card)}`}
-              class="h-6 min-w-0 flex-1 text-[13px] text-foreground"
+              class="h-6 min-w-0 flex-1 text-body text-foreground"
             />
             <Button
               testID="secret-show"
@@ -211,16 +211,16 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
           </FieldFrame>
           <View class="flex-row items-center gap-1.5">
             <Icon name={problem() ? "x-circle" : "lock"} size={12} tone={problem() ? "error" : "muted"} />
-            <Text testID="secret-note" role={problem() ? "alert" : undefined} class={`min-w-0 flex-1 text-[12px] leading-[17px] ${problem() ? "text-status-error" : "text-muted-foreground"}`}>
+            <Text testID="secret-note" role={problem() ? "alert" : undefined} class={`min-w-0 flex-1 text-note leading-[17px] ${problem() ? "text-status-error" : "text-muted-foreground"}`}>
               {problem() || note()}
             </Text>
             <Button
               testID="secret-decline"
               disabled={busy() !== null}
               onPress={() => void leave()}
-              class={`h-[30px] items-center justify-center rounded-full px-3 ${FILL.idle} active:bg-foreground/[0.14]`}
+              class={`h-[30px] items-center justify-center rounded-full px-3 ${FILL.press}`}
             >
-              <Text class="text-[13px] text-foreground">{answered() ? "取消" : "不提供"}</Text>
+              <Text class="text-body text-foreground">{answered() ? "取消" : "不提供"}</Text>
             </Button>
             <SheetButton
               testID="secret-save"

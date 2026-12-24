@@ -4,16 +4,18 @@ interface Edge {
   height: number;
   middle: number;
   through: number;
+  fullAfter?: number;
 }
 
 export const SCRIM: Edge = { height: TOP_BAR_HEIGHT + 48, middle: 0.3, through: 0.1 };
 export const SCRIM_INACTIVE: Edge = { ...SCRIM, middle: 0.4, through: 0.07 };
+export const underTabs = (edge: Edge): Edge => ({ ...edge, fullAfter: 24 });
 export const MASK: Edge = { height: TOP_BAR_HEIGHT + 28, middle: 0.5, through: 0.15 };
 
 export const FOOT_SPILL = 28;
 export const footEdge = (foot: number): Edge => ({ height: foot + FOOT_SPILL, middle: 0.5, through: 0.25 });
 
-export const edgeProgress = (offset: number, edge: Edge) => Math.max(0, Math.min(1, offset / edge.height));
+export const edgeProgress = (offset: number, edge: Edge) => Math.max(0, Math.min(1, offset / (edge.fullAfter ?? edge.height)));
 
 const hexAlpha = (alpha: number) =>
   Math.round(alpha * 255)

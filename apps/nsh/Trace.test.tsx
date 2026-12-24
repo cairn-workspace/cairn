@@ -409,7 +409,7 @@ test("a tool reached through a deferring wrapper goes by its own name", () => {
     at(1, "tool", { callId: "a", stage: "started", tool: "DeferExecuteTool", input: { toolName: "mcp__cairn__dispatch_task", params: { title: "修复登录" } } }),
     at(2, "tool", { callId: "a", stage: "ended", result: "ok" }),
   ]);
-  expect([work!.steps![0]!.title, work!.steps![0]!.command]).toEqual(["Dispatch Worker", "修复登录"]);
+  expect([work!.steps![0]!.title, work!.steps![0]!.command]).toEqual(["dispatch_task", "修复登录"]);
 });
 
 test("bookkeeping between two pieces of a thought leaves it one thought, and thoughts alone never read as still thinking", () => {

@@ -1,5 +1,5 @@
 import { Clipboard, openUrl, signal, Text, token, View } from "nsh";
-import { AlertDialog, Button, Input } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry, type DirectoryCategory } from "../lib/mcp-directory";
 import { formatConnectorTransport } from "../lib/settings-presenters";
 import {
@@ -17,6 +17,7 @@ import {
   settingsQuery,
   submitComposioKey,
 } from "../store/app-store";
+import { confirmed } from "../ui/confirm";
 import { InlineError } from "../ui/feedback";
 import { AppBrandTile, Icon } from "../ui/icons";
 import { SkeletonRows } from "../ui/loading";
@@ -96,10 +97,10 @@ function CatalogCell(props: { app: DirectoryAppEntry; index: number; count: numb
     >
       <AppBrandTile slug={props.app.id} name={props.app.name} logoUrl={props.app.logoUrl} size={26} />
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
           {props.app.name}
         </Text>
-        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-note text-muted-foreground" style={{ numberOfLines: 1 }}>
           {props.app.description || props.app.categories.map((c) => CATEGORY_LABELS[c]).join(" · ")}
         </Text>
       </View>
@@ -148,15 +149,12 @@ function ConnectedRow(props: { app: ConnectedApp }) {
     return props.app.status === "error" ? "连接出错" : formatConnectorTransport(props.app.transport);
   };
   const confirmRemove = async () => {
-    const answer = await AlertDialog.show({
+    const sure = await confirmed({
       title: `移除「${props.app.title}」？`,
-      description: "移除后 Agent 不能再使用它，需要时可以重新添加。",
-      actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "delete", label: "移除", role: "destructive" },
-      ],
+      description: "Agent 不能再使用它，之后可以重新添加。",
+      action: "移除",
     });
-    if (answer.action === "delete") await removeApp(props.app.id);
+    if (sure) await removeApp(props.app.id);
   };
   return (
     <View
@@ -165,10 +163,10 @@ function ConnectedRow(props: { app: ConnectedApp }) {
     >
       <AppBrandTile slug={props.app.slug} name={props.app.title} size={26} />
       <View class="min-w-0 flex-1 gap-0.5">
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
           {props.app.title}
         </Text>
-        <Text class={`text-[12px] ${needsLogin() || props.app.status === "error" ? "text-status-waiting" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
+        <Text class={`text-note ${needsLogin() || props.app.status === "error" ? "text-status-waiting" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
           {state()}
         </Text>
       </View>
@@ -224,7 +222,7 @@ export function ComposioKeySheet() {
         </SheetRow>
       </SheetCard>
       <Button onPress={() => void openUrl("https://app.composio.dev/developers")} class="self-start px-1 pt-3 hover:opacity-70">
-        <Text class="text-[12px] text-muted-foreground underline">在 Composio 网站获取密钥</Text>
+        <Text class="text-note text-muted-foreground underline">在 Composio 网站获取密钥</Text>
       </Button>
     </FormSheet>
   );
@@ -300,7 +298,7 @@ export function GithubCodeSheet() {
     >
       <SheetCard>
         <SheetRow label="输入这个代码" hint="授权完成后这里会自动更新">
-          <Text class="font-mono text-[18px] font-semibold text-foreground" style={{ userSelect: "text" }}>
+          <Text class="font-mono text-title font-semibold text-foreground" style={{ userSelect: "text" }}>
             {githubCode()?.code ?? ""}
           </Text>
         </SheetRow>
@@ -382,7 +380,7 @@ export function AppsSection() {
         <View>
           <SectionHeader title={appsCategory() === "all" ? "可以添加的应用" : CATEGORY_LABELS[appsCategory()]} detail={`${catalog().length} 个`} />
           <If when={catalog().length === 0}>
-            <Text class="py-10 text-center text-[13px] text-muted-foreground">没有匹配的应用</Text>
+            <Text class="py-10 text-center text-body text-muted-foreground">没有匹配的应用</Text>
           </If>
           <If when={catalog().length > 0}>
             <CatalogGrid apps={results()} />

@@ -15,7 +15,6 @@ test("app-store facade re-exports the exact same signal and action instances fro
   expect(appStore.bootstrapData).toBe(stateStore.bootstrapData);
   expect(appStore.activeView).toBe(stateStore.activeView);
   expect(appStore.messages).toBe(stateStore.messages);
-  expect(appStore.oarRecords).toBe(stateStore.oarRecords);
   expect(appStore.toggleSidebar).toBe(uiStateStore.toggleSidebar);
   expect(appStore.ZOOM_STEPS).toBe(uiStateStore.ZOOM_STEPS);
   expect(appStore.modelCatalog).toBe(modelsStore.modelCatalog);
@@ -23,7 +22,6 @@ test("app-store facade re-exports the exact same signal and action instances fro
   expect(appStore.SERVER_HOST_ID).toBe(machinesStore.SERVER_HOST_ID);
   expect(appStore.accountLogin).toBe(machinesStore.accountLogin);
   expect(appStore.coordinatorRecords).toBe(oarStreamsStore.coordinatorRecords);
-  expect(appStore.loadEarlierRecords).toBe(oarStreamsStore.loadEarlierRecords);
   expect(appStore.loadSchedules).toBe(settingsStore.loadSchedules);
   expect(appStore.openSettings).toBe(settingsStore.openSettings);
   expect(appStore.DEFAULT_PROJECT_GROUP).toBe(projectsStore.DEFAULT_PROJECT_GROUP);
@@ -42,7 +40,6 @@ test("app-store preserves public signals, computed values, and domain actions", 
     "bootstrapData",
     "activeView",
     "messages",
-    "oarRecords",
     "coordinatorRecords",
     "rightTabs",
     "outputs",
@@ -69,7 +66,6 @@ test("app-store preserves public signals, computed values, and domain actions", 
   expect(appStore.RIGHT_TAB_LABELS.tasks).toBe("任务");
   expect(appStore.viewKeyOf({ kind: "coordinator" })).toBe("coord");
   expect(appStore.viewKeyOf({ kind: "project", projectId: "p1" })).toBe("p:p1");
-  expect(appStore.viewKeyOf({ kind: "worker", todoId: "t1" })).toBe("w:t1");
 
   const initialSidebar = appStore.sidebarOpen();
   appStore.toggleSidebar();

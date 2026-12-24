@@ -101,6 +101,7 @@ async function openHarness(options?: {
           lidClosedAvailable: true,
           activeHostId: "local",
           activeOrigin: REMOTE_A,
+          machineId: "m-local",
         },
       }),
       [`GET ${BRIDGE}/host/events`]: { status: 200, body: "" },
@@ -119,6 +120,7 @@ async function openHarness(options?: {
               lidClosedAvailable: true,
               activeHostId: "local",
               activeOrigin: REMOTE_A,
+          machineId: "m-local",
             },
           },
         };
@@ -204,7 +206,6 @@ async function openHarness(options?: {
       [`GET ${LOCAL_URL}/api/bootstrap`]: { status: 200, body: BOOTSTRAP_A },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
-      "GET *api/teams/*/machines/self": { status: 200, body: { machineId: "m-local" } },
       "GET *api/teams/*/accounts/*": { status: 200, body: { accounts: {} } },
     },
   });
@@ -273,7 +274,6 @@ test("tray popover shows local runner state and rolls back on failure", async ()
   expect(app.texts().join(" ")).not.toContain("2/2 在线");
   expect(app.texts().join(" ")).not.toContain("1/1 在线");
   expect(app.texts().filter((t) => t === "本机").length).toBe(1);
-  expect(app.texts().join(" ")).not.toContain("本机执行机");
   expect(app.shows("Mac mini")).toBe(true);
   expect(app.shows("Studio Mac")).toBe(true);
   expect(app.shows("tray-machine-m-remote")).toBe(true);
@@ -304,4 +304,17 @@ test("keep-awake mode persists to /host/awake and rolls back on failure", async 
   await app.press("settings-nav-general");
   await app.waitFor("local-host-controls");
   await app.waitUntil(() => app.texts().join(" ").includes("已生效"));
+});
+
+test("the computer Cairn runs on is not called another computer when a local model is added", async () => {
+  const { app } = await openHarness();
+  await app.waitFor("project-open-p-a");
+  await app.keyboard.press("mod+,");
+  await app.press("settings-nav-models");
+  await app.press("provider-add");
+  await app.press("provider-choice-ollama");
+  await app.waitFor("local-elsewhere");
+  const note = app.texts().find((t) => t.includes("那里的 localhost")) ?? "";
+  expect(note).toContain("Studio Mac");
+  expect(note).not.toContain("Mac mini");
 });

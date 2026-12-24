@@ -30,6 +30,7 @@ export function OptionRow(props: {
   detail?: string;
   trailing?: JSX.Element;
   selected: boolean;
+  shape?: string;
   onPress?: () => void;
   onPressDown?: () => void;
   onMouseMove?: () => void;
@@ -42,7 +43,7 @@ export function OptionRow(props: {
       onPressDown={props.onPressDown}
       onMouseMove={() => props.onMouseMove?.()}
       style={{ borderCurve: "continuous" }}
-      class={`${OPTION_ROW.shape} ${props.selected ? FILL.selected : FILL.idle}`}
+      class={`${props.shape ?? OPTION_ROW.shape} ${props.selected ? FILL.selected : FILL.idle}`}
     >
       <OptionContent icon={props.icon} label={props.label} detail={props.detail} trailing={props.trailing} />
     </Button>
@@ -89,11 +90,11 @@ export function SegmentButton(props: {
         if (e.pressedButton) props.onDragOver?.();
       }}
       style={{ borderCurve: "continuous" }}
-      class={`${props.sharedFill ? "h-8 rounded-[10px] px-3" : "h-6 rounded-full px-2.5"} flex-row gap-1 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
+      class={`${props.sharedFill ? "h-8 rounded-row px-3" : "h-6 rounded-full px-2.5"} flex-row gap-1 items-center justify-center ${props.selected ? (props.sharedFill ? "" : FILL.selected) : FILL.idle}`}
     >
       <If when={props.icon}>{(name) => <Icon name={name()} size={12} tone={props.selected ? "fg" : "muted"} />}</If>
       <Text
-        class={`text-[13px] ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
+        class={`text-body ${props.selected ? "font-medium text-foreground" : "font-normal text-muted-foreground"}`}
       >
         {props.label}
       </Text>

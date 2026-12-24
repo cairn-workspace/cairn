@@ -19,8 +19,8 @@ import {
 import { CopyButton } from "../ui/copy-button";
 import { AppBrandTile, Icon } from "../ui/icons";
 import { PopUpButton, SettingsIconBadge } from "../ui/primitives";
-import { SHEET_INPUT } from "../ui/fields";
-import { FormSheet, SheetCard, SheetRow } from "../ui/settings-parts";
+import { SHEET_INPUT, SHEET_TEXTAREA } from "../ui/fields";
+import { FormSheet, SheetButton, SheetCard, SheetRow } from "../ui/settings-parts";
 
 const FIELD = { width: 280 };
 const SECRET_NAME = /^[A-Z_][A-Z0-9_]*$/;
@@ -204,19 +204,21 @@ function PairingSheet() {
       open={pairingCode() !== null}
       icon={<SettingsIconBadge icon="globe" size={24} />}
       title="添加设备"
-      confirm="换一个"
-      onConfirm={() => void createPairingCode()}
+      settled
+      confirm="完成"
+      footer={<SheetButton testID="pairing-renew" label="换一个配对码" onPress={() => void createPairingCode()} />}
+      onConfirm={() => pairingCode.set(null)}
       onClose={() => pairingCode.set(null)}
     >
       <SheetCard>
         <SheetRow label="服务器地址">
-          <Text class="font-mono text-[12px] text-foreground" style={{ userSelect: "text" }}>
+          <Text class="font-mono text-note text-foreground" style={{ userSelect: "text" }}>
             {hostConfig()?.url ?? ""}
           </Text>
           <CopyButton text={() => hostConfig()?.url ?? ""} label="复制地址" copiedLabel="已复制地址" />
         </SheetRow>
         <SheetRow label="配对码" hint={`${minutes()} 分钟内有效，只能用一次`}>
-          <Text testID="pairing-code" class="font-mono text-[14px] text-foreground" style={{ userSelect: "text" }}>
+          <Text testID="pairing-code" class="font-mono text-read text-foreground" style={{ userSelect: "text" }}>
             {pairingCode()?.code ?? ""}
           </Text>
           <CopyButton text={() => pairingCode()?.code ?? ""} label="复制配对码" copiedLabel="已复制配对码" />
@@ -282,7 +284,7 @@ function WechatSheet() {
       open={wechatLogin() !== null}
       icon={<AppBrandTile slug="wechat" name="微信" size={24} />}
       title="连接微信"
-      confirm="换一个二维码"
+      confirm={wechatLogin()?.expired ? "换一个二维码" : undefined}
       onConfirm={() => void openWechatLogin()}
       onClose={() => wechatLogin.set(null)}
     >
@@ -299,7 +301,7 @@ function WechatSheet() {
               />
             )}
           </If>
-          <Text class="text-[12px] text-muted-foreground">
+          <Text class="text-note text-muted-foreground">
             {wechatLogin()?.expired ? "二维码已过期，请换一个" : "用手机微信扫码，确认后会自动连接"}
           </Text>
         </View>
@@ -337,19 +339,17 @@ function InstructionsSheet() {
       onClose={close}
     >
       <View class="gap-2">
-        <View class="rounded-[14px] bg-card p-3" style={{ borderCurve: "continuous" }}>
-          <Input
-            testID="instructions-text"
-            multiline
-            autoFocus
-            value={text()}
-            onChange={(e) => edited.set(e.value)}
-            placeholder="每个任务都会先读到这里的内容"
-            class="h-[320px] font-mono text-[12px] leading-[18px] text-foreground"
-          />
-        </View>
+        <Input
+          testID="instructions-text"
+          multiline
+          autoFocus
+          value={text()}
+          onChange={(e) => edited.set(e.value)}
+          placeholder="每个任务都会先读到这里的内容"
+          class={`h-[320px] font-mono ${SHEET_TEXTAREA}`}
+        />
         <If when={(globalInstructions()?.conflicts ?? 0) > 0}>
-          <Text class="px-1 text-[12px] text-status-waiting">
+          <Text class="px-1 text-note text-status-waiting">
             有 {globalInstructions()?.conflicts} 台电脑上的内容和这里不同
           </Text>
         </If>

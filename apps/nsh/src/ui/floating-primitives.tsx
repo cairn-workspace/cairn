@@ -164,7 +164,7 @@ export function FloatingSurface(props: {
   );
 }
 
-function EscapeDismiss(props: { onEscape: () => void }) {
+export function EscapeDismiss(props: { onEscape: () => void }) {
   cleanup(keymap.bind({ escape: props.onEscape }, { when: "always" }));
   return null;
 }

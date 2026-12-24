@@ -130,14 +130,6 @@ export async function rejectMachineEnrollment(
   );
 }
 
-export async function fetchSelfMachineId(host: HostConfig, teamId: string): Promise<string | null> {
-  const res = await cairnFetch<{ machineId?: string | null }>(
-    host,
-    `/api/teams/${encodeURIComponent(teamId)}/machines/self`,
-  );
-  return res?.machineId ?? null;
-}
-
 export function patchMachine(
   host: HostConfig,
   machineId: string,

@@ -113,7 +113,6 @@ test("folding a card moves neither its badge nor what the save button says", asy
 test("the composer stays free while a key is missing", async () => {
   const app = await start();
   await app.waitFor("secret-card-secret-1");
-  expect(app.shows("composer-send-btn")).toBe(true);
   await app.type("composer-input", "先用自带的搜索");
   await app.press("composer-send-btn");
   await app.waitUntil(() => app.requests().some((r) => r.method === "POST" && String(r.body).includes("先用自带的搜索")));

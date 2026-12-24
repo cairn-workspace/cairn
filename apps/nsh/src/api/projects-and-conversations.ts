@@ -11,6 +11,7 @@ import type {
   PatchProjectInput,
   DailyUsageResponse,
   HostConfig,
+  MessageArrival,
   ProjectBranchesResponse,
 } from "./types";
 import { requestError } from "../lib/request-error";
@@ -20,14 +21,17 @@ export async function fetchMessages(
   host: HostConfig,
   conversationId: string,
   limit = 40,
-): Promise<{ messages: CairnMessage[]; activeRun?: unknown }> {
-  const data = await cairnFetch<{ messages?: CairnMessage[]; activeRun?: unknown }>(
+  before?: string,
+): Promise<{ messages: CairnMessage[]; activeRun?: unknown; hasEarlier: boolean }> {
+  const from = before ? `&before=${encodeURIComponent(before)}` : "";
+  const data = await cairnFetch<{ messages?: CairnMessage[]; activeRun?: unknown; nextCursor?: string | null }>(
     host,
-    `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`,
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}${from}`,
   );
   return {
     messages: Array.isArray(data.messages) ? data.messages : [],
     activeRun: data.activeRun,
+    hasEarlier: data.nextCursor != null,
   };
 }
 
@@ -43,6 +47,7 @@ interface OutgoingMessage {
   content: string;
   clientMessageId: string;
   projectId?: string | null;
+  arrival: MessageArrival;
 }
 
 function postMessage(host: HostConfig, path: string, message: OutgoingMessage): Promise<unknown> {
@@ -52,6 +57,7 @@ function postMessage(host: HostConfig, path: string, message: OutgoingMessage): 
     body: {
       content: message.content,
       clientMessageId: message.clientMessageId,
+      arrival: message.arrival,
       ...(message.projectId ? { projectId: message.projectId } : {}),
       ...(tz ? { tz } : {}),
     },
@@ -74,6 +80,27 @@ export function stopChiefThread(host: HostConfig, teamId: string, threadId: stri
   return cairnFetch(
     host,
     `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/stop`,
+    { method: "POST", body: {} },
+  );
+}
+
+export async function fetchUnread(host: HostConfig, teamId: string): Promise<string[]> {
+  const found = await cairnFetch<{ unreadThreadIds?: string[] }>(host, `/api/teams/${encodeURIComponent(teamId)}/notifications`);
+  return found.unreadThreadIds ?? [];
+}
+
+export function markRead(host: HostConfig, teamId: string, entityId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/notifications/${encodeURIComponent(entityId)}/read`,
+    { method: "POST", body: {} },
+  );
+}
+
+export function sendQueuedMessageNow(host: HostConfig, teamId: string, threadId: string, messageId: string): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/steer`,
     { method: "POST", body: {} },
   );
 }
@@ -283,6 +310,14 @@ export function sendTodoMessage(host: HostConfig, todoId: string, content: strin
 
 export function renameTodo(host: HostConfig, todoId: string, title: string): Promise<unknown> {
   return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}`, { method: "PATCH", body: { title } });
+}
+
+export function moveTodo(host: HostConfig, todoId: string, projectId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}`, { method: "PATCH", body: { projectId } });
+}
+
+export function setTodoAutoContinue(host: HostConfig, todoId: string, resume: boolean): Promise<unknown> {
+  return cairnFetch(host, `/api/todos/${encodeURIComponent(todoId)}/resume`, { method: "POST", body: { resume } });
 }
 
 export function archiveTodo(host: HostConfig, todoId: string): Promise<unknown> {

@@ -119,8 +119,8 @@ cairn-runner start --server http://127.0.0.1:8787
 
 ### 三分钟跑起第一件事
 
-1. **接入模型：** 进入 **设置 → 模型**，可用浏览器设备码登录 ChatGPT 订阅、在执行机上添加 Claude 账号，或添加任意 API key / 兼容端点。
-2. **确认执行机：** 打开 **设置 → 执行机**，确认本机或远程主机显示在线（桌面版会自动启动并批准内置执行机）。
+1. **接入模型：** 进入 **设置 → 模型**，可用浏览器设备码登录 ChatGPT 订阅、在电脑上添加 Claude 账号，或添加任意 API key / 兼容端点。
+2. **确认电脑：** 打开 **设置 → 电脑**，确认本机或远程主机显示在线（桌面版会自动启动并批准这台电脑）。
 3. **选本地仓库并派单：** 点 **新建项目 → 选择仓库 → 本地文件夹**（无需连接 GitHub），交代一个小目标。完成后保留在任务分支，等你确认才合并。详见[第一个任务指南](https://cairne.org/zh-cn/docs/first-task/)。
 
 ## 架构一览
@@ -177,7 +177,7 @@ cairn-runner start --server http://127.0.0.1:8787
 | 路径 | 内容 |
 |---|---|
 | `apps/server/` | 控制平面：Hono REST + SSE + SQLite（`@xiechimon/cairn`） |
-| `apps/daemon/` | 执行机 daemon（`@xiechimon/cairn-cli`） |
+| `apps/daemon/` | 运行任务的 daemon（`@xiechimon/cairn-cli`） |
 | `apps/nsh/` | 原生桌面客户端（Mac 为主，Windows 照常发包） |
 | `packages/shared/` | 协议类型、契约与单源配置 `data/site-config.json`（`@cairn/shared`） |
 | `site/` | 官网与文档（`https://cairne.org`，Astro + Starlight） |

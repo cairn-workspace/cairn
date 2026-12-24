@@ -1,3 +1,4 @@
+import { taskThreadOf } from "./task-threads";
 import { animateLayout } from "../../lib/animate-layout";
 import { showToast } from "../../lib/toast";
 import { batch, computed, signal } from "nsh";
@@ -8,7 +9,7 @@ import { collectOutputs, type OutputType, replyTexts } from "../../lib/outputs";
 import { type Attachment, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeTodos, messages, oarRecords, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
+import { hostConfig, bootstrapData, activeView, activeTodos, messages, rightOpen, rightExpanded, rightTabs, activeRightTabId, computerScreenSessions, artifacts, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { loadMemories, loadArtifactsForActiveView } from "./settings";
 import { disposeTaskThread, ensureTaskThreadLoaded } from "./task-threads";
 
@@ -29,8 +30,6 @@ export function activeTaskTodo(): CairnTodo | null {
       return activeTodos().find((t) => t.id === tab.todoId) ?? null;
     }
   }
-  const v = activeView();
-  if (v.kind === "worker") return activeTodos().find((t) => t.id === v.todoId) ?? null;
   return null;
 }
 
@@ -279,7 +278,7 @@ export function pageHtml(host: HostConfig, attachmentId: string): Promise<string
 
 export const outputType = signal<OutputType | "all">("all");
 
-export const outputs = computed(() => collectOutputs(artifacts(), replyTexts(messages(), oarRecords())));
+export const outputs = computed(() => collectOutputs(artifacts(), replyTexts(messages(), openTaskTabIds().flatMap((id) => taskThreadOf(id).records))));
 
 export async function openArtifact(artifact: CairnArtifact, index?: number) {
   const host = hostConfig();

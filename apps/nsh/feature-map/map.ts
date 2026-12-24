@@ -14,6 +14,11 @@ export type Situation =
   | "task-computer-offline"
   | "task-account-at-its-limit"
   | "every-account-at-its-limit"
+  | "long-conversation"
+  | "message-waiting"
+  | "browser-not-connected"
+  | "browser-pairing"
+  | "unread"
   | "just-updated"
   | "speech-model-unavailable"
   | "system-speech"
@@ -66,7 +71,47 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/TaskGroup.tsx", "src/components/WorkTrace.tsx", "src/components/MessageAttachments.tsx", "src/components/ConversationComposer.tsx", "src/components/Sidebar.tsx"],
+    code: ["src/components/ConversationPane.tsx", "src/components/ConversationMessageParts.tsx", "src/components/TaskGroup.tsx", "src/components/WorkTrace.tsx", "src/components/MessageAttachments.tsx", "src/components/ConversationView.tsx", "src/components/Sidebar.tsx"],
+  },
+  {
+    id: "earlier-messages", title: "更早的消息", given: "long-conversation", enter: [{ press: "nav-coordinator" }], shows: "load-earlier-messages",
+    use: "A conversation opens on its newest 40 messages. This button at the top reads the 40 before them and keeps the reader's place.",
+    code: ["src/store/app-store/message-history.ts", "src/lib/place-keeper.ts", "src/ui/earlier-button.tsx"],
+  },
+  {
+    id: "unread-marks", title: "未读的对话", given: "unread", enter: [{ press: "nav-coordinator" }], shows: "unread-p2",
+    use: "A dot and a heavier name in the sidebar: `unread-coordinator`, `unread-<projectId>`. Opening the conversation while the window is in front clears it. A project with a task waiting for the user shows the amber dot instead.",
+    code: ["src/store/app-store/unread.ts", "src/components/Sidebar.tsx"],
+  },
+  {
+    id: "browser-setup", title: "连接用户的浏览器", given: "browser-not-connected", enter: [{ press: "nav-coordinator" }], shows: "browser-setup",
+    use: "Shown when the Coordinator needs the user's own Chrome and it is not connected, waits for Allow, or is paused. `browser-setup-install` opens the extension's page, `browser-setup-continue` lets the Coordinator try again, `browser-setup-skip` asks for another way.",
+    code: ["src/components/BrowserSetupCard.tsx", "src/lib/own-browser-setup.ts"],
+  },
+  {
+    id: "browser-allow", title: "连接用户的浏览器 → 等待允许", given: "browser-pairing", enter: [{ press: "nav-coordinator" }], shows: "browser-setup-code",
+    use: "The code must match the one in the extension's popup before the user presses Allow there.",
+    code: ["src/components/BrowserSetupCard.tsx"],
+  },
+  {
+    id: "queued-message", title: "排队的消息", given: "message-waiting", enter: [{ press: "nav-coordinator" }], shows: "queued-message",
+    use: "↩ sends and breaks into the reply being written; ⌘↩ queues for the end of it. A queued message is faded at the end: `queued-send-now` breaks in with it. A task's conversation works the same. ↑ in an empty box brings back messages already sent.",
+    code: ["src/components/QueuedMessageActions.tsx", "src/store/app-store/waiting-messages.ts", "src/ui/composer-editor.tsx"],
+  },
+  {
+    id: "composer-long", title: "输入框写长以后", enter: [{ type: "把付款页的按钮改成蓝色，顺便检查一下深色模式里的对比度，再把截图发给我看，最后把改动写进更新日志里，周五之前要用", into: "composer-input" }], shows: "composer-send-btn",
+    use: "The message box is one line while the words have room, and a box with the tools underneath when they do not, or with files, a quote, a question or speech.",
+    code: ["src/lib/composer-shape.ts", "src/components/Composer.tsx", "src/components/ComposerDesk.tsx"],
+  },
+  {
+    id: "found-message", title: "搜到的消息", given: "long-conversation", enter: [{ key: "mod+k" }, { type: "退款", into: "label:搜索内容" }, { press: "text:退款按原路返回，三天内到账。" }], shows: "find-bar",
+    use: "Opens the conversation at that message, however long ago it was, with the words highlighted. Esc closes the find bar.",
+    code: ["src/components/SearchPalette.tsx", "src/components/ConversationFind.tsx"],
+  },
+  {
+    id: "message-search", title: "搜索消息", given: "long-conversation", enter: [{ key: "mod+k" }, { type: "退款", into: "label:搜索内容" }], shows: "text:退款按原路返回，三天内到账。",
+    use: "Any word said in the Coordinator's or a project's conversation. ↩ opens the message.",
+    code: ["src/components/SearchPalette.tsx", "src/lib/search-items.ts"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -99,9 +144,19 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/ReplyUi.tsx", "src/components/ReplyCharts.tsx", "src/components/LiveBlocks.tsx", "src/lib/reply-ui/parse.ts"],
   },
   {
+    id: "suggested-replies", title: "建议回复", after: "reply-ui", enter: [], shows: "quick-replies",
+    use: "Up to three answers under the newest reply. A click sends one, ⌘↩ the first; typing or a newer message puts them away.",
+    code: ["src/ui/reply-chips.tsx"],
+  },
+  {
     id: "voice", title: "语音输入", given: "system-speech", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-controls",
     use: "Words land in the message box. `voice-done` keeps them, Esc drops them; holding the shortcut set in 设置 → 语音 works too.",
     code: ["src/components/VoiceControls.tsx", "src/lib/voice-prefs.ts"],
+  },
+  {
+    id: "talk", title: "语音对话", given: "system-speech", after: "coordinator", enter: [{ press: "composer-talk-btn" }], shows: "talk-controls",
+    use: "Two-way voice. An empty message box shows `composer-talk-btn` where the send arrow is while there are words. A pause (or `talk-say`, ↩) sends what was said, the answer is read out, then it listens again. `talk-break-in` cuts the answer short, `talk-end` or Esc ends it. Without a voice provider on the server the answer is only on screen.",
+    code: ["src/lib/voice-conversation.ts", "src/lib/reply-speaker.ts", "src/components/VoiceControls.tsx"],
   },
   {
     id: "voice-fallback", title: "语音模型没连上", given: "speech-model-unavailable", after: "coordinator", enter: [{ press: "composer-mic-btn" }], shows: "voice-fallback-notice",
@@ -117,24 +172,36 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group",
-    also: ["task-state"], use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
-    code: ["src/components/TaskThreadTab.tsx", "src/ui/task-menu.ts"],
+    use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; the message box is the Coordinator's. Right-click the tab (`right-task-tab-<id>`) to rename, change the account, open a helper, copy the link, archive.",
+    code: ["src/components/TaskThreadTab.tsx", "src/components/ConversationView.tsx", "src/ui/task-menu.ts", "src/ui/task-account-menu.ts"],
+  },
+  {
+    id: "task-model", title: "任务的模型与推理强度", after: "task", enter: [{ press: "task-model-trigger" }], shows: "task-model-browser",
+    use: "Changes this task only; the Coordinator keeps its own model.", code: ["src/components/ModelPickerControl.tsx", "src/store/app-store/models.ts"],
+  },
+  {
+    id: "task-queued-message", title: "任务里排队的消息", given: "message-waiting", enter: [{ press: "worker-row-t-run" }], shows: "id:task-thread-tab-t-run >> queued-message",
+    use: "The same as in the Coordinator's conversation.", code: ["src/components/QueuedMessageActions.tsx", "src/store/app-store/task-threads.ts"],
   },
   {
     id: "task-steps", title: "任务的每一步", after: "task", enter: [{ press: "trace-group" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
     use: "Pressing a step shows its command, output or diff; pressing again closes it.", code: ["src/components/WorkTrace.tsx"],
   },
   {
-    id: "helper", title: "任务里的助手", after: "task", enter: [{ press: "show-helpers" }, { choose: "pi · 已完成 · 123456" }], shows: "helper-inspector",
-    use: "Read only: what a helper of this task did. `close-helper` returns to the task.", code: ["src/components/ConversationPane.tsx"],
+    id: "helper", title: "任务里的助手", after: "task", enter: [{ rightClick: "right-task-tab-t-merge" }, { choose: "助手 > pi · 已完成 · 123456" }], shows: "helper-inspector",
+    use: "Read only: what a helper of this task did. `close-helper` returns to the task.", code: ["src/components/TaskThreadTab.tsx"],
   },
   {
     id: "task-computer-offline", title: "执行电脑离线", given: "task-computer-offline", enter: [{ press: "worker-row-t-merge" }], shows: "machine-handoff-banner",
-    use: "Continue the task on another computer that is online.", code: ["src/components/MachineHandoffBanner.tsx"],
+    use: "Continue the task on another computer that is online.", code: ["src/components/TaskThreadTab.tsx"],
   },
   {
     id: "task-account-limit", title: "任务的账号到达上限", given: "task-account-at-its-limit", enter: [{ press: "worker-row-t-merge" }], shows: "task-account-limit-notice",
-    use: "One button per account that still has room; pressing one moves the task there.", code: ["src/components/TaskAccountControls.tsx"],
+    use: "One button per account that still has room; pressing one moves the task there.", code: ["src/components/TaskAccountLimitNotice.tsx"],
+  },
+  {
+    id: "task-auto-continue", title: "额度恢复后自动继续", given: "task-account-at-its-limit", enter: [{ press: "worker-row-t-merge" }], shows: "task-auto-continue",
+    use: "When the limit is expected back, and whether the task then goes on by itself. `task-auto-continue-toggle` switches it.", code: ["src/components/TaskAutoContinue.tsx"],
   },
   {
     id: "task-waiting", title: "还没开工的任务", after: "panel-tasks", enter: [{ press: "task-row-t-queue" }], shows: "task-before-log",
@@ -146,17 +213,17 @@ export const FEATURES: readonly Feature[] = [
     code: ["src/components/QuestionPanel.tsx", "src/lib/pending-question.ts"],
   },
   {
-    id: "task-account", title: "任务使用的账号", after: "task", enter: [{ press: "task-account-trigger" }], shows: "task-account-popover",
-    use: "Moves a running task to another account of the same vendor on its computer.", code: ["src/components/TaskAccountControls.tsx", "src/lib/task-account.ts"],
-  },
-  {
     id: "rename-task", title: "重命名任务", after: "task", enter: [{ key: "mod+alt+r" }], shows: "rename-task-sheet",
     use: "Also in the right-click menu of every task row. ↩ saves.", code: ["src/components/RenameTaskSheet.tsx"],
   },
   {
     id: "search", title: "搜索与操作", enter: [{ key: "mod+k" }], shows: "search-palette", also: ["search-palette-overlay"],
-    use: "Finds tasks and projects and runs every action of the app. Tab moves between 全部, 任务, 项目 and 操作.",
+    use: "Finds tasks, projects and the words of any conversation, and runs every action of the app. Tab moves between 全部, 任务, 项目, 消息 and 操作.",
     code: ["src/components/SearchPalette.tsx", "src/lib/search-items.ts"],
+  },
+  {
+    id: "account-menu", title: "账号菜单", enter: [{ press: "open-settings-btn" }], shows: "account-menu-settings", also: ["account-menu-changelog"],
+    use: "Your name at the sidebar's foot: settings, manual, feedback, community and what is new.", code: ["src/components/Sidebar.tsx", "src/ui/menu-popover.tsx"],
   },
   {
     id: "machine-popover", title: "执行电脑", enter: [{ press: "place-menu-trigger" }], shows: "place-popover-window", also: ["place-popover-list"],
@@ -286,7 +353,7 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "rename-account", title: "重命名账号", after: "settings-models", window: "settings", enter: [{ press: "source-claude" }, { press: "account-menu-acc-claude-2 >> nth=0" }, { choose: "重命名…" }], shows: "account-rename-sheet",
-    use: "The name shown for this account everywhere.", code: ["src/components/ModelsSection.tsx"],
+    use: "The name shown for this account everywhere.", code: ["src/components/RenameAccountSheet.tsx", "src/components/ModelsSection.tsx"],
   },
   settings("machines", "电脑", "settings-machines-section", "Computers that run tasks, their state and agent tools. Pressing one opens its page.", ["src/components/MachinesSection.tsx"]),
   {
@@ -294,7 +361,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Hardware, agent tools and updates, accounts; remove the computer from its menu.", code: ["src/components/MachinesSection.tsx"],
   },
   {
-    id: "rename-machine-account", title: "电脑页 → 重命名账号", after: "machine-page", window: "settings", enter: [{ press: "label:备用 的操作" }, { choose: "重命名…" }], shows: "machine-account-rename-sheet",
+    id: "rename-machine-account", title: "电脑页 → 重命名账号", after: "machine-page", window: "settings", enter: [{ press: "label:备用 的操作" }, { choose: "重命名…" }], shows: "account-rename-sheet",
     use: "Same name as in 模型与账号.", code: ["src/components/MachinesSection.tsx"],
   },
   {
@@ -312,7 +379,7 @@ export const FEATURES: readonly Feature[] = [
     id: "new-automation", title: "新建自动化", after: "settings-automations", window: "settings", enter: [{ press: "automation-new" }, { choose: "手动创建" }], shows: "automation-sheet",
     use: "What to do, where and when. The summary line says the next run.", code: ["src/components/AutomationsSection.tsx", "src/lib/automation-cadence.ts"],
   },
-  settings("skills", "技能", "settings-skills-section", "Skills by source, each can be switched off, and the instructions given to every agent.", ["src/components/SkillsSection.tsx"]),
+  settings("skills", "技能", "settings-skills-section", "Skills by source, each can be switched off, the instructions given to every agent, and the skills archived for not being used.", ["src/components/SkillsSection.tsx"]),
   {
     id: "import-skill", title: "导入技能", after: "settings-skills", window: "settings", enter: [{ press: "skill-import" }], shows: "skill-sheet",
     use: "A GitHub address or folder.", code: ["src/components/SkillsSection.tsx"],

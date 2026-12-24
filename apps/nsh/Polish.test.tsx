@@ -205,7 +205,7 @@ test("a task the Coordinator dispatched shows as a row in its conversation", asy
     { id: "dispatch-call-w1", role: "assistant", content: { kind: "toolcall", call } },
   ]);
   await app.waitFor("started-task-t1");
-  expect(app.shows("chief-work-group")).toBe(false);
+  expect(app.shows("message-work")).toBe(false);
   expect(app.count("assistant-bubble")).toBe(0);
 });
 

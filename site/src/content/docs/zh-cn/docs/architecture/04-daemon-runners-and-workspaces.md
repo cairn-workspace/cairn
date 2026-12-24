@@ -1,11 +1,11 @@
 ---
-title: "04. 执行机 Daemon 与工作区隔离"
+title: "04. Runner Daemon 与工作区隔离"
 description: "纯出站 Daemon 接入协议、独立 Git Worktree + CoW 依赖模板复用、端口分配器与自动磁盘回收。"
 ---
 
-每台负责执行代码的机器都会运行 `apps/daemon`（`cairn-runner`）。执行机从不向控制面开放入站端口，而是主动出站连接 `apps/server`，为每个任务创建独立的 git worktree，并在任务完结后自动回收磁盘空间。
+每台负责执行代码的机器都会运行 `apps/daemon`（`cairn-runner`）。Runner 从不向控制面开放入站端口，而是主动出站连接 `apps/server`，为每个任务创建独立的 git worktree，并在任务完结后自动回收磁盘空间。
 
-## 执行机与工作区架构
+## Runner 与工作区架构
 
 ```mermaid
 flowchart TD
@@ -48,5 +48,5 @@ flowchart TD
 ## 相关决策
 
 - [ADR-0001: 坚持 Git Worktree + CoW，不引入 LayerFS](/zh-cn/docs/adr/0001-git-worktree-and-cow-over-layerfs/)
-- [ADR-0004: 纯出站执行机 WebSocket 协议](/zh-cn/docs/adr/0004-outbound-only-runner-websocket/)
+- [ADR-0004: 纯出站 Runner WebSocket 协议](/zh-cn/docs/adr/0004-outbound-only-runner-websocket/)
 - [05. OAR 运行时与 Harness 边界](/zh-cn/docs/architecture/05-oar-runtime-and-harnesses/)

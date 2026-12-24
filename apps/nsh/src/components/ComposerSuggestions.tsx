@@ -1,9 +1,9 @@
 import { cleanup, computed, effect, type JSX, type ScrollRef, signal, untracked, View } from "nsh";
-import { exitSuggestion, replaceSuggestion, type RichEditorSession, setSuggestionOpen } from "nsh/base";
+import { exitSuggestion, replaceSuggestion, setSuggestionOpen } from "nsh/base";
 import { deviceName } from "../lib/format";
 import { type ListMetrics, rowTop, wholeRowsHeight } from "../lib/option-list";
 import { matchSuggestions, type Mention, startsMention, stepSuggestion, type Suggestion } from "../lib/mentions";
-import { activeProjects, activeTodos, bootstrapData, activeView, openSettings, pickAndUploadFiles, pickAndUploadImages, searchOpen, setRightTab, stopActiveRun } from "../store/app-store";
+import { activeProjects, activeTaskTodo, activeTodos, bootstrapData, openSettings, pickAndUploadFiles, pickAndUploadImages, searchOpen, setRightTab } from "../store/app-store";
 import { MENTION_ICONS, SUGGESTION_KEYS, type SuggestionKey } from "../ui/composer-editor";
 import { AppScroll } from "../ui/app-scroll";
 import { FloatingSurface } from "../ui/floating-primitives";
@@ -11,6 +11,7 @@ import { Icon, MachineMark, projectIconName } from "../ui/icons";
 import { OptionDetail, OptionDivider, OptionHeading, OptionRow } from "../ui/option-row";
 import { OPTION_ROW } from "../ui/surface-tokens";
 import { renameCurrentTask } from "../ui/task-menu";
+import type { ComposerDesk } from "./ComposerDesk";
 import { openFind } from "./ConversationFind";
 
 const COMMANDS = "命令";
@@ -27,11 +28,6 @@ interface Row extends Suggestion {
 }
 
 const glyph = (name: string) => () => <Icon name={name} size={OPTION_ROW.iconPx} tone="fg" />;
-
-export function mentionIcon(mention: Mention): string {
-  if (mention.kind !== "project") return MENTION_ICONS[mention.kind];
-  return projectIconName(activeProjects().find((project) => project.id === mention.id)?.icon, mention.label);
-}
 
 const skillRows = (): Row[] =>
   (bootstrapData()?.skills ?? []).flatMap((skill) =>
@@ -78,18 +74,18 @@ const mentionRows = (): Row[] => [
   ),
 ];
 
-const commandRows = (state: { running: boolean; inTask: boolean }, pickModel: () => void): Row[] => [
+const commandRows = (desk: ComposerDesk): Row[] => [
   ...[
-    { name: "files", detail: "从电脑上选择文件", icon: "file", words: ["文件"], run: () => void pickAndUploadFiles() },
-    { name: "images", detail: "从电脑上选择图片", icon: "image", words: ["图片", "photo"], run: () => void pickAndUploadImages() },
-    { name: "model", detail: "切换模型与推理强度", icon: "box", words: ["模型", "effort"], run: () => pickModel() },
-    { name: "find", detail: "在这个对话中查找文字", icon: "search", words: ["查找", "search"], run: openFind },
+    { name: "files", detail: "从电脑上选择文件", icon: "file", words: ["文件"], run: () => void pickAndUploadFiles(desk.files) },
+    { name: "images", detail: "从电脑上选择图片", icon: "image", words: ["图片", "photo"], run: () => void pickAndUploadImages(desk.files) },
+    { name: "model", detail: "切换模型与推理强度", icon: "box", words: ["模型", "effort"], run: () => desk.pickingModel.set(true) },
+    { name: "find", detail: "在这个对话中查找文字", icon: "search", words: ["查找", "search"], blocked: desk.prefix ? "只能用在主对话里" : undefined, run: openFind },
     { name: "open", detail: "跳到任务、项目或操作", icon: "folder", words: ["打开", "go"], run: () => searchOpen.set("all") },
     { name: "terminal", detail: "在右侧打开终端", icon: "terminal", words: ["终端", "shell"], run: () => setRightTab("terminal") },
     { name: "memory", detail: "查看和修改记忆", icon: "layers", words: ["记忆"], run: () => setRightTab("memory") },
     { name: "usage", detail: "查看各账号的额度", icon: "bar-chart", words: ["用量", "quota"], run: () => openSettings("usage") },
-    { name: "rename", detail: "给这个任务改名", icon: "compose", words: ["重命名", "title"], blocked: state.inTask ? undefined : "只能用在任务里", run: renameCurrentTask },
-    { name: "stop", detail: "停止正在进行的回复", icon: "close", words: ["停止"], blocked: state.running ? undefined : "没有正在进行的回复", run: () => void stopActiveRun() },
+    { name: "rename", detail: "给这个任务改名", icon: "compose", words: ["重命名", "title"], blocked: activeTaskTodo() ? undefined : "只能用在任务里", run: renameCurrentTask },
+    { name: "stop", detail: "停止正在进行的回复", icon: "close", words: ["停止"], blocked: desk.running() ? undefined : "没有正在进行的回复", run: () => void desk.stop() },
   ].map(
     ({ name, words, icon, ...command }): Row => ({
       ...command,
@@ -110,14 +106,15 @@ export interface ComposerSuggestions {
   choose: (row: Row) => void;
 }
 
-export function createComposerSuggestions(editor: RichEditorSession, state: { running: () => boolean; quiet: () => boolean; pickModel: () => void }): ComposerSuggestions {
+export function createComposerSuggestions(desk: ComposerDesk): ComposerSuggestions {
+  const { editor } = desk.editor;
   const active = signal<{ key: SuggestionKey; query: string } | null>(null);
   const highlighted = signal(0);
   const keyCounts = new Map<SuggestionKey, number>();
   const rows = computed(() => {
     const now = active();
-    if (!now || state.quiet()) return [];
-    return matchSuggestions(now.key === "mention" ? mentionRows() : commandRows({ running: state.running(), inTask: activeView().kind === "worker" }, state.pickModel), now.query);
+    if (!now || desk.question()) return [];
+    return matchSuggestions(now.key === "mention" ? mentionRows() : commandRows(desk), now.query);
   });
   const choose = (row: Row) => {
     const key = untracked(active)?.key;
@@ -172,7 +169,7 @@ export function createComposerSuggestions(editor: RichEditorSession, state: { ru
   return { rows, highlighted, highlight: (at) => highlighted.set(at), choose };
 }
 
-export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestions; width: string; bottom: number; room: number }) {
+export function ComposerSuggestionPanel(props: { testID: string; suggestions: ComposerSuggestions; width: string; bottom: number; room: number }) {
   let scroll: ScrollRef | undefined;
   let offset = 0;
   const rows = () => props.suggestions.rows();
@@ -193,7 +190,7 @@ export function ComposerSuggestionPanel(props: { suggestions: ComposerSuggestion
     <If when={rows().length > 0}>
       <View style={{ position: "absolute", left: 0, right: 0, bottom: props.bottom, pointerEvents: "box-none" }} class="px-4">
         <View class={`w-full self-center ${props.width}`}>
-          <FloatingSurface preset="palette" testID="composer-suggestions" class="w-full">
+          <FloatingSurface preset="palette" testID={props.testID} class="w-full">
             <AppScroll
               fadeEdges
               ref={(view) => {

@@ -67,6 +67,8 @@ const RAYCAST_MAP = {
   "rocket": "Rocket",
   "zap": "Bolt",
   "book-open": "Book",
+  "people": "TwoPeople",
+  "megaphone": "Megaphone",
   "hash": "Hashtag",
   "star": "Star",
   "heart": "Heart",

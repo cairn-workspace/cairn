@@ -1,108 +1,52 @@
-import {
-  cleanup,
-  computed,
-  effect,
-  type ScrollEvent,
-  type ScrollRef,
-  signal,
-  Storage,
-  Text,
-  token,
-  untracked,
-  View,
-} from "nsh";
+import { computed, effect, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
-import { fetchComposerDraft, saveComposerDraft } from "../api/cairn-client";
 import type { CairnTodo } from "../api/types";
-import { ComposerDraftManager } from "../lib/composer-drafts";
 import { deviceName, extractMessageText, isPureSystemNoise, phaseTone } from "../lib/format";
 import { findOfflineWorkerMachine } from "../lib/machine-handoff";
-import { newestLivePage } from "../lib/message-attachments";
+import { imageFileNameOf, LOCAL_IMAGE, newestLivePage, readReply, wordsSent } from "../lib/message-attachments";
 import { phrase } from "../lib/phrase";
-import { resolveTaskAccountState } from "../lib/task-account";
-import { preparingLabel, taskStanding, withLatinSpaces } from "../lib/task-standing";
-import { endInView, keepsHold, staysPinned } from "../lib/transcript-follow";
-import {
-  childrenOf,
-  extractMessageWorkSteps,
-  groupOarRecords,
-  messageDuration,
-  visibleReply,
-} from "../lib/work-trace";
+import { preparingLabel } from "../lib/task-standing";
+import { groupOarRecords, visibleReply } from "../lib/work-trace";
 import {
   activeTodos,
+  appZoom,
   bootstrapData,
+  chooseTaskModel,
   closeTaskThreadHelper,
-  hostConfig,
-  inspectTaskThreadHelper,
   loadEarlierTaskThreadRecords,
+  loadTaskModel,
   loadTaskThreadHandoffTargets,
-  openNativeMenu,
+  type ModelChoiceView,
+  modelMetaOf,
+  queuedTaskInputs,
   reloadTaskThread,
   resetTaskThreadHandoffState,
   runTaskThreadMachineHandoff,
+  sendQueuedTaskInputNow,
   sendTaskThreadMessage,
-  serverAccountHost,
+  sentTaskInputs,
   stopTaskThreadRun,
+  taskAccountOf,
+  taskModelOf,
   taskThreadOf,
 } from "../store/app-store";
-import { createComposerEditor, ComposerEditor } from "../ui/composer-editor";
+import { EarlierButton } from "../ui/earlier-button";
 import { DividerAction, EventDivider } from "../ui/event-divider";
-import { FloatingSurface } from "../ui/floating-primitives";
-import { EngineMark, hasEngineMark, Icon } from "../ui/icons";
+import { createFollow } from "../ui/follow-latest";
+import { Icon } from "../ui/icons";
 import { SkeletonMessages } from "../ui/loading";
-import { NativeTooltip } from "../ui/native-tooltip";
 import { NoticeCard } from "../ui/notice-card";
-import { glassCapsuleStyle, NativePressButton } from "../ui/primitives";
 import { EmptyState } from "../ui/search-field";
-import { StateSign } from "../ui/state-sign";
-import { FILL } from "../ui/surface-tokens";
-import { openTaskMenu } from "../ui/task-menu";
 import { TopBarScroll } from "../ui/top-bar";
-import { mentionIcon } from "./ComposerSuggestions";
-import { modelPickerOpen, SendButton } from "./ConversationComposer";
-import { AssistantReply, OarRecordRow, OutputsSummaryCard } from "./ConversationMessageParts";
+import { type ComposerDesk, createComposerDesk } from "./ComposerDesk";
+import { ConversationMessage, OarRecordRow, OutputCards, QueuedMessages } from "./ConversationMessageParts";
+import { ConversationView } from "./ConversationView";
 import { UserBubble } from "./MessageAttachments";
-import { TaskAccountLimitNotice, TaskAccountPopover } from "./TaskAccountControls";
+import { ModelPickerControl } from "./ModelPickerControl";
+import { TaskAccountLimitNotice } from "./TaskAccountLimitNotice";
+import { TaskAutoContinue } from "./TaskAutoContinue";
 import { TaskBeforeLog } from "./TaskBeforeLog";
-import { signOf } from "./TaskGroup";
-import { TraceReconnecting, traceText, WorkTraceDisclosure } from "./WorkTrace";
-
-const HEADER_HEIGHT = 44;
-const headerFade = () => `linear-gradient(to bottom, ${token("panel").slice(0, 7)}ff 0px, ${token("panel").slice(0, 7)}ff 30px, ${token("panel").slice(0, 7)}00 ${HEADER_HEIGHT}px)`;
-
-const helperState = (status = "") => traceText().helperStates[status] ?? status;
-
-function TaskThreadHelpersMenu(props: { todoId: string; sessionId: string }) {
-  const thread = () => taskThreadOf(props.todoId);
-  const sessions = () => childrenOf(props.sessionId, thread().helperSessions);
-  const agents = () => thread().nativeAgents;
-  return (
-    <If when={sessions().length > 0 || agents().length > 0}>
-      <Button
-        testID="show-helpers"
-        style={glassCapsuleStyle}
-        class="h-7 px-2.5 flex-row items-center gap-1 hover:bg-foreground/[0.055]"
-        onPress={() =>
-          openNativeMenu([
-            ...sessions().map((h) => ({
-              label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
-              onSelect: () => void inspectTaskThreadHelper(props.todoId, h),
-            })),
-            ...agents().map((path) => ({ label: "内置 · " + path.join(" / "), disabled: true })),
-          ])
-        }
-      >
-        <Text class="text-[12.5px] font-medium text-muted-foreground">
-          {[
-            "助手 " + sessions().length,
-            ...(agents().length ? ["内置 " + agents().length] : []),
-          ].join(" · ")}
-        </Text>
-      </Button>
-    </If>
-  );
-}
+import { helperState, TraceReconnecting, traceText } from "./WorkTrace";
 
 function TaskThreadHelperTrace(props: { todoId: string }) {
   const h = () => taskThreadOf(props.todoId).helperView;
@@ -112,21 +56,21 @@ function TaskThreadHelperTrace(props: { todoId: string }) {
         <Button
           testID="close-helper"
           onPress={() => closeTaskThreadHelper(props.todoId)}
-          class="self-start flex-row gap-1 items-center"
+          class="self-start flex-row gap-1 items-center pb-2"
         >
           <Icon name="chevron-left" size={16} tone="muted" />
-          <Text class="text-[14px] text-muted-foreground">
+          <Text class="text-read text-muted-foreground">
             {traceText().helperBack}　/　{traceText().helper} · {h()?.session.runtime} · {helperState(h()?.session.status)}
           </Text>
         </Button>
         <If when={h()?.error}>
-          <Text class="text-[14px] text-status-error">{h()?.error}</Text>
+          <Text class="text-read text-status-error">{h()?.error}</Text>
         </If>
         <If when={h()?.loading}>
           <SkeletonMessages label="正在读取助手会话" />
         </If>
         <If when={!h()?.loading && !h()?.error && !h()?.records.length}>
-          <Text class="text-[14px] text-muted-foreground">暂无执行记录</Text>
+          <Text class="text-read text-muted-foreground">暂无执行记录</Text>
         </If>
         <Each
           of={groupOarRecords(h()?.records ?? [], h()?.session.status === "active")}
@@ -171,10 +115,10 @@ function TaskThreadHandoffBanner(props: { todoId: string; todo: () => CairnTodo 
           <EventDivider testID="machine-handoff-divider">
             <Text
               testID="machine-handoff-title"
-              class="shrink text-[13px] text-muted-foreground"
+              class="shrink text-body text-muted-foreground"
               style={{ numberOfLines: 1 }}
             >
-              原执行机「{deviceName(machine())}」已离线
+              原来的电脑「{deviceName(machine())}」已离线
             </Text>
             <If when={thread().handoffTargets.length > 0}>
               <View testID="machine-handoff-targets" class="flex-row flex-wrap items-center gap-0.5">
@@ -199,16 +143,16 @@ function TaskThreadHandoffBanner(props: { todoId: string; todo: () => CairnTodo 
             </If>
           </EventDivider>
           <If when={thread().handoffTargets.length === 0}>
-            <Text class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-muted-foreground">
+            <Text class="self-center max-w-[560px] text-center text-body leading-[18px] text-muted-foreground">
               {thread().handoffTargetsLoading
-                ? "正在查找可用的在线执行机…"
-                : "暂无其他可用的在线执行机"}
+                ? "正在查找可用的在线电脑…"
+                : "暂无其他可用的在线电脑"}
             </Text>
           </If>
           <If when={thread().handoffError || thread().handoffTargetsError}>
             <Text
               testID="machine-handoff-error"
-              class="self-center max-w-[560px] text-center text-[13px] leading-[18px] text-status-error"
+              class="self-center max-w-[560px] text-center text-body leading-[18px] text-status-error"
             >
               {thread().handoffError || thread().handoffTargetsError}
             </Text>
@@ -219,375 +163,239 @@ function TaskThreadHandoffBanner(props: { todoId: string; todo: () => CairnTodo 
   );
 }
 
+function TaskModel(props: { todo: CairnTodo; desk: ComposerDesk }) {
+  const model = () => taskModelOf(props.todo);
+  effect(() => {
+    const sid = props.todo.oarSessionId;
+    if (sid) untracked(() => void loadTaskModel(sid));
+  });
+  const pick = (choice: ModelChoiceView) => {
+    const sid = props.todo.oarSessionId;
+    if (sid) void chooseTaskModel(sid, choice);
+  };
+  return (
+    <If when={model()}>
+      {(current) => (
+        <If
+          when={props.todo.oarSessionId}
+          else={
+            <Text class="min-w-0 shrink pr-1.5 text-body text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {current().label}
+            </Text>
+          }
+        >
+          <ModelPickerControl
+            open={props.desk.pickingModel()}
+            onOpenChange={(open) => props.desk.pickingModel.set(open)}
+            selectedProvider={current().provider}
+            selectedModelId={current().modelId}
+            selectedLabel={current().label}
+            selectedEffort={current().thinkingLevel ?? modelMetaOf(current())?.thinkingDefault ?? null}
+            thinkingLevels={modelMetaOf(current())?.thinkingLevels}
+            zoom={appZoom()}
+            popoverTestID="task-model-browser"
+            triggerTestID="task-model-trigger"
+            onChooseModel={(m) => pick({ provider: m.provider, modelId: m.modelId, label: m.label, thinkingLevel: m.thinkingDefault ?? null })}
+            onChooseEffort={(thinkingLevel) => pick({ ...current(), thinkingLevel })}
+          />
+        </If>
+      )}
+    </If>
+  );
+}
+
+function TaskRecords(props: { todo: CairnTodo; desk: ComposerDesk; onEarlier: () => void }) {
+  const todoId = props.todo.id;
+  const thread = () => taskThreadOf(todoId);
+  const rows = computed(() => groupOarRecords(thread().records, phaseTone(props.todo.phase) === "running"));
+  const livePage = computed(() => newestLivePage(rows().flatMap((row) => (row.kind === "assistant" ? [row.text] : []))));
+  const inlineImagesAfter = (index: number) => {
+    const next = rows()[index + 1];
+    if (rows()[index]?.kind !== "work" || next?.kind !== "assistant") return undefined;
+    const names = readReply(next.text).parts.flatMap((part) =>
+      part.kind === "image" ? [imageFileNameOf(part.attachmentId.startsWith(LOCAL_IMAGE) ? part.attachmentId : part.label).toLowerCase()] : [],
+    );
+    return names.length > 0 ? new Set(names) : undefined;
+  };
+  const tokensBefore = (index: number) => {
+    const before = rows()[index - 1];
+    return rows()[index]?.kind === "assistant" && before?.kind === "work" ? before.tokenUsage : undefined;
+  };
+  return (
+    <>
+      <If when={thread().recordsLoading}>
+        <SkeletonMessages label="正在加载任务执行记录" />
+      </If>
+      <If when={thread().recordsError}>
+        <NoticeCard
+          tone="error"
+          title="任务记录加载失败"
+          detail={thread().recordsError ?? undefined}
+          action={{ testID: "task-thread-retry", label: "重试", onPress: () => void reloadTaskThread(todoId) }}
+        />
+      </If>
+      <If when={(thread().records[0]?.globalSeq ?? 1) > 1}>
+        <EarlierButton
+          testID="load-earlier-records"
+          label={thread().earlierLoading ? traceText().loadingEarlier : traceText().loadEarlier}
+          disabled={thread().earlierLoading}
+          onPress={props.onEarlier}
+        />
+      </If>
+      <Each of={rows()} key={(row) => row.key}>
+        {(row, index) => (
+          <OarRecordRow item={row()} livePageId={livePage()} dedupImageNames={inlineImagesAfter(index())} tokenUsage={tokensBefore(index())} />
+        )}
+      </Each>
+      <Each of={sentTaskInputs(todoId)} key={(input) => input.id}>
+        {(input) => (
+          <View class="items-end">
+            <UserBubble text={input().text} />
+          </View>
+        )}
+      </Each>
+      <If when={thread().reconnecting}>
+        <TraceReconnecting />
+      </If>
+      <OutputCards items={thread().artifacts} />
+      <View class="w-full gap-1.5">
+        <TaskThreadHandoffBanner todoId={todoId} todo={() => props.todo} />
+        <TaskAccountLimitNotice state={() => taskAccountOf(props.todo)} onOpenModelPicker={() => props.desk.pickingModel.set(true)} />
+        <TaskAutoContinue todo={props.todo} />
+      </View>
+      <QueuedMessages
+        messages={queuedTaskInputs(todoId).map((input) => ({
+          ...input,
+          sendNow: () => sendQueuedTaskInputNow(todoId, input),
+        }))}
+      />
+    </>
+  );
+}
+
+function BuildMessages(props: { todo: CairnTodo; desk: ComposerDesk }) {
+  const thread = () => taskThreadOf(props.todo.id);
+  const shown = () => thread().messages.filter((m) => !isPureSystemNoise(m));
+  const livePage = computed(() =>
+    newestLivePage(shown().flatMap((m) => (m.role === "assistant" ? [extractMessageText(visibleReply(m.content))] : []))),
+  );
+  return (
+    <>
+      <If when={thread().messagesLoading}>
+        <SkeletonMessages label="正在加载对话记录" />
+      </If>
+      <If when={thread().messagesError}>
+        <NoticeCard
+          tone="error"
+          title="消息加载失败"
+          detail={thread().messagesError ?? undefined}
+          action={{ testID: "task-thread-retry", label: "重试", onPress: () => void reloadTaskThread(props.todo.id) }}
+        />
+      </If>
+      <Each of={shown()} key={(m) => m.id}>
+        {(message) => (
+          <ConversationMessage message={message()} latest={false} livePageId={livePage()} onSwapModel={() => props.desk.pickingModel.set(true)} />
+        )}
+      </Each>
+    </>
+  );
+}
+
 export function TaskThreadTab(props: { todoId: string }) {
-  const todo = () => activeTodos().find((t) => t.id === props.todoId);
-  const thread = () => taskThreadOf(props.todoId);
+  const todoId = props.todoId;
+  const todo = () => activeTodos().find((t) => t.id === todoId);
+  const thread = () => taskThreadOf(todoId);
   const helper = () => thread().helperView;
   const isOar = () => Boolean(todo()?.oarSessionId);
-  const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
-  const groupedOar = () => groupOarRecords(thread().records, running());
-  const unechoedInputs = () =>
-    thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId);
-  const hasEarlier = () => (thread().records[0]?.globalSeq ?? 1) > 1;
-  const visibleMessages = () => thread().messages.filter((m) => !isPureSystemNoise(m));
-  const taskLivePageId = computed(() =>
-    newestLivePage(
-      isOar()
-        ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : []))
-        : visibleMessages().flatMap((m) => (m.role === "assistant" ? [extractMessageText(visibleReply(m.content))] : [])),
-    ),
-  );
-  const taskRequest = () => (todo()?.spec ?? "").trim();
+  const running = () => isOar() && phaseTone(todo()?.phase) === "running";
+  const rowCount = () =>
+    helper() ? helper()!.records.length : thread().records.length + thread().messages.length + thread().pendingInputs.length + queuedTaskInputs(todoId).length;
+  const follow = createFollow({ page: () => `task ${helper()?.session.id ?? ""}`, rows: rowCount, streaming: () => 0, running });
+
   const showBeforeLog = () => {
     const t = todo();
     if (!t) return false;
     if (!t.oarSessionId && !t.latestBuildId) return true;
     return (
       isOar() &&
-      !helper() &&
       !thread().recordsLoading &&
       !thread().recordsError &&
-      groupedOar().length === 0 &&
-      unechoedInputs().length === 0 &&
+      thread().records.length === 0 &&
+      thread().pendingInputs.length === 0 &&
       Boolean(preparingLabel(t.execution?.preparing))
     );
   };
 
-  const taskAccount = computed(() =>
-    resolveTaskAccountState({
-      session: thread().session,
-      todo: todo() ?? null,
-      machines: bootstrapData()?.machines ?? [],
-      serverHost: serverAccountHost(),
-      records: thread().records,
-    }),
-  );
-
-  const composerHeight = signal(72);
-  let scrollRef: ScrollRef | undefined;
-  let pinned = true;
-  let settling = false;
-  let held = false;
-  let prevTailCount = 0;
-  let prevHelperId: string | undefined;
-  let settleTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastScroll = { y: 0, height: 0 };
-
-  const scope = `todo:${props.todoId}`;
-  let sendingWords: string | null = null;
-  const draftManager = new ComposerDraftManager({
-    storage: Storage,
-    transport: () => {
-      const host = hostConfig();
-      const teamId = bootstrapData()?.teamId;
-      if (!host || !teamId) return null;
-      return {
-        load: (s) => fetchComposerDraft(host, teamId, s),
-        save: (s, content) => saveComposerDraft(host, teamId, s, content),
-      };
+  const desk = createComposerDesk({
+    prefix: "task-thread-",
+    files: `todo:${todoId}`,
+    draftScope: () => `todo:${todoId}`,
+    running,
+    sending: () => thread().sending,
+    send: (text, arrival) => sendTaskThreadMessage(todoId, text, arrival),
+    stop: async () => {
+      const waiting = queuedTaskInputs(todoId);
+      if (await stopTaskThreadRun(todoId)) for (const input of waiting.reverse()) desk.takeBack(input.text);
     },
-    onDraft: (s, content) => {
-      if (s !== scope) return;
-      const shown = sendingWords !== null && content === sendingWords ? "" : content;
-      if (untracked(composer.text) === shown) return;
-      composer.setText(shown);
+    said: computed(() =>
+      wordsSent(
+        isOar()
+          ? groupOarRecords(thread().records).flatMap((row) => (row.kind === "user" ? [row.text] : []))
+          : thread().messages.flatMap((m) => (m.role === "user" && !isPureSystemNoise(m) ? [extractMessageText(m.content)] : [])),
+      ),
+    ),
+    reply: () => {
+      const last = isOar()
+        ? groupOarRecords(thread().records).flatMap((row) => (row.kind === "assistant" ? [{ id: row.key, text: row.text }] : [])).at(-1)
+        : thread().messages.flatMap((m) => (m.role === "assistant" ? [{ id: m.id, text: extractMessageText(visibleReply(m.content)) }] : [])).at(-1);
+      return last?.text.trim() ? last : null;
     },
+    onSend: follow.pin,
   });
-  cleanup(() => draftManager.dispose());
-
-  const sendDraft = async () => {
-    const words = untracked(composer.text);
-    if (!words.trim() || untracked(thread).sending) return;
-    pinned = true;
-    held = false;
-    sendingWords = words;
-    composer.setText("");
-    const ok = await sendTaskThreadMessage(props.todoId, words);
-    sendingWords = null;
-    if (ok && !untracked(composer.text)) {
-      void draftManager.clear(scope);
-    } else if (!ok && !untracked(composer.text)) {
-      composer.setText(words);
-      draftManager.edit(scope, words);
-    }
-  };
-
-  const composer = createComposerEditor(
-    () => void sendDraft(),
-    (next) => {
-      if (next === "" && sendingWords !== null) return;
-      draftManager.edit(scope, next);
-    },
-    mentionIcon,
-  );
-
-  effect(() => {
-    const host = hostConfig();
-    const teamId = bootstrapData()?.teamId;
-    void host;
-    void teamId;
-    untracked(() => void draftManager.activate(scope));
-  });
-
-  const onTranscriptScroll = (e: ScrollEvent) => {
-    const y = e.offset.y;
-    const atEnd = endInView({ offset: y, viewport: e.size.height, content: e.contentSize.height });
-    if (atEnd === null) return;
-    held = keepsHold(held, { atEnd, moved: y - lastScroll.y });
-    const now = { y, height: e.contentSize.height };
-    const grew = now.height > lastScroll.height;
-    pinned = !held && staysPinned(pinned, atEnd, lastScroll, now);
-    lastScroll = now;
-    if (!pinned || atEnd) settling = false;
-    else if (grew && !settling) scrollRef?.scrollToEnd({ animated: false });
-  };
-
-  effect(() => {
-    const view = helper();
-    if (view?.session.id !== prevHelperId) {
-      prevHelperId = view?.session.id;
-      prevTailCount = 0;
-      pinned = true;
-      held = false;
-    }
-    const count = view
-      ? view.records.length
-      : thread().records.length + thread().messages.length + unechoedInputs().length;
-    if (count === 0) return;
-    const isInitial = prevTailCount === 0;
-    prevTailCount = count;
-    if (!pinned) return;
-    settling = true;
-    clearTimeout(settleTimer);
-    settleTimer = setTimeout(() => {
-      settling = false;
-    }, 700);
-    setTimeout(() => {
-      if (!pinned) return;
-      scrollRef?.scrollToEnd({ animated: !isInitial });
-    }, 60);
-  });
-
-  cleanup(() => clearTimeout(settleTimer));
-
-  const canSend = () => composer.text().trim().length > 0;
 
   return (
-    <View testID={`task-thread-tab-${props.todoId}`} class="flex-1">
-      <If when={!todo()}>
+    <If
+      when={todo()}
+      else={
         <TopBarScroll surface="panel" contentClass="grow px-4 pt-4 pb-6">
           <EmptyState title="找不到这个任务" detail="它可能已被归档或删除。" />
         </TopBarScroll>
-      </If>
-
-      <If when={todo()}>
-        {(t) => (
-          <>
-            <TopBarScroll
-              testID={`task-thread-scroll-${props.todoId}`}
-              surface="panel"
-              foot={helper() ? undefined : composerHeight()}
-              ref={(ref) => {
-                scrollRef = ref;
-              }}
-              onScroll={onTranscriptScroll}
-              contentClass="grow px-4 pb-4 gap-4"
-              contentStyle={{ paddingTop: helper() ? 4 : HEADER_HEIGHT + 4 }}
-            >
-              <If when={helper()}>
-                <TaskThreadHelperTrace todoId={props.todoId} />
-              </If>
-
-              <If when={!helper() && isOar()}>
-                <If when={thread().recordsLoading}>
-                  <SkeletonMessages label="正在加载任务执行记录" />
-                </If>
-                <If when={thread().recordsError}>
-                  <NoticeCard
-                    tone="error"
-                    title="任务记录加载失败"
-                    detail={thread().recordsError ?? undefined}
-                    action={{ testID: "task-thread-retry", label: "重试", onPress: () => void reloadTaskThread(props.todoId) }}
-                  />
-                </If>
-                <If when={hasEarlier()}>
-                  <Button
-                    testID="load-earlier-records"
-                    disabled={thread().earlierLoading}
-                    onPress={() => {
-                      pinned = false;
-                      settling = false;
-                      void loadEarlierTaskThreadRecords(props.todoId);
-                    }}
-                    class="self-center rounded-full px-3 py-1 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                  >
-                    <Text class="text-[13px] text-muted-foreground">
-                      {thread().earlierLoading ? traceText().loadingEarlier : traceText().loadEarlier}
-                    </Text>
-                  </Button>
-                </If>
-                <Each of={groupedOar()} key={(item) => item.key}>
-                  {(item) => <OarRecordRow item={item()} livePageId={taskLivePageId()} />}
-                </Each>
-                <Each of={unechoedInputs()} key={(p) => p.id}>
-                  {(p) => (
-                    <View class="items-end">
-                      <UserBubble text={p().text} />
-                    </View>
-                  )}
-                </Each>
-                <If when={thread().reconnecting}>
-                  <TraceReconnecting />
-                </If>
-                <OutputsSummaryCard items={thread().artifacts} />
-                <View class="w-full gap-1.5">
-                  <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />
-                  <TaskAccountLimitNotice state={taskAccount} onOpenModelPicker={() => modelPickerOpen.set(true)} />
-                </View>
-              </If>
-
-              <If when={showBeforeLog()}>
-                <View testID="task-before-log" class="w-full gap-5">
-                  <If when={taskRequest()}>
-                    {(request) => (
-                      <View class="w-full items-end">
-                        <UserBubble text={request()} />
-                      </View>
-                    )}
-                  </If>
-                  <TaskBeforeLog todo={t()} />
-                </View>
-              </If>
-
-              <If when={!helper() && !isOar() && Boolean(t().latestBuildId)}>
-                <If when={thread().messagesLoading}>
-                  <SkeletonMessages label="正在加载对话记录" />
-                </If>
-                <If when={thread().messagesError}>
-                  <NoticeCard
-                    tone="error"
-                    title="消息加载失败"
-                    detail={thread().messagesError ?? undefined}
-                    action={{ testID: "task-thread-retry", label: "重试", onPress: () => void reloadTaskThread(props.todoId) }}
-                  />
-                </If>
-                <Each of={visibleMessages()} key={(m) => m.id}>
-                  {(msg) => {
-                    const isUser = () => msg().role === "user";
-                    const text = () => extractMessageText(isUser() ? msg().content : visibleReply(msg().content));
-                    const workSteps = () => extractMessageWorkSteps(msg());
-                    return (
-                      <View class={isUser() ? "items-end" : "items-start gap-2"}>
-                        <If when={isUser()}>
-                          <UserBubble text={text()} at={msg().createdAt} findKey={msg().id} />
-                        </If>
-                        <If when={!isUser() && workSteps().length > 0}>
-                          <WorkTraceDisclosure
-                            testID="task-thread-work-group"
-                            steps={workSteps()}
-                            durationMs={messageDuration(msg().content)}
-                          />
-                        </If>
-                        <If when={!isUser() && text().length > 0}>
-                          <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} livePageId={taskLivePageId()} />
-                        </If>
-                      </View>
-                    );
-                  }}
-                </Each>
-              </If>
-
-              <View style={{ height: Math.max(0, composerHeight() - 8) }} />
-            </TopBarScroll>
-
-            <If when={!helper()}>
-              <View testID={`task-thread-header-${props.todoId}`} class="absolute inset-x-0 top-0 flex-row items-center gap-1.5 px-4"
-                style={{ height: HEADER_HEIGHT, backgroundImage: headerFade() }}>
-                <NativeTooltip text={taskStanding(t())} placement="bottom" testID="tooltip-task-state">
-                  <View
-                    testID="task-state"
-                    role="image"
-                    accessibilityLabel={taskStanding(t())}
-                    class="h-6 w-6 shrink-0 items-center justify-center"
-                  >
-                    <StateSign state={signOf(t()).state} tone={signOf(t()).tone} />
+      }
+    >
+      {(t) => (
+        <ConversationView
+          testID={`task-thread-tab-${todoId}`}
+          scrollTestID={`task-thread-scroll-${todoId}`}
+          desk={desk}
+          follow={follow}
+          surface="panel"
+          reading={helper() !== null}
+          placeholder={{ wide: "继续交代这个任务，@ 提及工具或 / 输入命令…", narrow: "继续交代这个任务…" }}
+          modelPicker={<TaskModel todo={t()} desk={desk} />}
+        >
+          <If when={helper()}>
+            <TaskThreadHelperTrace todoId={todoId} />
+          </If>
+          <If when={!helper() && isOar()}>
+            <TaskRecords todo={t()} desk={desk} onEarlier={() => void follow.keepPlace(() => loadEarlierTaskThreadRecords(todoId))} />
+          </If>
+          <If when={!helper() && showBeforeLog()}>
+            <View testID="task-before-log" class="w-full gap-5">
+              <If when={(t().spec ?? "").trim()}>
+                {(request) => (
+                  <View class="w-full items-end">
+                    <UserBubble text={request()} />
                   </View>
-                </NativeTooltip>
-                <Text class="flex-1 min-w-0 text-[12.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {withLatinSpaces(taskStanding(t()))}
-                </Text>
-                <TaskAccountPopover state={taskAccount} />
-                <If when={t().oarSessionId}>
-                  {(sid) => <TaskThreadHelpersMenu todoId={props.todoId} sessionId={sid()} />}
-                </If>
-                <NativePressButton
-                  testID="task-thread-menu-btn"
-                  accessibilityLabel="任务操作"
-                  onPressDown={() => openTaskMenu(t())}
-                  class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
-                >
-                  <Icon name="ellipsis-vertical" size={16} tone="muted" />
-                </NativePressButton>
-              </View>
-            </If>
-
-            <If when={!helper()}>
-              <View
-                onLayout={(e) => composerHeight.set(e.bounds.size.height)}
-                style={{ position: "absolute", bottom: 0, left: 0, right: 0, pointerEvents: "box-none" }}
-                class="px-3 pb-3 pt-1"
-              >
-                <FloatingSurface
-                  preset="composer"
-                  testID="task-thread-composer-bar"
-                  class="pl-1.5 pr-1 pt-1.5 pb-1 gap-1"
-                >
-                  <ComposerEditor
-                    testID="task-thread-composer-input"
-                    session={composer}
-                    placeholder="继续交代这个任务…"
-                    onPasteFiles={() => {}}
-                    class="mx-2 mt-1"
-                  />
-                  <View class="flex-row items-center gap-1.5 px-1.5 pb-0.5">
-                    <If when={hasEngineMark(t().execution?.runtime)}>
-                      <EngineMark runtime={t().execution?.runtime} size={13} />
-                    </If>
-                    <If when={t().execution?.modelId}>
-                      {(modelId) => (
-                        <Text class="flex-1 min-w-0 text-[11.5px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                          {modelId()}
-                        </Text>
-                      )}
-                    </If>
-                    <If when={!t().execution?.modelId}>
-                      <View class="flex-1" />
-                    </If>
-                    <If when={running() && !canSend()}>
-                      <Button
-                        testID="task-thread-stop-btn"
-                        accessibilityLabel="停止任务"
-                        onPress={() => void stopTaskThreadRun(props.todoId)}
-                        class="h-7 w-7 rounded-full bg-foreground items-center justify-center shrink-0 active:opacity-70"
-                      >
-                        <View class="h-2.5 w-2.5 rounded-[2px] bg-background" />
-                      </Button>
-                    </If>
-                    <If when={!running() || canSend()}>
-                      <SendButton
-                        testID="task-thread-send-btn"
-                        enabled={canSend()}
-                        busy={thread().sending}
-                        onPress={() => void sendDraft()}
-                      />
-                    </If>
-                  </View>
-                </FloatingSurface>
-              </View>
-            </If>
-          </>
-        )}
-      </If>
-    </View>
+                )}
+              </If>
+              <TaskBeforeLog todo={t()} />
+            </View>
+          </If>
+          <If when={!helper() && !isOar() && Boolean(t().latestBuildId)}>
+            <BuildMessages todo={t()} desk={desk} />
+          </If>
+        </ConversationView>
+      )}
+    </If>
   );
 }

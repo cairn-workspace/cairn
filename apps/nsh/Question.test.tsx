@@ -114,7 +114,7 @@ test("Escape leaves the question unanswered and gives the composer back", async 
   await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/questions/ask-1/cancel")));
   await app.waitUntil(() => !app.shows("question-panel"));
   expect(app.texts().join(" ")).toContain("没有回答");
-  expect(app.shows("composer-send-btn")).toBe(true);
+  expect(app.shows("composer-talk-btn")).toBe(true);
 });
 
 test("an approval only accepts one of its own choices", async () => {
@@ -150,48 +150,33 @@ test("a merge card that a newer version replaced says so", () => {
 
 const DUPLICATE = { header: "重复", question: "要停掉重复的任务吗？", options: [{ label: "先留着" }, { label: "停掉", recommended: true }] };
 
-test("a short question sits in the conversation with its answers as buttons, the recommended one first", async () => {
+test("a short question uses the same card as a long one, the recommended answer ready", async () => {
   const app = await start([DUPLICATE]);
-  await app.waitFor("suggested-answers");
-  expect(app.shows("question-panel")).toBe(false);
-  expect(app.shows("composer-send-btn")).toBe(true);
-  const shown = app.texts();
-  expect(shown.indexOf("停掉") < shown.indexOf("先留着")).toBe(true);
-  await app.keyboard.press("mod+enter");
+  await app.waitFor("question-panel");
+  expect(app.shows("suggested-answers")).toBe(false);
+  await app.press("question-answer");
   await app.waitUntil(() => answers(app).length === 1);
   expect(answers(app)[0]).toEqual({ answers: [{ header: "重复", choices: ["停掉"] }] });
-  await app.waitFor("question-receipt-ask-1");
-  expect(app.shows("suggested-answers")).toBe(false);
+  await app.waitUntil(() => !app.shows("question-panel"));
+  expect(app.shows("question-receipt-ask-1")).toBe(true);
+  expect(app.shows("停掉")).toBe(true);
 });
 
-test("pressing the second answer or typing one's own both answer a short question", async () => {
-  const pressed = await start([DUPLICATE]);
-  await pressed.waitFor("suggested-answer-2");
-  await pressed.press("suggested-answer-2");
-  await pressed.waitUntil(() => answers(pressed).length === 1);
-  expect(answers(pressed)[0].answers[0].choices).toEqual(["先留着"]);
-  const typed = await start([DUPLICATE]);
-  await typed.waitFor("suggested-answers");
-  await typed.type("composer-input", "只停新的那个");
-  await typed.press("composer-send-btn");
-  await typed.waitUntil(() => answers(typed).length === 1);
-  expect(answers(typed)[0].answers[0].choices).toEqual(["只停新的那个"]);
-});
-
-test("pressing an answer settles the question at once, before the server's record catches up", async () => {
+test("an answer settles the question at once, before the server's record catches up", async () => {
   const app = await start([DUPLICATE], "lags");
-  await app.waitFor("suggested-answers");
-  await app.press("suggested-answer-1");
-  await app.waitFor("question-receipt-ask-1");
-  await app.waitUntil(() => !app.shows("suggested-answers"));
+  await app.waitFor("question-option-1");
+  await app.press("question-option-1");
+  await app.waitUntil(() => !app.shows("question-panel"));
+  expect(app.shows("先留着")).toBe(true);
   expect(answers(app).length).toBe(1);
 });
 
 test("an answer the server refuses brings the question back", async () => {
   const app = await start([DUPLICATE], "refuses");
-  await app.waitFor("suggested-answers");
-  await app.press("suggested-answer-1");
-  await app.waitUntil(() => answers(app).length === 1 && !app.shows("question-receipt-ask-1"));
-  await app.press("suggested-answer-1");
+  await app.waitFor("question-option-1");
+  await app.press("question-option-1");
+  await app.waitUntil(() => answers(app).length === 1 && app.shows("question-panel"));
+  await app.wait(400);
+  await app.press("question-option-1");
   await app.waitUntil(() => answers(app).length === 2);
 });

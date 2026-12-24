@@ -236,11 +236,20 @@ export function UpdateProgressRing(props: { progress: number; size?: number; col
   return <Canvas style={{ width: side(), height: side() }} draw={draw} />;
 }
 
-export function SendArrow(props: { tone: BrandToneKey }) {
-  const uri = () =>
-    svgUri(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><path d="M3.4 5.7 8 1l4.6 4.7M8 1v14" stroke="${resolveToneColor(props.tone)}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+const COMPOSER_MARKS = {
+  send: { box: 16, path: "M3.4 5.7 8 1l4.6 4.7M8 1v14" },
+  dictate: { box: 14.3, path: GLYPHS.microphone!.match(/ d="([^"]+)"/)![1]! },
+  talk: { box: 16, path: "M1.75 6.6v2.8M4.875 4v8M8 1v14M11.125 4v8M14.25 6.6v2.8" },
+} as const;
+
+export function ComposerMark(props: { name: keyof typeof COMPOSER_MARKS; tone: BrandToneKey }) {
+  const uri = () => {
+    const { box, path } = COMPOSER_MARKS[props.name];
+    const edge = 8 - box / 2;
+    return svgUri(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${edge} ${edge} ${box} ${box}" fill="none"><path d="${path}" stroke="${resolveToneColor(props.tone)}" stroke-width="${(1.5 * box) / 16}" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     );
+  };
   return <Mark src={uri()} style={{ width: 16, height: 16 }} />;
 }
 
@@ -339,7 +348,7 @@ export function AppBrandTile(props: {
 
   return (
     <View
-      class="rounded-[8px] border-[0.5px] border-hairline bg-background items-center justify-center shrink-0 overflow-hidden"
+      class="rounded-small border-[0.5px] border-hairline bg-background items-center justify-center shrink-0 overflow-hidden"
       style={{ width: box(), height: box(), borderCurve: "continuous" }}
     >
       <If when={registryEntry()}>
@@ -361,7 +370,7 @@ export function AppBrandTile(props: {
         />
       </If>
       <If when={!registryEntry() && !canUseRemoteLogo()}>
-        <Text class="text-[11px] font-semibold text-muted-foreground">
+        <Text class="text-mini font-semibold text-muted-foreground">
           {monogramOf(props.name ?? props.slug)}
         </Text>
       </If>

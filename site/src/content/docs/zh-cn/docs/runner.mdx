@@ -1,11 +1,11 @@
 ---
-title: 连接执行机
-description: 让 agent 在你的一台电脑上干活，让它一直运行，并管理已有的执行机。
+title: 连接电脑
+description: 让 agent 在你的一台电脑上干活，让它一直运行，并管理已有的电脑。
 ---
 
 import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
-执行机（Runner）是 Cairn 里真正干活的部分。它从服务端领任务，每个任务在那台电脑上、在自己的一份仓库副本里跑。代码和登录信息都留在那台电脑上。
+Runner 是 Cairn 里真正干活的程序，装在每台要执行任务的电脑上。它从服务端领任务，每个任务在那台电脑上、在自己的一份仓库副本里跑。代码和登录信息都留在那台电脑上。
 
 桌面应用自带一台，已经连好也批准过了。自己跑服务端，或要再加一台电脑，才需要看这一页。
 
@@ -15,12 +15,12 @@ import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
 ## 添加一台电脑
 
-在 Cairn 里打开 **设置 → 执行机 → 添加执行机**。对话框会给出命令，地址已经填好。
+在 Cairn 里打开 **设置 → 电脑 → 添加电脑**。对话框会给出命令，地址已经填好。
 
 <Tabs>
 <TabItem label="安装桌面端">
 
-适合有屏幕的电脑。在那台电脑上装桌面应用，欢迎页选 **连接已有 Cairn 主机**；已经用过 Cairn 的，到它“执行机”页底部的 **主机连接** 里连。粘贴这台服务端的地址，登录，它就会自动成为执行机。
+适合有屏幕的电脑。在那台电脑上装桌面应用，欢迎页选 **连接已有 Cairn 主机**；已经用过 Cairn 的，到它“电脑”页底部的 **主机连接** 里连。粘贴这台服务端的地址，登录，它就会自动出现在电脑列表里。
 
 </TabItem>
 <TabItem label="仅装命令行">
@@ -47,7 +47,7 @@ import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
 </Steps>
 
-之后这台执行机显示 **在线**。终端可以关掉，以后再启动也不用重新批准。
+之后这台电脑显示 **在线**。终端可以关掉，以后再启动也不用重新批准。
 
 </TabItem>
 <TabItem label="通过 Tailscale">
@@ -57,11 +57,11 @@ import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 </TabItem>
 </Tabs>
 
-执行机所在的电脑要能连上服务端。两者不在同一台电脑上时，先设好[远程访问](/zh-cn/docs/remote-access/)。
+这台电脑要能连上服务端。两者不在同一台电脑上时，先设好[远程访问](/zh-cn/docs/remote-access/)。
 
 ## 让它一直运行
 
-`cairn-runner start` 会装一个系统服务，重启、注销或崩溃之后，执行机都会自己回来。
+`cairn-runner start` 会装一个系统服务，重启、注销或崩溃之后，Runner 都会自己回来。
 
 | 系统 | 服务 |
 |---|---|
@@ -74,19 +74,19 @@ import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
 
 所有命令和选项见[命令行](/zh-cn/docs/cli/)。
 
-## 管理执行机
+## 管理电脑
 
-在 **设置 → 执行机** 点开一台，可以看它的系统、剩余磁盘、版本和装了哪些 agent。
+在 **设置 → 电脑** 点开一台，可以看它的系统、剩余磁盘、版本和装了哪些 agent。
 
 | 操作 | 作用 |
 |---|---|
-| **设为默认执行机** | 任务不挑电脑时，优先用它。 |
+| **设为默认电脑** | 任务不挑电脑时，优先用它。 |
 | **运行环境** 里的 **安装** 或 **更新** | 装上 Claude Code 等 agent。见[运行环境、账号与模型](/zh-cn/docs/runtimes/)。 |
-| **检查更新** | 让执行机和它的 agent 跟上服务端要求的版本。 |
+| **检查更新** | 让这台电脑上的 Cairn 和 agent 跟上服务端要求的版本。 |
 | **清理失效软链** | 删掉已经指不到东西的技能链接。 |
-| **删除执行机** | 从 Cairn 里移除。本地文件夹在它上面的项目就跑不了了。 |
+| **删除电脑** | 从 Cairn 里移除。本地文件夹在它上面的项目就跑不了了。 |
 
-## 执行机不工作时
+## 电脑不工作时
 
 先在那台电脑上运行 `cairn-runner doctor`。它会检查 Node.js、Git、磁盘空间和账户，每个问题都告诉你怎么修。
 

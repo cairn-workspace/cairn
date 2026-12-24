@@ -2,18 +2,20 @@ import { cleanup, computed, createMotion, effect, type JSX, keymap, reduceMotion
 import { Button } from "nsh/base";
 import { voicePrefs } from "../lib/voice-prefs";
 import { BAR_MS, type HeardLevel, type VoiceFallbackPrompt, voiceEngineItems, type VoiceInput } from "../lib/voice-input";
+import type { VoiceConversation } from "../lib/voice-conversation";
 import { bootstrapData, openNativeMenu, openSettings } from "../store/app-store";
-import { Icon } from "../ui/icons";
+import { ComposerMark, Icon } from "../ui/icons";
 import { Spinner } from "../ui/loading";
 import { NativeTooltip } from "../ui/native-tooltip";
 import { CARD_ROW } from "../ui/notice-card";
 import { MacButton } from "../ui/primitives";
 import { FILL } from "../ui/surface-tokens";
+import { traceText } from "./WorkTrace";
 
 const HOLD_THRESHOLD_MS = 300;
 const BAR_MAX_HEIGHT = 20;
 
-export function VoiceButton(props: { voice: VoiceInput }) {
+export function VoiceButton(props: { testID: string; voice: VoiceInput }) {
   let pressDownAt = 0;
   let holdStarted = false;
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -76,25 +78,25 @@ export function VoiceButton(props: { voice: VoiceInput }) {
     <NativeTooltip
       content={
         <View class="gap-0.5 py-0.5">
-          <Text class="text-[12.5px] font-medium leading-[17px] text-popover-foreground">
+          <Text class="text-note font-medium leading-[17px] text-popover-foreground">
             点击听写，或按住说话
           </Text>
-          <Text class="text-[12px] leading-[16px] text-muted-foreground">
+          <Text class="text-note leading-[16px] text-muted-foreground">
             右键切换识别引擎
           </Text>
         </View>
       }
     >
       <Button
-        testID="composer-mic-btn"
+        testID={props.testID}
         accessibilityLabel="语音输入"
         onPressDown={handleMouseDown}
         onPressUp={handleMouseUp}
         onPress={handlePress}
         onContextMenu={openEngineMenu}
-        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.press}`}
       >
-        <Icon name="microphone" size={18} tone="muted" />
+        <ComposerMark name="dictate" tone="muted" />
       </Button>
     </NativeTooltip>
   );
@@ -176,16 +178,110 @@ function Waveform(props: { heard: readonly HeardLevel[]; moving: boolean }) {
   );
 }
 
-export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; onClosed: () => void }) {
+function VoiceRow(props: { testID: string; open: boolean; onClosed: () => void; children?: JSX.Element }) {
   const fade = createMotion({ initial: { opacity: 0 } });
   effect(() => {
-    const open = props.voice.active();
+    const open = props.open;
     void fade
       .play({ keyframes: { opacity: [open ? 1 : 0] }, duration: open ? 200 : 140, easing: "easeOut" })
       .then(({ finished }) => {
         if (finished && !open) props.onClosed();
       });
   });
+  return (
+    <View
+      testID={props.open ? props.testID : `${props.testID}-leaving`}
+      style={{ opacity: fade.opacity, pointerEvents: props.open ? "auto" : "none" }}
+      class="absolute inset-0 flex-row items-center gap-2"
+    >
+      {props.children}
+    </View>
+  );
+}
+
+function LeaveVoice(props: { testID: string; label: string; onPress: () => void }) {
+  return (
+    <NativeTooltip text={props.label} keys={["Esc"]}>
+      <Button
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        onPress={props.onPress}
+        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.press}`}
+      >
+        <Icon name="close" size={18} />
+      </Button>
+    </NativeTooltip>
+  );
+}
+
+function FilledAction(props: { testID: string; label: string; disabled?: boolean; onPress: () => void; children?: JSX.Element }) {
+  return (
+    <NativeTooltip text={props.label}>
+      <Button
+        testID={props.testID}
+        accessibilityLabel={props.label}
+        disabled={props.disabled}
+        onPress={props.onPress}
+        class={`h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary active:bg-primary/75 ${props.disabled ? "opacity-40" : ""}`}
+      >
+        {props.children}
+      </Button>
+    </NativeTooltip>
+  );
+}
+
+export function TalkButton(props: { testID: string; onPress: () => void }) {
+  return (
+    <FilledAction testID={props.testID} label={traceText().voiceStart} onPress={props.onPress}>
+      <ComposerMark name="talk" tone="primary-fg" />
+    </FilledAction>
+  );
+}
+
+export function TalkControls(props: { talk: VoiceConversation; voice: VoiceInput; heardWords: boolean; onClosed: () => void }) {
+  const phase = () => props.talk.phase();
+  effect(() => {
+    if (!props.talk.active()) return;
+    cleanup(
+      keymap.bind({ escape: props.talk.end, enter: props.talk.saidIt }, { when: "always", overFocused: true }),
+    );
+  });
+  const line = () => (phase() === "thinking" ? traceText().thinking : props.talk.caption());
+  return (
+    <VoiceRow testID="talk-controls" open={props.talk.active()} onClosed={props.onClosed}>
+      <LeaveVoice testID="talk-end" label={traceText().voiceEnd} onPress={props.talk.end} />
+      <If
+        when={phase() === "listening"}
+        else={
+          <Text testID="talk-line" class="min-w-0 flex-1 text-read text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {line()}
+          </Text>
+        }
+      >
+        <Waveform heard={props.voice.heard()} moving={props.voice.phase() === "listening"} />
+      </If>
+      <If
+        when={phase() === "listening"}
+        else={
+          <FilledAction testID="talk-break-in" label={traceText().voiceBreakIn} onPress={props.talk.breakIn}>
+            <View class="h-2.5 w-2.5 rounded-[2px] bg-primary-foreground" />
+          </FilledAction>
+        }
+      >
+        <FilledAction
+          testID="talk-say"
+          label={traceText().voiceSay}
+          disabled={!props.heardWords || props.voice.phase() === "finishing"}
+          onPress={props.talk.saidIt}
+        >
+          <ComposerMark name="send" tone="primary-fg" />
+        </FilledAction>
+      </If>
+    </VoiceRow>
+  );
+}
+
+export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; onClosed: () => void }) {
   effect(() => {
     if (!props.voice.active()) return;
     cleanup(
@@ -196,21 +292,8 @@ export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; on
   const finishing = () => props.voice.phase() === "finishing";
 
   return (
-    <View
-      testID={props.voice.active() ? "voice-controls" : "voice-controls-leaving"}
-      style={{ opacity: fade.opacity, pointerEvents: props.voice.active() ? "auto" : "none" }}
-      class="absolute inset-0 flex-row items-center gap-2"
-    >
-      <NativeTooltip text="取消听写" keys={["Esc"]}>
-        <Button
-          testID="voice-cancel"
-          accessibilityLabel="取消语音输入"
-          onPress={props.voice.cancel}
-          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.12]`}
-        >
-          <Icon name="close" size={18} />
-        </Button>
-      </NativeTooltip>
+    <VoiceRow testID="voice-controls" open={props.voice.active()} onClosed={props.onClosed}>
+      <LeaveVoice testID="voice-cancel" label="取消听写" onPress={props.voice.cancel} />
       <Waveform heard={props.voice.heard()} moving={listening()} />
       <NativeTooltip text="停止并保留文字" keys={["↩"]}>
         <Button
@@ -218,7 +301,7 @@ export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; on
           accessibilityLabel={finishing() ? "正在整理" : "停止并保留文字"}
           disabled={finishing()}
           onPress={props.voice.finish}
-          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
+          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.press}`}
         >
           <If when={finishing()}>
             <Spinner size={14} />
@@ -228,26 +311,18 @@ export function VoiceControls(props: { voice: VoiceInput; onSend: () => void; on
           </If>
         </Button>
       </NativeTooltip>
-      <NativeTooltip text="停止并发送">
-        <Button
-          testID="voice-send"
-          accessibilityLabel="停止并发送"
-          disabled={finishing()}
-          onPress={props.onSend}
-          class="h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground active:opacity-80"
-        >
-          <Icon name="arrow-up" size={16} tone="primary-fg" />
-        </Button>
-      </NativeTooltip>
-    </View>
+      <FilledAction testID="voice-send" label="停止并发送" disabled={finishing()} onPress={props.onSend}>
+        <ComposerMark name="send" tone="primary-fg" />
+      </FilledAction>
+    </VoiceRow>
   );
 }
 
-export function UnderVoice(props: { voice: VoiceInput; children?: JSX.Element }) {
+export function UnderVoice(props: { covered: boolean; children?: JSX.Element }) {
   const fade = createMotion();
   const covered = signal(false);
   effect(() => {
-    const listening = props.voice.active();
+    const listening = props.covered;
     untracked(() => {
       if (!listening) covered.set(false);
       void fade
@@ -259,7 +334,7 @@ export function UnderVoice(props: { voice: VoiceInput; children?: JSX.Element })
   });
   return (
     <View
-      style={{ opacity: fade.opacity, pointerEvents: props.voice.active() ? "none" : "auto" }}
+      style={{ opacity: fade.opacity, pointerEvents: props.covered ? "none" : "box-none" }}
       class="h-7 flex-row items-center gap-0.5"
     >
       <If when={!covered()}>{props.children}</If>

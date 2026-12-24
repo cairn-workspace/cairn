@@ -80,8 +80,8 @@ Cairn 将 13 个规范会话状态（`OAR_SESSION_STATUS_VALUES`）划分为以�
 |---|---|---|
 | `hello` | 流建立 | 保存 `connectionId` 与 `followRevision` 用于后续订阅 PUT |
 | `ping` | 心跳定时器（`10 s`） | 重置连接保活看门狗 |
-| `machine_presence` | 执行机 WS 在线追踪 | 更新对应 `machineId` 在线/离线状态 |
-| `machine_enrollments` | 注册路由 | 失效待审批执行机列表 |
+| `machine_presence` | Runner WS 在线追踪 | 更新对应 `machineId` 在线/离线状态 |
+| `machine_enrollments` | 注册路由 | 失效待审批 Runner 列表 |
 | `todo` | 任务编排 | 按版本 `v` 更新缓存中的任务文档 |
 | `build` | 构建 / 交付管线 | 按版本 `v` 更新构建状态与项目视图 |
 | `notification` | 通知 / IM 路由 | 按 `targetClientId` 过滤并展示通知 |
@@ -89,7 +89,7 @@ Cairn 将 13 个规范会话状态（`OAR_SESSION_STATUS_VALUES`）划分为以�
 | `chief.updated` | Coordinator 状态变更 | 刷新主助手配置与模式 |
 | `account_login` | Runner 登录中继 | 推进二维码 / 设备码 / OAuth 登录弹窗 |
 | `account_switch` | 账号切换协调器 | 更新账号切换横幅与受影响的 `sessionIds` |
-| `account_sync` | 账号同步服务 | 刷新跨执行机同步状态表 |
+| `account_sync` | 账号同步服务 | 刷新跨 Runner 同步状态表 |
 | `conversation` | 流分发扇出 | 投递嵌套的 `ConversationStreamEvent` 或 `preview_reset` |
 
 ### 会话信封事件（`ConversationStreamEvent`）

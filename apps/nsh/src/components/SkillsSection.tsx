@@ -1,11 +1,15 @@
-import { Clipboard, signal, Text, View } from "nsh";
-import { AlertDialog, Button, Input } from "nsh/base";
+import { Clipboard, effect, signal, Text, untracked, View } from "nsh";
+import { Button, Input } from "nsh/base";
 import type { CairnSkill } from "../api/types";
+import { SKILL_ARCHIVE_AFTER_DAYS } from "../../../../packages/shared/src/records/skill";
 import { groupSkillsBySource } from "../lib/settings-presenters";
 import {
   addSkill,
+  archivedSkills,
   bootstrapData,
+  bringBackSkill,
   browseProjectFolder,
+  loadArchivedSkills,
   openGlobalInstructions,
   openNativeMenu,
   readSkill,
@@ -13,6 +17,7 @@ import {
   settingsQuery,
   toggleSkill,
 } from "../store/app-store";
+import { confirmed } from "../ui/confirm";
 import { MacButton, SettingsGroup, SettingsIconBadge, SettingsRow } from "../ui/primitives";
 import { SHEET_INPUT } from "../ui/fields";
 import { FormSheet, RowMenuButton, SectionHeader, SheetCard, SheetRow } from "../ui/settings-parts";
@@ -32,15 +37,12 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
   const description = () => (props.skill.description ?? "").trim();
   const off = () => props.skill.enabled === false;
   const confirmRemove = async () => {
-    const answer = await AlertDialog.show({
+    const sure = await confirmed({
       title: `移除技能「${name()}」？`,
-      description: "移除后新的对话不再使用它，可以在网页端的归档里恢复。",
-      actions: [
-        { id: "cancel", label: "取消", role: "cancel" },
-        { id: "delete", label: "移除", role: "destructive" },
-      ],
+      description: "新对话不再使用它，文件移到 Cairn 那台电脑的废纸篓。",
+      action: "移除",
     });
-    if (answer.action === "delete") await removeSkill(skillKey(props.skill));
+    if (sure) await removeSkill(skillKey(props.skill));
   };
   return (
     <View
@@ -48,11 +50,11 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
       class="flex-row items-start gap-3 border-b-[0.5px] border-hairline py-2.5 last:border-b-0"
     >
       <View class={`min-w-0 flex-1 gap-0.5 ${off() ? "opacity-60" : ""}`}>
-        <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+        <Text class="text-body font-medium text-foreground" style={{ numberOfLines: 1 }}>
           {off() ? `${name()}（已停用）` : name()}
         </Text>
         <If when={description().length > 0}>
-          <Text class="text-[12px] leading-[17px] text-muted-foreground" style={{ numberOfLines: open() ? 0 : 2 }}>
+          <Text class="text-note leading-[17px] text-muted-foreground" style={{ numberOfLines: open() ? 0 : 2 }}>
             {description()}
           </Text>
         </If>
@@ -60,9 +62,9 @@ function SkillRow(props: { skill: CairnSkill; onRead: () => void }) {
           <Button
             testID={`skill-more-${skillKey(props.skill)}`}
             onPress={() => open.update((v) => !v)}
-            class="self-start rounded-[5px] hover:opacity-70"
+            class="self-start rounded-mark hover:opacity-70"
           >
-            <Text class="text-[12px] font-medium text-foreground">{open() ? "收起" : "展开"}</Text>
+            <Text class="text-note font-medium text-foreground">{open() ? "收起" : "展开"}</Text>
           </Button>
         </If>
       </View>
@@ -143,12 +145,13 @@ function ImportSkillSheet() {
 
 export function SkillsSection() {
   const reading = signal<{ name: string; text: string } | null>(null);
-  const shown = () => {
-    const q = settingsQuery().trim().toLowerCase();
-    return (bootstrapData()?.skills ?? []).filter(
-      (s) => !q || `${s.name ?? ""} ${s.description ?? ""}`.toLowerCase().includes(q),
-    );
-  };
+  const matches = (s: { name?: string; description?: string | null }) =>
+    `${s.name ?? ""} ${s.description ?? ""}`.toLowerCase().includes(settingsQuery().trim().toLowerCase());
+  const shown = () => (bootstrapData()?.skills ?? []).filter(matches);
+  const archived = () => archivedSkills().filter(matches);
+  effect(() => {
+    untracked(() => void loadArchivedSkills());
+  });
   const groups = () => groupSkillsBySource(shown());
   const read = async (skill: CairnSkill) => {
     const text = await readSkill(skillKey(skill));
@@ -163,8 +166,8 @@ export function SkillsSection() {
           </SettingsRow>
         </SettingsGroup>
       </If>
-      <If when={shown().length === 0}>
-        <Text class="py-10 text-center text-[13px] text-muted-foreground">
+      <If when={shown().length === 0 && archived().length === 0}>
+        <Text class="py-10 text-center text-body text-muted-foreground">
           {settingsQuery().trim() ? "没有匹配的技能" : "还没有安装技能"}
         </Text>
       </If>
@@ -180,6 +183,20 @@ export function SkillsSection() {
           </View>
         )}
       </Each>
+      <If when={archived().length > 0}>
+        <View testID="archived-skills">
+          <SectionHeader title="已归档" detail={`${SKILL_ARCHIVE_AFTER_DAYS} 天没用过的技能会自动归档`} />
+          <SettingsGroup>
+            <Each of={archived()} key={(s) => s.id}>
+              {(s) => (
+                <SettingsRow label={s().name} description={s().description ?? undefined}>
+                  <MacButton testID={`skill-restore-${s().id}`} label="恢复" onPress={() => void bringBackSkill(s())} />
+                </SettingsRow>
+              )}
+            </Each>
+          </SettingsGroup>
+        </View>
+      </If>
       <ImportSkillSheet />
       <FormSheet
         testID="skill-reader"
@@ -191,8 +208,8 @@ export function SkillsSection() {
         onConfirm={() => void Clipboard.writeText(reading()?.text ?? "")}
         onClose={() => reading.set(null)}
       >
-        <AppScroll fadeEdges class="h-[360px] rounded-[14px] bg-card" contentClass="p-3.5">
-          <Text class="font-mono text-[12px] leading-[18px] text-foreground" style={{ userSelect: "text" }}>
+        <AppScroll fadeEdges class="h-[360px] rounded-card bg-card" contentClass="p-3.5">
+          <Text class="font-mono text-note leading-[18px] text-foreground" style={{ userSelect: "text" }}>
             {reading()?.text ?? ""}
           </Text>
         </AppScroll>
