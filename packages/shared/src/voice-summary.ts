@@ -20,7 +20,24 @@ const BLOCKQUOTE_PREFIX_RE = /^\s*>\s?/gm;
 const LIST_MARKER_RE = /^\s*(?:[-*+]|\d+[.)])\s+/gm;
 const EMPHASIS_RE = /(\*\*|__|\*|_|~~)/g;
 
-const SENTENCE_RE = /[^.!?。！？；\n]+(?:[.!?。！？；]+|$)/g;
+const SENTENCE_END_CHARS = new Set(['.', '!', '?', '。', '！', '？', '；']);
+
+function splitLineIntoSentences(line: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let i = 0;
+  while (i < line.length) {
+    if (SENTENCE_END_CHARS.has(line[i] ?? '')) {
+      while (i < line.length && SENTENCE_END_CHARS.has(line[i] ?? '')) i += 1;
+      parts.push(line.slice(start, i));
+      start = i;
+    } else {
+      i += 1;
+    }
+  }
+  if (start < line.length) parts.push(line.slice(start));
+  return parts.length > 0 ? parts : [line];
+}
 
 export interface ExtractSpokenSummaryOptions {
   readonly maxSentences?: number;
@@ -88,7 +105,7 @@ export function splitSpokenSentences(cleanedText: string): string[] {
   for (const rawLine of cleanedText.split('\n')) {
     const line = rawLine.trim();
     if (line.length === 0) continue;
-    const matches = line.match(SENTENCE_RE) ?? [line];
+    const matches = splitLineIntoSentences(line);
     for (const part of matches) {
       const normalized = part.replace(/\s+/g, ' ').trim();
       if (normalized.length > 0 && /[A-Za-z0-9\u3400-\u9fff]/.test(normalized)) {

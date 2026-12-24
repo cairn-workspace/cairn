@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { nonBlankText } from '../records/common.js';
 
 export const VOICE_CLOUD_TTS_PROVIDERS = ['openai', 'minimax', 'doubao', 'fish-audio'] as const;
 export const voiceCloudTtsProviderSchema = z.enum(VOICE_CLOUD_TTS_PROVIDERS);
@@ -56,7 +57,7 @@ export const voiceSynthesisModeSchema = z.enum(['spoken-summary', 'verbatim']);
 export type VoiceSynthesisMode = z.infer<typeof voiceSynthesisModeSchema>;
 
 export const voiceSynthesisRequestSchema = z.object({
-  text: z.string().min(1).max(VOICE_MAX_TEXT_CHARS),
+  text: nonBlankText.max(VOICE_MAX_TEXT_CHARS),
   mode: voiceSynthesisModeSchema.default('spoken-summary'),
   provider: voiceCloudTtsProviderSchema.optional(),
   model: z.string().min(1).max(128).optional(),
@@ -70,7 +71,7 @@ export const voiceSynthesisRequestSchema = z.object({
 export type VoiceSynthesisRequest = z.infer<typeof voiceSynthesisRequestSchema>;
 
 export const voiceSpokenSummaryRequestSchema = z.object({
-  text: z.string().min(1).max(VOICE_MAX_TEXT_CHARS),
+  text: nonBlankText.max(VOICE_MAX_TEXT_CHARS),
   maxSentences: z.number().int().min(1).max(5).optional(),
   maxChars: z.number().int().min(60).max(1200).optional(),
 });

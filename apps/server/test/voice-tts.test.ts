@@ -283,4 +283,124 @@ describe('voice two-way TTS backend', () => {
     });
     expect(fish.audio).toEqual(Buffer.from([9, 8, 7]));
   });
+
+  it('forwards speed for OpenAI and distinct request bodies for MiniMax and Doubao', async () => {
+    let openAiBody = '';
+    await synthesizeCloudChunk({
+      provider: 'openai',
+      apiKey: 'oa-key',
+      text: 'Speed check',
+      speed: 1.25,
+      fetchFn: async (_url, init) => {
+        openAiBody = String(init?.body ?? '');
+        return new Response(new Uint8Array([1, 2]), {
+          status: 200,
+          headers: { 'content-type': 'audio/mpeg' },
+        });
+      },
+    });
+    expect(JSON.parse(openAiBody)).toMatchObject({ input: 'Speed check', speed: 1.25 });
+
+    let minimaxBody = '';
+    await synthesizeCloudChunk({
+      provider: 'minimax',
+      apiKey: 'mm-key',
+      text: 'MiniMax check',
+      fetchFn: async (_url, init) => {
+        minimaxBody = String(init?.body ?? '');
+        return new Response(JSON.stringify({ data: { audio: '494433' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+    expect(JSON.parse(minimaxBody)).toMatchObject({
+      text: 'MiniMax check',
+      voice_setting: { speed: 1 },
+    });
+
+    let doubaoAuth = '';
+    let doubaoBody = '';
+    await synthesizeCloudChunk({
+      provider: 'doubao',
+      apiKey: 'db-key',
+      text: 'Doubao check',
+      fetchFn: async (_url, init) => {
+        const headers = init?.headers as Record<string, string> | undefined;
+        doubaoAuth = headers?.authorization ?? '';
+        doubaoBody = String(init?.body ?? '');
+        return new Response(JSON.stringify({ data: Buffer.from('ok').toString('base64') }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+    expect(doubaoAuth).toBe('Bearer;db-key');
+    expect(JSON.parse(doubaoBody)).toMatchObject({ request: { text: 'Doubao check' } });
+  });
+
+  it('serves voice status, spoken-summary limits, and speak SSE routes with injected env and fetch', async () => {
+    const s = setupFixture();
+    const authHeaders: string[] = [];
+    const routes = createVoiceRoutes({
+      db: s.db,
+      team: s.team,
+      machineHub: s.machineHub,
+      secretBox: s.secretBox,
+      env: { OPENAI_API_KEY: 'sk-route-test' },
+      ttsFetch: async (_url, init) => {
+        const headers = init?.headers as Record<string, string> | undefined;
+        authHeaders.push(headers?.authorization ?? '');
+        return new Response(new Uint8Array([4, 5, 6]), {
+          status: 200,
+          headers: { 'content-type': 'audio/mpeg' },
+        });
+      },
+    });
+
+    const statusRes = await routes.request(`/api/teams/${s.team.id}/voice/status`);
+    expect(statusRes.status).toBe(200);
+    const statusJson = (await statusRes.json()) as {
+      cloudProviders: Array<{ provider: string; configured: boolean }>;
+    };
+    expect(statusJson.cloudProviders.find((entry) => entry.provider === 'openai')?.configured).toBe(
+      true,
+    );
+
+    const bySentencesRes = await routes.request(`/api/teams/${s.team.id}/voice/spoken-summary`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        text: 'Short one. Short two. Short three.',
+        maxSentences: 1,
+      }),
+    });
+    expect(bySentencesRes.status).toBe(200);
+    const bySentencesJson = (await bySentencesRes.json()) as { sentences: string[] };
+    expect(bySentencesJson.sentences).toHaveLength(1);
+
+    const byCharsRes = await routes.request(`/api/teams/${s.team.id}/voice/spoken-summary`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        text: 'First sentence takes about forty characters. Second sentence pushes total way over sixty characters.',
+        maxSentences: 3,
+        maxChars: 60,
+      }),
+    });
+    expect(byCharsRes.status).toBe(200);
+    const byCharsJson = (await byCharsRes.json()) as { sentences: string[]; spokenText: string };
+    expect(byCharsJson.sentences).toHaveLength(1);
+    expect(byCharsJson.spokenText.length).toBeLessThanOrEqual(60);
+
+    const speakRes = await routes.request(`/api/teams/${s.team.id}/voice/speak`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'Hello from voice route.' }),
+    });
+    expect(speakRes.status).toBe(200);
+    const sseText = await speakRes.text();
+    expect(sseText).toContain('event: audio');
+    expect(authHeaders).toEqual(['Bearer sk-route-test']);
+  });
 });
