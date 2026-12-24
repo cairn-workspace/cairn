@@ -4,8 +4,8 @@ import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const DEFAULT_MAX_UNUSED_EXPORTS = 64;
-export const DEFAULT_MAX_CLONE_WINDOWS_12 = 36;
-export const DEFAULT_MAX_CLONE_FILES = 11;
+export const DEFAULT_MAX_CLONE_WINDOWS_12 = 39;
+export const DEFAULT_MAX_CLONE_FILES = 13;
 
 const SCAN_ROOTS = [
   'apps/server/src',

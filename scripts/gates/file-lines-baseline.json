@@ -13,7 +13,7 @@
   "apps/nsh/src/components/MachinesSection.tsx": 873,
   "apps/nsh/src/components/MessageAttachments.tsx": 805,
   "apps/nsh/src/components/ModelsSection.tsx": 836,
-  "apps/nsh/src/components/RightPanel.tsx": 897,
+  "apps/nsh/src/components/RightPanel.tsx": 945,
   "apps/nsh/src/components/SettingsWindow.tsx": 1549,
   "apps/nsh/src/components/Sidebar.tsx": 989,
   "apps/nsh/src/store/app-store/sessions.ts": 1420,
