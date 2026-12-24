@@ -522,9 +522,22 @@ describe('OAR worker runner worktree preparation', () => {
     );
 
     const appended = appendBodies.flatMap((body) => body.records);
-    expect(appended).toHaveLength(2);
-    expect(appended[0]?.oarSeq).toBe(4);
-    expect(appended[1]).toMatchObject({ oarSeq: 5, kind: 'error' });
+    expect(appended).toHaveLength(3);
+    expect(appended[0]).toMatchObject({
+      oarSeq: 4,
+      kind: 'tool',
+      payload: {
+        name: 'workspace_checkout',
+        output: {
+          branch: `cairn/task-${missingSession}`,
+          baseBranch: 'main',
+          cwd: null,
+          status: 'failed',
+        },
+      },
+    });
+    expect(appended[1]?.oarSeq).toBe(5);
+    expect(appended[2]).toMatchObject({ oarSeq: 6, kind: 'error' });
     expect(gitReceiptOutputs(appendBodies)[0]).toMatchObject({
       reason: 'repo_missing',
       pushed: false,
@@ -582,23 +595,39 @@ describe('OAR worker runner worktree preparation', () => {
       pushed: true,
       reason: null,
     });
-    const receiptRecord = appendBodies
-      .flatMap((body) => body.records)
-      .find((record) => {
-        if (
-          record.kind !== 'tool' ||
-          typeof record.payload !== 'object' ||
-          record.payload === null
-        ) {
-          return false;
-        }
-        const output = (record.payload as { output?: unknown }).output;
-        return (
-          typeof output === 'object' &&
-          output !== null &&
-          (output as { branch?: unknown }).branch === branch
-        );
-      });
+    const allRecords = appendBodies.flatMap((body) => body.records);
+    const checkoutRecord = allRecords.find((record) => {
+      if (record.kind !== 'tool' || typeof record.payload !== 'object' || record.payload === null) {
+        return false;
+      }
+      return (record.payload as { name?: unknown }).name === 'workspace_checkout';
+    });
+    expect(checkoutRecord).toMatchObject({
+      oarSeq: 0,
+      kind: 'tool',
+      payload: {
+        name: 'workspace_checkout',
+        output: {
+          branch,
+          baseBranch: 'main',
+          status: 'ok',
+          reason: null,
+        },
+      },
+    });
+    const receiptRecord = allRecords.find((record) => {
+      if (record.kind !== 'tool' || typeof record.payload !== 'object' || record.payload === null) {
+        return false;
+      }
+      const payload = record.payload as { name?: unknown; output?: unknown };
+      if (payload.name !== 'git_receipt') return false;
+      const output = payload.output;
+      return (
+        typeof output === 'object' &&
+        output !== null &&
+        (output as { branch?: unknown }).branch === branch
+      );
+    });
     expect(receiptRecord?.oarSeq).toBe(1);
 
     const ownerBranchHead = (
