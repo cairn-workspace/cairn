@@ -150,6 +150,8 @@ test("declining leaves one line, from which the key can still be given", async (
   expect(answers(app)).toEqual([{ decision: "cancel", requestId: "secret-1" }]);
   expect(said(app)).toContain("没有提供 Tavily 密钥");
   await app.press("secret-reopen");
+  expect(said(app)).toContain("取消");
+  expect(said(app)).not.toContain("不提供");
   await app.type("secret-input", KEY);
   await app.press("secret-save");
   await app.waitUntil(() => said(app).includes("Tavily 已接通"));

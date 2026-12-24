@@ -65,7 +65,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
   const moved = signal(false);
   const reopened = signal(false);
   const asking = () => reopened() || props.card.status === "waiting";
-  const answered = signal(!untracked(asking));
+  const answered = signal(false);
   const formShown = signal(untracked(asking));
   const formWidth = signal(520);
   const form = createMotion({ initial: { opacity: 1 } });
@@ -85,6 +85,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
       if (!reduceMotion()) frame?.animateLayout(FOLD);
       if (now) {
         busy.set(null);
+        answered.set(props.card.status !== "waiting");
         formShown.set(true);
         void form.play({ keyframes: { opacity: [0, 1] }, duration: FOLD_MS - CLEAR_MS, delay: CLEAR_MS / 2, easing: "easeOut" });
         return;
@@ -92,7 +93,6 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
       void form.play({ keyframes: { opacity: [0] }, duration: CLEAR_MS, easing: "easeOut" }).then(({ finished }) => {
         if (!finished || asking()) return;
         formShown.set(false);
-        answered.set(true);
         busy.set(null);
         put("");
         shown.set(false);
