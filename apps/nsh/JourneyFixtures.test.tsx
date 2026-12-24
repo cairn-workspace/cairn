@@ -17,8 +17,8 @@ test("openAsSignedInUser boots directly into the workspace with seeded host and 
 });
 
 test("openAsUpgradeFrom seeds previous app version and surfaces updated notice", async () => {
-  const app = await openAsUpgradeFrom("0.1.9", {
-    currentVersion: "0.2.0",
+  const app = await openAsUpgradeFrom("0.0.9", {
+    entry: "./test/updated-notice-entry.tsx",
     updatedMeta: {
       version: "0.2.0",
       notes: "- Added reusable JourneyFixtures",
@@ -26,5 +26,8 @@ test("openAsUpgradeFrom seeds previous app version and surfaces updated notice",
   });
   await app.waitFor("updated-notice");
   expect(app.shows("已更新到 0.2.0")).toBe(true);
-  expect(app.storage()[STORAGE_KEYS.APP_VERSION]).toBe("0.1.9");
+  await app.press("updated-notice-open");
+  await app.waitFor("changelog-sheet");
+  expect(app.texts().join(" ")).toContain("Added reusable JourneyFixtures");
+  expect(app.storage()[STORAGE_KEYS.APP_VERSION]).toBe("0.2.0");
 });
