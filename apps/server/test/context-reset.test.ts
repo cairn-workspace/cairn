@@ -1,6 +1,6 @@
 import { CONTEXT_RESET_ROW_KIND } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { isContextResetContent } from '../src/services/context-reset.js';
+import { isContextResetContent } from '../src/services/conversations/context-reset.js';
 
 describe('context-reset service', () => {
   test('recognizes valid context reset payloads and rejects non-matching or malformed values', () => {

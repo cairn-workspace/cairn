@@ -4,16 +4,16 @@ Thanks for your interest. Cairn is built mostly by its own agents, and `main` on
 
 ## Before you start
 
-- Bugs and feature ideas go in [GitHub issues](https://github.com/xiechimon/cairn/issues/new/choose). Search first; a short reproduction beats a long description.
+- Bugs and feature ideas go in [GitHub issues](https://github.com/cairn-workspace/cairn/issues/new/choose). Search first; a short reproduction beats a long description.
 - Security problems never go in a public issue. See [SECURITY.md](./SECURITY.md).
 - For anything larger than a small fix, open an issue first so the approach can be agreed before you write code.
 
 ## Set up
 
-Requirements: Node.js >= 22.19 (22 or 24 LTS recommended) and pnpm (`corepack enable`).
+Requirements: Node.js >= 24 (Node 24 LTS recommended) and pnpm (`corepack enable`).
 
 ```sh
-git clone https://github.com/xiechimon/cairn.git
+git clone https://github.com/cairn-workspace/cairn.git
 cd cairn
 pnpm install
 pnpm dev          # web on :5173, server on :8787, daemon, all with hot reload
@@ -25,7 +25,7 @@ pnpm dev          # web on :5173, server on :8787, daemon, all with hot reload
 
 1. Branch from `main`. Name the branch `<area>/<issue>-<slug>`, for example `web/1429-spiral-avatar`.
 2. Keep one concern per pull request.
-3. Test what you change. Prefer an end-to-end test (`apps/web/e2e`, `integration/`) over a unit test that only restates the implementation. Run the tests you touched; CI runs the full suite. A local run of more than one test file is refused unless you set `CAIRN_LOCAL_HEAVY=1`.
+3. Test what you change. Prefer an integration test (`integration/`) or native client test (`apps/nsh/`) over a unit test that only restates the implementation. Run the tests you touched; CI runs the full suite. A local run of more than one test file is refused unless you set `CAIRN_LOCAL_HEAVY=1`.
 4. Run the local gates:
 
    ```sh
@@ -44,11 +44,11 @@ pnpm dev          # web on :5173, server on :8787, daemon, all with hot reload
 
 ## Pull requests
 
-Pull requests are the flow for external contributors. Maintainers and agents working in this repository do not open pull requests; they land on `main` through `scripts/ops/push-queue.mjs`, as the "Ship" section of [AGENTS.md](./AGENTS.md) describes.
+Pull requests are the flow for external contributors. Maintainers and agents working in this repository do not open pull requests; they land on `main` through `scripts/ops/landing/land.mjs`, as the "Ship" section of [AGENTS.md](./AGENTS.md) describes.
 
 Describe what changed, why, and how you verified it; the [pull request template](./.github/PULL_REQUEST_TEMPLATE.md) is an optional outline. When the change finishes a ticket, put `Closes #N` on its own line, or `Part of #N` for one segment.
 
-Commit messages follow `area(issue): summary`, for example `server(1570): skip already-pushed traces`.
+Commit messages include the issue number (for example, `refactor(shared): unify limits (#6196)`), and the PR body links `Closes #N` or `Part of #N`.
 
 Cairn is Apache-2.0 and has no CLA. Pull requests from external contributors need a DCO sign-off on each commit (`Signed-off-by: Name <email>`); add it with `git commit -s`.
 
@@ -56,7 +56,7 @@ A maintainer reviews every pull request, and an AI reviewer may also comment. A 
 
 ## Releases
 
-Contributors do nothing to release: there are no changesets and no version bumps in a pull request. The shipped product is the Mac desktop app. The [`desktop-release` workflow](./.github/workflows/desktop-release.yml) publishes it from `main` by itself: it picks the newest unreleased commit with green CI whose app sources changed since the last stable release, reserves a fresh `desktop-v*` version, and verifies the build before publishing. Different candidates can build in parallel; the final update-channel write is serialized. The landing and release rules are in [docs/ops/landing.md](./docs/ops/landing.md).
+Contributors do nothing to release: there are no changesets and no version bumps in a pull request. The shipped desktop app is the native client (`apps/nsh`, published by [`nsh-build`](./.github/workflows/nsh-build.yml)). The landing and release rules are in [docs/ops/landing.md](./docs/ops/landing.md).
 
 ## License
 

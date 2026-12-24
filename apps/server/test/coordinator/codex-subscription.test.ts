@@ -2,11 +2,14 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { zstdDecompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../../scripts/test-tmpdir.mjs';
-import { coordinatorApiKey, coordinatorProviders } from '../../src/coordinator/credentials.js';
+import { makeTestTempDir, releaseTestTempDir } from '../../../../scripts/testing/test-tmpdir.mjs';
 import { routingRule } from '../../src/db/schema.js';
-import { createLightweightModels } from '../../src/services/lightweight-model.js';
-import { createProvider } from '../../src/services/providers.js';
+import {
+  coordinatorApiKey,
+  coordinatorProviders,
+} from '../../src/services/coordinator/credentials.js';
+import { createLightweightModels } from '../../src/services/providers/lightweight-model.js';
+import { createProvider } from '../../src/services/providers/providers.js';
 import { bootServer } from '../helpers.js';
 
 const dirs: string[] = [];

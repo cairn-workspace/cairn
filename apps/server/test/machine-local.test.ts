@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
-import { seedLocalMachine } from '../src/services/machines.js';
+import { seedLocalMachine } from '../src/services/machines/machines.js';
 import { bootServer, issueApiKey, req } from './helpers.js';
 
 const HOST = hostname();

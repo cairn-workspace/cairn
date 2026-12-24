@@ -1,6 +1,10 @@
 import { type Api, type Model, normalizeContext, type Provider } from '@earendil-works/pi-ai';
 import { describe, expect, test, vi } from 'vitest';
-import { CODEX_API, CODEX_BASE_URL, CODEX_PROVIDER_ID } from '../src/coordinator/codex-login.js';
+import {
+  CODEX_API,
+  CODEX_BASE_URL,
+  CODEX_PROVIDER_ID,
+} from '../src/services/coordinator/codex-login.js';
 import {
   builtinModelIds,
   catalogContextWindow,
@@ -8,11 +12,12 @@ import {
   DEFAULT_CONTEXT_WINDOW,
   inServerThinking,
   isBuiltinProvider,
+  MAX_OUTPUT_TOKENS_PER_REQUEST,
   piThinking,
   resolvePiModelDefinition,
   stepModelContextWindow,
   stepProvider,
-} from '../src/services/provider-catalog.js';
+} from '../src/services/providers/provider-catalog.js';
 
 function chatModels(provider: Provider | null): Model<Api>[] {
   return (provider?.getAllModels?.() ?? []).filter((m): m is Model<Api> => 'reasoning' in m);
@@ -55,6 +60,28 @@ describe('provider-catalog 1M context and Pi model definition resolution', () =>
     expect(catalogModelCost('custom-unknown-provider', 'nonexistent-model-xyz')).toBeUndefined();
   });
 
+  test('catalog models never ask for more output tokens per request than the shared cap, while an owner-declared value is kept', () => {
+    const iceman = resolvePiModelDefinition(
+      {
+        providerId: 'opencode-go',
+        baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+        api: 'openai-completions',
+      },
+      { id: 'iceman-contributor-free', name: 'Iceman Contributor Free' },
+    );
+    expect(iceman.maxTokens).toBe(MAX_OUTPUT_TOKENS_PER_REQUEST);
+
+    const declared = resolvePiModelDefinition(
+      {
+        providerId: 'opencode-go',
+        baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+        api: 'openai-completions',
+      },
+      { id: 'iceman-contributor-free', name: 'Iceman', maxTokens: 100_000 },
+    );
+    expect(declared.maxTokens).toBe(100_000);
+  });
+
   test('resolvePiModelDefinition inherits full catalog metadata for custom anthropic-messages models', () => {
     const def = resolvePiModelDefinition(
       {
@@ -67,7 +94,7 @@ describe('provider-catalog 1M context and Pi model definition resolution', () =>
     );
 
     expect(def.contextWindow).toBe(1_000_000);
-    expect(def.maxTokens).toBe(128_000);
+    expect(def.maxTokens).toBe(MAX_OUTPUT_TOKENS_PER_REQUEST);
     expect(def.reasoning).toBe(true);
     expect(def.input).toEqual(['text', 'image']);
     expect(def.cost).toEqual({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 });

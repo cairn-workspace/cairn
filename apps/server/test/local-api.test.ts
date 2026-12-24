@@ -2,17 +2,17 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { BROWSER_AUTH_HEADER, connectorActionId, ENV_VARS } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { chief, chiefMessage, chiefThread, schedule } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createServerLogger } from '../src/lib/logger.js';
-import { proposeAction } from '../src/services/action-proposals.js';
-import { createLocalApiService } from '../src/services/local-api.js';
+import { proposeAction } from '../src/services/actions/proposal-store.js';
 import {
   OAR_METERED_DISPATCH_ACTION,
   type OarWorkerDispatchDeps,
-} from '../src/services/oar-worker-dispatch.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
+import { createLocalApiService } from '../src/services/system/local-api.js';
 import { bootServer, postProject, seedRoute } from './helpers.js';
 
 const tempDirs: string[] = [];

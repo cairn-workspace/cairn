@@ -1,16 +1,11 @@
-import semver from 'semver';
 import { z } from 'zod';
-import { isHotStampRunnerVersion } from '../desktop-shell.js';
+import { httpsUrlSchema } from '../external-url.js';
 import { oarRuntimeInventoryEntrySchema } from '../oar-harnesses.js';
 import { lanDirectAdvertisedSchema } from '../protocol/computer-screen.js';
+import { quotaRenewedSinceHold } from '../quota-renewal.js';
 import { THINKING_LEVELS, thinkingLevelSchema } from '../thinking-levels.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from './model-source.js';
-import {
-  ACCOUNT_VENDORS,
-  type AccountVendor,
-  accountVendorSchema,
-  accountVendorScopeSchema,
-} from './runner-accounts.js';
+import { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema } from './runner-accounts.js';
 import { harnessCapabilityMatrixSchema } from './stream.js';
 
 export const machineHardwareSchema = z.object({
@@ -109,6 +104,7 @@ export const antigravityModelSchema = z.object({
   name: z.string().min(1).max(256),
   thinkingLevels: z.array(thinkingLevelSchema).max(THINKING_LEVELS.length).optional(),
   thinkingDefault: thinkingLevelSchema.optional(),
+  thinkingUnknown: z.literal(true).optional(),
 });
 
 export const antigravityReportSchema = z
@@ -124,6 +120,21 @@ export const antigravityReportSchema = z
 export type AntigravityReport = z.infer<typeof antigravityReportSchema>;
 
 /** The per-machine ACP catalog: every agent configured in `<cairnHome>/acp.json`, probed. */
+export const acpAuthStateSchema = z.enum(['not_logged_in', 'keychain_locked', 'unknown']);
+export type AcpAuthState = z.infer<typeof acpAuthStateSchema>;
+
+export const acpAgentSourceSchema = z.enum(['config', 'auto']);
+export type AcpAgentSource = z.infer<typeof acpAgentSourceSchema>;
+
+export const acpReportedModelSchema = z
+  .object({
+    id: z.string().min(1).max(256),
+    name: z.string().min(1).max(256),
+    thinkingLevels: z.array(thinkingLevelSchema).max(THINKING_LEVELS.length).optional(),
+    thinkingDefault: thinkingLevelSchema.optional(),
+  })
+  .strict();
+
 export const acpReportSchema = z
   .object({
     agents: z
@@ -134,14 +145,9 @@ export const acpReportSchema = z
               id: z.string().min(1).max(100),
               name: z.string().min(1).max(200),
               status: z.literal('available'),
-              models: z
-                .array(
-                  z
-                    .object({ id: z.string().min(1).max(256), name: z.string().min(1).max(256) })
-                    .strict(),
-                )
-                .max(500)
-                .optional(),
+              source: acpAgentSourceSchema.optional(),
+              version: z.string().min(1).max(64).optional(),
+              models: z.array(acpReportedModelSchema).max(500).optional(),
             })
             .strict(),
           z
@@ -149,6 +155,9 @@ export const acpReportSchema = z
               id: z.string().min(1).max(100),
               name: z.string().min(1).max(200),
               status: z.literal('unavailable'),
+              source: acpAgentSourceSchema.optional(),
+              authState: acpAuthStateSchema.optional(),
+              version: z.string().min(1).max(64).optional(),
               error: z.string().min(1).max(500),
             })
             .strict(),
@@ -260,17 +269,38 @@ export const runnerAutoUpdateReportSchema = z
     reason: runnerAutoUpdateReasonSchema.nullable().optional(),
     failedVersion: z.string().min(1).max(64).nullable().optional(),
     restoredVersion: z.string().min(1).max(64).nullable().optional(),
+    activeTaskCount: z.number().int().nonnegative().optional(),
+    keepTerminals: z.boolean().optional(),
   })
   .strict();
 export type RunnerAutoUpdateReport = z.infer<typeof runnerAutoUpdateReportSchema>;
+
+export const machineDiskLocationSchema = z.object({
+  volume: z.string().min(1).max(260),
+  totalMb: z.number().int().nonnegative(),
+  path: z.string().min(1).max(4096),
+});
+export type MachineDiskLocation = z.infer<typeof machineDiskLocationSchema>;
 
 export const machineWorkspaceDiskSchema = z.object({
   freeMb: z.number().int().nonnegative(),
   floorMb: z.number().int().positive(),
   blocked: z.boolean(),
   reclaimed: z.number().int().nonnegative(),
+  reclaimFailures: z.number().int().positive().optional(),
+  location: machineDiskLocationSchema.optional(),
 });
 export type MachineWorkspaceDisk = z.infer<typeof machineWorkspaceDiskSchema>;
+
+export const MACHINE_CLEANUP_GROUP_IDS = ['worktrees', 'caches', 'logs'] as const;
+export const machineCleanupGroupIdSchema = z.enum(MACHINE_CLEANUP_GROUP_IDS);
+export type MachineCleanupGroupId = z.infer<typeof machineCleanupGroupIdSchema>;
+
+export const machineCleanupGroupSchema = z.strictObject({
+  id: machineCleanupGroupIdSchema,
+  sizeMb: z.number().int().nonnegative().max(1_000_000_000),
+});
+export type MachineCleanupGroup = z.infer<typeof machineCleanupGroupSchema>;
 
 export const DESKTOP_UNAVAILABLE_REASONS = [
   'unsupported-platform',
@@ -352,7 +382,14 @@ export type MachineTool = z.infer<typeof machineToolSchema>;
 
 export { ACCOUNT_VENDORS, type AccountVendor, accountVendorSchema };
 
-export const ACCOUNT_STATES = ['signed-in', 'signed-out', 'expired', 'limited', 'unknown'] as const;
+export const ACCOUNT_STATES = [
+  'signed-in',
+  'signed-out',
+  'expired',
+  'limited',
+  'suspended',
+  'unknown',
+] as const;
 export type AccountState = (typeof ACCOUNT_STATES)[number];
 export const accountStateSchema = z.enum(ACCOUNT_STATES);
 
@@ -379,41 +416,103 @@ export const machineAccountUsageSchema = z.object({
 });
 export type MachineAccountUsage = z.infer<typeof machineAccountUsageSchema>;
 
+export const QUOTA_GROUPS = ['gemini', '3p', 'free'] as const;
+export type QuotaGroup = (typeof QUOTA_GROUPS)[number];
+export const quotaGroupSchema = z.enum(QUOTA_GROUPS);
+
+export const quotaGroupHoldSchema = z.object({
+  limitedUntil: z.number().int().nonnegative().optional(),
+  cooldownUntil: z.number().int().nonnegative().optional(),
+  heldAt: z.number().int().nonnegative().optional(),
+});
+export type QuotaGroupHold = z.infer<typeof quotaGroupHoldSchema>;
+export const quotaGroupHoldsSchema = z.object({
+  gemini: quotaGroupHoldSchema.optional(),
+  '3p': quotaGroupHoldSchema.optional(),
+  free: quotaGroupHoldSchema.optional(),
+});
+export type QuotaGroupHolds = z.infer<typeof quotaGroupHoldsSchema>;
+
 export const machineAccountEntrySchema = z.object({
   id: z.string().min(1).max(64),
   label: z.string().min(1).max(120),
   identity: z.string().min(1).max(200).optional(),
   state: accountStateSchema,
+  appealUrl: httpsUrlSchema.optional(),
+  hostLogin: z.literal(true).optional(),
   plan: z.string().min(1).max(64).optional(),
   usage: machineAccountUsageSchema.optional(),
   paused: z.boolean(),
   limitedUntil: z.number().int().nonnegative().optional(),
   cooldownUntil: z.number().int().nonnegative().optional(),
+  heldAt: z.number().int().nonnegative().optional(),
+  groupHolds: quotaGroupHoldsSchema.optional(),
 });
 export type MachineAccountEntry = z.infer<typeof machineAccountEntrySchema>;
+
+export const machineDetectedLoginSchema = z.object({
+  identity: z.string().min(1).max(200).optional(),
+});
+export type MachineDetectedLogin = z.infer<typeof machineDetectedLoginSchema>;
 
 export const machineVendorAccountsSchema = z.object({
   activeAccountId: z.string().min(1).max(64).nullable(),
   accounts: z.array(machineAccountEntrySchema).max(32),
-  scope: accountVendorScopeSchema.optional(),
+  detected: machineDetectedLoginSchema.optional(),
+  canSignIn: z.boolean().optional(),
 });
 export type MachineVendorAccounts = z.infer<typeof machineVendorAccountsSchema>;
 
-export const machineAccountsCapabilitiesSchema = z.object({
-  claude: machineVendorAccountsSchema.optional(),
-  codex: machineVendorAccountsSchema.optional(),
-  devin: machineVendorAccountsSchema.optional(),
-  opencode: machineVendorAccountsSchema.optional(),
-  antigravity: machineVendorAccountsSchema.optional(),
-  xai: machineVendorAccountsSchema.optional(),
-  copilot: machineVendorAccountsSchema.optional(),
-});
+const vendorAccountSlots = Object.fromEntries(
+  ACCOUNT_VENDORS.map((vendor) => [vendor, machineVendorAccountsSchema.optional()]),
+) as { [V in AccountVendor]: z.ZodOptional<typeof machineVendorAccountsSchema> };
+export const machineAccountsCapabilitiesSchema = z.object(vendorAccountSlots);
 export type MachineAccountsCapabilities = z.infer<typeof machineAccountsCapabilitiesSchema>;
 
 export const ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES = ['ask', 'restart', 'keep'] as const;
 export type AccountSwitchRunningSessionsMode =
   (typeof ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES)[number];
 export const accountSwitchRunningSessionsSchema = z.enum(ACCOUNT_SWITCH_RUNNING_SESSIONS_MODES);
+
+export const machineSpeechModelSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/),
+  label: z.string().min(1).max(64),
+  sizeBytes: z.number().int().positive(),
+  languages: z.number().int().positive().max(1_000),
+  vocabulary: z.boolean(),
+  state: z.enum(['absent', 'downloading', 'ready', 'failed']),
+  progress: z.number().min(0).max(1).optional(),
+});
+export type MachineSpeechModel = z.infer<typeof machineSpeechModelSchema>;
+
+export const machineTranscribeCapabilitySchema = z.object({
+  supported: z.literal(true),
+  engine: z.string().min(1).max(64).optional(),
+  model: z.string().min(1).max(128).optional(),
+  sampleRate: z.literal(16_000).optional(),
+  languages: z.array(z.string().min(1).max(32)).max(16).optional(),
+  streaming: z.boolean().optional(),
+  available: z.boolean().optional(),
+  models: z.array(machineSpeechModelSchema).max(32).optional(),
+});
+export type MachineTranscribeCapability = z.infer<typeof machineTranscribeCapabilitySchema>;
+
+export const machineTtsModelSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/),
+  label: z.string().min(1).max(64),
+  sizeBytes: z.number().int().positive(),
+  state: z.enum(['absent', 'downloading', 'ready', 'failed']),
+  progress: z.number().min(0).max(1).optional(),
+});
+export type MachineTtsModel = z.infer<typeof machineTtsModelSchema>;
+
+export const machineTtsCapabilitySchema = z.object({
+  supported: z.literal(true),
+  available: z.boolean().optional(),
+  idleUnloadMs: z.number().int().positive().optional(),
+  models: z.array(machineTtsModelSchema).max(32).optional(),
+});
+export type MachineTtsCapability = z.infer<typeof machineTtsCapabilitySchema>;
 
 export const machineCapabilitiesSchema = z.object({
   osPlatform: machineOsPlatformSchema.optional(),
@@ -470,10 +569,14 @@ export const machineCapabilitiesSchema = z.object({
   confinement: legacyConfinementReportSchema.optional(),
   githubPush: githubPushReportSchema.optional(),
   workspaceDisk: machineWorkspaceDiskSchema.optional(),
+  cleanup: z.array(machineCleanupGroupSchema).max(8).optional(),
   harnesses: z.array(harnessCapabilityMatrixSchema).optional(),
   runtimes: z.array(oarRuntimeInventoryEntrySchema).max(64).optional(),
   accounts: machineAccountsCapabilitiesSchema.optional(),
   probeSpawnsLastHour: z.number().int().nonnegative().max(1_000_000).optional(),
+  cachedProjectIds: z.array(z.string().min(1).max(64)).max(256).optional(),
+  transcribe: machineTranscribeCapabilitySchema.optional(),
+  tts: machineTtsCapabilitySchema.optional(),
 });
 export type MachineCapabilities = z.infer<typeof machineCapabilitiesSchema>;
 
@@ -513,6 +616,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const confinement = legacyConfinementReportSchema.safeParse(rec.confinement);
   const githubPush = githubPushReportSchema.safeParse(rec.githubPush);
   const workspaceDisk = machineWorkspaceDiskSchema.safeParse(rec.workspaceDisk);
+  const cleanup = machineCapabilitiesSchema.shape.cleanup.safeParse(rec.cleanup);
   const machineTools = machineCapabilitiesSchema.shape.machineTools.safeParse(rec.machineTools);
   const desktop = machineDesktopSchema.safeParse(rec.desktop);
   const openBrowsers = machineCapabilitiesSchema.shape.openBrowsers.safeParse(rec.openBrowsers);
@@ -522,6 +626,11 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const probeSpawnsLastHour = machineCapabilitiesSchema.shape.probeSpawnsLastHour.safeParse(
     rec.probeSpawnsLastHour,
   );
+  const cachedProjectIds = machineCapabilitiesSchema.shape.cachedProjectIds.safeParse(
+    rec.cachedProjectIds,
+  );
+  const transcribe = machineTranscribeCapabilitySchema.safeParse(rec.transcribe);
+  const tts = machineTtsCapabilitySchema.safeParse(rec.tts);
   return {
     ...base.data,
     ...(osPlatform.success ? { osPlatform: osPlatform.data } : {}),
@@ -570,79 +679,21 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(confinement.success ? { confinement: confinement.data } : {}),
     ...(githubPush.success ? { githubPush: githubPush.data } : {}),
     ...(workspaceDisk.success ? { workspaceDisk: workspaceDisk.data } : {}),
+    ...(cleanup.success && cleanup.data !== undefined ? { cleanup: cleanup.data } : {}),
     ...(accounts.success && accounts.data !== undefined ? { accounts: accounts.data } : {}),
     ...(probeSpawnsLastHour.success && probeSpawnsLastHour.data !== undefined
       ? { probeSpawnsLastHour: probeSpawnsLastHour.data }
       : {}),
+    ...(cachedProjectIds.success && cachedProjectIds.data !== undefined
+      ? { cachedProjectIds: cachedProjectIds.data }
+      : {}),
+    ...(transcribe.success ? { transcribe: transcribe.data } : {}),
+    ...(tts.success ? { tts: tts.data } : {}),
   };
 }
 
-/**
- * Bump both together whenever the machine wire changes: the server then refuses new work
- * for older runners instead of letting them drop frames they do not understand.
- */
-export const RUNNER_PROTOCOL_VERSION = 6;
-/**
- * Protocol 5 runners follow the server-owned run epoch and send `runEpoch` and `requestId` on
- * every session report; a protocol 4 runner bumps epochs itself and omits both, so the server
- * would reject its reports. The floor is 5: such a runner is told to update instead of taking
- * work it cannot finish.
- */
-export const MIN_SUPPORTED_RUNNER_PROTOCOL = 5;
-/** `reason` of the 409 the server returns when dispatch targets a runner below the window. */
-export const RUNNER_OUT_OF_WINDOW = 'runner_out_of_window';
-
-export function runnerProtocolOf(
-  capabilities: Pick<MachineCapabilities, 'runnerProtocolVersion'> | null | undefined,
-): number {
-  return capabilities?.runnerProtocolVersion ?? 0;
-}
-
-export function runnerOutOfWindow(
-  capabilities: MachineCapabilities | null | undefined,
-  floor: number,
-): boolean {
-  return runnerProtocolOf(capabilities) < floor;
-}
-
-export function runnerNeedsUpdate(capabilities: MachineCapabilities | null | undefined): boolean {
-  return capabilities != null && runnerProtocolOf(capabilities) < RUNNER_PROTOCOL_VERSION;
-}
-
-export function runnerNeedsVersionUpdate(
-  capabilities:
-    | Pick<
-        MachineCapabilities,
-        'runnerProtocolVersion' | 'runnerReleaseVersion' | 'runnerAutoUpdate'
-      >
-    | null
-    | undefined,
-  targetVersion: string | null | undefined,
-): boolean {
-  if (capabilities == null) return false;
-  if (runnerProtocolOf(capabilities) < RUNNER_PROTOCOL_VERSION) return true;
-  if (targetVersion == null) return false;
-  const parsedTarget = semver.valid(targetVersion);
-  if (parsedTarget === null || parsedTarget === '0.0.0') return false;
-  const current = capabilities.runnerReleaseVersion;
-  if (current === undefined) {
-    return (
-      capabilities.runnerAutoUpdate?.supported === true &&
-      capabilities.runnerAutoUpdate.state !== 'unsupported'
-    );
-  }
-  const parsedCurrent = semver.valid(current);
-  if (parsedCurrent === null || parsedCurrent === '0.0.0') {
-    return (
-      capabilities.runnerAutoUpdate?.supported === true &&
-      capabilities.runnerAutoUpdate.state !== 'unsupported'
-    );
-  }
-  if (isHotStampRunnerVersion(parsedCurrent) && !isHotStampRunnerVersion(parsedTarget)) {
-    return true;
-  }
-  return semver.lt(parsedCurrent, parsedTarget);
-}
+export * from './runner-protocol.js';
+export * from './runner-version.js';
 
 export function runsLegacyMacSandbox(
   capabilities: Pick<MachineCapabilities, 'osPlatform' | 'confinement'> | null | undefined,
@@ -657,16 +708,137 @@ export function parseStoredCapabilities(raw: unknown): MachineCapabilities | nul
   return parseReportedCapabilities(raw) ?? null;
 }
 
+function maxFutureHold(
+  previous: number | undefined,
+  reported: number | undefined,
+  now: number,
+): number | undefined {
+  const prevFuture = typeof previous === 'number' && previous > now ? previous : undefined;
+  const repFuture = typeof reported === 'number' && reported > now ? reported : undefined;
+  if (prevFuture !== undefined && repFuture !== undefined) return Math.max(prevFuture, repFuture);
+  return prevFuture ?? repFuture;
+}
+
+function mergeHold(
+  previous: QuotaGroupHold | undefined,
+  reported: QuotaGroupHold | undefined,
+  usage: MachineAccountUsage | undefined,
+  group: QuotaGroup | null,
+  now: number,
+): QuotaGroupHold {
+  const limitedUntil = maxFutureHold(previous?.limitedUntil, reported?.limitedUntil, now);
+  const cooldownUntil = maxFutureHold(previous?.cooldownUntil, reported?.cooldownUntil, now);
+  if (limitedUntil === undefined && cooldownUntil === undefined) return {};
+  const heldAt = Math.max(previous?.heldAt ?? 0, reported?.heldAt ?? 0);
+  const hold: QuotaGroupHold = {
+    ...(limitedUntil !== undefined ? { limitedUntil } : {}),
+    ...(cooldownUntil !== undefined ? { cooldownUntil } : {}),
+    ...(heldAt > 0 ? { heldAt } : {}),
+  };
+  return quotaRenewedSinceHold(hold, usage, group, now) ? {} : hold;
+}
+
+function mergeGroupHolds(
+  previous: QuotaGroupHolds | undefined,
+  reported: QuotaGroupHolds | undefined,
+  usage: MachineAccountUsage | undefined,
+  now: number,
+): QuotaGroupHolds | undefined {
+  const next: QuotaGroupHolds = {};
+  for (const group of QUOTA_GROUPS) {
+    const hold = mergeHold(previous?.[group], reported?.[group], usage, group, now);
+    if (Object.keys(hold).length > 0) next[group] = hold;
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function everyModelFamilyQuotaGroupHeld(
+  entry: Pick<MachineAccountEntry, 'limitedUntil' | 'groupHolds'>,
+  now: number,
+): boolean {
+  if (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) return true;
+  return (
+    (entry.groupHolds?.gemini?.limitedUntil ?? 0) > now &&
+    (entry.groupHolds?.['3p']?.limitedUntil ?? 0) > now
+  );
+}
+
+function mergeReportedAccountEntry(
+  previous: MachineAccountEntry | undefined,
+  reported: MachineAccountEntry,
+  now: number,
+): MachineAccountEntry {
+  if (previous === undefined) return reported;
+  if (reported.state === 'signed-out' || reported.state === 'expired') return reported;
+  const prevIdentity = previous.identity?.trim().toLowerCase() ?? '';
+  const repIdentity = reported.identity?.trim().toLowerCase() ?? '';
+  if (prevIdentity !== '' && repIdentity !== '' && prevIdentity !== repIdentity) {
+    return reported;
+  }
+  const hold = mergeHold(previous, reported, reported.usage, null, now);
+  const groupHolds = mergeGroupHolds(previous.groupHolds, reported.groupHolds, reported.usage, now);
+  const {
+    limitedUntil: _prevLimited,
+    cooldownUntil: _prevCooldown,
+    heldAt: _prevHeldAt,
+    groupHolds: _prevGroups,
+    ...base
+  } = reported;
+  const merged: MachineAccountEntry = {
+    ...base,
+    ...hold,
+    ...(groupHolds !== undefined ? { groupHolds } : {}),
+  };
+  if (merged.state === 'signed-in' && everyModelFamilyQuotaGroupHeld(merged, now)) {
+    return { ...merged, state: 'limited' };
+  }
+  return merged;
+}
+
+function mergeReportedAccounts(
+  previous: MachineAccountsCapabilities | undefined,
+  reported: MachineAccountsCapabilities | undefined,
+  now: number,
+): MachineAccountsCapabilities | undefined {
+  if (previous === undefined || reported === undefined) return reported;
+  const next: MachineAccountsCapabilities = { ...reported };
+  for (const vendor of ACCOUNT_VENDORS) {
+    const repSlot = reported[vendor];
+    const prevSlot = previous[vendor];
+    if (repSlot === undefined || prevSlot === undefined) continue;
+    const prevById = new Map(prevSlot.accounts.map((entry) => [entry.id, entry]));
+    next[vendor] = {
+      ...repSlot,
+      accounts: repSlot.accounts.map((entry) =>
+        mergeReportedAccountEntry(prevById.get(entry.id), entry, now),
+      ),
+    };
+  }
+  return next;
+}
+
 export function mergeReportedCapabilities(
   previous: MachineCapabilities | null | undefined,
   reported: MachineCapabilities,
+  now: number = Date.now(),
 ): MachineCapabilities {
   let next = reported;
   if (next.osPlatform === undefined && previous?.osPlatform !== undefined) {
     next = { ...next, osPlatform: previous.osPlatform };
   }
+  if (next.osDistribution === undefined && previous?.osDistribution !== undefined) {
+    next = { ...next, osDistribution: previous.osDistribution };
+  }
   if (next.hardware === undefined && previous?.hardware !== undefined) {
     next = { ...next, hardware: previous.hardware };
+  }
+  if (next.accounts === undefined && previous?.accounts !== undefined) {
+    next = { ...next, accounts: previous.accounts };
+  } else {
+    const mergedAccounts = mergeReportedAccounts(previous?.accounts, next.accounts, now);
+    if (mergedAccounts !== undefined) {
+      next = { ...next, accounts: mergedAccounts };
+    }
   }
   return next;
 }

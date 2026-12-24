@@ -2,11 +2,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { project } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import {
-  buildOarWorkerEvent,
-  resolveOarWorkerPlacement,
-} from '../src/services/oar-worker-dispatch.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { buildOarWorkerEvent } from '../src/services/oar/oar-worker-dispatch.js';
+import { resolveOarWorkerPlacement } from '../src/services/oar/worker-dispatch-event-plan.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -57,6 +55,7 @@ describe('s114 project worktree placement with pre-dispatch attachment metadata 
         cloneUrl: 'https://github.com/xiechimon/cairn.git',
         baseBranch: 'main',
         landingMode: 'main',
+        branch: `cairn/task-${sessionId}`,
       },
     });
 
@@ -73,6 +72,7 @@ describe('s114 project worktree placement with pre-dispatch attachment metadata 
         clientMessageId: 'msg-1',
         prompt: 'Inspect the attached screenshot and fix the bug',
         projectId,
+        runner: { id: 'machine-runner', name: 'runner' },
       },
     );
     expect(event.workspace).toEqual({
@@ -81,6 +81,7 @@ describe('s114 project worktree placement with pre-dispatch attachment metadata 
       cloneUrl: 'https://github.com/xiechimon/cairn.git',
       baseBranch: 'main',
       landingMode: 'main',
+      branch: `cairn/task-${sessionId}`,
     });
   });
 });

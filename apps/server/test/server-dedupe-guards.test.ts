@@ -34,7 +34,7 @@ describe('server service deduplication guards', () => {
       matching(
         /\bfunction\s+(?:requireTeamTodo|teamTodo|requireTodo|requireProjectRow|requireTeamBuild)\b/,
       ),
-    ).toEqual(['apps/server/src/services/tool-guards.ts']);
+    ).toEqual(['apps/server/src/services/tasks/tool-guards.ts']);
   });
 
   test('collectLines is retired and absent from server services', () => {

@@ -2,14 +2,14 @@ import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine as machineTable } from '../src/db/schema.js';
-import { coordinatorRoute } from '../src/services/coordinator-route.js';
-import { resolveWorkerRouteCandidates } from '../src/services/oar-worker-dispatch.js';
-import { upsertRoutingRule } from '../src/services/routing-rules.js';
+import { coordinatorRoute } from '../src/services/coordinator/coordinator-route.js';
+import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
+import { upsertRoutingRule } from '../src/services/providers/routing-rules.js';
 import {
   listLiveModelCatalog,
   validateLiveModelRef,
   writeTopModels,
-} from '../src/services/top-models.js';
+} from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine, issueApiKey } from './helpers.js';
 
 const disposables: (() => void)[] = [];

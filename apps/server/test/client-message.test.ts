@@ -8,7 +8,7 @@ import {
   completeClientMessage,
   findClientMessage,
   replayAfterConflict,
-} from '../src/services/client-message.js';
+} from '../src/services/conversations/client-message.js';
 
 describe('client message ledger', () => {
   test('a claimed key without a completed response is not replayable', () => {

@@ -1,10 +1,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { commitEnv, runGit } from '../src/git.js';
+import { commitEnv, runGit, runGitOk } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
 import { MachineApiError } from '../src/machine-client.js';
-import { appendAtNextOarSeq, workspaceGitReceipt } from '../src/oar-git-receipt.js';
+import {
+  appendAtNextOarSeq,
+  customShipDetail,
+  listRemoteHeadRefs,
+  workspaceGitReceipt,
+} from '../src/oar-git-receipt.js';
 import { WorkspaceManager } from '../src/workspace.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -72,6 +77,30 @@ describe('workspaceGitReceipt', () => {
       .stdout;
     expect(tree.split('\n')).not.toContain('.env');
     expect(tree).not.toContain('node_modules');
+  });
+
+  test('auto-commits a forwarded-owner brief under the task title and the product identity', async () => {
+    const cwd = await prepareWorktree();
+    writeFileSync(join(cwd, 'work.txt'), 'real work\n');
+    const productIdentity = {
+      name: 'Owner Name',
+      email: '157263579+owner@users.noreply.github.com',
+    };
+
+    await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      prompt:
+        '[Forwarded verbatim from the owner]\n![pasted-image-1.png](attachment:x/y.png)\n> fast scrolling leaves a ghost card\n[End of forwarded owner message]\n\n[Briefing from the Coordinator: clues]\nGhost card on fast scroll',
+      taskTitle: '#173 fix ghost hover card on fast scroll',
+      commitIdentity: productIdentity,
+    });
+
+    const log = (
+      await runGit(['log', '-1', '--format=%s|%an|%ae|%cn|%ce', BRANCH], { cwd: ownerRepo })
+    ).stdout.trim();
+    expect(log).toBe(
+      '#173 fix ghost hover card on fast scroll|Owner Name|157263579+owner@users.noreply.github.com|Owner Name|157263579+owner@users.noreply.github.com',
+    );
   });
 
   test('pushes the commits that already exist when the auto-commit fails, and reports both outcomes', async () => {
@@ -259,5 +288,188 @@ describe('appendAtNextOarSeq under typed rejections', () => {
     };
     await appendAtNextOarSeq(append as never, { sessionId: 's', runEpoch: 1, record });
     expect(seen).toEqual([0, 3]);
+  });
+});
+
+async function writeShipOutcome(
+  cwd: string,
+  payload: { exitCode: number; at: number; tail: string },
+): Promise<void> {
+  const gitDir = (await runGitOk(['rev-parse', '--absolute-git-dir'], { cwd })).trim();
+  writeFileSync(join(gitDir, 'cairn-ship-outcome.json'), JSON.stringify(payload));
+}
+
+describe('customShipDetail', () => {
+  test('returns missing-outcome message when no ship outcome file exists', async () => {
+    const cwd = await prepareWorktree();
+    expect(await customShipDetail(cwd, Date.now() - 1_000)).toBe(
+      '没有找到合并指令的执行结果：指令没有被运行，或运行的脚本没有留下退出码。',
+    );
+  });
+
+  test('formats non-zero, blank-tail, and zero-exit ship outcomes', async () => {
+    const cwd = await prepareWorktree();
+    const startedAt = Date.now() - 1_000;
+
+    await writeShipOutcome(cwd, { exitCode: 1, at: startedAt + 1, tail: 'gate failed' });
+    expect(await customShipDetail(cwd, startedAt)).toBe('合并指令退出码 1：\ngate failed');
+
+    await writeShipOutcome(cwd, { exitCode: 1, at: startedAt + 1, tail: '   ' });
+    expect(await customShipDetail(cwd, startedAt)).toBe('合并指令退出码 1');
+
+    await writeShipOutcome(cwd, { exitCode: 0, at: startedAt + 1, tail: 'no ref moved' });
+    expect(await customShipDetail(cwd, startedAt)).toBe(
+      '合并指令退出码 0，但远端目标分支没有变化：\nno ref moved',
+    );
+  });
+});
+
+async function prepareRemoteShipFixture(): Promise<{
+  remoteBare: string;
+  seedDir: string;
+  cwd: string;
+  beforeRefs: Map<string, string>;
+}> {
+  const remoteBare = join(root, 'remote-ship.git');
+  const seedDir = join(root, 'remote-seed');
+  mkdirSync(remoteBare, { recursive: true });
+  mkdirSync(seedDir, { recursive: true });
+  await runGitOk(['init', '--bare', '-b', 'main'], { cwd: remoteBare });
+  await runGitOk(['init', '-b', 'main'], { cwd: seedDir });
+  writeFileSync(join(seedDir, 'README.md'), '# remote\n');
+  await runGitOk(['add', '-A'], { cwd: seedDir });
+  await runGitOk(['commit', '-m', 'seed main'], { cwd: seedDir, env: commitEnv(IDENTITY) });
+  await runGitOk(['remote', 'add', 'origin', remoteBare], { cwd: seedDir });
+  await runGitOk(['push', 'origin', 'main:refs/heads/main'], { cwd: seedDir });
+
+  const prepared = await manager.prepare({
+    projectId: 'proj-remote-ship',
+    conversationId: SESSION,
+    cloneUrl: remoteBare,
+    repoKind: 'github',
+    workspacesRoot: join(root, 'workspaces-remote'),
+    credentials: null,
+    baseBranch: 'main',
+    branch: BRANCH,
+  });
+  const beforeRefs = await listRemoteHeadRefs(prepared.cwd);
+  return { remoteBare, seedDir, cwd: prepared.cwd, beforeRefs };
+}
+
+async function commitFile(cwd: string, filename: string, content: string): Promise<string> {
+  writeFileSync(join(cwd, filename), content);
+  await runGitOk(['add', filename], { cwd });
+  await runGitOk(['commit', '-m', `commit ${filename}`], { cwd, env: commitEnv(IDENTITY) });
+  return (await runGitOk(['rev-parse', 'HEAD'], { cwd })).trim();
+}
+
+describe('remote ship receipts via workspaceGitReceipt', () => {
+  test('reports shipped when headSha matches targetBranch exactly', async () => {
+    const { cwd, beforeRefs } = await prepareRemoteShipFixture();
+    const headSha = await commitFile(cwd, 'exact.txt', 'exact\n');
+    await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/main'], { cwd });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-exact', targetBranch: 'main', customInstruction: true },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt).toMatchObject({
+      branch: 'main',
+      pushed: true,
+      ship: { state: 'shipped', target: 'main', headSha },
+    });
+  });
+
+  test('reports shipped when descendant C2 is pushed to targetBranch without local fetch', async () => {
+    const { remoteBare, cwd, beforeRefs } = await prepareRemoteShipFixture();
+    await commitFile(cwd, 'base-work.txt', 'base\n');
+    await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/main'], { cwd });
+
+    const otherClone = join(root, 'other-clone');
+    await runGitOk(['clone', remoteBare, otherClone], { cwd: root });
+    await runGitOk(['checkout', 'main'], { cwd: otherClone });
+    const c2Sha = await commitFile(otherClone, 'later-c2.txt', 'later c2\n');
+    await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: otherClone });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-c2', targetBranch: 'main', customInstruction: true },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt).toMatchObject({
+      branch: 'main',
+      pushed: true,
+      ship: { state: 'shipped', target: 'main', headSha: c2Sha },
+    });
+  });
+
+  test('reports failed when targetBranch moves with unrelated commit and HEAD is already on beforeRefs', async () => {
+    const { seedDir, cwd, beforeRefs } = await prepareRemoteShipFixture();
+    await commitFile(seedDir, 'unrelated.txt', 'unrelated\n');
+    await runGitOk(['push', 'origin', 'HEAD:refs/heads/main'], { cwd: seedDir });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-unrel', targetBranch: 'main', customInstruction: false },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt.ship?.state).toBe('failed');
+  });
+
+  test('reports shipped when custom instruction lands on non-target branch shipped/custom', async () => {
+    const { cwd, beforeRefs } = await prepareRemoteShipFixture();
+    const headSha = await commitFile(cwd, 'custom.txt', 'custom\n');
+    await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/shipped/custom'], { cwd });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-custom', targetBranch: 'main', customInstruction: true },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt).toMatchObject({
+      branch: 'shipped/custom',
+      pushed: true,
+      ship: { state: 'shipped', target: 'shipped/custom', headSha },
+    });
+  });
+
+  test('rejects staging branches preflight/* and cairn/task-* as remote ship targets', async () => {
+    const { cwd, beforeRefs } = await prepareRemoteShipFixture();
+    await commitFile(cwd, 'staging.txt', 'staging\n');
+    await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/preflight/m-test/lane-1'], {
+      cwd,
+    });
+    await runGitOk(['push', '--no-force', 'origin', 'HEAD:refs/heads/cairn/task-other-session'], {
+      cwd,
+    });
+
+    const receipt = await workspaceGitReceipt({
+      ...receiptInput(cwd, manager),
+      ship: {
+        spec: { shipId: 's-staging', targetBranch: 'main', customInstruction: true },
+        beforeRefs,
+        startedAt: Date.now(),
+      },
+    });
+
+    expect(receipt.ship?.state).toBe('failed');
+    expect(receipt.ship?.target).toBe(BRANCH);
   });
 });

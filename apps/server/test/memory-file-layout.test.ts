@@ -3,7 +3,7 @@ import { HttpError } from '../src/lib/errors.js';
 import {
   canonicalMemoryDocumentPath,
   canonicalMemoryTopicRenamePath,
-} from '../src/services/memory-file-layout.js';
+} from '../src/services/memory/memory-file-layout.js';
 
 describe('canonicalMemoryDocumentPath', () => {
   test('normalizes bare topic names, memory/ prefixes, and MEMORY.md', () => {

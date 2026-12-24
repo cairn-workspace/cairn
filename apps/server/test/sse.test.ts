@@ -3,16 +3,16 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build as buildTable } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { publishBuild } from '../src/services/builds.js';
-import { setTodoPhase } from '../src/services/todos.js';
-import { insertMachine, openStream, req, seedSessionRoute } from './helpers.js';
+import { publishBuild } from '../src/services/tasks/builds.js';
+import { setTodoPhase } from '../src/services/tasks/todos.js';
+import { insertMachine, openStream, req, seedTaskModel } from './helpers.js';
 import { bootStreamServer as bootServer } from './sse-fixture.js';
 
 describe('the SSE team stream (the r5 §7.2 document event shape)', () => {
   test('ping and full todo/build documents carry no payload sequence', async () => {
     const s = bootServer({ pingIntervalMs: 50 });
     insertMachine(s);
-    seedSessionRoute(s);
+    seedTaskModel(s);
     const stream = await openStream(s.app, s.team.id);
     try {
       const ping = await stream.next((ev) => ev.type === 'ping');
@@ -108,8 +108,7 @@ describe('the SSE team stream (the r5 §7.2 document event shape)', () => {
     await stream.next((ev) => ev.type === 'ping');
     expect(s.hub.subscriberCount(s.team.id)).toBe(1);
     stream.close();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(s.hub.subscriberCount(s.team.id)).toBe(0);
+    await expect.poll(() => s.hub.subscriberCount(s.team.id)).toBe(0);
   });
 
   test('an unknown team 404 {error} (the team stays one seeded row)', async () => {

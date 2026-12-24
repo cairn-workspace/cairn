@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -22,16 +22,20 @@ import {
 } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
-import { createStreamTicketBook } from '../../apps/server/src/services/browser-session.js';
-import type { BuildDeps } from '../../apps/server/src/services/builds.js';
-import { ConversationStreamHub, TeamStreamHub } from '../../apps/server/src/services/events.js';
-import { MachineWakeHub } from '../../apps/server/src/services/machine-wake-hub.js';
-import { newMcpOAuthState } from '../../apps/server/src/services/mcp-servers.js';
-import { ProviderCredentialStateMachine } from '../../apps/server/src/services/provider-state-machine.js';
-import { createScheduler } from '../../apps/server/src/services/scheduler.js';
-import { attachTeamStreamSockets } from '../../apps/server/src/services/team-stream-socket.js';
+import { attachTeamStreamSockets } from '../../apps/server/src/services/conversations/team-stream-socket.js';
+import { newMcpOAuthState } from '../../apps/server/src/services/integrations/mcp-servers.js';
+import { createStreamTicketBook } from '../../apps/server/src/services/machines/browser-session.js';
+import { MachineWakeHub } from '../../apps/server/src/services/machines/machine-wake-hub.js';
+import { ProviderCredentialStateMachine } from '../../apps/server/src/services/providers/provider-state-machine.js';
+import { writeTopModels } from '../../apps/server/src/services/providers/top-models.js';
+import { createScheduler } from '../../apps/server/src/services/schedules/scheduler.js';
+import {
+  ConversationStreamHub,
+  TeamStreamHub,
+} from '../../apps/server/src/services/system/events.js';
+import type { BuildDeps } from '../../apps/server/src/services/tasks/builds.js';
 import { createTestApiKey, stampPersonSendBody } from '../../apps/server/test/helpers.js';
-import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/testing/test-tmpdir.mjs';
 
 export const AGENT_ID = 'agent-it-1';
 
@@ -78,7 +82,6 @@ export interface RealServer {
   attachmentsDir: string;
   skillsDir: string;
   skillSourcesPath: string;
-  mcpConfigPath: string;
   todoPhase(todoId: string): string;
   scheduler: Scheduler | null;
   close(): Promise<void>;
@@ -114,9 +117,7 @@ export async function bootRealServer(opts: {
   bare?: boolean;
   claimHoldMs?: number;
   agentDescription?: string;
-  webDir?: string;
   scheduler?: boolean;
-  mcpConfigPath?: string;
   dbPath?: string;
   homeDir?: string;
   port?: number;
@@ -141,9 +142,6 @@ export async function bootRealServer(opts: {
   const dataDir = takeDir('it-data-');
   const skillSourcesPath = join(takeDir('it-skill-sources-'), 'skill-sources.json');
   const homeDir = opts.homeDir ?? takeDir('it-home-');
-  const ownMcpConfig = opts.mcpConfigPath === undefined;
-  const mcpConfigPath = opts.mcpConfigPath ?? join(takeDir('it-mcp-'), 'mcp.json');
-  if (ownMcpConfig) writeFileSync(mcpConfigPath, '{}\n');
   let closed = false;
   const releaseOwned = (): void => {
     pendingReleases.delete(releaseOwned);
@@ -173,9 +171,7 @@ export async function bootRealServer(opts: {
       dataDir,
       skillSourcesPath,
       homeDir,
-      webDir: opts.webDir ?? null,
       authToken: null,
-      mcpConfigPath,
       providerTestFetch: opts.providerTestFetch ?? defaultProviderTestFetch,
       providerCredentialStateMachine: new ProviderCredentialStateMachine(db),
     };
@@ -259,21 +255,16 @@ export async function bootRealServer(opts: {
     }
     if (
       opts.bare !== true &&
-      db.select().from(routingRuleTable).where(eq(routingRuleTable.id, AGENT_ID)).get() ===
-        undefined
+      db
+        .select()
+        .from(workPolicyTable)
+        .where(eq(workPolicyTable.id, `${AGENT_ID}-policy`))
+        .get() === undefined
     ) {
       const now = Date.now();
-      db.insert(routingRuleTable)
-        .values({
-          id: AGENT_ID,
-          teamId: team.id,
-          use: 'session',
-          provider: 'stub-gw',
-          modelId: 'stub-model',
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
+      writeTopModels(db, team.id, [
+        { provider: 'stub-gw', modelId: 'stub-model', thinkingLevel: null },
+      ]);
       db.insert(workPolicyTable)
         .values({
           id: `${AGENT_ID}-policy`,
@@ -326,7 +317,6 @@ export async function bootRealServer(opts: {
       attachmentsDir,
       skillsDir,
       skillSourcesPath,
-      mcpConfigPath,
       todoPhase(todoId: string) {
         return db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase ?? '';
       },
@@ -474,7 +464,9 @@ export async function openPanelTask(page: Page, title: string): Promise<void> {
     const panel = page.locator('aside.side-panel').first();
     if (!(await panel.isVisible())) {
       const toggle = page.getByTestId('drawer-toggle');
-      if (await toggle.isVisible()) await toggle.click();
+      if ((await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) !== 'true') {
+        await toggle.click();
+      }
     }
     const collapsedFolds = page.locator('[data-testid^="details-fold-"][aria-expanded="false"]');
     const foldCount = await collapsedFolds.count();

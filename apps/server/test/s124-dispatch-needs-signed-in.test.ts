@@ -3,11 +3,11 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { readWaitingQuotaWait } from '../src/services/quota-classifier.js';
-import { writeTopModels } from '../src/services/top-models.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { readWaitingQuotaWaits } from '../src/services/providers/quota-classifier.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -58,7 +58,7 @@ describe('s124: dispatch requires signed-in non-limited active account for CLI r
     const s = bootServer({ authToken: 'tok-s124-1' });
     disposables.push(() => s.dispose());
 
-    const macminiId = insertMachine(s, { name: 'Ians-Mac-mini.local' });
+    const macminiId = insertMachine(s, { name: 'macmini.local' });
     const twdevId = insertMachine(s, { name: 'tw-dev' });
     setMachineClaudeAccount(s, macminiId, 'signed-out');
     setMachineClaudeAccount(s, twdevId, 'signed-in');
@@ -92,7 +92,7 @@ describe('s124: dispatch requires signed-in non-limited active account for CLI r
     const s = bootServer({ authToken: 'tok-s124-2' });
     disposables.push(() => s.dispose());
 
-    const macminiId = insertMachine(s, { name: 'Ians-Mac-mini.local' });
+    const macminiId = insertMachine(s, { name: 'macmini.local' });
     const twdevId = insertMachine(s, { name: 'tw-dev' });
     setMachineClaudeAccount(s, macminiId, 'signed-out');
     setMachineClaudeAccount(s, twdevId, 'signed-out');
@@ -145,7 +145,7 @@ describe('s124: dispatch requires signed-in non-limited active account for CLI r
     const s = bootServer({ authToken: 'tok-s124-3' });
     disposables.push(() => s.dispose());
 
-    const macminiId = insertMachine(s, { name: 'Ians-Mac-mini.local' });
+    const macminiId = insertMachine(s, { name: 'macmini.local' });
     const twdevId = insertMachine(s, { name: 'tw-dev' });
     const earlier = Date.now() + 10 * 60_000;
     const later = Date.now() + 30 * 60_000;
@@ -162,7 +162,8 @@ describe('s124: dispatch requires signed-in non-limited active account for CLI r
       });
       expect(res.status).toBe('rate_limited');
       expect(res.machineId).toBeNull();
-      const wait = readWaitingQuotaWait(s.db, res.workerSessionId);
+      const wait =
+        readWaitingQuotaWaits(s.db, [res.workerSessionId]).get(res.workerSessionId) ?? null;
       expect(wait).not.toBeNull();
       expect(wait?.probeAt).toBe(earlier);
     } finally {
@@ -175,7 +176,7 @@ describe('s124: dispatch requires signed-in non-limited active account for CLI r
     const s = bootServer({ authToken: 'tok-s124-4' });
     disposables.push(() => s.dispose());
 
-    const macminiId = insertMachine(s, { name: 'Ians-Mac-mini.local' });
+    const macminiId = insertMachine(s, { name: 'macmini.local' });
     const twdevId = insertMachine(s, { name: 'tw-dev' });
     setMachineClaudeAccount(s, macminiId, 'signed-out');
     setMachineClaudeAccount(s, twdevId, 'signed-out');

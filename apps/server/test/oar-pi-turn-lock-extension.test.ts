@@ -9,7 +9,7 @@ import {
   removeTurnLockFile,
   turnLockFilePath,
   writeTurnLockFile,
-} from '../src/services/oar-pi-turn-lock-extension.js';
+} from '../src/services/oar/oar-pi-turn-lock-extension.js';
 
 const tempDirs: string[] = [];
 
@@ -51,7 +51,6 @@ describe('oar-pi-turn-lock-extension lock labels and open state', () => {
     const cases = [
       ['locked:mail', 'mail'],
       ['locked:memory-edit', 'memory-edit'],
-      ['locked:report', 'report'],
       ['locked', 'restricted'],
     ] as const;
 

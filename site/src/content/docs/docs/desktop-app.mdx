@@ -1,0 +1,43 @@
+---
+title: Desktop app
+description: The menu bar icon, staying awake, updates and switching this computer to another Cairn host.
+---
+
+The desktop app runs the server and a Runner on this computer and signs you in as the owner. To install it, see [Install](/docs/install/).
+
+## The menu bar or tray icon
+
+Closing the window does not stop Cairn. Its icon in the macOS menu bar or Windows tray shows:
+
+- **Waiting on you** and **In progress**: click a task to open it.
+- Tokens used today.
+- The Runner on this computer, which you can switch off and on.
+- **Stay awake**, on a Mac.
+- **Settings** and **Quit Cairn**. Quitting stops the work on this computer.
+
+### Stay awake
+
+On a Mac, Cairn keeps the computer from sleeping while a task runs. The screen may still turn off. Turn on **Stay awake** and choose **Keep the screen on** if the display should stay on too.
+
+A closed laptop goes to sleep and its tasks wait. For work that must run around the clock, use a computer that stays on; see [Keep a Mac mini online](/guides/mac-mini-always-on-runner/).
+
+## Use another Cairn host
+
+One Cairn can serve several computers. Open **Settings → Runners**, find **Host connection** at the bottom and choose **Change host**. Pick a host found on your local network, enter its address, or paste a pairing link from its **Remote access** page.
+
+- This computer then shows that host's data and joins it as a Runner.
+- If you pasted a pairing link and the other host is still empty, Cairn first moves this computer's data there. This is how you switch to a new main computer. A host that already has data keeps it, and this computer only connects.
+
+Choose **This computer** to go back. On a new installation, **Connect existing Cairn host** on the welcome screen does the same.
+
+## Updates
+
+The app checks for updates by itself and installs them when you step away. **Check for Updates** in the menu checks now.
+
+| Message | What to do |
+|---|---|
+| **Move Cairn to Applications to update it automatically** | Drag the app to Applications and open it from there. |
+| **Cairn's folder is read-only, so it cannot update itself** | Move it to a folder you can write to. |
+| **The update signature could not be verified** | Nothing was installed. Download the app again from the release page. |
+
+Keys that exist only in the desktop app are in [Keyboard shortcuts](/docs/shortcuts/).

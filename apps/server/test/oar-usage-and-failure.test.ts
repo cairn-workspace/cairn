@@ -1,120 +1,13 @@
-import type { RawEvent } from '@botiverse/oar';
 import type { StreamRecord } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
+import { extractRecordUsage } from '../src/services/oar/run-timeline-shared.js';
 import {
   automaticRetryDueAt,
   classifyOarFailure,
   resolvedClassFor,
-} from '../src/services/retry-policy.js';
-import { extractOarSessionUsage, extractRecordUsage } from '../src/services/run-timeline-shared.js';
+} from '../src/services/tasks/retry-policy.js';
 
 describe('s156: OAR observe usage + failureAdvice wiring', () => {
-  it('extractOarSessionUsage delegates to @botiverse/oar/observe usageOf and contextUsageOf', () => {
-    const records: RawEvent[] = [
-      {
-        kind: 'frame',
-        seq: 0,
-        receivedAt: 1_000,
-        sessionId: 'sess-1',
-        agentPath: [],
-        body: {
-          type: 'system',
-          native: null,
-          events: [{ kind: 'model', model: 'claude-sonnet-4-6' }],
-        },
-      },
-      {
-        kind: 'frame',
-        seq: 1,
-        receivedAt: 2_000,
-        sessionId: 'sess-1',
-        spanId: 'turn-1',
-        agentPath: [],
-        body: {
-          type: 'assistant',
-          native: null,
-          events: [
-            {
-              kind: 'usage',
-              usage: {
-                tokens: {
-                  input: 1200,
-                  output: 450,
-                  cacheRead: 300,
-                  cacheWrite: 100,
-                },
-                context: {
-                  tokens: 1650,
-                  contextWindow: 200_000,
-                  percent: (1650 / 200_000) * 100,
-                },
-              },
-            },
-          ],
-        },
-      },
-      {
-        kind: 'frame',
-        seq: 2,
-        receivedAt: 3_000,
-        sessionId: 'sess-1',
-        spanId: 'turn-2',
-        agentPath: ['sub-1'],
-        body: {
-          type: 'assistant',
-          native: null,
-          events: [
-            {
-              kind: 'usage',
-              usage: {
-                tokens: {
-                  input: 800,
-                  output: 250,
-                  cacheRead: 50,
-                },
-              },
-            },
-          ],
-        },
-      },
-      {
-        kind: 'frame',
-        seq: 3,
-        receivedAt: 4_000,
-        sessionId: 'sess-1',
-        spanId: 'turn-2',
-        agentPath: [],
-        body: {
-          type: 'assistant',
-          native: null,
-          events: [
-            {
-              kind: 'usage',
-              usage: {
-                context: {
-                  tokens: 2700,
-                  contextWindow: 200_000,
-                  percent: (2700 / 200_000) * 100,
-                },
-              },
-            },
-          ],
-        },
-      },
-    ];
-
-    const result = extractOarSessionUsage(records, 'sess-1');
-    expect(result.model).toBe('claude-sonnet-4-6');
-    expect(result.usage).toEqual({
-      input: 2000,
-      output: 700,
-      cacheRead: 350,
-      cacheWrite: 100,
-      contextTokens: 2700,
-      contextWindow: 200_000,
-    });
-  });
-
   it('extractRecordUsage reads canonical OAR UsageReport shapes and falls back to legacy payloads', () => {
     const canonical = extractRecordUsage({
       sessionId: 'sess-1',
@@ -131,7 +24,7 @@ describe('s156: OAR observe usage + failureAdvice wiring', () => {
     } satisfies StreamRecord);
     expect(canonical.model).toBe('gpt-5');
     expect(canonical.cumulative).toEqual({
-      input: 500,
+      input: 400,
       output: 120,
       cacheRead: 80,
       cacheWrite: 20,

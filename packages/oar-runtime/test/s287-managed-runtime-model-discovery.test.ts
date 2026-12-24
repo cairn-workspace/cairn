@@ -1,4 +1,9 @@
-import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/shared';
+import {
+  MANAGED_CLI_DESCRIPTORS,
+  MANAGED_INSTALL_RUNTIME_IDS,
+  type ManagedInstallRuntime,
+  OAR_MANAGED_HARNESSES,
+} from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import {
   ensureStandardCliPathsInEnv,
@@ -37,6 +42,7 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
           kind: 'ok' as const,
           models: [
             { id: 'hy4flash-free', displayName: 'Hy4 flash' },
+            { id: 'hy4flash', displayName: 'Hy4 flash' },
             { id: 'hy4std', displayName: 'Hy4' },
           ],
         };
@@ -53,14 +59,18 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
     expect(entry.installState).toBe('available');
     expect(entry.version).toBe('2.190.0');
     expect(entry.authState).toBe('logged_in');
-    expect(entry.models?.map((m) => m.id)).toEqual(['hy4flash-free', 'hy4std']);
+    expect(entry.models?.map((m) => ({ id: m.id, name: m.name }))).toEqual([
+      { id: 'hy4flash-free', name: 'Hy4 flash Free' },
+      { id: 'hy4flash', name: 'Hy4 flash' },
+      { id: 'hy4std', name: 'Hy4' },
+    ]);
     expect(maxActive).toBe(2);
   });
 
   it('probes models for every available harness in OAR_MANAGED_HARNESSES when includeModels is true', async () => {
     const overrides = Object.fromEntries(
-      OAR_MANAGED_HARNESSES.map((descriptor) => {
-        const id = descriptor.id as OarManagedHarnessRuntime;
+      [...OAR_MANAGED_HARNESSES, ...MANAGED_CLI_DESCRIPTORS].map((descriptor) => {
+        const id = descriptor.id as ManagedInstallRuntime;
         return [
           id,
           {
@@ -91,7 +101,7 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
       runtimes: overrides as never,
     });
 
-    expect(entries).toHaveLength(OAR_MANAGED_HARNESSES.length);
+    expect(entries).toHaveLength(MANAGED_INSTALL_RUNTIME_IDS.length);
     for (const entry of entries) {
       expect(entry.installState).toBe('available');
       expect(entry.authState).toBe('logged_in');
@@ -101,10 +111,78 @@ describe('s287 managed runtime model discovery across all 24 OAR harnesses', () 
     expect(codebuddy?.models?.some((m) => m.id === 'hy4flash-free')).toBe(true);
   });
 
+  it('normalizes ACP effort aliases so a level set is not silently dropped', async () => {
+    const entry = await probeManagedRuntime('codebuddy', {
+      includeModels: true,
+      forceRefresh: true,
+      timeoutMs: 5_000,
+      runtimes: {
+        codebuddy: {
+          installation: async () => ({
+            kind: 'available' as const,
+            via: 'executable' as const,
+            command: '/home/linuxbrew/.linuxbrew/bin/codebuddy',
+            version: '2.190.0',
+          }),
+          authStatus: async () => ({ kind: 'logged_in' as const }),
+          listModels: async () => ({
+            kind: 'ok' as const,
+            models: [
+              { id: 'with-none', displayName: 'With none', effortLevels: ['none', 'high'] },
+              { id: 'only-none', displayName: 'Only none', effortLevels: ['none'] },
+            ],
+          }),
+        } as never,
+      },
+    });
+    expect(entry.models?.find((m) => m.id === 'with-none')?.thinkingLevels).toEqual([
+      'off',
+      'high',
+    ]);
+    expect(entry.models?.find((m) => m.id === 'only-none')?.thinkingLevels).toEqual(['off']);
+  });
+
+  it('tells a model whose effort menu the runtime could not read from one that has none', async () => {
+    const entry = await probeManagedRuntime('codebuddy', {
+      includeModels: true,
+      forceRefresh: true,
+      timeoutMs: 5_000,
+      runtimes: {
+        codebuddy: {
+          installation: async () => ({
+            kind: 'available' as const,
+            via: 'executable' as const,
+            command: '/home/linuxbrew/.linuxbrew/bin/codebuddy',
+            version: '2.190.0',
+          }),
+          authStatus: async () => ({ kind: 'logged_in' as const }),
+          listModels: async () => ({
+            kind: 'ok' as const,
+            models: [
+              { id: 'none', displayName: 'No effort' },
+              {
+                id: 'unread',
+                displayName: 'Unread',
+                effortUnavailableReason:
+                  'Native model selection did not return a confirmed effort menu.',
+              },
+            ],
+          }),
+        } as never,
+      },
+    });
+    expect(entry.models?.find((m) => m.id === 'none')).toEqual({ id: 'none', name: 'No effort' });
+    expect(entry.models?.find((m) => m.id === 'unread')).toEqual({
+      id: 'unread',
+      name: 'Unread',
+      thinkingUnknown: true,
+    });
+  });
+
   it('appends Linuxbrew and macOS Homebrew bin directories to minimal systemd PATH', () => {
     const env: NodeJS.ProcessEnv = {
       PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin',
-      HOME: '/home/xmon',
+      HOME: '/home/alice',
     };
     const updated = ensureStandardCliPathsInEnv(env);
     expect(updated).toContain('/home/linuxbrew/.linuxbrew/bin');

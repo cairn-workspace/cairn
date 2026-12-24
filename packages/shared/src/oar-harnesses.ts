@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isAcpProviderId } from './acp-wire.js';
 import { ACCOUNT_VENDORS, type AccountVendor, isAccountVendor } from './records/runner-accounts.js';
 import { type HarnessRuntime, harnessRuntimeSchema } from './records/stream.js';
 import { thinkingLevelSchema } from './thinking-levels.js';
@@ -20,6 +21,13 @@ const NATIVE_GEMINI_AGENTS: readonly RepoInstructionFilename[] = Object.freeze([
 ]);
 const NATIVE_NONE: readonly RepoInstructionFilename[] = Object.freeze([]);
 
+export const HARNESS_CREDENTIAL_STORAGE_MODES = [
+  'directory_isolated',
+  'vault_hotswap',
+  'api_key_pool',
+] as const;
+export type HarnessCredentialStorageMode = (typeof HARNESS_CREDENTIAL_STORAGE_MODES)[number];
+
 export interface OarHarnessDescriptor {
   readonly id: HarnessRuntime;
   readonly label: string;
@@ -27,6 +35,7 @@ export interface OarHarnessDescriptor {
   readonly executionEnvironment: 'host-local';
   readonly isolatesConfigDir: false;
   readonly supportsModelSelection: boolean;
+  readonly credentialStorage: HarnessCredentialStorageMode;
   readonly nativeInstructionFiles: readonly RepoInstructionFilename[];
   readonly community?: true;
 }
@@ -40,6 +49,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_CLAUDE,
     }),
     codex: Object.freeze({
@@ -49,6 +59,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     antigravity: Object.freeze({
@@ -58,6 +69,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_GEMINI_AGENTS,
     }),
     devin: Object.freeze({
@@ -67,6 +79,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
     }),
     opencode: Object.freeze({
@@ -76,6 +89,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
     }),
     pi: Object.freeze({
@@ -85,6 +99,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
     }),
     cursor: Object.freeze({
@@ -94,6 +109,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'vault_hotswap',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
     }),
     kimi: Object.freeze({
@@ -103,6 +119,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     grok: Object.freeze({
@@ -112,6 +129,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     qwen: Object.freeze({
@@ -121,6 +139,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     qoder: Object.freeze({
@@ -130,6 +149,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     codebuddy: Object.freeze({
@@ -139,6 +159,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS_CLAUDE,
     }),
     factory: Object.freeze({
@@ -148,6 +169,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     bottega: Object.freeze({
@@ -157,6 +179,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     dsh: Object.freeze({
@@ -166,6 +189,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     muse: Object.freeze({
@@ -175,6 +199,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
     }),
     morph: Object.freeze({
@@ -184,6 +209,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -194,6 +220,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -204,6 +231,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -214,6 +242,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -224,6 +253,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -234,6 +264,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -244,6 +275,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'directory_isolated',
       nativeInstructionFiles: NATIVE_AGENTS,
       community: true,
     }),
@@ -254,6 +286,7 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
       supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
       community: true,
     }),
@@ -263,7 +296,8 @@ export const OAR_HARNESS_CATALOG: Readonly<Record<HarnessRuntime, OarHarnessDesc
       cliCommand: null,
       executionEnvironment: 'host-local',
       isolatesConfigDir: false,
-      supportsModelSelection: false,
+      supportsModelSelection: true,
+      credentialStorage: 'api_key_pool',
       nativeInstructionFiles: NATIVE_NONE,
     }),
   });
@@ -301,6 +335,24 @@ export const OAR_MANAGED_HARNESSES: readonly OarHarnessDescriptor[] = Object.fre
   OAR_HARNESS_CATALOG.oi,
 ]);
 
+export const MANAGED_CLI_RUNTIMES = ['doubao'] as const;
+export type ManagedCliRuntime = (typeof MANAGED_CLI_RUNTIMES)[number];
+export type ManagedInstallRuntime = OarManagedHarnessRuntime | ManagedCliRuntime;
+
+export interface ManagedCliDescriptor {
+  readonly id: ManagedCliRuntime;
+  readonly label: string;
+  readonly cliCommand: string;
+}
+
+export const MANAGED_CLI_DESCRIPTORS: readonly ManagedCliDescriptor[] = Object.freeze([
+  Object.freeze({ id: 'doubao', label: '豆包', cliCommand: 'doubao' }),
+]);
+
+export function isManagedCliRuntime(value: string | null | undefined): value is ManagedCliRuntime {
+  return (MANAGED_CLI_RUNTIMES as readonly string[]).includes(value ?? '');
+}
+
 export const oarRuntimeInstallStateSchema = z.enum([
   'available',
   'not_found',
@@ -322,11 +374,13 @@ export const oarRuntimeModelSchema = z.object({
   id: z.string().min(1).max(256),
   name: z.string().min(1).max(256),
   thinkingLevels: z.array(thinkingLevelSchema).max(12).optional(),
+  thinkingUnknown: z.literal(true).optional(),
+  supportsFastMode: z.literal(true).optional(),
 });
 export type OarRuntimeModel = z.infer<typeof oarRuntimeModelSchema>;
 
 export const oarRuntimeInventoryEntrySchema = z.object({
-  runtime: harnessRuntimeSchema,
+  runtime: z.union([harnessRuntimeSchema, z.enum(MANAGED_CLI_RUNTIMES)]),
   installState: oarRuntimeInstallStateSchema,
   version: z.string().min(1).max(64).optional(),
   verifiedVersion: z.string().min(1).max(64).optional(),
@@ -401,8 +455,8 @@ export interface AcpPublicRegistryPreset {
 }
 
 export function acpPlatformKey(
-  platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch,
+  platform: string = typeof process !== 'undefined' ? process.platform : 'linux',
+  arch: string = typeof process !== 'undefined' ? process.arch : '',
 ): string {
   const osPart = platform === 'darwin' ? 'darwin' : platform === 'win32' ? 'windows' : 'linux';
   const archPart = arch === 'arm64' ? 'aarch64' : 'x86_64';
@@ -411,7 +465,7 @@ export function acpPlatformKey(
 
 export function resolveAcpDistribution(
   distribution: AcpRegistryDistribution | undefined,
-  opts?: { readonly platform?: NodeJS.Platform; readonly arch?: string },
+  opts?: { readonly platform?: string; readonly arch?: string },
 ): {
   readonly command: string;
   readonly args: readonly string[];
@@ -447,6 +501,41 @@ export function resolveAcpDistribution(
   }
   return null;
 }
+
+export const DOUBAO_ACP_AGENT_ID = 'doubao';
+export const KIRO_ACP_AGENT_ID = 'kiro';
+export {
+  ACP_PROVIDER_PREFIX,
+  acpAgentIdFromProvider,
+  acpProviderId,
+  formatAcpWireModel,
+  isAcpProviderId,
+  parseAcpWireModel,
+} from './acp-wire.js';
+
+const DOUBAO_ACP_PRESET: AcpPublicRegistryPreset = Object.freeze({
+  id: DOUBAO_ACP_AGENT_ID,
+  name: '豆包 (Doubao)',
+  description: 'ByteDance Doubao CLI native ACP server',
+  command: 'doubao',
+  args: ['acp', 'serve'],
+});
+
+const KIRO_ACP_PRESET: AcpPublicRegistryPreset = Object.freeze({
+  id: KIRO_ACP_AGENT_ID,
+  name: 'Kiro CLI',
+  description: 'Amazon Kiro coding agent in native ACP mode',
+  repository: 'https://github.com/kirodotdev/Kiro',
+  website: 'https://kiro.dev/docs/cli/acp/',
+  icon: 'https://cdn.agentclientprotocol.com/registry/v1/latest/kiro.svg',
+  command: 'kiro-cli',
+  args: ['acp'],
+});
+
+export const ACP_AUTO_DETECT_PRESETS: readonly AcpPublicRegistryPreset[] = Object.freeze([
+  DOUBAO_ACP_PRESET,
+  KIRO_ACP_PRESET,
+]);
 
 export const ACP_PUBLIC_REGISTRY_PRESETS: readonly AcpPublicRegistryPreset[] = Object.freeze([
   Object.freeze({
@@ -491,6 +580,7 @@ export const ACP_PUBLIC_REGISTRY_PRESETS: readonly AcpPublicRegistryPreset[] = O
     command: 'dima',
     args: ['acp'],
   }),
+  KIRO_ACP_PRESET,
 ]);
 
 export function isHarnessRuntime(value: string | null | undefined): value is HarnessRuntime {
@@ -501,14 +591,40 @@ export const OAR_MANAGED_HARNESS_IDS: readonly OarManagedHarnessRuntime[] = Obje
   OAR_MANAGED_HARNESSES.map((descriptor) => descriptor.id as OarManagedHarnessRuntime),
 );
 
-export type OarRunnerAccountVendor = Extract<AccountVendor, OarManagedHarnessRuntime>;
+export const MANAGED_INSTALL_RUNTIME_IDS: readonly ManagedInstallRuntime[] = Object.freeze([
+  ...OAR_MANAGED_HARNESS_IDS,
+  ...MANAGED_CLI_RUNTIMES,
+]);
+
+export const OAR_RUNNER_ONLY_ACCOUNT_VENDORS = [
+  'doubao',
+] as const satisfies readonly AccountVendor[];
+
+export type OarHarnessAccountVendor = Extract<AccountVendor, OarManagedHarnessRuntime>;
+
+export type OarRunnerAccountVendor =
+  | OarHarnessAccountVendor
+  | (typeof OAR_RUNNER_ONLY_ACCOUNT_VENDORS)[number];
+
+export function isRunnerOnlyAccountVendor(vendor: AccountVendor): boolean {
+  return (OAR_RUNNER_ONLY_ACCOUNT_VENDORS as readonly string[]).includes(vendor);
+}
 
 export const OAR_RUNNER_ACCOUNT_VENDORS: readonly OarRunnerAccountVendor[] = Object.freeze(
-  ACCOUNT_VENDORS.filter((vendor): vendor is OarRunnerAccountVendor => isHarnessRuntime(vendor)),
+  ACCOUNT_VENDORS.filter(
+    (vendor): vendor is OarRunnerAccountVendor =>
+      isHarnessRuntime(vendor) || isRunnerOnlyAccountVendor(vendor),
+  ),
+);
+
+export const OAR_HARNESS_ACCOUNT_VENDORS: readonly OarHarnessAccountVendor[] = Object.freeze(
+  ACCOUNT_VENDORS.filter((vendor): vendor is OarHarnessAccountVendor => isHarnessRuntime(vendor)),
 );
 
 export const OAR_SERVER_ONLY_ACCOUNT_VENDORS: readonly AccountVendor[] = Object.freeze(
-  ACCOUNT_VENDORS.filter((vendor) => !isHarnessRuntime(vendor)),
+  ACCOUNT_VENDORS.filter(
+    (vendor) => !isHarnessRuntime(vendor) && !isRunnerOnlyAccountVendor(vendor),
+  ),
 );
 
 export function toHarnessRuntime(value: string | null | undefined): HarnessRuntime | null {
@@ -517,6 +633,18 @@ export function toHarnessRuntime(value: string | null | undefined): HarnessRunti
   if (norm === 'claude-code' || norm === 'claude code') return 'claude';
   if (norm === 'cairn') return 'pi';
   if (norm === 'opencode-go') return 'opencode';
+  if (norm === 'kimi-coding') return 'kimi';
+  if (
+    norm === 'qwen-token-plan' ||
+    norm === 'qwen-token-plan-cn' ||
+    norm === 'qwen-token-plan-individual'
+  ) {
+    return 'qwen';
+  }
+  if (norm === 'mcode') return 'minimax-code';
+  if (norm === 'qodercli') return 'qoder';
+  if (norm === 'droid') return 'factory';
+  if (isAcpProviderId(norm)) return 'acp';
   return isHarnessRuntime(norm) ? norm : null;
 }
 

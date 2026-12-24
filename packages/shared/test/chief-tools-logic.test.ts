@@ -3,16 +3,8 @@ import {
   CHIEF_REMOTE_TOOLS,
   CHIEF_REPLY_TOOLS,
   CHIEF_ROUTER_THREADS_PAGE,
-  CHIEF_ROUTER_TOOL_NAMES,
   CHIEF_ROUTER_TOOLS,
-  CHIEF_TOOL_CATEGORIES,
-  CHIEF_TOOL_COUNT,
-  CHIEF_TOOL_NAMES,
-  CHIEF_TOOLS_ADDED,
-  CHIEF_TOOLS_REMOVED,
-  CHIEF_TOOLS_REMOVED_UNDER_D60,
   COORDINATOR_MEMORY_REMOTE_TOOLS,
-  CORE_COORDINATOR_TOOLS,
   coordinatorDispatchTaskParamsSchema,
   coordinatorUpdateTodoParamsSchema,
   DISPATCH_TASK_STATUSES,
@@ -51,145 +43,6 @@ function findTool<T extends { readonly name: string }>(tools: readonly T[], name
 }
 
 describe('chief-tools constant tables and cross-invariants', () => {
-  it('enforces CHIEF_TOOL_COUNT=45, sorted CHIEF_TOOL_NAMES, and 1:1 bijection with CHIEF_REMOTE_TOOLS', () => {
-    expect(CHIEF_TOOL_COUNT).toBe(45);
-    expect(CHIEF_REMOTE_TOOLS).toHaveLength(CHIEF_TOOL_COUNT);
-    expect(CHIEF_TOOL_NAMES).toHaveLength(CHIEF_TOOL_COUNT);
-    expect(new Set(CHIEF_TOOL_NAMES).size).toBe(CHIEF_TOOL_COUNT);
-
-    const remoteNames = CHIEF_REMOTE_TOOLS.map((tool) => tool.name);
-    expect(new Set(remoteNames).size).toBe(CHIEF_TOOL_COUNT);
-    expect([...CHIEF_TOOL_NAMES]).toEqual([...CHIEF_TOOL_NAMES].sort());
-    expect([...CHIEF_TOOL_NAMES]).toEqual([...remoteNames].sort());
-
-    for (let i = 1; i < CHIEF_TOOL_NAMES.length; i += 1) {
-      const prev = CHIEF_TOOL_NAMES[i - 1];
-      const curr = CHIEF_TOOL_NAMES[i];
-      expect(prev !== undefined && curr !== undefined && prev < curr).toBe(true);
-    }
-  });
-
-  it('partitions CHIEF_TOOL_CATEGORIES into 4 pairwise-disjoint categories summing to 45', () => {
-    expect(Object.keys(CHIEF_TOOL_CATEGORIES).sort()).toEqual([
-      'execute',
-      'organize',
-      'private',
-      'read',
-    ]);
-    expect(CHIEF_TOOL_CATEGORIES.read).toHaveLength(18);
-    expect(CHIEF_TOOL_CATEGORIES.organize).toHaveLength(15);
-    expect(CHIEF_TOOL_CATEGORIES.execute).toHaveLength(2);
-    expect(CHIEF_TOOL_CATEGORIES.private).toHaveLength(10);
-
-    const entries = Object.entries(CHIEF_TOOL_CATEGORIES);
-    for (const [, list] of entries) {
-      expect(new Set(list).size).toBe(list.length);
-      for (const name of list) {
-        expect(name.trim().length).toBeGreaterThan(0);
-      }
-    }
-
-    for (let i = 0; i < entries.length; i += 1) {
-      for (let j = i + 1; j < entries.length; j += 1) {
-        const first = entries[i];
-        const second = entries[j];
-        if (!first || !second) continue;
-        const setA = new Set<string>(first[1]);
-        const overlap = second[1].filter((name) => setA.has(name));
-        expect(overlap).toEqual([]);
-      }
-    }
-
-    const flattened = [
-      ...CHIEF_TOOL_CATEGORIES.read,
-      ...CHIEF_TOOL_CATEGORIES.organize,
-      ...CHIEF_TOOL_CATEGORIES.execute,
-      ...CHIEF_TOOL_CATEGORIES.private,
-    ];
-    expect(flattened).toHaveLength(CHIEF_TOOL_COUNT);
-    expect([...flattened].sort()).toEqual([...CHIEF_TOOL_NAMES]);
-  });
-
-  it('marks all 18 read tools and 6 coordinator memory tools replaySafe while mutating organize/execute tools are not replaySafe', () => {
-    for (const readName of CHIEF_TOOL_CATEGORIES.read) {
-      expect(findTool(CHIEF_REMOTE_TOOLS, readName).replaySafe).toBe(true);
-    }
-
-    const expectedMemoryNames = [
-      'save_memory',
-      'update_memory',
-      'delete_memory',
-      'memories',
-      'memory_search',
-      'memory_write',
-    ];
-    expect(COORDINATOR_MEMORY_REMOTE_TOOLS.map((tool) => tool.name)).toEqual(expectedMemoryNames);
-    for (const memName of expectedMemoryNames) {
-      expect(findTool(CHIEF_REMOTE_TOOLS, memName).replaySafe).toBe(true);
-    }
-
-    for (const mutatingName of [
-      ...CHIEF_TOOL_CATEGORIES.organize,
-      ...CHIEF_TOOL_CATEGORIES.execute,
-      'ask_user',
-      'notify_user',
-      'watch_todos',
-      'unwatch_todos',
-    ]) {
-      expect(findTool(CHIEF_REMOTE_TOOLS, mutatingName).replaySafe).not.toBe(true);
-    }
-
-    const expectedReplaySafe = new Set<string>([
-      ...CHIEF_TOOL_CATEGORIES.read,
-      ...expectedMemoryNames,
-    ]);
-    const actualReplaySafe = CHIEF_REMOTE_TOOLS.filter((tool) => tool.replaySafe === true).map(
-      (tool) => tool.name,
-    );
-    expect(actualReplaySafe.sort()).toEqual([...expectedReplaySafe].sort());
-  });
-
-  it('verifies CHIEF_TOOLS_ADDED (14) exist and CHIEF_TOOLS_REMOVED (11) / D60 (10) are completely absent', () => {
-    expect(CHIEF_TOOLS_ADDED).toHaveLength(14);
-    expect(new Set(CHIEF_TOOLS_ADDED).size).toBe(14);
-
-    const activeRemoteSet = new Set<string>(CHIEF_TOOL_NAMES);
-    const remoteDefSet = new Set<string>(CHIEF_REMOTE_TOOLS.map((tool) => tool.name));
-    for (const added of CHIEF_TOOLS_ADDED) {
-      expect(added.trim().length).toBeGreaterThan(0);
-      expect(activeRemoteSet.has(added)).toBe(true);
-      expect(remoteDefSet.has(added)).toBe(true);
-    }
-
-    expect(CHIEF_TOOLS_REMOVED).toHaveLength(11);
-    expect(new Set(CHIEF_TOOLS_REMOVED).size).toBe(11);
-
-    const d60Keys = Object.keys(CHIEF_TOOLS_REMOVED_UNDER_D60);
-    expect(d60Keys).toHaveLength(10);
-    for (const [removedName, guidance] of Object.entries(CHIEF_TOOLS_REMOVED_UNDER_D60)) {
-      expect(removedName.trim().length).toBeGreaterThan(0);
-      expect(guidance.trim().length).toBeGreaterThan(0);
-    }
-
-    const activeCollections: readonly (readonly string[])[] = [
-      CHIEF_TOOL_NAMES,
-      CHIEF_REMOTE_TOOLS.map((tool) => tool.name),
-      CHIEF_ROUTER_TOOL_NAMES,
-      CHIEF_ROUTER_TOOLS.map((tool) => tool.name),
-      CHIEF_REPLY_TOOLS.map((tool) => tool.name),
-      [...CORE_COORDINATOR_TOOLS],
-      WORKER_REMOTE_TOOLS.map((tool) => tool.name),
-      WORKER_REMOTE_TOOLS_GITHUB.map((tool) => tool.name),
-    ];
-
-    const allRemoved = new Set<string>([...CHIEF_TOOLS_REMOVED, ...d60Keys]);
-    for (const removed of allRemoved) {
-      for (const collection of activeCollections) {
-        expect(collection).not.toContain(removed);
-      }
-    }
-  });
-
   it('verifies CHIEF_ROUTER_TOOLS ordering, page size interpolation, and replaySafe flags', () => {
     const expectedRouterNames = [
       'open_thread',
@@ -199,7 +52,6 @@ describe('chief-tools constant tables and cross-invariants', () => {
       'threads',
       'needs_you',
     ];
-    expect(CHIEF_ROUTER_TOOL_NAMES).toEqual(expectedRouterNames);
     expect(CHIEF_ROUTER_TOOLS).toHaveLength(6);
     expect(CHIEF_ROUTER_TOOLS.map((tool) => tool.name)).toEqual(expectedRouterNames);
 
@@ -212,21 +64,15 @@ describe('chief-tools constant tables and cross-invariants', () => {
     expect(replaySafeRouterNames).toEqual(['threads', 'needs_you']);
   });
 
-  it('verifies CHIEF_REPLY_TOOLS, DISPATCH_TASK_TOOL, DISPATCH_TASK_STATUSES, and CORE_COORDINATOR_TOOLS', () => {
-    expect(CHIEF_REPLY_TOOLS).toHaveLength(3);
-    expect(CHIEF_REPLY_TOOLS.map((tool) => tool.name)).toEqual([
-      'suggest_replies',
-      'show_diff',
-      'show_chart',
-    ]);
+  it('verifies CHIEF_REPLY_TOOLS, DISPATCH_TASK_TOOL, DISPATCH_TASK_STATUSES', () => {
+    expect(CHIEF_REPLY_TOOLS).toHaveLength(2);
+    expect(CHIEF_REPLY_TOOLS.map((tool) => tool.name)).toEqual(['show_diff', 'show_chart']);
     for (const replyTool of CHIEF_REPLY_TOOLS) {
       expect(replyTool.replaySafe).not.toBe(true);
-      expect(CORE_COORDINATOR_TOOLS.has(replyTool.name)).toBe(true);
     }
 
     expect(DISPATCH_TASK_TOOL.name).toBe('dispatch_task');
     expect(DISPATCH_TASK_TOOL.replaySafe).not.toBe(true);
-    expect(CORE_COORDINATOR_TOOLS.has('dispatch_task')).toBe(true);
     expect(isPlainRecord(DISPATCH_TASK_TOOL.parameters)).toBe(true);
     if (isPlainRecord(DISPATCH_TASK_TOOL.parameters)) {
       expect(DISPATCH_TASK_TOOL.parameters.required).toEqual(['title', 'prompt']);

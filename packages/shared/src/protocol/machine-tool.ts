@@ -36,4 +36,4 @@ export const machineToolResultBodySchema = z.strictObject({
 export type MachineToolResultBody = z.infer<typeof machineToolResultBodySchema>;
 
 export const AGENT_BROWSER_OWNER_CONTROL_REFUSED =
-  'The owner is using the agent browser right now, so browser tools are refused and nothing opened or acted. Call request_takeover to wait until they hand it back, then continue from a fresh browser_snapshot.';
+  'The owner is using the agent browser right now, so browser tools are refused and nothing opened or acted. Tell the owner what you will do once they hand it back, and stop; when they tell you to go on, start from a fresh browser_snapshot.';

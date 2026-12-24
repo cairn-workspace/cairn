@@ -1,13 +1,24 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
 import {
   CLAUDE_STRIPPED_ENV_KEYS,
   RunnerAccountsManager,
 } from '../src/runtime/oar/runner-accounts.js';
+import type { SessionlessRuntime } from '../src/runtime/oar/sessionless.js';
+
+const antigravityNotInstalled: SessionlessRuntime = {
+  installation: async () => ({ kind: 'not_found' }),
+  sessionCapabilities: () => ({ steer: false, taskEventTypes: [] }),
+  refusedSessionOptions: {},
+  manualCompaction: { kind: 'unsupported', reason: 'not supported' },
+  listModels: async () => ({ kind: 'ok', models: [] }),
+  authStatus: async () => ({ kind: 'logged_out', source: 'cli' }),
+};
 
 const temps: string[] = [];
 function makeTempHome(): string {
@@ -24,7 +35,7 @@ afterEach(() => {
 });
 
 describe('s119 RunnerAccountsManager', () => {
-  it('manages explicit accounts without a system default slot and persists state.json with 0600', () => {
+  it('manages explicit accounts without a system default slot and persists state.json with 0600', async () => {
     const home = makeTempHome();
     const mgr = new RunnerAccountsManager({ home });
     expect(mgr.listVendorAccounts('codex')).toEqual([]);
@@ -43,7 +54,7 @@ describe('s119 RunnerAccountsManager', () => {
     expect(mode).toBe(0o600);
 
     // Reload from disk preserves order & accounts
-    const reloaded = new RunnerAccountsManager({ home });
+    const reloaded = new RunnerAccountsManager({ home, disableHostProbes: true });
     const list = reloaded.listVendorAccounts('codex');
     expect(list.map((a) => a.id)).toEqual(['work', 'personal']);
     expect(list[0]?.label).toBe('Work Codex');
@@ -59,9 +70,9 @@ describe('s119 RunnerAccountsManager', () => {
     expect(reloaded.activeAccountId('codex')).toBe('work');
 
     // Deleting active account promotes the next managed account, then null when none remain
-    expect(reloaded.deleteAccount('codex', 'work')).toBe(true);
+    expect(await reloaded.deleteAccount('codex', 'work')).toBe(true);
     expect(reloaded.activeAccountId('codex')).toBe('personal');
-    expect(reloaded.deleteAccount('codex', 'personal')).toBe(true);
+    expect(await reloaded.deleteAccount('codex', 'personal')).toBe(true);
     expect(reloaded.activeAccountId('codex')).toBeNull();
     expect(reloaded.listVendorAccounts('codex')).toEqual([]);
   });
@@ -133,10 +144,16 @@ describe('s119 RunnerAccountsManager', () => {
         expect(childA.pid).toBeDefined();
         expect(childB.pid).toBeDefined();
         if (process.platform === 'linux' && childA.pid && childB.pid) {
-          const procEnvA = readFileSync(`/proc/${childA.pid}/environ`, 'utf8');
-          const procEnvB = readFileSync(`/proc/${childB.pid}/environ`, 'utf8');
-          expect(procEnvA).toContain(`CODEX_HOME=${join(home, 'accounts', 'codex', 'acct-a')}`);
-          expect(procEnvB).toContain(`CODEX_HOME=${join(home, 'accounts', 'codex', 'acct-b')}`);
+          await Promise.all([once(childA, 'spawn'), once(childB, 'spawn')]);
+          const environOf = (pid: number) => readFileSync(`/proc/${pid}/environ`, 'utf8');
+          await vi.waitFor(() => {
+            expect(environOf(childA.pid as number)).toContain(
+              `CODEX_HOME=${join(home, 'accounts', 'codex', 'acct-a')}`,
+            );
+            expect(environOf(childB.pid as number)).toContain(
+              `CODEX_HOME=${join(home, 'accounts', 'codex', 'acct-b')}`,
+            );
+          });
         } else {
           expect(envA.CODEX_HOME).toBe(join(home, 'accounts', 'codex', 'acct-a'));
           expect(envB.CODEX_HOME).toBe(join(home, 'accounts', 'codex', 'acct-b'));
@@ -149,28 +166,24 @@ describe('s119 RunnerAccountsManager', () => {
     }
   });
 
-  it('enforces single_account scope on antigravity in snapshot and fresh startLogin', async () => {
+  it('lets antigravity hold a second account on one runner: a fresh login starts in its own store', async () => {
     const home = makeTempHome();
-    const mgr = new RunnerAccountsManager({ home, disableHostProbes: true });
+    const mgr = new RunnerAccountsManager({
+      home,
+      disableHostProbes: true,
+      runtimes: { antigravity: antigravityNotInstalled },
+    });
     mgr.ensureAccount('antigravity', 'agy-1', 'Agy Primary');
-    const snap = await mgr.snapshot();
-    expect(snap.antigravity?.scope).toBe('single_account');
-    expect(snap.claude?.scope).toBe('multi_account');
-    expect(snap.codex?.scope).toBe('multi_account');
 
-    const events: Array<{ state: string; error?: string }> = [];
+    const events: string[] = [];
     await mgr.startLogin({
       loginId: 'login-agy-2',
       vendor: 'antigravity',
       onEvent: (ev) => {
-        events.push({ state: ev.state, error: 'error' in ev ? ev.error : undefined });
+        events.push(ev.state);
       },
     });
-    expect(events).toEqual([
-      expect.objectContaining({
-        state: 'failed',
-        error: expect.stringContaining('single_account'),
-      }),
-    ]);
+
+    expect(events[0]).toBe('starting');
   });
 });

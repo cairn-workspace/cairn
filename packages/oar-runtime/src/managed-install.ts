@@ -13,25 +13,46 @@ import type {
   UpgradeResult,
 } from '@botiverse/oar';
 import {
+  isManagedCliRuntime,
+  MANAGED_CLI_DESCRIPTORS,
+  MANAGED_INSTALL_RUNTIME_IDS,
+  type ManagedCliRuntime,
+  type ManagedInstallRuntime,
+  modelSupportsFastMode,
+  normalizeModelDisplayName,
+  normalizeThinkingLevels,
   OAR_HARNESS_CATALOG,
-  OAR_MANAGED_HARNESSES,
-  type OarManagedHarnessRuntime,
   type OarRuntimeAuthState,
   type OarRuntimeInstallState,
   type OarRuntimeInventoryEntry,
   type OarRuntimeModel,
   redactText,
-  THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
+import { readEnvValue } from '@cairn/shared/shell-env';
+import { augmentPathEnv } from './acp/platform.js';
+import { doubaoRuntime } from './doubao-runtime.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { probeOpencodeProviderAuth } from './provider-auth.js';
 import { singleFlightRuntimeProbe } from './runtime-probe-singleflight.js';
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+const DEFAULT_WIN32_PROBE_TIMEOUT_MS = 20_000;
 const XATTR_TIMEOUT_MS = 5_000;
 const NO_QUARANTINE_FLAG = '--no-quarantine';
+
+export function defaultRuntimeProbeTimeoutMs(platform: NodeJS.Platform = process.platform): number {
+  return platform === 'win32' ? DEFAULT_WIN32_PROBE_TIMEOUT_MS : DEFAULT_PROBE_TIMEOUT_MS;
+}
+
+function toEnvRecord(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (typeof value === 'string') out[key] = value;
+  }
+  return out;
+}
 
 export function ensureMacOsNoQuarantineEnv(
   env: NodeJS.ProcessEnv = process.env,
@@ -69,8 +90,15 @@ export interface CollectMacOsQuarantineTargetsOptions {
   readonly realpath?: (targetPath: string) => string;
 }
 
+function cliCommandOf(runtime: ManagedInstallRuntime): string | undefined {
+  if (isManagedCliRuntime(runtime)) {
+    return MANAGED_CLI_DESCRIPTORS.find((descriptor) => descriptor.id === runtime)?.cliCommand;
+  }
+  return OAR_HARNESS_CATALOG[runtime]?.cliCommand ?? undefined;
+}
+
 export function collectMacOsQuarantineTargets(
-  runtime: OarManagedHarnessRuntime,
+  runtime: ManagedInstallRuntime,
   opts: CollectMacOsQuarantineTargetsOptions = {},
 ): string[] {
   const env = opts.env ?? process.env;
@@ -108,7 +136,7 @@ export function collectMacOsQuarantineTargets(
   ) {
     addCommand(opts.snapshot.command);
   }
-  addCommand(OAR_HARNESS_CATALOG[runtime]?.cliCommand);
+  addCommand(cliCommandOf(runtime));
 
   const expanded = new Set<string>();
   for (const target of candidates) {
@@ -122,7 +150,16 @@ export function collectMacOsQuarantineTargets(
           expanded.add(caskRoot);
         }
       }
-    } catch {}
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
+          ? err.code
+          : undefined;
+      if (code !== 'ENOENT') {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`[oar-runtime/managed-install] resolve realpath (${target}) failed: ${msg}`);
+      }
+    }
   }
   return Array.from(expanded);
 }
@@ -156,29 +193,41 @@ export async function stripMacOsQuarantine(
     try {
       await runXattr(target);
       cleared.push(target);
-    } catch {}
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(
+        `[oar-runtime/managed-install] strip macOS quarantine (${target}) failed: ${msg}`,
+      );
+    }
   }
   return cleared;
 }
 
-export function ensureStandardCliPathsInEnv(env: NodeJS.ProcessEnv = process.env): string {
-  const current = (env.PATH ?? '').split(delimiter).filter((entry) => entry !== '');
-  const seen = new Set(current);
-  const extras = [
-    '/home/linuxbrew/.linuxbrew/bin',
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-    join(homedir(), '.local', 'bin'),
-  ];
-  for (const dir of extras) {
-    if (!seen.has(dir)) {
-      current.push(dir);
-      seen.add(dir);
+export interface EnsureStandardCliPathsOptions {
+  readonly platform?: NodeJS.Platform;
+  readonly homeDir?: string;
+}
+
+export function ensureStandardCliPathsInEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  opts?: EnsureStandardCliPathsOptions,
+): string {
+  const platform = opts?.platform ?? process.platform;
+  const homeDir =
+    opts?.homeDir ??
+    (platform === 'win32'
+      ? readEnvValue(env, 'USERPROFILE', 'win32')?.trim() || homedir()
+      : homedir());
+  const { pathValue } = augmentPathEnv(env, platform, homeDir, {
+    includeLegacyUnixDirs: true,
+  });
+  if (platform === 'win32') {
+    for (const key of Object.keys(env)) {
+      if (key.toUpperCase() === 'PATH' && key !== 'PATH') delete env[key];
     }
+    env.PATH = pathValue;
   }
-  const nextPath = current.join(delimiter);
-  env.PATH = nextPath;
-  return nextPath;
+  return pathValue;
 }
 const MAX_VERSION_LEN = 64;
 const MAX_REASON_LEN = 400;
@@ -187,7 +236,7 @@ const MAX_MODELS = 200;
 
 export interface ManagedRuntimeRegistryOverrides {
   readonly piRuntime?: ManagedRuntimeLike;
-  readonly runtimes?: Readonly<Partial<Record<OarManagedHarnessRuntime, ManagedRuntimeLike>>>;
+  readonly runtimes?: Readonly<Partial<Record<ManagedInstallRuntime, ManagedRuntimeLike>>>;
 }
 
 export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverrides {
@@ -195,9 +244,9 @@ export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverri
   readonly now?: () => number;
   readonly includeModels?: boolean;
   readonly forceRefresh?: boolean;
-  readonly envForRuntime?: (
-    runtime: OarManagedHarnessRuntime,
-  ) => Record<string, string> | undefined;
+  readonly platform?: NodeJS.Platform;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly envForRuntime?: (runtime: ManagedInstallRuntime) => Record<string, string> | undefined;
 }
 
 export interface InstallManagedRuntimeOptions extends ManagedRuntimeRegistryOverrides {
@@ -212,7 +261,7 @@ export interface InstallManagedRuntimeOptions extends ManagedRuntimeRegistryOver
 
 export interface ManagedRuntimeInstallOutcome {
   readonly ok: boolean;
-  readonly runtime: OarManagedHarnessRuntime;
+  readonly runtime: ManagedInstallRuntime;
   readonly action: 'installed' | 'updated' | 'already_available' | 'unsupported' | 'failed';
   readonly before: OarRuntimeInventoryEntry;
   readonly after: OarRuntimeInventoryEntry;
@@ -252,27 +301,25 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: 
 }
 
 function mapThinkingLevels(levels: readonly string[] | undefined): ThinkingLevel[] | undefined {
-  if (levels === undefined || levels.length === 0) return undefined;
-  const out: ThinkingLevel[] = [];
-  const seen = new Set<ThinkingLevel>();
-  for (const level of levels) {
-    if ((THINKING_LEVELS as readonly string[]).includes(level)) {
-      const typed = level as ThinkingLevel;
-      if (!seen.has(typed)) {
-        seen.add(typed);
-        out.push(typed);
-      }
-    }
-  }
+  // Vendors use the ACP spelling for "off" (`none`) alongside canonical names;
+  // normalizeThinkingLevels maps aliases while keeping vendor order.
+  const out = levels === undefined ? [] : normalizeThinkingLevels(levels);
   return out.length > 0 ? out : undefined;
 }
 
+const MANAGED_CLI_RUNTIME_IMPLS: Readonly<Record<ManagedCliRuntime, ManagedRuntimeLike>> = {
+  doubao: doubaoRuntime,
+};
+
 export function getManagedOarRuntime(
-  runtime: OarManagedHarnessRuntime,
+  runtime: ManagedInstallRuntime,
   opts?: ManagedRuntimeRegistryOverrides,
 ): ManagedRuntimeLike {
   const override = opts?.runtimes?.[runtime] ?? (runtime === 'pi' ? opts?.piRuntime : undefined);
-  return override ?? resolveOarHarnessRuntime(runtime);
+  if (override !== undefined) return override;
+  return isManagedCliRuntime(runtime)
+    ? MANAGED_CLI_RUNTIME_IMPLS[runtime]
+    : resolveOarHarnessRuntime(runtime);
 }
 
 function snapshotInstallState(snapshot: InstallationSnapshot | undefined): {
@@ -306,21 +353,38 @@ function snapshotInstallState(snapshot: InstallationSnapshot | undefined): {
 }
 
 export async function probeManagedRuntime(
-  runtime: OarManagedHarnessRuntime,
+  runtime: ManagedInstallRuntime,
   opts?: ProbeManagedRuntimeOptions,
 ): Promise<OarRuntimeInventoryEntry> {
-  ensureStandardCliPathsInEnv();
+  const env = opts?.env ?? process.env;
+  const platform = opts?.platform ?? process.platform;
+  ensureStandardCliPathsInEnv(env, { platform });
   const rt = getManagedOarRuntime(runtime, opts);
-  const timeoutMs = opts?.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const timeoutMs = opts?.timeoutMs ?? defaultRuntimeProbeTimeoutMs(platform);
   const now = opts?.now ?? (() => Date.now());
   const installable = typeof rt.install === 'function' || typeof rt.upgrade === 'function';
 
   const forceRefresh = opts?.forceRefresh === true;
   const installFn = rt.installation;
+  const customEnv = opts?.env !== undefined ? toEnvRecord(opts.env) : undefined;
+  const installScopeKey = customEnv !== undefined ? 'env:custom' : undefined;
   const snapshot =
     typeof installFn === 'function'
       ? await withTimeout<InstallationSnapshot | undefined>(
-          singleFlightRuntimeProbe(rt, 'installation', () => installFn(), { forceRefresh }),
+          singleFlightRuntimeProbe(
+            rt,
+            'installation',
+            () =>
+              installFn.call(rt, {
+                timeoutMs,
+                ...(customEnv !== undefined ? { env: customEnv } : {}),
+              }),
+            {
+              forceRefresh: forceRefresh || customEnv !== undefined,
+              maxInFlightMs: timeoutMs,
+              ...(installScopeKey !== undefined ? { scopeKey: installScopeKey } : {}),
+            },
+          ),
           timeoutMs,
           undefined,
         )
@@ -328,13 +392,16 @@ export async function probeManagedRuntime(
   const { installState, version, reason } = snapshotInstallState(snapshot);
 
   const isolatedEnv = opts?.envForRuntime?.(runtime);
+  const effectiveEnv = isolatedEnv ?? customEnv;
+  const envScopeSource = isolatedEnv ?? opts?.env;
   const envScopeKey =
-    isolatedEnv !== undefined
+    isolatedEnv !== undefined || opts?.env !== undefined
       ? `env:${
-          isolatedEnv.XDG_DATA_HOME ??
-          isolatedEnv.CLAUDE_CONFIG_DIR ??
-          isolatedEnv.CODEX_HOME ??
-          isolatedEnv.CAIRN_ANTIGRAVITY_ACCOUNT_DIR ??
+          readEnvValue(envScopeSource ?? {}, 'XDG_DATA_HOME', platform) ??
+          readEnvValue(envScopeSource ?? {}, 'CLAUDE_CONFIG_DIR', platform) ??
+          readEnvValue(envScopeSource ?? {}, 'CODEX_HOME', platform) ??
+          readEnvValue(envScopeSource ?? {}, 'GEMINI_HOME', platform) ??
+          readEnvValue(envScopeSource ?? {}, 'CODEBUDDY_CONFIG_DIR', platform) ??
           'custom'
         }`
       : undefined;
@@ -357,35 +424,41 @@ export async function probeManagedRuntime(
   }
 
   const [auth, rawResult] = await Promise.all([
-    canProbeAuth
+    canProbeAuth && snapshot.kind === 'available'
       ? withTimeout(
           singleFlightRuntimeProbe(
             rt,
             'authStatus',
             () =>
-              isolatedEnv !== undefined
-                ? (Reflect.apply(authFn, rt, [snapshot, { env: isolatedEnv }]) as Promise<
-                    Awaited<ReturnType<NonNullable<typeof authFn>>>
-                  >)
-                : authFn(snapshot),
-            { forceRefresh, ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}) },
+              authFn.call(rt, snapshot, {
+                timeoutMs,
+                ...(effectiveEnv !== undefined ? { env: effectiveEnv } : {}),
+              }),
+            {
+              forceRefresh: forceRefresh || (isolatedEnv === undefined && customEnv !== undefined),
+              maxInFlightMs: timeoutMs,
+              ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}),
+            },
           ),
           timeoutMs,
           undefined,
         )
       : Promise.resolve(undefined),
-    canProbeModels
+    canProbeModels && snapshot.kind === 'available'
       ? withTimeout(
           singleFlightRuntimeProbe(
             rt,
             'listModels',
             () =>
-              isolatedEnv !== undefined
-                ? (Reflect.apply(listModelsFn, rt, [snapshot, { env: isolatedEnv }]) as Promise<
-                    Awaited<ReturnType<NonNullable<typeof listModelsFn>>>
-                  >)
-                : listModelsFn(snapshot),
-            { forceRefresh, ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}) },
+              listModelsFn.call(rt, snapshot, {
+                timeoutMs,
+                ...(effectiveEnv !== undefined ? { env: effectiveEnv } : {}),
+              }),
+            {
+              forceRefresh: forceRefresh || (isolatedEnv === undefined && customEnv !== undefined),
+              maxInFlightMs: timeoutMs,
+              ...(envScopeKey !== undefined ? { scopeKey: envScopeKey } : {}),
+            },
           ),
           timeoutMs,
           undefined,
@@ -412,10 +485,7 @@ export async function probeManagedRuntime(
       authState = 'unknown';
     }
   } else if (runtime === 'opencode' && snapshot !== undefined && snapshot.kind === 'available') {
-    const ocEnv: Record<string, string> = {};
-    for (const [k, v] of Object.entries(isolatedEnv ?? process.env)) {
-      if (typeof v === 'string') ocEnv[k] = v;
-    }
+    const ocEnv = effectiveEnv ?? toEnvRecord(env);
     const ocAuth = await withTimeout(
       probeOpencodeProviderAuth(snapshot, { env: ocEnv, timeoutMs }),
       timeoutMs,
@@ -453,12 +523,20 @@ export async function probeManagedRuntime(
         if (mapped.length >= MAX_MODELS) break;
         const id = m.id?.trim().slice(0, 256);
         if (!id) continue;
-        const name = (m.displayName ?? m.id).trim().slice(0, 256) || id;
+        const name = normalizeModelDisplayName(id, m.displayName).slice(0, 256) || id;
         const thinkingLevels = mapThinkingLevels(m.effortLevels);
+        const supportsFastMode = modelSupportsFastMode(id, {
+          runtime,
+          serviceTiers: m.serviceTiers,
+        });
         mapped.push({
           id,
           name,
           ...(thinkingLevels !== undefined ? { thinkingLevels } : {}),
+          ...(thinkingLevels === undefined && m.effortUnavailableReason !== undefined
+            ? { thinkingUnknown: true as const }
+            : {}),
+          ...(supportsFastMode ? { supportsFastMode: true as const } : {}),
         });
       }
       models = mapped;
@@ -482,9 +560,7 @@ export async function probeAllManagedRuntimes(
   opts?: ProbeManagedRuntimeOptions,
 ): Promise<OarRuntimeInventoryEntry[]> {
   return Promise.all(
-    OAR_MANAGED_HARNESSES.map((descriptor) =>
-      probeManagedRuntime(descriptor.id as OarManagedHarnessRuntime, opts),
-    ),
+    MANAGED_INSTALL_RUNTIME_IDS.map((runtime) => probeManagedRuntime(runtime, opts)),
   );
 }
 
@@ -493,19 +569,41 @@ export async function probeAllManagedRuntimes(
  * Calls OAR's `update()` (when already installed and supported) or `install()`,
  * then re-probes installation so callers always receive verified post-install state.
  */
-export async function installManagedRuntime(
-  runtime: OarManagedHarnessRuntime,
+const installsInFlight = new Map<ManagedInstallRuntime, Promise<ManagedRuntimeInstallOutcome>>();
+
+export function installManagedRuntime(
+  runtime: ManagedInstallRuntime,
+  opts?: InstallManagedRuntimeOptions,
+): Promise<ManagedRuntimeInstallOutcome> {
+  const running = installsInFlight.get(runtime);
+  if (running !== undefined) return running;
+  const install = installManagedRuntimeNow(runtime, opts).finally(() => {
+    installsInFlight.delete(runtime);
+  });
+  installsInFlight.set(runtime, install);
+  return install;
+}
+
+async function installManagedRuntimeNow(
+  runtime: ManagedInstallRuntime,
   opts?: InstallManagedRuntimeOptions,
 ): Promise<ManagedRuntimeInstallOutcome> {
   const env = opts?.env ?? process.env;
   const platform = opts?.platform ?? process.platform;
-  ensureStandardCliPathsInEnv(env);
+  ensureStandardCliPathsInEnv(env, { platform });
   ensureMacOsNoQuarantineEnv(env, platform);
   const rt = getManagedOarRuntime(runtime, opts);
-  const timeoutMs = opts?.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const timeoutMs = opts?.timeoutMs ?? defaultRuntimeProbeTimeoutMs(platform);
   const beforeSnapshot =
     typeof rt.installation === 'function'
-      ? await withTimeout<InstallationSnapshot | undefined>(rt.installation(), timeoutMs, undefined)
+      ? await withTimeout<InstallationSnapshot | undefined>(
+          rt.installation({
+            timeoutMs,
+            ...(opts?.env !== undefined ? { env: toEnvRecord(env) } : {}),
+          }),
+          timeoutMs,
+          undefined,
+        )
       : undefined;
   const before = await probeManagedRuntime(runtime, {
     ...opts,
@@ -547,6 +645,7 @@ export async function installManagedRuntime(
   }
 
   const clearQuarantine = async (snapshot: InstallationSnapshot | undefined) => {
+    if (platform !== 'darwin') return;
     const targets = collectMacOsQuarantineTargets(runtime, {
       ...(snapshot !== undefined ? { snapshot } : {}),
       env,

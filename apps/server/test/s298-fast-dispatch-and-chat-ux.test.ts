@@ -5,23 +5,28 @@ import { CAIRN_WORKER_DELIVERY_INSTRUCTIONS, oarSessionOptions } from '@cairn/oa
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  chiefMessage,
   coordinatorInput,
   project as projectTable,
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { openProjectChannel } from '../src/services/chief/channels.js';
-import { channelGreetingPrompt } from '../src/services/chief/prompts.js';
-import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/oar-coordinator-mcp.js';
+import { openProjectChannel } from '../src/services/coordinator/channels.js';
+import {
+  describeDispatchOutcome,
+  sanitizeDisplayMachineName,
+} from '../src/services/coordinator/coordinator-tool-summary.js';
+import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   COORDINATOR_DISALLOWED_HOST_TOOLS,
   coordinatorDisallowedToolsForRuntime,
-} from '../src/services/oar-coordinator-runtime.js';
+} from '../src/services/coordinator/oar-coordinator-runtime.js';
 import {
   COORDINATOR_PROTOCOL_PROMPT,
   defaultAppendSystemPromptLoader,
-} from '../src/services/oar-coordinator-supervisor.js';
+} from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/services/coordinator/prompt-split.js';
 import { bootServer, insertMachine } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -35,7 +40,7 @@ afterEach(() => {
 });
 
 describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
-  it('1. openProjectChannel does not auto-enqueue channelGreetingPrompt LLM turn', async () => {
+  it('1. openProjectChannel persists static project-named greeting without enqueuing an LLM turn, and keeps it after user reply', async () => {
     const server = bootServer();
     const res = await server.app.request('/api/projects', {
       method: 'POST',
@@ -63,6 +68,53 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
       .where(eq(coordinatorInput.threadId, opened.thread.id))
       .all();
     expect(queued).toHaveLength(0);
+
+    const rowsBefore = server.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, opened.thread.id))
+      .all();
+    expect(rowsBefore).toHaveLength(1);
+    expect(rowsBefore[0]?.id).toBe(`greeting-${opened.thread.id}`);
+    expect(
+      (rowsBefore[0]?.content as { copy?: { vars?: { project?: string } } })?.copy?.vars?.project,
+    ).toBe('DuskBot');
+
+    await server.app.request(`/api/teams/${server.team.id}/providers`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        providerId: 'test-gw',
+        label: 'Test GW',
+        baseUrl: 'https://gw.example.com/v1',
+        api: 'openai-completions',
+        authHeader: true,
+        apiKey: 'sk-test-1234',
+        models: [{ id: 'test-model', name: 'Test Model' }],
+      }),
+    });
+    await server.app.request(`/api/teams/${server.team.id}/routing-rules/coordinator`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'test-gw', modelId: 'test-model' }),
+    });
+    const sendRes = await server.app.request(`/api/teams/${server.team.id}/chief/threads`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        projectId: created.id,
+        content: '你好',
+        clientMessageId: 'u-hello-1',
+      }),
+    });
+    expect(sendRes.status).toBe(201);
+    const rowsAfter = server.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, opened.thread.id))
+      .all();
+    expect(rowsAfter.map((m) => m.role)).toEqual(['system', 'user']);
+    expect(rowsAfter[0]?.id).toBe(`greeting-${opened.thread.id}`);
   });
 
   it('2a. Coordinator strips host bash/write/edit and all read/search/web tools via disallowedTools dynamically by runtime capability', () => {
@@ -159,13 +211,30 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
   });
 
   it('2c & 3. Coordinator protocol prompt & shared i18n enforce <5s 1-turn dispatch and CONTEXT.md copy', () => {
+    expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/dispatch_task/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/0 repo reads/i);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/执行机/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/未能加载/);
-
-    expect(channelGreetingPrompt('xmon', 'DuskBot', true)).not.toContain('新频道');
-    expect(channelGreetingPrompt('xmon', 'DuskBot', false)).not.toContain('新频道');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/Omit machine names on dispatch/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('verify-mac-*');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('*.local');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('tw-dev');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Mac mini');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(
+      /omit machine names on default dispatch replies/i,
+    );
+    expect(sanitizeDisplayMachineName('verify-mac-e7005f22')).toBeNull();
+    expect(sanitizeDisplayMachineName('macmini.local')).toBe('macmini');
+    expect(sanitizeDisplayMachineName('Mac mini')).toBe('Mac mini');
+    const dispatchOutcome = describeDispatchOutcome({
+      status: 'opening',
+      machineName: 'verify-mac-e7005f22',
+    });
+    expect(dispatchOutcome.summary).not.toContain('verify-mac-e7005f22');
+    expect(dispatchOutcome.note).not.toContain('verify-mac-e7005f22');
+    expect(dispatchOutcome.note).not.toContain('which computer');
+    expect(dispatchOutcome.note).toMatch(/omit machine names in default dispatch confirmations/i);
 
     const serverNotice = readFileSync(
       resolve(__dirname, '../../../packages/shared/src/i18n/server-notice.ts'),

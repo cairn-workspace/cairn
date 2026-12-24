@@ -12,13 +12,13 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { answerProposal } from '../src/services/action-proposals.js';
+import { answerProposal } from '../src/services/actions/action-proposals.js';
 import {
-  enqueueChiefStep,
-  finishChiefTurn,
-  sendChiefMessage,
-  sendChiefMessageFromComposer,
-} from '../src/services/chief.js';
+  coordinatorTurnRow,
+  stoppedCoordinatorTurns,
+} from '../src/services/coordinator/coordinator-inputs.js';
+import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
+import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
 import {
   CHIEF_TURN_MAX_MS,
   endDeadChiefTurn,
@@ -27,12 +27,14 @@ import {
   steerChiefMessage,
   sweepOverlongChiefTurns,
   withdrawChiefMessage,
-} from '../src/services/chief-turns.js';
-import { coordinatorTurnRow, stoppedCoordinatorTurns } from '../src/services/coordinator-inputs.js';
-import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
-import { finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
-import { DEAD_TURN_MS } from '../src/services/dispatch-timeouts.js';
-import { handoffUnclaimedOwnershipWake, reconcileOwners } from '../src/services/owner.js';
+} from '../src/services/coordinator/coordinator-turns.js';
+import {
+  enqueueChiefStep,
+  finishChiefTurn,
+  sendChiefMessage,
+  sendChiefMessageFromComposer,
+} from '../src/services/coordinator/service.js';
+import { handoffUnclaimedOwnershipWake, reconcileOwners } from '../src/services/system/owner.js';
 import {
   activeOrchestrationTodoIds,
   adoptWakeStepId,
@@ -40,7 +42,8 @@ import {
   ownershipHandoffEventId,
   ownershipOf,
   rescheduleOwnershipHandoff,
-} from '../src/services/owner-state.js';
+} from '../src/services/system/owner-state.js';
+import { DEAD_TURN_MS } from '../src/services/tasks/dispatch-timeouts.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 
 registerChiefHarness();
@@ -436,7 +439,7 @@ test('steering a queued owner message signals the running in-server turn', () =>
   const signal = vi.fn();
   setCoordinatorSignal(signal);
 
-  expect(steerChiefMessage(H.s.svc, H.teamId, H.threadId, sent.message.id)).toEqual({
+  expect(steerChiefMessage(H.s.svc, H.teamId, H.threadId, sent.message.id, 'steer')).toEqual({
     steered: true,
   });
   expect(signal).toHaveBeenCalledWith(H.threadId, 'steer');

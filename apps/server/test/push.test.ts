@@ -16,7 +16,7 @@ import { pushSubscriptionBodySchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import webpush from 'web-push';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { loadConfig } from '../src/config.js';
 import {
   build as buildTable,
@@ -26,8 +26,7 @@ import {
   pushSubscription,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { finishTodoDone } from '../src/services/builds.js';
-import { createOrGetQuestion } from '../src/services/chief-questions.js';
+import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import {
   buildPushPayload,
   digestSlotDueAt,
@@ -36,9 +35,10 @@ import {
   queuePushDigest,
   sendPushToUser,
   sweepPushDigest,
-} from '../src/services/push.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { setTodoPhase } from '../src/services/todos.js';
+} from '../src/services/notifications/push.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { finishTodoDone } from '../src/services/tasks/builds.js';
+import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
@@ -626,7 +626,7 @@ describe('VAPID configuration', () => {
     const previous = process.env[name];
     try {
       delete process.env[name];
-      expect(loadConfig().vapidSubject).toBe('mailto:push@cairn.dev');
+      expect(loadConfig().vapidSubject).toBe('https://cairne.org');
       process.env[name] = 'https://example.com/push-contact';
       expect(loadConfig().vapidSubject).toBe('https://example.com/push-contact');
       expect(() => loadConfig({ vapidSubject: 'http://example.com/push-contact' })).toThrow();
@@ -665,6 +665,7 @@ describe('push payload format', () => {
       title: '构建待审核',
       body: '#9 写周报',
       navigate: 'https://cairn.example/app/todo/todo-1',
+      icon: 'https://cairn.example/icon-192.png',
       tag: 'user-1:todo-1',
     });
   });
@@ -719,7 +720,7 @@ describe('delivery: only decisions push immediately', () => {
       expect(payload.notification.body).toContain(questions[0]?.question);
       expect(payload.notification.body).toContain('方案 A');
       expect(payload.notification.body).toContain('方案 B');
-      expect(payload.notification.navigate).toContain('/app?chief=chief-thread-1');
+      expect(payload.notification.navigate).toBe('cairn://chief/chief-thread-1');
       const again = createOrGetQuestion(
         { db: s.db, hub: s.hub, user: s.user, vapidKeys: s.vapidKeys },
         { threadId: 'chief-thread-1', requestId: 'ask-q1', questions, askedFor: [] },
@@ -964,9 +965,10 @@ describe('digest sweep job', () => {
       await sweepPushDigest(s.db, vapid);
       expect(send).toHaveBeenCalledTimes(2);
       const payload = JSON.parse(String(send.mock.calls[0]?.[1] ?? '{}')) as {
-        notification: { title: string; body: string; tag: string };
+        notification: { title: string; body: string; tag: string; navigate: string };
       };
       expect(payload.notification.tag).toBe(`${s.user.id}:digest`);
+      expect(payload.notification.navigate).toBe('cairn://chief');
       expect(payload.notification.body).toContain('写周报');
       expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
       send.mockClear();

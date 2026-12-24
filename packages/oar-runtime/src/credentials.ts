@@ -1,30 +1,35 @@
 import { execFileSync, spawn } from 'node:child_process';
-import {
-  chmodSync,
-  copyFileSync,
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-} from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { CredentialStore, Runtime } from '@botiverse/oar';
+import { readEnvValue } from '@cairn/shared/shell-env';
+
+function errorCodeOf(err: unknown): string | undefined {
+  if (typeof err !== 'object' || err === null || !('code' in err)) return undefined;
+  return typeof err.code === 'string' ? err.code : undefined;
+}
+
+function warnCredentialsError(action: string, err: unknown, target?: string): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  const suffix = target ? ` (${target})` : '';
+  console.warn(`[oar-runtime/credentials] ${action}${suffix} failed: ${msg}`);
+}
 
 function envDir(
   env: Readonly<Record<string, string | undefined>>,
   primary?: string,
   fallbacks?: readonly string[],
+  platform: NodeJS.Platform = process.platform,
 ): string | undefined {
   if (primary) {
-    const val = env[primary]?.trim();
+    const val = readEnvValue(env, primary, platform)?.trim();
     if (val) return val;
   }
   if (fallbacks) {
     for (const key of fallbacks) {
-      const val = env[key]?.trim();
+      const val = readEnvValue(env, key, platform)?.trim();
       if (val) return val;
     }
   }
@@ -35,28 +40,31 @@ export function resolveCredentialStorePath(
   store: CredentialStore,
   env: Readonly<Record<string, string | undefined>> = process.env,
   homeDir: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
 ): string | null {
   if (store.kind === 'keychain' || store.relativeTo === 'cwd') return null;
-  const fromEnv = envDir(env, store.directoryEnv, store.fallbackDirectoryEnvs);
+  const pathJoin = platform === 'win32' ? win32.join : join;
+  const fromEnv = envDir(env, store.directoryEnv, store.fallbackDirectoryEnvs, platform);
   const baseDir =
     fromEnv ??
     (store.defaultDirectory !== undefined
       ? store.defaultDirectory === '.'
         ? homeDir
-        : join(homeDir, store.defaultDirectory)
+        : pathJoin(homeDir, store.defaultDirectory)
       : null);
   if (baseDir === null) return null;
-  return store.path !== undefined ? join(baseDir, store.path) : baseDir;
+  return store.path !== undefined ? pathJoin(baseDir, store.path) : baseDir;
 }
 
 export function runtimeStorePaths(
   runtime: Pick<Runtime, 'credentials'>,
   env: Readonly<Record<string, string | undefined>> = process.env,
   homeDir: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
 ): string[] {
   const out: string[] = [];
   for (const store of runtime.credentials?.stores ?? []) {
-    const resolved = resolveCredentialStorePath(store, env, homeDir);
+    const resolved = resolveCredentialStorePath(store, env, homeDir, platform);
     if (resolved !== null) out.push(resolved);
   }
   return out;
@@ -66,10 +74,11 @@ export function runtimePrimaryStoreFile(
   runtime: Pick<Runtime, 'credentials'>,
   env: Readonly<Record<string, string | undefined>> = process.env,
   homeDir: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
 ): string | null {
   for (const store of runtime.credentials?.stores ?? []) {
     if (store.kind !== 'file' || store.relativeTo === 'cwd' || store.path === undefined) continue;
-    const resolved = resolveCredentialStorePath(store, env, homeDir);
+    const resolved = resolveCredentialStorePath(store, env, homeDir, platform);
     if (resolved !== null) return resolved;
   }
   return null;
@@ -79,12 +88,14 @@ export function runtimeDefaultHomeDir(
   runtime: Pick<Runtime, 'credentials'>,
   env: Readonly<Record<string, string | undefined>> = process.env,
   homeDir: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
 ): string | null {
+  const pathJoin = platform === 'win32' ? win32.join : join;
   for (const store of runtime.credentials?.stores ?? []) {
     if (store.kind === 'keychain' || store.relativeTo === 'cwd') continue;
     if (!store.defaultDirectory || store.defaultDirectory === '.') continue;
-    const fromEnv = envDir(env, store.directoryEnv, store.fallbackDirectoryEnvs);
-    return fromEnv ?? join(homeDir, store.defaultDirectory);
+    const fromEnv = envDir(env, store.directoryEnv, store.fallbackDirectoryEnvs, platform);
+    return fromEnv ?? pathJoin(homeDir, store.defaultDirectory);
   }
   return null;
 }
@@ -98,39 +109,6 @@ export function runtimeSecretEnvKeys(runtime: Pick<Runtime, 'credentials'>): rea
     out.push(entry.name);
   }
   return out;
-}
-
-function copyIfExists0600(src: string, dst: string): void {
-  if (src === dst || !existsSync(src)) return;
-  try {
-    mkdirSync(dirname(dst), { recursive: true, mode: 0o700 });
-    const stat = lstatSync(src);
-    if (stat.isDirectory()) {
-      cpSync(src, dst, { recursive: true, force: true });
-    } else {
-      copyFileSync(src, dst);
-      try {
-        chmodSync(dst, 0o600);
-      } catch {}
-    }
-  } catch {}
-}
-
-export function copyRuntimeNativeCredentials(
-  runtime: Pick<Runtime, 'credentials'>,
-  sourceEnv: Readonly<Record<string, string | undefined>>,
-  targetEnv: Readonly<Record<string, string | undefined>>,
-  homeDir: string = homedir(),
-): void {
-  for (const store of runtime.credentials?.stores ?? []) {
-    if (store.kind === 'keychain' || store.relativeTo === 'cwd' || !store.directoryEnv) continue;
-    if (targetEnv[store.directoryEnv] === undefined) continue;
-    const src = resolveCredentialStorePath(store, sourceEnv, homeDir);
-    const dst = resolveCredentialStorePath(store, targetEnv, homeDir);
-    if (src !== null && dst !== null) {
-      copyIfExists0600(src, dst);
-    }
-  }
 }
 
 function validEmailString(value: unknown): string | undefined {
@@ -201,7 +179,11 @@ export function probeAntigravityLocalEmail(
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
       const email = projectAntigravityStoredEmail(parsed);
       if (email !== undefined) return email;
-    } catch {}
+    } catch (err) {
+      if (errorCodeOf(err) !== 'ENOENT') {
+        warnCredentialsError('read antigravity credential file', err, filename);
+      }
+    }
   }
 
   const platform = options?.platform ?? process.platform;
@@ -224,7 +206,9 @@ export function probeAntigravityLocalEmail(
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
         const email = projectAntigravityStoredEmail(parsed);
         if (email !== undefined) return email;
-      } catch {}
+      } catch (err) {
+        warnCredentialsError('parse antigravity keychain entry', err, account);
+      }
     }
   }
   return undefined;
@@ -246,7 +230,11 @@ export async function probeAntigravityLocalPlan(
       const parsed = JSON.parse(readFileSync(authStatePath, 'utf8')) as { methodId?: unknown };
       if (parsed?.methodId === 'oauth-business') authMethod = 'oauth-business';
     }
-  } catch {}
+  } catch (err) {
+    if (errorCodeOf(err) !== 'ENOENT') {
+      warnCredentialsError('read antigravity acp-auth-state.json', err);
+    }
+  }
 
   const timeoutMs = Math.min(Math.max(options?.timeoutMs ?? 4_000, 200), 5_000);
   const child = spawn(command, ['acp'], {
@@ -262,7 +250,11 @@ export async function probeAntigravityLocalPlan(
       clearTimeout(timer);
       try {
         child.kill();
-      } catch {}
+      } catch (err) {
+        if (errorCodeOf(err) !== 'ESRCH') {
+          warnCredentialsError('terminate antigravity acp probe process', err);
+        }
+      }
       resolvePromise(plan);
     };
 
@@ -303,7 +295,11 @@ export async function probeAntigravityLocalPlan(
           const trimmed = typeof rawName === 'string' ? rawName.trim() : '';
           finish(trimmed !== '' ? trimmed.slice(0, 64) : undefined);
         }
-      } catch {}
+      } catch (err) {
+        if (!(err instanceof SyntaxError) || line.trim().startsWith('{')) {
+          warnCredentialsError('parse antigravity acp probe message', err);
+        }
+      }
     });
 
     child.on('error', () => finish(undefined));

@@ -1,13 +1,20 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { StreamAppendRequest } from '@cairn/shared';
+import {
+  acpConfigPath,
+  createAcpOarClient,
+  createHomeAcpRuntime,
+  removeAcpAgent,
+  upsertAcpAgent,
+} from '@cairn/oar-runtime/acp';
+import type { MachineOarWorkerControlResultBody, StreamAppendRequest } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { buildOarWorkerRuntime } from '../src/cli.js';
-import { createAcpOarClient, createHomeAcpRuntime } from '../src/runtime/acp/oar-client.js';
 import { createOarPresenceCapabilitiesCollector } from '../src/runtime/oar/presence-capabilities.js';
 import { runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';
+import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream.js';
 
 const FAKE_AGENT = fileURLToPath(new URL('./acp-fake-agent.mjs', import.meta.url));
 
@@ -158,6 +165,79 @@ describe('ACP OAR client kernel plumbing', () => {
       }
     } finally {
       releaseTestTempDir(work);
+      releaseTestTempDir(home);
+    }
+  }, 30_000);
+
+  test('presence refresh invalidates ACP catalog cache on agent add/remove and worker-stream refuses acp sideQuestion', async () => {
+    const home = makeTestTempDir('cairn-acp-refresh-');
+    try {
+      mkdirSync(home, { recursive: true });
+      const runtime = createHomeAcpRuntime(home, { autoDetect: false });
+      const collect = createOarPresenceCapabilitiesCollector({
+        acp: runtime,
+        probeTimeoutMs: 10_000,
+      });
+      const initial = await collect.refresh();
+      expect(initial.acp).toBeUndefined();
+
+      upsertAcpAgent(acpConfigPath(home), {
+        id: 'fake',
+        name: 'Fake ACP',
+        command: process.execPath,
+        args: [FAKE_AGENT],
+        env: { FAKE_ACP_SCENARIO: 'default' },
+      });
+      const refreshed = await collect.refresh();
+      expect(refreshed.acp?.agents).toEqual([
+        expect.objectContaining({
+          id: 'fake',
+          name: 'Fake ACP',
+          status: 'available',
+          source: 'config',
+          version: '0.1.0',
+        }),
+      ]);
+
+      removeAcpAgent(acpConfigPath(home), 'fake');
+      const afterRemove = await collect.refresh();
+      expect(afterRemove.acp).toBeUndefined();
+
+      const results: Array<{ sessionId: string; body: MachineOarWorkerControlResultBody }> = [];
+      const dispatcher = new OarWorkerSessionDispatcher({
+        append: async () => ({
+          sessionId: 'sess-acp-1',
+          runEpoch: 1,
+          accepted: 0,
+          duplicates: 0,
+          lastGlobalSeq: 0,
+        }),
+        reportStatus: async () => ({}),
+        reportControlResult: async (sessionId, body) => {
+          results.push({ sessionId, body });
+          return {};
+        },
+      });
+      await dispatcher.control({
+        type: 'oar.worker.control',
+        sessionId: 'sess-acp-1',
+        runEpoch: 1,
+        requestId: 'req-sq-1',
+        runtime: 'acp',
+        payload: { action: 'sideQuestion', question: 'why?' },
+      });
+      expect(results).toEqual([
+        {
+          sessionId: 'sess-acp-1',
+          body: {
+            requestId: 'req-sq-1',
+            runEpoch: 1,
+            ok: false,
+            error: 'runtime acp does not support sideQuestion',
+          },
+        },
+      ]);
+    } finally {
       releaseTestTempDir(home);
     }
   }, 30_000);

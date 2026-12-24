@@ -11,7 +11,7 @@ import {
   sameFileSource,
   turnFileSource,
   workspaceFileLinksOf,
-} from '../src/services/file-source.js';
+} from '../src/services/projects/file-source.js';
 import { bootServer } from './helpers.js';
 
 const VALID_WS_A = 'ws_token_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';

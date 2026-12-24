@@ -1,0 +1,581 @@
+import type { CredentialFreeMcpServerSpec } from '@cairn/oar-runtime';
+import {
+  askUserAnswersText,
+  type GitIdentity,
+  imPlatformOfTranscriptRow,
+  parseAttachmentTokenLines,
+  type SecretBox,
+  type TaskRequest,
+  type TaskSegment,
+  type UserRecord,
+} from '@cairn/shared';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import type { Logger } from 'pino';
+import type { Db } from '../../db/client.js';
+import {
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+  machine,
+  project,
+  todo,
+  user,
+} from '../../db/schema.js';
+import { HttpError } from '../../lib/errors.js';
+import { attachmentIdsInUserText } from '../conversations/attachment-authorization.js';
+import type { ConnectorBrokerDeps } from '../integrations/connector-broker.js';
+import { machineRowDisplayName } from '../machines/machine-display.js';
+import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
+import type { VapidKeys } from '../notifications/push.js';
+import type { DispatchOrigin } from '../oar/dispatch-request-lineage.js';
+import { oarQuestionOwnerAnswerTexts } from '../oar/oar-control-plane-hooks.js';
+import type { OarStreamStore } from '../oar/oar-stream-store.js';
+import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
+import { quotaWaitDispatchPorts } from '../oar/oar-worker-dispatch-context.js';
+import { turnProvenance } from '../oar/turn-provenance.js';
+import { ensureResearchProject } from '../projects/projects.js';
+import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
+import {
+  isOwnerChiefMessageRow,
+  isThreadAuthorizedAttachment,
+  ownerAuthorizedAttachmentIdsInText,
+} from './coordinator-attachment-tool.js';
+import { liveCoordinatorInputs } from './coordinator-inputs.js';
+import { askQuestionContentOf } from './coordinator-question-store.js';
+
+export interface MemorySearchInput {
+  readonly teamId: string;
+  readonly action?: 'search' | 'read' | 'list' | 'versions';
+  readonly query?: string;
+  readonly path?: string;
+  readonly cursor?: string;
+  readonly projectId?: string | null;
+  readonly limit?: number;
+}
+
+export interface MemoryWriteInput {
+  readonly teamId: string;
+  readonly action: 'create' | 'update' | 'delete' | 'write' | 'append' | 'patch';
+  readonly path?: string;
+  readonly title?: string;
+  readonly content?: string;
+  readonly oldText?: string;
+  readonly newText?: string;
+  readonly projectId?: string | null;
+
+  readonly baseVersion?: string;
+}
+
+export interface AutomationsInput {
+  readonly teamId: string;
+  readonly action: 'list' | 'create' | 'update' | 'pause' | 'resume' | 'delete';
+  readonly id?: string;
+  readonly name?: string;
+  readonly cron?: string;
+  readonly prompt?: string;
+  readonly topic?: string;
+  readonly runAt?: number;
+  readonly precheck?: string;
+  readonly enabled?: boolean;
+}
+
+export type MemorySearchHandler = (input: MemorySearchInput) => Promise<unknown> | unknown;
+export type MemoryWriteHandler = (input: MemoryWriteInput) => Promise<unknown> | unknown;
+export type AutomationsHandler = (input: AutomationsInput) => Promise<unknown> | unknown;
+
+export interface CoordinatorMcpDeps {
+  readonly db: Db;
+  readonly store: OarStreamStore;
+  readonly machineHub: Pick<
+    MachineWakeHub,
+    'connectionId' | 'isConnected' | 'onDisconnect' | 'sendToMachine'
+  >;
+  readonly secretBox: SecretBox;
+  readonly githubAppIdentity?: GitIdentity | null | undefined;
+  readonly convHub?: ConversationStreamHub;
+  readonly hub?: TeamStreamHub;
+  readonly user?: UserRecord;
+  readonly dataDir?: string;
+  readonly skillsDir?: string;
+  readonly agentId?: string;
+  readonly teamId: string;
+  readonly sessionId: string;
+  readonly threadId?: string | null;
+  readonly projectId?: string | null;
+  readonly attachmentsDir: string;
+  readonly reposDir?: string;
+  readonly logger?: Pick<Logger, 'warn'>;
+
+  readonly memorySearch?: MemorySearchHandler;
+  readonly memoryWrite?: MemoryWriteHandler;
+  readonly automations?: AutomationsHandler;
+
+  readonly externalMcpServers?: readonly CredentialFreeMcpServerSpec[];
+
+  readonly connectorBroker?: {
+    readonly deps: ConnectorBrokerDeps;
+    readonly mcpGrant?: readonly string[];
+    readonly assertTurnClaim?: () => void;
+  };
+  readonly turnPrompt?: () => string | null;
+  readonly turnOwnerMessageIds?: () => readonly string[];
+  readonly turnId?: () => string | null;
+  readonly turnProjectId?: () => string | null | undefined;
+  readonly turnAbortSignal?: () => AbortSignal | undefined;
+  readonly askUserParkMs?: number;
+  readonly vapidKeys?: VapidKeys | null;
+}
+
+export function str(raw: Readonly<Record<string, unknown>>, key: string): string | undefined {
+  const value = raw[key];
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+export function num(raw: Readonly<Record<string, unknown>>, key: string): number | undefined {
+  const value = raw[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+export function bool(raw: Readonly<Record<string, unknown>>, key: string): boolean | undefined {
+  const value = raw[key];
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+export const TODO_ID_PARAM_DESCRIPTION =
+  "Task todoId, from list_tasks or a (todo:<id>) link; give it instead of sessionId to target the task's latest Worker session.";
+
+export function sessionOrTodo(raw: Readonly<Record<string, unknown>>): {
+  sessionId?: string;
+  todoId?: string;
+} {
+  const sessionId = str(raw, 'sessionId');
+  const todoId = str(raw, 'todoId');
+  return {
+    ...(sessionId !== undefined ? { sessionId } : {}),
+    ...(todoId !== undefined ? { todoId } : {}),
+  };
+}
+
+export function resolveCoordinatorUser(deps: Pick<CoordinatorMcpDeps, 'db' | 'user'>): UserRecord {
+  return (
+    deps.user ??
+    deps.db.select().from(user).limit(1).get() ??
+    ({ id: 'system', name: 'Coordinator', email: 'coordinator@local' } as unknown as UserRecord)
+  );
+}
+
+export function findTeamProjectByIdOrName(db: Db, teamId: string, requested: string) {
+  const trimmed = requested.trim();
+  if (trimmed === '') return undefined;
+  const byId = db
+    .select()
+    .from(project)
+    .where(and(eq(project.id, trimmed), eq(project.teamId, teamId), isNull(project.archivedAt)))
+    .get();
+  if (byId) return byId;
+  const lower = trimmed.toLowerCase();
+  const rows = db
+    .select()
+    .from(project)
+    .where(and(eq(project.teamId, teamId), isNull(project.archivedAt)))
+    .orderBy(asc(project.id))
+    .all();
+  return rows.find((row) => row.name.trim().toLowerCase() === lower);
+}
+
+export function resolveDispatchProject(
+  db: Db,
+  teamId: string,
+  requestedProjectId: string | null | undefined,
+) {
+  if (requestedProjectId) {
+    const matched = findTeamProjectByIdOrName(db, teamId, requestedProjectId);
+    if (matched) return matched;
+  }
+  const existing = db
+    .select()
+    .from(project)
+    .where(and(eq(project.teamId, teamId), isNull(project.archivedAt)))
+    .orderBy(asc(project.id))
+    .get();
+  if (existing) return existing;
+  try {
+    return ensureResearchProject(db, teamId);
+  } catch {
+    return undefined;
+  }
+}
+
+export function extractChiefMessageText(content: unknown, fallback: string): string {
+  if (typeof content === 'string') {
+    return content.trim().length > 0 ? content : fallback;
+  }
+  if (Array.isArray(content)) {
+    const joined = content
+      .flatMap((part) =>
+        part !== null &&
+        typeof part === 'object' &&
+        'text' in part &&
+        typeof (part as { text?: unknown }).text === 'string'
+          ? [(part as { text: string }).text]
+          : [],
+      )
+      .join('\n')
+      .trim();
+    return joined.length > 0 ? joined : fallback;
+  }
+  if (
+    content !== null &&
+    typeof content === 'object' &&
+    'text' in content &&
+    typeof (content as { text?: unknown }).text === 'string'
+  ) {
+    const text = (content as { text: string }).text;
+    return text.trim().length > 0 ? text : fallback;
+  }
+  return fallback;
+}
+
+export function resolveDispatchTodoOrigin(
+  deps: CoordinatorMcpDeps,
+  fallbackText: string,
+): DispatchOrigin {
+  const threadId = deps.threadId;
+  if (!threadId) return { turnOrigin: 'typed' };
+
+  let ownerMessageIds: string[];
+  if (deps.turnOwnerMessageIds !== undefined) {
+    ownerMessageIds = [...deps.turnOwnerMessageIds()];
+    if (ownerMessageIds.length === 0) {
+      return { turnOrigin: 'typed' };
+    }
+  } else {
+    const pickLatest = <
+      T extends {
+        readonly ownerMessageIds: readonly string[];
+        readonly createdAt: number;
+      },
+    >(
+      items: readonly T[],
+    ): T | undefined => {
+      let best: T | undefined;
+      for (const item of items) {
+        if (!best || item.createdAt >= best.createdAt) {
+          best = item;
+        }
+      }
+      return best;
+    };
+
+    const live = liveCoordinatorInputs(deps.db, threadId);
+    let matchedInput:
+      | {
+          readonly ownerMessageIds: readonly string[];
+          readonly createdAt: number;
+        }
+      | undefined;
+
+    if (live.length > 0) {
+      const hasActive = live.some((entry) => entry.active);
+      const activeWithOwner = live
+        .filter((entry) => entry.active && entry.input.ownerMessageIds.length > 0)
+        .map((entry) => entry.input);
+      matchedInput = hasActive
+        ? pickLatest(activeWithOwner)
+        : pickLatest(
+            live
+              .filter((entry) => entry.input.ownerMessageIds.length > 0)
+              .map((entry) => entry.input),
+          );
+    } else {
+      const rows = deps.db
+        .select({
+          ownerMessageIds: coordinatorInput.ownerMessageIds,
+          content: coordinatorInput.content,
+          createdAt: coordinatorInput.createdAt,
+          state: coordinatorInput.state,
+        })
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, threadId))
+        .all();
+      matchedInput = pickLatest(
+        rows.filter(
+          (row) =>
+            (row.state === 'pending' || row.state === 'consumed') &&
+            row.ownerMessageIds.length > 0 &&
+            (turnProvenance(row.content)?.startsWith('im:') ?? false),
+        ),
+      );
+    }
+
+    if (!matchedInput || matchedInput.ownerMessageIds.length === 0) {
+      return { turnOrigin: 'typed' };
+    }
+
+    ownerMessageIds = [...matchedInput.ownerMessageIds];
+  }
+  const transcriptRows = deps.db
+    .select({
+      id: chiefMessage.id,
+      content: chiefMessage.content,
+      createdAt: chiefMessage.createdAt,
+    })
+    .from(chiefMessage)
+    .where(inArray(chiefMessage.id, ownerMessageIds))
+    .all();
+  const transcriptById = new Map(transcriptRows.map((row) => [row.id, row]));
+
+  const segments = ownerMessageIds.flatMap((messageId): TaskSegment[] => {
+    const row = transcriptById.get(messageId);
+    const card = askQuestionContentOf(row?.content);
+    if (card === null) {
+      return [
+        {
+          author: 'owner',
+          sourceRef: null,
+          text: extractChiefMessageText(row?.content, fallbackText),
+          source: { kind: 'chat', threadId, messageId, span: 'whole' },
+        },
+      ];
+    }
+    if (card.status !== 'answered' || card.answers === null) return [];
+    return [
+      {
+        author: 'owner',
+        sourceRef: null,
+        text: askUserAnswersText(card, card.answers),
+        source: { kind: 'answer', threadId, requestId: messageId, span: 'whole' },
+        context: {
+          messages: [
+            {
+              threadId,
+              messageId,
+              role: 'assistant',
+              text: card.questions
+                .map((question) => `${question.header}: ${question.question}`)
+                .join('\n'),
+            },
+          ],
+          incomplete: false,
+        },
+      },
+    ];
+  });
+  if (segments.length === 0) return { turnOrigin: 'typed' };
+
+  const request: TaskRequest = {
+    segments,
+    siblings: [],
+    difficulty: null,
+    titleSource: 'coordinator',
+    titleSourceRef: null,
+  };
+
+  const isImOrigin = ownerMessageIds.every((id) => imPlatformOfTranscriptRow(id) !== null);
+  return {
+    turnOrigin: isImOrigin ? 'woken' : 'typed',
+    request,
+  };
+}
+
+export function currentTurnOwnerMessageIds(
+  deps: CoordinatorMcpDeps,
+  threadId: string,
+): readonly string[] {
+  if (deps.turnOwnerMessageIds !== undefined) {
+    return deps.turnOwnerMessageIds();
+  }
+  const live = liveCoordinatorInputs(deps.db, threadId);
+  if (live.length === 0) return [];
+  const activeEntries = live.filter((entry) => entry.active);
+  if (activeEntries.length > 0) {
+    const ids = new Set<string>();
+    for (const entry of activeEntries) {
+      for (const id of entry.input.ownerMessageIds) ids.add(id);
+    }
+    return [...ids];
+  }
+  let best: (typeof live)[number]['input'] | undefined;
+  for (const entry of live) {
+    if (entry.input.ownerMessageIds.length === 0) continue;
+    if (!best || entry.input.createdAt >= best.createdAt) best = entry.input;
+  }
+  return best?.ownerMessageIds ?? [];
+}
+
+export function attachmentTokenByIdInOwnerText(text: string, teamId: string): Map<string, string> {
+  const tokens = new Map<string, string>();
+  const prefix = `${teamId}/`;
+  for (const ref of parseAttachmentTokenLines(text)) {
+    if (!ref.key.startsWith(prefix) || ref.attachmentId === '' || tokens.has(ref.attachmentId)) {
+      continue;
+    }
+    tokens.set(ref.attachmentId, ref.line.trim());
+  }
+  const inlineMarkdownRe =
+    /!?\[[^\]\n]*\]\(attachment:([A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]{1,10})?)?)\)/g;
+  for (const match of text.matchAll(inlineMarkdownRe)) {
+    const raw = match[1];
+    if (!raw) continue;
+    const ids = attachmentIdsInUserText(match[0], teamId);
+    const id = ids[0];
+    if (id && !tokens.has(id)) tokens.set(id, match[0]);
+  }
+  for (const id of attachmentIdsInUserText(text, teamId)) {
+    if (!tokens.has(id)) tokens.set(id, `attachment:${id}`);
+  }
+  return tokens;
+}
+
+export function threadAuthorizedAttachmentIdsInText(
+  deps: CoordinatorMcpDeps,
+  text: string,
+): string[] {
+  const matched = new Set<string>(
+    ownerAuthorizedAttachmentIdsInText(deps.db, deps.teamId, deps.threadId, text),
+  );
+  if (!deps.threadId || text.trim() === '') return [...matched];
+  for (const id of attachmentIdsInUserText(text, deps.teamId)) {
+    if (matched.has(id)) continue;
+    if (isThreadAuthorizedAttachment(deps, deps.threadId, id)) {
+      matched.add(id);
+    }
+  }
+  return [...matched];
+}
+
+export function resolveSteerOwnerAttachments(
+  deps: CoordinatorMcpDeps,
+  text: string,
+  targetSessionId: string,
+): { readonly text: string; readonly grantAttachmentIds: readonly string[] } {
+  const threadId = deps.threadId;
+  if (!threadId) return { text, grantAttachmentIds: [] };
+  const alreadyGranted = new Set<string>(
+    deps.store.readSessionMetadata(targetSessionId)?.grantedAttachmentIds ?? [],
+  );
+  const granted = new Set<string>(threadAuthorizedAttachmentIdsInText(deps, text));
+  const ownerIds = currentTurnOwnerMessageIds(deps, threadId);
+  const missingTokens: string[] = [];
+  if (ownerIds.length > 0) {
+    const thread = deps.db
+      .select({ id: chiefThread.id })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, deps.teamId)))
+      .get();
+    if (thread !== undefined) {
+      const rows = deps.db
+        .select({
+          id: chiefMessage.id,
+          role: chiefMessage.role,
+          content: chiefMessage.content,
+          origin: chiefMessage.origin,
+          sentByAgent: chiefMessage.sentByAgent,
+        })
+        .from(chiefMessage)
+        .where(and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, [...ownerIds])))
+        .all();
+      const rowById = new Map(rows.map((row) => [row.id, row]));
+      for (const messageId of ownerIds) {
+        const row = rowById.get(messageId);
+        if (row === undefined) continue;
+        let ownerText: string;
+        if (row.role === 'user') {
+          if (!isOwnerChiefMessageRow(row)) continue;
+          ownerText = extractChiefMessageText(row.content, '');
+        } else if (row.role === 'assistant' && row.sentByAgent !== true) {
+          const card = askQuestionContentOf(row.content);
+          if (card === null || card.status !== 'answered' || card.answeredBy === 'coordinator') {
+            continue;
+          }
+          ownerText = oarQuestionOwnerAnswerTexts(card).join('\n');
+        } else {
+          continue;
+        }
+        for (const [id, token] of attachmentTokenByIdInOwnerText(ownerText, deps.teamId)) {
+          if (granted.has(id) || alreadyGranted.has(id)) continue;
+          granted.add(id);
+          missingTokens.push(token);
+        }
+      }
+    }
+  }
+  const relayedText =
+    missingTokens.length > 0 ? `${text.trimEnd()}\n\n${missingTokens.join('\n')}` : text;
+  return { text: relayedText, grantAttachmentIds: [...granted] };
+}
+
+export function resolveTeamTodoRow(db: Db, teamId: string, ref: string) {
+  const trimmed = ref.trim();
+  const byId = db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.id, trimmed), eq(todo.teamId, teamId)))
+    .get();
+  if (byId) return byId;
+  const seqMatch = /^#?(\d+)$/.exec(trimmed);
+  if (!seqMatch) return undefined;
+  const seqNum = Number.parseInt(seqMatch[1] ?? '', 10);
+  if (!Number.isFinite(seqNum)) return undefined;
+  return db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.seqNum, seqNum), eq(todo.teamId, teamId)))
+    .get();
+}
+
+export function normalizeTodoRefs(
+  args: Readonly<Record<string, unknown>>,
+  toolName: string,
+): string[] {
+  const rawIds = Array.isArray(args.todoIds) ? args.todoIds : [];
+  const uniqueIds = [
+    ...new Set(rawIds.filter((v): v is string => typeof v === 'string' && v.trim() !== '')),
+  ].slice(0, 50);
+  if (uniqueIds.length === 0) {
+    throw new HttpError(400, `${toolName} requires at least one todo id`);
+  }
+  return uniqueIds;
+}
+
+export function buildCoordinatorDispatchDeps(deps: CoordinatorMcpDeps): OarWorkerDispatchDeps {
+  const effectiveUser = deps.user ?? (deps.db.select().from(user).get() as UserRecord | undefined);
+  return {
+    db: deps.db,
+    machineHub: deps.machineHub,
+    store: deps.store,
+    teamId: deps.teamId,
+    secretBox: deps.secretBox,
+    githubAppIdentity: deps.githubAppIdentity,
+    ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+    ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+    ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
+    ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
+    ...quotaWaitDispatchPorts({
+      db: deps.db,
+      homeDir: deps.dataDir ?? '.',
+      dataDir: deps.dataDir,
+      oarStreamStore: deps.store,
+      machineHub: deps.machineHub,
+      secretBox: deps.secretBox,
+      team: { id: deps.teamId },
+      user: effectiveUser,
+      githubAppIdentity: deps.githubAppIdentity,
+      hub: deps.hub,
+      convHub: deps.convHub,
+      logger: deps.logger,
+    }),
+  };
+}
+export function resolveCoordinatorMachineName(
+  deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId'>,
+  id: string | null | undefined,
+): string | null {
+  if (!id) return null;
+  const row = deps.db
+    .select({ name: machine.name, capabilities: machine.capabilities })
+    .from(machine)
+    .where(and(eq(machine.id, id), eq(machine.teamId, deps.teamId)))
+    .get();
+  return row === undefined ? null : machineRowDisplayName(row);
+}

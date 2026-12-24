@@ -6,11 +6,11 @@ import { newRecordId } from '../src/lib/ids.js';
 import {
   memoryScopeRoot,
   writeMemoryDocumentAtomicLayout,
-} from '../src/services/memory-file-layout.js';
+} from '../src/services/memory/memory-file-layout.js';
 import {
   decodeProjectedMemoryId,
   listProjectedMemoryFiles,
-} from '../src/services/memory-route-projection.js';
+} from '../src/services/memory/memory-route-projection.js';
 import { bootServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

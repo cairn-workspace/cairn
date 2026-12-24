@@ -149,7 +149,7 @@ describe('P1-1 dual-path MCP tool economy', () => {
       const init = await initializePeer(peer, 'claude-code');
       expect(init.error).toBeUndefined();
       expect(init.result).toMatchObject({
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: true } },
       });
 
       peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
@@ -892,5 +892,85 @@ describe('P1-1 mcp-tool-economy tokenizer, BM25F scoring, and descriptor formatt
     ]);
     expect(deferredGeneric.find((t) => t.name === 'pinned_tool')?._meta).toBeUndefined();
     expect(deferredGeneric.find((t) => t.name === QUERY_RESULT_TOOL_NAME)?._meta).toBeUndefined();
+  });
+
+  test('setTools updates tools/list and emits notifications/tools/list_changed', async () => {
+    const directory = tempDir('oar-economy-list-changed-');
+    const initialTools = makeDummyTools(2, new Set(['tool_01', 'tool_02']));
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'list-changed-session',
+      tools: initialTools,
+    });
+    const peer = createStdioPeer();
+    const running = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer.input,
+      output: peer.output,
+    });
+    try {
+      const init = await initializePeer(peer, 'pi');
+      expect(init.result).toMatchObject({
+        capabilities: { tools: { listChanged: true } },
+      });
+
+      const updatedTools = [
+        ...initialTools,
+        {
+          name: 'dynamic_new_tool',
+          description: 'Added dynamically',
+          alwaysLoad: true,
+          inputSchema: { type: 'object', properties: {} },
+          invoke: () => ({ added: true }),
+        },
+      ];
+      await bridge.setTools(updatedTools);
+
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        if (peer.notifications.some((n) => n.method === 'notifications/tools/list_changed')) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      expect(peer.notifications.some((n) => n.method === 'notifications/tools/list_changed')).toBe(
+        true,
+      );
+
+      peer.send({ jsonrpc: '2.0', id: 'list-after', method: 'tools/list' });
+      const listedAfter = await peer.response('list-after');
+      const names = (listedAfter.result as { tools: Array<{ name: string }> }).tools.map(
+        (t) => t.name,
+      );
+      expect(names).toContain('dynamic_new_tool');
+    } finally {
+      peer.end();
+      await running;
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+
+  test('buildEconomyToolsList summarizes deferred tool namespaces inside mcp_search_tools description', () => {
+    const schema = { type: 'object', properties: {} };
+    const result = buildEconomyToolsList({
+      permittedTools: [
+        { name: 'dispatch_task', alwaysLoad: true, inputSchema: schema },
+        { name: 'connector_github__get_pull_request', alwaysLoad: false, inputSchema: schema },
+        { name: 'connector_github__list_issues', alwaysLoad: false, inputSchema: schema },
+        { name: 'machine_list_windows', alwaysLoad: false, inputSchema: schema },
+        { name: 'create_skill', alwaysLoad: false, inputSchema: schema },
+        { name: 'archive_tasks', alwaysLoad: false, inputSchema: schema },
+      ],
+      clientName: 'pi',
+      economy: { enabled: true, maxDirectTools: 1 },
+      queryResultTool: { name: QUERY_RESULT_TOOL_NAME, alwaysLoad: true, inputSchema: schema },
+      hasStoredResults: false,
+    });
+    const searchDesc = result.find((t) => t.name === MCP_SEARCH_TOOLS_NAME)?.description ?? '';
+    expect(searchDesc).toContain('5 available');
+    expect(searchDesc).toContain('connector_github__* (2)');
+    expect(searchDesc).toContain('machine_* (1)');
+    expect(searchDesc).toContain('create_skill');
+    expect(searchDesc).toContain('archive_tasks');
   });
 });

@@ -9,7 +9,7 @@ import {
   type McpOAuthPending,
   newMcpOAuthState,
   prepareMcpConnectorOAuth,
-} from '../src/services/mcp-servers.js';
+} from '../src/services/integrations/mcp-servers.js';
 import {
   abortOAuthCallback,
   cancelMcpOAuthRelay,
@@ -25,11 +25,12 @@ import {
   startGithubConnectionAuthorize,
   startMcpConnectorAuthorize,
   startMcpOAuthRelay,
-} from '../src/services/oauth.js';
+} from '../src/services/providers/oauth.js';
 import { bootServer, req } from './helpers.js';
 
-vi.mock('../src/services/mcp-servers.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/services/mcp-servers.js')>();
+vi.mock('../src/services/integrations/mcp-servers.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../src/services/integrations/mcp-servers.js')>();
   return {
     ...actual,
     prepareMcpConnectorOAuth: vi.fn(),
@@ -63,7 +64,6 @@ function makeDeps(s: ReturnType<typeof bootServer>, overrides: Partial<OAuthDeps
     mcp: {
       db: s.db,
       box: s.secretBox,
-      mcpConfigPath: '/tmp/mcp-test.json',
       fetch: globalThis.fetch,
       oauthFetch: globalThis.fetch,
       oauthState: newMcpOAuthState(),
@@ -91,15 +91,18 @@ test('Copilot OAuth app authorize route is retired (404) in favor of host pi log
   s.dispose();
 });
 
-test('GET /api/oauth/callback rejects an unregistered state with 302 reason=state', async () => {
+test('GET /api/oauth/callback rejects an unregistered state with 400 HTML reason=state', async () => {
   const s = bootServer({
     oauthClient: { clientId: 'cid-test', clientSecret: 'cs-test' },
   });
   const res = await s.app.request('/api/oauth/callback?code=c1&state=bogus', {
     redirect: 'manual',
   });
-  expect(res.status).toBe(302);
-  expect(res.headers.get('location')).toBe('/app/resources/providers?oauth=error&reason=state');
+  expect(res.status).toBe(400);
+  expect(res.headers.get('location')).toBeNull();
+  expect(res.headers.get('content-type')).toContain('text/html');
+  expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
+  expect(res.headers.get('x-cairn-oauth-reason')).toBe('state');
   s.dispose();
 });
 
@@ -146,6 +149,7 @@ describe('github-connection OAuth flow', () => {
       expect(abortOAuthCallback(deps, state)).toEqual({
         origin: 'http://localhost:8787',
         kind: 'github-connection',
+        teamId: s.team.id,
       });
       expect(deps.states.has(state)).toBe(false);
 
@@ -181,6 +185,7 @@ describe('github-connection OAuth flow', () => {
       expect(outcome).toEqual({
         kind: 'github-connection',
         origin: 'http://localhost:8787',
+        teamId: s.team.id,
       });
 
       const [conn] = s.db
@@ -327,6 +332,7 @@ describe('mcp-connector OAuth flow', () => {
       ).toEqual({
         kind: 'mcp-connector',
         origin: 'http://localhost:8787',
+        teamId: s.team.id,
         connectorId: 'conn-123',
       });
 

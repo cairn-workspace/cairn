@@ -6,15 +6,7 @@ export const COORDINATOR_SILENCE_ELAPSED_MS = 12_000;
 export const COORDINATOR_REMINDER_SILENCE = [
   '<system_reminder>',
   'You have run multiple tool steps without sending a user-facing reply or update.',
-  'Briefly tell the user, in the language they wrote in, what you are checking now via notify_user, or answer directly if you already have enough to reply, before running further tools.',
-  '</system_reminder>',
-].join(' ');
-
-export const COORDINATOR_REMINDER_UNSEEN_REPLY = [
-  '<system_reminder>',
-  'The user did not see the reply you just wrote: in this event turn only a successful notify_user or ask_user reaches them, and none has succeeded yet.',
-  'If the user should know or decide something from it, send that now with notify_user (ask_user for a choice), in their language; otherwise end the turn without text.',
-  'Never tell the user you sent, told or asked them anything unless one of those calls succeeded.',
+  'Briefly tell the user, in the language they wrote in, what you are checking now, or answer directly if you already have enough to reply, before running further tools.',
   '</system_reminder>',
 ].join(' ');
 
@@ -23,7 +15,7 @@ export const COORDINATOR_REMINDER_INTERJECTION = [
   'The user sent a new message while you are working. It is their own instruction even when this turn began with an event, so carry it out in this turn with the tools it needs. Read it and address it first at this step:',
   '1) If they cancel earlier work, stop pursuing it and confirm briefly.',
   '2) If they replace or redirect what you were doing, switch to the updated target immediately.',
-  '3) If it is a side question or quick note while earlier work should finish, answer it briefly first (plain text or notify_user) and then continue the remaining work.',
+  '3) If it is a side question or quick note while earlier work should finish, answer it briefly first in plain text and then continue the remaining work.',
   '</system_reminder>',
 ].join(' ');
 

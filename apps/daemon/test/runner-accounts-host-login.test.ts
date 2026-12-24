@@ -1,0 +1,220 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import {
+  adoptVendorAccountAsSystemLogin,
+  detectVendorHostLogin,
+  type HostLoginContext,
+  migrateVendorCopiesToSystemLogin,
+  probeVendorHostLogin,
+  resolveVendorHostLogin,
+} from '../src/runtime/oar/runner-accounts/host-login.js';
+import { defaultVendorState } from '../src/runtime/oar/runner-accounts/storage.js';
+import {
+  RUNNER_ACCOUNT_VENDORS,
+  type RunnerAccountRuntime,
+  type RunnerAccountVendor,
+  type StoredAccountMeta,
+  type StoredVendorState,
+} from '../src/runtime/oar/runner-accounts/types.js';
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function createContext(overrides: Partial<HostLoginContext> = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'cairn-host-login-'));
+  tempDirs.push(home);
+  const vendors = Object.fromEntries(
+    RUNNER_ACCOUNT_VENDORS.map((vendor) => [vendor, defaultVendorState()]),
+  ) as Record<RunnerAccountVendor, StoredVendorState>;
+  const runtimes = Object.fromEntries(
+    RUNNER_ACCOUNT_VENDORS.map((vendor) => [vendor, {} as RunnerAccountRuntime]),
+  ) as Record<RunnerAccountVendor, RunnerAccountRuntime>;
+  const saveState = vi.fn();
+  const notifyChange = vi.fn();
+  const resetAccountProbeCache = vi.fn();
+  const adoptAccountAsSystemLogin = vi.fn();
+  const probeHostLogin = vi.fn<HostLoginContext['probeHostLogin']>(async () => ({
+    loggedIn: false,
+  }));
+
+  const ctx: HostLoginContext = {
+    home,
+    disableHostProbes: false,
+    platform: 'linux',
+    probeTimeoutMs: 1_000,
+    usageProbeTimeoutMs: 1_000,
+    log: undefined,
+    runtimes,
+    probeOpencodeAuth: vi.fn(async () => ({ kind: 'logged_out' as const })),
+    vendors,
+    hostLogins: new Map(),
+    hostLoginRetries: new Set(),
+    hostLoginSeenOut: new Set(),
+    hostMigrated: new Set(),
+    listVendorAccounts: (vendor) =>
+      ctx.vendors[vendor].order
+        .map((id) => ctx.vendors[vendor].accounts[id])
+        .filter((meta): meta is StoredAccountMeta => meta !== undefined),
+    setActive: vi.fn(() => true),
+    resetAccountProbeCache,
+    probeAccount: vi.fn(),
+    deduplicateVendorAccounts: (_vendor, entries) => entries,
+    adoptAccountAsSystemLogin,
+    migrateCopiesToSystemLogin: vi.fn(async () => {}),
+    probeHostLogin,
+    detectHostLogin: vi.fn(async () => null),
+    hostLoginOf: (vendor, host) => resolveVendorHostLogin(ctx, vendor, host),
+    saveState,
+    notifyChange,
+    ...overrides,
+  };
+  return {
+    ctx,
+    home,
+    saveState,
+    notifyChange,
+    resetAccountProbeCache,
+    adoptAccountAsSystemLogin,
+    probeHostLogin,
+  };
+}
+
+describe('runner-accounts/host-login', () => {
+  test('adoptVendorAccountAsSystemLogin marks account system, removes isolated dir, and notifies', () => {
+    const { ctx, home, saveState, notifyChange, resetAccountProbeCache } = createContext();
+    const accountDir = join(home, 'accounts', 'claude', 'acc-1');
+    mkdirSync(accountDir, { recursive: true });
+    writeFileSync(join(accountDir, 'cred.json'), '{}');
+    ctx.vendors.claude = {
+      activeAccountId: 'acc-1',
+      order: ['acc-1'],
+      accounts: {
+        'acc-1': { id: 'acc-1', label: 'Alice', paused: false, lastIdentity: 'alice@example.com' },
+      },
+    };
+
+    adoptVendorAccountAsSystemLogin(ctx, 'claude', 'missing');
+    expect(saveState).not.toHaveBeenCalled();
+
+    adoptVendorAccountAsSystemLogin(ctx, 'claude', 'acc-1');
+    expect(ctx.vendors.claude.accounts['acc-1']?.system).toBe(true);
+    expect(existsSync(accountDir)).toBe(false);
+    expect(resetAccountProbeCache).toHaveBeenCalledWith('claude', 'acc-1');
+    expect(saveState).toHaveBeenCalledTimes(1);
+    expect(notifyChange).toHaveBeenCalledTimes(1);
+  });
+
+  test('migrateVendorCopiesToSystemLogin adopts matching host copy once and skips already-migrated vendors', async () => {
+    const { ctx, adoptAccountAsSystemLogin, probeHostLogin } = createContext();
+    ctx.vendors.claude = {
+      activeAccountId: 'copy-1',
+      order: ['copy-1'],
+      accounts: {
+        'copy-1': {
+          id: 'copy-1',
+          label: 'alice@example.com',
+          paused: false,
+          lastIdentity: 'alice@example.com',
+        },
+      },
+    };
+    probeHostLogin.mockResolvedValue({ loggedIn: true, identity: 'alice@example.com' });
+
+    await migrateVendorCopiesToSystemLogin(ctx, 'claude', { kind: 'available' });
+    expect(adoptAccountAsSystemLogin).toHaveBeenCalledWith('claude', 'copy-1');
+
+    await migrateVendorCopiesToSystemLogin(ctx, 'claude', { kind: 'available' });
+    expect(probeHostLogin).toHaveBeenCalledTimes(1);
+  });
+
+  test('migrateVendorCopiesToSystemLogin skips adoption when host is logged out or system account exists', async () => {
+    const { ctx, home, adoptAccountAsSystemLogin, probeHostLogin } = createContext();
+    const sysDir = join(home, 'accounts', 'codex', 'sys-1');
+    mkdirSync(sysDir, { recursive: true });
+    ctx.vendors.codex = {
+      activeAccountId: 'sys-1',
+      order: ['sys-1', 'copy-1'],
+      accounts: {
+        'sys-1': { id: 'sys-1', label: 'Sys', paused: false, system: true },
+        'copy-1': {
+          id: 'copy-1',
+          label: 'bob@example.com',
+          paused: false,
+          lastIdentity: 'bob@example.com',
+        },
+      },
+    };
+    probeHostLogin.mockResolvedValue({ loggedIn: true, identity: 'bob@example.com' });
+
+    await migrateVendorCopiesToSystemLogin(ctx, 'codex', { kind: 'available' });
+    expect(existsSync(sysDir)).toBe(false);
+    expect(adoptAccountAsSystemLogin).not.toHaveBeenCalled();
+
+    const second = createContext();
+    second.ctx.vendors.codex = {
+      activeAccountId: 'copy-2',
+      order: ['copy-2'],
+      accounts: {
+        'copy-2': {
+          id: 'copy-2',
+          label: 'c@example.com',
+          paused: false,
+          lastIdentity: 'c@example.com',
+        },
+      },
+    };
+    second.probeHostLogin.mockResolvedValue({ loggedIn: false });
+    await migrateVendorCopiesToSystemLogin(second.ctx, 'codex', { kind: 'available' });
+    expect(second.adoptAccountAsSystemLogin).not.toHaveBeenCalled();
+  });
+
+  test('probeVendorHostLogin handles disableHostProbes, logged_in, and logged_out results', async () => {
+    const disabled = createContext({ disableHostProbes: true });
+    expect(await probeVendorHostLogin(disabled.ctx, 'claude')).toEqual({ loggedIn: false });
+
+    const { ctx } = createContext();
+    Object.assign(ctx.runtimes.claude, {
+      installation: vi.fn(async () => ({ kind: 'available', command: 'claude' })),
+      authStatus: vi.fn(async () => ({
+        kind: 'ok',
+        value: { kind: 'logged_in', account: { email: 'alice@example.com', plan: 'max' } },
+      })),
+    });
+
+    const ok = await probeVendorHostLogin(ctx, 'claude');
+    expect(ok.loggedIn).toBe(true);
+    expect(ok.identity).toBe('alice@example.com');
+    expect(ok.plan).toBe('max');
+
+    Object.assign(ctx.runtimes.codex, {
+      installation: vi.fn(async () => ({ kind: 'available', command: 'codex' })),
+      authStatus: vi.fn(async () => ({ kind: 'ok', value: { kind: 'logged_out' } })),
+    });
+    const out = await probeVendorHostLogin(ctx, 'codex');
+    expect(out.loggedIn).toBe(false);
+    expect(out.signedOut).toBe(true);
+  });
+
+  test('resolveVendorHostLogin and detectVendorHostLogin cache host login and clear on signedOut', async () => {
+    const { ctx, probeHostLogin } = createContext();
+    probeHostLogin.mockResolvedValue({ loggedIn: true, identity: 'alice@example.com' });
+
+    const detected = await detectVendorHostLogin(ctx, 'claude', { kind: 'available' });
+    expect(detected).toEqual({ identity: 'alice@example.com' });
+
+    expect(resolveVendorHostLogin(ctx, 'claude', { loggedIn: false, signedOut: false })).toEqual({
+      identity: 'alice@example.com',
+    });
+
+    expect(resolveVendorHostLogin(ctx, 'claude', { loggedIn: false, signedOut: true })).toBeNull();
+    expect(ctx.hostLogins.has('claude')).toBe(false);
+  });
+});

@@ -10,7 +10,7 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 function machineToken(s: TestServer, machineId: string): string {

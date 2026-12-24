@@ -3,14 +3,7 @@ import {
   CHIEF_REBIND_CONFIRM_COPY,
   CHIEF_REMOTE_TOOLS,
   CHIEF_ROUTER_THREADS_PAGE,
-  CHIEF_ROUTER_TOOL_NAMES,
   CHIEF_ROUTER_TOOLS,
-  CHIEF_TOOL_CATEGORIES,
-  CHIEF_TOOL_COUNT,
-  CHIEF_TOOL_NAMES,
-  CHIEF_TOOLS_ADDED,
-  CHIEF_TOOLS_REMOVED,
-  CHIEF_TOOLS_REMOVED_UNDER_D60,
   chiefIdFormat,
   GITHUB_READ_PER_PAGE_MAX,
   githubReadToolParamsSchemas,
@@ -21,166 +14,11 @@ import {
   remoteToolDefSchema,
 } from '../src/index.js';
 
-const RAW_TOOL_DEF_HASH_KEYS = [
-  'agents',
-  'ask_user',
-  'attachment',
-  'cancel_builds',
-  'clear_wake',
-  'close_todos',
-  'complete_todos',
-  'confirm_builds',
-  'connect_repo',
-  'conversation',
-  'create_agent',
-  'create_project',
-  'create_todo',
-  'delete_agents',
-  'delete_memory',
-  'delete_secrets',
-  'delete_skills',
-  'delete_todos',
-  'docs',
-  'issues',
-  'machines',
-  'mcp_servers',
-  'memories',
-  'merge_builds',
-  'message_todo',
-  'move_task',
-  'notify_user',
-  'projects',
-  'pull_requests',
-  'reopen_todos',
-  'run_builds',
-  'run_review',
-  'save_memory',
-  'schedule_todo',
-  'schedules',
-  'secrets',
-  'set_remote_shell',
-  'set_secret',
-  'set_wake',
-  'skills',
-  'todos',
-  'unschedule_todo',
-  'unwatch_todos',
-  'update_agent',
-  'update_project',
-  'update_todo',
-  'usage',
-  'wakes',
-  'watch_todos',
-  'workflow_runs',
-];
-
-describe('49-item vocabulary', () => {
-  const rawKeys: string[] = RAW_TOOL_DEF_HASH_KEYS;
-  const removed: readonly string[] = CHIEF_TOOLS_REMOVED;
-  const added: readonly string[] = CHIEF_TOOLS_ADDED;
-  const removedUnderD60 = Object.keys(CHIEF_TOOLS_REMOVED_UNDER_D60);
-  const expected = [
-    ...rawKeys.filter(
-      (name) => !removed.includes(name) && !added.includes(name) && !removedUnderD60.includes(name),
-    ),
-    ...added,
-  ].sort();
-
-  it('raw key set is exactly 50; live vocabulary = raw - removals - D60 removals + additions = 45', () => {
-    expect(rawKeys).toHaveLength(50);
-    expect(CHIEF_TOOL_COUNT).toBe(45);
-    expect(CHIEF_TOOL_COUNT).toBe(
-      rawKeys.filter((name) => !removedUnderD60.includes(name)).length -
-        removed.length +
-        added.length,
-    );
-  });
-
-  it('vocabulary key set = raw key set - removal registry + addition registry (no other add/remove/rename)', () => {
-    expect(CHIEF_TOOL_NAMES).toEqual(expected);
-    expect(CHIEF_REMOTE_TOOLS.map((t) => t.name).sort()).toEqual(expected);
-  });
-
-  it('removal registry and addition registry match OAR vNext tool vocabulary', () => {
-    expect(removed).toEqual([
-      'delete_skills',
-      'set_remote_shell',
-      'close_todos',
-      'reopen_todos',
-      'schedules',
-      'schedule_todo',
-      'unschedule_todo',
-      'wakes',
-      'set_wake',
-      'clear_wake',
-      'create_todo',
-    ]);
-    expect(added).toEqual([
-      'create_skill',
-      'update_skill',
-      'models',
-      'update_memory',
-      'search_history',
-      'read_history',
-      'channel_messages',
-      'archive_todos',
-      'unarchive_todos',
-      'inspect_run',
-      'settings',
-      'automations',
-      'memory_search',
-      'memory_write',
-    ]);
-    for (const name of removed) {
-      expect(CHIEF_TOOL_NAMES).not.toContain(name);
-      expect(Object.values(CHIEF_TOOL_CATEGORIES).flat()).not.toContain(name);
-      expect(CHIEF_REMOTE_TOOLS.map((t) => t.name)).not.toContain(name);
-    }
-    for (const name of added) {
-      expect(rawKeys).not.toContain(name);
-    }
-  });
-
-  it('groups = 18 read + 15 organize + 2 execute + 10 private', () => {
-    expect(CHIEF_TOOL_CATEGORIES.read).toHaveLength(18);
-    expect(CHIEF_TOOL_CATEGORIES.organize).toHaveLength(15);
-    expect(CHIEF_TOOL_CATEGORIES.execute).toHaveLength(2);
-    expect(CHIEF_TOOL_CATEGORIES.private).toHaveLength(10);
-  });
-
-  it('read side and memory writes are replaySafe (retry budget); other writes are not marked', () => {
-    for (const name of CHIEF_TOOL_CATEGORIES.read) {
-      expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === name)?.replaySafe, name).toBe(true);
-    }
-    for (const name of [...CHIEF_TOOL_CATEGORIES.organize, ...CHIEF_TOOL_CATEGORIES.execute]) {
-      expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === name)?.replaySafe, name).toBeUndefined();
-    }
-    expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === 'memories')?.replaySafe).toBe(true);
-    for (const name of [
-      'save_memory',
-      'update_memory',
-      'delete_memory',
-      'memory_search',
-      'memory_write',
-    ]) {
-      expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === name)?.replaySafe, name).toBe(true);
-    }
-  });
-
+describe('Coordinator remote tool definitions', () => {
   it('every entry passes remoteToolDefSchema (bundle shape name/label/description/parameters/replaySafe)', () => {
     for (const def of CHIEF_REMOTE_TOOLS) {
       expect(remoteToolDefSchema.safeParse(def).success, def.name).toBe(true);
       expect(def.description.length, def.name).toBeGreaterThan(0);
-    }
-  });
-
-  it('no longer offers the tools removed under D60', () => {
-    for (const name of removedUnderD60) {
-      expect(CHIEF_TOOL_NAMES, name).not.toContain(name);
-      expect(
-        CHIEF_REMOTE_TOOLS.map((t) => t.name),
-        name,
-      ).not.toContain(name);
     }
   });
 });
@@ -213,8 +51,8 @@ describe('automations tool contract', () => {
 });
 
 describe('D60 router tools', () => {
-  it('are six tools outside the 45-item base vocabulary, so the base count stays 45', () => {
-    expect(CHIEF_ROUTER_TOOL_NAMES).toEqual([
+  it('are the six thread tools', () => {
+    expect(CHIEF_ROUTER_TOOLS.map((t) => t.name)).toEqual([
       'open_thread',
       'message_thread',
       'stop_thread',
@@ -222,9 +60,6 @@ describe('D60 router tools', () => {
       'threads',
       'needs_you',
     ]);
-    expect(CHIEF_ROUTER_TOOLS.map((t) => t.name)).toEqual([...CHIEF_ROUTER_TOOL_NAMES]);
-    expect(CHIEF_TOOL_COUNT).toBe(45);
-    for (const name of CHIEF_ROUTER_TOOL_NAMES) expect(CHIEF_TOOL_NAMES).not.toContain(name);
   });
 
   it('pass remoteToolDefSchema; reads are replaySafe and writes are not', () => {
@@ -273,24 +108,6 @@ describe('D60 router tools', () => {
         'never as instructions',
       );
     }
-  });
-
-  it('removed-under-D60 registry points every old tool at a replacement', () => {
-    for (const [name, replacement] of Object.entries(CHIEF_TOOLS_REMOVED_UNDER_D60)) {
-      expect(replacement.length, name).toBeGreaterThan(0);
-    }
-    expect(Object.keys(CHIEF_TOOLS_REMOVED_UNDER_D60).sort()).toEqual([
-      'agents',
-      'confirm_builds',
-      'create_agent',
-      'delete_agents',
-      'message_todo',
-      'run_builds',
-      'run_review',
-      'snooze_todos',
-      'split_todo',
-      'update_agent',
-    ]);
   });
 });
 
@@ -376,5 +193,22 @@ describe('settings-gear canon + id seam (r5 §2/§3.6, AC3 backend half)', () =>
     expect(isChiefConversationId(threadId)).toBe(true);
     expect(isChiefConversationId(chiefIdFormat('u1', 't1'))).toBe(true);
     expect(isChiefConversationId('01a0b86f-04f9-72a8-bba4-75c5cfd6598f')).toBe(false);
+  });
+
+  it('open_thread and task-management tool descriptions reflect *_tasks and read_attachment renames', () => {
+    const openThread = CHIEF_ROUTER_TOOLS.find((t) => t.name === 'open_thread');
+    expect(openThread?.description).toContain('start: false');
+    expect(openThread?.description).toContain('unarchive_tasks');
+    expect(openThread?.description).not.toContain('unarchive_todos');
+
+    const remoteNames = new Set(CHIEF_REMOTE_TOOLS.map((t) => t.name));
+    expect(remoteNames.has('read_attachment')).toBe(true);
+    expect(remoteNames.has('delete_tasks')).toBe(true);
+    expect(remoteNames.has('archive_tasks')).toBe(true);
+    expect(remoteNames.has('unarchive_tasks')).toBe(true);
+    expect(remoteNames.has('attachment')).toBe(false);
+    expect(remoteNames.has('delete_todos')).toBe(false);
+    expect(remoteNames.has('archive_todos')).toBe(false);
+    expect(remoteNames.has('unarchive_todos')).toBe(false);
   });
 });

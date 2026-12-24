@@ -30,12 +30,15 @@ interface Captured {
 
 function run(opts: { rotate: boolean }, env: NodeJS.ProcessEnv): Captured {
   let out = '';
-  const code = runTokenCommand(opts, {
-    env,
-    writeOut: (text) => {
-      out += text;
+  const code = runTokenCommand(
+    { ...opts, command: 'cairn-runner' },
+    {
+      env,
+      writeOut: (text) => {
+        out += text;
+      },
     },
-  });
+  );
   return { code, out };
 }
 
@@ -95,7 +98,8 @@ describe('cairn token (print)', () => {
     expect(out).toContain(token);
     expect(out).not.toContain('#token=');
     expect(out).not.toContain('Login link:');
-    expect(out).toContain('cairn password');
+    expect(out).toContain('cairn-runner password');
+    expect(out).not.toContain('`cairn password`');
   });
 
   test('failure mode 4: neither -> guidance, exit 0', () => {
@@ -104,6 +108,7 @@ describe('cairn token (print)', () => {
     expect(code).toBe(0);
     expect(out).toContain(ENV_VARS.token);
     expect(out).toContain(join(home, ACCESS_TOKEN_FILE_NAME));
+    expect(out).toContain('cairn-runner token --rotate');
   });
 
   test('failure mode 8: printed token equals the value the server config reads', () => {

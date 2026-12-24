@@ -6,22 +6,26 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   actionProposal,
   chiefMessage,
-  machine as machineTable,
   provider,
   routingRule,
   session as sessionTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { syncCoordinatorPiAgentDir } from '../src/services/oar-pi-agent-dir.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { syncCoordinatorPiAgentDir } from '../src/services/oar/oar-pi-agent-dir.js';
 import {
   coordinatorPiProviderIds,
   resolveMeteredFallback,
-} from '../src/services/oar-worker-dispatch.js';
-import { quotaWaitForSession } from '../src/services/quota-wait.js';
-import { writeTopModels } from '../src/services/top-models.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
+import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-metered-key';
 const OAUTH_TOKEN = ['oauth', 'fixture', 'codex'].join('-');
@@ -35,20 +39,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 function seedProviders(s: TestServer): void {
@@ -425,25 +415,13 @@ describe('metered API key confirmation', () => {
     }
   });
 
-  test("the Coordinator key set follows this turn's route, not worker routing rules", () => {
+  test("the Coordinator key set follows this turn's route, not the workers' frequent models", () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     seedProviders(s);
-    for (const use of ['session', 'review'] as const) {
-      s.db
-        .insert(routingRule)
-        .values({
-          id: `worker-rule-${use}`,
-          teamId: s.team.id,
-          use,
-          provider: 'openrouter',
-          modelId: MODEL_ID,
-          createdAt: 1,
-          updatedAt: 1,
-        })
-        .run();
-    }
-    // Worker-only routes to a metered provider stay out of the Coordinator's keys.
+    writeTopModels(s.db, s.team.id, [
+      { provider: 'openrouter', modelId: MODEL_ID, thinkingLevel: null },
+    ]);
     expect([...coordinatorPiProviderIds(s.db, s.team.id)]).toEqual(['openai-codex']);
     // A thread/project override that routes the Coordinator to the metered provider keeps its key.
     expect([...coordinatorPiProviderIds(s.db, s.team.id, 'openrouter')].sort()).toEqual([

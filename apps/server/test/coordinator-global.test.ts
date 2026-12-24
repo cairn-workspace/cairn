@@ -1,3 +1,4 @@
+import { CHIEF_TURN_ERROR_KIND } from '@cairn/shared';
 import { and, asc, eq, isNull, like, not } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -9,8 +10,8 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { newUuidv7 } from '../src/lib/ids.js';
-import { enqueueChiefStep, upsertChiefMessage } from '../src/services/chief.js';
-import { dueSchedules } from '../src/services/schedules.js';
+import { enqueueChiefStep, upsertChiefMessage } from '../src/services/coordinator/service.js';
+import { dueSchedules } from '../src/services/schedules/schedules.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { postProject, req } from './helpers.js';
 
@@ -101,6 +102,32 @@ function seedThread(id: string, over: { archivedAt?: number; projectId?: string 
     .run();
 }
 
+function failQueuedTurn(threadId: string, projectId: string | null) {
+  const [queued] = H.s.db
+    .select()
+    .from(coordinatorInput)
+    .where(eq(coordinatorInput.threadId, threadId))
+    .all();
+  if (queued === undefined) throw new Error('expected a queued turn');
+  H.s.db
+    .update(coordinatorInput)
+    .set({ state: 'consumed', entryId: `entry-${queued.stepId}` })
+    .where(eq(coordinatorInput.id, queued.id))
+    .run();
+  H.s.db
+    .insert(chiefMessage)
+    .values({
+      id: `chief-err-${queued.stepId}`,
+      threadId,
+      projectId,
+      role: 'system',
+      content: JSON.stringify({ kind: CHIEF_TURN_ERROR_KIND, message: 'Request timed out.' }),
+      createdAt: Date.now(),
+    })
+    .run();
+  H.s.db.update(chiefThread).set({ activeRun: null }).where(eq(chiefThread.id, threadId)).run();
+}
+
 function chiefPrompts(threadId: string): string[] {
   return H.s.db
     .select()
@@ -159,7 +186,10 @@ describe('one global Coordinator thread per team (D58)', () => {
     expect(untagged.thread.id).toBe(H.threadId);
 
     const page = await readCoordinator();
-    expect(page.messages.map((m) => [m.content, m.projectId])).toEqual([
+    expect(page.messages[0]?.id).toBe(`greeting-${H.threadId}`);
+    expect(
+      page.messages.filter((m) => m.role === 'user').map((m) => [m.content, m.projectId]),
+    ).toEqual([
       ['plan the next batch', H.projectId],
       ['and the site', other],
       ['anything else', null],
@@ -274,8 +304,8 @@ describe('Coordinator page cursor and project tags', () => {
 
   test('rows of a wake turn stay untagged even after a later tagged user message', async () => {
     const wake = enqueueChiefStep(H.s.svc, H.threadId, {
-      prompt: 'gate facts',
-      trigger: 'gate',
+      prompt: 'wake facts',
+      trigger: 'wake',
       provenance: 'watch:test',
       ownerMessageIds: [],
     });
@@ -405,21 +435,20 @@ describe('archived projects stay read-only for the Coordinator', () => {
     expect((await sendToCoordinator('hi', H.projectId)).status).toBe(201);
   });
 
-  test('a rewind replaying a turn of an archived project is refused', async () => {
-    const sent = (await (await sendToCoordinator('hi', H.projectId)).json()) as SendReply;
-    H.s.db.update(chiefThread).set({ activeRun: null }).where(eq(chiefThread.id, H.threadId)).run();
+  test('retrying a failed turn of an archived project is refused', async () => {
+    await sendToCoordinator('hi', H.projectId);
+    failQueuedTurn(H.threadId, H.projectId);
     await archive(H.projectId);
     const res = await req(
       H.s.app,
       'POST',
-      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/rewind`,
-      { messageId: sent.message.id },
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/retry`,
     );
     expect(res.status).toBe(409);
     expect(chiefPrompts(H.threadId)).toHaveLength(1);
   });
 
-  test('an archived Coordinator thread refuses sends and rewinds', async () => {
+  test('an archived Coordinator thread refuses sends and retries', async () => {
     const old = `chief-${newUuidv7()}`;
     seedThread(old, { archivedAt: 5 });
     seedMessage('old-msg', 10, null, old);
@@ -427,15 +456,8 @@ describe('archived projects stay read-only for the Coordinator', () => {
       content: 'still there?',
     });
     expect(send.status).toBe(409);
-    const rewind = await req(
-      H.s.app,
-      'POST',
-      `/api/teams/${H.teamId}/chief/threads/${old}/rewind`,
-      {
-        messageId: 'old-msg',
-      },
-    );
-    expect(rewind.status).toBe(409);
+    const retry = await req(H.s.app, 'POST', `/api/teams/${H.teamId}/chief/threads/${old}/retry`);
+    expect(retry.status).toBe(409);
     expect(chiefPrompts(old)).toEqual([]);
   });
 

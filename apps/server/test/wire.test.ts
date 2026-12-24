@@ -11,16 +11,24 @@ import {
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
-import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
+import { coordinatorToolDefs } from '../src/services/coordinator/coordinator-tool-defs.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [
   'GET /api/instance',
+  'GET /api/teams/{id}/voice/status',
+  'POST /api/teams/{id}/voice/speak',
+  'POST /api/teams/{id}/voice/spoken-summary',
   'POST /api/teams',
   'POST /api/teams/{id}/skills/prune',
   'POST /api/teams/{id}/skills/reflexion',
+  'GET /api/teams/{id}/global-instructions',
+  'PUT /api/teams/{id}/global-instructions',
+  'POST /api/teams/{id}/global-instructions/resolve',
   'GET /api/oar/coordinator/threads/{threadId}/records',
   'GET /api/oar/sessions/{id}/context-breakdown',
+  'GET /api/oar/sessions/{id}/model',
+  'PUT /api/oar/sessions/{id}/model',
   'POST /api/oar/sessions/{id}/model',
   'POST /api/oar/sessions/{id}/side-question',
   'GET /api/teams/{id}/chief/threads/{tid}/context-breakdown',
@@ -30,7 +38,9 @@ const INFERRED_ROUTES = [
   'GET /api/oar/sessions/{id}',
   'GET /api/oar/sessions/{id}/events',
   'GET /api/oar/sessions/{id}/records',
+  'GET /api/oar/sessions/{id}/records/{globalSeq}',
   'POST /api/oar/sessions/{id}/input',
+  'DELETE /api/oar/sessions/{id}/input/{clientMessageId}',
   'PUT /api/oar/sessions/{id}/account',
   'POST /api/oar/worker-sessions',
   'GET /api/local-api',
@@ -43,6 +53,8 @@ const INFERRED_ROUTES = [
   'DELETE /api/server/deploy/lease',
   'GET /api/teams/{id}/subscription-quota/{kind}/{accountId}',
   'GET /api/teams/{id}/machines/{mid}/accounts',
+  'POST /api/teams/{id}/machines/{mid}/clean-broken-symlinks',
+  'POST /api/teams/{team}/machines/{machine}/cleanup',
   'DELETE /api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}',
   'PATCH /api/teams/{id}/machines/{mid}/accounts/{vendor}/{accountId}',
   'POST /api/teams/{id}/machines/{mid}/accounts/{vendor}/move-sessions',
@@ -121,6 +133,10 @@ const INFERRED_ROUTES = [
   'PATCH /api/teams/{id}/secrets/{sid}',
   'DELETE /api/teams/{id}/secrets/{sid}',
   'POST /api/teams/{id}/secret-requests',
+  'GET /api/teams/{id}/web-search',
+  'PUT /api/teams/{id}/web-search',
+  'POST /api/teams/{id}/web-search/test',
+  'POST /api/teams/{id}/web-search/query',
   'GET /api/remote/descriptor',
   'POST /api/remote/local-proof',
   'GET /api/remote/tailscale',
@@ -159,8 +175,7 @@ const INFERRED_ROUTES = [
   'GET /api/teams/{id}/chief/threads/{tid}',
   'GET /api/teams/{id}/chief/diagnostics',
   'POST /api/conversations/{id}/messages',
-  'POST /api/teams/{id}/chief/threads/{tid}/rewind',
-  'POST /api/teams/{id}/chief/threads/{tid}/retry-greeting/{stepId}',
+  'POST /api/teams/{id}/chief/threads/{tid}/retry',
   'POST /api/teams/{id}/chief/threads/{tid}/questions/{requestId}/answer',
   'POST /api/teams/{id}/chief/threads/{tid}/questions/{requestId}/cancel',
   'POST /api/teams/{id}/chief/retro-proposals/{pid}/{decision}',
@@ -186,6 +201,8 @@ const INFERRED_ROUTES = [
   'POST /api/conversations/{id}/stop',
   'POST /api/oar/sessions/{id}/stop',
   'GET /api/teams/{id}/memories',
+  'GET /api/teams/{id}/memories/autodream/snapshots',
+  'POST /api/teams/{id}/memories/autodream/undo',
   'PATCH /api/teams/{id}/memories/{mid}',
   'DELETE /api/teams/{id}/memories/{mid}',
   'POST /api/teams/{id}/memory-edits',
@@ -203,6 +220,7 @@ const INFERRED_ROUTES = [
   'GET /api/attachments/{id}',
   'GET /api/threads/{id}/design',
   'GET /api/threads/{id}/design/{fileName}/versions',
+  'POST /api/threads/{id}/design/{fileName}/versions',
   'GET /api/teams/{id}/composer-history',
   'GET /api/teams/{id}/drafts/{scope}',
   'PUT /api/teams/{id}/drafts/{scope}',
@@ -217,6 +235,10 @@ const INFERRED_ROUTES = [
   'PUT /api/todos/{id}/model',
   'GET /api/teams/{id}/usage/conversations',
   'POST /api/builds/{id}/tasks/{taskId}/stop',
+  'GET /api/teams/{id}/subscription-models/{vendor}',
+  'PUT /api/teams/{id}/subscription-models/{vendor}',
+  'GET /api/teams/{id}/subscription-models/{vendor}/upstream',
+  'POST /api/teams/{id}/subscription-models/{vendor}/test',
   'GET /api/teams/{id}/model-sources',
   'PUT /api/teams/{id}/provider-order',
   'PATCH /api/machines/{id}',
@@ -266,10 +288,15 @@ const INFERRED_ROUTES = [
   'POST /api/hc/report',
   'GET /api/machines/{id}/workspaces/reclaimable',
   'GET /api/schedules/{id}/runs',
+  'GET /api/schedules/activity',
+  'GET /api/schedules/deliveries',
+  'POST /api/projects/{id}/triggers/sync',
+  'POST /api/webhook/events/{source}',
   'POST /api/oar/sessions/{id}/handoff',
   'POST /api/teams/{id}/mcp-servers/parse-paste',
   'POST /api/teams/{teamId}/computers/{computerId}/browser-action',
   'POST /api/teams/{teamId}/computers/{computerId}/clipboard',
+  'POST /api/teams/{teamId}/computers/{computerId}/filechooser',
   'GET /api/teams/{id}/acp/registry',
   'POST /api/teams/{id}/machines/{machineId}/acp/agents',
   'DELETE /api/teams/{id}/machines/{machineId}/acp/agents/{agentId}',
@@ -371,6 +398,11 @@ describe('the route surface = the 02 §6.1 vocabulary', () => {
 
   test('no invented paths outside the vocabulary ([inferred] surfaces explicitly registered)', () => {
     expect([...have].filter((route) => !canon.has(route)).sort()).toEqual([]);
+  });
+
+  test('the vocabulary lists no route the server no longer serves', () => {
+    const listed = WEB_REST_ENDPOINTS.map((e) => `${e.method} ${e.path}`);
+    expect(listed.filter((route) => !have.has(route)).sort()).toEqual([]);
   });
 
   test('every registry action has a generated face on its declared surfaces and none on mcp/cli', () => {

@@ -1,60 +1,21 @@
-import type { TaskRequest } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { session as sessionTable, todo as todoTable } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-  enrichWorkerPromptWithOwnerRequest,
-} from '../src/services/oar-coordinator-mcp.js';
-import { createTodo } from '../src/services/todos.js';
-import { bootServer } from './helpers.js';
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { createTodo } from '../src/services/tasks/todos.js';
+import { bootServer, insertMachine } from './helpers.js';
 
-function makeRequest(texts: string[]): TaskRequest {
-  return {
-    segments: texts.map((text, index) => ({
-      author: 'owner',
-      sourceRef: null,
-      text,
-      source: { kind: 'chat', threadId: 'chief-1', messageId: `m-${index}`, span: 'whole' },
-    })),
-    siblings: [],
-    difficulty: null,
-    titleSource: 'coordinator',
-    titleSourceRef: null,
-  };
-}
-
-describe('enrichWorkerPromptWithOwnerRequest', () => {
-  test('appends non-empty verbatim owner segments missing from the Coordinator prompt', () => {
-    const out = enrichWorkerPromptWithOwnerRequest(
-      'Paraphrased task instructions.',
-      makeRequest(['  ', 'Fix the task-shipping helper for multi-spec E2E.']),
-    );
-    expect(out).toBe(
-      'Paraphrased task instructions.\n\nOriginal owner request (verbatim):\nFix the task-shipping helper for multi-spec E2E.',
-    );
-  });
-
-  test('returns prompt unchanged when request is undefined or already verbatim in prompt', () => {
-    expect(enrichWorkerPromptWithOwnerRequest('Keep as-is.', undefined)).toBe('Keep as-is.');
-    expect(
-      enrichWorkerPromptWithOwnerRequest(
-        'Fix the typo in README.md.',
-        makeRequest(['Fix the typo in README.md.']),
-      ),
-    ).toBe('Fix the typo in README.md.');
-  });
-});
-
-describe('Coordinator archive_todos and unarchive_todos tools', () => {
+describe('Coordinator archive_tasks and unarchive_tasks tools', () => {
   const disposables: Array<() => void> = [];
   afterEach(() => {
     for (const dispose of disposables.splice(0)) dispose();
   });
 
-  test('exposes archive_todos and unarchive_todos and archives/stops/unarchives todos cleanly', async () => {
+  test('exposes archive_tasks and unarchive_tasks and archives/stops/unarchives todos cleanly', async () => {
     const s = bootServer({});
     disposables.push(() => s.dispose());
     const projRes = await s.app.request('/api/projects', {
@@ -120,10 +81,10 @@ describe('Coordinator archive_todos and unarchive_todos tools', () => {
       attachmentsDir: s.dataDir,
     });
     expect(COORDINATOR_CORE_TOOL_NAMES).toEqual(
-      expect.arrayContaining(['archive_todos', 'unarchive_todos']),
+      expect.arrayContaining(['archive_tasks', 'unarchive_tasks']),
     );
-    const archiveTool = tools.find((t) => t.name === 'archive_todos');
-    const unarchiveTool = tools.find((t) => t.name === 'unarchive_todos');
+    const archiveTool = tools.find((t) => t.name === 'archive_tasks');
+    const unarchiveTool = tools.find((t) => t.name === 'unarchive_tasks');
     expect(archiveTool).toBeDefined();
     expect(unarchiveTool).toBeDefined();
 
@@ -155,5 +116,67 @@ describe('Coordinator archive_todos and unarchive_todos tools', () => {
     expect(unarchRes.unarchived.map((item) => item.id)).toEqual([t1.id]);
     const restoredRow = s.db.select().from(todoTable).where(eq(todoTable.id, t1.id)).get();
     expect(restoredRow?.archivedAt).toBeNull();
+  });
+
+  test('limits Tier-1 alwaysLoad Coordinator tools to the core ask/routing/memory/attachment tools', async () => {
+    const s = bootServer({});
+    disposables.push(() => s.dispose());
+    insertMachine(s, {
+      name: 'macmini-test',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        machineTools: [
+          {
+            name: 'click',
+            ready: true,
+            description: 'Click at coordinates',
+            inputSchema: { type: 'object', properties: {} },
+          },
+        ],
+      },
+    });
+    const tools = buildCoordinatorMcpTools({
+      db: s.db,
+      teamId: s.team.id,
+      user: s.user,
+      hub: s.hub,
+      convHub: s.convHub,
+      machineHub: s.machineHub,
+      secretBox: s.secretBox,
+      store: oarWorkerDispatchOf(s.ctx).store,
+      sessionId: 'coord-tier1-test',
+      threadId: 'chief-tier1-test',
+      dataDir: s.dataDir,
+      attachmentsDir: s.dataDir,
+    });
+    const alwaysLoaded = tools
+      .filter((t) => t.alwaysLoad === true)
+      .map((t) => t.name)
+      .sort();
+    expect(alwaysLoaded).toEqual([
+      'ask_user',
+      'automations',
+      'dispatch_task',
+      'find_thread',
+      'inspect_task',
+      'list_tasks',
+      'memory_search',
+      'memory_write',
+      'read_attachment',
+      'read_thread',
+      'request_secret',
+      'search_history',
+      'ship_task',
+      'steer_task',
+      'stop_task',
+    ]);
+    for (const deferredName of ['archive_tasks', 'unarchive_tasks', 'list_models']) {
+      const tool = tools.find((t) => t.name === deferredName);
+      expect(tool).toBeDefined();
+      expect(tool?.alwaysLoad).toBe(false);
+    }
+    expect(tools.some((t) => t.name === 'attach_file' || t.name === 'create_skill')).toBe(false);
+    expect(tools.some((t) => t.name.startsWith('machine_'))).toBe(false);
   });
 });

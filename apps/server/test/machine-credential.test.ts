@@ -5,11 +5,12 @@ import { describe, expect, test } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
 import {
   findMachineByBearer,
+  MACHINE_ACCESS_TOKEN_EXPIRY_GRACE_MS,
   MACHINE_ACCESS_TOKEN_TTL_MS,
   mintMachineAccessToken,
   newMachineChallenge,
-} from '../src/services/machine-credential.js';
-import { revokeMachineToken } from '../src/services/machine-revoke.js';
+} from '../src/services/machines/machine-credential.js';
+import { revokeMachineToken } from '../src/services/machines/machine-revoke.js';
 import { bootServer, createTestApiKey, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'cairn-owner-credential-tests';
@@ -177,18 +178,80 @@ describe('machine device credentials', () => {
     expect((await mint(s, 'no-such-machine', r.device)).status).toBe(401);
   });
 
-  test('a token expires on the server clock but an in-flight request is not cut off', async () => {
+  test('a token past its expiry grace is refused on the server clock but an in-flight request is not cut off', async () => {
     const s = bootServer();
     const r = await boundRunner(s, 'host-e');
     const row = s.db.select().from(machineTable).where(eq(machineTable.id, r.machineId)).get();
     if (row === undefined) throw new Error('missing row');
-    const longAgo = Date.now() - MACHINE_ACCESS_TOKEN_TTL_MS - 1_000;
+    const longAgo =
+      Date.now() - MACHINE_ACCESS_TOKEN_TTL_MS - MACHINE_ACCESS_TOKEN_EXPIRY_GRACE_MS - 1_000;
     const expired = mintMachineAccessToken(s.secretBox, row, longAgo).token;
     expect((await get(s, '/api/machine/me', expired)).status).toBe(401);
     expect(findMachineByBearer(s.db, s.secretBox, expired)).toBeUndefined();
     expect(findMachineByBearer(s.db, s.secretBox, expired, { allowExpired: true })?.id).toBe(
       r.machineId,
     );
+  });
+
+  test('a token that lapsed while renewals failed across a deploy keeps serving through the grace window', async () => {
+    const s = bootServer();
+    const r = await boundRunner(s, 'host-e2');
+    const row = s.db.select().from(machineTable).where(eq(machineTable.id, r.machineId)).get();
+    if (row === undefined) throw new Error('missing row');
+    const mintedAt = Date.now() - MACHINE_ACCESS_TOKEN_TTL_MS - 1_000;
+    const lapsed = mintMachineAccessToken(s.secretBox, row, mintedAt).token;
+    expect((await get(s, '/api/machine/me', lapsed)).status).toBe(200);
+    const expiry = mintedAt + MACHINE_ACCESS_TOKEN_TTL_MS;
+    expect(
+      findMachineByBearer(s.db, s.secretBox, lapsed, {
+        now: expiry + MACHINE_ACCESS_TOKEN_EXPIRY_GRACE_MS - 1,
+      })?.id,
+    ).toBe(r.machineId);
+    expect(
+      findMachineByBearer(s.db, s.secretBox, lapsed, {
+        now: expiry + MACHINE_ACCESS_TOKEN_EXPIRY_GRACE_MS,
+      }),
+    ).toBeUndefined();
+  });
+
+  test('the expiry grace never outlives a revoke or a re-pair', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    const key = newApiKey(s, 'host-e3');
+    const first = await enroll(s, 'host-e3', key);
+    const device = newDeviceKey();
+    await post(
+      s,
+      '/api/machine/credential/bind',
+      { devicePublicKey: device.publicKey },
+      first.token,
+    );
+    const row = s.db.select().from(machineTable).where(eq(machineTable.id, first.machineId)).get();
+    if (row === undefined) throw new Error('missing row');
+    const lapsed = mintMachineAccessToken(
+      s.secretBox,
+      row,
+      Date.now() - MACHINE_ACCESS_TOKEN_TTL_MS - 1_000,
+    ).token;
+    expect((await get(s, '/api/machine/me', lapsed)).status).toBe(200);
+    const repaired = await enroll(s, 'host-e3', key);
+    expect(repaired.machineId).toBe(first.machineId);
+    expect((await get(s, '/api/machine/me', lapsed)).status).toBe(401);
+
+    const other = await boundRunner(s, 'host-e4');
+    const otherRow = s.db
+      .select()
+      .from(machineTable)
+      .where(eq(machineTable.id, other.machineId))
+      .get();
+    if (otherRow === undefined) throw new Error('missing row');
+    const otherLapsed = mintMachineAccessToken(
+      s.secretBox,
+      otherRow,
+      Date.now() - MACHINE_ACCESS_TOKEN_TTL_MS - 1_000,
+    ).token;
+    expect((await get(s, '/api/machine/me', otherLapsed)).status).toBe(200);
+    revokeMachineToken(s, other.machineId);
+    expect((await get(s, '/api/machine/me', otherLapsed)).status).toBe(401);
   });
 
   test('a tampered or foreign-key token is refused', async () => {
@@ -333,5 +396,17 @@ describe('machine device credentials', () => {
       .where(eq(machineTable.id, first.machineId))
       .get();
     expect(stored?.devicePublicKey).toBeNull();
+  });
+
+  test('two challenges minted in the same millisecond are distinct and both redeem to 200', async () => {
+    const s = bootServer();
+    const r = await boundRunner(s, 'host-same-ms');
+    const fixedNow = Date.now();
+    const c1 = newMachineChallenge(s.secretBox, r.machineId, fixedNow);
+    const c2 = newMachineChallenge(s.secretBox, r.machineId, fixedNow);
+    expect(c1).not.toBe(c2);
+    expect((await mint(s, r.machineId, r.device, c1)).status).toBe(200);
+    expect((await mint(s, r.machineId, r.device, c2)).status).toBe(200);
+    expect((await mint(s, r.machineId, r.device, c1)).status).toBe(401);
   });
 });

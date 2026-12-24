@@ -3,7 +3,7 @@ import { ASK_USER_QUESTION_KIND, CHIEF_TURN_ERROR_KIND, runTraceSchema } from '@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import {
   chiefMessage,
@@ -16,10 +16,11 @@ import {
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { resolveRunTarget } from '../src/services/run-target.js';
-import { listRuns, readRunTrace } from '../src/services/run-trace.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { oarFailureReasonOf } from '../src/services/oar/oar-stream-tail-cache.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { resolveRunTarget } from '../src/services/oar/run-target.js';
+import { listRuns, readRunTrace } from '../src/services/oar/run-trace.js';
 import { bootServer } from './helpers.js';
 
 const dirs: string[] = [];
@@ -290,7 +291,7 @@ describe('readRunTrace on an OAR worker session', () => {
     expect(trace.finishedAt).toBeGreaterThanOrEqual(1_000);
     expect(trace.models).toContain('claude-sonnet-4');
     expect(trace.usage).toEqual({
-      input: 100,
+      input: 40,
       output: 20,
       cacheRead: 50,
       cacheWrite: 10,
@@ -350,6 +351,70 @@ describe('readRunTrace on an OAR worker session', () => {
         relation: 'parent',
         threadId,
       }),
+    ]);
+  });
+
+  test('shows an input Cairn injected as a system note, not as the owner', async () => {
+    const w = world();
+    const stream = await workerSession(w, 2_000);
+    const steer = '[Workspace boundary violation] Stop accessing external checkouts.';
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Run it' } },
+      {
+        kind: 'user',
+        payload: {
+          control: 'steer',
+          input: steer,
+          origin: { kind: 'automation', source: 'worktree-boundary' },
+        },
+      },
+      {
+        kind: 'user',
+        payload: { control: 'steer', input: 'Use staging.', origin: { kind: 'user' } },
+      },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'completed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, true, { streamsDir: w.streamsDir });
+    expect(trace.items.map((item) => item.kind)).toEqual(['prompt', 'note', 'user']);
+    expect(trace.items[1]).toMatchObject({
+      kind: 'note',
+      noteKind: 'system',
+      systemSource: 'worktree-boundary',
+      text: steer,
+    });
+  });
+
+  test('shows each input once, so a runtime echo or its copy of 合并 never reads as the owner', async () => {
+    const w = world();
+    const stream = await workerSession(w, 2_000);
+    const steer = '[Workspace boundary violation] Stop accessing external checkouts.';
+    const ship = 'Ship the changes on branch cairn/task-x into main.';
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Run it' } },
+      { kind: 'user', payload: { event: 'user_message', input: 'Run it' } },
+      {
+        kind: 'user',
+        payload: {
+          control: 'queue',
+          input: steer,
+          origin: { kind: 'automation', source: 'worktree-boundary' },
+        },
+      },
+      { kind: 'user', payload: { event: 'user_message', input: steer } },
+      { kind: 'user', payload: { clientMessageId: 'ship-s1', text: ship } },
+      { kind: 'user', payload: { control: 'prompt', input: ship } },
+      { kind: 'user', payload: { event: 'user_message', input: ship } },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'completed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, true, { streamsDir: w.streamsDir });
+    expect(
+      trace.items.map((item) => [item.kind, item.kind === 'note' ? item.systemSource : null]),
+    ).toEqual([
+      ['prompt', null],
+      ['note', 'worktree-boundary'],
+      ['note', 'ship'],
     ]);
   });
 
@@ -423,6 +488,132 @@ describe('readRunTrace on an OAR worker session', () => {
     const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
     expect(trace.status).toBe('quota');
     expect(trace.failure?.text).toContain('quota');
+  });
+});
+
+describe('owner-stopped worker sessions', () => {
+  async function ownerStoppedSession(w: World): Promise<string> {
+    const stream = await workerSession(w, 5_000);
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Fix it' } },
+      {
+        kind: 'thinking',
+        payload: { frameType: 'agent_thought_chunk', content: { kind: 'text', text: 'reading' } },
+      },
+      { kind: 'lifecycle', payload: { event: 'turn_aborted', reason: 'owner_abort' } },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'failed' });
+    return stream;
+  }
+
+  test('a session the owner stopped is a stopped run, not a failure', async () => {
+    const w = world();
+    const stream = await ownerStoppedSession(w);
+
+    const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
+    expect(trace.status).toBe('stopped');
+    expect(trace.failure).toBeNull();
+    expect(trace.items.some((item) => item.kind === 'error')).toBe(false);
+  });
+
+  test('the run list reports the owner-stopped session as stopped', async () => {
+    const w = world();
+    const stream = await ownerStoppedSession(w);
+
+    const page = listRuns(
+      w.db,
+      w.teamId,
+      { limit: 20, problems: false },
+      { streamsDir: w.streamsDir },
+    );
+    expect(page.runs.find((run) => run.id === stream)?.status).toBe('stopped');
+  });
+
+  test('a failed session without the owner-stop record stays failed', async () => {
+    const w = world();
+    const stream = await workerSession(w, 6_000);
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Do it' } },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'failed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
+    expect(trace.status).toBe('failed');
+  });
+});
+
+describe('stalled worker sessions', () => {
+  test('surfaces session_stalled instead of generic runtime_exited when no error record was written', async () => {
+    const w = world();
+    const stream = await workerSession(w, 7_000);
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Fix stalled worker' } },
+      {
+        kind: 'lifecycle',
+        payload: {
+          event: 'session_stalled',
+          sinceSeq: 1,
+          silentForMs: 120_000,
+          lastRecordKind: 'thinking',
+        },
+      },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'failed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
+    expect(trace.status).toBe('failed');
+    expect(trace.failure?.text).toBe(
+      'session_stalled: session stalled after 120s of silence (last record: thinking)',
+    );
+    expect(trace.items).toContainEqual(
+      expect.objectContaining({
+        kind: 'error',
+        text: 'session_stalled: session stalled after 120s of silence (last record: thinking)',
+      }),
+    );
+
+    const tailReason = oarFailureReasonOf(w.store.readAll(stream));
+    expect(tailReason).toBe('session stalled after 120s of silence (last record: thinking)');
+  });
+
+  test('keeps an explicit error record ahead of an earlier session_stalled event', async () => {
+    const w = world();
+    const stream = await workerSession(w, 8_000);
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Run with error after stall' } },
+      {
+        kind: 'lifecycle',
+        payload: { event: 'session_stalled', sinceSeq: 1, silentForMs: 120_000 },
+      },
+      {
+        kind: 'error',
+        payload: { failure: 'provider', reason: 'upstream 502 bad gateway' },
+      },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'failed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
+    expect(trace.failure?.text).toBe('provider: upstream 502 bad gateway');
+    expect(oarFailureReasonOf(w.store.readAll(stream))).toBe('upstream 502 bad gateway');
+  });
+
+  test('clears a recovered stall once the turn completes so a later unattributed failure is not mislabelled', async () => {
+    const w = world();
+    const stream = await workerSession(w, 9_000);
+    await append(w.store, stream, [
+      { kind: 'user', payload: { control: 'prompt', input: 'Turn 1' } },
+      {
+        kind: 'lifecycle',
+        payload: { event: 'session_stalled', sinceSeq: 1, silentForMs: 120_000 },
+      },
+      { kind: 'lifecycle', payload: { event: 'turn_ended', outcome: 'completed' } },
+      { kind: 'user', payload: { control: 'prompt', input: 'Turn 2' } },
+    ]);
+    await w.store.updateSessionStatus({ sessionId: stream, status: 'failed' });
+
+    const trace = readRunTrace(w.db, w.teamId, stream, false, { streamsDir: w.streamsDir });
+    expect(trace.failure?.text).toBe('runtime_exited: session failed');
+    expect(oarFailureReasonOf(w.store.readAll(stream))).toBeNull();
   });
 });
 

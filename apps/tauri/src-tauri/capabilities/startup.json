@@ -1,7 +1,0 @@
-{
-  "$schema": "https://schema.tauri.app/config/2",
-  "identifier": "startup",
-  "description": "Local-only Cairn startup window",
-  "windows": ["startup"],
-  "permissions": ["core:event:default", "allow-startup-commands"]
-}

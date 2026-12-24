@@ -4,7 +4,7 @@ import { machine as machineTable } from '../src/db/schema.js';
 import { bootServer, req } from './helpers.js';
 
 describe('browser authorization flow (W4 #285)', () => {
-  test('the start URL uses CAIRN_WEB_ORIGIN when the operator reaches the web there', async () => {
+  test('the start URL uses cairn:// deep link even when CAIRN_WEB_ORIGIN is set', async () => {
     const previous = process.env.CAIRN_WEB_ORIGIN;
     process.env.CAIRN_WEB_ORIGIN = 'https://omarchy.tailnet.example';
     try {
@@ -12,7 +12,7 @@ describe('browser authorization flow (W4 #285)', () => {
       const started = await req(s.app, 'POST', '/api/machine/enroll/start', { name: 'probe' });
       const body = (await started.json()) as { enrollId: string; url: string };
       expect(body.url).toBe(
-        `https://omarchy.tailnet.example/app/machines/authorize?enroll=${body.enrollId}`,
+        `cairn://machines/authorize?enroll=${encodeURIComponent(body.enrollId)}`,
       );
       s.dispose();
     } finally {
@@ -33,7 +33,9 @@ describe('browser authorization flow (W4 #285)', () => {
       code: string;
       pollSecret: string;
     };
-    expect(startBody.url).toContain(`/app/machines/authorize?enroll=${startBody.enrollId}`);
+    expect(startBody.url).toBe(
+      `cairn://machines/authorize?enroll=${encodeURIComponent(startBody.enrollId)}`,
+    );
 
     const pending = await req(s.app, 'POST', '/api/machine/enroll/poll', {
       enrollId: startBody.enrollId,

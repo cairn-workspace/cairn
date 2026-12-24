@@ -1,6 +1,6 @@
 import { DB_TABLES, INTERNAL_ONLY_TABLES, WEB_REST_ENDPOINTS } from '@cairn/shared';
 import { afterEach, expect, test } from 'vitest';
-import { createSecret, openSecretValues } from '../src/services/secrets.js';
+import { createSecret, openSecretValues } from '../src/services/integrations/secrets.js';
 import { bootServer, redeemTestPairing, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

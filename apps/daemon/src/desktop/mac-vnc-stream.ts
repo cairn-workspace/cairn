@@ -1,5 +1,5 @@
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { connect as netConnect, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { Duplex } from 'node:stream';
@@ -222,6 +222,7 @@ class SocketReader {
   private buffer = Buffer.alloc(0);
   private ended = false;
   private failure: Error | null = null;
+  private aborted: Error | null = null;
   private waiter: {
     need: number;
     resolve: (buf: Buffer) => void;
@@ -249,7 +250,15 @@ class SocketReader {
     socket.on('error', this.onError);
   }
 
+  abort(err: Error): void {
+    if (this.aborted === null) {
+      this.aborted = err;
+    }
+    this.flush();
+  }
+
   readExact(count: number, timeoutMs = HANDSHAKE_TIMEOUT_MS): Promise<Buffer> {
+    if (this.aborted !== null) return Promise.reject(this.aborted);
     if (this.buffer.length >= count) {
       const out = this.buffer.subarray(0, count);
       this.buffer = this.buffer.subarray(count);
@@ -264,6 +273,7 @@ class SocketReader {
           reject(new Error('VNC handshake timed out'));
         }
       }, timeoutMs);
+      timer.unref?.();
       this.waiter = {
         need: count,
         resolve: (buf) => {
@@ -282,6 +292,11 @@ class SocketReader {
     this.socket.off('data', this.onData);
     this.socket.off('close', this.onClose);
     this.socket.off('error', this.onError);
+    if (this.waiter !== null) {
+      const { reject } = this.waiter;
+      this.waiter = null;
+      reject(this.aborted ?? new Error('VNC reader detached'));
+    }
     const leftover = this.buffer;
     this.buffer = Buffer.alloc(0);
     return leftover;
@@ -289,6 +304,12 @@ class SocketReader {
 
   private flush(): void {
     if (this.waiter === null) return;
+    if (this.aborted !== null) {
+      const { reject } = this.waiter;
+      this.waiter = null;
+      reject(this.aborted);
+      return;
+    }
     if (this.buffer.length >= this.waiter.need) {
       const { need, resolve } = this.waiter;
       this.waiter = null;
@@ -311,11 +332,11 @@ class SocketReader {
   }
 }
 
-export function resolveLocalVncPassword(options: {
+export async function resolveLocalVncPassword(options: {
   readonly explicitPassword?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly cairnHome?: string;
-}): string | undefined {
+}): Promise<string | undefined> {
   if (options.explicitPassword !== undefined && options.explicitPassword !== '') {
     return options.explicitPassword;
   }
@@ -323,7 +344,7 @@ export function resolveLocalVncPassword(options: {
   if (envPw !== undefined && envPw !== '') {
     return envPw;
   }
-  const encrypted = loadLocalVncPassword({
+  const encrypted = await loadLocalVncPassword({
     ...(options.cairnHome !== undefined ? { cairnHome: options.cairnHome } : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
   });
@@ -339,12 +360,10 @@ export function resolveLocalVncPassword(options: {
     candidates.push(join(home, '.cairn-runner', 'vnc-password'));
   }
   for (const file of candidates) {
-    if (existsSync(file)) {
-      try {
-        const text = readFileSync(file, 'utf8').trim();
-        if (text !== '') return text;
-      } catch {}
-    }
+    try {
+      const text = (await readFile(file, 'utf8')).trim();
+      if (text !== '') return text;
+    } catch {}
   }
   return undefined;
 }
@@ -357,7 +376,11 @@ async function readSecurityFailureReason(reader: SocketReader): Promise<string> 
       const msgBuf = await reader.readExact(len, 1_500);
       return msgBuf.toString('utf8');
     }
-  } catch {}
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw err;
+    }
+  }
   return 'VNC authentication rejected';
 }
 
@@ -388,39 +411,72 @@ export interface MacVncStreamOptions {
   readonly openSocket?: (port: number, host: string) => Socket;
 }
 
+function createMacVncAbortError(signal: AbortSignal): Error {
+  const err = new Error('macOS Screen Sharing connection aborted');
+  err.name = 'AbortError';
+  if (signal.reason !== undefined) {
+    err.cause = signal.reason;
+  }
+  return err;
+}
+
 export async function connectMacVncStream(
   options: MacVncStreamOptions,
 ): Promise<ComputerScreenConnection> {
+  if (options.signal.aborted) {
+    throw createMacVncAbortError(options.signal);
+  }
   const host = options.host ?? MAC_SCREEN_SHARING_HOST;
   const port = options.port ?? MAC_SCREEN_SHARING_PORT;
   const socket = options.openSocket ? options.openSocket(port, host) : netConnect(port, host);
-
-  await new Promise<void>((resolve, reject) => {
-    const onConnect = () => {
-      cleanup();
-      resolve();
-    };
-    const onError = (err: Error) => {
-      cleanup();
-      reject(new Error(`macOS Screen Sharing (${host}:${port}) unavailable: ${err.message}`));
-    };
-    const onAbort = () => {
-      cleanup();
-      socket.destroy();
-      reject(new Error('macOS Screen Sharing connection aborted'));
-    };
-    const cleanup = () => {
-      socket.off('connect', onConnect);
-      socket.off('error', onError);
-      options.signal.removeEventListener('abort', onAbort);
-    };
-    socket.once('connect', onConnect);
-    socket.once('error', onError);
-    options.signal.addEventListener('abort', onAbort, { once: true });
-  });
-
   const reader = new SocketReader(socket);
+
+  let rejectConnect: ((err: Error) => void) | null = null;
+  const onHandshakeAbort = () => {
+    const abortErr = createMacVncAbortError(options.signal);
+    if (rejectConnect !== null) {
+      const reject = rejectConnect;
+      rejectConnect = null;
+      reject(abortErr);
+    }
+    reader.abort(abortErr);
+    socket.destroy();
+  };
+  options.signal.addEventListener('abort', onHandshakeAbort, { once: true });
+
   try {
+    await new Promise<void>((resolve, reject) => {
+      if (options.signal.aborted) {
+        reject(createMacVncAbortError(options.signal));
+        return;
+      }
+      const onConnect = () => {
+        cleanup();
+        resolve();
+      };
+      const onError = (err: Error) => {
+        cleanup();
+        reject(new Error(`macOS Screen Sharing (${host}:${port}) unavailable: ${err.message}`));
+      };
+      const onClose = () => {
+        cleanup();
+        reject(new Error(`macOS Screen Sharing (${host}:${port}) closed before connecting`));
+      };
+      const cleanup = () => {
+        rejectConnect = null;
+        socket.off('connect', onConnect);
+        socket.off('error', onError);
+        socket.off('close', onClose);
+      };
+      rejectConnect = (err) => {
+        cleanup();
+        reject(err);
+      };
+      socket.once('connect', onConnect);
+      socket.once('error', onError);
+      socket.once('close', onClose);
+    });
+
     await reader.readExact(12);
     socket.write(RFB_VERSION_38);
 
@@ -428,6 +484,9 @@ export async function connectMacVncStream(
     const count = countBuf[0] ?? 0;
     if (count === 0) {
       const reason = await readSecurityFailureReason(reader);
+      if (options.signal.aborted) {
+        throw createMacVncAbortError(options.signal);
+      }
       throw new Error(`macOS Screen Sharing refused connection: ${reason}`);
     }
     const typesBuf = await reader.readExact(count);
@@ -471,15 +530,29 @@ export async function connectMacVncStream(
     const resultBuf = await reader.readExact(4);
     if (resultBuf.readUInt32BE(0) !== 0) {
       const reason = await readSecurityFailureReason(reader);
+      if (options.signal.aborted) {
+        throw createMacVncAbortError(options.signal);
+      }
       throw new Error(`macOS Screen Sharing authentication failed: ${reason}`);
     }
+    if (options.signal.aborted) {
+      throw createMacVncAbortError(options.signal);
+    }
   } catch (err) {
+    options.signal.removeEventListener('abort', onHandshakeAbort);
     reader.detach();
+    socket.on('error', () => {});
     socket.destroy();
     throw err;
   }
 
   const upstreamLeftover = reader.detach();
+  options.signal.removeEventListener('abort', onHandshakeAbort);
+  if (options.signal.aborted) {
+    socket.on('error', () => {});
+    socket.destroy();
+    throw createMacVncAbortError(options.signal);
+  }
   let clientStage: 'version' | 'security' | 'piped' = 'version';
   let clientPending = Buffer.alloc(0);
 
@@ -522,6 +595,7 @@ export async function connectMacVncStream(
       callback();
     },
     destroy(err, callback) {
+      detachAbort();
       socket.destroy();
       callback(err);
     },
@@ -530,25 +604,33 @@ export async function connectMacVncStream(
   const onUpstreamData = (chunk: Buffer) => {
     bridge.push(chunk);
   };
-  socket.on('close', () => {
-    bridge.push(null);
-  });
-  socket.on('error', (err) => {
-    bridge.destroy(err);
-  });
-
+  const detachAbort = () => {
+    options.signal.removeEventListener('abort', onAbort);
+  };
   const onAbort = () => {
+    detachAbort();
     socket.destroy();
     bridge.destroy();
   };
   options.signal.addEventListener('abort', onAbort, { once: true });
+
+  socket.on('close', () => {
+    detachAbort();
+    bridge.push(null);
+  });
+  socket.on('error', (err) => {
+    detachAbort();
+    bridge.destroy(err);
+  });
+  bridge.once('close', detachAbort);
+  bridge.once('end', detachAbort);
 
   bridge.push(RFB_VERSION_38);
 
   return {
     stream: bridge,
     close: () => {
-      options.signal.removeEventListener('abort', onAbort);
+      detachAbort();
       socket.destroy();
       bridge.destroy();
     },

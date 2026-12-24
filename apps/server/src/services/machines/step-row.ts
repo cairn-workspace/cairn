@@ -1,0 +1,38 @@
+import type { StepFailureCode, StepKind, StepPromptOrigin, TurnOrigin } from '@cairn/shared';
+import type { StepStallMeta } from '../../db/schema.js';
+
+export type StepRow = {
+  id: string;
+  buildId: string;
+  kind: StepKind;
+  machineId: string | null;
+  status: 'pending' | 'claimed' | 'done' | 'failed' | 'stopped' | 'waiting_quota';
+  archiveStop: 'requested' | 'acknowledged' | null;
+  stallState: StepStallMeta | null;
+  sessionId: string | null;
+  checkpointCommit: string | null;
+  claimedAt: number | null;
+  lastHeartbeatAt: number | null;
+  lastProgressAt: number | null;
+  finishedAt: number | null;
+  prompt: string | null;
+  turnOrigin: TurnOrigin | null;
+  promptOrigin: StepPromptOrigin | null;
+  scopeProjectId: string | null;
+  ownerMessageIds: string[] | null;
+  ownerSaid: string | null;
+  byPerson: boolean;
+  freshSession: boolean;
+  holdReason: string | null;
+  holdUntil: number | null;
+  holdCount: number;
+  claimCount: number;
+  failureCode: StepFailureCode | null;
+  mcpGrant: string[] | null;
+  claimedRepo: string | null;
+  claimedRepoId: number | null;
+  targetMachineId: string | null;
+  routedFromMachineId: string | null;
+  routedReason: 'offline' | 'busy' | null;
+  createdAt: number;
+};

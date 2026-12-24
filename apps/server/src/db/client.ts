@@ -13,9 +13,10 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { foldMemoryIndexes } from '../services/memory.js';
+import { foldMemoryIndexes } from '../services/memory/memory.js';
 import { agentLayerUpgradePending, runAgentLayerUpgrade } from './agent-layer-upgrade.js';
 import * as schema from './schema.js';
+import { createSilentDbSnapshot, hasPendingMigrations } from './silent-snapshot.js';
 import type { Db } from './types.js';
 
 export type { Db } from './types.js';
@@ -99,7 +100,11 @@ export function openDbWithHandle(dbPath: string): OpenedDb {
   if (dbPath !== ':memory:') {
     mkdirSync(dirname(dbPath), { recursive: true });
   }
+  const existedBeforeOpen = dbPath !== ':memory:' && existsSync(dbPath);
   const sqlite = openConnection(dbPath);
+  if (existedBeforeOpen && hasPendingMigrations(sqlite, MIGRATIONS_FOLDER)) {
+    createSilentDbSnapshot({ dbPath, sqlite, reason: 'migration' });
+  }
   const db = drizzle(sqlite, { schema });
   migrateDatabase(db, sqlite);
   return { db, sqlite, close: () => sqlite.close() };
@@ -114,6 +119,8 @@ function openConnection(source: string | Buffer): Database.Database {
   registerStepWriterGeneration(sqlite);
   sqlite.pragma('busy_timeout = 10000');
   sqlite.pragma('journal_mode = WAL');
+  sqlite.pragma('synchronous = NORMAL');
+  sqlite.pragma('temp_store = MEMORY');
   sqlite.pragma('cache_size = -131072');
   sqlite.pragma('foreign_keys = ON');
   return sqlite;

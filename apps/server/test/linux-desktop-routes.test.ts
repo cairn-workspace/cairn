@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
-import { markPresence } from '../src/services/machines.js';
+import { markPresence } from '../src/services/machines/machines.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -110,6 +110,7 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
         type: 'machine_presence',
         machineId,
         online: true,
+        facets: ['desktop'],
       });
 
       const permRes = await ownerPost(s, `/api/machines/${machineId}/desktop/permission-settings`, {
@@ -219,6 +220,7 @@ describe('POST /api/machines/:id/desktop/install & permission-settings', () => {
         type: 'machine_presence',
         machineId,
         online: true,
+        facets: ['desktop'],
       });
       const row = s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get();
       expect(row?.capabilities?.desktop).toEqual({ ready: true });

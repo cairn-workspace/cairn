@@ -4,13 +4,13 @@ import { join, parse } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { project as projectTable } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
 import {
   markGithubConnectionDisconnected,
   upsertGithubConnection,
-} from '../src/services/github-connection.js';
+} from '../src/services/integrations/github-connection.js';
 import { bootServer, insertMachine, redeemTestPairing, req, type TestServer } from './helpers.js';
 
 const OWNER = 'project-source-owner-token-0123456789abcdef';

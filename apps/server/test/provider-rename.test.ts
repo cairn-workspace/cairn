@@ -8,6 +8,7 @@ import {
   project as projectTable,
   provider as providerTable,
   routingRule,
+  session as sessionTable,
   team as teamTable,
   teamTopModels,
   todo as todoTable,
@@ -15,8 +16,12 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { createProvider, openProviderKey, updateProvider } from '../src/services/providers.js';
-import { writeTopModels } from '../src/services/top-models.js';
+import {
+  createProvider,
+  openProviderKey,
+  updateProvider,
+} from '../src/services/providers/providers.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, postProject, req, seedRoute, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -114,7 +119,7 @@ describe('provider PATCH rename rewrites every stored reference', () => {
   test('routing_rule provider moves to the new id', async () => {
     const { s, deps } = world();
     const pid = addProvider(s, 'relay-old');
-    seedRoute(s, 'session', {
+    seedRoute(s, 'coordinator', {
       provider: 'relay-old',
       modelId: 'glm',
     });
@@ -169,6 +174,29 @@ describe('provider PATCH rename rewrites every stored reference', () => {
       .map((r) => r.model);
     expect(tokens.sort()).toEqual(['relay-new/glm', 'relay-new/glm-2']);
     expect(s.db.select().from(chiefTurnUsage).get()?.model).toBe('relay-new/glm');
+  });
+
+  test('token_usage of an OAR worker session (no build row) moves to the new key', async () => {
+    const { s, deps } = world();
+    const pid = addProvider(s, 'relay-old');
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: 'oar-worker-1',
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        epochCursors: {},
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    s.db
+      .insert(tokenUsage)
+      .values({ buildId: 'oar-worker-1', model: 'relay-old/glm', input: 5 })
+      .run();
+    updateProvider(deps, s.team.id, pid, { providerId: 'relay-new' });
+    expect(s.db.select().from(tokenUsage).get()?.model).toBe('relay-new/glm');
   });
 
   test('a usage row that already exists under the new key merges instead of violating the pk', async () => {
@@ -261,7 +289,7 @@ describe('provider PATCH rename rewrites every stored reference', () => {
       .values({
         id: newRecordId(),
         teamId: otherTeam,
-        use: 'session',
+        use: 'coordinator',
         provider: 'relay',
         modelId: 'glm',
         createdAt: 1,
@@ -291,7 +319,7 @@ describe('provider PATCH rename rewrites every stored reference', () => {
     const { s, deps } = world();
     const pid = addProvider(s, 'relay-old');
     addProvider(s, 'relay-taken');
-    seedRoute(s, 'session', { provider: 'relay-old', modelId: 'glm' });
+    seedRoute(s, 'coordinator', { provider: 'relay-old', modelId: 'glm' });
     expect(() => updateProvider(deps, s.team.id, pid, { providerId: 'relay-taken' })).toThrow(
       HttpError,
     );
@@ -302,7 +330,7 @@ describe('provider PATCH rename rewrites every stored reference', () => {
   test('a patch with an unchanged or absent providerId rewrites nothing', async () => {
     const { s, deps } = world();
     const pid = addProvider(s, 'relay-old');
-    seedRoute(s, 'session', { provider: 'relay-old', modelId: 'glm' });
+    seedRoute(s, 'coordinator', { provider: 'relay-old', modelId: 'glm' });
     updateProvider(deps, s.team.id, pid, { providerId: 'relay-old', label: 'same' });
     expect(providerRow(s, 'relay-old')?.label).toBe('same');
     expect(s.db.select().from(routingRule).get()?.provider).toBe('relay-old');
@@ -313,7 +341,7 @@ describe('provider PATCH rename rewrites every stored reference', () => {
   test('the PATCH route performs the rename end to end', async () => {
     const { s } = world();
     const pid = addProvider(s, 'relay-old');
-    seedRoute(s, 'session', { provider: 'relay-old', modelId: 'glm' });
+    seedRoute(s, 'coordinator', { provider: 'relay-old', modelId: 'glm' });
     const res = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/providers/${pid}`, {
       providerId: 'relay-new',
     });

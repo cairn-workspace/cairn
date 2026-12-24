@@ -1,46 +1,28 @@
-import semver from 'semver';
 import { z } from 'zod';
-import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '../oar-harnesses.js';
+
+export * from './model-source-version.js';
+
+import {
+  type ManagedInstallRuntime,
+  OAR_MANAGED_HARNESSES,
+  type OarManagedHarnessRuntime,
+} from '../oar-harnesses.js';
 import { thinkingLevelSchema } from '../thinking-levels.js';
 import { claudeLoginSchema } from './claude-login.js';
+import { HARNESS_MANAGED_RUNTIMES } from './stream.js';
 
-export const MANAGED_UPDATE_RUNTIMES = [
-  'claude-code',
-  'claude',
-  'codex',
-  'antigravity',
-  'devin',
-  'opencode',
-  'pi',
-  'cursor',
-  'kimi',
-  'grok',
-  'qwen',
-  'qoder',
-  'codebuddy',
-  'factory',
-  'bottega',
-  'dsh',
-  'muse',
-  'morph',
-  'cybion',
-  'dim',
-  'bub',
-  'minimax-code',
-  'fx',
-  'vibe',
-  'oi',
-] as const;
+const HARNESS_UPDATE_RUNTIMES = ['claude-code', ...HARNESS_MANAGED_RUNTIMES] as const;
+export const MANAGED_UPDATE_RUNTIMES = [...HARNESS_UPDATE_RUNTIMES, 'doubao'] as const;
 export const managedUpdateRuntimeSchema = z.enum(MANAGED_UPDATE_RUNTIMES);
 export type ManagedUpdateRuntime = z.infer<typeof managedUpdateRuntimeSchema>;
 
-export const MODEL_SOURCE_RUNTIMES = MANAGED_UPDATE_RUNTIMES;
+export const MODEL_SOURCE_RUNTIMES = [...HARNESS_UPDATE_RUNTIMES, 'acp'] as const;
 export const modelSourceRuntimeSchema = z.enum(MODEL_SOURCE_RUNTIMES);
 export type ModelSourceRuntime = z.infer<typeof modelSourceRuntimeSchema>;
 
 export function normalizeManagedUpdateRuntime(
   runtime: ManagedUpdateRuntime,
-): OarManagedHarnessRuntime {
+): ManagedInstallRuntime {
   return runtime === 'claude-code' ? 'claude' : runtime;
 }
 
@@ -53,24 +35,6 @@ export const runtimeUpdateStatusSchema = z
   .strict();
 export type RuntimeUpdateStatus = z.infer<typeof runtimeUpdateStatusSchema>;
 
-export function compareManagedVersions(a: string, b: string): number {
-  const pa = semver.parse(a) ?? semver.coerce(a);
-  const pb = semver.parse(b) ?? semver.coerce(b);
-  if (pa !== null && pb !== null) return semver.compare(pa, pb);
-  return a.localeCompare(b, undefined, { numeric: true });
-}
-
-export function isNewerManagedVersion(
-  candidate: string,
-  current: string | null | undefined,
-): boolean {
-  if (current == null || current === '') return true;
-  const pc = semver.parse(candidate) ?? semver.coerce(candidate);
-  const pi = semver.parse(current) ?? semver.coerce(current);
-  if (pc !== null && pi !== null) return semver.gt(pc, pi);
-  return candidate !== current;
-}
-
 export const MODEL_SOURCE_RUNTIME_LABELS: Record<ModelSourceRuntime, string> = {
   ...(Object.fromEntries(
     OAR_MANAGED_HARNESSES.map((harness) => [harness.id, harness.label]),
@@ -80,6 +44,7 @@ export const MODEL_SOURCE_RUNTIME_LABELS: Record<ModelSourceRuntime, string> = {
   claude: 'Claude Code',
   devin: 'Devin',
   antigravity: 'Antigravity',
+  acp: 'ACP',
 };
 
 export const DEFAULT_ANTIGRAVITY_MODELS: readonly ModelSourceModel[] = [
@@ -116,18 +81,21 @@ export const DEFAULT_ANTIGRAVITY_MODELS: readonly ModelSourceModel[] = [
     name: 'Orchestrator (Neon)',
     slot: 'builtin',
     thinkingLevels: [],
+    thinkingUnsettable: true,
   },
   {
     id: 'gemini-pro-orchestrator',
     name: 'Orchestrator (Carbon)',
     slot: 'builtin',
     thinkingLevels: [],
+    thinkingUnsettable: true,
   },
   {
     id: 'gemini-pro-orchestrator-argon',
     name: 'Orchestrator (Argon)',
     slot: 'builtin',
     thinkingLevels: [],
+    thinkingUnsettable: true,
   },
   {
     id: 'gemini-3.8-flash',
@@ -185,11 +153,14 @@ export const reportedModelSchema = z.object({
   liveness: z.enum(['alive', 'dead', 'unknown']).optional(),
   thinkingLevels: z.array(thinkingLevelSchema).optional(),
   thinkingDefault: thinkingLevelSchema.optional(),
+  thinkingUnknown: z.literal(true).optional(),
   inServerThinkingLevels: z.array(thinkingLevelSchema).optional(),
   inServerThinkingDefault: thinkingLevelSchema.optional(),
+  supportsFastMode: z.literal(true).optional(),
 });
 
 export const modelSourceModelSchema = reportedModelSchema.extend({
+  thinkingUnsettable: z.literal(true).optional(),
   updateRequired: z
     .object({ runtime: z.string(), current: z.string(), required: z.string() })
     .optional(),
@@ -248,28 +219,6 @@ export const DEFAULT_CLAUDE_CODE_MODELS: readonly ModelSourceModel[] = [
   { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', slot: 'builtin' },
   { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', slot: 'builtin' },
 ];
-
-export const CLAUDE_CODE_MIN_CLI_VERSIONS: Readonly<Record<string, string>> = {
-  'claude-opus-5-5': '2.1.280',
-  'claude-sonnet-5-5': '2.1.284',
-  'claude-haiku-5-5': '2.1.293',
-  'claude-fable-5-2': '2.1.321',
-  'claude-fable-5-1': '2.1.257',
-  'claude-opus-5': '2.1.219',
-  'claude-fable-5': '2.1.169',
-  'claude-opus-4-8': '2.1.154',
-  'claude-opus-4-7': '2.1.111',
-};
-
-export function claudeCodeUpdateRequired(
-  modelId: string,
-  cliVersion: string | null | undefined,
-): { runtime: string; current: string; required: string } | null {
-  const required = CLAUDE_CODE_MIN_CLI_VERSIONS[modelId.replace(LONG_CONTEXT_SUFFIX, '')];
-  const current = semver.coerce(cliVersion ?? '')?.version;
-  if (required === undefined || current === undefined || semver.gte(current, required)) return null;
-  return { runtime: 'Claude Code', current, required };
-}
 
 const CLAUDE_CODE_ALIAS_FAMILIES: Readonly<Record<string, string>> = {
   best: 'opus',

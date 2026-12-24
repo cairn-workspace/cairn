@@ -16,6 +16,9 @@ export interface ProviderCredentialStateErrorDetail {
   status?: number;
   reason?: string;
   rateLimitType?: string;
+  machineId?: string | null;
+  accountId?: string | null;
+  quotaGroup?: string | null;
 }
 
 export interface ProviderCredentialStateDetail extends ProviderCredentialStateErrorDetail {

@@ -1,0 +1,1 @@
+ALTER TABLE `machine` ADD `acceptsAutoDispatch` integer DEFAULT true NOT NULL;

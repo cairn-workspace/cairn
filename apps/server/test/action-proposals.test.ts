@@ -18,19 +18,21 @@ import {
 import { HttpError } from '../src/lib/errors.js';
 import {
   answerProposal,
-  CARD_ENDINGS,
   type Decision,
   dispatchActionWakes,
   proposalById,
-  proposeAction,
   requiresPersonInAppAction,
   sweepExpiredActionProposals,
-} from '../src/services/action-proposals.js';
-import { executeAction } from '../src/services/action-registry.js';
-import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/browser-vault.js';
-import { upsertChiefMessage } from '../src/services/chief.js';
-import { askQuestionContentOf, cancelQuestion } from '../src/services/chief-question-store.js';
-import { answerQuestion } from '../src/services/chief-questions.js';
+} from '../src/services/actions/action-proposals.js';
+import { executeAction } from '../src/services/actions/action-registry.js';
+import { CARD_ENDINGS, proposeAction } from '../src/services/actions/proposal-store.js';
+import {
+  askQuestionContentOf,
+  cancelQuestion,
+} from '../src/services/coordinator/coordinator-question-store.js';
+import { answerQuestion } from '../src/services/coordinator/coordinator-questions.js';
+import { upsertChiefMessage } from '../src/services/coordinator/service.js';
+import { BROWSER_SECRET_AUTHORIZE_ACTION } from '../src/services/machines/browser-vault.js';
 import { bootServer, req } from './helpers.js';
 import { testCoordinatorMcpTool, testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 
@@ -429,7 +431,7 @@ describe('todo deletion approval', () => {
   }
 
   async function modelDeletes(s: ReturnType<typeof taskWorld>, todoIds: string[]) {
-    return (await testCoordinatorMcpTool(s, 'delete_todos', {
+    return (await testCoordinatorMcpTool(s, 'delete_tasks', {
       threadId: 'thread-a',
       projectId: 'project-a',
       sessionId: 'coord-session-action-proposals',
@@ -461,7 +463,7 @@ describe('todo deletion approval', () => {
       { answers: [{ header: '审批', choices: [choice] }] },
     );
 
-  test('the model calling delete_todos deletes nothing and leaves a parked approval card', async () => {
+  test('the model calling delete_tasks deletes nothing and leaves a parked approval card', async () => {
     const s = taskWorld();
     const proposed = await modelDeletes(s, ['todo-1']);
     expect(proposed.status).toBe('pending');
@@ -1052,5 +1054,35 @@ describe('outbound mail approval', () => {
       ),
     ).toThrow(expect.objectContaining({ status: 403 }));
     s.dispose();
+  });
+
+  test('approving project.delete publishes project.updated on the team stream', () => {
+    const s = world();
+    const frames: unknown[] = [];
+    const unsub = s.hub.subscribe(s.team.id, {
+      send: async (payload) => {
+        frames.push(payload);
+      },
+    });
+    try {
+      const proposed = propose(s, 'thread-a', 'project-a');
+      expect(proposed.status).toBe('pending');
+      if (proposed.status !== 'pending') return;
+      const answered = answerProposal(
+        { db: s.db, reposDir: s.reposDir, hub: s.hub, user: s.user },
+        {
+          proposalId: proposed.proposalId,
+          teamId: s.team.id,
+          decision: 'allow-once',
+          decidedBy: s.user.id,
+          viaCard: true,
+        },
+      );
+      expect(answered.status).toBe('executed');
+      expect(frames).toContainEqual({ type: 'project.updated', projectId: 'project-a' });
+    } finally {
+      unsub();
+      s.dispose();
+    }
   });
 });

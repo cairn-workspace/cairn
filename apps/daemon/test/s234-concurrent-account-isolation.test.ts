@@ -2,13 +2,11 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { accountDirFor } from '@cairn/oar-runtime';
+import { OAR_HARNESS_ACCOUNT_VENDORS } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createRuntimeEnvResolver } from '../src/oar-runtime-env.js';
-import {
-  accountDirFor,
-  RUNNER_ACCOUNT_VENDORS,
-  RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
+import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
 
@@ -29,7 +27,7 @@ describe('s234 concurrent per-task account isolation (daemon)', () => {
     const home = makeHome();
     const accounts = new RunnerAccountsManager({ home, disableHostProbes: true });
 
-    for (const vendor of RUNNER_ACCOUNT_VENDORS) {
+    for (const vendor of OAR_HARNESS_ACCOUNT_VENDORS) {
       accounts.ensureAccount(vendor, 'acct-a', `${vendor} Account A`);
       accounts.ensureAccount(vendor, 'acct-b', `${vendor} Account B`);
       accounts.setActive(vendor, 'acct-a');
@@ -129,5 +127,87 @@ describe('s234 concurrent per-task account isolation (daemon)', () => {
     expect(outA.cred).toBe('secret-token-A');
     expect(outB.cred).toBe('secret-token-B');
     expect(outA.dir).not.toBe(outB.dir);
+  });
+
+  test('codebuddy resolves isolated CODEBUDDY_CONFIG_DIR per account and strips inherited API key env vars', async () => {
+    const home = makeHome();
+    const accounts = new RunnerAccountsManager({ home, disableHostProbes: true });
+    accounts.ensureAccount('codebuddy', 'cb-a', 'CodeBuddy A');
+    accounts.ensureAccount('codebuddy', 'cb-b', 'CodeBuddy B');
+    accounts.setActive('codebuddy', 'cb-a');
+
+    const resolveEnv = createRuntimeEnvResolver({
+      home,
+      accounts,
+      fetchCredential: async () => ({ env: {} }),
+    });
+    const envA = await resolveEnv({
+      sessionId: 'sess-cb-a',
+      runEpoch: 1,
+      runtime: 'codebuddy',
+      accountId: 'cb-a',
+    });
+    const envB = await resolveEnv({
+      sessionId: 'sess-cb-b',
+      runEpoch: 1,
+      runtime: 'codebuddy',
+      accountId: 'cb-b',
+    });
+    expect(envA.CODEBUDDY_CONFIG_DIR).toBe(accountDirFor(home, 'codebuddy', 'cb-a'));
+    expect(envB.CODEBUDDY_CONFIG_DIR).toBe(accountDirFor(home, 'codebuddy', 'cb-b'));
+    expect(envA.CODEBUDDY_API_KEY).toBe('');
+    expect(envA.CODEBUDDY_AUTH_TOKEN).toBe('');
+
+    const envExplicit = await resolveEnv({
+      sessionId: 'sess-cb-explicit',
+      runEpoch: 1,
+      runtime: 'codebuddy',
+      accountId: 'cb-a',
+      dispatchedEnv: { CODEBUDDY_API_KEY: 'granted-key' },
+    });
+    expect(envExplicit.CODEBUDDY_API_KEY).toBeUndefined();
+    expect(envExplicit.CODEBUDDY_AUTH_TOKEN).toBe('');
+  });
+
+  test('a new Antigravity account launches agy against its own credential store', () => {
+    const home = makeHome();
+    const accounts = new RunnerAccountsManager({ home, disableHostProbes: true });
+    accounts.ensureAccount('antigravity', 'acct-a', 'A');
+    accounts.ensureAccount('antigravity', 'acct-b', 'B');
+
+    const launchA = accounts.resolveLaunchEnv('antigravity', 'acct-a');
+    const launchB = accounts.resolveLaunchEnv('antigravity', 'acct-b');
+
+    expect(launchA?.env.GEMINI_HOME).toBe(
+      join(accountDirFor(home, 'antigravity', 'acct-a'), '.gemini'),
+    );
+    expect(launchB?.env.GEMINI_HOME).toBe(
+      join(accountDirFor(home, 'antigravity', 'acct-b'), '.gemini'),
+    );
+  });
+
+  test('a quota hold patched for one group never touches the other group or the account-wide hold', () => {
+    const home = makeHome();
+    const accounts = new RunnerAccountsManager({ home, disableHostProbes: true });
+    accounts.ensureAccount('antigravity', 'acct-a', 'A');
+
+    accounts.patchAccount('antigravity', 'acct-a', {
+      limitedUntil: 5000,
+      cooldownUntil: 6000,
+      quotaGroup: '3p',
+    });
+    const held = accounts.listVendorAccounts('antigravity')[0];
+    expect(held?.groupHolds).toEqual({
+      '3p': { limitedUntil: 5000, cooldownUntil: 6000, heldAt: expect.any(Number) },
+    });
+    expect(held?.groupHolds?.['3p']?.heldAt).toBeGreaterThan(Date.now() - 60_000);
+    expect(held?.limitedUntil).toBeUndefined();
+
+    accounts.patchAccount('antigravity', 'acct-a', {
+      limitedUntil: null,
+      cooldownUntil: null,
+      quotaGroup: '3p',
+    });
+    expect(accounts.listVendorAccounts('antigravity')[0]?.groupHolds).toBeUndefined();
   });
 });

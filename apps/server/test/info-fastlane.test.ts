@@ -2,7 +2,7 @@ import { INFO_OUTPUT_KINDS, todoRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { build as buildTable, todo as todoTable } from '../src/db/schema.js';
-import { storeInfoReport } from '../src/services/info-handoff.js';
+import { storeInfoReport } from '../src/services/coordinator/info-handoff.js';
 import { bootServer, req } from './helpers.js';
 
 const servers: Array<ReturnType<typeof bootServer>> = [];

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { httpsUrlSchema } from '../external-url.js';
 
 export const githubRepoSummarySchema = z.object({
   id: z.number(),
@@ -18,7 +19,7 @@ export type GithubReposResponse = z.infer<typeof githubReposResponseSchema>;
 export const GITHUB_CONNECTION_OAUTH = {
   authorizeUrl: 'https://github.com/login/oauth/authorize',
   tokenUrl: 'https://github.com/login/oauth/access_token',
-  scope: 'read:user repo',
+  scope: 'read:user repo workflow',
 } as const;
 
 export const githubConnectionStatusSchema = z.object({
@@ -32,7 +33,7 @@ export type GithubConnectionStatus = z.infer<typeof githubConnectionStatusSchema
 export const githubConnectionDeviceStartSchema = z.object({
   attemptId: z.string(),
   userCode: z.string(),
-  verificationUri: z.string(),
+  verificationUri: httpsUrlSchema,
   intervalSeconds: z.number().int().positive(),
   expiresInSeconds: z.number().int().positive(),
 });

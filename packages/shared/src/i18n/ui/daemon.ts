@@ -43,19 +43,6 @@ export const UI_DAEMON = {
     en: 'Too many browsers are open on this Mac at the same time; try again in half an hour.',
   },
 
-  'daemon.preflight.devin_missing': {
-    zh: '团队暂无可用的 Devin 订阅：在已登录 Devin 的电脑上运行 cat ~/.local/share/devin/credentials.toml，把完整输出粘贴到「我的订阅」，然后重新运行这个任务。',
-    en: 'The team has no available Devin subscription: on a computer signed in to Devin, run cat ~/.local/share/devin/credentials.toml, paste the full output into "My subscriptions", then run this task again.',
-  },
-  'daemon.preflight.antigravity_missing': {
-    zh: '团队暂无可用的 Antigravity 订阅：请在桌面端登录本机 agy，或在「我的订阅」中填入 GEMINI_API_KEY 后重试。',
-    en: 'The team has no available Antigravity subscription: sign in to agy on this desktop, or add GEMINI_API_KEY under "My subscriptions" and retry.',
-  },
-  'daemon.preflight.missing_tools': {
-    zh: 'Agent 未获「{tools}」授权（Agent 详情页权限 tab），合并步拒绝执行',
-    en: 'The agent lacks the "{tools}" permissions (Agent details, Permissions tab), so the merge step refused to run',
-  },
-
   'daemon.attachments.invalid_key': {
     zh: '[图片附件形态不合法（key 语法外）——该图片未交付]',
     en: '[Invalid image attachment form (outside the key grammar) — the image was not delivered]',

@@ -11,11 +11,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
-import { OarStreamStore, readOarStreamFileRecords } from '../src/services/oar-stream-store.js';
-import { sweepOfflineRunners } from '../src/services/runner-offline.js';
+import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
+import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-file-io.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const dirs: string[] = [];
@@ -110,10 +111,10 @@ describe('Gate 2 — extreme resilience', () => {
     // It appends two acked frames, then leaves a torn tail (as a SIGKILL mid-append would)
     // while the runner still holds frames 2 and 3 unacked in its buffer.
     const writerScript = `
-      import { appendFileSync, writeFileSync } from 'node:fs';
+      import { appendFileSync, renameSync, writeFileSync } from 'node:fs';
       const { openDbWithHandle } = await import(${JSON.stringify(join(SRC, 'db/client.js'))});
       const { seed } = await import(${JSON.stringify(join(SRC, 'db/seed.js'))});
-      const { OarStreamStore } = await import(${JSON.stringify(join(SRC, 'services/oar-stream-store.js'))});
+      const { OarStreamStore } = await import(${JSON.stringify(join(SRC, 'services/oar/oar-stream-store.js'))});
       const opened = openDbWithHandle(${JSON.stringify(dbPath)});
       const teamId = seed(opened.db).team.id;
       const store = new OarStreamStore({ db: opened.db, streamsDir: ${JSON.stringify(streamsDir)}, now: () => 1000 });
@@ -125,13 +126,14 @@ describe('Gate 2 — extreme resilience', () => {
       // A torn final line: the append was interrupted before the record became durable.
       const streamPath = ${JSON.stringify(streamsDir)} + '/' + session.id + '.jsonl';
       appendFileSync(streamPath, '{"v":1,"sessionId":"' + session.id + '","runEpoch":1,"oarSeq":2,');
-      writeFileSync(${JSON.stringify(statePath)}, JSON.stringify({
+      writeFileSync(${JSON.stringify(`${statePath}.partial`)}, JSON.stringify({
         sessionId: session.id,
         teamId,
         nativeSessionId: 'native-gate2-1',
         ackedGlobalSeq: 2,
         unackedBuffer: [frame(2, 'frame-2'), frame(3, 'frame-3')].map((f, i) => ({ ...f, runEpoch: 1, globalSeq: 3 + i })),
       }));
+      renameSync(${JSON.stringify(`${statePath}.partial`)}, ${JSON.stringify(statePath)});
       setInterval(() => {}, 1000);
     `;
     const child = spawn(
@@ -162,7 +164,7 @@ describe('Gate 2 — extreme resilience', () => {
     const state = JSON.parse(readFileSync(statePath, 'utf8')) as WriterState;
     const opened = openDbWithHandle(dbPath);
     try {
-      const { OarStreamStore } = await import('../src/services/oar-stream-store.js');
+      const { OarStreamStore } = await import('../src/services/oar/oar-stream-store.js');
       const store = new OarStreamStore({ db: opened.db, streamsDir, now: () => 2000 });
 
       // Startup reconciliation runs before the runner reconnects. An already-active
@@ -270,8 +272,8 @@ describe('Gate 2 — extreme resilience', () => {
     const streamsDir = join(home, 'streams');
     const opened = openDbWithHandle(join(home, 'server.db'));
     try {
-      const { OarStreamStore } = await import('../src/services/oar-stream-store.js');
-      const { oarStreamPath } = await import('../src/services/oar-stream-store.js');
+      const { OarStreamStore } = await import('../src/services/oar/oar-stream-store.js');
+      const { oarStreamPath } = await import('../src/services/oar/oar-stream-store.js');
       const { seed } = await import('../src/db/seed.js');
       const teamId = seed(opened.db).team.id;
       const store = new OarStreamStore({ db: opened.db, streamsDir, now: () => 1000 });
@@ -351,12 +353,13 @@ describe('Gate 2 — extreme resilience', () => {
     const grandchildMarker = join(home, 'runner-child.pid');
     const runnerScript = `
       import { spawn } from 'node:child_process';
-      import { writeFileSync } from 'node:fs';
+      import { renameSync, writeFileSync } from 'node:fs';
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
         stdio: 'ignore',
       });
       writeFileSync(${JSON.stringify(rootMarker)}, String(process.pid));
-      writeFileSync(${JSON.stringify(grandchildMarker)}, String(child.pid));
+      writeFileSync(${JSON.stringify(`${grandchildMarker}.partial`)}, String(child.pid));
+      renameSync(${JSON.stringify(`${grandchildMarker}.partial`)}, ${JSON.stringify(grandchildMarker)});
       setInterval(() => {}, 1000);
     `;
     const runner = spawn(process.execPath, ['--input-type=module', '-e', runnerScript], {
@@ -371,7 +374,7 @@ describe('Gate 2 — extreme resilience', () => {
     expect(alive(grandchildPid)).toBe(true);
     expect(livePidsUnder(home).length).toBeGreaterThanOrEqual(2);
 
-    const { oarStreamStoreOf } = await import('../src/routes-oar-streams.js');
+    const { oarStreamStoreOf } = await import('../src/routes/oar-streams.js');
     const store = oarStreamStoreOf(s.ctx);
     const session = await store.createSession({
       teamId: s.team.id,
@@ -422,7 +425,9 @@ describe('Gate 2 — extreme resilience', () => {
       events.push(event as unknown as Record<string, unknown>);
     });
     sweepOfflineRunners(s.svc, 1_000 + 2 * 60_000 + 2);
-    const { reconcileOarWorkerPresence } = await import('../src/services/oar-worker-dispatch.js');
+    const { reconcileOarWorkerPresence } = await import(
+      '../src/services/oar/oar-worker-dispatch.js'
+    );
     reconcileOarWorkerPresence(
       {
         db: s.db,
@@ -465,11 +470,12 @@ describe('Gate 2 — extreme resilience', () => {
   }, 25_000);
 
   test('unconfirmed input is resent on hello after delivery timeout (s43)', async () => {
-    const {
-      relayOarWorkerInput,
-      resendUnconfirmedOarWorkerInputsForMachine,
-      setOarInputDeliveryTimeoutMsForTest,
-    } = await import('../src/services/oar-worker-dispatch.js');
+    const { relayOarWorkerInput, resendUnconfirmedOarWorkerInputsForMachine } = await import(
+      '../src/services/oar/oar-worker-dispatch.js'
+    );
+    const { setOarInputDeliveryTimeoutMsForTest } = await import(
+      '../src/services/oar/worker-dispatch-followup-store.js'
+    );
 
     const home = tempHome('s43-input-');
     const dbPath = join(home, 'server.db');
@@ -593,7 +599,9 @@ describe('Gate 2 — extreme resilience', () => {
     await store.updateSessionStatus({ sessionId, status: 'active' });
 
     const sent: Array<Record<string, unknown>> = [];
-    const { reconcileOarWorkerPresence } = await import('../src/services/oar-worker-dispatch.js');
+    const { reconcileOarWorkerPresence } = await import(
+      '../src/services/oar/oar-worker-dispatch.js'
+    );
     const deps = {
       db: opened.db,
       machineHub: {

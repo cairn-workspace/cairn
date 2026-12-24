@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Locale } from './server-notice.js';
+import type { Locale } from './locale.js';
 import { type UiKey, uiText } from './ui-text.js';
 
 export const approvalDecisionSchema = z.enum(['allow-once', 'always', 'refuse']);

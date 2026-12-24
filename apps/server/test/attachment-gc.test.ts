@@ -25,7 +25,7 @@ import {
   sweepStepSessions,
   sweepUploadParts,
   TEAM_ATTACHMENTS_QUOTA_BYTES,
-} from '../src/services/attachment-gc.js';
+} from '../src/services/conversations/attachment-gc.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];
@@ -285,7 +285,7 @@ describe('attachment gc -- delete-task semantics (R1)', () => {
       createdAgo: ATTACHMENT_ORPHAN_GRACE_MS + DAY,
     });
     const todoId = putTodo(s, `带图任务\n${tokenFor('note.md', key)}\n`);
-    const { deleteTodo } = await import('../src/services/todos.js');
+    const { deleteTodo } = await import('../src/services/tasks/todos.js');
     const deleted = deleteTodo({ db: s.db, hub: s.hub, user: s.user }, todoId);
     expect(deleted).toBe(true);
     expect(rowOf(s, id)).toBeTruthy();
@@ -304,7 +304,7 @@ describe('attachment gc -- delete-task semantics (R1)', () => {
     const { id } = putAttachment(s, { createdAgo: ATTACHMENT_ORPHAN_GRACE_MS + DAY });
     const todoId = putTodo(s, `任务A\n${tokenFor('note.md', `${s.team.id}/${id}.md`)}\n`);
     putTodo(s, `任务B转发的同一张图\n${tokenFor('note.md', `${s.team.id}/${id}.md`)}\n`);
-    const { deleteTodo } = await import('../src/services/todos.js');
+    const { deleteTodo } = await import('../src/services/tasks/todos.js');
     deleteTodo({ db: s.db, hub: s.hub, user: s.user }, todoId);
     const stats = sweepAttachments(
       { db: s.db, attachmentsDir: s.attachmentsDir, logger: makeLogger() },

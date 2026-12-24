@@ -1,0 +1,320 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, test } from 'vitest';
+import { renderHtmlReport } from './html-report.js';
+import {
+  buildAuditReport,
+  compareReports,
+  type EvalRunReport,
+  listSuites,
+  main,
+  normalizeBehaviorReport,
+} from './index.js';
+
+describe('cairn-eval CLI', () => {
+  test('audit and list inspect real eval datasets and dev/holdout splits', () => {
+    const audit = buildAuditReport();
+    expect(audit.suites.behavior.count).toBe(90);
+    expect(audit.suites.behavior.splits).toEqual({ dev: 55, holdout: 35 });
+    expect(audit.suites.memory.count).toBe(15);
+    expect(audit.suites.proactivity.count).toBe(16);
+    expect((audit.suites as { htmlGate?: { status: string; checks: number } }).htmlGate).toEqual({
+      status: 'Implemented',
+      checks: 5,
+    });
+
+    const suites = listSuites();
+    expect(suites.map((s) => s.name)).toEqual([
+      'deterministic',
+      'security',
+      'smoke',
+      'behavior',
+      'memory',
+      'proactivity',
+      'suggest-replies',
+    ]);
+    expect(audit.suites.suggestReplies.count).toBe(8);
+  });
+
+  test('normalizeBehaviorReport separates PASS, FAIL, INFRA_ERROR and computes dev/holdout splits', () => {
+    const report = normalizeBehaviorReport(
+      {
+        model: 'opencode/deepseek-v4.1-flash-free',
+        skippedForGaps: [{ caseId: 'x' }],
+        trials: [
+          { caseId: 'c1', split: 'dev', pillar: 'clarify', passed: true, tokens: 100, wallMs: 500 },
+          {
+            caseId: 'c2',
+            split: 'holdout',
+            pillar: 'reflect',
+            passed: false,
+            failures: ['missed-tool'],
+          },
+          {
+            caseId: 'c3',
+            split: 'holdout',
+            pillar: 'reflect',
+            passed: false,
+            incomplete: true,
+            failures: ['incomplete'],
+          },
+        ],
+      },
+      'behavior',
+      'abc1234',
+    );
+    expect(report.counts).toEqual({
+      total: 3,
+      pass: 1,
+      fail: 1,
+      infraError: 1,
+      inconclusive: 0,
+      passRate: 0.5,
+    });
+    expect(report.splits?.dev?.passRate).toBe(1);
+    expect(report.splits?.holdout?.fail).toBe(1);
+    expect(report.splits?.holdout?.infraError).toBe(1);
+  });
+
+  test('compareReports flags regressions and CLI returns exit 1 on regression', () => {
+    const base: EvalRunReport = {
+      schema: 'cairn-eval-run/1',
+      generatedAt: '2026-12-20T00:00:00Z',
+      gitSha: 'base111',
+      suite: 'behavior',
+      mode: 'live',
+      model: 'test-model',
+      counts: { total: 2, pass: 1, fail: 1, infraError: 0, inconclusive: 0, passRate: 0.5 },
+      cases: [
+        { id: 'case-a', verdict: 'PASS', reasons: [] },
+        { id: 'case-b', verdict: 'FAIL', reasons: ['old-bug'] },
+      ],
+    };
+    const regressed: EvalRunReport = {
+      ...base,
+      gitSha: 'curr222',
+      counts: { total: 2, pass: 1, fail: 1, infraError: 0, inconclusive: 0, passRate: 0.5 },
+      cases: [
+        { id: 'case-a', verdict: 'FAIL', reasons: ['regressed'] },
+        { id: 'case-b', verdict: 'PASS', reasons: [] },
+      ],
+    };
+    const improved: EvalRunReport = {
+      ...base,
+      gitSha: 'curr333',
+      counts: { total: 2, pass: 2, fail: 0, infraError: 0, inconclusive: 0, passRate: 1 },
+      cases: [
+        { id: 'case-a', verdict: 'PASS', reasons: [] },
+        { id: 'case-b', verdict: 'PASS', reasons: [] },
+      ],
+    };
+
+    const cmpReg = compareReports(base, regressed);
+    assert.equal(cmpReg.hasRegression, true);
+    assert.equal(cmpReg.regressionsCount, 1);
+    assert.equal(cmpReg.improvementsCount, 1);
+
+    const tmp = mkdtempSync('/tmp/cairn-eval-cli-test-');
+    try {
+      mkdirSync(tmp, { recursive: true });
+      const bf = join(tmp, 'base.json');
+      const rf = join(tmp, 'reg.json');
+      const imf = join(tmp, 'imp.json');
+      writeFileSync(bf, JSON.stringify(base));
+      writeFileSync(rf, JSON.stringify(regressed));
+      writeFileSync(imf, JSON.stringify(improved));
+      expect(main(['compare', '--baseline', bf, '--run', rf])).toBe(1);
+      expect(main(['compare', '--baseline', bf, '--run', imf])).toBe(0);
+      expect(existsSync(bf)).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('report generates escaped interactive HTML with splits, calibration tags, and comparisons', () => {
+    const devHoldoutRun: EvalRunReport = {
+      schema: 'cairn-eval-run/1',
+      generatedAt: '2026-12-20T00:00:00Z',
+      gitSha: 'deadbeef1234',
+      suite: 'behavior',
+      mode: 'live',
+      model: 'claude/haiku',
+      counts: { total: 2, pass: 1, fail: 1, infraError: 0, inconclusive: 0, passRate: 0.5 },
+      splits: {
+        dev: { total: 1, pass: 1, fail: 0, infraError: 0, inconclusive: 0, passRate: 1 },
+        holdout: { total: 1, pass: 0, fail: 1, infraError: 0, inconclusive: 0, passRate: 0 },
+      },
+      cases: [
+        { id: 'c1', split: 'dev', category: 'clarify', verdict: 'PASS', reasons: [] },
+        {
+          id: '<script>alert(1)</script>',
+          split: 'holdout',
+          category: 'reflect',
+          verdict: 'FAIL',
+          reasons: ['missed-tool'],
+        },
+      ],
+    };
+    const cmp = compareReports(devHoldoutRun, {
+      ...devHoldoutRun,
+      gitSha: 'cafebabe5678',
+      counts: { total: 2, pass: 2, fail: 0, infraError: 0, inconclusive: 0, passRate: 1 },
+      cases: [
+        { id: 'c1', split: 'dev', category: 'clarify', verdict: 'PASS', reasons: [] },
+        { id: 'c2', split: 'holdout', category: 'reflect', verdict: 'PASS', reasons: [] },
+      ],
+    });
+    const html = renderHtmlReport({
+      title: 'Baseline V0',
+      runs: [devHoldoutRun],
+      comparisons: [cmp],
+    });
+    expect(html).toContain('behavior [dev]');
+    expect(html).toContain('behavior [holdout]');
+    expect(html).toContain('饱和 → 迁入回归并升难度');
+    expect(html).toContain('基线对照（Baseline vs Current）');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+
+    const tmp = mkdtempSync('/tmp/cairn-eval-html-test-');
+    try {
+      const rFile = join(tmp, 'run.json');
+      const hFile = join(tmp, 'report.html');
+      writeFileSync(rFile, JSON.stringify(devHoldoutRun));
+      expect(main(['report', '--runs', rFile, '--html', hFile])).toBe(0);
+      expect(existsSync(hFile)).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+  test('normalizeBehaviorReport aggregates multi-repeat trials (pass^k, flaky) and retains toolCall results & replies', () => {
+    const report = normalizeBehaviorReport(
+      {
+        model: 'claude/haiku',
+        repeats: 3,
+        trials: [
+          {
+            caseId: 'flaky-case',
+            split: 'dev',
+            pillar: 'direct-pass',
+            repeatIndex: 0,
+            passed: true,
+            failures: [],
+            ownerInterruptions: 0,
+            tokens: 100,
+            wallMs: 900,
+            toolCalls: [{ name: 'steer_task', arguments: { todoId: 't1' }, result: '{"ok":true}' }],
+            replyTexts: ['已补充进去。'],
+          },
+          {
+            caseId: 'flaky-case',
+            split: 'dev',
+            pillar: 'direct-pass',
+            repeatIndex: 1,
+            passed: false,
+            failures: ['too_many_interruptions:1>0'],
+            ownerInterruptions: 1,
+            tokens: 120,
+            wallMs: 1100,
+            toolCalls: [
+              {
+                name: 'steer_task',
+                arguments: { todoId: 't1' },
+                result: 'OAR session has no runner.',
+                isError: true,
+              },
+            ],
+            replyTexts: ['没有执行机，要我另建吗？'],
+          },
+          {
+            caseId: 'flaky-case',
+            split: 'dev',
+            pillar: 'direct-pass',
+            repeatIndex: 2,
+            passed: true,
+            failures: [],
+            ownerInterruptions: 0,
+            tokens: 110,
+            wallMs: 1000,
+            toolCalls: [{ name: 'steer_task', arguments: { todoId: 't1' }, result: '{"ok":true}' }],
+            replyTexts: ['已补充。'],
+          },
+        ],
+      },
+      'behavior',
+      'abc1234',
+    );
+    expect(report.counts.total).toBe(1);
+    expect(report.counts.fail).toBe(1);
+    expect(report.meta).toMatchObject({ repeats: 3, passAtAnyCount: 1, flakyCount: 1 });
+    const item = report.cases[0];
+    expect(item?.repeats).toEqual({
+      total: 3,
+      passed: 2,
+      failed: 1,
+      infraError: 0,
+      passRate: 0.667,
+    });
+    expect(item?.reasons).toEqual(['too_many_interruptions:1>0 (1/3)']);
+    expect(item?.trajectory?.toolCalls[0]?.result).toBe('OAR session has no runner.');
+    expect(item?.trajectory?.toolCalls[0]?.isError).toBe(true);
+    expect(item?.trials).toHaveLength(3);
+  });
+
+  test('help, cases listing, and intake bad-case deduplication work cleanly', () => {
+    expect(main(['--help'])).toBe(0);
+    expect(main(['cases', '--suite', 'unknown-suite'])).toBe(2);
+
+    const tmp = mkdtempSync('/tmp/cairn-eval-intake-test-');
+    try {
+      const casesOut = join(tmp, 'cases.json');
+      expect(
+        main(['cases', '--suite', 'behavior', '--split', 'dev', '--limit', '3', '--out', casesOut]),
+      ).toBe(0);
+      const parsedCases = JSON.parse(readFileSync(casesOut, 'utf8')) as {
+        returned: number;
+        cases: Array<{ suite: string; split: string }>;
+      };
+      expect(parsedCases.returned).toBe(3);
+      expect(parsedCases.cases.every((c) => c.suite === 'behavior' && c.split === 'dev')).toBe(
+        true,
+      );
+
+      const runFile = join(tmp, 'run.json');
+      const queueFile = join(tmp, 'bad-cases.json');
+      const intakeOut = join(tmp, 'intake.json');
+      const report: EvalRunReport = {
+        schema: 'cairn-eval-run/1',
+        generatedAt: '2026-12-20T00:00:00Z',
+        gitSha: 'sha111',
+        suite: 'behavior',
+        mode: 'live',
+        model: 'claude/haiku',
+        counts: { total: 3, pass: 1, fail: 1, infraError: 1, inconclusive: 0, passRate: 0.5 },
+        cases: [
+          { id: 'pass-case', split: 'dev', verdict: 'PASS', reasons: [] },
+          {
+            id: 'fail-case',
+            split: 'dev',
+            category: 'reflect',
+            verdict: 'FAIL',
+            reasons: ['missed-tool'],
+          },
+          { id: 'infra-case', split: 'holdout', verdict: 'INFRA_ERROR', reasons: ['timeout'] },
+        ],
+      };
+      writeFileSync(runFile, JSON.stringify(report));
+
+      expect(main(['intake', '--run', runFile, '--queue', queueFile, '--out', intakeOut])).toBe(0);
+      const res1 = JSON.parse(readFileSync(intakeOut, 'utf8'));
+      expect(res1).toMatchObject({ ok: true, added: 1, updated: 0, skippedInfra: 1, total: 1 });
+
+      expect(main(['intake', '--run', runFile, '--queue', queueFile, '--out', intakeOut])).toBe(0);
+      const res2 = JSON.parse(readFileSync(intakeOut, 'utf8'));
+      expect(res2).toMatchObject({ ok: true, added: 0, updated: 1, skippedInfra: 1, total: 1 });
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

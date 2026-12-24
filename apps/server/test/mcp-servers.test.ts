@@ -1,24 +1,18 @@
-import { utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { mcpServerRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { openMemoryDb } from '../src/db/client.js';
-import { agentMemory, mcpConnector, project } from '../src/db/schema.js';
+import { agentMemory, mcpConnector } from '../src/db/schema.js';
 import {
   createMcpConnector,
-  deleteMcpConnector,
-  listMcpServers,
+  type McpConnectorDeps,
   openConnectorHeaders,
-  openStdioEnv,
-  readClaudeMcpServers,
   stdioMcpServerSpecs,
-  stepConnectorEndpoints,
   updateMcpConnector,
-} from '../src/services/mcp-servers.js';
-import { bootServer, type TestServer } from './helpers.js';
+} from '../src/services/integrations/mcp-servers.js';
+import { stepConnectorEndpoints } from '../src/services/integrations/mcp-servers-runtime.js';
+import { openStdioEnv } from '../src/services/integrations/mcp-servers-store.js';
+import { buildMachineSyncBundle } from '../src/services/integrations/skills-sync.js';
+import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 async function call(
   app: Hono,
@@ -38,227 +32,43 @@ async function call(
   );
 }
 
-function configPath(content?: unknown): string {
-  const dir = makeTestTempDir('cairn-mcp-cfg-');
-  const p = join(dir, 'claude.json');
-  if (content !== undefined) {
-    writeFileSync(p, typeof content === 'string' ? content : JSON.stringify(content), 'utf8');
-  }
-  return p;
+function connectorDeps(s: TestServer): McpConnectorDeps {
+  return {
+    db: s.db,
+    box: s.secretBox,
+    fetch: globalThis.fetch,
+    oauthFetch: globalThis.fetch,
+    oauthState: { registrations: new Map(), refreshes: new Map() },
+  };
 }
 
-const MIXED = {
-  mcpServers: {
-    demo: { url: 'https://example.invalid/mcp', headers: { Authorization: 'Bearer s3cret' } },
-    local: { command: 'npx', args: ['-y', 'mcp-browser'], env: { API_KEY: 'k3y!' } },
-    broken: { nope: true },
-    alsoBroken: { command: 42 },
-  },
-};
-
-describe('readClaudeMcpServers -- config read seam (spec 13: bad = empty set, does not blow up)', () => {
-  test('file missing = empty set (no throw)', () => {
-    expect(readClaudeMcpServers(configPath()).records).toEqual([]);
-  });
-
-  test('bad JSON = empty set (file-level parse failure does not blow up the server, premortem guardrail one)', () => {
-    expect(readClaudeMcpServers(configPath('{ "mcpServers": oops')).records).toEqual([]);
-  });
-
-  test('no mcpServers key = empty set', () => {
-    expect(readClaudeMcpServers(configPath({ projects: {} })).records).toEqual([]);
-  });
-
-  test('mcpServers not an object = empty set', () => {
-    expect(readClaudeMcpServers(configPath({ mcpServers: 'nope' })).records).toEqual([]);
-    expect(readClaudeMcpServers(configPath({ mcpServers: [{ url: 'x' }] })).records).toEqual([]);
-  });
-
-  test('http+stdio mix normal; a single bad entry skipped without hurting the rest', () => {
-    const { records } = readClaudeMcpServers(configPath(MIXED));
-    expect(records.map((r) => r.slug)).toEqual(['demo', 'local']);
-    expect(records[0]).toMatchObject({
-      transport: 'http',
-      url: 'https://example.invalid/mcp',
-      hasCredential: true,
-      credentialKeys: ['Authorization'],
-    });
-    expect(records[1]).toMatchObject({
-      transport: 'stdio',
-      url: 'npx',
-      hasCredential: true,
-      credentialKeys: ['API_KEY'],
-    });
-  });
-
-  test('security invariant: env/headers secret values never leave the read seam (spec 13 credential surface narrowed)', () => {
-    const raw = JSON.stringify(readClaudeMcpServers(configPath(MIXED)));
-    expect(raw).not.toContain('s3cret');
-    expect(raw).not.toContain('k3y!');
-  });
-
-  test('slug = key lowercased; label = original key; lowercase name collision first-wins', () => {
-    const { records } = readClaudeMcpServers(
-      configPath({ mcpServers: { Playwright: { command: 'pw' }, playwright: { command: 'pw2' } } }),
-    );
-    expect(records).toHaveLength(1);
-    expect(records[0]).toMatchObject({ label: 'Playwright', slug: 'playwright', url: 'pw' });
-  });
-
-  test('empty env / empty headers = hasCredential false, credentialKeys empty', () => {
-    const { records } = readClaudeMcpServers(
-      configPath({
-        mcpServers: { a: { command: 'x', env: {} }, b: { url: 'https://u', headers: {} } },
-      }),
-    );
-    expect(records.map((r) => r.hasCredential)).toEqual([false, false]);
-    expect(records.map((r) => r.credentialKeys)).toEqual([[], []]);
-  });
-
-  test('http entry url drops query, fragment and userinfo before it leaves the read seam (issue 5173)', () => {
-    const { records } = readClaudeMcpServers(
-      configPath({
-        mcpServers: {
-          remote: {
-            url: 'https://u5er:p4ss@example.invalid/mcp?token=url-s3cret&ok=1#frag',
-            headers: { 'x-key': 'hdr-s3cret' },
-          },
-          opaque: { url: 'not a url?token=q-s3cret' },
-        },
-      }),
-    );
-    expect(records.map((r) => r.url)).toEqual(['https://example.invalid/mcp', 'not a url']);
-    const raw = JSON.stringify(records);
-    for (const secret of ['u5er', 'p4ss', 'url-s3cret', 'q-s3cret', 'hdr-s3cret', 'frag'])
-      expect(raw).not.toContain(secret);
-  });
-});
-
-describe('listMcpServers -- wire record projection (shape-preserving = web zero learning cost)', () => {
-  test('record passes mcpServerRecordSchema; teamId = input placeholder; timestamp = file mtime; id = slug', () => {
-    const p = configPath(MIXED);
-    const stamp = new Date('2026-09-01T00:00:00Z');
-    utimesSync(p, stamp, stamp);
-    const rows = listMcpServers({ mcpConfigPath: p, db: openMemoryDb() }, 'team-1');
-    expect(rows).toHaveLength(2);
-    for (const row of rows) {
-      expect(mcpServerRecordSchema.parse(row).slug).toBe(row.slug);
-    }
-    expect(rows[0]).toMatchObject({
-      teamId: 'team-1',
-      id: 'demo',
-      label: 'demo',
-      createdAt: stamp.getTime(),
-      updatedAt: stamp.getTime(),
-    });
-    expect(
-      listMcpServers({ mcpConfigPath: p, db: openMemoryDb() }, 'team-other').map((r) => r.teamId),
-    ).toEqual(['team-other', 'team-other']);
-  });
-
-  test('projection surface never shows secret values (even a future bug gets no chance to carry them on the wire)', () => {
-    const raw = JSON.stringify(
-      listMcpServers({ mcpConfigPath: configPath(MIXED), db: openMemoryDb() }, 'team-1'),
-    );
-    expect(raw).not.toContain('s3cret');
-    expect(raw).not.toContain('k3y!');
-  });
-});
-
-describe('REST surface: GET re-sourced, management write surface deleted (spec 13 delete surface)', () => {
-  test('GET /api/teams/{id}/mcp-servers = config projection; response never contains env/headers values', async () => {
-    const s = bootServer({ mcpConfigPath: configPath(MIXED) });
-    const res = await call(s.app, 'GET', `/api/teams/${s.team.id}/mcp-servers`);
-    expect(res.status).toBe(200);
-    const rows = mcpServerRecordSchema.array().parse(await res.json());
-    expect(rows.map((r) => r.slug)).toEqual(['demo', 'local']);
-    const raw = JSON.stringify(rows);
-    expect(raw).not.toContain('s3cret');
-    expect(raw).not.toContain('k3y!');
-    s.dispose();
-  });
-
-  test('GET lists connectors after local entries with source and status, names only, URL without query', async () => {
-    const s = bootServer({ mcpConfigPath: configPath(MIXED) });
-    s.db
-      .insert(mcpConnector)
-      .values({
-        id: 'conn-linear',
-        teamId: s.team.id,
-        slug: 'linear',
-        label: 'Linear',
-        catalogId: null,
-        url: 'https://mcp.linear.example/mcp?token=q-s3cret',
-        headerNames: ['Authorization'],
-        valuesCipher: s.secretBox.seal(JSON.stringify({ Authorization: 'Bearer h-s3cret' })),
-        authKind: 'static',
-        oauthMeta: null,
-        oauthCipher: null,
-        status: 'needs_auth',
-        statusReason: null,
-        toolCount: null,
-        checkedAt: null,
-        authRevision: 1,
-        tokenGeneration: 0,
-        createdAt: 5,
-        updatedAt: 6,
-      })
-      .run();
-    const res = await call(s.app, 'GET', `/api/teams/${s.team.id}/mcp-servers`);
-    const rows = mcpServerRecordSchema.array().parse(await res.json());
-    expect(rows.map((r) => [r.slug, r.source, r.status])).toEqual([
-      ['demo', 'local', null],
-      ['local', 'local', null],
-      ['linear', 'connector', 'needs_auth'],
-    ]);
-    expect(rows[2]).toMatchObject({
-      id: 'conn-linear',
-      transport: 'http',
-      url: 'https://mcp.linear.example/mcp',
-      hasCredential: true,
-      credentialKeys: ['Authorization'],
-    });
-    expect(JSON.stringify(rows)).not.toContain('s3cret');
-    s.dispose();
-  });
-
-  test('GET trims a credential-bearing local entry url to origin + pathname (issue 5173 negative control)', async () => {
-    const s = bootServer({
-      mcpConfigPath: configPath({
-        mcpServers: {
-          remote: { url: 'https://u5er:p4ss@example.invalid/mcp?token=url-s3cret#frag' },
-        },
-      }),
-    });
-    const res = await call(s.app, 'GET', `/api/teams/${s.team.id}/mcp-servers`);
-    expect(res.status).toBe(200);
-    const rows = mcpServerRecordSchema.array().parse(await res.json());
-    expect(rows.map((r) => r.url)).toEqual(['https://example.invalid/mcp']);
-    const raw = JSON.stringify(rows);
-    for (const secret of ['u5er', 'p4ss', 'url-s3cret', 'frag']) expect(raw).not.toContain(secret);
-    s.dispose();
-  });
-
-  test('GET unknown team = 404 {error}', async () => {
-    const s = bootServer({ mcpConfigPath: configPath(MIXED) });
-    const res = await call(s.app, 'GET', '/api/teams/nope/mcp-servers');
-    expect(res.status).toBe(404);
-    expect(Object.keys((await res.json()) as Record<string, unknown>)).toEqual(['error']);
-    s.dispose();
-  });
-
-  test('POST / PATCH / DELETE management write surface already deleted = 404', async () => {
-    const s = bootServer({ mcpConfigPath: configPath(MIXED) });
-    const base = `/api/teams/${s.team.id}/mcp-servers`;
-    const post = await call(s.app, 'POST', base, {
-      body: { label: 'x', slug: 'x', transport: 'http', url: 'https://u' },
-    });
-    expect(post.status).toBe(404);
-    expect((await call(s.app, 'PATCH', `${base}/demo`, { body: { label: 'y' } })).status).toBe(404);
-    expect((await call(s.app, 'DELETE', `${base}/demo`)).status).toBe(404);
-    s.dispose();
-  });
-});
+function stdioRow(
+  s: TestServer,
+  row: { id: string; slug: string; command: string; args: string[] },
+) {
+  const now = Date.now();
+  return {
+    teamId: s.team.id,
+    label: row.slug,
+    catalogId: null,
+    transport: 'stdio' as const,
+    url: null,
+    origin: 'local' as const,
+    sourceHarness: 'claude',
+    sourceMachineId: null,
+    machineAvailability: null,
+    headerNames: [],
+    valuesCipher: null,
+    authKind: 'none' as const,
+    status: 'unchecked' as const,
+    statusReason: null,
+    toolCount: null,
+    checkedAt: null,
+    createdAt: now,
+    updatedAt: now,
+    ...row,
+  };
+}
 
 describe('work policies carry no MCP grant', () => {
   test('a PATCH that only names mcpServers is refused and no policy reports a grant', async () => {
@@ -274,35 +84,6 @@ describe('work policies carry no MCP grant', () => {
     const settings = (await get.json()) as { policies: Record<string, unknown>[] };
     expect(settings.policies.length).toBeGreaterThan(0);
     for (const policy of settings.policies) expect(policy).not.toHaveProperty('mcpServers');
-    s.dispose();
-  });
-});
-
-describe('mcp server list service: data source = local config (spec 13 re-source)', () => {
-  test('returns config projection rows {id,label,slug,transport,url}; secret values stay out of the tool surface', async () => {
-    const p = configPath(MIXED);
-    const s = bootServer({ mcpConfigPath: p });
-    const rows = listMcpServers({ db: s.db, mcpConfigPath: p }, s.team.id);
-    const text = JSON.stringify(rows);
-    expect(rows.map((r) => r.slug)).toEqual(['demo', 'local']);
-    expect(rows[0]).toMatchObject({ transport: 'http', url: 'https://example.invalid/mcp' });
-    expect(rows[1]).toMatchObject({ transport: 'stdio', url: 'npx' });
-    expect(text).not.toContain('s3cret');
-    expect(text).not.toContain('k3y!');
-    s.dispose();
-  });
-
-  test('a credential in the local entry url stays out of the tool output (issue 5173 negative control)', async () => {
-    const p = configPath({
-      mcpServers: {
-        remote: { url: 'https://u5er:p4ss@example.invalid/mcp?token=url-s3cret#frag' },
-      },
-    });
-    const s = bootServer({ mcpConfigPath: p });
-    const rows = listMcpServers({ db: s.db, mcpConfigPath: p }, s.team.id);
-    const text = JSON.stringify(rows);
-    expect(rows.map((r) => r.url)).toEqual(['https://example.invalid/mcp']);
-    for (const secret of ['u5er', 'p4ss', 'url-s3cret', 'frag']) expect(text).not.toContain(secret);
     s.dispose();
   });
 });
@@ -337,151 +118,88 @@ describe('memory delete REST surface (02 section 4.4 "list/delete API shape-pres
 });
 
 describe('stdio MCP connector persistence (s87)', () => {
-  test('createMcpConnector persists stdio config and keeps env secret', async () => {
-    const dir = makeTestTempDir('cairn-mcp-stdio-');
-    const mcpConfigPath = join(dir, 'claude.json');
-    writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
-    const s = bootServer({ mcpConfigPath });
+  test('createMcpConnector persists stdio config and keeps env secret', () => {
+    const s = bootServer();
     try {
-      const rec = createMcpConnector(
-        {
-          db: s.db,
-          box: s.secretBox,
-          mcpConfigPath,
-          fetch: globalThis.fetch,
-          oauthFetch: globalThis.fetch,
-          oauthState: { registrations: new Map(), refreshes: new Map() },
-        },
-        s.team.id,
-        {
-          kind: 'stdio',
-          slug: 'mytool',
-          label: 'My Tool',
-          command: 'npx',
-          args: ['-y', '@acme/mcp'],
-          env: { API_KEY: 'super-secret' },
-        },
-      );
+      const rec = createMcpConnector(connectorDeps(s), s.team.id, {
+        kind: 'stdio',
+        slug: 'mytool',
+        label: 'My Tool',
+        command: 'npx',
+        args: ['-y', '@acme/mcp'],
+        env: { API_KEY: 'super-secret' },
+      });
       expect(rec.transport).toBe('stdio');
       expect(rec.slug).toBe('mytool');
       expect(rec.command).toBe('npx');
       expect(rec.args).toEqual(['-y', '@acme/mcp']);
       expect(rec.headerNames).toEqual(['API_KEY']);
       expect(JSON.stringify(rec)).not.toContain('super-secret');
-
-      const listed = listMcpServers({ mcpConfigPath, db: s.db }, s.team.id);
-      const stdio = listed.find((r) => r.slug === 'mytool');
-      expect(stdio?.transport).toBe('stdio');
-      expect(stdio?.hasCredential).toBe(true);
-      expect(stdio?.credentialKeys).toEqual(['API_KEY']);
-      expect(stdio?.url).toBe('npx');
     } finally {
       s.dispose();
     }
   });
 });
 
-test('stdioMcpServerSpecs returns command/args/env for worker dispatch', async () => {
-  const dir = makeTestTempDir('cairn-mcp-stdio-spec-');
-  const mcpConfigPath = join(dir, 'claude.json');
-  writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
-  const s = bootServer({ mcpConfigPath });
+test('stdioMcpServerSpecs returns command/args/env and the cached tool list for worker dispatch', () => {
+  const s = bootServer();
   try {
-    createMcpConnector(
+    const created = createMcpConnector(connectorDeps(s), s.team.id, {
+      kind: 'stdio',
+      slug: 'runner-tool',
+      label: 'Runner Tool',
+      command: 'npx',
+      args: ['-y', '@acme/mcp'],
+      env: { TOKEN: 'sekret' },
+    });
+    expect(JSON.stringify(created)).not.toContain('sekret');
+    expect(stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id, null)).toEqual([
+      { slug: 'runner-tool', command: 'npx', args: ['-y', '@acme/mcp'], env: { TOKEN: 'sekret' } },
+    ]);
+
+    const tools = [{ name: 'lookup', description: 'Look a thing up' }];
+    s.db
+      .update(mcpConnector)
+      .set({ toolsJson: tools, toolCount: tools.length })
+      .where(eq(mcpConnector.id, created.id))
+      .run();
+    expect(stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id, null)).toEqual([
       {
-        db: s.db,
-        box: s.secretBox,
-        mcpConfigPath,
-        fetch: globalThis.fetch,
-        oauthFetch: globalThis.fetch,
-        oauthState: { registrations: new Map(), refreshes: new Map() },
-      },
-      s.team.id,
-      {
-        kind: 'stdio',
         slug: 'runner-tool',
-        label: 'Runner Tool',
         command: 'npx',
         args: ['-y', '@acme/mcp'],
         env: { TOKEN: 'sekret' },
+        tools,
       },
-    );
-    const specs = stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id);
-    expect(specs).toEqual([
-      { slug: 'runner-tool', command: 'npx', args: ['-y', '@acme/mcp'], env: { TOKEN: 'sekret' } },
     ]);
-    // secret is present in spec (for runner) but was not leaked in the record
-    const listed = listMcpServers({ mcpConfigPath, db: s.db }, s.team.id);
-    expect(JSON.stringify(listed)).not.toContain('sekret');
   } finally {
     s.dispose();
   }
 });
 
-test('stdioMcpServerSpecs skips disabled and disallowed-launcher rows without aborting valid connectors', async () => {
-  const dir = makeTestTempDir('cairn-mcp-stdio-skip-');
-  const mcpConfigPath = join(dir, 'claude.json');
-  writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
-  const s = bootServer({ mcpConfigPath });
+test('stdioMcpServerSpecs skips disallowed-launcher rows without aborting valid connectors', () => {
+  const s = bootServer();
   try {
-    const deps = {
-      db: s.db,
-      box: s.secretBox,
-      mcpConfigPath,
-      fetch: globalThis.fetch,
-      oauthFetch: globalThis.fetch,
-      oauthState: { registrations: new Map(), refreshes: new Map() },
-    };
-    createMcpConnector(deps, s.team.id, {
+    createMcpConnector(connectorDeps(s), s.team.id, {
       kind: 'stdio',
       slug: 'allowed-tool',
       label: 'Allowed Tool',
       command: 'npx',
       args: ['-y', '@acme/allowed'],
     });
-    const disabled = createMcpConnector(deps, s.team.id, {
-      kind: 'stdio',
-      slug: 'disabled-tool',
-      label: 'Disabled Tool',
-      command: 'node',
-      args: ['server.js'],
-    });
-    updateMcpConnector(deps, s.team.id, disabled.id, { enabled: false });
-    const now = Date.now();
     s.db
       .insert(mcpConnector)
-      .values({
-        id: 'legacy-ssh-mcp',
-        teamId: s.team.id,
-        slug: 'browsermcp-mac',
-        label: 'browsermcp-mac',
-        catalogId: null,
-        transport: 'stdio',
-        url: null,
-        command: 'ssh',
-        args: ['-T', 'macbook', 'npx @browsermcp/mcp'],
-        scope: 'global',
-        projectId: null,
-        enabled: true,
-        machineIds: null,
-        origin: 'local',
-        sourceHarness: 'claude',
-        sourceMachineId: null,
-        machineAvailability: null,
-        headerNames: [],
-        valuesCipher: null,
-        authKind: 'none',
-        status: 'unchecked',
-        statusReason: null,
-        toolCount: null,
-        checkedAt: null,
-        createdAt: now,
-        updatedAt: now,
-      })
+      .values(
+        stdioRow(s, {
+          id: 'legacy-ssh-mcp',
+          slug: 'browsermcp-mac',
+          command: 'ssh',
+          args: ['-T', 'macbook', 'npx @browsermcp/mcp'],
+        }),
+      )
       .run();
 
-    const specs = stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id);
-    expect(specs).toEqual([
+    expect(stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id, null)).toEqual([
       { slug: 'allowed-tool', command: 'npx', args: ['-y', '@acme/allowed'], env: {} },
     ]);
   } finally {
@@ -489,209 +207,180 @@ test('stdioMcpServerSpecs skips disabled and disallowed-launcher rows without ab
   }
 });
 
-test('stepConnectorEndpoints ignores disabled HTTP connectors', async () => {
-  const dir = makeTestTempDir('cairn-mcp-http-disabled-');
-  const mcpConfigPath = join(dir, 'claude.json');
-  writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
-  const s = bootServer({ mcpConfigPath });
-  try {
-    const now = Date.now();
-    s.db
-      .insert(mcpConnector)
-      .values({
-        id: 'http-disabled-1',
-        teamId: s.team.id,
-        slug: 'disabled-remote',
-        label: 'Disabled Remote',
-        catalogId: null,
-        transport: 'http',
-        url: 'https://mcp.example.com/sse',
-        command: null,
-        args: null,
-        scope: 'global',
-        projectId: null,
-        enabled: false,
-        machineIds: null,
-        origin: 'cairn',
-        sourceHarness: null,
-        sourceMachineId: null,
-        machineAvailability: null,
-        headerNames: [],
-        valuesCipher: null,
-        authKind: 'none',
-        status: 'connected',
-        statusReason: null,
-        toolCount: null,
-        checkedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
-
-    const granted = await stepConnectorEndpoints(
-      {
-        db: s.db,
-        box: s.secretBox,
-        mcpConfigPath,
-        fetch: globalThis.fetch,
-        oauthFetch: globalThis.fetch,
-        oauthState: { registrations: new Map(), refreshes: new Map() },
-      },
-      s.team.id,
-      ['disabled-remote'],
-    );
-    expect(granted).toEqual({ withheldMcp: ['disabled-remote'] });
-  } finally {
-    s.dispose();
-  }
-});
-
-test('stdioMcpServerSpecs filters connectors by machineIds and machineAvailability when machineId is provided', async () => {
-  const dir = makeTestTempDir('cairn-mcp-stdio-machine-');
-  const mcpConfigPath = join(dir, 'claude.json');
-  writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
-  const s = bootServer({ mcpConfigPath });
+test('a stdio MCP reaches every runner, not only the one it was limited to', () => {
+  const s = bootServer();
   try {
     const now = Date.now();
     s.db
       .insert(mcpConnector)
       .values([
         {
-          id: 'mac-only-1',
-          teamId: s.team.id,
-          slug: 'iphone-use',
-          label: 'iphone-use',
-          catalogId: null,
-          transport: 'stdio',
-          url: null,
-          command: 'python3',
-          args: ['/Users/test-user/iphone_use.py'],
-          scope: 'global',
-          projectId: null,
-          enabled: true,
-          machineIds: ['machine-mac'],
-          origin: 'local',
-          sourceHarness: 'codex',
-          sourceMachineId: 'machine-mac',
-          machineAvailability: null,
-          headerNames: [],
-          valuesCipher: null,
-          authKind: 'none',
-          status: 'unchecked',
-          statusReason: null,
-          toolCount: null,
-          checkedAt: null,
-          createdAt: now,
-          updatedAt: now,
+          ...stdioRow(s, {
+            id: 'from-runner-a',
+            slug: 'iphone-use',
+            command: 'npx',
+            args: ['-y', 'iphone-use-mcp'],
+          }),
+          sourceMachineId: 'runner-a',
+          machineAvailability: { 'runner-a': { available: true, reason: null, checkedAt: now } },
+          status: 'connected',
         },
         {
-          id: 'linux-unavail-1',
-          teamId: s.team.id,
-          slug: 'missing-on-linux',
-          label: 'missing-on-linux',
-          catalogId: null,
-          transport: 'stdio',
-          url: null,
-          command: 'node',
-          args: ['/missing.js'],
-          scope: 'global',
-          projectId: null,
-          enabled: true,
-          machineIds: null,
-          origin: 'local',
-          sourceHarness: 'pi',
-          sourceMachineId: 'machine-mac',
+          ...stdioRow(s, {
+            id: 'missing-on-b',
+            slug: 'missing-on-b',
+            command: 'node',
+            args: ['/opt/missing.js'],
+          }),
+          sourceMachineId: 'runner-a',
           machineAvailability: {
-            'machine-linux': { available: false, reason: 'command_not_found', checkedAt: now },
-            'machine-mac': { available: true, reason: null, checkedAt: now },
+            'runner-a': { available: true, reason: null, checkedAt: now },
+            'runner-b': { available: false, reason: 'command_not_found', checkedAt: now },
           },
-          headerNames: [],
-          valuesCipher: null,
-          authKind: 'none',
-          status: 'unchecked',
-          statusReason: null,
-          toolCount: null,
-          checkedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: 'linux-ok-1',
-          teamId: s.team.id,
-          slug: 'linux-tool',
-          label: 'linux-tool',
-          catalogId: null,
-          transport: 'stdio',
-          url: null,
-          command: 'npx',
-          args: ['-y', '@acme/linux-tool'],
-          scope: 'global',
-          projectId: null,
-          enabled: true,
-          machineIds: ['machine-linux'],
-          origin: 'local',
-          sourceHarness: 'pi',
-          sourceMachineId: 'machine-linux',
-          machineAvailability: {
-            'machine-linux': { available: true, reason: null, checkedAt: now },
-          },
-          headerNames: [],
-          valuesCipher: null,
-          authKind: 'none',
-          status: 'unchecked',
-          statusReason: null,
-          toolCount: null,
-          checkedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: 'global-all-1',
-          teamId: s.team.id,
-          slug: 'global-tool',
-          label: 'global-tool',
-          catalogId: null,
-          transport: 'stdio',
-          url: null,
-          command: 'npx',
-          args: ['-y', '@acme/global-tool'],
-          scope: 'global',
-          projectId: null,
-          enabled: true,
-          machineIds: [],
-          origin: 'cairn',
-          sourceHarness: null,
-          sourceMachineId: null,
-          machineAvailability: null,
-          headerNames: [],
-          valuesCipher: null,
-          authKind: 'none',
-          status: 'unchecked',
-          statusReason: null,
-          toolCount: null,
-          checkedAt: null,
-          createdAt: now,
-          updatedAt: now,
+          status: 'error',
+          statusReason: 'command_not_found',
         },
       ])
       .run();
 
-    const linuxSpecs = stdioMcpServerSpecs(
-      { db: s.db, box: s.secretBox },
-      s.team.id,
-      'machine-linux',
-    );
-    expect(linuxSpecs.map((spec) => spec.slug)).toEqual(['global-tool', 'linux-tool']);
+    const specsFor = (machineId: string) =>
+      stdioMcpServerSpecs({ db: s.db, box: s.secretBox }, s.team.id, machineId).map(
+        (spec) => spec.slug,
+      );
+    expect(specsFor('runner-b')).toEqual(['iphone-use']);
+    expect(specsFor('runner-a')).toEqual(['iphone-use', 'missing-on-b']);
+    expect(specsFor('runner-c')).toEqual(['iphone-use', 'missing-on-b']);
   } finally {
     s.dispose();
   }
 });
 
-test('stepConnectorEndpoints delivers enabled connected HTTP connectors and withholds needs_auth and revoked ones', async () => {
-  const dir = makeTestTempDir('cairn-mcp-http-deliver-');
-  const mcpConfigPath = join(dir, 'claude.json');
-  writeFileSync(mcpConfigPath, JSON.stringify({ mcpServers: {} }), 'utf8');
-  const s = bootServer({ mcpConfigPath });
+test("cua-driver reaches every runner as Cairn's own program while a non-launcher command reaches none and says so", async () => {
+  const s = bootServer();
+  try {
+    const now = Date.now();
+    const checkedOnMac = { mac: { available: true, reason: null, checkedAt: now } };
+    s.db
+      .insert(mcpConnector)
+      .values([
+        {
+          ...stdioRow(s, {
+            id: 'cua-driver',
+            slug: 'cua-driver',
+            command: '/Users/me/.local/bin/cua-driver',
+            args: ['mcp'],
+          }),
+          machineAvailability: checkedOnMac,
+          status: 'connected',
+        },
+        {
+          ...stdioRow(s, {
+            id: 'computer-use',
+            slug: 'computer-use',
+            command: './Codex Computer Use.app/Contents/MacOS/SkyComputerUseClient',
+            args: ['mcp'],
+          }),
+          machineAvailability: checkedOnMac,
+          status: 'connected',
+        },
+        {
+          ...stdioRow(s, {
+            id: 'playwright',
+            slug: 'playwright',
+            command: 'npx',
+            args: ['@playwright/mcp@latest'],
+          }),
+          machineAvailability: checkedOnMac,
+          status: 'connected',
+        },
+      ])
+      .run();
+
+    const bundle = buildMachineSyncBundle(
+      { db: s.db, box: s.secretBox, skillsDir: s.skillsDir },
+      { id: 'mac', teamId: s.team.id },
+    );
+    expect(bundle.mcpServers.map((m) => [m.slug, m.command])).toEqual([
+      ['cua-driver', 'cua-driver'],
+      ['playwright', 'npx'],
+    ]);
+
+    const listed = (await (
+      await call(s.app, 'GET', `/api/teams/${s.team.id}/mcp-connectors`)
+    ).json()) as Array<{ slug: string; status: string; statusReason: string | null }>;
+    const statusOf = (slug: string) => {
+      const row = listed.find((r) => r.slug === slug);
+      return { status: row?.status, statusReason: row?.statusReason };
+    };
+    expect(statusOf('cua-driver')).toEqual({ status: 'connected', statusReason: null });
+    expect(statusOf('computer-use')).toEqual({
+      status: 'error',
+      statusReason: 'launcher_not_allowed',
+    });
+    expect(statusOf('playwright')).toEqual({ status: 'connected', statusReason: null });
+  } finally {
+    s.dispose();
+  }
+});
+
+test('a runner that never got an MCP is named on the row once the first check window has passed', async () => {
+  const s = bootServer();
+  try {
+    const macbook = insertMachine(s, { name: 'macbook' });
+    const twDev = insertMachine(s, { name: 'tw-dev' });
+    const tenMinutesAgo = Date.now() - 10 * 60_000;
+    s.db
+      .insert(mcpConnector)
+      .values([
+        {
+          ...stdioRow(s, {
+            id: 'playwright',
+            slug: 'playwright',
+            command: 'npx',
+            args: ['@playwright/mcp@latest'],
+          }),
+          machineAvailability: {
+            [macbook]: { available: true, reason: null, checkedAt: tenMinutesAgo },
+          },
+          status: 'connected',
+          updatedAt: tenMinutesAgo,
+        },
+        {
+          ...stdioRow(s, { id: 'fresh', slug: 'fresh', command: 'npx', args: ['fresh-mcp'] }),
+          machineAvailability: {
+            [macbook]: { available: true, reason: null, checkedAt: Date.now() },
+          },
+          status: 'connected',
+        },
+      ])
+      .run();
+
+    const listed = (await (
+      await call(s.app, 'GET', `/api/teams/${s.team.id}/mcp-connectors`)
+    ).json()) as Array<{
+      slug: string;
+      status: string;
+      statusReason: string | null;
+      machineAvailability?: Record<string, { available: boolean; reason: string | null }>;
+    }>;
+    const playwright = listed.find((row) => row.slug === 'playwright');
+    expect(playwright).toMatchObject({ status: 'error', statusReason: 'not_synced' });
+    expect(playwright?.machineAvailability?.[macbook]).toMatchObject({ available: true });
+    expect(playwright?.machineAvailability?.[twDev]).toMatchObject({
+      available: false,
+      reason: 'not_synced',
+    });
+    expect(listed.find((row) => row.slug === 'fresh')).toMatchObject({
+      status: 'connected',
+      statusReason: null,
+    });
+  } finally {
+    s.dispose();
+  }
+});
+
+test('stepConnectorEndpoints delivers connected HTTP connectors and withholds needs_auth and revoked ones', async () => {
+  const s = bootServer();
   try {
     const now = Date.now();
     const baseRow = {
@@ -700,10 +389,6 @@ test('stepConnectorEndpoints delivers enabled connected HTTP connectors and with
       transport: 'http' as const,
       command: null,
       args: null,
-      scope: 'global' as const,
-      projectId: null,
-      enabled: true,
-      machineIds: null,
       origin: 'cairn' as const,
       sourceHarness: null,
       sourceMachineId: null,
@@ -747,18 +432,11 @@ test('stepConnectorEndpoints delivers enabled connected HTTP connectors and with
       ])
       .run();
 
-    const granted = await stepConnectorEndpoints(
-      {
-        db: s.db,
-        box: s.secretBox,
-        mcpConfigPath,
-        fetch: globalThis.fetch,
-        oauthFetch: globalThis.fetch,
-        oauthState: { registrations: new Map(), refreshes: new Map() },
-      },
-      s.team.id,
-      ['ready-remote', 'needs-auth-remote', 'revoked-remote'],
-    );
+    const granted = await stepConnectorEndpoints(connectorDeps(s), s.team.id, [
+      'ready-remote',
+      'needs-auth-remote',
+      'revoked-remote',
+    ]);
     expect(granted.mcpConnectors).toEqual([
       {
         slug: 'ready-remote',
@@ -773,20 +451,11 @@ test('stepConnectorEndpoints delivers enabled connected HTTP connectors and with
   }
 });
 
-describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret isolation', () => {
+describe('MCP connector stdio/http CRUD and secret isolation', () => {
   test('separates stdio envKeys from http headerNames and isolates openStdioEnv/openConnectorHeaders', () => {
-    const mcpConfigPath = configPath();
-    const s = bootServer({ mcpConfigPath });
+    const s = bootServer();
     try {
-      const deps = {
-        db: s.db,
-        box: s.secretBox,
-        mcpConfigPath,
-        fetch: globalThis.fetch,
-        oauthFetch: globalThis.fetch,
-        oauthState: { registrations: new Map(), refreshes: new Map() },
-      };
-
+      const deps = connectorDeps(s);
       const stdioRec = createMcpConnector(deps, s.team.id, {
         kind: 'stdio',
         slug: 'iso-stdio',
@@ -806,7 +475,6 @@ describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret 
       });
       expect(httpRec.envKeys).toEqual([]);
       expect(httpRec.headerNames).toEqual(['x-api-key']);
-      expect(httpRec.enabled).toBe(true);
 
       const stdioRow = s.db
         .select()
@@ -814,8 +482,6 @@ describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret 
         .where(eq(mcpConnector.id, stdioRec.id))
         .get();
       const httpRow = s.db.select().from(mcpConnector).where(eq(mcpConnector.id, httpRec.id)).get();
-      expect(stdioRow).toBeDefined();
-      expect(httpRow).toBeDefined();
       if (!stdioRow || !httpRow) throw new Error('rows missing');
 
       expect(openStdioEnv(deps, stdioRow)).toEqual({ SECRET_KEY: 'val-1' });
@@ -827,110 +493,56 @@ describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret 
     }
   });
 
-  test('enforces scope/projectId on stdio and http create and preserves fields across partial updates', () => {
-    const mcpConfigPath = configPath();
-    const s = bootServer({ mcpConfigPath });
+  test('create and edit refuse project, runner and on/off fields; every MCP server is global', async () => {
+    const s = bootServer();
     try {
-      const deps = {
-        db: s.db,
-        box: s.secretBox,
-        mcpConfigPath,
-        fetch: globalThis.fetch,
-        oauthFetch: globalThis.fetch,
-        oauthState: { registrations: new Map(), refreshes: new Map() },
-      };
-
-      const stdioProject = createMcpConnector(deps, s.team.id, {
+      const base = `/api/teams/${s.team.id}/mcp-connectors`;
+      const stdio = {
         kind: 'stdio',
-        slug: 'stdio-proj',
-        label: 'Stdio Proj',
+        slug: 'stdio-everywhere',
+        label: 'Stdio Everywhere',
         command: 'npx',
         args: ['-y', '@acme/p'],
-        scope: 'project',
-        projectId: 'proj-1',
-        machineIds: ['m-1'],
+      };
+      for (const extra of [
+        { scope: 'project' },
+        { projectId: 'proj-1' },
+        { machineIds: ['m-1'] },
+        { enabled: false },
+      ]) {
+        expect((await call(s.app, 'POST', base, { body: { ...stdio, ...extra } })).status).toBe(
+          400,
+        );
+      }
+      const created = await call(s.app, 'POST', base, { body: stdio });
+      expect(created.status).toBe(201);
+      const record = (await created.json()) as Record<string, unknown> & { id: string };
+      for (const key of ['scope', 'projectId', 'machineIds', 'enabled']) {
+        expect(record).not.toHaveProperty(key);
+      }
+      for (const patch of [{ scope: 'global' }, { machineIds: [] }, { enabled: true }]) {
+        expect((await call(s.app, 'PATCH', `${base}/${record.id}`, { body: patch })).status).toBe(
+          400,
+        );
+      }
+      const renamed = await call(s.app, 'PATCH', `${base}/${record.id}`, {
+        body: { label: 'Renamed' },
       });
-      expect(stdioProject.scope).toBe('project');
-      expect(stdioProject.projectId).toBe('proj-1');
-      expect(stdioProject.machineIds).toEqual(['m-1']);
-
-      const stdioGlobal = createMcpConnector(deps, s.team.id, {
-        kind: 'stdio',
-        slug: 'stdio-glob',
-        label: 'Stdio Glob',
+      expect(renamed.status).toBe(200);
+      expect(await renamed.json()).toMatchObject({
+        label: 'Renamed',
         command: 'npx',
-        args: [],
-        scope: 'global',
-        projectId: 'ignored-proj',
+        args: ['-y', '@acme/p'],
       });
-      expect(stdioGlobal.scope).toBe('global');
-      expect(stdioGlobal.projectId).toBeNull();
-
-      const httpProject = createMcpConnector(deps, s.team.id, {
-        kind: 'custom',
-        slug: 'http-proj',
-        label: 'Http Proj',
-        url: 'https://mcp.example.com/proj',
-        scope: 'project',
-        projectId: 'proj-2',
-      });
-      expect(httpProject.projectId).toBe('proj-2');
-
-      const httpGlobal = createMcpConnector(deps, s.team.id, {
-        kind: 'custom',
-        slug: 'http-glob',
-        label: 'Http Glob',
-        url: 'https://mcp.example.com/glob',
-        scope: 'global',
-        projectId: 'ignored-proj',
-      });
-      expect(httpGlobal.projectId).toBeNull();
-
-      const { record: renamed } = updateMcpConnector(deps, s.team.id, stdioProject.id, {
-        label: 'Stdio Proj Renamed',
-      });
-      expect(renamed.label).toBe('Stdio Proj Renamed');
-      expect(renamed.scope).toBe('project');
-      expect(renamed.projectId).toBe('proj-1');
-      expect(renamed.machineIds).toEqual(['m-1']);
-
-      const { record: reProject } = updateMcpConnector(deps, s.team.id, stdioProject.id, {
-        projectId: 'proj-9',
-        machineIds: ['m-1', 'm-2'],
-      });
-      expect(reProject.projectId).toBe('proj-9');
-      expect(reProject.machineIds).toEqual(['m-1', 'm-2']);
-
-      const { record: toGlobal } = updateMcpConnector(deps, s.team.id, stdioProject.id, {
-        scope: 'global',
-      });
-      expect(toGlobal.scope).toBe('global');
-      expect(toGlobal.projectId).toBeNull();
-
-      const { record: backToProject } = updateMcpConnector(deps, s.team.id, stdioProject.id, {
-        scope: 'project',
-        projectId: 'proj-3',
-      });
-      expect(backToProject.scope).toBe('project');
-      expect(backToProject.projectId).toBe('proj-3');
     } finally {
       s.dispose();
     }
   });
 
   test('updates stdio command, args, and env while keeping existing env on non-env patches', () => {
-    const mcpConfigPath = configPath();
-    const s = bootServer({ mcpConfigPath });
+    const s = bootServer();
     try {
-      const deps = {
-        db: s.db,
-        box: s.secretBox,
-        mcpConfigPath,
-        fetch: globalThis.fetch,
-        oauthFetch: globalThis.fetch,
-        oauthState: { registrations: new Map(), refreshes: new Map() },
-      };
-
+      const deps = connectorDeps(s);
       const created = createMcpConnector(deps, s.team.id, {
         kind: 'stdio',
         slug: 'stdio-edit',
@@ -939,6 +551,18 @@ describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret 
         args: ['-y', '@acme/v1'],
         env: { OLD_KEY: 'old-val' },
       });
+      const now = Date.now();
+      s.db
+        .update(mcpConnector)
+        .set({
+          status: 'error',
+          statusReason: 'command_not_found',
+          machineAvailability: {
+            'runner-a': { available: false, reason: 'command_not_found', checkedAt: now },
+          },
+        })
+        .where(eq(mcpConnector.id, created.id))
+        .run();
 
       const { record: afterCmd } = updateMcpConnector(deps, s.team.id, created.id, {
         command: 'node',
@@ -946,6 +570,11 @@ describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret 
       expect(afterCmd.command).toBe('node');
       expect(afterCmd.args).toEqual(['-y', '@acme/v1']);
       expect(afterCmd.envKeys).toEqual(['OLD_KEY']);
+      expect(afterCmd).toMatchObject({ status: 'unchecked', statusReason: null });
+      expect(
+        s.db.select().from(mcpConnector).where(eq(mcpConnector.id, created.id)).get()
+          ?.machineAvailability,
+      ).toBeNull();
 
       const { record: afterArgs } = updateMcpConnector(deps, s.team.id, created.id, {
         args: ['server.js', '--port=3000'],
@@ -958,7 +587,6 @@ describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret 
       });
       expect(afterEnv.envKeys).toEqual(['NEW_KEY']);
       const row = s.db.select().from(mcpConnector).where(eq(mcpConnector.id, created.id)).get();
-      expect(row).toBeDefined();
       if (!row) throw new Error('row missing');
       expect(openStdioEnv(deps, row)).toEqual({ NEW_KEY: 'new-val' });
     } finally {
@@ -966,108 +594,130 @@ describe('MCP connector stdio/http CRUD, scope/projectId/machineIds, and secret 
     }
   });
 
-  test('rejects scope=project without projectId and blocks writes on archived projects (#5488)', () => {
-    const mcpConfigPath = configPath({});
-    const s = bootServer({ mcpConfigPath });
+  test('resets UNCHECKED and returns targetChanged=true when updating stdio command, args, or env (#5911)', () => {
+    const s = bootServer();
     try {
       const deps = {
         db: s.db,
         box: s.secretBox,
-        mcpConfigPath,
         fetch: globalThis.fetch,
         oauthFetch: globalThis.fetch,
         oauthState: { registrations: new Map(), refreshes: new Map() },
       };
 
-      expect(() =>
-        createMcpConnector(deps, s.team.id, {
-          kind: 'stdio',
-          slug: 'missing-proj-stdio',
-          label: 'Missing Proj Stdio',
-          command: 'npx',
-          args: ['-y', '@acme/mcp'],
-          scope: 'project',
-        }),
-      ).toThrow(/projectId is required/);
-
-      expect(() =>
-        createMcpConnector(deps, s.team.id, {
-          kind: 'custom',
-          slug: 'missing-proj-http',
-          label: 'Missing Proj Http',
-          url: 'https://mcp.example.com/sse',
-          scope: 'project',
-        }),
-      ).toThrow(/projectId is required/);
-
-      const globalConnector = createMcpConnector(deps, s.team.id, {
+      const created = createMcpConnector(deps, s.team.id, {
         kind: 'stdio',
-        slug: 'global-to-proj',
-        label: 'Global To Proj',
+        slug: 'stdio-unchecked-reset',
+        label: 'Stdio Reset',
         command: 'npx',
-        args: ['-y', '@acme/mcp'],
-        scope: 'global',
+        args: ['-y', 'old-mcp-server'],
+        env: { API_KEY: 'old-secret' },
       });
 
-      expect(() =>
-        updateMcpConnector(deps, s.team.id, globalConnector.id, {
-          scope: 'project',
-        }),
-      ).toThrow(/projectId is required/);
+      const seedConnected = () => {
+        s.db
+          .update(mcpConnector)
+          .set({
+            status: 'connected',
+            statusReason: null,
+            toolCount: 2,
+            toolsJson: [{ name: 'old_tool_a' }, { name: 'old_tool_b' }],
+            checkedAt: Date.now(),
+          })
+          .where(eq(mcpConnector.id, created.id))
+          .run();
+      };
 
-      const now = Date.now();
-      const archivedProjectId = 'proj-archived-5488';
-      s.db
-        .insert(project)
-        .values({
-          id: archivedProjectId,
-          teamId: s.team.id,
-          name: 'Archived MCP Project',
-        })
-        .run();
+      seedConnected();
+      const labelOnly = updateMcpConnector(deps, s.team.id, created.id, { label: 'Renamed' });
+      expect(labelOnly.targetChanged).toBe(false);
+      expect(labelOnly.record.status).toBe('connected');
+      expect(labelOnly.record.toolCount).toBe(2);
 
-      const bound = createMcpConnector(deps, s.team.id, {
+      const byCommand = updateMcpConnector(deps, s.team.id, created.id, { command: 'node' });
+      expect(byCommand.targetChanged).toBe(true);
+      expect(byCommand.record.status).toBe('unchecked');
+      expect(byCommand.record.toolCount).toBeNull();
+      expect(byCommand.record.checkedAt).toBeNull();
+      expect(
+        s.db
+          .select({ toolsJson: mcpConnector.toolsJson })
+          .from(mcpConnector)
+          .where(eq(mcpConnector.id, created.id))
+          .get()?.toolsJson,
+      ).toBeNull();
+
+      seedConnected();
+      const byArgs = updateMcpConnector(deps, s.team.id, created.id, {
+        args: ['new-mcp-server.js'],
+      });
+      expect(byArgs.targetChanged).toBe(true);
+      expect(byArgs.record.status).toBe('unchecked');
+      expect(byArgs.record.toolCount).toBeNull();
+
+      seedConnected();
+      const byEnv = updateMcpConnector(deps, s.team.id, created.id, {
+        env: { API_KEY: 'new-secret' },
+      });
+      expect(byEnv.targetChanged).toBe(true);
+      expect(byEnv.record.status).toBe('unchecked');
+      expect(byEnv.record.toolCount).toBeNull();
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('preserves untouched stdio env secrets via keepEnvKeys on partial update and single-key removal (#5759)', () => {
+    const s = bootServer();
+    try {
+      const deps = {
+        db: s.db,
+        box: s.secretBox,
+        fetch: globalThis.fetch,
+        oauthFetch: globalThis.fetch,
+        oauthState: { registrations: new Map(), refreshes: new Map() },
+      };
+
+      const created = createMcpConnector(deps, s.team.id, {
         kind: 'stdio',
-        slug: 'bound-to-proj',
-        label: 'Bound To Proj',
+        slug: 'stdio-keep-env',
+        label: 'Stdio Keep Env',
         command: 'npx',
-        args: ['-y', '@acme/mcp'],
-        scope: 'project',
-        projectId: archivedProjectId,
+        args: ['-y', '@acme/v1'],
+        env: { API_KEY: 'secret-alpha', SECOND_KEY: 'secret-beta' },
       });
 
-      s.db
-        .update(project)
-        .set({ archivedAt: now + 10 })
-        .where(eq(project.id, archivedProjectId))
-        .run();
+      const { record: afterPartial } = updateMcpConnector(deps, s.team.id, created.id, {
+        env: { SECOND_KEY: 'updated-beta' },
+        keepEnvKeys: ['API_KEY'],
+      });
+      expect(afterPartial.envKeys).toEqual(['API_KEY', 'SECOND_KEY']);
+      const rowAfterPartial = s.db
+        .select()
+        .from(mcpConnector)
+        .where(eq(mcpConnector.id, created.id))
+        .get();
+      expect(rowAfterPartial).toBeDefined();
+      if (!rowAfterPartial) throw new Error('row missing');
+      expect(openStdioEnv(deps, rowAfterPartial)).toEqual({
+        API_KEY: 'secret-alpha',
+        SECOND_KEY: 'updated-beta',
+      });
 
-      expect(() =>
-        createMcpConnector(deps, s.team.id, {
-          kind: 'stdio',
-          slug: 'new-on-archived',
-          label: 'New On Archived',
-          command: 'npx',
-          args: ['-y', '@acme/mcp'],
-          scope: 'project',
-          projectId: archivedProjectId,
-        }),
-      ).toThrow(/archived/);
-
-      expect(() =>
-        updateMcpConnector(deps, s.team.id, bound.id, {
-          label: 'Renamed On Archived',
-        }),
-      ).toThrow(/archived/);
-
-      expect(() =>
-        updateMcpConnector(deps, s.team.id, globalConnector.id, {
-          scope: 'project',
-          projectId: archivedProjectId,
-        }),
-      ).toThrow(/archived/);
-
-      expect(() => deleteMcpConnector(deps, s.team.id, bound.id)).toThrow(/archived/);
+      const { record: afterSingleDelete } = updateMcpConnector(deps, s.team.id, created.id, {
+        keepEnvKeys: ['SECOND_KEY'],
+      });
+      expect(afterSingleDelete.envKeys).toEqual(['SECOND_KEY']);
+      const rowAfterDelete = s.db
+        .select()
+        .from(mcpConnector)
+        .where(eq(mcpConnector.id, created.id))
+        .get();
+      expect(rowAfterDelete).toBeDefined();
+      if (!rowAfterDelete) throw new Error('row missing');
+      expect(openStdioEnv(deps, rowAfterDelete)).toEqual({
+        SECOND_KEY: 'updated-beta',
+      });
     } finally {
       s.dispose();
     }

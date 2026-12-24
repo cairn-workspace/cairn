@@ -17,14 +17,14 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import {
-  redispatchCompletedWorkerWithPrompt,
+  deliverParkedQuestionOutcome,
   relayOarWorkerInput,
-} from '../src/services/oar-worker-dispatch.js';
+} from '../src/services/oar/oar-worker-dispatch.js';
 import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
-} from '../src/services/oar-worker-dispatch-context.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+} from '../src/services/oar/oar-worker-dispatch-context.js';
+import { bootServer, insertMachine, machineHeaders, type TestServer } from './helpers.js';
 
 function machineToken(s: TestServer, machineId: string): string {
   const token = `machine-token-${machineId}`;
@@ -34,10 +34,6 @@ function machineToken(s: TestServer, machineId: string): string {
     .where(eq(machine.id, machineId))
     .run();
   return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 function createProject(s: TestServer, name: string): string {
@@ -304,7 +300,7 @@ describe('task composer parity', () => {
     s.machineHub.subscribeMachine(s.team.id, machineId, (event: unknown) =>
       events.push(event as Record<string, unknown>),
     );
-    redispatchCompletedWorkerWithPrompt(oarWorkerDispatchOf(s.ctx), {
+    await deliverParkedQuestionOutcome(oarWorkerDispatchOf(s.ctx), {
       sessionId,
       prompt: 'continue with the picked model',
       clientMessageId: 's110-model-run',

@@ -15,19 +15,19 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Enable Web Tools on a Cairn Runner","step":[{"@type":"HowToStep","name":"Install Scrapling HTTP tools","text":"Run cairn web-tools install (or invoke the bundled runner cli.mjs inside Cairn.app on Mac) to create the isolated web-tools environment."},{"@type":"HowToStep","name":"Opt in to Agent Reach","text":"Run cairn web-tools agent-reach --enable and restart the Runner."},{"@type":"HowToStep","name":"Inspect channel readiness","text":"Run cairn web-tools agent-reach doctor and add only the specific channels you need."}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Enable Web Tools on a Cairn Runner","step":[{"@type":"HowToStep","name":"Install Scrapling HTTP tools","text":"Run cairn-runner web-tools install (or invoke the bundled runner cli.mjs inside Cairn.app on Mac) to create the isolated web-tools environment."},{"@type":"HowToStep","name":"Opt in to Agent Reach","text":"Run cairn-runner web-tools agent-reach --enable and restart the Runner."},{"@type":"HowToStep","name":"Inspect channel readiness","text":"Run cairn-runner web-tools agent-reach doctor and add only the specific channels you need."}]}'
 ---
 
 By default, Cairn Runners download no external web-scraping tools on first launch; agents use their built-in web fetch tools. When you want **Scrapling** markdown extraction or **Agent Reach** multi-platform channels, you can opt in explicitly per Runner without polluting your system Python or automatically importing browser cookies.
 
 ## For the Cairn Mac desktop app (bundled Runner)
 
-Do not install a second global `cairn-cli` for the Mac app. Invoke the desktop app's bundled Runner CLI directly from Terminal:
+You do not need a separate `cairn` command for the Mac app. Run the desktop app's bundled Runner CLI directly from Terminal:
 
 ```sh
-CAIRN_HOME="$HOME/Library/Application Support/@cairn/desktop/runner" \
-ELECTRON_RUN_AS_NODE=1 /Applications/Cairn.app/Contents/MacOS/Cairn \
-  /Applications/Cairn.app/Contents/Resources/runner/dist/cli.mjs web-tools install
+CAIRN_HOME="$HOME/Library/Application Support/com.xiechimon.cairn" \
+/Applications/Cairn.app/Contents/Resources/resources/node \
+  /Applications/Cairn.app/Contents/Resources/resources/runner/dist/cli.mjs web-tools install
 ```
 
 To enable Agent Reach on the Mac desktop app's Runner, replace `web-tools install` above with `web-tools agent-reach --enable`, then quit and reopen Cairn.
@@ -35,16 +35,16 @@ To enable Agent Reach on the Mac desktop app's Runner, replace `web-tools instal
 ## For standalone CLI Runners
 
 ```sh
-cairn web-tools install
-cairn web-tools agent-reach --enable
-cairn restart
-cairn web-tools agent-reach doctor
-cairn web-tools agent-reach add <channel>
+cairn-runner web-tools install
+cairn-runner web-tools agent-reach --enable
+cairn-runner restart
+cairn-runner web-tools agent-reach doctor
+cairn-runner web-tools agent-reach add <channel>
 ```
 
 ## Isolation details
 
 - Tools install into `${CAIRN_HOME}-web-tools` (for example `~/.cairn-web-tools`) using a private Python 3.12 and `uv`, keeping Runner credentials separate.
-- Enabling Agent Reach never logs in automatically, never reads browser cookies on its own, and can be disabled any time with `cairn web-tools agent-reach --disable` without deleting installed data.
+- Enabling Agent Reach never logs in automatically, never reads browser cookies on its own, and can be disabled any time with `cairn-runner web-tools agent-reach --disable` without deleting installed data.
 
 Written with AI assistance from the Cairn source, verified on 2026-11-27 against desktop-v0.1.790.

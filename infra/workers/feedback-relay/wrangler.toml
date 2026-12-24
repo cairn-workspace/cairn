@@ -1,0 +1,12 @@
+name = "cairn-feedback-relay"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+preview_urls = false
+
+routes = [
+  { pattern = "feedback.cairne.org", custom_domain = true }
+]
+
+[vars]
+GITHUB_REPO = "cairn-workspace/cairn"
+FEEDBACK_LABEL = "user-feedback"

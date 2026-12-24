@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, test } from 'vitest';
 import { machine, pairedDevice, team } from '../src/db/schema.js';
-import { issueBrowserSession } from '../src/services/browser-session.js';
+import { issueBrowserSession } from '../src/services/machines/browser-session.js';
 import { bootServer, createTestApiKey, type TestServer } from './helpers.js';
 
 let s: TestServer;

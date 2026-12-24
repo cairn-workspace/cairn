@@ -7,11 +7,15 @@ import {
   type CitedSegment,
   classifyDifficulty,
   coordinatorUpdateTodoParamsSchema,
+  extractCoordinatorBriefing,
   ISSUE_FENCE_OPEN,
+  ownerWordsOfWorkerPrompt,
   parseAttachmentTokenLines,
   quoteSegments,
   RequestQuoteError,
+  renderForwardedWorkerPrompt,
   renderTaskText,
+  SHARED_HELPER_CONSTRAINT_OPEN,
   type TaskRequest,
   type TaskSegment,
   titleAuthor,
@@ -81,7 +85,7 @@ describe('Coordinator tools that write todo text take no task text', () => {
   });
 
   it('the tools carry no codeChangeQuote or difficulty', () => {
-    for (const name of ['update_todo', 'archive_todos']) {
+    for (const name of ['update_todo', 'archive_tasks']) {
       const def = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === name)!;
       const names = Object.keys(
         (def.parameters as { properties?: Record<string, unknown> }).properties ?? {},
@@ -297,6 +301,106 @@ describe('prompt readers render from segments', () => {
     );
     expect(rendered).toContain('auth.ts:88 null deref ![leak](attachment-disabled:t1/secret.png)');
     expect(rendered).not.toContain('](attachment:t1/secret.png)');
+  });
+
+  it('renderForwardedWorkerPrompt quotes multi-line verbatim owner text while preserving standalone attachments and trailing briefing', () => {
+    const rendered = renderForwardedWorkerPrompt({
+      segments: [
+        chat(
+          'm1',
+          '第一行：修复导出超时\n\n![trace](attachment:t1/att-1.png)\n第三行：不要改动旧路由',
+        ).segment,
+      ],
+      briefing: 'server/export.ts:42 timeout=5000',
+    });
+    expect(rendered).toContain('[Forwarded verbatim from the owner]');
+    expect(rendered).toContain('> 第一行：修复导出超时');
+    expect(rendered).toContain('\n>\n![trace](attachment:t1/att-1.png)\n');
+    expect(rendered).not.toContain('> ![trace](attachment:t1/att-1.png)');
+    expect(rendered).toContain('> 第三行：不要改动旧路由');
+    expect(rendered).toContain('[End of forwarded owner message]');
+    expect(rendered.indexOf('[End of forwarded owner message]')).toBeLessThan(
+      rendered.indexOf('[Briefing from the Coordinator:'),
+    );
+    expect(rendered).toContain('server/export.ts:42 timeout=5000');
+  });
+});
+
+describe('ownerWordsOfWorkerPrompt', () => {
+  it('gives back the owner words of a forwarded worker prompt without the wrapper, context or briefing', () => {
+    const first =
+      '第一行：修复导出超时\n\n![trace](attachment:t1/att-1.png)\n> 引用的一行\n第三行：不要改动旧路由';
+    const prompt = renderForwardedWorkerPrompt({
+      segments: [chat('m1', first).segment, chat('m2', '再补一句').segment],
+      briefing: 'server/export.ts:42 timeout=5000',
+    });
+    expect(ownerWordsOfWorkerPrompt(prompt)).toBe(`${first}\n\n再补一句`);
+  });
+
+  it('drops the shared-checkout rule put in front of a Helper task, and only there', () => {
+    const rule = `${SHARED_HELPER_CONSTRAINT_OPEN} You are strictly read-only.`;
+    expect(ownerWordsOfWorkerPrompt(`${rule}\n\nRun date`)).toBe('Run date');
+    expect(ownerWordsOfWorkerPrompt(rule)).toBe(rule);
+    const quoted = `Explain this:\n${rule}`;
+    expect(ownerWordsOfWorkerPrompt(quoted)).toBe(quoted);
+  });
+
+  it('leaves text that carries no complete forwarded block unchanged', () => {
+    expect(ownerWordsOfWorkerPrompt('请修复登录')).toBe('请修复登录');
+    const unterminated = '[Forwarded verbatim from the owner]\n> 半截';
+    expect(ownerWordsOfWorkerPrompt(unterminated)).toBe(unterminated);
+  });
+
+  it('strips legacy [Owner attachments from this message] header while keeping attachment tokens', () => {
+    const steeredWithMarkdownTokens =
+      '请检查这两张截图\n\n[Owner attachments from this message]\n![pasted-image-1.png](attachment:t1/img1.png)\n![pasted-image-2.png](attachment:t1/img2.png)';
+    expect(ownerWordsOfWorkerPrompt(steeredWithMarkdownTokens)).toBe(
+      '请检查这两张截图\n\n![pasted-image-1.png](attachment:t1/img1.png)\n![pasted-image-2.png](attachment:t1/img2.png)',
+    );
+
+    const steeredWithBareToken =
+      '看看这张图\n\n[Owner attachments from this message]\nattachment:att123';
+    expect(ownerWordsOfWorkerPrompt(steeredWithBareToken)).toBe('看看这张图\n\nattachment:att123');
+  });
+
+  it('keeps literal user mentions of [Owner attachments from this message] when no attachment lines follow', () => {
+    const inlineQuestion =
+      '然后这个 [Owner attachments from this message]，这个是什么东西啊？没看懂。';
+    expect(ownerWordsOfWorkerPrompt(inlineQuestion)).toBe(inlineQuestion);
+
+    const standaloneLiteral = '[Owner attachments from this message]\n这里并没有附带图片';
+    expect(ownerWordsOfWorkerPrompt(standaloneLiteral)).toBe(standaloneLiteral);
+  });
+
+  it('strips injected Coordinator briefing and context blocks from fallback worker prompts', () => {
+    const fallbackPrompt =
+      "请修复悬停浮卡组件\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\napps/web/src/detail/segments.tsx\n[End of Coordinator briefing]";
+    expect(ownerWordsOfWorkerPrompt(fallbackPrompt)).toBe('请修复悬停浮卡组件');
+
+    const unterminatedBriefing = '请修复悬停浮卡组件\n\n[Briefing from the Coordinator: unclosed';
+    expect(ownerWordsOfWorkerPrompt(unterminatedBriefing)).toBe(unterminatedBriefing);
+  });
+});
+
+describe('extractCoordinatorBriefing', () => {
+  it('extracts closed briefing blocks and ignores unclosed or absent ones', () => {
+    expect(extractCoordinatorBriefing('plain prompt without briefing')).toBeUndefined();
+    expect(
+      extractCoordinatorBriefing('[Briefing from the Coordinator: unclosed\nline 1'),
+    ).toBeUndefined();
+    const single =
+      "原任务需求\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n  apps/server/src/foo.ts:12  \n[End of Coordinator briefing]";
+    expect(extractCoordinatorBriefing(single)).toBe('apps/server/src/foo.ts:12');
+    const multiple = [
+      '[Briefing from the Coordinator: factual clues]\nfirst clue\n[End of Coordinator briefing]',
+      'middle owner text',
+      '[Briefing from the Coordinator: factual clues]\nsecond clue\n[End of Coordinator briefing]',
+      '[Briefing from the Coordinator: trailing unclosed\nignored',
+    ].join('\n\n');
+    expect(extractCoordinatorBriefing(multiple)).toBe('first clue\n\nsecond clue');
+    const empty =
+      '[Briefing from the Coordinator: factual clues]\n   \n[End of Coordinator briefing]';
+    expect(extractCoordinatorBriefing(empty)).toBeUndefined();
   });
 });
 

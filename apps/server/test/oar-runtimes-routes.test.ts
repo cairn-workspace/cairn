@@ -2,10 +2,15 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import type { AppContext } from '../src/context.js';
 import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import type { AgySessionlessInspector } from '../src/routes-oar-runtimes.js';
-import { createPairedDevice } from '../src/services/paired-devices.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import type { AgySessionlessInspector } from '../src/routes/oar-runtimes.js';
+import { createPairedDevice } from '../src/services/machines/paired-devices.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-runtimes';
 const EMAIL = 'operator@example.com';
@@ -75,20 +80,6 @@ function availableInspector(): AgySessionlessInspector {
 
 function request(s: TestServer, headers: Record<string, string>): Promise<Response> {
   return Promise.resolve(s.app.request('/api/oar/runtimes/antigravity', { headers }));
-}
-
-function machineHeaders(token: string): Record<string, string> {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
 }
 
 function pushInventory(s: TestServer, token: string, body: unknown): Promise<Response> {

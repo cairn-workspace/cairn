@@ -5,6 +5,7 @@ import {
   BRAND,
   ENV_VARS,
   WORKSPACE_HOOK_TIMEOUT_MS,
+  WORKSPACE_MARKERS,
   WORKSPACES_DIR_GUARD_CANON,
 } from '@cairn/shared';
 import { z } from 'zod';
@@ -19,7 +20,6 @@ export const daemonConfigSchema = z.object({
   workspacesDir: z.string(),
   foreground: z.boolean(),
   skillsDir: z.string(),
-  mcpConfigPath: z.string(),
   hookTimeoutMs: z.number().int().positive(),
 });
 export type DaemonConfig = z.infer<typeof daemonConfigSchema>;
@@ -32,7 +32,6 @@ export interface DaemonConfigInput {
   home?: string;
   workspacesDir?: string;
   foreground?: boolean;
-  mcpConfigPath?: string;
   skillsDir?: string;
   hookTimeoutMs?: number;
 }
@@ -66,7 +65,9 @@ export function loadDaemonConfig(
     env[ENV_VARS.server] ??
     loadMachineJson(statePaths(home))?.serverUrl ??
     DEFAULT_SERVER_URL;
-  const skillsDir = resolve(input.skillsDir ?? join(homedir(), '.agents', 'skills'));
+  const skillsDir = resolve(
+    input.skillsDir ?? join(homedir(), WORKSPACE_MARKERS.agentsDir, 'skills'),
+  );
   const hookTimeoutRaw = input.hookTimeoutMs ?? env[ENV_VARS.hookTimeoutMs];
   const hookTimeoutParsed = Number(hookTimeoutRaw);
   const hookTimeoutMs =
@@ -83,7 +84,6 @@ export function loadDaemonConfig(
     workspacesDir,
     foreground: input.foreground ?? false,
     skillsDir,
-    mcpConfigPath: resolve(input.mcpConfigPath ?? join(home, 'mcp.json')),
     hookTimeoutMs,
   });
 }

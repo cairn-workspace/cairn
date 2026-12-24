@@ -8,10 +8,10 @@ import {
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { buildCoordinatorDiagnostics } from '../src/services/coordinator-diagnostics.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { buildCoordinatorDiagnostics } from '../src/services/coordinator/coordinator-diagnostics.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

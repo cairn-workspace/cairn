@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { ENV_VARS } from '../src/brand.js';
 import { runLocalApiCommand } from '../src/node/local-api-command.js';
 
@@ -55,6 +55,7 @@ describe('runLocalApiCommand', () => {
     let out = '';
     let err = '';
     const code = await runLocalApiCommand(['status'], {
+      command: 'cairn',
       env: { [ENV_VARS.localApiDir]: dir },
       writeOut: (t) => {
         out += t;
@@ -68,6 +69,21 @@ describe('runLocalApiCommand', () => {
     expect(err).toContain('Local scripts API is not running');
     expect(err).not.toContain('Settings > Account');
     expect(err).toContain(`${ENV_VARS.localApi}=0`);
+  });
+
+  test('usage block names the command the caller invoked', async () => {
+    let err = '';
+    const code = await runLocalApiCommand([], {
+      command: 'cairn-runner',
+      env: {},
+      writeOut: () => {},
+      writeErr: (t) => {
+        err += t;
+      },
+    });
+    expect(code).toBe(2);
+    expect(err).toContain('cairn-runner local-api status [--json]');
+    expect(err).not.toMatch(/(^|\n)\s*cairn local-api/);
   });
 
   test('executes status, send, schedule-run, pending, answer, and respond without leaking token', async () => {
@@ -153,6 +169,7 @@ describe('runLocalApiCommand', () => {
       let out = '';
       let err = '';
       const code = await runLocalApiCommand(args, {
+        command: 'cairn',
         env: { [ENV_VARS.localApiDir]: dir },
         stdin: stdinText !== undefined ? Readable.from([stdinText]) : undefined,
         writeOut: (t) => {

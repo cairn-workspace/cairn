@@ -5,8 +5,11 @@ import { team } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { connectionToken, upsertGithubConnection } from '../src/services/github-connection.js';
-import { assertGithubRepoReachable } from '../src/services/projects.js';
+import {
+  connectionToken,
+  upsertGithubConnection,
+} from '../src/services/integrations/github-connection.js';
+import { assertGithubRepoReachable } from '../src/services/projects/project-validation.js';
 
 test('a binding probe refreshes only its pinned GitHub connection', async () => {
   const { db, close } = openDbWithHandle(':memory:');

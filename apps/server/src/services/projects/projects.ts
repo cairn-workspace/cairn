@@ -1,0 +1,247 @@
+import { existsSync, rmSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import type { CreateProjectBody, ProjectRepository } from '@cairn/shared';
+import { eq, inArray, or, sql } from 'drizzle-orm';
+import {
+  build,
+  chief,
+  chiefThread,
+  memoryCorrection,
+  memoryEdit,
+  memoryFtsMeta,
+  message,
+  project,
+  schedule,
+  secret,
+  todo,
+} from '../../db/schema.js';
+import { HttpError } from '../../lib/errors.js';
+import { newRecordId, nowMs } from '../../lib/ids.js';
+import type { CairnSourceRoots } from '../../lib/local-source.js';
+import type { GithubConnectionPin, GithubTokenDeps } from '../integrations/github-connection.js';
+import { retireTodoDeliverables } from '../machines/machine-deliverables.js';
+import { moveProjectMemoriesToTeam } from '../memory/memory.js';
+import { retireEntityNotifications } from '../notifications/notifications.js';
+import { retireTodoPushState } from '../notifications/push.js';
+import { isGithubRepoRef, type RepoCtx } from './git.js';
+import { dispatchHostedCleanup, enqueueHostedCleanup } from './hosted-cleanup.js';
+import {
+  backfillLocalProjectMachineIds,
+  backfillWorkerSessionProjectIds,
+  ensureResearchProject,
+  researchProjectId,
+} from './project-backfill.js';
+import { updateProject } from './project-update.js';
+import {
+  assertGithubRepoReachable,
+  assertProjectGithubBindingCurrent,
+  normalizeLocalMachineId,
+  type ProjectDeps,
+  type ProjectRow,
+  type ProjectTx,
+  projectRunningWork,
+  validateLocalProjectTarget,
+} from './project-validation.js';
+
+export {
+  backfillLocalProjectMachineIds,
+  backfillWorkerSessionProjectIds,
+  ensureResearchProject,
+  type ProjectTx,
+  researchProjectId,
+  updateProject,
+};
+
+export async function createProject(
+  ctx: RepoCtx & GithubTokenDeps & CairnSourceRoots,
+  input: CreateProjectBody & { teamId: string },
+  pairedDeviceId: string | null = null,
+): Promise<ProjectRow> {
+  const kind = input.kind ?? input.repoKind;
+  if (kind === 'hosted') {
+    throw new HttpError(
+      400,
+      'invalid body at repoKind: hosted projects are read-only; new hosted projects cannot be created',
+    );
+  }
+  let githubRepo: string | null = null;
+  let bindingPin: GithubConnectionPin | null = null;
+  if (kind === 'github') {
+    const ref =
+      typeof input.githubRepo === 'string'
+        ? input.githubRepo
+        : input.githubRepo
+          ? `${input.githubRepo.owner}/${input.githubRepo.repo}`
+          : undefined;
+    if (ref === undefined || !isGithubRepoRef(ref)) {
+      throw new HttpError(400, 'invalid body at githubRepo: expected "owner/repo"');
+    }
+    if (input.localPath != null && input.localPath.trim() !== '') {
+      throw new HttpError(400, 'invalid body at localPath: not allowed for kind "github"');
+    }
+    const binding = await assertGithubRepoReachable(ctx, input.teamId, ref);
+    bindingPin = binding.pin;
+    githubRepo = ref;
+  } else if (kind === 'local' && input.githubRepo !== undefined) {
+    throw new HttpError(400, 'invalid body at githubRepo: not allowed for kind "local"');
+  }
+  const rawLocalMachineId = normalizeLocalMachineId(input.localMachineId);
+  if (kind !== 'local' && rawLocalMachineId !== null) {
+    throw new HttpError(
+      400,
+      `invalid body at localMachineId: not allowed for kind "${kind ?? 'none'}"`,
+    );
+  }
+  let localPath: string | null = null;
+  let localMachineId: string | null = rawLocalMachineId;
+  if (kind === 'local') {
+    const target = await validateLocalProjectTarget(
+      ctx.db,
+      input.teamId,
+      rawLocalMachineId,
+      input.localPath,
+      {
+        skillsDir: ctx.skillsDir,
+        homeDir: ctx.homeDir,
+        dataDir: ctx.dataDir,
+        workspacesDir: ctx.workspacesDir,
+        reposDir: ctx.reposDir,
+        attachmentsDir: ctx.attachmentsDir,
+        logger: ctx.logger,
+      },
+    );
+    localPath = target.localPath;
+    localMachineId = target.localMachineId;
+  }
+  const id = newRecordId();
+  return ctx.db.transaction(
+    (tx) => {
+      assertProjectGithubBindingCurrent(tx, input.teamId, bindingPin, pairedDeviceId);
+      const repositories: ProjectRepository[] | null =
+        kind === 'github' && githubRepo !== null
+          ? [{ repoKind: 'github', githubRepo, baseBranch: null }]
+          : kind === 'local' && localPath !== null
+            ? [{ repoKind: 'local', localPath, localMachineId, baseBranch: null }]
+            : null;
+      const row = tx
+        .insert(project)
+        .values({
+          id,
+          name: input.name,
+          teamId: input.teamId,
+          repoKind: kind ?? null,
+          githubRepo,
+          localPath,
+          localMachineId,
+          repositories,
+          ...(input.landingMode !== undefined
+            ? { autonomy: { landingMode: input.landingMode } }
+            : {}),
+        })
+        .returning()
+        .get();
+      if (row === undefined) throw new HttpError(500, `project ${id} was not saved`);
+      return row;
+    },
+    { behavior: 'immediate' },
+  );
+}
+
+export function deleteProject(
+  deps: ProjectDeps,
+  id: string,
+  beforeCommit?: (tx: ProjectTx, row: ProjectRow) => void,
+  join?: ProjectTx,
+): boolean {
+  const run = (tx: ProjectTx) => {
+    const row = tx.select().from(project).where(eq(project.id, id)).get();
+    if (!row) return null;
+    const running = projectRunningWork(tx, id);
+    if (running.length > 0) {
+      throw new HttpError(
+        409,
+        `cannot delete project while work is running: ${running.join('; ')}`,
+        'project-running',
+      );
+    }
+    const todoIds = tx
+      .select({ id: todo.id })
+      .from(todo)
+      .where(eq(todo.projectId, id))
+      .all()
+      .map((r) => r.id);
+    const buildIds =
+      todoIds.length > 0
+        ? tx
+            .select({ id: build.id })
+            .from(build)
+            .where(inArray(build.todoId, todoIds))
+            .all()
+            .map((r) => r.id)
+        : [];
+    if (buildIds.length > 0) {
+      tx.delete(message).where(inArray(message.conversationId, buildIds)).run();
+    }
+    tx.delete(memoryCorrection)
+      .where(or(eq(memoryCorrection.projectId, id), inArray(memoryCorrection.buildId, buildIds)))
+      .run();
+    tx.delete(memoryEdit).where(eq(memoryEdit.projectId, id)).run();
+    tx.delete(memoryFtsMeta).where(eq(memoryFtsMeta.projectId, id)).run();
+    retireTodoDeliverables(deps.db, todoIds);
+    const threadIds = tx
+      .select({ id: chiefThread.id })
+      .from(chiefThread)
+      .where(eq(chiefThread.projectId, id))
+      .all()
+      .map((r) => r.id);
+    retireTodoPushState(tx, row.teamId, todoIds);
+    retireEntityNotifications(tx, row.teamId, [...todoIds, ...threadIds]);
+    tx.delete(schedule).where(eq(schedule.projectId, id)).run();
+    tx.delete(secret).where(eq(secret.projectId, id)).run();
+    if (todoIds.length > 0) tx.delete(todo).where(inArray(todo.id, todoIds)).run();
+    for (const chiefRow of tx.select().from(chief).where(eq(chief.teamId, row.teamId)).all()) {
+      const next = chiefRow.watches.filter((w) => !todoIds.includes(w.todoId));
+      if (next.length !== chiefRow.watches.length) {
+        tx.update(chief).set({ watches: next }).where(eq(chief.id, chiefRow.id)).run();
+      }
+    }
+    moveProjectMemoriesToTeam(tx, id);
+    const ftsTable = tx.get<{ name: string }>(
+      sql`select name from sqlite_master where type = 'table' and name = 'memory_fts'`,
+    );
+    if (ftsTable !== undefined) {
+      const ftsCols = tx
+        .all<{ name: string }>(sql`pragma table_info('memory_fts')`)
+        .map((c) => c.name);
+      if (ftsCols.includes('projectId')) {
+        tx.run(sql`delete from memory_fts where projectId = ${id}`);
+      } else if (ftsCols.includes('project_id')) {
+        tx.run(sql`delete from memory_fts where project_id = ${id}`);
+      }
+    }
+    tx.update(chiefThread)
+      .set({ projectId: null, archivedAt: sql`coalesce(${chiefThread.archivedAt}, ${nowMs()})` })
+      .where(eq(chiefThread.projectId, id))
+      .run();
+    tx.delete(project).where(eq(project.id, id)).run();
+    beforeCommit?.(tx, row);
+    if (row.repoKind === 'hosted' && row.repoName !== null) {
+      enqueueHostedCleanup(tx, row, `cleanup-${row.id}`);
+    }
+    return row;
+  };
+  if (join) return run(join) !== null;
+  const removed = deps.db.transaction(run, { behavior: 'immediate' });
+  if (removed === null) return false;
+  cleanupProjectMemoryDir(deps.dataDir ?? dirname(deps.reposDir), removed.teamId, removed.id);
+  dispatchHostedCleanup(deps.db, deps.reposDir);
+  return true;
+}
+
+export function cleanupProjectMemoryDir(dataDir: string, teamId: string, projectId: string): void {
+  const base = resolve(dataDir, 'memory', 'teams');
+  const target = resolve(base, teamId, 'projects', projectId);
+  if (!target.startsWith(`${base}/`) && !target.startsWith(`${base}\\`)) return;
+  if (!existsSync(target)) return;
+  rmSync(target, { recursive: true, force: true });
+}

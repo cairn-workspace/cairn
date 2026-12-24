@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief } from '../src/db/schema.js';
-import { executeAutomationsTool } from '../src/services/automations-tool.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
-import { createSchedule, updateSchedule } from '../src/services/schedules.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { executeAutomationsTool } from '../src/services/schedules/automations-tool.js';
+import { createSchedule, updateSchedule } from '../src/services/schedules/schedules.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

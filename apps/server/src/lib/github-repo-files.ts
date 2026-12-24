@@ -272,33 +272,6 @@ export async function readGithubProjectFile(
   return readGithubProjectFileAtCommit(reader, commit, path, ref, options);
 }
 
-export async function readGithubProjectFileCandidates(
-  reader: GithubRepoRead,
-  paths: readonly string[],
-  refParam: string | undefined,
-  options: { maxBytes?: number; signal?: AbortSignal } = {},
-): Promise<ProjectFileResponse | null> {
-  const ref = refParam ?? 'HEAD';
-  const commit = await resolveCommit(reader, refParam, options.signal);
-  for (const path of paths) {
-    if (options.signal?.aborted) throw options.signal.reason;
-    try {
-      const file = await readGithubProjectFileAtCommit(reader, commit, path, ref, options);
-      if (file.encoding === 'utf-8') return file;
-    } catch (error) {
-      if (
-        error instanceof HttpError &&
-        error.status === 404 &&
-        error.message.includes(`file ${path}`)
-      ) {
-        continue;
-      }
-      throw error;
-    }
-  }
-  return null;
-}
-
 export async function listGithubProjectFiles(
   reader: GithubRepoRead,
   refParam: string | undefined,

@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { syncCoordinatorPiAgentDir } from '../src/services/oar-pi-agent-dir.js';
-import { createProvider } from '../src/services/providers.js';
+import { syncCoordinatorPiAgentDir } from '../src/services/oar/oar-pi-agent-dir.js';
+import { createProvider } from '../src/services/providers/providers.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 describe('s126: syncCoordinatorPiAgentDir does not carry over host Pi OAuth tokens', () => {

@@ -1,0 +1,387 @@
+import { join } from 'node:path';
+import type { RawEvent, Runtime } from '@cairn/oar-runtime';
+import type { TaskShip } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import { afterEach, describe, expect, test } from 'vitest';
+import {
+  coordinatorInput,
+  project as projectTable,
+  provider as providerTable,
+  session as sessionTable,
+  todo as todoTable,
+} from '../src/db/schema.js';
+import { newRecordId, nowMs } from '../src/lib/ids.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
+import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
+import { enqueueCoalescedWorkerWake } from '../src/services/oar/oar-worker-wake-coalesce.js';
+import { getTodo } from '../src/services/tasks/todo-read.js';
+import { bootServer, seedRoute } from './helpers.js';
+
+const disposables: Array<() => Promise<void> | void> = [];
+afterEach(async () => {
+  for (const dispose of disposables.splice(0).reverse()) {
+    await dispose();
+  }
+});
+
+describe('wake text is rendered from the todo as it is when the turn is claimed', () => {
+  test('a settle wake built while done reads stopped after the todo is stopped before the claim', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const teamId = s.team.id;
+    const now = nowMs();
+    const chiefDeps = {
+      db: s.db,
+      hub: s.hub,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      user: s.user,
+    };
+    const threadId = coordinatorThreadRow(chiefDeps, ensureChief(chiefDeps, teamId)).id;
+    seedRoute(s, 'coordinator', { provider: 'stub-gw', modelId: 'stub-model' });
+    s.db
+      .insert(providerTable)
+      .values({
+        id: `provider-${newRecordId()}`,
+        teamId,
+        kind: 'custom',
+        providerId: 'stub-gw',
+        label: 'Stub Gateway',
+        baseUrl: 'http://127.0.0.1:9/v1',
+        api: 'openai-completions',
+        authHeader: false,
+        compat: { supportsDeveloperRole: false },
+        models: [{ id: 'stub-model', name: 'stub-model' }],
+        createdBy: s.user.id,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db.insert(projectTable).values({ id: 'p-claim', teamId, name: 'Cairn' }).run();
+    const sessionId = `sess-${newRecordId()}`;
+    const todoId = `todo-${newRecordId()}`;
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId,
+        kind: 'worker',
+        runtime: 'pi',
+        status: 'completed',
+        epochCursors: {},
+        parentChiefThreadId: threadId,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: todoId,
+        teamId,
+        projectId: 'p-claim',
+        title: '排查状态不一致',
+        spec: '',
+        phase: 'done',
+        phaseAt: now,
+        seqNum: 134,
+        orderIndex: 1,
+        latestBuildId: sessionId,
+        hasChanges: true,
+      })
+      .run();
+
+    const built = getTodo(chiefDeps, todoId);
+    if (built === null) throw new Error('todo missing');
+    const { stepId } = enqueueCoalescedWorkerWake(chiefDeps, threadId, {
+      todoId,
+      sessionId,
+      status: 'completed',
+      body: settleWakePrompt(s.db, built),
+      scopeProjectId: 'p-claim',
+    });
+    expect(stepId).not.toBe('');
+
+    s.db
+      .update(todoTable)
+      .set({ phase: 'stopped', phaseAt: now + 5 })
+      .where(eq(todoTable.id, todoId))
+      .run();
+    s.db
+      .update(sessionTable)
+      .set({ ship: { state: 'shipping', target: 'main', at: now + 4 } })
+      .where(eq(sessionTable.id, sessionId))
+      .run();
+
+    const prompts: string[] = [];
+    const basePiRuntime = createCoordinatorRuntimeRegistry().get('pi');
+    const fakeRuntime: Runtime = {
+      ...basePiRuntime,
+      async installation() {
+        return { kind: 'available', via: 'bundled' } as const;
+      },
+      async session() {
+        let nextSeq = 0;
+        const observers = new Set<(record: RawEvent) => void>();
+        const emit = (record: RawEvent) => {
+          for (const observer of observers) observer(record);
+        };
+        const queryIdle = () => ({
+          value: { kind: 'idle' as const },
+          freshness: 'live' as const,
+          seq: nextSeq,
+        });
+        const queryNull = () => ({ value: null, freshness: 'live' as const, seq: nextSeq });
+        const acceptedOutcome = (seq: number) => ({
+          kind: 'accepted' as const,
+          inputId: `fake-input-${seq}`,
+          seq,
+          requestId: `fake-req-${seq}`,
+          request: {
+            kind: 'request' as const,
+            id: `fake-req-${seq}`,
+            seq,
+            receivedAt: Date.now(),
+            sessionId: 'fake-coord-sess-s229',
+            agentPath: [],
+            direction: 'toRuntime' as const,
+            body: { kind: 'native' as const, type: 'control', native: {} },
+          },
+          response: {
+            kind: 'response' as const,
+            requestId: `fake-req-${seq}`,
+            seq,
+            receivedAt: Date.now(),
+            sessionId: 'fake-coord-sess-s229',
+            agentPath: [],
+            body: { kind: 'answered' as const, native: {} },
+          },
+        });
+        return {
+          id: 'fake-coord-sess-s229',
+          placement: null,
+          capabilities: {
+            steer: false,
+            queue: { durable: false },
+            withdraw: false,
+            stopTask: false,
+            compact: false,
+            askUser: false,
+            goal: false,
+            attribution: 'none' as const,
+            images: false,
+          },
+          rawEvents(observer: (record: RawEvent) => void) {
+            observers.add(observer);
+            return () => {
+              observers.delete(observer);
+            };
+          },
+          events() {
+            return () => {};
+          },
+          async prompt(input: string) {
+            prompts.push(input);
+            const text = '<noop/>';
+            emit({
+              kind: 'frame',
+              seq: nextSeq++,
+              receivedAt: Date.now(),
+              sessionId: 'fake-coord-sess-s229',
+              agentPath: [],
+              body: {
+                type: 'assistant',
+                native: {},
+                events: [
+                  { kind: 'text_delta', text },
+                  { kind: 'turn_ended', outcome: { kind: 'completed' } },
+                ],
+              },
+            });
+            return acceptedOutcome(nextSeq);
+          },
+          async queue() {
+            return acceptedOutcome(nextSeq);
+          },
+          async abort() {
+            return acceptedOutcome(nextSeq);
+          },
+          async deliver() {
+            return {
+              landed: 'steered' as const,
+              inputId: 'fake-deliver-id',
+              result: acceptedOutcome(nextSeq),
+            };
+          },
+          async steerOrQueue() {
+            return { landed: 'queued' as const, result: acceptedOutcome(nextSeq) };
+          },
+          model: queryNull,
+          effort: queryNull,
+          serviceTier: queryNull,
+          usage: () => ({
+            value: {
+              total: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+              byAgent: [],
+              unattributed: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+            },
+            freshness: 'live' as const,
+            seq: nextSeq,
+          }),
+          contextUsage: queryNull,
+          status: queryIdle,
+          records: () => [],
+          graph: () => ({ nodes: [], edges: [] }),
+          async dispose() {},
+        };
+      },
+    };
+
+    const coordinator = startCoordinator({
+      machine: {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        box: s.secretBox,
+        user: s.user,
+        vapidKeys: s.vapidKeys,
+        reposDir: s.reposDir,
+        workspacesDir: s.workspacesDir,
+        attachmentsDir: s.attachmentsDir,
+        skillsDir: s.skillsDir,
+        dataDir: s.dataDir,
+        convHub: s.convHub,
+        githubFetch: s.ctx.githubFetch,
+      },
+      storageDir: join(s.dataDir, 'coordinator'),
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fakeRuntime } }),
+      tickMs: 60_000,
+    });
+    disposables.push(() => coordinator.close());
+
+    coordinator.wake(threadId);
+    await coordinator.idle();
+
+    const wake = prompts.find((p) => p.includes(`watch:${todoId}`)) ?? '';
+    expect(wake).toContain('当前状态是 stopped，不是 done，不能说完成');
+    expect(wake).not.toContain('已完成（done）');
+    expect(wake).toContain('正在合并到 main，尚未完成');
+    expect(wake).not.toContain('⟦wake:');
+    expect(s.db.select().from(coordinatorInput).all().length).toBeGreaterThan(0);
+  });
+});
+
+describe('renderWakeState resolves each token from the current todo', () => {
+  const SHA = '5ffd14fd86d5e16fe79164e13db9b277bac72c80';
+
+  function render(
+    todoState: { phase: 'done' | 'waiting_merge' | 'stopped'; hasChanges: boolean },
+    ship: TaskShip | null,
+    kinds: Array<'headline-chief' | 'headline-worker' | 'delivery' | 'closing'>,
+  ) {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    s.db.insert(projectTable).values({ id: 'p1', teamId: s.team.id, name: 'svc' }).run();
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: 'sess-r',
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'pi',
+        status: 'completed',
+        epochCursors: {},
+        ship,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 't-r',
+        teamId: s.team.id,
+        projectId: 'p1',
+        title: 'x',
+        phase: todoState.phase,
+        phaseAt: 1,
+        seqNum: 1,
+        latestBuildId: 'sess-r',
+        hasChanges: todoState.hasChanges,
+      })
+      .run();
+    return renderWakeState(
+      s.db,
+      kinds.map((k) => wakeStateToken(k, 't-r', { sessionId: 'sess-r' })).join('\n'),
+    );
+  }
+
+  test('headlines name the real phase', () => {
+    const done = render({ phase: 'done', hasChanges: true }, null, [
+      'headline-chief',
+      'headline-worker',
+    ]);
+    expect(done).toBe('已完成（done）\nWorker 已结束，任务已标为 done。');
+    const waiting = render({ phase: 'waiting_merge', hasChanges: true }, null, ['headline-worker']);
+    expect(waiting).toContain('任务当前处于 waiting_merge（待合并）');
+    const stopped = render({ phase: 'stopped', hasChanges: true }, null, [
+      'headline-chief',
+      'headline-worker',
+    ]);
+    expect(stopped).toContain('当前状态是 stopped，不是 done，不能说完成');
+    expect(stopped).toContain('任务当前状态是 stopped，不是 done');
+  });
+
+  test('closing instruction follows phase and landed state', () => {
+    const landed: TaskShip = { state: 'shipped', target: 'main', headSha: SHA, at: 1 };
+    expect(render({ phase: 'done', hasChanges: true }, landed, ['closing'])).toContain(
+      '只用 1 句干脆简短',
+    );
+    expect(render({ phase: 'done', hasChanges: true }, null, ['closing'])).toContain(
+      '交付状态不确定就说不确定',
+    );
+    const waitingClosing = render({ phase: 'waiting_merge', hasChanges: true }, null, ['closing']);
+    expect(waitingClosing).toContain('ask_user');
+    expect(waitingClosing).toContain('mergeSessionId=sess-r');
+    expect(waitingClosing).toContain('不用你再调用 ship_task');
+    expect(render({ phase: 'stopped', hasChanges: true }, landed, ['closing'])).toContain(
+      '该任务没有完成，当前状态是 stopped',
+    );
+  });
+
+  test('delivery after a landed ship plus new work is unmerged; no change carries the buildId guard', () => {
+    const landed: TaskShip = { state: 'shipped', target: 'main', headSha: SHA, at: 1 };
+    expect(render({ phase: 'waiting_merge', hasChanges: true }, landed, ['delivery'])).toContain(
+      '之后又有新改动',
+    );
+    const nonBaseShip: TaskShip = {
+      state: 'shipped',
+      target: 'shipped/custom',
+      headSha: SHA,
+      at: 1,
+    };
+    const nonBaseDelivery = render({ phase: 'waiting_merge', hasChanges: true }, nonBaseShip, [
+      'delivery',
+    ]);
+    expect(nonBaseDelivery).toContain('未合并到 main，改动只推送到分支 shipped/custom');
+    expect(nonBaseDelivery).not.toContain('之后又有新改动');
+    expect(render({ phase: 'done', hasChanges: false }, null, ['delivery'])).toBe(
+      '无代码分支改动，未生成提交或 PR（buildId=sess-r；不要声称已修改代码、已提交或已合并）',
+    );
+  });
+
+  test('a token for a deleted todo renders as a plain notice, not a raw token', () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    expect(renderWakeState(s.db, wakeStateToken('headline-chief', 'gone'))).toBe(
+      '（任务记录已不存在）',
+    );
+  });
+});

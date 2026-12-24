@@ -3,9 +3,10 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   acquireRunnerLock,
+  acquireRunnerLockWaiting,
   readRunnerLockPid,
   releaseRunnerLock,
   runnerAlreadyServingMessage,
@@ -34,6 +35,21 @@ describe('the per-home runner lock', () => {
     expect(runnerLockHeldByOther(dir)).toBe(process.ppid);
     expect(runnerAlreadyServingMessage(process.ppid)).toContain(String(process.ppid));
   });
+
+  test.skipIf(process.platform !== 'linux' && process.platform !== 'darwin')(
+    'a pid recycled by an unrelated process after a crash does not hold the lock',
+    () => {
+      const dir = home();
+      writeFileSync(
+        join(dir, 'runner.lock'),
+        JSON.stringify({ pid: process.ppid, startToken: 'a-previous-boot:1' }),
+      );
+
+      expect(runnerLockHeldByOther(dir)).toBeNull();
+      expect(acquireRunnerLock(dir)).toEqual({ acquired: true });
+      expect(readRunnerLockPid(dir)).toBe(process.pid);
+    },
+  );
 
   test('a stale lock is reclaimed', () => {
     const dir = home();
@@ -91,5 +107,28 @@ describe('the per-home runner lock', () => {
     const results = await Promise.all([runChild(), runChild(), runChild(), runChild()]);
     expect(results.filter((r) => r.res.acquired)).toHaveLength(1);
     expect(results.filter((r) => !r.res.acquired)).toHaveLength(3);
+  });
+});
+
+describe('waiting for a holder that is still exiting', () => {
+  test('takes over once the old runner is gone', async () => {
+    const dir = home();
+    const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 400)']);
+    writeFileSync(join(dir, 'runner.lock'), JSON.stringify({ pid: holder.pid }));
+    await new Promise((resolve) => holder.once('spawn', resolve));
+
+    const result = await acquireRunnerLockWaiting(dir, { timeoutMs: 10_000, pollMs: 50 });
+
+    expect(result).toEqual({ acquired: true });
+    expect(readRunnerLockPid(dir)).toBe(process.pid);
+  });
+
+  test('reports the holder when it never leaves', async () => {
+    const dir = home();
+    writeFileSync(join(dir, 'runner.lock'), JSON.stringify({ pid: process.ppid }));
+
+    const result = await acquireRunnerLockWaiting(dir, { timeoutMs: 150, pollMs: 30 });
+
+    expect(result).toEqual({ acquired: false, pid: process.ppid });
   });
 });

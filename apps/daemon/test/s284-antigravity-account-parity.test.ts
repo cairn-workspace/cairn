@@ -2,12 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { probeAntigravityLocalEmail, probeAntigravityLocalPlan } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import {
-  probeAntigravityLocalEmail,
-  probeAntigravityLocalPlan,
-  RunnerAccountsManager,
-} from '../src/runtime/oar/runner-accounts.js';
+import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
 
 const dirs: string[] = [];
 
@@ -140,7 +137,8 @@ rl.on('line', (line) => {
         opencode: { installation: async () => ({ kind: 'not_found' }) },
         antigravity: {
           installation: async () => ({ kind: 'available', via: 'executable', command: fakeBin }),
-          authStatus: async () => {
+          authStatus: async (_installation, opts) => {
+            if (opts?.env?.GEMINI_HOME === undefined) return { kind: 'logged_out', source: 'agy' };
             probeCount += 1;
             return probeCount === 1
               ? { kind: 'logged_in', source: 'agy', account: { email: 'parity@example.com' } }

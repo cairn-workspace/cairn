@@ -53,7 +53,7 @@ describe('s287 presence capabilities runtimes probe budget, async notification, 
   });
 
   it('daemon CLI probes all managed OAR runtimes with includeModels: true', () => {
-    const cliSource = readFileSync(resolve(__dirname, '../src/cli.ts'), 'utf8');
+    const cliSource = readFileSync(resolve(__dirname, '../src/cli-foreground-options.ts'), 'utf8');
     const probeCallMatch = cliSource.match(/probeAllManagedRuntimes\(\{[\s\S]*?\}\)/u);
     expect(probeCallMatch).not.toBeNull();
     expect(probeCallMatch?.[0]).toContain('includeModels: true');

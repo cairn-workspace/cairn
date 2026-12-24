@@ -1,4 +1,4 @@
-import { CHIEF_REMOTE_TOOLS } from '@cairn/shared';
+import { CHIEF_REMOTE_TOOLS, CHIEF_TURN_ERROR_KIND } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import {
@@ -61,7 +61,11 @@ describe('composer project chip reaches the chief (#2009)', () => {
       .from(chiefMessage)
       .where(eq(chiefMessage.threadId, thread.id))
       .all();
-    expect(stored.map((m) => m.content)).toEqual(['把按钮颜色统一一下']);
+    expect(stored.map((m) => m.role)).toEqual(['system', 'user']);
+    expect(stored[0]?.id).toBe(`greeting-${thread.id}`);
+    expect(stored.filter((m) => m.role === 'user').map((m) => m.content)).toEqual([
+      '把按钮颜色统一一下',
+    ]);
     const [prompt] = chiefPrompts(thread.id);
     expect(prompt).toContain(`cairn-site（id: ${site}）`);
     expect(prompt?.endsWith('把按钮颜色统一一下')).toBe(true);
@@ -101,33 +105,51 @@ describe('composer project chip reaches the chief (#2009)', () => {
     ]);
   });
 
-  test('a rewind to a chip-directed message re-sends it with the same project', async () => {
+  test('a retry of a failed chip-directed turn re-sends it with the same project', async () => {
     const site = await postProject(H.s.app, 'cairn-site');
     const res = await req(H.s.app, 'POST', `/api/teams/${H.teamId}/chief/threads`, {
       content: '把按钮颜色统一一下',
       projectId: site,
     });
-    const { thread, message } = (await res.json()) as {
-      thread: { id: string };
-      message: { id: string };
-    };
-    await req(H.s.app, 'POST', `/api/conversations/${thread.id}/messages`, {
-      content: '再改字号',
-      projectId: site,
-    });
+    const { thread } = (await res.json()) as { thread: { id: string } };
+    const [failed] = H.s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, thread.id))
+      .all();
+    if (failed === undefined) throw new Error('expected the queued turn');
+    H.s.db
+      .update(coordinatorInput)
+      .set({ state: 'consumed', entryId: `entry-${failed.stepId}` })
+      .where(eq(coordinatorInput.id, failed.id))
+      .run();
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: `chief-err-${failed.stepId}`,
+        threadId: thread.id,
+        projectId: site,
+        role: 'system',
+        content: JSON.stringify({ kind: CHIEF_TURN_ERROR_KIND, message: 'Request timed out.' }),
+        createdAt: Date.now(),
+      })
+      .run();
     H.s.db.update(chiefThread).set({ activeRun: null }).where(eq(chiefThread.id, thread.id)).run();
-    const rewound = await req(
+    const retried = await req(
       H.s.app,
       'POST',
-      `/api/teams/${H.teamId}/chief/threads/${thread.id}/rewind`,
-      { messageId: message.id },
+      `/api/teams/${H.teamId}/chief/threads/${thread.id}/retry`,
     );
-    expect(rewound.status).toBe(200);
-    // A rewind can reuse the original input row instead of appending a new one,
-    // so assert the re-sent prompt exists rather than relying on row order.
-    expect(chiefPrompts(thread.id)).toContain(
-      `【输入框选定项目：cairn-site（id: ${site}）】\n把按钮颜色统一一下`,
-    );
+    expect(retried.status).toBe(200);
+    expect(
+      H.s.db
+        .select()
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, thread.id))
+        .all()
+        .filter((row) => row.state === 'pending')
+        .map((row) => row.content),
+    ).toEqual([`【输入框选定项目：cairn-site（id: ${site}）】\n把按钮颜色统一一下`]);
   });
 
   test('without projectId the prompt is the message itself', async () => {

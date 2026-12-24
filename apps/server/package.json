@@ -20,7 +20,6 @@
   },
   "files": [
     "dist",
-    "web",
     "drizzle"
   ],
   "scripts": {
@@ -28,7 +27,7 @@
     "start": "tsx src/index.ts",
     "build": "node build.mjs",
     "build:runner-packages": "tsx scripts/build-runner-packages.ts",
-    "prepack": "pnpm --filter @cairn/web build && node build.mjs && node scripts/stage-web.mjs",
+    "prepack": "node build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
@@ -69,7 +68,7 @@
     "drizzle-kit": "0.31.10",
     "drizzle-orm": "0.45.2",
     "esbuild": "0.28.2",
-    "hono": "4.13.19",
+    "hono": "5.0.3",
     "image-size": "2.0.3",
     "pino": "10.3.1",
     "pino-pretty": "13.1.3",

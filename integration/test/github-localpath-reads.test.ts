@@ -6,7 +6,8 @@ import { gitPrim } from '../../apps/daemon/src/git.js';
 import { project } from '../../apps/server/src/db/schema.js';
 import { runGit } from '../../apps/server/src/lib/git.js';
 import type { FetchLike } from '../../apps/server/src/lib/github.js';
-import { readFile, readFiles } from '../../apps/server/src/services/git.js';
+import { readFiles } from '../../apps/server/src/services/projects/git.js';
+import { readFile } from '../../apps/server/src/services/projects/git-read-ops.js';
 import { H, registerChiefHarness } from '../../apps/server/test/chief-harness.js';
 
 registerChiefHarness();
@@ -19,7 +20,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 const BINDING = 'fixture/repository';
 const BOUND_URL = `https://github.com/${BINDING}.git`;
-const DOC = 'scripts/owned-process.mjs';
+const DOC = 'scripts/testing/owned-process.mjs';
 const A_SOURCE = 'export const origin = "repository-a";\n';
 const B_SOURCE = 'export const origin = "repository-b";\n';
 const API_COMMIT = 'b'.repeat(40);
@@ -39,7 +40,7 @@ async function shaOf(dir: string, ref: string): Promise<string> {
 
 async function makeSource(name: string, content: string): Promise<string> {
   const dir = join(H.s.reposDir, name);
-  mkdirSync(join(dir, 'scripts'), { recursive: true });
+  mkdirSync(join(dir, 'scripts/testing'), { recursive: true });
   writeFileSync(join(dir, DOC), content);
   for (const args of [
     ['init', '--initial-branch=main'],

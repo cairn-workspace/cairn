@@ -22,8 +22,6 @@ import {
   warnInsecureBind,
 } from './config.js';
 import type { AppContext } from './context.js';
-import { warnTeamsWithoutCoordinatorRule } from './coordinator/boot-guard.js';
-import { coordinatorStoreDir, startCoordinator } from './coordinator/index.js';
 import { openDbWithHandle } from './db/client.js';
 import { todo } from './db/schema.js';
 import { seed } from './db/seed.js';
@@ -37,7 +35,7 @@ import { listenOwnerChannel, ownerChannelFromEnv } from './lib/owner-channel.js'
 import { createKeyfileSecretBox } from './lib/secret-box.js';
 import { closeUnclaimedUpgrades } from './lib/upgrade-claims.js';
 import { localWorkspaceRoot } from './lib/workspace-root.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from './routes-oar-streams.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from './routes/oar-streams.js';
 import { sealRuntimeOtel, spansDroppedBySeal } from './runtime-otel.js';
 import { runAsyncServerCommand } from './server-command.js';
 import {
@@ -46,77 +44,101 @@ import {
   ownerPasswordStartupRefusal,
   writeLaunchdServerOwner,
 } from './server-owner.js';
-import { browserScreensOf } from './services/browser-screen.js';
 import {
-  createStreamTicketBook,
-  revokeAllExternalBrowserSessions,
-} from './services/browser-session.js';
-import { closeQuestionsOwnerWrotePast } from './services/chief-question-store.js';
-import { setCoordinatorCacheAudit, setCoordinatorWake } from './services/coordinator-context.js';
-import { coordinatorMachineDeps } from './services/coordinator-machine-deps.js';
-import { setCoordinatorSignal } from './services/coordinator-signal.js';
-import { runDataMigrationOnce } from './services/data-migrations.js';
-import { ConversationStreamHub, TeamStreamHub } from './services/events.js';
-import { drainEffects, effectRegistry, reconcileEffects } from './services/external-effects.js';
-import { killInFlightPick } from './services/fs-pick.js';
-import { refreshingGithubFetch } from './services/github-connection.js';
+  drainEffects,
+  effectRegistry,
+  reconcileEffects,
+} from './services/actions/external-effects.js';
+import {
+  capturePageOver,
+  createPageThumbnails,
+  parentPortOf,
+} from './services/conversations/page-thumbnails.js';
+import { createPreviewTokenBook } from './services/conversations/preview-tokens.js';
+import { attachTeamStreamSockets } from './services/conversations/team-stream-socket.js';
+import { backfillTranscriptOrigins } from './services/conversations/transcript-origin-backfill.js';
+import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
+import { warnTeamsWithoutCoordinatorRule } from './services/coordinator/boot-guard.js';
+import {
+  setCoordinatorCacheAudit,
+  setCoordinatorPrewarm,
+  setCoordinatorWake,
+} from './services/coordinator/coordinator-context.js';
+import { coordinatorMachineDeps } from './services/coordinator/coordinator-machine-deps.js';
+import { closeQuestionsOwnerWrotePast } from './services/coordinator/coordinator-question-store.js';
+import { sweepCoordinatorQuotaRetries } from './services/coordinator/coordinator-quota-resume.js';
+import { setCoordinatorSignal } from './services/coordinator/coordinator-signal.js';
+import { coordinatorStoreDir, startCoordinator } from './services/coordinator/index.js';
+import { backfillInfoReportVersions } from './services/coordinator/info-handoff.js';
 import { createImService } from './services/im/core.js';
 import { liveImEnv } from './services/im/env.js';
 import { setImRuntime } from './services/im/runtime.js';
 import { createSlackAdapter } from './services/im/slack.js';
 import { createWechatAdapter } from './services/im/wechat.js';
-import { backfillInfoReportVersions } from './services/info-handoff.js';
-import { createLocalApiService } from './services/local-api.js';
-import { MachineWakeHub } from './services/machine-wake-hub.js';
-import { demoteMigratedLocalMachines, seedLocalMachine } from './services/machines.js';
-import { manualShellsOf } from './services/manual-shell-gateway.js';
-import { adoptGithubConnectorGrants } from './services/mcp-github-connector.js';
+import { refreshingGithubFetch } from './services/integrations/github-connection.js';
+import { adoptGithubConnectorGrants } from './services/integrations/mcp-github-connector.js';
 import {
   hydrateMissingConnectorTools,
   newMcpOAuthState,
   publicOAuthFetch,
-} from './services/mcp-servers.js';
-import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './services/mdns.js';
-import {
-  AUTODREAM_BACKGROUND_TICK_MS,
-  maybeRunAutoDreamForTeam,
-} from './services/memory-autodream.js';
-import { migrateRowMemoryToFiles } from './services/memory-migrate-files.js';
-import { registerNotificationDelivery } from './services/notification-router.js';
-import { seedOwnerCheckpoints } from './services/owner.js';
-import { capturePageOver, createPageThumbnails, parentPortOf } from './services/page-thumbnails.js';
-import { createPreviewTokenBook } from './services/preview-tokens.js';
-import { ProviderCredentialStateMachine } from './services/provider-state-machine.js';
-import { loadOrCreateVapidKeys } from './services/push.js';
-import {
-  resolveHoldoutCasesPath,
-  runHoldoutGatedPrune,
-} from './services/reflexion-holdout-prune.js';
-import { createReleaseWatcher } from './services/release-watcher.js';
-import { seedDefaultRouting } from './services/routing-migration.js';
-import { createRunnerBootstrap, spawnRunnerSsh } from './services/runner-bootstrap.js';
-import { createScheduler } from './services/scheduler.js';
-import { syncRegisteredTeamSecrets } from './services/secrets.js';
-import {
-  registerServerAccountsForDb,
-  ServerAccountsManager,
-} from './services/server-host-accounts.js';
-import { maybeRetriggerIdleHostUpdate, readServerVersionInfo } from './services/server-version.js';
-import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/shutdown-sequence.js';
+} from './services/integrations/mcp-servers.js';
+import { syncRegisteredTeamSecrets } from './services/integrations/secrets.js';
 import {
   checkSkillUpdates,
   SKILL_UPDATE_BACKGROUND_CHECK_MS,
   SKILL_UPDATE_BACKGROUND_TICK_MS,
   skillImportOptsOf,
-} from './services/skill-import.js';
-import { pruneReflexionSkills } from './services/skill-lifecycle.js';
-import { sharedAgentSkillRoots } from './services/skills.js';
-import { prepareSkillsHome } from './services/skills-home.js';
-import { drainThenReleaseStreams } from './services/stream-drain.js';
-import { fillSystemAvatar } from './services/system-avatar.js';
-import { attachTeamStreamSockets } from './services/team-stream-socket.js';
-import { backfillTokenUsageCost } from './services/token-usage-cost.js';
-import { backfillTranscriptOrigins } from './services/transcript-origin-backfill.js';
+} from './services/integrations/skill-import.js';
+import { pruneReflexionSkills } from './services/integrations/skill-lifecycle.js';
+import { sharedAgentSkillRoots } from './services/integrations/skills.js';
+import { prepareSkillsHome } from './services/integrations/skills-home.js';
+import { browserScreensOf } from './services/machines/browser-screen.js';
+import {
+  createStreamTicketBook,
+  revokeAllExternalBrowserSessions,
+} from './services/machines/browser-session.js';
+import { MachineWakeHub } from './services/machines/machine-wake-hub.js';
+import { demoteMigratedLocalMachines, seedLocalMachine } from './services/machines/machines.js';
+import { manualShellsOf } from './services/machines/manual-shell-gateway.js';
+import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './services/machines/mdns.js';
+import { createRunnerBootstrap, spawnRunnerSsh } from './services/machines/runner-bootstrap.js';
+import {
+  registerServerAccountsForDb,
+  ServerAccountsManager,
+} from './services/machines/server-host-accounts.js';
+import { transcribeGatewayOf } from './services/machines/transcribe-gateway.js';
+import {
+  AUTODREAM_BACKGROUND_TICK_MS,
+  createAutoDreamBackgroundTick,
+  maybeRunAutoDreamForTeamAsync,
+} from './services/memory/memory-autodream.js';
+import { migrateRowMemoryToFiles } from './services/memory/memory-migrate-files.js';
+import {
+  resolveHoldoutCasesPath,
+  runHoldoutGatedPrune,
+} from './services/memory/reflexion-holdout-prune.js';
+import { registerNotificationDelivery } from './services/notifications/notification-router.js';
+import { loadOrCreateVapidKeys } from './services/notifications/push.js';
+import { rebaseOarInputToUncached } from './services/oar/oar-input-rebase.js';
+import { reconcileLandedWaitingMergeTodos } from './services/oar/oar-worker-todo-sync.js';
+import { drainThenReleaseStreams } from './services/oar/stream-drain.js';
+import { killInFlightPick } from './services/projects/fs-pick.js';
+import { ProviderCredentialStateMachine } from './services/providers/provider-state-machine.js';
+import { seedDefaultRouting } from './services/providers/routing-migration.js';
+import { backfillTokenUsageCost } from './services/providers/token-usage-cost.js';
+import { createScheduler } from './services/schedules/scheduler.js';
+import { runDataMigrationOnce } from './services/system/data-migrations.js';
+import { ConversationStreamHub, TeamStreamHub } from './services/system/events.js';
+import { createLocalApiService } from './services/system/local-api.js';
+import { seedOwnerCheckpoints } from './services/system/owner.js';
+import { createReleaseWatcher } from './services/system/release-watcher.js';
+import {
+  maybeRetriggerIdleHostUpdate,
+  readServerVersionInfo,
+} from './services/system/server-version.js';
+import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/system/shutdown-sequence.js';
+import { fillSystemAvatar } from './services/system/system-avatar.js';
+import { backfillReplyDiagrams } from './services/tasks/reply-diagrams.js';
 import { createHttpDrain } from './shutdown-http.js';
 import { startupMessage } from './startup-log.js';
 
@@ -232,6 +254,7 @@ runDataMigrationOnce(db, 'token-usage-cost-catalog-backfill', () => backfillToke
 runDataMigrationOnce(db, 'token-usage-cost-chief-and-oar-backfill', () =>
   backfillTokenUsageCost(db),
 );
+runDataMigrationOnce(db, 'oar-input-rebase-to-uncached', () => rebaseOarInputToUncached(db));
 const originsStamped = runDataMigrationOnce(db, 'transcript-origin-backfill', () =>
   backfillTranscriptOrigins(db),
 );
@@ -271,6 +294,11 @@ const infoReportsBackfilled = runDataMigrationOnce(db, 'info-report-design-versi
 );
 if ((infoReportsBackfilled ?? 0) > 0)
   logger.info({ versions: infoReportsBackfilled }, 'legacy info report versions backfilled');
+const replyDiagramsBackfilled = runDataMigrationOnce(db, 'reply-diagram-files-backfill', () =>
+  backfillReplyDiagrams({ db, attachmentsDir }),
+);
+if ((replyDiagramsBackfilled ?? 0) > 0)
+  logger.info({ diagrams: replyDiagramsBackfilled }, 'Coordinator reply diagrams became files');
 const githubFetch = refreshingGithubFetch(
   { db, box: secretBox, oauthClient: config.githubOauth },
   globalThis.fetch,
@@ -323,6 +351,7 @@ const serverAccounts = new ServerAccountsManager({
   hub,
   onAccountsChanged: () => {
     void ctx.oarCoordinatorSupervisor?.disposeAll();
+    sweepCoordinatorQuotaRetries({ db, hub, user: ctx.user }, Date.now());
   },
 });
 registerServerAccountsForDb(db, serverAccounts);
@@ -386,7 +415,6 @@ const ctx: AppContext = {
     timer.unref();
   },
   providerCredentialStateMachine,
-  webDir: config.webDir,
   runnerPackagesDir: config.runnerPackagesDir,
   webOrigin: config.webOrigin,
   trustedProxies: new Set(config.trustedProxies),
@@ -403,7 +431,6 @@ const ctx: AppContext = {
           issuer: config.clerkAuth.issuer,
           verify: createClerkVerifier(config.clerkAuth),
         },
-  mcpConfigPath: config.mcpConfigPath,
   logger,
 };
 const runnerBootstrap = createRunnerBootstrap({
@@ -449,11 +476,29 @@ const localApi = createLocalApiService(
 ctx.localApi = localApi;
 const app = createApp(ctx, logger);
 
+// A merge performed inside a task conversation (custom ship instruction, landingMode=main,
+// or a manual landing) leaves no ship record, so the worker sync cannot settle the task on
+// its own. Repair already-stuck waiting_merge tasks whose stream receipt proves the branch
+// landed on the base branch. Idempotent: only touches waiting_merge tasks with landed receipts.
+try {
+  const settledLanded = reconcileLandedWaitingMergeTodos({
+    db,
+    hub,
+    store: oarStreamStoreOf(ctx),
+  });
+  if (settledLanded > 0)
+    logger.info(
+      { tasks: settledLanded },
+      'waiting_merge tasks whose branch already landed settled to done',
+    );
+} catch (error) {
+  logger.warn({ err: error }, 'waiting_merge landed reconciliation failed');
+}
+
 adoptGithubConnectorGrants({ db, box: secretBox });
 void hydrateMissingConnectorTools({
   db,
   box: secretBox,
-  mcpConfigPath: config.mcpConfigPath,
   fetch: publicOAuthFetch,
   oauthFetch: publicOAuthFetch,
   oauthState: mcpOAuthState,
@@ -509,7 +554,6 @@ const coordinator = startCoordinator({
     attachmentsDir,
     skillsDir: config.skillsDir,
     dataDir: config.dataDir,
-    mcpConfigPath: config.mcpConfigPath,
     mcpOAuthState,
     convHub,
     githubFetch,
@@ -522,11 +566,13 @@ const coordinator = startCoordinator({
   storageDir: coordinatorStoreDir(config.dataDir),
   oarStreamStore: oarStreamStoreOf(ctx),
   stateMachine: providerCredentialStateMachine,
+  prewarmMainThreads: true,
   logger,
 });
 ctx.oarCoordinatorSupervisor = coordinator.supervisor;
 isCoordThreadActive = (threadId) => coordinator.isThreadActive(threadId);
 setCoordinatorWake((threadId) => coordinator.wake(threadId));
+setCoordinatorPrewarm((threadId) => coordinator.prewarmThread(threadId));
 setCoordinatorCacheAudit((threadId) => coordinator.cacheAuditSnapshot(threadId));
 setCoordinatorSignal((threadId, kind) =>
   kind === 'steer' ? coordinator.signalSteer(threadId) : coordinator.signalStop(threadId),
@@ -601,6 +647,13 @@ const manualShells = manualShellsOf({
 });
 browserScreens.attach(server);
 manualShells.attach(server);
+const transcribeGateway = transcribeGatewayOf({
+  db,
+  machineHub,
+  secretBox,
+  trustedProxies: new Set(config.trustedProxies),
+});
+transcribeGateway.attach(server);
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
 
@@ -637,16 +690,20 @@ const skillUpdateWatch = setInterval(() => {
 }, SKILL_UPDATE_BACKGROUND_TICK_MS);
 skillUpdateWatch.unref();
 
-const autoDreamWatch = setInterval(() => {
-  try {
-    maybeRunAutoDreamForTeam({
+const autoDreamTick = createAutoDreamBackgroundTick(
+  () =>
+    maybeRunAutoDreamForTeamAsync({
       db: ctx.db,
       dataDir: ctx.dataDir,
       teamId: ctx.team.id,
-    });
-  } catch (error: unknown) {
+      resolveRunner: createCoordinatorAutoDreamResolver({ db: ctx.db, box: secretBox }),
+    }),
+  (error) => {
     logger.warn({ err: error }, 'autoDream background memory consolidation failed');
-  }
+  },
+);
+const autoDreamWatch = setInterval(() => {
+  void autoDreamTick();
 }, AUTODREAM_BACKGROUND_TICK_MS);
 autoDreamWatch.unref();
 
@@ -668,6 +725,7 @@ async function shutdown(): Promise<void> {
     release: () => {
       browserScreens.close();
       manualShells.close();
+      transcribeGateway.close();
       stopTeamStreams();
       stopUnclaimedUpgrades();
     },

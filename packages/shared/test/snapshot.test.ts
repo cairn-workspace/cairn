@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   apiKeyRowSchema,
-  BOARD_COLUMNS,
   BRAND,
   BRAND_SLOTS,
   buildStepActionBodySchema,
@@ -237,8 +236,8 @@ describe('protocol vocabulary snapshot (02 §5/§6 canonical)', () => {
     expect({ LOCAL_STORAGE_KEYS, THIRD_PARTY_CLIENT_KEYS }).toMatchSnapshot();
   });
 
-  it('phase values + board columns + semantics (02 §4.1)', () => {
-    expect({ PHASE_VALUES, PHASE_SEMANTICS, BOARD_COLUMNS }).toMatchSnapshot();
+  it('phase values + semantics (02 §4.1)', () => {
+    expect({ PHASE_VALUES, PHASE_SEMANTICS }).toMatchSnapshot();
   });
 
   it('brand-string naming table (02 §5.8 + replacement plan §2)', () => {

@@ -2,7 +2,6 @@ import { join } from 'node:path';
 import type { RawEvent, Runtime } from '@cairn/oar-runtime';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chiefMessage,
   chief as chiefTable,
@@ -12,13 +11,17 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
-import { consumeCoordinatorInput } from '../src/services/coordinator-inputs.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { syncOarWorkerTodoStatus } from '../src/services/oar-worker-todo-sync.js';
-import { enqueueCoalescedWorkerWake } from '../src/services/oar-worker-wake-coalesce.js';
-import { reconcileOwners } from '../src/services/owner.js';
+import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
+import { enqueueCoalescedWorkerWake } from '../src/services/oar/oar-worker-wake-coalesce.js';
+import { reconcileOwners } from '../src/services/system/owner.js';
 import { bootServer, postProject, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
@@ -135,8 +138,8 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
       .where(eq(coordinatorInput.threadId, threadId))
       .all();
     expect(wakes).toHaveLength(1);
-    const matches = wakes[0]?.content.match(new RegExp(`provenance=watch:${todoId}\\b`, 'g')) ?? [];
-    expect(matches).toHaveLength(1);
+    const occurrences = (wakes[0]?.content ?? '').split(`provenance=watch:${todoId} `).length - 1;
+    expect(occurrences).toBe(1);
     expect(wakes[0]?.content).toContain('repeated failure for same todo');
     expect(wakes[0]?.content).not.toContain('first failure');
   });
@@ -337,7 +340,7 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
     expect(wakes[0]?.stepId).toBe(stepId);
   });
 
-  test('plain assistant text from [wake:failed] and non-schedule [wake:wake] turns never leaks to chiefMessage or convHub stream, while user turns still work', async () => {
+  test('plain assistant text from non-schedule [wake:wake] turns never leaks, a [wake:failed] explanation reaches the owner once, and <noop/> stays silent', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const { teamId, now, threadId } = setupFailedTodoFixture(s);
@@ -440,7 +443,13 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
             return () => {};
           },
           async prompt(input: string) {
-            const text = input.includes('USER_HELLO') ? '用户可见回复。' : '重复报错，无新进展。';
+            const text = input.includes('USER_HELLO')
+              ? '用户可见回复。'
+              : input.includes('boom-again')
+                ? '<noop/>'
+                : input.includes('boom')
+                  ? '任务 #1 失败了：boom。'
+                  : '重复报错，无新进展。';
             emit({
               kind: 'frame',
               seq: nextSeq++,
@@ -508,14 +517,12 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: join(s.dataDir, 'coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fakeRuntime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -536,6 +543,25 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
         entryId: null,
         successorStepId: null,
         createdAt: now,
+      })
+      .run();
+
+    const failedAgainStepId = newUuidv7();
+    s.db
+      .insert(coordinatorInput)
+      .values({
+        id: failedAgainStepId,
+        threadId,
+        stepId: failedAgainStepId,
+        kind: 'initial',
+        ownerMessageIds: [],
+        content: '[wake:failed] provenance=watch:todo-s229-b\n任务 #2 运行失败：boom-again',
+        conversationId: null,
+        state: 'pending',
+        attempt: 1,
+        entryId: null,
+        successorStepId: null,
+        createdAt: now + 0.5,
       })
       .run();
 
@@ -587,9 +613,13 @@ describe('s229: watch:failed wake storm & [wake:…] plain-text leak', () => {
       .all()
       .filter((m) => m.role === 'assistant');
 
-    expect(assistantRows).toHaveLength(1);
-    expect(JSON.stringify(assistantRows[0]?.content)).toContain('用户可见回复。');
-    expect(JSON.stringify(assistantRows)).not.toContain('重复报错，无新进展。');
-    expect(streamedDeltas).toEqual(['用户可见回复。']);
+    expect(assistantRows).toHaveLength(2);
+    const stored = JSON.stringify(assistantRows);
+    expect(stored).toContain('任务 #1 失败了：boom。');
+    expect(stored).toContain('用户可见回复。');
+    expect(stored).not.toContain('重复报错，无新进展。');
+    expect(stored).not.toContain('noop');
+    expect(streamedDeltas).not.toContain('重复报错，无新进展。');
+    expect(streamedDeltas).toContain('用户可见回复。');
   });
 });

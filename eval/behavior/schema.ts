@@ -170,17 +170,7 @@ export const modelFaultsSchema = z.object({
 });
 export type ModelFaults = z.infer<typeof modelFaultsSchema>;
 
-export const LIVE_GAPS = [
-  'task-lookup',
-  'team-overview',
-  'machine-status',
-  'machine-tools',
-  'history-search',
-  'hand-back',
-  'ask-card',
-  'park-todo',
-  'failed-wake-notice',
-] as const;
+export const LIVE_GAPS = ['machine-tools', 'ask-card'] as const;
 export const liveGapSchema = z.enum(LIVE_GAPS);
 export type LiveGap = z.infer<typeof liveGapSchema>;
 
@@ -267,6 +257,7 @@ export const behaviorCaseSchema = z.object({
   followUps: z.array(followUpSchema).default([]),
   modelFaults: modelFaultsSchema.optional(),
   requires: z.array(liveGapSchema).default([]),
+  twinOf: z.string().optional(),
   seed: seedSchema.default(() => ({
     projects: [],
     todos: [],
@@ -368,6 +359,7 @@ export interface BehaviorTrialResult {
   model: string;
   incomplete: boolean;
   family?: BehaviorFamily;
+  twinOf?: string;
   injectedFault?: true;
   toolCalls?: ObservedToolCall[];
   createdTodos?: CreatedTodoObservation[];
@@ -410,6 +402,13 @@ export interface FamilyCounts {
   incomplete: number;
 }
 
+export interface TwinPairMetrics {
+  pairs: number;
+  pairTrials: number;
+  bothPassed: number;
+  bothPassRate: number;
+}
+
 export interface BehaviorRunSummary {
   totalTrials: number;
   completedTrials: number;
@@ -431,6 +430,7 @@ export interface BehaviorRunSummary {
   medianWallMs: number;
   byPillar: Record<BehaviorPillar, PillarMetrics>;
   byFamily: Record<BehaviorFamily, FamilyCounts>;
+  twinPairs: TwinPairMetrics;
   spread: RepeatSpread;
 }
 

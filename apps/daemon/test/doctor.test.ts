@@ -30,7 +30,10 @@ function fakeEnv(o: Overrides = {}): DoctorEnv {
     nodeVersion: o.nodeVersion ?? '24.14.0',
     readFile: (path) => files[path],
     which: (cmd) => !(o.missing ?? []).includes(cmd),
-    run: (cmd) => ({ status: 0, stdout: o.stdout?.[cmd] ?? '' }),
+    run: (cmd) => ({
+      status: 0,
+      stdout: o.stdout?.[cmd] ?? (cmd === 'git' ? 'git version 2.47.3\n' : ''),
+    }),
     freeBytes: () => o.free ?? 100 * GIB,
   };
 }
@@ -60,6 +63,7 @@ describe('runDoctor on macOS', () => {
     expect(result.checks.map((c) => c.id)).toEqual([
       'macos',
       'node',
+      'git',
       'not-root',
       'disk',
       'versions',
@@ -71,7 +75,7 @@ describe('runDoctor on Windows', () => {
   it('reports runner readiness on Windows hosts', () => {
     const result = runDoctor(fakeEnv({ platform: 'win32' }));
     expect(result.ok).toBe(true);
-    expect(result.checks.map((c) => c.id)).toEqual(['windows', 'node', 'disk']);
+    expect(result.checks.map((c) => c.id)).toEqual(['windows', 'node', 'git', 'disk']);
   });
 });
 
@@ -83,6 +87,16 @@ describe('runDoctor on Linux', () => {
     const versions = check(linuxEnv(), 'versions');
     expect(versions.status).toBe('info');
     expect(versions.detail).toContain('kernel 7.2.0-arch1-1');
+  });
+
+  it('fails the git check below 2.31 because the base-branch guard cannot work there', () => {
+    const old = check(linuxEnv({ stdout: { git: 'git version 2.30.2\n' } }), 'git');
+    expect(old.status).toBe('fail');
+    expect(old.detail).toContain('git version 2.30.2');
+    expect(old.detail).toContain('2.31');
+    expect(runDoctor(linuxEnv({ stdout: { git: 'git version 2.30.2\n' } })).ok).toBe(false);
+    expect(check(linuxEnv({ stdout: { git: 'git version 2.31.0\n' } }), 'git').status).toBe('pass');
+    expect(check(linuxEnv({ stdout: { git: '' } }), 'git').status).toBe('fail');
   });
 
   it('fails on unsupported platforms', () => {
@@ -101,7 +115,7 @@ describe('runDoctor on Linux', () => {
   it('fails when run as root', () => {
     const c = check(linuxEnv({ uid: 0 }), 'not-root');
     expect(c.status).toBe('fail');
-    expect(c.fix).toBe('run cairn doctor as the account that will run tasks, without sudo');
+    expect(c.fix).toBe('run cairn-runner doctor as the account that will run tasks, without sudo');
   });
 
   it('warns on low disk space', () => {

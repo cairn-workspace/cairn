@@ -4,8 +4,7 @@ import type { MachineOarWorkerEvent } from '@cairn/shared';
 import { formatGitReceiptLine, type GitReceipt } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { resolveCoordinatorReplyFileSource } from '../src/coordinator/index.js';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import {
   browserSession,
@@ -21,9 +20,11 @@ import {
 import { runGit } from '../src/lib/git.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { syncOarWorkerTodoStatus } from '../src/services/oar-worker-todo-sync.js';
-import * as ownership from '../src/services/owner.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { resolveCoordinatorReplyFileSource } from '../src/services/coordinator/index.js';
+import { renderWakeState } from '../src/services/coordinator/wake-state.js';
+import { syncOarWorkerTodoStatus } from '../src/services/oar/oar-worker-todo-sync.js';
+import * as ownership from '../src/services/system/owner.js';
 import { bootServer, insertMachine, redeemTestPairing } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s152-acceptance-1212';
@@ -487,7 +488,7 @@ describe('s152 #5: Coordinator wake carries merge outcome after ship and owner f
 
     const wakes = s.db.select().from(coordinatorInput).all();
     expect(wakes.length).toBeGreaterThan(0);
-    const content = wakes[wakes.length - 1]!.content;
+    const content = renderWakeState(s.db, wakes[wakes.length - 1]!.content);
     // Must carry both the settled merge outcome and the owner's follow-up instruction!
     expect(content).toContain('已合并到 main');
     expect(content).toContain('5e09274');

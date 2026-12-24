@@ -3,11 +3,11 @@
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { redactError } from '../../../../scripts/ops/secret-redaction.mjs';
+import { redactError } from '../../../../scripts/ops/security/secret-redaction.mjs';
 
 const SCRIPT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const ROOT = process.env.VERIFY_REPO_ROOT ? resolve(process.env.VERIFY_REPO_ROOT) : SCRIPT_ROOT;
-const PASSAGE_CLI = join(ROOT, 'scripts', 'ops', 'agent-passage.mjs');
+const PASSAGE_CLI = join(ROOT, 'scripts', 'ops', 'verify', 'agent-passage.mjs');
 
 const args = process.argv.slice(2);
 const command = args[0] && !args[0].startsWith('-') ? args.shift() : 'health';

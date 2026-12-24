@@ -12,16 +12,15 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { todoPhaseForWorkerSessionStatus } from '../src/services/oar/oar-worker-todo-sync.js';
+import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
+import { providerQuotaCooldownUntil } from '../src/services/oar/worker-dispatch-runner-selection.js';
+import { getModelSources } from '../src/services/providers/providers.js';
 import {
   harnessRuntimeForProvider,
   harnessRuntimeForTeamProvider,
-} from '../src/services/dispatch-eligibility.js';
-import {
-  providerQuotaCooldownUntil,
-  resolveWorkerRouteCandidates,
-} from '../src/services/oar-worker-dispatch.js';
-import { todoPhaseForWorkerSessionStatus } from '../src/services/oar-worker-todo-sync.js';
-import { getModelSources } from '../src/services/providers.js';
+  workerToolsRefusal,
+} from '../src/services/tasks/dispatch-eligibility.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->TodoPhase', () => {
@@ -73,6 +72,11 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
           (h.id === 'claude' && src.runtime === 'claude-code') ||
           src.provider === h.id;
         const found = env.sources.find(match);
+        if (workerToolsRefusal(h.id) !== null) {
+          expect(found, `${h.id} cannot run Cairn workers`).toBeUndefined();
+          expect(httpEnv.sources.find(match), `HTTP ${h.id}`).toBeUndefined();
+          continue;
+        }
         expect(found, `missing ${h.id}`).toBeDefined();
         expect(found?.installed, `${h.id} installed`).toBe(true);
         expect(found?.runnable, `${h.id} runnable`).toBe(true);
@@ -169,7 +173,7 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
         completed: 'done',
         failed: 'failed',
         rate_limited: 'failed',
-        interrupted: 'stopped',
+        interrupted: 'failed',
         disposed: 'stopped',
       };
     for (const st of Object.keys(expectedMap) as OarSessionStatus[]) {
@@ -191,7 +195,7 @@ describe('s265 all-24-harness catalog, fail-closed routing, and SessionStatus->T
         { status: 'completed', expectedPhase: 'done' },
         { status: 'failed', expectedPhase: 'failed' },
         { status: 'rate_limited', expectedPhase: 'failed' },
-        { status: 'interrupted', expectedPhase: 'stopped' },
+        { status: 'interrupted', expectedPhase: 'failed' },
         { status: 'disposed', expectedPhase: 'stopped' },
       ];
       for (const [idx, tc] of cases.entries()) {

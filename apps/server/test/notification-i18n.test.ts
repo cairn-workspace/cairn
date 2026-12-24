@@ -13,9 +13,9 @@ import {
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, notification, todo, user } from '../src/db/schema.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
-import { questionNoticeText } from '../src/services/chief-question-store.js';
-import { notificationDisplayText } from '../src/services/notification-router.js';
+import { questionNoticeText } from '../src/services/coordinator/coordinator-question-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { notificationDisplayText } from '../src/services/notifications/notification-router.js';
 import {
   type NotificationDeps,
   notifyNoMachine,
@@ -23,10 +23,10 @@ import {
   notifyScheduleRun,
   notifyTodo,
   notifyWatchdogFlag,
-} from '../src/services/notifications.js';
-import { convertProviderSchedules } from '../src/services/provider-schedule-conversion.js';
-import { buildPushPayload } from '../src/services/push.js';
-import { formatScheduleFailureNotice } from '../src/services/schedules.js';
+} from '../src/services/notifications/notifications.js';
+import { buildPushPayload } from '../src/services/notifications/push.js';
+import { convertProviderSchedules } from '../src/services/providers/provider-schedule-conversion.js';
+import { formatScheduleFailureNotice } from '../src/services/schedules/schedules.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 const HAN = /[\p{Script=Han}]/u;

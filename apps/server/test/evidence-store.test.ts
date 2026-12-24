@@ -2,7 +2,7 @@ import { projectRecordSchema } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, expect, test } from 'vitest';
 import { project } from '../src/db/schema.js';
-import { upsertGithubConnection } from '../src/services/github-connection.js';
+import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
 import { bootServer, req } from './helpers.js';
 
 const s = bootServer({

@@ -5,10 +5,10 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, registerStepWriterGeneration } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
-import { backfillTokenUsageCost } from '../src/services/token-usage-cost.js';
+import { backfillTokenUsageCost } from '../src/services/providers/token-usage-cost.js';
 import { insertLegacyUserAndTeam } from './helpers.js';
 import { migrateAll, migrateUpTo, migrationsThrough } from './migrate-helpers.js';
 
@@ -27,8 +27,16 @@ const EXPECTED_TRIGGERS = [
   { name: 'step_require_writer_generation_update' },
 ];
 
-// Once `0310_retire_step_tables` drops the step tables, only the memory trigger remains.
-const AFTER_STEP_RETIRE_TRIGGERS = [{ name: 'agent_memory_require_writer_generation_layer' }];
+const AFTER_STEP_RETIRE_TRIGGERS = [
+  { name: 'agent_memory_require_writer_generation_layer' },
+  { name: 'session_kind_enum_insert' },
+  { name: 'session_kind_enum_update' },
+  { name: 'session_status_enum_insert' },
+  { name: 'session_status_enum_update' },
+  { name: 'todo_run_on_build_insert' },
+  { name: 'todo_run_on_todo_insert' },
+  { name: 'todo_run_on_todo_relink' },
+];
 
 const RETIRE_STEP_CUT = journal.entries.findIndex((entry) =>
   entry.tag.endsWith('_retire_step_tables'),
@@ -972,7 +980,13 @@ describe('historical migrations', () => {
         sqlite
           .prepare('INSERT INTO token_usage (buildId, model, input, output) VALUES (?, ?, ?, ?)')
           .run('build-old-cost', 'old-gw/unknown', 1000, 2000);
-        const before = db.select().from(schema.tokenUsage).all();
+        const selectLegacyUsage = () =>
+          sqlite
+            .prepare(
+              'SELECT buildId, model, input, output, costInput, costOutput, costCacheRead, costCacheWrite, costTotal FROM token_usage ORDER BY buildId, model',
+            )
+            .all();
+        const before = selectLegacyUsage();
         expect(before).toHaveLength(2);
         for (const row of before)
           expect(row).toMatchObject({
@@ -988,7 +1002,7 @@ describe('historical migrations', () => {
         );
         backfillTokenUsageCost(db);
         backfillTokenUsageCost(db);
-        expect(db.select().from(schema.tokenUsage).all()).toEqual(before);
+        expect(selectLegacyUsage()).toEqual(before);
       },
       { memory: true, foreignKeys: true },
     );

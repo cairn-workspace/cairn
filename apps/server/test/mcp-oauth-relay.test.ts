@@ -7,7 +7,7 @@ import {
 import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { mcpConnector } from '../src/db/schema.js';
-import { MCP_OAUTH_RELAY_TTL_MS } from '../src/services/oauth.js';
+import { MCP_OAUTH_RELAY_TTL_MS } from '../src/services/providers/oauth.js';
 import { bootServer, redeemTestPairing, req } from './helpers.js';
 
 afterEach(() => {

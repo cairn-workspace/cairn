@@ -1,13 +1,26 @@
 import { z } from 'zod';
 import { agentTodoSchema } from '../agent-todo.js';
+import { addVendorLoginUrlIssue } from '../external-url.js';
 import { buildRecordSchema } from '../records/build.js';
 import { recordId } from '../records/common.js';
 import { accountVendorSchema } from '../records/machine-capabilities.js';
 import { transcriptRowSchema } from '../records/message.js';
 import { notificationRecordSchema } from '../records/notification.js';
-import { accountSwitchReasonSchema, accountSwitchStateSchema } from '../records/runner-accounts.js';
+import {
+  accountLoginQrSchema,
+  accountSwitchReasonSchema,
+  accountSwitchStateSchema,
+} from '../records/runner-accounts.js';
 import { stepActivitySchema, stepJournalRowSchema } from '../records/step.js';
 import { todoRecordSchema } from '../records/todo.js';
+import { MACHINE_API_ROUTES } from './machine-api.js';
+
+export const SSE_EVENT_TYPES = {
+  machinePresence: 'machine_presence',
+  sessionUpdated: 'session.updated',
+  projectUpdated: 'project.updated',
+  todoDeleted: 'todo.deleted',
+} as const;
 
 export const SSE_CHANNELS = [
   {
@@ -24,7 +37,7 @@ export const SSE_CHANNELS = [
   },
   {
     id: 'machine',
-    endpoint: '/api/machine/stream',
+    endpoint: MACHINE_API_ROUTES.stream,
     audience: 'daemon',
     note: '机器 wake：低延迟派发唤醒 + sync 命令（M7 #319；r3 §1.5）',
   },
@@ -40,7 +53,7 @@ export const pingEventSchema = z.object({
 });
 
 export const machinePresenceEventSchema = z.object({
-  type: z.literal('machine_presence'),
+  type: z.literal(SSE_EVENT_TYPES.machinePresence),
   machineId: recordId,
   online: z.boolean(),
 });
@@ -85,10 +98,16 @@ export const chiefUpdatedEventSchema = z.object({
 export type ChiefUpdatedEvent = z.infer<typeof chiefUpdatedEventSchema>;
 
 export const projectUpdatedEventSchema = z.object({
-  type: z.literal('project.updated'),
+  type: z.literal(SSE_EVENT_TYPES.projectUpdated),
   projectId: recordId,
 });
 export type ProjectUpdatedEvent = z.infer<typeof projectUpdatedEventSchema>;
+
+export const todoDeletedEventSchema = z.object({
+  type: z.literal(SSE_EVENT_TYPES.todoDeleted),
+  todoId: recordId,
+});
+export type TodoDeletedEvent = z.infer<typeof todoDeletedEventSchema>;
 
 export const conversationMessageEventSchema = z.object({
   type: z.literal('message'),
@@ -96,6 +115,7 @@ export const conversationMessageEventSchema = z.object({
   message: transcriptRowSchema,
   deliveredQueue: z.object({ conversationId: recordId, messageId: recordId }).optional(),
   clientMessageId: z.string().min(1).max(200).optional(),
+  runSettled: z.boolean().optional(),
 });
 export type ConversationMessageEvent = z.infer<typeof conversationMessageEventSchema>;
 
@@ -167,27 +187,31 @@ export const accountLoginStateSchema = z.enum([
   'starting',
   'open-url',
   'enter-code',
+  'scan',
   'completed',
   'failed',
   'cancelled',
 ]);
 export type AccountLoginState = z.infer<typeof accountLoginStateSchema>;
 
-export const accountLoginPayloadSchema = z.object({
+const accountLoginPayloadShape = z.object({
   machineId: recordId,
   vendor: accountVendorSchema,
   loginId: z.string().min(1).max(64),
   state: accountLoginStateSchema,
   url: z.string().min(1).max(4096).optional(),
   userCode: z.string().min(1).max(256).optional(),
+  qr: accountLoginQrSchema.optional(),
   accountId: z.string().min(1).max(64).optional(),
   error: z.string().max(1000).optional(),
 });
+export const accountLoginPayloadSchema =
+  accountLoginPayloadShape.superRefine(addVendorLoginUrlIssue);
 export type AccountLoginPayload = z.infer<typeof accountLoginPayloadSchema>;
 
-export const accountLoginEventSchema = accountLoginPayloadSchema.extend({
-  type: z.literal('account_login'),
-});
+export const accountLoginEventSchema = accountLoginPayloadShape
+  .extend({ type: z.literal('account_login') })
+  .superRefine(addVendorLoginUrlIssue);
 export type AccountLoginEvent = z.infer<typeof accountLoginEventSchema>;
 
 export const accountSwitchEventSchema = z.object({
@@ -203,6 +227,8 @@ export const accountSwitchEventSchema = z.object({
 });
 export type AccountSwitchEvent = z.infer<typeof accountSwitchEventSchema>;
 
+export const accountSyncEventSchema = z.object({ type: z.literal('account_sync') });
+
 export const teamStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ping') }),
   machinePresenceEventSchema,
@@ -214,6 +240,7 @@ export const teamStreamEventSchema = z.discriminatedUnion('type', [
   chiefUpdatedEventSchema,
   accountLoginEventSchema,
   accountSwitchEventSchema,
+  accountSyncEventSchema,
   streamHelloEventSchema,
   conversationEnvelopeEventSchema,
 ]);

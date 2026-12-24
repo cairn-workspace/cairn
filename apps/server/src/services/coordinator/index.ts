@@ -1,0 +1,594 @@
+import { join } from 'node:path';
+import { classifyQuietNoop, isChiefSideThreadId, redactSecrets } from '@cairn/shared';
+import {
+  type PromptCacheAuditEntry,
+  type PromptCacheAuditSummary,
+  summarizePromptCacheAudit,
+} from '@cairn/shared/prompt-cache-audit';
+import { and, desc, eq, isNull, notLike } from 'drizzle-orm';
+import { chiefThread, coordinatorInput, project } from '../../db/schema.js';
+import { nowMs } from '../../lib/ids.js';
+import {
+  CONNECTOR_TOOL_HYDRATE_BOUND_MS,
+  hydrateMissingConnectorTools,
+  mcpConnectorDepsOf,
+} from '../integrations/mcp-servers.js';
+import {
+  type MachineDeps,
+  type StepRow,
+  upsertChiefRow,
+  withFencedTransaction,
+} from '../machines/machine-deps.js';
+import { settleCoordinatorTurn } from '../oar/agent-turn-kernel.js';
+import { OarStreamStore } from '../oar/oar-stream-store.js';
+import { stepScopeProjectId } from '../projects/picked-project.js';
+import { ProviderCredentialStateMachine } from '../providers/provider-state-machine.js';
+import { readDeployLease } from '../system/deploy-lease.js';
+import {
+  consumeCoordinatorInput,
+  promoteOrphanedPendingSteers,
+  promoteUndeliveredSteers,
+  releasePendingInitialInputs,
+  steerQueuedCoordinatorTurns,
+} from './coordinator-inputs.js';
+import { pendingQuestionInThread } from './coordinator-question-store.js';
+import { storeQuickReplies } from './coordinator-quick-replies.js';
+import { coordinatorRouteVerdict } from './coordinator-route.js';
+import { CHIEF_MSG_ID_PREFIX, chiefTurnTokenUsageByStep } from './coordinator-rows.js';
+import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
+import { hasQueuedChiefInput, placeWaitedMessagesLast } from './coordinator-turns.js';
+import { scrubProviderError } from './credentials.js';
+import { coordinatorRuntimeBlock } from './host-runtime-block.js';
+import {
+  type CoordinatorRuntimeRegistry,
+  createCoordinatorRuntimeRegistry,
+} from './oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from './oar-coordinator-supervisor.js';
+import { renderWakeState } from './wake-state.js';
+
+const COORDINATOR_SHUTDOWN_GRACE_MS = 5_000;
+
+const TICK_MS = 5_000;
+
+export interface CoordinatorLogger {
+  info(obj: object, message: string): void;
+  warn(obj: object, message: string): void;
+  error(obj: object, message: string): void;
+}
+
+export interface CoordinatorOptions {
+  machine: MachineDeps;
+  storageDir: string;
+  logger: CoordinatorLogger;
+  oarStreamStore?: OarStreamStore;
+  oarRegistry?: CoordinatorRuntimeRegistry;
+  supervisor?: OarCoordinatorSupervisor;
+  stateMachine?: ProviderCredentialStateMachine;
+  routerTools?: boolean;
+  heartbeatMs?: number;
+  tickMs?: number;
+  idleCloseMs?: number;
+  stopPollMs?: number;
+  streamIdleTimeoutMs?: number;
+  prewarmMainThreads?: boolean;
+  now?: () => number;
+}
+
+export interface Coordinator {
+  readonly supervisor: OarCoordinatorSupervisor;
+  isThreadActive(threadId: string): boolean;
+  prewarmThread(threadId: string): void;
+  wake(threadId: string): void;
+  signalSteer(threadId: string): void;
+  signalStop(threadId: string): void;
+  cacheAuditSnapshot(threadId?: string): {
+    summary: PromptCacheAuditSummary;
+    recent: PromptCacheAuditEntry[];
+  };
+  tick(): void;
+  idle(): Promise<void>;
+  close(): Promise<void>;
+}
+
+import {
+  isUnseenWakeTurn,
+  resolveCoordinatorReplyFileSource,
+  turnKindForStep,
+} from './coordinator-reply-source.js';
+import { createCoordinatorStepHelpers } from './coordinator-step-helpers.js';
+
+export { resolveCoordinatorReplyFileSource };
+
+export function startCoordinator(options: CoordinatorOptions): Coordinator {
+  const { machine, logger } = options;
+  const { db } = machine;
+  let closing = false;
+
+  const store =
+    options.oarStreamStore ??
+    new OarStreamStore({
+      db,
+      streamsDir: options.storageDir,
+    });
+  const registry =
+    options.oarRegistry ??
+    createCoordinatorRuntimeRegistry({
+      ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
+    });
+  const stateMachine = options.stateMachine ?? new ProviderCredentialStateMachine(db);
+  const supervisor =
+    options.supervisor ??
+    new OarCoordinatorSupervisor({
+      db,
+      store,
+      streamsDir: options.storageDir,
+      attachmentsDir: machine.attachmentsDir ?? join(options.storageDir, 'attachments'),
+      reposDir: machine.reposDir,
+      machineHub: machine.machineHub ?? {
+        isConnected: () => false,
+        sendToMachine: () => false,
+      },
+      ...(machine.convHub !== undefined ? { convHub: machine.convHub } : {}),
+      hub: machine.hub,
+      user: machine.user,
+      githubAppIdentity: machine.githubAppIdentity,
+      box: machine.box,
+      ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
+      ...(machine.skillsDir !== undefined ? { skillsDir: machine.skillsDir } : {}),
+      connectorBroker: {
+        deps: {
+          db,
+          mcp: mcpConnectorDepsOf(machine),
+          hub: machine.hub,
+          ...(machine.convHub !== undefined ? { convHub: machine.convHub } : {}),
+          user: machine.user,
+          ...(machine.vapidKeys !== undefined ? { vapidKeys: machine.vapidKeys } : {}),
+          reposDir: machine.reposDir,
+        },
+      },
+      registry,
+      stateMachine,
+      logger: {
+        info: ((obj: unknown, msg?: string) =>
+          logger.info(
+            typeof obj === 'object' && obj !== null ? obj : { msg: obj },
+            msg ?? '',
+          )) as never,
+        warn: ((obj: unknown, msg?: string) =>
+          logger.warn(
+            typeof obj === 'object' && obj !== null ? obj : { msg: obj },
+            msg ?? '',
+          )) as never,
+      },
+    });
+
+  const draining = new Map<string, Promise<void>>();
+  const runningSteps = new Map<string, string>();
+  const dirty = new Set<string>();
+
+  const stepHelpers = createCoordinatorStepHelpers({
+    db,
+    machine: options.machine,
+    storageDir: options.storageDir,
+    logger: options.logger,
+    runningSteps,
+    supervisor,
+    now: options.now ?? nowMs,
+    hasActiveDrain: (threadId) => draining.has(threadId),
+    wake: (threadId) => wake(threadId),
+  });
+  const {
+    threadTeam,
+    threadProject,
+    liveSteps,
+    claimHead,
+    resolveThreadLaunchConfig,
+    settleStaleActiveRunIfIdle,
+    liveThreads,
+    sweepWorkspaces,
+    recoverOrphanedThreadsOnStartup,
+  } = stepHelpers;
+  const runStep = async (row: StepRow): Promise<void> => {
+    const teamId = threadTeam(row.buildId);
+    if (teamId === null) {
+      if (!closing) releasePendingInitialInputs(db, row.id);
+      return;
+    }
+    const projectId = threadProject(row.buildId);
+    const { providers, resolvedProvider, runtime, formattedModel, effort } =
+      resolveThreadLaunchConfig(teamId, row.buildId, projectId);
+    const keyed = [providers?.router.provider, providers?.summary.provider].filter(
+      (id): id is string => id !== undefined,
+    );
+    const resolveSettledRow = (txDb: typeof db, stepRow: StepRow) => {
+      const deliveredOwners = txDb
+        .select({
+          kind: coordinatorInput.kind,
+          state: coordinatorInput.state,
+          ownerMessageIds: coordinatorInput.ownerMessageIds,
+        })
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.stepId, stepRow.id))
+        .all()
+        .flatMap((inputRow) =>
+          inputRow.kind === 'initial' || inputRow.state === 'consumed'
+            ? (inputRow.ownerMessageIds ?? [])
+            : [],
+        );
+      const mergedOwners = [...new Set([...(stepRow.ownerMessageIds ?? []), ...deliveredOwners])];
+      return {
+        settledRow: { ...stepRow, ownerMessageIds: mergedOwners },
+        mergedOwners,
+      };
+    };
+    try {
+      void hydrateMissingConnectorTools(mcpConnectorDepsOf(machine), {
+        teamId,
+        boundMs: CONNECTOR_TOOL_HYDRATE_BOUND_MS,
+      }).catch((error: unknown) => {
+        logger.warn({ teamId, error: String(error) }, 'background connector tool hydration failed');
+      });
+      if (closing) return;
+
+      const kind = turnKindForStep(row);
+      const unseenWakeBeforeRun = isUnseenWakeTurn(db, row);
+      const turnProjectId = stepScopeProjectId(row) ?? projectId;
+      placeWaitedMessagesLast(machine, row.buildId, row.ownerMessageIds ?? []);
+      const result = await supervisor.runTurn({
+        teamId,
+        threadId: row.buildId,
+        kind,
+        prompt: renderWakeState(db, row.prompt ?? ''),
+        ...(row.ownerMessageIds !== undefined && row.ownerMessageIds !== null
+          ? { ownerMessageIds: row.ownerMessageIds }
+          : {}),
+        messageId: row.id,
+        projectId: turnProjectId,
+        ...(unseenWakeBeforeRun ? { suppressTextStream: true } : {}),
+        ...(runtime !== undefined ? { runtime } : {}),
+        ...(resolvedProvider !== undefined ? { provider: resolvedProvider } : {}),
+        ...(formattedModel !== undefined ? { model: formattedModel } : {}),
+        effort: effort ?? null,
+      });
+
+      if (closing) return;
+
+      const sealedSegments = result.sealedSegments ?? [];
+      let combinedAssistantText = result.assistantText;
+
+      withFencedTransaction(machine, (txDeps) => {
+        consumeCoordinatorInput(txDeps.db, row.id);
+        const { settledRow, mergedOwners } = resolveSettledRow(txDeps.db, row);
+        const settledDirectUserTurn = kind === 'user' || mergedOwners.length > 0;
+        const noop = classifyQuietNoop({
+          text: result.assistantText,
+          isDirectUserTurn: settledDirectUserTurn,
+        });
+        const buildCombinedAssistantText = (trailingText: string): string =>
+          sealedSegments.length === 0
+            ? trailingText
+            : [
+                ...sealedSegments,
+                ...(!noop.suppress && trailingText.trim() !== '' ? [trailingText] : []),
+              ].join('\n\n');
+        combinedAssistantText = buildCombinedAssistantText(result.assistantText);
+        const unseenWakeAfterRun = isUnseenWakeTurn(txDeps.db, settledRow);
+        if (
+          !noop.suppress &&
+          !unseenWakeAfterRun &&
+          result.status === 'completed' &&
+          result.assistantText.trim() !== ''
+        ) {
+          const scopeProjectId = stepScopeProjectId(settledRow);
+          const answerText = normalizeTeamCoordinatorTaskLinks(
+            txDeps.db,
+            teamId,
+            result.assistantText.trim(),
+            scopeProjectId ?? projectId,
+          );
+          combinedAssistantText = buildCombinedAssistantText(answerText);
+          const fileSource = resolveCoordinatorReplyFileSource(
+            txDeps.db,
+            store,
+            settledRow,
+            answerText,
+          );
+          const replyId = `${CHIEF_MSG_ID_PREFIX}${row.id}`;
+          const tokenUsage = chiefTurnTokenUsageByStep(txDeps.db, row.buildId, [replyId]).get(
+            row.id,
+          );
+          upsertChiefRow(
+            txDeps,
+            {
+              id: replyId,
+              threadId: row.buildId,
+              role: 'assistant',
+              content: [{ type: 'text', text: answerText }],
+              createdAt: Math.max(nowMs(), result.minReplyCreatedAt ?? 0),
+              projectId: scopeProjectId,
+              ...(fileSource !== null ? { fileSource } : {}),
+              ...(tokenUsage !== undefined ? { tokenUsage } : {}),
+            },
+            !hasQueuedChiefInput(txDeps.db, row.buildId),
+          );
+          if (
+            result.suggestedReplies !== undefined &&
+            kind !== 'automation_wake' &&
+            pendingQuestionInThread(txDeps.db, row.buildId) === null
+          ) {
+            storeQuickReplies(txDeps, row.buildId, row.id, result.suggestedReplies);
+          }
+        }
+        const block =
+          result.status === 'failed'
+            ? coordinatorRuntimeBlock(txDeps.db, teamId, resolvedProvider)
+            : null;
+        settleCoordinatorTurn(
+          txDeps,
+          settledRow,
+          {
+            status:
+              result.status === 'completed'
+                ? 'success'
+                : result.status === 'aborted'
+                  ? 'stopped'
+                  : 'failed',
+            ...(result.error !== undefined ? { errorMessage: result.error } : {}),
+            ...(block !== null ? { failureCode: block.reason } : {}),
+            sessionId: result.sessionId,
+          },
+          {
+            assistantText: combinedAssistantText,
+            ...(block !== null ? { runtimeBlock: block } : {}),
+          },
+        );
+      });
+    } catch (error) {
+      const rawMessage = error instanceof Error ? error.message : String(error);
+      const scrubbed =
+        keyed.length > 0
+          ? scrubProviderError({ db, box: machine.box }, teamId, keyed, rawMessage)
+          : String(redactSecrets(rawMessage).value);
+      logger.error({ stepId: row.id, error: scrubbed }, 'coordinator turn failed');
+      if (!closing) {
+        try {
+          withFencedTransaction(machine, (txDeps) => {
+            const { settledRow } = resolveSettledRow(txDeps.db, row);
+            releasePendingInitialInputs(txDeps.db, row.id);
+            const block = coordinatorRuntimeBlock(txDeps.db, teamId, resolvedProvider);
+            settleCoordinatorTurn(
+              txDeps,
+              settledRow,
+              {
+                status: 'failed',
+                errorMessage: scrubbed,
+                ...(block !== null ? { failureCode: block.reason } : {}),
+                sessionId: '',
+              },
+              block !== null ? { runtimeBlock: block } : undefined,
+            );
+          });
+        } catch (settleError) {
+          logger.error(
+            { stepId: row.id, error: String(settleError) },
+            'coordinator failure settlement failed',
+          );
+        }
+      }
+    }
+  };
+
+  const drain = async (threadId: string): Promise<void> => {
+    for (;;) {
+      if (closing) return;
+      dirty.delete(threadId);
+      if (!runningSteps.has(threadId) && !supervisor.hasActiveTurn(threadId)) {
+        promoteOrphanedPendingSteers(db, threadId);
+      }
+      const row = claimHead(threadId);
+      if (row === null) {
+        if (!dirty.has(threadId)) {
+          settleStaleActiveRunIfIdle(threadId);
+          return;
+        }
+        continue;
+      }
+      runningSteps.set(threadId, row.id);
+      try {
+        await runStep(row);
+      } finally {
+        if (runningSteps.get(threadId) === row.id) runningSteps.delete(threadId);
+        const promoted =
+          promoteUndeliveredSteers(db, threadId, row.id) +
+          (!runningSteps.has(threadId) ? promoteOrphanedPendingSteers(db, threadId) : 0);
+        if (promoted > 0) dirty.add(threadId);
+      }
+      if (liveSteps(threadId)[0]?.id === row.id) return;
+    }
+  };
+
+  const startDrain = (threadId: string): void => {
+    if (closing || draining.has(threadId)) return;
+    const running = drain(threadId)
+      .catch((error: unknown) => {
+        logger.error({ threadId, error: String(error) }, 'coordinator drain failed');
+      })
+      .finally(() => {
+        draining.delete(threadId);
+        if (!closing && dirty.has(threadId)) queueMicrotask(() => startDrain(threadId));
+      });
+    draining.set(threadId, running);
+  };
+
+  const wake = (threadId: string): void => {
+    if (closing) return;
+    dirty.add(threadId);
+    if (draining.has(threadId)) {
+      const runningStepId = runningSteps.get(threadId);
+      if (runningStepId !== undefined && supervisor.hasActiveTurn(threadId)) {
+        steerQueuedCoordinatorTurns(db, threadId, runningStepId);
+        void supervisor.deliverPendingSteers(threadId, runningStepId).catch(() => {});
+      }
+      return;
+    }
+    queueMicrotask(() => startDrain(threadId));
+  };
+
+  const tick = (): void => {
+    if (closing) return;
+    for (const threadId of liveThreads()) wake(threadId);
+    sweepWorkspaces();
+  };
+
+  const launchPrewarmTarget = (
+    target: { id: string; teamId: string; projectId: string | null },
+    logMessage: string,
+  ): void => {
+    const verdict = coordinatorRouteVerdict(db, target.teamId, target.projectId, target.id);
+    if (verdict === null || 'refusal' in verdict) return;
+    const launch = resolveThreadLaunchConfig(target.teamId, target.id, target.projectId);
+    if (launch.resolvedProvider === undefined || launch.formattedModel === undefined) return;
+    void supervisor
+      .prewarmThread({
+        teamId: target.teamId,
+        threadId: target.id,
+        projectId: target.projectId,
+        ...(launch.runtime !== undefined ? { runtime: launch.runtime } : {}),
+        provider: launch.resolvedProvider,
+        model: launch.formattedModel,
+        ...(launch.effort !== undefined ? { effort: launch.effort } : {}),
+      })
+      .catch((error: unknown) => {
+        logger.warn({ threadId: target.id, error: String(error) }, logMessage);
+      });
+  };
+
+  const prewarmThread = (threadId: string): void => {
+    if (closing || readDeployLease(db).status === 'draining') return;
+    if (
+      isChiefSideThreadId(threadId) ||
+      threadId.startsWith('chief-digest-') ||
+      threadId.startsWith('chief-memory-') ||
+      threadId.startsWith('chief-background-')
+    ) {
+      return;
+    }
+    const row = db
+      .select({
+        id: chiefThread.id,
+        teamId: chiefThread.teamId,
+        projectId: chiefThread.projectId,
+      })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, threadId), isNull(chiefThread.archivedAt)))
+      .get();
+    if (row === undefined) return;
+    if (row.projectId !== null) {
+      const proj = db
+        .select({ id: project.id })
+        .from(project)
+        .where(and(eq(project.id, row.projectId), isNull(project.archivedAt)))
+        .get();
+      if (proj === undefined) return;
+    }
+    launchPrewarmTarget(row, 'coordinator thread prewarm failed');
+  };
+
+  const prewarmMainThreadsOnStartup = (): void => {
+    if (options.prewarmMainThreads !== true || closing) return;
+    if (readDeployLease(db).status === 'draining') return;
+    const mainThreads = db
+      .select({
+        id: chiefThread.id,
+        teamId: chiefThread.teamId,
+        projectId: chiefThread.projectId,
+      })
+      .from(chiefThread)
+      .where(
+        and(
+          isNull(chiefThread.archivedAt),
+          isNull(chiefThread.projectId),
+          notLike(chiefThread.id, 'chief-digest-%'),
+          notLike(chiefThread.id, 'chief-memory-%'),
+          notLike(chiefThread.id, 'chief-background-%'),
+        ),
+      )
+      .orderBy(desc(chiefThread.updatedAt), desc(chiefThread.createdAt))
+      .all();
+    const seenTeams = new Set<string>();
+    const targets: typeof mainThreads = [];
+    for (const row of mainThreads) {
+      if (seenTeams.has(row.teamId)) continue;
+      seenTeams.add(row.teamId);
+      targets.push(row);
+      if (targets.length >= 2) break;
+    }
+    for (const target of targets) {
+      launchPrewarmTarget(target, 'coordinator startup prewarm failed');
+    }
+  };
+
+  recoverOrphanedThreadsOnStartup();
+  prewarmMainThreadsOnStartup();
+  const timer = setInterval(tick, options.tickMs ?? TICK_MS);
+  timer.unref();
+  tick();
+
+  const stopping = new Set<Promise<void>>();
+
+  return {
+    supervisor,
+    isThreadActive: (threadId: string) =>
+      draining.has(threadId) || supervisor.hasActiveTurn(threadId),
+    prewarmThread,
+    wake,
+    signalSteer: (threadId: string) => {
+      const runningStepId = runningSteps.get(threadId);
+      if (runningStepId !== undefined) {
+        void supervisor.deliverPendingSteers(threadId, runningStepId).catch(() => {});
+      }
+    },
+    signalStop: (threadId: string) => {
+      const task = supervisor
+        .stopTurn(threadId)
+        .then(() => undefined)
+        .catch(() => undefined)
+        .finally(() => {
+          stopping.delete(task);
+        });
+      stopping.add(task);
+    },
+    cacheAuditSnapshot: () => ({
+      summary: summarizePromptCacheAudit([]),
+      recent: [],
+    }),
+    tick,
+    idle: async () => {
+      await Promise.resolve();
+      while (draining.size > 0 || stopping.size > 0) {
+        await Promise.allSettled([...draining.values(), ...stopping.values()]);
+      }
+    },
+    close: async (): Promise<void> => {
+      closing = true;
+      clearInterval(timer);
+      for (const threadId of [...draining.keys()]) {
+        await supervisor.stopTurn(threadId).catch(() => {});
+      }
+      await supervisor.disposeAll();
+      if (draining.size > 0) {
+        await Promise.race([
+          Promise.allSettled([...draining.values()]),
+          new Promise<void>((resolve) => {
+            const t = setTimeout(resolve, COORDINATOR_SHUTDOWN_GRACE_MS);
+            t.unref?.();
+          }),
+        ]);
+      }
+    },
+  };
+}
+
+export function coordinatorStoreDir(dataDir: string): string {
+  return join(dataDir, 'coordinator');
+}

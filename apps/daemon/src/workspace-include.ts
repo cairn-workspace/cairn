@@ -13,9 +13,11 @@ import {
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { WorktreeArchiveSummary } from '@cairn/shared';
+import { WORKSPACE_MARKERS } from '@cairn/shared';
+import { isWithinRoot } from '@cairn/shared/path-boundary';
 
-const WORKTREE_INCLUDE_FILENAME = '.worktreeinclude';
-const ARCHIVE_DIR_NAME = '.archived';
+const WORKTREE_INCLUDE_FILENAME = WORKSPACE_MARKERS.worktreeInclude;
+const ARCHIVE_DIR_NAME = WORKSPACE_MARKERS.archivedDir;
 
 /** Parse `.worktreeinclude` lines into normalized include/negation patterns. */
 export function parseWorktreeInclude(content: string): string[] {
@@ -113,24 +115,13 @@ function walkFiles(dir: string, root: string, out: string[]): void {
   }
 }
 
-function isWithinRoot(rootPath: string, candidatePath: string): boolean {
-  const rel = relative(rootPath, candidatePath);
-  return (
-    rel !== '' &&
-    rel !== '..' &&
-    !rel.startsWith('../') &&
-    !rel.startsWith('..\\') &&
-    !isAbsolute(rel)
-  );
-}
-
 function isSafeRelativePath(rootDir: string, rel: string): boolean {
   if (!rel || rel.includes('\0') || isAbsolute(rel)) return false;
   const normalized = rel.replace(/\\/g, '/').replace(/\/+$/, '');
   if (normalized === '.git' || normalized.startsWith('.git/')) return false;
   const rootResolved = resolve(rootDir);
   const resolved = resolve(rootResolved, normalized);
-  return isWithinRoot(rootResolved, resolved);
+  return isWithinRoot(rootResolved, resolved, { allowRoot: false });
 }
 
 function isAncestorRealPathContained(rootReal: string, targetPath: string): boolean {
@@ -142,7 +133,7 @@ function isAncestorRealPathContained(rootReal: string, targetPath: string): bool
   }
   try {
     const cursorReal = realpathSync(cursor);
-    return cursorReal === rootReal || isWithinRoot(rootReal, cursorReal);
+    return isWithinRoot(rootReal, cursorReal);
   } catch {
     return false;
   }
@@ -177,7 +168,7 @@ export function copyWorktreeIncludes(params: {
     const dest = join(params.targetDir, relPath);
     if (existsSync(dest)) continue;
     try {
-      if (!isWithinRoot(sourceReal, realpathSync(src))) continue;
+      if (!isWithinRoot(sourceReal, realpathSync(src), { allowRoot: false })) continue;
     } catch {
       continue;
     }
@@ -210,7 +201,7 @@ export function linkSharedDirectories(params: {
     if (!existsSync(src) || existsSync(dest)) continue;
     try {
       if (!statSync(src).isDirectory()) continue;
-      if (!isWithinRoot(sourceReal, realpathSync(src))) continue;
+      if (!isWithinRoot(sourceReal, realpathSync(src), { allowRoot: false })) continue;
     } catch {
       continue;
     }
@@ -263,6 +254,55 @@ export function archiveWorktreeMetadata(params: {
   const targetPath = join(archiveDir, `${id}.json`);
   const tmpPath = `${targetPath}.tmp-${process.pid}`;
   writeFileSync(tmpPath, `${JSON.stringify(summary, null, 2)}\n`, 'utf8');
+  renameSync(tmpPath, targetPath);
+  return targetPath;
+}
+
+const DEFAULT_DIRTY_PATCH_MAX_BYTES = 2 * 1024 * 1024;
+
+export function saveDirtyWorktreePatch(params: {
+  workspacesRoot: string;
+  conversationId: string;
+  diffText: string;
+  untrackedPaths: readonly string[];
+  maxBytes?: number;
+}): string {
+  const id = params.conversationId;
+  if (
+    !id ||
+    id === '.' ||
+    id === '..' ||
+    id.includes('/') ||
+    id.includes('\\') ||
+    id.includes('\0')
+  ) {
+    throw new Error(`invalid conversationId for dirty worktree patch: ${id}`);
+  }
+  const archiveDir = join(params.workspacesRoot, ARCHIVE_DIR_NAME);
+  if (!isSafeRelativePath(archiveDir, `${id}.patch`)) {
+    throw new Error(`invalid conversationId for dirty worktree patch: ${id}`);
+  }
+  mkdirSync(archiveDir, { recursive: true });
+  const maxBytes = params.maxBytes ?? DEFAULT_DIRTY_PATCH_MAX_BYTES;
+  const header = [
+    `# Dirty worktree backup for ${id}`,
+    '## Dirty paths',
+    ...params.untrackedPaths.map((p) => `- ${p}`),
+    '## git diff HEAD',
+    '',
+  ].join('\n');
+  const full = `${header}${params.diffText}`;
+  const fullBuf = Buffer.from(full, 'utf8');
+  const content =
+    fullBuf.length <= maxBytes
+      ? fullBuf
+      : Buffer.concat([
+          fullBuf.subarray(0, maxBytes),
+          Buffer.from('\n...<truncated by cairn dirty reclaim>\n', 'utf8'),
+        ]);
+  const targetPath = join(archiveDir, `${id}.patch`);
+  const tmpPath = `${targetPath}.tmp-${process.pid}`;
+  writeFileSync(tmpPath, content);
   renameSync(tmpPath, targetPath);
   return targetPath;
 }

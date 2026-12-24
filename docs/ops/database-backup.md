@@ -1,6 +1,6 @@
 # Server backup and recovery (#1151, #2163)
 
-The server's SQLite database is the source of truth for todos, threads and review records, the attachments directory holds the files those records point to, and `repos/` holds the only copy of every hosted project's git repository. Built-in daily backups on Mac hosts are managed by `apps/server/src/services/backup-service.ts`, while `scripts/ops/backup-server-db.sh` remains the supported standalone CLI for off-site copies (RPO 1 hour). This page is the runbook for that CLI script, the receiver on dmit, and recovery.
+The server's SQLite database is the source of truth for todos, threads and review records, the attachments directory holds the files those records point to, and `repos/` holds the only copy of every hosted project's git repository. `scripts/ops/deploy/backup-server-db.sh` is the standalone CLI for consistent SQLite snapshots and off-site copies (RPO 1 hour), with shared status records in `packages/shared/src/records/backup-status.ts`. This page is the runbook for that CLI script, the receiver on dmit, and recovery.
 
 What is not in the backup:
 
@@ -13,7 +13,7 @@ What is not in the backup:
 ## The script
 
 ```sh
-scripts/ops/backup-server-db.sh --db <server.db> --out <dir> [--keep N] \
+scripts/ops/deploy/backup-server-db.sh --db <server.db> --out <dir> [--keep N] \
   [--attachments <dir> --attachments-out <dir>] [--coordinator <dir> --coordinator-out <dir>] \
   [--skills <dir> --skills-out <dir>] [--repos <dir> --repos-out <dir>] [--remote <rsync destination>]
 ```
@@ -36,7 +36,7 @@ Requirements on the host: `sqlite3`, `gzip`, and rsync 3.x when `--attachments` 
 The self-test runs the script against a real rrsync receiver started through a fake ssh, and checks the copies byte for byte. It needs GNU rsync 3.x first on `PATH` and an rrsync that supports `-no-overwrite` (rsync 3.4 or later). CI runs it with the production operations tests. On macOS, install Homebrew's rsync and run:
 
 ```sh
-PATH=/opt/homebrew/opt/rsync/bin:$PATH node --test scripts/ops/backup-server-db.test.mjs
+PATH=/opt/homebrew/opt/rsync/bin:$PATH node --test scripts/ops/deploy/backup-server-db.test.mjs
 ```
 
 ## Scheduling off-site backups

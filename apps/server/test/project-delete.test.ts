@@ -12,13 +12,17 @@ import {
   build as buildTable,
   chief,
   chiefThread,
+  mcpConnector,
+  memoryEdit,
+  memoryEditReceipt,
+  memoryFtsMeta,
   plan as planTable,
   project as projectTable,
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { repoDirFor } from '../src/services/git.js';
-import { deleteProject } from '../src/services/projects.js';
+import { repoDirFor } from '../src/services/projects/git.js';
+import { deleteProject } from '../src/services/projects/projects.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 
 async function expectErrorShape(res: Response, status: number): Promise<void> {
@@ -376,6 +380,149 @@ describe('project deletion running guard', () => {
       opened.close();
       s.dispose();
       scratch.dispose();
+    }
+  });
+
+  test('cascade removes memory_edit and memory_fts_meta without touching team/sibling rows, and keeps every MCP server (#5502)', async () => {
+    const s = bootServer();
+    try {
+      const doomedId = await postProject(s.app, 'Doomed Project');
+      const siblingId = await postProject(s.app, 'Sibling Project');
+
+      for (const slug of ['global-slug', 'sibling-slug']) {
+        const created = await req(s.app, 'POST', `/api/teams/${s.team.id}/mcp-connectors`, {
+          kind: 'stdio',
+          slug,
+          label: slug,
+          command: 'npx',
+          args: ['-y', 'demo'],
+        });
+        expect(created.status).toBe(201);
+      }
+
+      const now = Date.now();
+      s.db
+        .insert(memoryEdit)
+        .values([
+          {
+            id: 'medit-doomed',
+            teamId: s.team.id,
+            userId: s.user.id,
+            chiefId: 'chief-1',
+            threadId: 'thread-1',
+            instruction: 'update doomed',
+            projectId: doomedId,
+            status: 'done',
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: 'medit-team',
+            teamId: s.team.id,
+            userId: s.user.id,
+            chiefId: 'chief-1',
+            threadId: 'thread-1',
+            instruction: 'update team',
+            projectId: null,
+            status: 'done',
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: 'medit-sibling',
+            teamId: s.team.id,
+            userId: s.user.id,
+            chiefId: 'chief-1',
+            threadId: 'thread-1',
+            instruction: 'update sibling',
+            projectId: siblingId,
+            status: 'done',
+            createdAt: now,
+            updatedAt: now,
+          },
+        ])
+        .run();
+
+      s.db
+        .insert(memoryEditReceipt)
+        .values({
+          id: 'mrec-doomed',
+          editId: 'medit-doomed',
+          callId: 'call-1',
+          tool: 'memory_write',
+          summary: 'wrote',
+          result: 'ok',
+          createdAt: now,
+        })
+        .run();
+
+      s.db
+        .insert(memoryFtsMeta)
+        .values([
+          {
+            docKey: `project:${doomedId}:MEMORY.md`,
+            teamId: s.team.id,
+            projectId: doomedId,
+            scope: 'project',
+            relPath: 'MEMORY.md',
+            sha256: 'abc',
+            mtimeMs: now,
+            size: 10,
+            updatedAt: now,
+          },
+          {
+            docKey: `team:${s.team.id}:MEMORY.md`,
+            teamId: s.team.id,
+            projectId: null,
+            scope: 'team',
+            relPath: 'MEMORY.md',
+            sha256: 'def',
+            mtimeMs: now,
+            size: 10,
+            updatedAt: now,
+          },
+          {
+            docKey: `project:${siblingId}:MEMORY.md`,
+            teamId: s.team.id,
+            projectId: siblingId,
+            scope: 'project',
+            relPath: 'MEMORY.md',
+            sha256: 'ghi',
+            mtimeMs: now,
+            size: 10,
+            updatedAt: now,
+          },
+        ])
+        .run();
+
+      expect((await req(s.app, 'DELETE', `/api/projects/${doomedId}`)).status).toBe(204);
+
+      const remainingConnectors = s.db.select({ slug: mcpConnector.slug }).from(mcpConnector).all();
+      expect(remainingConnectors.map((c) => c.slug).sort()).toEqual([
+        'global-slug',
+        'sibling-slug',
+      ]);
+
+      const remainingEdits = s.db.select({ id: memoryEdit.id }).from(memoryEdit).all();
+      expect(remainingEdits.map((e) => e.id).sort()).toEqual(['medit-sibling', 'medit-team']);
+      expect(
+        s.db
+          .select({ id: memoryEditReceipt.id })
+          .from(memoryEditReceipt)
+          .where(eq(memoryEditReceipt.editId, 'medit-doomed'))
+          .all(),
+      ).toHaveLength(0);
+
+      const remainingFtsMeta = s.db
+        .select({ docKey: memoryFtsMeta.docKey })
+        .from(memoryFtsMeta)
+        .all();
+      expect(remainingFtsMeta.map((m) => m.docKey).sort()).toEqual([
+        `project:${siblingId}:MEMORY.md`,
+        `team:${s.team.id}:MEMORY.md`,
+      ]);
+    } finally {
+      s.dispose();
     }
   });
 });

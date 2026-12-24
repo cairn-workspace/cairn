@@ -11,10 +11,9 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { bindTaskWakeToChat, imChatOfTodo } from '../src/services/im/task-origin.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { REPORT_PROVENANCE_PREFIX } from '../src/services/turn-provenance.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -188,7 +187,7 @@ describe('s136: dispatch_task preserves IM owner message origin for worker wake 
     bindTaskWakeToChat(s.db, {
       stepId,
       threadId,
-      provenance: `${REPORT_PROVENANCE_PREFIX}${createdTodo!.id}`,
+      provenance: `watch:${createdTodo!.id}`,
     });
 
     const boundOrigin = s.db

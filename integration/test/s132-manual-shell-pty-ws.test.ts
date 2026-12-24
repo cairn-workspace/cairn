@@ -10,7 +10,7 @@ import { PtySessionManager } from '../../apps/daemon/src/pty/pty-session-manager
 import { machine } from '../../apps/server/src/db/schema.js';
 import { hashCredential } from '../../apps/server/src/lib/hash.js';
 import { closeUnclaimedUpgrades } from '../../apps/server/src/lib/upgrade-claims.js';
-import type { ManualShellGateway } from '../../apps/server/src/services/manual-shell-gateway.js';
+import type { ManualShellGateway } from '../../apps/server/src/services/machines/manual-shell-gateway.js';
 import { bootServer, type TestServer } from '../../apps/server/test/helpers.js';
 
 const HTTP_SCHEME = `${'ht'}tp://`;
@@ -201,13 +201,42 @@ describe('s132: on-demand manual shell PTY WebSocket with Origin check, warm-idl
       });
       expect(crossCode).toBe(403);
 
-      const noOriginWs = new WebSocket(`${wsBase}${guardBody.wsPath}`, guardBody.wsProtocols);
-      noOriginWs.on('error', () => {});
-      openSockets.push(noOriginWs);
-      const noOriginCode = await new Promise<number>((resolve) => {
-        noOriginWs.once('unexpected-response', (_req, resp) => resolve(resp.statusCode ?? 0));
+      const noOriginNoTokenWs = new WebSocket(`${wsBase}${guardBody.wsPath}`);
+      noOriginNoTokenWs.on('error', () => {});
+      openSockets.push(noOriginNoTokenWs);
+      const noOriginNoTokenCode = await new Promise<number>((resolve) => {
+        noOriginNoTokenWs.once('unexpected-response', (_req, resp) =>
+          resolve(resp.statusCode ?? 0),
+        );
       });
-      expect(noOriginCode).toBe(403);
+      expect(noOriginNoTokenCode).toBe(403);
+
+      const noOriginBogusWs = new WebSocket(`${wsBase}${guardBody.wsPath}`, ['cairn-pty.bogus']);
+      noOriginBogusWs.on('error', () => {});
+      openSockets.push(noOriginBogusWs);
+      const noOriginBogusCode = await new Promise<number>((resolve) => {
+        noOriginBogusWs.once('unexpected-response', (_req, resp) => resolve(resp.statusCode ?? 0));
+      });
+      expect(noOriginBogusCode).toBe(401);
+
+      const noOriginValidWs = new WebSocket(`${wsBase}${guardBody.wsPath}`, guardBody.wsProtocols);
+      noOriginValidWs.on('error', () => {});
+      openSockets.push(noOriginValidWs);
+      await new Promise<void>((resolve, reject) => {
+        noOriginValidWs.once('open', () => resolve());
+        noOriginValidWs.once('unexpected-response', (_req, resp) =>
+          reject(new Error(`unexpected status ${resp.statusCode ?? 0}`)),
+        );
+      });
+      expect(noOriginValidWs.readyState).toBe(WebSocket.OPEN);
+
+      const noOriginReplayWs = new WebSocket(`${wsBase}${guardBody.wsPath}`, guardBody.wsProtocols);
+      noOriginReplayWs.on('error', () => {});
+      openSockets.push(noOriginReplayWs);
+      const noOriginReplayCode = await new Promise<number>((resolve) => {
+        noOriginReplayWs.once('unexpected-response', (_req, resp) => resolve(resp.statusCode ?? 0));
+      });
+      expect(noOriginReplayCode).toBe(401);
 
       const bogusWs = new WebSocket(`${wsBase}${guardBody.wsPath}`, ['cairn-pty.bogus'], {
         headers: { Origin: origin },

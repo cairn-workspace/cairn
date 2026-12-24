@@ -2,8 +2,12 @@ import { MEMORY_INDEX_TITLE } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
-import { foldMemoryIndexes, listMemoryEntries, saveMemoryEntry } from '../src/services/memory.js';
-import { deleteProject } from '../src/services/projects.js';
+import {
+  foldMemoryIndexes,
+  listMemoryEntries,
+  saveMemoryEntry,
+} from '../src/services/memory/memory.js';
+import { deleteProject } from '../src/services/projects/projects.js';
 import { AGENT_ID, H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

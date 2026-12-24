@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { computeUnifiedDiff } from '../src/services/documents.js';
+import { computeUnifiedDiff } from '../src/services/tasks/documents.js';
 
 const V1 = [
   '# 方案',

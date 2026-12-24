@@ -1,5 +1,8 @@
+import { CAIRN_HEADERS } from './protocol/headers.js';
+
 export const BRAND_SLOTS = {
   cliCommandName: { todosDev: 'tds', replacement: 'cairn' },
+  runnerCommandName: { todosDev: 'tds', replacement: 'cairn-runner' },
   envPrefix: { todosDev: 'TDS_', replacement: 'CAIRN_' },
   homeDir: { todosDev: '~/.tds', replacement: '~/.cairn' },
   workspacesDir: {
@@ -29,8 +32,11 @@ export const BRAND_SLOTS = {
   },
 } as const;
 
+export const MACOS_APP_BUNDLE_ID = 'dev.cairn.nsh';
+
 export const BRAND = {
   cliCommandName: 'cairn',
+  runnerCommandName: 'cairn-runner',
   envPrefix: 'CAIRN_',
   homeDirName: '.cairn',
   workspacesDirName: 'workspaces',
@@ -50,7 +56,7 @@ export const ENV_VARS = {
   team: 'CAIRN_TEAM',
   workspacesDir: 'CAIRN_WORKSPACES_DIR',
   home: 'CAIRN_HOME',
-  webDir: 'CAIRN_WEB_DIR',
+  host: 'CAIRN_HOST',
   githubOauthClientId: 'CAIRN_GITHUB_OAUTH_CLIENT_ID',
   githubOauthClientSecret: 'CAIRN_GITHUB_OAUTH_CLIENT_SECRET',
   token: 'CAIRN_TOKEN',
@@ -58,7 +64,6 @@ export const ENV_VARS = {
   requireToken: 'CAIRN_REQUIRE_TOKEN',
   auth: 'CAIRN_AUTH',
   skillsDir: 'CAIRN_SKILLS_DIR',
-  mcpConfig: 'CAIRN_MCP_CONFIG',
   customModelReasoning: 'CAIRN_CUSTOM_MODEL_REASONING',
   piCacheRetention: 'CAIRN_PI_CACHE_RETENTION',
   hookTimeoutMs: 'CAIRN_HOOK_TIMEOUT_MS',
@@ -69,9 +74,40 @@ export const ENV_VARS = {
   localApi: 'CAIRN_LOCAL_API',
   localApiPort: 'CAIRN_LOCAL_API_PORT',
   localApiDir: 'CAIRN_LOCAL_API_DIR',
+  serverHome: 'CAIRN_SERVER_HOME',
+  selfUpdateChild: 'CAIRN_SELF_UPDATE_CHILD',
+  selfUpdateAttempt: 'CAIRN_SELF_UPDATE_ATTEMPT',
+  selfUpdateTarget: 'CAIRN_SELF_UPDATE_TARGET',
+  desktopBundled: 'CAIRN_DESKTOP_BUNDLED',
+  updateFeedUrl: 'CAIRN_UPDATE_FEED_URL',
+  otelEnvFile: 'CAIRN_OTEL_ENV_FILE',
+  otelEndpoint: 'CAIRN_OTEL_ENDPOINT',
+  otelHeaders: 'CAIRN_OTEL_HEADERS',
+  otelEnvironment: 'CAIRN_OTEL_ENVIRONMENT',
+  allowPrivateMcpHosts: 'CAIRN_ALLOW_PRIVATE_MCP_HOSTS',
+  daemonLogRedirected: 'CAIRN_DAEMON_LOG_REDIRECTED',
+  portBase: 'CAIRN_PORT_BASE',
+  portEnd: 'CAIRN_PORT_END',
+  portRange: 'CAIRN_PORT_RANGE',
+  errorEventLog: 'CAIRN_ERROR_EVENT_LOG',
+  mdns: 'CAIRN_MDNS',
+  webOrigin: 'CAIRN_WEB_ORIGIN',
+  disableExternalConnectors: 'CAIRN_DISABLE_EXTERNAL_CONNECTORS',
+  bootstrap: 'CAIRN_BOOTSTRAP',
+  disableDepsTemplate: 'CAIRN_DISABLE_DEPS_TEMPLATE',
+  taskTitle: 'CAIRN_TASK_TITLE',
+  helperDepth: 'CAIRN_HELPER_DEPTH',
+  parentSessionId: 'CAIRN_PARENT_SESSION_ID',
+  sharedReadonlyHelper: 'CAIRN_SHARED_READONLY_HELPER',
+  gitCredProtocol: 'CAIRN_GIT_CRED_PROTOCOL',
+  gitCredHost: 'CAIRN_GIT_CRED_HOST',
+  gitCredUsername: 'CAIRN_GIT_CRED_USERNAME',
+  gitCredFile: 'CAIRN_GIT_CRED_FILE',
+  localServerEntry: 'CAIRN_LOCAL_SERVER_ENTRY',
+  localRunnerEntry: 'CAIRN_LOCAL_RUNNER_ENTRY',
 } as const;
 
-export const OWNER_CHANNEL_HEADER = 'x-cairn-owner-channel';
+export const OWNER_CHANNEL_HEADER = CAIRN_HEADERS.ownerChannel;
 export const OWNER_CHANNEL_READY = 'cairn-owner-channel-ready';
 export const OWNER_CHANNEL_MESSAGE = 'cairn-owner-channel';
 export const PAGE_CAPTURE_REQUEST = 'cairn-page-capture';
@@ -103,5 +139,5 @@ export function conversationWipRef(conversationId: string): string {
 
 export const PUBLISHED_PACKAGES = {
   server: { name: '@xiechimon/cairn', command: 'cairn' },
-  cli: { name: '@xiechimon/cairn-cli', command: 'cairn' },
+  cli: { name: '@xiechimon/cairn-cli', command: 'cairn-runner' },
 } as const;

@@ -1,0 +1,283 @@
+import type {
+  AccountLoginStatus,
+  CairnTeam,
+  MachineVendorAccounts,
+  HostConfig,
+} from "./types";
+import { cairnFetch } from "./http";
+
+export function putTopModels(
+  host: HostConfig,
+  teamId: string,
+  models: readonly { provider: string; modelId: string; thinkingLevel: string | null }[],
+  updatedAt: number | null,
+): Promise<{ models: { provider: string; modelId: string; thinkingLevel: string | null }[] | null; updatedAt: number | null }> {
+  const cleanOrigin = host.url.replace(/\/+$/, "");
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
+    method: "PUT",
+    headers: { Origin: cleanOrigin },
+    body: { models, updatedAt },
+  });
+}
+
+export function setActiveMachineAccount(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  vendor: string,
+  accountId: string,
+): Promise<{ runningSessions?: { busy?: boolean }[] }> {
+  return cairnFetch(host, `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/active`, {
+    method: "PUT",
+    body: { accountId },
+  });
+}
+
+const accountsPath = (teamId: string, hostId: string) =>
+  `/api/teams/${encodeURIComponent(teamId)}/machines/${encodeURIComponent(hostId)}/accounts`;
+
+export async function fetchHostAccounts(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+): Promise<Record<string, MachineVendorAccounts> | null> {
+  const body = await cairnFetch<{ accounts?: Record<string, MachineVendorAccounts> | null }>(host, accountsPath(teamId, hostId));
+  return body.accounts ?? null;
+}
+
+export function startAccountLogin(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  vendor: string,
+  options: { mode?: "import" | "replace"; accountId?: string; label?: string } = {},
+): Promise<{ loginId: string }> {
+  return cairnFetch(host, `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/login`, {
+    method: "POST",
+    body: options,
+  });
+}
+
+export function renameHostAccount(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  vendor: string,
+  accountId: string,
+  label: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/${encodeURIComponent(accountId)}`,
+    { method: "PATCH", body: { label } },
+  );
+}
+
+export function reorderHostAccounts(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  vendor: string,
+  accountIds: readonly string[],
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/order`,
+    { method: "PUT", body: { accountIds: [...accountIds] } },
+  );
+}
+
+export function saveProviderOrder(
+  host: HostConfig,
+  teamId: string,
+  order: readonly string[],
+): Promise<{ order: string[] }> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/provider-order`, {
+    method: "PUT",
+    body: { order: [...order] },
+  });
+}
+
+export function checkRuntimeUpdates(
+  host: HostConfig,
+  teamId: string,
+  options: { machineId?: string; runtime?: string } = {},
+): Promise<{ ok: boolean; machines: string[] }> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers/runtimes/check-updates`, {
+    method: "POST",
+    body: options,
+  });
+}
+
+export function triggerRuntimeUpdate(
+  host: HostConfig,
+  teamId: string,
+  runtime: string,
+  machineId?: string,
+): Promise<{ ok: boolean; machines: string[] }> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/providers/runtimes/${encodeURIComponent(runtime)}/update`,
+    { method: "POST", body: machineId ? { machineId } : {} },
+  );
+}
+
+export function deleteHostAccount(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  vendor: string,
+  accountId: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/${encodeURIComponent(accountId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function pollAccountLogin(host: HostConfig, teamId: string, hostId: string, loginId: string): Promise<AccountLoginStatus> {
+  return cairnFetch(host, `${accountsPath(teamId, hostId)}/logins/${encodeURIComponent(loginId)}`);
+}
+
+export function submitAccountLoginCode(
+  host: HostConfig,
+  teamId: string,
+  hostId: string,
+  loginId: string,
+  code: string,
+): Promise<unknown> {
+  return cairnFetch(host, `${accountsPath(teamId, hostId)}/logins/${encodeURIComponent(loginId)}/code`, {
+    method: "POST",
+    body: { code },
+  });
+}
+
+export function cancelAccountLogin(host: HostConfig, teamId: string, hostId: string, loginId: string): Promise<unknown> {
+  return cairnFetch(host, `${accountsPath(teamId, hostId)}/logins/${encodeURIComponent(loginId)}/cancel`, { method: "POST" });
+}
+
+export function testProvider(
+  host: HostConfig,
+  teamId: string,
+  providerId: string,
+  model?: string,
+): Promise<{ ok?: boolean; status?: string; latencyMs?: number | null; error?: string | null; reason?: string | null }> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(providerId)}/test`,
+    { method: "POST", body: model ? { model } : {} },
+  );
+}
+
+export function testSubscriptionModel(
+  host: HostConfig,
+  teamId: string,
+  vendor: string,
+  model: string,
+): Promise<{ ok?: boolean; status?: string; latencyMs?: number | null; error?: string | null; reason?: string | null }> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/subscription-models/${encodeURIComponent(vendor)}/test`,
+    { method: "POST", body: { model } },
+  );
+}
+
+export function updateTopModels(
+  host: HostConfig,
+  teamId: string,
+  models: { provider: string; modelId: string; thinkingLevel?: string | null }[],
+): Promise<unknown> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/top-models`, {
+    method: "PUT",
+    body: {
+      models: models.map((m) => ({ ...m, thinkingLevel: m.thinkingLevel ?? null })),
+    },
+  });
+}
+
+export interface CreateProviderInput {
+  providerId: string;
+  label: string;
+  baseUrl: string;
+  api: "anthropic-messages" | "openai-completions" | "openai-responses";
+  apiKey?: string | null;
+  models?: { id: string; name: string }[];
+}
+
+export function createCairnProvider(
+  host: HostConfig,
+  teamId: string,
+  body: CreateProviderInput,
+): Promise<unknown> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers`, {
+    method: "POST",
+    body,
+  });
+}
+
+export function updateCairnProvider(
+  host: HostConfig,
+  teamId: string,
+  id: string,
+  body: Partial<CreateProviderInput>,
+): Promise<unknown> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}/providers/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body,
+  });
+}
+
+export function patchTeam(
+  host: HostConfig,
+  teamId: string,
+  patch: { automaticAccountSwitching: boolean },
+): Promise<CairnTeam> {
+  return cairnFetch(host, `/api/teams/${encodeURIComponent(teamId)}`, { method: "PATCH", body: patch });
+}
+
+export type LocalServerKind = "ollama" | "openai";
+
+export type LocalProbe =
+  | { status: "found"; models: string[]; embeddings: number }
+  | { status: "empty" | "timeout" | "unreachable" | "needsKey" | "unexpected" | "badAddress" };
+
+const LOCAL_PROBE_TIMEOUT_MS = 4000;
+const EMBEDDING_MODEL = /embed/i;
+
+export function localServerRoot(address: string): string | null {
+  const typed = address.trim();
+  try {
+    const url = new URL(/^https?:\/\//i.test(typed) ? typed : `http://${typed}`);
+    return `${url.origin}${url.pathname.replace(/\/+$/, "").replace(/\/v1$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+function modelNames(kind: LocalServerKind, body: unknown): string[] | null {
+  const listed = body as { models?: { name?: string }[] | null; data?: { id?: string }[] | null } | null;
+  if (kind === "ollama") return Array.isArray(listed?.models) ? listed.models.map((m) => m.name ?? "").filter(Boolean) : null;
+  return Array.isArray(listed?.data) ? listed.data.map((m) => m.id ?? "").filter(Boolean) : null;
+}
+
+export async function probeLocalModels(kind: LocalServerKind, address: string, apiKey: string): Promise<LocalProbe> {
+  const root = localServerRoot(address);
+  if (!root) return { status: "badAddress" };
+  const signal = AbortSignal.timeout(LOCAL_PROBE_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${root}${kind === "ollama" ? "/api/tags" : "/v1/models"}`, {
+      signal,
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+    });
+    if (res.status === 401 || res.status === 403) return { status: "needsKey" };
+    const names = res.ok ? modelNames(kind, await res.json().catch(() => null)) : null;
+    if (signal.aborted) return { status: "timeout" };
+    if (!names) return { status: "unexpected" };
+    const models = names.filter((name) => !EMBEDDING_MODEL.test(name));
+    return models.length > 0 ? { status: "found", models, embeddings: names.length - models.length } : { status: "empty" };
+  } catch {
+    return { status: signal.aborted ? "timeout" : "unreachable" };
+  }
+}
+

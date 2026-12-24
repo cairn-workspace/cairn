@@ -95,6 +95,44 @@ async function darwinMarkerHolders(
   return holders;
 }
 
+function buildChildrenMap(rows: readonly ProcessRow[]): Map<number, number[]> {
+  const children = new Map<number, number[]>();
+  for (const row of rows) {
+    const siblings = children.get(row.ppid) ?? [];
+    siblings.push(row.pid);
+    children.set(row.ppid, siblings);
+  }
+  return children;
+}
+
+function expandDescendants(
+  children: ReadonlyMap<number, readonly number[]>,
+  seeds: Iterable<number>,
+  found: Set<number>,
+): void {
+  const queue: number[] = [];
+  for (const pid of seeds) {
+    if (pid > 1 && pid !== process.pid && pid !== process.ppid && !found.has(pid)) {
+      queue.push(pid);
+    }
+  }
+  while (queue.length > 0) {
+    const pid = queue.pop();
+    if (pid === undefined || found.has(pid)) continue;
+    found.add(pid);
+    for (const childPid of children.get(pid) ?? []) {
+      if (
+        childPid > 1 &&
+        childPid !== process.pid &&
+        childPid !== process.ppid &&
+        !found.has(childPid)
+      ) {
+        queue.push(childPid);
+      }
+    }
+  }
+}
+
 export class ProcessTree {
   private members = new Set<number>();
 
@@ -107,26 +145,17 @@ export class ProcessTree {
   private async collect(portableMarkerScan: boolean): Promise<ProcessRow[]> {
     const linux = process.platform === 'linux';
     const rows = linux ? await readLinuxProcesses() : await readPortableProcesses();
-    const children = new Map<number, number[]>();
-    for (const row of rows) {
-      const siblings = children.get(row.ppid) ?? [];
-      siblings.push(row.pid);
-      children.set(row.ppid, siblings);
-    }
-    const found = new Set<number>(this.members);
-    const queue = [this.rootPid];
-    while (queue.length > 0) {
-      const pid = queue.pop();
-      if (pid === undefined || found.has(pid)) continue;
-      found.add(pid);
-      queue.push(...(children.get(pid) ?? []));
-    }
-    for (const row of rows) if (row.pgid === this.rootPid) found.add(row.pid);
-    if (linux) {
-      for (const pid of await markerHolders(rows, this.marker)) found.add(pid);
-    } else if (portableMarkerScan && process.platform === 'darwin') {
-      for (const pid of await darwinMarkerHolders(rows, this.marker, found)) found.add(pid);
-    }
+    const children = buildChildrenMap(rows);
+    const found = new Set<number>();
+    const seeds = new Set<number>([this.rootPid, ...this.members]);
+    for (const row of rows) if (row.pgid === this.rootPid) seeds.add(row.pid);
+    expandDescendants(children, seeds, found);
+    const marked = linux
+      ? await markerHolders(rows, this.marker)
+      : portableMarkerScan && process.platform === 'darwin'
+        ? await darwinMarkerHolders(rows, this.marker, found)
+        : [];
+    expandDescendants(children, marked, found);
     found.delete(process.pid);
     found.delete(process.ppid);
     const live = rows.filter((row) => found.has(row.pid));
@@ -148,27 +177,20 @@ export class ProcessTree {
     }
   }
 
-  private anyKnownAlive(): boolean {
-    const exists = (pid: number) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'EPERM';
-      }
-    };
-    return exists(-this.rootPid) || [...this.members].some(exists);
-  }
-
   async snapshot(): Promise<void> {
     await this.collect(false);
   }
 
   async kill(): Promise<void> {
-    await this.collect(true);
+    const initial = await this.collect(true);
+    if (!initial.some((row) => !row.zombie)) return;
     this.signalAll('SIGTERM');
     const graceEnds = Date.now() + this.graceMs;
-    while (Date.now() < graceEnds && this.anyKnownAlive()) await sleep(POLL_MS);
+    while (Date.now() < graceEnds) {
+      await sleep(POLL_MS);
+      const live = await this.collect(false);
+      if (!live.some((row) => !row.zombie)) return;
+    }
     for (let attempt = 0; attempt < 20; attempt += 1) {
       const live = await this.collect(true);
       if (!live.some((row) => !row.zombie)) return;
@@ -216,9 +238,11 @@ export class StepReaper {
     if (linux) holders = await markerHolders(rows, this.marker);
     else if (process.platform === 'darwin')
       holders = await darwinMarkerHolders(rows, this.marker, new Set());
+    const children = buildChildrenMap(rows);
+    const expanded = new Set<number>();
+    expandDescendants(children, holders, expanded);
     const members = new Map<number, ProcessRow>();
-    for (const pid of holders) {
-      if (pid === process.pid || pid === process.ppid) continue;
+    for (const pid of expanded) {
       const row = byId.get(pid);
       if (row !== undefined) members.set(pid, row);
     }

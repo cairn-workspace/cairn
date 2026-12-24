@@ -4,13 +4,13 @@ import { afterEach, expect, test, vi } from 'vitest';
 import webpush from 'web-push';
 import { openMemoryDb } from '../src/db/client.js';
 import { pushDelivery, pushSubscription } from '../src/db/schema.js';
-import type { PushMessage, VapidKeys } from '../src/services/push.js';
+import type { PushMessage, VapidKeys } from '../src/services/notifications/push.js';
 import {
   pushAlertWakeups,
   sendMustReachAlert,
   smtpAlertFallback,
   sweepPendingPushAlerts,
-} from '../src/services/push-alerts.js';
+} from '../src/services/notifications/push-alerts.js';
 
 const sampleMessage: PushMessage = {
   title: 'Build failed\r\non main',
@@ -363,15 +363,26 @@ test('sweepPendingPushAlerts marks received, skips fresh pending, settles expire
         fallbackClaimedAt: now - 34_999,
         alertStatus: 'sending',
       },
+      {
+        id: 'sw-null-msg',
+        userId: 'u1',
+        teamId: 't1',
+        message: null,
+        createdAt: now - 700_000,
+        receivedAt: null,
+        alertStatus: 'pending',
+      },
     ])
     .run();
 
   const sentIds: string[] = [];
+  const sentHrefs = new Map<string, string>();
   await sweepPendingPushAlerts(
     db,
     {
-      send: async (_msg, id) => {
+      send: async (msg, id) => {
         sentIds.push(id);
+        sentHrefs.set(id, msg.href);
       },
     },
     now,
@@ -385,5 +396,7 @@ test('sweepPendingPushAlerts marks received, skips fresh pending, settles expire
   expect(statusOf('sw-expired-pending')).toBe('fallback-accepted');
   expect(statusOf('sw-stale-exact')).toBe('fallback-accepted');
   expect(statusOf('sw-sending-fresh')).toBe('sending');
-  expect(sentIds.sort()).toEqual(['sw-expired-pending', 'sw-stale-exact']);
+  expect(statusOf('sw-null-msg')).toBe('fallback-accepted');
+  expect(sentIds.sort()).toEqual(['sw-expired-pending', 'sw-null-msg', 'sw-stale-exact']);
+  expect(sentHrefs.get('sw-null-msg')).toBe('cairn://chief');
 });

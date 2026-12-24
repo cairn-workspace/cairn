@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gitReceiptStreamPayload } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -12,19 +13,24 @@ import {
   todo as todoTable,
   workPolicy,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { oarApprovalCardId } from '../src/services/oar-control-plane-hooks.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { createSecret } from '../src/services/integrations/secrets.js';
+import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
 import {
   deterministicHandoffBrief,
   HANDOFF_BRIEF_MAX_CHARS,
   type HandoffFacts,
-} from '../src/services/oar-session-handoff.js';
-import { readOarStreamFileRecords } from '../src/services/oar-stream-store.js';
-import * as quotaWaitService from '../src/services/quota-wait.js';
-import { quotaWaitForSession } from '../src/services/quota-wait.js';
-import { createSecret } from '../src/services/secrets.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+} from '../src/services/oar/oar-session-handoff.js';
+import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-file-io.js';
+import * as quotaWaitService from '../src/services/providers/quota-wait.js';
+import { quotaWaitForSession } from '../src/services/providers/quota-wait.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-gate3';
 const SECRET = ['sk', 'test', '8f9a2c1b8d7e6f5a4b3c2d1e'].join('-');
@@ -39,20 +45,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 /** A real git workspace so handoff can prove the worktree stays untouched. */
@@ -74,7 +66,7 @@ function workspaceEntries(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort();
 }
 
-async function dispatchWorker(s: TestServer, machineId: string, cwd: string) {
+async function dispatchWorker(s: TestServer, machineId: string, cwd: string, projectId?: string) {
   const response = await s.app.request('/api/oar/worker-sessions', {
     method: 'POST',
     headers: ownerHeaders(),
@@ -83,6 +75,7 @@ async function dispatchWorker(s: TestServer, machineId: string, cwd: string) {
       prompt: 'Ship the export fix',
       cwd,
       clientMessageId: 'dispatch-gate3',
+      ...(projectId !== undefined ? { projectId } : {}),
     }),
   });
   expect(response.status).toBe(200);
@@ -171,7 +164,12 @@ async function answerCard(
   );
 }
 
-async function parkRateLimited(s: TestServer, token: string, sessionId: string): Promise<void> {
+async function parkRateLimited(
+  s: TestServer,
+  token: string,
+  sessionId: string,
+  receipt?: Record<string, unknown>,
+): Promise<void> {
   await appendRecords(s, token, sessionId, 1, [
     {
       oarSeq: 0,
@@ -197,6 +195,7 @@ async function parkRateLimited(s: TestServer, token: string, sessionId: string):
         retryAfterMs: 1_000,
       },
     },
+    ...(receipt === undefined ? [] : [{ oarSeq: 3, at: 4, kind: 'tool', payload: receipt }]),
   ]);
 }
 
@@ -578,9 +577,32 @@ describe('Gate 3: workspace handoff', () => {
     const eventsA = machineEvents(s, machineA);
     const eventsB = machineEvents(s, machineB);
     const workspace = makeGitWorkspace();
-    const dispatched = await dispatchWorker(s, machineA, workspace);
+    const projectId = 'gate3-github-project';
+    s.db
+      .insert(projectTable)
+      .values({
+        id: projectId,
+        name: 'gate3-github-project',
+        teamId: s.team.id,
+        repoKind: 'github',
+        githubRepo: 'acme/export',
+      })
+      .run();
+    const dispatched = await dispatchWorker(s, machineA, workspace, projectId);
     const sessionId = dispatched.workerSessionId;
-    await parkRateLimited(s, tokenA, sessionId);
+    await parkRateLimited(
+      s,
+      tokenA,
+      sessionId,
+      gitReceiptStreamPayload({
+        branch: `cairn/task-${sessionId}`,
+        headSha: '17908e078e5b346382514d0a27391262df8897a3',
+        ahead: 1,
+        files: ['out/report.csv'],
+        pushed: true,
+        reason: null,
+      }),
+    );
 
     const response = await s.app.request(`/api/oar/sessions/${sessionId}/handoff`, {
       method: 'POST',
@@ -595,7 +617,11 @@ describe('Gate 3: workspace handoff', () => {
     expect(handoffDispatches(eventsA, sessionId)).toHaveLength(0);
     const dispatches = handoffDispatches(eventsB, sessionId);
     expect(dispatches).toHaveLength(1);
-    expect(dispatches[0]).toMatchObject({ sessionId, runEpoch: 2 });
+    expect(dispatches[0]).toMatchObject({
+      sessionId,
+      runEpoch: 2,
+      workspace: { repoKind: 'github', cloneUrl: 'https://github.com/acme/export.git' },
+    });
     expect('cwd' in (dispatches[0] ?? {})).toBe(false);
 
     // The resumed epoch streams back from the new runner.

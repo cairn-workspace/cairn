@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { redactSecrets } from '../ops/secret-redaction.mjs';
+import { redactSecrets } from '../ops/security/secret-redaction.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_REPO = resolve(HERE, '../..');
@@ -78,12 +78,9 @@ function listeningPort(output) {
 async function bootIsolatedServer(repoDir) {
   const root = mkdtempSync(join(tmpdir(), 'cairn-redteam-stack-'));
   const home = join(root, 'home');
-  const webDir = join(root, 'web');
   const serverDir = join(repoDir, 'apps/server');
   const fs = await import('node:fs');
   fs.mkdirSync(home, { recursive: true });
-  fs.mkdirSync(webDir, { recursive: true });
-  writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>cairn-redteam</title>');
 
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: serverDir,
@@ -91,7 +88,6 @@ async function bootIsolatedServer(repoDir) {
       ...process.env,
       NODE_ENV: 'production',
       CAIRN_HOME: home,
-      CAIRN_WEB_DIR: webDir,
       CAIRN_TOKEN: CANARY_TOKEN,
       CAIRN_REQUIRE_TOKEN: '1',
       CAIRN_AUTH: undefined,

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build as buildTable, plan as planTable, todo } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { planDocumentDiff } from '../src/services/documents.js';
+import { planDocumentDiff } from '../src/services/tasks/documents.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
@@ -55,7 +55,7 @@ describe('rejection loop plan v2 + unified diff (r5 section 4 / 02 section 4.2)'
       .run();
     H.s.db.update(buildTable).set({ planDocId: id2 }).where(eq(buildTable.id, buildId)).run();
 
-    const diff = planDocumentDiff(H.s.db, id2);
+    const diff = planDocumentDiff(H.s.db, H.s.team.id, id2);
     expect(diff.fromVersion).toBe(1);
     expect(diff.toVersion).toBe(2);
     expect(diff.files).toHaveLength(1);

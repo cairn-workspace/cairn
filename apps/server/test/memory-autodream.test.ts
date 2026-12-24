@@ -12,14 +12,14 @@ import {
   AUTODREAM_MIN_NEW_SESSIONS,
   maybeRunAutoDream,
   maybeRunAutoDreamForTeam,
-} from '../src/services/memory-autodream.js';
+} from '../src/services/memory/memory-autodream.js';
 import {
   MEMORY_REMOVED_FILE,
   memoryVersions,
   readMemoryDocument,
   restoreMemorySnapshot,
   writeMemoryDocumentAtomic,
-} from '../src/services/memory-files.js';
+} from '../src/services/memory/memory-files.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

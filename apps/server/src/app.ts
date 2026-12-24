@@ -1,97 +1,27 @@
-import { existsSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { extname, join, resolve, sep } from 'node:path';
 import { hasOwnerPassword } from '@cairn/shared/owner-password';
 import { Hono } from 'hono';
 import { compress } from 'hono/compress';
+import { HTTPException } from 'hono/http-exception';
 import type { Logger } from 'pino';
 import type { AppContext } from './context.js';
 import { HttpError } from './lib/errors.js';
 import { limitApiRequestBody } from './lib/request-body-limit.js';
 import { runWithLocale } from './lib/request-locale.js';
 import { registerTokenAuth } from './lib/token-auth.js';
-import { createRoutes } from './routes.js';
-import { createMachineRoutes, registerMachineAuth } from './routes-machine.js';
-import { createPreviewRoutes } from './routes-preview.js';
-import { createRemoteRoutes } from './routes-remote.js';
-import { createRunnerInstallRoutes } from './routes-runner-install.js';
-import { resolveBrowserSession } from './services/browser-session.js';
-import { NotFoundError } from './services/builds.js';
+import { createRoutes } from './routes/index.js';
+import { createMachineRoutes, registerMachineAuth } from './routes/machine.js';
+import { createPreviewRoutes } from './routes/preview.js';
+import { createRemoteRoutes } from './routes/remote.js';
+import { createRunnerInstallRoutes } from './routes/runner-install.js';
+import { resolveBrowserSession } from './services/machines/browser-session.js';
 import {
   deviceStreamsOf,
   pairedDeviceExists,
   pairedDeviceIdOfToken,
   touchPairedDevice,
-} from './services/paired-devices.js';
-import { PhaseTransitionError } from './services/phase.js';
-
-const CONTENT_TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json',
-  '.webmanifest': 'application/manifest+json',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.ttf': 'font/ttf',
-  '.txt': 'text/plain; charset=utf-8',
-  '.map': 'application/json',
-};
-
-const API_PREFIXES = ['/api/', '/_mp/'];
-const HASHED_ASSET_PREFIX = 'assets/';
-const HASHED_ASSET_CACHE = 'public, max-age=31536000, immutable';
-const UNHASHED_FILE_CACHE = 'public, max-age=3600';
-
-function registerStaticSpa(app: Hono, webDir: string): void {
-  const root = resolve(webDir);
-  const indexFile = join(root, 'index.html');
-  app.get('/*', compress(), async (c) => {
-    const { pathname } = new URL(c.req.url);
-    let decoded: string;
-    try {
-      decoded = decodeURIComponent(pathname);
-    } catch {
-      return c.json({ error: 'Not found' }, 404);
-    }
-    if (API_PREFIXES.some((p) => decoded.startsWith(p))) {
-      return c.json({ error: 'Not found' }, 404);
-    }
-    const rel = decoded.replace(/^\/+/, '');
-    let filePath = rel === '' ? indexFile : resolve(join(root, rel));
-    if (filePath !== root && !filePath.startsWith(root + sep)) {
-      return c.json({ error: 'Not found' }, 404);
-    }
-    if (existsSync(filePath) && statSync(filePath).isDirectory()) {
-      filePath = join(filePath, 'index.html');
-    }
-    if (!existsSync(filePath) || !statSync(filePath).isFile()) {
-      if (!existsSync(indexFile) || rel.startsWith(HASHED_ASSET_PREFIX)) {
-        return c.json({ error: 'Not found' }, 404);
-      }
-      filePath = indexFile;
-    }
-    const isIndex = filePath === indexFile;
-    const body = await readFile(filePath);
-    c.header('content-type', CONTENT_TYPES[extname(filePath)] ?? 'application/octet-stream');
-    c.header(
-      'cache-control',
-      isIndex
-        ? 'no-cache'
-        : rel.startsWith(HASHED_ASSET_PREFIX)
-          ? HASHED_ASSET_CACHE
-          : UNHASHED_FILE_CACHE,
-    );
-    return c.body(new Uint8Array(body));
-  });
-}
+} from './services/machines/paired-devices.js';
+import { NotFoundError } from './services/tasks/builds.js';
+import { PhaseTransitionError } from './services/tasks/phase.js';
 
 export function createApiRoutes(ctx: AppContext) {
   return new Hono()
@@ -150,7 +80,6 @@ export function createApp(ctx: AppContext, logger?: Logger) {
   app.route('/', createApiRoutes(ctx));
   app.route('/', createRunnerInstallRoutes(ctx));
   app.route('/', createPreviewRoutes(ctx));
-  if (ctx.webDir) registerStaticSpa(app, ctx.webDir);
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));
   app.onError((err, c) => {
@@ -163,6 +92,9 @@ export function createApp(ctx: AppContext, logger?: Logger) {
         },
         err.status as 400,
       );
+    }
+    if (err instanceof HTTPException) {
+      return c.json({ error: err.message }, err.status as 400);
     }
     if (err instanceof NotFoundError) {
       return c.json({ error: err.message }, 404);

@@ -1,14 +1,14 @@
 import { eq } from 'drizzle-orm';
 import { expect, onTestFinished, test } from 'vitest';
 import { build, chief, chiefMessage, chiefThread, todo } from '../src/db/schema.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { bootServer, insertMachine, postProject, req, seedSessionRoute } from './helpers.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { bootServer, insertMachine, postProject, req, seedTaskModel } from './helpers.js';
 
 test('daily ticks and a scheduler restart never create research, even with the retired option', async () => {
   const s = bootServer();
   onTestFinished(() => s.dispose());
   insertMachine(s);
-  seedSessionRoute(s);
+  seedTaskModel(s);
   const projectId = await postProject(s.app, 'project');
   s.db
     .insert(chief)

@@ -7,7 +7,7 @@ import {
   CAIRN_TURN_LOCK_ENV,
   CAIRN_TURN_LOCK_EXTENSION_SOURCE,
   writeTurnLockFile,
-} from '../src/services/oar-pi-turn-lock-extension.js';
+} from '../src/services/oar/oar-pi-turn-lock-extension.js';
 
 const tempDirs: string[] = [];
 
@@ -90,7 +90,7 @@ describe('cairn-turn-lock Pi extension', () => {
     expect(onToolCall?.({ toolName: 'write' })).toBeUndefined();
   });
 
-  test('reports accurate block reasons for mail, memory-edit, and report turn locks', async () => {
+  test('reports accurate block reasons for mail and memory-edit turn locks', async () => {
     const dir = makeTempDir('cairn-turn-lock-kinds-');
     const extPath = join(dir, 'cairn-turn-lock.mjs');
     writeFileSync(extPath, CAIRN_TURN_LOCK_EXTENSION_SOURCE, 'utf8');
@@ -105,7 +105,6 @@ describe('cairn-turn-lock Pi extension', () => {
     for (const [state, expectedReason] of [
       ['locked:mail', 'mail turn cannot call bash'],
       ['locked:memory-edit', 'memory-edit turn cannot call bash'],
-      ['locked:report', 'report turn cannot call bash'],
     ] as const) {
       writeTurnLockFile(lockFile, state);
       expect(onToolCall?.({ toolName: 'bash' })).toEqual({

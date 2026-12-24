@@ -4,9 +4,9 @@ import { platform, userInfo } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { user as userTable } from '../src/db/schema.js';
-import { fillSystemAvatar } from '../src/services/system-avatar.js';
+import { fillSystemAvatar } from '../src/services/system/system-avatar.js';
 import { bootServer, req } from './helpers.js';
 
 vi.mock('node:os', async (original) => {

@@ -1,16 +1,16 @@
 import { COMPACTION_ROW_KIND } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { chiefMessage } from '../../src/db/schema.js';
+import { chiefMessage, todo } from '../../src/db/schema.js';
 import { HttpError } from '../../src/lib/errors.js';
-import { rewindChiefThread } from '../../src/services/chief.js';
 import {
-  readCompactionSegment,
-  readHistory,
-  searchHistory,
-} from '../../src/services/chief-history.js';
-import { recordCompactionMarker } from '../../src/services/compaction-state.js';
-import { H, registerChiefHarness, toolDeps } from '../chief-harness.js';
+  compactionMarkerOf,
+  recordCompactionMarker,
+  saveCompactionSummary,
+} from '../../src/services/conversations/compaction-state.js';
+import { readCompactionSummary } from '../../src/services/conversations/compaction-summary.js';
+import { readHistory, searchHistory } from '../../src/services/coordinator/coordinator-history.js';
+import { H, registerChiefHarness } from '../chief-harness.js';
 
 registerChiefHarness();
 
@@ -35,6 +35,26 @@ function markers() {
     .where(and(eq(chiefMessage.threadId, H.threadId), eq(chiefMessage.role, 'system')))
     .all()
     .filter((row) => String(row.content).includes(COMPACTION_ROW_KIND));
+}
+
+function insertTodoRow(id: string, seqNum: number, title: string, phase: 'building' | 'done') {
+  H.s.db
+    .insert(todo)
+    .values({
+      id,
+      teamId: H.teamId,
+      projectId: H.projectId,
+      title,
+      spec: '',
+      phase,
+      phaseAt: BASE,
+      seqNum,
+      orderIndex: 0,
+      hasChanges: false,
+      hasPlan: false,
+      v: 1,
+    })
+    .run();
 }
 
 test('a replayed compaction writes one divider', () => {
@@ -104,18 +124,19 @@ test('history tools search and page a tool result that compaction removed', asyn
   expect(read.messages[0]?.content).not.toContain('payload omitted');
 });
 
-test('marker and panel reads are scoped and tolerate bad records', () => {
+test('marker and summary reads are scoped and tolerate empty or missing markers', async () => {
   H.s.db.insert(chiefMessage).values(markerRow('bad-marker', BASE)).run();
   const scope = { threadId: H.threadId, userId: H.userId, teamId: H.teamId };
-  expect(() => readCompactionSegment(H.s.db, scope, 'missing')).toThrow(HttpError);
-  expect(() =>
-    readCompactionSegment(H.s.db, { ...scope, userId: 'someone-else' }, 'bad-marker'),
-  ).toThrow(HttpError);
+  await expect(readCompactionSummary({ db: H.s.db }, scope, 'missing')).rejects.toThrow(HttpError);
+  await expect(
+    readCompactionSummary({ db: H.s.db }, { ...scope, userId: 'someone-else' }, 'bad-marker'),
+  ).rejects.toThrow(HttpError);
   expect(readHistory(H.s.db, scope, ['bad-marker']).messages[0]?.content).toBe('');
-  expect(() => readCompactionSegment(H.s.db, scope, 'bad-marker')).not.toThrow();
+  const emptyRes = await readCompactionSummary({ db: H.s.db }, scope, 'bad-marker');
+  expect(emptyRes).toEqual({ markerId: 'bad-marker', empty: true, summary: null });
 });
 
-test('an unresolved boundary falls back to the previous divider', () => {
+test('an unresolved boundary falls back to the previous divider', async () => {
   H.s.db
     .insert(chiefMessage)
     .values([
@@ -124,28 +145,30 @@ test('an unresolved boundary falls back to the previous divider', () => {
         id: 'user-1',
         threadId: H.threadId,
         role: 'user' as const,
-        content: 'first request',
+        content: '排查桌面端窗口拖动问题',
         createdAt: BASE + 10,
       },
       {
         id: 'robot-1',
         threadId: H.threadId,
         role: 'assistant' as const,
-        content: [{ type: 'text', text: 'first answer' }],
+        content: [{ type: 'text', text: '已确认顶栏拦截区域原因' }],
         createdAt: BASE + 20,
       },
       markerRow('divider-2', BASE + 30),
     ])
     .run();
-  const segment = readCompactionSegment(
-    H.s.db,
+  const res = await readCompactionSummary(
+    { db: H.s.db },
     { threadId: H.threadId, userId: H.userId, teamId: H.teamId },
     'divider-2',
   );
-  expect(segment.messages.map((m) => m.id)).toEqual(['user-1', 'robot-1']);
+  expect(res.empty).toBe(false);
+  expect(res.summary?.messageCount).toBe(2);
+  expect(res.summary?.lead).toContain('排查桌面端窗口拖动问题');
 });
 
-test('the previous marker boundary, not its write time, starts the next segment', () => {
+test('the previous marker boundary, not its write time, starts the next segment', async () => {
   H.s.db
     .insert(chiefMessage)
     .values([
@@ -153,7 +176,7 @@ test('the previous marker boundary, not its write time, starts the next segment'
         id: 'old-before-first',
         threadId: H.threadId,
         role: 'user' as const,
-        content: 'summarized by the first compaction',
+        content: '旧片段的专属内容',
         createdAt: BASE,
       },
       markerRow(
@@ -170,21 +193,24 @@ test('the previous marker boundary, not its write time, starts the next segment'
         id: 'kept-last-time',
         threadId: H.threadId,
         role: 'user' as const,
-        content: 'kept verbatim last time, summarized this time',
+        content: '新片段才纳入的内容',
         createdAt: BASE + 20,
       },
       markerRow('divider-second', BASE + 30),
     ])
     .run();
-  const segment = readCompactionSegment(
-    H.s.db,
+  const res = await readCompactionSummary(
+    { db: H.s.db },
     { threadId: H.threadId, userId: H.userId, teamId: H.teamId },
     'divider-second',
   );
-  expect(segment.messages.map((m) => m.id)).toEqual(['kept-last-time']);
+  expect(res.empty).toBe(false);
+  expect(res.summary?.messageCount).toBe(1);
+  expect(res.summary?.lead).toContain('新片段才纳入的内容');
+  expect(res.summary?.lead).not.toContain('旧片段的专属内容');
 });
 
-test('a multi-row boundary entry is excluded as a whole', () => {
+test('a multi-row boundary entry is excluded as a whole', async () => {
   H.s.db
     .insert(chiefMessage)
     .values([
@@ -212,36 +238,252 @@ test('a multi-row boundary entry is excluded as a whole', () => {
     { db: H.s.db, hub: { publishMessage: () => {} } },
     { threadId: H.threadId, firstKept: '40', entries: 5, reason: 'threshold', summaryChars: 1 },
   );
-  const segment = readCompactionSegment(
-    H.s.db,
+  const res = await readCompactionSummary(
+    { db: H.s.db },
     { threadId: H.threadId, userId: H.userId, teamId: H.teamId },
     boundary ?? '',
   );
-  expect(segment.messages.map((m) => m.id)).not.toContain('text-row');
-  expect(segment.messages.map((m) => m.id)).not.toContain('tool-row');
+  expect(res.empty).toBe(true);
+  expect(res.summary).toBeNull();
 });
 
-test('a rewind removes the divider it rewinds past', () => {
+test('toolcall dispatch JSON is stripped and linked todos receive live phases', async () => {
+  const todoId = 'todo-flash-138';
+  insertTodoRow(todoId, 138, '排查并修复发消息时界面一闪一闪的状态问题', 'building');
   H.s.db
     .insert(chiefMessage)
     .values([
       {
-        id: 'anchor',
+        id: 'u-flash',
         threadId: H.threadId,
         role: 'user' as const,
-        content: 'anchor',
-        createdAt: BASE,
+        content: '还有一个问题就是在发信息的时候有一闪一闪的状态',
+        createdAt: BASE + 10,
       },
-      markerRow('divider-4', BASE + 10),
+      {
+        id: 'tool-dispatch',
+        threadId: H.threadId,
+        role: 'assistant' as const,
+        content: JSON.stringify({
+          kind: 'toolcall',
+          call: {
+            id: 'call-dispatch-1',
+            name: 'dispatch_task',
+            arguments: { title: '排查并修复发消息时界面一闪一闪的状态问题' },
+            result: JSON.stringify({
+              id: todoId,
+              todoId,
+              seqNum: 138,
+              title: '排查并修复发消息时界面一闪一闪的状态问题',
+              workerSessionId: 'yxyaragJfj2tWOUXX8MKS',
+            }),
+            isError: false,
+          },
+        }),
+        createdAt: BASE + 20,
+      },
+      {
+        id: 'a-flash',
+        threadId: H.threadId,
+        role: 'assistant' as const,
+        content: [
+          {
+            type: 'text',
+            text: `已新开任务 [排查并修复发消息时界面一闪一闪的状态问题](todo:${todoId})，完成后会自动汇报。`,
+          },
+        ],
+        createdAt: BASE + 30,
+      },
+      markerRow('divider-clean', BASE + 40),
     ])
     .run();
-  rewindChiefThread(toolDeps(), H.teamId, H.threadId, { messageId: 'anchor' });
-  expect(markers().map((row) => row.id)).not.toContain('divider-4');
-  expect(() =>
-    readCompactionSegment(
-      H.s.db,
-      { threadId: H.threadId, userId: H.userId, teamId: H.teamId },
-      'divider-4',
-    ),
-  ).toThrow(HttpError);
+
+  const res = await readCompactionSummary(
+    { db: H.s.db },
+    { threadId: H.threadId, userId: H.userId, teamId: H.teamId },
+    'divider-clean',
+  );
+  const serialized = JSON.stringify(res);
+  expect(serialized).not.toContain('toolcall');
+  expect(serialized).not.toContain('workerSessionId');
+  expect(serialized).not.toContain('yxyaragJfj2tWOUXX8MKS');
+  expect(res.empty).toBe(false);
+  expect(res.summary?.tasks).toEqual([
+    expect.objectContaining({
+      todoId,
+      title: '排查并修复发消息时界面一闪一闪的状态问题',
+      phase: 'building',
+    }),
+  ]);
+});
+
+test('historical markers without cached summary generate on demand once and reuse cache', async () => {
+  const todoId = 'todo-cache-1';
+  insertTodoRow(todoId, 139, '排查并优化发消息后响应等待时间过长的问题', 'building');
+  H.s.db
+    .insert(chiefMessage)
+    .values([
+      {
+        id: 'u-slow',
+        threadId: H.threadId,
+        role: 'user' as const,
+        content: '发信息后等待响应太久，尽量提速',
+        createdAt: BASE + 10,
+      },
+      {
+        id: 'a-slow',
+        threadId: H.threadId,
+        role: 'assistant' as const,
+        content: [
+          {
+            type: 'text',
+            text: `已派给任务 [排查并优化发消息后响应等待时间过长的问题](todo:${todoId})。`,
+          },
+        ],
+        createdAt: BASE + 20,
+      },
+      markerRow('divider-ondemand', BASE + 30),
+    ])
+    .run();
+
+  let calls = 0;
+  const summarize = async () => {
+    calls += 1;
+    return JSON.stringify({
+      lead: '本段围绕首响延迟展开排查。',
+      decisions: ['优先治理热路径首响延迟。'],
+      tasks: [{ todoId, title: '排查并优化发消息后响应等待时间过长的问题', note: '正在定位阻塞' }],
+      pending: ['确认等待上限预期'],
+      narrative: [{ label: '排查启动', text: '已派发专项排查任务。' }],
+      clues: ['热路径位于 `apps/server/src/services/coordinator/oar-coordinator-supervisor.ts`'],
+    });
+  };
+
+  const scope = { threadId: H.threadId, userId: H.userId, teamId: H.teamId };
+  const first = await readCompactionSummary({ db: H.s.db, summarize }, scope, 'divider-ondemand');
+  expect(calls).toBe(1);
+  expect(first.summary?.source).toBe('model');
+  expect(first.summary?.decisions).toEqual(['优先治理热路径首响延迟。']);
+  expect(first.summary?.tasks[0]?.phase).toBe('building');
+
+  const stored = H.s.db
+    .select({ content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.id, 'divider-ondemand'))
+    .get();
+  expect(compactionMarkerOf(stored?.content)?.summary?.source).toBe('model');
+
+  H.s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, todoId)).run();
+  const second = await readCompactionSummary({ db: H.s.db, summarize }, scope, 'divider-ondemand');
+  expect(calls).toBe(1);
+  expect(second.summary?.source).toBe('model');
+  expect(second.summary?.tasks[0]?.phase).toBe('done');
+});
+
+test('concurrent summary reads for the same marker coalesce to one model call', async () => {
+  H.s.db
+    .insert(chiefMessage)
+    .values([
+      {
+        id: 'u-concurrent',
+        threadId: H.threadId,
+        role: 'user' as const,
+        content: '并发读取摘要测试消息',
+        createdAt: BASE + 10,
+      },
+      markerRow('divider-concurrent', BASE + 20),
+    ])
+    .run();
+
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const summarize = async () => {
+    calls += 1;
+    await gate;
+    return JSON.stringify({
+      lead: '并发合并生成的结果。',
+      decisions: ['同一压缩点只生成一次摘要。'],
+      tasks: [],
+      pending: [],
+      narrative: [],
+      clues: [],
+    });
+  };
+
+  const scope = { threadId: H.threadId, userId: H.userId, teamId: H.teamId };
+  const p1 = readCompactionSummary({ db: H.s.db, summarize }, scope, 'divider-concurrent');
+  const p2 = readCompactionSummary({ db: H.s.db, summarize }, scope, 'divider-concurrent');
+  release();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  expect(calls).toBe(1);
+  expect(r1.summary?.lead).toBe('并发合并生成的结果。');
+  expect(r2.summary?.lead).toBe('并发合并生成的结果。');
+});
+
+test('unregistered summary model falls back cleanly to deterministic summary without throwing', async () => {
+  H.s.db
+    .insert(chiefMessage)
+    .values([
+      {
+        id: 'u-fallback',
+        threadId: H.threadId,
+        role: 'user' as const,
+        content: '请帮我核对移动端弹窗宽度',
+        createdAt: BASE + 10,
+      },
+      markerRow('divider-fallback', BASE + 20),
+    ])
+    .run();
+
+  const res = await readCompactionSummary(
+    { db: H.s.db, box: H.s.secretBox },
+    { threadId: H.threadId, userId: H.userId, teamId: H.teamId },
+    'divider-fallback',
+  );
+  expect(res.empty).toBe(false);
+  expect(res.summary?.source).toBe('deterministic');
+  expect(res.summary?.lead).toContain('请帮我核对移动端弹窗宽度');
+});
+
+test('summary HTTP route returns cached structured summary with live todo state', async () => {
+  const todoId = 'todo-http-1';
+  insertTodoRow(todoId, 140, '压缩弹窗改为结构简报', 'building');
+  H.s.db
+    .insert(chiefMessage)
+    .values([markerRow('divider-http', BASE + 10)])
+    .run();
+  saveCompactionSummary(H.s.db, H.threadId, 'divider-http', {
+    lead: '已确认采用结构简报展示摘要。',
+    decisions: ['隐藏原始工具调用 JSON。'],
+    tasks: [{ todoId, title: '旧标题' }],
+    pending: [],
+    narrative: [],
+    clues: [],
+    source: 'model',
+    generatedAt: BASE + 10,
+    startAt: BASE,
+    endAt: BASE + 5,
+    messageCount: 6,
+  });
+
+  const res = await H.s.app.request(
+    `/api/teams/${H.teamId}/chief/threads/${H.threadId}/compactions/divider-http`,
+  );
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as {
+    markerId: string;
+    empty: boolean;
+    summary: { lead: string; tasks: { todoId: string; title: string; phase: string }[] };
+  };
+  expect(body.markerId).toBe('divider-http');
+  expect(body.empty).toBe(false);
+  expect(body.summary.lead).toBe('已确认采用结构简报展示摘要。');
+  expect(body.summary.tasks[0]).toMatchObject({
+    todoId,
+    title: '压缩弹窗改为结构简报',
+    phase: 'building',
+  });
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { httpsUrlSchema } from '../external-url.js';
 import { epochMs, recordId } from './common.js';
 
 export const providerApiSchema = z.enum([
@@ -17,8 +18,8 @@ export const modelCostRatesSchema = z.object({
 export type ModelCostRates = z.infer<typeof modelCostRatesSchema>;
 
 export const providerModelSchema = z.object({
-  id: z.string(),
-  name: z.string(),
+  id: z.string().trim().min(1),
+  name: z.string().trim().min(1),
   cost: modelCostRatesSchema.optional(),
   contextWindow: z.number().int().positive().optional(),
   maxTokens: z.number().int().positive().optional(),
@@ -70,11 +71,17 @@ export function isValidProviderBaseUrl(value: string): boolean {
   return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname !== '';
 }
 
-const providerIdSchema = z.string().trim().min(1);
-const providerLabelSchema = z.string().trim().min(1);
+export const PROVIDER_ID_MAX = 128;
+export const PROVIDER_LABEL_MAX = 120;
+export const PROVIDER_BASE_URL_MAX = 2048;
+export const PROVIDER_API_KEY_MAX = 4096;
+
+const providerIdSchema = z.string().trim().min(1).max(PROVIDER_ID_MAX);
+const providerLabelSchema = z.string().trim().min(1).max(PROVIDER_LABEL_MAX);
 const providerBaseUrlSchema = z
   .string()
   .trim()
+  .max(PROVIDER_BASE_URL_MAX)
   .refine(isValidProviderBaseUrl, 'baseUrl must be a valid http(s) URL');
 
 export const createProviderBodySchema = z.object({
@@ -85,7 +92,7 @@ export const createProviderBodySchema = z.object({
   authHeader: z.boolean().optional(),
   compat: providerCompatSchema.optional(),
   models: z.array(providerModelSchema).optional(),
-  apiKey: z.string().nullish(),
+  apiKey: z.string().max(PROVIDER_API_KEY_MAX).nullish(),
 });
 export type CreateProviderBody = z.infer<typeof createProviderBodySchema>;
 
@@ -105,6 +112,7 @@ export const providerFailureSchema = z.enum([
   'invalid',
   'network',
   'no-model',
+  'tools',
 ]);
 export type ProviderFailure = z.infer<typeof providerFailureSchema>;
 
@@ -143,11 +151,11 @@ export const upstreamModelsResultSchema = z.discriminatedUnion('status', [
 export type UpstreamModelsResult = z.infer<typeof upstreamModelsResultSchema>;
 
 export const probeProviderModelsRequestSchema = z.object({
-  providerId: z.string().min(1).max(128),
-  baseUrl: z.string().min(1).max(2048),
+  providerId: z.string().min(1).max(PROVIDER_ID_MAX),
+  baseUrl: z.string().min(1).max(PROVIDER_BASE_URL_MAX),
   api: providerApiSchema,
   authHeader: z.boolean().optional(),
-  apiKey: z.string().max(4096).nullish(),
+  apiKey: z.string().max(PROVIDER_API_KEY_MAX).nullish(),
 });
 export type ProbeProviderModelsRequest = z.infer<typeof probeProviderModelsRequestSchema>;
 
@@ -257,14 +265,14 @@ export const OAUTH_FAMILIES: readonly OAuthFamily[] = [
 ];
 
 export const oauthAuthorizeResponseSchema = z.object({
-  authorizationUrl: z.string(),
+  authorizationUrl: httpsUrlSchema,
 });
 export type OAuthAuthorizeResponse = z.infer<typeof oauthAuthorizeResponseSchema>;
 
 export const xaiDeviceStartResponseSchema = z.object({
   state: z.string(),
   userCode: z.string(),
-  verificationUri: z.string().url(),
+  verificationUri: httpsUrlSchema,
   intervalSeconds: z.number().positive(),
   expiresInSeconds: z.number().positive(),
 });

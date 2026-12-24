@@ -9,7 +9,7 @@ Each night `run.mjs` ranks the files that changed most in the last 90 days times
 ```sh
 git clone https://github.com/xiechimon/cairn ~/cairn-nightly-scan
 mkdir -p ~/.config/systemd/user
-cp ~/cairn-nightly-scan/scripts/nightly-scan/systemd/cairn-nightly-scan.* ~/.config/systemd/user/
+cp ~/cairn-nightly-scan/infra/systemd/cairn-nightly-scan.* ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now cairn-nightly-scan.timer
 ```

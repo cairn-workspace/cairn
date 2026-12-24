@@ -1,28 +1,25 @@
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { mcpConnectorRecordSchema } from '@cairn/shared';
 import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { githubConnection, mcpConnector } from '../src/db/schema.js';
-import type { DnsLookupFn } from '../src/services/connector-url-safety.js';
+import type { DnsLookupFn } from '../src/services/integrations/connector-url-safety.js';
 import {
   adoptGithubConnectorGrants,
   pollGithubConnectorDevice,
-} from '../src/services/mcp-github-connector.js';
+} from '../src/services/integrations/mcp-github-connector.js';
 import {
   checkMcpConnector,
   createMcpConnector,
-  createPublicOAuthFetch,
   type GithubAppRegistration,
   hydrateMissingConnectorTools,
   type McpConnectorDeps,
   refreshMcpConnectorToken,
-  stepConnectorEndpoints,
   updateMcpConnector,
-} from '../src/services/mcp-servers.js';
+} from '../src/services/integrations/mcp-servers.js';
+import { stepConnectorEndpoints } from '../src/services/integrations/mcp-servers-runtime.js';
+import { createPublicOAuthFetch } from '../src/services/integrations/mcp-servers-store.js';
 import { githubAuthFake } from './fakes/github-auth.js';
 import { bootServer, req } from './helpers.js';
 
@@ -74,17 +71,12 @@ const publicDnsLookup: DnsLookupFn = async () => [{ address: '93.184.216.34', fa
 
 function boot(
   fetch: typeof globalThis.fetch,
-  claudeJson?: unknown,
   githubApp?: GithubAppRegistration,
   githubFetch?: McpConnectorDeps['githubFetch'],
 ) {
-  const dir = makeTestTempDir('cairn-mcp-conn-');
-  const mcpConfigPath = join(dir, 'claude.json');
-  if (claudeJson !== undefined) writeFileSync(mcpConfigPath, JSON.stringify(claudeJson));
   const s = bootServer({
     mcpFetch: fetch,
     mcpDnsLookupFn: publicDnsLookup,
-    mcpConfigPath,
     ...(githubApp !== undefined ? { mcpGithubApp: githubApp } : {}),
     ...(githubFetch !== undefined ? { githubFetch } : {}),
   });
@@ -93,7 +85,6 @@ function boot(
   const deps: McpConnectorDeps = {
     db: s.db,
     box: s.secretBox,
-    mcpConfigPath,
     fetch,
     oauthFetch: fetch,
     oauthState: s.mcpOAuthState,
@@ -219,12 +210,29 @@ describe('MCP connectors', () => {
   test('a loopback or .localhost connector is refused before the probe reaches the network', async () => {
     const mcp = fakeMcp();
     const { s, deps } = boot(mcp.fetch);
-    const created = createMcpConnector(deps, s.team.id, {
-      kind: 'custom',
-      slug: 'loopback',
-      label: 'Loopback',
-      url: 'https://127.0.0.1:8443/mcp',
-    });
+    expect(() =>
+      createMcpConnector(deps, s.team.id, {
+        kind: 'custom',
+        slug: 'loopback-blocked',
+        label: 'Loopback Blocked',
+        url: 'https://127.0.0.1:8443/mcp',
+      }),
+    ).toThrow(/blocked private or metadata host/);
+
+    const prevAllow = process.env.CAIRN_ALLOW_PRIVATE_MCP_HOSTS;
+    process.env.CAIRN_ALLOW_PRIVATE_MCP_HOSTS = '127.0.0.1';
+    let created: ReturnType<typeof createMcpConnector>;
+    try {
+      created = createMcpConnector(deps, s.team.id, {
+        kind: 'custom',
+        slug: 'loopback',
+        label: 'Loopback',
+        url: 'https://127.0.0.1:8443/mcp',
+      });
+    } finally {
+      if (prevAllow === undefined) delete process.env.CAIRN_ALLOW_PRIVATE_MCP_HOSTS;
+      else process.env.CAIRN_ALLOW_PRIVATE_MCP_HOSTS = prevAllow;
+    }
     expect(await checkMcpConnector(deps, s.team.id, created.id)).toMatchObject({
       status: 'error',
     });
@@ -315,15 +323,12 @@ describe('MCP connectors', () => {
     expect(await context7.json()).toMatchObject({ headerNames: [], status: 'connected' });
   });
 
-  test('slugs: reserved, duplicate and local entries are refused', async () => {
-    const { s, base } = boot(fakeMcp().fetch, {
-      mcpServers: { Linear: { url: 'https://mcp.linear.app/mcp' } },
-    });
+  test('slugs: reserved and duplicate entries are refused', async () => {
+    const { s, base } = boot(fakeMcp().fetch);
     const custom = (slug: string) =>
       req(s.app, 'POST', base, { kind: 'custom', slug, label: slug, url: 'https://x.test/mcp' });
     expect((await custom('cairn')).status).toBe(400);
     expect((await custom('Bad_Slug')).status).toBe(400);
-    expect((await custom('linear')).status).toBe(409);
     expect((await custom('acme')).status).toBe(201);
     expect((await custom('acme')).status).toBe(409);
   });
@@ -525,7 +530,13 @@ function bootOAuth(opts: AuthWorldOptions = {}) {
     const res = await booted.s.app.request(`/api/oauth/callback?${new URLSearchParams(query)}`, {
       redirect: 'manual',
     });
-    return res.headers.get('location') ?? '';
+    const status = res.headers.get('x-cairn-oauth-status') ?? '';
+    const connector = res.headers.get('x-cairn-oauth-connector');
+    const reason = res.headers.get('x-cairn-oauth-reason');
+    const params = new URLSearchParams({ oauth: status });
+    if (connector !== null) params.set('connector', connector);
+    if (reason !== null) params.set('reason', reason);
+    return params.toString();
   };
   const row = () => booted.s.db.select().from(mcpConnector).get();
   const expire = (expiresAt = 1) => {
@@ -562,11 +573,9 @@ describe('MCP connector OAuth', () => {
       redirect_uris: [`${ORIGIN}/api/oauth/callback`],
     });
     expect(t.row()).toBeUndefined();
-    const location = await t.callback({ code: 'code-ok', state: started.state, iss: AS });
+    const outcome = await t.callback({ code: 'code-ok', state: started.state, iss: AS });
     const row = t.row();
-    expect(location).toBe(
-      `${ORIGIN}/app/resources/mcp-servers?oauth=connected&connector=${row?.id}`,
-    );
+    expect(outcome).toBe(`oauth=connected&connector=${row?.id}`);
     expect(row).toMatchObject({
       authKind: 'oauth',
       status: 'connected',
@@ -593,7 +602,7 @@ describe('MCP connector OAuth', () => {
 
   test('a wrong or missing issuer, a denied consent and a failed exchange create nothing', async () => {
     const t = bootOAuth({ metadata: { authorization_response_iss_parameter_supported: true } });
-    const landing = `${ORIGIN}/app/resources/mcp-servers?oauth=error&reason=`;
+    const landing = 'oauth=error&reason=';
     const wrong = await t.start(linearStart);
     expect(
       await t.callback({ code: 'code-ok', state: wrong.state, iss: 'https://evil.test' }),
@@ -949,7 +958,7 @@ function githubWorld(opts: GithubWorldOptions = {}) {
 
 function bootGithub(opts: GithubWorldOptions = {}, app: GithubAppRegistration = GH_APP) {
   const world = githubWorld(opts);
-  const booted = boot(world.fetch, undefined, app, world.fetch);
+  const booted = boot(world.fetch, app, world.fetch);
   const device = `${booted.base}/github/device`;
   const texts: string[] = [];
   const call = async (method: string, path: string, body?: unknown) => {

@@ -1,0 +1,694 @@
+import {
+  ASK_USER_QUESTION_KIND,
+  askUserQuestionContentSchema,
+  type CompactionSummary,
+  type CompactionSummaryLiveTask,
+  type CompactionSummaryNarrativeItem,
+  type CompactionSummaryResponse,
+  type CompactionSummaryTaskRef,
+  compactionSummaryResponseSchema,
+  compactionSummarySchema,
+  type Phase,
+  REQUEST_SECRET_TOOL,
+  redactSecrets,
+  type SecretBox,
+  secretCardOf,
+  thinkingLevelSchema,
+} from '@cairn/shared';
+import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
+import type { Logger } from 'pino';
+import { z } from 'zod';
+import type { Db } from '../../db/client.js';
+import { databaseIdentity } from '../../db/identity.js';
+import { chiefMessage, todo } from '../../db/schema.js';
+import { HttpError } from '../../lib/errors.js';
+import {
+  type HistoryScope,
+  previousMarkerAt,
+  requireOwnThread,
+} from '../coordinator/coordinator-history.js';
+import { coordinatorProviders } from '../coordinator/credentials.js';
+import { providerBinding } from '../coordinator/provider-binding.js';
+import { createLightweightModels, summarizerFor } from '../providers/lightweight-model.js';
+import { compactionMarkerOf, saveCompactionSummary } from './compaction-state.js';
+
+export type CompactionSummarize = (prompt: string) => Promise<string | null>;
+
+export interface CompactionSummaryDeps {
+  db: Db;
+  box?: SecretBox | undefined;
+  logger?: Pick<Logger, 'warn'> | undefined;
+  summarize?: CompactionSummarize | undefined;
+}
+
+interface DiscoveredTask {
+  todoId: string;
+  title: string;
+}
+
+interface SegmentFacts {
+  transcriptLines: string[];
+  userLines: string[];
+  assistantLines: string[];
+  tasks: DiscoveredTask[];
+  pending: string[];
+  clues: string[];
+  memoryCount: number;
+  startAt: number | null;
+  endAt: number | null;
+  messageCount: number;
+}
+
+const SEGMENT_MAX_ROWS = 200;
+const SEGMENT_MAX_CHARS = 30_000;
+const SUMMARIZE_TIMEOUT_MS = 25_000;
+const TASK_LINK_RE = /\[([^\]\n]{1,200})\]\(todo:([A-Za-z0-9_-]+)\)/g;
+const PATH_CLUE_RE = /\b(?:apps|packages|scripts|docs)\/[A-Za-z0-9_./-]{2,80}(?:\.[A-Za-z0-9]+)?/g;
+const TOOLCALL_LINE_RE = /^\[toolcall:[^\n]*\]$/gm;
+const NOOP_RE = /<noop\s*\/>/gi;
+
+const inFlightByDb = new WeakMap<Db, Map<string, Promise<CompactionSummaryResponse>>>();
+
+function inFlightFor(db: Db): Map<string, Promise<CompactionSummaryResponse>> {
+  const key = databaseIdentity(db);
+  const existing = inFlightByDb.get(key);
+  if (existing !== undefined) return existing;
+  const created = new Map<string, Promise<CompactionSummaryResponse>>();
+  inFlightByDb.set(key, created);
+  return created;
+}
+
+const modelSummaryPayloadSchema = z.object({
+  lead: z.string().max(1000).default(''),
+  decisions: z.array(z.string().min(1).max(1000)).max(30).default([]),
+  tasks: z
+    .array(
+      z.object({
+        todoId: z.string().nullable().optional(),
+        title: z.string().min(1).max(300),
+        note: z.string().max(500).optional(),
+      }),
+    )
+    .max(30)
+    .default([]),
+  pending: z.array(z.string().min(1).max(1000)).max(20).default([]),
+  narrative: z
+    .array(
+      z.object({
+        label: z.string().max(80).optional(),
+        text: z.string().min(1).max(1000),
+      }),
+    )
+    .max(30)
+    .default([]),
+  clues: z.array(z.string().min(1).max(500)).max(30).default([]),
+});
+
+function parseJsonValue(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return raw;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return raw;
+  }
+}
+
+function sanitizeReadableLine(text: string): string {
+  const redacted = String(redactSecrets(text).value ?? '');
+  return redacted
+    .replace(TOOLCALL_LINE_RE, '')
+    .replace(NOOP_RE, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function clipText(text: string, max: number): string {
+  const compact = text.replace(/\s+/g, ' ').trim();
+  return compact.length <= max ? compact : `${compact.slice(0, max - 1)}…`;
+}
+
+function recordTaskCandidate(map: Map<string, string>, todoId: unknown, title: unknown): void {
+  if (typeof todoId !== 'string' || todoId.trim() === '') return;
+  const cleanId = todoId.trim();
+  const cleanTitle = typeof title === 'string' && title.trim() !== '' ? title.trim() : '';
+  if (!map.has(cleanId) || (map.get(cleanId) === '' && cleanTitle !== '')) {
+    map.set(cleanId, cleanTitle);
+  }
+}
+
+function extractTaskFromResult(result: unknown, args: unknown, tasks: Map<string, string>): void {
+  const argTitle =
+    args !== null && typeof args === 'object' && 'title' in args
+      ? (args as { title?: unknown }).title
+      : undefined;
+  const argTodoId =
+    args !== null && typeof args === 'object' && 'todoId' in args
+      ? (args as { todoId?: unknown }).todoId
+      : undefined;
+  const parsed = parseJsonValue(result);
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      if (item !== null && typeof item === 'object' && 'text' in item) {
+        extractTaskFromResult((item as { text?: unknown }).text, args, tasks);
+      } else {
+        extractTaskFromResult(item, args, tasks);
+      }
+    }
+    return;
+  }
+  if (parsed !== null && typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    const id = obj.todoId ?? obj.id ?? argTodoId;
+    const title = obj.title ?? argTitle;
+    recordTaskCandidate(tasks, id, title);
+    return;
+  }
+  if (typeof parsed === 'string') {
+    for (const match of parsed.matchAll(TASK_LINK_RE)) {
+      recordTaskCandidate(tasks, match[2], match[1]);
+    }
+  }
+}
+
+function extractTextBlocksFromContent(parsed: unknown): string {
+  if (typeof parsed === 'string') return parsed;
+  if (Array.isArray(parsed)) {
+    return parsed
+      .map((item) => extractTextBlocksFromContent(item))
+      .filter((part) => part !== '')
+      .join('\n');
+  }
+  if (parsed === null || typeof parsed !== 'object') return '';
+  const record = parsed as Record<string, unknown>;
+  if (record.type === 'text' && typeof record.text === 'string') return record.text;
+  return '';
+}
+
+function collectSegmentFacts(
+  db: Db,
+  teamId: string,
+  rows: readonly { id: string; role: string; content: unknown; createdAt: number }[],
+): SegmentFacts {
+  const transcriptLines: string[] = [];
+  const userLines: string[] = [];
+  const assistantLines: string[] = [];
+  const taskMap = new Map<string, string>();
+  const pending: string[] = [];
+  const pendingSeen = new Set<string>();
+  const pathSet = new Set<string>();
+  let memoryCount = 0;
+  let totalChars = 0;
+  let startAt: number | null = null;
+  let endAt: number | null = null;
+  let messageCount = 0;
+
+  for (const row of rows) {
+    if (row.role === 'system') continue;
+    const parsed = parseJsonValue(row.content);
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const obj = parsed as Record<string, unknown>;
+      if (obj.kind === 'modelCall') continue;
+      if (obj.kind === ASK_USER_QUESTION_KIND) {
+        const question = askUserQuestionContentSchema.safeParse(obj);
+        if (question.success && question.data.status === 'pending') {
+          for (const item of question.data.questions) {
+            const label =
+              item.header.trim() === ''
+                ? item.question.trim()
+                : `${item.header.trim()}：${item.question.trim()}`;
+            if (label !== '' && !pendingSeen.has(label)) {
+              pendingSeen.add(label);
+              pending.push(label);
+            }
+          }
+        }
+        continue;
+      }
+      if (obj.kind === REQUEST_SECRET_TOOL) {
+        const card = secretCardOf(obj);
+        if (card?.status === 'waiting') pending.push(`${card.name}：${card.description}`);
+        continue;
+      }
+      if (obj.kind === 'toolcall' && obj.call !== null && typeof obj.call === 'object') {
+        const call = obj.call as Record<string, unknown>;
+        const name = typeof call.name === 'string' ? call.name : '';
+        if (name === 'dispatch_task' || name === 'create_todo' || name === 'update_todo') {
+          extractTaskFromResult(call.result, call.arguments, taskMap);
+        } else if (name === 'memory_write' && call.isError !== true) {
+          memoryCount += 1;
+        }
+        continue;
+      }
+    }
+
+    const rawText = extractTextBlocksFromContent(parsed);
+    const sanitized = sanitizeReadableLine(rawText);
+    if (sanitized === '') continue;
+
+    for (const match of sanitized.matchAll(TASK_LINK_RE)) {
+      recordTaskCandidate(taskMap, match[2], match[1]);
+    }
+    for (const match of sanitized.matchAll(PATH_CLUE_RE)) {
+      if (pathSet.size < 6) pathSet.add(match[0]);
+    }
+
+    const plainText = sanitized.replace(TASK_LINK_RE, (_all, label: string) => `「${label}」`);
+    if (plainText.trim() === '') continue;
+
+    messageCount += 1;
+    if (startAt === null || row.createdAt < startAt) startAt = row.createdAt;
+    if (endAt === null || row.createdAt > endAt) endAt = row.createdAt;
+
+    if (row.role === 'user') {
+      userLines.push(clipText(plainText, 240));
+    } else if (row.role === 'assistant') {
+      assistantLines.push(clipText(plainText, 240));
+    }
+
+    const line = `${row.role === 'user' ? '用户' : 'Coordinator'}：${clipText(plainText, 1200)}`;
+    if (totalChars + line.length <= SEGMENT_MAX_CHARS) {
+      transcriptLines.push(line);
+      totalChars += line.length;
+    }
+  }
+
+  const candidateIds = [...taskMap.keys()];
+  const liveRows =
+    candidateIds.length === 0
+      ? []
+      : db
+          .select({ id: todo.id, title: todo.title })
+          .from(todo)
+          .where(and(eq(todo.teamId, teamId), inArray(todo.id, candidateIds)))
+          .all();
+  const liveTitleMap = new Map(liveRows.map((entry) => [entry.id, entry.title]));
+
+  const tasks: DiscoveredTask[] = [];
+  for (const [todoId, fallbackTitle] of taskMap) {
+    const title = liveTitleMap.get(todoId) ?? fallbackTitle;
+    if (title !== '') tasks.push({ todoId, title });
+  }
+
+  return {
+    transcriptLines,
+    userLines,
+    assistantLines,
+    tasks,
+    pending,
+    clues: [...pathSet].map((path) => `相关位置：\`${path}\``),
+    memoryCount,
+    startAt,
+    endAt,
+    messageCount,
+  };
+}
+
+function buildSummaryPrompt(facts: SegmentFacts): string {
+  const taskList =
+    facts.tasks.length === 0
+      ? '（无）'
+      : facts.tasks.map((task) => `- todoId=${task.todoId} | 标题=${task.title}`).join('\n');
+  const pendingList =
+    facts.pending.length === 0 ? '（无）' : facts.pending.map((item) => `- ${item}`).join('\n');
+  return [
+    '请把下面这段被压缩的对话提炼为面向用户阅读的结构化中文摘要，输出严格 JSON（不要 markdown 代码围栏，不要前后说明文字）。',
+    'JSON 结构：',
+    '{"lead":"1-2句概括本段讨论背景与目标","decisions":["已定结论，每条1句"],"tasks":[{"todoId":"若匹配下方清单则填原todoId，否则null","title":"可读任务标题","note":"1句进展说明"}],"pending":["仍待用户确认的事项"],"narrative":[{"label":"主题标签","text":"1-2句过程脉络"}],"clues":["关键模块路径或技术观察（文件路径可用反引号）"]}',
+    '约束：',
+    '- 使用自然、简洁的书面中文（若对话为英文则用英文），只保留真实出现过的信息，不得编造。',
+    '- 严禁出现原始工具名称、JSON 参数、sessionId、workerSessionId 或 `#123` 任务序号。',
+    '- 若某项为空，输出空数组 []；结论与待办优先放在前面，保持精炼。',
+    '',
+    '已识别的关联任务清单：',
+    taskList,
+    '',
+    '待用户确认的问题：',
+    pendingList,
+    '',
+    '已提炼的对话内容：',
+    facts.transcriptLines.join('\n'),
+  ].join('\n');
+}
+
+function cleanTextField(text: string): string {
+  return String(redactSecrets(text).value ?? '')
+    .replace(TOOLCALL_LINE_RE, '')
+    .replace(TASK_LINK_RE, (_all, label: string) => `「${label}」`)
+    .trim();
+}
+
+function parseModelSummary(raw: string, facts: SegmentFacts): CompactionSummary | null {
+  const trimmed = raw.trim();
+  const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed);
+  const body = (fenced?.[1] ?? trimmed).trim();
+  if (body === '') return null;
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  const parsed = modelSummaryPayloadSchema.safeParse(parsedJson);
+  if (!parsed.success) return null;
+
+  const taskIdByTitle = new Map<string, string>();
+  for (const task of facts.tasks) {
+    taskIdByTitle.set(task.title.toLowerCase(), task.todoId);
+  }
+  const knownIds = new Set(facts.tasks.map((task) => task.todoId));
+
+  const tasks: CompactionSummaryTaskRef[] = [];
+  const seenTaskKeys = new Set<string>();
+  for (const item of parsed.data.tasks) {
+    const cleanTitle = cleanTextField(item.title);
+    if (cleanTitle === '') continue;
+    const matchedId =
+      typeof item.todoId === 'string' && knownIds.has(item.todoId)
+        ? item.todoId
+        : (taskIdByTitle.get(cleanTitle.toLowerCase()) ?? null);
+    const key = matchedId ?? cleanTitle;
+    if (seenTaskKeys.has(key)) continue;
+    seenTaskKeys.add(key);
+    const cleanNote = item.note === undefined ? undefined : cleanTextField(item.note);
+    tasks.push({
+      todoId: matchedId,
+      title: cleanTitle,
+      ...(cleanNote !== undefined && cleanNote !== '' ? { note: cleanNote } : {}),
+    });
+  }
+  for (const known of facts.tasks) {
+    if (!seenTaskKeys.has(known.todoId)) {
+      seenTaskKeys.add(known.todoId);
+      tasks.push({ todoId: known.todoId, title: known.title });
+    }
+  }
+
+  const pendingSet = new Set<string>();
+  const pending: string[] = [];
+  for (const item of [...parsed.data.pending, ...facts.pending]) {
+    const clean = cleanTextField(item);
+    if (clean !== '' && !pendingSet.has(clean)) {
+      pendingSet.add(clean);
+      pending.push(clean);
+    }
+  }
+
+  const decisions = parsed.data.decisions.map(cleanTextField).filter((entry) => entry !== '');
+  const narrative: CompactionSummaryNarrativeItem[] = parsed.data.narrative
+    .map((item) => {
+      const label = item.label === undefined ? undefined : cleanTextField(item.label);
+      const text = cleanTextField(item.text);
+      return text === ''
+        ? null
+        : {
+            ...(label !== undefined && label !== '' ? { label } : {}),
+            text,
+          };
+    })
+    .filter((entry): entry is CompactionSummaryNarrativeItem => entry !== null);
+  const clues = parsed.data.clues.map(cleanTextField).filter((entry) => entry !== '');
+  const lead = cleanTextField(parsed.data.lead) || facts.userLines[0] || '';
+
+  return compactionSummarySchema.parse({
+    lead,
+    decisions,
+    tasks,
+    pending,
+    narrative,
+    clues: clues.length > 0 ? clues : facts.clues,
+    ...(facts.memoryCount > 0 ? { memoryCount: facts.memoryCount } : {}),
+    source: 'model',
+    generatedAt: Date.now(),
+    startAt: facts.startAt,
+    endAt: facts.endAt,
+    messageCount: facts.messageCount,
+  });
+}
+
+export function buildDeterministicCompactionSummary(facts: SegmentFacts): CompactionSummary {
+  const lead =
+    facts.userLines.length > 0
+      ? `本段围绕「${clipText(facts.userLines[0] ?? '', 64)}」${facts.userLines.length > 1 ? `等 ${facts.userLines.length} 个问题` : ''}展开沟通${facts.tasks.length > 0 ? `，并同步推进了 ${facts.tasks.length} 项任务` : ''}。`
+      : `本段共整理 ${facts.messageCount} 条压缩对话记录${facts.tasks.length > 0 ? `与 ${facts.tasks.length} 项关联任务` : ''}。`;
+
+  const decisions = facts.assistantLines
+    .slice(-4)
+    .map((line) => clipText(line, 120))
+    .filter((line) => line !== '');
+
+  const tasks: CompactionSummaryTaskRef[] = facts.tasks.map((task) => ({
+    todoId: task.todoId,
+    title: task.title,
+  }));
+
+  const narrative: CompactionSummaryNarrativeItem[] = facts.userLines
+    .slice(0, 4)
+    .map((line, index) => ({
+      label: `要点 ${index + 1}`,
+      text: clipText(line, 160),
+    }));
+
+  return compactionSummarySchema.parse({
+    lead,
+    decisions,
+    tasks,
+    pending: facts.pending,
+    narrative,
+    clues: facts.clues,
+    ...(facts.memoryCount > 0 ? { memoryCount: facts.memoryCount } : {}),
+    source: 'deterministic',
+    generatedAt: Date.now(),
+    startAt: facts.startAt,
+    endAt: facts.endAt,
+    messageCount: facts.messageCount,
+  });
+}
+
+function defaultSummarizerFor(
+  deps: CompactionSummaryDeps,
+  scope: HistoryScope,
+  projectId: string | null,
+): CompactionSummarize | null {
+  if (deps.summarize !== undefined) return deps.summarize;
+  if (deps.box === undefined) return null;
+  try {
+    const providers = coordinatorProviders(
+      { db: deps.db, box: deps.box },
+      scope.teamId,
+      projectId,
+      null,
+      scope.threadId,
+    );
+    if (providers === null) return null;
+    const route = providers.summary;
+    const binding = providerBinding({ db: deps.db, box: deps.box }, scope.teamId, route);
+    const models = createLightweightModels();
+    const keys = new Set<string>();
+    models.useProvider(
+      binding.config,
+      async () => {
+        const key = await binding.resolveKey();
+        if (key) keys.add(key);
+        return key;
+      },
+      binding.observe,
+    );
+    const thinkingLevel = thinkingLevelSchema.safeParse(route.thinkingLevel);
+    return summarizerFor(
+      models.models,
+      {
+        provider: route.provider,
+        modelId: route.modelId,
+        ...(thinkingLevel.success
+          ? { thinkingLevel: thinkingLevel.data }
+          : { thinkingLevel: null }),
+      },
+      {
+        stage: 'compaction-summary',
+        timeoutMs: SUMMARIZE_TIMEOUT_MS,
+        scrub: (message) => {
+          let result = message;
+          for (const key of keys) result = result.split(key).join('[redacted]');
+          return result;
+        },
+      },
+    );
+  } catch (error) {
+    deps.logger?.warn(
+      { event: 'compaction_summary_model_unavailable', threadId: scope.threadId, err: error },
+      'compaction summary model unavailable; falling back to deterministic brief',
+    );
+    return null;
+  }
+}
+
+function enrichSummaryTasks(
+  db: Db,
+  teamId: string,
+  summary: CompactionSummary,
+): CompactionSummaryResponse['summary'] {
+  const todoIds = summary.tasks
+    .map((task) => task.todoId)
+    .filter((id): id is string => typeof id === 'string' && id !== '');
+  const liveMap = new Map<string, { id: string; title: string; phase: Phase }>();
+  if (todoIds.length > 0) {
+    const rows = db
+      .select({ id: todo.id, title: todo.title, phase: todo.phase })
+      .from(todo)
+      .where(and(eq(todo.teamId, teamId), inArray(todo.id, todoIds)))
+      .all();
+    for (const row of rows) {
+      liveMap.set(row.id, row);
+    }
+  }
+  const tasks: CompactionSummaryLiveTask[] = summary.tasks.map((task) => {
+    const live = typeof task.todoId === 'string' ? liveMap.get(task.todoId) : undefined;
+    return {
+      todoId: live ? live.id : (task.todoId ?? null),
+      title: live?.title ?? task.title,
+      phase: live?.phase ?? null,
+      note: task.note ?? null,
+    };
+  });
+  return {
+    ...summary,
+    tasks,
+  };
+}
+
+async function computeAndMaybeCacheSummary(
+  deps: CompactionSummaryDeps,
+  scope: HistoryScope,
+  projectId: string | null,
+  markerId: string,
+  upper: number,
+  lower: number | null,
+): Promise<CompactionSummaryResponse> {
+  const rows = deps.db
+    .select({
+      id: chiefMessage.id,
+      role: chiefMessage.role,
+      content: chiefMessage.content,
+      createdAt: chiefMessage.createdAt,
+    })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, scope.threadId),
+        lt(chiefMessage.createdAt, upper),
+        lower === null ? undefined : sql`${chiefMessage.createdAt} > ${lower}`,
+      ),
+    )
+    .orderBy(asc(chiefMessage.createdAt), sql`rowid asc`)
+    .limit(SEGMENT_MAX_ROWS)
+    .all();
+
+  const facts = collectSegmentFacts(deps.db, scope.teamId, rows);
+  if (facts.messageCount === 0 && facts.tasks.length === 0 && facts.pending.length === 0) {
+    return compactionSummaryResponseSchema.parse({
+      markerId,
+      empty: true,
+      summary: null,
+    });
+  }
+
+  let summary: CompactionSummary | null = null;
+  let shouldCache = true;
+  const summarizer = defaultSummarizerFor(deps, scope, projectId);
+  if (summarizer !== null) {
+    try {
+      const raw = await summarizer(buildSummaryPrompt(facts));
+      if (raw !== null && raw.trim() !== '') {
+        summary = parseModelSummary(raw, facts);
+      }
+      if (summary === null) shouldCache = false;
+    } catch (error) {
+      shouldCache = false;
+      deps.logger?.warn(
+        { event: 'compaction_summary_failed', threadId: scope.threadId, markerId, err: error },
+        'compaction summary generation failed; falling back to deterministic brief',
+      );
+    }
+  }
+
+  if (summary === null) {
+    summary = buildDeterministicCompactionSummary(facts);
+  }
+  if (shouldCache) {
+    saveCompactionSummary(deps.db, scope.threadId, markerId, summary);
+  }
+
+  return compactionSummaryResponseSchema.parse({
+    markerId,
+    empty: false,
+    summary: enrichSummaryTasks(deps.db, scope.teamId, summary),
+  });
+}
+
+export async function readCompactionSummary(
+  deps: CompactionSummaryDeps,
+  scope: HistoryScope,
+  markerId: string,
+): Promise<CompactionSummaryResponse> {
+  const thread = requireOwnThread(deps.db, scope);
+  const marker = deps.db
+    .select({
+      id: chiefMessage.id,
+      content: chiefMessage.content,
+      createdAt: chiefMessage.createdAt,
+    })
+    .from(chiefMessage)
+    .where(and(eq(chiefMessage.threadId, scope.threadId), eq(chiefMessage.id, markerId)))
+    .get();
+  const parsed = marker === undefined ? null : compactionMarkerOf(marker.content);
+  if (marker === undefined || parsed === null) throw new HttpError(404, `compaction ${markerId}`);
+
+  if (parsed.summary !== undefined) {
+    return compactionSummaryResponseSchema.parse({
+      markerId,
+      empty: false,
+      summary: enrichSummaryTasks(deps.db, scope.teamId, parsed.summary),
+    });
+  }
+
+  const inFlight = inFlightFor(deps.db);
+  const key = `${scope.threadId}:${markerId}`;
+  const existing = inFlight.get(key);
+  if (existing !== undefined) return existing;
+
+  const upper = parsed.boundaryAt ?? marker.createdAt;
+  const lower = previousMarkerAt(deps.db, scope.threadId, marker.createdAt);
+  const task = computeAndMaybeCacheSummary(
+    deps,
+    scope,
+    thread.projectId,
+    markerId,
+    upper,
+    lower,
+  ).finally(() => {
+    inFlight.delete(key);
+  });
+  inFlight.set(key, task);
+  return task;
+}
+
+export function scheduleCompactionSummary(
+  deps: CompactionSummaryDeps,
+  scope: HistoryScope,
+  markerId: string | null,
+): void {
+  if (markerId === null) return;
+  void readCompactionSummary(deps, scope, markerId).catch((error: unknown) => {
+    deps.logger?.warn(
+      {
+        event: 'compaction_summary_prewarm_failed',
+        threadId: scope.threadId,
+        markerId,
+        err: error,
+      },
+      'background compaction summary prewarm failed',
+    );
+  });
+}

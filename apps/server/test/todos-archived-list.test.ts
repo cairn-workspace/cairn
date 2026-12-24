@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createTodo, setTodoArchived } from '../src/services/todos.js';
+import { createTodo, setTodoArchived } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 async function world() {
@@ -40,4 +40,34 @@ test('archived=1 with nothing archived returns an empty list and unarchive remov
   expect(await titles(s, '&archived=1')).toEqual(['toggled']);
   setTodoArchived(s.svc, record.id, false);
   expect(await titles(s, '&archived=1')).toEqual([]);
+});
+
+test('PATCH /api/todos/:id with phase=closed does not bypass archived write guard (#5615)', async () => {
+  const s = await world();
+  const record = s.make('original title');
+  const closeRes = await req(s.app, 'PATCH', `/api/todos/${record.id}`, { phase: 'closed' });
+  expect(closeRes.status).toBe(200);
+  const closed = (await closeRes.json()) as { phase: string; archivedAt: number | null };
+  expect(closed.phase).toBe('closed');
+  expect(closed.archivedAt).not.toBeNull();
+
+  const bypassRes = await req(s.app, 'PATCH', `/api/todos/${record.id}`, {
+    phase: 'closed',
+    title: 'Mutated While Closed',
+    spec: 'mutated spec',
+  });
+  expect(bypassRes.status).toBe(409);
+
+  const reopenRes = await req(s.app, 'PATCH', `/api/todos/${record.id}`, { phase: 'todo' });
+  expect(reopenRes.status).toBe(200);
+  const reopened = (await reopenRes.json()) as {
+    phase: string;
+    title: string;
+    spec: string;
+    archivedAt: number | null;
+  };
+  expect(reopened.phase).toBe('todo');
+  expect(reopened.title).toBe('original title');
+  expect(reopened.spec).toBe('');
+  expect(reopened.archivedAt).toBeNull();
 });

@@ -84,6 +84,18 @@ export function loadMachineJson(paths: StatePaths): MachineJson | null {
   return parsed.success ? parsed.data : null;
 }
 
+export function rotatedPairingToken(
+  paths: StatePaths,
+  machineId: string,
+  inUse: string | undefined,
+): string | undefined {
+  const onDisk = loadMachineJson(paths);
+  if (onDisk === null || onDisk.machineId !== machineId) return undefined;
+  const token = onDisk.token;
+  if (token === undefined || token === '' || token === inUse) return undefined;
+  return token;
+}
+
 export function saveMachineJson(paths: StatePaths, value: MachineJson): void {
   machineJsonSchema.parse(value);
   writePrivateFile(paths.machineJson, `${JSON.stringify(value, null, 2)}\n`);

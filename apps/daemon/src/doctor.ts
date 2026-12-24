@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, statfsSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import process from 'node:process';
+import { BRAND } from '@cairn/shared';
+import { baseGuardGitProblem } from './base-branch-guard.js';
 
 export type CheckStatus = 'pass' | 'fail' | 'warn' | 'info';
 
@@ -66,7 +68,21 @@ function notRootCheck(env: DoctorEnv): Check {
         id: 'not-root',
         label: 'Not running as root',
         status: 'fail',
-        fix: 'run cairn doctor as the account that will run tasks, without sudo',
+        fix: `run ${BRAND.runnerCommandName} doctor as the account that will run tasks, without sudo`,
+      };
+}
+
+function gitCheck(env: DoctorEnv): Check {
+  const version = env.run('git', ['--version']).stdout.trim();
+  const problem = baseGuardGitProblem(version);
+  return problem === null
+    ? { id: 'git', label: 'Git', status: 'pass', detail: version }
+    : {
+        id: 'git',
+        label: 'Git',
+        status: 'fail',
+        detail: problem,
+        fix: 'install git 2.31 or newer; older git cannot enforce that tasks only merge in the merge step',
       };
 }
 
@@ -93,6 +109,7 @@ function darwinChecks(env: DoctorEnv): Check[] {
   const checks: Check[] = [
     { id: 'macos', label: 'macOS host', status: 'pass' },
     nodeCheck(env),
+    gitCheck(env),
     notRootCheck(env),
     diskCheck(env),
     {
@@ -109,7 +126,7 @@ function darwinChecks(env: DoctorEnv): Check[] {
 
 function linuxChecks(env: DoctorEnv): Check[] {
   const checks: Check[] = [{ id: 'linux', label: 'Linux host', status: 'pass' }];
-  checks.push(nodeCheck(env), notRootCheck(env), diskCheck(env));
+  checks.push(nodeCheck(env), gitCheck(env), notRootCheck(env), diskCheck(env));
   const kernel = env.run('uname', ['-r']).stdout.trim() || 'unknown';
   checks.push({
     id: 'versions',
@@ -121,7 +138,12 @@ function linuxChecks(env: DoctorEnv): Check[] {
 }
 
 function windowsChecks(env: DoctorEnv): Check[] {
-  return [{ id: 'windows', label: 'Windows host', status: 'pass' }, nodeCheck(env), diskCheck(env)];
+  return [
+    { id: 'windows', label: 'Windows host', status: 'pass' },
+    nodeCheck(env),
+    gitCheck(env),
+    diskCheck(env),
+  ];
 }
 
 export function runDoctor(env: DoctorEnv): DoctorResult {
@@ -137,7 +159,7 @@ export function runDoctor(env: DoctorEnv): DoctorResult {
                 id: 'platform',
                 label: 'Supported platform',
                 status: 'fail' as const,
-                detail: `${env.platform} is unsupported; cairn runs on macOS, Linux, and Windows`,
+                detail: `${env.platform} is unsupported; ${BRAND.runnerCommandName} runs on macOS, Linux, and Windows`,
               },
             ];
   return { checks, ok: checks.every((check) => check.status !== 'fail') };
@@ -170,13 +192,19 @@ function realRun(cmd: string, args: string[]): { status: number | null; stdout: 
     encoding: 'utf8',
     timeout: 5_000,
     env: { ...process.env, LC_ALL: 'C' },
+    windowsHide: true,
   });
   return { status: result.status, stdout: result.stdout ?? '' };
 }
 
-export function realDoctorEnv(): DoctorEnv {
+export function realDoctorEnv(opts?: {
+  readonly platform?: NodeJS.Platform;
+  readonly run?: DoctorEnv['run'];
+}): DoctorEnv {
+  const platform = opts?.platform ?? process.platform;
+  const run = opts?.run ?? realRun;
   return {
-    platform: process.platform,
+    platform,
     uid: process.getuid?.() ?? -1,
     username: userInfo().username,
     home: homedir(),
@@ -188,8 +216,10 @@ export function realDoctorEnv(): DoctorEnv {
         return undefined;
       }
     },
-    which: (cmd) => realRun('sh', ['-c', `command -v ${cmd}`]).status === 0,
-    run: realRun,
+    which: (cmd) =>
+      (platform === 'win32' ? run('where.exe', [cmd]) : run('sh', ['-c', `command -v ${cmd}`]))
+        .status === 0,
+    run,
     freeBytes: (path) => {
       try {
         const stats = statfsSync(path);

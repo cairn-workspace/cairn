@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { chiefDigestThreadId, chiefMemoryThreadId, connectorToolName } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   chief as chiefTable,
   chiefThread as chiefThreadTable,
@@ -15,8 +15,8 @@ import {
 import {
   buildCoordinatorDiagnostics,
   type CoordinatorDiagnostics,
-} from '../src/services/coordinator-diagnostics.js';
-import { readServerVersionInfo } from '../src/services/server-version.js';
+} from '../src/services/coordinator/coordinator-diagnostics.js';
+import { readServerVersionInfo } from '../src/services/system/server-version.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 let server: TestServer | null = null;
@@ -162,8 +162,10 @@ describe('coordinator diagnostics', () => {
       expect(body.coordinator.coreToolsPresent).toBe(true);
       expect(body.coordinator.missingCoreTools).toEqual([]);
       expect(body.coordinator.offeredTools).toContain('dispatch_task');
-      expect(body.coordinator.offeredTools).toContain('machine_browser_navigate');
-      expect(body.coordinator.offeredTools).toContain('machine_browser_snapshot');
+      expect(body.coordinator.offeredTools).not.toContain('machine_browser_navigate');
+      expect(body.coordinator.offeredTools).not.toContain('machine_browser_snapshot');
+      expect(body.coordinator.offeredTools).not.toContain('attach_file');
+      expect(body.coordinator.offeredTools).not.toContain('create_skill');
       expect(body.coordinator.offeredTools).not.toContain(
         connectorToolName('linear', 'list_issues'),
       );

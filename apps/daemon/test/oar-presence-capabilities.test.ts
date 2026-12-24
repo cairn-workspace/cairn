@@ -549,6 +549,54 @@ describe('OAR presence capabilities collector', () => {
     ]);
   });
 
+  test('normalizes ACP effort alias none to off in reported models', async () => {
+    const collector = createOarPresenceCapabilitiesCollector({
+      antigravity: makeRuntime({
+        installation: async () => AGY_INSTALL,
+        listModels: async () => ({
+          kind: 'ok',
+          models: [
+            { id: 'agy-1', displayName: 'AGY 1', effortLevels: ['none', 'high'] },
+            { id: 'agy-2', displayName: 'AGY 2', effortLevels: ['none'] },
+          ],
+        }),
+      }),
+      codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+    });
+
+    const result = await collector();
+    const models = antigravityReportSchema.parse(result.antigravity).models ?? [];
+    expect(models.find((m) => m.id === 'agy-1')?.thinkingLevels).toEqual(['off', 'high']);
+    expect(models.find((m) => m.id === 'agy-2')?.thinkingLevels).toEqual(['off']);
+  });
+
+  test('tells a model whose effort menu Antigravity could not confirm from one that has none', async () => {
+    const collector = createOarPresenceCapabilitiesCollector({
+      antigravity: makeRuntime({
+        installation: async () => AGY_INSTALL,
+        listModels: async () => ({
+          kind: 'ok',
+          models: [
+            { id: 'agy-none', displayName: 'AGY none' },
+            {
+              id: 'agy-unread',
+              displayName: 'AGY unread',
+              effortUnavailableReason:
+                'Native model selection did not return a confirmed effort menu.',
+            },
+          ],
+        }),
+      }),
+      codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+    });
+
+    const models = antigravityReportSchema.parse((await collector()).antigravity).models ?? [];
+    expect(models.find((m) => m.id === 'agy-none')?.thinkingUnknown).toBeUndefined();
+    expect(models.find((m) => m.id === 'agy-unread')?.thinkingUnknown).toBe(true);
+  });
+
   test('surfaces probeRuntimes and runtime probe errors via log instead of swallowing silently', async () => {
     const logs: string[] = [];
     const collector = createOarPresenceCapabilitiesCollector({
@@ -573,5 +621,28 @@ describe('OAR presence capabilities collector', () => {
     await collector();
     expect(logs.some((line) => line.includes('runtimes boom: EACCES'))).toBe(true);
     expect(logs.some((line) => line.includes('agy probe EACCES'))).toBe(true);
+  });
+
+  test('normalizes missing Free label on -free model displayName during capability mapping', async () => {
+    const collector = createOarPresenceCapabilitiesCollector({
+      antigravity: makeRuntime({
+        installation: async () => AGY_INSTALL,
+        listModels: async () => ({
+          kind: 'ok',
+          models: [
+            { id: 'hy4flash-free', displayName: 'Hy4 flash' },
+            { id: 'hy4flash', displayName: 'Hy4 flash' },
+          ],
+        }),
+      }),
+      codex: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+      devin: makeRuntime({ installation: async () => ({ kind: 'not_found' }) }),
+    });
+
+    const result = await collector();
+    expect(result.antigravity?.models).toEqual([
+      { id: 'hy4flash-free', name: 'Hy4 flash Free' },
+      { id: 'hy4flash', name: 'Hy4 flash' },
+    ]);
   });
 });

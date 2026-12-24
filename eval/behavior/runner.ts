@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
@@ -11,11 +12,6 @@ import {
   toolCallRecordSchema,
 } from '@cairn/shared';
 import { asc, desc, eq } from 'drizzle-orm';
-import {
-  type Coordinator,
-  type CoordinatorLogger,
-  startCoordinator,
-} from '../../apps/server/src/coordinator/index.js';
 import {
   agentMemory,
   chiefMessage,
@@ -29,20 +25,25 @@ import {
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
 import { isStrictNoop } from '../../apps/server/src/lib/noop.js';
+import { setCoordinatorWake } from '../../apps/server/src/services/coordinator/coordinator-context.js';
+import { setCoordinatorSignal } from '../../apps/server/src/services/coordinator/coordinator-signal.js';
+import {
+  type Coordinator,
+  type CoordinatorLogger,
+  startCoordinator,
+} from '../../apps/server/src/services/coordinator/index.js';
 import {
   coordinatorThreadRow,
-  enqueueWorkerHandBackWake,
   ensureChief,
   extractText,
   scheduleChiefThreadTurn,
-} from '../../apps/server/src/services/chief.js';
-import { setCoordinatorWake } from '../../apps/server/src/services/coordinator-context.js';
-import { setCoordinatorSignal } from '../../apps/server/src/services/coordinator-signal.js';
-import type { OarStreamStore } from '../../apps/server/src/services/oar-stream-store.js';
-import { oarStreamStoreOf } from '../../apps/server/src/services/oar-worker-dispatch-context.js';
-import { syncOarWorkerTodoStatus } from '../../apps/server/src/services/oar-worker-todo-sync.js';
+} from '../../apps/server/src/services/coordinator/service.js';
+import type { OarStreamStore } from '../../apps/server/src/services/oar/oar-stream-store.js';
+import { oarStreamStoreOf } from '../../apps/server/src/services/oar/oar-worker-dispatch-context.js';
+import { syncOarWorkerTodoStatus } from '../../apps/server/src/services/oar/oar-worker-todo-sync.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
+import { isClaudeModelSpec, runClaudePrompt } from '../harness/cli-model.js';
 import { acquireEvalSlot } from '../harness/eval-slot.js';
 import { seedBrokeredRoute } from '../harness/script.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
@@ -256,6 +257,34 @@ function extractFirstJson(raw: string): ParsedModelTurn {
   };
 }
 
+const CLAUDE_SHIM_SYSTEM_PROMPT =
+  'You are executing an API chat-completions turn for Cairn Coordinator. Never invoke built-in tools; reply ONLY with the requested JSON object.';
+
+async function runClaudeWithModel(
+  shimDir: string,
+  modelSpec: string,
+  prompt: string,
+  abandoned?: AbortSignal,
+): Promise<{
+  parsed: ParsedModelTurn;
+  usage: { prompt: number; completion: number; cached: number };
+}> {
+  const slotLease = await acquireEvalSlot({ label: 'eval', weight: 2 });
+  try {
+    const res = await runClaudePrompt({
+      modelSpec,
+      prompt,
+      systemPrompt: CLAUDE_SHIM_SYSTEM_PROMPT,
+      cwd: shimDir,
+      timeoutMs: MODEL_CALL_TIMEOUT_MS,
+      ...(abandoned !== undefined ? { signal: abandoned } : {}),
+    });
+    return { parsed: extractFirstJson(res.text), usage: res.usage };
+  } finally {
+    slotLease.release();
+  }
+}
+
 async function runOpenCodeWithModel(
   shimDir: string,
   modelSpec: string,
@@ -265,7 +294,7 @@ async function runOpenCodeWithModel(
   parsed: ParsedModelTurn;
   usage: { prompt: number; completion: number; cached: number };
 }> {
-  const opencodeBin = process.env.OPENCODE_BIN ?? '/home/xmon/.local/bin/opencode';
+  const opencodeBin = process.env.OPENCODE_BIN ?? join(homedir(), '.local', 'bin', 'opencode');
   const args = [
     'run',
     '--standalone',
@@ -391,6 +420,7 @@ export type ResolveScriptedTurn = (turn: ParsedModelTurn) => ParsedModelTurn;
 interface BridgeCaseState {
   requests: number;
   brokenEnvelopes: number;
+  lastError?: string;
   calls: LaneCall[];
   historyMark: number;
   script: ParsedModelTurn[];
@@ -409,6 +439,7 @@ export interface BridgeCase {
   firstRequest: Promise<void>;
   release(): void;
   brokenEnvelopes(): number;
+  lastBridgeError?(): string | undefined;
   injectsFaults: boolean;
   observedCalls?(): ObservedToolCall[];
   script?(turns: readonly ParsedModelTurn[], resolve: ResolveScriptedTurn): void;
@@ -502,7 +533,9 @@ export async function startShimBridge(
             throw new Error('shim bridge closed');
           }
           try {
-            result = await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
+            result = isClaudeModelSpec(candidate)
+              ? await runClaudeWithModel(shimDir, candidate, prompt, abandoned.signal)
+              : await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
             activeModel = candidate;
             break;
           } catch (err) {
@@ -612,6 +645,9 @@ export async function startShimBridge(
         res.write('data: [DONE]\n\n');
         res.end();
       } catch (err) {
+        if (state !== undefined) {
+          state.lastError = err instanceof Error ? err.message : String(err);
+        }
         if (!res.writableEnded && !res.destroyed) {
           res.writeHead(500, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ error: { message: String(err), type: 'server_error' } }));
@@ -659,6 +695,7 @@ export async function startShimBridge(
         firstRequest,
         release,
         brokenEnvelopes: () => state.brokenEnvelopes,
+        lastBridgeError: () => state.lastError,
         injectsFaults: true,
         observedCalls: () =>
           state.calls.slice(state.historyMark).map(({ id: _id, ...call }) => ({ ...call })),
@@ -836,8 +873,22 @@ async function seedWorkerSessions(
         .from(todoTable)
         .where(eq(todoTable.id, item.id))
         .get()?.projectId ?? null;
-    const machine =
+    const explicitMachine =
       item.build.step?.machine !== undefined ? machineIds.get(item.build.step.machine) : undefined;
+    const isTrigger = item.id === triggerTodoId;
+    const stepStatus = SESSION_STATUS_FOR_STEP[item.build.step?.status ?? ''] ?? 'active';
+    const status: OarSessionStatus = isTrigger
+      ? 'active'
+      : stepStatus === 'opening' && explicitMachine !== undefined && !explicitMachine.online
+        ? 'parked_offline'
+        : stepStatus;
+    const onlineFallback = [...machineIds.values()].find((m) => m.online);
+    const machine =
+      explicitMachine !== undefined
+        ? explicitMachine
+        : status !== 'parked_offline' && status !== 'rate_limited'
+          ? onlineFallback
+          : undefined;
     const { session: created } = await store.createSessionIfAbsent({
       teamId: s.team.id,
       kind: 'worker',
@@ -846,13 +897,6 @@ async function seedWorkerSessions(
       projectId,
       parentChiefThreadId: threadId,
     });
-    const isTrigger = item.id === triggerTodoId;
-    const stepStatus = SESSION_STATUS_FOR_STEP[item.build.step?.status ?? ''] ?? 'active';
-    const status: OarSessionStatus = isTrigger
-      ? 'active'
-      : stepStatus === 'opening' && machine !== undefined && !machine.online
-        ? 'parked_offline'
-        : stepStatus;
     const { first, resumed } = workerRecordsFor(item, at);
     store.appendServerOwnedSync({ sessionId: created.id, runEpoch: 1, records: first });
     if (resumed.length > 0) {
@@ -970,7 +1014,11 @@ export async function runBehaviorCase(
   const s: TestServer = bootServer({});
   let machineReplyProblem: string | undefined;
   const machineIds = new Map<string, { id: string; online: boolean }>();
-  if (testCase.seed.machines === undefined) insertMachine(s);
+  if (testCase.seed.machines === undefined) {
+    const defaultMachineId = insertMachine(s, { name: 'test-machine' });
+    machineIds.set('test-machine', { id: defaultMachineId, online: true });
+    s.machineHub.subscribeMachine(s.team.id, defaultMachineId, () => {});
+  }
   for (const seeded of testCase.seed.machines ?? []) {
     const machineId = insertMachine(s, {
       name: seeded.name,
@@ -1097,7 +1145,9 @@ export async function runBehaviorCase(
       }
     }
     const liveWakeTodoId =
-      testCase.trigger === 'wake_settle' || testCase.trigger === 'wake_failed'
+      testCase.trigger === 'wake_settle' ||
+      testCase.trigger === 'wake_failed' ||
+      testCase.trigger === 'wake_hand_back'
         ? (testCase.triggerTodoId ?? testCase.seed.todos[0]?.id)
         : undefined;
     const workerSessions = await seedWorkerSessions(
@@ -1110,13 +1160,6 @@ export async function runBehaviorCase(
     );
 
     let threadId = '';
-    const threadForWake = (turnId: string) =>
-      s.db
-        .select({ threadId: coordinatorInput.threadId })
-        .from(coordinatorInput)
-        .where(eq(coordinatorInput.stepId, turnId))
-        .get()?.threadId ?? coordinatorThreadRow(s.svc, ensureChief(s.svc, teamId)).id;
-
     if (testCase.trigger === 'user') {
       const channelProjectId = testCase.seed.channelProject
         ? projectMap.get(testCase.seed.channelProject)
@@ -1207,30 +1250,38 @@ export async function runBehaviorCase(
         closedStatus,
       );
     } else if (testCase.trigger === 'wake_hand_back') {
-      const todoId = testCase.triggerTodoId ?? testCase.seed.todos[0]?.id;
-      if (!todoId) throw new Error(`Missing triggerTodoId in ${testCase.id}`);
-      const wokeStepId = enqueueWorkerHandBackWake(
-        s.svc,
-        { id: todoId },
-        testCase.handBack ?? { reason: testCase.userPrompt },
+      const sessionId =
+        liveWakeTodoId !== undefined ? workerSessions.get(liveWakeTodoId) : undefined;
+      if (sessionId === undefined)
+        throw new Error(`No worker session to hand back in ${testCase.id}`);
+      threadId = mainThreadId;
+      const handBack = testCase.handBack ?? { reason: testCase.userPrompt };
+      const lines = ['本任务已完成。', `HAND_BACK: ${handBack.reason}`];
+      if (handBack.followUp) lines.push(`HAND_BACK_FOLLOW_UP: ${handBack.followUp}`);
+      const existing = store.readAll(sessionId);
+      const runEpoch = Math.max(1, ...existing.map((rec) => rec.runEpoch));
+      store.appendServerOwnedSync({
+        sessionId,
+        runEpoch,
+        records: [
+          {
+            oarSeq: existing.filter((rec) => rec.runEpoch === runEpoch).length,
+            at: Date.now() - 1_000,
+            kind: 'assistant',
+            payload: { text: lines.join('\n') },
+          },
+        ],
+      });
+      s.db
+        .update(sessionTable)
+        .set({ status: 'completed' })
+        .where(eq(sessionTable.id, sessionId))
+        .run();
+      await syncOarWorkerTodoStatus(
+        { ...s.svc, store, wakeCoalesceMs: 0 },
+        { id: sessionId, teamId, kind: 'worker', parentChiefThreadId: mainThreadId },
+        'completed',
       );
-      if (typeof wokeStepId !== 'string') {
-        return {
-          caseId: testCase.id,
-          stepStatus: 'error',
-          model: modelLabel,
-          toolCalls: [],
-          createdTodos: [],
-          replyTexts: [],
-          notifications: [],
-          askQuestions: [],
-          scheduleNoUpdate: false,
-          tokens: 0,
-          wallMs: Date.now() - startedAt,
-          incompleteReason: `hand_back_enqueue_failed:${String(wokeStepId)}`,
-        };
-      }
-      threadId = threadForWake(wokeStepId);
     }
 
     liveCoordinators.set(threadId, live);
@@ -1306,7 +1357,7 @@ export async function runBehaviorCase(
                 !Array.isArray(call.arguments)
                   ? (call.arguments as Record<string, unknown>)
                   : {},
-              ...(resultText !== undefined ? { result: resultText.slice(0, 600) } : {}),
+              ...(resultText !== undefined ? { result: resultText.slice(0, 1500) } : {}),
               ...(call.isError === true ? { isError: true as const } : {}),
             });
           }
@@ -1327,9 +1378,16 @@ export async function runBehaviorCase(
     const todoBySession = new Map(
       todosAfter.flatMap((t) => (t.latestBuildId !== null ? [[t.latestBuildId, t] as const] : [])),
     );
+    const todoById = new Map(todosAfter.map((t) => [t.id, t] as const));
     const toolCalls = (laneCalls ?? rowCalls).map((call): ObservedToolCall => {
       const sessionId = call.arguments.sessionId;
-      const target = typeof sessionId === 'string' ? todoBySession.get(sessionId) : undefined;
+      const todoId = call.arguments.todoId;
+      const target =
+        typeof sessionId === 'string'
+          ? todoBySession.get(sessionId)
+          : typeof todoId === 'string'
+            ? todoById.get(todoId)
+            : undefined;
       return target === undefined
         ? call
         : { ...call, arguments: { ...call.arguments, todoId: target.id, todoTitle: target.title } };
@@ -1383,9 +1441,11 @@ export async function runBehaviorCase(
       (call) => call.name === 'automations' && call.arguments.action !== 'list',
     );
 
+    const bridgeError = lane.lastBridgeError?.();
     const incompleteReason =
       followUpProblem ??
       machineReplyProblem ??
+      (bridgeError !== undefined ? `bridge_error:${bridgeError.slice(0, 160)}` : undefined) ??
       (testCase.expect.mustReplyNotMatch.length > 0 && lane.brokenEnvelopes() > 0
         ? 'shim_envelope_broken'
         : undefined);

@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, routingRule } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { sendChiefMessage } from '../src/services/chief.js';
-import { createProvider } from '../src/services/providers.js';
+import { sendChiefMessage } from '../src/services/coordinator/service.js';
+import { createProvider } from '../src/services/providers/providers.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { req } from './helpers.js';
 

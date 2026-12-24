@@ -13,17 +13,21 @@ import { afterEach, describe, expect, test } from 'vitest';
 import {
   build as buildTable,
   chiefThread,
+  chiefTurnUsage,
   provider as providerTable,
   session as sessionTable,
   todo as todoTable,
   tokenUsage,
 } from '../src/db/schema.js';
-import { conversationUsage } from '../src/services/conversation-usage.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { backfillTokenUsageCost, costFromRates } from '../src/services/token-usage-cost.js';
-import { dailyUsage } from '../src/services/usage-daily.js';
+import { conversationUsage } from '../src/services/conversations/conversation-usage.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import {
+  backfillTokenUsageCost,
+  costFromRates,
+} from '../src/services/providers/token-usage-cost.js';
+import { dailyUsage } from '../src/services/providers/usage-daily.js';
 import { bootServer, postProject, type TestServer } from './helpers.js';
 
 const RATES = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
@@ -260,8 +264,8 @@ describe('s258 OAR token_usage cost population, backfill, and conversationUsage 
       registry: createCoordinatorRuntimeRegistry({
         overrides: {
           pi: createScriptedUsageRuntime([
-            { input: 100_000, output: 10_000, cacheRead: 200_000, cacheWrite: 50_000 },
-            { input: 250_000, output: 30_000, cacheRead: 500_000, cacheWrite: 100_000 },
+            { input: 350_000, output: 10_000, cacheRead: 200_000, cacheWrite: 50_000 },
+            { input: 850_000, output: 30_000, cacheRead: 500_000, cacheWrite: 100_000 },
           ]),
         },
       }),
@@ -305,6 +309,69 @@ describe('s258 OAR token_usage cost population, backfill, and conversationUsage 
     expect(row?.costTotal).toBeCloseTo(expected.costTotal, 8);
   });
 
+  test('OAR Coordinator stores the uncached part of an input that already counts the cache', async () => {
+    const server = bootServer();
+    seedPricedProvider(server);
+    const dataDir = mkdtempSync(join(tmpdir(), 's258-coord-uncached-'));
+    disposables.push(() => rmSync(dataDir, { recursive: true, force: true }));
+    const now = Date.now();
+    const threadId = 'chief-s258-coord-uncached';
+    server.db
+      .insert(chiefThread)
+      .values({
+        id: threadId,
+        chiefId: `chief-${server.team.id}`,
+        userId: server.user.id,
+        teamId: server.team.id,
+        title: 'Uncached input',
+        createdAt: now,
+        updatedAt: now,
+        sessionId: 'sess-s258-coord-uncached',
+        sessionOpenedAt: now,
+      })
+      .run();
+    const supervisor = new OarCoordinatorSupervisor({
+      db: server.db,
+      store: new OarStreamStore({ db: server.db, streamsDir: join(dataDir, 'streams') }),
+      streamsDir: join(dataDir, 'streams'),
+      attachmentsDir: server.attachmentsDir,
+      machineHub: server.machineHub,
+      box: server.secretBox,
+      registry: createCoordinatorRuntimeRegistry({
+        overrides: {
+          pi: createScriptedUsageRuntime([
+            { input: 99_657, output: 353, cacheRead: 91_707, cacheWrite: 0 },
+          ]),
+        },
+      }),
+      defaultRuntime: 'pi',
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    await supervisor.runTurn({
+      teamId: server.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'turn 1',
+      messageId: 'msg-s258-uncached',
+      model: PRICED_MODEL,
+    });
+
+    const row = server.db
+      .select()
+      .from(tokenUsage)
+      .where(and(eq(tokenUsage.buildId, threadId), eq(tokenUsage.model, PRICED_MODEL)))
+      .get();
+    expect(row).toMatchObject({ input: 7_950, output: 353, cacheRead: 91_707, cacheWrite: 0 });
+    const ledger = server.db
+      .select()
+      .from(chiefTurnUsage)
+      .where(eq(chiefTurnUsage.threadId, threadId))
+      .get();
+    expect(ledger).toMatchObject({ input: 7_950, cacheRead: 91_707 });
+    expect(row?.costInput).toBeCloseTo((7_950 * RATES.input) / 1_000_000, 8);
+  });
+
   test('OAR Worker stream append populates and accumulates cost columns on token_usage', async () => {
     const server = bootServer();
     seedPricedProvider(server);
@@ -340,7 +407,7 @@ describe('s258 OAR token_usage cost population, backfill, and conversationUsage 
           kind: 'usage',
           payload: {
             model: PRICED_MODEL,
-            tokens: { input: 200_000, output: 20_000, cacheRead: 100_000, cacheWrite: 40_000 },
+            tokens: { input: 340_000, output: 20_000, cacheRead: 100_000, cacheWrite: 40_000 },
           },
         },
         {
@@ -349,7 +416,7 @@ describe('s258 OAR token_usage cost population, backfill, and conversationUsage 
           kind: 'usage',
           payload: {
             model: PRICED_MODEL,
-            tokens: { input: 500_000, output: 60_000, cacheRead: 300_000, cacheWrite: 80_000 },
+            tokens: { input: 880_000, output: 60_000, cacheRead: 300_000, cacheWrite: 80_000 },
           },
         },
       ],
@@ -516,7 +583,7 @@ describe('s258 OAR token_usage cost population, backfill, and conversationUsage 
     const offenders: string[] = [];
     for (const filePath of walkTsFiles(srcRoot)) {
       const rel = relative(srcRoot, filePath).replace(/\\/g, '/');
-      if (rel === 'services/token-usage-cost.ts') continue;
+      if (rel === 'services/providers/token-usage-cost.ts') continue;
       const content = readFileSync(filePath, 'utf8');
       if (/\.insert\(\s*tokenUsage\s*\)/.test(content)) {
         offenders.push(rel);

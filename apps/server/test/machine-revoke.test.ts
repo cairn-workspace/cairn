@@ -11,8 +11,14 @@ import {
   routingRule as routingRuleTable,
   team as teamTable,
 } from '../src/db/schema.js';
-import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
-import { bootServer, createTestApiKey, seedSessionRoute, type TestServer } from './helpers.js';
+import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
+import {
+  bootServer,
+  createTestApiKey,
+  seedRoute,
+  seedTaskModel,
+  type TestServer,
+} from './helpers.js';
 
 function issueKey(s: TestServer, name: string): string {
   return createTestApiKey(s, {
@@ -157,7 +163,8 @@ async function setupWorld(
     })
     .run();
   const a = await enroll(s, apiKey, 'host-a');
-  seedSessionRoute(s, {
+  seedTaskModel(s, { provider: 'stub-gw', modelId: 'stub-model' });
+  seedRoute(s, 'coordinator', {
     provider: 'stub-gw',
     modelId: 'stub-model',
     machineId: opts.pinRoute !== false ? a.machineId : null,
@@ -194,7 +201,7 @@ describe('machine token revocation (#2494)', () => {
       const pinned = w.s.db
         .select()
         .from(routingRuleTable)
-        .where(eq(routingRuleTable.use, 'session'))
+        .where(eq(routingRuleTable.use, 'coordinator'))
         .get();
       expect(pinned?.machineId).toBe(w.a.machineId);
     } finally {

@@ -9,7 +9,7 @@ import { storedMachineBearer } from './runner-credential.js';
 const MAX_MACHINE_JSON_BYTES = 16_384;
 const DEFAULT_PROBE_TIMEOUT_MS = 4_000;
 
-export interface ServingRunner {
+interface ServingRunner {
   home: string;
   machineId: string;
   name: string;

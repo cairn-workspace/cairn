@@ -1,9 +1,13 @@
 import { z } from 'zod';
-import { epochMs, recordId } from './common.js';
+import { epochMs, nonBlankText, recordId } from './common.js';
 
 export const SKILL_ENTRY_FILE = 'SKILL.md';
 
+export const MAX_SKILL_DESCRIPTION_CHARS = 1024;
+
 export const MAX_SKILL_FILE_BYTES = 512_000;
+
+export const MAX_SYNC_SKILL_FILE_BYTES = 262_144;
 
 export const MAX_SKILL_TOTAL_BYTES = 2_000_000;
 
@@ -88,8 +92,8 @@ export const skillFileBodySchema = z.object({
 export type SkillFileBody = z.infer<typeof skillFileBodySchema>;
 
 export const createSkillBodySchema = z.object({
-  name: z.string().min(1),
-  description: z.string().min(1),
+  name: nonBlankText,
+  description: nonBlankText.max(MAX_SKILL_DESCRIPTION_CHARS),
   files: z.array(skillFileBodySchema).min(1),
 });
 export type CreateSkillBody = z.infer<typeof createSkillBodySchema>;
@@ -104,9 +108,9 @@ export type UpdateSkillToolParams = z.infer<typeof updateSkillToolParamsSchema>;
 
 export const importSkillBodySchema = z
   .object({
-    localPath: z.string().min(1).optional(),
-    url: z.string().min(1).optional(),
-    computerSkillId: z.string().min(1).optional(),
+    localPath: nonBlankText.optional(),
+    url: nonBlankText.optional(),
+    computerSkillId: nonBlankText.optional(),
   })
   .refine(
     (b) =>

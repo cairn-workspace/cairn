@@ -1,5 +1,9 @@
 import type { OpenStep, SessionFork, SessionOptions } from '@botiverse/oar';
-import type { HarnessRuntime } from '@cairn/shared';
+import {
+  type HarnessRuntime,
+  resolveServiceTierFromOptions,
+  type ServiceTier,
+} from '@cairn/shared';
 import { sanitizeWorkerEnvironment } from '@cairn/shared/shell-env';
 
 /** Claude Code defers MCP tools behind its own tool search once they exceed 5% of context. */
@@ -19,6 +23,9 @@ export interface OarWorkerSessionOpenInput {
   readonly env?: Readonly<Record<string, string | null>>;
   readonly model?: string;
   readonly effort?: string;
+  readonly serviceTier?: ServiceTier;
+  readonly serviceTierFallback?: 'default';
+  readonly fastMode?: boolean;
   readonly runtime?: HarnessRuntime;
   readonly disallowedTools?: readonly string[];
   readonly userConfiguration?: SessionOptions['userConfiguration'];
@@ -65,6 +72,10 @@ export function oarWorkerSessionOptions(
       ? input.resume.trim()
       : undefined;
   const retainedBytes = input.retainedBytes ?? DEFAULT_OAR_RETAINED_BYTES;
+  const serviceTier = resolveServiceTierFromOptions({
+    serviceTier: input.serviceTier,
+    fastMode: input.fastMode,
+  });
   const trimmedName =
     typeof input.name === 'string' && input.name.trim() !== '' ? input.name.trim() : undefined;
   return {
@@ -75,6 +86,10 @@ export function oarWorkerSessionOptions(
       : {}),
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.effort !== undefined ? { effort: input.effort } : {}),
+    ...(serviceTier !== undefined ? { serviceTier } : {}),
+    ...(input.serviceTierFallback !== undefined
+      ? { serviceTierFallback: input.serviceTierFallback }
+      : {}),
     ...(input.disallowedTools !== undefined && input.disallowedTools.length > 0
       ? { disallowedTools: [...input.disallowedTools] }
       : {}),

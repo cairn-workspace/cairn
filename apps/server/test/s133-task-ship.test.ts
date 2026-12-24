@@ -1,20 +1,21 @@
 import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
+import { RUNNER_PROTOCOL_VERSION, SYSTEM_INPUT } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { machine, oarSessionFollowup, project, session, team, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { sendBuildSteer } from '../src/services/build-steer.js';
-import { moveMachineVendorSessions } from '../src/services/machine-accounts.js';
-import { handoffOarSession } from '../src/services/oar-session-handoff.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { renderWakeState } from '../src/services/coordinator/wake-state.js';
+import { moveMachineVendorSessions } from '../src/services/machines/machine-accounts.js';
+import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
 import {
   redispatchMeteredWorker,
-  redispatchQuotaParkedWorker,
   relayOarWorkerInput,
-} from '../src/services/oar-worker-dispatch.js';
+  resumeQuotaParkedWorker,
+} from '../src/services/oar/oar-worker-dispatch.js';
+import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
 import { bootServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -1178,12 +1179,13 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       });
       await parkShipEpochAsRateLimited(srv, sessionId);
 
-      const dispatched = redispatchQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
+      const dispatched = await resumeQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
         sessionId,
         prompt: 'The quota wait is over. Resume the work you paused.',
+        promptOrigin: SYSTEM_INPUT.quotaResumed,
         clientMessageId: 'quota-resume-test',
       });
-      expect(dispatched).toEqual({ runEpoch: 3 });
+      expect(dispatched).toEqual({ kind: 'resumed', runEpoch: 3 });
       expectEpoch3KeepsShipIdentity(sent, sessionId, shipId);
       expectShipLedgerAtEpoch(srv, shipId, 3);
     } finally {
@@ -1419,13 +1421,14 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       await parkShipEpochAsRateLimited(srv, sessionId);
       installFollowupResumeFault(srv);
 
-      expect(() =>
-        redispatchQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
+      await expect(
+        resumeQuotaParkedWorker(oarWorkerDispatchOf(srv.ctx), {
           sessionId,
           prompt: 'The quota wait is over. Resume the work you paused.',
+          promptOrigin: SYSTEM_INPUT.quotaResumed,
           clientMessageId: 'quota-resume-atomic',
         }),
-      ).toThrow('injected_followup_resume_failure');
+      ).rejects.toThrow('injected_followup_resume_failure');
 
       expect(workerFrameAtEpoch(sent, sessionId, 3)).toBeUndefined();
       expect(srv.db.select().from(session).where(eq(session.id, sessionId)).get()).toMatchObject({
@@ -1600,7 +1603,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       });
       srv.db.update(session).set({ runtime: 'opencode' }).where(eq(session.id, sessionId)).run();
 
-      const moved = moveMachineVendorSessions(srv.ctx, {
+      const moved = await moveMachineVendorSessions(srv.ctx, {
         teamId: srv.team.id,
         machineId,
         vendor: 'opencode',
@@ -1657,7 +1660,7 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
         if (event.type === 'oar.worker' && event.runEpoch === 3) throw new Error('dropped send');
       });
 
-      const moved = moveMachineVendorSessions(srv.ctx, {
+      const moved = await moveMachineVendorSessions(srv.ctx, {
         teamId: srv.team.id,
         machineId,
         vendor: 'opencode',
@@ -1921,6 +1924,342 @@ describe('s133: project shipInstruction & POST /api/oar/sessions/:id/ship', () =
       expect(sessAfterJson.session.ship?.reason).toContain('分支保护');
     } finally {
       unsubscribe();
+    }
+  });
+
+  it('settled failed ship keeps the receipt detail so the owner sees why the merge failed', async () => {
+    const srv = bootServer();
+    const { machineId, rawToken, unsubscribe } = seedMachine(srv, 'mach_detail');
+    try {
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_detail_1',
+        todoId: 'todo_detail_1',
+        sessionId: 'sess_detail_ship_0001',
+        machineId,
+      });
+      srv.db.update(project).set({ name: 'Proj PR' }).where(eq(project.id, 'proj_detail_1')).run();
+
+      const shipRes = await srv.app.request('/api/oar/sessions/sess_detail_ship_0001/ship', {
+        method: 'POST',
+      });
+      expect(shipRes.status).toBe(202);
+
+      const store = oarStreamStoreOf(srv.ctx);
+      const taskSha = '3f9c2ab71d04e6b5c8a9f0e1d2c3b4a5f6e7d8c9';
+      await store.append({
+        sessionId: 'sess_detail_ship_0001',
+        runEpoch: 2,
+        records: [
+          {
+            oarSeq: 0,
+            at: nowMs(),
+            kind: 'assistant',
+            payload: {
+              text: '合并没有完成。',
+            },
+          },
+          {
+            oarSeq: 1,
+            at: nowMs() + 1,
+            kind: 'tool',
+            payload: {
+              type: 'git_receipt',
+              name: 'git_receipt',
+              title: 'Git receipt',
+              stage: 'ended',
+              result: 'ok',
+              output: {
+                branch: 'cairn/task-sess_detail_ship_0001',
+                headSha: taskSha,
+                ahead: 1,
+                files: ['src/column-count.ts'],
+                pushed: true,
+                reason: null,
+                ship: {
+                  state: 'failed',
+                  target: 'cairn/task-sess_detail_ship_0001',
+                  headSha: taskSha,
+                  reason: '自定义合并指令执行后远端目标分支未更新。',
+                  detail: '合并指令退出码 1：\nfast gate failed: comment-source-gate (exit 1)',
+                  at: nowMs() + 1,
+                },
+              },
+              text: 'Git receipt',
+            },
+          },
+        ],
+      });
+
+      const authHeader = ['Bea', 'rer ', rawToken].join('');
+      const statusRes = await srv.app.request(
+        '/api/machine/oar/sessions/sess_detail_ship_0001/status',
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: authHeader,
+          },
+          body: JSON.stringify({
+            sessionId: 'sess_detail_ship_0001',
+            runEpoch: 2,
+            status: 'completed',
+            runtimeSessionId: 'rt_sess_detail_ship_0001',
+          }),
+        },
+      );
+      expect(statusRes.status).toBe(200);
+
+      const sessAfterJson = (await (
+        await srv.app.request('/api/oar/sessions/sess_detail_ship_0001')
+      ).json()) as {
+        session: {
+          ship?: { state: string; reason?: string; detail?: string };
+        };
+      };
+      expect(sessAfterJson.session.ship?.state).toBe('failed');
+      expect(sessAfterJson.session.ship?.detail).toContain('合并指令退出码 1');
+      expect(sessAfterJson.session.ship?.detail).toContain('comment-source-gate');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('Coordinator ship_task tool triggers startOarSessionShip, reopens todo & Chief watch, and wakes Coordinator with 1-sentence shipped prompt', async () => {
+    const srv = bootServer();
+    const { chief, chiefThread, coordinatorInput } = await import('../src/db/schema.js');
+    const { ensureChief } = await import('../src/services/coordinator/coordinator-store.js');
+    const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_coord_ship_1');
+    try {
+      const at = nowMs();
+      const chiefRow = ensureChief({ db: srv.db, hub: srv.hub, user: srv.user }, srv.team.id);
+      const threadId = 'chief-thread-ship-task';
+      srv.db
+        .insert(chiefThread)
+        .values({
+          id: threadId,
+          chiefId: chiefRow.id,
+          userId: srv.user.id,
+          teamId: srv.team.id,
+          title: 'Ship Task Thread',
+          createdAt: at,
+          updatedAt: at,
+          sessionId: '',
+          sessionOpenedAt: at,
+        })
+        .run();
+
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_coord_ship_1',
+        todoId: 'todo_coord_ship_1',
+        sessionId: 'sess_coord_ship_00000001',
+        machineId,
+        repoKind: 'local',
+        status: 'completed',
+      });
+
+      const shipTool = testCoordinatorMcpTool(srv, 'ship_task', {
+        threadId,
+        sessionId: 'coord-sess-ship-1',
+      });
+      const res = (await shipTool.invoke({
+        sessionId: 'sess_coord_ship_00000001',
+      })) as { ok: boolean; shipId: string; sessionId: string };
+
+      expect(res.ok).toBe(true);
+      expect(res.shipId).toMatch(/^ship_/);
+      expect(res.sessionId).toBe('sess_coord_ship_00000001');
+
+      const todoAfterInvoke = srv.db
+        .select()
+        .from(todo)
+        .where(eq(todo.id, 'todo_coord_ship_1'))
+        .get();
+      expect(todoAfterInvoke?.phase).toBe('building');
+
+      const chiefAfterInvoke = srv.db
+        .select()
+        .from(chief)
+        .where(eq(chief.teamId, srv.team.id))
+        .get();
+      expect(chiefAfterInvoke?.watches).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ todoId: 'todo_coord_ship_1', threadId }),
+        ]),
+      );
+
+      const metaAfterInvoke = oarStreamStoreOf(srv.ctx).readSessionMetadata(
+        'sess_coord_ship_00000001',
+      );
+      expect(metaAfterInvoke?.pendingShip).toMatchObject({
+        shipId: res.shipId,
+        targetBranch: 'main',
+        customInstruction: false,
+      });
+
+      const shipDispatchEvent = sent.find(
+        (
+          ev,
+        ): ev is {
+          type: string;
+          runEpoch: number;
+          ship?: { shipId: string; targetBranch: string };
+        } =>
+          typeof ev === 'object' && ev !== null && (ev as { type?: unknown }).type === 'oar.worker',
+      );
+      expect(shipDispatchEvent).toBeDefined();
+      expect(shipDispatchEvent?.runEpoch).toBe(2);
+      expect(shipDispatchEvent?.ship).toMatchObject({
+        shipId: res.shipId,
+        targetBranch: 'main',
+        customInstruction: false,
+      });
+
+      const landedSha = 'd11074f'.padEnd(40, '0');
+      const authHeader = ['Bea', 'rer ', rawToken].join('');
+      const appendRes = await srv.app.request(
+        '/api/machine/oar/sessions/sess_coord_ship_00000001/append',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: authHeader },
+          body: JSON.stringify({
+            sessionId: 'sess_coord_ship_00000001',
+            runEpoch: 2,
+            records: [
+              { oarSeq: 0, at: at + 1, kind: 'assistant', payload: { text: 'Merged cleanly.' } },
+              {
+                oarSeq: 1,
+                at: at + 2,
+                kind: 'tool',
+                payload: {
+                  type: 'git_receipt',
+                  name: 'git_receipt',
+                  stage: 'ended',
+                  result: 'ok',
+                  output: {
+                    branch: 'cairn/task-sess_coord_ship_00000001',
+                    headSha: landedSha,
+                    ahead: 0,
+                    files: [],
+                    pushed: true,
+                    reason: null,
+                    ship: { state: 'shipped', target: 'main', headSha: landedSha, at: at + 2 },
+                  },
+                  text: 'Git receipt',
+                },
+              },
+            ],
+          }),
+        },
+      );
+      expect(appendRes.status).toBe(200);
+
+      const statusRes = await srv.app.request(
+        '/api/machine/oar/sessions/sess_coord_ship_00000001/status',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: authHeader },
+          body: JSON.stringify({
+            sessionId: 'sess_coord_ship_00000001',
+            runEpoch: 2,
+            status: 'completed',
+            runtimeSessionId: 'rt_coord_ship_1',
+          }),
+        },
+      );
+      expect(statusRes.status).toBe(200);
+
+      const settledSession = srv.db
+        .select()
+        .from(session)
+        .where(eq(session.id, 'sess_coord_ship_00000001'))
+        .get();
+      expect(settledSession?.ship).toMatchObject({
+        state: 'shipped',
+        target: 'main',
+        headSha: landedSha,
+      });
+      const settledTodo = srv.db.select().from(todo).where(eq(todo.id, 'todo_coord_ship_1')).get();
+      expect(settledTodo?.phase).toBe('done');
+
+      const wakeRows = srv.db
+        .select()
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, threadId))
+        .all();
+      expect(wakeRows.length).toBeGreaterThanOrEqual(1);
+      const wakeBody = renderWakeState(srv.db, wakeRows.at(-1)?.content ?? '');
+      expect(wakeBody).toContain(`合并结果：已合并到 main (${landedSha.slice(0, 12)})。`);
+      expect(wakeBody).toContain('只用 1 句');
+      expect(wakeBody).toContain('严禁把功能改动摘要再重复写一遍');
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('Coordinator ship_task with the runner offline waits in line and merges when the runner is back', async () => {
+    const srv = bootServer();
+    const { chiefThread, oarSessionFollowup } = await import('../src/db/schema.js');
+    const { ensureChief } = await import('../src/services/coordinator/coordinator-store.js');
+    const { machineId, unsubscribe } = seedMachine(srv, 'mach_coord_ship_offline');
+    let reconnect = () => {};
+    try {
+      const at = nowMs();
+      const chiefRow = ensureChief({ db: srv.db, hub: srv.hub, user: srv.user }, srv.team.id);
+      const threadId = 'chief-thread-ship-offline';
+      srv.db
+        .insert(chiefThread)
+        .values({
+          id: threadId,
+          chiefId: chiefRow.id,
+          userId: srv.user.id,
+          teamId: srv.team.id,
+          title: 'Ship Task Offline Thread',
+          createdAt: at,
+          updatedAt: at,
+          sessionId: '',
+          sessionOpenedAt: at,
+        })
+        .run();
+
+      await seedFinishedRepoTask(srv, {
+        projectId: 'proj_coord_ship_offline',
+        todoId: 'todo_coord_ship_offline',
+        sessionId: 'sess_coord_ship_offline',
+        machineId,
+        repoKind: 'local',
+        status: 'completed',
+      });
+
+      unsubscribe();
+
+      const shipTool = testCoordinatorMcpTool(srv, 'ship_task', {
+        threadId,
+        sessionId: 'coord-sess-ship-offline',
+      });
+      const res = (await shipTool.invoke({
+        sessionId: 'sess_coord_ship_offline',
+      })) as { ok: boolean; shipId: string; sessionId: string; queued: boolean };
+
+      expect(res).toMatchObject({ ok: true, queued: true });
+      const shipTurn = () =>
+        srv.db
+          .select()
+          .from(oarSessionFollowup)
+          .where(eq(oarSessionFollowup.clientMessageId, `ship-${res.shipId}`))
+          .get();
+      expect(shipTurn()).toBeUndefined();
+      const phase = () =>
+        srv.db.select().from(todo).where(eq(todo.id, 'todo_coord_ship_offline')).get()?.phase;
+      expect(phase()).toBe('done');
+
+      reconnect = srv.ctx.machineHub.subscribeMachine(srv.team.id, machineId, () => {});
+      const { advanceMergeQueues } = await import('../src/services/tasks/task-ship.js');
+      const { oarWorkerDispatchOf } = await import('../src/routes/oar-streams.js');
+      advanceMergeQueues(oarWorkerDispatchOf(srv.ctx));
+      await vi.waitFor(() => expect(shipTurn()).toBeDefined());
+    } finally {
+      unsubscribe();
+      reconnect();
     }
   });
 });

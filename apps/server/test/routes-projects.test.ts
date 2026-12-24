@@ -3,7 +3,7 @@ import { mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadRepoInstructionBackfillPrompt } from '@cairn/oar-runtime';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { project as projectTable } from '../src/db/schema.js';
 import { bootServer } from './helpers.js';
 
@@ -141,6 +141,58 @@ describe('live repo instruction files & retired memory-imports', () => {
       expect(await res.json()).toEqual({
         files: [{ path: 'AGENTS.md', bytes: Buffer.byteLength('# Hosted Rules\n', 'utf8') }],
       });
+    } finally {
+      s.dispose();
+    }
+  });
+});
+
+describe('project name length validation', () => {
+  test('POST /api/projects, POST /api/teams/:id/projects, and PATCH /api/projects/:id reject overlong names with 400', async () => {
+    const s = bootServer({ authToken: OWNER });
+    try {
+      const headers = {
+        authorization: `Bearer ${OWNER}`,
+        'content-type': 'application/json',
+      };
+      const overlong = 'a'.repeat(5000);
+      const exactLimit = 'b'.repeat(120);
+
+      const postGlobal = await s.app.request('/api/projects', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: overlong, teamId: s.team.id }),
+      });
+      expect(postGlobal.status).toBe(400);
+
+      const postScoped = await s.app.request(`/api/teams/${s.team.id}/projects`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: 'a'.repeat(121) }),
+      });
+      expect(postScoped.status).toBe(400);
+
+      const created = await s.app.request('/api/projects', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ name: exactLimit, teamId: s.team.id }),
+      });
+      expect(created.status).toBe(201);
+      const { id } = (await created.json()) as { id: string };
+
+      const patchOverlong = await s.app.request(`/api/projects/${id}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ name: 'c'.repeat(121) }),
+      });
+      expect(patchOverlong.status).toBe(400);
+
+      const patchExact = await s.app.request(`/api/projects/${id}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ name: `  ${'d'.repeat(120)}  ` }),
+      });
+      expect(patchExact.status).toBe(200);
     } finally {
       s.dispose();
     }

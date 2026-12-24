@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import {
-  CORE_COORDINATOR_TOOLS,
   formatOwnBrowserSetup,
   isOwnComputerTool,
   OWN_BROWSER_TOOL,
@@ -22,7 +21,7 @@ describe("the owner's Mac hardline list", () => {
     'rm -rf /',
     'rm -rf /*',
     'sudo rm -rf --no-preserve-root /',
-    '/bin/rm -r -f /Users/ian',
+    '/bin/rm -r -f /Users/alice',
     'rm -rf /Users',
     'rm -rf /System',
     'rm -rf /Applications/',
@@ -134,7 +133,7 @@ describe("the owner's Mac hardline list", () => {
     'rm -rf ~/Code/cairn/node_modules',
     'rm -rf ./build',
     'rm -rf /tmp/scratch',
-    'rm -rf /Users/ian/Library/Caches/foo',
+    'rm -rf /Users/alice/Library/Caches/foo',
     'rm ~/notes.txt.bak',
     'ls /',
     'echo rm -rf ~ is dangerous',
@@ -213,7 +212,6 @@ describe("the user's own Chrome goes through Browser MCP", () => {
       'Never script Chrome through user_computer_shell, osascript',
     );
     expect(isOwnComputerTool(OWN_BROWSER_TOOL)).toBe(true);
-    expect(CORE_COORDINATOR_TOOLS.has(OWN_BROWSER_TOOL)).toBe(true);
   });
 
   test('a setup state round-trips through the call result text', () => {

@@ -1,0 +1,665 @@
+import { fileURLToPath } from 'node:url';
+import {
+  buildCredentialFreeMcpServers,
+  buildHostToolsBridgeMcpServer,
+  CAIRN_MCP_SERVER_NAME,
+  type HostToolDefinition,
+  type HostToolsBridge,
+  type McpServer,
+  startHostToolsBridge,
+} from '@cairn/oar-runtime';
+import { ASK_USER_TOOL_INPUT_SCHEMA, REQUEST_SECRET_TOOL_DEF, TOOL_NAMES } from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
+import { BUNDLED_FORM } from '../../bundle-form.js';
+import type { Db } from '../../db/client.js';
+import {
+  connectorToolDefsForTeam,
+  executeConnectorToolCall,
+} from '../integrations/connector-broker.js';
+import { connectorSlugs } from '../integrations/mcp-servers.js';
+import { coordinatorAttachmentTool } from './coordinator-attachment-tool.js';
+import { TASK_LIST_MAX_LIMIT, TASK_LIST_SECTIONS } from './coordinator-task-list.js';
+import {
+  createCoordinatorDispatchRuntime,
+  handleDispatchTask,
+  handleShipTask,
+  handleSteerTask,
+  handleStopTask,
+} from './oar-coordinator-mcp-dispatch.js';
+import {
+  buildCoordinatorSkillResources,
+  cairnDocsSearchTool,
+  coordinatorActionTools,
+  createCoordinatorQueryRuntime,
+  findThreadTool,
+  handleArchiveTodos,
+  handleAskUser,
+  handleAutomations,
+  handleInspectTask,
+  handleListMachines,
+  handleListModels,
+  handleListTasks,
+  handleMemorySearch,
+  handleMemoryWrite,
+  handleRequestSecret,
+  handleUnarchiveTodos,
+  handleUpdateProject,
+  readThreadTool,
+  searchHistoryTool,
+} from './oar-coordinator-mcp-query.js';
+import {
+  type AutomationsHandler,
+  type AutomationsInput,
+  type CoordinatorMcpDeps,
+  type MemorySearchHandler,
+  type MemorySearchInput,
+  type MemoryWriteHandler,
+  type MemoryWriteInput,
+  TODO_ID_PARAM_DESCRIPTION,
+} from './oar-coordinator-mcp-validation.js';
+import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
+
+export type {
+  AutomationsHandler,
+  AutomationsInput,
+  CoordinatorMcpDeps,
+  MemorySearchHandler,
+  MemorySearchInput,
+  MemoryWriteHandler,
+  MemoryWriteInput,
+};
+export { buildCoordinatorSkillResources };
+
+// A release has no workspace packages on disk: build.mjs bundles the bridge next to dist/index.mjs. From source it is the
+// package's own bin.
+export function resolveCairnOarMcpBridgeScript(): string {
+  return fileURLToPath(
+    BUNDLED_FORM
+      ? new URL('./cairn-oar-mcp-bridge.mjs', import.meta.url)
+      : new URL(
+          '../../../../../packages/oar-runtime/bin/cairn-oar-mcp-bridge.mjs',
+          import.meta.url,
+        ),
+  );
+}
+
+export const COORDINATOR_CORE_TOOL_NAMES = [
+  TOOL_NAMES.askUser,
+  TOOL_NAMES.requestSecret,
+  TOOL_NAMES.dispatchTask,
+  TOOL_NAMES.steerTask,
+  TOOL_NAMES.shipTask,
+  TOOL_NAMES.stopTask,
+  TOOL_NAMES.inspectTask,
+  TOOL_NAMES.listTasks,
+  TOOL_NAMES.archiveTodos,
+  TOOL_NAMES.unarchiveTodos,
+  TOOL_NAMES.listModels,
+  TOOL_NAMES.listMachines,
+  TOOL_NAMES.updateProject,
+  TOOL_NAMES.memorySearch,
+  TOOL_NAMES.memoryWrite,
+  TOOL_NAMES.automations,
+  TOOL_NAMES.attachment,
+] as const;
+
+const COORDINATOR_ASK_USER_INPUT_SCHEMA = {
+  ...ASK_USER_TOOL_INPUT_SCHEMA,
+  properties: {
+    ...ASK_USER_TOOL_INPUT_SCHEMA.properties,
+    mergeSessionId: {
+      type: 'string',
+      minLength: 1,
+      description: 'workerSessionId of the finished task this question asks to merge.',
+    },
+  },
+} as const;
+
+export const COORDINATOR_ALWAYS_LOAD_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'ask_user',
+  'request_secret',
+  'dispatch_task',
+  'steer_task',
+  'ship_task',
+  'stop_task',
+  'inspect_task',
+  'list_tasks',
+  'search_history',
+  'find_thread',
+  'read_thread',
+  'memory_search',
+  'memory_write',
+  'automations',
+  'read_attachment',
+]);
+
+export function coordinatorToolNames(_db: Db, _teamId: string): string[] {
+  return [...COORDINATOR_CORE_TOOL_NAMES];
+}
+
+/**
+ * Build the Coordinator core MCP tool definitions plus the machine tools reported by runners.
+ */
+export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
+  const dispatchRuntime = createCoordinatorDispatchRuntime(deps);
+  const queryRuntime = createCoordinatorQueryRuntime(deps, dispatchRuntime.dispatchDeps);
+
+  const coreTools: HostToolDefinition[] = [
+    {
+      name: TOOL_NAMES.dispatchTask,
+      description:
+        'Delegate a repository, coding, prototyping, or verification deliverable asynchronously to a fresh isolated Worker on an online Runner (default for every new or post-completion deliverable, even in an area a recent task touched). For additions or mid-run corrections to an already active/in-flight task, call steer_task instead of creating a duplicate todo. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: {
+            type: 'string',
+            description:
+              'Short specific task title naming the concrete issue or work (never a generic verb like "排查并修复").',
+          },
+          briefing: {
+            type: 'string',
+            description:
+              'Optional concise factual clues from chat, memory, or a recent related task not already in the owner’s message—such as known target file paths or confirmed coordinates to skip blind repo search (1–3 short lines max; never pre-diagnose code, never write a step-by-step plan, and never repeat generic coding rules).',
+          },
+          prompt: {
+            type: 'string',
+            description:
+              'Task goal (ONLY used outside a substantive user chat turn, e.g. automation wake). During a user chat turn, ALWAYS omit prompt — the server forwards the owner’s verbatim message and attachments directly with a quote marker. When continuing, retrying, or splitting an existing task, pass sourceTodoId, supersedesTodoId, or todoId instead of rewriting the original requirement.',
+          },
+          projectId: {
+            type: 'string',
+            description:
+              'Optional Project ID or name (e.g. "release-notes", "cairn"). When the user names a project, pass its name or ID directly.',
+          },
+          machineId: {
+            type: 'string',
+            description:
+              'Optional Runner machine ID or name (e.g. "tw-dev-trial"). Omit to use the default online Runner.',
+          },
+          model: {
+            type: 'string',
+            description:
+              'Optional model override (`provider/modelId`) when the owner names a model in chat, Memory, or Project Instructions; call `list_models` first if unsure of the exact model ID, or omit to use the 1st available model in 常用模型.',
+          },
+          accountId: {
+            type: 'string',
+            description:
+              'Optional runner account ID to pin this task to (for multi-account isolation under the same provider). Omit to use the runner active account.',
+          },
+          helperPolicy: {
+            type: 'string',
+            enum: ['inherit', 'none'],
+            description:
+              'Optional task-level helper policy: omit (defaults to inherit, Worker inspects the code and decides based on task difficulty) for normal tasks; set to "none" ONLY for obviously trivial 1-step micro-tasks (typo, 1-line copy tweak, simple Q&A/lookup).',
+          },
+          todoId: {
+            type: 'string',
+            description:
+              'Optional existing todo ID to dispatch in place (e.g. from an orchestration request `todo:<id>`). Reuses that todo instead of creating a duplicate, and automatically inherits its original requirement, prior briefing, owner decisions, attachments, projectId, and pinned machineId/model unless explicitly overridden.',
+          },
+          sourceTodoId: {
+            type: 'string',
+            description:
+              'Optional prior todo ID that this new task hands off from, continues, or splits. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
+          },
+          supersedesTodoId: {
+            type: 'string',
+            description:
+              'Optional prior failed or stopped todo ID that this new dispatch retries, hands off from, and supersedes. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
+          },
+          start: {
+            type: 'boolean',
+            description:
+              'Default true. Pass false only when the owner asks to record the task for later without running it now (e.g. "先记下来，先别开始"): the task is saved under Up next with no Worker. Start it later with dispatch_task and its todoId.',
+          },
+          clientMessageId: { type: 'string' },
+        },
+        required: [],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleDispatchTask(deps, dispatchRuntime, args),
+    },
+    {
+      name: TOOL_NAMES.steerTask,
+      description:
+        'Steer an in-flight OAR Worker (mid-run adjustments or added constraints), request pre-landing verification rework on a just-finished task, or continue a task the owner explicitly named (preferred over dispatch_task whenever the owner adds requirements, corrects direction, or follows up on that already active/in-flight task). Open separate or post-landing deliverables via `dispatch_task` instead.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          text: {
+            type: 'string',
+            description:
+              'Instruction or owner follow-up text. When forwarding owner attachments/screenshots from this conversation, include their `attachment:...` token(s) so the Worker can read them.',
+          },
+          clientMessageId: { type: 'string' },
+        },
+        required: ['text'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleSteerTask(deps, dispatchRuntime, args),
+    },
+    {
+      name: TOOL_NAMES.shipTask,
+      description:
+        'Merge/ship a finished project task Worker session into its target branch (atomic local merge into baseBranch for local repos, or push/PR for GitHub repos). Use this whenever the owner asks to merge/ship a completed task.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+        },
+        required: ['sessionId'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleShipTask(deps, dispatchRuntime, args),
+    },
+    {
+      name: TOOL_NAMES.stopTask,
+      description:
+        'Stop/cancel a running OAR Worker session cleanly. To close an already-finished task waiting for merge confirmation without merging, call archive_tasks.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          reason: { type: 'string' },
+        },
+        additionalProperties: false,
+      },
+      invoke: (args) => handleStopTask(deps, dispatchRuntime, args),
+    },
+    {
+      name: TOOL_NAMES.inspectTask,
+      description:
+        'Read-only inspection of an OAR Worker status, stream tail, and trace metadata. With a todoId for a task that was never dispatched, it returns the recorded request instead.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+          todoId: { type: 'string', description: TODO_ID_PARAM_DESCRIPTION },
+          limit: { type: 'number' },
+          afterSeq: { type: 'number' },
+        },
+        additionalProperties: false,
+      },
+      invoke: (args) => handleInspectTask(deps, queryRuntime, args),
+    },
+    {
+      name: TOOL_NAMES.listTasks,
+      description:
+        'Read-only list of this team\'s tasks with their todoId, sessionId, link ([title](todo:<id>) for citing the task in replies), status group, computer (online or offline) and last activity, newest first. Use it to find the task the owner refers to ("that login task"), to review what is failing or waiting, and before dispatching work that may already exist. It also lists the team\'s computers and which are online now, so call it before a machine_* tool or when the owner asks what is running. Without filters it returns open tasks plus tasks resolved in the last 24 hours. It returns no logs: call inspect_task with the todoId or sessionId for details.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          status: {
+            type: 'array',
+            items: { type: 'string', enum: [...TASK_LIST_SECTIONS] },
+            description:
+              'Status groups to include: working (queued or running), needs_input (waiting for the owner), failed, up_next (recorded, not started), resolved (done, stopped or closed).',
+          },
+          query: {
+            type: 'string',
+            description: 'Words from the task title or request, in any language.',
+          },
+          sinceHours: {
+            type: 'number',
+            description: 'Only tasks with activity in the last N hours.',
+          },
+          projectId: { type: 'string' },
+          limit: {
+            type: 'number',
+            description: `Maximum tasks to return (default 10, at most ${TASK_LIST_MAX_LIMIT}).`,
+          },
+          cursor: {
+            type: 'string',
+            description: 'The nextCursor value from the previous call, to read the next page.',
+          },
+        },
+        additionalProperties: false,
+      },
+      invoke: (args) => handleListTasks(deps, args),
+    },
+    {
+      name: TOOL_NAMES.archiveTodos,
+      description:
+        'Archive todos: stop their active OAR worker sessions, pause their schedules, and move them out of active task lists. Reversible with unarchive_tasks.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          todoIds: {
+            type: 'array',
+            items: { type: 'string' },
+            minItems: 1,
+            maxItems: 50,
+          },
+          supersededBy: { type: 'string' },
+          close: {
+            type: 'boolean',
+            description: 'Also transition the task phase to closed while archiving.',
+          },
+        },
+        required: ['todoIds'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleArchiveTodos(deps, queryRuntime, args),
+    },
+    {
+      name: TOOL_NAMES.unarchiveTodos,
+      description: 'Restore previously archived todos back into active task lists.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          todoIds: {
+            type: 'array',
+            items: { type: 'string' },
+            minItems: 1,
+            maxItems: 50,
+          },
+        },
+        required: ['todoIds'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleUnarchiveTodos(deps, args),
+    },
+    {
+      name: TOOL_NAMES.listModels,
+      description:
+        'Read-only live model catalog across all configured providers, online runners, and OAR harnesses. Call this before passing a custom `model` to `dispatch_task` to get exact valid `provider/modelId` strings instead of guessing.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          provider: {
+            type: 'string',
+            description:
+              'Optional provider or runtime filter (e.g. "devin", "claude-code", "codex", "codebuddy", "antigravity").',
+          },
+          machineId: {
+            type: 'string',
+            description: 'Optional runner machine ID or name to filter machine-local catalogs.',
+          },
+          runnableOnly: {
+            type: 'boolean',
+            description: 'If true, only include sources currently runnable on an online runner.',
+          },
+        },
+        additionalProperties: false,
+      },
+      invoke: (args) => handleListModels(deps, args),
+    },
+    {
+      name: TOOL_NAMES.listMachines,
+      description:
+        'Read-only live health and routing metadata across enrolled execution machines (online status, auto-dispatch toggle, available memory/disk, cached projects, role notes, and tags).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          onlineOnly: {
+            type: 'boolean',
+            description: 'If true, only include online execution machines.',
+          },
+          tag: {
+            type: 'string',
+            description: 'Optional case-insensitive machine tag filter (e.g. "macos", "gpu").',
+          },
+        },
+        additionalProperties: false,
+      },
+      invoke: (args) => handleListMachines(deps, args),
+    },
+    {
+      name: TOOL_NAMES.updateProject,
+      description:
+        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, maxConcurrent, group, icon, color). Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          projectId: {
+            type: 'string',
+            description: 'Optional project ID; defaults to the current conversation project.',
+          },
+          name: { type: 'string' },
+          description: { type: ['string', 'null'] },
+          instructions: { type: ['string', 'null'] },
+          shipInstruction: { type: ['string', 'null'] },
+          baseBranch: { type: ['string', 'null'] },
+          maxConcurrent: { type: ['number', 'null'] },
+          group: { type: ['string', 'null'] },
+          icon: { type: ['string', 'null'] },
+          color: { type: ['string', 'null'] },
+          repoKind: { type: 'string' },
+          githubRepo: { type: 'string' },
+          localPath: { type: 'string' },
+          localMachineId: { type: ['string', 'null'] },
+          repositories: { type: 'array' },
+          landingMode: { type: 'string' },
+          evidenceStore: { type: 'object' },
+          modelOverrides: { type: 'object' },
+        },
+        additionalProperties: false,
+      },
+      invoke: (args) => handleUpdateProject(deps, args),
+    },
+    {
+      name: TOOL_NAMES.memorySearch,
+      description:
+        'Search, list, inspect versions of, or page-read team/project Markdown memory. With action "read", pass a path to get a bounded page of content and version from the same read; follow nextCursor until null for the full file. Every page is bound to the first page\'s version: if the file changes between pages the read is refused, so start the read again. Use that version as memory_write baseVersion.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['search', 'read', 'list', 'versions'] },
+          query: { type: 'string' },
+          path: { type: 'string' },
+          cursor: { type: 'string' },
+          projectId: { type: 'string' },
+          limit: { type: 'number' },
+        },
+        required: [],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleMemorySearch(deps, queryRuntime, args),
+    },
+    {
+      name: TOOL_NAMES.memoryWrite,
+      description:
+        'Atomically append, patch, create, update, or delete team/project Markdown memory. Prefer action "append" (with content) to add a new rule to MEMORY.md or a topic file without reading or rewriting the whole file, and action "patch" (with oldText, newText, and baseVersion from memory_search) for targeted edits; reserve update/write for full-file rewrites. A stale baseVersion or dropped protected line is refused.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['append', 'patch', 'create', 'update', 'delete', 'write'],
+          },
+          path: { type: 'string' },
+          title: { type: 'string' },
+          content: { type: 'string' },
+          oldText: { type: 'string' },
+          newText: { type: 'string' },
+          projectId: { type: 'string' },
+          baseVersion: { type: 'string' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleMemoryWrite(deps, queryRuntime, args),
+    },
+    {
+      name: TOOL_NAMES.automations,
+      description:
+        'List, create, update, pause, resume, or delete team schedules and automations (cron, one-time runAt, or event triggers).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['list', 'create', 'update', 'pause', 'resume', 'delete'],
+          },
+          id: { type: 'string' },
+          name: { type: 'string' },
+          cron: { type: 'string' },
+          prompt: { type: 'string' },
+          topic: { type: 'string' },
+          runAt: { type: 'number' },
+          precheck: { type: 'string' },
+          enabled: { type: 'boolean' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      invoke: (args) => handleAutomations(deps, queryRuntime, args),
+    },
+    coordinatorAttachmentTool(deps),
+    {
+      name: TOOL_NAMES.askUser,
+      description:
+        'Ask the owner structured questions; rendered as a Needs You card above the composer. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens, images, or HTML prototypes inside ask_user (delegate HTML prototypes to a worker via dispatch_task so Cairn renders them inline above the card). To ask whether a finished task may be merged, pass its workerSessionId as mergeSessionId with one question and empty options: Cairn writes the options, shows the exact version, and starts the merge itself when the owner confirms, so never call ship_task after that answer.',
+      inputSchema: COORDINATOR_ASK_USER_INPUT_SCHEMA,
+      invoke: (args) => handleAskUser(deps, queryRuntime, args),
+    },
+    {
+      name: TOOL_NAMES.requestSecret,
+      description: REQUEST_SECRET_TOOL_DEF.description,
+      inputSchema: REQUEST_SECRET_TOOL_DEF.parameters,
+      invoke: (args) => handleRequestSecret(deps, args),
+    },
+  ];
+
+  const connectorTools: HostToolDefinition[] = [];
+  if (deps.connectorBroker !== undefined) {
+    const broker = deps.connectorBroker;
+    const connectorDefs = connectorToolDefsForTeam(deps.db, deps.teamId, { readOnlyOnly: true });
+    for (const def of connectorDefs) {
+      const rawParams = def.parameters;
+      const inputSchema = (
+        rawParams !== null &&
+        rawParams !== undefined &&
+        typeof rawParams === 'object' &&
+        !Array.isArray(rawParams)
+          ? rawParams
+          : { type: 'object', properties: {} }
+      ) as HostToolDefinition['inputSchema'];
+      connectorTools.push({
+        name: def.name,
+        description: def.description,
+        inputSchema,
+        alwaysLoad: false,
+        invoke: (args) => {
+          const prompt = deps.turnPrompt?.() ?? null;
+          const untrustedTurn = prompt !== null && turnForcesOutboundApproval(deps.db, prompt);
+          return executeConnectorToolCall(
+            broker.deps,
+            {
+              teamId: deps.teamId,
+              threadId: deps.threadId ?? deps.sessionId,
+              scopeProjectId: deps.projectId ?? null,
+              untrustedTurn,
+              mcpGrant: broker.mcpGrant ?? connectorSlugs(deps.db, deps.teamId),
+              ...(broker.assertTurnClaim !== undefined
+                ? { assertTurnClaim: broker.assertTurnClaim }
+                : {}),
+            },
+            def.name,
+            args,
+          );
+        },
+      });
+    }
+  }
+
+  const guardTool = (tool: HostToolDefinition): HostToolDefinition => ({
+    ...tool,
+    invoke: async (args) => {
+      const prompt = deps.turnPrompt?.() ?? null;
+      if (prompt !== null) {
+        refuseRestrictedTurnTool(deps.db, prompt, tool.name, args);
+      }
+      return tool.invoke(args);
+    },
+  });
+
+  const tieredCore = coreTools.map((tool) => ({
+    ...tool,
+    alwaysLoad: COORDINATOR_ALWAYS_LOAD_TOOL_NAMES.has(tool.name),
+  }));
+  return [
+    ...tieredCore,
+    ...coordinatorActionTools(deps),
+    searchHistoryTool(deps),
+    cairnDocsSearchTool(),
+    findThreadTool(deps),
+    readThreadTool(deps),
+    ...connectorTools,
+  ]
+    .map((tool) =>
+      tool.name === 'dispatch_task'
+        ? {
+            ...tool,
+            invoke: (args: Record<string, unknown>) =>
+              dispatchRuntime.dispatchOncePerTurn(args, () => tool.invoke(args)),
+          }
+        : tool,
+    )
+    .map(guardTool);
+}
+
+export interface CoordinatorMcpMount {
+  readonly bridge: HostToolsBridge;
+  readonly mcpServers: McpServer[];
+  readonly tools: readonly HostToolDefinition[];
+  refreshTools(): Promise<readonly HostToolDefinition[]>;
+  close(): Promise<void>;
+}
+
+/**
+ * Start the `0600` Unix socket HostTools bridge via `@cairn/oar-runtime` and build
+ * the credential-free `cairn-oar-mcp-bridge` MCP server list for the Coordinator session.
+ */
+export async function mountCoordinatorMcpServers(
+  deps: CoordinatorMcpDeps & {
+    readonly socketDirectory: string;
+    readonly serverName?: string;
+    readonly runnerCommand?: string;
+    readonly runnerArgs?: readonly string[];
+  },
+): Promise<CoordinatorMcpMount> {
+  let tools = buildCoordinatorMcpTools(deps);
+  const serverName = deps.serverName ?? CAIRN_MCP_SERVER_NAME;
+  const bridge = await startHostToolsBridge({
+    directory: deps.socketDirectory,
+    sessionId: deps.sessionId,
+    tools,
+    serverName,
+    toolEconomy: { maxDirectTools: 24 },
+    resources: () => buildCoordinatorSkillResources(deps.skillsDir),
+  });
+
+  try {
+    const externalServers = buildCredentialFreeMcpServers(deps.externalMcpServers ?? []);
+    const bridgeScript = resolveCairnOarMcpBridgeScript();
+    const bridgeEntry = buildHostToolsBridgeMcpServer({
+      runnerCommand: deps.runnerCommand ?? nodeExecPath(),
+      runnerArgs: deps.runnerArgs ?? [bridgeScript, 'mcp-bridge'],
+      socketPath: bridge.socketPath,
+      name: serverName,
+    });
+
+    return {
+      bridge,
+      get tools() {
+        return tools;
+      },
+      mcpServers: [bridgeEntry, ...externalServers],
+      async refreshTools() {
+        const nextTools = buildCoordinatorMcpTools(deps);
+        await bridge.setTools(nextTools);
+        tools = nextTools;
+        return nextTools;
+      },
+      close: () => bridge.close(),
+    };
+  } catch (error) {
+    await bridge.close().catch(() => {});
+    throw error;
+  }
+}

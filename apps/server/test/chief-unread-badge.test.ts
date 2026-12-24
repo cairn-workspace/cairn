@@ -6,8 +6,8 @@ import {
   chiefThread,
   notification as notificationTable,
 } from '../src/db/schema.js';
-import { notifyChiefMessage } from '../src/services/notifications.js';
-import { createScheduler } from '../src/services/scheduler.js';
+import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const IDLE_MS = 7 * 24 * 60 * 60 * 1000;

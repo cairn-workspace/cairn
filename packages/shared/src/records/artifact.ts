@@ -21,7 +21,7 @@ export const ARTIFACT_KINDS = [
 export const artifactKindSchema = z.enum(ARTIFACT_KINDS);
 export type ArtifactKind = z.infer<typeof artifactKindSchema>;
 
-const KIND_BY_EXT: Readonly<Record<string, ArtifactKind>> = {
+export const ARTIFACT_KIND_BY_EXT: Readonly<Record<string, ArtifactKind>> = {
   md: 'document',
   markdown: 'document',
   html: 'page',
@@ -83,7 +83,7 @@ const CODE_EXTS = new Set([
 
 export function artifactKindOf(fileName: string): ArtifactKind {
   const ext = attachmentExtOf(fileName);
-  return KIND_BY_EXT[ext] ?? (CODE_EXTS.has(ext) ? 'code' : 'other');
+  return ARTIFACT_KIND_BY_EXT[ext] ?? (CODE_EXTS.has(ext) ? 'code' : 'other');
 }
 
 export function isArtifactName(fileName: string): boolean {
@@ -205,7 +205,6 @@ export const artifactOfAttachmentSchema = z.object({
   versionId: z.string(),
   versionSeq: z.number().int().min(1),
   versionCount: z.number().int().min(1),
-  openComments: z.number().int().min(0),
 });
 export type ArtifactOfAttachment = z.infer<typeof artifactOfAttachmentSchema>;
 
@@ -217,9 +216,14 @@ export function artifactScopeOf(
     : artifact.todoId;
 }
 
-export const artifactUserVersionSchema = z.object({
-  content: z.string().min(1),
-});
+export const artifactUserVersionSchema = z.union([
+  z.strictObject({
+    content: z.string().min(1),
+    sessionVersionId: z.string().min(1).optional(),
+  }),
+  z.strictObject({ restoredFromVersionId: z.string().min(1) }),
+]);
+export type ArtifactUserVersion = z.infer<typeof artifactUserVersionSchema>;
 
 export function isExcalidrawScene(text: string): boolean {
   try {
@@ -233,4 +237,14 @@ export function isExcalidrawScene(text: string): boolean {
   } catch {
     return false;
   }
+}
+
+export const PANEL_EDITABLE: Readonly<Partial<Record<ArtifactKind, (content: string) => boolean>>> =
+  {
+    whiteboard: isExcalidrawScene,
+    diagram: (content) => content.trim() !== '',
+  };
+
+export function panelEditable(fileName: string): boolean {
+  return PANEL_EDITABLE[artifactKindOf(fileName)] !== undefined;
 }

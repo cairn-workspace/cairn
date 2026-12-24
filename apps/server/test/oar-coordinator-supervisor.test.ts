@@ -13,61 +13,58 @@ import type {
   SessionOptions,
 } from '@cairn/oar-runtime';
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
-import { otlpTraceIdOfStep } from '@cairn/shared/otel';
+import { otlpStepSpanIdOfBuild, otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test, vi } from 'vitest';
-import { startCoordinator } from '../src/coordinator/index.js';
+import { afterEach, describe, expect, test } from 'vitest';
 import {
   chief,
   chiefMessage,
   chiefThread,
   coordinatorInput,
-  designVersion,
   machine as machineTable,
   notification,
   project,
   provider as providerTable,
   schedule as scheduleTable,
   session as sessionTable,
-  team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { createOarStreamRoutes } from '../src/routes-oar-streams.js';
-import { latestAutomationRun } from '../src/services/automation-pipeline.js';
+import { createOarStreamRoutes } from '../src/routes/oar-streams.js';
+import { flushRuntimeOtel, shutdownRuntimeOtel } from '../src/runtime-otel.js';
+import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
+import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
+import {
+  buildCoordinatorMcpTools,
+  COORDINATOR_ALWAYS_LOAD_TOOL_NAMES,
+  COORDINATOR_CORE_TOOL_NAMES,
+  mountCoordinatorMcpServers,
+  resolveCairnOarMcpBridgeScript,
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import {
+  createCoordinatorLifecycleStore,
+  createCoordinatorRuntimeRegistry,
+  openCoordinatorOarSession,
+} from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   enqueueChiefStep,
   extractText,
   scheduleChiefThreadTurn,
   sendChiefMessage,
   sendChiefMessageFromComposer,
-} from '../src/services/chief.js';
-import { consumeCoordinatorInput } from '../src/services/coordinator-inputs.js';
-import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
-import { acceptMachineToolResult } from '../src/services/machine-tool-calls.js';
-import {
-  buildCoordinatorMcpTools,
-  COORDINATOR_CORE_TOOL_NAMES,
-  mountCoordinatorMcpServers,
-  resolveCairnOarMcpBridgeScript,
-} from '../src/services/oar-coordinator-mcp.js';
-import {
-  createCoordinatorLifecycleStore,
-  createCoordinatorRuntimeRegistry,
-  openCoordinatorOarSession,
-} from '../src/services/oar-coordinator-runtime.js';
-import {
-  OarCoordinatorSupervisor,
-  runNoToolsOarTurn,
-} from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { disposeWarmWorkersWithoutRunner } from '../src/services/oar-worker-dispatch.js';
-import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
-import { sweepOfflineRunners } from '../src/services/runner-offline.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { createSchedule } from '../src/services/schedules.js';
-import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
+} from '../src/services/coordinator/service.js';
+import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
+import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { disposeWarmWorkersWithoutRunner } from '../src/services/oar/oar-worker-dispatch.js';
+import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
+import { latestAutomationRun } from '../src/services/schedules/automation-pipeline.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { createSchedule } from '../src/services/schedules/schedules.js';
+import { insertConnector } from './fake-mcp-connector.js';
+import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-coordinator-supervisor';
 const disposables: Array<() => Promise<void> | void> = [];
@@ -207,16 +204,6 @@ function createFakeOarRuntime(opts: FakeRuntimeOptions = {}): {
   };
 }
 
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
 async function postRunnerStatus(
   s: TestServer,
   token: string,
@@ -322,7 +309,7 @@ class StdioMcpClient {
 }
 
 describe('OAR Coordinator Supervisor', () => {
-  test('opens local coordinator session, injects appendSystemPrompt, persists stream records (kind=coordinator, machineId=null), and runs no-tools turn', async () => {
+  test('opens local coordinator session, injects appendSystemPrompt, persists stream records (kind=coordinator, machineId=null)', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const streamsDir = join(s.dataDir, 'streams');
@@ -375,13 +362,7 @@ describe('OAR Coordinator Supervisor', () => {
       prompt: 'Worker finished build',
     });
     expect(wakeResult.assistantText).toContain('[worker_completion]');
-
-    const noTools = await runNoToolsOarTurn({
-      prompt: 'Consolidate nightly memory',
-      runtimeOverride: fake.runtime,
-    });
-    expect(noTools.status).toBe('completed');
-    expect(noTools.assistantText).toBe('ack:Consolidate nightly memory');
+    expect(wakeResult.assistantText).toContain('<noop/>');
   });
 
   test('mounts all 8 Coordinator MCP tools over 0600 Unix socket and invokes them end-to-end via cairn-oar-mcp-bridge', async () => {
@@ -509,12 +490,22 @@ describe('OAR Coordinator Supervisor', () => {
 
     const listed = (await client.request('tools/list')) as { tools: Array<{ name: string }> };
     const names = listed.tools.map((t) => t.name);
-    for (const coreName of COORDINATOR_CORE_TOOL_NAMES) {
-      expect(names).toContain(coreName);
+    for (const alwaysName of COORDINATOR_ALWAYS_LOAD_TOOL_NAMES) {
+      expect(names).toContain(alwaysName);
     }
-    expect(names).toContain('machine_browser_navigate');
+    expect(names).toContain('mcp_search_tools');
+    expect(names).not.toContain('machine_browser_navigate');
+    expect(names).not.toContain('attach_file');
+    expect(names).not.toContain('create_skill');
     expect(names).not.toContain('cua_driver');
     expect(names).not.toContain('agent_browser');
+    const mountedNames = mount.tools.map((t) => t.name);
+    for (const coreName of COORDINATOR_CORE_TOOL_NAMES) {
+      expect(mountedNames).toContain(coreName);
+    }
+    expect(mountedNames).not.toContain('machine_browser_navigate');
+    expect(mountedNames).not.toContain('attach_file');
+    expect(mountedNames).not.toContain('create_skill');
 
     const callTool = async (name: string, args: Record<string, unknown>) => {
       const res = (await client.request('tools/call', { name, arguments: args })) as {
@@ -531,34 +522,6 @@ describe('OAR Coordinator Supervisor', () => {
         return { text };
       }
     };
-
-    const machineToolPromise = callTool('machine_browser_navigate', {
-      machine: 'runner-coord-mcp-1',
-      url: 'https://example.com',
-    });
-    await vi.waitFor(() => {
-      expect(
-        sentEvents.some(
-          ({ machineId: target, event }) => target === machineId && event.type === 'machine.tool',
-        ),
-      ).toBe(true);
-    });
-    const machineToolEvent = sentEvents.find(
-      ({ machineId: target, event }) => target === machineId && event.type === 'machine.tool',
-    )?.event;
-    if (
-      machineToolEvent?.type !== 'machine.tool' ||
-      typeof machineToolEvent.requestId !== 'string'
-    ) {
-      throw new Error('missing machine.tool event');
-    }
-    expect(
-      acceptMachineToolResult(machineHub as never, machineId, machineToolEvent.requestId, {
-        connectionId: 'conn-coord-mcp',
-        result: { ok: true, text: 'opened example.com' },
-      }),
-    ).toBe(true);
-    await expect(machineToolPromise).resolves.toEqual({ text: 'opened example.com' });
 
     // 1. dispatch_task
     const dispatched = await callTool('dispatch_task', {
@@ -657,27 +620,12 @@ describe('OAR Coordinator Supervisor', () => {
     const autoRes = await callTool('automations', { action: 'list' });
     expect(autoRes.ok).toBe(true);
     expect(automationCalls.length).toBe(1);
-
-    // 8. attach_file -> thread-scoped Artifact v1 and v2
-    const v1 = await callTool('attach_file', {
-      fileName: 'architecture.md',
-      contentBase64: Buffer.from('# Architecture v1').toString('base64'),
-      caption: 'Arch v1',
-    });
-    expect(v1.id).toBeTruthy();
-    const v2 = await callTool('attach_file', {
-      fileName: 'architecture.md',
-      contentBase64: Buffer.from('# Architecture v2').toString('base64'),
-      caption: 'Arch v2',
-    });
-    expect(v2.id).toBeTruthy();
-
-    const versions = s.db
-      .select()
-      .from(designVersion)
-      .where(eq(designVersion.scopeKey, 'thread:thread-mcp-1'))
-      .all();
-    expect(versions.map((v) => v.seq)).toEqual([1, 2]);
+    await expect(
+      callTool('attach_file', {
+        fileName: 'architecture.md',
+        contentBase64: Buffer.from('# Architecture v1').toString('base64'),
+      }),
+    ).rejects.toThrow(/unknown tool: attach_file/);
   });
 
   test('a follow-up to a warm_idle worker relays oar.worker.input in the same epoch', async () => {
@@ -1015,7 +963,7 @@ describe('OAR Coordinator Supervisor', () => {
     ).toBe(true);
   });
 
-  test('routes-chief.ts controls (stop, rewind) drive OarCoordinatorSupervisor', async () => {
+  test('the routes-chief.ts stop control drives OarCoordinatorSupervisor', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const streamsDir = join(s.dataDir, 'streams');
@@ -1100,19 +1048,6 @@ describe('OAR Coordinator Supervisor', () => {
     expect(await stopRes.json()).toEqual({ delegated: true });
     releaseTurn();
     expect((await inFlightPromise).status).toBe('aborted');
-
-    // Rewind via POST /rewind route
-    const rewindRes = await s.app.request(
-      `/api/teams/${s.team.id}/chief/threads/${threadId}/rewind`,
-      {
-        method: 'POST',
-        headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ messageId: msgAnchorId }),
-      },
-    );
-    expect(rewindRes.status).toBe(200);
-    const rewindBody = (await rewindRes.json()) as { deletedCount: number };
-    expect(rewindBody.deletedCount).toBe(0);
   });
 
   test('latches 4-state provider-state-machine to credential_terminal on Coordinator 403 TOS_VIOLATION', async () => {
@@ -1262,6 +1197,149 @@ describe('OAR Coordinator Supervisor', () => {
     }
   });
 
+  test('emits a one-shot [Tools updated] notice only when a resumed session toolset actually changes', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const prompts: string[] = [];
+    const fake = createFakeOarRuntime({
+      nativeSessionId: 'native-resumed-1',
+      onPrompt: async (input, emit, { sessionId, seq }) => {
+        prompts.push(input);
+        emit({
+          kind: 'frame',
+          seq: seq(),
+          receivedAt: Date.now(),
+          sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: 'ok' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+    const threadId = seedChiefThread(s);
+    const connectorBroker = {
+      deps: {
+        db: s.db,
+        mcp: {
+          db: s.db,
+          box: s.secretBox,
+          fetch: globalThis.fetch,
+          oauthFetch: globalThis.fetch,
+          oauthState: newMcpOAuthState(),
+        },
+        reposDir: s.reposDir,
+        hub: s.hub,
+        convHub: s.convHub,
+        user: s.user,
+      },
+    };
+
+    const supervisor1 = new OarCoordinatorSupervisor({
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      box: s.secretBox,
+      registry,
+      connectorBroker,
+    });
+    disposables.push(() => supervisor1.disposeAll());
+    const epoch1Result = await supervisor1.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'msg-epoch-1',
+    });
+    expect(epoch1Result.status).toBe('completed');
+    expect(epoch1Result.runEpoch).toBe(1);
+    expect(prompts[0]?.startsWith('[Coordinator discipline reminder]')).toBe(false);
+    expect(prompts[0]).not.toContain('[Tools updated]');
+    await supervisor1.disposeAll();
+
+    const supervisor2 = new OarCoordinatorSupervisor({
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      box: s.secretBox,
+      registry,
+      connectorBroker,
+    });
+    disposables.push(() => supervisor2.disposeAll());
+    const epoch2Turn1 = await supervisor2.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'msg-epoch-2',
+    });
+    expect(epoch2Turn1.status).toBe('completed');
+    expect(epoch2Turn1.runEpoch).toBe(2);
+    expect(prompts[1]?.startsWith('[Coordinator discipline reminder]')).toBe(false);
+    expect(prompts[1]).not.toContain('[Tools updated]');
+    await supervisor2.disposeAll();
+
+    insertConnector(s, {
+      slug: 'github',
+      toolsJson: [
+        {
+          name: 'get_issue',
+          description: 'Read issue',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: true },
+        },
+        {
+          name: 'push_files',
+          description: 'Write files',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: false },
+        },
+      ],
+    });
+
+    const supervisor3 = new OarCoordinatorSupervisor({
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      box: s.secretBox,
+      registry,
+      connectorBroker,
+    });
+    disposables.push(() => supervisor3.disposeAll());
+    const epoch3Turn1 = await supervisor3.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'msg-epoch-3',
+    });
+    expect(epoch3Turn1.status).toBe('completed');
+    expect(epoch3Turn1.runEpoch).toBe(3);
+    expect(prompts[2]).toContain('[Tools updated]');
+    expect(prompts[2]).toContain('connector_github__get_issue');
+    expect(prompts[2]).not.toContain('connector_github__push_files');
+
+    const epoch3Turn2 = await supervisor3.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'user',
+      prompt: 'msg-epoch-3-turn-2',
+    });
+    expect(epoch3Turn2.status).toBe('completed');
+    expect(prompts[3]).not.toContain('[Tools updated]');
+  });
+
   test('a failed session open closes the MCP mount', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
@@ -1299,7 +1377,7 @@ describe('OAR Coordinator Supervisor', () => {
     const streamsDir = join(s.dataDir, 'streams');
     const store = new OarStreamStore({ db: s.db, streamsDir });
 
-    const { executeMemoryWriteTool } = await import('../src/services/memory-tools-vnext.js');
+    const { executeMemoryWriteTool } = await import('../src/services/memory/memory-tools-vnext.js');
     await executeMemoryWriteTool(
       { dataDir: s.dataDir, db: s.db, teamId: s.team.id },
       {
@@ -1467,7 +1545,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
   });
 
-  test('attach_file accepts UTF-8 HTML content inline and rejects foreign-team threadId', async () => {
+  test('rejects retired attach_file tool call on Coordinator MCP even for same-team or foreign-team threadId', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const streamsDir = join(s.dataDir, 'streams');
@@ -1478,37 +1556,6 @@ describe('OAR Coordinator Supervisor', () => {
       runtime: 'pi',
     });
     const threadId = seedChiefThread(s, 'chief-html-replies-1');
-    const published: Array<{ threadId: string; id: string }> = [];
-    const convHub = {
-      publishMessage: (tid: string, row: { id: string }) => {
-        published.push({ threadId: tid, id: row.id });
-      },
-    } as never;
-
-    const foreignTeamId = 'team-foreign-s7';
-    const foreignChiefId = 'chief-foreign-s7';
-    const foreignThreadId = 'chief-foreign-thread-s7';
-    const now = nowMs();
-    s.db.insert(teamTable).values({ id: foreignTeamId, name: 'Foreign', createdAt: now }).run();
-    s.db
-      .insert(chief)
-      .values({ id: foreignChiefId, userId: s.user.id, teamId: foreignTeamId, createdAt: now })
-      .run();
-    s.db
-      .insert(chiefThread)
-      .values({
-        id: foreignThreadId,
-        chiefId: foreignChiefId,
-        userId: s.user.id,
-        teamId: foreignTeamId,
-        title: 'Foreign',
-        sessionRuntime: 'pi',
-        sessionId: '',
-        sessionOpenedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
 
     const mount = await mountCoordinatorMcpServers({
       secretBox: s.secretBox,
@@ -1520,7 +1567,6 @@ describe('OAR Coordinator Supervisor', () => {
         connectionId: () => undefined,
         onDisconnect: () => () => {},
       },
-      convHub,
       hub: s.hub,
       user: s.user,
       teamId: s.team.id,
@@ -1545,39 +1591,16 @@ describe('OAR Coordinator Supervisor', () => {
       clientInfo: { name: 'test', version: '1.0.0' },
     });
 
-    // 1. UTF-8 .html attach_file persists inline chief_message + design_version
-    const htmlRes = (await client.request('tools/call', {
-      name: 'attach_file',
-      arguments: {
-        fileName: 'prototype.html',
-        content: '<!doctype html><html><body><h1>Hi</h1></body></html>',
-        caption: 'UI Prototype',
-      },
-    })) as { isError?: boolean; content: Array<{ text: string }> };
-    expect(htmlRes.isError, htmlRes.content[0]?.text).not.toBe(true);
-    const htmlParsed = JSON.parse(htmlRes.content[0]?.text ?? '{}') as Record<string, unknown>;
-    expect(htmlParsed.shownInline).toBe(true);
-    expect(htmlParsed.versionSeq).toBe(1);
-    const attachMsg = s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, `attach-${htmlParsed.id as string}`))
-      .get();
-    expect(attachMsg?.role).toBe('assistant');
-    expect(attachMsg?.content).toBe(htmlParsed.token);
-    expect(published).toContainEqual({ threadId, id: `attach-${htmlParsed.id as string}` });
-
-    // 2. S7: foreign team threadId rejected
-    const foreignRes = (await client.request('tools/call', {
-      name: 'attach_file',
-      arguments: {
-        fileName: 'evil.html',
-        content: '<html></html>',
-        threadId: foreignThreadId,
-      },
-    })) as { isError?: boolean; content: Array<{ text: string }> };
-    expect(foreignRes.isError).toBe(true);
-    expect(foreignRes.content[0]?.text).toContain('not found');
+    await expect(
+      client.request('tools/call', {
+        name: 'attach_file',
+        arguments: {
+          fileName: 'prototype.html',
+          content: '<!doctype html><html><body><h1>Hi</h1></body></html>',
+        },
+      }),
+    ).rejects.toThrow(/unknown tool: attach_file/);
+    expect(mount.tools.some((t) => t.name === 'attach_file')).toBe(false);
   });
 
   test('self-heals Anthropic thinking signature mismatch on resumed session by opening fresh native session with bounded handoff', async () => {
@@ -1853,90 +1876,6 @@ describe('OAR Coordinator Supervisor', () => {
     expect(seenPrompts[0]).toContain('Message after migration');
   });
 
-  test('runNoToolsOarTurn ignores replayed opened/accepted responses and fails only on rejected/exited', async () => {
-    const makeRuntime = (mode: 'opened-then-complete' | 'rejected') =>
-      ({
-        async installation() {
-          return { kind: 'available', version: '1.0.0-fake' } as unknown as AvailableInstallation;
-        },
-        async session() {
-          const observers = new Set<(record: RawEvent) => void>();
-          return {
-            id: `no-tools-${mode}`,
-            rawEvents(fn: (record: RawEvent) => void) {
-              observers.add(fn);
-              // Replay initial opened response (seq 1 in real Pi rawEvents afterSeq: -1)
-              fn({
-                kind: 'response',
-                seq: 1,
-                receivedAt: Date.now(),
-                sessionId: `no-tools-${mode}`,
-                agentPath: [],
-                requestId: 'open-1',
-                body: { kind: 'opened', placement: 'in_process' },
-              });
-              return () => observers.delete(fn);
-            },
-            async prompt() {
-              for (const fn of observers) {
-                fn({
-                  kind: 'response',
-                  seq: 2,
-                  receivedAt: Date.now(),
-                  sessionId: `no-tools-${mode}`,
-                  agentPath: [],
-                  requestId: 'prompt-1',
-                  body:
-                    mode === 'rejected'
-                      ? { kind: 'rejected', code: 'busy', reason: 'runtime busy' }
-                      : { kind: 'accepted' },
-                });
-                if (mode === 'opened-then-complete') {
-                  fn({
-                    kind: 'frame',
-                    seq: 3,
-                    receivedAt: Date.now(),
-                    sessionId: `no-tools-${mode}`,
-                    agentPath: [],
-                    body: {
-                      type: 'assistant',
-                      native: null,
-                      events: [
-                        { kind: 'text_delta', text: '["继续排查","查看日志"]' },
-                        { kind: 'turn_ended', outcome: { kind: 'completed' } },
-                      ],
-                    },
-                  });
-                }
-              }
-              return mode === 'rejected'
-                ? ({ kind: 'rejected', code: 'busy', reason: 'runtime busy' } as const)
-                : ({ kind: 'accepted' } as const);
-            },
-            async deliver() {
-              return { kind: 'accepted' as const };
-            },
-            async abort() {},
-            async dispose() {},
-          };
-        },
-      }) as unknown as Runtime;
-
-    const ok = await runNoToolsOarTurn({
-      prompt: 'test',
-      runtimeOverride: makeRuntime('opened-then-complete'),
-    });
-    expect(ok.status).toBe('completed');
-    expect(ok.assistantText).toBe('["继续排查","查看日志"]');
-
-    const bad = await runNoToolsOarTurn({
-      prompt: 'test',
-      runtimeOverride: makeRuntime('rejected'),
-    });
-    expect(bad.status).toBe('failed');
-    expect(bad.error).toContain('busy');
-  });
-
   async function captureScorePosts(): Promise<{
     received: Array<{ body: Record<string, unknown> }>;
     endpoint: string;
@@ -1990,14 +1929,12 @@ describe('OAR Coordinator Supervisor', () => {
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: join(s.dataDir, 'coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
   }
@@ -2117,6 +2054,7 @@ describe('OAR Coordinator Supervisor', () => {
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain('[automation_wake]');
     expect(prompts[0]).toContain('reply with exact `<noop/>`');
+    expect(prompts[0]).toContain('declarative sentences');
     expect(
       s.db
         .select()
@@ -2469,25 +2407,6 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(memoryEditRes.status).toBe('completed');
 
-    const reportRes = await supervisor.runTurn({
-      teamId: s.team.id,
-      threadId,
-      kind: 'worker_completion',
-      prompt:
-        '[wake:settle] provenance=report:todo-1\nReport todo=todo-1 build=build-1 attachment=att-1 thread=thread-1 origin=none\nGate todo=todo-1 build=build-1 phase=done attempt=0',
-    });
-    expect(reportRes.status).toBe('completed');
-
-    const mixedReportRes = await supervisor.runTurn({
-      teamId: s.team.id,
-      threadId,
-      kind: 'user',
-      prompt:
-        '[wake:settle] provenance=report:todo-1\nReport todo=todo-1 build=build-1 attachment=att-1 thread=thread-1 origin=none\nGate todo=todo-1 build=build-1 phase=done attempt=0',
-      ownerMessageIds: ['owner-msg-1'],
-    });
-    expect(mixedReportRes.status).toBe('completed');
-
     const ownerRes = await supervisor.runTurn({
       teamId: s.team.id,
       threadId,
@@ -2496,13 +2415,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(ownerRes.status).toBe('completed');
 
-    expect(observedLockStates).toEqual([
-      'locked:mail',
-      'locked:memory-edit',
-      'locked:report',
-      'open',
-      'open',
-    ]);
+    expect(observedLockStates).toEqual(['locked:mail', 'locked:memory-edit', 'open']);
     expect(observedMcpError[0]).toEqual({
       isError: true,
       text: 'mail turn cannot call automations',
@@ -2511,13 +2424,8 @@ describe('OAR Coordinator Supervisor', () => {
       isError: true,
       text: 'memory-edit turn cannot call automations',
     });
-    expect(observedMcpError[2]).toEqual({
-      isError: true,
-      text: 'report turn cannot call automations',
-    });
-    expect(observedMcpError[3]?.isError).toBeUndefined();
-    expect(observedMcpError[4]?.isError).toBeUndefined();
-    expect(automationCalls).toBe(2);
+    expect(observedMcpError[2]?.isError).toBeUndefined();
+    expect(automationCalls).toBe(1);
   });
 
   function steerHarness(onDeliver: (input: string) => void) {
@@ -2671,6 +2579,33 @@ describe('OAR Coordinator Supervisor', () => {
     await coordinator.idle();
   });
 
+  function acceptedOutcome(sessionId: string): ControlOutcome {
+    return {
+      kind: 'accepted',
+      seq: 0,
+      requestId: 'req-0',
+      request: {
+        kind: 'request',
+        sessionId,
+        agentPath: [],
+        seq: 0,
+        receivedAt: 0,
+        id: 'req-0',
+        direction: 'toRuntime',
+        body: { kind: 'compact' },
+      },
+      response: {
+        kind: 'response',
+        sessionId,
+        agentPath: [],
+        seq: 0,
+        receivedAt: 0,
+        requestId: 'req-0',
+        body: { kind: 'accepted' },
+      },
+    };
+  }
+
   test('stopping a running turn aborts it without an assistant row and the next message opens a new turn', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
@@ -2680,7 +2615,7 @@ describe('OAR Coordinator Supervisor', () => {
     const fake = createFakeOarRuntime({
       onPrompt: async (input, emit, { sessionId, seq }) => {
         prompts.push(input);
-        if (prompts.length === 1) return { kind: 'accepted' } as unknown as ControlOutcome;
+        if (prompts.length === 1) return acceptedOutcome(sessionId);
         emit({
           kind: 'frame',
           seq: seq(),
@@ -2689,13 +2624,14 @@ describe('OAR Coordinator Supervisor', () => {
           agentPath: [],
           body: {
             type: 'assistant',
+            native: {},
             events: [
               { kind: 'text_delta', text: 'second answer' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ],
           },
-        } as unknown as RawEvent);
-        return { kind: 'accepted' } as unknown as ControlOutcome;
+        });
+        return acceptedOutcome(sessionId);
       },
     });
     const coordinator = startInServerCoordinator(s, fake);
@@ -2783,5 +2719,173 @@ describe('OAR Coordinator Supervisor', () => {
     coordinator.signalStop(threadId);
     await coordinator.idle();
     expect(disposed).toBe(true);
+  });
+
+  test('suppresses bare punctuation-only replies on non-user worker_completion turns', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const fake = createFakeOarRuntime({
+      onPrompt: (_input, emit, controls) => {
+        emit({
+          kind: 'frame',
+          seq: controls.seq(),
+          receivedAt: Date.now(),
+          sessionId: controls.sessionId,
+          agentPath: [],
+          body: {
+            type: 'assistant',
+            events: [
+              { kind: 'text_delta', text: '-' },
+              { kind: 'turn_ended', outcome: { kind: 'completed' } },
+            ],
+          },
+        } as unknown as RawEvent);
+        return { kind: 'accepted' } as unknown as ControlOutcome;
+      },
+    });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+    const threadId = seedChiefThread(s);
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      registry,
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const result = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      kind: 'worker_completion',
+      prompt: 'Worker finished build',
+    });
+    expect(result.status).toBe('completed');
+    expect(result.assistantText).toBe('');
+  });
+
+  test('exports Coordinator child chat and tool spans under the step span when OTLP endpoint is set', async () => {
+    const capturedSpans: Array<{
+      traceId: string;
+      spanId: string;
+      parentSpanId?: string;
+      name: string;
+      status?: { code: number; message?: string };
+      attributes: Array<{ key: string; value: unknown }>;
+    }> = [];
+    const otlpServer = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+          resourceSpans?: Array<{
+            scopeSpans?: Array<{ spans?: typeof capturedSpans }>;
+          }>;
+        };
+        for (const rs of body.resourceSpans ?? []) {
+          for (const ss of rs.scopeSpans ?? []) {
+            capturedSpans.push(...(ss.spans ?? []));
+          }
+        }
+        res.setHeader('content-type', 'application/json');
+        res.end('{}');
+      });
+    });
+    await new Promise<void>((resolve) => otlpServer.listen(0, '127.0.0.1', resolve));
+    const otlpPort = (otlpServer.address() as AddressInfo).port;
+    disposables.push(async () => {
+      await shutdownRuntimeOtel();
+      otlpServer.close();
+    });
+
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const streamsDir = join(s.dataDir, 'streams');
+    const store = new OarStreamStore({ db: s.db, streamsDir });
+    const fake = createFakeOarRuntime({
+      onPrompt: (_input, emit, controls) => {
+        emit(
+          JSON.parse(
+            JSON.stringify({
+              kind: 'frame',
+              seq: controls.seq(),
+              receivedAt: Date.now(),
+              sessionId: controls.sessionId,
+              agentPath: [],
+              body: {
+                type: 'assistant',
+                events: [
+                  { kind: 'tool_call_started', callId: 'c1', tool: 'mcp__cairn__list_tasks' },
+                  {
+                    kind: 'tool_call_input',
+                    callId: 'c1',
+                    input: { status: ['failed'] },
+                  },
+                  {
+                    kind: 'tool_call_ended',
+                    callId: 'c1',
+                    result: 'ok',
+                    content: [{ type: 'text', text: '{"tasks":[]}' }],
+                  },
+                  { kind: 'text_delta', text: '没有失败任务。' },
+                  {
+                    kind: 'usage',
+                    usage: { tokens: { input: 200, output: 40, cacheRead: 50, cacheWrite: 0 } },
+                  },
+                  { kind: 'turn_ended', outcome: { kind: 'completed' } },
+                ],
+              },
+            }),
+          ) as RawEvent,
+        );
+        return JSON.parse('{"kind":"accepted"}') as ControlOutcome;
+      },
+    });
+    const registry = createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } });
+    const threadId = seedChiefThread(s);
+    const supervisor = new OarCoordinatorSupervisor({
+      box: s.secretBox,
+      db: s.db,
+      store,
+      streamsDir,
+      attachmentsDir: s.attachmentsDir,
+      machineHub: s.machineHub,
+      registry,
+      env: {
+        CAIRN_OTEL_ENDPOINT: `http://pk:sk@127.0.0.1:${otlpPort}/api/public/otel`,
+        CAIRN_OTEL_ENVIRONMENT: 'tw-dev',
+      },
+    });
+    disposables.push(() => supervisor.disposeAll());
+
+    const stepId = 'step-otel-child-1';
+    const result = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId,
+      messageId: stepId,
+      kind: 'user',
+      prompt: '现在有哪些失败任务',
+      model: 'opencode-go/iceman-contributor-free',
+    });
+    expect(result.status).toBe('completed');
+    await flushRuntimeOtel();
+
+    const expectedTraceId = otlpTraceIdOfStep({ kind: 'chief', buildId: threadId, stepId });
+    const expectedParentId = otlpStepSpanIdOfBuild(threadId, stepId);
+    const chatSpan = capturedSpans.find((sp) => sp.name === 'chat iceman-contributor-free');
+    const toolSpan = capturedSpans.find((sp) => sp.name === 'execute_tool list_tasks');
+    expect(chatSpan).toBeDefined();
+    expect(chatSpan?.traceId).toBe(expectedTraceId);
+    expect(chatSpan?.parentSpanId).toBe(expectedParentId);
+    const chatAttrs = Object.fromEntries(chatSpan!.attributes.map((a) => [a.key, a.value]));
+    expect(chatAttrs['gen_ai.usage.input_tokens']).toEqual({ intValue: 200 });
+    expect(chatAttrs['gen_ai.usage.output_tokens']).toEqual({ intValue: 40 });
+    expect(toolSpan).toBeDefined();
+    expect(toolSpan?.traceId).toBe(expectedTraceId);
+    expect(toolSpan?.parentSpanId).toBe(expectedParentId);
   });
 });

@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { launchdManager, renderRunnerPlist, runnerAgentLabel } from '../src/runner-launch-agent.js';
 import type { CommandResult, ServiceHost } from '../src/runner-service.js';
 import { startRunner, stopRunner } from '../src/supervisor.js';
@@ -278,5 +278,25 @@ describe('runner service (macOS LaunchAgent)', () => {
         workingDir: '/opt',
       }),
     ).toThrow(/control character/);
+  });
+
+  it('associates the rendered LaunchAgent plist with the native app bundle ID', () => {
+    const nsh = JSON.parse(
+      readFileSync(resolve(import.meta.dirname, '../../nsh/nsh.json'), 'utf8'),
+    ) as { id: string };
+    const text = renderRunnerPlist({
+      label: 'app.cairn.runner',
+      home: '/Users/ada/.cairn',
+      command: ['/usr/bin/node', '/opt/cli.mjs'],
+      workingDir: '/opt',
+    });
+    expect(text).toContain(
+      `<key>AssociatedBundleIdentifiers</key>\n  <array>\n    <string>${nsh.id}</string>\n  </array>`,
+    );
+    const root = tempDir('agent-assoc-');
+    const file = join(root, 'agent.plist');
+    writeFileSync(file, text);
+    const lint = spawnSync('plutil', ['-lint', file], { encoding: 'utf8' });
+    if (lint.error === undefined) expect(lint.status).toBe(0);
   });
 });

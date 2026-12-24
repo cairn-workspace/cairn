@@ -6,16 +6,19 @@ import {
   fairSectionBudgets,
   HANDOFF_SECTION_BUDGETS,
   historyExcerpt,
-} from '../src/services/handoff-text.js';
-import { compactionSummaryText, summarizerFor } from '../src/services/lightweight-model.js';
+} from '../src/services/coordinator/handoff-text.js';
+import {
+  compactionSummaryText,
+  summarizerFor,
+} from '../src/services/providers/lightweight-model.js';
 import {
   builtinModelIds,
   catalogContextWindow,
   catalogModelCost,
   DEFAULT_CONTEXT_WINDOW,
   isBuiltinProvider,
-} from '../src/services/provider-catalog.js';
-import { probeProvider } from '../src/services/provider-probe.js';
+} from '../src/services/providers/provider-catalog.js';
+import { probeProvider } from '../src/services/providers/provider-probe.js';
 
 const serverRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -24,16 +27,16 @@ const PI_DURABLE_RE = new RegExp(['@earendil-works', `pi-${'durable'}`].join('/'
 
 /** Files Wave 30 must keep decoupled from legacy coordinator runtime and durable store. */
 const decoupledFiles = [
-  'src/services/oar-session-handoff.ts',
-  'src/services/providers.ts',
-  'src/services/token-usage-cost.ts',
-  'src/services/routing-rules.ts',
-  'src/services/source-tiers.ts',
-  'src/services/provider-test.ts',
-  'src/services/provider-catalog.ts',
-  'src/services/handoff-text.ts',
-  'src/services/lightweight-model.ts',
-  'src/services/provider-probe.ts',
+  'src/services/oar/oar-session-handoff.ts',
+  'src/services/providers/providers.ts',
+  'src/services/providers/token-usage-cost.ts',
+  'src/services/providers/routing-rules.ts',
+  'src/services/projects/source-tiers.ts',
+  'src/services/providers/provider-test.ts',
+  'src/services/providers/provider-catalog.ts',
+  'src/services/coordinator/handoff-text.ts',
+  'src/services/providers/lightweight-model.ts',
+  'src/services/providers/provider-probe.ts',
   'build.mjs',
 ];
 
@@ -55,7 +58,7 @@ describe('neutral handoff text helpers', () => {
       expect(budget).toBeGreaterThanOrEqual(HANDOFF_SECTION_BUDGETS[i]?.min ?? 0);
       expect(budget).toBeLessThanOrEqual(HANDOFF_SECTION_BUDGETS[i]?.max ?? 0);
     });
-    expect(budgets[0]).toBe(600);
+    expect(budgets[0]).toBe(HANDOFF_SECTION_BUDGETS[0].max);
   });
 
   test('historyExcerpt keeps both ends and names the pointer', () => {

@@ -1,3 +1,4 @@
+import { TOOL_NAMES } from '@cairn/shared';
 export interface McpToolAnnotations {
   readonly title?: string;
   readonly readOnlyHint?: boolean;
@@ -9,8 +10,8 @@ export interface McpToolAnnotations {
 
 export const DEFAULT_MAX_DIRECT_TOOLS = 20;
 export const DEFAULT_MAX_DIRECT_SCHEMA_BYTES = 30 * 1024;
-export const MCP_SEARCH_TOOLS_NAME = 'mcp_search_tools';
-export const MCP_CALL_TOOL_NAME = 'mcp_call_tool';
+export const MCP_SEARCH_TOOLS_NAME = TOOL_NAMES.mcpSearchTools;
+export const MCP_CALL_TOOL_NAME = TOOL_NAMES.mcpCallTool;
 
 export interface ToolEconomyOptions {
   /** Enable dual-path on-demand MCP tool loading (default true). */
@@ -206,6 +207,52 @@ export function searchToolsBm25f(
   return matches.slice(0, clampedLimit);
 }
 
+const CONNECTOR_PREFIX_RE = /^(connector_[a-z0-9_-]+)__/i;
+
+export function summarizeDeferredToolNamespaces(
+  deferredTools: readonly ToolEconomyCandidate[],
+): string {
+  const connectorCounts = new Map<string, number>();
+  let machineCount = 0;
+  const standalone: string[] = [];
+  for (const tool of deferredTools) {
+    const match = CONNECTOR_PREFIX_RE.exec(tool.name);
+    if (match?.[1] !== undefined) {
+      const prefix = match[1].toLowerCase();
+      connectorCounts.set(prefix, (connectorCounts.get(prefix) ?? 0) + 1);
+      continue;
+    }
+    if (tool.name.startsWith('machine_')) {
+      machineCount += 1;
+      continue;
+    }
+    standalone.push(tool.name);
+  }
+  const parts: string[] = [];
+  for (const [prefix, count] of [...connectorCounts.entries()].sort((a, b) =>
+    a[0].localeCompare(b[0]),
+  )) {
+    parts.push(`${prefix}__* (${count})`);
+  }
+  if (machineCount > 0) parts.push(`machine_* (${machineCount})`);
+  const sortedStandalone = standalone.sort((a, b) => a.localeCompare(b));
+  const shown = sortedStandalone.slice(0, 12);
+  parts.push(...shown);
+  if (sortedStandalone.length > 12) parts.push(`+${sortedStandalone.length - 12} more`);
+  return parts.join(', ');
+}
+
+export function buildSearchToolsDescriptor(
+  deferredTools: readonly ToolEconomyCandidate[],
+): McpToolDescriptor {
+  if (deferredTools.length === 0) return MCP_SEARCH_TOOLS_DESCRIPTOR;
+  const summary = summarizeDeferredToolNamespaces(deferredTools);
+  return {
+    ...MCP_SEARCH_TOOLS_DESCRIPTOR,
+    description: `Search additional on-demand MCP tools (${deferredTools.length} available: ${summary}) by keyword before invoking via mcp_call_tool. Prefer checking here when a request matches one of these tool groups.`,
+  };
+}
+
 export const MCP_SEARCH_TOOLS_DESCRIPTOR: McpToolDescriptor = {
   name: MCP_SEARCH_TOOLS_NAME,
   description:
@@ -305,9 +352,10 @@ export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescri
     const alwaysLoadTools = input.permittedTools
       .filter((tool) => tool.alwaysLoad === true)
       .map((tool) => formatToolDescriptor(tool, false));
+    const deferredTools = input.permittedTools.filter((tool) => tool.alwaysLoad !== true);
     return [
       ...alwaysLoadTools,
-      MCP_SEARCH_TOOLS_DESCRIPTOR,
+      buildSearchToolsDescriptor(deferredTools),
       MCP_CALL_TOOL_DESCRIPTOR,
       queryResultForGeneric,
     ];

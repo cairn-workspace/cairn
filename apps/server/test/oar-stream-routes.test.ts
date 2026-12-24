@@ -1,32 +1,19 @@
-import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { machine as machineTable } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { projectCoordinatorEntriesToStreamRecords } from '../src/routes/oar-streams.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  ownerHeaders,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-stream-routes';
 const disposables: Array<() => void> = [];
 afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-}
-
-function ownerHeaders() {
-  return { authorization: `Bearer ${OWNER_TOKEN}` };
-}
 
 async function createSession(s: TestServer, token: string, machineId: string) {
   const response = await s.app.request('/api/machine/oar/sessions', {
@@ -77,7 +64,7 @@ describe('OAR stream routes', () => {
     const read = await s.app.request(
       `/api/oar/sessions/${session.id}/records?viewKind=worker&afterSeq=0&limit=10`,
       {
-        headers: ownerHeaders(),
+        headers: ownerHeaders(OWNER_TOKEN),
       },
     );
     expect(read.status).toBe(200);
@@ -124,6 +111,80 @@ describe('OAR stream routes', () => {
     expect(unauthenticated.status).toBe(401);
   });
 
+  test('the newest page carries the whole session changes and subagents, however far back they were recorded', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const session = await createSession(s, token, machineId);
+    const headSha = 'a'.repeat(40);
+    const early = [
+      { oarSeq: 0, at: 1, kind: 'user', payload: { text: '修好登录' } },
+      { oarSeq: 1, at: 2, kind: 'assistant', payload: { text: '先查', agentPath: ['Explore'] } },
+      {
+        oarSeq: 2,
+        at: 3,
+        kind: 'tool',
+        payload: { name: 'edit', callId: 'c-1', input: { file_path: 'src/login.ts' } },
+      },
+      {
+        oarSeq: 3,
+        at: 4,
+        kind: 'tool',
+        payload: {
+          type: 'git_receipt',
+          name: 'git_receipt',
+          output: {
+            branch: 'cairn/task-1',
+            headSha,
+            ahead: 1,
+            files: ['src/login.ts'],
+            pushed: true,
+            reason: null,
+          },
+        },
+      },
+    ];
+    const later = Array.from({ length: 300 }, (_, n) => ({
+      oarSeq: n + 4,
+      at: n + 5,
+      kind: 'assistant',
+      payload: { text: `第 ${n} 步` },
+    }));
+    for (const records of [early, later.slice(0, 150), later.slice(150)]) {
+      const append = await s.app.request(`/api/machine/oar/sessions/${session.id}/append`, {
+        method: 'POST',
+        headers: machineHeaders(token),
+        body: JSON.stringify({ sessionId: session.id, runEpoch: 1, records }),
+      });
+      expect(append.status).toBe(200);
+    }
+
+    const read = await s.app.request(
+      `/api/oar/sessions/${session.id}/records?viewKind=worker&limit=200`,
+      {
+        headers: ownerHeaders(OWNER_TOKEN),
+      },
+    );
+    expect(read.status).toBe(200);
+    const body = (await read.json()) as {
+      records: Array<{ globalSeq: number }>;
+      summary: {
+        throughSeq: number;
+        gitReceipt: { receipt: { headSha: string; files: string[] }; at: number } | null;
+        subagentPaths: string[][];
+        editedFiles: string[];
+      };
+    };
+    expect(body.records[0]?.globalSeq).toBe(105);
+    expect(body.summary).toEqual({
+      throughSeq: 304,
+      gitReceipt: { receipt: expect.objectContaining({ headSha, files: ['src/login.ts'] }), at: 4 },
+      subagentPaths: [['Explore']],
+      editedFiles: ['src/login.ts'],
+    });
+  });
+
   test('stream sequence gaps surface as a client-visible conflict rather than a 500', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
@@ -140,5 +201,28 @@ describe('OAR stream routes', () => {
       }),
     });
     expect(response.status).toBe(409);
+  });
+  test('projects coordinator stream records with expected defaults', () => {
+    const projected = projectCoordinatorEntriesToStreamRecords(
+      [
+        {
+          sessionId: 'old',
+          runEpoch: 9,
+          globalSeq: 99,
+          oarSeq: 0,
+          at: 1000,
+          kind: 'assistant',
+          payload: { text: 'hello' },
+        },
+      ],
+      { sessionId: 'coord-1' },
+    );
+    expect(projected).toHaveLength(1);
+    expect(projected[0]).toMatchObject({
+      sessionId: 'coord-1',
+      runEpoch: 1,
+      globalSeq: 1,
+      oarSeq: 0,
+    });
   });
 });

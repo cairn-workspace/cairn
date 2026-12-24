@@ -9,12 +9,12 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import type { BuildDeps } from '../src/services/builds.js';
-import { listNeedsYou } from '../src/services/needs-you.js';
-import { getTodo, setTodoArchived } from '../src/services/todos.js';
-import { askWorkerQuestion } from '../src/services/worker-questions.js';
+import { askWorkerQuestion } from '../src/services/oar/worker-questions.js';
+import type { BuildDeps } from '../src/services/tasks/builds.js';
+import { listNeedsYou } from '../src/services/tasks/needs-you.js';
+import { getTodo, setTodoArchived } from '../src/services/tasks/todos.js';
 import { registerChiefHarness } from './chief-harness.js';
-import { bootServer, seedSessionRoute, type TestServer } from './helpers.js';
+import { bootServer, seedTaskModel, type TestServer } from './helpers.js';
 
 registerChiefHarness();
 
@@ -46,7 +46,7 @@ function openWorld(
 ): World {
   const s = bootServer();
   disposables.push(() => s.dispose());
-  seedSessionRoute(s);
+  seedTaskModel(s);
   const suffix = newRecordId(8);
   const projectId = `proj-${suffix}`;
   const todoId = `todo-${suffix}`;
@@ -232,9 +232,9 @@ describe('ownership is derived in one place (#3512)', () => {
       return statSync(path).isDirectory() ? files(path) : path.endsWith('.ts') ? [path] : [];
     });
   const OWNERSHIP_DERIVATIONS: { pattern: RegExp; home: string }[] = [
-    { pattern: /\bfailureAwaitsAutomaticRetry\(/, home: 'services/owner.ts' },
-    { pattern: /\benqueueOwnershipWake\(/, home: 'services/owner.ts' },
-    { pattern: /\bnotifyOwnership\(/, home: 'services/owner.ts' },
+    { pattern: /\bfailureAwaitsAutomaticRetry\(/, home: 'services/system/owner.ts' },
+    { pattern: /\benqueueOwnershipWake\(/, home: 'services/system/owner.ts' },
+    { pattern: /\bnotifyOwnership\(/, home: 'services/system/owner.ts' },
   ];
 
   test('no server file outside owner.ts derives ownership or sends ownership wakes', () => {

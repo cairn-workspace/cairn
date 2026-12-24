@@ -8,12 +8,12 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { notificationDisplayText } from '../src/services/notification-router.js';
-import { notifyChiefMessage } from '../src/services/notifications.js';
+import { notificationDisplayText } from '../src/services/notifications/notification-router.js';
+import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
 import {
   oarLifecycleTargetOf,
   routeOarLifecycleOutcome,
-} from '../src/services/oar-control-plane-hooks.js';
+} from '../src/services/oar/oar-control-plane-hooks.js';
 import { bootServer, openStream, postProject, req, type TestServer } from './helpers.js';
 
 async function withOarTodo(): Promise<

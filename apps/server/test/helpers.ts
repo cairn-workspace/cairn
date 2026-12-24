@@ -1,11 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   BRAND,
   BROWSER_AUTH_HEADER,
   type MachineDoneBody,
+  type MachineStreamEvent,
   maskApiKey,
   type PolicyUse,
   type ProjectRepoKind,
@@ -15,13 +15,13 @@ import {
 import type BetterSqlite from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
-import { afterAll, afterEach, beforeEach, onTestFinished } from 'vitest';
+import { onTestFinished } from 'vitest';
 import webpush from 'web-push';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
 import { createApp } from '../src/app.js';
 import type { AppContext } from '../src/context.js';
-import { type Db, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
+import { type Db, MIGRATIONS_FOLDER, openMemoryDb, warmMemoryDbImage } from '../src/db/client.js';
 import {
   apiKey,
   build as buildTable,
@@ -35,26 +35,31 @@ import { seed } from '../src/db/seed.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { createStreamTicketBook } from '../src/services/browser-session.js';
-import type { BuildDeps } from '../src/services/builds.js';
-import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js';
-import type { MachineDeps } from '../src/services/machine-deps.js';
-import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
-import { manualShellsOf } from '../src/services/manual-shell-gateway.js';
-import { newMcpOAuthState } from '../src/services/mcp-servers.js';
-import { type CapturePage, createPageThumbnails } from '../src/services/page-thumbnails.js';
-import { createPreviewTokenBook } from '../src/services/preview-tokens.js';
-import { ProviderCredentialStateMachine } from '../src/services/provider-state-machine.js';
-import { createProvider } from '../src/services/providers.js';
-import type { VapidKeys } from '../src/services/push.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import {
+  type CapturePage,
+  createPageThumbnails,
+} from '../src/services/conversations/page-thumbnails.js';
+import { createPreviewTokenBook } from '../src/services/conversations/preview-tokens.js';
+import { newMcpOAuthState } from '../src/services/integrations/mcp-servers.js';
+import { createStreamTicketBook } from '../src/services/machines/browser-session.js';
+import type { MachineDeps } from '../src/services/machines/machine-deps.js';
+import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
+import { manualShellsOf } from '../src/services/machines/manual-shell-gateway.js';
+import { acceptRunnerAccountChange } from '../src/services/machines/runner-account-changes.js';
 import {
   type PiProviderAuthFactory,
   registerServerAccountsForDb,
   ServerAccountsManager,
-} from '../src/services/server-host-accounts.js';
-import { writeTopModels } from '../src/services/top-models.js';
-import { rejectingGithubFetch } from './network-guard.js';
+} from '../src/services/machines/server-host-accounts.js';
+import type { VapidKeys } from '../src/services/notifications/push.js';
+import { ProviderCredentialStateMachine } from '../src/services/providers/provider-state-machine.js';
+import { createProvider } from '../src/services/providers/providers.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
+import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
+import type { BuildDeps } from '../src/services/tasks/builds.js';
+import { offlineIconFetch, rejectingGithubFetch } from './network-guard.js';
+import { registerServerFileHooks } from './tmpdir-cleanup-setup.js';
 
 warmMemoryDbImage();
 
@@ -94,23 +99,22 @@ function removeRecreatedTempDirs(): void {
   }
 }
 
-// The self-use eval (eval/self-use/run.ts) boots this stack from a plain Node process, where
-// vitest has no runner and registering a hook throws; it disposes its servers itself.
 if (process.env.VITEST !== undefined) {
-  beforeEach(() => {
-    cleanupsAtTestStart = new Set(liveCleanups);
-  });
-
-  afterEach(async () => {
-    for (const cleanup of [...liveCleanups]) {
-      if (!cleanupsAtTestStart.has(cleanup)) await runCleanup(cleanup);
-    }
-  });
-
-  afterAll(async () => {
-    for (const cleanup of [...liveCleanups]) await runCleanup(cleanup);
-    liveCleanups.clear();
-    removeRecreatedTempDirs();
+  registerServerFileHooks({
+    beforeEach: () => {
+      cleanupsAtTestStart = new Set(liveCleanups);
+    },
+    afterEach: async () => {
+      for (const cleanup of [...liveCleanups]) {
+        if (!cleanupsAtTestStart.has(cleanup)) await runCleanup(cleanup);
+      }
+    },
+    afterAll: async () => {
+      for (const cleanup of [...liveCleanups]) await runCleanup(cleanup);
+      liveCleanups.clear();
+      removeRecreatedTempDirs();
+      allOwnedDirs.clear();
+    },
   });
 }
 
@@ -153,7 +157,6 @@ export function bootServer(
     skillImportFetch?: AppContext['skillImportFetch'];
     skillImportTimeoutMs?: number;
     skillTrash?: AppContext['skillTrash'];
-    webDir?: string | null;
     runnerPackagesDir?: string;
     githubFetch?: AppContext['githubFetch'];
     githubBaseFetch?: AppContext['githubBaseFetch'];
@@ -163,6 +166,7 @@ export function bootServer(
     oauthClient?: AppContext['oauthClient'];
     oauthFetch?: AppContext['oauthFetch'];
     providerTestFetch?: AppContext['providerTestFetch'];
+    webSearchFetch?: AppContext['webSearchFetch'];
     providerTestTimeoutMs?: number;
     authToken?: string | null;
     loopbackOwner?: boolean;
@@ -173,8 +177,8 @@ export function bootServer(
     webOrigin?: string;
     trustedProxies?: AppContext['trustedProxies'];
     pushEndpointHosts?: ReadonlySet<string>;
-    mcpConfigPath?: string;
     mcpFetch?: AppContext['mcpFetch'];
+    mcpIconFetch?: AppContext['mcpIconFetch'];
     mcpDnsLookupFn?: AppContext['mcpDnsLookupFn'];
     mcpGithubApp?: AppContext['mcpGithubApp'];
     oauthRelayFetch?: AppContext['oauthRelayFetch'];
@@ -200,7 +204,7 @@ export function bootServer(
     opts.vapidKeys === undefined
       ? {
           ...generatedVapidKeys,
-          subject: 'mailto:push@cairn.dev',
+          subject: 'https://cairne.org',
           webOrigin: opts.webOrigin ?? 'https://cairn.local',
         }
       : opts.vapidKeys;
@@ -288,6 +292,7 @@ export function bootServer(
       ...(opts.providerTestFetch !== undefined
         ? { providerTestFetch: opts.providerTestFetch }
         : {}),
+      ...(opts.webSearchFetch !== undefined ? { webSearchFetch: opts.webSearchFetch } : {}),
       ...(opts.providerTestTimeoutMs === undefined
         ? {}
         : { providerTestTimeoutMs: opts.providerTestTimeoutMs }),
@@ -318,7 +323,6 @@ export function bootServer(
       get workspacesDir() {
         return opts.resolveWorkspacesDir?.() ?? workspacesDir;
       },
-      ...(opts.webDir !== undefined ? { webDir: opts.webDir } : {}),
       ...(opts.runnerPackagesDir !== undefined
         ? { runnerPackagesDir: opts.runnerPackagesDir }
         : {}),
@@ -329,8 +333,8 @@ export function bootServer(
       ownerChannel: opts.ownerChannel,
       accessVerifier: opts.accessVerifier ?? null,
       clerkAuth: opts.clerkAuth ?? null,
-      mcpConfigPath: opts.mcpConfigPath ?? join(tmpdir(), `cairn-mcp-absent-${randomUUID()}.json`),
       ...(opts.mcpFetch !== undefined ? { mcpFetch: opts.mcpFetch } : {}),
+      mcpIconFetch: opts.mcpIconFetch ?? offlineIconFetch,
       ...(opts.mcpDnsLookupFn !== undefined ? { mcpDnsLookupFn: opts.mcpDnsLookupFn } : {}),
       ...(opts.mcpGithubApp !== undefined ? { mcpGithubApp: opts.mcpGithubApp } : {}),
     };
@@ -962,8 +966,12 @@ export function seedPolicy(s: TestServer, use: PolicyUse, opts: PolicySeed = {})
     .run();
 }
 
-export function seedSessionRoute(s: TestServer, opts: RouteSeed & PolicySeed = {}): string {
-  const id = seedRoute(s, 'session', opts);
+export interface TaskModelSeed extends PolicySeed {
+  provider?: string;
+  modelId?: string;
+}
+
+export function seedTaskModel(s: TestServer, opts: TaskModelSeed = {}): void {
   seedPolicy(s, 'session', opts);
   writeTopModels(s.db, s.team.id, [
     {
@@ -972,15 +980,6 @@ export function seedSessionRoute(s: TestServer, opts: RouteSeed & PolicySeed = {
       thinkingLevel: null,
     },
   ]);
-  return id;
-}
-
-export function pinSessionRoute(s: TestServer, machineId: string): void {
-  s.db
-    .update(routingRule)
-    .set({ machineId })
-    .where(and(eq(routingRule.teamId, s.team.id), eq(routingRule.use, 'session')))
-    .run();
 }
 
 export function machineIdByName(s: TestServer, name: string): string {
@@ -1025,4 +1024,57 @@ export async function enrollConnectorRunner(
 
 export function queueConnectorStep(_s: TestServer, _projectId: string, _machineId: string): string {
   throw new Error('queueConnectorStep is retired: the legacy step table was dropped in stage 1B-2');
+}
+
+export function runnerConfirmingAccountChanges(
+  s: Pick<TestServer, 'machineHub' | 'team'>,
+  machineId: string,
+): { frames: MachineStreamEvent[]; release: () => void } {
+  const frames: MachineStreamEvent[] = [];
+  const release = s.machineHub.subscribeMachine(s.team.id, machineId, (frame) => {
+    frames.push(frame);
+    if (!('requestId' in frame) || typeof frame.requestId !== 'string') return;
+    if (!frame.type.startsWith('machine.account.')) return;
+    const requestId = frame.requestId;
+    queueMicrotask(() => {
+      acceptRunnerAccountChange(s.machineHub, machineId, requestId, {
+        connectionId: s.machineHub.connectionId(machineId) ?? '',
+        result: { status: 'done' },
+      });
+    });
+  });
+  return { frames, release };
+}
+
+export function migrationsBefore(dir: string, tag: string): string {
+  const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8'));
+  const entries = journal.entries as { tag: string }[];
+  const cut = entries.findIndex((entry) => entry.tag === tag);
+  if (cut <= 0) throw new Error(`no migration tagged ${tag}`);
+  const kept = entries.slice(0, cut);
+  const prior = join(dir, 'prior');
+  mkdirSync(join(prior, 'meta'), { recursive: true });
+  writeFileSync(join(prior, 'meta/_journal.json'), JSON.stringify({ ...journal, entries: kept }));
+  for (const entry of kept) {
+    copyFileSync(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(prior, `${entry.tag}.sql`));
+  }
+  return prior;
+}
+
+export function machineToken(s: TestServer, machineId: string): string {
+  const token = `machine-token-${machineId}`;
+  s.db
+    .update(machineTable)
+    .set({ tokenHash: sha256Hex(token) })
+    .where(eq(machineTable.id, machineId))
+    .run();
+  return token;
+}
+
+export function machineHeaders(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+}
+
+export function ownerHeaders(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}` };
 }

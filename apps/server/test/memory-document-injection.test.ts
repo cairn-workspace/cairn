@@ -2,14 +2,13 @@ import { MEMORY_VERIFY_NOTE } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
-import { buildChiefSystemPrompt } from '../src/services/chief.js';
 import {
   foldMemoryIndexes,
   injectMemories,
   injectMemoryDocuments,
   listStoredMemoryEntries,
-} from '../src/services/memory.js';
-import { projectTurnContextTraced } from '../src/services/project-instructions.js';
+} from '../src/services/memory/memory.js';
+import { projectTurnContextTraced } from '../src/services/projects/project-instructions.js';
 import { AGENT_ID, H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
@@ -51,9 +50,8 @@ function check(text: string) {
   expect(text).toContain('update_memory');
   expect(text).toContain('delete_memory');
 }
-const paths = ['system', 'project', 'worker'] as const;
+const paths = ['project', 'worker'] as const;
 function injectedTexts(path: (typeof paths)[number]) {
-  if (path === 'system') return [buildChiefSystemPrompt(H.s.svc, H.teamId, H.threadId).text];
   if (path === 'project')
     return [projectTurnContextTraced(H.s.db, { ...teamScope(), projectId: H.projectId })!.text];
   const memories = injectMemories(H.s.db, { ...teamScope(), projectId: H.projectId });

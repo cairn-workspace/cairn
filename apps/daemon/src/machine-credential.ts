@@ -1,3 +1,5 @@
+import type { MachineJson } from '@cairn/shared';
+import { MACHINE_ACCESS_TOKEN_PREFIX } from '@cairn/shared';
 import {
   bindDeviceKey,
   type DeviceKey,
@@ -6,9 +8,11 @@ import {
   mintAccessToken,
   readDeviceKey,
 } from '@cairn/shared/runner-credential';
+import { rotatedPairingToken, type StatePaths, saveMachineJson } from './state.js';
 
 const RENEW_AT_FRACTION = 0.6;
 const RENEW_RETRY_MS = 15_000;
+const REJECTED_RETRY_MS = 60_000;
 const EXPIRY_MARGIN_MS = 30_000;
 
 export interface RunnerAccessOptions {
@@ -45,11 +49,15 @@ export class RunnerAccess {
   }
 
   bearerHint(): string {
-    return this.current?.token ?? TOKEN_PREFIX;
+    return this.current?.token ?? MACHINE_ACCESS_TOKEN_PREFIX;
   }
 
   private nearExpiry(): boolean {
     return this.current === undefined || this.now() >= this.expiresAt - EXPIRY_MARGIN_MS;
+  }
+
+  private isExpired(): boolean {
+    return this.current === undefined || this.now() >= this.expiresAt;
   }
 
   renew(): Promise<boolean> {
@@ -75,6 +83,7 @@ export class RunnerAccess {
     }
     if (minted === 'rejected') {
       this.lastExchangeFailure = { kind: 'rejected' };
+      this.schedule(REJECTED_RETRY_MS);
       return false;
     }
     this.lastExchangeFailure = null;
@@ -101,12 +110,17 @@ export class RunnerAccess {
       const wantsMachineAuth = this.hasMachineAuth(init);
       if (this.nearExpiry()) await this.renew();
       const sent = this.token();
-      if (wantsMachineAuth && sent === '' && this.lastExchangeFailure?.kind === 'network') {
+      if (wantsMachineAuth && this.isExpired() && this.lastExchangeFailure?.kind === 'network') {
         throw this.lastExchangeFailure.error;
       }
       const first = await base(input, this.withToken(init, sent));
       if (first.status !== 401 || sent === '' || !isReplayable(init?.body)) return first;
-      if (this.token() === sent && !(await this.renew())) return first;
+      if (this.token() === sent && !(await this.renew())) {
+        if (this.lastExchangeFailure?.kind === 'network') {
+          throw this.lastExchangeFailure.error;
+        }
+        return first;
+      }
       if (this.token() === sent) return first;
       return base(input, this.withToken(init, this.token()));
     };
@@ -115,20 +129,21 @@ export class RunnerAccess {
   private hasMachineAuth(init: RequestInit | undefined): boolean {
     return (
       init !== undefined &&
-      new Headers(init.headers).get('authorization')?.startsWith(`Bearer ${TOKEN_PREFIX}`) === true
+      new Headers(init.headers)
+        .get('authorization')
+        ?.startsWith(`Bearer ${MACHINE_ACCESS_TOKEN_PREFIX}`) === true
     );
   }
 
   private withToken(init: RequestInit | undefined, token: string): RequestInit | undefined {
     if (token === '' || init === undefined) return init;
     const headers = new Headers(init.headers);
-    if (!headers.get('authorization')?.startsWith(`Bearer ${TOKEN_PREFIX}`)) return init;
+    if (!headers.get('authorization')?.startsWith(`Bearer ${MACHINE_ACCESS_TOKEN_PREFIX}`))
+      return init;
     headers.set('authorization', `Bearer ${token}`);
     return { ...init, headers };
   }
 }
-
-const TOKEN_PREFIX = 'cmt1.';
 
 export type RunnerAccessStart =
   | { kind: 'legacy'; token: string }
@@ -167,4 +182,95 @@ export async function startRunnerAccess(opts: {
     return legacy;
   }
   return { kind: 'device-key', access, pairingTokenSpent: renewed };
+}
+
+export class RunnerCredential {
+  private access: RunnerAccess | undefined;
+  private legacyToken = '';
+  private activeFetch: typeof fetch;
+  private machine: MachineJson | undefined;
+  private pairingTokenInUse: string | undefined;
+  private refreshing: Promise<boolean> | undefined;
+
+  constructor(
+    private readonly opts: {
+      paths: StatePaths;
+      fetchImpl: typeof fetch;
+      log?: (line: string) => void;
+    },
+  ) {
+    this.activeFetch = opts.fetchImpl;
+  }
+
+  readonly fetch: typeof fetch = (input, init) => this.activeFetch(input, init);
+
+  bearer(): string {
+    return this.access?.bearerHint() ?? this.legacyToken;
+  }
+
+  authorization(): string {
+    return `Bearer ${this.access ? this.access.token() : this.legacyToken}`;
+  }
+
+  async start(machine: MachineJson): Promise<MachineJson> {
+    this.machine = machine;
+    this.legacyToken = machine.token ?? '';
+    this.pairingTokenInUse = machine.token;
+    await this.authenticate(machine.token);
+    return this.machine;
+  }
+
+  refresh(): Promise<boolean> {
+    this.refreshing ??= this.reload().finally(() => {
+      this.refreshing = undefined;
+    });
+    return this.refreshing;
+  }
+
+  stop(): void {
+    this.access?.stop();
+  }
+
+  private async reload(): Promise<boolean> {
+    const current = this.machine;
+    if (current === undefined) return false;
+    const rotated = rotatedPairingToken(this.opts.paths, current.machineId, this.pairingTokenInUse);
+    if (rotated === undefined) {
+      if (this.access !== undefined) await this.access.renew();
+      return true;
+    }
+    this.opts.log?.('machine.json carries a new pairing token; re-authenticating');
+    this.pairingTokenInUse = rotated;
+    this.machine = { ...current, token: rotated };
+    await this.authenticate(rotated);
+    return true;
+  }
+
+  private async authenticate(pairingToken: string | undefined): Promise<void> {
+    const machine = this.machine;
+    if (machine === undefined) return;
+    const started = await startRunnerAccess({
+      home: this.opts.paths.home,
+      origin: machine.serverUrl,
+      machineId: machine.machineId,
+      pairingToken,
+      fetchImpl: this.opts.fetchImpl,
+    });
+    const previous = this.access;
+    if (started.kind === 'device-key') {
+      this.access = started.access;
+      this.activeFetch = started.access.fetch(this.opts.fetchImpl);
+      this.legacyToken = '';
+      if (started.pairingTokenSpent && machine.token !== undefined) {
+        const { token: _spent, ...withoutToken } = machine;
+        this.machine = withoutToken;
+        saveMachineJson(this.opts.paths, withoutToken);
+      }
+    } else {
+      this.access = undefined;
+      this.activeFetch = this.opts.fetchImpl;
+      this.legacyToken = started.token;
+    }
+    if (previous !== undefined && previous !== this.access) previous.stop();
+  }
 }

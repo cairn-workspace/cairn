@@ -7,6 +7,7 @@ export const PHASE_VALUES = [
   'confirm',
   'building',
   'needs_input',
+  'waiting_merge',
   'done',
   'failed',
   'stopped',
@@ -65,6 +66,12 @@ export const TODO_PHASE_CONTRACT: Readonly<Record<Phase, TodoPhaseContractEntry>
     allowedActions: ['complete', 'archive', 'open'],
     primaryAction: 'open',
   },
+  waiting_merge: {
+    section: 'needs_input',
+    leftControl: 'checkbox',
+    allowedActions: ['complete', 'archive', 'open'],
+    primaryAction: 'open',
+  },
   done: {
     section: 'resolved',
     leftControl: 'status-icon',
@@ -112,6 +119,7 @@ export const PHASE_SEMANTICS: Readonly<Record<Phase, string>> = {
   confirm: UI_SHARED['phase.confirm.semantics'].zh,
   building: UI_SHARED['phase.building.semantics'].zh,
   needs_input: UI_SHARED['phase.needs_input.semantics'].zh,
+  waiting_merge: UI_SHARED['phase.waiting_merge.semantics'].zh,
   done: UI_SHARED['phase.done.semantics'].zh,
   failed: UI_SHARED['phase.failed.semantics'].zh,
   stopped: UI_SHARED['phase.stopped.semantics'].zh,
@@ -120,16 +128,40 @@ export const PHASE_SEMANTICS: Readonly<Record<Phase, string>> = {
 
 export const IN_PROGRESS_PHASES = ['queued', 'planning', 'building'] as const;
 
-export const WAITING_PHASES = ['confirm', 'needs_input'] as const;
+export const WAITING_PHASES = ['confirm', 'needs_input', 'waiting_merge'] as const;
 
 export function isWaitingPhase(phase: string): boolean {
   return (WAITING_PHASES as readonly string[]).includes(phase);
 }
 
-export const ENDED_PHASES = ['done', 'stopped', 'closed'] as const;
+export const ENDED_PHASES = ['done', 'stopped', 'closed'] as const satisfies readonly Phase[];
 
 export function isEndedPhase(phase: string): boolean {
   return (ENDED_PHASES as readonly string[]).includes(phase);
+}
+
+export const TERMINAL_TODO_PHASES = [...ENDED_PHASES, 'failed'] as const satisfies readonly Phase[];
+
+export const NON_RUNNING_COMPACTION_PHASES = [
+  'todo',
+  ...TERMINAL_TODO_PHASES,
+] as const satisfies readonly Phase[];
+
+export const ACTIVE_LINKABLE_PHASES = [
+  'todo',
+  'queued',
+  'planning',
+  'building',
+  'confirm',
+  'needs_input',
+] as const satisfies readonly Phase[];
+
+export function isTerminalTodoPhase(phase: string): boolean {
+  return (TERMINAL_TODO_PHASES as readonly string[]).includes(phase);
+}
+
+export function isSettledTodoPhase(phase: string): boolean {
+  return isTerminalTodoPhase(phase) || phase === 'waiting_merge';
 }
 
 export interface TodoStartState {
@@ -154,36 +186,25 @@ export const ORCHESTRATE_PHASES = ['todo', 'failed'] as const;
 export const canOrchestrate = (phase: Phase): boolean =>
   (ORCHESTRATE_PHASES as readonly Phase[]).includes(phase);
 
-export const BOARD_COLUMN_TODO = UI_SHARED['board.column.todo'].zh;
-export const BOARD_COLUMN_RUNNING = UI_SHARED['board.column.running'].zh;
-export const BOARD_COLUMN_NEEDS_ATTENTION = UI_SHARED['board.column.needs_attention'].zh;
-export const BOARD_COLUMN_DONE = UI_SHARED['board.column.done'].zh;
-
-export const BOARD_COLUMNS = [
-  BOARD_COLUMN_TODO,
-  BOARD_COLUMN_RUNNING,
-  BOARD_COLUMN_NEEDS_ATTENTION,
-  BOARD_COLUMN_DONE,
-] as const;
-
-export type BoardColumn = (typeof BOARD_COLUMNS)[number];
+export type BoardColumn = 'todo' | 'running' | 'needs_attention' | 'done';
 
 export function boardColumnFor(phase: Phase): BoardColumn | null {
   switch (phase) {
     case 'todo':
-      return BOARD_COLUMN_TODO;
+      return 'todo';
     case 'queued':
     case 'planning':
     case 'building':
-      return BOARD_COLUMN_RUNNING;
+      return 'running';
     case 'confirm':
     case 'needs_input':
+    case 'waiting_merge':
     case 'failed':
-      return BOARD_COLUMN_NEEDS_ATTENTION;
+      return 'needs_attention';
     case 'done':
     case 'stopped':
     case 'closed':
-      return BOARD_COLUMN_DONE;
+      return 'done';
   }
 }
 
@@ -202,9 +223,9 @@ export function canBoardDrop(from: Phase, to: Phase): boolean {
   if (src == null) return false;
   switch (to) {
     case 'todo':
-      return src !== BOARD_COLUMN_TODO;
+      return src !== 'todo';
     case 'building':
-      return src === BOARD_COLUMN_TODO && canOrchestrate(from);
+      return src === 'todo' && canOrchestrate(from);
     case 'done':
       return true;
     default:

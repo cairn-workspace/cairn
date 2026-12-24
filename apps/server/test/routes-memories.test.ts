@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
-import { ensureMemoryIndex } from '../src/services/memory.js';
-import { readMemoryDocument, writeMemoryDocumentAtomic } from '../src/services/memory-files.js';
+import { ensureMemoryIndex } from '../src/services/memory/memory.js';
+import {
+  readMemoryDocument,
+  writeMemoryDocumentAtomic,
+} from '../src/services/memory/memory-files.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -119,6 +122,10 @@ describe('routes-memories PATCH rename normalization', () => {
       '../escape.md',
       'memory/../escape',
       'memory/../escape.md',
+      'memory/ .md',
+      'memory/ ..',
+      'memory/ foo',
+      'memory/ MEMORY.md',
       '..\\escape',
       '.hidden',
       '.md',

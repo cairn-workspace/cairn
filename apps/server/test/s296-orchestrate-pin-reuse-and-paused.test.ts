@@ -9,11 +9,11 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { orchestrateTodo } from '../src/services/orchestrate.js';
-import { createTodo } from '../src/services/todos.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { orchestrateTodo } from '../src/services/tasks/orchestrate.js';
+import { createTodo } from '../src/services/tasks/todos.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -219,14 +219,14 @@ describe('s296: orchestrate preserves pinned machine+model, dispatch_task reuses
     ]);
   });
 
-  test('dispatchOarWorker skips paused runner and routes to unpaused runner', async () => {
+  test('dispatchOarWorker keeps the default runner whose account in use is paused', async () => {
     const s = bootServer({ authToken: 'tok-s296-3' });
     disposables.push(() => s.dispose());
 
     const pausedId = insertMachine(s, { name: 'paused-default' });
-    const activeId = insertMachine(s, { name: 'unpaused-runner' });
+    const otherId = insertMachine(s, { name: 'unpaused-runner' });
     setMachineAccount(s, pausedId, 'claude', { state: 'signed-in', paused: true });
-    setMachineAccount(s, activeId, 'claude', { state: 'signed-in', paused: false });
+    setMachineAccount(s, otherId, 'claude', { state: 'signed-in', paused: false });
 
     s.db
       .update(teamTable)
@@ -235,59 +235,40 @@ describe('s296: orchestrate preserves pinned machine+model, dispatch_task reuses
       .run();
 
     const rel1 = s.machineHub.subscribeMachine(s.team.id, pausedId, () => {});
-    const rel2 = s.machineHub.subscribeMachine(s.team.id, activeId, () => {});
+    const rel2 = s.machineHub.subscribeMachine(s.team.id, otherId, () => {});
     disposables.push(rel1, rel2);
 
     const res = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
-      prompt: 'Run on an unpaused claude account',
+      prompt: 'Run on the paused default account',
       runtime: 'claude',
-      clientMessageId: 's296-skip-paused',
+      clientMessageId: 's296-paused-default',
     });
-    expect(res.machineId).toBe(activeId);
+    expect(res.machineId).toBe(pausedId);
     expect(res.status).toBe('opening');
   });
 
-  test('dispatchOarWorker fails closed with 409 when pinned runner or all runners are paused', async () => {
+  test('dispatchOarWorker accepts a pinned runner and a lone runner whose only account is paused', async () => {
     const s = bootServer({ authToken: 'tok-s296-4' });
     disposables.push(() => s.dispose());
 
     const pausedA = insertMachine(s, { name: 'paused-a' });
-    const pausedB = insertMachine(s, { name: 'paused-b' });
     setMachineAccount(s, pausedA, 'codex', { state: 'signed-in', paused: true });
-    setMachineAccount(s, pausedB, 'codex', { state: 'signed-in', paused: true });
+    disposables.push(s.machineHub.subscribeMachine(s.team.id, pausedA, () => {}));
 
-    const rel1 = s.machineHub.subscribeMachine(s.team.id, pausedA, () => {});
-    const rel2 = s.machineHub.subscribeMachine(s.team.id, pausedB, () => {});
-    disposables.push(rel1, rel2);
+    const pinned = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
+      prompt: 'Pinned to paused runner',
+      runtime: 'codex',
+      machineId: pausedA,
+      clientMessageId: 's296-pinned-paused',
+    });
+    expect(pinned.machineId).toBe(pausedA);
 
-    let pinnedErr: unknown;
-    try {
-      await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
-        prompt: 'Pinned to paused runner',
-        runtime: 'codex',
-        machineId: pausedA,
-        clientMessageId: 's296-pinned-paused',
-      });
-    } catch (err) {
-      pinnedErr = err;
-    }
-    expect(pinnedErr).toBeInstanceOf(HttpError);
-    expect((pinnedErr as HttpError).status).toBe(409);
-    expect((pinnedErr as HttpError).reason).toBe('runner-account-paused');
-
-    let allPausedErr: unknown;
-    try {
-      await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
-        prompt: 'Auto-select when all runners paused',
-        runtime: 'codex',
-        clientMessageId: 's296-all-paused',
-      });
-    } catch (err) {
-      allPausedErr = err;
-    }
-    expect(allPausedErr).toBeInstanceOf(HttpError);
-    expect((allPausedErr as HttpError).status).toBe(409);
-    expect((allPausedErr as HttpError).reason).toBe('runner-account-paused');
+    const auto = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
+      prompt: 'Auto-select the only runner',
+      runtime: 'codex',
+      clientMessageId: 's296-all-paused',
+    });
+    expect(auto.machineId).toBe(pausedA);
   });
 
   test('dispatch_task with todoId allows explicit machineId override while preserving inherited model', async () => {

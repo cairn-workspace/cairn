@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { BRAND, ENV_VARS } from '@cairn/shared';
+import { BRAND, ENV_VARS, MACOS_APP_BUNDLE_ID } from '@cairn/shared';
 import {
   type CommandResult,
   type InstallOptions,
@@ -52,6 +52,10 @@ export function renderRunnerPlist(opts: {
     '<dict>',
     '  <key>Label</key>',
     `  <string>${xml(opts.label)}</string>`,
+    '  <key>AssociatedBundleIdentifiers</key>',
+    '  <array>',
+    `    <string>${xml(MACOS_APP_BUNDLE_ID)}</string>`,
+    '  </array>',
     '  <key>ProgramArguments</key>',
     '  <array>',
     ...opts.command.map((arg) => `    <string>${xml(arg)}</string>`),
@@ -225,7 +229,7 @@ export const launchdManager: ServiceManager = {
   noun: 'launchd agent',
   returns: 'starts at login',
   logsHint: (label) =>
-    `\`${BRAND.cliCommandName} logs\` and \`launchctl print gui/$(id -u)/${label}\``,
+    `\`${BRAND.runnerCommandName} logs\` and \`launchctl print gui/$(id -u)/${label}\``,
   install,
   remove,
   status,

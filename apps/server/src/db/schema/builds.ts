@@ -28,40 +28,41 @@ import { chiefThread } from './chief.js';
 import { team, todo } from './core.js';
 import { bool, epochMs, json, type MessageFileSource } from './helpers.js';
 
-export const build = sqliteTable('build', {
-  id: text('id').primaryKey(),
-  todoId: text('todoId')
-    .notNull()
-    .references(() => todo.id, { onDelete: 'cascade' }),
-  withPlan: bool('withPlan').notNull(),
-  prevPhase: text('prevPhase').$type<Phase | null>(),
-  afterStopPhase: text('afterStopPhase').$type<'done' | 'keep' | null>(),
-  triggerSource: text('triggerSource').$type<TriggerSource>().notNull(),
-  scheduledBy: text('scheduledBy'),
-  planDocId: text('planDocId'),
-  errorMessage: text('errorMessage'),
-  failureCode: text('failureCode').$type<StepFailureCode | null>(),
-  failureDetail: json<StepFailureDetail>('failureDetail'),
-  prUrl: text('prUrl'),
-  prNumber: integer('prNumber'),
-  changes: json<DocumentDiffFile[] | { files: DocumentDiffFile[]; changed: true }>('changes'),
-  diffHash: text('diffHash'),
-  baseSha: text('baseSha'),
-  harnessHash: text('harnessHash'),
-  reportAttachmentId: text('reportAttachmentId'),
-  reportLine: text('reportLine'),
-  evidenceStore: text('evidenceStore').$type<EvidenceStore>(),
-  stop: json<BuildStop | null>('stop'),
-  retryAttempt: integer('retryAttempt').notNull().default(0),
-  retryClass: text('retryClass').$type<RetryFailureClass | null>(),
-  retryNextAt: epochMs('retryNextAt'),
-  retryParkReason: text('retryParkReason').$type<RetryReasonCode | null>(),
-  retryStreak: integer('retryStreak').notNull().default(0),
-  retryStreakCode: text('retryStreakCode').$type<RetryReasonCode | null>(),
-  retryStreakDone: integer('retryStreakDone').notNull().default(0),
-  quotaResumeArmed: integer('quotaResumeArmed', { mode: 'boolean' }).notNull().default(false),
-  createdAt: epochMs('createdAt').notNull(),
-});
+export const build = sqliteTable(
+  'build',
+  {
+    id: text('id').primaryKey(),
+    todoId: text('todoId')
+      .notNull()
+      .references(() => todo.id, { onDelete: 'cascade' }),
+    withPlan: bool('withPlan').notNull(),
+    prevPhase: text('prevPhase').$type<Phase | null>(),
+    afterStopPhase: text('afterStopPhase').$type<'done' | 'keep' | null>(),
+    triggerSource: text('triggerSource').$type<TriggerSource>().notNull(),
+    scheduledBy: text('scheduledBy'),
+    planDocId: text('planDocId'),
+    errorMessage: text('errorMessage'),
+    failureCode: text('failureCode').$type<StepFailureCode | null>(),
+    failureDetail: json<StepFailureDetail>('failureDetail'),
+    prUrl: text('prUrl'),
+    prNumber: integer('prNumber'),
+    changes: json<DocumentDiffFile[] | { files: DocumentDiffFile[]; changed: true }>('changes'),
+    diffHash: text('diffHash'),
+    baseSha: text('baseSha'),
+    harnessHash: text('harnessHash'),
+    reportAttachmentId: text('reportAttachmentId'),
+    reportLine: text('reportLine'),
+    evidenceStore: text('evidenceStore').$type<EvidenceStore>(),
+    stop: json<BuildStop | null>('stop'),
+    retryAttempt: integer('retryAttempt').notNull().default(0),
+    retryClass: text('retryClass').$type<RetryFailureClass | null>(),
+    retryNextAt: epochMs('retryNextAt'),
+    retryParkReason: text('retryParkReason').$type<RetryReasonCode | null>(),
+    quotaResumeArmed: integer('quotaResumeArmed', { mode: 'boolean' }).notNull().default(false),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [index('build_todoId_idx').on(t.todoId), index('build_createdAt_idx').on(t.createdAt)],
+);
 
 export interface QuotaWaitRow {
   kind: 'quota' | 'capacity';
@@ -141,6 +142,8 @@ export const message = sqliteTable(
   (t) => [
     index('message_createdAt_idx').on(t.createdAt),
     index('message_conversationId_idx').on(t.conversationId),
+    index('message_conversation_created_idx').on(t.conversationId, t.createdAt),
+    index('message_conversation_role_created_idx').on(t.conversationId, t.role, t.createdAt),
   ],
 );
 
@@ -364,6 +367,7 @@ export const tokenUsage = sqliteTable(
   {
     buildId: text('buildId').notNull(),
     model: text('model').notNull(),
+    accountId: text('accountId').notNull().default(''),
     input: integer('input').notNull().default(0),
     output: integer('output').notNull().default(0),
     cacheRead: integer('cacheRead').notNull().default(0),
@@ -374,5 +378,8 @@ export const tokenUsage = sqliteTable(
     costCacheWrite: real('costCacheWrite'),
     costTotal: real('costTotal'),
   },
-  (t) => [primaryKey({ columns: [t.buildId, t.model] })],
+  (t) => [
+    primaryKey({ columns: [t.buildId, t.model, t.accountId] }),
+    index('token_usage_account_idx').on(t.accountId),
+  ],
 );

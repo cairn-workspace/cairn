@@ -2,8 +2,8 @@ import { AGENT_TOOL_DEFAULTS, missingMergeTools } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
-import { seedDefaultRouting } from '../src/services/routing-migration.js';
-import { profileForStep, workPolicyFor } from '../src/services/routing-rules.js';
+import { seedDefaultRouting } from '../src/services/providers/routing-migration.js';
+import { workPolicyFor } from '../src/services/providers/routing-rules.js';
 import {
   bootServer,
   insertClaudeSubscription,
@@ -18,7 +18,7 @@ afterEach(() => {
   for (const s of servers.splice(0)) s.dispose();
 });
 
-test('a fresh install with a Claude Code Runner: the session merges without setup and gets only the default tools', async () => {
+test('a fresh install with a Claude Code Runner: the task merges without setup and gets only the default tools', async () => {
   const s = bootServer();
   insertClaudeSubscription(s);
   servers.push(s);
@@ -33,15 +33,11 @@ test('a fresh install with a Claude Code Runner: the session merges without setu
   const { id: todoId } = (await todoRes.json()) as { id: string };
   const row = s.db.select().from(todo).where(eq(todo.id, todoId)).get();
   if (row === undefined) throw new Error('fixture todo missing');
-  expect(missingMergeTools(workPolicyFor(s.db, row.teamId, 'session').tools)).toEqual([]);
-  for (const kind of ['build', 'plan', 'verify'] as const) {
-    expect(profileForStep(s.db, row, kind)).toMatchObject({
-      provider: 'claude-code',
-      modelId: 'claude-sonnet-5-5',
-      tools: [...AGENT_TOOL_DEFAULTS],
-      secrets: [],
-      skillsAllowlist: null,
-    });
-  }
-  expect(profileForStep(s.db, row, 'review')).toBeNull();
+  const policy = workPolicyFor(s.db, row.teamId, 'session');
+  expect(missingMergeTools(policy.tools)).toEqual([]);
+  expect(policy).toMatchObject({
+    tools: [...AGENT_TOOL_DEFAULTS],
+    secrets: [],
+    skillsAllowlist: null,
+  });
 });

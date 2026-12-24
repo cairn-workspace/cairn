@@ -5,15 +5,15 @@ import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, migrateDatabase } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { openProviderKey } from '../src/services/providers.js';
-import { bootServer, insertMachine, req, seedSessionRoute, type TestServer } from './helpers.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { openProviderKey } from '../src/services/providers/providers.js';
+import { bootServer, insertMachine, req, seedTaskModel, type TestServer } from './helpers.js';
 
 describe('s126: delete server-side subscription tables, routes, and credential leaks', () => {
   const servers: TestServer[] = [];
@@ -24,7 +24,7 @@ describe('s126: delete server-side subscription tables, routes, and credential l
     for (const dir of tempDirs.splice(0)) releaseTestTempDir(dir);
   });
 
-  it('migrates static GEMINI_API_KEY and Devin token rows into provider and drops the 3 subscription tables', () => {
+  it('migrates the static GEMINI_API_KEY into a provider, drops the 3 subscription tables, and leaves no Devin token', () => {
     expect(DB_TABLES).not.toContain('claude_subscription');
     expect(DB_TABLES).not.toContain('devin_subscription');
     expect(DB_TABLES).not.toContain('antigravity_subscription');
@@ -115,9 +115,7 @@ describe('s126: delete server-side subscription tables, routes, and credential l
       expect(google?.apiKey).toBe('AIzaSyTestGeminiKey1234567890');
       expect(google?.row.api).toBe('google-generative-ai');
 
-      const devin = openProviderKey({ db, box }, 'team-1', 'devin');
-      expect(devin?.apiKey).toBe('cog_test_devin_static_token_123');
-      expect(devin?.row.label).toBe('Devin Pro');
+      expect(openProviderKey({ db, box }, 'team-1', 'devin')).toBeNull();
     } finally {
       sqlite.close();
     }
@@ -146,7 +144,7 @@ describe('s126: delete server-side subscription tables, routes, and credential l
   it('returns empty env (never CLAUDE_CODE_OAUTH_TOKEN) from POST /api/machine/oar/credential for claude workers', async () => {
     const s = bootServer();
     servers.push(s);
-    seedSessionRoute(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
+    seedTaskModel(s, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
 
     const sqlite = (s.db as unknown as { $client: Database.Database }).$client;
     const hasLegacyClaudeTable = Boolean(

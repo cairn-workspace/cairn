@@ -1,0 +1,516 @@
+import {
+  type GitReceipt,
+  isEndedPhase,
+  isSettledTodoPhase as isSharedSettledTodoPhase,
+  LIVE_OR_WARM_OAR_SESSION_STATUSES,
+  parseWorkerHandBack,
+  parseWorkerStaleMemoryHints,
+  SSE_EVENT_TYPES,
+  type TodoRecord,
+} from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { session, todo } from '../../db/schema.js';
+import { nowMs } from '../../lib/ids.js';
+import { hasPendingParkedOarQuestion } from '../coordinator/coordinator-question-store.js';
+import { baseBranchOf } from '../coordinator/delivery-fact.js';
+import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
+import {
+  type ReconcileStaleMemoryHintsResult,
+  reconcileWorkerStaleMemoryHints,
+} from '../memory/memory-conflict.js';
+import { appendWorkerCloseJournal } from '../memory/memory-journal.js';
+import {
+  clearMainCatchUp,
+  isCatchUpTurn,
+  markMainCatchUpStuck,
+  markMainCaughtUp,
+} from '../projects/main-catch-up.js';
+import { readWaitingQuotaWaits } from '../providers/quota-classifier.js';
+import type { TeamStreamHub } from '../system/events.js';
+import { canTransitionPhase } from '../tasks/phase.js';
+import { continueMergeAfterCatchUp } from '../tasks/task-ship.js';
+import { getTodo } from '../tasks/todo-read.js';
+import { setTodoPhase } from '../tasks/todos.js';
+import { reconcileHelperSessions } from './hierarchical-workers.js';
+import { expireStalledStops } from './oar-stop-timeout.js';
+import {
+  disposeWarmWorkersWithoutRunner,
+  failedEpochRetryOwed,
+  hasPendingQuestionFollowup,
+} from './oar-worker-dispatch.js';
+import type { OarWorkerDispatchDeps, OarWorkerReconcileScope } from './oar-worker-dispatch-deps.js';
+import { parseWorkerNeedsOwner } from './worker-hand-back.js';
+import {
+  announceDeliverables,
+  deliverWorkerReplyDiagrams,
+  parkOarWorkerTodoForQuestion,
+  surfaceWorkerDeliverables,
+} from './worker-todo-sync-deliverables.js';
+import {
+  completedWakePrompt,
+  failedWakePrompt,
+  wholeHandBackFailure,
+} from './worker-todo-sync-prompts.js';
+import {
+  assistantTextOf,
+  directTerminalPhase,
+  endMergeTurn,
+  failureTextOf,
+  gitReceiptHasChanges,
+  hasUnmergedRepoChanges,
+  joinAssistantText,
+  latestGitReceiptEntry,
+  linkedTodo,
+  type OarWorkerTerminalStatus,
+  type OarWorkerTodoSyncDeps,
+  ownerFollowupTextOf,
+  recordsForEpoch,
+  type SurfacedDeliverable,
+  wakeThreadOf,
+  wakeUnlessQuiet,
+  workerRecords,
+} from './worker-todo-sync-state.js';
+
+function isSystemFailureStatus(status: OarWorkerTerminalStatus): boolean {
+  return status === 'failed' || status === 'rate_limited' || status === 'interrupted';
+}
+
+const syncTodoInFlightByDb = new WeakMap<object, Map<string, Promise<TodoRecord | null>>>();
+
+function getSyncTodoInFlightMap(db: object): Map<string, Promise<TodoRecord | null>> {
+  let map = syncTodoInFlightByDb.get(db);
+  if (!map) {
+    map = new Map<string, Promise<TodoRecord | null>>();
+    syncTodoInFlightByDb.set(db, map);
+  }
+  return map;
+}
+
+export async function syncOarWorkerTodoStatus(
+  deps: OarWorkerTodoSyncDeps,
+  sessionRow: {
+    id: string;
+    teamId: string;
+    kind: 'coordinator' | 'worker';
+    runEpoch?: number;
+    parentChiefThreadId?: string | null;
+  },
+  status: OarWorkerTerminalStatus,
+  options: { fromStatus?: string } = {},
+): Promise<TodoRecord | null> {
+  if (sessionRow.kind !== 'worker') return null;
+  const inflightMap = getSyncTodoInFlightMap(deps.db);
+  const inflightKey = `${sessionRow.id}:${status}`;
+  const prior = inflightMap.get(inflightKey);
+  const run = (prior ?? Promise.resolve(null)).then(() =>
+    syncOarWorkerTodoStatusInner(deps, sessionRow, status, options),
+  );
+  inflightMap.set(inflightKey, run);
+  try {
+    return await run;
+  } finally {
+    if (inflightMap.get(inflightKey) === run) {
+      inflightMap.delete(inflightKey);
+    }
+  }
+}
+
+async function syncOarWorkerTodoStatusInner(
+  deps: OarWorkerTodoSyncDeps,
+  sessionRow: {
+    id: string;
+    teamId: string;
+    kind: 'coordinator' | 'worker';
+    runEpoch?: number;
+    parentChiefThreadId?: string | null;
+  },
+  status: OarWorkerTerminalStatus,
+  options: { fromStatus?: string } = {},
+): Promise<TodoRecord | null> {
+  const row = linkedTodo(deps.db, sessionRow.id);
+  if (row === undefined || row.teamId !== sessionRow.teamId) return null;
+  const record = getTodo(deps, row.id);
+  if (record === null) return null;
+
+  if (status === 'active') {
+    if (record.phase === 'building' || record.phase === 'closed' || record.archivedAt !== null) {
+      return record;
+    }
+    const at = nowMs();
+    deps.db
+      .update(todo)
+      .set({ phase: 'building', phaseAt: at, lastRunAt: at, v: record.v + 1 })
+      .where(eq(todo.id, record.id))
+      .run();
+    const updated = getTodo(deps, record.id);
+    if (updated !== null) deps.hub.publishTodoDoc(updated.teamId, updated);
+    restoreChiefWatchForWorkerSession(deps, { teamId: record.teamId, sessionId: sessionRow.id });
+    return updated;
+  }
+
+  if (status === 'rate_limited' && readWaitingQuotaWaits(deps.db, [sessionRow.id]).size > 0) {
+    return record;
+  }
+  if (
+    deps.dataDir !== undefined &&
+    (status === 'completed' || status === 'failed' || status === 'disposed')
+  ) {
+    await appendWorkerCloseJournal(
+      { db: deps.db, dataDir: deps.dataDir, store: deps.store },
+      sessionRow.id,
+    );
+  }
+  const resumedFromLive =
+    options.fromStatus !== undefined &&
+    (LIVE_OR_WARM_OAR_SESSION_STATUSES as readonly string[]).includes(options.fromStatus);
+  const warmIdleDisposal =
+    status === 'disposed' &&
+    (options.fromStatus === 'warm_idle' || options.fromStatus === 'completed');
+  const isSettledTodoPhase = (phase: string) =>
+    isSharedSettledTodoPhase(phase) || (phase === 'needs_input' && warmIdleDisposal);
+  const disposalAfterSettled = status === 'disposed' && isSettledTodoPhase(record.phase);
+  const duplicateCompleted =
+    status === 'completed' &&
+    !resumedFromLive &&
+    (record.phase === 'waiting_merge' || record.phase === 'needs_input');
+  if (
+    record.archivedAt !== null ||
+    record.phase === 'closed' ||
+    disposalAfterSettled ||
+    duplicateCompleted ||
+    (isSystemFailureStatus(status) && record.phase === 'failed') ||
+    (!resumedFromLive && (record.phase === status || isEndedPhase(record.phase)))
+  ) {
+    return record;
+  }
+  const dbSession = deps.db
+    .select({
+      runEpoch: session.runEpoch,
+      ship: session.ship,
+      parentChiefThreadId: session.parentChiefThreadId,
+    })
+    .from(session)
+    .where(eq(session.id, sessionRow.id))
+    .get();
+  const targetEpoch = sessionRow.runEpoch ?? dbSession?.runEpoch;
+  const records = await workerRecords(deps, sessionRow.id);
+  const currentEpoch = deps.db
+    .select({ runEpoch: session.runEpoch })
+    .from(session)
+    .where(eq(session.id, sessionRow.id))
+    .get()?.runEpoch;
+  if (targetEpoch !== undefined && currentEpoch !== undefined && currentEpoch > targetEpoch) {
+    return getTodo(deps, record.id);
+  }
+  const latestRecord = getTodo(deps, record.id);
+  if (
+    latestRecord === null ||
+    latestRecord.archivedAt !== null ||
+    latestRecord.phase === 'closed' ||
+    (status === 'disposed' && isSettledTodoPhase(latestRecord.phase)) ||
+    (status === 'completed' &&
+      !resumedFromLive &&
+      (latestRecord.phase === 'waiting_merge' || latestRecord.phase === 'needs_input')) ||
+    (isSystemFailureStatus(status) && latestRecord.phase === 'failed') ||
+    (!resumedFromLive && (latestRecord.phase === status || isEndedPhase(latestRecord.phase)))
+  ) {
+    return latestRecord;
+  }
+  const latestReceipt = latestGitReceiptEntry(records);
+  const gitReceipt = latestReceipt?.receipt ?? null;
+  const receiptHasChanges = gitReceiptHasChanges(gitReceipt);
+  let currentRecord = latestRecord;
+  if (receiptHasChanges && !currentRecord.hasChanges) {
+    deps.db
+      .update(todo)
+      .set({ hasChanges: true, v: currentRecord.v + 1 })
+      .where(eq(todo.id, currentRecord.id))
+      .run();
+    currentRecord = getTodo(deps, currentRecord.id) ?? currentRecord;
+  }
+  const settledShip = dbSession?.ship ?? gitReceipt?.ship ?? null;
+  const ownerFollowup = ownerFollowupTextOf(records, targetEpoch);
+  const parentThreadId = sessionRow.parentChiefThreadId ?? dbSession?.parentChiefThreadId;
+  const threadId = wakeThreadOf(deps, currentRecord, parentThreadId);
+  const catchingUp = isCatchUpTurn(deps, sessionRow.id, targetEpoch);
+  const surfaced =
+    deps.quietWakes === true
+      ? []
+      : surfaceWorkerDeliverables(deps, {
+          sessionId: sessionRow.id,
+          record: currentRecord,
+          threadId,
+        });
+  const announce = () => announceDeliverables(deps.store, sessionRow.id, surfaced);
+  deliverWorkerReplyDiagrams(deps, {
+    sessionId: sessionRow.id,
+    record: currentRecord,
+    text: joinAssistantText(recordsForEpoch(records, targetEpoch)),
+  });
+  if (status === 'completed') {
+    if (
+      hasPendingParkedOarQuestion(deps.db, sessionRow.id) ||
+      hasPendingQuestionFollowup(deps.db, sessionRow.id)
+    ) {
+      return parkOarWorkerTodoForQuestion(deps, {
+        id: sessionRow.id,
+        teamId: sessionRow.teamId,
+        parentChiefThreadId: parentThreadId ?? null,
+      });
+    }
+    const result = assistantTextOf(records, targetEpoch);
+    if (catchingUp) {
+      const handBack = parseWorkerHandBack(result);
+      const stuckReason =
+        parseWorkerNeedsOwner(result) ?? (handBack?.scope === 'whole' ? handBack.reason : null);
+      if (stuckReason !== null) {
+        markMainCatchUpStuck(deps, sessionRow.id, stuckReason);
+        endMergeTurn(deps, sessionRow.id);
+      } else markMainCaughtUp(deps, sessionRow.id);
+      const settled = settleCatchUpTurn(deps, currentRecord, threadId);
+      const dispatchDeps = deps.dispatchDeps;
+      if (stuckReason === null && dispatchDeps !== undefined) {
+        continueMergeAfterCatchUp({ ...deps, dispatchDeps }, sessionRow.id).catch(
+          (error: unknown) => {
+            dispatchDeps.logger?.warn(
+              { err: error, sessionId: sessionRow.id },
+              'merging after catching up with main failed',
+            );
+          },
+        );
+      }
+      return settled;
+    }
+    const unmerged = hasUnmergedRepoChanges({
+      latestReceipt,
+      settledShip,
+      hasRecordedChanges: currentRecord.hasChanges,
+      baseBranch: baseBranchOf(deps.db, currentRecord.projectId),
+    });
+    const handBack = parseWorkerHandBack(result);
+    if (handBack?.scope === 'whole') {
+      return settleWorkerFailed(deps, {
+        record,
+        currentRecord,
+        sessionId: sessionRow.id,
+        threadId,
+        failure: wholeHandBackFailure(handBack),
+        gitReceipt,
+        ownerFollowup,
+        deliverables: announce(),
+        allDeliverables: surfaced,
+        phase: 'failed',
+      });
+    }
+    const completedPhase: 'needs_input' | 'waiting_merge' | 'done' =
+      parseWorkerNeedsOwner(result) !== null ? 'needs_input' : unmerged ? 'waiting_merge' : 'done';
+    if (currentRecord.phase !== completedPhase) {
+      if (canTransitionPhase(currentRecord.phase, completedPhase)) {
+        setTodoPhase(
+          deps,
+          currentRecord.id,
+          completedPhase,
+          { lastRunAt: nowMs() },
+          { silentNotification: true, silentSettleThreadId: threadId },
+        );
+      } else {
+        directTerminalPhase(deps, currentRecord, completedPhase);
+      }
+    }
+    let staleMemoryOutcome: ReconcileStaleMemoryHintsResult | null = null;
+    const staleHints = parseWorkerStaleMemoryHints(result);
+    if (staleHints.length > 0 && deps.dataDir !== undefined) {
+      try {
+        staleMemoryOutcome = reconcileWorkerStaleMemoryHints(
+          { db: deps.db, dataDir: deps.dataDir },
+          {
+            scope: { teamId: record.teamId, projectId: record.projectId ?? null },
+            hints: staleHints,
+          },
+        );
+      } catch {
+        staleMemoryOutcome = null;
+      }
+    }
+    wakeUnlessQuiet(deps, threadId, {
+      todoId: currentRecord.id,
+      sessionId: sessionRow.id,
+      status: 'completed',
+      body: completedWakePrompt(
+        currentRecord,
+        result,
+        announce(),
+        surfaced,
+        sessionRow.id,
+        gitReceipt,
+        ownerFollowup,
+        staleMemoryOutcome,
+      ),
+      scopeProjectId: record.projectId,
+    });
+    return getTodo(deps, record.id);
+  }
+
+  if (status === 'disposed') {
+    clearMainCatchUp(deps, sessionRow.id);
+    if (catchingUp) endMergeTurn(deps, sessionRow.id);
+    if (canTransitionPhase(record.phase, 'stopped')) {
+      setTodoPhase(
+        deps,
+        record.id,
+        'stopped',
+        { lastRunAt: nowMs() },
+        { cause: 'stop', silentNotification: true, silentSettleThreadId: threadId },
+      );
+    } else {
+      directTerminalPhase(deps, record, 'stopped');
+    }
+    return getTodo(deps, record.id);
+  }
+
+  if (
+    status === 'failed' &&
+    targetEpoch !== undefined &&
+    deps.dispatchDeps !== undefined &&
+    failedEpochRetryOwed(deps.dispatchDeps, { sessionId: sessionRow.id, runEpoch: targetEpoch })
+  ) {
+    return getTodo(deps, record.id);
+  }
+  if (catchingUp && status === 'rate_limited') return getTodo(deps, record.id);
+  const failure =
+    status === 'rate_limited' || status === 'interrupted'
+      ? failureTextOf(records, sessionRow.id, targetEpoch) ||
+        `worker session ended with status ${status}`
+      : failureTextOf(records, sessionRow.id, targetEpoch);
+  if (catchingUp) {
+    markMainCatchUpStuck(deps, sessionRow.id, failure?.trim() || `the catch-up turn ${status}`);
+    endMergeTurn(deps, sessionRow.id);
+    return settleCatchUpTurn(deps, currentRecord, threadId);
+  }
+  return settleWorkerFailed(deps, {
+    record,
+    currentRecord,
+    sessionId: sessionRow.id,
+    threadId,
+    failure,
+    gitReceipt,
+    ownerFollowup,
+    deliverables: announce(),
+    allDeliverables: surfaced,
+    phase: settledShip?.state === 'failed' && currentRecord.hasChanges ? 'waiting_merge' : 'failed',
+  });
+}
+
+function settleCatchUpTurn(
+  deps: OarWorkerTodoSyncDeps,
+  currentRecord: TodoRecord,
+  threadId: string,
+): TodoRecord | null {
+  const latest = getTodo(deps, currentRecord.id) ?? currentRecord;
+  if (latest.phase === 'waiting_merge') return latest;
+  if (canTransitionPhase(latest.phase, 'waiting_merge')) {
+    setTodoPhase(
+      deps,
+      latest.id,
+      'waiting_merge',
+      { lastRunAt: nowMs() },
+      { silentNotification: true, silentSettleThreadId: threadId },
+    );
+  } else {
+    directTerminalPhase(deps, latest, 'waiting_merge');
+  }
+  return getTodo(deps, latest.id);
+}
+
+function settleWorkerFailed(
+  deps: OarWorkerTodoSyncDeps,
+  input: {
+    record: TodoRecord;
+    currentRecord: TodoRecord;
+    sessionId: string;
+    threadId: string;
+    failure: string | null;
+    gitReceipt: GitReceipt | null;
+    ownerFollowup: string | null;
+    deliverables?: readonly SurfacedDeliverable[];
+    allDeliverables?: readonly SurfacedDeliverable[];
+    phase: 'waiting_merge' | 'failed';
+  },
+): TodoRecord | null {
+  const { record, currentRecord, threadId } = input;
+  const { stepId: wakeStepId } = wakeUnlessQuiet(deps, threadId, {
+    todoId: record.id,
+    sessionId: input.sessionId,
+    status: 'failed',
+    body: failedWakePrompt(
+      record,
+      input.failure,
+      input.gitReceipt,
+      input.ownerFollowup,
+      input.deliverables,
+      input.allDeliverables,
+    ),
+    scopeProjectId: record.projectId,
+  });
+  if (currentRecord.phase !== input.phase) {
+    if (canTransitionPhase(currentRecord.phase, input.phase)) {
+      setTodoPhase(
+        deps,
+        record.id,
+        input.phase,
+        { lastRunAt: nowMs() },
+        {
+          silentNotification: true,
+          silentSettleThreadId: threadId,
+          ...(wakeStepId !== undefined ? { adoptedWakeStepId: wakeStepId } : {}),
+        },
+      );
+    } else {
+      directTerminalPhase(deps, currentRecord, input.phase);
+    }
+  }
+  return getTodo(deps, record.id);
+}
+export function markReconciledWorkerTodoFailed(
+  deps: { db: Db; hub?: Pick<TeamStreamHub, 'publishTodoDoc'> | undefined },
+  sessionId: string,
+): void {
+  const row = linkedTodo(deps.db, sessionId);
+  if (row === undefined || row.phase === 'failed' || isEndedPhase(row.phase)) return;
+  deps.db
+    .update(todo)
+    .set({ phase: 'failed', phaseAt: nowMs(), v: row.v + 1 })
+    .where(eq(todo.id, row.id))
+    .run();
+  const updated = getTodo({ db: deps.db }, row.id);
+  if (updated !== null) deps.hub?.publishTodoDoc(updated.teamId, updated);
+}
+
+export function reconcileOpeningWorkerSessions(
+  deps: OarWorkerDispatchDeps,
+  scope: OarWorkerReconcileScope = {},
+): void {
+  expireStalledStops(deps.db);
+  disposeWarmWorkersWithoutRunner(deps, scope);
+  for (const teamId of reconcileHelperSessions(deps.db, (machineId) =>
+    deps.machineHub.isConnected(machineId),
+  )) {
+    deps.hub?.publish?.(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
+  }
+  const reconciled = deps.store.reconcileOpeningSessions({
+    kind: 'worker',
+    isMachineConnected: (machineId) => deps.machineHub.isConnected(machineId),
+    ...scope,
+  });
+  for (const entry of reconciled) {
+    deps.logger?.warn(
+      { sessionId: entry.sessionId, machineId: entry.machineId, reason: entry.reason },
+      'OAR worker session failed while opening',
+    );
+    markReconciledWorkerTodoFailed(
+      deps.hub === undefined ? { db: deps.db } : { db: deps.db, hub: deps.hub },
+      entry.sessionId,
+    );
+  }
+}

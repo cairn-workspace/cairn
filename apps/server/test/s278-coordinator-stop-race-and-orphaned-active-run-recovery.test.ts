@@ -9,7 +9,6 @@ import {
 import { NOTHING_TO_STOP } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { startCoordinator } from '../src/coordinator/index.js';
 import {
   chief,
   chiefMessage,
@@ -19,16 +18,20 @@ import {
   session,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { endDeadChiefTurn, sweepOverlongChiefTurns } from '../src/services/chief-turns.js';
-import { setCoordinatorWake } from '../src/services/coordinator-context.js';
-import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
-import { DEAD_TURN_MS } from '../src/services/dispatch-timeouts.js';
+import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
+import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
+import {
+  endDeadChiefTurn,
+  sweepOverlongChiefTurns,
+} from '../src/services/coordinator/coordinator-turns.js';
+import { startCoordinator } from '../src/services/coordinator/index.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
-} from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+} from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { DEAD_TURN_MS } from '../src/services/tasks/dispatch-timeouts.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s278-stop-race';
@@ -273,7 +276,7 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
       ),
     ]);
     expect(turnBResult.status).toBe('completed');
-    expect(turnBResult.assistantText).toBe('done:turn-b');
+    expect(turnBResult.assistantText).toMatch(/^done:[\s\S]*turn-b$/);
     expect(fake.openedCount()).toBeGreaterThanOrEqual(2);
   });
 
@@ -316,14 +319,12 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: join(s.dataDir, 'coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -714,14 +715,12 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: join(s.dataDir, 'coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -870,7 +869,6 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
@@ -885,7 +883,6 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
         },
       },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());
@@ -1179,14 +1176,12 @@ describe('s278: coordinator stopTurn race & orphaned activeRun recovery', () => 
         attachmentsDir: s.attachmentsDir,
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
-        mcpConfigPath: s.ctx.mcpConfigPath,
         convHub: s.convHub,
         githubFetch: s.ctx.githubFetch,
       },
       storageDir: streamsDir,
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       oarRegistry: createCoordinatorRuntimeRegistry({ overrides: { pi: fake.runtime } }),
-      disableAutoSuggestions: true,
       tickMs: 60_000,
     });
     disposables.push(() => coordinator.close());

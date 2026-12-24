@@ -1,15 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { schedule as scheduleTable } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { createScheduler, MISFIRE_COALESCE_WINDOW_MS } from '../src/services/scheduler.js';
-import { reenableSchedule } from '../src/services/schedules.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { MISFIRE_COALESCE_WINDOW_MS } from '../src/services/schedules/scheduler-fire.js';
+import { reenableSchedule } from '../src/services/schedules/schedules.js';
 import {
   bootServer,
   insertMachine,
   postProject,
   req,
-  seedSessionRoute,
+  seedTaskModel,
   type TestServer,
 } from './helpers.js';
 
@@ -36,7 +37,7 @@ async function setupScheduledTodo(cron = '0 * * * *') {
     spec: 'check',
   });
   const todoDoc = (await todoRes.json()) as { id: string };
-  seedSessionRoute(s);
+  seedTaskModel(s);
 
   const schedRes = await req(s.app, 'POST', '/api/schedules', {
     todoId: todoDoc.id,
@@ -126,7 +127,7 @@ describe('P2-6 scheduler 12h misfire coalescing & re-enable reset', () => {
       spec: 'check',
     });
     const todoDoc = (await todoRes.json()) as { id: string };
-    seedSessionRoute(h);
+    seedTaskModel(h);
 
     const now = Date.now();
     const schedRes = await req(h.app, 'POST', '/api/schedules', {

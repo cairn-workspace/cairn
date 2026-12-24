@@ -3,13 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { attachOarWorkerFile } from '../src/services/conversations/agent-attachments.js';
 import {
-  attachOarCoordinatorFile,
-  attachOarWorkerFile,
-} from '../src/services/agent-attachments.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/chief-store.js';
-import { mountCoordinatorMcpServers } from '../src/services/oar-coordinator-mcp.js';
+  coordinatorThreadRow,
+  ensureChief,
+} from '../src/services/coordinator/coordinator-store.js';
+import { mountCoordinatorMcpServers } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -66,29 +66,16 @@ describe('OAR attach_file & Coordinator MCP hostile-input regression', () => {
     expect(readdirSync(socketDirectory).filter((entry) => entry.startsWith('s-'))).toEqual([]);
   });
 
-  test('attachOarCoordinatorFile & attachOarWorkerFile reject empty, oversized, invalid base64, path-traversal, and dedupe identical SHA-256 artifacts', async () => {
+  test('attachOarWorkerFile rejects empty, oversized, invalid base64, path-traversal, missing session, and dedupes identical SHA-256 artifacts', async () => {
     const s = bootServer({ authToken: 'attach-hostile-token-2' });
     disposables.push(() => s.dispose());
 
     const store = oarStreamStoreOf(s.ctx);
-    const coord = await store.createSession({
-      teamId: s.team.id,
-      kind: 'coordinator',
-      runtime: 'antigravity',
-    });
     const worker = await store.createSession({
       teamId: s.team.id,
       kind: 'worker',
       runtime: 'antigravity',
     });
-
-    // Empty file rejected
-    expect(() =>
-      attachOarCoordinatorFile(
-        { db: s.db, attachmentsDir: s.attachmentsDir },
-        { sessionId: coord.id, threadId: 'chief-1', fileName: 'empty.txt', contentBase64: '' },
-      ),
-    ).toThrow(/1 byte to the 10 MiB/);
 
     expect(() =>
       attachOarWorkerFile(
@@ -102,86 +89,81 @@ describe('OAR attach_file & Coordinator MCP hostile-input regression', () => {
       ),
     ).toThrow(/1 byte to the 10 MiB/);
 
-    // Oversized (> 10 MiB) rejected
     const oversized = Buffer.alloc(ATTACHMENT_MAX_BYTES + 1, 0x41).toString('base64');
     expect(() =>
-      attachOarCoordinatorFile(
-        { db: s.db, attachmentsDir: s.attachmentsDir },
+      attachOarWorkerFile(
+        { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.ctx.convHub },
         {
-          sessionId: coord.id,
-          threadId: 'chief-1',
+          sessionId: worker.id,
+          requestId: 'big-upload',
           fileName: 'big.txt',
           contentBase64: oversized,
         },
       ),
     ).toThrow(/10 MiB attachment cap/);
 
-    // Invalid base64 rejected
     expect(() =>
-      attachOarCoordinatorFile(
-        { db: s.db, attachmentsDir: s.attachmentsDir },
+      attachOarWorkerFile(
+        { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.ctx.convHub },
         {
-          sessionId: coord.id,
-          threadId: 'chief-1',
+          sessionId: worker.id,
+          requestId: 'bad-base64',
           fileName: 'bad.txt',
           contentBase64: 'not!valid!base64===',
         },
       ),
     ).toThrow(/valid base64/);
 
-    // Path traversal fileName rejected
     expect(() =>
-      attachOarCoordinatorFile(
-        { db: s.db, attachmentsDir: s.attachmentsDir },
+      attachOarWorkerFile(
+        { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.ctx.convHub },
         {
-          sessionId: coord.id,
-          threadId: 'chief-1',
+          sessionId: worker.id,
+          requestId: 'traversal',
           fileName: '../../etc/passwd.txt',
           contentBase64: Buffer.from('x').toString('base64'),
         },
       ),
     ).toThrow(/invalid fileName/);
 
-    // Missing session rejected
     expect(() =>
-      attachOarCoordinatorFile(
-        { db: s.db, attachmentsDir: s.attachmentsDir },
+      attachOarWorkerFile(
+        { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.ctx.convHub },
         {
           sessionId: 'missing-session',
-          threadId: 'chief-1',
+          requestId: 'missing-session',
           fileName: 'ok.txt',
           contentBase64: Buffer.from('x').toString('base64'),
         },
       ),
     ).toThrow(/OAR session/);
 
-    // SHA-256 dedupe on artifact versionSeq
     const thread = coordinatorThreadRow(
       { db: s.db, hub: s.ctx.hub, user: s.user },
       ensureChief({ db: s.db, hub: s.ctx.hub, user: s.user }, s.team.id),
     );
-    const v1 = attachOarCoordinatorFile(
-      { db: s.db, attachmentsDir: s.attachmentsDir },
+    const first = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.ctx.convHub },
       {
-        sessionId: coord.id,
+        sessionId: worker.id,
         threadId: thread.id,
+        requestId: 'dedupe-1',
         fileName: 'preview.png',
         contentBase64: ONE_BY_ONE_PNG.toString('base64'),
       },
     );
-    expect(v1.versionSeq).toBe(1);
-    expect(existsSync(join(s.attachmentsDir, v1.key))).toBe(true);
+    expect(existsSync(join(s.attachmentsDir, first.key))).toBe(true);
 
-    const vDup = attachOarCoordinatorFile(
-      { db: s.db, attachmentsDir: s.attachmentsDir },
+    const dup = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.ctx.convHub },
       {
-        sessionId: coord.id,
+        sessionId: worker.id,
         threadId: thread.id,
+        requestId: 'dedupe-2',
         fileName: 'preview.png',
         contentBase64: ONE_BY_ONE_PNG.toString('base64'),
       },
     );
-    expect(vDup.sha256).toBe(v1.sha256);
-    expect(vDup.versionSeq).toBeNull();
+    expect(dup.sha256).toBe(first.sha256);
   });
 });

@@ -1,0 +1,105 @@
+import { eq } from 'drizzle-orm';
+import { describe, expect, test } from 'vitest';
+import { todo } from '../src/db/schema.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import {
+  createCoordinatorDispatchRuntime,
+  handleShipTask,
+  handleSteerTask,
+  handleStopTask,
+} from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
+import { createTodo } from '../src/services/tasks/todos.js';
+import { bootServer, postProject } from './helpers.js';
+
+describe('oar-coordinator-mcp-task-control', () => {
+  test('dispatchOncePerTurn deduplicates identical calls within one turn and resets on new turn', async () => {
+    const srv = await bootServer();
+    try {
+      let currentTurn = 'turn-1';
+      const deps = {
+        db: srv.db,
+        store: oarStreamStoreOf(srv.ctx),
+        machineHub: srv.machineHub,
+        secretBox: srv.secretBox,
+        hub: srv.hub,
+        user: srv.user,
+        teamId: srv.team.id,
+        sessionId: 'coord-session-control-1',
+        attachmentsDir: srv.attachmentsDir,
+        turnId: () => currentTurn,
+      };
+      const runtime = createCoordinatorDispatchRuntime(deps);
+      let calls = 0;
+      const run = () => {
+        calls += 1;
+        return { call: calls };
+      };
+      const first = await runtime.dispatchOncePerTurn({ prompt: 'check status' }, run);
+      const second = await runtime.dispatchOncePerTurn({ prompt: 'check status' }, run);
+      expect(first).toEqual({ call: 1 });
+      expect(second).toEqual({ call: 1 });
+      expect(calls).toBe(1);
+
+      const signIn = await runtime.dispatchOncePerTurn({ title: '修复登录', projectId: 'p' }, run);
+      const changelog = await runtime.dispatchOncePerTurn(
+        { title: '写更新日志', projectId: 'p' },
+        run,
+      );
+      expect([signIn, changelog]).toEqual([{ call: 2 }, { call: 3 }]);
+      calls = 1;
+
+      currentTurn = 'turn-2';
+      const third = await runtime.dispatchOncePerTurn({ prompt: 'check status' }, run);
+      expect(third).toEqual({ call: 2 });
+      expect(calls).toBe(2);
+    } finally {
+      srv.dispose();
+    }
+  });
+
+  test('reopenSteeredTodo moves terminal linked todo back to building and handlers validate required args', async () => {
+    const srv = await bootServer();
+    try {
+      const projectId = await postProject(srv.app);
+      const t = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Steerable todo',
+        spec: 'spec',
+        createdBy: null,
+        ownerId: null,
+      });
+      srv.db
+        .update(todo)
+        .set({ phase: 'stopped', latestBuildId: 'worker-sess-steer-1' })
+        .where(eq(todo.id, t.id))
+        .run();
+
+      const deps = {
+        db: srv.db,
+        store: oarStreamStoreOf(srv.ctx),
+        machineHub: srv.machineHub,
+        secretBox: srv.secretBox,
+        hub: srv.hub,
+        user: srv.user,
+        teamId: srv.team.id,
+        sessionId: 'coord-session-control-2',
+        attachmentsDir: srv.attachmentsDir,
+      };
+      const runtime = createCoordinatorDispatchRuntime(deps);
+      runtime.reopenSteeredTodo('worker-sess-steer-1');
+      const reopened = srv.db.select().from(todo).where(eq(todo.id, t.id)).get();
+      expect(reopened?.phase).toBe('building');
+
+      await expect(handleSteerTask(deps, runtime, {})).rejects.toThrow('steer_task requires text');
+      await expect(handleShipTask(deps, runtime, {})).rejects.toThrow(
+        'ship_task requires sessionId',
+      );
+      await expect(
+        handleStopTask(deps, runtime, { sessionId: 'missing-session-id' }),
+      ).rejects.toThrow('OAR session missing-session-id');
+    } finally {
+      srv.dispose();
+    }
+  });
+});

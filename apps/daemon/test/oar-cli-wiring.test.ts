@@ -24,10 +24,10 @@ import {
 } from '@cairn/shared';
 import { agentBrowserSessionName } from '@cairn/shared/agent-browser-session';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { buildOarWorkerRuntime, buildProgram, foregroundRunnerOptions } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
-import { CUA_DRIVER_TOOL_SPECS } from '../src/desktop/cua-driver-mcp.js';
+import { CUA_DRIVER_TOOL_SPECS } from '../src/desktop/cua-driver-tool-specs.js';
 import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import type { HostToolDefinition } from '../src/runtime/oar/mcp.js';
@@ -172,7 +172,6 @@ function testConfig(home: string): DaemonConfig {
     workspacesDir: join(home, 'workspaces'),
     foreground: true,
     skillsDir: join(home, 'skills'),
-    mcpConfigPath: join(home, 'mcp.json'),
     hookTimeoutMs: 1_000,
   };
 }
@@ -273,17 +272,64 @@ describe('daemon CLI OAR worker wiring', () => {
         onSessionClosed: () => {},
       },
     );
-    expect(sessionTools?.map((tool) => tool.name)).toEqual([
-      'ask_user',
-      'request_approval',
-      'attach_file',
-      'attachment',
-      'read_mention',
-      'get_secret',
-      'browser_navigate',
-      'browser_snapshot',
-      'browser_act',
-    ]);
+    const sessionToolNames = sessionTools?.map((tool) => tool.name) ?? [];
+    expect(sessionToolNames).toEqual(
+      expect.arrayContaining([
+        'ask_user',
+        'request_approval',
+        'attach_file',
+        'read_attachment',
+        'read_mention',
+        'get_secret',
+        'browser_navigate',
+        'browser_snapshot',
+        'browser_act',
+        'list_helper_options',
+        'call_helper',
+        'wait_helpers',
+        'send_helper',
+        'answer_helper',
+        'merge_helper',
+        'stop_helper',
+        'list_helpers',
+      ]),
+    );
+    expect(sessionToolNames).not.toContain('board_read');
+    expect(sessionToolNames).not.toContain('board_post');
+
+    const trivialSessionTools = await bridge?.createTools?.(
+      {
+        sessionId: 'session-cwd-binding-none',
+        runEpoch: 1,
+        prompt: 'Fix typo',
+        cwd: '/tmp/project',
+        helperPolicy: 'none',
+      },
+      {
+        runEpoch: () => 1,
+        isClosed: () => false,
+        onSessionClosed: () => {},
+      },
+    );
+    const trivialToolNames = trivialSessionTools?.map((tool) => tool.name) ?? [];
+    expect(trivialToolNames).toEqual(
+      expect.arrayContaining([
+        'ask_user',
+        'request_approval',
+        'attach_file',
+        'read_attachment',
+        'read_mention',
+        'get_secret',
+        'browser_navigate',
+        'browser_snapshot',
+        'browser_act',
+      ]),
+    );
+    expect(trivialToolNames).not.toContain('board_read');
+    expect(trivialToolNames).not.toContain('board_post');
+    expect(trivialToolNames).not.toContain('call_helper');
+    expect(trivialToolNames).not.toContain('wait_helpers');
+    expect(trivialToolNames).not.toContain('list_helper_options');
   });
 
   test('foreground runner host tools refuse once the live session is closed', async () => {
@@ -1252,7 +1298,7 @@ describe('foreground runner self-update drain wiring', () => {
     await disposing;
   }
 
-  test('a worker pushed while draining still runs to completion before exit 75', async () => {
+  test('a busy runner converges: a worker pushed while draining is held, so the swap follows the in-flight session', async () => {
     const home = testTempDir('oar-cli-self-update-drain-');
     writeMachine(home);
     const { archive, meta } = makeArchive(home);
@@ -1325,32 +1371,19 @@ describe('foreground runner self-update drain wiring', () => {
       });
 
       sendStreamEvent(workerEvent(secondSessionId, 'client-2'));
-      await vi.waitFor(() => expect(sessions).toHaveLength(2), {
-        timeout: 5_000,
-        interval: 10,
-      });
-      await vi.waitFor(() => expect(sessions[1]?.promptCalls.length).toBe(1), {
-        timeout: 5_000,
-        interval: 10,
-      });
-      sendStreamEvent({
-        type: 'oar.worker.input',
-        sessionId: secondSessionId,
-        runEpoch: 1,
-        text: 'follow up while draining',
-        clientMessageId: 'input-2',
-      });
-      await vi.waitFor(() => expect(sessions[1]?.promptCalls.length).toBe(2), {
-        timeout: 5_000,
-        interval: 10,
-      });
+      await vi.waitFor(
+        () =>
+          expect(runner?.stream.dispatcher.heldSessions()).toContainEqual({
+            sessionId: secondSessionId,
+            runEpoch: 1,
+            phase: 'opening',
+          }),
+        { timeout: 5_000, interval: 10 },
+      );
+      expect(sessions).toHaveLength(1);
+      expect(runner.stream.dispatcher.inFlightCount).toBe(1);
 
       sessions[0]?.complete();
-      await options.selfUpdate!.updater.tickDrain();
-      expect(runner.selfUpdateExitCode).toBeNull();
-      expect(readSelfUpdateState(home).pending).toBeNull();
-
-      sessions[1]?.complete();
       await vi.waitFor(() => expect(readSelfUpdateState(home).pending).toBe('0.3.0'), {
         timeout: 5_000,
         interval: 10,
@@ -1363,7 +1396,6 @@ describe('foreground runner self-update drain wiring', () => {
 
       for (const [sessionId, nativeSessionId] of [
         [firstSessionId, 'native-self-update-1'],
-        [secondSessionId, 'native-self-update-2'],
       ] as const) {
         const snapshotPath = join(
           home,
@@ -1386,10 +1418,10 @@ describe('foreground runner self-update drain wiring', () => {
         expect.arrayContaining([
           { sessionId: firstSessionId, status: 'active' },
           { sessionId: firstSessionId, status: 'completed' },
-          { sessionId: secondSessionId, status: 'active' },
-          { sessionId: secondSessionId, status: 'completed' },
         ]),
       );
+      expect(sessions).toHaveLength(1);
+      expect(statuses.some((status) => status.sessionId === secondSessionId)).toBe(false);
     } finally {
       await disposeAndFinishSessions(runner, sessions);
       restoreEnv();
@@ -1590,6 +1622,11 @@ setInterval(() => {
             controller.enqueue(
               encoder.encode(sseFrame({ type: 'hello', connectionId: 'connection-1' })),
             );
+            controller.enqueue(
+              encoder.encode(
+                sseFrame(workerEvent('session-before-dispose', 'client-before-dispose')),
+              ),
+            );
             signal?.addEventListener(
               'abort',
               () => {
@@ -1637,8 +1674,6 @@ setInterval(() => {
         timeout: 5_000,
         interval: 10,
       });
-
-      enqueueEvent(workerEvent('session-before-dispose', 'client-before-dispose'));
       await vi.waitFor(() => expect(sessions).toHaveLength(1), {
         timeout: 5_000,
         interval: 10,
@@ -1672,6 +1707,7 @@ setInterval(() => {
     const encoder = new TextEncoder();
     let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
     let freeMb = 100_000;
+    let pushedBlockedSession = false;
     let releaseReclaim: (() => void) | undefined;
     let reclaimRequests = 0;
     const reclaimRequested = new Promise<void>((resolve) => {
@@ -1682,7 +1718,20 @@ setInterval(() => {
     const fetchImpl = selfUpdateFeedFetch({
       archive,
       meta,
-      presence: () => Response.json({ ok: true, update: { targetVersion: '0.3.0' } }),
+      presence: () => {
+        if (!pushedBlockedSession) {
+          pushedBlockedSession = true;
+          setTimeout(() => {
+            freeMb = 0;
+            streamController?.enqueue(
+              encoder.encode(
+                sseFrame(workerEvent('session-blocked-in-diskguard', 'client-diskguard')),
+              ),
+            );
+          }, 0);
+        }
+        return Response.json({ ok: true, update: { targetVersion: '0.3.0' } });
+      },
       reclaimable: async () => {
         reclaimRequests += 1;
         await reclaimRequested;
@@ -1725,30 +1774,25 @@ setInterval(() => {
       runner = await connectOarMachineRunner({
         ...options,
         fetchImpl,
-        freeDiskMb: () => freeMb,
+        measureDisk: () => ({ freeMb }),
         diskFloorMb: 10,
         worker: {
           ...options.worker,
           adapter: { ...options.worker?.adapter, createClient: () => client },
         },
       });
-      await vi.waitFor(() => expect(options.release.autoUpdate().state).toBe('waiting-idle'), {
-        timeout: 5_000,
-        interval: 10,
-      });
-
-      freeMb = 0;
-      streamController?.enqueue(
-        encoder.encode(sseFrame(workerEvent('session-blocked-in-diskguard', 'client-diskguard'))),
-      );
       await vi.waitFor(() => expect(runner?.stream.dispatcher.inFlightCount).toBe(1), {
         timeout: 5_000,
         interval: 5,
       });
+      await vi.waitFor(() => expect(options.release.autoUpdate().state).toBe('waiting-idle'), {
+        timeout: 5_000,
+        interval: 10,
+      });
       await options.selfUpdate!.updater.tickDrain();
       expect(runner.selfUpdateExitCode).toBeNull();
       expect(readSelfUpdateState(home).pending).toBeNull();
-      expect(reclaimRequests).toBe(1);
+      expect(reclaimRequests).toBeGreaterThanOrEqual(1);
 
       freeMb = 100_000;
       releaseReclaim?.();

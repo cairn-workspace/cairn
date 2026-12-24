@@ -4,6 +4,10 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import {
+  assertSelfContainedBundle,
+  createBundlerCompatPlugin,
+} from '../../scripts/release/esbuild-bundle-guard.mjs';
 
 const JITI_BABEL_FILE = 'jiti-babel.cjs';
 const BUILD_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -141,7 +145,7 @@ export async function buildPiRpcEntry(outfile) {
     target: 'node22',
     format: 'esm',
     external: ['better-sqlite3'],
-    plugins: [piCodingAgentMetaPlugin],
+    plugins: [piCodingAgentMetaPlugin, createBundlerCompatPlugin()],
     banner: { js: piRpcBanner },
     sourcemap: false,
     logLevel: 'info',
@@ -150,6 +154,7 @@ export async function buildPiRpcEntry(outfile) {
   // jiti's Babel transform loads at run time beside the bundle: a build-time absolute path points into the build
   // folder, which a runner install or a release no longer has once that folder is gone.
   copyFileSync(jitiBabelSource(piCodingAgentDir), join(dirname(outfile), JITI_BABEL_FILE));
+  assertSelfContainedBundle(outfile);
   const bundled = readFileSync(outfile, 'utf8');
   if (bundled.includes(BUILD_ROOT) || bundled.includes(toPosixPath(BUILD_ROOT))) {
     throw new Error(

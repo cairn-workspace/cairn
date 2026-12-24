@@ -1,9 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { buildRunnerBootstrapScript, shellQuote } from '../src/services/runner-bootstrap-script.js';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import {
+  buildRunnerBootstrapScript,
+  ensureNodeScript,
+  shellQuote,
+} from '../src/services/machines/runner-bootstrap-script.js';
 
 const MARKER = 'CAIRN_BOOTSTRAP ';
 
@@ -205,5 +209,104 @@ if [ -n "$out" ]; then cat ${shellQuote(join(home, 'runner.tar.gz'))} > "$out"; 
     );
     const wrapper = readFileSync(join(home, '.cairn', 'current', 'start-bootstrap.sh'), 'utf8');
     expect(wrapper).toContain("CAIRN_UPDATE_FEED_URL='https://server.tail.test/runner-feed'");
+  });
+
+  test('enrolls a fresh machine via /api/machine/enroll/poll and rejects unauthorized responses', () => {
+    const { home, bin } = preparedHome();
+    rmSync(join(home, '.cairn', 'machine.json'));
+    const enrollReply = join(home, 'enroll.json');
+    writeFileSync(
+      enrollReply,
+      JSON.stringify({
+        status: 'authorized',
+        machine: { machineId: 'm-fresh', token: 'tok-fresh' },
+      }),
+    );
+    executable(
+      join(bin, 'curl'),
+      `url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -H|--data-binary|-o) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+case "$url" in
+  */runner-latest.json) cat ${shellQuote(join(home, 'runner-latest.json'))} ;;
+  */api/machine/enroll/poll) cat ${shellQuote(enrollReply)} ;;
+esac`,
+    );
+    executable(join(bin, 'loginctl'), 'exit 1');
+    const ok = spawnSync('sh', ['-s'], {
+      input: script(),
+      encoding: 'utf8',
+      env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
+    });
+    expect(ok.status, ok.stdout + ok.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(join(home, '.cairn', 'machine.json'), 'utf8'))).toEqual({
+      machineId: 'm-fresh',
+      token: 'tok-fresh',
+    });
+
+    rmSync(join(home, '.cairn', 'machine.json'));
+    writeFileSync(enrollReply, JSON.stringify({ status: 'pending' }));
+    const rejected = spawnSync('sh', ['-s'], {
+      input: script(),
+      encoding: 'utf8',
+      env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
+    });
+    expect(rejected.status).toBe(1);
+    expect(rejected.stdout).toContain('{"error":"enrollment-expired"}');
+  });
+
+  test('falls back to detached when systemctl enable fails after daemon-reload succeeds', () => {
+    const { home, bin } = preparedHome();
+    executable(join(bin, 'systemctl'), 'if [ "$2" = "daemon-reload" ]; then exit 0; fi\nexit 1');
+    const result = spawnSync('sh', ['-s'], {
+      input: script(),
+      encoding: 'utf8',
+      env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
+      timeout: 10_000,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('{"step":"starting","service":"detached"}');
+  });
+
+  test('preserves error guards, launchd plist flags, and platform service predicates', () => {
+    const nodeFn = ensureNodeScript();
+    expect(nodeFn).toContain('if command -v node >/dev/null 2>&1 && node -e');
+    expect(nodeFn).toContain('mkdir -p "$runtime" || return 1');
+    expect(nodeFn).toContain("SHASUMS256.txt') || return 1");
+    expect(nodeFn).toContain('[ -n "$line" ] || return 1');
+    expect(nodeFn).toContain('-o "$archive" || return 1');
+    expect(nodeFn).toContain(
+      'tar -xzf "$archive" -C "$runtime" || { rm -f "$archive"; return 1; }',
+    );
+    expect(nodeFn).toContain(`ln -sfn "\${file%.tar.gz}" "$runtime/current" || return 1`);
+
+    const source = script();
+    expect(source).toContain('<key>RunAtLoad</key><true/>');
+    expect(source).toContain('<key>KeepAlive</key><true/>');
+    expect(source).toContain('/api/machine/enroll/poll) || fail network-unreachable');
+    expect(source).toContain('[ "$state" = authorized ] || fail enrollment-expired');
+    expect(source).toContain('if [ "$os" = Linux ] && command -v systemctl >/dev/null 2>&1; then');
+    expect(source).toContain(
+      `if [ -z "\${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then`,
+    );
+    expect(source).toContain('loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true');
+    expect(source).toContain(
+      'elif [ "$os" = Darwin ] && command -v launchctl >/dev/null 2>&1; then',
+    );
+  });
+
+  test('embeds AssociatedBundleIdentifiers matching apps/nsh/nsh.json in the launchd plist', () => {
+    const nsh = JSON.parse(
+      readFileSync(resolve(import.meta.dirname, '../../nsh/nsh.json'), 'utf8'),
+    ) as { id: string };
+    const source = script();
+    expect(source).toContain(
+      `<key>AssociatedBundleIdentifiers</key><array><string>${nsh.id}</string></array>`,
+    );
   });
 });

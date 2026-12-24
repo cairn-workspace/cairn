@@ -1,151 +1,46 @@
 # Server rules
 
-This file is read before editing anything under `apps/server`. It merges the former
-architecture notes for data, tasks, channels and MCP; keep it current in the same
-change that alters the behavior it describes.
+Invariants for `apps/server` (SQLite + Drizzle control plane). Update this file in the same change that alters any contract below.
 
-## Data and storage
+## Schema, enums, backups, and helpers
 
-## Authoritative state
+- Apply schema changes through real Drizzle migrations (`db:generate`, `db:check`); keep applied migrations immutable. `OarSessionKind` / `OarSessionStatus` are guarded by SQLite triggers (`0352_session_enum_guard`, `session-enum-guard.test.ts`); extend the shared enum and recreate those triggers in a new migration. Back up data root and secrets via `docs/ops/database-backup.md` and `scripts/ops/deploy/backup-server-db.sh`.
+- Helper sessions registered via `registerHelperSession` carry the worker's `runEpoch`. The server enforces `DEFAULT_MAX_RUNNING_HELPERS = 4`, FIFO queueing via `promoteNextQueuedHelper` / `/wait-slot`, parking via `reconcileHelperSessions`, and post-restart `backfill: true` without reopening settled status or touching tasks, notifications, or follow-ups.
 
-`apps/server` uses SQLite through Drizzle. The schema is the source of truth for low-frequency product state: teams, projects, tasks, schedules, messages, machines, credentials metadata, memory metadata and operational records. Runtime secrets or tokens are stored only in the designated secret storage paths, never in ordinary text fields.
+## Memory and MCP gates
 
-Schema changes must be real migrations:
+- Keep `memory_search` responses under the 8 KB MCP gate with lossless byte/line cursors. `memory_write` provides atomic `append`/`patch` and post-write index rotation enforcing 200 lines / 25 KB while preserving protected owner lines and capping topic files at 64 KB (`memory-files-and-memory-tools-vnext-roundtrip.test.ts`).
+- Every 8 KB gated MCP output supports JMESPath, line/substring, and `offset`/`nextOffset` chunking with diagnostic errors and a 3-strike futility circuit breaker (`mcp-result-gate-jmespath-lines.test.ts`).
+- Every `mcp_connector` row is global (owner-added or imported via `mcp-local.ts`; runners populate `detectedMcp` and sync never inserts rows). Stdio status derives from runner `machineAvailability` reports (`error`, `not_synced`, or `connected`).
 
-1. edit the Drizzle schema,
-2. run the package's `db:generate`,
-3. inspect the generated migration,
-4. run `db:check` or the repository-level migration validation before landing.
+## Models, subscriptions, quota, and routing
 
-Do not edit applied migrations to hide drift. If production needs a repair, use the explicit operational migration-repair path and document the reason in the change.
+- Team `subscriptionModels` (`PUT /api/teams/:id/subscription-models/:vendor`) is the single source of truth for offered runner-discovered models via `listVendorModelSources` (`subscription-models.test.ts`). Server-to-runner reply requests go through `requestRunnerReply` (`runner-replies.ts`).
+- `runnerHasUsableVendorAccount` plus shared `runnerAccountEligibility` / `isRunnerEligibleForDispatch` / `tryWorkerDispatchRunner` is the single quota eligibility gate across dispatch, `getModelSources`, `getModelRouting`, and `listLiveModelCatalog`. Per-runner capability accounts (preserved by `mergeReportedCapabilities`) override fallback per-machine `provider_credential_state`, live presence heals stale `usage_limit` rows and sweeps `rate_limited` sessions, and Coordinator `dispatch_task` shares `quotaWaitDispatchPorts` with `oarWorkerDispatchOf` (`merge-queue-and-stop-task-recovery.test.ts`, `quota-live-autodetect.test.ts`, `routes-oar-streams-quota-exhausted-routing.test.ts`).
 
-## Data home
+## Merge queue and worker lifecycle
 
-A self-hosted control plane keeps its mutable product data under its Cairn data directory (normally `~/.cairn` on the server host). Treat that directory as private machine state:
+- One task merges per target branch per project (`merge-queue.ts`, `task-ship.ts`). Stops, archives, disposes, and unrelayed prompts settle via `endMergeOfStoppedSession`, `advanceMergeQueues`, `settleStoppedMerge`, and `endMergeIfNotRelayed`; catch-up turns match `isCatchUpTurn`; queuing a merge transitions `needs_input` to `waiting_merge` (`merge-queue.test.ts`, `merge-queue-and-stop-task-recovery.test.ts`).
+- The owner merges from one place: the merge card (`mergeCardOf` / `startConfirmedMerge`, `merge-confirm.ts`), which `ask_user` makes from `mergeSessionId`. Its answer starts the merge itself, in every client and chat app through `answerChiefQuestion`, and covers only the commit named on the card: newer commits retire the card and ask on a new one, so a click on a stale screen merges nothing (`coordinator-questions-merge-confirm.test.ts`).
+- A secret the Coordinator needs is a stored `request_secret` card (`secret-cards.ts`): the call returns at once, the value goes only to `POST /api/teams/:id/secret-requests`, and saving or declining at any later time wakes the Coordinator. A web search key is tried first and kept only if the engine takes it (`secret-cards.test.ts`).
+- Each task runs one active worker session (`latestBuildId`, `todo_run` history via triggers). Each tick calls `retireSupersededWorkerSessions`; reopen paths check `isSupersededWorkerSession` and re-read state before dispatch (`build-stop-superseded-session.test.ts`, `quota-wait-resume-once.test.ts`). Deleting, archiving, or closing tears down follow-ups, quota waits, and merge queue state via `stopActiveStepsForArchive` / `prepareStopFor` (`task-delete-archive-stops-work.test.ts`, `apps/server/test/oar-git-credential.test.ts`).
+- Follow-ups that fail before work reopen at most `RETRY_STREAK_LIMIT` times for the same cause (deterministic: once), waking the Coordinator once when stopped (`resumeRelayedFollowupsOnTerminalStatus`, `failedEpochRetryOwed`). Quota-parked `rate_limited` sessions keep their task `building` (`parked-task-lifecycle.test.ts`). `repairStrandedWorkerTodos` heals lost status syncs, and contained waiting-merge branches settle to done (`main-catch-up.test.ts`).
+- An owner message says how it arrives while an answer is being written (`arrival`): `interrupt` ends that answer (`cutIn` in `packages/oar-runtime`), `queue` waits for it to end, and without it the message joins the running answer at its next step. A task's queued messages are `oarSessionFollowup` rows in `queued_turn`; each takes one turn, and the task counts as finished only after the last (`oar-followup-resume.test.ts`, `coordinator-cold-open-and-interrupt-steer.test.ts`).
+- `parked_offline` sessions recover in place without bumping `runEpoch` via `reconcileOarWorkerPresence`, `appendInternalSync` (`apps/server/src/services/oar/oar-stream-store.ts`), `resumeParkedOarWorkersForMachine`, and `publishLinkedTodo` (`parked-offline-online-recovery.test.ts`).
+- Task `request` (falling back to `spec`, then latest session prompt) is inherited across continuation/retry/split/in-place runs via `inheritTodoRequestState` (`dispatch-request-lineage.ts`, `dispatch-request-lineage.test.ts`). `handoffOarSession` preserves the 6,000-char goal budget and non-ship queued follow-ups.
 
-- database files and migration metadata,
-- uploaded files and deliverables,
-- runtime/session artifacts needed for resume,
-- OAuth tokens and other secrets,
-- service logs and diagnostic state.
+## Coordinator turns and runtime blocks
 
-Backups are operational requirements, not optional artifacts. Use `docs/ops/database-backup.md` and `scripts/ops/backup-server-db.sh`; restore behavior is exercised by the restore-drill scripts.
+- `retryFailedChiefTurns` retries failed Coordinator turns in place while preserving worker files, reports, questions, and replies (`coordinator-outage-worker-items.test.ts`).
+- `hasActiveTurn` keeps a single owner from cold-open through `InterruptBatch` abort-and-replacement steer (`coordinator-cold-open-and-interrupt-steer.test.ts`).
+- `coordinatorRuntimeBlock` classifies missing/signed-out Coordinator runtimes (driving pick-time outage, parked turns via `sweepCoordinatorQuotaRetries` / `parkOnBlock`, and `installMissingCoordinatorRuntime`) without replacing the owner's model pick (`docs/tla/runtime/CoordinatorSignInWait.tla`, `coordinator-runtime-sign-in.test.ts`). Readiness checks and turns share `prepareCoordinatorNativeOpen` and `createSessionMcpServer` (`coordinator-model-test-readiness.test.ts`).
 
-## Streams and transcripts
+## Channels, questions, schedules, credentials, and usage
 
-Agent output is high-volume and often incremental. The server and runner use structured records rather than scraping terminal text whenever the runtime exposes structured events. Persist enough session metadata to support reconnect, resume, auditing and user-facing paging, but do not copy entire transcripts into relational rows unless the product query needs them there.
-
-When adding a stream event, define its ownership clearly:
-
-- server-owned status transitions belong in server state,
-- runtime-owned output belongs in runtime/session records,
-- UI projection belongs in web selectors and must not become a third source of truth.
-
-## Attachments and deliverables
-
-User files, generated artifacts and task outputs are binary/data artifacts. Store them through the existing upload/deliverable paths, with size/type validation at the API boundary. A link in a transcript is a reference to stored content, not the content itself.
-
-## Memory
-
-Coordinator memory is product data with retention and privacy implications. Keep memory entries inspectable in the UI, scoped to the correct project/team context, and out of worker prompts unless deliberately injected by the context-building path. Memory writes are not a bypass around user intent: a worker should not silently mutate long-term memory as a side effect of code execution.
-
-## External effects
-
-Git pushes, PR edits, messages, emails, webhook calls and deployment actions are external effects. Record enough local state to make retries idempotent and user-visible. Prefer explicit user/system action records over hidden fire-and-forget calls.
-
-## Tasks and execution flow
-
-A task is the unit of delegated work. It carries intent, project context, assignment/routing information, execution state and user-visible results. The Coordinator can create tasks, but execution belongs to runners.
-
-## Lifecycle
-
-The exact status names live in shared/server schema and UI selectors; keep them synchronized. Conceptually a task moves through:
-
-1. created/triaged,
-2. waiting for an eligible machine/runtime,
-3. running on a runner,
-4. waiting on the owner for a question/approval when needed,
-5. completed, failed, stopped or blocked,
-6. review/merge/follow-up where applicable.
-
-Do not represent waiting states by overloading running. The UI and notification system depend on knowing who is blocking progress.
-
-## Assignment
-
-A task has a project/repository context and may prefer or require a machine/runtime. Routing should use registered machine capabilities and current availability. If no suitable machine exists, say so explicitly.
-
-## Workspace and git outcome
-
-Code tasks normally use isolated runner workspaces/worktrees. Completion may produce commits, diffs, files, reports or external actions. The result must be inspectable before merge unless the user explicitly chose an automatic path. Local merge helpers and push/PR behavior are part of the product, not incidental shell commands.
-
-## Review and merge
-
-Review outcomes belong in product state. When a task is part of a landing flow, use the repository's real merge queue/preflight contracts rather than a task-local shortcut. A failed merge or test is a first-class state that can trigger repair/follow-up work.
-
-## Follow-up and retries
-
-Retries should be explicit and bounded. Preserve the relationship between an original run and its retry/follow-up so the user can understand why work restarted. Do not silently loop failed workers.
-
-## Task orchestration
-
-The static database-backed Task DAG design is retired. `docs/oar-vnext.md` Decision 1B keeps decomposition, ordering and verification in the model through flat harness primitives; avoid adding another parallel task-orchestration model outside that path.
-
-## Channels and notifications
-
-Cairn meets the owner where they already are: web/desktop UI, IM, schedules and push notifications. These are entry and notification channels, not separate agents.
-
-## Inbound channels
-
-IM/webhook routes live in `apps/server/src/routes-im.ts`, `apps/server/src/routes-schedule-webhook.ts` and related services. Every inbound message must be authenticated/validated at the boundary, normalized into product state, and then handed to the Coordinator or task system. Do not let channel-specific payload shapes leak deep into orchestration logic.
-
-## Presence-aware outbound routing
-
-`apps/server/src/services/notification-router.ts` decides where a user-visible event should go based on presence and channel configuration. Use it for events such as needs-you, task completion/failure, approval requests and important errors. Do not bypass it with one-off direct sends unless the event is genuinely channel-specific.
-
-Routing should prefer the active desktop/web surface when the owner is present and use IM/push when away. Duplicate notifications are a product bug; if retries are needed, make them idempotent.
-
-## Worker questions and approvals
-
-`apps/server/src/services/worker-question-forward.ts` carries worker questions toward the owner and returns answers to the waiting worker. A question is part of the worker/session state machine: unanswered, answered, expired or superseded. The UI should show the question where the work lives and, when presence routing requires it, forward a concise actionable copy to the owner.
-
-## Schedules
-
-Schedules are server-owned persistent state. A schedule wake should create or trigger exactly the work requested, even across server restarts. Missed/late behavior must be explicit; do not silently skip user-visible scheduled work.
-
-## Copy and identity
-
-Channel copy is user-facing product copy. Say what happened and what action is available. Automated messages should identify as Cairn/agent output where the channel requires it, and must not leak private repo paths, secrets or raw exception text.
-
-## MCP and tools
-
-Cairn uses MCP in two directions:
-
-1. agents receive tools through MCP-compatible bridges, and
-2. Cairn may expose selected product capabilities as tools to agents.
-
-## Configuration ownership
-
-MCP server definitions are configuration, not code. They belong in the existing settings/configuration path and may carry references to secrets, but never plaintext secret values in docs or fixtures. Validate configuration before storing or using it; a malformed config should fail closed.
-
-There are three common server kinds:
-
-- local stdio servers launched in the execution environment,
-- remote HTTP/SSE servers reached over the network,
-- Cairn-native bridges that expose host, browser or product capabilities.
-
-## Secrets and OAuth
-
-OAuth tokens and API keys live in the control-plane secret store or the approved machine credential path. A runner receives only the scoped environment/bridge access needed for the task. Logs, event streams and error reports must redact secret-shaped values; `scripts/ops/secret-scan.mjs` and the public-content gate are the repository-level backstop, not the first line of defense.
-
-Remote OAuth flows should use the existing relay/callback design so a headless server can complete a browser-based authorization without copying tokens through chat.
-
-## Tool exposure rules
-
-- Expose the smallest useful capability set to each runtime.
-- Host-shell, browser-control and computer-control tools are high privilege; they must stay behind the runner host-permission path.
-- Tool names and schemas are contracts. Renaming or deleting one requires checking all callers, tests and docs.
-- A tool that performs an external effect must validate input at the server boundary and make the effect visible in product state where practical.
-
-## Debugging
-
-When a tool path fails, reproduce with the smallest direct call first, then trace bridge transport, runtime serialization and server authorization in that order. Do not debug MCP behavior only through a full agent prompt unless the prompt construction itself is the suspected cause.
+- Inbound channels live in `apps/server/src/routes/im.ts` and `apps/server/src/routes/schedule-webhook.ts`; presence-aware outbound goes through `apps/server/src/services/notifications/notification-router.ts`.
+- Each worker session keeps one open question card and one open approval card via `apps/server/src/services/oar/worker-question-forward.ts` (`test/oar-host-tool-routes.test.ts`).
+- Archived projects (`archivedAt`) reject schedule mutations across REST and MCP with HTTP `409` via `assertScheduleProjectWritable` / `assertScheduleTargetActive`.
+- Control-plane Git credentials use `workflows: write` (`apps/server/src/services/integrations/github-app-token.ts`), OAuth `workflow` (`packages/shared/src/records/github.ts`), and `POST /api/machine/oar/credential` (`apps/server/src/services/oar/oar-git-credential.ts`, `apps/server/test/oar-git-credential.test.ts`). Secrets stay redacted (`scripts/ops/security/secret-scan.mjs`).
+- Output-limit cutoffs end turns via `outputLimitStop` (`packages/oar-runtime/src/output-limit.ts`), and catalog models cap at `MAX_OUTPUT_TOKENS_PER_REQUEST` (32,000) in model definitions (`output-limit-stop.test.ts`, `coordinator-output-limit-stop.test.ts`).
+- `token_usage` holds lifetime totals per session; anything about a time window reads worker tokens from `worker_usage_minute` (written beside it in `upsertWorkerTokenUsage`, kept 24 hours) and Coordinator tokens from `chief_turn_usage` (`quota-usage-recap.test.ts`).
+- `outside_usage` accepts monotonic daily totals at `POST /api/machine/outside-usage`; clients total with `dailyUsageTotal` (`test/outside-usage.test.ts`).

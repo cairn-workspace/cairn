@@ -1,21 +1,21 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
-import { proposeAction } from '../src/services/action-proposals.js';
+import { proposeAction } from '../src/services/actions/proposal-store.js';
+import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,
   ASK_PARKED_REASON,
   cancelPendingQuestions,
   closeQuestionsOwnerWrotePast,
-} from '../src/services/chief-question-store.js';
+} from '../src/services/coordinator/coordinator-question-store.js';
 import {
   ASK_PARK_MS,
   createOrGetQuestion,
   holdForQuestion,
-} from '../src/services/chief-questions.js';
-import { hasEarlierLiveChiefStep } from '../src/services/chief-turns.js';
-import { coordinatorTurnRow } from '../src/services/coordinator-inputs.js';
-import { finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
+} from '../src/services/coordinator/coordinator-questions.js';
+import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
+import { hasEarlierLiveChiefStep } from '../src/services/coordinator/coordinator-turns.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { postProject, req } from './helpers.js';
 
@@ -78,6 +78,7 @@ function questionRow() {
     content: JSON.parse(row?.content as string) as {
       status: string;
       parkedAt?: number;
+      cancelKind?: string;
       cancelReason?: string;
       answers?: { header: string; text?: string; choices?: string[] }[] | null;
     },
@@ -208,6 +209,7 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
     );
     expect(res.status).toBe(200);
     expect(questionRow().content.status).toBe('cancelled');
+    expect(questionRow().content.cancelKind).toBe('skipped');
     expect(chiefSteps().map((s) => s.id)).toEqual([asker]);
     expect((await answer()).status).toBe(409);
   });
@@ -223,6 +225,7 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       });
       expect(sent.status).toBeLessThan(300);
       expect(questionRow().content.status).toBe('cancelled');
+      expect(questionRow().content.cancelKind).toBe('superseded_by_message');
       expect(questionRow().content.cancelReason).toBe(ASK_CLOSED_BY_MESSAGE_REASON);
       const held = await holdForQuestion(
         { db: H.s.db },
@@ -270,6 +273,7 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       .run();
     expect(closeQuestionsOwnerWrotePast(H.s.db)).toBe(1);
     expect(questionRow().content.status).toBe('cancelled');
+    expect(questionRow().content.cancelKind).toBe('superseded_by_message');
     expect(questionRow().content.cancelReason).toBe(ASK_CLOSED_BY_MESSAGE_REASON);
     const fresh = H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-fresh')).get();
     expect(JSON.parse(fresh?.content as string).status).toBe('pending');
@@ -343,6 +347,7 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
     });
     expect(sent.status).toBeLessThan(300);
     expect(questionRow().content.status).toBe('cancelled');
+    expect(questionRow().content.cancelKind).toBe('superseded_by_message');
     expect(questionRow().content.answers ?? null).toBeNull();
   });
 
@@ -369,6 +374,7 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       .run();
     expect((await type('settings')).status).toBeLessThan(300);
     expect(questionRow().content.status).toBe('cancelled');
+    expect(questionRow().content.cancelKind).toBe('superseded_by_message');
     expect(questionRow().content.cancelReason).toBe(ASK_CLOSED_BY_MESSAGE_REASON);
   });
 
@@ -387,21 +393,6 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       expect(JSON.parse(row?.content as string).status).toBe('pending');
     });
   }
-
-  test('a rewind past a parked question is refused until it is answered or cancelled', async () => {
-    const asker = await askFromProjectTurn(H.projectId, ASK_PARK_MS + 1);
-    await holdForQuestion({ db: H.s.db }, { threadId: H.threadId, requestId: 'ask-q', holdMs: 0 });
-    finishTurn(asker);
-    const rewind = await req(
-      H.s.app,
-      'POST',
-      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/rewind`,
-      { messageId: asker },
-    );
-    expect(rewind.status).toBe(409);
-    expect(((await rewind.json()) as { error: string }).error).toContain('waiting for an answer');
-    expect(questionRow().content.status).toBe('pending');
-  });
 
   async function seedParkedQuestionsAndApproval() {
     const asker = await askFromProjectTurn(H.projectId, ASK_PARK_MS + 1, [
@@ -490,11 +481,11 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       const plainAfterStop = JSON.parse(
         H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-plain')).get()!
           .content as string,
-      ) as { status: string; answers: unknown };
+      ) as { status: string; cancelKind?: string; answers: unknown };
       const choiceAfterStop = JSON.parse(
         H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-choice')).get()!
           .content as string,
-      ) as { status: string };
+      ) as { status: string; cancelKind?: string };
       const approvalAfterStop = JSON.parse(
         H.s.db
           .select()
@@ -503,7 +494,9 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
           .get()!.content as string,
       ) as { status: string };
       expect(plainAfterStop.status).toBe('cancelled');
+      expect(plainAfterStop.cancelKind).toBe('turn_ended');
       expect(choiceAfterStop.status).toBe('cancelled');
+      expect(choiceAfterStop.cancelKind).toBe('turn_ended');
       expect(approvalAfterStop.status).toBe('pending');
       const unrelated = await req(H.s.app, 'POST', `/api/conversations/${H.threadId}/messages`, {
         content: 'what time is it',
@@ -512,9 +505,61 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       const plainAfterMessage = JSON.parse(
         H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-plain')).get()!
           .content as string,
-      ) as { status: string; answers: unknown };
+      ) as { status: string; cancelKind?: string; answers: unknown };
       expect(plainAfterMessage.status).toBe('cancelled');
+      expect(plainAfterMessage.cancelKind).toBe('turn_ended');
       expect(plainAfterMessage.answers).toBeNull();
     });
   }
+
+  test('sending an unrelated message past a multi-question AskUser card closes it as superseded_by_message without answers, distinct from card answer', async () => {
+    const multi: AskedQuestion[] = [
+      {
+        header: '环境',
+        question: '先在哪套环境验证？',
+        options: [{ label: '本地' }, { label: '预发布' }],
+      },
+      {
+        header: '范围',
+        question: '是否包含端到端测试？',
+        options: [{ label: '包含' }, { label: '仅单测' }],
+      },
+    ];
+    await askFromProjectTurn(H.projectId, ASK_PARK_MS + 1, multi);
+    await holdForQuestion({ db: H.s.db }, { threadId: H.threadId, requestId: 'ask-q', holdMs: 0 });
+    const sent = await req(H.s.app, 'POST', `/api/conversations/${H.threadId}/messages`, {
+      content: '顺便帮我查一下今天的构建日志',
+    });
+    expect(sent.status).toBeLessThan(300);
+    const closed = questionRow().content;
+    expect(closed.status).toBe('cancelled');
+    expect(closed.answers).toBeNull();
+    expect(closed.cancelKind).toBe('superseded_by_message');
+    expect(closed.cancelReason).toBe(ASK_CLOSED_BY_MESSAGE_REASON);
+
+    const asker = await askFromProjectTurn(H.projectId, 0, multi);
+    createOrGetQuestion(
+      { db: H.s.db },
+      { threadId: H.threadId, requestId: 'ask-direct', questions: multi, askedFor: [asker] },
+    );
+    const answeredRes = await req(
+      H.s.app,
+      'POST',
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/questions/ask-direct/answer`,
+      {
+        answers: [
+          { header: '环境', choices: ['本地'] },
+          { header: '范围', choices: ['包含'] },
+        ],
+      },
+    );
+    expect(answeredRes.status).toBe(200);
+    const answered = JSON.parse(
+      H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-direct')).get()!
+        .content as string,
+    ) as { status: string; cancelKind?: string; answers: unknown[] };
+    expect(answered.status).toBe('answered');
+    expect(answered.cancelKind).toBeUndefined();
+    expect(answered.answers).toHaveLength(2);
+  });
 });

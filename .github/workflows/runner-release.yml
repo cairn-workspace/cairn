@@ -1,9 +1,7 @@
 name: runner-release
 
 on:
-  workflow_run:
-    workflows: [ci]
-    types: [completed]
+  push:
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -46,7 +44,7 @@ jobs:
           tip=$(gh api "repos/$GATE_REPO/branches/main" --jq .commit.sha)
           echo "sha=$tip" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -60,7 +58,7 @@ jobs:
           INPUT_SHA: ${{ inputs.sha }}
           GATE_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
-        run: node scripts/ops/runner-release-decide.mjs "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
+        run: node scripts/ops/release/runner-release-decide.mjs "$RELEASE_SHA" >> "$GITHUB_OUTPUT"
 
   package-linux-x64:
     needs: [decide]
@@ -71,14 +69,14 @@ jobs:
       ARCH: x64
       VERSION: ${{ needs.decide.outputs.version }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ needs.decide.outputs.sha }}
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
@@ -91,8 +89,8 @@ jobs:
           CAIRN_BUILD_VERSION: ${{ needs.decide.outputs.version }}
         run: |
           pnpm --filter @xiechimon/cairn-cli build
-          node scripts/ops/stage-runner.mjs
-          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node scripts/ops/release/stage-runner.mjs
+          node scripts/ops/release/check-runner-runtime.mjs apps/daemon/.staged-runner
           node apps/daemon/.staged-runner/dist/cli.mjs --help >/dev/null
           node apps/daemon/.staged-runner/dist/cli.mjs --version
 
@@ -108,7 +106,7 @@ jobs:
           tar --numeric-owner --owner=0 --group=0 -C apps/daemon/.staged-runner -cf - . | $compress > "apps/daemon/release/cairn-runner-$VERSION-linux-x64.tar.gz"
 
       - name: Upload Linux x64 Runner archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runner-archive-linux-x64
           path: apps/daemon/release/cairn-runner-${{ env.VERSION }}-linux-x64.tar.gz
@@ -125,14 +123,14 @@ jobs:
       ARCH: arm64
       VERSION: ${{ needs.decide.outputs.version }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ needs.decide.outputs.sha }}
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
@@ -145,8 +143,8 @@ jobs:
           CAIRN_BUILD_VERSION: ${{ needs.decide.outputs.version }}
         run: |
           pnpm --filter @xiechimon/cairn-cli build
-          node scripts/ops/stage-runner.mjs
-          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node scripts/ops/release/stage-runner.mjs
+          node scripts/ops/release/check-runner-runtime.mjs apps/daemon/.staged-runner
           node apps/daemon/.staged-runner/dist/cli.mjs --help >/dev/null
           node apps/daemon/.staged-runner/dist/cli.mjs --version
 
@@ -156,7 +154,7 @@ jobs:
           tar --numeric-owner --owner=0 --group=0 -C apps/daemon/.staged-runner -czf "apps/daemon/release/cairn-runner-$VERSION-darwin-arm64.tar.gz" .
 
       - name: Upload macOS arm64 Runner archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runner-archive-darwin-arm64
           path: apps/daemon/release/cairn-runner-${{ env.VERSION }}-darwin-arm64.tar.gz
@@ -173,14 +171,14 @@ jobs:
       ARCH: x64
       VERSION: ${{ needs.decide.outputs.version }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ needs.decide.outputs.sha }}
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
@@ -193,8 +191,8 @@ jobs:
           CAIRN_BUILD_VERSION: ${{ needs.decide.outputs.version }}
         run: |
           pnpm --filter @xiechimon/cairn-cli build
-          node scripts/ops/stage-runner.mjs
-          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node scripts/ops/release/stage-runner.mjs
+          node scripts/ops/release/check-runner-runtime.mjs apps/daemon/.staged-runner
           node apps/daemon/.staged-runner/dist/cli.mjs --help >/dev/null
           node apps/daemon/.staged-runner/dist/cli.mjs --version
 
@@ -204,7 +202,7 @@ jobs:
           tar --numeric-owner --owner=0 --group=0 -C apps/daemon/.staged-runner -czf "apps/daemon/release/cairn-runner-$VERSION-darwin-x64.tar.gz" .
 
       - name: Upload macOS x64 Runner archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runner-archive-darwin-x64
           path: apps/daemon/release/cairn-runner-${{ env.VERSION }}-darwin-x64.tar.gz
@@ -221,14 +219,14 @@ jobs:
       ARCH: x64
       VERSION: ${{ needs.decide.outputs.version }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ needs.decide.outputs.sha }}
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
@@ -243,8 +241,8 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           pnpm --filter @xiechimon/cairn-cli build
-          node scripts/ops/stage-runner.mjs
-          node scripts/ops/check-runner-runtime.mjs apps/daemon/.staged-runner
+          node scripts/ops/release/stage-runner.mjs
+          node scripts/ops/release/check-runner-runtime.mjs apps/daemon/.staged-runner
           node apps/daemon/.staged-runner/dist/cli.mjs --help | Out-Null
           node apps/daemon/.staged-runner/dist/cli.mjs --version
 
@@ -255,7 +253,7 @@ jobs:
           Compress-Archive -Path apps/daemon/.staged-runner/* -DestinationPath "apps/daemon/release/cairn-runner-$env:VERSION-win-x64.zip" -Force
 
       - name: Upload Windows x64 Runner archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runner-archive-win-x64
           path: apps/daemon/release/cairn-runner-${{ env.VERSION }}-win-x64.zip
@@ -280,12 +278,12 @@ jobs:
       VERSION: ${{ needs.decide.outputs.version }}
       RELEASE_SHA: ${{ needs.decide.outputs.sha }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
@@ -301,12 +299,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GATE_REPO: ${{ github.repository }}
         run: |
-          [ "$(node scripts/ops/release-tip.mjs "$RELEASE_SHA")" = on_main=true ]
-          node scripts/ops/release-gate.mjs "$RELEASE_SHA"
+          [ "$(node scripts/ops/release/release-tip.mjs "$RELEASE_SHA")" = on_main=true ]
+          node scripts/ops/release/release-gate.mjs "$RELEASE_SHA"
 
       - name: Write runner-latest.json manifest
         run: |
-          node scripts/ops/release-manifest.mjs "$VERSION" apps/daemon/release \
+          node scripts/ops/release/release-manifest.mjs "$VERSION" apps/daemon/release \
             --runner-only \
             --tag runner-artifacts \
             --sha "$RELEASE_SHA"

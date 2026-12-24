@@ -17,10 +17,10 @@ import { createMachineToolService } from '../src/machine-tools/service.js';
 import type { OarWorkerRunInput, OarWorkerRunResult } from '../src/runtime/oar/worker-adapter.js';
 import {
   createOarWorkerStreamEventHandler,
-  normalizeOarComputerCall,
   OarWorkerSessionDispatcher,
   startOarWorkerMachineStream,
 } from '../src/runtime/oar/worker-stream.js';
+import { normalizeOarComputerCall } from '../src/runtime/oar/worker-stream-events.js';
 import { statePaths } from '../src/state.js';
 import { DAEMON_VERSION } from '../src/version.js';
 import { createWorkspaceFileService } from '../src/workspace-file-read.js';
@@ -459,6 +459,38 @@ describe('OAR worker stream dispatcher', () => {
     });
   });
 
+  test('work held for a self-update drain starts on release and is dropped by abort', async () => {
+    const started: string[] = [];
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (input) => ({
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        accepted: input.records.length,
+        duplicates: 0,
+        lastGlobalSeq: 0,
+      }),
+      reportStatus: async () => ({}),
+      runSession: async (input) => {
+        started.push(input.sessionId);
+        return COMPLETED;
+      },
+    });
+    dispatcher.holdNewWork();
+    dispatcher.enqueue({ ...DISPATCH, sessionId: 'held-a' });
+    dispatcher.enqueue({ ...DISPATCH, sessionId: 'held-b' });
+    dispatcher.abort({ type: 'oar.worker.abort', sessionId: 'held-b', runEpoch: 1 });
+    await flushMicrotasks();
+    expect(started).toEqual([]);
+    expect(dispatcher.inFlightCount).toBe(0);
+    expect(dispatcher.heldSessions()).toEqual([
+      { sessionId: 'held-a', runEpoch: 1, phase: 'opening' },
+    ]);
+
+    dispatcher.releaseHeldWork();
+    await dispatcher.dispose();
+    expect(started).toEqual(['held-a']);
+  });
+
   test('an unexpected runner failure is terminally reported as failed instead of disappearing', async () => {
     const statuses: MachineOarSessionStatusBody[] = [];
     const errors: unknown[] = [];
@@ -753,7 +785,6 @@ describe('foreground machine authentication', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,
@@ -780,7 +811,11 @@ describe('foreground machine authentication', () => {
       '/api/machine/credential/token',
       '/api/machine/stream',
     ]);
-    expect(calls.filter((path) => path !== '/api/machine/presence')).toEqual([
+    expect(
+      calls.filter(
+        (path) => path !== '/api/machine/presence' && path !== '/api/machine/machine-1/worktrees',
+      ),
+    ).toEqual([
       '/api/machine/credential/bind',
       '/api/machine/credential/challenge',
       '/api/machine/credential/token',
@@ -899,6 +934,15 @@ describe('foreground OAR machine presence heartbeat', () => {
     const presenceCalls: Array<{ authorization: string | null; body: Record<string, unknown> }> =
       [];
     const offlineCalls: Array<{ authorization: string | null; body: Record<string, unknown> }> = [];
+    let holdProbes = false;
+    let signalProbeHeld = () => {};
+    const probeHeld = new Promise<void>((resolve) => {
+      signalProbeHeld = resolve;
+    });
+    let openProbeGate = () => {};
+    const probeGate = new Promise<void>((resolve) => {
+      openProbeGate = resolve;
+    });
 
     const fetchImpl: typeof fetch = async (input, init) => {
       const url = new URL(String(input));
@@ -976,14 +1020,18 @@ describe('foreground OAR machine presence heartbeat', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,
       logger,
       signal: new AbortController().signal,
       release: { version: null, autoUpdate: () => DEV_AUTO_UPDATE },
-      probeCapabilities: async () => ({}),
+      probeCapabilities: async () => {
+        if (!holdProbes) return {};
+        signalProbeHeld();
+        await probeGate;
+        return {};
+      },
       machineTools: createMachineToolService({
         serverUrl: 'http://server',
         profilesRoot: join(home, 'browser-profiles'),
@@ -1009,9 +1057,12 @@ describe('foreground OAR machine presence heartbeat', () => {
       body: { connectionId: 'connection-live', cliVersion: DAEMON_VERSION },
     });
 
+    holdProbes = true;
+    await probeHeld;
     await runner.dispose();
     const countAtDispose = presenceCalls.length;
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    openProbeGate();
+    for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
 
     expect(presenceCalls.length).toBe(countAtDispose);
     expect(offlineCalls).toEqual([
@@ -1072,6 +1123,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onBrowserAction: () => {
         handled.push('browser.action');
       },
+      onBrowserFileChooserRespond: () => {
+        handled.push('browser.filechooser.respond');
+      },
       onMachineTool: () => {
         handled.push('machine.tool');
       },
@@ -1084,11 +1138,17 @@ describe('foreground OAR machine presence heartbeat', () => {
       onWorkspaceFileRaw: () => {
         handled.push('workspace.file.raw');
       },
+      onWorkspaceTestMerge: () => {
+        handled.push('workspace.test_merge');
+      },
       onAccountLoginCode: () => {
         handled.push('machine.account.login.code');
       },
       onAccountLoginCancel: () => {
         handled.push('machine.account.login.cancel');
+      },
+      onRunnerUpdate: () => {
+        handled.push('runner.update');
       },
       onRuntimeUpdate: () => {
         handled.push('runtime.update');
@@ -1120,6 +1180,21 @@ describe('foreground OAR machine presence heartbeat', () => {
       onPtyClose: () => {
         handled.push('machine.pty.close');
       },
+      onSpeechModel: () => {
+        handled.push('machine.speech_model');
+      },
+      onTranscribeOpen: () => {
+        handled.push('machine.transcribe.open');
+      },
+      onModelCheck: () => {
+        handled.push('machine.model.check');
+      },
+      onWorktreesRemove: () => {
+        handled.push('machine.worktrees.remove');
+      },
+      onDiskCleanup: () => {
+        handled.push('machine.disk.cleanup');
+      },
       onAccountSetActive: () => {
         handled.push('machine.account.set_active');
       },
@@ -1132,8 +1207,17 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAccountDelete: () => {
         handled.push('machine.account.delete');
       },
+      onAccountsRefresh: () => {
+        handled.push('machine.accounts.refresh');
+      },
+      onAccountSync: (event) => {
+        handled.push(event.type);
+      },
       onComputerClipboard: () => {
         handled.push('computer.clipboard');
+      },
+      onCleanBrokenSymlinks: () => {
+        handled.push('machine.sync.clean_broken_symlinks');
       },
     } as Parameters<typeof createOarWorkerStreamEventHandler>[0]);
 
@@ -1169,6 +1253,13 @@ describe('foreground OAR machine presence heartbeat', () => {
         requestId: '00000000-0000-4000-8000-000000000006',
         workspace: 'w'.repeat(40),
         path: 'a.png',
+      },
+      'workspace.test_merge': {
+        type: 'workspace.test_merge',
+        requestId: '00000000-0000-4000-8000-000000000007',
+        workspace: 'w'.repeat(40),
+        baseBranch: 'main',
+        source: { kind: 'origin' },
       },
       'machine.tool': {
         type: 'machine.tool',
@@ -1218,6 +1309,13 @@ describe('foreground OAR machine presence heartbeat', () => {
           { type: 'browser.action' }
         >['action'],
       },
+      'browser.filechooser.respond': {
+        type: 'browser.filechooser.respond',
+        requestId: 'fc-sample-1',
+        scopeKey: 'scope-1',
+        canceled: true,
+        files: [],
+      },
       'runtime.update': { type: 'runtime.update', runtime: 'claude-code' },
       'runtime.check-updates': { type: 'runtime.check-updates', runtime: 'claude-code' },
       'runtime.reconcile': {
@@ -1250,6 +1348,28 @@ describe('foreground OAR machine presence heartbeat', () => {
         },
       },
       'machine.pty.close': { type: 'machine.pty.close', sessionKey: 'sess-1' },
+      'machine.speech_model': {
+        type: 'machine.speech_model',
+        modelId: 'qwen3-asr-0.6b',
+        action: 'install',
+      },
+      'machine.transcribe.open': {
+        type: 'machine.transcribe.open',
+        channel: {
+          id: 'b'.repeat(64),
+          machineId: 'm1',
+          sampleRate: 16_000,
+          channels: 1,
+          hints: ['Cairn'],
+          expiresAt: 9_000_000_000_000,
+        },
+      },
+      'machine.model.check': {
+        type: 'machine.model.check',
+        requestId: 'req-model-check-0001',
+        vendor: 'codebuddy',
+        model: 'hy4flash',
+      },
       'machine.account.set_active': {
         type: 'machine.account.set_active',
         vendor: 'claude',
@@ -1271,9 +1391,64 @@ describe('foreground OAR machine presence heartbeat', () => {
         vendor: 'claude',
         accountId: 'acc-1',
       },
+      'machine.account.sync.prepare': {
+        type: 'machine.account.sync.prepare',
+        transferId: 'transfer_0123456789',
+        vendor: 'devin',
+      },
+      'machine.account.sync.export': {
+        type: 'machine.account.sync.export',
+        transferId: 'transfer_0123456789',
+        vendor: 'devin',
+        accountId: 'acc-1',
+        targetMachineId: 'm2',
+        targetKey: 'K'.repeat(43),
+      },
+      'machine.account.sync.import': {
+        type: 'machine.account.sync.import',
+        transferId: 'transfer_0123456789',
+        vendor: 'devin',
+        accountId: 'acc-1',
+        sealed: { v: 1, epk: 'E'.repeat(43), nonce: 'N'.repeat(16), ct: 'C'.repeat(32) },
+      },
+      'machine.account.sync.authorize.start': {
+        type: 'machine.account.sync.authorize.start',
+        authorizeId: 'authorize_0123456789',
+        vendor: 'claude',
+        accountId: 'acc-1',
+      },
+      'machine.account.sync.authorize.code': {
+        type: 'machine.account.sync.authorize.code',
+        authorizeId: 'authorize_0123456789',
+        code: 'code-1',
+      },
+      'machine.account.sync.authorize.cancel': {
+        type: 'machine.account.sync.authorize.cancel',
+        authorizeId: 'authorize_0123456789',
+      },
       'computer.clipboard': {
         type: 'computer.clipboard',
         text: 'hello',
+      },
+      'machine.sync.clean_broken_symlinks': {
+        type: 'machine.sync.clean_broken_symlinks',
+      },
+      'machine.accounts.refresh': { type: 'machine.accounts.refresh' },
+      'machine.worktrees.remove': {
+        type: 'machine.worktrees.remove',
+        requestId: 'req_wt_remove_012345',
+        worktreeId: 'wt-1',
+      },
+      'runner.update': {
+        type: 'runner.update',
+        targetVersion: '0.2.0',
+        updatePolicy: 'drain',
+        keepTerminals: true,
+      },
+      'machine.disk.cleanup': {
+        type: 'machine.disk.cleanup',
+        requestId: 'req_disk_clean_012345',
+        groups: ['worktrees', 'logs'],
       },
     };
 
@@ -1395,7 +1570,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,
@@ -1534,7 +1708,6 @@ describe('foreground OAR machine presence heartbeat', () => {
         workspacesDir: paths.workspacesDir,
         foreground: true,
         skillsDir: join(home, 'skills'),
-        mcpConfigPath: join(home, 'mcp.json'),
         hookTimeoutMs: 1_000,
       },
       paths,
@@ -1573,5 +1746,42 @@ describe('foreground OAR machine presence heartbeat', () => {
     releaseWorker();
     await disposePromise;
     expect(events).toEqual(['worker.start', 'worker.done', 'machineTools.close']);
+  });
+
+  test('control refuses sideQuestion for acp runtime with ok false', async () => {
+    const results: Array<{ sessionId: string; body: unknown }> = [];
+    const dispatcher = new OarWorkerSessionDispatcher({
+      runSession: async () => COMPLETED,
+      append: async () => ({
+        sessionId: 's-acp-side',
+        runEpoch: 1,
+        accepted: 0,
+        duplicates: 0,
+        lastGlobalSeq: 0,
+      }),
+      reportStatus: async () => ({}),
+      reportControlResult: async (sessionId, body) => {
+        results.push({ sessionId, body });
+      },
+    });
+    await dispatcher.control({
+      type: 'oar.worker.control',
+      sessionId: 's-acp-side',
+      requestId: 'req-acp-side',
+      runEpoch: 1,
+      runtime: 'acp',
+      payload: { action: 'sideQuestion', question: 'status?' },
+    });
+    expect(results).toEqual([
+      {
+        sessionId: 's-acp-side',
+        body: {
+          requestId: 'req-acp-side',
+          runEpoch: 1,
+          ok: false,
+          error: 'runtime acp does not support sideQuestion',
+        },
+      },
+    ]);
   });
 });

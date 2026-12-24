@@ -1,5 +1,3 @@
-import { z } from 'zod';
-
 export const MCP_TOOLS_READ = [
   'Todos',
   'Projects',
@@ -48,48 +46,6 @@ export const MCP_CONNECT_FAILED_CANON = 'connect failed — its tools are unavai
 
 export const MCP_NOT_IN_CONFIG_CANON = 'not in local config — its tools are unavailable this turn';
 
-export const claudeMcpStdioEntrySchema = z.object({
-  command: z.string().min(1),
-  args: z.array(z.string()).optional(),
-  env: z.record(z.string(), z.string()).optional(),
-});
-
-export const claudeMcpHttpEntrySchema = z.object({
-  url: z.string().min(1),
-  headers: z.record(z.string(), z.string()).optional(),
-});
-
-export const claudeMcpEntrySchema = z.union([claudeMcpStdioEntrySchema, claudeMcpHttpEntrySchema]);
-export type ClaudeMcpEntry = z.infer<typeof claudeMcpEntrySchema>;
-
-export interface ClaudeMcpParsedEntry {
-  key: string;
-  slug: string;
-  entry: ClaudeMcpEntry;
-}
-
-export function parseClaudeMcpEntries(json: unknown): ClaudeMcpParsedEntry[] {
-  const file = claudeMcpConfigSchema.safeParse(json);
-  if (!file.success || file.data.mcpServers === undefined) return [];
-  const out: ClaudeMcpParsedEntry[] = [];
-  const seen = new Set<string>();
-  for (const [key, value] of Object.entries(file.data.mcpServers)) {
-    const entry = claudeMcpEntrySchema.safeParse(value);
-    if (!entry.success) continue;
-    const slug = key.toLowerCase();
-    if (seen.has(slug)) continue;
-    seen.add(slug);
-    out.push({ key, slug, entry: entry.data });
-  }
-  return out;
-}
-
-export const claudeMcpConfigSchema = z.object({
-  mcpServers: z.record(z.string(), z.unknown()).optional(),
-});
-
-export const CLAUDE_CONFIG_FILE_NAME = '.claude.json';
-
 export const MCP_MIN_CLI_VERSION_GATE_OBSERVED = '0.1.45';
 
 export const MCP_MIN_CLI_VERSION = '0.2.0';
@@ -99,7 +55,7 @@ export const MCP_TOOL_REGISTRY = [
   { grant: 'Projects', name: 'projects', kind: 'read' },
   { grant: 'Conversation', name: 'conversation', kind: 'read' },
   { grant: 'Schedules', name: 'schedules', kind: 'read' },
-  { grant: 'Attachment', name: 'attachment', kind: 'read' },
+  { grant: 'Attachment', name: 'read_attachment', kind: 'read' },
   { grant: 'Skills', name: 'skills', kind: 'read' },
   { grant: 'Machines', name: 'machines', kind: 'read' },
   { grant: 'Issues', name: 'issues', kind: 'read' },

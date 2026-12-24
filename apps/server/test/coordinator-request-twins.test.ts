@@ -5,10 +5,12 @@ import {
   project as projectTable,
   todo as todoTable,
 } from '../src/db/schema.js';
+import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import type { BuildDeps } from '../src/services/builds.js';
-import { sweepFailedRetries } from '../src/services/needs-you.js';
-import { ownershipOf } from '../src/services/owner.js';
+import { ownershipOf } from '../src/services/system/owner.js';
+import { applyBuildStepAction } from '../src/services/tasks/build-step-action.js';
+import type { BuildDeps } from '../src/services/tasks/builds.js';
+import { sweepFailedRetries } from '../src/services/tasks/needs-you.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
@@ -16,7 +18,11 @@ registerChiefHarness();
 const row = (id: string) => H.s.db.select().from(todoTable).where(eq(todoTable.id, id)).get()!;
 
 describe('a superseded failed card leaves the retry and needs-you paths', () => {
-  function seedFailedTodo(supersededBy: string | null): { todoId: string } {
+  function seedFailedTodo(supersededBy: string | null): {
+    projectId: string;
+    todoId: string;
+    buildId: string;
+  } {
     const projectId = `proj-${newRecordId(8)}`;
     const todoId = `todo-${newRecordId(8)}`;
     const buildId = newUuidv7();
@@ -55,7 +61,7 @@ describe('a superseded failed card leaves the retry and needs-you paths', () => 
       .set({ phase: 'failed', phaseAt: nowMs() })
       .where(eq(todoTable.id, todoId))
       .run();
-    return { todoId };
+    return { projectId, todoId, buildId };
   }
 
   test('the automatic retry sweep skips a superseded failed task', async () => {
@@ -79,5 +85,86 @@ describe('a superseded failed card leaves the retry and needs-you paths', () => 
   test('a superseded failed task claims no coordinator ownership', () => {
     const { todoId } = seedFailedTodo('todo-successor');
     expect(ownershipOf(H.s.db, row(todoId))).toBeNull();
+  });
+
+  test('applyBuildStepAction rejects restarting a failed build in an archived project with 409', async () => {
+    const { projectId, todoId, buildId } = seedFailedTodo(null);
+    H.s.db
+      .update(projectTable)
+      .set({ archivedAt: nowMs() })
+      .where(eq(projectTable.id, projectId))
+      .run();
+    H.s.db
+      .update(todoTable)
+      .set({ phaseAt: nowMs() - 120_000 })
+      .where(eq(todoTable.id, todoId))
+      .run();
+
+    let caught: unknown;
+    try {
+      await applyBuildStepAction(
+        {
+          ...H.s.svc,
+          reposDir: H.s.reposDir,
+          box: H.s.secretBox,
+        } as BuildDeps,
+        buildId,
+        { action: 'restart', feedback: '', clientMessageId: newRecordId() },
+        'cairn',
+        'retry',
+      );
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(HttpError);
+    expect((caught as HttpError).status).toBe(409);
+    expect((caught as HttpError).message).toContain('is archived');
+  });
+
+  test('sweepFailedRetries excludes failed tasks in archived projects before loading builds', async () => {
+    const { projectId, todoId } = seedFailedTodo(null);
+    H.s.db
+      .update(projectTable)
+      .set({ archivedAt: nowMs() })
+      .where(eq(projectTable.id, projectId))
+      .run();
+    H.s.db
+      .update(todoTable)
+      .set({ phaseAt: nowMs() - 120_000 })
+      .where(eq(todoTable.id, todoId))
+      .run();
+
+    let buildSelectCount = 0;
+    const baseDb = H.s.db;
+    const trackedDb = new Proxy(baseDb, {
+      get(target, prop, receiver) {
+        if (prop === 'select') {
+          return (...args: unknown[]) => {
+            const builder = (
+              target.select as (...a: unknown[]) => { from: (t: unknown) => unknown }
+            )(...args);
+            const origFrom = builder.from.bind(builder);
+            builder.from = (table: unknown) => {
+              if (table === buildTable) buildSelectCount += 1;
+              return origFrom(table);
+            };
+            return builder;
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+
+    await sweepFailedRetries({
+      ...H.s.svc,
+      db: trackedDb,
+      reposDir: H.s.reposDir,
+      box: H.s.secretBox,
+    } as BuildDeps);
+
+    expect(buildSelectCount).toBe(0);
+    expect(row(todoId).phase).toBe('failed');
   });
 });

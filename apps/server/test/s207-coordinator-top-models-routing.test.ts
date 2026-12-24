@@ -1,18 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { provider, routingRule } from '../src/db/schema.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import {
-  admitOrQueueHelper,
-  COORDINATOR_HELPER_BOUNDARY_NOTE,
-} from '../src/services/hierarchical-workers.js';
-import { markModelDead } from '../src/services/model-liveness.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/oar-coordinator-mcp.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/oar-coordinator-supervisor.js';
-import { resolveWorkerRoute } from '../src/services/oar-worker-dispatch.js';
-import { readTopModels, writeTopModels } from '../src/services/top-models.js';
+} from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { COORDINATOR_HELPER_BOUNDARY_NOTE } from '../src/services/oar/hierarchical-workers.js';
+import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
+import { markModelDead } from '../src/services/providers/model-liveness.js';
+import { readTopModels, writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -72,20 +69,6 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
       })
       .run();
 
-    s.db
-      .insert(routingRule)
-      .values({
-        id: 'rule-session-legacy-s207',
-        teamId: s.team.id,
-        use: 'session',
-        provider: 'devin',
-        modelId: 'swe-1.6',
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .onConflictDoNothing()
-      .run();
-
     writeTopModels(s.db, s.team.id, []);
     expect(resolveWorkerRoute(s.db, s.team.id)).toEqual({
       runtime: 'pi',
@@ -108,7 +91,7 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     });
   });
 
-  it('supports explicit dispatch_task(model) override, removes profile & list_profiles, and auto-adds named models to team_top_models', async () => {
+  it('supports explicit dispatch_task(model) override, removes profile & list_profiles, and leaves team_top_models to the owner', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
 
@@ -161,10 +144,9 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     })) as { workerSessionId: string; status: string };
     expect(res.workerSessionId).toBeTruthy();
 
-    const updatedTop = readTopModels(s.db, s.team.id).models ?? [];
-    expect(
-      updatedTop.some((m) => m.provider === 'openrouter' && m.modelId === 'qwen-3-coder'),
-    ).toBe(true);
+    expect(readTopModels(s.db, s.team.id).models).toEqual([
+      { provider: 'anthropic-ultra', modelId: 'claude-sonnet-5-5', thinkingLevel: null },
+    ]);
 
     const workerEvent = sentEvents.find(
       (e) => typeof e === 'object' && e !== null && (e as { type?: string }).type === 'oar.worker',
@@ -182,51 +164,9 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     expect(COORDINATOR_HELPER_BOUNDARY_NOTE).not.toContain('list_profiles');
   });
 
-  it('folds metered API-key approval into team_top_models membership and retires agent-profiles routes', async () => {
+  it('has no agent-profiles route', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
-
-    writeTopModels(s.db, s.team.id, [
-      { provider: 'openrouter', modelId: 'qwen-3-coder', thinkingLevel: null },
-    ]);
-
-    const runnerId = insertMachine(s, { name: 'm-1' });
-    const store = oarStreamStoreOf(s.ctx);
-    const parent = await store.createSessionIfAbsent({
-      teamId: s.team.id,
-      kind: 'worker',
-      runtime: 'pi',
-      machineId: runnerId,
-    });
-
-    const unlisted = admitOrQueueHelper(s.db, {
-      teamId: s.team.id,
-      parentSessionId: parent.session.id,
-      machineId: runnerId,
-      runtime: 'pi',
-      workspaceMode: 'shared',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: true,
-      meteredApproved: false,
-      model: 'openai/gpt-5',
-    });
-    expect(unlisted.outcome).toBe('rejected');
-    if (unlisted.outcome === 'rejected') {
-      expect(unlisted.code).toBe('needs_owner');
-    }
-
-    const listed = admitOrQueueHelper(s.db, {
-      teamId: s.team.id,
-      parentSessionId: parent.session.id,
-      machineId: runnerId,
-      runtime: 'pi',
-      workspaceMode: 'shared',
-      maxRunningHelpers: 2,
-      isMeteredApiKey: true,
-      meteredApproved: false,
-      model: 'openrouter/qwen-3-coder',
-    });
-    expect(listed.outcome).toBe('admitted');
 
     const routeRes = await s.app.request(`/api/teams/${s.team.id}/agent-profiles`, {
       method: 'GET',

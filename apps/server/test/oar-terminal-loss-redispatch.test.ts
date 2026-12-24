@@ -1,8 +1,7 @@
 import { join } from 'node:path';
-import { localCommitIdentity } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { session as sessionTable } from '../src/db/schema.js';
 import { bootServer, insertMachine } from './helpers.js';
@@ -44,7 +43,7 @@ async function lostActiveWorker(records: Rec[]) {
   const opened = openDbWithHandle(join(home, 'server.db'));
   const s = bootServer({ db: opened.db, homeDir: home });
   const machineId = insertMachine(s, { name: 'terminal-loss-runner' });
-  const { oarStreamStoreOf } = await import('../src/routes-oar-streams.js');
+  const { oarStreamStoreOf } = await import('../src/routes/oar-streams.js');
   const store = oarStreamStoreOf(s.ctx);
   const created = await store.createSession({
     teamId: s.team.id,
@@ -66,7 +65,7 @@ async function lostActiveWorker(records: Rec[]) {
   s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
     events.push(event);
   });
-  const { reconcileOarWorkerPresence } = await import('../src/services/oar-worker-dispatch.js');
+  const { reconcileOarWorkerPresence } = await import('../src/services/oar/oar-worker-dispatch.js');
   reconcileOarWorkerPresence(
     {
       db: s.db,
@@ -74,7 +73,6 @@ async function lostActiveWorker(records: Rec[]) {
       store,
       teamId: s.team.id,
       secretBox: s.secretBox,
-      commitIdentity: localCommitIdentity('Cairn'),
     },
     { machineId, bootId: 'boot-after-lost-terminal', held: [] },
   );
@@ -94,7 +92,7 @@ describe('a finished turn whose terminal status never reached the server', () =>
       turnEnded(1, 'completed'),
     ]);
     expect(dispatches).toEqual([]);
-    expect(row).toMatchObject({ runEpoch: 1, status: 'interrupted' });
+    expect(row).toMatchObject({ runEpoch: 1, status: 'completed' });
     close();
   });
 

@@ -3,10 +3,11 @@ import { ATTACHMENT_TOKEN_LINE, renderAttachmentTokensToLabels } from '../attach
 import { UI_SHARED } from '../i18n/ui/shared.js';
 import { replyQuoteText } from '../reply-quote.js';
 import { agentRecordSchema } from './agent.js';
-import { epochMs, phaseSchema, recordId } from './common.js';
+import { epochMs, messageArrivalSchema, nonBlankText, phaseSchema, recordId } from './common.js';
 import { conversationModelSchema } from './conversation-model.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import { MEMORY_WRITE_CRITERION } from './memory.js';
+import { runtimeBlockSchema } from './runtime-block.js';
 import { contextCacheSchema, tokenUsageSchema } from './token-usage.js';
 
 export const chiefIdFormat = (userId: string, teamId: string) => `chief-${userId}-${teamId}`;
@@ -99,12 +100,16 @@ export const chiefOrchestrationActivitySchema = z.object({
 });
 export type ChiefOrchestrationActivity = z.infer<typeof chiefOrchestrationActivitySchema>;
 
-export const chiefOutageSchema = z.object({
-  reason: z.enum(['quota', 'capacity', 'subscription', 'runner-offline']),
-  model: z.string().nullable(),
-  retryAt: epochMs.nullable(),
-});
+const outageFacts = { model: z.string().nullable(), retryAt: epochMs.nullable() };
+export const chiefOutageSchema = z.discriminatedUnion('reason', [
+  z.object({
+    reason: z.enum(['quota', 'paused', 'capacity', 'subscription', 'runner-offline']),
+    ...outageFacts,
+  }),
+  z.object({ reason: z.literal('runtime-block'), ...outageFacts, block: runtimeBlockSchema }),
+]);
 export type ChiefOutage = z.infer<typeof chiefOutageSchema>;
+export type ServiceOutage = Exclude<ChiefOutage, { reason: 'runtime-block' }>;
 
 export const chiefPendingMessageSchema = z.object({
   messageId: z.string(),
@@ -112,7 +117,7 @@ export const chiefPendingMessageSchema = z.object({
 });
 export type ChiefPendingMessage = z.infer<typeof chiefPendingMessageSchema>;
 
-export const chiefMessageDeliverySchema = z.enum(['steer', 'queue', 'steer_missed']);
+export const chiefMessageDeliverySchema = z.enum(['steer', 'interrupt', 'queue', 'steer_missed']);
 export type ChiefMessageDelivery = z.infer<typeof chiefMessageDeliverySchema>;
 
 export const chiefUsageModelEntrySchema = z.object({
@@ -216,7 +221,6 @@ export const chiefThreadSchema = z.object({
   activeRun: activeRunSchema,
   archived: z.boolean().optional(),
   lastTurnError: z.string().nullable().optional(),
-  retryGreetingStepId: recordId.nullable().optional(),
   pending: z.array(chiefPendingMessageSchema).optional(),
   turnRunning: z.boolean().optional(),
   waitingRerun: chiefWaitingRerunSchema.nullable().optional(),
@@ -241,15 +245,14 @@ export const chiefThreadSchema = z.object({
 });
 export type ChiefThread = z.infer<typeof chiefThreadSchema>;
 
-export const chiefSendMessageBodySchema = z
-  .object({
-    threadId: z.string().nullable(),
-    content: z.string(),
-    projectId: z.string().min(1).nullish(),
-    clientMessageId: z.string().min(1).max(200),
-    tz: z.string().min(1).max(64).optional(),
-  })
-  .refine((body) => body.content.length > 0, 'content is required');
+export const chiefSendMessageBodySchema = z.object({
+  threadId: z.string().nullable(),
+  content: nonBlankText,
+  projectId: nonBlankText.nullish(),
+  clientMessageId: nonBlankText.max(200),
+  tz: nonBlankText.max(64).optional(),
+  arrival: messageArrivalSchema.optional(),
+});
 export type ChiefSendMessageBody = z.infer<typeof chiefSendMessageBodySchema>;
 
 export const chiefChannelOpenBodySchema = z.object({
@@ -282,12 +285,7 @@ export const chiefStopBodySchema = z.object({
 });
 export type ChiefStopBody = z.infer<typeof chiefStopBodySchema>;
 
-export const chiefRewindBodySchema = z.object({
-  messageId: z.string().min(1),
-});
-export type ChiefRewindBody = z.infer<typeof chiefRewindBodySchema>;
-
-export const CHIEF_WAKE_KINDS = ['gate', 'settle', 'failed'] as const;
+export const CHIEF_WAKE_KINDS = ['settle', 'failed'] as const;
 export type ChiefWakeKind = (typeof CHIEF_WAKE_KINDS)[number];
 
 export function chiefThreadTitle(firstMessage: string): string {

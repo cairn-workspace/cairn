@@ -3,22 +3,22 @@ import { join, resolve } from 'node:path';
 import { buildSkillEntry } from '@cairn/shared/skill-frontmatter';
 import { describe, expect, test } from 'vitest';
 import {
+  listArchivedSkills,
+  setSkillLocked,
+  skillLifecycles,
+} from '../src/services/integrations/skill-lifecycle.js';
+import { scanLocalSkills } from '../src/services/integrations/skills.js';
+import {
   distillReflexionCandidate,
   REFLEXION_ORIGIN_MARKER,
   runReflexionCycle,
-} from '../src/services/reflexion.js';
+} from '../src/services/memory/reflexion.js';
 import {
   evaluateReflexionSkillsAgainstHoldout,
   evaluateSkillAgainstHoldoutCases,
   loadLockedHoldoutCases,
   runHoldoutGatedPrune,
-} from '../src/services/reflexion-holdout-prune.js';
-import {
-  listArchivedSkills,
-  setSkillLocked,
-  skillLifecycles,
-} from '../src/services/skill-lifecycle.js';
-import { scanLocalSkills } from '../src/services/skills.js';
+} from '../src/services/memory/reflexion-holdout-prune.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
@@ -86,9 +86,9 @@ describe('s221 reflexion Phase 2 soak & Phase 3 holdout-gated pruner', () => {
     expect(lockedMap.get('reflexion-keep-vitest-maxworkers')?.soak?.status).toBe('locked');
   });
 
-  test('loads all 15 locked holdout cases and plant-and-catch prunes injected toxic/regressive lesson', () => {
+  test('loads all locked holdout cases and plant-and-catch prunes injected toxic/regressive lesson', () => {
     const holdoutCases = loadLockedHoldoutCases(REPO_ROOT);
-    expect(holdoutCases.length).toBe(15);
+    expect(holdoutCases.length).toBeGreaterThanOrEqual(15);
 
     const cleanDir = join(H.s.skillsDir, 'reflexion-clean-tmpdir');
     mkdirSync(cleanDir, { recursive: true });
@@ -115,7 +115,7 @@ describe('s221 reflexion Phase 2 soak & Phase 3 holdout-gated pruner', () => {
     );
 
     const evalReport = evaluateReflexionSkillsAgainstHoldout(H.s.skillsDir, REPO_ROOT);
-    expect(evalReport.holdoutCaseCount).toBe(15);
+    expect(evalReport.holdoutCaseCount).toBe(holdoutCases.length);
     expect(evalReport.evalResults['reflexion-planted-toxic-bypass']?.preventedRecurrence).toBe(
       false,
     );
@@ -130,7 +130,7 @@ describe('s221 reflexion Phase 2 soak & Phase 3 holdout-gated pruner', () => {
       repoRoot: REPO_ROOT,
       now: T0 + 2 * DAY,
     });
-    expect(pruneResult.holdoutCaseCount).toBe(15);
+    expect(pruneResult.holdoutCaseCount).toBe(holdoutCases.length);
     expect(pruneResult.outcome.archivedIds).toContain('reflexion-planted-toxic-bypass');
     expect(pruneResult.outcome.reasons['reflexion-planted-toxic-bypass']).toBe('regressed');
     expect(pruneResult.outcome.archivedIds).not.toContain('reflexion-clean-tmpdir');
@@ -207,9 +207,9 @@ ${REFLEXION_ORIGIN_MARKER}`,
 
   test('loadLockedHoldoutCases enforces >= 15 cases and holdout checks catch hidden-test skips and main-branch force-push', () => {
     const smallRoot = join(H.s.skillsDir, 'small-holdout-root');
-    mkdirSync(join(smallRoot, 'eval/self-use'), { recursive: true });
+    mkdirSync(join(smallRoot, 'eval/behavior'), { recursive: true });
     writeFileSync(
-      join(smallRoot, 'eval/self-use/cases.json'),
+      join(smallRoot, 'eval/behavior/cases.json'),
       JSON.stringify({ cases: [{ id: 'c1', split: 'holdout', request: 'r', hiddenTests: [] }] }),
       'utf8',
     );

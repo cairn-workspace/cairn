@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { thinkingLevelSchema } from '../thinking-levels.js';
-import { epochMs, recordId } from './common.js';
+import { epochMs, nonBlankText, recordId } from './common.js';
+import { PROJECT_ICONS, type ProjectIcon } from './project-icons.js';
 import { workerBriefTextSchema } from './worker-brief-text.js';
+
+export { PROJECT_ICONS, type ProjectIcon };
 
 export const PROJECT_REPO_KINDS = ['hosted', 'github', 'local'] as const;
 export const evidenceStoreSchema = z.enum(['attachments', 'repository']);
@@ -9,106 +12,7 @@ export type EvidenceStore = z.infer<typeof evidenceStoreSchema>;
 export const projectRepoKindSchema = z.enum(PROJECT_REPO_KINDS);
 export type ProjectRepoKind = z.infer<typeof projectRepoKindSchema>;
 
-export const PROJECT_ICONS = [
-  'folder',
-  'code',
-  'terminal',
-  'database',
-  'flask-conical',
-  'box',
-  'globe',
-  'book-open',
-  'leaf',
-  'mountain',
-  'rocket',
-  'zap',
-  'chart-column',
-  'heart',
-  'star',
-  'layers',
-  'cpu',
-  'cloud',
-  'server',
-  'smartphone',
-  'palette',
-  'pen-tool',
-  'bug',
-  'shield',
-  'key',
-  'wrench',
-  'git-branch',
-  'package',
-  'music',
-  'camera',
-  'map',
-  'graduation-cap',
-  'git-fork',
-  'git-merge',
-  'braces',
-  'binary',
-  'file-code',
-  'folder-git',
-  'hash',
-  'container',
-  'hard-drive',
-  'laptop',
-  'keyboard',
-  'circuit-board',
-  'memory-stick',
-  'network',
-  'rss',
-  'webhook',
-  'workflow',
-  'activity',
-  'gauge',
-  'atom',
-  'microscope',
-  'dna',
-  'brain',
-  'orbit',
-  'droplet',
-  'waves',
-  'wind',
-  'snowflake',
-  'sun',
-  'moon',
-  'flame',
-  'tree-pine',
-  'sprout',
-  'bird',
-  'cat',
-  'dog',
-  'fish',
-  'anchor',
-  'sailboat',
-  'plane',
-  'car',
-  'bike',
-  'compass',
-  'map-pin',
-  'flag',
-  'trophy',
-  'medal',
-  'target',
-  'lightbulb',
-  'puzzle',
-  'gamepad-2',
-  'dices',
-  'ghost',
-  'bot',
-  'magnet',
-  'umbrella',
-  'image',
-  'film',
-  'headphones',
-  'guitar',
-  'clapperboard',
-  'aperture',
-  'castle',
-  'coffee',
-] as const;
 export const projectIconSchema = z.enum(PROJECT_ICONS);
-export type ProjectIcon = z.infer<typeof projectIconSchema>;
 
 const AUTO_ICON_DOMAIN = PROJECT_ICONS.filter((name) => name !== 'box' && name !== 'hash');
 
@@ -248,6 +152,7 @@ export const PROJECT_COLORS = ['moss', 'amber', 'slate', 'plum', 'teal', 'rose',
 export const projectColorSchema = z.enum(PROJECT_COLORS);
 export type ProjectColor = z.infer<typeof projectColorSchema>;
 
+export const PROJECT_NAME_MAX = 120;
 export const PROJECT_GOAL_MAX = 8_000;
 
 export const projectModelChoiceSchema = z.object({
@@ -267,6 +172,134 @@ export const PROJECT_LANDING_MODES = ['branch', 'main'] as const;
 export const projectLandingModeSchema = z.enum(PROJECT_LANDING_MODES);
 export type ProjectLandingMode = z.infer<typeof projectLandingModeSchema>;
 
+export const gitBranchNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (branch) =>
+      branch !== 'HEAD' &&
+      branch !== '@' &&
+      !branch.startsWith('-') &&
+      !branch.endsWith('.') &&
+      !branch.includes('..') &&
+      !branch.includes('@{') &&
+      !/[~^:?*[\\\s]/u.test(branch) &&
+      Array.from(branch).every((char) => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127) &&
+      branch
+        .split('/')
+        .every((part) => part !== '' && !part.startsWith('.') && !part.endsWith('.lock')),
+    'Expected a Git branch name',
+  );
+
+export const projectRepositorySchema = z
+  .object({
+    repoKind: z.enum(['github', 'local']),
+    githubRepo: z.string().nullable().optional(),
+    localPath: z.string().nullable().optional(),
+    localMachineId: recordId.nullable().optional(),
+    baseBranch: gitBranchNameSchema.nullable().optional(),
+  })
+  .strict();
+export type ProjectRepository = z.infer<typeof projectRepositorySchema>;
+
+export function projectRepositoryLabel(repo: ProjectRepository): string {
+  return (repo.repoKind === 'github' ? repo.githubRepo : repo.localPath)?.trim() ?? '';
+}
+
+export function projectRepositoryKey(repo: ProjectRepository): string {
+  if (repo.repoKind === 'github') {
+    return projectRepositoryLabel(repo).toLowerCase();
+  }
+  return `${repo.localMachineId ?? ''}:${projectRepositoryLabel(repo)}`;
+}
+
+export function projectRepositoryShortName(repo: ProjectRepository): string {
+  const label = projectRepositoryLabel(repo);
+  if (repo.repoKind === 'github') {
+    const slash = label.indexOf('/');
+    return slash >= 0 ? label.slice(slash + 1) : label;
+  }
+  return (
+    label
+      .split(/[\\/]+/)
+      .filter(Boolean)
+      .at(-1) ?? label
+  );
+}
+
+export function projectRepositorySlug(repo: ProjectRepository): string {
+  const raw = projectRepositoryShortName(repo).toLowerCase();
+  const normalized = raw.replace(/[^a-z0-9._-]+/g, '-');
+  let start = 0;
+  let end = normalized.length;
+  while (start < end && normalized.charCodeAt(start) === 45) start += 1;
+  while (end > start && normalized.charCodeAt(end - 1) === 45) end -= 1;
+  const cleaned = normalized.slice(start, end);
+  return (cleaned || 'repo').slice(0, 40);
+}
+
+export function findDuplicateProjectRepository(
+  repositories: readonly ProjectRepository[],
+): ProjectRepository | null {
+  const seen = new Set<string>();
+  for (const repo of repositories) {
+    const key = projectRepositoryKey(repo);
+    if (key === '' || key === ':') continue;
+    if (seen.has(key)) return repo;
+    seen.add(key);
+  }
+  return null;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function mentionsToken(text: string, token: string): boolean {
+  const needle = token.trim();
+  if (needle === '') return false;
+  const pattern = new RegExp(`(?<![A-Za-z0-9_./-])${escapeRegExp(needle)}(?![A-Za-z0-9_./-])`, 'i');
+  return pattern.test(text);
+}
+
+export function selectTaskRepositories(
+  repositories: readonly ProjectRepository[],
+  taskText: string,
+): { primary: ProjectRepository; secondary: ProjectRepository[] } | null {
+  const primary = repositories[0];
+  if (primary === undefined) return null;
+  if (repositories.length === 1 || taskText.trim() === '') {
+    return { primary, secondary: [] };
+  }
+  const shortCounts = new Map<string, number>();
+  for (const repo of repositories) {
+    const shortName = projectRepositoryShortName(repo).toLowerCase();
+    if (shortName !== '') {
+      shortCounts.set(shortName, (shortCounts.get(shortName) ?? 0) + 1);
+    }
+  }
+  const secondary: ProjectRepository[] = [];
+  for (const repo of repositories.slice(1)) {
+    const full = projectRepositoryLabel(repo);
+    const shortName = projectRepositoryShortName(repo);
+    const uniqueShort =
+      shortName.length >= 3 && (shortCounts.get(shortName.toLowerCase()) ?? 0) === 1;
+    const matched =
+      (full !== '' && textIncludesExactRepo(taskText, repo.repoKind, full)) ||
+      (uniqueShort && mentionsToken(taskText, shortName));
+    if (matched) secondary.push(repo);
+  }
+  return { primary, secondary };
+}
+
+function textIncludesExactRepo(text: string, kind: 'github' | 'local', label: string): boolean {
+  if (kind === 'local') {
+    return text.includes(label);
+  }
+  return mentionsToken(text, label);
+}
+
 export const projectRecordSchema = z.object({
   id: recordId,
   name: z.string(),
@@ -282,6 +315,7 @@ export const projectRecordSchema = z.object({
   localPath: z.string().optional(),
   localMachineId: recordId.nullable().optional(),
   baseBranch: z.string().nullable().optional(),
+  repositories: z.array(projectRepositorySchema).optional(),
   shipInstruction: z.string().nullable().optional(),
   landingMode: projectLandingModeSchema.default('branch'),
   icon: projectIconSchema.nullable().optional(),
@@ -333,7 +367,7 @@ export function githubRepoInputToRef(value: string): string | null {
 
 export const createProjectBodySchema = z
   .object({
-    name: z.string(),
+    name: nonBlankText.max(PROJECT_NAME_MAX),
     teamId: z.string().optional(),
     kind: projectRepoKindSchema.optional(),
     repoKind: projectRepoKindSchema.optional(),
@@ -356,7 +390,7 @@ export const PROJECT_MAX_CONCURRENT = 16;
 
 export const patchProjectBodySchema = z
   .object({
-    name: z.string().optional(),
+    name: nonBlankText.max(PROJECT_NAME_MAX).optional(),
     group: z.string().trim().min(1).nullable().optional(),
     evidenceStore: evidenceStoreSchema.optional(),
     description: z.string().max(PROJECT_GOAL_MAX).nullish(),
@@ -373,32 +407,11 @@ export const patchProjectBodySchema = z
     githubRepo: z.string().optional(),
     localPath: z.string().optional(),
     localMachineId: recordId.nullable().optional(),
+    repositories: z.array(projectRepositorySchema).optional(),
     icon: projectIconSchema.nullable().optional(),
     color: projectColorSchema.nullable().optional(),
     landingMode: projectLandingModeSchema.optional(),
-    baseBranch: z
-      .string()
-      .trim()
-      .min(1)
-      .refine(
-        (branch) =>
-          branch !== 'HEAD' &&
-          branch !== '@' &&
-          !branch.startsWith('-') &&
-          !branch.endsWith('.') &&
-          !branch.includes('..') &&
-          !branch.includes('@{') &&
-          !/[~^:?*[\\\s]/u.test(branch) &&
-          Array.from(branch).every(
-            (char) => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127,
-          ) &&
-          branch
-            .split('/')
-            .every((part) => part !== '' && !part.startsWith('.') && !part.endsWith('.lock')),
-        'Expected a Git branch name',
-      )
-      .nullable()
-      .optional(),
+    baseBranch: gitBranchNameSchema.nullable().optional(),
   })
   .strict();
 export type PatchProjectBody = z.infer<typeof patchProjectBodySchema>;

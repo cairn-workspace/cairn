@@ -2,16 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   API_KEY_PATTERN,
   BACKEND_RUNTIME_IDS,
-  BOARD_COLUMNS,
-  BOARD_DROP_PHASES,
   BRAND,
   BRAND_SLOTS,
-  boardColumnFor,
   CLAIM_BACKOFF_CAP_MS,
   CLI_COMMANDS,
   CONFIG_KINDS,
-  canBoardDrop,
-  canOrchestrate,
   capabilitiesResponseSchema,
   DB_TABLES,
   DEVICE_ID_PATTERN,
@@ -34,7 +29,6 @@ import {
   MODEL_SOURCE_RUNTIMES,
   maskApiKey,
   OAR_MANAGED_HARNESSES,
-  ORCHESTRATE_PHASES,
   ORPHAN_WORKTREE_TTL_MS,
   PHASE_VALUES,
   PI_STREAM_EVENTS,
@@ -60,60 +54,12 @@ describe('phase values authoritative single source (02 §4.1, locked)', () => {
       'confirm',
       'building',
       'needs_input',
+      'waiting_merge',
       'done',
       'failed',
       'stopped',
       'closed',
     ]);
-  });
-
-  it('board columns are the four #351 workbench columns', () => {
-    expect(BOARD_COLUMNS).toEqual(['待开始', '执行中', '待处理', '已完成']);
-  });
-
-  it('column mapping is the #351 single-key fold (no hasChanges param)', () => {
-    expect(boardColumnFor).toHaveLength(1);
-    expect(boardColumnFor('todo')).toBe('待开始');
-    expect(boardColumnFor('queued')).toBe('执行中');
-    expect(boardColumnFor('planning')).toBe('执行中');
-    expect(boardColumnFor('building')).toBe('执行中');
-    expect(boardColumnFor('confirm')).toBe('待处理');
-    expect(boardColumnFor('failed')).toBe('待处理');
-    expect(boardColumnFor('done')).toBe('已完成');
-    expect(boardColumnFor('closed')).toBe('已完成');
-  });
-
-  it('manual drop targets are the writable columns (#753)', () => {
-    expect(BOARD_DROP_PHASES).toEqual(['todo', 'building', 'done']);
-  });
-
-  it('canBoardDrop → building only for phases orchestrate accepts (#1457)', () => {
-    expect(ORCHESTRATE_PHASES).toEqual(['todo', 'failed']);
-    for (const phase of PHASE_VALUES) {
-      if (canBoardDrop(phase, 'building')) expect(canOrchestrate(phase), phase).toBe(true);
-    }
-  });
-
-  it('canBoardDrop is the per-source manual matrix (#753)', () => {
-    expect(canBoardDrop('todo', 'building')).toBe(true);
-    expect(canBoardDrop('todo', 'done')).toBe(true);
-    expect(canBoardDrop('confirm', 'todo')).toBe(true);
-    expect(canBoardDrop('confirm', 'done')).toBe(true);
-    expect(canBoardDrop('confirm', 'building')).toBe(false);
-    expect(canBoardDrop('failed', 'todo')).toBe(true);
-    expect(canBoardDrop('failed', 'done')).toBe(true);
-    expect(canBoardDrop('done', 'todo')).toBe(true);
-    expect(canBoardDrop('done', 'building')).toBe(false);
-    expect(canBoardDrop('queued', 'todo')).toBe(true);
-    expect(canBoardDrop('queued', 'done')).toBe(true);
-    expect(canBoardDrop('queued', 'building')).toBe(false);
-    expect(canBoardDrop('building', 'todo')).toBe(true);
-    expect(canBoardDrop('building', 'done')).toBe(true);
-    expect(canBoardDrop('todo', 'todo')).toBe(false);
-    expect(canBoardDrop('planning', 'building')).toBe(false);
-    expect(canBoardDrop('closed', 'todo')).toBe(true);
-    expect(canBoardDrop('done', 'failed')).toBe(false);
-    expect(canBoardDrop('done', 'confirm')).toBe(false);
   });
 });
 
@@ -141,7 +87,7 @@ describe('machine protocol (02 §5, r3 §1.6)', () => {
   });
 
   it('compaction is a stream event, not a model routing slot', () => {
-    expect(ROUTE_USES).toEqual(['coordinator', 'session', 'review']);
+    expect(ROUTE_USES).toEqual(['coordinator']);
     expect(PI_STREAM_EVENTS).toContain('compaction');
   });
 
@@ -202,7 +148,6 @@ describe('web REST vocabulary (02 §6.1 canonical)', () => {
       ['GET', '/api/teams/{id}/members'],
       ['GET', '/api/teams/{id}/machines'],
       ['GET', '/api/teams/{id}/providers'],
-      ['GET', '/api/teams/{id}/mcp-servers'],
       ['GET', '/api/teams/{id}/models'],
       ['GET', '/api/teams/{id}/notifications'],
       ['GET', '/api/teams/{id}/progress'],
@@ -218,8 +163,6 @@ describe('web REST vocabulary (02 §6.1 canonical)', () => {
       ['GET', '/api/projects/{id}/preview-token'],
       ['GET', '/api/todos'],
       ['GET', '/api/todos/{id}'],
-      ['GET', '/api/builds/{id}'],
-      ['GET', '/api/builds/{id}/steps'],
       ['GET', '/api/conversations/{id}/messages'],
       ['GET', '/api/conversations/{id}/stream'],
       ['PUT', '/api/streams/{connectionId}/conversations'],
@@ -251,11 +194,7 @@ describe('web REST vocabulary (02 §6.1 canonical)', () => {
   it('covers the observed POST/PATCH list', () => {
     for (const [method, path] of [
       ['POST', '/api/projects/{id}/todos'],
-      ['POST', '/api/projects/{id}/builds'],
-      ['POST', '/api/builds/{id}/merge'],
-      ['POST', '/api/builds/{id}/steps'],
       ['POST', '/api/teams/{id}/providers'],
-      ['POST', '/api/teams/{id}/mcp-servers'],
       ['POST', '/api/schedules'],
       ['PATCH', '/api/teams/{id}/providers/{pid}'],
     ] as const) {
@@ -391,6 +330,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
   it('covers every 02 §5.8 slot row', () => {
     expect(Object.keys(BRAND_SLOTS)).toEqual([
       'cliCommandName',
+      'runnerCommandName',
       'envPrefix',
       'homeDir',
       'workspacesDir',
@@ -411,6 +351,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
 
   it('live values are the replacement cairn family (D3 triggered 2026-09-23, #109)', () => {
     expect(BRAND.cliCommandName).toBe('cairn');
+    expect(BRAND.runnerCommandName).toBe('cairn-runner');
     expect(BRAND.envPrefix).toBe('CAIRN_');
     expect(BRAND.homeDirName).toBe('.cairn');
     expect(BRAND.branchPrefix).toBe('cairn/conv-');
@@ -422,6 +363,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
 
   it('BRAND live values = BRAND_SLOTS replacement column (single-source discipline, replacement plan §2)', () => {
     expect(BRAND.cliCommandName).toBe(BRAND_SLOTS.cliCommandName.replacement);
+    expect(BRAND.runnerCommandName).toBe(BRAND_SLOTS.runnerCommandName.replacement);
     expect(BRAND.envPrefix).toBe(BRAND_SLOTS.envPrefix.replacement);
     expect(BRAND.branchPrefix).toBe(BRAND_SLOTS.branchPrefix.replacement);
     expect(BRAND.manifestName).toBe(BRAND_SLOTS.manifestName.replacement);
@@ -432,14 +374,12 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     const {
       githubCreateMinIntervalMs,
       githubCreateHourlyCap,
-      webDir,
       githubOauthClientId,
       githubOauthClientSecret,
       token,
       password,
       requireToken,
       auth,
-      mcpConfig,
       skillsDir,
       customModelReasoning,
       piCacheRetention,
@@ -451,6 +391,38 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       localApi,
       localApiPort,
       localApiDir,
+      allowPrivateMcpHosts,
+      bootstrap,
+      daemonLogRedirected,
+      desktopBundled,
+      disableDepsTemplate,
+      disableExternalConnectors,
+      errorEventLog,
+      gitCredFile,
+      gitCredHost,
+      gitCredProtocol,
+      gitCredUsername,
+      helperDepth,
+      host,
+      localRunnerEntry,
+      localServerEntry,
+      mdns,
+      otelEndpoint,
+      otelEnvFile,
+      otelEnvironment,
+      otelHeaders,
+      parentSessionId,
+      portBase,
+      portEnd,
+      portRange,
+      selfUpdateAttempt,
+      selfUpdateChild,
+      selfUpdateTarget,
+      serverHome,
+      sharedReadonlyHelper,
+      taskTitle,
+      updateFeedUrl,
+      webOrigin,
       ...observed
     } = ENV_VARS;
     expect(observed).toEqual({
@@ -463,14 +435,13 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(parentPid).toBe('CAIRN_PARENT_PID');
     expect(githubCreateMinIntervalMs).toBe('CAIRN_GITHUB_CREATE_MIN_INTERVAL_MS');
     expect(githubCreateHourlyCap).toBe('CAIRN_GITHUB_CREATE_HOURLY_CAP');
-    expect(webDir).toBe('CAIRN_WEB_DIR');
     expect(githubOauthClientId).toBe('CAIRN_GITHUB_OAUTH_CLIENT_ID');
     expect(githubOauthClientSecret).toBe('CAIRN_GITHUB_OAUTH_CLIENT_SECRET');
     expect(token).toBe('CAIRN_TOKEN');
     expect(password).toBe('CAIRN_PASSWORD');
+    expect(host).toBe('CAIRN_HOST');
     expect(requireToken).toBe('CAIRN_REQUIRE_TOKEN');
     expect(auth).toBe('CAIRN_AUTH');
-    expect(mcpConfig).toBe('CAIRN_MCP_CONFIG');
     expect(skillsDir).toBe('CAIRN_SKILLS_DIR');
     expect(customModelReasoning).toBe('CAIRN_CUSTOM_MODEL_REASONING');
     expect(piCacheRetention).toBe('CAIRN_PI_CACHE_RETENTION');
@@ -481,6 +452,37 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(localApi).toBe('CAIRN_LOCAL_API');
     expect(localApiPort).toBe('CAIRN_LOCAL_API_PORT');
     expect(localApiDir).toBe('CAIRN_LOCAL_API_DIR');
+    expect(allowPrivateMcpHosts).toBe('CAIRN_ALLOW_PRIVATE_MCP_HOSTS');
+    expect(bootstrap).toBe('CAIRN_BOOTSTRAP');
+    expect(daemonLogRedirected).toBe('CAIRN_DAEMON_LOG_REDIRECTED');
+    expect(desktopBundled).toBe('CAIRN_DESKTOP_BUNDLED');
+    expect(disableDepsTemplate).toBe('CAIRN_DISABLE_DEPS_TEMPLATE');
+    expect(disableExternalConnectors).toBe('CAIRN_DISABLE_EXTERNAL_CONNECTORS');
+    expect(errorEventLog).toBe('CAIRN_ERROR_EVENT_LOG');
+    expect(gitCredFile).toBe('CAIRN_GIT_CRED_FILE');
+    expect(gitCredHost).toBe('CAIRN_GIT_CRED_HOST');
+    expect(gitCredProtocol).toBe('CAIRN_GIT_CRED_PROTOCOL');
+    expect(gitCredUsername).toBe('CAIRN_GIT_CRED_USERNAME');
+    expect(helperDepth).toBe('CAIRN_HELPER_DEPTH');
+    expect(localRunnerEntry).toBe('CAIRN_LOCAL_RUNNER_ENTRY');
+    expect(localServerEntry).toBe('CAIRN_LOCAL_SERVER_ENTRY');
+    expect(mdns).toBe('CAIRN_MDNS');
+    expect(otelEndpoint).toBe('CAIRN_OTEL_ENDPOINT');
+    expect(otelEnvFile).toBe('CAIRN_OTEL_ENV_FILE');
+    expect(otelEnvironment).toBe('CAIRN_OTEL_ENVIRONMENT');
+    expect(otelHeaders).toBe('CAIRN_OTEL_HEADERS');
+    expect(parentSessionId).toBe('CAIRN_PARENT_SESSION_ID');
+    expect(portBase).toBe('CAIRN_PORT_BASE');
+    expect(portEnd).toBe('CAIRN_PORT_END');
+    expect(portRange).toBe('CAIRN_PORT_RANGE');
+    expect(selfUpdateAttempt).toBe('CAIRN_SELF_UPDATE_ATTEMPT');
+    expect(selfUpdateChild).toBe('CAIRN_SELF_UPDATE_CHILD');
+    expect(selfUpdateTarget).toBe('CAIRN_SELF_UPDATE_TARGET');
+    expect(serverHome).toBe('CAIRN_SERVER_HOME');
+    expect(sharedReadonlyHelper).toBe('CAIRN_SHARED_READONLY_HELPER');
+    expect(taskTitle).toBe('CAIRN_TASK_TITLE');
+    expect(updateFeedUrl).toBe('CAIRN_UPDATE_FEED_URL');
+    expect(webOrigin).toBe('CAIRN_WEB_ORIGIN');
   });
 
   it('credential formats match the observed shapes (key prefix follows the BRAND slot)', () => {
@@ -569,7 +571,7 @@ describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; 
     expect(DB_TABLES).toContain('build_outcome_backfill');
     expect(DB_TABLES).toContain('github_label');
     expect(DB_TABLES).toContain('todo_github_label');
-    expect(JOIN_ONLY_TABLES).toEqual(['todo_github_label']);
+    expect(JOIN_ONLY_TABLES).toEqual(['todo_github_label', 'todo_run']);
     expect(DB_TABLES).toContain('chief');
     expect(DB_TABLES).toContain('attachment');
     expect(DB_TABLES).toContain('github_connection');
@@ -710,7 +712,7 @@ describe('PUBLISHED_PACKAGES', () => {
   it('install command and start command come from the same published package (package name and command name paired)', () => {
     const pairs: Record<string, string> = {
       '@xiechimon/cairn': 'cairn',
-      '@xiechimon/cairn-cli': 'cairn',
+      '@xiechimon/cairn-cli': 'cairn-runner',
     };
     for (const published of Object.values(PUBLISHED_PACKAGES))
       expect(pairs[published.name]).toBe(published.command);

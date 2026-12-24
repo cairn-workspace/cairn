@@ -1,14 +1,14 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { secret } from '../src/db/schema.js';
-import { issueBrowserSession } from '../src/services/browser-session.js';
-import { issuePairingGrant, pairFromGrant } from '../src/services/paired-devices.js';
 import {
   createSecret,
   listSecretsWithEnvValues,
   openSecretGrants,
   updateSecret,
-} from '../src/services/secrets.js';
+} from '../src/services/integrations/secrets.js';
+import { issueBrowserSession } from '../src/services/machines/browser-session.js';
+import { issuePairingGrant, pairFromGrant } from '../src/services/machines/paired-devices.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const SENTINEL = 'plain-sentinel-7f3a';

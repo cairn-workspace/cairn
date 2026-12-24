@@ -43,17 +43,17 @@ afterEach(async () => {
 });
 
 describe('s238 encrypted VNC credential store', () => {
-  test('saves encrypted with 0600 permissions, resolves automatically, and clears cleanly', () => {
+  test('saves encrypted with 0600 permissions, resolves automatically, and clears cleanly', async () => {
     const cairnHome = makeTempDir();
     const secret = 'MacVnc!2026#Secret';
 
-    expect(hasLocalVncPassword({ cairnHome })).toBe(false);
-    expect(resolveLocalVncPassword({ cairnHome, env: {} })).toBeUndefined();
+    expect(await hasLocalVncPassword({ cairnHome })).toBe(false);
+    expect(await resolveLocalVncPassword({ cairnHome, env: {} })).toBeUndefined();
 
-    saveLocalVncPassword({ cairnHome, password: secret });
-    expect(hasLocalVncPassword({ cairnHome })).toBe(true);
-    expect(loadLocalVncPassword({ cairnHome })).toBe(secret);
-    expect(resolveLocalVncPassword({ cairnHome, env: {} })).toBe(secret);
+    await saveLocalVncPassword({ cairnHome, password: secret });
+    expect(await hasLocalVncPassword({ cairnHome })).toBe(true);
+    expect(await loadLocalVncPassword({ cairnHome })).toBe(secret);
+    expect(await resolveLocalVncPassword({ cairnHome, env: {} })).toBe(secret);
 
     const files = readdirSync(cairnHome);
     expect(files.length).toBeGreaterThanOrEqual(2);
@@ -65,9 +65,9 @@ describe('s238 encrypted VNC credential store', () => {
       expect(mode).toBe(0o600);
     }
 
-    clearLocalVncPassword({ cairnHome });
-    expect(hasLocalVncPassword({ cairnHome })).toBe(false);
-    expect(resolveLocalVncPassword({ cairnHome, env: {} })).toBeUndefined();
+    await clearLocalVncPassword({ cairnHome });
+    expect(await hasLocalVncPassword({ cairnHome })).toBe(false);
+    expect(await resolveLocalVncPassword({ cairnHome, env: {} })).toBeUndefined();
   });
 });
 

@@ -14,7 +14,7 @@ import { streamServerEventSchema, streamViewCheckpointSchema } from '@cairn/shar
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle, openMemoryDb } from '../src/db/client.js';
 import {
   machine as machineTable,
@@ -23,7 +23,7 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 
 const fsProbe = vi.hoisted(() => ({
   sessionFds: new Set<number>(),

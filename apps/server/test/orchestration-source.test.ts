@@ -1,7 +1,7 @@
 import { rm } from 'node:fs/promises';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   build as buildTable,
   chiefMessage,
@@ -13,9 +13,9 @@ import {
 } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { rewatchCreatingThread } from '../src/services/chief.js';
-import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { createTodo, getTodo } from '../src/services/todos.js';
+import { rewatchCreatingThread } from '../src/services/coordinator/service.js';
+import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
+import { createTodo, getTodo } from '../src/services/tasks/todos.js';
 import {
   bootServer,
   insertMachine,

@@ -1,8 +1,6 @@
 import { utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
   ACP_CATALOG_TTL_MS,
   AcpAgentCatalog,
@@ -18,7 +16,9 @@ import {
   acpConfigVersion,
   loadAcpConfig,
   probeAcpAgent,
-} from '../src/runtime/acp/index.js';
+} from '@cairn/oar-runtime/acp';
+import { describe, expect, test } from 'vitest';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
 const FAKE_AGENT_FIXTURE = fileURLToPath(new URL('./acp-fake-agent.mjs', import.meta.url));
 

@@ -1,9 +1,9 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { runGit } from '../src/lib/git.js';
-import { parseUnifiedDiff } from '../src/services/git.js';
+import { parseUnifiedDiff } from '../src/services/projects/git-read-ops.js';
 
 describe('unified diff library adapter', () => {
   it('reads actual Git output with a Unicode filename and header-like contents', async () => {

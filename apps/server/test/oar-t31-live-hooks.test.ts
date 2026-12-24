@@ -1,16 +1,23 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AppContext } from '../src/context.js';
-import { chiefMessage, machine as machineTable, notification, project } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { chiefMessage, notification, project } from '../src/db/schema.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { buildWorkerHelperInstructions } from '../src/services/oar/hierarchical-workers.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/services/oar/worker-hand-back.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 
 const hookFaults = vi.hoisted(() => ({ question: false, lifecycle: false }));
 
-vi.mock('../src/services/oar-control-plane-hooks.js', async (importOriginal) => {
+vi.mock('../src/services/oar/oar-control-plane-hooks.js', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('../src/services/oar-control-plane-hooks.js')>();
+    await importOriginal<typeof import('../src/services/oar/oar-control-plane-hooks.js')>();
   return {
     ...actual,
     forwardOarQuestion: (...args: Parameters<typeof actual.forwardOarQuestion>) => {
@@ -64,20 +71,6 @@ function captureLogger(): {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}` };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 async function createSession(s: TestServer, token: string, machineId: string) {
@@ -270,7 +263,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
     }
   });
 
-  test('a worker dispatch without a projectId sends no append instructions', async () => {
+  test('a worker dispatch without a projectId sends no project append instructions (only default helper rubric)', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 't31-no-project' });
@@ -290,7 +283,10 @@ describe('OAR T3.1 live control-plane hooks', () => {
       });
       expect(response.status).toBe(200);
       expect(events).toHaveLength(1);
-      expect(events[0]).not.toHaveProperty('appendSystemPrompt');
+      expect(events[0]).toMatchObject({
+        helperPolicy: 'inherit',
+        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+      });
     } finally {
       release();
     }

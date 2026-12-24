@@ -7,7 +7,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { getTableConfig, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, openMemoryDb } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
@@ -37,6 +37,8 @@ const RETIRED_TABLES = [
   'devin_subscription',
   'antigravity_subscription',
   'agent_profile',
+  'todo_board_message',
+  'todo_swarm_state',
 ];
 
 const RETIRED_TABLE_SET = new Set(RETIRED_TABLES);
@@ -45,14 +47,19 @@ const SCHEMA_TABLES = [
   ...DB_TABLES,
   'tool_result',
   'runner_bootstrap_job',
+  'account_sync',
+  'automation_delivery_log',
   'automation_run',
   'memory_fts_meta',
   'oar_session_followup',
+  'outside_usage',
   'provider_credential_state',
   'secret_audit',
   'session',
   'stream_checkpoint',
+  'worker_usage_minute',
   'helper_report',
+  'team_global_instructions',
 ].filter((name) => !RETIRED_TABLE_SET.has(name));
 
 describe('the schema and migration journal (the 01 §6 list)', () => {

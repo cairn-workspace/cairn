@@ -1,0 +1,441 @@
+import { cleanup, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
+import { animateLayout } from "../lib/animate-layout";
+import { Button, Collapsible, TextView } from "nsh/base";
+import { type ShellToken, shellTokens } from "../lib/shell-tokens";
+import { groupTitle, thoughtTitle, TRACE_TEXT, toolTitle, turnTitle } from "../lib/trace-text";
+import { stepImagePath, type TraceItem, type WorkStep } from "../lib/work-trace";
+import { currentTodo, openAttachment, selfMachineId, traceLocale } from "../store/app-store";
+import { CopyButton } from "../ui/copy-button";
+import { Appear } from "../ui/appear";
+import { FoldChevron } from "../ui/fold-chevron";
+import { Icon } from "../ui/icons";
+import { ShimmerText } from "../ui/loading";
+import { READING } from "../ui/surface-tokens";
+import { imageFileNameOf, localImage, localImageSrc } from "../lib/message-attachments";
+
+export const traceText = () => TRACE_TEXT[traceLocale()];
+
+function TraceDisclosure(props: {
+  testID: string;
+  open: boolean;
+  toggle: () => void;
+  hideTrigger?: boolean;
+  level: "turn" | "row";
+  fixed?: boolean;
+  content: JSX.Element;
+  children: JSX.Element;
+}) {
+  const opacity = createAnimatedValue(props.open ? 1 : 0);
+  effect(() => {
+    const open = props.open;
+    if (reduceMotion() || props.hideTrigger) {
+      opacity.set(open ? 1 : 0);
+      return;
+    }
+    void opacity.timing(open ? 1 : 0, {
+      duration: open ? 200 : 120,
+      delay: open ? 40 : 0,
+      easing: Easing.out(Easing.cubic),
+    });
+  });
+  return (
+    <Collapsible
+      class="w-full"
+      open={props.open}
+      reveal
+      content={
+        <View style={{ opacity }} class={props.hideTrigger ? "" : props.level === "turn" ? "pt-4" : "pb-2 pt-2"}>
+          {props.content}
+        </View>
+      }
+    >
+      <If when={!props.hideTrigger}>
+        <Button
+          testID={props.testID}
+          accessibilityState={{ expanded: props.open }}
+          disabled={props.fixed}
+          onPress={props.toggle}
+          class={`group self-start max-w-full flex-row items-center ${props.level === "turn" ? "gap-1" : "-mx-2 gap-2 px-2 py-2"}`}
+        >
+          {props.children}
+          <If when={!props.fixed}>
+            <View
+              testID={`${props.testID}-chevron`}
+              class={`${props.level === "turn" ? "" : "-ml-1"} transition-opacity duration-150 ${
+                props.open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+              }`}
+            >
+              <FoldChevron open={props.open} ms={150} />
+            </View>
+          </If>
+        </Button>
+      </If>
+    </Collapsible>
+  );
+}
+
+const ROW_LABEL = "text-[14px] text-muted-foreground transition-colors duration-150 group-hover:text-foreground";
+
+function ThoughtRow(props: { step: WorkStep }) {
+  const open = signal(false);
+  const s = () => props.step;
+  const words = () => s().detail.trim();
+  return (
+    <TraceDisclosure
+      testID="work-thought-row"
+      open={open()}
+      level="row"
+      fixed={words() === ""}
+      toggle={() => open.update((v) => !v)}
+      content={
+        <View testID="work-thought-text" class="flex-row">
+          <View class="ml-2 w-0.5 shrink-0 rounded-[1px] bg-foreground/[0.08]" />
+          <TextView
+            markdown={words()}
+            selectable
+            options={{ streaming: s().underway === true }}
+            class="ml-4 mr-4 flex-1 text-[14px] text-muted-foreground leading-[23px]"
+          />
+        </View>
+      }
+    >
+      <If when={s().underway}>
+        <ShimmerText testID="work-thinking" class="text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {thoughtTitle(s(), traceLocale())}
+        </ShimmerText>
+      </If>
+      <If when={!s().underway}>
+        <Text class={`shrink ${words() ? ROW_LABEL : "text-[14px] text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
+          {thoughtTitle(s(), traceLocale())}
+        </Text>
+      </If>
+    </TraceDisclosure>
+  );
+}
+
+const preview = (text: string) => text.split("\n").slice(0, 12).join("\n").slice(0, 900);
+
+const SHELL_TONE: Record<ShellToken["kind"], string> = {
+  program: "font-medium text-foreground",
+  argument: "text-foreground/70",
+  operator: "text-muted-foreground",
+  space: "",
+};
+const MAX_COLORED_COMMAND = 4000;
+
+function ShellCommand(props: { command: string; cwd?: string }) {
+  const colored = () => props.command.length <= MAX_COLORED_COMMAND;
+  return (
+    <View class="flex-1 min-w-0">
+      <If when={Boolean(props.cwd)}>
+        <Text class="text-[13px] font-mono text-muted-foreground leading-[20px]">{props.cwd}</Text>
+      </If>
+      <View class="flex-row gap-1.5">
+        <Text class="text-[13px] font-mono text-muted-foreground leading-[20px]">$</Text>
+        <Text class="flex-1 text-[13px] font-mono text-foreground leading-[20px]">
+          <If when={colored()}>
+            <Each of={shellTokens(props.command)}>
+              {(token) => <Text class={SHELL_TONE[token().kind]}>{token().text}</Text>}
+            </Each>
+          </If>
+          <If when={!colored()}>{props.command}</If>
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function StepFailure(props: { exitCode?: number }) {
+  return (
+    <View class="flex-row items-center gap-1 shrink-0">
+      <Icon name="close" size={12} tone="muted" />
+      <Text class="text-[13px] text-muted-foreground">
+        {props.exitCode === undefined ? traceText().failure : `${traceText().failure} · ${traceText().exitCode(props.exitCode)}`}
+      </Text>
+    </View>
+  );
+}
+
+function StepCard(props: { step: WorkStep; running: boolean }) {
+  const expanded = signal(false);
+  const s = () => props.step;
+  const shell = () => s().title === "Run Command";
+  const input = () => (shell() ? s().command : s().input || s().command) ?? "";
+  const output = () => s().detail || (props.running ? traceText().waitingOutput : "");
+  const long = () => [output(), input()].some((text) => preview(text) !== text);
+  const shown = (text: string) => (expanded() ? text : preview(text));
+  const failed = () => s().status === "failed";
+  return (
+    <View testID="work-tool-card" class="ml-6 rounded-[10px] bg-foreground/[0.055] p-1.5 gap-1.5">
+      <If when={Boolean(input())}>
+        <View class="group flex-row items-start gap-2 rounded-md bg-background/55 pl-3 pr-1.5 py-1.5">
+          <View class="flex-1 min-w-0 py-0.5">
+            <If when={shell()}>
+              <ShellCommand command={shown(input())} cwd={s().cwd} />
+            </If>
+            <If when={!shell()}>
+              <Text class={`text-foreground leading-[20px] ${s().icon === "message" ? "text-[13.5px]" : "text-[13px] font-mono"}`}>
+                {shown(input())}
+              </Text>
+            </If>
+          </View>
+          <CopyButton
+            testID="copy-step-input"
+            text={input}
+            label={traceText().copyInput}
+            copiedLabel={traceText().copied}
+            revealOnHover
+          />
+        </View>
+      </If>
+      <If when={failed()}>
+        <View class="px-2">
+          <StepFailure exitCode={s().exitCode} />
+        </View>
+      </If>
+      <If when={Boolean(output()) || (!input() && !failed())}>
+        <Text class="px-2 py-1 text-[13px] font-mono text-muted-foreground leading-[20px]">
+          {shown(output()) || traceText().noOutput}
+        </Text>
+      </If>
+      <If when={long()}>
+        <Button
+          onPress={() => {
+            animateLayout("ease");
+            expanded.update((v) => !v);
+          }}
+          class="items-center py-1 rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+        >
+          <Text class="text-[12px] text-muted-foreground">{expanded() ? traceText().collapse : traceText().expand}</Text>
+        </Button>
+      </If>
+    </View>
+  );
+}
+
+function ToolStepRow(props: { step: WorkStep; active: boolean }) {
+  const open = signal(false);
+  const s = () => props.step;
+  const running = () => props.active && s().status === "running";
+  return (
+    <TraceDisclosure
+      testID="work-tool-row"
+      level="row"
+      open={open()}
+      toggle={() => open.update((v) => !v)}
+      content={<StepCard step={s()} running={running()} />}
+    >
+      <Icon name={s().icon} size={16} tone="muted" />
+      <Text class={`shrink-0 ${ROW_LABEL}`}>
+        {running() && s().title === "Run Command"
+          ? traceText().runningOne
+          : s().status === "stopped"
+            ? traceText().stopped
+            : toolTitle(s().title, traceLocale())}
+      </Text>
+      <If when={Boolean(s().command)}>
+        <Text class="text-[14px] text-muted-foreground/70 shrink" style={{ numberOfLines: 1 }}>
+          {s().command?.replace(/\s+/g, " ").slice(0, 84)}
+        </Text>
+      </If>
+      <If when={s().status === "failed"}>
+        <StepFailure />
+      </If>
+    </TraceDisclosure>
+  );
+}
+
+function StepRow(props: { step: WorkStep; active: boolean }) {
+  return (
+    <View class="w-full">
+      <If when={props.step.kind === "thinking"}>
+        <ThoughtRow step={props.step} />
+      </If>
+      <If when={props.step.kind !== "thinking"}>
+        <ToolStepRow step={props.step} active={props.active} />
+      </If>
+    </View>
+  );
+}
+
+function ImageStepGrid(props: { paths: string[] }) {
+  const attachments = () => props.paths.map((path) => localImage(path, `trace:${path}`));
+  return (
+    <View testID="trace-image-grid" class="flex-row flex-wrap gap-2 pl-6 pt-0.5">
+      <Each of={props.paths} key={(p) => p}>
+        {(rawPath) => {
+          const name = () => imageFileNameOf(rawPath());
+          const uri = () => localImageSrc(rawPath());
+          return (
+            <Button
+              testID={`trace-image-tile-${name()}`}
+              accessibilityLabel={`查看 ${name()}`}
+              onPress={() => void openAttachment(localImage(rawPath(), `trace:${rawPath()}`), attachments())}
+              style={{ borderCurve: "continuous", width: 120 }}
+              class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-foreground/[0.03] active:opacity-85"
+            >
+              <Image src={uri()} style={{ width: 120, height: 72, objectFit: "cover" }} />
+              <Text class="px-2 py-1 text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {name()}
+              </Text>
+            </Button>
+          );
+        }}
+      </Each>
+    </View>
+  );
+}
+
+function TraceGroup(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean }) {
+  const inner = signal(false);
+  return (
+    <TraceDisclosure
+      testID="trace-group"
+      level="row"
+      open={inner()}
+      toggle={() => inner.update((v) => !v)}
+      content={
+        <View>
+          <Each of={props.steps} key={(s) => s.key}>
+            {(s) => (
+              <Appear fresh={props.live()}>
+                <StepRow step={s()} active={props.active} />
+              </Appear>
+            )}
+          </Each>
+        </View>
+      }
+    >
+      <Text class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
+        {props.stopped
+          ? traceText().attempted
+          : groupTitle(props.steps, props.active, traceLocale())}
+      </Text>
+    </TraceDisclosure>
+  );
+}
+
+function TraceGroupWithImages(props: { steps: WorkStep[]; active: boolean; stopped: boolean; live: () => boolean; dedupImageNames?: ReadonlySet<string> }) {
+  const ranHere = () => selfMachineId() !== null && currentTodo()?.execution?.machineId === selfMachineId();
+  const allImgs = () => (ranHere() ? props.steps.map(stepImagePath).filter((x): x is string => x?.startsWith("/") === true) : []);
+  const shownImgs = () => {
+    const dedup = props.dedupImageNames;
+    return dedup && dedup.size > 0 ? allImgs().filter((p) => !dedup.has(imageFileNameOf(p).toLowerCase())) : allImgs();
+  };
+  const deduped = () => allImgs().length - shownImgs().length;
+  const nonImgs = () => props.steps.filter((t) => stepImagePath(t) === null);
+  return (
+    <View class="gap-2">
+      <If when={allImgs().length >= 2}>
+        <View class="gap-1.5">
+          <View class="flex-row items-center gap-1.5">
+            <Icon name="image" size={15} tone="muted" />
+            <Text class="text-[13.5px] text-muted-foreground">
+              {deduped() > 0 ? `查看了 ${allImgs().length} 张图片（另有 ${shownImgs().length} 张未在正文展示）` : `查看了 ${allImgs().length} 张图片`}
+            </Text>
+          </View>
+          <If when={shownImgs().length > 0}>
+            <ImageStepGrid paths={shownImgs()} />
+          </If>
+        </View>
+      </If>
+      <If when={allImgs().length >= 2 && nonImgs().length > 0}>
+        <TraceGroup steps={nonImgs()} active={props.active} live={props.live} stopped={props.stopped} />
+      </If>
+      <If when={allImgs().length < 2}>
+        <TraceGroup steps={props.steps} active={props.active} live={props.live} stopped={props.stopped} />
+      </If>
+    </View>
+  );
+}
+
+export function WorkTraceDisclosure(props: {
+  steps: WorkStep[];
+  durationMs?: number;
+  dedupImageNames?: ReadonlySet<string>;
+  testID?: string;
+  state?: TraceItem["state"];
+}) {
+  const outer = signal(false);
+  const active = () => props.state === "active";
+  let shown = false;
+  const showing = setTimeout(() => {
+    shown = true;
+  });
+  cleanup(() => clearTimeout(showing));
+  const live = () => shown && untracked(active);
+  effect(() => {
+    if (active()) outer.set(false);
+  });
+  const sections = () => {
+    const blocks: { key: string; note?: string; steps: WorkStep[] }[] = [];
+    for (const step of props.steps) {
+      if (step.kind === "note") blocks.push({ key: step.key, note: step.detail, steps: [] });
+      else {
+        if (!blocks.length) blocks.push({ key: step.key, steps: [] });
+        blocks[blocks.length - 1].steps.push(step);
+      }
+    }
+    return blocks;
+  };
+  const onlyRow = () => sections().length === 1 && !sections()[0]?.note;
+  const title = () => turnTitle(props.state === "failed", props.durationMs, traceLocale());
+
+  const pinned = () => active() || props.state === "stopped" || (props.state !== "failed" && onlyRow());
+  return (
+    <If when={active() || sections().length > 0}>
+      <View testID={props.testID ?? "oar-work-group"} class="w-full max-w-[740px]">
+        <TraceDisclosure
+          testID="trace-turn"
+          level="turn"
+          open={pinned() || outer()}
+          hideTrigger={pinned()}
+          toggle={() => outer.update((v) => !v)}
+          content={
+            <View class="gap-4">
+              <Each of={sections()} key={(x) => x.key}>
+                {(section) => (
+                  <Appear fresh={live()}>
+                  <View class="gap-4">
+                    <If when={Boolean(section().note)}>
+                      <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
+                    </If>
+                    <If when={section().steps.length === 1 ? section().steps[0] : null}>
+                      {(only) => <StepRow step={only()} active={active()} />}
+                    </If>
+                    <If when={section().steps.length > 1}>
+                      <TraceGroupWithImages
+                        steps={section().steps}
+                        active={active()}
+                        live={live}
+                        dedupImageNames={props.dedupImageNames}
+                        stopped={
+                          props.state === "stopped" &&
+                          section().steps.some((t) => t.status === "stopped")
+                        }
+                      />
+                    </If>
+                  </View>
+                  </Appear>
+                )}
+              </Each>
+              <If when={active() && props.steps.length === 0}>
+                <ShimmerText class="text-[14px] text-muted-foreground">{traceText().thinking}</ShimmerText>
+              </If>
+            </View>
+          }
+        >
+          <Text class={ROW_LABEL}>{title()}</Text>
+        </TraceDisclosure>
+      </View>
+    </If>
+  );
+}
+
+export function TraceReconnecting() {
+  return (
+    <Text testID="trace-reconnecting" class="text-[13px] text-muted-foreground">
+      {traceText().reconnecting}
+    </Text>
+  );
+}

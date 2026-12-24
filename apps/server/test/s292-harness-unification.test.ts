@@ -1,16 +1,17 @@
 import {
+  isRunnerOnlyAccountVendor,
   OAR_MANAGED_HARNESSES,
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarManagedHarnessRuntime,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { accountVendorOfHarnessRuntime } from '../src/services/automatic-account-switch.js';
+import { machineRuntimeAvailable } from '../src/services/machines/runtime-availability.js';
+import { accountVendorOfHarnessRuntime } from '../src/services/providers/automatic-account-switch.js';
 import {
   missingCapabilityItems,
   runnerVendorSignedIn,
   stepRuntimeFor,
-} from '../src/services/dispatch-eligibility.js';
-import { machineRuntimeAvailable } from '../src/services/runtime-availability.js';
+} from '../src/services/tasks/dispatch-eligibility.js';
 
 describe('s292: server harness unification across all 24 OAR_MANAGED_HARNESSES', () => {
   test('machineRuntimeAvailable recognizes all 24 harnesses uniformly via capabilities.runtimes[]', () => {
@@ -125,9 +126,12 @@ describe('s292: server harness unification across all 24 OAR_MANAGED_HARNESSES',
 
   test('accountVendorOfHarnessRuntime aligns with OAR_RUNNER_ACCOUNT_VENDORS', () => {
     for (const vendor of OAR_RUNNER_ACCOUNT_VENDORS) {
-      expect(accountVendorOfHarnessRuntime(vendor)).toBe(vendor);
+      expect(accountVendorOfHarnessRuntime(vendor)).toBe(
+        isRunnerOnlyAccountVendor(vendor) ? null : vendor,
+      );
     }
     expect(accountVendorOfHarnessRuntime('claude-code')).toBe('claude');
-    expect(accountVendorOfHarnessRuntime('kimi')).toBeNull();
+    expect(accountVendorOfHarnessRuntime('kimi')).toBe('kimi');
+    expect(accountVendorOfHarnessRuntime('vibe')).toBeNull();
   });
 });

@@ -1,8 +1,11 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput, imTurnOrigin } from '../src/db/schema.js';
-import { consumeCoordinatorInput, coordinatorTurnRow } from '../src/services/coordinator-inputs.js';
-import { claimPendingChiefStep } from '../src/services/coordinator-steps.js';
+import {
+  consumeCoordinatorInput,
+  coordinatorTurnRow,
+} from '../src/services/coordinator/coordinator-inputs.js';
+import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
 import { createImService, type ImService } from '../src/services/im/core.js';
 import { setImRuntime } from '../src/services/im/runtime.js';
 import type {

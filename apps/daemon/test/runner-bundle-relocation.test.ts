@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { assertSelfContainedBundle } from '../../../scripts/release/esbuild-bundle-guard.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
 const DAEMON_ROOT = resolve(TEST_DIR, '..');
@@ -34,8 +35,10 @@ describe('runner bundle relocation (self-contained after build tree deletion)', 
 
     const stagedDaemon = join(buildTree, 'apps', 'daemon');
     const stagedServer = join(buildTree, 'apps', 'server');
+    const stagedScripts = join(buildTree, 'scripts');
     mkdirSync(stagedDaemon, { recursive: true });
     mkdirSync(stagedServer, { recursive: true });
+    mkdirSync(stagedScripts, { recursive: true });
 
     cpSync(join(DAEMON_ROOT, 'src'), join(stagedDaemon, 'src'), { recursive: true });
     cpSync(join(DAEMON_ROOT, 'build.mjs'), join(stagedDaemon, 'build.mjs'));
@@ -44,6 +47,11 @@ describe('runner bundle relocation (self-contained after build tree deletion)', 
     cpSync(
       join(REPO_ROOT, 'apps', 'server', 'build-info-resolve.mjs'),
       join(stagedServer, 'build-info-resolve.mjs'),
+    );
+    mkdirSync(join(stagedScripts, 'release'), { recursive: true });
+    cpSync(
+      join(REPO_ROOT, 'scripts', 'release', 'esbuild-bundle-guard.mjs'),
+      join(stagedScripts, 'release', 'esbuild-bundle-guard.mjs'),
     );
     cpSync(
       join(REPO_ROOT, 'apps', 'server', 'pi-rpc-build.mjs'),
@@ -87,6 +95,10 @@ describe('runner bundle relocation (self-contained after build tree deletion)', 
     const piRpcCode = readFileSync(join(relocatedRunnerDir, 'pi-rpc-entry.mjs'), 'utf8');
     expect(cliCode).not.toContain(buildTree);
     expect(piRpcCode).not.toContain(buildTree);
+    expect(() => assertSelfContainedBundle(join(relocatedRunnerDir, 'cli.mjs'))).not.toThrow();
+    expect(() =>
+      assertSelfContainedBundle(join(relocatedRunnerDir, 'pi-rpc-entry.mjs')),
+    ).not.toThrow();
 
     const relocatedHome = join(relocatedRoot, 'home');
     const piAgentDir = join(relocatedRoot, 'pi-agent');

@@ -10,23 +10,25 @@ import {
   type Runtime,
 } from '@botiverse/oar';
 import {
+  defaultRuntimeProbeTimeoutMs,
   discoverRuntimeSkills,
   ensureStandardCliPathsInEnv,
   OAR_HARNESS_RUNTIME_IDS,
   resolveOarHarnessRuntime,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
+import { type AcpAgentCatalogEntry, acpPresenceReport } from '@cairn/oar-runtime/acp';
 import {
   type AcpReport,
   type AntigravityReport,
   type DevinReport,
   type MachineCapabilities,
+  normalizeModelDisplayName,
+  normalizeThinkingLevels,
   type OarRuntimeInventoryEntry,
-  THINKING_LEVELS,
   type ThinkingLevel,
 } from '@cairn/shared';
-import type { AcpAgentCatalogEntry } from '../acp/catalog.js';
-import { acpPresenceReport } from '../acp/oar-client.js';
+import { readEnvValue } from '@cairn/shared/shell-env';
 import {
   type AgySessionlessInventorySnapshot,
   type AuthStatusSummary,
@@ -40,7 +42,9 @@ import {
 
 export const DEFAULT_CAPABILITIES_CACHE_TTL_MS = Number.POSITIVE_INFINITY;
 export const OAR_PRESENCE_PROBE_GRACE_MS = 1_500;
-const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+const DEFAULT_INCOMPLETE_PROBE_RETRY_DELAYS_MS: readonly number[] = [
+  15_000, 60_000, 300_000, 900_000,
+];
 const PROBE_SPAWN_WINDOW_MS = 3_600_000;
 const OVERLAY_DIR_PREFIX = 'cairn-overlay-';
 const DEFAULT_STALE_OVERLAY_MAX_AGE_MS = 10 * 60_000;
@@ -63,16 +67,34 @@ export interface OarPresenceCapabilitiesOptions {
   readonly devin?: SessionlessRuntime;
   readonly skillRuntimes?: readonly Pick<Runtime, 'id' | 'installation' | 'skills'>[];
   /** The machine's configured ACP agents; absent or empty reports no `acp` capability. */
-  readonly acp?: { catalog(): Promise<{ readonly agents: readonly AcpAgentCatalogEntry[] }> };
+  readonly acp?: {
+    catalog(): Promise<{ readonly agents: readonly AcpAgentCatalogEntry[] }>;
+    invalidate?(agentId?: string): void;
+  };
   readonly probeRuntimes?: () => Promise<OarRuntimeInventoryEntry[]>;
   readonly envForRuntime?: (runtimeId: string) => Record<string, string> | undefined;
   readonly cacheTtlMs?: number;
   readonly probeTimeoutMs?: number;
   readonly runtimesProbeTimeoutMs?: number;
+  readonly incompleteProbeRetryDelaysMs?: readonly number[];
   readonly onRuntimesUpdate?: () => void;
   readonly now?: () => number;
   readonly signal?: AbortSignal;
   readonly log?: (line: string) => void;
+}
+
+export function presenceProbeIncomplete(value: OarPresenceCapabilities): boolean {
+  if (value.antigravity?.installed === true && value.antigravity.authenticated === undefined) {
+    return true;
+  }
+  if (value.devin?.installed === true && value.devin.models === undefined) return true;
+  return (value.runtimes ?? []).some(
+    (entry) =>
+      entry.installState === 'failed' ||
+      (entry.installState === 'available' &&
+        (entry.authState === 'unknown' ||
+          (entry.authState === 'logged_in' && entry.models === undefined))),
+  );
 }
 
 export type OarPresenceCapabilitiesCollector = (() => Promise<OarPresenceCapabilities>) & {
@@ -150,18 +172,9 @@ async function withAbortableTimeout<T>(
 function mapThinkingLevels(
   effortLevels: readonly string[] | undefined,
 ): ThinkingLevel[] | undefined {
-  if (effortLevels === undefined || effortLevels.length === 0) return undefined;
-  const seen = new Set<ThinkingLevel>();
-  const mapped: ThinkingLevel[] = [];
-  for (const level of effortLevels) {
-    if ((THINKING_LEVELS as readonly string[]).includes(level)) {
-      const thinkingLevel = level as ThinkingLevel;
-      if (!seen.has(thinkingLevel)) {
-        seen.add(thinkingLevel);
-        mapped.push(thinkingLevel);
-      }
-    }
-  }
+  // Vendors use the ACP spelling for "off" (`none`) alongside canonical names;
+  // normalizeThinkingLevels maps aliases while keeping vendor order.
+  const mapped = effortLevels === undefined ? [] : normalizeThinkingLevels(effortLevels);
   return mapped.length > 0 ? mapped : undefined;
 }
 
@@ -175,13 +188,16 @@ function mapModels(
     if (mapped.length >= cap) break;
     const id = model.id.trim().slice(0, MAX_MODEL_TEXT_LENGTH);
     if (id === '') continue;
-    const rawName = (model.displayName ?? model.id).trim().slice(0, MAX_MODEL_TEXT_LENGTH);
-    const name = rawName === '' ? id : rawName;
+    const name =
+      normalizeModelDisplayName(id, model.displayName).slice(0, MAX_MODEL_TEXT_LENGTH) || id;
     const thinkingLevels = mapThinkingLevels(model.effortLevels);
     mapped.push({
       id,
       name,
       ...(thinkingLevels !== undefined ? { thinkingLevels } : {}),
+      ...(thinkingLevels === undefined && model.effortUnavailableReason !== undefined
+        ? { thinkingUnknown: true as const }
+        : {}),
     });
   }
   return mapped;
@@ -320,13 +336,17 @@ interface ProbeCtx {
   readonly envForRuntime?: (runtimeId: string) => Record<string, string> | undefined;
 }
 
-function probeEnvScopeKey(env: Record<string, string> | undefined): string | undefined {
+function probeEnvScopeKey(
+  env: Record<string, string> | undefined,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
   if (env === undefined) return undefined;
   const marker =
-    env.XDG_DATA_HOME ??
-    env.CLAUDE_CONFIG_DIR ??
-    env.CODEX_HOME ??
-    env.CAIRN_ANTIGRAVITY_ACCOUNT_DIR;
+    readEnvValue(env, 'XDG_DATA_HOME', platform) ??
+    readEnvValue(env, 'CLAUDE_CONFIG_DIR', platform) ??
+    readEnvValue(env, 'CODEX_HOME', platform) ??
+    readEnvValue(env, 'GEMINI_HOME', platform) ??
+    readEnvValue(env, 'CODEBUDDY_CONFIG_DIR', platform);
   return marker !== undefined ? `env:${marker}` : 'env:custom';
 }
 
@@ -345,9 +365,15 @@ async function resolveOnceInstallation(
   ctx.recordSpawn();
   const raw = await withAbortableTimeout<InstallationSnapshot>(
     async () =>
-      await singleFlightRuntimeProbe(runtime, 'installation', () => installFn(), {
-        forceRefresh: ctx.forceRefresh,
-      }),
+      await singleFlightRuntimeProbe(
+        runtime,
+        'installation',
+        () => installFn({ timeoutMs: ctx.timeoutMs }),
+        {
+          forceRefresh: ctx.forceRefresh,
+          maxInFlightMs: ctx.timeoutMs,
+        },
+      ),
     ctx.timeoutMs,
     ctx.signal,
     (error) => ctx.log(`presence ${runtimeId} installation probe failed: ${formatError(error)}`),
@@ -381,11 +407,12 @@ async function probeAuthWithInstallation(
           (
             runtime.authStatus as (
               installation: AvailableInstallation,
-              options?: { signal?: AbortSignal; env?: Record<string, string> },
+              options?: { signal?: AbortSignal; env?: Record<string, string>; timeoutMs?: number },
             ) => Promise<unknown>
-          )(inst, { signal, ...(env !== undefined ? { env } : {}) }),
+          )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
         {
           forceRefresh: ctx.forceRefresh,
+          maxInFlightMs: ctx.timeoutMs,
           ...(scopeKey !== undefined ? { scopeKey } : {}),
         },
       ),
@@ -443,11 +470,12 @@ async function probeModelsWithInstallation(
           (
             runtime.listModels as (
               installation: AvailableInstallation,
-              options?: { signal?: AbortSignal; env?: Record<string, string> },
+              options?: { signal?: AbortSignal; env?: Record<string, string>; timeoutMs?: number },
             ) => Promise<unknown>
-          )(inst, { signal, ...(env !== undefined ? { env } : {}) }),
+          )(inst, { signal, timeoutMs: ctx.timeoutMs, ...(env !== undefined ? { env } : {}) }),
         {
           forceRefresh: ctx.forceRefresh,
+          maxInFlightMs: ctx.timeoutMs,
           ...(scopeKey !== undefined ? { scopeKey } : {}),
         },
       ),
@@ -518,6 +546,7 @@ async function probeAcp(
   ctx: ProbeCtx,
 ): Promise<AcpReport | undefined> {
   ctx.recordSpawn();
+  if (ctx.forceRefresh) runtime.invalidate?.();
   const snapshot = await withAbortableTimeout(
     async () => await runtime.catalog(),
     ctx.timeoutMs,
@@ -589,7 +618,7 @@ export function createOarPresenceCapabilitiesCollector(
       : []);
   const cacheTtlMs = options.cacheTtlMs ?? DEFAULT_CAPABILITIES_CACHE_TTL_MS;
   const hasFiniteTtl = Number.isFinite(cacheTtlMs) && cacheTtlMs > 0;
-  const probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const probeTimeoutMs = options.probeTimeoutMs ?? defaultRuntimeProbeTimeoutMs();
   const runtimesProbeTimeoutMs = options.runtimesProbeTimeoutMs ?? probeTimeoutMs * 3;
   const now = options.now ?? (() => Date.now());
   const signal = options.signal;
@@ -600,6 +629,10 @@ export function createOarPresenceCapabilitiesCollector(
   let cachedRuntimes: OarRuntimeInventoryEntry[] | undefined;
   let runtimesInFlight: Promise<void> | undefined;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let incompleteRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  let incompleteRetryAttempt = 0;
+  const incompleteRetryDelaysMs =
+    options.incompleteProbeRetryDelaysMs ?? DEFAULT_INCOMPLETE_PROBE_RETRY_DELAYS_MS;
   const probeSpawnTimestamps: number[] = [];
 
   const recordSpawn = (): void => {
@@ -631,6 +664,7 @@ export function createOarPresenceCapabilitiesCollector(
       'abort',
       () => {
         clearRefreshTimer();
+        if (incompleteRetryTimer !== undefined) clearTimeout(incompleteRetryTimer);
         cleanupStaleOverlayDirs();
       },
       { once: true },
@@ -705,6 +739,28 @@ export function createOarPresenceCapabilitiesCollector(
     refreshTimer.unref?.();
   };
 
+  const scheduleIncompleteRetry = async (): Promise<void> => {
+    await runtimesInFlight;
+    if (signal?.aborted || cached === undefined) return;
+    const latest: OarPresenceCapabilities = {
+      ...cached.value,
+      ...(cachedRuntimes !== undefined ? { runtimes: cachedRuntimes } : {}),
+    };
+    if (!presenceProbeIncomplete(latest)) {
+      incompleteRetryAttempt = 0;
+      return;
+    }
+    const delayMs = incompleteRetryDelaysMs[incompleteRetryAttempt];
+    if (delayMs === undefined) return;
+    incompleteRetryAttempt += 1;
+    if (incompleteRetryTimer !== undefined) clearTimeout(incompleteRetryTimer);
+    incompleteRetryTimer = setTimeout(() => {
+      incompleteRetryTimer = undefined;
+      if (!signal?.aborted) void startProbe(true);
+    }, delayMs);
+    incompleteRetryTimer.unref?.();
+  };
+
   const nextExpiresAt = (): number =>
     hasFiniteTtl ? now() + cacheTtlMs : Number.POSITIVE_INFINITY;
 
@@ -726,6 +782,7 @@ export function createOarPresenceCapabilitiesCollector(
     inFlight = probe.finally(() => {
       inFlight = undefined;
       scheduleRefresh();
+      void scheduleIncompleteRetry();
     });
     return inFlight;
   };

@@ -17,35 +17,14 @@ import {
 } from '@cairn/shared';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { commitEnv, gitPrim, runGit } from '../src/git.js';
-import type { DaemonLogger } from '../src/log.js';
 import { WorkspaceManager } from '../src/workspace.js';
+import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const NO_PUBLICATION = { base: null, identity: null };
 
 const IDENTITY = { name: 'it-agent', email: 'it@cairn.local' };
-
-function fakeLogger(): DaemonLogger & { lines: string[] } {
-  const lines: string[] = [];
-  const push = (msg: string) => lines.push(msg);
-  const prefixed = (prefix: string, msg: string) => push(`[${prefix}] ${msg}`);
-  return {
-    lines,
-    raw: push,
-    prefixed,
-    supervisor: (m) => prefixed('supervisor', m),
-    machine: (m) => prefixed('machine', m),
-    step: (m) => prefixed('step', m),
-    workspace: (m) => prefixed('workspace', m),
-    recover: (m) => prefixed('recover', m),
-    wake: (m) => prefixed('wake', m),
-    mcp: (m) => prefixed('mcp', m),
-    skills: (m) => prefixed('skills', m),
-    gate: (m) => prefixed('gate', m),
-    trust: (m) => prefixed('trust', m),
-  };
-}
 
 let root: string;
 let originDir: string;
@@ -297,6 +276,45 @@ describe('worktree contract (02 §5.5 / r3 §1.4)', () => {
       RemoteBranchDivergedError,
     );
     await expect(ws.prepare(prepareInput(CONV_A))).rejects.toThrow(/remote branch diverged/);
+  }, 30_000);
+
+  test('a reused worktree left on main after a ship returns to the published task branch when the local work already landed', async () => {
+    const prepared = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(prepared.cwd, 'landed.txt'), 'shipped work\n');
+    await runGit(['add', '-A'], { cwd: prepared.cwd });
+    await runGit(['commit', '-m', 'task work'], {
+      cwd: prepared.cwd,
+      env: commitEnv(IDENTITY),
+    });
+    await runGit(['push', 'origin', prepared.branch], { cwd: prepared.cwd });
+
+    // ship lands the task patch as a squash on main and leaves this worktree on main
+    await runGit(['fetch', 'origin', prepared.branch], { cwd: seedDir });
+    await runGit(['merge', '--squash', 'FETCH_HEAD'], { cwd: seedDir });
+    await runGit(['commit', '-m', 'ship: land task work'], {
+      cwd: seedDir,
+      env: commitEnv(IDENTITY),
+    });
+    await runGit(['push', 'origin', 'main'], { cwd: seedDir });
+    await runGit(['checkout', '--detach', 'origin/main'], { cwd: prepared.cwd });
+
+    // a follow-up publishes a different commit from the pre-ship base onto the task branch
+    const other = join(testTempDir('cairn-ws-reuse-landed-'), 'other');
+    await runGit(['clone', originDir, other]);
+    await runGit(['checkout', '-B', prepared.branch, 'origin/main~1'], { cwd: other });
+    writeFileSync(join(other, 'followup.txt'), 'follow-up work\n');
+    await runGit(['add', '-A'], { cwd: other });
+    await runGit(['commit', '-m', 'follow-up on the task branch'], {
+      cwd: other,
+      env: commitEnv(IDENTITY),
+    });
+    await runGit(['push', '-f', 'origin', prepared.branch], { cwd: other });
+    const publishedTip = await gitPrim.resolveRef(other, 'HEAD');
+
+    const again = await ws.prepare(prepareInput(CONV_A));
+    expect(again.reused).toBe(true);
+    expect(await gitPrim.currentBranch(again.cwd)).toBe(prepared.branch);
+    expect(await gitPrim.resolveRef(again.cwd, 'HEAD')).toBe(publishedTip);
   }, 30_000);
 
   test('a reused worktree continues from the published task branch tip', async () => {

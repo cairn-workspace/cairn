@@ -32,5 +32,9 @@ export const UI_MISC = {
     en: 'The reply in this turn created the cloud schedule "{title}" in {provider}, but Cairn could not rebuild it ({reason}). Set up a Cairn schedule in this conversation and delete the original in {provider}.',
   },
 
+  'misc.secret_request.notice': {
+    zh: '需要 {name} 的密钥：{description}',
+    en: 'Needs the key for {name}: {description}',
+  },
   'misc.question.with_options': { zh: '{question}（{options}）', en: '{question} ({options})' },
 } as const satisfies Record<string, UiText>;

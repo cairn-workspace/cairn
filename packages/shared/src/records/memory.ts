@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { epochMs, recordId } from './common.js';
+import { epochMs, nonBlankText, recordId } from './common.js';
 
 export const MEMORY_LAYERS = ['core', 'scratchpad', 'searchable'] as const;
 export type MemoryLayer = (typeof MEMORY_LAYERS)[number];
@@ -79,9 +79,7 @@ export const MEMORY_UI_COPY = {
 export const patchMemoryBodySchema = z
   .object({
     content: z.string().optional(),
-    title: z
-      .string()
-      .min(1)
+    title: nonBlankText
       .max(1024)
       .regex(/^[^\r\n\0]+$/)
       .optional(),
@@ -104,7 +102,7 @@ export type MemoryEditStatus = (typeof MEMORY_EDIT_STATUSES)[number];
 
 export const memoryEditBodySchema = z
   .object({
-    text: z.string().min(1).max(8192),
+    text: nonBlankText.max(8192),
     file: z
       .string()
       .min(1)

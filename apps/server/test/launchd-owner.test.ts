@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -32,8 +32,6 @@ interface Booted {
 
 async function boot(env: Record<string, string | undefined>): Promise<Booted> {
   const home = tempDir();
-  const webDir = tempDir();
-  writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>cairn</title>');
   const port = await new Promise<number>((done, fail) => {
     const probe = createServer();
     probe.once('error', fail);
@@ -49,7 +47,6 @@ async function boot(env: Record<string, string | undefined>): Promise<Booted> {
       ...process.env,
       NODE_ENV: 'production',
       CAIRN_HOME: home,
-      CAIRN_WEB_DIR: webDir,
       CAIRN_TOKEN: undefined,
       CAIRN_REQUIRE_TOKEN: undefined,
       CAIRN_AUTH: undefined,

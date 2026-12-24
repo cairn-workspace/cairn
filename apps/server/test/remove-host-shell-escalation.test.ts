@@ -5,11 +5,11 @@ import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { actionProposal } from '../src/db/schema.js';
-import { sweepExpiredActionProposals } from '../src/services/action-proposals.js';
+import { sweepExpiredActionProposals } from '../src/services/actions/action-proposals.js';
 
 describe('the own-computer shell has no sandbox to escalate out of', () => {
   test('the user_computer_shell tool offers no escalate flag and never mentions a sandbox', () => {

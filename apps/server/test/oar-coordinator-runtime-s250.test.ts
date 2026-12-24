@@ -12,8 +12,8 @@ import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
-} from '../src/services/oar-coordinator-runtime.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+} from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
@@ -93,15 +93,21 @@ async function open(runtime: Runtime, runtimeId: 'pi' | 'devin', appendSystemPro
 }
 
 describe('s250 (a) the Coordinator opens every OAR harness the Worker opens', () => {
-  test('the Coordinator registry lists the same 24 harnesses as the shared catalog', () => {
+  test('the Coordinator registry lists the same 24 managed harnesses plus acp', () => {
     const registry = createCoordinatorRuntimeRegistry();
-    expect(registry.list()).toEqual(OAR_HARNESS_RUNTIME_IDS);
-    expect([...registry.list()].sort()).toEqual(OAR_MANAGED_HARNESSES.map((h) => h.id).sort());
+    expect(registry.list()).toEqual([...OAR_HARNESS_RUNTIME_IDS, 'acp']);
+    expect(
+      registry
+        .list()
+        .filter((id) => id !== 'acp')
+        .sort(),
+    ).toEqual(OAR_MANAGED_HARNESSES.map((h) => h.id).sort());
     for (const id of ['cursor', 'kimi', 'opencode', 'qwen', 'grok', 'factory'] as const) {
       expect(registry.has(id)).toBe(true);
       expect(registry.get(id).id).toBe(id);
     }
-    expect(registry.has('acp')).toBe(false);
+    expect(registry.has('acp')).toBe(true);
+    expect(registry.get('acp').id).toBe('acp');
     expect(registry.get('pi').id).toBe('pi');
   });
 

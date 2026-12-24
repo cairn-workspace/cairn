@@ -5,9 +5,8 @@ import { machine, team } from '../src/db/schema.js';
 import {
   getTeamDesiredHarnessVersions,
   setTeamDesiredHarnessVersions,
-} from '../src/services/desired-harness-versions.js';
-import { machineEligibility } from '../src/services/dispatch-eligibility.js';
-import { toMachineRecord } from '../src/services/machines.js';
+} from '../src/services/machines/desired-harness-versions.js';
+import { toMachineRecord } from '../src/services/machines/machines.js';
 import { bootServer } from './helpers.js';
 
 const PAGE = { 'sec-fetch-site': 'same-origin' } as const;
@@ -82,109 +81,6 @@ describe('s195: server desired harness versions, drift detection, and dispatch g
     expect(rec.harnessDrift?.find((d) => d.runtime === 'antigravity')?.status).toBe(
       'version_mismatch',
     );
-  });
-
-  test('blocks dispatch to drifted harness on a machine and unblocks after repair', () => {
-    const desired = {
-      antigravity: { version: '1.5.30', checksum: GOOD_SHA },
-    };
-    const driftedCaps = makeCaps();
-    const blocked = machineEligibility({
-      machine: {
-        id: 'm1',
-        name: 'MacBook',
-        claudeCodeReport: null,
-        capabilities: driftedCaps,
-      },
-      agent: { machineId: null, requiredCapabilities: null },
-      model: { provider: 'antigravity', modelId: 'gemini-3-pro' },
-      catalog: [],
-      localProject: false,
-      claudeRateBlocked: false,
-      claudeSubscriptionMissing: false,
-      devinSubscriptionMissing: false,
-      antigravitySubscriptionMissing: false,
-      antigravityHostLogin: true,
-      desiredHarnessVersions: desired,
-    });
-    expect(blocked).toMatchObject({
-      kind: 'harness-drift',
-      runtime: 'antigravity',
-      desiredVersion: '1.5.30',
-      reportedVersion: '1.5.29',
-      status: 'version_mismatch',
-    });
-
-    const badChecksumCaps = makeCaps({
-      runtimes: [
-        {
-          runtime: 'antigravity',
-          installState: 'available',
-          version: '1.5.30',
-          verifiedVersion: '1.5.30',
-          binSha256: BAD_SHA,
-          installable: true,
-          authState: 'logged_in',
-          probedAt: Date.now(),
-        },
-      ],
-    });
-    const blockedBySum = machineEligibility({
-      machine: {
-        id: 'm1',
-        name: 'MacBook',
-        claudeCodeReport: null,
-        capabilities: badChecksumCaps,
-      },
-      agent: { machineId: null, requiredCapabilities: null },
-      model: { provider: 'antigravity', modelId: 'gemini-3-pro' },
-      catalog: [],
-      localProject: false,
-      claudeRateBlocked: false,
-      claudeSubscriptionMissing: false,
-      devinSubscriptionMissing: false,
-      antigravitySubscriptionMissing: false,
-      antigravityHostLogin: true,
-      desiredHarnessVersions: desired,
-    });
-    expect(blockedBySum).toMatchObject({
-      kind: 'harness-drift',
-      status: 'checksum_mismatch',
-    });
-
-    const repairedCaps = makeCaps({
-      runtimes: [
-        {
-          runtime: 'antigravity',
-          installState: 'available',
-          version: '1.5.30',
-          verifiedVersion: '1.5.30',
-          binSha256: GOOD_SHA,
-          installable: true,
-          authState: 'logged_in',
-          probedAt: Date.now(),
-        },
-      ],
-    });
-    const allowed = machineEligibility({
-      machine: {
-        id: 'm1',
-        name: 'MacBook',
-        claudeCodeReport: null,
-        capabilities: repairedCaps,
-      },
-      agent: { machineId: null, requiredCapabilities: null },
-      model: { provider: 'antigravity', modelId: 'gemini-3-pro' },
-      catalog: [],
-      localProject: false,
-      claudeRateBlocked: false,
-      claudeSubscriptionMissing: false,
-      devinSubscriptionMissing: false,
-      antigravitySubscriptionMissing: false,
-      antigravityHostLogin: true,
-      desiredHarnessVersions: desired,
-    });
-    expect(allowed).toBeNull();
   });
 
   test('exposes GET/PUT /api/teams/:id/harness-versions and POST /machines/:id/align', async () => {

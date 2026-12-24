@@ -1,12 +1,12 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
 import { ACCESS_TOKEN_FILE_NAME, parseAccessTokenFile } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -43,15 +43,12 @@ async function boot(
   existingHome?: string,
 ): Promise<Booted> {
   const home = existingHome ?? tempDir();
-  const webDir = tempDir();
-  writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>cairn</title>');
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: serverDir,
     env: {
       ...process.env,
       NODE_ENV: 'production',
       CAIRN_HOME: home,
-      CAIRN_WEB_DIR: webDir,
       CAIRN_TOKEN: undefined,
       CAIRN_REQUIRE_TOKEN: undefined,
       CAIRN_AUTH: undefined,
@@ -112,11 +109,11 @@ describe('container mode: CAIRN_REQUIRE_TOKEN', () => {
     expect(await booted.exited).toBe(1);
   });
 
-  test('flag on and token set: serves SPA shell open, /api/user/me 200 with token and 401 without, token never logged', async () => {
+  test('flag on and token set: /app returns 404, /api/user/me 200 with token and 401 without, token never logged', async () => {
     const booted = await boot({ CAIRN_REQUIRE_TOKEN: '1', CAIRN_TOKEN: TOKEN });
     await untilOnline(booted);
     const base = `http://127.0.0.1:${booted.port}`;
-    expect((await fetch(`${base}/app`)).status).toBe(200);
+    expect((await fetch(`${base}/app`)).status).toBe(404);
     expect((await fetch(`${base}/api/user/me`)).status).toBe(401);
     expect(
       (await fetch(`${base}/api/user/me`, { headers: { authorization: `Bearer ${TOKEN}x` } }))
@@ -153,7 +150,7 @@ describe('container mode: CAIRN_REQUIRE_TOKEN', () => {
     });
     expect(output).toContain(TOKEN);
     expect(output).not.toContain('#token=');
-    expect(output).toContain('cairn password');
+    expect(output).toContain('cairn-runner password');
     expect(
       (
         await fetch(`http://127.0.0.1:${booted.port}/api/user/me`, {
@@ -318,7 +315,8 @@ describe('#2057 safe bare-server defaults on a real process', () => {
     const callback = await fetch(`${base}/api/oauth/callback?code=x&state=bogus`, {
       redirect: 'manual',
     });
-    expect(callback.status).toBe(302);
+    expect(callback.status).toBe(400);
+    expect(callback.headers.get('x-cairn-oauth-reason')).toBe('state');
     const enroll = await fetch(`${base}/api/machine/enroll/start`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -330,7 +328,7 @@ describe('#2057 safe bare-server defaults on a real process', () => {
 
 describe('container image definition', () => {
   test('runtime stage turns the refusal on, binds all interfaces and roots data in the volume', () => {
-    const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8');
+    const dockerfile = readFileSync(join(repoRoot, 'infra', 'docker', 'Dockerfile'), 'utf8');
     expect(dockerfile).toMatch(/^ENV .*CAIRN_REQUIRE_TOKEN=1/m);
     expect(dockerfile).toMatch(/^ENV .*HOST=0\.0\.0\.0/m);
     expect(dockerfile).toMatch(/^ENV .*CAIRN_HOME=\/data/m);
@@ -341,11 +339,11 @@ describe('container image definition', () => {
     expect(dockerfile).toMatch(/^STOPSIGNAL SIGTERM$/m);
     expect(dockerfile).toMatch(/^ENTRYPOINT \["\/usr\/local\/bin\/cairn-entrypoint"\]$/m);
     const dockerignore = readFileSync(join(repoRoot, '.dockerignore'), 'utf8');
-    expect(dockerignore).toMatch(/^!ops\/app-token-mint$/m);
+    expect(dockerignore).toMatch(/^!infra\/app-token-mint$/m);
   });
 
   test('image never bakes a token and never ships the daemon', () => {
-    const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8');
+    const dockerfile = readFileSync(join(repoRoot, 'infra', 'docker', 'Dockerfile'), 'utf8');
     expect(dockerfile).not.toMatch(/CAIRN_TOKEN\s*=/);
     expect(dockerfile).not.toMatch(/apps\/daemon/);
   });

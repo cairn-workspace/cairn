@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
+import { type OarRuntimeSession, OarWorkerControl } from '../src/adapter.js';
 import {
   OarWorkerLifecycle,
   type WorkerLifecycleClock,
@@ -116,7 +117,7 @@ describe('OAR session lifecycle', () => {
     expect(lifecycle.phase).toBe('disposed');
   });
 
-  test('dispose -> resume replays only records above the ack watermark and syncs ackedNextOarSeq', async () => {
+  test('dispose -> resume replays only records above the ack watermark and never reuses an oarSeq the pump took for trailing frames', async () => {
     const fake = createFakeClock();
     const { handle } = createHandle('native-9');
     const lifecycle = new OarWorkerLifecycle({
@@ -129,7 +130,8 @@ describe('OAR session lifecycle', () => {
 
     lifecycle.enqueue([part(1)]);
     lifecycle.enqueue([part(2)]);
-    lifecycle.ack(1, 5);
+    for (let trailing = 0; trailing < 3; trailing += 1) lifecycle.takeOarSeq();
+    lifecycle.ack(1);
     expect(lifecycle.enqueue([part(3)])).toMatchObject([{ oarSeq: 5, globalSeq: 3, runEpoch: 1 }]);
 
     lifecycle.enterWarmIdle();
@@ -205,5 +207,90 @@ describe('OAR session lifecycle', () => {
     await restoredWarm.whenSettled();
     expect(restoredWarm.phase).toBe('disposed');
     expect(warmDisposeCalls()).toBe(1);
+  });
+
+  test('does not emit unhandledRejection on keepalive expiry, disposed-restore cleanup, or stopClosed failures while preserving rejection for awaiters', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const fake = createFakeClock();
+      const lifecycle1 = new OarWorkerLifecycle({
+        sessionId: 'session-keepalive-reject',
+        handle: {
+          nativeSessionId: 'native-k',
+          async dispose() {
+            throw new Error('dispose ipc broken');
+          },
+        },
+        keepaliveTtlMs: 100,
+        clock: fake.clock,
+      });
+      lifecycle1.enterWarmIdle();
+      fake.advance(100);
+
+      const lifecycle2 = new OarWorkerLifecycle({
+        sessionId: 'session-disposed-reject',
+        handle: createHandle('native-r').handle,
+        initialState: 'disposed',
+        cleanupDescendants: async () => {
+          throw new Error('reaper failed');
+        },
+      });
+
+      const makeSession = (id: string): OarRuntimeSession => ({
+        id,
+        rawEvents: () => () => {},
+        prompt: async () => ({ kind: 'accepted' }),
+        deliver: async () => ({
+          landed: 'prompted',
+          inputId: 'in-1',
+          result: { kind: 'accepted' },
+        }),
+        abort: async () => {
+          throw new Error('abort ipc dead');
+        },
+        dispose: async () => {
+          throw new Error('dispose ipc dead');
+        },
+      });
+
+      const attachedControl = new OarWorkerControl();
+      attachedControl.attach(makeSession('native-c1'));
+      attachedControl.stopClosed();
+
+      const deferredControl = new OarWorkerControl();
+      deferredControl.stopClosed();
+      deferredControl.attach(makeSession('native-c2'));
+
+      await new Promise((resolve) => setTimeout(resolve, 25));
+
+      expect(unhandled).toEqual([]);
+      await expect(lifecycle1.whenSettled()).rejects.toThrow('dispose ipc broken');
+      await expect(lifecycle1.drain()).rejects.toThrow('dispose ipc broken');
+      await expect(lifecycle2.whenSettled()).rejects.toThrow('reaper failed');
+      await expect(attachedControl.abort()).rejects.toThrow('abort ipc dead');
+      await expect(deferredControl.dispose()).rejects.toThrow('dispose ipc dead');
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  test('skips constructor cleanupDescendants when initialCleanupPending is false (#5828)', async () => {
+    const cleanup = vi.fn();
+    const { handle } = createHandle('native-clean');
+    const restored = new OarWorkerLifecycle({
+      sessionId: 'session-clean',
+      handle,
+      initialState: 'disposed',
+      initialEpoch: 1,
+      initialCleanupPending: false,
+      cleanupDescendants: cleanup,
+    });
+    expect(restored.snapshot().cleanupPending).toBe(false);
+    await restored.drain();
+    expect(cleanup).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,319 @@
+import { animateLayout } from "../../lib/animate-layout";
+import { showToast } from "../../lib/toast";
+import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
+import { appInfo, batch, Notifications, platform, setColorScheme, setTheme, Storage, signal } from "nsh";
+import { isAvailable } from "nsh/desktop";
+import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit, shellInfo } from "nsh/updater";
+import { createAppUpdateController, fetchReleaseNotesForVersion, formatUpdatePercent, IDLE_APP_UPDATE, parseStructuredReleaseNotes, resolveReleaseChannelLabel, resolveReleasePageUrl, type AppUpdateState } from "../../lib/app-update";
+import nshConfig from "../../../nsh.json";
+import { stopThisComputer } from "../../api/this-computer";
+import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
+import { sidebarOpen, foldedProjects, foldedGroups, settingsOpen, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
+
+const APPEARANCE_KEY = "cairn.appearance";
+
+const COLOR_SCHEME_KEY = "cairn.color-scheme";
+
+export function applyAppearance(mode: "system" | "light" | "dark") {
+  appearanceMode.set(mode);
+  setColorScheme(mode);
+  void Storage.setItem(APPEARANCE_KEY, mode).catch(() => {});
+}
+
+export function applyColorScheme(id: ColorSchemeId) {
+  colorSchemeId.set(id);
+  setTheme(colorSchemeTheme(id));
+  void Storage.setItem(COLOR_SCHEME_KEY, id).catch(() => {});
+}
+
+export async function loadLook() {
+  if (platform.os === "windows") {
+    setTheme(colorSchemeTheme("graphite"));
+  }
+  const [mode, scheme] = await Promise.all([
+    Storage.getItem(APPEARANCE_KEY).catch(() => null),
+    Storage.getItem(COLOR_SCHEME_KEY).catch(() => null),
+  ]);
+  if (mode === "light" || mode === "dark") {
+    appearanceMode.set(mode);
+    setColorScheme(mode);
+  }
+  const known = COLOR_SCHEMES.find((s) => s.id === scheme);
+  if (known && known.id !== "graphite") {
+    colorSchemeId.set(known.id);
+    setTheme(colorSchemeTheme(known.id));
+  }
+}
+
+export async function refreshMacPerms() {
+  macPerms.set(await checkMacPermissions());
+}
+
+export const ONBOARD_KEY = "cairn.nsh.onboarding.done";
+
+export async function loadOnboardingFlag() {
+  try {
+    const done = await Storage.getItem(ONBOARD_KEY);
+    if (done === "1") onboardingOpen.set(false);
+  } catch {
+  }
+}
+
+export async function ensureOnboardingIfPending() {
+  try {
+    const done = await Storage.getItem(ONBOARD_KEY);
+    if (done !== "1" && !onboardingOpen()) openOnboarding();
+  } catch {
+  }
+}
+
+export function openOnboarding() {
+  batch(() => {
+    settingsOpen.set(false);
+    onboardingStep.set(0);
+    onboardingOpen.set(true);
+  });
+  void refreshMacPerms();
+}
+
+export function closeOnboarding(markDone = true) {
+  onboardingOpen.set(false);
+  if (markDone) {
+    void Storage.setItem(ONBOARD_KEY, "1").catch(() => {});
+  }
+}
+
+export function foldAllProjects(folded: boolean) {
+  animateLayout("fold");
+  const next: Record<string, boolean> = {};
+  for (const p of activeProjects()) next[p.id] = folded;
+  foldedProjects.set(next);
+}
+
+export function toggleSidebar() {
+  sidebarOpen.update((v) => !v);
+}
+
+export function toggleProjectFold(projectId: string) {
+  animateLayout("fold");
+  foldedProjects.update((prev) => ({ ...prev, [projectId]: !prev[projectId] }));
+}
+
+export function toggleGroupFold(groupName: string) {
+  animateLayout("fold");
+  foldedGroups.update((prev) => ({ ...prev, [groupName]: !prev[groupName] }));
+}
+
+const NOTIFICATIONS_KEY = "cairn.notifications.v1";
+
+export async function loadNotificationPrefs() {
+  const stored = await Storage.getItem(NOTIFICATIONS_KEY).catch(() => null);
+  backgroundNotifications.set(stored !== "off");
+  await refreshNotificationPermission();
+}
+
+export async function refreshNotificationPermission() {
+  if (!isAvailable) return;
+  notificationPermission.set(await Notifications.permission().catch(() => "unavailable" as const));
+}
+
+export async function setBackgroundNotifications(on: boolean) {
+  backgroundNotifications.set(on);
+  void Storage.setItem(NOTIFICATIONS_KEY, on ? "on" : "off").catch(() => {});
+  if (on && notificationPermission() === "default") {
+    notificationPermission.set(await Notifications.requestPermission().catch(() => "unavailable" as const));
+  }
+}
+
+export async function openNotificationSettings() {
+  await openMacPermissionPane("notifications");
+}
+
+const ZOOM_KEY = "cairn.zoom";
+
+export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5] as const;
+
+function applyZoom(scale: number) {
+  appZoom.set(scale);
+  void Storage.setItem(ZOOM_KEY, String(scale)).catch(() => {});
+}
+
+export function stepZoom(direction: 1 | -1) {
+  const steps = ZOOM_STEPS as readonly number[];
+  const at = steps.indexOf(appZoom());
+  const next = steps[Math.min(steps.length - 1, Math.max(0, (at < 0 ? 2 : at) + direction))];
+  if (next !== undefined && next !== appZoom()) applyZoom(next);
+}
+
+export function resetZoom() {
+  if (appZoom() !== 1) applyZoom(1);
+}
+
+export async function loadZoom() {
+  try {
+    const stored = Number(await Storage.getItem(ZOOM_KEY));
+    if ((ZOOM_STEPS as readonly number[]).includes(stored) && stored !== 1) {
+      appZoom.set(stored);
+    }
+  } catch {
+    appZoom.set(1);
+  }
+}
+
+export function isDevelopmentBuild(): boolean {
+  try {
+    return appInfo().development;
+  } catch {
+    return false;
+  }
+}
+
+export function getAppVersionInfo() {
+  try {
+    return shellInfo();
+  } catch {
+    return { version: "0.1.0", build: 1, nshVersion: "0.10.0", packages: false };
+  }
+}
+
+const APP_VERSION_KEY = "cairn.app-version";
+const UPDATED_META_KEY = "cairn.updated-meta.v1";
+
+export interface UpdatedReleaseMeta {
+  version: string;
+  notes: string | null;
+}
+
+export const updatedTo = signal<string | null>(null);
+export const updatedMeta = signal<UpdatedReleaseMeta | null>(null);
+
+const configuredUpdaterUrl = () => {
+  const raw = (nshConfig as { updater?: { url?: string } }).updater?.url;
+  return typeof raw === "string" ? raw : null;
+};
+
+export const appReleaseChannel = (): "Canary" | "Preview" => resolveReleaseChannelLabel(configuredUpdaterUrl());
+export const appReleasePageUrl = (): string => resolveReleasePageUrl(configuredUpdaterUrl());
+
+function saveUpdatedMeta(meta: UpdatedReleaseMeta) {
+  void Storage.setItem(UPDATED_META_KEY, JSON.stringify(meta)).catch(() => {});
+}
+
+async function readUpdatedMeta(): Promise<UpdatedReleaseMeta | null> {
+  try {
+    const raw = await Storage.getItem(UPDATED_META_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UpdatedReleaseMeta>;
+    if (typeof parsed.version !== "string" || !parsed.version) return null;
+    return { version: parsed.version, notes: typeof parsed.notes === "string" ? parsed.notes : null };
+  } catch {
+    return null;
+  }
+}
+
+export function clearUpdatedNotice() {
+  updatedTo.set(null);
+  updatedMeta.set(null);
+}
+
+export async function noteAppVersion(version = getAppVersionInfo().version) {
+  if (!version) return;
+  const last = await Storage.getItem(APP_VERSION_KEY).catch(() => null);
+  if (last === version) return;
+  if (last) {
+    const meta = await readUpdatedMeta();
+    const matched = meta && meta.version === version ? meta : { version, notes: null };
+    updatedMeta.set(matched);
+    updatedTo.set(version);
+    if (!matched.notes || parseStructuredReleaseNotes(matched.notes).length === 0) {
+      void fetchReleaseNotesForVersion(configuredUpdaterUrl(), version).then((notes) => {
+        if (!notes || updatedTo() !== version) return;
+        const hydrated = { version, notes };
+        saveUpdatedMeta(hydrated);
+        updatedMeta.set(hydrated);
+      });
+    }
+  }
+  void Storage.setItem(APP_VERSION_KEY, version).catch(() => {});
+}
+
+const appUpdateState = signal<AppUpdateState>(IDLE_APP_UPDATE);
+const appUpdateManualFailure = signal(false);
+const appUpdate = createAppUpdateController(
+  {
+    check: () => checkForUpdate(),
+    download: (onProgress, signal) => downloadUpdate(onProgress, { signal }),
+    installAndRestart: async () => {
+      await stopThisComputer();
+      await installAndRestart();
+    },
+    installOnQuit: () => installOnQuit(),
+  },
+  (next) => {
+    if (next.phase !== "failed") appUpdateManualFailure.set(false);
+    if ((next.phase === "downloading" || next.phase === "ready") && next.version) {
+      saveUpdatedMeta({ version: next.version, notes: next.notes ?? null });
+    }
+    appUpdateState.set(next);
+  },
+);
+
+export const appUpdateSnapshot = () => appUpdateState();
+export const appUpdatePhase = () => appUpdateState().phase;
+export const appUpdateVersion = () => appUpdateState().version;
+export const appUpdateProgress = () => appUpdateState().progress;
+export const appUpdateError = () => appUpdateState().error;
+export const appUpdateSidebarFailed = () =>
+  appUpdateState().phase === "failed" && (appUpdateState().version !== null || appUpdateManualFailure());
+
+export async function checkAppUpdate(manual: boolean) {
+  const before = appUpdateState();
+  if (before.phase === "checking" || before.phase === "downloading" || before.phase === "installing") {
+    if (manual) {
+      if (before.phase === "downloading") {
+        const pct = formatUpdatePercent(before.progress);
+        showToast(`正在下载 ${before.version ?? "新版本"}${pct ? `（${pct}）` : "…"}`);
+      } else if (before.phase === "installing") {
+        showToast("正在重启并更新…");
+      }
+    }
+    return;
+  }
+  await appUpdate.check();
+  if (!manual) return;
+  const state = appUpdateState();
+  if (state.phase === "failed") {
+    appUpdateManualFailure.set(true);
+    showToast("检查更新失败：" + state.error, { tone: "error" });
+  } else if (state.phase === "idle") {
+    showToast("已是最新版本");
+  } else if (state.phase === "ready") {
+    showToast(`${state.version} 已经下载好，退出再打开就是新版本`, {
+      tone: "ok",
+      action: { label: "立即重启", testID: "toast-update-relaunch", onPress: () => void relaunchIntoUpdate() },
+    });
+  }
+}
+
+export async function relaunchIntoUpdate() {
+  await appUpdate.relaunch();
+  const state = appUpdateState();
+  if (state.phase === "failed") {
+    appUpdateManualFailure.set(true);
+    showToast("重启更新失败：" + state.error, { tone: "error" });
+  }
+}
+
+export function cancelAppUpdate() {
+  appUpdate.cancel();
+}
+
+const APP_UPDATE_FIRST_CHECK_MS = 5000;
+const APP_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+let appUpdateTimer: ReturnType<typeof setInterval> | null = null;
+
+export function startAppUpdateChecks() {
+  if (appUpdateTimer) return;
+  setTimeout(() => void checkAppUpdate(false), APP_UPDATE_FIRST_CHECK_MS);
+  appUpdateTimer = setInterval(() => void checkAppUpdate(false), APP_UPDATE_CHECK_INTERVAL_MS);
+}

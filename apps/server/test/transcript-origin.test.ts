@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { message } from '../src/db/schema.js';
-import { upsertMessage } from '../src/services/machine-deps.js';
+import { upsertMessage } from '../src/services/machines/machine-deps.js';
 import { bootServer } from './helpers.js';
 
 test('upsertMessage persists origin and keeps it across conflict updates', () => {

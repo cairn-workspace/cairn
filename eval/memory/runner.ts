@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { isClaudeModelSpec, runClaudePrompt } from '../harness/cli-model.js';
 import { gradeMemoryCase, summarizeMemorySuite } from './grader.js';
 import { type MemoryEvalCase, memoryEvalSuiteSchema } from './schema.js';
 
@@ -41,6 +42,10 @@ export function retrieveTopMemories(
 }
 
 async function askModel(model: string, prompt: string): Promise<string> {
+  if (isClaudeModelSpec(model)) {
+    const res = await runClaudePrompt({ modelSpec: model, prompt, timeoutMs: 120_000 });
+    return res.text.trim();
+  }
   const { stdout } = await execFileAsync(
     process.env.OPENCODE_BIN ?? 'opencode',
     ['run', '-m', model, prompt],

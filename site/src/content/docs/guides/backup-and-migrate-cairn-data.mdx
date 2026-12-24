@@ -22,8 +22,8 @@ To back up or migrate Cairn to a new Mac or Linux server, copy the **entire** Ca
 
 ## Step 1: Locate your Cairn data directory
 
-- **Mac desktop app:** `~/Library/Application Support/@cairn/desktop/`
-- **Linux desktop archive:** `$XDG_CONFIG_HOME/@cairn/desktop/` (usually `~/.config/@cairn/desktop/`)
+- **Mac desktop app:** `~/Library/Application Support/com.xiechimon.cairn/`
+- **Windows desktop app:** `%APPDATA%\com.xiechimon.cairn\`
 - **Advanced npm / CLI install:** `~/.cairn/` (or `$CAIRN_HOME` if customized)
 - **Advanced Docker install:** the `/data` volume mount
 
@@ -31,7 +31,7 @@ Key files inside the server data folder include `server.db` (SQLite state), `sec
 
 ## Step 2: Stop Cairn before copying
 
-Quit the Cairn Mac desktop app from the menu bar (or stop your standalone server process and `cairn stop` on CLI Runners) so SQLite closes cleanly without mid-transaction WAL drift.
+Quit the Cairn Mac desktop app from the menu bar (or stop your standalone server process and `cairn-runner stop` on CLI Runners) so SQLite closes cleanly without mid-transaction WAL drift.
 
 ## Step 3: Copy and verify permissions
 

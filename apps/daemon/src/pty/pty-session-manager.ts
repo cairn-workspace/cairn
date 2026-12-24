@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import xtermHeadless from '@xterm/headless';
 import type { IDisposable, IPty } from 'node-pty';
@@ -124,6 +125,7 @@ interface ManagedPtySession {
 
 export class PtySessionManager {
   private readonly sessions = new Map<string, ManagedPtySession>();
+  private readonly pendingAttaches = new Map<string, Promise<void>>();
   private readonly defaultWarmIdleMs: number;
   private disposed = false;
 
@@ -150,7 +152,7 @@ export class PtySessionManager {
 
   private resolveCwd(requested: string | undefined, sessionKey: string): string {
     if (requested !== undefined && requested.trim() !== '') {
-      const candidate = resolve(requested.trim());
+      const candidate = requested.trim() === '~' ? homedir() : resolve(requested.trim());
       if (existsSync(candidate)) return candidate;
     }
     const safeKey = sessionKey.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 96) || 'default';
@@ -161,6 +163,7 @@ export class PtySessionManager {
 
   private async spawnSession(input: PtyAttachInput): Promise<ManagedPtySession> {
     const nodePty = await loadNodePty();
+    if (this.disposed) throw new Error('PTY session manager is disposed');
     const ptyId = `pty-${randomBytes(12).toString('hex')}`;
     const cols = clampInt(input.cols ?? DEFAULT_PTY_COLS, 10, 500);
     const rows = clampInt(input.rows ?? DEFAULT_PTY_ROWS, 4, 300);
@@ -232,7 +235,9 @@ export class PtySessionManager {
             ws.close(1000, 'shell_exited');
           });
         }
-        void this.closeSession(session.sessionKey, 'process_exit');
+        if (this.sessions.get(session.sessionKey) === session) {
+          void this.closeSession(session.sessionKey, 'process_exit');
+        }
       }),
     );
 
@@ -240,14 +245,35 @@ export class PtySessionManager {
     return session;
   }
 
-  async attach(input: PtyAttachInput, socket: PtyWebSocketLike) {
+  attach(input: PtyAttachInput, socket: PtyWebSocketLike) {
+    if (this.disposed) return Promise.reject(new Error('PTY session manager is disposed'));
+    const previous = this.pendingAttaches.get(input.sessionKey) ?? Promise.resolve();
+    const current = previous.then(() => this.attachSerialized(input, socket));
+    const settled = current.then(
+      () => {},
+      () => {},
+    );
+    this.pendingAttaches.set(input.sessionKey, settled);
+    void settled.finally(() => {
+      if (this.pendingAttaches.get(input.sessionKey) === settled) {
+        this.pendingAttaches.delete(input.sessionKey);
+      }
+    });
+    return current;
+  }
+
+  private async attachSerialized(input: PtyAttachInput, socket: PtyWebSocketLike) {
     if (this.disposed) throw new Error('PTY session manager is disposed');
 
     let session = this.sessions.get(input.sessionKey);
     let reattached = false;
     if (session && (session.exited || session.closing !== null)) {
       await session.closing?.catch(() => {});
-      session = undefined;
+      if (this.disposed) throw new Error('PTY session manager is disposed');
+      session = this.sessions.get(input.sessionKey);
+      if (session && (session.exited || session.closing !== null)) {
+        session = undefined;
+      }
     }
 
     if (session) {
@@ -380,16 +406,33 @@ export class PtySessionManager {
       safely(() => session.pty.kill());
       await session.processTree.kill().catch(() => {});
       safely(() => session.headless.dispose());
-      this.sessions.delete(sessionKey);
+      if (this.sessions.get(sessionKey) === session) this.sessions.delete(sessionKey);
     })();
     await session.closing;
     return true;
   }
 
+  async detachAll(): Promise<void> {
+    this.disposed = true;
+    await Promise.all([...this.pendingAttaches.values()]);
+    for (const session of this.sessions.values()) {
+      clearIdleTimer(session);
+      const ws = session.attachedSocket;
+      session.attachedSocket = null;
+      if (ws?.readyState === 1) safely(() => ws.close(1000, 'runner_swapping'));
+      for (const d of session.disposables) safely(() => d.dispose());
+      safely(() => session.headless.dispose());
+    }
+    this.sessions.clear();
+  }
+
   async disposeAll(): Promise<void> {
     this.disposed = true;
-    await Promise.all(
-      [...this.sessions.keys()].map((key) => this.closeSession(key, 'runner_dispose')),
-    );
+    await Promise.all([...this.pendingAttaches.values()]);
+    while (this.sessions.size > 0) {
+      await Promise.all(
+        [...this.sessions.keys()].map((key) => this.closeSession(key, 'runner_dispose')),
+      );
+    }
   }
 }

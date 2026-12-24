@@ -1,4 +1,4 @@
-import type { Locale } from './server-notice.js';
+import type { Locale } from './locale.js';
 import { UI_CARDS } from './ui/cards.js';
 import { UI_DAEMON } from './ui/daemon.js';
 import { fill } from './ui/fill.js';

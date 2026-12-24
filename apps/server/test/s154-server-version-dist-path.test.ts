@@ -6,7 +6,7 @@ import {
   findServerPackageVersionFrom,
   readGitHeadCommit,
   readServerVersionInfo,
-} from '../src/services/server-version.js';
+} from '../src/services/system/server-version.js';
 
 describe('s154 server version lookup from bundled dist path', () => {
   const tempDirs: string[] = [];

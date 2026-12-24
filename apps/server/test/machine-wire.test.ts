@@ -12,7 +12,7 @@ import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { provider as providerTable } from '../src/db/schema.js';
-import { bootServer, issueApiKey, postProject, seedSessionRoute } from './helpers.js';
+import { bootServer, issueApiKey, postProject, seedTaskModel } from './helpers.js';
 
 type TestServer = ReturnType<typeof bootServer>;
 
@@ -42,7 +42,6 @@ interface World {
   machineId: string;
   projectId: string;
   todoId: string;
-  sessionRouteId: string;
 }
 
 async function setupWorld(
@@ -71,7 +70,7 @@ async function setupWorld(
       updatedAt: Date.now(),
     })
     .run();
-  const sessionRouteId = seedSessionRoute(s, {
+  seedTaskModel(s, {
     provider: 'stub-gw',
     modelId: 'stub-model',
     tools: [...AGENT_TOOL_DEFAULTS],
@@ -95,7 +94,6 @@ async function setupWorld(
     machineId: machineJson.machineId,
     projectId,
     todoId: todoBody.id,
-    sessionRouteId,
   };
 }
 

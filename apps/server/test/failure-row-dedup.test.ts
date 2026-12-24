@@ -1,7 +1,7 @@
 import { buildFailureRowContent } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { message as messageTable } from '../src/db/schema.js';
-import { hasFailureRow } from '../src/services/builds.js';
+import { hasFailureRow } from '../src/services/tasks/builds.js';
 import { bootServer } from './helpers.js';
 
 const LEGACY_REPORT = (reason: string) =>

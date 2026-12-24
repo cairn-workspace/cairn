@@ -87,10 +87,16 @@ class RunnerSocketChannel {
 
   private readonly socketPath: string;
   private readonly connectTimeoutMs: number;
+  private readonly onNotification: ((message: JSONRPCMessage) => void) | undefined;
 
-  constructor(socketPath: string, connectTimeoutMs: number) {
+  constructor(
+    socketPath: string,
+    connectTimeoutMs: number,
+    onNotification?: (message: JSONRPCMessage) => void,
+  ) {
     this.socketPath = socketPath;
     this.connectTimeoutMs = connectTimeoutMs;
+    this.onNotification = onNotification;
   }
 
   private async connect(): Promise<Socket> {
@@ -143,6 +149,7 @@ class RunnerSocketChannel {
           !('id' in message) ||
           (typeof message.id !== 'number' && typeof message.id !== 'string')
         ) {
+          this.onNotification?.(message);
           continue;
         }
         const pending = this.pending.get(String(message.id));
@@ -209,6 +216,9 @@ export async function runStdioMcpBridge(options: StdioMcpBridgeOptions): Promise
   const channel = new RunnerSocketChannel(
     options.socketPath,
     options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS,
+    (notification) => {
+      void transport.send(notification).catch(() => {});
+    },
   );
   const schemas = new Map<string, ReadonlySet<string>>();
 
@@ -261,13 +271,27 @@ export async function runStdioMcpBridge(options: StdioMcpBridgeOptions): Promise
 
   await transport.start();
   await new Promise<void>((resolve, reject) => {
-    input.once('end', () => {
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      input.off('end', onClose);
+      input.off('close', onClose);
+      input.off('error', onError);
       channel.close();
-      void transport.close().finally(resolve);
-    });
-    input.once('error', (error: Error) => {
-      channel.close();
-      void transport.close().finally(() => reject(error));
-    });
+      void transport.close().finally(() => {
+        if (error !== undefined) reject(error);
+        else resolve();
+      });
+    };
+    const onClose = () => finish();
+    const onError = (error: Error) => finish(error);
+    if (input.destroyed || input.readableEnded) {
+      onClose();
+      return;
+    }
+    input.once('end', onClose);
+    input.once('close', onClose);
+    input.once('error', onError);
   });
 }

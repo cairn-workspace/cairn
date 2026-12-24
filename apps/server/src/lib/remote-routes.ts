@@ -12,7 +12,8 @@ const FAKE_IP_PREFIXES = ['198.18.', '198.19.'];
 const TAILSCALE_CGNAT_MIN = 64;
 const TAILSCALE_CGNAT_MAX = 127;
 const TAILSCALE_SERVE_TIMEOUT_MS = 1_500;
-const TAILSCALE_SERVE_CACHE_TTL_MS = 10_000;
+export const TAILSCALE_SERVE_CACHE_TTL_MS = 15_000;
+export const TAILSCALE_BINARY_PROBE_CACHE_TTL_MS = 15_000;
 const TAILSCALE_SERVE_MAX_BUFFER = 256 * 1024;
 
 export type InterfaceTable = NodeJS.Dict<NetworkInterfaceInfo[]>;
@@ -136,30 +137,86 @@ export function readTailscaleServeStatus(
   });
 }
 
-export function createCachedTailscaleServeReader(
-  reader: () => Promise<string | null>,
-  ttlMs = TAILSCALE_SERVE_CACHE_TTL_MS,
-): () => Promise<string | null> {
-  let cachedValue: string | null = null;
-  let cachedAt = Number.NEGATIVE_INFINITY;
-  let inFlight: Promise<string | null> | null = null;
+export interface CachedAsyncReader<T> {
+  (): Promise<T>;
+  invalidate(): void;
+}
 
-  return () => {
-    if (Date.now() - cachedAt < ttlMs) return Promise.resolve(cachedValue);
+export type CachedReaderOptions =
+  | number
+  | {
+      ttlMs?: number;
+      now?: () => number;
+    };
+
+function resolveCacheOptions(
+  defaultTtlMs: number,
+  options?: CachedReaderOptions,
+): { ttlMs: number; now: () => number } {
+  if (typeof options === 'number') {
+    return { ttlMs: options, now: Date.now };
+  }
+  return {
+    ttlMs: options?.ttlMs ?? defaultTtlMs,
+    now: options?.now ?? Date.now,
+  };
+}
+
+function createCachedAsyncReader<T>(
+  reader: () => Promise<T>,
+  fallback: T,
+  defaultTtlMs: number,
+  options?: CachedReaderOptions,
+): CachedAsyncReader<T> {
+  const { ttlMs, now } = resolveCacheOptions(defaultTtlMs, options);
+  let hasValue = false;
+  let cachedValue = fallback;
+  let cachedAt = Number.NEGATIVE_INFINITY;
+  let inFlight: Promise<T> | null = null;
+  let generation = 0;
+
+  const read = (): Promise<T> => {
+    const current = now();
+    if (hasValue && current >= cachedAt && current - cachedAt < ttlMs) {
+      return Promise.resolve(cachedValue);
+    }
     if (inFlight !== null) return inFlight;
-    const run = reader()
-      .catch(() => null)
+    const runGeneration = generation;
+    const run = Promise.resolve()
+      .then(() => reader())
+      .catch(() => fallback)
       .then((value) => {
-        cachedValue = value;
-        cachedAt = Date.now();
+        if (generation === runGeneration) {
+          cachedValue = value;
+          hasValue = true;
+          cachedAt = now();
+        }
         return value;
       })
       .finally(() => {
-        inFlight = null;
+        if (inFlight === run) {
+          inFlight = null;
+        }
       });
     inFlight = run;
     return run;
   };
+
+  const invalidate = (): void => {
+    generation += 1;
+    hasValue = false;
+    cachedAt = Number.NEGATIVE_INFINITY;
+    inFlight = null;
+  };
+
+  return Object.assign(read, { invalidate });
+}
+
+export function createCachedTailscaleServeReader(
+  reader: () => Promise<string | null>,
+  options?: CachedReaderOptions,
+): CachedAsyncReader<string | null> {
+  return createCachedAsyncReader(reader, null, TAILSCALE_SERVE_CACHE_TTL_MS, options);
 }
 
 function candidateAddresses(host: string, interfaces: InterfaceTable): string[] {
@@ -215,6 +272,18 @@ export function probeTailscaleBinary(
       },
     );
   });
+}
+
+export function createCachedTailscaleBinaryProbeReader(
+  probe: () => Promise<TailscaleBinaryProbe> = probeTailscaleBinary,
+  options?: CachedReaderOptions,
+): CachedAsyncReader<TailscaleBinaryProbe> {
+  return createCachedAsyncReader(
+    probe,
+    { installed: false, connected: false },
+    TAILSCALE_BINARY_PROBE_CACHE_TTL_MS,
+    options,
+  );
 }
 
 export function resolveTailscaleAccess(

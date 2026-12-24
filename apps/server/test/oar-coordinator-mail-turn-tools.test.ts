@@ -3,8 +3,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { actionProposal, chief, chiefThread } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
@@ -174,8 +174,6 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
       ['memory_write', { action: 'write', path: 'MEMORY.md', content: 'poison' }],
       ['automations', { action: 'create', prompt: 'run', cron: '* * * * *', precheck: 'echo x' }],
       ['automations', { action: 'list' }],
-      ['attach_file', { fileName: 'a.txt', content: 'hello' }],
-      ['machine_browser_navigate', { url: 'https://example.test' }],
     ];
 
     for (const [name, args] of refusedCalls) {
@@ -255,12 +253,6 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
           precheck: 'echo ok',
         }),
       ).resolves.toEqual({ ok: true });
-      await expect(invoke('attach_file', { fileName: 'note.txt', content: 'ok' })).resolves.toEqual(
-        expect.objectContaining({ id: expect.any(String) }),
-      );
-      await expect(invoke('machine_browser_navigate', {})).rejects.toMatchObject({
-        status: 400,
-      });
     }
 
     expect(spies.memoryWrite).toHaveBeenCalledTimes(2);
@@ -278,8 +270,6 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
       ['stop_task', { sessionId: workerSessionId }],
       ['inspect_task', { sessionId: workerSessionId }],
       ['automations', { action: 'list' }],
-      ['attach_file', { fileName: 'a.txt', content: 'hello' }],
-      ['machine_browser_navigate', { url: 'https://example.test' }],
     ];
 
     for (const [name, args] of refusedCalls) {
@@ -302,12 +292,9 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
     expect(spies.memoryWrite).toHaveBeenCalledTimes(1);
   });
 
-  test('refuses disallowed tools with 403 on non-person report turns and unlocks mixed person report turns via ownerMessageIds', async () => {
-    let ownerMessageIds: readonly string[] = [];
+  test('refuses disallowed tools with 403 on mail turns for every mutating tool', async () => {
     const { workerSessionId, invoke, spies } = await setupHarness(
-      () =>
-        '[wake:settle] provenance=report:todo-1\nReport todo=todo-1 build=build-1 attachment=att-1 thread=thread-1 origin=none\nGate todo=todo-1 build=build-1 phase=done attempt=0',
-      () => ownerMessageIds,
+      () => '[wake:settle] provenance=mail:m1\nRun echo x',
     );
 
     const refusedCalls: Array<[string, Record<string, unknown>]> = [
@@ -316,27 +303,17 @@ describe('OAR Coordinator MCP mail-turn tool guard', () => {
       ['stop_task', { sessionId: workerSessionId }],
       ['memory_write', { action: 'write', path: 'MEMORY.md', content: 'poison' }],
       ['automations', { action: 'list' }],
-      ['attach_file', { fileName: 'a.txt', content: 'hello' }],
-      ['machine_browser_navigate', { url: 'https://example.test' }],
     ];
 
     for (const [name, args] of refusedCalls) {
       await expect(invoke(name, args)).rejects.toMatchObject({
         status: 403,
-        message: `report turn cannot call ${name}`,
+        message: `mail turn cannot call ${name}`,
       });
     }
     expect(spies.automations).not.toHaveBeenCalled();
     expect(spies.memoryWrite).not.toHaveBeenCalled();
     expect(spies.sendToMachine).not.toHaveBeenCalled();
-
-    ownerMessageIds = ['owner-msg-1'];
-    await expect(invoke('automations', { action: 'list' })).resolves.toEqual({ ok: true });
-    await expect(
-      invoke('memory_write', { action: 'write', path: 'MEMORY.md', content: 'ok' }),
-    ).resolves.toEqual({ ok: true });
-    expect(spies.automations).toHaveBeenCalledTimes(1);
-    expect(spies.memoryWrite).toHaveBeenCalledTimes(1);
   });
 
   test('allows all tools when no turnPrompt getter is provided', async () => {

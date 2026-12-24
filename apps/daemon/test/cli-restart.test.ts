@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { ENV_VARS } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
 const detached = { kind: 'detached' as const, pid: 4242, serviceFailure: null };
 const supervisor = vi.hoisted(() => ({
@@ -73,7 +73,7 @@ describe('cairn start / restart / status enrollment output', () => {
     });
     const text = out.join('');
     expect(text).toContain(
-      `Approve this machine in a browser: http://10.0.0.5:8787/enroll/e1 (machine name: ${hostname()})`,
+      `Approve this machine in Cairn: http://10.0.0.5:8787/enroll/e1 (machine name: ${hostname()})`,
     );
     expect(text).toContain('Or enter approval code K7F3-Q9XM in Add Runner.');
   });
@@ -111,7 +111,7 @@ describe('cairn start / restart / status enrollment output', () => {
 
     const text = out.join('');
     expect(text).toContain(
-      `Approve this machine in a browser: http://127.0.0.1:8787/app/machines/authorize?enroll=e2 (machine name: ${hostname()})`,
+      `Approve this machine in Cairn: http://127.0.0.1:8787/app/machines/authorize?enroll=e2 (machine name: ${hostname()})`,
     );
     expect(text).toContain('Or enter approval code PRCS-HQND in Add Runner.');
   });
@@ -133,8 +133,8 @@ describe('cairn start / restart / status enrollment output', () => {
     await running;
 
     const text = out.join('');
-    expect(text).toContain('cairn logs');
-    expect(text).toContain('cairn status');
+    expect(text).toContain('cairn-runner logs');
+    expect(text).toContain('cairn-runner status');
   });
 
   it('does not wait when already enrolled or enrolling via api-key', async () => {
@@ -157,7 +157,7 @@ describe('cairn start / restart / status enrollment output', () => {
     });
 
     await buildProgram().parseAsync(['start'], { from: 'user' });
-    expect(out.join('')).not.toContain('cairn logs');
+    expect(out.join('')).not.toContain('cairn-runner logs');
 
     const apiKeyHome = makeTestTempDir('cli-start-apikey-');
     vi.stubEnv(ENV_VARS.home, apiKeyHome);
@@ -167,7 +167,7 @@ describe('cairn start / restart / status enrollment output', () => {
       await buildProgram().parseAsync(['start', '--team', 'HWdknEQMzSkT3YMK3JmZC'], {
         from: 'user',
       });
-      expect(out.join('')).not.toContain('cairn logs');
+      expect(out.join('')).not.toContain('cairn-runner logs');
       expect(supervisor.startRunner).toHaveBeenLastCalledWith({
         home: apiKeyHome,
         runnerArgv: ['start', '--foreground', '--team', 'HWdknEQMzSkT3YMK3JmZC'],
@@ -298,7 +298,7 @@ describe('cairn start / restart / status enrollment output', () => {
     await buildProgram().parseAsync(['start'], { from: 'user' });
 
     expect(out.join('')).toContain(
-      'Already running (pid 31337) from an older `cairn start`. It now also starts after a reboot; run `cairn restart`',
+      'Already running (pid 31337) from an older `cairn-runner start`. It now also starts after a reboot; run `cairn-runner restart`',
     );
   });
 
@@ -308,7 +308,7 @@ describe('cairn start / restart / status enrollment output', () => {
     supervisor.startRunner.mockImplementationOnce(async () => ({
       kind: 'failed',
       noun: 'systemd user service',
-      logsHint: '`cairn logs` and `journalctl --user -u cairn-daemon.service`',
+      logsHint: '`cairn-runner logs` and `journalctl --user -u cairn-daemon.service`',
       unit: 'cairn-daemon.service',
       detail: 'Job failed',
     }));
@@ -333,7 +333,7 @@ describe('cairn start / restart / status enrollment output', () => {
     await buildProgram().parseAsync(['start'], { from: 'user' });
 
     expect(err.join('')).toContain('will not come back after a reboot or logout');
-    expect(err.join('')).toContain('cairn start --foreground');
+    expect(err.join('')).toContain('cairn-runner start --foreground');
   });
 
   it('stop and logout turn the service off for good', async () => {
@@ -348,7 +348,7 @@ describe('cairn start / restart / status enrollment output', () => {
 
     await buildProgram().parseAsync(['stop'], { from: 'user' });
     expect(out.join('')).toContain(
-      'Stopped. It stays off, also after a reboot, until you run `cairn start`.',
+      'Stopped. It stays off, also after a reboot, until you run `cairn-runner start`.',
     );
 
     await buildProgram().parseAsync(['logout'], { from: 'user' });

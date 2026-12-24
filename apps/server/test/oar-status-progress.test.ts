@@ -7,12 +7,18 @@ import {
   machine as machineTable,
   session as sessionTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import { roundStart } from '../src/services/build-rows.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { taskModel } from '../src/services/conversation-model.js';
-import { newestMessagePage } from '../src/services/message-page.js';
-import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
+import { taskModel } from '../src/services/conversations/conversation-model.js';
+import { newestMessagePage } from '../src/services/conversations/message-page.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { roundStart } from '../src/services/tasks/build-rows.js';
+import {
+  bootServer,
+  insertMachine,
+  machineToken,
+  seedRoute,
+  seedTaskModel,
+  type TestServer,
+} from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
 const disposables: Array<() => void> = [];
@@ -40,16 +46,6 @@ function seedCoordinatorThread(s: TestServer): string {
     })
     .run();
   return chiefRow.id;
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
 }
 
 async function appendRecords(
@@ -200,7 +196,7 @@ describe('OAR status and progress reads', () => {
     const token = machineToken(s, machineId);
     const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
     disposables.push(release);
-    seedRoute(s, 'session', { provider: 'claude-code', modelId: 'claude-test' });
+    seedTaskModel(s, { provider: 'claude-code', modelId: 'claude-test' });
     const task = await dispatchTask(s, machineId);
     const previousHome = process.env.CAIRN_HOME;
     process.env.CAIRN_HOME = s.homeDir;
@@ -263,5 +259,36 @@ describe('OAR status and progress reads', () => {
       'turn-boundary-work',
     ]);
     expect(page.messages[0]).toMatchObject({ role: 'system', createdAt: base + 100 });
+  });
+
+  test('failed worker session is excluded from machine running', async () => {
+    const s = boot();
+    const machineId = insertMachine(s, { name: 'status-failed' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+    const task = await dispatchTask(s, machineId);
+
+    const statusRes = await s.app.request(
+      `/api/machine/oar/sessions/${task.workerSessionId}/status`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: task.workerSessionId,
+          runEpoch: 1,
+          status: 'failed',
+        }),
+      },
+    );
+    expect(statusRes.status).toBe(200);
+
+    const response = await s.app.request(`/api/bootstrap?teamId=${s.team.id}`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      machines: Array<{ id: string; running: Array<{ threadId: string }> }>;
+    };
+    const machineDoc = body.machines.find((row) => row.id === machineId);
+    expect(machineDoc?.running).toEqual([]);
   });
 });

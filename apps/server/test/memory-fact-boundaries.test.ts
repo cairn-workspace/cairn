@@ -5,7 +5,7 @@ import {
   listMemoryEntries,
   MEMORY_VERSION_RETENTION_MS,
   purgeExpiredMemoryVersions,
-} from '../src/services/memory.js';
+} from '../src/services/memory/memory.js';
 import { AGENT_ID, H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

@@ -34,7 +34,6 @@ function fixture(): { config: DaemonConfig; home: string; paths: ReturnType<type
     workspacesDir: paths.workspacesDir,
     foreground: true,
     skillsDir: join(home, 'skills'),
-    mcpConfigPath: join(home, 'mcp.json'),
     hookTimeoutMs: 1_000,
   };
   return { config, home, paths };
@@ -82,14 +81,19 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 describe('worker HostTools', () => {
   test('mounts ask_user, request_approval, attach_file, attachment, read_mention, and get_secret', () => {
     const { config, paths } = fixture();
-    expect(createOarHostTools(config, paths, workerFor(paths)).map((tool) => tool.name)).toEqual([
+    const tools = createOarHostTools(config, paths, workerFor(paths));
+    expect(tools.map((tool) => tool.name)).toEqual([
       'ask_user',
       'request_approval',
+      'web_search',
       'attach_file',
-      'attachment',
+      'read_attachment',
       'read_mention',
       'get_secret',
     ]);
+    const askUser = toolOf(tools, 'ask_user');
+    expect(askUser.description).toContain('prototype');
+    expect(askUser.description).toContain('keeps the task waiting');
   });
 
   test('get_secret posts secret name to /api/machine/oar/secrets with machine auth', async () => {
@@ -220,6 +224,24 @@ describe('worker HostTools', () => {
     await expect(pending).resolves.toBe('Use option A.');
   });
 
+  test('ask_user returns the park instruction when the server parks the pending question', async () => {
+    const { config, paths } = fixture();
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({
+        requestId: 'req-parked',
+        parked: true,
+        reason: 'Question parked; end this turn quietly.',
+      }),
+    );
+
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'ask_user');
+    const result = await tool.invoke({
+      requestId: 'req-parked',
+      questions: [{ header: 'Choice', question: 'Which one?', options: [{ label: 'A' }] }],
+    });
+    expect(result).toBe('Question parked; end this turn quietly.');
+  });
+
   test('request_approval stays pending until the server decides, then resolves approved:false on decline', async () => {
     const { config, paths } = fixture();
     const calls: Array<{ path: string; authorization: string | null; body: unknown }> = [];
@@ -329,8 +351,9 @@ describe('worker HostTools', () => {
         content: 'hello',
       });
     });
-    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'read_attachment');
 
+    expect(tool.alwaysLoad).toBe(true);
     const result = await tool.invoke({ attachmentId: 'att-1', sessionId: 'other', runEpoch: 99 });
 
     expect(calls[0]?.path).toBe('/api/machine/oar/attachments/read');
@@ -358,7 +381,7 @@ describe('worker HostTools', () => {
         content: 'iVBORw0=',
       }),
     );
-    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'attachment');
+    const tool = toolOf(createOarHostTools(config, paths, workerFor(paths)), 'read_attachment');
 
     const result = await tool.invoke({ attachmentId: 'img-1' });
 

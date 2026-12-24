@@ -1,0 +1,307 @@
+import { connect as wsConnect, type WebSocketConnection } from "websocket";
+import type {
+  CairnContextUsage,
+  CairnConversationModel,
+  CairnOarSession,
+  HostConfig,
+  MessageArrival,
+  OarHandoffResponse,
+  OarHandoffTarget,
+  OarStreamRecord,
+} from "./types";
+import { cairnFetch } from "./http";
+
+export async function fetchOarRecords(
+  host: HostConfig,
+  sessionId: string,
+  limit?: number,
+  beforeSeq?: number,
+): Promise<{ records: OarStreamRecord[]; nativeAgents: string[][]; latestGlobalSeq: number }> {
+  const data = await cairnFetch<{
+    records?: OarStreamRecord[];
+    summary?: { subagentPaths?: string[][] };
+    latestGlobalSeq?: number;
+  }>(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/records?viewKind=worker${limit ? `&limit=${limit}` : ""}${beforeSeq ? `&beforeSeq=${beforeSeq}` : ""}`);
+  return {
+    nativeAgents: Array.isArray(data.summary?.subagentPaths)
+      ? data.summary.subagentPaths.filter(
+          (p) => Array.isArray(p) && p.every((x) => typeof x === "string"),
+        )
+      : [],
+    records: Array.isArray(data.records) ? data.records : [],
+    latestGlobalSeq: typeof data.latestGlobalSeq === "number" ? data.latestGlobalSeq : 0,
+  };
+}
+
+export function sendOarInput(
+  host: HostConfig,
+  sessionId: string,
+  text: string,
+  clientMessageId: string,
+  arrival?: MessageArrival,
+): Promise<unknown> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/input`, {
+    method: "POST",
+    body: { text, clientMessageId, ...(arrival ? { arrival } : {}) },
+  });
+}
+
+export function withdrawOarInput(
+  host: HostConfig,
+  sessionId: string,
+  clientMessageId: string,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/oar/sessions/${encodeURIComponent(sessionId)}/input/${encodeURIComponent(clientMessageId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function stopOarSession(host: HostConfig, sessionId: string): Promise<unknown> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/stop`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export async function fetchOarHandoffTargets(
+  host: HostConfig,
+  sessionId: string,
+): Promise<OarHandoffTarget[]> {
+  const data = await cairnFetch<{ targets?: OarHandoffTarget[] }>(
+    host,
+    `/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff-targets`,
+  );
+  return Array.isArray(data?.targets) ? data.targets : [];
+}
+
+export function handoffOarSession(
+  host: HostConfig,
+  sessionId: string,
+  body: { machineId: string; accountId?: string },
+): Promise<OarHandoffResponse> {
+  return cairnFetch<OarHandoffResponse>(
+    host,
+    `/api/oar/sessions/${encodeURIComponent(sessionId)}/handoff`,
+    {
+      method: "POST",
+      body,
+    },
+  );
+}
+
+export function setOarModel(
+  host: HostConfig,
+  sessionId: string,
+  model: { provider: string; modelId: string; thinkingLevel?: string | null } | null,
+): Promise<unknown> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/model`, {
+    method: "PUT",
+    body: {
+      model: model ? { ...model, thinkingLevel: model.thinkingLevel ?? null } : null,
+    },
+  });
+}
+
+export async function fetchOarSession(
+  host: HostConfig,
+  sessionId: string,
+): Promise<CairnOarSession | null> {
+  const res = await cairnFetch<{ session?: CairnOarSession | null }>(
+    host,
+    `/api/oar/sessions/${encodeURIComponent(sessionId)}`,
+  );
+  return res.session ?? null;
+}
+
+export function switchOarSessionAccount(
+  host: HostConfig,
+  sessionId: string,
+  accountId: string,
+): Promise<{ ok: true; restarted: boolean; session: CairnOarSession }> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/account`, {
+    method: "PUT",
+    body: { accountId },
+  });
+}
+
+export interface StreamTicketReply {
+  ticket?: string;
+  transport?: string;
+}
+
+export async function requestStreamTicket(host: HostConfig): Promise<StreamTicketReply | null> {
+  try {
+    return await cairnFetch<StreamTicketReply>(host, "/api/auth/stream-ticket", { method: "POST" });
+  } catch {
+    return null;
+  }
+}
+
+export async function followStreamConversations(
+  host: HostConfig,
+  connectionId: string,
+  conversationIds: string[],
+  revision: number,
+): Promise<boolean> {
+  try {
+    await cairnFetch(host, `/api/streams/${encodeURIComponent(connectionId)}/conversations`, {
+      method: "PUT",
+      body: { conversationIds, revision },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function fetchThreadStatus(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+): Promise<{ conversationModel?: CairnConversationModel | null; context?: CairnContextUsage | null }> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief?threadId=${encodeURIComponent(threadId)}`,
+  );
+}
+
+export function fetchOarModel(host: HostConfig, sessionId: string): Promise<CairnConversationModel> {
+  return cairnFetch(host, `/api/oar/sessions/${encodeURIComponent(sessionId)}/model`);
+}
+
+export function setThreadModel(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+  model: { provider: string; modelId: string; thinkingLevel?: string | null } | null,
+): Promise<unknown> {
+  return cairnFetch(
+    host,
+    `/api/teams/${encodeURIComponent(teamId)}/chief/threads/${encodeURIComponent(threadId)}/model`,
+    {
+      method: "PUT",
+      
+      body: {
+        model: model ? { ...model, thinkingLevel: model.thinkingLevel ?? null } : null,
+      },
+    },
+  );
+}
+
+export interface TeamStreamHandlers {
+  onStatus?: (connected: boolean) => void;
+  onHello?: (connectionId: string) => void;
+  onConversationEvent?: (conversationId: string, event: Record<string, unknown>) => void;
+  onNotification?: (event: Record<string, unknown>) => void;
+  onTeamEvent?: (event: Record<string, unknown>) => void;
+}
+
+export function connectTeamStream(
+  host: HostConfig,
+  teamId: string,
+  handlers: TeamStreamHandlers,
+): { close: () => void } {
+  let closed = false;
+  let activeConn: WebSocketConnection | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let attempt = 0;
+
+  const scheduleReconnect = () => {
+    if (closed) return;
+    const delays = [2000, 5000, 10000];
+    const delay = delays[Math.min(attempt, delays.length - 1)];
+    attempt += 1;
+    retryTimer = setTimeout(() => {
+      void runLoop();
+    }, delay);
+  };
+
+  const dispatchEvent = (ev: Record<string, unknown>) => {
+    if (ev.type === "hello" && typeof ev.connectionId === "string") {
+      handlers.onHello?.(ev.connectionId);
+    } else if (
+      ev.type === "conversation" &&
+      typeof ev.conversationId === "string" &&
+      ev.event &&
+      typeof ev.event === "object"
+    ) {
+      handlers.onConversationEvent?.(ev.conversationId, ev.event as Record<string, unknown>);
+    } else if (ev.type === "notification") {
+      handlers.onNotification?.(ev);
+    } else if (ev.type !== "ping") {
+      handlers.onTeamEvent?.(ev);
+    }
+  };
+
+  const runLoop = async () => {
+    if (closed) return;
+    try {
+      const ticketReply = await requestStreamTicket(host);
+      if (closed) return;
+      const ticket = ticketReply?.ticket;
+      if (!ticket) {
+        handlers.onStatus?.(false);
+        scheduleReconnect();
+        return;
+      }
+      const cleanOrigin = host.url.replace(/\/+$/, "");
+      const wsBase = cleanOrigin.replace(/^http/i, "ws");
+      const url = `${wsBase}/api/teams/${encodeURIComponent(teamId)}/stream?ticket=${encodeURIComponent(ticket)}`;
+      const conn = await wsConnect(url, {
+        
+        headers: {
+          Origin: cleanOrigin,
+          Authorization: `Bearer ${host.token}`,
+        },
+      });
+      if (closed) {
+        void conn.close().catch(() => {});
+        return;
+      }
+      activeConn = conn;
+      attempt = 0;
+      handlers.onStatus?.(true);
+
+      while (!closed) {
+        const frame = await conn.read();
+        if (frame === null || closed) break;
+        if (typeof frame !== "string") continue;
+        try {
+          const parsed = JSON.parse(frame) as Record<string, unknown>;
+          
+          if (typeof parsed.data === "string" && parsed.data.trim().startsWith("{")) {
+            dispatchEvent(JSON.parse(parsed.data) as Record<string, unknown>);
+          } else {
+            dispatchEvent(parsed);
+          }
+        } catch {
+        }
+      }
+    } catch {
+    } finally {
+      activeConn = null;
+      handlers.onStatus?.(false);
+      if (!closed) scheduleReconnect();
+    }
+  };
+
+  void runLoop();
+
+  return {
+    close: () => {
+      closed = true;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (activeConn) {
+        const c = activeConn;
+        activeConn = null;
+        void c.close().catch(() => {});
+      }
+    },
+  };
+}
+

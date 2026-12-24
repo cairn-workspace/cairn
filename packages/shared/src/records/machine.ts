@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { harnessDriftEntrySchema } from '../harness-desired-state.js';
 import { claudeLoginSchema } from './claude-login.js';
-import { epochMs, recordId } from './common.js';
+import { epochMs, recordId, roleNoteSchema, roleTagsSchema } from './common.js';
 import { machineCapabilitiesSchema, machineStrainReasonSchema } from './machine-capabilities.js';
 import { MODEL_SOURCE_RUNTIMES, type ModelSourceRuntime } from './model-source.js';
 
@@ -34,6 +34,19 @@ export const RUNNER_ALREADY_SERVING_CODE = 'runner-already-serving';
 export const RUNNER_ALREADY_SERVING_REFUSAL =
   'this computer is already served by a running Cairn runner; stop that runner before enrolling it again';
 
+export const GLOBAL_INSTRUCTIONS_SYNC_STATUSES = ['synced', 'conflict', 'none'] as const;
+export type GlobalInstructionsSyncStatus = (typeof GLOBAL_INSTRUCTIONS_SYNC_STATUSES)[number];
+
+export const machineSyncHealthSchema = z.object({
+  syncedAt: epochMs,
+  syncedSkillsCount: z.number().int().nonnegative(),
+  syncedMcpCount: z.number().int().nonnegative(),
+  globalInstructionsStatus: z.enum(GLOBAL_INSTRUCTIONS_SYNC_STATUSES),
+  warnings: z.array(z.string().max(500)).max(50),
+  brokenSymlinks: z.array(z.string().max(500)).max(100),
+});
+export type MachineSyncHealth = z.infer<typeof machineSyncHealthSchema>;
+
 export const machineRecordSchema = z.object({
   id: recordId,
   name: z.string(),
@@ -45,6 +58,7 @@ export const machineRecordSchema = z.object({
   latestCliVersion: z.string().nullable(),
   kind: z.enum(['local', 'remote']),
   enabledRuntimes: z.array(z.string()),
+  acceptsAutoDispatch: z.boolean().optional(),
   runningSteps: z.number().int().optional(),
   running: z.array(machineRunningThreadSchema).optional(),
   queued: z.array(machineQueuedThreadSchema).optional(),
@@ -52,6 +66,9 @@ export const machineRecordSchema = z.object({
   capabilities: machineCapabilitiesSchema.nullish(),
   harnessDrift: z.array(harnessDriftEntrySchema).optional(),
   claudeLogin: claudeLoginSchema.optional(),
+  syncHealth: machineSyncHealthSchema.nullish(),
+  roleNote: z.string().nullable().optional(),
+  tags: z.array(z.string()).optional(),
 });
 export type MachineRecord = z.infer<typeof machineRecordSchema>;
 
@@ -73,5 +90,8 @@ export const patchMachineBodySchema = z.object({
     .optional(),
   enabledRuntimes: z.array(z.enum(MACHINE_RUNTIMES)).optional(),
   isDefault: z.literal(true).optional(),
+  acceptsAutoDispatch: z.boolean().optional(),
+  roleNote: roleNoteSchema.nullable().optional(),
+  tags: roleTagsSchema.optional(),
 });
 export type PatchMachineBody = z.infer<typeof patchMachineBodySchema>;

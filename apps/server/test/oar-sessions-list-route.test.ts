@@ -1,12 +1,16 @@
 import { newChiefThreadId, oarSessionListResponseSchema } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { chiefThread, machine as machineTable, team as teamTable } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
+import { chiefThread, team as teamTable } from '../src/db/schema.js';
 import { newUuidv7 } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { createPairedDevice } from '../src/services/paired-devices.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { createPairedDevice } from '../src/services/machines/paired-devices.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-sessions-list-route';
 const disposables: Array<() => void> = [];
@@ -16,20 +20,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}` };
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
 }
 
 async function createWorkerSession(s: TestServer, token: string, machineId: string) {

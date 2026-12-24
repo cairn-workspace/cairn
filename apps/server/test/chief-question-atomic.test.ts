@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import { chiefMessage, notification } from '../src/db/schema.js';
-import { createOrGetQuestion } from '../src/services/chief-questions.js';
+import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

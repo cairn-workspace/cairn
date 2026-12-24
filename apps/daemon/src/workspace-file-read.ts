@@ -18,6 +18,10 @@ import {
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import {
+  AES_256_GCM_ALGORITHM,
+  AES_256_GCM_IV_BYTES,
+  AES_256_GCM_KEY_BYTES,
+  AES_256_GCM_TAG_BYTES,
   WORKSPACE_FILE_LIMIT,
   WORKSPACE_FILE_RAW_CHUNK_BYTES,
   WORKSPACE_FILE_RAW_LIMIT,
@@ -28,9 +32,6 @@ import {
 } from '@cairn/shared';
 import { ensurePrivateDir } from './private-fs.js';
 
-const KEY_BYTES = 32;
-const NONCE_BYTES = 12;
-const TAG_BYTES = 16;
 const INSTANCE_AAD = Buffer.from('cairn.workspace-file.instance.v1');
 const ENCRYPTION_KEY_LABEL = 'cairn.workspace-file.encryption-key.v1';
 const NONCE_KEY_LABEL = 'cairn.workspace-file.nonce-key.v1';
@@ -90,6 +91,7 @@ export interface WorkspaceFileService {
   supported(): boolean;
   probe(): Promise<boolean>;
   bind(root: string): string | null;
+  rootOf(instance: string): string | null;
   read(instance: string, path: string, signal?: AbortSignal): Promise<WorkspaceFileResult>;
   openRaw(
     instance: string,
@@ -130,7 +132,7 @@ function loadOrCreateKey(path: string): Buffer {
   const existing = readKeyFile(path);
   if (existing !== null) return existing;
   ensurePrivateDir(dirname(path));
-  const fresh = randomBytes(KEY_BYTES);
+  const fresh = randomBytes(AES_256_GCM_KEY_BYTES);
   const temporary = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
   const fd = openSync(
     temporary,
@@ -195,6 +197,35 @@ function isInside(root: string, target: string): boolean {
     !relation.startsWith(`..${sep}`) &&
     !isAbsolute(relation)
   );
+}
+
+const FILE_FLAGS = constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY;
+const DARWIN_O_NOFOLLOW_ANY = 0x20000000;
+
+async function openBeneath(rootFd: number, root: string, parts: string[]): Promise<FileHandle> {
+  if (process.platform === 'darwin') {
+    return fsPromises.open(join(root, ...parts), FILE_FLAGS | DARWIN_O_NOFOLLOW_ANY);
+  }
+  if (process.platform !== 'linux') {
+    return fsPromises.open(join(root, ...parts), FILE_FLAGS | constants.O_NOFOLLOW);
+  }
+  let parent: FileHandle | null = null;
+  try {
+    for (const name of parts.slice(0, -1)) {
+      const next: FileHandle = await fsPromises.open(
+        `/proc/self/fd/${parent?.fd ?? rootFd}/${name}`,
+        constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+      );
+      await parent?.close();
+      parent = next;
+    }
+    return await fsPromises.open(
+      `/proc/self/fd/${parent?.fd ?? rootFd}/${parts.at(-1)}`,
+      FILE_FLAGS | constants.O_NOFOLLOW,
+    );
+  } finally {
+    await parent?.close();
+  }
 }
 
 async function classifyOpenError(error: unknown, targetPath: string): Promise<WorkspaceFileResult> {
@@ -267,8 +298,8 @@ export function createWorkspaceFileService(
     const nonce = createHmac('sha256', nonceKey)
       .update(plaintext)
       .digest()
-      .subarray(0, NONCE_BYTES);
-    const cipher = createCipheriv('aes-256-gcm', encryption, nonce);
+      .subarray(0, AES_256_GCM_IV_BYTES);
+    const cipher = createCipheriv(AES_256_GCM_ALGORITHM, encryption, nonce);
     cipher.setAAD(INSTANCE_AAD);
     const body = Buffer.concat([cipher.update(plaintext), cipher.final()]);
     const instance = Buffer.concat([nonce, cipher.getAuthTag(), body]).toString('base64url');
@@ -278,19 +309,24 @@ export function createWorkspaceFileService(
   const open = (instance: string): InstancePayload | null => {
     if (instance.length > INSTANCE_MAX_CHARS) return null;
     const raw = Buffer.from(instance, 'base64url');
-    if (raw.toString('base64url') !== instance || raw.byteLength <= NONCE_BYTES + TAG_BYTES) {
+    if (
+      raw.toString('base64url') !== instance ||
+      raw.byteLength <= AES_256_GCM_IV_BYTES + AES_256_GCM_TAG_BYTES
+    ) {
       return null;
     }
     try {
       const decipher = createDecipheriv(
-        'aes-256-gcm',
+        AES_256_GCM_ALGORITHM,
         keys().encryption,
-        raw.subarray(0, NONCE_BYTES),
+        raw.subarray(0, AES_256_GCM_IV_BYTES),
       );
       decipher.setAAD(INSTANCE_AAD);
-      decipher.setAuthTag(raw.subarray(NONCE_BYTES, NONCE_BYTES + TAG_BYTES));
+      decipher.setAuthTag(
+        raw.subarray(AES_256_GCM_IV_BYTES, AES_256_GCM_IV_BYTES + AES_256_GCM_TAG_BYTES),
+      );
       const text = Buffer.concat([
-        decipher.update(raw.subarray(NONCE_BYTES + TAG_BYTES)),
+        decipher.update(raw.subarray(AES_256_GCM_IV_BYTES + AES_256_GCM_TAG_BYTES)),
         decipher.final(),
       ]).toString('utf8');
       const parsed = JSON.parse(text) as { r?: unknown; d?: unknown; i?: unknown; b?: unknown };
@@ -345,53 +381,9 @@ export function createWorkspaceFileService(
         return { ok: false, error: { status: 'gone' } };
       }
 
-      let currentPath = root;
-      for (const dirName of parts.slice(0, -1)) {
-        if (signal?.aborted) {
-          closeSync(opened.fd);
-          return { ok: false, error: { status: 'unavailable' } };
-        }
-        currentPath = join(currentPath, dirName);
-        let dirHandle: FileHandle;
-        try {
-          dirHandle = await fsPromises.open(
-            currentPath,
-            constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
-          );
-        } catch (error) {
-          closeSync(opened.fd);
-          const classified = await classifyOpenError(error, currentPath);
-          return {
-            ok: false,
-            error: classified.status === 'ok' ? { status: 'unavailable' } : classified,
-          };
-        }
-        try {
-          const dirStat = await dirHandle.stat({ bigint: true });
-          if (!dirStat.isDirectory()) {
-            closeSync(opened.fd);
-            return { ok: false, error: { status: 'unsupported' } };
-          }
-          const realDir = await fsPromises.realpath(currentPath);
-          if (realDir !== currentPath) {
-            closeSync(opened.fd);
-            return { ok: false, error: { status: 'unsupported' } };
-          }
-        } finally {
-          await dirHandle.close();
-        }
-      }
-
-      if (signal?.aborted) {
-        closeSync(opened.fd);
-        return { ok: false, error: { status: 'unavailable' } };
-      }
-      const targetPath = join(currentPath, parts[parts.length - 1] ?? '');
+      const targetPath = join(root, ...parts);
       try {
-        fileHandle = await fsPromises.open(
-          targetPath,
-          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_NOCTTY,
-        );
+        fileHandle = await openBeneath(opened.fd, root, parts);
       } catch (error) {
         closeSync(opened.fd);
         const classified = await classifyOpenError(error, targetPath);
@@ -399,6 +391,11 @@ export function createWorkspaceFileService(
           ok: false,
           error: classified.status === 'ok' ? { status: 'unavailable' } : classified,
         };
+      }
+      if (signal?.aborted) {
+        await fileHandle.close();
+        closeSync(opened.fd);
+        return { ok: false, error: { status: 'unavailable' } };
       }
 
       const info = await fileHandle.stat({ bigint: true });
@@ -408,7 +405,6 @@ export function createWorkspaceFileService(
         return { ok: false, error: { status: 'unsupported' } };
       }
 
-      // Guard against an ancestor directory being swapped for a symlink before open().
       const realTarget = await fsPromises.realpath(targetPath);
       if (realTarget !== targetPath) {
         await fileHandle.close();
@@ -491,6 +487,20 @@ export function createWorkspaceFileService(
         );
         return null;
       }
+    },
+
+    rootOf(instance) {
+      let payload: InstancePayload | null;
+      try {
+        payload = open(instance);
+      } catch {
+        return null;
+      }
+      if (payload === null || holdsKey(payload.root)) return null;
+      const opened = openRoot(payload.root);
+      if (opened.kind !== 'ok') return null;
+      closeSync(opened.fd);
+      return sameIdentity(opened.identity, payload.identity) ? payload.root : null;
     },
 
     async read(instance, path, signal) {

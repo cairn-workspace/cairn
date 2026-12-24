@@ -3,7 +3,7 @@ import { connect } from 'node:net';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   buildCredentialFreeMcpServers,
   buildHostToolsBridgeMcpServer,
@@ -169,6 +169,7 @@ describe('credential-free host-tools MCP config', () => {
         name: 'cairn',
         command: '/opt/cairn/cairn-runner',
         args: ['mcp-bridge', '--socket', bridge.socketPath],
+        origin: 'hostTools',
       });
       expect(config).not.toHaveProperty('env');
       expect(config).not.toHaveProperty('headers');

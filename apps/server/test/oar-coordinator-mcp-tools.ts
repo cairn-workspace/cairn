@@ -1,5 +1,5 @@
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import type { TestServer } from './helpers.js';
 
 export function testCoordinatorMcpTools(
@@ -8,6 +8,8 @@ export function testCoordinatorMcpTools(
     threadId?: string | null;
     projectId?: string | null;
     sessionId?: string;
+    turnPrompt?: string | null;
+    askUserParkMs?: number;
   } = {},
 ) {
   return buildCoordinatorMcpTools({
@@ -25,6 +27,8 @@ export function testCoordinatorMcpTools(
     projectId: opts.projectId ?? null,
     attachmentsDir: s.attachmentsDir,
     reposDir: s.reposDir,
+    ...(opts.askUserParkMs !== undefined ? { askUserParkMs: opts.askUserParkMs } : {}),
+    ...(opts.turnPrompt !== undefined ? { turnPrompt: () => opts.turnPrompt ?? null } : {}),
   });
 }
 

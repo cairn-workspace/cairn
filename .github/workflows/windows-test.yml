@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - apps/daemon/**
+      - packages/oar-runtime/**
       - packages/shared/**
       - .github/workflows/windows-test.yml
   push:
     branches: [main]
     paths:
       - apps/daemon/**
+      - packages/oar-runtime/**
       - packages/shared/**
       - .github/workflows/windows-test.yml
   workflow_dispatch:
@@ -30,11 +32,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           cache: pnpm
@@ -46,3 +48,87 @@ jobs:
       - name: Run Windows runner hook tests
         shell: pwsh
         run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/workspace-hooks.test.ts
+
+  windows-skills-mcp-sync:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Run Windows skills/mcp sync tests
+        shell: pwsh
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/skills-mcp-sync.test.ts
+
+  windows-codebuddy-compat:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Run Windows shell environment tests
+        shell: pwsh
+        run: pnpm --filter @cairn/shared exec vitest run test/shell-env.test.ts
+
+      - name: Run Windows CodeBuddy runtime tests
+        shell: pwsh
+        run: pnpm --filter @cairn/oar-runtime exec vitest run test/codebuddy-windows-compat.test.ts
+
+      - name: Run Windows CodeBuddy runner tests
+        shell: pwsh
+        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/codebuddy-windows-compat.test.ts test/harness-reconcile-windows.test.ts test/doctor-windows.test.ts
+
+  windows-account-login:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install the Doubao CLI
+        shell: pwsh
+        run: |
+          npm install -g @bytedance/doubao-cli
+          doubao --version
+          $doubaoCmd = (Get-Command doubao.cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+          if (-not $doubaoCmd) { $doubaoCmd = (Get-Command doubao).Source }
+          Add-Content -Path $env:GITHUB_ENV -Value "OAR_DOUBAO_BIN=$doubaoCmd"
+
+      - name: Run Windows account sign-in tests
+        shell: pwsh
+        env:
+          CAIRN_WINDOWS_DOUBAO_CLI: '1'
+        run: |
+          $env:CAIRN_WINDOWS_USER_HOME = $env:USERPROFILE
+          pnpm --filter @xiechimon/cairn-cli exec vitest run test/account-login-windows.test.ts test/account-detect-import-replace.test.ts

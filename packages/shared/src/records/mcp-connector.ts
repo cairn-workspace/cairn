@@ -214,7 +214,9 @@ const PRIVATE_IPV6 = /^(fc|fd|fe[89ab])[0-9a-f]{0,2}:/i;
 function isPrivateOrLocalMcpHost(hostname: string): boolean {
   const bare = (
     hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
-  ).toLowerCase();
+  )
+    .toLowerCase()
+    .replace(/\.+$/, '');
   if (
     isLoopbackHost(bare) ||
     bare.endsWith('.ts.net') ||
@@ -324,10 +326,6 @@ export interface McpConnectorOAuthMeta {
 }
 
 export const MCP_CONNECTOR_TRANSPORTS = ['http', 'stdio'] as const;
-export const MCP_CONNECTOR_SCOPES = ['global', 'project'] as const;
-export type McpConnectorScope = (typeof MCP_CONNECTOR_SCOPES)[number];
-export const mcpConnectorScopeSchema = z.enum(MCP_CONNECTOR_SCOPES);
-
 export const MCP_CONNECTOR_ORIGINS = ['cairn', 'local'] as const;
 export type McpConnectorOrigin = (typeof MCP_CONNECTOR_ORIGINS)[number];
 export const mcpConnectorOriginSchema = z.enum(MCP_CONNECTOR_ORIGINS);
@@ -351,10 +349,6 @@ export const mcpConnectorRecordSchema = z.object({
   command: z.string().nullable().optional(),
   args: z.array(z.string()).nullable().optional(),
   envKeys: z.array(z.string()).optional(),
-  scope: mcpConnectorScopeSchema.optional(),
-  projectId: recordId.nullable().optional(),
-  enabled: z.boolean().optional(),
-  machineIds: z.array(recordId).nullable().optional(),
   origin: mcpConnectorOriginSchema.optional(),
   sourceHarness: z.string().nullable().optional(),
   sourceMachineId: recordId.nullable().optional(),
@@ -365,6 +359,7 @@ export const mcpConnectorRecordSchema = z.object({
   status: mcpConnectorStatusSchema,
   statusReason: z.string().nullable(),
   toolCount: z.number().int().nullable(),
+  iconUrl: z.string().nullable().optional(),
   checkedAt: epochMs.nullable(),
   createdAt: epochMs,
   updatedAt: epochMs,
@@ -379,14 +374,13 @@ const catalogOptionsSchema = z.record(
     .regex(/^[^\p{Cc}]*$/u, 'no control characters'),
 );
 
-const stdioEnvSchema = z.record(
-  z
-    .string()
-    .min(1)
-    .max(200)
-    .regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
-  z.string().max(32_768),
-);
+const stdioEnvKeySchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
+
+const stdioEnvSchema = z.record(stdioEnvKeySchema, z.string().max(32_768));
 
 export const createMcpConnectorBodySchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -395,10 +389,6 @@ export const createMcpConnectorBodySchema = z.discriminatedUnion('kind', [
     slug: mcpConnectorSlugSchema,
     token: headerValue.optional(),
     options: catalogOptionsSchema.optional(),
-    scope: mcpConnectorScopeSchema.optional(),
-    projectId: recordId.nullable().optional(),
-    enabled: z.boolean().optional(),
-    machineIds: z.array(recordId).nullable().optional(),
   }),
   z.strictObject({
     kind: z.literal('custom'),
@@ -406,10 +396,6 @@ export const createMcpConnectorBodySchema = z.discriminatedUnion('kind', [
     label: z.string().trim().min(1).max(80),
     url: mcpConnectorUrlSchema,
     headers: connectorHeadersSchema.optional(),
-    scope: mcpConnectorScopeSchema.optional(),
-    projectId: recordId.nullable().optional(),
-    enabled: z.boolean().optional(),
-    machineIds: z.array(recordId).nullable().optional(),
   }),
   z.strictObject({
     kind: z.literal('stdio'),
@@ -418,10 +404,6 @@ export const createMcpConnectorBodySchema = z.discriminatedUnion('kind', [
     command: z.string().trim().min(1).max(500),
     args: z.array(z.string().max(2000)).max(200).optional(),
     env: stdioEnvSchema.optional(),
-    scope: mcpConnectorScopeSchema.optional(),
-    projectId: recordId.nullable().optional(),
-    enabled: z.boolean().optional(),
-    machineIds: z.array(recordId).nullable().optional(),
   }),
 ]);
 export type CreateMcpConnectorBody = z.infer<typeof createMcpConnectorBodySchema>;
@@ -436,10 +418,7 @@ export const patchMcpConnectorBodySchema = z
     command: z.string().trim().min(1).max(500).optional(),
     args: z.array(z.string().max(2000)).max(200).optional(),
     env: stdioEnvSchema.optional(),
-    scope: mcpConnectorScopeSchema.optional(),
-    projectId: recordId.nullable().optional(),
-    enabled: z.boolean().optional(),
-    machineIds: z.array(recordId).nullable().optional(),
+    keepEnvKeys: z.array(stdioEnvKeySchema).max(200).optional(),
   })
   .refine((body) => Object.keys(body).length > 0, { message: 'empty patch' });
 export type PatchMcpConnectorBody = z.infer<typeof patchMcpConnectorBodySchema>;

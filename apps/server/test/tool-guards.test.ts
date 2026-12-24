@@ -17,7 +17,7 @@ import {
   requireTeamConversation,
   requireTeamTodo,
   teamProjectRow,
-} from '../src/services/tool-guards.js';
+} from '../src/services/tasks/tool-guards.js';
 import { bootServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

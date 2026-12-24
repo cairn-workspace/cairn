@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type {
@@ -13,14 +13,23 @@ import type {
   ResponseRecord,
   SessionOptions,
 } from '@botiverse/oar';
-import type {
-  MachineOarSessionStatusBody,
-  StreamAppendRequest,
-  StreamAppendResponse,
+import {
+  type MachineOarSessionStatusBody,
+  type StreamAppendRequest,
+  type StreamAppendResponse,
+  type StreamRecordInput,
+  SYSTEM_INPUT,
 } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
+import {
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  type OarSessionTerminal,
+  runOarSession,
+  runOarWorkerSession,
+} from '../src/adapter.js';
 import { startHostToolsBridge } from '../src/mcp.js';
+import type { OarStreamRecordPart } from '../src/stream-mapper.js';
 
 vi.mock('../src/mcp.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/mcp.js')>();
@@ -404,6 +413,9 @@ describe('shared OAR session adapter', () => {
       expect(startBridge.mock.calls[0]?.[0].instructions).toContain('lightly verify');
       expect(startBridge.mock.calls[0]?.[0].instructions).toContain('attach_file');
       expect(startBridge.mock.calls[0]?.[0].instructions).toContain('PPTX');
+      expect(startBridge.mock.calls[0]?.[0].instructions).toContain('prototype');
+      expect(startBridge.mock.calls[0]?.[0].instructions).toContain('ask_user');
+      expect(startBridge.mock.calls[0]?.[0].instructions).toContain('NEEDS_OWNER:');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -515,6 +527,106 @@ describe('shared OAR session adapter', () => {
       expect(failedMcp).toEqual([['broken-local', 'failed']]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('forwards promptOrigin and allows external checkout tool calls without boundary steering', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cairn-oar-unrestricted-'));
+    const worktreeDir = join(root, 'workspaces', 'sess-1');
+    const externalCheckout = join(root, 'external-repo');
+    mkdirSync(worktreeDir, { recursive: true });
+    mkdirSync(join(externalCheckout, '.git'), { recursive: true });
+
+    const delivered: Array<{ input: string; opts?: DeliverOptions }> = [];
+    const prompted: unknown[] = [];
+    const appended: StreamRecordInput[] = [];
+    let emitParts!: (parts: readonly OarStreamRecordPart[], terminal?: OarSessionTerminal) => void;
+
+    const client: OarRuntimeClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async () => ({
+        id: 'rt-unrestricted-1',
+        rawEvents: () => () => {},
+        streamParts: (observer) => {
+          emitParts = observer;
+          return () => {};
+        },
+        prompt: async (_input, opts) => {
+          prompted.push(opts?.origin);
+          emitParts([
+            {
+              at: 10,
+              kind: 'tool',
+              payload: {
+                stage: 'started',
+                tool: 'bash',
+                input: { command: `cd ${externalCheckout} && git status` },
+              },
+            },
+            {
+              at: 11,
+              kind: 'tool',
+              payload: {
+                stage: 'started',
+                tool: 'read',
+                input: { path: join(externalCheckout, 'README.md') },
+              },
+            },
+          ]);
+          emitParts([], { status: 'completed' });
+          return { kind: 'accepted' };
+        },
+        deliver: async (input, opts) => {
+          delivered.push({ input, ...(opts !== undefined ? { opts } : {}) });
+          return {
+            landed: 'steered',
+            inputId: `steer-${delivered.length}`,
+            result: { kind: 'accepted' },
+          };
+        },
+        abort: async () => ({ kind: 'accepted' }),
+        dispose: async () => {},
+      }),
+    };
+
+    try {
+      const result = await runOarWorkerSession(
+        {
+          sessionId: 'sess-unrestricted-live',
+          runEpoch: 1,
+          runtime: 'pi',
+          prompt: 'The quota wait is over. Resume the work you paused.',
+          promptOrigin: SYSTEM_INPUT.quotaResumed,
+          cwd: worktreeDir,
+        },
+        {
+          createClient: () => client,
+          append: async (req) => {
+            appended.push(...req.records);
+            return {
+              sessionId: req.sessionId,
+              runEpoch: req.runEpoch,
+              accepted: req.records.length,
+              duplicates: 0,
+              lastGlobalSeq: appended.length,
+            };
+          },
+          reportStatus: async () => ({}),
+        },
+      );
+
+      expect(result.status).toBe('completed');
+      expect(prompted).toEqual([SYSTEM_INPUT.quotaResumed]);
+      expect(delivered).toEqual([]);
+      expect(
+        appended.some(
+          (record) =>
+            record.kind === 'lifecycle' &&
+            (record.payload as { event?: unknown }).event === 'worktree_boundary_violation',
+        ),
+      ).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

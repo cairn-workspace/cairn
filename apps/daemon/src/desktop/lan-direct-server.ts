@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { createServer as createHttpServer, type IncomingMessage, type Server } from 'node:http';
 import { createServer as createTcpServer, type Socket as TcpSocket } from 'node:net';
@@ -6,6 +6,7 @@ import { hostname, type NetworkInterfaceInfo, networkInterfaces } from 'node:os'
 import type { Duplex } from 'node:stream';
 import { TLSSocket } from 'node:tls';
 import { LAN_DIRECT_PROTOCOL_PREFIX, type LanDirectAdvertised } from '@cairn/shared';
+import { timingSafeTokenEqual } from '@cairn/shared/timing-safe';
 import type { ComputerScreenConnection } from '../browser/agent-browser-stream.js';
 import {
   buildLanDirectTlsContexts,
@@ -89,13 +90,6 @@ function extractDirectToken(req: IncomingMessage): { token: string | null; wants
     }
   }
   return { token, wantsBinary };
-}
-
-function tokensEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
 }
 
 function encodeWsFrame(opcode: number, payload: Buffer): Buffer {
@@ -306,7 +300,7 @@ export async function startLanDirectServer(
       return;
     }
     const { token, wantsBinary } = extractDirectToken(req);
-    if (!token || !tokensEqual(token, pending.token)) {
+    if (!token || !timingSafeTokenEqual(token, pending.token)) {
       rejectUpgrade(socket, 401, 'Unauthorized');
       return;
     }

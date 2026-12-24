@@ -9,8 +9,8 @@ import {
 } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { nowMs } from '../src/lib/ids.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { createOrGetQuestion } from '../src/services/chief-questions.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import { chunkMarkdownCodeFenceSafe } from '../src/services/im/chunking.js';
 import { createImService } from '../src/services/im/core.js';
 import {
@@ -464,6 +464,70 @@ describe('IM pairing code, TTL, limit, and allowlist', () => {
     expect(reissued?.status).toBe('pending');
     expect(reissued?.requestedAt).toBeGreaterThan(expiredAt);
     expect(reissued?.codeHash).toBe(hashCredential(reissuedCode));
+
+    await im.shutdown();
+  });
+
+  test('expired pending requests are hidden from listPairingRequests and deciding them does not permanently block the sender', async () => {
+    const s = bootServer();
+    const fake = fakeSlackSetup();
+    const im = createPlainIm(s, fake);
+    await im.createConnection(s.team.id, 'slack', {
+      appToken: 'xapp-1-test',
+      botToken: 'xoxb-test',
+    });
+    const send = (senderId: string, chatKey: string, messageId: string) =>
+      fake.emitMessage({
+        chat: { key: chatKey, kind: 'direct', title: null },
+        sender: { id: senderId, name: senderId },
+        text: 'hello',
+        images: [],
+        files: [],
+        messageId,
+        mentioned: false,
+      });
+
+    send('U-ACTIVE', 'D-ACTIVE', 'm-active-1');
+    send('U-STALE', 'D-STALE', 'm-stale-1');
+    await vi.waitFor(() => expect(fake.sent).toHaveLength(2));
+
+    const staleRow = s.db
+      .select()
+      .from(imPairingRequest)
+      .where(eq(imPairingRequest.senderId, 'U-STALE'))
+      .get();
+    expect(staleRow).toBeDefined();
+
+    const expiredAt = nowMs() - PAIRING_CODE_TTL_MS - 1_000;
+    s.db
+      .update(imPairingRequest)
+      .set({ requestedAt: expiredAt })
+      .where(eq(imPairingRequest.id, staleRow!.id))
+      .run();
+
+    const listed = im.listPairingRequests(s.team.id);
+    expect(listed.map((r) => r.senderId)).toEqual(['U-ACTIVE']);
+
+    await expect(
+      im.decidePairingRequest(s.team.id, staleRow!.id, 'approved'),
+    ).rejects.toMatchObject({
+      status: 410,
+    });
+
+    const afterExpiredApprove = s.db
+      .select()
+      .from(imPairingRequest)
+      .where(eq(imPairingRequest.id, staleRow!.id))
+      .get();
+    expect(afterExpiredApprove?.status).toBe('pending');
+    expect(afterExpiredApprove?.codeHash).toBeNull();
+
+    send('U-STALE', 'D-STALE', 'm-stale-2');
+    await vi.waitFor(() => expect(fake.sent).toHaveLength(3));
+    const refreshed = im.listPairingRequests(s.team.id);
+    expect(refreshed.map((r) => r.senderId)).toContain('U-STALE');
+    const approved = await im.decidePairingRequest(s.team.id, staleRow!.id, 'approved');
+    expect(approved.status).toBe('approved');
 
     await im.shutdown();
   });

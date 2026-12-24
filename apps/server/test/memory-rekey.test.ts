@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { agentMemory, project as projectTable, routingRule } from '../src/db/schema.js';
+import { agentMemory, project as projectTable } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { injectMemories, listMemoryEntries, saveMemoryEntry } from '../src/services/memory.js';
-import { projectTurnContext } from '../src/services/project-instructions.js';
+import {
+  injectMemories,
+  listMemoryEntries,
+  saveMemoryEntry,
+} from '../src/services/memory/memory.js';
+import { projectTurnContext } from '../src/services/projects/project-instructions.js';
 import { executeWorkerMemoryTool } from './chief-harness.js';
 import { bootServer, type TestServer } from './helpers.js';
 
@@ -34,36 +38,6 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
     });
     if (!('id' in row)) throw new Error('memory not saved');
     return row;
-  }
-
-  function insertSessionRule() {
-    s.db
-      .insert(routingRule)
-      .values({
-        id: 'session-rule',
-        teamId: s.team.id,
-        use: 'session',
-        provider: 'stub-gw',
-        modelId: 'stub-model',
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
-  }
-
-  function _insertReviewRule() {
-    s.db
-      .insert(routingRule)
-      .values({
-        id: 'review-rule',
-        teamId: s.team.id,
-        use: 'review',
-        provider: 'stub-gw',
-        modelId: 'stub-model',
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
   }
 
   function insertAdoptedCopy(original: {
@@ -174,7 +148,6 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
 
   test('an adopted routing-rule copy is not listed or injected beside the original', () => {
     const original = save({ agentId: 'planner', content: 'english commits', source: 'Planner' });
-    insertSessionRule();
     insertAdoptedCopy(original);
     const listed = listMemoryEntries(s.db, { agentId: 'builder', teamId: s.team.id });
     expect(listed).toHaveLength(1);
@@ -239,7 +212,6 @@ describe('memory re-key behind routing rules (#2577 PR 6)', () => {
   });
 
   test('worker save_memory records the actor name when the owner is a routing rule', async () => {
-    insertSessionRule();
     const row = JSON.parse(
       await executeWorkerMemoryTool(
         s.db,

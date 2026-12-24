@@ -1,20 +1,51 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
+import { ENV_VARS } from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import {
   clearHealthyRecord,
+  clearSettledFailures,
   pruneOldVersionSlots,
   RUNNER_PREBOOT_DEADLINE_MS,
+  RUNNER_PROBATION_SUSTAINED_MS,
   readHealthyRecord,
   readSelfUpdateState,
+  recordVersionFailure,
   resolveSlotEntryPath,
   SELF_UPDATE_EXIT_CODE,
   selfUpdatePaths,
   syncBaseBinaryOverride,
-  writeSelfUpdateState,
+  updateSelfUpdateState,
 } from './self-update.js';
+import {
+  BOOTSTRAP_ENV,
+  BOOTSTRAP_HANDOFF_EXIT_CODE,
+  bootstrapSlotsToKeep,
+  chooseBootstrap,
+  WATCH_INTERVAL_MS,
+  WATCH_STALL_MS,
+} from './self-update-shim.js';
+
+const SPAWN_RETRY_BASE_MS = 1_000;
+const SPAWN_RETRY_MAX_MS = 30_000;
 
 function nodeSpawnArgv(entryPath: string, argv: readonly string[]): string[] {
   return entryPath.endsWith('.ts') ? ['--import', 'tsx', entryPath, ...argv] : [entryPath, ...argv];
+}
+
+function withoutBootstrapEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const next = { ...env };
+  for (const key of Object.values(BOOTSTRAP_ENV)) delete next[key];
+  return next;
+}
+
+interface ChildResult {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  timedOutPreBoot: boolean;
+  spawnError: boolean;
 }
 
 export async function runSelfUpdateBootstrap(opts: {
@@ -25,24 +56,45 @@ export async function runSelfUpdateBootstrap(opts: {
   env?: NodeJS.ProcessEnv;
   preBootTimeoutMs?: number;
   now?: () => number;
+  monotonicNow?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  supervisor?: { id: string; confirm: () => void };
 }): Promise<number> {
+  const confirmSupervisor = opts.supervisor?.confirm ?? (() => {});
   const env = opts.env ?? process.env;
   const now = opts.now ?? Date.now;
+  const monotonicNow = opts.monotonicNow ?? (() => performance.now());
   const preBootTimeoutMs = opts.preBootTimeoutMs ?? RUNNER_PREBOOT_DEADLINE_MS;
   const { versionsDir } = selfUpdatePaths(opts.cairnHome);
   syncBaseBinaryOverride(opts.cairnHome, opts.baseReleaseVersion);
 
   let stopping = false;
   let activeChild: ReturnType<typeof spawn> | null = null;
+  let wakeSleep: (() => void) | null = null;
   const forwardStop = (signal: NodeJS.Signals) => {
     stopping = true;
     activeChild?.kill(signal);
+    wakeSleep?.();
   };
   const onTerm = () => forwardStop('SIGTERM');
   const onInt = () => forwardStop('SIGINT');
   process.on('SIGTERM', onTerm);
   process.on('SIGINT', onInt);
 
+  const pause = (ms: number): Promise<void> => {
+    if (opts.sleep !== undefined) return opts.sleep(ms);
+    return new Promise<void>((resolvePause) => {
+      const timer = setTimeout(resolvePause, ms);
+      wakeSleep = () => {
+        clearTimeout(timer);
+        resolvePause();
+      };
+    }).finally(() => {
+      wakeSleep = null;
+    });
+  };
+
+  let spawnFailures = 0;
   try {
     while (!stopping) {
       let state = readSelfUpdateState(opts.cairnHome);
@@ -62,123 +114,149 @@ export async function runSelfUpdateBootstrap(opts: {
             attemptId = randomUUID();
             clearHealthyRecord(opts.cairnHome);
           }
+        } else if (
+          state.pending === candidateVersion &&
+          !existsSync(`${versionsDir}/${candidateVersion}`)
+        ) {
+          updateSelfUpdateState(opts.cairnHome, (latest) => ({ ...latest, pending: null }));
+          continue;
         } else if (state.pending === candidateVersion) {
-          const restored = state.activeVersion ?? opts.baseReleaseVersion ?? 'base';
-          state = {
-            ...state,
-            pending: null,
-            blocked: {
-              ...state.blocked,
-              [candidateVersion]: { at: now(), reason: 'missing runner binary in slot' },
-            },
-            notice: {
-              failedVersion: candidateVersion,
-              restoredVersion: restored,
+          updateSelfUpdateState(opts.cairnHome, (latest) =>
+            recordVersionFailure(latest, {
+              version: candidateVersion,
+              restoredVersion: latest.activeVersion ?? opts.baseReleaseVersion ?? 'base',
               reason: 'missing runner binary in slot',
               at: now(),
-            },
-          };
-          writeSelfUpdateState(opts.cairnHome, state);
+            }),
+          );
           continue;
         } else {
-          state = { ...state, activeVersion: null, previousVersion: null };
-          writeSelfUpdateState(opts.cairnHome, state);
+          state = updateSelfUpdateState(opts.cairnHome, (latest) => ({
+            ...latest,
+            activeVersion: null,
+            previousVersion: null,
+          }));
         }
       }
 
-      const startedAt = now();
       const childEnv: NodeJS.ProcessEnv = {
-        ...env,
-        CAIRN_HOME: opts.cairnHome,
+        ...withoutBootstrapEnv(env),
+        [ENV_VARS.home]: opts.cairnHome,
         CAIRN_SELF_UPDATE_CHILD: '1',
         ...(attemptId !== null ? { CAIRN_SELF_UPDATE_ATTEMPT: attemptId } : {}),
         ...(launchedVersion !== 'base' ? { CAIRN_SELF_UPDATE_TARGET: launchedVersion } : {}),
       };
 
-      const result = await new Promise<{ code: number | null; timedOutPreBoot: boolean }>(
-        (resolveExit) => {
-          let settled = false;
-          let timedOutPreBoot = false;
-          const finish = (code: number | null) => {
-            if (settled) return;
-            settled = true;
-            clearInterval(watchTimer);
-            resolveExit({ code, timedOutPreBoot });
-          };
-          const child = spawn(process.execPath, nodeSpawnArgv(entryPath, opts.argv), {
-            stdio: 'inherit',
-            env: childEnv,
+      const result = await new Promise<ChildResult>((resolveExit) => {
+        let settled = false;
+        let timedOutPreBoot = false;
+        let observedMs = 0;
+        let lastTickAt = monotonicNow();
+        const finish = (outcome: Omit<ChildResult, 'timedOutPreBoot'>) => {
+          if (settled) return;
+          settled = true;
+          clearInterval(watchTimer);
+          resolveExit({ ...outcome, timedOutPreBoot });
+        };
+        const child = spawn(nodeExecPath(), nodeSpawnArgv(entryPath, opts.argv), {
+          stdio: 'inherit',
+          env: childEnv,
+        });
+        activeChild = child;
+        const promoteIfConfirmed = () => {
+          if (!isProbation || attemptId === null) return;
+          const healthy = readHealthyRecord(opts.cairnHome);
+          if (
+            healthy === null ||
+            healthy.attemptId !== attemptId ||
+            healthy.status !== 'confirmed'
+          ) {
+            return;
+          }
+          let promoted = false;
+          const updated = updateSelfUpdateState(opts.cairnHome, (latest) => {
+            if (latest.pending !== launchedVersion) return latest;
+            promoted = true;
+            return clearSettledFailures(
+              {
+                ...latest,
+                previousVersion: latest.activeVersion,
+                activeVersion: launchedVersion,
+                pending: null,
+                notice: null,
+              },
+              launchedVersion,
+            );
           });
-          activeChild = child;
-          const promoteIfConfirmed = () => {
-            if (!isProbation || attemptId === null) return;
-            const healthy = readHealthyRecord(opts.cairnHome);
-            if (
-              healthy !== null &&
-              healthy.attemptId === attemptId &&
-              healthy.status === 'confirmed'
-            ) {
-              const latest = readSelfUpdateState(opts.cairnHome);
-              if (latest.pending === launchedVersion) {
-                const updated: typeof latest = {
-                  ...latest,
-                  previousVersion: latest.activeVersion,
-                  activeVersion: launchedVersion,
-                  pending: null,
-                  notice: null,
-                };
-                writeSelfUpdateState(opts.cairnHome, updated);
-                const keep = new Set<string>([launchedVersion]);
-                if (updated.previousVersion !== null) keep.add(updated.previousVersion);
-                pruneOldVersionSlots(opts.cairnHome, keep);
-                clearHealthyRecord(opts.cairnHome);
-                isProbation = false;
-              }
-            }
-          };
-          const watchTimer = setInterval(() => {
-            promoteIfConfirmed();
-            if (!isProbation) return;
-            const healthy = readHealthyRecord(opts.cairnHome);
-            const booted = healthy !== null && healthy.attemptId === attemptId;
-            if (!booted && now() - startedAt >= preBootTimeoutMs) {
-              timedOutPreBoot = true;
-              child.kill('SIGTERM');
-            }
-          }, 250);
-          watchTimer.unref?.();
-          child.on('exit', (code) => {
-            promoteIfConfirmed();
-            finish(code);
+          if (!promoted) return;
+          confirmSupervisor();
+          const keep = new Set<string>([launchedVersion, ...bootstrapSlotsToKeep(opts.cairnHome)]);
+          if (updated.previousVersion !== null) keep.add(updated.previousVersion);
+          pruneOldVersionSlots(opts.cairnHome, {
+            keepVersions: keep,
+            stagedAfterVersion: launchedVersion,
+            blocked: updated.blocked,
+            now: now(),
           });
-          child.on('error', () => finish(1));
-        },
-      );
+          clearHealthyRecord(opts.cairnHome);
+          isProbation = false;
+        };
+        const watchTimer = setInterval(() => {
+          promoteIfConfirmed();
+          const tickAt = monotonicNow();
+          const gap = tickAt - lastTickAt;
+          lastTickAt = tickAt;
+          if (gap <= WATCH_STALL_MS) observedMs += gap;
+          if (observedMs >= RUNNER_PROBATION_SUSTAINED_MS) confirmSupervisor();
+          if (!isProbation) return;
+          const healthy = readHealthyRecord(opts.cairnHome);
+          const booted = healthy !== null && healthy.attemptId === attemptId;
+          if (!booted && observedMs >= preBootTimeoutMs) {
+            timedOutPreBoot = true;
+            child.kill('SIGTERM');
+          }
+        }, WATCH_INTERVAL_MS);
+        watchTimer.unref?.();
+        child.on('exit', (code, signal) => {
+          promoteIfConfirmed();
+          finish({ code, signal, spawnError: false });
+        });
+        child.on('error', () => finish({ code: null, signal: null, spawnError: true }));
+      });
       activeChild = null;
 
       if (stopping) return 0;
-      if (result.code === SELF_UPDATE_EXIT_CODE) continue;
+      confirmSupervisor();
+      if (result.spawnError) {
+        spawnFailures += 1;
+        await pause(Math.min(SPAWN_RETRY_BASE_MS * 2 ** (spawnFailures - 1), SPAWN_RETRY_MAX_MS));
+        continue;
+      }
+      spawnFailures = 0;
+      if (result.code === SELF_UPDATE_EXIT_CODE) {
+        if (
+          opts.supervisor !== undefined &&
+          chooseBootstrap(opts.cairnHome).id !== opts.supervisor.id
+        ) {
+          return BOOTSTRAP_HANDOFF_EXIT_CODE;
+        }
+        continue;
+      }
 
       if (isProbation) {
-        const latest = readSelfUpdateState(opts.cairnHome);
-        const restored = latest.activeVersion ?? opts.baseReleaseVersion ?? 'base';
         const reason = result.timedOutPreBoot
           ? 'timed out before startup check passed'
-          : `exited with code ${result.code ?? 'signal'} before confirmation`;
-        writeSelfUpdateState(opts.cairnHome, {
-          ...latest,
-          pending: null,
-          blocked: {
-            ...latest.blocked,
-            [launchedVersion]: { at: now(), reason },
-          },
-          notice: {
-            failedVersion: launchedVersion,
-            restoredVersion: restored,
+          : result.signal !== null
+            ? `killed by ${result.signal} before confirmation`
+            : `exited with code ${result.code} before confirmation`;
+        updateSelfUpdateState(opts.cairnHome, (latest) =>
+          recordVersionFailure(latest, {
+            version: launchedVersion,
+            restoredVersion: latest.activeVersion ?? opts.baseReleaseVersion ?? 'base',
             reason,
             at: now(),
-          },
-        });
+          }),
+        );
         clearHealthyRecord(opts.cairnHome);
         continue;
       }
@@ -188,6 +266,7 @@ export async function runSelfUpdateBootstrap(opts: {
     }
     return 0;
   } finally {
+    (activeChild as ReturnType<typeof spawn> | null)?.kill('SIGTERM');
     process.off('SIGTERM', onTerm);
     process.off('SIGINT', onInt);
   }

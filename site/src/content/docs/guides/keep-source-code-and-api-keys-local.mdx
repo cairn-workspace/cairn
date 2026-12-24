@@ -15,7 +15,7 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Where do my source code, model tokens, and secrets live when using Cairn?","acceptedAnswer":{"@type":"Answer","text":"On macOS desktop, server.db and secretbox.key live under ~/Library/Application Support/@cairn/desktop. On npm/CLI setups, server data lives in ~/.cairn/server and Runner worktrees live in ~/.cairn/workspaces (or /data in Docker). Model keys are encrypted with secretbox.key and never sent to a Cairn cloud."}}]}'
+    content: '{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Where do my source code, model tokens, and secrets live when using Cairn?","acceptedAnswer":{"@type":"Answer","text":"On macOS desktop, server.db and secretbox.key live in the server folder of ~/Library/Application Support/com.xiechimon.cairn. On npm/CLI setups, server data lives in ~/.cairn/server and Runner worktrees live in ~/.cairn/workspaces (or /data in Docker). Model keys are encrypted with secretbox.key and never sent to a Cairn cloud."}}]}'
 ---
 
 All Cairn project data, SQLite databases, git worktrees, and encrypted credentials stay on your own disks—never on a Cairn-hosted server. Model prompts and code snippets only travel directly from your Runner or server to the model provider or custom endpoint you explicitly configured.
@@ -24,8 +24,8 @@ All Cairn project data, SQLite databases, git worktrees, and encrypted credentia
 
 | Install mode | Server DB & encryption key | Runner state & git worktrees |
 |---|---|---|
-| **Mac desktop app** | `~/Library/Application Support/@cairn/desktop/` (`server.db`, `secretbox.key`, `vapid.json`) | Bundled `runner/` inside `@cairn/desktop` (`machine.json`, `daemon.log`, `workspaces/`) |
-| **Linux desktop archive** | `$XDG_CONFIG_HOME/@cairn/desktop/` (default `~/.config/@cairn/desktop/`) | Bundled `runner/` inside `@cairn/desktop` |
+| **Mac desktop app** | `~/Library/Application Support/com.xiechimon.cairn/server/` (`server.db`, `secretbox.key`, `vapid.json`) | `~/Library/Application Support/com.xiechimon.cairn/` (`machine.json`, `daemon.log`, `workspaces/`) |
+| **Windows desktop app** | `%APPDATA%\com.xiechimon.cairn\server\` | `%APPDATA%\com.xiechimon.cairn\` |
 | **Advanced: standalone server / CLI Runner** | `~/.cairn/server/` (`CAIRN_HOME` overrides) | `~/.cairn/` (`machine.json`, `daemon.log`, `workspaces/`) |
 | **Advanced: Docker server** | `/data` volume (`CAIRN_HOME=/data`) | Separate Runner host `~/.cairn/` |
 

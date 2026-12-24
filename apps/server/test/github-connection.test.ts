@@ -7,7 +7,7 @@ import {
   deleteGithubConnection,
   openGithubToken,
   upsertGithubConnection,
-} from '../src/services/github-connection.js';
+} from '../src/services/integrations/github-connection.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const TOKEN = 'ghp_super_secret_token_value';

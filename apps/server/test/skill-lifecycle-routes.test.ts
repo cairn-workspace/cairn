@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { skillState } from '../src/db/schema.js';
+import { machine, skillState, team } from '../src/db/schema.js';
 import {
   archiveSkill,
   distillReflexionCandidate,
   gateAndPromoteReflexion,
   pruneReflexionSkills,
-} from '../src/services/skill-lifecycle.js';
-import { updateLocalSkill } from '../src/services/skills.js';
+} from '../src/services/integrations/skill-lifecycle.js';
+import { updateLocalSkill } from '../src/services/integrations/skills.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const DAY = 24 * 60 * 60_000;
@@ -233,5 +233,131 @@ describe('skill lifecycle routes', () => {
     expect(pruneRes.status).toBe(200);
     const pruneBody = (await pruneRes.json()) as { archivedIds: string[] };
     expect(pruneBody.archivedIds).toContain(promotedBody.candidate.id);
+  });
+
+  test('PATCH /skills/:sid/state rejects unknown, path-traversal, deleted, and archived skills without creating ghost rows', async () => {
+    s = bootServer();
+    writeSkill('real-skill');
+
+    const missing = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/skills/nope/state`, {
+      enabled: false,
+    });
+    expect(missing.status).toBe(404);
+
+    const traversal = await req(
+      s.app,
+      'PATCH',
+      `/api/teams/${s.team.id}/skills/..%2Fescape/state`,
+      { enabled: false },
+    );
+    expect(traversal.status).toBe(404);
+    expect(s.db.select().from(skillState).all()).toEqual([]);
+
+    const ok = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/skills/real-skill/state`, {
+      enabled: false,
+    });
+    expect(ok.status).toBe(200);
+
+    const del = await req(s.app, 'DELETE', `/api/teams/${s.team.id}/skills/real-skill`);
+    expect(del.status).toBe(200);
+
+    const afterDelete = await req(
+      s.app,
+      'PATCH',
+      `/api/teams/${s.team.id}/skills/real-skill/state`,
+      { enabled: true },
+    );
+    expect(afterDelete.status).toBe(404);
+    expect(s.db.select().from(skillState).all()).toEqual([]);
+
+    writeSkill('archived-skill');
+    archiveSkill(
+      s.db,
+      s.skillsDir,
+      {
+        id: 'archived-skill',
+        dir: join(s.skillsDir, 'archived-skill'),
+        dirName: 'archived-skill',
+      },
+      Date.now(),
+    );
+    const afterArchive = await req(
+      s.app,
+      'PATCH',
+      `/api/teams/${s.team.id}/skills/archived-skill/state`,
+      { enabled: false },
+    );
+    expect(afterArchive.status).toBe(404);
+  });
+
+  test('skill state routes validate machineIds against active machines in the team', async () => {
+    s = bootServer();
+    writeSkill('scoped-skill');
+    const now = Date.now();
+    s.db.insert(team).values({ id: 'other-team', name: 'Other Team', createdAt: now }).run();
+    s.db
+      .insert(machine)
+      .values([
+        {
+          id: 'm-active',
+          teamId: s.team.id,
+          name: 'Active',
+          online: true,
+        },
+        {
+          id: 'm-retired',
+          teamId: s.team.id,
+          name: 'Retired',
+          online: false,
+          retiredAt: now,
+        },
+        {
+          id: 'm-foreign',
+          teamId: 'other-team',
+          name: 'Foreign',
+          online: true,
+        },
+      ])
+      .run();
+
+    for (const badIds of [['m-missing'], ['m-retired'], ['m-foreign']]) {
+      const skillRes = await req(
+        s.app,
+        'PATCH',
+        `/api/teams/${s.team.id}/skills/scoped-skill/state`,
+        { machineIds: badIds },
+      );
+      expect(skillRes.status).toBe(400);
+    }
+
+    const dedupSkill = await req(
+      s.app,
+      'PATCH',
+      `/api/teams/${s.team.id}/skills/scoped-skill/state`,
+      { machineIds: ['m-active', 'm-active'] },
+    );
+    expect(dedupSkill.status).toBe(200);
+    expect(
+      s.db
+        .select()
+        .from(skillState)
+        .all()
+        .find((r) => r.skillId === 'scoped-skill')?.machineIds,
+    ).toEqual(['m-active']);
+
+    const emptySkill = await req(
+      s.app,
+      'PATCH',
+      `/api/teams/${s.team.id}/skills/scoped-skill/state`,
+      { machineIds: [] },
+    );
+    expect(emptySkill.status).toBe(200);
+    expect(
+      s.db
+        .select()
+        .from(skillState)
+        .all()
+        .find((r) => r.skillId === 'scoped-skill')?.machineIds,
+    ).toBeNull();
   });
 });

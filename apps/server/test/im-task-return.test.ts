@@ -10,9 +10,9 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { enqueueOwnershipWake } from '../src/services/chief/wakes.js';
-import { addChiefWatch, triggerChiefWakes } from '../src/services/chief.js';
-import { finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
+import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
+import { addChiefWatch, triggerChiefWakes } from '../src/services/coordinator/service.js';
+import { enqueueOwnershipWake } from '../src/services/coordinator/wakes.js';
 import { createImService, type ImService } from '../src/services/im/core.js';
 import { setImRuntime } from '../src/services/im/runtime.js';
 import type {
@@ -21,7 +21,7 @@ import type {
   ImInboundMessage,
   ImOutboundMessage,
 } from '../src/services/im/types.js';
-import { createAutonomousTodo, getTodo } from '../src/services/todos.js';
+import { createAutonomousTodo, getTodo } from '../src/services/tasks/todos.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;

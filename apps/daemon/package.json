@@ -16,7 +16,7 @@
     "node": ">=24.0.0"
   },
   "bin": {
-    "cairn": "dist/cli.mjs"
+    "cairn-runner": "dist/cli.mjs"
   },
   "files": [
     "dist"
@@ -32,11 +32,14 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "2.1.0",
     "@botiverse/oar": "0.154.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "@xterm/headless": "^6.0.0",
     "bonjour-service": "^1.4.4",
     "commander": "15.0.0",
+    "jsonc-parser": "3.3.1",
     "node-pty": "^1.1.0",
     "pino": "10.3.1",
+    "smol-toml": "1.9.1",
     "undici": "8.12.4",
     "zod": "4.6.7"
   },

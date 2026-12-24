@@ -1,11 +1,10 @@
 import type { ImPlatform } from '@cairn/shared';
 import { imDiagnosticsResponseSchema } from '@cairn/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import { seed } from '../src/db/seed.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js';
 import { createImService, type ImService } from '../src/services/im/core.js';
 import { ImSendError } from '../src/services/im/errors.js';
 import { setImRuntime } from '../src/services/im/runtime.js';
@@ -17,7 +16,8 @@ import type {
   ImInboundMessage,
   ImOutboundMessage,
 } from '../src/services/im/types.js';
-import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
+import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
+import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const sessions: { handlers: ImConnectionHandlers; sent: ImOutboundMessage[] }[] = [];

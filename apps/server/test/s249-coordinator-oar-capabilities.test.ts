@@ -12,14 +12,14 @@ import {
 } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { buildCoordinatorDiagnostics } from '../src/services/coordinator-diagnostics.js';
+import { buildCoordinatorDiagnostics } from '../src/services/coordinator/coordinator-diagnostics.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
-} from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+} from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

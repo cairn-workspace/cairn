@@ -7,21 +7,24 @@ afterEach(() => {
 
 describe('KeyedWakeup', () => {
   test('blocks until notify is called and wakes immediately', async () => {
+    vi.useFakeTimers();
     const wakeup = new KeyedWakeup();
     let done = false;
     const waitPromise = wakeup.wait('req-1', 5_000).then(() => {
       done = true;
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(done).toBe(false);
-    const start = performance.now();
+
     wakeup.notify('req-1');
     await waitPromise;
     expect(done).toBe(true);
-    expect(performance.now() - start).toBeLessThan(100);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   test('wakes all concurrent waiters on notify and preserves others when one aborts', async () => {
+    vi.useFakeTimers();
     const wakeup = new KeyedWakeup();
     const controller = new AbortController();
     let firstDone = false;
@@ -32,14 +35,18 @@ describe('KeyedWakeup', () => {
     const second = wakeup.wait('shared', 5_000).then(() => {
       secondDone = true;
     });
+
     controller.abort();
     await first;
     expect(firstDone).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 15));
+
+    await vi.advanceTimersByTimeAsync(1_000);
     expect(secondDone).toBe(false);
+
     wakeup.notify('shared');
     await second;
     expect(secondDone).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   test('resolves without scheduling a timer when timeoutMs <= 0 or signal is already aborted', async () => {

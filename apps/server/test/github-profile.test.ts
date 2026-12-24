@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { githubConnection as githubConnectionTable, user as userTable } from '../src/db/schema.js';
 import { defaultOwnerName } from '../src/db/seed.js';
-import { adoptGithubProfile } from '../src/services/github-profile.js';
+import { adoptGithubProfile } from '../src/services/integrations/github-profile.js';
 import { bootServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

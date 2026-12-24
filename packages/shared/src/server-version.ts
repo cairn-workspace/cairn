@@ -1,6 +1,7 @@
 import semver from 'semver';
 import { z } from 'zod';
-import { type DesktopUpdateBlocker, isHotStampRunnerVersion } from './desktop-shell.js';
+import type { DesktopUpdateBlocker } from './desktop-shell.js';
+import { isHotStampRunnerVersion } from './desktop-shell-release.js';
 
 export const HOST_UPDATE_REQUEST_FILE = 'host-update-request.json';
 export const HOST_UPDATE_STATUS_FILE = 'host-update-status.json';

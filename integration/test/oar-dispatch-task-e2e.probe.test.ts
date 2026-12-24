@@ -19,7 +19,7 @@ import {
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
 import { sha256Hex } from '../../apps/server/src/lib/crypto.js';
-import { ensureChief } from '../../apps/server/src/services/chief-store.js';
+import { ensureChief } from '../../apps/server/src/services/coordinator/coordinator-store.js';
 import {
   bootServer,
   insertMachine,
@@ -27,7 +27,7 @@ import {
   type TestServer,
 } from '../../apps/server/test/helpers.js';
 import { testCoordinatorMcpTool } from '../../apps/server/test/oar-coordinator-mcp-tools.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 
 // Opt-in only: the live probe runs the real agy CLI (consumes quota, needs local
 // auth). The default suite collects it but never invokes the runtime.

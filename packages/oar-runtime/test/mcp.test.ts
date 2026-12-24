@@ -519,7 +519,7 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
     }
   });
 
-  test('defaults server name to cairn and serves built-in genui MCP resources & instructions', async () => {
+  test('defaults server name to cairn and serves built-in MCP skill resources & instructions', async () => {
     const directory = shortTempDir('oar-runtime-res-');
     const bridge = await startHostToolsBridge({
       directory,
@@ -548,51 +548,33 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
       expect(init.result).toMatchObject({
         serverInfo: { name: 'cairn' },
         capabilities: { tools: {}, resources: {} },
-        instructions: expect.stringContaining('skill://genui/SKILL.md'),
+        instructions: expect.stringContaining('skill://skill-creator/SKILL.md'),
       });
 
       peer.send({ jsonrpc: '2.0', id: 'list-res', method: 'resources/list' });
       const listed = (await peer.response('list-res')).result as {
         resources: Array<{ uri: string; mimeType?: string }>;
       };
-      expect(listed.resources.map((r) => r.uri)).toEqual([
-        'skill://genui/SKILL.md',
-        'skill://genui/references/controls.md',
-        'skill://genui/references/expressions.md',
-        'skill://genui/references/layout-text.md',
-        'skill://genui/references/svg.md',
-        'skill://skill-creator/SKILL.md',
-      ]);
+      expect(listed.resources.map((r) => r.uri)).toEqual(['skill://skill-creator/SKILL.md']);
 
       peer.send({
         jsonrpc: '2.0',
         id: 'read-skill',
         method: 'resources/read',
-        params: { uri: 'skill://genui/SKILL.md' },
+        params: { uri: 'skill://skill-creator/SKILL.md' },
       });
       const skillDoc = (await peer.response('read-skill')).result as {
         contents: Array<{ uri: string; mimeType?: string; text: string }>;
       };
-      expect(skillDoc.contents[0]?.uri).toBe('skill://genui/SKILL.md');
+      expect(skillDoc.contents[0]?.uri).toBe('skill://skill-creator/SKILL.md');
       expect(skillDoc.contents[0]?.mimeType).toBe('text/markdown');
-      expect(skillDoc.contents[0]?.text).toContain('cairn.sendPrompt');
-
-      peer.send({
-        jsonrpc: '2.0',
-        id: 'read-svg',
-        method: 'resources/read',
-        params: { uri: 'skill://genui/references/svg.md' },
-      });
-      const svgDoc = (await peer.response('read-svg')).result as {
-        contents: Array<{ uri: string; text: string }>;
-      };
-      expect(svgDoc.contents[0]?.text).toContain('<Mock');
+      expect(skillDoc.contents[0]?.text).toContain('skill-creator');
 
       peer.send({
         jsonrpc: '2.0',
         id: 'read-missing',
         method: 'resources/read',
-        params: { uri: 'skill://genui/references/nonexistent.md' },
+        params: { uri: 'skill://genui/SKILL.md' },
       });
       expect((await peer.response('read-missing')).error).toBeDefined();
     } finally {

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { ACCESS_TOKEN_FILE_NAME, ENV_VARS, formatAccessTokenFile } from '@cairn/shared';
 import { Hono } from 'hono';
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   insecureBindWarning,
   loadConfig,
@@ -13,8 +13,8 @@ import {
 } from '../src/config.js';
 import { HttpError } from '../src/lib/errors.js';
 import { registerTokenAuth } from '../src/lib/token-auth.js';
-import { AUTH_COOKIE } from '../src/services/browser-session.js';
-import { assertDeviceActive } from '../src/services/paired-devices.js';
+import { AUTH_COOKIE } from '../src/services/machines/browser-session.js';
+import { assertDeviceActive } from '../src/services/machines/paired-devices.js';
 import {
   bootServer,
   issueApiKey,
@@ -116,7 +116,7 @@ describe('token auth: the protected surface (failure modes 1/2/6)', () => {
 
       const routes: Array<[string, string, unknown?]> = [
         ['POST', '/api/machine/enroll/confirm', { enrollId }],
-        ['PATCH', `/api/teams/${s.team.id}/routing-rules/session`, { provider: 'openai' }],
+        ['PATCH', `/api/teams/${s.team.id}/routing-rules/coordinator`, { provider: 'openai' }],
         ['PATCH', `/api/teams/${s.team.id}/work-policies/session`, { tools: [] }],
         ['POST', `/api/teams/${s.team.id}/im/slack`, { appToken: 'xapp-1', botToken: 'xoxb-1' }],
         ['GET', `/api/teams/${s.team.id}/im/wechat/login/wx_test`],
@@ -194,24 +194,13 @@ describe('token auth: the four exempt surfaces (failure modes 3/4/5/8)', () => {
     expect(me.status).toBe(200);
   });
 
-  test('on + the OAuth callback without a token -> reachable (bad state still goes through the existing 302 error surface)', async () => {
+  test('on + the OAuth callback without a token -> reachable (bad state returns 400 HTML error page)', async () => {
     const s = bootServer({ authToken: TOKEN });
     const res = await req(s.app, 'GET', '/api/oauth/callback?code=x&state=bogus-state');
-    expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toContain('oauth=error&reason=state');
-  });
-
-  test('on + /_mp/* and the static SPA shell -> exempt (the 204 no-op and the non-secret UI)', async () => {
-    const webDir = makeTestTempDir('cairn-token-spa-');
-    tmpDirs.push(webDir);
-    writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>shell</title>');
-    const s = bootServer({ authToken: TOKEN, webDir });
-
-    const shell = await req(s.app, 'GET', '/');
-    expect(shell.status).toBe(200);
-    expect(shell.headers.get('content-type')).toContain('text/html');
-    const deep = await req(s.app, 'GET', '/app/resources/providers');
-    expect(deep.status).toBe(200);
+    expect(res.status).toBe(400);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(res.headers.get('x-cairn-oauth-status')).toBe('error');
+    expect(res.headers.get('x-cairn-oauth-reason')).toBe('state');
   });
 });
 

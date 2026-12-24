@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { LANGFUSE_ATTR } from '@cairn/shared/genai-conventions';
 import { otlpRootSpanIdOfBuild, otlpTraceIdOfBuild } from '@cairn/shared/otel';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -9,6 +10,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import {
+  emitOarWorkerSessionSpans,
   emitRuntimeBuildSpan,
   flushRuntimeOtel,
   shutdownRuntimeOtel,
@@ -188,5 +190,110 @@ describe('emitRuntimeBuildSpan', () => {
     emitRuntimeBuildSpan(s.db, buildId, 'done', {});
     await flushRuntimeOtel();
     expect(captured).toEqual([]);
+  });
+});
+
+describe('emitOarWorkerSessionSpans', () => {
+  test('emits worker root invoke_agent, chat generation, and tool spans with secret redaction', async () => {
+    const captured = capture();
+    const sessionId = 'sess-worker-otel-1';
+    const baseAt = Date.now() - 5_000;
+    emitOarWorkerSessionSpans(
+      {
+        sessionId,
+        teamId: 'team-1',
+        projectId: 'proj-1',
+        parentChiefThreadId: 'chief-thread-9',
+        runtime: 'pi',
+        status: 'completed',
+        model: 'opencode-go/iceman-contributor-free',
+        prompt: 'Fix auth bug with Bearer secret-token-123',
+        createdAt: baseAt,
+        endedAt: baseAt + 4_000,
+        records: [
+          {
+            sessionId,
+            runEpoch: 1,
+            globalSeq: 1,
+            oarSeq: 1,
+            at: baseAt + 100,
+            kind: 'user',
+            payload: { text: 'Fix auth bug with Bearer secret-token-123' },
+          },
+          {
+            sessionId,
+            runEpoch: 1,
+            globalSeq: 2,
+            oarSeq: 2,
+            at: baseAt + 500,
+            kind: 'tool',
+            payload: {
+              stage: 'started',
+              callId: 'call-1',
+              tool: 'bash',
+              input: { command: 'pnpm test' },
+            },
+          },
+          {
+            sessionId,
+            runEpoch: 1,
+            globalSeq: 3,
+            oarSeq: 3,
+            at: baseAt + 1_200,
+            kind: 'tool',
+            payload: {
+              stage: 'ended',
+              callId: 'call-1',
+              tool: 'bash',
+              result: 'failed',
+              exitCode: 1,
+              content: [{ type: 'text', text: '1 failed' }],
+            },
+          },
+          {
+            sessionId,
+            runEpoch: 1,
+            globalSeq: 4,
+            oarSeq: 4,
+            at: baseAt + 2_000,
+            kind: 'assistant',
+            payload: { text: 'Fixed and verified.' },
+          },
+          {
+            sessionId,
+            runEpoch: 1,
+            globalSeq: 5,
+            oarSeq: 5,
+            at: baseAt + 2_500,
+            kind: 'usage',
+            payload: {
+              tokens: { input: 120, output: 45, cacheRead: 30, cacheWrite: 10 },
+            },
+          },
+        ],
+      },
+      env,
+    );
+    await flushRuntimeOtel();
+    expect(captured).toHaveLength(1);
+    const spans = captured[0]!.body.resourceSpans[0]!.scopeSpans[0]!.spans;
+    const root = spans.find((s) => s.name === 'invoke_agent');
+    const chat = spans.find((s) => s.name === 'chat iceman-contributor-free');
+    const tool = spans.find((s) => s.name === 'execute_tool bash');
+    expect(root).toBeDefined();
+    expect(root?.traceId).toBe(otlpTraceIdOfBuild(sessionId));
+    expect(root?.spanId).toBe(otlpRootSpanIdOfBuild(sessionId));
+    const rootAttrs = Object.fromEntries(root!.attributes.map((a) => [a.key, a.value]));
+    expect(rootAttrs[LANGFUSE_ATTR.traceName]).toEqual({ stringValue: 'worker-session' });
+    expect(rootAttrs[LANGFUSE_ATTR.sessionId]).toEqual({ stringValue: 'chief-thread-9' });
+    expect(JSON.stringify(rootAttrs['langfuse.observation.input'])).not.toContain(
+      'secret-token-123',
+    );
+    expect(chat?.parentSpanId).toBe(otlpRootSpanIdOfBuild(sessionId));
+    const chatAttrs = Object.fromEntries(chat!.attributes.map((a) => [a.key, a.value]));
+    expect(chatAttrs['gen_ai.usage.input_tokens']).toEqual({ intValue: 120 });
+    expect(chatAttrs['gen_ai.usage.output_tokens']).toEqual({ intValue: 45 });
+    expect(tool?.parentSpanId).toBe(otlpRootSpanIdOfBuild(sessionId));
+    expect(tool?.status?.code).toBe(2);
   });
 });

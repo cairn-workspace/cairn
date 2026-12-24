@@ -7,7 +7,7 @@ import {
   SSE_MAX_PENDING_WRITES,
   StreamSessionRegistry,
   TeamStreamHub,
-} from '../src/services/events.js';
+} from '../src/services/system/events.js';
 import { bootServer, ownBuildConversation } from './helpers.js';
 
 async function headersOf(app: ReturnType<typeof bootServer>['app'], path: string) {

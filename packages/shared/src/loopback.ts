@@ -11,3 +11,11 @@ export function isLoopbackHost(host: string): boolean {
   const mapped = bare.startsWith('::ffff:') ? bare.slice(7) : bare;
   return LOOPBACK_IPV4.test(mapped) || LOOPBACK_IPV6_MAPPED.test(bare);
 }
+
+export function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    return isLoopbackHost(new URL(rawUrl).hostname);
+  } catch {
+    return false;
+  }
+}

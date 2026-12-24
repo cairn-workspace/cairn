@@ -17,7 +17,9 @@ import {
   type OarWorkerMachineStreamClient,
   startOarWorkerMachineStream,
 } from '../../apps/daemon/src/runtime/oar/worker-stream.js';
-import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { buildWorkerHelperInstructions } from '../../apps/server/src/services/oar/hierarchical-workers.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../../apps/server/src/services/oar/worker-hand-back.js';
+import { makeTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
 const ROOT_PROMPT = 'Inspect the repository';
@@ -355,6 +357,7 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
     expect(fakeRuntime.openedOptions).toHaveLength(1);
     expect(fakeRuntime.openedOptions[0]).toMatchObject({
       cwd: '/tmp/project',
+      appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
       endTurnProcessesOnAbort: true,
       nativeMemoryDefault: 'off',
     });
@@ -363,6 +366,7 @@ test('owner dispatch reaches the daemon worker loop over machine SSE and fake ru
         (key) =>
           key === 'cwd' ||
           key === 'env' ||
+          key === 'appendSystemPrompt' ||
           key === 'endTurnProcessesOnAbort' ||
           key === 'nativeMemoryDefault' ||
           key === 'sessionLogUpload' ||

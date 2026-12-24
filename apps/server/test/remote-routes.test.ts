@@ -1,6 +1,13 @@
 import type { NetworkInterfaceInfo } from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { buildRemoteRoutes, createCachedTailscaleServeReader } from '../src/lib/remote-routes.js';
+import {
+  buildRemoteRoutes,
+  createCachedTailscaleBinaryProbeReader,
+  createCachedTailscaleServeReader,
+  TAILSCALE_BINARY_PROBE_CACHE_TTL_MS,
+  TAILSCALE_SERVE_CACHE_TTL_MS,
+  type TailscaleBinaryProbe,
+} from '../src/lib/remote-routes.js';
 
 function ipv4(address: string, internal = false): NetworkInterfaceInfo {
   return {
@@ -38,15 +45,15 @@ describe('buildRemoteRoutes', () => {
       listenPort: 8787,
       interfaces: {
         en0: [ipv4('10.140.0.3')],
-        utun3: [ipv4('100.106.216.59'), ipv4('100.64.0.12'), ipv4('100.127.255.254')],
+        utun3: [ipv4('100.64.0.10'), ipv4('100.64.0.12'), ipv4('100.127.255.254')],
         utun9: [ipv4('100.128.0.1')],
       },
     });
     expect(res.routes).toEqual([
       { kind: 'lan', url: 'http://10.140.0.3:8787' },
       { kind: 'lan', url: 'http://100.128.0.1:8787' },
-      { kind: 'tailnet', url: 'http://100.106.216.59:8787' },
       { kind: 'tailnet', url: 'http://100.127.255.254:8787' },
+      { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
       { kind: 'tailnet', url: 'http://100.64.0.12:8787' },
     ]);
   });
@@ -82,14 +89,14 @@ describe('buildRemoteRoutes', () => {
       listenPort: 8787,
       interfaces: {
         en0: [ipv4('10.140.0.3')],
-        utun3: [ipv4('100.106.216.59')],
+        utun3: [ipv4('100.64.0.10')],
       },
       tailscaleServeJson: serveJson,
     });
     expect(res.routes).toEqual([
       { kind: 'tailnet', url: 'https://gcloud-devbox.tailac09a9.ts.net:10000' },
       { kind: 'lan', url: 'http://10.140.0.3:8787' },
-      { kind: 'tailnet', url: 'http://100.106.216.59:8787' },
+      { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
     ]);
   });
 
@@ -163,5 +170,126 @@ describe('createCachedTailscaleServeReader', () => {
       throw new Error('enoent');
     }, 10_000);
     expect(await reader()).toBeNull();
+  });
+
+  it('defaults to 15s TTL and supports injectable clock', async () => {
+    expect(TAILSCALE_SERVE_CACHE_TTL_MS).toBe(15_000);
+    let currentNow = 100_000;
+    let calls = 0;
+    const reader = createCachedTailscaleServeReader(
+      async () => {
+        calls += 1;
+        return `{"run":${calls}}`;
+      },
+      { now: () => currentNow },
+    );
+
+    expect(await reader()).toBe('{"run":1}');
+    currentNow += 12_000;
+    expect(await reader()).toBe('{"run":1}');
+    expect(calls).toBe(1);
+
+    currentNow += 3_000;
+    expect(await reader()).toBe('{"run":2}');
+    expect(calls).toBe(2);
+  });
+
+  it('invalidates cached state and prevents stale in-flight completion from clobbering newer reads', async () => {
+    const currentNow = 200_000;
+    let calls = 0;
+    let resolveFirst!: (value: string | null) => void;
+    let resolveSecond!: (value: string | null) => void;
+    const firstPromise = new Promise<string | null>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondPromise = new Promise<string | null>((resolve) => {
+      resolveSecond = resolve;
+    });
+    const reader = createCachedTailscaleServeReader(
+      () => {
+        calls += 1;
+        return calls === 1 ? firstPromise : secondPromise;
+      },
+      { now: () => currentNow },
+    );
+
+    const first = reader();
+    await Promise.resolve();
+    reader.invalidate();
+    const second = reader();
+    await Promise.resolve();
+
+    resolveSecond('{"fresh":true}');
+    expect(await second).toBe('{"fresh":true}');
+
+    resolveFirst('{"stale":true}');
+    expect(await first).toBe('{"stale":true}');
+
+    expect(await reader()).toBe('{"fresh":true}');
+    expect(calls).toBe(2);
+  });
+});
+
+describe('createCachedTailscaleBinaryProbeReader', () => {
+  it('caches within default 15s TTL, coalesces concurrent probes, and refreshes on expiry', async () => {
+    expect(TAILSCALE_BINARY_PROBE_CACHE_TTL_MS).toBe(15_000);
+    let currentNow = 500_000;
+    let calls = 0;
+    const probe = createCachedTailscaleBinaryProbeReader(
+      async () => {
+        calls += 1;
+        return { installed: true, connected: calls >= 2 };
+      },
+      { now: () => currentNow },
+    );
+
+    const [a, b] = await Promise.all([probe(), probe()]);
+    expect(a).toEqual({ installed: true, connected: false });
+    expect(b).toEqual({ installed: true, connected: false });
+    expect(calls).toBe(1);
+
+    currentNow += 12_000;
+    expect(await probe()).toEqual({ installed: true, connected: false });
+    expect(calls).toBe(1);
+
+    currentNow += 3_000;
+    expect(await probe()).toEqual({ installed: true, connected: true });
+    expect(calls).toBe(2);
+  });
+
+  it('swallows unexpected rejection and guards invalidation against stale in-flight probes', async () => {
+    const failing = createCachedTailscaleBinaryProbeReader(async () => {
+      throw new Error('spawn failed');
+    });
+    expect(await failing()).toEqual({ installed: false, connected: false });
+
+    let calls = 0;
+    let resolveFirst!: (value: TailscaleBinaryProbe) => void;
+    let resolveSecond!: (value: TailscaleBinaryProbe) => void;
+    const firstPromise = new Promise<TailscaleBinaryProbe>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondPromise = new Promise<TailscaleBinaryProbe>((resolve) => {
+      resolveSecond = resolve;
+    });
+    const raced = createCachedTailscaleBinaryProbeReader(() => {
+      calls += 1;
+      return calls === 1 ? firstPromise : secondPromise;
+    });
+
+    const first = raced();
+    await Promise.resolve();
+    raced.invalidate();
+    const second = raced();
+    await Promise.resolve();
+
+    resolveSecond({ installed: true, connected: true });
+    expect(await second).toEqual({ installed: true, connected: true });
+
+    resolveFirst({ installed: false, connected: false });
+    expect(await first).toEqual({ installed: false, connected: false });
+
+    expect(await raced()).toEqual({ installed: true, connected: true });
+    expect(calls).toBe(2);
   });
 });

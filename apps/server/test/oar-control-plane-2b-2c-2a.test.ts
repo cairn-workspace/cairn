@@ -7,38 +7,27 @@ import {
   coordinatorInput,
   imConnection,
   imTurnOrigin,
-  machine as machineTable,
   notification,
   project,
   schedule,
   session,
   todo,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import { addChiefWatch, ensureChief } from '../src/services/chief.js';
-import type { ChiefDeps } from '../src/services/chief-store.js';
-import { setCoordinatorWake } from '../src/services/coordinator-mode.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { setCoordinatorWake } from '../src/services/coordinator/coordinator-mode.js';
+import type { ChiefDeps } from '../src/services/coordinator/coordinator-store.js';
+import { addChiefWatch, ensureChief } from '../src/services/coordinator/service.js';
+import { renderWakeState } from '../src/services/coordinator/wake-state.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import {
   clearWorkerWakeCoalesceTimers,
   enqueueCoalescedWorkerWake,
   OAR_COALESCED_WAKE_MAX_CHARS,
-} from '../src/services/oar-worker-wake-coalesce.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { recordClientPresence } from '../src/services/thread-presence.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+} from '../src/services/oar/oar-worker-wake-coalesce.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { recordClientPresence } from '../src/services/tasks/thread-presence.js';
+import { bootServer, insertMachine, machineToken, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-t31-2b-2c-2a';
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
 
 function chiefDepsOf(server: TestServer): ChiefDeps {
   return {
@@ -1069,7 +1058,7 @@ describe('2A: coalesced parallel worker completion wakes & 5 edge guards', () =>
       )
       .all();
     expect(pending).toHaveLength(1);
-    const content = pending[0]?.content ?? '';
+    const content = renderWakeState(server.db, pending[0]?.content ?? '');
     expect(content.startsWith(`[wake:failed] provenance=watch:${third!.todoId}`)).toBe(true);
     expect(content.indexOf('运行失败')).toBeLessThan(content.indexOf('已完成（done）'));
     expect(server.db.select().from(notification).all()).toHaveLength(0);

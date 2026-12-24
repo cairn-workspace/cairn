@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import {
   claudeCodeReportSchema,
   claudeCodeUpdateRequired,
+  DEFAULT_ANTIGRAVITY_MODELS,
+  modelSourceSchema,
   modelSourcesEnvelopeSchema,
   parseClaudeCodeModelSource,
 } from '../src/records/model-source.js';
@@ -157,5 +159,34 @@ describe('claudeCodeUpdateRequired flags a model before a turn fails', () => {
     expect(claudeCodeUpdateRequired('claude-opus-5-5', '2.1.330')).toBeNull();
     expect(claudeCodeUpdateRequired('glm-5.3', '2.1.0')).toBeNull();
     expect(claudeCodeUpdateRequired('claude-opus-5-5', null)).toBeNull();
+  });
+});
+
+describe('a model row says why it offers no thinking level', () => {
+  test('the shipped Antigravity catalog marks exactly its Orchestrator models as ones whose level Cairn cannot set', () => {
+    const unsettable = DEFAULT_ANTIGRAVITY_MODELS.filter((m) => m.thinkingUnsettable === true).map(
+      (m) => m.name,
+    );
+    expect(unsettable).toEqual([
+      'Orchestrator (Neon)',
+      'Orchestrator (Carbon)',
+      'Orchestrator (Argon)',
+    ]);
+  });
+
+  test('a model source keeps the unread mark and the Cairn-cannot-set mark on its rows', () => {
+    const source = modelSourceSchema.parse({
+      runtime: 'antigravity',
+      installed: true,
+      hostname: 'mac',
+      models: [
+        { id: 'unread', name: 'Unread', thinkingUnknown: true },
+        { id: 'orchestrator', name: 'Orchestrator', thinkingLevels: [], thinkingUnsettable: true },
+      ],
+    });
+    expect(source.models.map((m) => [m.thinkingUnknown, m.thinkingUnsettable])).toEqual([
+      [true, undefined],
+      [undefined, true],
+    ]);
   });
 });

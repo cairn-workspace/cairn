@@ -1,14 +1,14 @@
 import { chmodSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import type { TailnetPeerView } from '../src/services/runner-bootstrap.js';
+import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import type { TailnetPeerView } from '../src/services/machines/runner-bootstrap.js';
 import {
   createRunnerBootstrap,
   type RunnerBootstrapDeps,
   type RunnerSshInput,
   spawnRunnerSsh,
-} from '../src/services/runner-bootstrap.js';
+} from '../src/services/machines/runner-bootstrap.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const HOST_KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestHostKey';
@@ -77,7 +77,6 @@ function deps(s: TestServer, overrides: Partial<RunnerBootstrapDeps> = {}): Runn
       workspacesDir: s.workspacesDir,
       attachmentsDir: s.attachmentsDir,
       skillsDir: s.skillsDir,
-      mcpConfigPath: s.ctx.mcpConfigPath,
       githubFetch: s.svc.githubFetch,
     },
     enrollments: s.ctx.enrollments,

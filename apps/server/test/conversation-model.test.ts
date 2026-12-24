@@ -4,17 +4,19 @@ import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, migrateDatabase, openDbWithHandle } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
-import { ensureChief } from '../src/services/chief-store.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   setTaskModel,
   setThreadModel,
   taskModel,
   threadModel,
-} from '../src/services/conversation-model.js';
-import { bootServer, seedRoute, type TestServer } from './helpers.js';
+  workerSessionModel,
+} from '../src/services/conversations/conversation-model.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { bootServer, seedRoute, seedTaskModel, type TestServer } from './helpers.js';
 
 const RELAY_B = { provider: 'relay-b', modelId: 'm', thinkingLevel: null };
 
@@ -268,7 +270,7 @@ describe('conversation-model service', () => {
 
     seedProvider(s, 'relay-a', ['model-a']);
     seedProvider(s, 'relay-b', ['model-b']);
-    seedRoute(s, 'session', { provider: 'relay-a', modelId: 'model-a' });
+    seedTaskModel(s, { provider: 'relay-a', modelId: 'model-a' });
 
     const now = Date.now();
     const projectId = 'proj-conv-model';
@@ -369,5 +371,51 @@ describe('conversation-model service', () => {
       { kind: 'usage', payload: { model: 'model-b', provider: 'relay-b' } },
     ]);
     expect(taskModel(s.db, s.team.id, todoId).fromNextTurn).toBe(true);
+  });
+
+  test('workerSessionModel parses ACP wire models into acp:<agentId> provider refs', () => {
+    const s = bootServer({});
+    onTestFinished(() => s.dispose());
+    const now = Date.now();
+    const store = oarStreamStoreOf(s.ctx);
+    const acpSessionId = 'ws-conv-acp-1';
+    s.db
+      .insert(schema.session)
+      .values({
+        id: acpSessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'acp',
+        status: 'active',
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    store.writeSessionMetadata(acpSessionId, { model: 'doubao/doubao-seed-2.0' });
+    expect(workerSessionModel(s.db, s.team.id, acpSessionId, store).next).toEqual({
+      provider: 'acp:doubao',
+      modelId: 'doubao-seed-2.0',
+    });
+
+    const plainSessionId = 'ws-conv-plain-1';
+    s.db
+      .insert(schema.session)
+      .values({
+        id: plainSessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'pi',
+        status: 'active',
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    store.writeSessionMetadata(plainSessionId, { model: 'doubao-seed-2.0' });
+    expect(workerSessionModel(s.db, s.team.id, plainSessionId, store).next).toEqual({
+      provider: 'pi',
+      modelId: 'doubao-seed-2.0',
+    });
   });
 });

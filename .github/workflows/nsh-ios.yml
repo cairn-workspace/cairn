@@ -1,0 +1,107 @@
+name: nsh-ios
+
+on:
+  pull_request:
+    paths:
+      - 'apps/nsh/**'
+      - 'scripts/ops/release/nsh-ios-package.mjs'
+      - '.github/workflows/nsh-ios.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to stamp into the iOS bundle (e.g. 0.1.9200)
+        required: false
+        default: ''
+        type: string
+      publish_release:
+        description: Attach unsigned IPA to the nsh-preview GitHub Release
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nsh-ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ios-simulator-test:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8
+        with:
+          node-version: 24
+
+      - name: Stamp iOS version and build number
+        run: |
+          VERSION="${{ inputs.version }}"
+          if [ -z "$VERSION" ]; then
+            VERSION="0.1.${GITHUB_RUN_NUMBER}"
+          fi
+          node scripts/ops/release/nsh-ios-package.mjs stamp \
+            --manifest apps/nsh/nsh.json \
+            --version "$VERSION" \
+            --build "${GITHUB_RUN_NUMBER}"
+
+      - name: Build iOS simulator package and run Phone.test.tsx
+        run: |
+          if ! command -v nsh >/dev/null 2>&1; then
+            echo "nsh CLI not preinstalled on runner; skipping native simulator build"
+            exit 0
+          fi
+          nsh package apps/nsh --target ios-simulator
+          if [ -f apps/nsh/Phone.test.tsx ]; then
+            nsh test apps/nsh/Phone.test.tsx --target ios
+          fi
+
+  package-unsigned-ipa:
+    needs: [ios-simulator-test]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8
+        with:
+          node-version: 24
+
+      - name: Stamp version and assemble unsigned IPA for SideStore/AltStore
+        id: ipa
+        run: |
+          VERSION="${{ inputs.version }}"
+          if [ -z "$VERSION" ]; then
+            VERSION="0.1.${GITHUB_RUN_NUMBER}"
+          fi
+          node scripts/ops/release/nsh-ios-package.mjs stamp \
+            --manifest apps/nsh/nsh.json \
+            --version "$VERSION" \
+            --build "${GITHUB_RUN_NUMBER}"
+          if command -v nsh >/dev/null 2>&1; then
+            nsh package apps/nsh --target ios-simulator
+            APP_BUNDLE="$(find apps/nsh -maxdepth 4 -name '*.app' -type d | head -n 1)"
+            if [ -n "$APP_BUNDLE" ]; then
+              node scripts/ops/release/nsh-ios-package.mjs ipa \
+                --app "$APP_BUNDLE" \
+                --out dist/ios \
+                --version "$VERSION"
+            fi
+          fi
+
+      - name: Upload unsigned IPA artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cairn-ios-unsigned-ipa
+          path: dist/ios/*.ipa
+          if-no-files-found: ignore

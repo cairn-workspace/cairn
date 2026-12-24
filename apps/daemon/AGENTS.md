@@ -1,94 +1,33 @@
 # Daemon/runner rules
 
-This file is read before editing anything under `apps/daemon`. It merges the former
-architecture notes for machines and runtimes; keep it current in the same change
-that alters the behavior it describes.
+Invariants for `apps/daemon` (outbound execution plane). Update this file in the same change that alters any contract below.
 
-## Machines and runners
+## Runtime seam and stream durability
 
-A machine is a computer enrolled with the control plane. A runner is the daemon process on that machine that accepts work. The distinction matters: a machine may be online while its runner is starting, updating, draining or unable to accept a particular task.
+- Workers and ACP adapters extend `apps/daemon/src/runtime/oar/` and `packages/oar-runtime/` (ACP under `packages/oar-runtime/src/acp/`), enforced as the single adapter seam by `scripts/gates/oar-boundary-gate.mjs`.
+- Spawn Node only via `nodeExecPath()` (`@cairn/shared/node-exec-path`), enforced by `packages/shared/test/no-raw-exec-path.test.ts`.
+- The unacked-record spool (`apps/daemon/src/runtime/oar/lifecycle-store.ts`) is append-only; `takeOarSeq` is the sole allocator of epoch-local `oarSeq`s; acks use `ackThroughOarSeq`; restart replays the dispatched epoch's spool even before the first ack. The runner lock records pid + start token and the supervisor waits for a live holder to exit.
 
-## Enrollment and identity
+## Workspaces, Git safety, and helpers
 
-Enrollment creates machine credentials and registers capabilities with `apps/server`. Treat machine tokens as secrets. Re-enrollment or host migration must avoid confusing two runner identities on the same central server.
+- Active repo worktrees receive disjoint loopback port blocks from `WorkspacePortAllocator` (`apps/daemon/src/workspace-port-allocator.ts`) and release them on exit, reclaim, or dispose.
+- Base branches move only during a ship turn via `apps/daemon/src/base-branch-guard.ts`. Custom ship verdicts outlive the worker turn via `scripts/ops/landing/ship-outcome.mjs` (`s133-task-ship.test.ts`).
+- Published task branch tips are leased at `refs/cairn/published/<branch>` (`readPublishedTip` / `recordPublishedTip` in `apps/daemon/src/git.ts`) so rewrites publish with `--force-with-lease` pinned to that SHA while foreign advances rebase or park.
+- Per-session remote Git / `gh` credentials come from `OarSessionGitCredential` (`apps/daemon/src/oar-git-credential.ts`, `apps/daemon/src/machine-oar-runner.ts`, `apps/daemon/src/oar-git-receipt.ts`, `apps/daemon/test/oar-git-credential.test.ts`), refreshed on 401/expiry and disposed at epoch end. `packages/shared/src/node/shell-env.ts` tombstones host `CAIRN_*` env vars while allowing runner-owned credential, task title, helper lineage, and port-block keys.
+- Helpers run in the worker process (depth 1 in `HelperCrewManager`), uploaded via `apps/daemon/src/runtime/oar/helper-upload.ts` under server-owned concurrency/FIFO (`registerHelperWithServer` / `waitForHelperSlotOnServer`) with restart backfill from `<home>/oar/helper-spool/` (`backfillHelperSpools`).
 
-The machine registry should expose enough truth for routing and UI:
+## Self-update, skills, MCP, and accounts
 
-- online/offline/starting/updating state,
-- host platform and important capabilities,
-- runner version/build,
-- last seen/heartbeat,
-- whether the machine can accept new work.
+- Drain holds new turns (`holdNewWork`, presence `held`); self-update state changes only through `updateSelfUpdateState` (`RUNNER_VERSION_FAILURE_BLOCK_COUNT`). Launcher (`self-update-shim.ts`) and supervisor (`self-update-bootstrap.ts`) communicate over `BOOTSTRAP_PROTOCOL`, frozen by `self-update-bootstrap-handoff.test.ts`.
+- Canonical skills and instructions live at `~/.agents/skills` and `~/.agents/AGENTS.md` and symlink into harness roots. Skill deletions go through `removeSkillEntryInRoot` (`apps/daemon/test/skills-delete-everywhere.test.ts`). Each runner probes stdio MCP servers in the background (`mcp-checks.ts`, `packages/oar-runtime/test/mcp-every-harness.test.ts` over `OAR_HARNESS_CATALOG`).
+- Per-account directories under `~/.cairn/accounts/<vendor>/<accountId>` isolate auth credentials while keeping synced global skills/instructions and shared resumable conversation history visible. Removing a synced account (`account-sync-agent.ts`, `apps/daemon/test/account-sync-agent.test.ts`) removes only the local copy; other accounts use vendor logout via `ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT` when removed everywhere or as a host login (`apps/daemon/test/account-removal-signs-out.test.ts`).
+- Doubao is runner-only (`isRunnerOnlyAccountVendor`, `OAR_DOUBAO_BIN` / `installManagedRuntime('doubao')`), refreshing the ACP catalog on install, sign-in, or removal.
 
-## Connectivity
+## Permissions, desktop bridge, and outside usage
 
-Runners connect outward to the server. Do not require inbound ports on user machines. The connection must handle reconnects, duplicate delivery and server restarts without losing externally visible task state.
-
-Offline work is not running work. If the target machine is offline, the task should be visibly parked/queued rather than silently pretending progress.
-
-## Workspaces
-
-Repository execution happens in isolated worktrees or task-specific workspaces. The runner owns setup, cleanup, disk guards and branch naming. A workspace that may be referenced by downstream work must not be garbage-collected early.
-
-Local merge and git helpers in `apps/daemon` are operational code paths, not suggestions; changes there affect landing safety and need focused tests.
-
-## Self-update and lifecycle
-
-Runner self-update must drain or preserve active sessions deliberately. A machine that is updating should report that state, avoid accepting incompatible new work, and restart through the platform service path (`runner-launch-agent`/service modules). Process cleanup must use the process-tree helpers.
-
-## Computer and browser access
-
-`apps/daemon/src/browser/` and `apps/daemon/src/backend/` provide browser automation and managed browser/desktop integration. These capabilities are gated by host permissions and platform support. Foreground control is especially sensitive: use the existing permission guards and never bypass them because a test or demo is inconvenient.
-
-## Cross-platform truth
-
-Linux headless runners, macOS desktops and laptops do not have identical behavior. Keep capability checks runtime-driven rather than inferring from hostnames.
-
-## Agent runtimes
-
-Cairn has two agent roles with different runtime needs.
-
-## Coordinator
-
-The Coordinator is the personal-assistant loop in `apps/server/src/coordinator/`. It is always available to the owner, uses the configured model providers, and is responsible for conversation, memory, schedules, lightweight direct tools and deciding when work should become a task. It is not a code runner: heavy repository execution belongs on the execution plane.
-
-Coordinator-facing behavior should be implemented as explicit server services/tools. Do not shell out to arbitrary host commands from the Coordinator path.
-
-## Workers
-
-Workers execute tasks in `apps/daemon`. The daemon prepares a workspace, constructs the runtime environment, starts the selected agent runtime, relays input/output, watches completion, and handles stop/steer/resume behavior. The runner is responsible for process-tree cleanup and for preserving enough session identity to resume or inspect a run.
-
-The current worker implementation uses the OAR runtime seam in `apps/daemon/src/runtime/oar/`; `apps/daemon/src/runtime/acp/` holds the ACP adapter, which is not yet wired into the live worker loop. Extend the seam instead of adding another one-off runtime path; the migration context lives in `docs/oar-vnext.md`.
-
-## Runtime adapter contract
-
-A runtime adapter should expose a small contract rather than leaking CLI-specific behavior through the product:
-
-- install/auth/capability discovery,
-- model selection,
-- session start and resume,
-- structured event stream,
-- user input/steering/queueing,
-- approval and question handling,
-- abort/dispose and process cleanup,
-- token/quota/error classification where available.
-
-CLI-specific details belong inside the adapter. Product code should consume normalized states such as running, waiting for approval, needs input, rate limited, failed and completed.
-
-## Steering and control
-
-User input while a worker is busy must have one well-defined behavior per runtime:
-
-- steer/interrupt when the runtime supports it,
-- queue when it does not,
-- stop/abort through the runner control path.
-
-The UI and server should not invent divergent meanings for these actions. If a capability is unavailable, hide or explain the action instead of pretending it worked.
-
-## Reliability expectations
-
-- Runner reconnects must not duplicate externally visible work.
-- Process termination must include child processes, not only the top-level CLI.
-- Rate limits and auth failures are user-visible states, not stack traces.
-- Resume is a runtime capability; where unsupported, start a clearly marked new session rather than fabricating continuity.
-- Runtime tests should use recorded/fake harnesses in unit tests and real provider smoke only in explicitly marked integration paths.
+- Host browser/desktop control lives under `apps/daemon/src/browser/` and `apps/daemon/src/backend/` behind host-permission guards.
+- `src/live-acts.ts` tells whoever watches the live view what the agent does as a kind and a place; typed text, keys and secrets stay in the runner (`test/agent-browser-stream.test.ts`, `test/desktop-acts.test.ts`). A browser's acts travel in its own stream and the client draws Cairn's pointer from them; a desktop's travel in a screen channel of kind `acts` (`src/desktop/desktop-acts.ts`), and the client adds only the mark, because cua draws the arrow into the picture.
+- `CairnPointer` (`apps/daemon/src/desktop/cairn-pointer.ts`) is the only place that picks cua's pointer: it installs the bundled theme once per driver connection and selects it before a session's first action, and a failure never blocks the action (`apps/daemon/test/cua-cairn-pointer.test.ts`).
+- `@cairn/shared/client-host/*` defines desktop-host contracts exposed by `apps/daemon/src/desktop-host/service.ts` as a loopback bearer-token HTTP/SSE bridge (`cairn-runner desktop-host`), rejecting browser `Origin` headers with `403`.
+- The native app starts it with `--local` (`apps/nsh/native/src/local_host.rs`): it then serves this computer's own server and Runner and leaves the active host saved on disk alone. `POST /host/remote-runner` runs this computer's Runner for a remote server from its own home (`REMOTE_RUNNER_SUBDIR`), so the local Runner's identity stays intact. One app at a time owns the data directory (the runner lock), and the whole tree ends with the app through `CAIRN_PARENT_PID`.
+- `packages/oar-runtime/src/usage/outside-usage.ts` runs only via the hidden lowest-priority `usage-scan` command, excludes runner-owned dirs, and reports daily totals only (`packages/oar-runtime/test/outside-usage.test.ts`).

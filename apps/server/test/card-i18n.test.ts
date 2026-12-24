@@ -2,9 +2,10 @@ import { uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, project as projectTable } from '../src/db/schema.js';
-import { answerProposal, CARD_ENDINGS, proposeAction } from '../src/services/action-proposals.js';
-import { executeAction } from '../src/services/action-registry.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
+import { answerProposal } from '../src/services/actions/action-proposals.js';
+import { executeAction } from '../src/services/actions/action-registry.js';
+import { CARD_ENDINGS, proposeAction } from '../src/services/actions/proposal-store.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { bootServer } from './helpers.js';
 
 const HAN = /[\p{Script=Han}]/u;

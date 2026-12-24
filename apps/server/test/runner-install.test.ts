@@ -1,10 +1,11 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { runnerInstallCommand } from '../src/services/install-runner-script.js';
-import { writeRunnerManifest } from '../src/services/runner-package-build.js';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
+import { runnerInstallCommand } from '../src/services/machines/install-runner-script.js';
+import { writeRunnerManifest } from '../src/services/machines/runner-package-build.js';
 import { startupMessage } from '../src/startup-log.js';
 import { bootServer, type TestServer } from './helpers.js';
 
@@ -82,5 +83,143 @@ describe('a computer added with the documented command gets a runner this server
       'http://cairn.example.test/runner-feed/download/runner-artifacts/runner-latest.json',
     );
     expect(res.status).toBe(503);
+  });
+});
+
+function platformName(): string {
+  const arch = process.arch === 'x64' ? 'x64' : process.arch === 'arm64' ? 'arm64' : process.arch;
+  return `${process.platform}-${arch}`;
+}
+
+function runInstallScript(script: string) {
+  const home = makeTestTempDir('cairn-install-script-');
+  dirs.push(home);
+  const fakeBin = join(home, 'fake-bin');
+  mkdirSync(fakeBin, { recursive: true });
+  const name = `cairn-runner-0.1.9-${platformName()}.tar.gz`;
+  writeFileSync(
+    join(fakeBin, 'curl'),
+    `#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    */runner-latest.json)
+      printf '%s\\n' '{"files":{"${platformName()}":{"name":"${name}"}}}'
+      exit 0
+      ;;
+  esac
+done
+exit 0
+`,
+    { mode: 0o755 },
+  );
+  writeFileSync(join(fakeBin, 'tar'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const scriptPath = join(home, 'install-runner.sh');
+  writeFileSync(scriptPath, script);
+  const result = spawnSync('/bin/sh', [scriptPath], {
+    env: { ...process.env, HOME: home, PATH: `${fakeBin}:${process.env.PATH ?? ''}` },
+    encoding: 'utf8',
+  });
+  return { home, result };
+}
+
+describe('install-runner.sh wrapper name and legacy migration', () => {
+  test('fresh install writes only ~/.local/bin/cairn-runner and names it in the PATH hint', async () => {
+    const s = serverWith(packagesDir());
+    const script = await (
+      await s.app.request('http://cairn.example.test/install-runner.sh')
+    ).text();
+    const { home, result } = runInstallScript(script);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('cairn-runner command');
+    expect(existsSync(join(home, '.local', 'bin', 'cairn'))).toBe(false);
+    const wrapper = readFileSync(join(home, '.local', 'bin', 'cairn-runner'), 'utf8');
+    expect(wrapper).toContain('CAIRN_UPDATE_FEED_URL=http://cairn.example.test/runner-feed');
+    expect(wrapper).toContain('exec node "$HOME/.cairn-runner/dist/cli.mjs" "$@"');
+  });
+
+  test('migrates our legacy ~/.local/bin/cairn wrapper to cairn-runner preserving its feed URL', async () => {
+    const s = serverWith(packagesDir());
+    const script = await (
+      await s.app.request('http://cairn.example.test/install-runner.sh')
+    ).text();
+    const home = makeTestTempDir('cairn-legacy-install-');
+    dirs.push(home);
+    const dir = join(home, '.local', 'bin');
+    mkdirSync(dir, { recursive: true });
+    const legacy =
+      '#!/bin/sh\nCAIRN_UPDATE_FEED_URL=https://legacy.example.test/feed\nexport CAIRN_UPDATE_FEED_URL\nexec node "$HOME/.cairn-runner/dist/cli.mjs" "$@"\n';
+    writeFileSync(join(dir, 'cairn'), legacy);
+    chmodSync(join(dir, 'cairn'), 0o755);
+    const fakeBin = join(home, 'fake-bin');
+    mkdirSync(fakeBin, { recursive: true });
+    const name = `cairn-runner-0.1.9-${platformName()}.tar.gz`;
+    writeFileSync(
+      join(fakeBin, 'curl'),
+      `#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    */runner-latest.json)
+      printf '%s\\n' '{"files":{"${platformName()}":{"name":"${name}"}}}'
+      exit 0
+      ;;
+  esac
+done
+exit 0
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(join(fakeBin, 'tar'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const scriptPath = join(home, 'install-runner.sh');
+    writeFileSync(scriptPath, script);
+    const result = spawnSync('/bin/sh', [scriptPath], {
+      env: { ...process.env, HOME: home, PATH: `${fakeBin}:${process.env.PATH ?? ''}` },
+      encoding: 'utf8',
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(join(dir, 'cairn'))).toBe(false);
+    expect(readFileSync(join(dir, 'cairn-runner'), 'utf8')).toBe(legacy);
+  });
+
+  test('leaves a foreign ~/.local/bin/cairn alone and still installs cairn-runner', async () => {
+    const s = serverWith(packagesDir());
+    const script = await (
+      await s.app.request('http://cairn.example.test/install-runner.sh')
+    ).text();
+    const home = makeTestTempDir('cairn-foreign-install-');
+    dirs.push(home);
+    const dir = join(home, '.local', 'bin');
+    mkdirSync(dir, { recursive: true });
+    const foreign = '#!/bin/sh\nexec node /app/dist/index.mjs "$@"\n';
+    writeFileSync(join(dir, 'cairn'), foreign);
+    const fakeBin = join(home, 'fake-bin');
+    mkdirSync(fakeBin, { recursive: true });
+    const name = `cairn-runner-0.1.9-${platformName()}.tar.gz`;
+    writeFileSync(
+      join(fakeBin, 'curl'),
+      `#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    */runner-latest.json)
+      printf '%s\\n' '{"files":{"${platformName()}":{"name":"${name}"}}}'
+      exit 0
+      ;;
+  esac
+done
+exit 0
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(join(fakeBin, 'tar'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const scriptPath = join(home, 'install-runner.sh');
+    writeFileSync(scriptPath, script);
+    const result = spawnSync('/bin/sh', [scriptPath], {
+      env: { ...process.env, HOME: home, PATH: `${fakeBin}:${process.env.PATH ?? ''}` },
+      encoding: 'utf8',
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(join(dir, 'cairn'), 'utf8')).toBe(foreign);
+    expect(readFileSync(join(dir, 'cairn-runner'), 'utf8')).toContain(
+      'exec node "$HOME/.cairn-runner/dist/cli.mjs" "$@"',
+    );
   });
 });

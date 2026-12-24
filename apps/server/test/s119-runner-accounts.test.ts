@@ -1,7 +1,8 @@
+import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import { machine, session } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { bootServer, req } from './helpers.js';
+import { bootServer, req, runnerConfirmingAccountChanges } from './helpers.js';
 
 describe('s119 runner accounts server routes & presence', () => {
   it('stores capabilities.accounts on presence, switches active account, lists running sessions, and updates team policy', async () => {
@@ -21,6 +22,7 @@ describe('s119 runner accounts server routes & presence', () => {
           capabilities: {
             mcpServers: [],
             skills: [],
+            runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
             accounts: {
               codex: {
                 activeAccountId: 'personal',
@@ -34,17 +36,7 @@ describe('s119 runner accounts server routes & presence', () => {
         })
         .run();
 
-      const sentFrames: unknown[] = [];
-      const origSend = srv.machineHub.sendToMachine.bind(srv.machineHub);
-      const origConnected = srv.machineHub.isConnected.bind(srv.machineHub);
-      srv.machineHub.isConnected = (id: string) => (id === machineId ? true : origConnected(id));
-      srv.machineHub.sendToMachine = (id: string, frame: unknown) => {
-        if (id === machineId) {
-          sentFrames.push(frame);
-          return true;
-        }
-        return origSend(id, frame as never);
-      };
+      const { frames: sentFrames } = runnerConfirmingAccountChanges(srv, machineId);
 
       const runningSessionId = newRecordId();
       srv.db
@@ -82,11 +74,13 @@ describe('s119 runner accounts server routes & presence', () => {
         busy: true,
         movable: true,
       });
-      expect(sentFrames).toContainEqual({
-        type: 'machine.account.set_active',
-        vendor: 'codex',
-        accountId: 'work',
-      });
+      expect(sentFrames).toContainEqual(
+        expect.objectContaining({
+          type: 'machine.account.set_active',
+          vendor: 'codex',
+          accountId: 'work',
+        }),
+      );
 
       // Patch account label & paused
       const patchRes = await req(
@@ -96,13 +90,15 @@ describe('s119 runner accounts server routes & presence', () => {
         { label: 'Work Renamed', paused: true },
       );
       expect(patchRes.status).toBe(200);
-      expect(sentFrames).toContainEqual({
-        type: 'machine.account.patch',
-        vendor: 'codex',
-        accountId: 'work',
-        label: 'Work Renamed',
-        paused: true,
-      });
+      expect(sentFrames).toContainEqual(
+        expect.objectContaining({
+          type: 'machine.account.patch',
+          vendor: 'codex',
+          accountId: 'work',
+          label: 'Work Renamed',
+          paused: true,
+        }),
+      );
 
       // Reorder
       const orderRes = await req(

@@ -1,0 +1,887 @@
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import type { RawEvent } from '@cairn/oar-runtime';
+import { canonicalHarnessWireModel } from '@cairn/shared';
+import { eq, sql } from 'drizzle-orm';
+import { chiefTurnUsage, session } from '../../../db/schema.js';
+import { nowMs } from '../../../lib/ids.js';
+import { compactionWindow } from '../../conversations/compaction-window.js';
+import { connectorToolDefsForTeam } from '../../integrations/connector-broker.js';
+import { activeServerPiProviders } from '../../machines/server-host-accounts.js';
+import { clearSessionMemoryPrefix } from '../../memory/memory-prefix-cache.js';
+import { syncCoordinatorPiAgentDir } from '../../oar/oar-pi-agent-dir.js';
+import {
+  CAIRN_TURN_LOCK_ENV,
+  removeTurnLockFile,
+  turnLockFilePath,
+} from '../../oar/oar-pi-turn-lock-extension.js';
+import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
+import { coordinatorPiProviderIds, providerIdOfModel } from '../../oar/oar-worker-dispatch.js';
+import { upsertTokenUsageWithCost } from '../../providers/token-usage-cost.js';
+import { activateCoordinatorAccount, selectCoordinatorAccount } from '../coordinator-account.js';
+import { ensureCoordinatorWorkspace } from '../coordinator-workspace.js';
+import {
+  COORDINATOR_CORE_TOOL_NAMES,
+  type CoordinatorMcpDeps,
+  type CoordinatorMcpMount,
+  coordinatorToolNames,
+  mountCoordinatorMcpServers,
+} from '../oar-coordinator-mcp.js';
+import type { ExtractedProviderFailure } from '../oar-coordinator-runtime.js';
+import {
+  type CoordinatorHarnessRuntime,
+  checkCoordinatorNativeOpen,
+  openCoordinatorOarSession,
+} from '../oar-coordinator-runtime.js';
+import { abortShadowCompactionSlot, shadowCompactionThreshold } from '../shadow-compaction.js';
+import {
+  formatToolsChangedNotice,
+  freezeMemoryPrefix,
+  readToolSnapshot,
+  systemPreambleOf,
+  toolSnapshotPath,
+  writeToolSnapshot,
+} from './prompts.js';
+import type { CoordinatorTurnInput, ManagedThreadSession, SupervisorState } from './types.js';
+
+export function clearIdleCompactionTimer(
+  _state: SupervisorState,
+  managed: ManagedThreadSession,
+): void {
+  if (managed.idleCompactTimer !== null) {
+    clearTimeout(managed.idleCompactTimer);
+    managed.idleCompactTimer = null;
+  }
+}
+
+export function clearBackgroundCompactionTimer(
+  _state: SupervisorState,
+  managed: ManagedThreadSession,
+): void {
+  if (managed.backgroundCompactTimer !== null) {
+    clearTimeout(managed.backgroundCompactTimer);
+    managed.backgroundCompactTimer = null;
+  }
+}
+
+export function mountMcpServers(
+  state: SupervisorState,
+  input: Pick<
+    CoordinatorMcpDeps,
+    | 'teamId'
+    | 'sessionId'
+    | 'threadId'
+    | 'turnPrompt'
+    | 'turnOwnerMessageIds'
+    | 'turnId'
+    | 'turnProjectId'
+    | 'turnAbortSignal'
+  > & { readonly projectId: string | null; readonly socketDirectory: string },
+): Promise<CoordinatorMcpMount> {
+  return mountCoordinatorMcpServers({
+    db: state.deps.db,
+    store: state.deps.store,
+    machineHub: state.deps.machineHub,
+    secretBox: state.deps.box,
+    ...(state.deps.convHub !== undefined ? { convHub: state.deps.convHub } : {}),
+    ...(state.deps.hub !== undefined ? { hub: state.deps.hub } : {}),
+    ...(state.deps.user !== undefined ? { user: state.deps.user } : {}),
+    ...(state.deps.githubAppIdentity !== undefined
+      ? { githubAppIdentity: state.deps.githubAppIdentity }
+      : {}),
+    ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
+    ...(state.deps.skillsDir !== undefined ? { skillsDir: state.deps.skillsDir } : {}),
+    attachmentsDir: state.deps.attachmentsDir,
+    ...(state.deps.reposDir !== undefined ? { reposDir: state.deps.reposDir } : {}),
+    ...(state.deps.askUserParkMs !== undefined ? { askUserParkMs: state.deps.askUserParkMs } : {}),
+    ...(state.deps.logger !== undefined ? { logger: state.deps.logger } : {}),
+    ...(state.deps.mcpPorts ?? {}),
+    ...(state.deps.connectorBroker !== undefined
+      ? { connectorBroker: state.deps.connectorBroker }
+      : {}),
+    ...input,
+  });
+}
+
+function resolveSocketDirectory(state: SupervisorState): string {
+  return state.deps.socketDirectory ?? join(state.deps.streamsDir, '.host-tools');
+}
+
+export async function checkReadiness(
+  state: SupervisorState,
+  input: {
+    readonly teamId: string;
+    readonly runtime: Exclude<CoordinatorHarnessRuntime, 'pi'>;
+    readonly provider: string;
+    readonly model: string;
+  },
+): Promise<void> {
+  const model = canonicalHarnessWireModel(input.runtime, input.model, input.provider);
+  const account = selectCoordinatorAccount(
+    {
+      db: state.deps.db,
+      ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
+    },
+    { teamId: input.teamId, runtime: input.runtime, model },
+  );
+  const probeId = `readiness-${randomUUID()}`;
+  const mount = await mountMcpServers(state, {
+    teamId: input.teamId,
+    sessionId: probeId,
+    threadId: probeId,
+    projectId: null,
+    socketDirectory: resolveSocketDirectory(state),
+  });
+  try {
+    await checkCoordinatorNativeOpen({
+      runtime: input.runtime,
+      registry: state.registry,
+      cwd: state.deps.defaultCwd ?? ensureCoordinatorWorkspace(state.deps.streamsDir, 'readiness'),
+      model,
+      ...(account.kind === 'selected' ? { accountEnv: account.env } : {}),
+      mcpServers: mount.mcpServers,
+    });
+  } finally {
+    await mount.close();
+  }
+}
+
+export function selectAccount(
+  state: SupervisorState,
+  teamId: string,
+  runtime: CoordinatorHarnessRuntime,
+  model: string | undefined,
+) {
+  const selection = selectCoordinatorAccount(
+    {
+      db: state.deps.db,
+      ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
+    },
+    { teamId, runtime, model },
+  );
+  if (selection.kind === 'selected' && state.deps.hub !== undefined) {
+    activateCoordinatorAccount(
+      { db: state.deps.db, hub: state.deps.hub, machineHub: state.deps.machineHub },
+      { teamId, selection },
+    );
+  }
+  return selection;
+}
+
+export function recordSessionAccount(
+  state: SupervisorState,
+  sessionId: string,
+  accountId: string,
+): void {
+  const meta = state.deps.store.readSessionMetadata(sessionId) ?? {};
+  if (meta.accountId === accountId) return;
+  state.deps.store.writeSessionMetadata(sessionId, { ...meta, accountId });
+}
+
+export function sessionFingerprints(
+  state: SupervisorState,
+  teamId: string,
+  account?: ReturnType<typeof selectAccount>,
+): {
+  readonly credentialFingerprint: string;
+  readonly toolsFingerprint: string;
+} {
+  const baseCredentialFingerprint = activeServerPiProviders(state.deps.db)
+    .map((s) => `${s.providerId}:${s.credentialFingerprint}`)
+    .sort()
+    .join(',');
+  const credentialFingerprint =
+    account?.kind === 'selected'
+      ? `${baseCredentialFingerprint}##account:${account.vendor}:${account.account.id}`
+      : baseCredentialFingerprint;
+  const toolsFingerprint = [
+    state.deps.connectorBroker !== undefined
+      ? connectorToolDefsForTeam(state.deps.db, teamId, { readOnlyOnly: true })
+          .map((d) => d.name)
+          .sort()
+          .join(',')
+      : '',
+    coordinatorToolNames(state.deps.db, teamId)
+      .filter((n) => !(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).includes(n))
+      .sort()
+      .join(','),
+  ].join('##');
+  return { credentialFingerprint, toolsFingerprint };
+}
+
+export async function ensureManagedSession(
+  state: SupervisorState,
+  input: {
+    readonly teamId: string;
+    readonly threadId: string;
+    readonly projectId?: string | null;
+    readonly runtime?: CoordinatorHarnessRuntime;
+    readonly provider?: string;
+    readonly model?: string;
+    readonly effort?: string | null;
+    readonly cwd?: string;
+  },
+): Promise<ManagedThreadSession> {
+  const runtime = input.runtime ?? state.defaultRuntime;
+  const wireModel =
+    input.model !== undefined
+      ? canonicalHarnessWireModel(runtime, input.model, input.provider)
+      : undefined;
+
+  for (;;) {
+    while (state.pendingDisposals.has(input.threadId)) {
+      await state.pendingDisposals.get(input.threadId);
+    }
+    const inFlightOpen = state.openingSessions.get(input.threadId);
+    if (inFlightOpen !== undefined) {
+      await inFlightOpen.catch(() => undefined);
+      continue;
+    }
+    const inFlightRefresh = state.refreshingTools.get(input.threadId);
+    if (inFlightRefresh !== undefined) {
+      await inFlightRefresh.catch(() => undefined);
+      continue;
+    }
+    const existing = state.threads.get(input.threadId);
+    const account = selectAccount(state, input.teamId, runtime, wireModel ?? existing?.model);
+    const { credentialFingerprint, toolsFingerprint } = sessionFingerprints(
+      state,
+      input.teamId,
+      account,
+    );
+    if (existing) {
+      const runtimeOrModelOrCredChanged =
+        existing.runtime !== runtime ||
+        (wireModel !== undefined && existing.model !== wireModel) ||
+        existing.credentialFingerprint !== credentialFingerprint;
+      if (runtimeOrModelOrCredChanged) {
+        await disposeThreadSession(state, input.threadId);
+        continue;
+      }
+      if (input.effort === null) {
+        if (existing.effort !== undefined) {
+          await disposeThreadSession(state, input.threadId);
+          continue;
+        }
+      } else if (input.effort !== undefined && existing.effort !== input.effort) {
+        if (existing.live.setEffort) {
+          let accepted = false;
+          try {
+            const outcome = await existing.live.setEffort(input.effort);
+            accepted = outcome.kind === 'accepted';
+          } catch {
+            accepted = false;
+          }
+          if (state.threads.get(input.threadId) !== existing) {
+            continue;
+          }
+          if (accepted) {
+            existing.effort = input.effort;
+          } else {
+            await disposeThreadSession(state, input.threadId);
+            continue;
+          }
+        } else {
+          await disposeThreadSession(state, input.threadId);
+          continue;
+        }
+      }
+      if (existing.toolsFingerprint !== toolsFingerprint) {
+        const runtimeImpl = state.registry.get(existing.runtime);
+        const supportsLiveToolRefresh = runtimeImpl.mcpToolsListChanged === 'full';
+        if (supportsLiveToolRefresh) {
+          const refreshTask = (async () => {
+            const nextTools = await existing.mcpMount.refreshTools();
+            if (state.threads.get(input.threadId) !== existing) return;
+            const nextSnapshot = [...nextTools.map((t) => t.name)].sort((a, b) =>
+              a.localeCompare(b),
+            );
+            const snapshotFile = toolSnapshotPath(state.deps.streamsDir, existing.sessionId);
+            const previousSnapshot = readToolSnapshot(snapshotFile) ?? existing.currentToolSnapshot;
+            const notice = formatToolsChangedNotice(previousSnapshot, nextSnapshot);
+            existing.toolsFingerprint = toolsFingerprint;
+            existing.currentToolSnapshot = nextSnapshot;
+            existing.pendingToolsChangedNotice = notice;
+          })();
+          state.refreshingTools.set(input.threadId, refreshTask);
+          try {
+            await refreshTask;
+          } finally {
+            if (state.refreshingTools.get(input.threadId) === refreshTask) {
+              state.refreshingTools.delete(input.threadId);
+            }
+          }
+          if (state.threads.get(input.threadId) !== existing) {
+            continue;
+          }
+        } else {
+          await disposeThreadSession(state, input.threadId);
+          continue;
+        }
+      }
+      return existing;
+    }
+    const openTask = openManagedSession(state, {
+      ...input,
+      effort: input.effort ?? undefined,
+      runtime,
+      wireModel,
+      account,
+      credentialFingerprint,
+      toolsFingerprint,
+    });
+    state.openingSessions.set(input.threadId, openTask);
+    try {
+      return await openTask;
+    } finally {
+      if (state.openingSessions.get(input.threadId) === openTask) {
+        state.openingSessions.delete(input.threadId);
+      }
+    }
+  }
+}
+
+export async function openManagedSession(
+  state: SupervisorState,
+  input: {
+    readonly teamId: string;
+    readonly threadId: string;
+    readonly projectId?: string | null;
+    readonly runtime: CoordinatorHarnessRuntime;
+    readonly provider?: string;
+    readonly model?: string;
+    readonly wireModel: string | undefined;
+    readonly effort?: string;
+    readonly cwd?: string;
+    readonly account: ReturnType<typeof selectAccount>;
+    readonly credentialFingerprint: string;
+    readonly toolsFingerprint: string;
+  },
+): Promise<ManagedThreadSession> {
+  const { runtime, wireModel, account, credentialFingerprint, toolsFingerprint } = input;
+  const created = await state.deps.store.createSessionIfAbsent({
+    teamId: input.teamId,
+    kind: 'coordinator',
+    runtime,
+    parentChiefThreadId: input.threadId,
+    dispatchClientMessageId: input.threadId,
+  });
+  const sessionId = created.session.id;
+  const runtimeSwitched = !created.created && created.session.runtime !== runtime;
+  if (runtimeSwitched) {
+    state.deps.db.update(session).set({ runtime }).where(eq(session.id, sessionId)).run();
+  }
+  const turnLockFile =
+    runtime === 'pi'
+      ? turnLockFilePath(state.deps.dataDir ?? state.deps.streamsDir, sessionId)
+      : undefined;
+  const piEnv =
+    runtime === 'pi'
+      ? {
+          ...syncCoordinatorPiAgentDir({
+            db: state.deps.db,
+            box: state.deps.box,
+            ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
+            teamId: input.teamId,
+            allowedProviderIds: coordinatorPiProviderIds(
+              state.deps.db,
+              input.teamId,
+              input.provider ?? providerIdOfModel(input.model),
+            ),
+          }),
+          ...(turnLockFile !== undefined ? { [CAIRN_TURN_LOCK_ENV]: turnLockFile } : {}),
+        }
+      : undefined;
+  if (account.kind === 'selected') {
+    recordSessionAccount(state, sessionId, account.account.id);
+  }
+  if (!created.created && created.session.parentChiefThreadId === null) {
+    state.deps.db
+      .update(session)
+      .set({ parentChiefThreadId: input.threadId })
+      .where(eq(session.id, sessionId))
+      .run();
+  }
+  const socketDirectory = resolveSocketDirectory(state);
+  const cwd =
+    input.cwd ??
+    state.deps.defaultCwd ??
+    ensureCoordinatorWorkspace(state.deps.streamsDir, input.threadId);
+
+  const turnPromptRef: { current: string | null } = { current: null };
+  const turnOwnerMessageIdsRef: { current: readonly string[] } = { current: [] };
+  const turnIdRef: { current: string | null } = { current: null };
+  const turnProjectIdRef: { current: string | null } = { current: input.projectId ?? null };
+  const turnAbortControllerRef: { current: AbortController | null } = { current: null };
+  const mcpMount = await mountMcpServers(state, {
+    teamId: input.teamId,
+    sessionId,
+    threadId: input.threadId,
+    projectId: input.projectId ?? null,
+    socketDirectory,
+    turnPrompt: () => turnPromptRef.current,
+    turnOwnerMessageIds: () => turnOwnerMessageIdsRef.current,
+    turnId: () => turnIdRef.current,
+    turnProjectId: () => turnProjectIdRef.current,
+    turnAbortSignal: () => turnAbortControllerRef.current?.signal,
+  });
+
+  const threadRawListeners = new Set<(record: RawEvent) => void>();
+  const threadFailureListeners = new Set<(evidence: ExtractedProviderFailure) => void>();
+  try {
+    // Snapshot before the prompt is built: a write in between then shows up as a tail, never gets lost.
+    clearSessionMemoryPrefix(input.threadId, state.deps.db);
+    freezeMemoryPrefix(state, input.threadId, input.teamId, input.projectId ?? null);
+    const appendSystemPrompt = await state.loadAppendSystemPrompt({
+      teamId: input.teamId,
+      threadId: input.threadId,
+      projectId: input.projectId ?? null,
+      runtime,
+      cwd,
+    });
+    const live = await openCoordinatorOarSession({
+      sessionId,
+      runtime,
+      registry: state.registry,
+      store: state.deps.store,
+      lifecycleStore: state.lifecycleStore,
+      cwd,
+      ...(wireModel !== undefined ? { model: wireModel } : {}),
+      ...(input.effort !== undefined ? { effort: input.effort } : {}),
+      ...(piEnv !== undefined ? { env: piEnv } : {}),
+      ...(account.kind === 'selected' ? { accountEnv: account.env } : {}),
+      ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
+      mcpServers: mcpMount.mcpServers,
+      ...(state.deps.keepaliveTtlMs !== undefined
+        ? { keepaliveTtlMs: state.deps.keepaliveTtlMs }
+        : {}),
+      ...(runtimeSwitched ? { forceFreshNativeSession: true } : {}),
+      onRawEvent: (record) => {
+        for (const fn of threadRawListeners) fn(record);
+      },
+      onProviderFailure: (evidence) => {
+        for (const fn of threadFailureListeners) fn(evidence);
+      },
+    });
+    if (state.disposingAll) {
+      await live.dispose().catch(() => {});
+      throw new Error('coordinator supervisor is disposing');
+    }
+    const currentToolSnapshot = [...mcpMount.tools.map((t) => t.name)].sort((a, b) =>
+      a.localeCompare(b),
+    );
+    const snapshotFile = toolSnapshotPath(state.deps.streamsDir, sessionId);
+    const previousToolSnapshot = readToolSnapshot(snapshotFile);
+    const pendingToolsChangedNotice = formatToolsChangedNotice(
+      previousToolSnapshot,
+      currentToolSnapshot,
+    );
+    if (previousToolSnapshot === null) {
+      writeToolSnapshot(snapshotFile, currentToolSnapshot);
+    }
+    const activeManaged: ManagedThreadSession = {
+      teamId: input.teamId,
+      threadId: input.threadId,
+      projectId: input.projectId ?? null,
+      model: wireModel,
+      effort: input.effort,
+      cwd,
+      sessionId,
+      shadowEpochSeq: 0,
+      runtime,
+      credentialFingerprint,
+      toolsFingerprint,
+      ...(account.kind === 'selected'
+        ? { accountId: account.account.id, accountEnv: account.env }
+        : {}),
+      ...(piEnv !== undefined ? { env: piEnv } : {}),
+      ...(turnLockFile !== undefined ? { turnLockFile } : {}),
+      turnPromptRef,
+      turnOwnerMessageIdsRef,
+      turnIdRef,
+      turnProjectIdRef,
+      turnAbortControllerRef,
+      idleCompactTimer: null,
+      backgroundCompactTimer: null,
+      live,
+      pendingHandoff: live.recoveredFreshNative === true || runtimeSwitched,
+      pendingSystemPreamble: systemPreambleOf(live, appendSystemPrompt),
+      pendingToolsChangedNotice,
+      currentToolSnapshot,
+      compactDue: false,
+      shadowCompactDue: false,
+      shadowCompaction: null,
+      pendingShadowIncrementalTurns: [],
+      compactions: [],
+      mcpMount,
+      rawEventListeners: threadRawListeners,
+      providerFailureListeners: threadFailureListeners,
+      inFlight: null,
+      queue: [],
+      processingQueue: false,
+      steerDeliveries: Promise.resolve(),
+    };
+    state.threads.set(input.threadId, activeManaged);
+    state.deps.logger?.info?.(
+      {
+        event: 'oar_coordinator_session_opened',
+        sessionId,
+        threadId: input.threadId,
+        runtime,
+        ...(wireModel !== undefined ? { model: wireModel } : {}),
+        ...(input.effort !== undefined ? { effort: input.effort } : {}),
+        mcpTools: mcpMount.tools.map((t) => t.name),
+        appendSystemPromptChars: appendSystemPrompt?.length ?? 0,
+        streamFile: join(state.deps.streamsDir, `${sessionId}.jsonl`),
+      },
+      'opened OAR coordinator session',
+    );
+    return activeManaged;
+  } catch (error) {
+    clearSessionMemoryPrefix(input.threadId, state.deps.db);
+    await mcpMount.close();
+    throw error;
+  }
+}
+
+export function resolveFreshSessionCredentials(
+  state: SupervisorState,
+  managed: ManagedThreadSession,
+): {
+  readonly env: Record<string, string> | undefined;
+  readonly accountId: string | undefined;
+  readonly accountEnv: Record<string, string> | undefined;
+  readonly credentialFingerprint: string;
+} {
+  let env = managed.env;
+  if (managed.runtime === 'pi') {
+    env = {
+      ...syncCoordinatorPiAgentDir({
+        db: state.deps.db,
+        box: state.deps.box,
+        ...(state.deps.dataDir !== undefined ? { dataDir: state.deps.dataDir } : {}),
+        teamId: managed.teamId,
+        allowedProviderIds: coordinatorPiProviderIds(
+          state.deps.db,
+          managed.teamId,
+          providerIdOfModel(managed.model),
+        ),
+      }),
+      ...(managed.turnLockFile !== undefined
+        ? { [CAIRN_TURN_LOCK_ENV]: managed.turnLockFile }
+        : {}),
+    };
+  }
+  let account: ReturnType<typeof selectAccount> | undefined;
+  let accountId = managed.accountId;
+  let accountEnv = managed.accountEnv;
+  if (managed.runtime !== 'pi') {
+    account = selectAccount(state, managed.teamId, managed.runtime, managed.model);
+    if (account.kind === 'selected') {
+      accountId = account.account.id;
+      accountEnv = account.env;
+      recordSessionAccount(state, managed.sessionId, account.account.id);
+    }
+  }
+  const credentialFingerprint = sessionFingerprints(
+    state,
+    managed.teamId,
+    account,
+  ).credentialFingerprint;
+  return { env, accountId, accountEnv, credentialFingerprint };
+}
+
+export async function openFreshManagedLiveSession(
+  state: SupervisorState,
+  managed: ManagedThreadSession,
+  opts: {
+    readonly sessionId: string;
+    readonly env: Record<string, string> | undefined;
+    readonly accountEnv: Record<string, string> | undefined;
+    readonly appendSystemPrompt: string | null;
+  },
+) {
+  return openCoordinatorOarSession({
+    sessionId: opts.sessionId,
+    runtime: managed.runtime,
+    registry: state.registry,
+    store: state.deps.store,
+    lifecycleStore: state.lifecycleStore,
+    cwd: managed.cwd,
+    ...(managed.model !== undefined ? { model: managed.model } : {}),
+    ...(managed.effort !== undefined ? { effort: managed.effort } : {}),
+    ...(opts.env !== undefined ? { env: opts.env } : {}),
+    ...(opts.accountEnv !== undefined ? { accountEnv: opts.accountEnv } : {}),
+    ...(opts.appendSystemPrompt !== null ? { appendSystemPrompt: opts.appendSystemPrompt } : {}),
+    mcpServers: managed.mcpMount.mcpServers,
+    ...(state.deps.keepaliveTtlMs !== undefined
+      ? { keepaliveTtlMs: state.deps.keepaliveTtlMs }
+      : {}),
+    forceFreshNativeSession: true,
+    onRawEvent: (record) => {
+      for (const fn of managed.rawEventListeners) fn(record);
+    },
+    onProviderFailure: (evidence) => {
+      for (const fn of managed.providerFailureListeners) fn(evidence);
+    },
+  });
+}
+
+export async function reopenFreshSession(
+  state: SupervisorState,
+  managed: ManagedThreadSession,
+): Promise<void> {
+  clearIdleCompactionTimer(state, managed);
+  clearBackgroundCompactionTimer(state, managed);
+  await managed.live.dispose().catch((error: unknown) => {
+    state.deps.logger?.warn?.(
+      { event: 'oar_coordinator_dispose_failed', threadId: managed.threadId, error },
+      'Failed to dispose coordinator session before a fresh-session handoff',
+    );
+  });
+  clearSessionMemoryPrefix(managed.threadId, state.deps.db);
+  freezeMemoryPrefix(state, managed.threadId, managed.teamId, managed.projectId);
+  const appendSystemPrompt = await state.loadAppendSystemPrompt({
+    teamId: managed.teamId,
+    threadId: managed.threadId,
+    projectId: managed.projectId,
+    runtime: managed.runtime,
+    cwd: managed.cwd,
+  });
+  const fresh = resolveFreshSessionCredentials(state, managed);
+  managed.env = fresh.env;
+  managed.accountId = fresh.accountId;
+  managed.accountEnv = fresh.accountEnv;
+  managed.credentialFingerprint = fresh.credentialFingerprint;
+  try {
+    managed.live = await openFreshManagedLiveSession(state, managed, {
+      sessionId: managed.sessionId,
+      env: managed.env,
+      accountEnv: managed.accountEnv,
+      appendSystemPrompt,
+    });
+  } catch (error) {
+    await disposeManagedSession(state, managed.threadId, managed).catch(() => undefined);
+    throw error;
+  }
+  managed.pendingSystemPreamble = systemPreambleOf(managed.live, appendSystemPrompt);
+  managed.compactDue = false;
+}
+export async function disposeThreadSession(
+  state: SupervisorState,
+  threadId: string,
+): Promise<void> {
+  state.reanchorTracker.reset(threadId);
+  state.subdirAgentsTracker.clearThread(threadId);
+  clearSessionMemoryPrefix(threadId, state.deps.db);
+  const managed = state.threads.get(threadId);
+  if (!managed) return;
+  state.threads.delete(threadId);
+  await disposeManagedSession(state, threadId, managed);
+}
+
+export function disposeManagedSession(
+  state: SupervisorState,
+  threadId: string,
+  managed: ManagedThreadSession,
+): Promise<void> {
+  managed.inFlight?.abort('Session disposed');
+  abortShadowCompactionSlot(managed.shadowCompaction, (live) => live.dispose());
+  managed.shadowCompaction = null;
+  clearIdleCompactionTimer(state, managed);
+  clearBackgroundCompactionTimer(state, managed);
+  state.reanchorTracker.reset(threadId);
+  clearSessionMemoryPrefix(threadId, state.deps.db);
+  if (state.threads.get(threadId) === managed) {
+    state.threads.delete(threadId);
+  }
+  const prev = state.pendingDisposals.get(threadId) ?? Promise.resolve();
+  const task = prev
+    .catch(() => {})
+    .then(async () => {
+      try {
+        await managed.live.dispose();
+      } finally {
+        await managed.mcpMount.close();
+        if (managed.turnLockFile !== undefined) {
+          removeTurnLockFile(managed.turnLockFile);
+        }
+      }
+    })
+    .finally(() => {
+      if (state.pendingDisposals.get(threadId) === task) {
+        state.pendingDisposals.delete(threadId);
+      }
+    });
+  state.pendingDisposals.set(threadId, task);
+  return task;
+}
+
+export async function disposeAll(state: SupervisorState): Promise<void> {
+  state.disposingAll = true;
+  try {
+    if (state.openingSessions.size > 0) {
+      await Promise.allSettled([...state.openingSessions.values()]);
+    }
+    for (const threadId of [...state.threads.keys()]) {
+      await disposeThreadSession(state, threadId);
+    }
+  } finally {
+    state.disposingAll = false;
+  }
+}
+
+export function recordCoordinatorUsage(
+  state: SupervisorState,
+  managed: ManagedThreadSession,
+  input: CoordinatorTurnInput,
+  usagePayload: unknown,
+  ttftMs: number | null = null,
+): {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  cacheWrite1h: number;
+} | null {
+  if (!usagePayload || typeof usagePayload !== 'object') return null;
+  const payload = usagePayload as {
+    tokens?: {
+      input?: number;
+      output?: number;
+      cacheRead?: number;
+      cacheWrite?: number;
+      cacheWrite1h?: number;
+    };
+    context?: { tokens?: number | null; contextWindow?: number | null };
+  };
+  const rawTokens = payload.tokens;
+  const totCr = typeof rawTokens?.cacheRead === 'number' ? rawTokens.cacheRead : 0;
+  const totCw = typeof rawTokens?.cacheWrite === 'number' ? rawTokens.cacheWrite : 0;
+  const { input: totIn, output: totOut } = uncachedTokenTotals({
+    input: typeof rawTokens?.input === 'number' ? rawTokens.input : 0,
+    output: typeof rawTokens?.output === 'number' ? rawTokens.output : 0,
+    cacheRead: totCr,
+    cacheWrite: totCw,
+  });
+  const totCw1h = typeof rawTokens?.cacheWrite1h === 'number' ? rawTokens.cacheWrite1h : 0;
+
+  const prev = managed.lastUsageTotals ?? {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    cacheWrite1h: 0,
+  };
+  const deltaIn = totIn >= prev.input ? totIn - prev.input : totIn;
+  const deltaOut = totOut >= prev.output ? totOut - prev.output : totOut;
+  const deltaCr = totCr >= prev.cacheRead ? totCr - prev.cacheRead : totCr;
+  const deltaCw = totCw >= prev.cacheWrite ? totCw - prev.cacheWrite : totCw;
+  const deltaCw1h = totCw1h >= prev.cacheWrite1h ? totCw1h - prev.cacheWrite1h : totCw1h;
+  if (rawTokens) {
+    managed.lastUsageTotals = {
+      input: totIn,
+      output: totOut,
+      cacheRead: totCr,
+      cacheWrite: totCw,
+      cacheWrite1h: totCw1h,
+    };
+  }
+
+  const model = managed.model ?? managed.runtime;
+  const ctxTokens =
+    typeof payload.context?.tokens === 'number' ? payload.context.tokens : undefined;
+  const ctxWindow =
+    typeof payload.context?.contextWindow === 'number' ? payload.context.contextWindow : null;
+  if (ctxTokens !== undefined) {
+    managed.lastContextTokens = ctxTokens;
+  }
+  if (rawTokens) {
+    managed.lastTurnCacheRead = deltaCr;
+    managed.lastTurnCacheWrite = deltaCw;
+    managed.lastTurnCacheWrite1h = deltaCw1h;
+  }
+  const compactAt =
+    ctxWindow !== null && ctxWindow > 0 ? compactionWindow(ctxWindow, model).backgroundAt : null;
+  const shadowAt =
+    ctxWindow !== null && ctxWindow > 0 && compactAt !== null
+      ? shadowCompactionThreshold(ctxWindow, compactAt)
+      : compactAt;
+  if (ctxTokens !== undefined && compactAt !== null && ctxTokens >= compactAt) {
+    managed.compactDue = true;
+  } else if (ctxTokens !== undefined && shadowAt !== null && ctxTokens >= shadowAt) {
+    managed.shadowCompactDue = true;
+  }
+  const stepId = input.messageId ?? `${managed.sessionId}:${managed.live.runEpoch}`;
+  const accountId = managed.accountId?.trim() ?? '';
+  const hasTokenDelta = deltaIn !== 0 || deltaOut !== 0 || deltaCr !== 0 || deltaCw !== 0;
+
+  try {
+    if (hasTokenDelta) {
+      upsertTokenUsageWithCost(state.deps.db, {
+        buildId: managed.threadId,
+        teamId: managed.teamId,
+        model,
+        accountId,
+        delta: {
+          input: deltaIn,
+          output: deltaOut,
+          cacheRead: deltaCr,
+          cacheWrite: deltaCw,
+        },
+      });
+    }
+    if (hasTokenDelta || ctxTokens !== undefined) {
+      const now = nowMs();
+      state.deps.db
+        .insert(chiefTurnUsage)
+        .values({
+          stepId,
+          threadId: managed.threadId,
+          model,
+          accountId,
+          input: deltaIn,
+          output: deltaOut,
+          cacheRead: deltaCr,
+          cacheWrite: deltaCw,
+          cacheWrite1h: deltaCw1h,
+          ttftMs,
+          contextTokens: ctxTokens ?? null,
+          contextWindow: ctxWindow,
+          compactAt,
+          createdAt: now,
+          firstReportAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [chiefTurnUsage.stepId, chiefTurnUsage.model, chiefTurnUsage.accountId],
+          set: {
+            input: sql`${chiefTurnUsage.input} + ${deltaIn}`,
+            output: sql`${chiefTurnUsage.output} + ${deltaOut}`,
+            cacheRead: sql`${chiefTurnUsage.cacheRead} + ${deltaCr}`,
+            cacheWrite: sql`${chiefTurnUsage.cacheWrite} + ${deltaCw}`,
+            cacheWrite1h: sql`${chiefTurnUsage.cacheWrite1h} + ${deltaCw1h}`,
+            ...(ttftMs !== null
+              ? { ttftMs: sql`coalesce(${chiefTurnUsage.ttftMs}, ${ttftMs})` }
+              : {}),
+            createdAt: now,
+            ...(ctxTokens !== undefined
+              ? { contextTokens: ctxTokens, contextWindow: ctxWindow, compactAt }
+              : {}),
+          },
+        })
+        .run();
+    }
+  } catch (error) {
+    state.deps.logger?.warn?.(
+      { event: 'oar_coordinator_usage_record_failed', threadId: managed.threadId, error },
+      'failed to record OAR coordinator usage',
+    );
+  }
+  return {
+    input: deltaIn,
+    output: deltaOut,
+    cacheRead: deltaCr,
+    cacheWrite: deltaCw,
+    cacheWrite1h: deltaCw1h,
+  };
+}

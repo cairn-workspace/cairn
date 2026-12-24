@@ -12,9 +12,9 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { getChiefEnvelope } from '../src/services/chief.js';
-import { DEFAULT_CONTEXT_WINDOW } from '../src/services/coordinator-context.js';
-import { projectRepoRef, toProjectRecord } from '../src/services/git.js';
+import { DEFAULT_CONTEXT_WINDOW } from '../src/services/coordinator/coordinator-context.js';
+import { getChiefEnvelope } from '../src/services/coordinator/service.js';
+import { projectRepoRef, toProjectRecord } from '../src/services/projects/git.js';
 import { AGENT_ID, executeWorkerMemoryTool, H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

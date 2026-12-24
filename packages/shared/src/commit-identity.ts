@@ -42,6 +42,19 @@ export function localCommitIdentity(name: string): GitIdentity {
   return { name, email: LOCAL_COMMIT_EMAIL };
 }
 
+export function githubUserCommitIdentity(account: {
+  login: string;
+  githubUserId: number | null;
+  githubName: string | null;
+}): GitIdentity {
+  const name = account.githubName?.trim() || account.login;
+  const email =
+    account.githubUserId === null
+      ? `${account.login}@users.noreply.github.com`
+      : githubNoreplyEmail({ login: account.login, id: account.githubUserId });
+  return { name, email };
+}
+
 export function policyBotIdentity(policy: CommitIdentityPolicy): GitIdentity {
   return { name: policy.bot.login, email: githubNoreplyEmail(policy.bot) };
 }

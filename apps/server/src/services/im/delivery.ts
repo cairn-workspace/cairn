@@ -13,7 +13,7 @@ import {
   retryEffect,
   runEffectRow,
   waitEffect,
-} from '../external-effects.js';
+} from '../actions/external-effects.js';
 import { asSendError } from './errors.js';
 import { sanitizeOutbound } from './formatting.js';
 import { hasOwnerAccess } from './pairing.js';

@@ -2,12 +2,10 @@ import { machineCapabilitiesSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import {
-  dispatchOarWorker,
-  resolveWorkerRouteCandidates,
-} from '../src/services/oar-worker-dispatch.js';
-import { writeTopModels } from '../src/services/top-models.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -77,6 +75,7 @@ describe('s250 ④ an unnamed-model task walks team_top_models in order', () => 
         source: 'top_models',
         rank: 1,
         ref: 'claude-code/claude-sonnet-4-6',
+        choice: { provider: 'claude-code', modelId: 'claude-sonnet-4-6', thinkingLevel: null },
       },
       {
         runtime: 'codex',
@@ -84,6 +83,7 @@ describe('s250 ④ an unnamed-model task walks team_top_models in order', () => 
         source: 'top_models',
         rank: 2,
         ref: 'codex/gpt-5.5',
+        choice: { provider: 'codex', modelId: 'gpt-5.5', thinkingLevel: null },
       },
     ]);
   });

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import {
@@ -6,11 +7,16 @@ import {
   isMissingCommandHookNote,
   missingSetupCommand,
   type StepFailureCode,
+  WORKSPACE_MARKERS,
 } from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { childEnv } from './child-env.js';
 import { gitCredentialEnv } from './git.js';
+import { ProcessTree } from './process-tree.js';
 
 export const HOOK_OUTPUT_CHAR_LIMIT = 100_000;
+const HOOK_TREE_ENV = 'CAIRN_HOOK_TREE';
+const EXIT_STDIO_GRACE_MS = 100;
 
 export interface WorkspaceHookNote {
   name: 'setup' | 'resume';
@@ -104,24 +110,27 @@ function findWindowsPosixShell(
   env: NodeJS.ProcessEnv = process.env,
   exists: (p: string) => boolean = existsSync,
 ): string | null {
-  const programBases = [
+  const searchGitInstalls = (bases: readonly (string | undefined)[]): string | null => {
+    for (const base of bases) {
+      if (base === undefined || base === '') continue;
+      for (const rel of [
+        ['Git', 'bin', 'sh.exe'],
+        ['Git', 'usr', 'bin', 'sh.exe'],
+        ['Git', 'bin', 'bash.exe'],
+      ]) {
+        const candidate = join(base, ...rel);
+        if (exists(candidate)) return candidate;
+      }
+    }
+    return null;
+  };
+  const fromEnvBases = searchGitInstalls([
     env.ProgramW6432,
     env.ProgramFiles,
     env['ProgramFiles(x86)'],
     env.LocalAppData !== undefined ? join(env.LocalAppData, 'Programs') : undefined,
-    'C:\\Program Files',
-    'C:\\Program Files (x86)',
-  ].filter((v): v is string => v !== undefined && v !== '');
-  for (const base of programBases) {
-    for (const rel of [
-      ['Git', 'bin', 'sh.exe'],
-      ['Git', 'usr', 'bin', 'sh.exe'],
-      ['Git', 'bin', 'bash.exe'],
-    ]) {
-      const candidate = join(base, ...rel);
-      if (exists(candidate)) return candidate;
-    }
-  }
+  ]);
+  if (fromEnvBases !== null) return fromEnvBases;
   const gitExe = findExecutableOnPath(['git.exe', 'git.cmd'], env, exists);
   if (gitExe !== null) {
     const gitRoot = dirname(dirname(gitExe));
@@ -134,6 +143,8 @@ function findWindowsPosixShell(
       if (exists(candidate)) return candidate;
     }
   }
+  const fromDefaultBases = searchGitInstalls(['C:\\Program Files', 'C:\\Program Files (x86)']);
+  if (fromDefaultBases !== null) return fromDefaultBases;
   return findExecutableOnPath(['sh.exe'], env, exists);
 }
 
@@ -171,7 +182,7 @@ export function resolveHookCommand(
 
   const env = options.env ?? process.env;
   const comSpec = options.comSpec ?? env.ComSpec ?? 'cmd.exe';
-  const execPath = options.execPath ?? process.execPath;
+  const execPath = options.execPath ?? nodeExecPath();
   const extension = extname(hookPath).toLowerCase();
 
   if (extension === '.cmd' || extension === '.bat') {
@@ -208,7 +219,7 @@ export async function runWorkspaceHook(
   input: RunWorkspaceHookInput,
 ): Promise<WorkspaceHookNote | null> {
   const { cwd, name, credentials, timeoutMs, log } = input;
-  const path = join(cwd, '.agents', name);
+  const path = join(cwd, WORKSPACE_MARKERS.agentsDir, name);
   if (!existsSync(path)) return null;
   const st = statSync(path);
   if (!st.isFile()) {
@@ -224,9 +235,11 @@ export async function runWorkspaceHook(
     );
   }
   log(`${name} hook: running`);
+  const hookTreeId = randomUUID();
   const env: NodeJS.ProcessEnv = childEnv({
     ...(credentials !== null ? gitCredentialEnv(credentials) : {}),
     ...input.env,
+    [HOOK_TREE_ENV]: hookTreeId,
   });
   const startedAt = Date.now();
   let kept = '';
@@ -251,30 +264,56 @@ export async function runWorkspaceHook(
   });
   child.stdout?.on('data', collect);
   child.stderr?.on('data', collect);
-  const timer = setTimeout(() => {
-    timedOut = true;
-    if (child.pid === undefined) return;
-    if (process.platform === 'win32') {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-        windowsHide: true,
-        stdio: 'ignore',
-      }).on('error', () => child.kill('SIGKILL'));
-      return;
-    }
-    try {
-      process.kill(-child.pid, 'SIGKILL');
-    } catch {}
-  }, timeoutMs);
+  const destroyStdio = (): void => {
+    child.stdout?.removeListener('data', collect);
+    child.stderr?.removeListener('data', collect);
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  };
+  let exitGraceTimer: ReturnType<typeof setTimeout> | null = null;
   const note = await new Promise<WorkspaceHookNote>((resolve) => {
+    const timer = setTimeout(() => {
+      timedOut = true;
+      destroyStdio();
+      if (child.pid !== undefined) {
+        if (process.platform === 'win32') {
+          spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+            windowsHide: true,
+            stdio: 'ignore',
+          }).on('error', () => child.kill('SIGKILL'));
+          finish(null);
+          return;
+        }
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {}
+        const tree = new ProcessTree(child.pid, { env: HOOK_TREE_ENV, value: hookTreeId }, 100);
+        void tree.kill().finally(() => finish(null));
+        return;
+      }
+      finish(null);
+    }, timeoutMs);
     child.on('error', (err: Error) => {
       spawnError = err;
       finish(null);
+    });
+    child.on('exit', (code: number | null) => {
+      if (settled || exitGraceTimer !== null) return;
+      exitGraceTimer = setTimeout(() => {
+        destroyStdio();
+        finish(code);
+      }, EXIT_STDIO_GRACE_MS);
+      exitGraceTimer.unref();
     });
     child.on('close', (code: number | null) => finish(code));
     function finish(code: number | null): void {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (exitGraceTimer !== null) {
+        clearTimeout(exitGraceTimer);
+        exitGraceTimer = null;
+      }
       const ms = Date.now() - startedAt;
       if (spawnError !== null) {
         log(`${name} hook: spawn failed (${spawnError.message})`);

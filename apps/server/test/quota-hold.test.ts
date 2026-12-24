@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { QUOTA_HOLD_BACKOFF_MS, quotaHoldBackoffMs } from '../src/services/dispatch-timeouts.js';
+import {
+  QUOTA_HOLD_BACKOFF_MS,
+  quotaHoldBackoffMs,
+} from '../src/services/tasks/dispatch-timeouts.js';
 
 describe('quota hold backoff', () => {
   test('clamps the hold count to the backoff table', () => {

@@ -70,7 +70,7 @@ unstaged).
 ```sh
 python3 scripts/pr-evidence-gate.py /tmp/pr.md        # exit 0
 python3 scripts/pr-tasks-gate.py /tmp/pr.md           # exit 0
-node scripts/public-content-gate.mjs  # exit 0
+node scripts/gates/public-content-gate.mjs  # exit 0
 ```
 
 After `gh pr create` (and any later body edit via

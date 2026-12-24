@@ -3,7 +3,7 @@ import {
   extractHtmlTitle,
   formatVisualPageText,
   visualPageText,
-} from '../src/services/visual-page-text.js';
+} from '../src/services/conversations/visual-page-text.js';
 
 describe('visual-page-text service', () => {
   test('extracts HTML titles, decodes named and numeric entities, and rejects blank titles', () => {

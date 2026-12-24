@@ -9,7 +9,7 @@ import {
   todo,
   tokenUsage,
 } from '../src/db/schema.js';
-import { dailyUsage } from '../src/services/usage-daily.js';
+import { dailyUsage } from '../src/services/providers/usage-daily.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { req } from './helpers.js';
 
@@ -53,7 +53,10 @@ function addTokens(buildId: string, u: Tokens): void {
   H.s.db
     .insert(tokenUsage)
     .values({ buildId, model: u.model, ...next })
-    .onConflictDoUpdate({ target: [tokenUsage.buildId, tokenUsage.model], set: next })
+    .onConflictDoUpdate({
+      target: [tokenUsage.buildId, tokenUsage.model, tokenUsage.accountId],
+      set: next,
+    })
     .run();
 }
 
@@ -225,12 +228,14 @@ describe('dailyUsage groups tokens by local calendar day', () => {
         date: '2026-11-15',
         coordinator: 700,
         tasks: 0,
+        outside: 0,
         input: 700,
         output: 0,
         cacheRead: 0,
         cacheWrite: 0,
         models: { 'claude-code/claude-haiku-5-5': 700 },
         projects: {},
+        machines: {},
         todos: [],
         cost: null,
       },
@@ -238,12 +243,14 @@ describe('dailyUsage groups tokens by local calendar day', () => {
         date: '2026-11-16',
         coordinator: 250_000,
         tasks: 4_100_000,
+        outside: 0,
         input: 1_200_000,
         output: 100_000,
         cacheRead: 3_000_000,
         cacheWrite: 50_000,
         models: { 'gw/big': 4_350_000 },
         projects: { [H.projectId]: 4_100_000 },
+        machines: {},
         todos: ['todo-build-1'],
         cost: 2.4 + 1 + 3,
       },
@@ -325,5 +332,9 @@ describe('GET /api/teams/:id/usage/daily', () => {
     expect((await req(H.s.app, 'GET', url('?days=0&tz=UTC'))).status).toBe(400);
     expect((await req(H.s.app, 'GET', url('?days=372&tz=UTC'))).status).toBe(400);
     expect((await req(H.s.app, 'GET', url('?days=7&tz=UTC', 'team-other'))).status).toBe(404);
+    const defaults = await req(H.s.app, 'GET', url(''));
+    expect(defaults.status).toBe(200);
+    const defaultDays = ((await defaults.json()) as { days: { coordinator: number }[] }).days;
+    expect(defaultDays.at(-1)?.coordinator).toBe(12);
   });
 });

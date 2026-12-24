@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OAR_MANAGED_HARNESSES, type OarManagedHarnessRuntime } from '@cairn/shared';
+import { nodeExecPath } from '@cairn/shared/node-exec-path';
+import { readCodebuddyAccountUsage } from './codebuddy-usage.js';
 import {
   antigravityRuntime,
   bottegaRuntime,
@@ -33,12 +35,33 @@ import {
 
 type StaticHarnessRuntime = Exclude<OarManagedHarnessRuntime, 'pi'>;
 
+const antigravityPerAccountRuntime: Runtime = {
+  ...antigravityRuntime,
+  credentials: {
+    ...antigravityRuntime.credentials,
+    stores: [
+      { kind: 'keychain' },
+      {
+        kind: 'file',
+        directoryEnv: 'GEMINI_HOME',
+        defaultDirectory: '.gemini',
+        path: 'antigravity-cli/antigravity-oauth-token',
+      },
+    ],
+  },
+};
+
+const codebuddyWithUsageRuntime: Runtime = {
+  ...codebuddyRuntime,
+  accountUsage: readCodebuddyAccountUsage,
+};
+
 const STATIC_HARNESS_RUNTIMES: Readonly<Record<StaticHarnessRuntime, Runtime>> = Object.freeze({
-  antigravity: antigravityRuntime,
+  antigravity: antigravityPerAccountRuntime,
   bottega: bottegaRuntime,
   bub: bubRuntime,
   claude: claudeRuntime,
-  codebuddy: codebuddyRuntime,
+  codebuddy: codebuddyWithUsageRuntime,
   codex: codexRuntime,
   cursor: cursorRuntime,
   cybion: cybionRuntime,
@@ -78,7 +101,7 @@ export function resolveDefaultPiRuntime(
     ? createPiRuntime({
         ...options,
         execution: 'subprocess',
-        command: process.execPath,
+        command: nodeExecPath(),
         args: [siblingPiRpcEntry],
       } as PiRuntimeOptions)
     : createPiRuntime({ ...options, execution: 'subprocess' } as PiRuntimeOptions);

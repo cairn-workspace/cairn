@@ -6,32 +6,38 @@ import type { ClerkVerifier } from './lib/clerk-auth.js';
 import type { AccessVerifier } from './lib/cloudflare-access.js';
 import type { FetchLike } from './lib/github.js';
 import type { OwnerChannel } from './lib/owner-channel.js';
+import type { TailscaleBinaryProbe } from './lib/remote-routes.js';
 import type { KeySecretBox } from './lib/secret-box.js';
-
-import type { StreamTicketBook } from './services/browser-session.js';
-import type { DnsLookupFn } from './services/connector-url-safety.js';
-import type { ConversationStreamHub, TeamStreamHub } from './services/events.js';
-import type { GithubConnectionDeviceAttempt } from './services/github-connection-device.js';
+import type { CompactionSummarize } from './services/conversations/compaction-summary.js';
+import type { PageThumbnails } from './services/conversations/page-thumbnails.js';
+import type { PreviewTokenBook } from './services/conversations/preview-tokens.js';
+import type { OarCoordinatorSupervisor } from './services/coordinator/oar-coordinator-supervisor.js';
 import type { ImService } from './services/im/core.js';
-import type { LocalApiController } from './services/local-api.js';
-import type { EnrollmentEntry } from './services/machine-enrollment.js';
-import type { MachineWakeHub } from './services/machine-wake-hub.js';
-import type { ManualShellGateway } from './services/manual-shell-gateway.js';
-import type { GithubAppRegistration, McpOAuthState } from './services/mcp-servers.js';
-import type { DiscoveredLanHost } from './services/mdns.js';
-import type { OarCoordinatorSupervisor } from './services/oar-coordinator-supervisor.js';
-import type { OarHandoffSummarize } from './services/oar-session-handoff.js';
-import type { OarStreamStore } from './services/oar-stream-store.js';
-import type { McpOAuthRelayFlow, OAuthClientConfig, OAuthStateEntry } from './services/oauth.js';
-import type { PageThumbnails } from './services/page-thumbnails.js';
-import type { PreviewTokenBook } from './services/preview-tokens.js';
-import type { ProviderCredentialStateMachine } from './services/provider-state-machine.js';
-import type { VapidKeys } from './services/push.js';
-import type { ReleaseWatcher } from './services/release-watcher.js';
-import type { RunnerBootstrap } from './services/runner-bootstrap.js';
-import type { ServerAccountsManager } from './services/server-host-accounts.js';
-import type { HostUpdateContext } from './services/server-version.js';
-import type { SkillImportFetch } from './services/skill-import.js';
+import type { DnsLookupFn } from './services/integrations/connector-url-safety.js';
+import type { GithubConnectionDeviceAttempt } from './services/integrations/github-connection-device.js';
+import type { GithubAppRegistration, McpOAuthState } from './services/integrations/mcp-servers.js';
+import type { SkillImportFetch } from './services/integrations/skill-import.js';
+import type { StreamTicketBook } from './services/machines/browser-session.js';
+import type { EnrollmentEntry } from './services/machines/machine-enrollment.js';
+import type { MachineWakeHub } from './services/machines/machine-wake-hub.js';
+import type { ManualShellGateway } from './services/machines/manual-shell-gateway.js';
+import type { DiscoveredLanHost } from './services/machines/mdns.js';
+import type { RunnerBootstrap } from './services/machines/runner-bootstrap.js';
+import type { RunnerUpdateOrchestrator } from './services/machines/runner-update-orchestrator.js';
+import type { ServerAccountsManager } from './services/machines/server-host-accounts.js';
+import type { VapidKeys } from './services/notifications/push.js';
+import type { OarHandoffSummarize } from './services/oar/oar-session-handoff.js';
+import type { OarStreamStore } from './services/oar/oar-stream-store.js';
+import type {
+  McpOAuthRelayFlow,
+  OAuthClientConfig,
+  OAuthStateEntry,
+} from './services/providers/oauth.js';
+import type { ProviderCredentialStateMachine } from './services/providers/provider-state-machine.js';
+import type { ConversationStreamHub, TeamStreamHub } from './services/system/events.js';
+import type { LocalApiController } from './services/system/local-api.js';
+import type { ReleaseWatcher } from './services/system/release-watcher.js';
+import type { HostUpdateContext } from './services/system/server-version.js';
 
 export interface ClerkAuthContext {
   publishableKey: string;
@@ -48,6 +54,7 @@ export interface RemoteAccessContext {
   runnerBootstrap?: RunnerBootstrap;
   networkInterfaces?: () => NodeJS.Dict<NetworkInterfaceInfo[]>;
   tailscaleServeStatus?: () => Promise<string | null>;
+  tailscaleBinaryProbe?: () => Promise<TailscaleBinaryProbe>;
   browseLanHosts?: (opts?: {
     timeoutMs?: number;
     selfInstanceId?: string | null;
@@ -55,12 +62,14 @@ export interface RemoteAccessContext {
 }
 
 export interface AppContext {
+  maxRunningHelpers?: number;
   githubAppTokenSocket?: string | null | undefined;
   githubAppIdentity?: GitIdentity | null | undefined;
   remote?: RemoteAccessContext;
   db: Db;
   hub: TeamStreamHub;
   machineHub: MachineWakeHub;
+  runnerUpdateOrchestrator?: RunnerUpdateOrchestrator;
   convHub?: ConversationStreamHub;
   secretBox: KeySecretBox;
   vapidKeys?: VapidKeys | null;
@@ -90,14 +99,15 @@ export interface AppContext {
   dataDir: string;
   oarStreamStore?: OarStreamStore;
   oarCoordinatorSupervisor?: OarCoordinatorSupervisor;
+  oarQuestionParkMs?: number;
   serverAccounts?: ServerAccountsManager;
   providerCredentialStateMachine: ProviderCredentialStateMachine;
   /** Test/harness override for the handoff compaction summarizer; production resolves the Coordinator compaction model. */
   oarHandoffSummarize?: OarHandoffSummarize;
+  compactionSummarize?: CompactionSummarize;
   skillImportFetch?: SkillImportFetch;
   skillImportTimeoutMs?: number;
   skillTrash?: (path: string) => string;
-  webDir?: string | null;
   runnerPackagesDir?: string;
   webOrigin?: string;
   trustedProxies?: ReadonlySet<string>;
@@ -116,11 +126,12 @@ export interface AppContext {
   ownerChannel?: OwnerChannel;
   accessVerifier?: AccessVerifier | null;
   clerkAuth?: ClerkAuthContext | null;
-  mcpConfigPath: string;
   mcpFetch?: typeof fetch;
+  mcpIconFetch?: typeof fetch;
   /** Test/harness resolver for connector DNS checks; production uses the system resolver. */
   mcpDnsLookupFn?: DnsLookupFn;
   composioFetch?: typeof fetch;
+  webSearchFetch?: typeof fetch;
   mcpOAuthState: McpOAuthState;
   mcpGithubApp?: GithubAppRegistration;
   logger?: Logger;

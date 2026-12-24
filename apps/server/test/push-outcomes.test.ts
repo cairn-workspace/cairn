@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, expect, test, vi } from 'vitest';
 import webpush from 'web-push';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import {
   externalEffect,
@@ -11,15 +11,18 @@ import {
   pushDigestItem,
   pushSubscription,
 } from '../src/db/schema.js';
-import { drainEffects, effectRegistry } from '../src/services/external-effects.js';
+import { drainEffects, effectRegistry } from '../src/services/actions/external-effects.js';
 import {
   pushToUserSafely,
   queuePushDigest,
   sendPushToUser,
   sweepPushDigest,
-} from '../src/services/push.js';
-import { sendMustReachAlert, sweepPendingPushAlerts } from '../src/services/push-alerts.js';
-import { createScheduler } from '../src/services/scheduler.js';
+} from '../src/services/notifications/push.js';
+import {
+  sendMustReachAlert,
+  sweepPendingPushAlerts,
+} from '../src/services/notifications/push-alerts.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { bootServer, req } from './helpers.js';
 
 const message = { title: 'test: batch paused', body: 'Paused', href: '/app', tag: 'test' };
@@ -197,6 +200,9 @@ test('test route returns an id before provider settlement and status is owner sc
   expect(await (await req(s.app, 'GET', `${path}/${id}`)).json()).toMatchObject({
     alertStatus: 'pending',
   });
+  expect(s.db.select().from(pushDelivery).where(eq(pushDelivery.id, id)).get()?.message?.href).toBe(
+    'cairn://chief',
+  );
   expect((await req(s.app, 'GET', `${path}/missing`)).status).toBe(404);
   s.db.update(pushDelivery).set({ userId: 'other' }).where(eq(pushDelivery.id, id)).run();
   expect((await req(s.app, 'GET', `${path}/${id}`)).status).toBe(404);

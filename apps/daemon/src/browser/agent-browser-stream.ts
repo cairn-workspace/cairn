@@ -9,6 +9,12 @@ import {
   agentBrowserSessionName,
 } from '@cairn/shared/agent-browser-session';
 import { WebSocket } from 'undici';
+import { watchLiveActs } from '../live-acts.js';
+import {
+  type BrowserFileChooserBridge,
+  defaultBrowserFileChooserBridge,
+  type PlaywrightPageFileChooserSource,
+} from './filechooser-bridge.js';
 
 export interface ComputerScreenConnection {
   stream: Duplex;
@@ -21,6 +27,7 @@ const CONTROL_LINES: ReadonlySet<string> = new Set([
   'input_mouse',
   'input_keyboard',
   'input_touch',
+  'filechooser_cancel',
 ]);
 const RELAYED_TYPES: ReadonlySet<string> = new Set(['frame', 'status', 'url', 'tabs']);
 const MAX_LINE_BYTES = 64 * 1024;
@@ -110,6 +117,9 @@ export interface AgentBrowserSocket {
 export interface AgentBrowserScreenOptions {
   socketDir?: string;
   open?: (url: string) => AgentBrowserSocket;
+  fileChooserBridge?: BrowserFileChooserBridge;
+  page?: PlaywrightPageFileChooserSource;
+  uploadFiles?: (selector: string, paths: string[]) => Promise<void>;
 }
 
 export async function connectAgentBrowserScreen(
@@ -123,7 +133,9 @@ export async function connectAgentBrowserScreen(
   const session = agentBrowserSessionName(agentBrowserScopeOfScreen(request.scopeKey));
   const port = await streamPort(socketDir, session);
   if (port === null || request.signal.aborted) return closedConnection();
-  const allowed = request.kind === 'view' ? VIEW_LINES : CONTROL_LINES;
+  const isControl = request.kind === 'control';
+  const allowed = isControl ? CONTROL_LINES : VIEW_LINES;
+  const fileChooserBridge = options.fileChooserBridge ?? defaultBrowserFileChooserBridge;
   const socket = open(`ws://127.0.0.1:${port}/?pacing=ack&maxFps=10`);
   let settleOpen!: (value: boolean) => void;
   const onAbortBeforeOpen = () => settleOpen(false);
@@ -145,11 +157,28 @@ export async function connectAgentBrowserScreen(
   const forwardLine = (line: string): boolean => {
     if (Buffer.byteLength(line, 'utf8') > MAX_LINE_BYTES) return false;
     try {
-      const parsed = JSON.parse(line) as { type?: unknown };
+      const parsed = JSON.parse(line) as { type?: unknown; requestId?: unknown };
       if (typeof parsed.type === 'string' && allowed.has(parsed.type) && !closed) {
+        if (
+          parsed.type === 'filechooser_cancel' &&
+          typeof parsed.requestId === 'string' &&
+          fileChooserBridge.hasPending(request.scopeKey, parsed.requestId)
+        ) {
+          void fileChooserBridge.respond({
+            scopeKey: request.scopeKey,
+            requestId: parsed.requestId,
+            canceled: true,
+          });
+          return true;
+        }
         socket.send(line);
       }
-    } catch {}
+    } catch (err) {
+      console.warn('[agent-browser-stream] failed to forward browser stream input line', {
+        scopeKey: request.scopeKey,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     return true;
   };
   const stream = new Duplex({
@@ -182,9 +211,24 @@ export async function connectAgentBrowserScreen(
       callback();
     },
   });
+  const pushEvent = (payload: object) => {
+    if (!closed && !stream.destroyed) {
+      stream.push(`${JSON.stringify(payload)}\n`);
+    }
+  };
+  const detachPage =
+    isControl && options.page !== undefined
+      ? fileChooserBridge.attachPage(request.scopeKey, options.page, pushEvent)
+      : () => {};
+  const detachActs = watchLiveActs(session, (act) => pushEvent({ type: 'cairn', ...act }));
+  const detachAll = () => {
+    detachPage();
+    detachActs();
+  };
   const finishClosed = () => {
     if (closed) return;
     closed = true;
+    detachAll();
     request.signal.removeEventListener('abort', onAbortAfterOpen);
     if (!stream.destroyed) {
       stream.push(AGENT_BROWSER_CLOSED_LINE);
@@ -194,14 +238,64 @@ export async function connectAgentBrowserScreen(
   const onAbortAfterOpen = () => {
     if (closed) return;
     closed = true;
+    detachAll();
     try {
       socket.close();
-    } catch {}
+    } catch (err) {
+      console.warn('[agent-browser-stream] failed to close socket on abort', {
+        scopeKey: request.scopeKey,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
     stream.destroy();
   };
   request.signal.addEventListener('abort', onAbortAfterOpen, { once: true });
   socket.addEventListener('message', (event) => {
     if (closed || typeof event.data !== 'string') return;
+    if (isControl) {
+      try {
+        const parsed = JSON.parse(event.data) as Record<string, unknown>;
+        if (parsed.type === 'filechooser') {
+          const fcEvent = fileChooserBridge.registerStreamEvent(request.scopeKey, parsed, {
+            setFiles: async (paths) => {
+              if (fcEvent.selector !== undefined && options.uploadFiles !== undefined) {
+                await options.uploadFiles(fcEvent.selector, paths);
+                return;
+              }
+              if (!closed) {
+                socket.send(
+                  JSON.stringify({
+                    type: 'filechooser_response',
+                    requestId: fcEvent.requestId,
+                    files: paths,
+                  }),
+                );
+              }
+            },
+            cancel: () => {
+              if (!closed) {
+                socket.send(
+                  JSON.stringify({
+                    type: 'filechooser_response',
+                    requestId: fcEvent.requestId,
+                    canceled: true,
+                    files: [],
+                  }),
+                );
+              }
+            },
+            emit: pushEvent,
+          });
+          pushEvent(fcEvent);
+          return;
+        }
+      } catch (err) {
+        console.warn('[agent-browser-stream] failed to handle control stream message', {
+          scopeKey: request.scopeKey,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
     const line = relayedLine(event.data);
     if (line !== null && !stream.destroyed) stream.push(`${line}\n`);
   });
@@ -211,10 +305,16 @@ export async function connectAgentBrowserScreen(
     stream,
     close: () => {
       closed = true;
+      detachAll();
       request.signal.removeEventListener('abort', onAbortAfterOpen);
       try {
         socket.close();
-      } catch {}
+      } catch (err) {
+        console.warn('[agent-browser-stream] failed to close socket on stream close', {
+          scopeKey: request.scopeKey,
+          err: err instanceof Error ? err.message : String(err),
+        });
+      }
       stream.destroy();
     },
   };

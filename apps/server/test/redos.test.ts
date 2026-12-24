@@ -1,8 +1,8 @@
 import { PICKED_PROJECT_OPEN } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { hasCheckPointerText } from '../src/services/memory-corrections.js';
+import { hasCheckPointerText } from '../src/services/memory/memory-corrections.js';
 import { canonicalModelId } from '../src/services/merge-gate/model-identity.js';
-import { pickedProjectIdOf } from '../src/services/picked-project.js';
+import { pickedProjectIdOf } from '../src/services/projects/picked-project.js';
 
 const BOUND_MS = 1_500;
 const N = 160_000;

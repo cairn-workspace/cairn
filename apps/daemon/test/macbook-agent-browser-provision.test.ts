@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { machineCapabilitiesSchema } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   AGENT_BROWSER_VERSION,
   CHROME_FOR_TESTING_VERSION,
@@ -15,7 +15,7 @@ import type { DaemonLogger } from '../src/log.js';
 import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
 import { createMachineToolService } from '../src/machine-tools/service.js';
 import { saveMachineJson, statePaths } from '../src/state.js';
-import { WorkspaceDiskGuard, workspaceDiskFreeMb } from '../src/workspace-disk.js';
+import { WorkspaceDiskGuard, workspaceDiskReading } from '../src/workspace-disk.js';
 
 const tempDirs: string[] = [];
 
@@ -106,12 +106,11 @@ function noopLogger(): DaemonLogger {
 function testConfig(home: string): DaemonConfig {
   return {
     serverUrl: 'https://cairn.example',
-    name: 'xmonsMac-3574.local',
+    name: 'macbook.local',
     home,
     workspacesDir: join(home, 'workspaces'),
     foreground: true,
     skillsDir: join(home, 'skills'),
-    mcpConfigPath: join(home, 'mcp.json'),
     hookTimeoutMs: 5_000,
   };
 }
@@ -143,21 +142,21 @@ const DARWIN_ARM64_CHROME_TARGETS = {
 } as const;
 
 describe('s111: MacBook runner agent-browser provisioning & workspaceDisk free space', () => {
-  test('workspaceDiskFreeMb walks up to the existing parent when ~/.cairn/workspaces does not exist yet', async () => {
+  test('workspaceDiskReading walks up to the existing parent when ~/.cairn/workspaces does not exist yet', async () => {
     const home = tempDir('s111-disk-home-');
     const missingWorkspacesDir = join(home, 'workspaces', 'nested-not-created');
     expect(existsSync(join(home, 'workspaces'))).toBe(false);
 
-    const parentFree = workspaceDiskFreeMb(home);
+    const parentFree = workspaceDiskReading(home)?.freeMb ?? null;
     expect(parentFree).not.toBeNull();
     expect(parentFree).toBeGreaterThan(0);
 
-    const workspaceFree = workspaceDiskFreeMb(missingWorkspacesDir);
+    const workspaceFree = workspaceDiskReading(missingWorkspacesDir)?.freeMb ?? null;
     expect(workspaceFree).not.toBeNull();
     expect(workspaceFree).toBeGreaterThan(0);
 
     const guard = new WorkspaceDiskGuard({
-      freeMb: () => workspaceDiskFreeMb(missingWorkspacesDir),
+      measure: () => workspaceDiskReading(missingWorkspacesDir),
       reclaim: async () => 0,
       floorMb: 1,
     });

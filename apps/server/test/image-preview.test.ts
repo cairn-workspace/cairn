@@ -5,12 +5,15 @@ import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { attachment } from '../src/db/schema.js';
-import { imagePreviewKeyOf, sweepAttachments } from '../src/services/attachment-gc.js';
+import {
+  imagePreviewKeyOf,
+  sweepAttachments,
+} from '../src/services/conversations/attachment-gc.js';
 import {
   ensurePhoton,
   normalizePreviewWidth,
   readOrCreateImagePreview,
-} from '../src/services/image-preview.js';
+} from '../src/services/conversations/image-preview.js';
 import { bootServer, req } from './helpers.js';
 
 vi.mock('node:fs', async (original) => {

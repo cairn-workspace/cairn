@@ -9,13 +9,14 @@ import {
   RUNNER_PROTOCOL_VERSION,
 } from '@cairn/shared';
 import { afterEach, describe, expect, it } from 'vitest';
-import { machine, project, provider, routingRule, todo } from '../src/db/schema.js';
+import { machine, project, provider, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { writeTopModels } from '../src/services/providers/top-models.js';
 import { bootServer, req } from './helpers.js';
 
-describe('s178: 4 runner-side failure causes reach task trace & task card + no remote server path leak', () => {
+describe('s178: runner-side failure causes reach task trace & task card + no remote server path leak', () => {
   const dirs: string[] = [];
   const disposers: Array<() => void> = [];
 
@@ -29,30 +30,45 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
       label: 'tw-dev disk below 5120 MB floor',
       failure: 'limit_reached',
       reason: 'workspace disk 5104 MB is below floor 5120 MB',
+      code: 'config',
+      traceFailure: 'limit_reached',
     },
     {
       label: 'hot-update runner bundle missing deleted temp jiti module',
       failure: 'runtime_exited',
       reason:
-        "Cannot find module '/home/xmon/.cache/ctl/cairn-hot-update-MMdPh6/node_modules/jiti/lib/jiti.mjs'",
+        "Cannot find module '/home/alice/.cache/ctl/cairn-hot-update-MMdPh6/node_modules/jiti/lib/jiti.mjs'",
+      code: 'runtime_exited',
+      traceFailure: 'runtime_exited',
     },
     {
       label: 'remote runner EACCES on leaked Linux pi-agent path',
       failure: 'runtime_exited',
       reason:
-        "EACCES: permission denied, mkdir '/home/xmon/.cairn-server/server/pi-agent/coord-eKKX4'",
+        "EACCES: permission denied, mkdir '/home/alice/.cairn-server/server/pi-agent/coord-eKKX4'",
+      code: 'runtime_exited',
+      traceFailure: 'runtime_exited',
     },
     {
       label: 'deleted verify repo workspace prepare failure',
       failure: 'runtime_exited',
       reason:
-        "workspace prepare failed: git clone failed (exit 128): fatal: repository '/home/xmon/.cache/ctl/s121-repo' does not exist",
+        "workspace prepare failed: git clone failed (exit 128): fatal: repository '/home/alice/.cache/ctl/s121-repo' does not exist",
+      code: 'runtime_exited',
+      traceFailure: 'runtime_exited',
+    },
+    {
+      label: 'provider rejects the model credential with a raw 401 body',
+      failure: 'unknown',
+      reason: '401: {"type":"authentication_error","message":"Invalid credential"}',
+      code: 'auth',
+      traceFailure: 'auth',
     },
   ] as const;
 
   it.each(FOUR_RUNNER_CAUSES)(
     'surfaces "$label" in words on both GET /api/teams/:teamId/runs/:id and GET /api/tasks',
-    async ({ failure, reason }) => {
+    async ({ failure, reason, code, traceFailure }) => {
       const homeDir = mkdtempSync(join(tmpdir(), 's178-causes-'));
       dirs.push(homeDir);
       const s = bootServer({ homeDir });
@@ -166,7 +182,7 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
       expect(traceJson).toMatchObject({
         status: 'failed',
         failure: {
-          text: `${failure}: ${reason}`,
+          text: `${traceFailure}: ${reason}`,
         },
       });
 
@@ -177,6 +193,7 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
         id: todoId,
         phase: 'failed',
         failureReason: reason,
+        failureCode: code,
         failureError: {
           code: failure,
           message: reason,
@@ -190,15 +207,13 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
           kind: string;
           id?: string;
           failureReason?: string;
-          todo?: { id: string; failureReason?: string };
+          failureCode?: string;
         }>;
       };
-      const matchedEntry = tasksJson.entries.find(
-        (e) => e.kind === 'todo' && (e.id === todoId || e.todo?.id === todoId),
-      );
+      const matchedEntry = tasksJson.entries.find((e) => e.kind === 'todo' && e.id === todoId);
       expect(matchedEntry).toBeDefined();
-      const surfacedReason = matchedEntry?.failureReason ?? matchedEntry?.todo?.failureReason;
-      expect(surfacedReason).toBe(reason);
+      expect(matchedEntry?.failureReason).toBe(reason);
+      expect(matchedEntry?.failureCode).toBe(code);
     },
   );
 
@@ -231,18 +246,9 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
         updatedAt: now,
       })
       .run();
-    s.db
-      .insert(routingRule)
-      .values({
-        id: 'rule_s178_worker',
-        teamId,
-        use: 'session',
-        provider: 'opencode-go',
-        modelId: 'iceman-contributor-free',
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
+    writeTopModels(s.db, teamId, [
+      { provider: 'opencode-go', modelId: 'iceman-contributor-free', thinkingLevel: null },
+    ]);
 
     const macMiniId = 'mach_macmini_remote';
     const rawToken = 'tok_macmini_1234567890abcdef';
@@ -251,7 +257,7 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
       .values({
         id: macMiniId,
         teamId,
-        name: 'Ians-Mac-mini.local',
+        name: 'macmini.local',
         kind: 'remote',
         tokenHash: createHash('sha256').update(rawToken).digest('hex'),
         online: true,
@@ -273,12 +279,12 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
 
     const dispatchDeps = {
       ...oarWorkerDispatchOf(s.ctx),
-      dataDir: '/home/xmon/.cairn-server/server',
+      dataDir: '/home/alice/.cairn-server/server',
     };
 
     const result = await dispatchOarWorker(dispatchDeps, {
       prompt: 'Check remote runner env isolation',
-      cwd: '/Users/ian/Code/mini-proj',
+      cwd: '/Users/alice/Code/mini-proj',
       machineId: macMiniId,
       runtime: 'pi',
     });
@@ -290,7 +296,7 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
     expect(env.PI_CODING_AGENT_DIR).toBeUndefined();
     expect(env.OAR_PI_AGENT_DIR).toBeUndefined();
     for (const [k, v] of Object.entries(env)) {
-      expect(v, `env.${k} leaked server path`).not.toContain('/home/xmon/.cairn-server');
+      expect(v, `env.${k} leaked server path`).not.toContain('/home/alice/.cairn-server');
       expect(v, `env.${k} leaked server home`).not.toContain(serverHome);
     }
   });
@@ -318,7 +324,13 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
           capabilities: {
             mcpServers: [],
             skills: [],
-            workspaceDisk: { freeMb: 5104, floorMb: 5120, blocked: true, reclaimed: 0 },
+            workspaceDisk: {
+              freeMb: 5104,
+              floorMb: 5120,
+              blocked: true,
+              reclaimed: 0,
+              location: { volume: 'D:', totalMb: 500_000, path: 'D:\\Cairn\\workspaces' },
+            },
             runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
           },
           lastSeenAt: now,
@@ -326,7 +338,7 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
         {
           id: healthyId,
           teamId,
-          name: 'Ians-Mac-mini.local',
+          name: 'macmini.local',
           kind: 'remote',
           tokenHash: createHash('sha256').update('tok_ok_1234567890').digest('hex'),
           online: true,
@@ -356,7 +368,7 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
     ).rejects.toMatchObject({
       status: 409,
       reason: 'runner_disk_low',
-      message: expect.stringContaining('tw-dev 磁盘只剩'),
+      message: expect.stringContaining('tw-dev 的 D: 只剩 5.0 GB'),
     });
 
     const autoResult = await dispatchOarWorker(dispatchDeps, {
@@ -373,14 +385,14 @@ describe('s178: 4 runner-side failure causes reach task trace & task card + no r
       sessionId: 'sess_1',
       runEpoch: 1,
       runtime: 'pi',
-      cwd: '/Users/ian/proj',
+      cwd: '/Users/alice/proj',
       prompt: 'hi',
-      env: { PI_CODING_AGENT_DIR: '/home/xmon/.cairn-server/server/pi-agent' },
+      env: { PI_CODING_AGENT_DIR: '/home/alice/.cairn-server/server/pi-agent' },
     });
     expect(badWorker.success).toBe(false);
 
     const badCred = machineOarWorkerCredentialResponseSchema.safeParse({
-      env: { OAR_PI_AGENT_DIR: '/home/xmon/.cairn-server/server/pi-agent' },
+      env: { OAR_PI_AGENT_DIR: '/home/alice/.cairn-server/server/pi-agent' },
     });
     expect(badCred.success).toBe(false);
   });

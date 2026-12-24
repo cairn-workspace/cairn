@@ -1,11 +1,14 @@
+import { API_ERROR_PREFIX_RE } from './patterns.js';
+import {
+  IM_WAKE_PROVENANCE_RE,
+  WAKE_MARKER_PREFIX_RE,
+} from './protocol/prompt-protocol-markers.js';
 import { type ChiefNoticeContent, chiefNoticeContentSchema } from './records/message.js';
-import { orchestratedTodoIdOf, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from './records/prompts.js';
+import { orchestratedTodoIdOf, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from './records/prompt-markers.js';
 import { stripSkillRouteSection } from './skill-route.js';
 import { stripTurnContext } from './turn-context.js';
 
-export const WAKE_MARKER_PREFIX_RE = /^\[wake:\w+\]\s*/;
-const IM_WAKE_PROVENANCE_RE = /^\[wake:\w+\] provenance=im:/;
-const RAW_API_ERROR_RE = /^API Error: /;
+const RAW_API_ERROR_RE = API_ERROR_PREFIX_RE;
 
 export function isImTurnPrompt(text: string): boolean {
   return IM_WAKE_PROVENANCE_RE.test(text.trimStart());

@@ -2,10 +2,9 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, coordinatorInput, project } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { composeChiefSystemPrompt } from '../src/services/chief.js';
-import { steeredMessageScopes } from '../src/services/chief-turns.js';
-import { saveMemoryEntry } from '../src/services/memory.js';
-import { AGENT_ID, H, memoryRelay, registerChiefHarness, toolDeps } from './chief-harness.js';
+import { steeredMessageScopes } from '../src/services/coordinator/coordinator-turns.js';
+import { injectMemories, saveMemoryEntry } from '../src/services/memory/memory.js';
+import { AGENT_ID, H, memoryRelay, registerChiefHarness } from './chief-harness.js';
 import { postProject } from './helpers.js';
 
 registerChiefHarness();
@@ -25,12 +24,14 @@ function seedMemory(title: string, content: string, projectId: string | null): {
 }
 
 describe('Coordinator memory is scoped by project (D74 P2)', () => {
-  test('the Coordinator system prompt carries team-wide memories only', async () => {
+  test('team-scope injection carries team-wide memories only', async () => {
     const other = await postProject(H.s.app, 'other');
     seedMemory('team rule', 'commits are English', null);
     seedMemory('demo rule', 'deploys go to the Mac', H.projectId);
     seedMemory('other rule', 'site uses a serif font', other);
-    const prompt = composeChiefSystemPrompt(toolDeps(), H.teamId);
+    const prompt = injectMemories(H.s.db, { agentId: AGENT_ID, teamId: H.teamId, projectId: null })
+      .map((m) => m.content)
+      .join('\n');
     expect(prompt).toContain('team rule');
     expect(prompt).not.toContain('demo rule');
     expect(prompt).not.toContain('other rule');

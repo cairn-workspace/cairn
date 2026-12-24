@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:f
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   apiKey,
   autonomousMergeAdmission,
@@ -16,11 +16,11 @@ import {
 } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { sweepStepSessions } from '../src/services/attachment-gc.js';
-import { assertDeliveredBuild } from '../src/services/build-delivery.js';
-import { recordBuildFeedback } from '../src/services/build-provenance.js';
-import { issueStepGitCredential, resolveGitAuth } from '../src/services/credentials.js';
-import { upsertGithubConnection } from '../src/services/github-connection.js';
+import { sweepStepSessions } from '../src/services/conversations/attachment-gc.js';
+import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
+import { issueStepGitCredential, resolveGitAuth } from '../src/services/providers/credentials.js';
+import { assertDeliveredBuild } from '../src/services/tasks/build-delivery.js';
+import { recordBuildFeedback } from '../src/services/tasks/build-provenance.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -383,7 +383,7 @@ describe('OAR session safety guards', () => {
     const localTarget = makeTestTempDir('cairn-s141-conversion-target-');
     tempDirs.push(localTarget);
 
-    const { updateProject } = await import('../src/services/projects.js');
+    const { updateProject } = await import('../src/services/projects/projects.js');
     const promise = updateProject({ db: s.db, box: s.secretBox }, projectId, {
       repoKind: 'local',
       localPath: localTarget,
@@ -422,7 +422,7 @@ describe('OAR session safety guards', () => {
       .where(eq(project.id, projectId))
       .run();
 
-    const { updateProject } = await import('../src/services/projects.js');
+    const { updateProject } = await import('../src/services/projects/projects.js');
     const promise = updateProject({ db: s.db, box: s.secretBox, githubFetch }, projectId, {
       repoKind: 'github',
       githubRepo: 'octo/conv',

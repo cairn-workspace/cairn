@@ -78,7 +78,7 @@ describe('loadDaemonConfig (Settings seam precedence)', () => {
     );
   });
 
-  test('env layer: server, apiKey, and CAIRN_HOME honor env while workspacesDir/skillsDir/mcpConfig stay derived from home/defaults', () => {
+  test('env layer: server, apiKey, and CAIRN_HOME honor env while workspacesDir/skillsDir stay derived from home/defaults', () => {
     const envHome = resolve('/tmp/isolated-env-home');
     const cfg = loadDaemonConfig(
       {},
@@ -89,7 +89,6 @@ describe('loadDaemonConfig (Settings seam precedence)', () => {
         [ENV_VARS.home]: envHome,
         [ENV_VARS.workspacesDir]: '/tmp/ignored-missing-parent/workspaces',
         [ENV_VARS.skillsDir]: '/tmp/ignored-skills',
-        [ENV_VARS.mcpConfig]: '/tmp/ignored-mcp.json',
       },
     );
     expect(cfg.serverUrl).toBe('http://10.0.0.2:9999');
@@ -98,7 +97,6 @@ describe('loadDaemonConfig (Settings seam precedence)', () => {
     expect(cfg.home).toBe(envHome);
     expect(cfg.workspacesDir).toBe(resolve(join(envHome, 'workspaces')));
     expect(cfg.skillsDir).toBe(resolve(join(homedir(), '.agents', 'skills')));
-    expect(cfg.mcpConfigPath).toBe(resolve(join(envHome, 'mcp.json')));
     expect(statePaths(cfg.home).daemonLog).toBe(resolve(join(envHome, 'daemon.log')));
   });
 
@@ -145,24 +143,6 @@ describe('loadDaemonConfig (Settings seam precedence)', () => {
     expect(() => loadDaemonConfig({ workspacesDir: join(home, 'missing', 'ws') }, {})).toThrow(
       WorkspacesDirError,
     );
-  });
-
-  test('mcpConfigPath default = cairn home mcp.json', () => {
-    const cfg = loadDaemonConfig({}, {});
-    expect(cfg.mcpConfigPath).toBe(join(homedir(), '.cairn', 'mcp.json'));
-  });
-
-  test('mcpConfigPath ignores CAIRN_MCP_CONFIG env override and stays fixed to <home>/mcp.json', () => {
-    const cfg = loadDaemonConfig({}, { [ENV_VARS.mcpConfig]: '/tmp/custom-claude.json' });
-    expect(cfg.mcpConfigPath).toBe(join(homedir(), '.cairn', 'mcp.json'));
-  });
-
-  test('mcpConfigPath explicit args > env', () => {
-    const cfg = loadDaemonConfig(
-      { mcpConfigPath: '/explicit-claude.json' },
-      { [ENV_VARS.mcpConfig]: '/env-claude.json' },
-    );
-    expect(cfg.mcpConfigPath).toBe('/explicit-claude.json');
   });
 });
 

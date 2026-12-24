@@ -4,19 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "eval:skill-learning": "node --import tsx skill-learning/run.ts",
-    "eval:suggest-replies": "node --import tsx suggest-replies/run.ts",
-    "eval:self-use-smoke": "node --import tsx self-use/smoke.ts",
-    "eval:self-use-digest": "node --import tsx self-use/run.ts --scenario digest",
-    "eval:self-use-mail": "node --import tsx self-use/run.ts --scenario mail",
-    "eval:self-use-wechat": "node --import tsx self-use/run.ts --scenario wechat",
-    "eval:self-use-computer": "node --import tsx self-use/run.ts --scenario computer",
-    "eval:self-use-code-task": "node --import tsx self-use/run.ts --scenario code-task",
-    "eval:self-use-coordinator-voice": "node --import tsx self-use/run.ts --scenario coordinator-voice",
-    "eval:self-use-weekly": "node --import tsx self-use/run.ts --weekly",
-    "eval:self-use-signoff": "node --import tsx self-use/run.ts --signoff",
-    "eval:self-use-admit": "node --import tsx self-use/code-task.ts",
-    "eval:code-exam-harvest-weekly": "node --import tsx weekly-code-exam-harvest.ts"
+    "cairn-eval": "node --import tsx cli/index.ts",
+    "eval:suggest-replies": "node --import tsx suggest-replies/run.ts"
   },
   "dependencies": {
     "@cairn/shared": "workspace:*",

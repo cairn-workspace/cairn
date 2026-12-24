@@ -6,8 +6,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import WebSocket from 'ws';
 import { computer, machine } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
-import { BrowserScreenGateway } from '../src/services/browser-screen.js';
-import { markPresence } from '../src/services/machines.js';
+import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
+import { markPresence } from '../src/services/machines/machines.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const TOKEN = 'desktop-screen-machine-token';
@@ -116,6 +116,13 @@ describe('remote desktop stream', () => {
   test('a runner that reports no desktop gets no desktop computer', () => {
     boot(undefined);
     expect(desktopRow()).toBeUndefined();
+  });
+
+  test('what the agent does on a desktop travels beside the picture, without a lease or a direct route', () => {
+    const requests = boot({ ready: true });
+    gateway.open(s.team.id, s.user.id, desktopRow()?.id ?? '', { kind: 'acts' });
+    expect(requests[0]).toMatchObject({ kind: 'acts', surface: 'desktop', controlLeaseId: null });
+    expect(requests[0]?.directToken).toBeUndefined();
   });
 
   test('takeover is released when its viewer disconnects', async () => {

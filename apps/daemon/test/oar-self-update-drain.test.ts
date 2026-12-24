@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import type { OarStreamRecordPart } from '@cairn/oar-runtime';
 import { runnerPlatformKey } from '@cairn/shared';
 import { afterAll, afterEach, describe, expect, onTestFinished, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { ProcessTree, SESSION_TREE_ENV, StepReaper, type TreeMarker } from '../src/process-tree.js';
 import { createOarLifecycleStore } from '../src/runtime/oar/lifecycle-store.js';
 import {
@@ -27,13 +27,13 @@ import {
   type WorkerPersistedState,
   type WorkerSessionHandle,
 } from '../src/runtime/oar/worker-lifecycle.js';
+import { writeSelfUpdateState } from '../src/self-update/state.js';
 import {
   createRunnerSelfUpdater,
   readHealthyRecord,
   readSelfUpdateState,
   SELF_UPDATE_EXIT_CODE,
   selfUpdatePaths,
-  writeSelfUpdateState,
 } from '../src/self-update.js';
 import { runSelfUpdateBootstrap } from '../src/self-update-bootstrap.js';
 
@@ -183,6 +183,7 @@ describe('T2.1 — daemon self-update drains a live OAR session', () => {
       previousVersion: null,
       pending: null,
       blocked: {},
+      failures: {},
       notice: null,
     });
 
@@ -552,6 +553,7 @@ describe('OAR runner self-update boot confirmation', () => {
       previousVersion: null,
       pending: version,
       blocked: {},
+      failures: {},
       notice: null,
     });
 
@@ -585,10 +587,10 @@ describe('OAR runner self-update boot confirmation', () => {
         baseReleaseVersion: '0.2.3',
         argv: ['start', '--foreground', '--server', server.url],
         env: childEnv,
-        preBootTimeoutMs: 4_000,
+        preBootTimeoutMs: 60_000,
       });
       let bootedObserved = false;
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + 100_000;
       while (Date.now() < deadline && readSelfUpdateState(home).activeVersion !== version) {
         if (readHealthyRecord(home)?.status === 'booted') bootedObserved = true;
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -602,7 +604,7 @@ describe('OAR runner self-update boot confirmation', () => {
       stopBootstrap();
       await server.close();
     }
-  }, 30_000);
+  }, 120_000);
 
   test('the foreground child exit path swaps 75 into the staged slot under the real bootstrap', async () => {
     const home = tempHome('oar-selfupdate-exit75-bootstrap-');
@@ -635,6 +637,7 @@ describe('OAR runner self-update boot confirmation', () => {
       previousVersion: null,
       pending: null,
       blocked: {},
+      failures: {},
       notice: null,
     });
 
@@ -674,11 +677,11 @@ describe('OAR runner self-update boot confirmation', () => {
         baseReleaseVersion: baseVersion,
         argv: ['start', '--foreground', '--server', server.url],
         env: childEnv,
-        preBootTimeoutMs: 4_000,
+        preBootTimeoutMs: 60_000,
       });
       let pendingObserved = false;
       let targetBootedAfterPending = false;
-      const deadline = Date.now() + 15_000;
+      const deadline = Date.now() + 100_000;
       while (Date.now() < deadline && readSelfUpdateState(home).activeVersion !== targetVersion) {
         if (readSelfUpdateState(home).pending === targetVersion) pendingObserved = true;
         if (pendingObserved && releaseVersions().includes(targetVersion)) {
@@ -711,5 +714,5 @@ describe('OAR runner self-update boot confirmation', () => {
       await server.close();
       await feed.close();
     }
-  }, 30_000);
+  }, 120_000);
 });

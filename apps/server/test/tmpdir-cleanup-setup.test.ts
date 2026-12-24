@@ -2,10 +2,10 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 
 const REPO = resolve(import.meta.dirname, '../../..');
-const HELPER = join(REPO, 'scripts/test-tmpdir.mjs');
+const HELPER = join(REPO, 'scripts/testing/test-tmpdir.mjs');
 const SETUP = join(REPO, 'apps/server/test/tmpdir-cleanup-setup.ts');
 const SERVER_CONFIG = join(REPO, 'apps/server/vitest.config.ts');
 

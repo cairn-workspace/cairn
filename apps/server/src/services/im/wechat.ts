@@ -113,7 +113,11 @@ const imageUrlOf = (image: IlinkObject): string | undefined => {
     try {
       const url = new URL(fullUrl);
       if (url.protocol === 'https:' && url.host === CDN_HOST) return url.toString();
-    } catch {}
+    } catch (err) {
+      console.warn('[im-wechat] ignoring invalid CDN image URL', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
   const query = typeof media.encrypt_query_param === 'string' ? media.encrypt_query_param : '';
   if (query === '') return undefined;
@@ -610,7 +614,11 @@ export function createWechatAdapter(): ImAdapter {
             if (stopped) return;
             try {
               await deliver(message);
-            } catch {}
+            } catch (err) {
+              console.warn('[im-wechat] failed to deliver inbound WeChat message', {
+                err: err instanceof Error ? err.message : String(err),
+              });
+            }
           }
           if (
             typeof answer.get_updates_buf === 'string' &&

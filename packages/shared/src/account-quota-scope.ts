@@ -1,0 +1,75 @@
+import { antigravityQuotaGroupOfWindow } from './quota-renewal.js';
+import type {
+  AccountVendor,
+  MachineAccountEntry,
+  MachineAccountUsageWindow,
+  QuotaGroup,
+} from './records/machine-capabilities.js';
+
+export type AntigravityQuotaGroup = QuotaGroup;
+
+const GEMINI_MODEL_ID = /^(?:google\/)?(?:gemini|gemma)-|^tab_/i;
+const THIRD_PARTY_MODEL_ID = /^(?:anthropic\/|openai\/)?(?:claude-|gpt-|o[134](?:-|$))/i;
+
+export function antigravityQuotaGroupOfModel(
+  model: string | undefined,
+): AntigravityQuotaGroup | null {
+  const id = model?.trim();
+  if (id === undefined || id === '') return null;
+  if (GEMINI_MODEL_ID.test(id)) return 'gemini';
+  if (THIRD_PARTY_MODEL_ID.test(id)) return '3p';
+  return null;
+}
+
+export function quotaWindowMetersModel(
+  vendor: AccountVendor,
+  window: Pick<MachineAccountUsageWindow, 'id' | 'scope'>,
+  model: string | undefined,
+): boolean {
+  if (vendor !== 'antigravity') return true;
+  const modelGroup = antigravityQuotaGroupOfModel(model);
+  const windowGroup = antigravityQuotaGroupOfWindow(window);
+  return modelGroup === null || windowGroup === null || modelGroup === windowGroup;
+}
+
+const CODEBUDDY_FREE_MODEL_ID = /(?:^|\/)[^/]+-free$/i;
+
+export function quotaGroupOfModel(
+  vendor: AccountVendor,
+  model: string | undefined,
+): QuotaGroup | null {
+  if (vendor === 'antigravity') return antigravityQuotaGroupOfModel(model);
+  if (vendor === 'codebuddy' && CODEBUDDY_FREE_MODEL_ID.test(model?.trim() ?? '')) return 'free';
+  return null;
+}
+
+/** Quota windows that gate a model with no scope of its own; the free pool never gates a paid model. */
+const MODEL_FAMILY_QUOTA_GROUPS: readonly QuotaGroup[] = ['gemini', '3p'];
+
+export type QuotaHoldKind = 'limitedUntil' | 'cooldownUntil';
+
+export function activeQuotaHoldUntil(
+  entry: Pick<MachineAccountEntry, 'limitedUntil' | 'cooldownUntil' | 'groupHolds'>,
+  kind: QuotaHoldKind,
+  group: QuotaGroup | null,
+  now: number,
+): number | undefined {
+  const times: number[] = [];
+  const wide = entry[kind];
+  if (typeof wide === 'number' && wide > now) times.push(wide);
+  for (const key of group === null ? MODEL_FAMILY_QUOTA_GROUPS : [group]) {
+    const held = entry.groupHolds?.[key]?.[kind];
+    if (typeof held === 'number' && held > now) times.push(held);
+  }
+  return times.length === 0 ? undefined : Math.max(...times);
+}
+
+export function everyQuotaGroupHeld(
+  entry: Pick<MachineAccountEntry, 'limitedUntil' | 'groupHolds'>,
+  now: number,
+): boolean {
+  if (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) return true;
+  return MODEL_FAMILY_QUOTA_GROUPS.every(
+    (key) => (entry.groupHolds?.[key]?.limitedUntil ?? 0) > now,
+  );
+}

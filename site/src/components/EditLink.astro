@@ -1,0 +1,30 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+
+const { editUrl } = Astro.locals.starlightRoute;
+const resolvedEditUrl = editUrl
+  ? String(editUrl).replace(
+      /\/edit\/main\/site\/src\/content\/docs\/docs\/(architecture|adr)\/([^/]+)\.md$/,
+      '/edit/main/docs/$1/$2.md',
+    )
+  : undefined;
+---
+
+{resolvedEditUrl && <a href={resolvedEditUrl} class="sl-flex print:hidden">
+	<Icon name="pencil" size="1.2em" />
+	{Astro.locals.t('page.editLink')}
+</a>}
+
+<style>
+	@layer starlight.core {
+		a {
+			gap: 0.5rem;
+			align-items: center;
+			text-decoration: none;
+			color: var(--sl-color-gray-3);
+		}
+		a:hover {
+			color: var(--sl-color-white);
+		}
+	}
+</style>

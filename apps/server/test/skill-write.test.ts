@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import { join } from 'node:path';
 import { MAX_SKILL_FILE_BYTES, MAX_SKILL_TOTAL_BYTES, skillRecordSchema } from '@cairn/shared';
 import { afterAll, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { skillAudit } from '../src/db/schema.js';
 import { bootServer, req } from './helpers.js';
 
@@ -391,6 +391,53 @@ describe('the REST write surface (POST /api/skills + PUT teams/{id}/skills/{sid}
       }
       expect(createRow.action).toBe('create');
       expect(updateRow.action).toBe('update');
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('D1: POST and PUT reject skill descriptions exceeding 1024 characters with 400 and accept the exact 1024-char boundary', async () => {
+    const skillsDir = makeRoot();
+    const s = bootServer({ skillsDir });
+    try {
+      const exactDesc = 'a'.repeat(1024);
+      const tooLongDesc = 'a'.repeat(1025);
+
+      const postTooLong = await req(
+        s.app,
+        'POST',
+        '/api/skills',
+        createBody('desc-limit-post', tooLongDesc),
+      );
+      expect(postTooLong.status).toBe(400);
+
+      const postExact = await req(
+        s.app,
+        'POST',
+        '/api/skills',
+        createBody('desc-limit-post', exactDesc),
+      );
+      expect(postExact.status).toBe(201);
+      expect(skillRecordSchema.parse(await postExact.json())).toMatchObject({
+        id: 'desc-limit-post',
+        description: exactDesc,
+      });
+
+      const putTooLong = await req(
+        s.app,
+        'PUT',
+        `/api/teams/${s.team.id}/skills/desc-limit-post`,
+        createBody('desc-limit-post', tooLongDesc),
+      );
+      expect(putTooLong.status).toBe(400);
+
+      const putExact = await req(
+        s.app,
+        'PUT',
+        `/api/teams/${s.team.id}/skills/desc-limit-post`,
+        createBody('desc-limit-post', exactDesc),
+      );
+      expect(putExact.status).toBe(200);
     } finally {
       s.dispose();
     }

@@ -4,13 +4,13 @@ import { loadConfig } from '../src/config.js';
 import { openMemoryDb } from '../src/db/client.js';
 import type { githubMergePull } from '../src/lib/github.js';
 import type { AppToken, UserToken } from '../src/lib/github-token.js';
-import * as app from '../src/services/github-app-token.js';
+import * as app from '../src/services/integrations/github-app-token.js';
 import {
   autonomousToken,
   githubReadToken,
   githubReadTokenAccess,
-} from '../src/services/github-autonomous-token.js';
-import * as connection from '../src/services/github-connection.js';
+} from '../src/services/integrations/github-autonomous-token.js';
+import * as connection from '../src/services/integrations/github-connection.js';
 
 const repo = { owner: 'octo', repo: 'alpha' };
 afterEach(() => vi.restoreAllMocks());

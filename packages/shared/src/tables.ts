@@ -11,6 +11,7 @@ export const DB_TABLES = [
   'todo_transition',
   'github_label',
   'todo_github_label',
+  'todo_run',
   'build',
   'message',
   'plan',
@@ -73,14 +74,13 @@ export const DB_TABLES = [
   'im_seen_inbound',
   'im_turn_origin',
   'design_version',
-  'design_comment',
-  'design_share',
+  'artifact_note',
   'conversation_workspace_snapshot',
 ] as const;
 
 export type DbTable = (typeof DB_TABLES)[number];
 
-export const JOIN_ONLY_TABLES = ['todo_github_label'] as const;
+export const JOIN_ONLY_TABLES = ['todo_github_label', 'todo_run'] as const;
 
 export const INTERNAL_ONLY_TABLES = [
   'memory_consolidation',
@@ -137,7 +137,6 @@ export const INTERNAL_ONLY_TABLES = [
   'im_seen_inbound',
   'im_turn_origin',
   'design_version',
-  'design_comment',
-  'design_share',
+  'artifact_note',
   'conversation_workspace_snapshot',
 ] as const;

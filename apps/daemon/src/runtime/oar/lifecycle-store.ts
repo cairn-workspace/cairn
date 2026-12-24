@@ -1,9 +1,13 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ensurePrivateDir, writePrivateFile } from '../../private-fs.js';
 import { ProcessTree, SESSION_TREE_ENV } from '../../process-tree.js';
 import type { OarWorkerLifecycleAdapterOptions, OarWorkerReopenContext } from './worker-adapter.js';
-import type { OarBufferedRecord, WorkerPersistedState } from './worker-lifecycle.js';
+import type {
+  OarBufferedRecord,
+  OarUnackedSpool,
+  WorkerPersistedState,
+} from './worker-lifecycle.js';
 
 /** File-backed, per-session worker lifecycle snapshots beneath the runner's private home. */
 export interface OarLifecycleStore {
@@ -11,15 +15,44 @@ export interface OarLifecycleStore {
   readonly persistedStateFor: (sessionId: string) => WorkerPersistedState | undefined;
   readonly persist: (state: WorkerPersistedState) => void;
   readonly unackedBufferFor: (sessionId: string) => OarBufferedRecord[];
-  readonly persistUnacked: (sessionId: string, records: readonly OarBufferedRecord[]) => void;
+  readonly unackedSpoolFor: (sessionId: string) => OarUnackedSpool;
 }
+
+const LEGACY_SPOOL_SUFFIX = '.unacked.json';
+const SPOOL_SUFFIX = '.unacked.jsonl';
+export const ORPHAN_SPOOL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const COMPACT_SLACK_LINES = 64;
 
 function snapshotPath(directory: string, sessionId: string): string {
   return join(directory, `worker-${encodeURIComponent(sessionId)}.json`);
 }
 
 function spoolPath(directory: string, sessionId: string): string {
-  return join(directory, `worker-${encodeURIComponent(sessionId)}.unacked.json`);
+  return join(directory, `worker-${encodeURIComponent(sessionId)}${SPOOL_SUFFIX}`);
+}
+
+function legacySpoolPath(directory: string, sessionId: string): string {
+  return join(directory, `worker-${encodeURIComponent(sessionId)}${LEGACY_SPOOL_SUFFIX}`);
+}
+
+function sweepOrphanSpools(directory: string, now: number): void {
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!name.endsWith(LEGACY_SPOOL_SUFFIX) && !name.endsWith(SPOOL_SUFFIX)) continue;
+    const path = join(directory, name);
+    try {
+      if (now - statSync(path).mtimeMs > ORPHAN_SPOOL_MAX_AGE_MS) rmSync(path, { force: true });
+    } catch {}
+  }
+}
+
+function encodeLines(records: readonly OarBufferedRecord[]): string {
+  return records.map((record) => `${JSON.stringify(record)}\n`).join('');
 }
 
 function isPersistedState(value: unknown): value is WorkerPersistedState {
@@ -57,6 +90,54 @@ function isBufferedRecord(value: unknown): value is OarBufferedRecord {
  */
 export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
   const directory = join(homeDir, 'oar', 'lifecycle');
+  sweepOrphanSpools(directory, Date.now());
+  const spoolLines = new Map<string, number>();
+  let directoryReady = false;
+  const ensureDirOnce = (): void => {
+    if (directoryReady) return;
+    ensurePrivateDir(directory);
+    directoryReady = true;
+  };
+  const readSpool = (sessionId: string): OarBufferedRecord[] => {
+    const path = spoolPath(directory, sessionId);
+    const legacy = legacySpoolPath(directory, sessionId);
+    try {
+      if (existsSync(path)) {
+        const raw = readFileSync(path, 'utf8');
+        const records: OarBufferedRecord[] = [];
+        let nonEmptyLines = 0;
+        for (const line of raw.split('\n')) {
+          if (line === '') continue;
+          nonEmptyLines += 1;
+          try {
+            const parsed: unknown = JSON.parse(line);
+            if (isBufferedRecord(parsed)) records.push(parsed);
+          } catch {}
+        }
+        if (raw.length === 0 || raw.endsWith('\n')) {
+          spoolLines.set(sessionId, nonEmptyLines);
+        } else {
+          spoolLines.delete(sessionId);
+        }
+        return records;
+      }
+      if (existsSync(legacy)) {
+        const parsed: unknown = JSON.parse(readFileSync(legacy, 'utf8'));
+        return Array.isArray(parsed) ? parsed.filter(isBufferedRecord) : [];
+      }
+    } catch {}
+    return [];
+  };
+  const removeSpool = (sessionId: string): void => {
+    rmSync(spoolPath(directory, sessionId), { force: true });
+    rmSync(legacySpoolPath(directory, sessionId), { force: true });
+  };
+  const rewriteSpool = (sessionId: string, records: readonly OarBufferedRecord[]): void => {
+    ensurePrivateDir(directory);
+    writePrivateFile(spoolPath(directory, sessionId), encodeLines(records));
+    rmSync(legacySpoolPath(directory, sessionId), { force: true });
+    spoolLines.set(sessionId, records.length);
+  };
   return {
     directory,
     persistedStateFor(sessionId) {
@@ -74,21 +155,37 @@ export function createOarLifecycleStore(homeDir: string): OarLifecycleStore {
       ensurePrivateDir(directory);
       writePrivateFile(snapshotPath(directory, state.sessionId), JSON.stringify(state));
     },
-    unackedBufferFor(sessionId) {
-      const path = spoolPath(directory, sessionId);
-      if (!existsSync(path)) return [];
-      try {
-        const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
-        if (!Array.isArray(parsed)) return [];
-        return parsed.filter(isBufferedRecord);
-      } catch {
-        return [];
-      }
-    },
-    persistUnacked(sessionId, records) {
-      ensurePrivateDir(directory);
-      // Trim-on-ack: an empty buffer removes the pending set by writing an empty spool.
-      writePrivateFile(spoolPath(directory, sessionId), JSON.stringify(records));
+    unackedBufferFor: readSpool,
+    unackedSpoolFor(sessionId) {
+      return {
+        append(records) {
+          if (records.length === 0) return;
+          ensureDirOnce();
+          if (!spoolLines.has(sessionId)) {
+            const existing = readSpool(sessionId);
+            if (!spoolLines.has(sessionId)) {
+              return rewriteSpool(sessionId, [...existing, ...records]);
+            }
+          }
+          appendFileSync(spoolPath(directory, sessionId), encodeLines(records), { mode: 0o600 });
+          spoolLines.set(sessionId, (spoolLines.get(sessionId) ?? 0) + records.length);
+        },
+        trim(remaining) {
+          if (remaining.length === 0) {
+            removeSpool(sessionId);
+            spoolLines.set(sessionId, 0);
+            return;
+          }
+          const lines = spoolLines.get(sessionId);
+          if (lines === undefined || lines > remaining.length * 2 + COMPACT_SLACK_LINES) {
+            rewriteSpool(sessionId, remaining);
+          }
+        },
+        discard() {
+          removeSpool(sessionId);
+          spoolLines.delete(sessionId);
+        },
+      };
     },
   };
 }
@@ -105,7 +202,7 @@ export function productionOarLifecycleOptions(homeDir: string): OarWorkerLifecyc
     persist: store.persist,
     stateForSession: store.persistedStateFor,
     unackedBufferFor: store.unackedBufferFor,
-    persistUnacked: (sessionId, records) => store.persistUnacked(sessionId, records),
+    unackedSpoolFor: store.unackedSpoolFor,
     reopenSession: (nativeSessionId: string, context: OarWorkerReopenContext) =>
       context.client.openSession(context.installation, {
         ...context.sessionOptions,

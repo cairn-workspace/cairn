@@ -3,12 +3,12 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { type CommitIdentityPolicy, localCommitViolation } from '@cairn/shared';
 import { afterEach, expect, expectTypeOf, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { loadConfig } from '../src/config.js';
 import { type FetchLike, githubBranchRaw } from '../src/lib/github.js';
 import { type AppToken, tokenValue, type UserToken } from '../src/lib/github-token.js';
-import { appGithubFetch, appTokenOrNull } from '../src/services/github-app-token.js';
-import * as connection from '../src/services/github-connection.js';
+import { appGithubFetch, appTokenOrNull } from '../src/services/integrations/github-app-token.js';
+import * as connection from '../src/services/integrations/github-connection.js';
 
 const repo = { owner: 'octo', repo: 'alpha' };
 const READ_SCOPE =
@@ -627,7 +627,7 @@ test('a runner mint request narrows the token to its repository and permissions'
   const token = await appTokenOrNull(deps, repo, false, 300_000, 'runner');
   expect(token).not.toBeNull();
   const permissions = encodeURIComponent(
-    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read',
+    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read,workflows:write',
   );
   expect(urls).toEqual([`/token?repository=alpha&owner=octo&permissions=${permissions}`]);
 });
@@ -652,7 +652,7 @@ test('a server write mint request never asks to write commit statuses', async ()
   const token = await appTokenOrNull(deps, repo, false, 300_000, 'server-write');
   expect(token).not.toBeNull();
   const permissions = encodeURIComponent(
-    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read',
+    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read,workflows:write',
   );
   expect(urls).toEqual([`/token?repository=alpha&owner=octo&permissions=${permissions}`]);
 });
@@ -869,7 +869,7 @@ test('a failed forced refresh never lets the older in-flight exchange refill the
 
 const requestedGrants = () =>
   Object.fromEntries(
-    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read'
+    'actions:read,checks:read,contents:write,issues:write,metadata:read,pull_requests:write,statuses:read,workflows:write'
       .split(',')
       .map((entry) => entry.split(':') as [string, string]),
   );

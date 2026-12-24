@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { MACHINE_CREDENTIAL_SIGNATURE_PURPOSE } from '@cairn/shared';
 import { readDeviceKey } from '@cairn/shared/runner-credential';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MachineClient } from '../src/machine-client.js';
 import { RunnerAccess, startRunnerAccess } from '../src/machine-credential.js';
 
@@ -394,11 +394,97 @@ describe('Runner device credential', () => {
     access.stop();
   });
 
+  test('a rejected renewal keeps the renewal loop alive instead of waiting for the token to lapse', async () => {
+    const server = fakeServer('p'.repeat(64));
+    const home = newHome();
+    const started = await start(home, server.fetch, 'p'.repeat(64));
+    if (started.kind !== 'device-key') throw new Error('expected device key');
+    started.access.stop();
+
+    vi.useFakeTimers();
+    const access = new RunnerAccess({
+      origin: ORIGIN,
+      machineId: 'm1',
+      key: readDeviceKey(home) as NonNullable<ReturnType<typeof readDeviceKey>>,
+      fetchImpl: server.fetch,
+    });
+    server.mintStatus = 401;
+    expect(await access.renew()).toBe(false);
+    server.mintStatus = null;
+    const before = server.issued.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.issued.length).toBe(before + 1);
+    expect(access.token()).toBe(server.issued.at(-1));
+    access.stop();
+  });
+
   test('falls back to legacy pairing token when both bind and mint are rejected', async () => {
     const server = fakeServer('p'.repeat(64));
     server.bindStatus = 401;
     server.mintStatus = 401;
     const started = await start(newHome(), server.fetch, 'p'.repeat(64));
     expect(started).toEqual({ kind: 'legacy', token: 'p'.repeat(64) });
+  });
+
+  test('expired token with renewal network failure throws renewal error instead of sending expired token for 401', async () => {
+    const server = fakeServer('p'.repeat(64));
+    const home = newHome();
+    const started = await start(home, server.fetch, 'p'.repeat(64));
+    if (started.kind !== 'device-key') throw new Error('expected device key');
+    started.access.stop();
+
+    let clock = Date.now();
+    const access = new RunnerAccess({
+      origin: ORIGIN,
+      machineId: 'm1',
+      key: readDeviceKey(home) as NonNullable<ReturnType<typeof readDeviceKey>>,
+      fetchImpl: server.fetch,
+      now: () => clock,
+    });
+    expect(await access.renew()).toBe(true);
+    const first = access.token();
+    const client = new MachineClient({
+      serverUrl: ORIGIN,
+      getToken: () => access.bearerHint(),
+      fetchImpl: access.fetch(server.fetch),
+    });
+
+    clock += 610_000;
+    server.validTokens.delete(first);
+    server.mintStatus = 503;
+    const callsBefore = server.calls.length;
+
+    await expect(client.me()).rejects.toThrow('credential token failed: 503');
+    expect(server.calls.slice(callsBefore)).not.toContain('/api/machine/me');
+
+    server.mintStatus = null;
+    const me = await client.me();
+    expect(me.id).toBe('m1');
+    expect(access.token()).not.toBe(first);
+    access.stop();
+  });
+
+  test('server-expired 401 replay whose renewal fails over network throws renewal error instead of returning 401', async () => {
+    const server = fakeServer('p'.repeat(64));
+    const home = newHome();
+    const started = await start(home, server.fetch, 'p'.repeat(64));
+    if (started.kind !== 'device-key') throw new Error('expected device key');
+    const stale = started.access.token();
+    const client = new MachineClient({
+      serverUrl: ORIGIN,
+      getToken: () => started.access.bearerHint(),
+      fetchImpl: started.access.fetch(server.fetch),
+    });
+
+    server.validTokens.delete(stale);
+    server.mintStatus = 503;
+
+    await expect(client.me()).rejects.toThrow('credential token failed: 503');
+
+    server.mintStatus = null;
+    const me = await client.me();
+    expect(me.id).toBe('m1');
+    expect(started.access.token()).not.toBe(stale);
+    started.access.stop();
   });
 });

@@ -1,8 +1,13 @@
 import { hostname } from 'node:os';
 import { modelSourcesEnvelopeSchema } from '@cairn/shared';
-import { describe, expect, test } from 'vitest';
-import { builtinModelIds } from '../src/services/provider-catalog.js';
-import { createProvider, getModelSources, type ProviderBody } from '../src/services/providers.js';
+import Database from 'better-sqlite3';
+import { describe, expect, test, vi } from 'vitest';
+import { builtinModelIds } from '../src/services/providers/provider-catalog.js';
+import {
+  createProvider,
+  getModelSources,
+  type ProviderBody,
+} from '../src/services/providers/providers.js';
 import {
   bootServer,
   insertAntigravitySubscription,
@@ -226,8 +231,8 @@ describe('getModelSources (service layer, aggregated per machine)', () => {
   });
 });
 
-describe('managed-runtime sources follow the subscription, not a transient install flag', () => {
-  test('devin: a machine that reports installed:false under an active subscription still lists swe-2', () => {
+describe('managed-runtime sources follow what the runner reports', () => {
+  test('devin: a Devin key the team still holds from the retired paste path lists nothing on a runner without Devin', () => {
     const s = bootServer();
     insertDevinSubscription(s);
     insertMachine(s, {
@@ -239,22 +244,11 @@ describe('managed-runtime sources follow the subscription, not a transient insta
       },
     });
     const env = getModelSources({ db: s.db, box: s.secretBox }, s.team.id);
-    expect(modelSourcesEnvelopeSchema.safeParse(env).success).toBe(true);
-    const devin = env.sources.find((src) => src.runtime === 'devin');
-    expect(devin).toBeDefined();
-    expect(devin?.installed).toBe(false);
-    expect(devin?.hostname).toBe('exec-devin');
-    const swe2 = devin?.models.find((m) => m.id === 'swe-2');
-    expect(swe2).toMatchObject({
-      id: 'swe-2',
-      name: 'SWE-2',
-      thinkingLevels: ['medium', 'high', 'max'],
-      thinkingDefault: 'high',
-    });
+    expect(env.sources.some((src) => src.runtime === 'devin')).toBe(false);
     s.dispose();
   });
 
-  test('devin: installed:false without a subscription keeps the source hidden', () => {
+  test('devin: installed:false keeps the source hidden', () => {
     const s = bootServer();
     insertMachine(s, {
       name: 'exec-devin',
@@ -269,9 +263,8 @@ describe('managed-runtime sources follow the subscription, not a transient insta
     s.dispose();
   });
 
-  test('devin: a machine whose daemon predates managed devin (no devin block) stays hidden under a subscription', () => {
+  test('devin: a machine whose daemon predates managed devin (no devin block) stays hidden', () => {
     const s = bootServer();
-    insertDevinSubscription(s);
     insertMachine(s, {
       name: 'exec-legacy',
       capabilities: { mcpServers: [], skills: [] },
@@ -542,5 +535,51 @@ describe('thinking levels per model', () => {
       'custom-unrun-model': {},
     });
     s.dispose();
+  });
+
+  test('getModelSources queries machine and provider tables at most once per call across all runtimes', async () => {
+    const s = bootServer();
+    try {
+      await postProvider(s);
+      insertMachine(s, {
+        name: 'machine-a',
+        claudeCodeReport: report('host-a', [{ id: 'claude-sonnet-4-6', name: 'Sonnet 4.6' }]),
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          devin: { installed: true, models: [{ id: 'swe-2', name: 'SWE-2' }] },
+          antigravity: { installed: true, models: [{ id: 'gemini-3', name: 'Gemini 3' }] },
+          runtimes: [
+            {
+              runtime: 'opencode',
+              installState: 'available',
+              installable: true,
+              authState: 'logged_in',
+              models: [{ id: 'oc-1', name: 'OC 1' }],
+              probedAt: Date.now(),
+            },
+          ],
+        },
+      });
+
+      const prepareSpy = vi.spyOn(Database.prototype, 'prepare');
+      const env = getModelSources({ db: s.db, box: s.secretBox }, s.team.id);
+      const sqlCalls = prepareSpy.mock.calls.map(([sqlText]) => String(sqlText));
+      prepareSpy.mockRestore();
+
+      const machineQueries = sqlCalls.filter((q) => /from\s+"?machine"?\b/i.test(q));
+      const providerQueries = sqlCalls.filter((q) => /from\s+"?provider"?\b/i.test(q));
+      expect(machineQueries.length).toBeLessThanOrEqual(1);
+      expect(providerQueries.length).toBeLessThanOrEqual(1);
+
+      const runtimes = new Set(env.sources.map((src) => src.runtime));
+      expect(runtimes.has('pi')).toBe(true);
+      expect(runtimes.has('claude-code')).toBe(true);
+      expect(runtimes.has('devin')).toBe(true);
+      expect(runtimes.has('antigravity')).toBe(true);
+      expect(runtimes.has('opencode')).toBe(true);
+    } finally {
+      s.dispose();
+    }
   });
 });

@@ -1,0 +1,185 @@
+import { BROWSER_SCREEN_SCRIPT } from "./browser-screen-script";
+import { DESKTOP_SCREEN_SCRIPT } from "./desktop-screen-script";
+
+export interface ViewerSocket {
+  wsUrl: string;
+  wsProtocols: string[];
+}
+
+export interface ComputerViewerOptions extends ViewerSocket {
+  acts: ViewerSocket | null;
+  title: string;
+  kind: "browser" | "desktop";
+  interactive: boolean;
+}
+
+export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
+  const payload = JSON.stringify(opts).replace(/</g, "\\u003c");
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #484a4d; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+  .stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #484a4d; }
+  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: none; outline: none; image-rendering: auto; background: #fff; }
+  canvas.live { display: block; transform: scale(1.004); }
+  #keys { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; }
+  .status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: #484a4d; opacity: 1; transition: opacity 220ms ease-out; }
+  .status.hidden { opacity: 0; pointer-events: none; }
+  .dots { display: flex; align-items: center; gap: 6px; }
+  .dots span { width: 6px; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.88); animation: dotPulse 1.1s infinite ease-in-out; }
+  .dots span:nth-child(2) { animation-delay: 0.16s; }
+  .dots span:nth-child(3) { animation-delay: 0.32s; }
+  @keyframes dotPulse { 0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1); } }
+  .dots.err span { background: #ef4444; animation: none; opacity: 1; }
+  .msg { font-size: 13px; font-weight: 500; color: rgba(255,255,255,0.92); }
+  .sub { font-size: 11px; color: rgba(255,255,255,0.58); max-width: 320px; word-break: break-word; }
+  button { margin-top: 4px; padding: 6px 14px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.14); color: #fff; font-size: 12px; font-weight: 500; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,0.24); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="screen" tabindex="0"></canvas>
+  <textarea id="keys" aria-label="在网页里输入" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
+  <div id="status" class="status">
+    <div id="dot" class="dots"><span></span><span></span><span></span></div>
+    <div id="msg" class="msg">正在连接画面…</div>
+    <div id="sub" class="sub"></div>
+    <button id="retry" style="display:none">重新连接</button>
+  </div>
+</div>
+<script>
+${BROWSER_SCREEN_SCRIPT}
+${DESKTOP_SCREEN_SCRIPT}
+(() => {
+  const cfg = ${payload};
+  const canvas = document.getElementById("screen");
+  const statusEl = document.getElementById("status");
+  const dotEl = document.getElementById("dot");
+  const msgEl = document.getElementById("msg");
+  const subEl = document.getElementById("sub");
+  const retryBtn = document.getElementById("retry");
+
+  function setStatus(msg, sub, isErr) {
+    statusEl.classList.remove("hidden");
+    msgEl.textContent = msg;
+    subEl.textContent = sub || "";
+    dotEl.className = isErr ? "dots err" : "dots";
+    retryBtn.style.display = isErr ? "inline-block" : "none";
+  }
+
+  const tell = (message) => {
+    if (window.nsh && window.nsh.postMessage) window.nsh.postMessage(JSON.stringify(message));
+  };
+  let shown = "";
+  let ended = false;
+  function live(width, height) {
+    swapping = false;
+    canvas.classList.add("live");
+    statusEl.classList.add("hidden");
+    if (shown === width + "x" + height) return;
+    shown = width + "x" + height;
+    tell({ type: "size", width, height });
+  }
+  let ws = null;
+  let swapping = false;
+  let closed = false;
+
+  function sendBytes(bytes) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(bytes);
+  }
+  const screen = (cfg.kind === "browser" ? createBrowserScreen : createDesktopScreen)({
+    canvas,
+    interactive: () => cfg.interactive,
+    send: sendBytes,
+    live,
+    acted: (what) => tell({ type: "act", ...what }),
+    ended: (message) => {
+      ended = true;
+      canvas.classList.remove("live");
+      setStatus(message, "", false);
+      dotEl.style.display = "none";
+    },
+    failed: (message) => {
+      ended = true;
+      ws.close();
+      setStatus("画面打不开", message, true);
+    },
+  });
+
+  let actsWs = null;
+  function followActs() {
+    if (actsWs) actsWs.close();
+    actsWs = cfg.acts ? new WebSocket(cfg.acts.wsUrl, cfg.acts.wsProtocols) : null;
+    if (!actsWs) return;
+    const lines = new TextDecoder();
+    let pending = "";
+    actsWs.binaryType = "arraybuffer";
+    actsWs.onmessage = (ev) => {
+      pending += lines.decode(ev.data, { stream: true });
+      const whole = pending.split("\\n");
+      pending = whole.pop();
+      for (const line of whole) tell({ type: "act", ...JSON.parse(line) });
+    };
+  }
+
+  function connect() {
+    closed = false;
+    ended = false;
+    dotEl.style.display = "";
+    screen.open();
+    followActs();
+    if (!swapping) setStatus("正在连接画面…", cfg.title || "", false);
+    try {
+      ws = new WebSocket(cfg.wsUrl, cfg.wsProtocols);
+    } catch (err) {
+      setStatus("无法创建画面连接", String(err), true);
+      return;
+    }
+    const mine = ws;
+    ws.binaryType = "arraybuffer";
+    ws.onmessage = (ev) => {
+      if (mine !== ws) return;
+      if (ev.data instanceof ArrayBuffer) screen.receive(ev.data);
+    };
+    ws.onclose = () => {
+      if (closed || ended || mine !== ws) return;
+      const wasLive = canvas.classList.contains("live") && !swapping;
+      canvas.classList.remove("live");
+      swapping = false;
+      if (!wasLive) return window.cairnFailed("画面连接断开了");
+      setStatus("正在重新连接…", cfg.title || "", false);
+      tell({ type: "reconnect" });
+    };
+  }
+
+  window.cairnFailed = (message) => setStatus(message, cfg.title || "", true);
+  window.cairnSession = (next) => {
+    Object.assign(cfg, next);
+    const old = ws;
+    swapping = canvas.classList.contains("live");
+    connect();
+    if (old) { try { old.close(); } catch {} }
+    if (cfg.interactive) screen.focus();
+  };
+
+  retryBtn.onclick = () => {
+    setStatus("正在重新连接…", cfg.title || "", false);
+    tell({ type: "reconnect" });
+  };
+  window.addEventListener("beforeunload", () => {
+    closed = true;
+    if (ws) { try { ws.close(); } catch {} }
+  });
+  connect();
+})();
+</script>
+</body>
+</html>`;
+}

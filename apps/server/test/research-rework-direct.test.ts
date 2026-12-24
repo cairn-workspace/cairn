@@ -7,7 +7,7 @@ import {
   project as projectTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { messageThreadAsUser } from '../src/services/thread-message.js';
+import { messageThreadAsUser } from '../src/services/tasks/thread-message.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const SRC = join(import.meta.dirname, '..', 'src', 'services');

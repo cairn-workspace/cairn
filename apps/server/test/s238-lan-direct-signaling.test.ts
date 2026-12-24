@@ -7,8 +7,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { computer, machine } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
-import { BrowserScreenGateway } from '../src/services/browser-screen.js';
-import { markPresence } from '../src/services/machines.js';
+import { BrowserScreenGateway } from '../src/services/machines/browser-screen.js';
+import { markPresence } from '../src/services/machines/machines.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const TOKEN = 's238-lan-direct-machine-token';

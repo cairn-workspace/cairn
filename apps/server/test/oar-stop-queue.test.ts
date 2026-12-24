@@ -20,36 +20,35 @@ import {
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { restartFailedBuild } from '../src/services/build-restart.js';
-import { sendBuildSteer } from '../src/services/build-steer.js';
-import { applyBuildStepAction } from '../src/services/build-step-action.js';
-import {
-  cancelBuild,
-  requestBackgroundTaskStop,
-  requestStop,
-  stopActiveStepsForArchive,
-  stopOarWorker,
-} from '../src/services/build-stop.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { expireStalledStops } from '../src/services/oar-stop-timeout.js';
-import { sendOarWorkerControl } from '../src/services/queued-send.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { sweepOfflineRunners } from '../src/services/machines/runner-offline.js';
+import { expireStalledStops } from '../src/services/oar/oar-stop-timeout.js';
 import {
   applyOarQuotaWait,
   quotaWaitForSession,
   releaseParkedSteps,
   setQuotaResume,
   sweepQuotaWaitSteps,
-} from '../src/services/quota-wait.js';
-import { automaticRetryOwed } from '../src/services/retry-policy.js';
-import { sweepOfflineRunners } from '../src/services/runner-offline.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { queueTaskMessage } from '../src/services/task-message-queue.js';
-import { getTodo } from '../src/services/todos.js';
-import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
+} from '../src/services/providers/quota-wait.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import { restartFailedBuild } from '../src/services/tasks/build-restart.js';
+import { sendBuildSteer } from '../src/services/tasks/build-steer.js';
+import { applyBuildStepAction } from '../src/services/tasks/build-step-action.js';
+import {
+  cancelBuild,
+  requestBackgroundTaskStop,
+  requestStop,
+  stopActiveStepsForArchive,
+  stopOarWorker,
+} from '../src/services/tasks/build-stop.js';
+import { sendOarWorkerControl } from '../src/services/tasks/queued-send.js';
+import { automaticRetryOwed } from '../src/services/tasks/retry-policy.js';
+import { queueTaskMessage } from '../src/services/tasks/task-message-queue.js';
+import { getTodo } from '../src/services/tasks/todos.js';
+import { bootServer, insertMachine, machineToken, req, type TestServer } from './helpers.js';
 
 function insertOarTask(
   s: TestServer,
@@ -144,16 +143,6 @@ function insertOarTask(
 
 function sessionRow(s: TestServer, id: string) {
   return s.db.select().from(sessionTable).where(eq(sessionTable.id, id)).get();
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
 }
 
 async function postRunnerStatus(
@@ -570,6 +559,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
             projectId: task.projectId,
             localPath: '/tmp/project',
             baseBranch: null,
+            branch: `cairn/task-${newBuildId}`,
           },
           runEpoch: 1,
         }),
@@ -770,9 +760,6 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
               retryNextAt: nowMs() + 60_000,
               retryParkReason: 'retries_exhausted',
               retryAttempt: 2,
-              retryStreak: 3,
-              retryStreakCode: 'network',
-              retryStreakDone: 1,
             })
             .where(eq(buildTable.id, buildId))
             .run();
@@ -810,6 +797,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
               projectId: task.projectId,
               localPath: '/tmp/project',
               baseBranch: null,
+              branch: `cairn/task-${buildId}`,
             },
           }),
         ]);
@@ -843,9 +831,6 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
                 retryNextAt: null,
                 retryParkReason: null,
                 retryAttempt: 0,
-                retryStreak: 0,
-                retryStreakCode: null,
-                retryStreakDone: 0,
               })
             : undefined,
         );
@@ -1426,7 +1411,7 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
 
   test.each(['stopping', 'disposed', 'failed', 'completed'] as const)(
     'F7: quota-wait releaseOne does not send input or flip a %s worker back to active',
-    (terminalOrStoppingStatus) => {
+    async (terminalOrStoppingStatus) => {
       const s = bootServer();
       const buildId = `build-f7-quota-${terminalOrStoppingStatus}`;
       const task = insertOarTask(s, {
@@ -1453,8 +1438,8 @@ describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
           .run();
         task.events.length = 0;
 
-        expect(sweepQuotaWaitSteps(s.svc, nowMs() + 60_000)).toBe(0);
-        expect(releaseParkedSteps(s.svc, s.team.id, [buildId], null)).toEqual([]);
+        expect(await sweepQuotaWaitSteps(s.svc, nowMs() + 60_000)).toBe(0);
+        expect(await releaseParkedSteps(s.svc, s.team.id, [buildId], null)).toEqual([]);
         expect(task.events).toEqual([]);
         expect(sessionRow(s, buildId)).toMatchObject({ status: terminalOrStoppingStatus });
       } finally {

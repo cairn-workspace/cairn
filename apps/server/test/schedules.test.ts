@@ -9,19 +9,24 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   project as projectTable,
+  schedule,
   session as sessionTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { createScheduler } from '../src/services/scheduler.js';
-import { pauseSchedule, serverTimezone, wallClockParts } from '../src/services/schedules.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
+import {
+  pauseSchedule,
+  serverTimezone,
+  wallClockParts,
+} from '../src/services/schedules/schedules.js';
 import {
   bootServer,
   insertMachine,
   postProject,
   req,
-  seedSessionRoute,
+  seedTaskModel,
   type TestServer,
 } from './helpers.js';
 
@@ -50,7 +55,7 @@ async function withTodo(title = '每天巡检 r3-lifecycle') {
       await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title, spec: '巡检 README' })
     ).json(),
   );
-  seedSessionRoute(s);
+  seedTaskModel(s);
   const scheduler = createScheduler(
     { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
     { tickMs: 60_000 },
@@ -319,6 +324,7 @@ describe('scheduled thread continuation', () => {
         projectId: s.projectId,
         localPath: '/tmp/cairn-schedule-test',
         baseBranch: 'main',
+        branch: `cairn/task-${workerEvent?.sessionId}`,
       });
       expect('cwd' in (workerEvent ?? {})).toBe(false);
     } finally {
@@ -620,7 +626,7 @@ describe('PATCH /api/schedules/{id} enabled (pause and resume)', () => {
     expect((await patch(s, created.id, { enabled: false, kind: 'once' })).status).toBe(400);
   });
 
-  test('archived projects reject POST, PUT, and PATCH schedule mutations with 409', async () => {
+  test('archived projects reject POST, PUT, PATCH, and DELETE schedule mutations with 409', async () => {
     const s = await withTodo();
     const created = await createDaily(s);
     const archived = await req(s.app, 'POST', `/api/projects/${s.projectId}/archive`, {});
@@ -645,5 +651,71 @@ describe('PATCH /api/schedules/{id} enabled (pause and resume)', () => {
 
     const patchRes = await patch(s, created.id, { enabled: false });
     expect(patchRes.status).toBe(409);
+
+    const deleteRes = await req(s.app, 'DELETE', `/api/schedules/${created.id}`);
+    expect(deleteRes.status).toBe(409);
+    expect(s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()).toBeDefined();
+  });
+  test('re-enabling a paused wait-timeout webhook schedule via PUT or PATCH rearms nextRunAt and clears lastTriggerKey', async () => {
+    const s = await withTodo();
+    const createRes = await req(s.app, 'POST', '/api/schedules', {
+      todoId: s.todoDoc.id,
+      kind: 'webhook',
+      tz: TZ,
+      triggerSpec: { wait: { timeoutMs: 60_000 } },
+    });
+    expect(createRes.status).toBe(201);
+    const created = scheduleRecordSchema.parse(await createRes.json());
+    expect(created.nextRunAt).not.toBeNull();
+
+    s.db
+      .update(schedule)
+      .set({ lastTriggerKey: 'webhook:prior-1:100' })
+      .where(eq(schedule.id, created.id))
+      .run();
+
+    const pausedRes = await patch(s, created.id, { enabled: false });
+    expect(pausedRes.status).toBe(200);
+    const paused = scheduleRecordSchema.parse(await pausedRes.json());
+    expect(paused.enabled).toBe(false);
+    expect(paused.nextRunAt).toBeNull();
+
+    const beforePut = Date.now();
+    const putRes = await req(s.app, 'PUT', `/api/schedules/${created.id}`, {
+      kind: 'webhook',
+      tz: TZ,
+      enabled: true,
+      triggerSpec: { wait: { timeoutMs: 60_000 } },
+    });
+    const afterPut = Date.now();
+    expect(putRes.status).toBe(200);
+    const resumedByPut = scheduleRecordSchema.parse(await putRes.json());
+    expect(resumedByPut.enabled).toBe(true);
+    expect(resumedByPut.nextRunAt).not.toBeNull();
+    expect(resumedByPut.nextRunAt as number).toBeGreaterThanOrEqual(beforePut + 60_000);
+    expect(resumedByPut.nextRunAt as number).toBeLessThanOrEqual(afterPut + 60_000);
+    expect(
+      s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()?.lastTriggerKey,
+    ).toBeNull();
+
+    s.db
+      .update(schedule)
+      .set({ lastTriggerKey: 'webhook:prior-2:200' })
+      .where(eq(schedule.id, created.id))
+      .run();
+    expect((await patch(s, created.id, { enabled: false })).status).toBe(200);
+
+    const beforePatch = Date.now();
+    const patchRes = await patch(s, created.id, { enabled: true });
+    const afterPatch = Date.now();
+    expect(patchRes.status).toBe(200);
+    const resumedByPatch = scheduleRecordSchema.parse(await patchRes.json());
+    expect(resumedByPatch.enabled).toBe(true);
+    expect(resumedByPatch.nextRunAt).not.toBeNull();
+    expect(resumedByPatch.nextRunAt as number).toBeGreaterThanOrEqual(beforePatch + 60_000);
+    expect(resumedByPatch.nextRunAt as number).toBeLessThanOrEqual(afterPatch + 60_000);
+    expect(
+      s.db.select().from(schedule).where(eq(schedule.id, created.id)).get()?.lastTriggerKey,
+    ).toBeNull();
   });
 });

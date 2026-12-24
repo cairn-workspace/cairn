@@ -1,4 +1,6 @@
 import type {
+  ArtifactNoteAnchor,
+  ArtifactNoteRoute,
   DesiredHarnessVersions,
   EvidenceStore,
   Phase,
@@ -7,7 +9,9 @@ import type {
   ProjectMergeConfig,
   ProjectModelOverrides,
   ProjectRepoKind,
+  ProjectRepository,
   RouteOverride,
+  StoredSubscriptionModels,
   TaskDecision,
   TaskRequest,
   TodoOutputKind,
@@ -44,9 +48,12 @@ export const team = sqliteTable('team', {
   avatarStyle: text('avatarStyle'),
   defaultMachineId: text('defaultMachineId'),
   providerOrder: json<string[]>('providerOrder'),
+  subscriptionModels: json<StoredSubscriptionModels>('subscriptionModels'),
   accountSwitchRunningSessions: text('accountSwitchRunningSessions').notNull().default('ask'),
   automaticAccountSwitching: bool('automaticAccountSwitching').notNull().default(false),
   desiredHarnessVersions: json<DesiredHarnessVersions | null>('desiredHarnessVersions'),
+  gitBranchPrefix: text('gitBranchPrefix').notNull().default('cairn'),
+  gitAutoFixNewPrs: bool('gitAutoFixNewPrs').notNull().default(true),
 });
 
 export const project = sqliteTable('project', {
@@ -66,6 +73,7 @@ export const project = sqliteTable('project', {
   localPath: text('localPath'),
   localMachineId: text('localMachineId'),
   baseBranch: text('baseBranch'),
+  repositories: json<ProjectRepository[] | null>('repositories'),
   shipInstruction: text('shipInstruction'),
   icon: text('icon').$type<ProjectIcon>(),
   color: text('color').$type<ProjectColor>(),
@@ -120,7 +128,12 @@ export const todo = sqliteTable(
       .default(sql`'[]'`),
     request: json<TaskRequest | null>('request'),
   },
-  (t) => [index('todo_phase_idx').on(t.phase)],
+  (t) => [
+    index('todo_phase_idx').on(t.phase),
+    index('todo_teamId_archivedAt_idx').on(t.teamId, t.archivedAt),
+    index('todo_latestBuildId_idx').on(t.latestBuildId),
+    index('todo_projectId_idx').on(t.projectId),
+  ],
 );
 
 export const todoTransition = sqliteTable(
@@ -172,6 +185,18 @@ export const todoGithubLabel = sqliteTable(
   (t) => [primaryKey({ columns: [t.todoId, t.labelId] })],
 );
 
+export const todoRun = sqliteTable(
+  'todo_run',
+  {
+    todoId: text('todoId')
+      .notNull()
+      .references(() => todo.id, { onDelete: 'cascade' }),
+    runId: text('runId').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.todoId, t.runId] }), index('todo_run_runId_idx').on(t.runId)],
+);
+
 export const attachment = sqliteTable('attachment', {
   todoId: text('todoId'),
   sha256: text('sha256'),
@@ -208,6 +233,31 @@ export const composerDraft = sqliteTable(
     updatedAt: epochMs('updatedAt').notNull(),
   },
   (t) => [uniqueIndex('composer_draft_owner_scope_idx').on(t.teamId, t.userId, t.scope)],
+);
+
+export const artifactNote = sqliteTable(
+  'artifact_note',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    userId: text('userId')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    scopeKey: text('scopeKey').notNull(),
+    fileName: text('fileName').notNull(),
+    versionLabel: text('versionLabel'),
+    n: integer('n').notNull(),
+    anchor: json<ArtifactNoteAnchor>('anchor').notNull(),
+    body: text('body').notNull(),
+    token: text('token').notNull(),
+    attachmentKey: text('attachmentKey').notNull(),
+    route: json<ArtifactNoteRoute>('route').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+    sentAt: epochMs('sentAt'),
+  },
+  (t) => [index('artifact_note_owner_idx').on(t.teamId, t.userId)],
 );
 
 export const teamTopModels = sqliteTable('team_top_models', {

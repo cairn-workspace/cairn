@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   agentRecordSchema,
+  antigravityReportSchema,
   machineCapabilitiesSchema,
   machineEnrollBodySchema,
   machineHardwareSchema,
@@ -8,6 +9,7 @@ import {
   machineRecordSchema,
   machineStrain,
   machineStreamEventSchema,
+  mergeReportedCapabilities,
   osPlatformOf,
   parseReportedCapabilities,
   parseStoredCapabilities,
@@ -605,7 +607,7 @@ it('keeps a valid host-permissions report and drops a malformed one without losi
 
 describe('Runner OS platform', () => {
   it('preserves optional distribution IDs and drops malformed metadata without losing capabilities', () => {
-    const base = { mcpServers: ['figma'], skills: ['deploy'], osPlatform: 'linux' } as const;
+    const base = { mcpServers: ['figma'], skills: ['deploy'], osPlatform: 'linux' as const };
     for (const osDistribution of ['arch', 'ubuntu', 'opensuse-tumbleweed', 'a'.repeat(64)]) {
       const report = { ...base, osDistribution };
       expect(parseReportedCapabilities(report)).toEqual(report);
@@ -624,6 +626,9 @@ describe('Runner OS platform', () => {
       expect(parseReportedCapabilities({ ...base, osDistribution })).toEqual(base);
     }
     expect(parseReportedCapabilities(base)).toEqual(base);
+    expect(
+      mergeReportedCapabilities({ ...base, osDistribution: 'ubuntu' }, { ...base }).osDistribution,
+    ).toBe('ubuntu');
   });
 
   it('maps Node platform names, with Windows as its own value', () => {
@@ -908,5 +913,15 @@ describe('machineDesktopSchema & desktop stream control frames (s112 shared cont
         '0.2.0-hot.20261214171008.g915cb6f',
       ),
     ).toBe(false);
+  });
+});
+
+describe('antigravity report', () => {
+  it('keeps the mark of a model whose effort menu Antigravity could not confirm', () => {
+    const report = antigravityReportSchema.parse({
+      installed: true,
+      models: [{ id: 'gemini-4-carbon', name: 'Gemini 4 Carbon', thinkingUnknown: true }],
+    });
+    expect(report.models?.[0]?.thinkingUnknown).toBe(true);
   });
 });

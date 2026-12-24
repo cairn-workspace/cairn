@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { MachineOarWorkerEvent } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   machine as machineTable,
   project as projectTable,
@@ -12,8 +12,8 @@ import {
 } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s121-local-project-machine';
@@ -270,6 +270,7 @@ describe('s121 local project records its machine', () => {
       projectId: created.id,
       cloneUrl: originUrl,
       baseBranch: null,
+      branch: `cairn/task-${miniEvents[0]?.sessionId}`,
     });
   });
 
@@ -322,7 +323,7 @@ describe('s121 local project records its machine', () => {
       },
     });
 
-    const { backfillLocalProjectMachineIds } = await import('../src/services/projects.js');
+    const { backfillLocalProjectMachineIds } = await import('../src/services/projects/projects.js');
     const updatedCount = backfillLocalProjectMachineIds(s.db, store);
     expect(updatedCount).toBe(1);
 
@@ -365,7 +366,9 @@ describe('s121 local project records its machine', () => {
       s.db.select().from(sessionTable).where(eq(sessionTable.id, ws.id)).get()?.projectId,
     ).toBeNull();
 
-    const { backfillWorkerSessionProjectIds } = await import('../src/services/projects.js');
+    const { backfillWorkerSessionProjectIds } = await import(
+      '../src/services/projects/projects.js'
+    );
     expect(backfillWorkerSessionProjectIds(s.db, store)).toBe(1);
     expect(
       s.db.select().from(sessionTable).where(eq(sessionTable.id, ws.id)).get()?.projectId,
@@ -394,7 +397,7 @@ describe('s121 local project records its machine', () => {
       headers: authHeaders(),
       body: JSON.stringify({
         repoKind: 'local',
-        localPath: '/home/xmon/Code/AgentProjects/cairn',
+        localPath: '/home/alice/Code/AgentProjects/cairn',
         localMachineId: twDevId,
         baseBranch: 'main',
         landingMode: 'branch',
@@ -412,7 +415,7 @@ describe('s121 local project records its machine', () => {
     };
     expect(patched.repoKind).toBe('local');
     expect(patched.githubRepo).toBeUndefined();
-    expect(patched.localPath).toBe('/home/xmon/Code/AgentProjects/cairn');
+    expect(patched.localPath).toBe('/home/alice/Code/AgentProjects/cairn');
     expect(patched.localMachineId).toBe(twDevId);
     expect(patched.baseBranch).toBe('main');
     expect(patched.shipInstruction).toBe('run the lane gate');
@@ -443,7 +446,7 @@ describe('s121 local project records its machine', () => {
         {
           repoKind: 'local',
           localMachineId: 'machine-does-not-exist',
-          localPath: '/home/xmon/Code/repo',
+          localPath: '/home/alice/Code/repo',
         },
         'localMachineId',
       ],
@@ -476,7 +479,7 @@ describe('s121 local project records its machine', () => {
       body: JSON.stringify({
         name: 'mac-only-project',
         kind: 'local',
-        localPath: '/Users/xmon/Code/mac-only-repo',
+        localPath: '/Users/alice/Code/mac-only-repo',
         localMachineId: macMiniId,
       }),
     });
@@ -485,7 +488,7 @@ describe('s121 local project records its machine', () => {
       localPath?: string;
       localMachineId?: string | null;
     };
-    expect(remote.localPath).toBe('/Users/xmon/Code/mac-only-repo');
+    expect(remote.localPath).toBe('/Users/alice/Code/mac-only-repo');
     expect(remote.localMachineId).toBe(macMiniId);
 
     const badMachineRes = await s.app.request(`/api/teams/${s.team.id}/projects`, {
@@ -494,7 +497,7 @@ describe('s121 local project records its machine', () => {
       body: JSON.stringify({
         name: 'bad-machine',
         kind: 'local',
-        localPath: '/Users/xmon/Code/mac-only-repo',
+        localPath: '/Users/alice/Code/mac-only-repo',
         localMachineId: 'machine-does-not-exist',
       }),
     });

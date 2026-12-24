@@ -8,11 +8,25 @@ import type {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
-import { chiefMessage, chiefThread, project, schedule, team, todo } from '../src/db/schema.js';
-import { cancelQuestion } from '../src/services/chief-question-store.js';
-import { answerQuestion, createOrGetQuestion } from '../src/services/chief-questions.js';
-import * as ownership from '../src/services/owner.js';
-import { createTodo, getTodo } from '../src/services/todos.js';
+import {
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+  machine,
+  project,
+  schedule,
+  session,
+  team,
+  todo,
+} from '../src/db/schema.js';
+import { cancelQuestion } from '../src/services/coordinator/coordinator-question-store.js';
+import {
+  answerQuestion,
+  createOrGetQuestion,
+} from '../src/services/coordinator/coordinator-questions.js';
+import * as ownership from '../src/services/system/owner.js';
+import { listTasks } from '../src/services/tasks/tasks.js';
+import { createTodo, getTodo } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req, seedRoute } from './helpers.js';
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
@@ -368,4 +382,213 @@ test('start: true saves the todo without opening an execution step', async () =>
     ['Deferred task', 'up_next'],
     ['Immediate task', 'working'],
   ]);
+});
+
+test('listTasks defaults to unsectioned and hides only failed todos superseded by non-closed retries', async () => {
+  const s = bootServer();
+  const projectId = await postProject(s.app);
+  const now = Date.now();
+  const rows: Array<{
+    id: string;
+    phase: Phase;
+    archivedAt?: number | null;
+    sourceTodo?: string | null;
+    supersededBy?: string | null;
+  }> = [
+    { id: 'abandoned-building', phase: 'building', archivedAt: now },
+    { id: 'failed-by-prop', phase: 'failed', supersededBy: 'replacement-1' },
+    { id: 'failed-by-open-retry', phase: 'failed' },
+    { id: 'open-retry', phase: 'todo', sourceTodo: 'failed-by-open-retry' },
+    { id: 'failed-by-closed-retry', phase: 'failed' },
+    { id: 'closed-retry', phase: 'closed', sourceTodo: 'failed-by-closed-retry' },
+    { id: 'todo-with-superseded-by', phase: 'todo', supersededBy: 'replacement-2' },
+  ];
+  for (const row of rows) {
+    s.db
+      .insert(todo)
+      .values({
+        id: row.id,
+        teamId: s.team.id,
+        projectId,
+        title: row.id,
+        spec: '',
+        phase: row.phase,
+        archivedAt: row.archivedAt ?? null,
+        phaseAt: now,
+        seqNum: 1,
+        sourceTodo: row.sourceTodo ?? null,
+        supersededBy: row.supersededBy ?? null,
+      })
+      .run();
+  }
+
+  const defaultResult = listTasks(s.svc, s.team.id);
+  const defaultIds = defaultResult.entries
+    .filter((entry) => entry.kind === 'todo')
+    .map((entry) => entry.id)
+    .sort();
+  expect(defaultIds).toContain('abandoned-building');
+  expect(defaultIds).toContain('failed-by-prop');
+  expect(defaultIds).toContain('failed-by-open-retry');
+
+  const sectionedResult = listTasks(s.svc, s.team.id, { sectionedOnly: true, now });
+  const sectionedIds = sectionedResult.entries
+    .filter((entry) => entry.kind === 'todo')
+    .map((entry) => entry.id)
+    .sort();
+  expect(sectionedIds).toEqual([
+    'closed-retry',
+    'failed-by-closed-retry',
+    'open-retry',
+    'todo-with-superseded-by',
+  ]);
+});
+
+test('listTasks attaches linked todo execution or coordinator execution to standalone questions', async () => {
+  const s = bootServer();
+  seedRoute(s, 'coordinator', { provider: 'anthropic', modelId: 'claude-sonnet-5-5' });
+  const projectId = await postProject(s.app);
+  const now = Date.now();
+  s.db
+    .insert(machine)
+    .values({
+      id: 'm-mac',
+      teamId: s.team.id,
+      name: "Ian's Mac mini",
+      online: true,
+      lastSeenAt: now,
+    })
+    .run();
+  s.db
+    .insert(session)
+    .values({
+      id: 'build-exec-1',
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      machineId: 'm-mac',
+      projectId,
+      status: 'completed',
+      epochCursors: {},
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  s.db
+    .insert(todo)
+    .values({
+      id: 'todo-linked-1',
+      teamId: s.team.id,
+      projectId,
+      title: '修复快速滑动任务列表时悬停浮卡残留空壳或重叠的 bug',
+      spec: '',
+      phase: 'done',
+      phaseAt: now - 60_000,
+      seqNum: 1,
+      latestBuildId: 'build-exec-1',
+      routeOverride: {
+        model: { provider: 'antigravity', modelId: 'gemini-4-hydrogen', thinkingLevel: null },
+        machineId: 'm-mac',
+      },
+    })
+    .run();
+
+  const start = await req(s.app, 'POST', `/api/teams/${s.team.id}/chief/threads`, {
+    content: 'Check status',
+  });
+  expect(start.status).toBe(201);
+  const { thread } = (await start.json()) as { thread: { id: string } };
+
+  s.db
+    .insert(coordinatorInput)
+    .values({
+      id: 'wake-step-1',
+      threadId: thread.id,
+      stepId: 'wake-step-1',
+      kind: 'initial',
+      ownerMessageIds: [],
+      content: '[wake:settle] provenance=watch:todo-linked-1\n任务已结束',
+      state: 'consumed',
+      entryId: 'entry-1',
+      createdAt: now - 30_000,
+    })
+    .run();
+
+  createOrGetQuestion(
+    { db: s.db },
+    {
+      threadId: thread.id,
+      requestId: 'q-wake-linked',
+      questions: [
+        {
+          header: '确认合并',
+          question:
+            '「修复快速滑动任务列表时悬停浮卡残留空壳或重叠的 bug」已对齐最新主干，接下来怎么处理？',
+          options: [],
+        },
+      ],
+      askedFor: ['wake-step-1'],
+      projectId,
+    },
+  );
+
+  createOrGetQuestion(
+    { db: s.db },
+    {
+      threadId: thread.id,
+      requestId: 'q-quoted-linked',
+      questions: [
+        {
+          header: '确认合并',
+          question:
+            '「修复快速滑动任务列表时悬停浮卡残留空壳或重叠的 bug」已更新验收报告，要合并吗？',
+          options: [],
+        },
+      ],
+      askedFor: ['owner-msg-1'],
+      projectId,
+    },
+  );
+
+  createOrGetQuestion(
+    { db: s.db },
+    {
+      threadId: thread.id,
+      requestId: 'q-coordinator-only',
+      questions: [
+        {
+          header: '确认发布目标',
+          question: '要直接推送到生产环境吗？',
+          options: [],
+        },
+      ],
+      askedFor: ['owner-msg-2'],
+      projectId,
+    },
+  );
+
+  const result = listTasks(s.svc, s.team.id, { sectionedOnly: true, now });
+  const qById = new Map(
+    result.entries
+      .filter((e): e is Extract<typeof e, { kind: 'question' }> => e.kind === 'question')
+      .map((q) => [q.requestId, q]),
+  );
+
+  expect(qById.get('q-wake-linked')?.execution).toMatchObject({
+    runtime: 'antigravity',
+    provider: 'antigravity',
+    modelId: 'gemini-4-hydrogen',
+    machineId: 'm-mac',
+  });
+  expect(qById.get('q-quoted-linked')?.execution).toMatchObject({
+    runtime: 'antigravity',
+    provider: 'antigravity',
+    modelId: 'gemini-4-hydrogen',
+    machineId: 'm-mac',
+  });
+  expect(qById.get('q-coordinator-only')?.execution).toMatchObject({
+    runtime: 'pi',
+    provider: 'anthropic',
+    modelId: 'claude-sonnet-5-5',
+  });
 });

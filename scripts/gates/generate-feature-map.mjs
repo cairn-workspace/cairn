@@ -1,0 +1,883 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const IGNORED_DIRS = new Set([
+  '.git',
+  'node_modules',
+  'dist',
+  'build',
+  'coverage',
+  '.turbo',
+  '.next',
+  '.cache',
+]);
+
+const CLI_NON_TOOL_NAMES = new Set([
+  'help',
+  'version',
+  'start',
+  'stop',
+  'restart',
+  'daemon',
+  'serve',
+  'default',
+  'unknown',
+  'error',
+  'ok',
+]);
+
+const FEATURE_RULES = [
+  {
+    id: 'threads',
+    name: 'Threads',
+    category: 'core',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:threads?|tasks?|todos?)(?:\/|$)/i],
+    toolPatterns: [/(?:^|_)(?:thread|task|todo)s?(?:_|$)/i],
+    fakeDeps: ['fake-model-server'],
+  },
+  {
+    id: 'coordinator-chat',
+    name: 'Coordinator Chat',
+    category: 'core',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:chief|coordinator|chat|messages?)(?:\/|$)/i],
+    toolPatterns: [/^(?:send_message|reply|post_message|coordinator_|report_)/i],
+    fakeDeps: ['fake-model-server'],
+  },
+  {
+    id: 'harness-dispatch',
+    name: 'Harness Dispatch & Helpers',
+    category: 'runtime',
+    apiPatterns: [
+      /^\/api\/(?:teams\/[^/]+\/)?(?:dispatch|harness|agents?|agent-profiles?|runs?|sessions?|runtimes?|oar|helpers?)(?:\/|$)/i,
+    ],
+    toolPatterns: [
+      /(?:dispatch|spawn|delegate|cancel_run|stop_run|harness|helper|crew|agent|runtime|steer|ship|merge|followup)/i,
+    ],
+    runtimeOwner: true,
+    fakeDeps: ['fake-model-server'],
+  },
+  {
+    id: 'providers',
+    name: 'Providers & Accounts',
+    category: 'settings',
+    apiPatterns: [
+      /^\/api\/(?:teams\/[^/]+\/)?(?:providers?|models?|accounts?|oauth|auth\/device)(?:\/|$)/i,
+    ],
+    toolPatterns: [/provider|model|account/i],
+    fakeDeps: ['fake-model-server', 'fake-oauth-server'],
+  },
+  {
+    id: 'run-log',
+    name: 'Run Log & Traces',
+    category: 'observability',
+    apiPatterns: [
+      /^\/api\/(?:teams\/[^/]+\/)?(?:run-log|logs?|events?|traces?|activity|stream)(?:\/|$)/i,
+    ],
+    toolPatterns: [/(?:run_log|read_log|get_log|logs?|trace|inspect_run)/i],
+    fakeDeps: ['fake-model-server'],
+  },
+  {
+    id: 'message-workspace-files',
+    name: 'Message Workspace Files & Diff',
+    category: 'workspace',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:files?|workspace|artifacts?|fs|diff)(?:\/|$)/i],
+    toolPatterns: [
+      /(?:read_file|write_file|edit_file|list_files|search_files|workspace|artifact|glob|grep|patch_file)/i,
+    ],
+    fakeDeps: [],
+  },
+  {
+    id: 'conversation-model',
+    name: 'Conversation Model',
+    category: 'core',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:conversations?|turns?|streams?)(?:\/|$)/i],
+    toolPatterns: [/(?:conversation|summar)/i],
+    fakeDeps: ['fake-model-server'],
+  },
+  {
+    id: 'attachments',
+    name: 'Attachments & Media',
+    category: 'workspace',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:attachments?|uploads?|media|blobs?)(?:\/|$)/i],
+    toolPatterns: [/(?:attachment|upload|media)/i],
+    fakeDeps: [],
+  },
+  {
+    id: 'projects',
+    name: 'Projects & Worktrees',
+    category: 'workspace',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:projects?|repos?|worktrees?)(?:\/|$)/i],
+    toolPatterns: [/(?:project|repo|worktree)/i],
+    fakeDeps: ['github-emulator'],
+  },
+  {
+    id: 'secrets',
+    name: 'Secrets & API Keys',
+    category: 'settings',
+    apiPatterns: [
+      /^\/api\/(?:teams\/[^/]+\/)?(?:secrets?|credentials?|env|keys?|api-keys?)(?:\/|$)/i,
+    ],
+    toolPatterns: [/secret/i],
+    fakeDeps: [],
+  },
+  {
+    id: 'machines',
+    name: 'Machines & Runners',
+    category: 'infrastructure',
+    apiPatterns: [
+      /^\/api\/(?:teams\/[^/]+\/)?(?:machines?|nodes?|daemons?|hosts?|peers?)(?:\/|$)/i,
+    ],
+    toolPatterns: [/(?:machine|daemon|node)/i],
+    fakeDeps: [],
+  },
+  {
+    id: 'local-scripts-api',
+    name: 'Local Scripts API',
+    category: 'tools',
+    apiPatterns: [
+      /^\/api\/(?:teams\/[^/]+\/)?(?:local|local-scripts?|scripts?|exec|commands?|shell)(?:\/|$)/i,
+    ],
+    toolPatterns: [/(?:script|exec|shell|bash|run_command|command)/i],
+    fakeDeps: [],
+  },
+  {
+    id: 'agent-computer',
+    name: 'Agent Computer & Desktop Takeover',
+    category: 'infrastructure',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:computer|desktop|cua|screen)(?:\/|$)/i],
+    toolPatterns: [/computer|desktop|cua|screen/i],
+    fakeDeps: [],
+  },
+  {
+    id: 'memory',
+    name: 'Memory',
+    category: 'core',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?memory(?:\/|$)/i],
+    toolPatterns: [/memory/i],
+    fakeDeps: [],
+  },
+  {
+    id: 'schedules',
+    name: 'Schedules & Automations',
+    category: 'tools',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:schedules?|automations?)(?:\/|$)/i],
+    toolPatterns: [/schedule|automation/i],
+    fakeDeps: [],
+  },
+  {
+    id: 'skills',
+    name: 'Skills',
+    category: 'settings',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?skills?(?:\/|$)/i],
+    toolPatterns: [/skill/i],
+    fakeDeps: [],
+  },
+  {
+    id: 'mcp-servers',
+    name: 'MCP Servers',
+    category: 'tools',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?mcp(?:-servers?)?(?:\/|$)/i],
+    toolPatterns: [/mcp/i],
+    fakeDeps: [],
+  },
+  {
+    id: 'im-connections',
+    name: 'IM Connections',
+    category: 'channels',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:im|wechat|channels?|webhook)(?:\/|$)/i],
+    toolPatterns: [/im_|wechat/i],
+    fakeDeps: ['fake-im-server'],
+  },
+  {
+    id: 'mail-connector',
+    name: 'Mail Connector',
+    category: 'channels',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?mail(?:\/|$)/i],
+    toolPatterns: [/mail/i],
+    fakeDeps: ['fake-mailbox'],
+  },
+  {
+    id: 'github',
+    name: 'GitHub & Git Hosting',
+    category: 'workspace',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:github|git)(?:\/|$)/i],
+    toolPatterns: [/github|git|pr_/i],
+    fakeDeps: ['github-emulator'],
+  },
+  {
+    id: 'questions',
+    name: 'Questions & Approvals (Needs You)',
+    category: 'core',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:questions?|approvals?|needs-you)(?:\/|$)/i],
+    toolPatterns: [/ask_user|request_approval/i],
+    fakeDeps: [],
+  },
+  {
+    id: 'remote-access',
+    name: 'Remote Access & Tailscale',
+    category: 'infrastructure',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?(?:remote|tailscale|pair|enroll)(?:\/|$)/i],
+    toolPatterns: [],
+    fakeDeps: [],
+  },
+  {
+    id: 'account-and-team',
+    name: 'Account & Team Settings',
+    category: 'settings',
+    apiPatterns: [
+      /^\/api\/(?:teams?|user|users?|auth|session|settings|preferences|notifications?|push|feedback|release|instance)(?:\/|$)/i,
+    ],
+    toolPatterns: [],
+    fakeDeps: ['fake-oauth-server'],
+  },
+  {
+    id: 'routing',
+    name: 'Model Routing',
+    category: 'settings',
+    apiPatterns: [/^\/api\/(?:teams\/[^/]+\/)?routing(?:\/|$)/i],
+    toolPatterns: [],
+    fakeDeps: ['fake-model-server'],
+  },
+];
+
+function toPosix(relPath) {
+  return relPath.split(path.sep).join('/');
+}
+
+function uniqueSorted(values) {
+  return [...new Set(values.filter((v) => typeof v === 'string' && v.length > 0))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+}
+
+function normalizeRoutePath(rawPath) {
+  if (!rawPath) return '';
+  let normalized = rawPath.trim();
+  if (normalized !== '*' && !normalized.startsWith('/')) normalized = `/${normalized}`;
+  if (normalized.length > 1 && normalized.endsWith('/')) normalized = normalized.slice(0, -1);
+  return normalized;
+}
+
+function readTextIfExists(filePath) {
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    return fs.readFileSync(filePath, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function readJsonIfExists(filePath) {
+  const raw = readTextIfExists(filePath);
+  if (raw === null) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function walkFiles(baseDir, cwd, predicate) {
+  if (!fs.existsSync(baseDir)) return [];
+  const results = [];
+  const stack = [baseDir];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    const entries = fs.readdirSync(current, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (!IGNORED_DIRS.has(entry.name)) stack.push(path.join(current, entry.name));
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const absPath = path.join(current, entry.name);
+      const relPath = toPosix(path.relative(cwd, absPath));
+      if (!predicate || predicate(relPath)) results.push(relPath);
+    }
+  }
+  return results.sort((a, b) => a.localeCompare(b));
+}
+
+function stripComments(source) {
+  let out = '';
+  let i = 0;
+  let quote = null;
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < source.length) {
+        out += source[i + 1];
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      i += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      out += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      i += 2;
+      while (i < source.length && source[i] !== '\n') i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) {
+        if (source[i] === '\n') out += '\n';
+        i += 1;
+      }
+      i += 2;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function extractBalancedBlock(source, openIndex, openChar, closeChar) {
+  let depth = 0;
+  let quote = null;
+  for (let i = openIndex; i < source.length; i += 1) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === openChar) depth += 1;
+    else if (ch === closeChar) {
+      depth -= 1;
+      if (depth === 0) return source.slice(openIndex, i + 1);
+    }
+  }
+  return source.slice(openIndex);
+}
+
+function extractConstBlock(source, symbolName) {
+  const declRe = new RegExp(`\\b(?:const|let|var)\\s+${symbolName}\\b[^=]*=`, 'g');
+  const blocks = [];
+  let match = declRe.exec(source);
+  while (match !== null) {
+    let idx = match.index + match[0].length;
+    while (idx < source.length && /\s/.test(source[idx])) idx += 1;
+    const parenIdx = source.indexOf('(', idx);
+    const bracketIdx = source.indexOf('[', idx);
+    const braceIdx = source.indexOf('{', idx);
+    if (source[idx] === '[') {
+      blocks.push(extractBalancedBlock(source, idx, '[', ']'));
+    } else if (source[idx] === '{') {
+      blocks.push(extractBalancedBlock(source, idx, '{', '}'));
+    } else if (parenIdx !== -1 && parenIdx - idx < 40) {
+      blocks.push(extractBalancedBlock(source, parenIdx, '(', ')'));
+    } else if (bracketIdx !== -1 && bracketIdx - idx < 40) {
+      blocks.push(extractBalancedBlock(source, bracketIdx, '[', ']'));
+    } else if (braceIdx !== -1 && braceIdx - idx < 40) {
+      blocks.push(extractBalancedBlock(source, braceIdx, '{', '}'));
+    }
+    match = declRe.exec(source);
+  }
+  return blocks;
+}
+
+function extractStringLiterals(block) {
+  const values = [];
+  const re = /(['"`])([^'"`${}\r\n]+)\1/g;
+  let match = re.exec(block);
+  while (match !== null) {
+    values.push(match[2]);
+    match = re.exec(block);
+  }
+  return values;
+}
+
+export function scanServerRoutes(cwd) {
+  const files = walkFiles(path.join(cwd, 'apps/server/src'), cwd, (rel) => {
+    if (/\.(?:test|spec)\.ts$/i.test(rel)) return false;
+    return (
+      /^apps\/server\/src\/routes[^/]*\.ts$/.test(rel) ||
+      /^apps\/server\/src\/routes\/.+\.ts$/.test(rel)
+    );
+  });
+  const routes = [];
+  const seen = new Set();
+  const re = /\.(get|post|put|patch|delete)\(\s*(['"`])(\/[^'"`${}\r\n]*)\2/g;
+  for (const rel of files) {
+    const raw = readTextIfExists(path.join(cwd, rel));
+    if (!raw) continue;
+    const source = stripComments(raw);
+    let m = re.exec(source);
+    while (m !== null) {
+      const method = m[1].toUpperCase();
+      const routePath = normalizeRoutePath(m[3]);
+      const signature = `${method} ${routePath}`;
+      if (!seen.has(signature)) {
+        seen.add(signature);
+        routes.push({ method, path: routePath, signature, file: rel });
+      }
+      m = re.exec(source);
+    }
+  }
+  return routes.sort((a, b) => a.signature.localeCompare(b.signature));
+}
+
+function loadToolNameRegistry(cwd) {
+  const registry = new Map();
+  const raw = readTextIfExists(path.join(cwd, 'packages/shared/src/protocol/tool-names.ts'));
+  if (!raw) return registry;
+  for (const m of raw.matchAll(/^\s+([a-zA-Z0-9_]+):\s*'([a-zA-Z0-9_.:-]+)',$/gm)) {
+    registry.set(m[1], m[2]);
+  }
+  return registry;
+}
+
+export function scanCoordinatorTools(cwd) {
+  const rel = 'apps/server/src/services/coordinator/oar-coordinator-mcp.ts';
+  const raw = readTextIfExists(path.join(cwd, rel));
+  if (!raw) return [];
+  const source = stripComments(raw);
+  const registry = loadToolNameRegistry(cwd);
+  const names = new Set();
+  for (const block of extractConstBlock(source, 'COORDINATOR_CORE_TOOL_NAMES')) {
+    for (const lit of extractStringLiterals(block)) {
+      if (/^[a-z][a-z0-9_.-]{1,80}$/i.test(lit)) names.add(lit);
+    }
+    for (const ref of block.matchAll(/\bTOOL_NAMES\.([a-zA-Z0-9_]+)/g)) {
+      const resolved = registry.get(ref[1]);
+      if (resolved && /^[a-z][a-z0-9_.-]{1,80}$/i.test(resolved)) names.add(resolved);
+    }
+  }
+  const nameRe = /\bname\s*:\s*(['"`])([a-z][a-z0-9_.-]{1,80})\1/gi;
+  let m = nameRe.exec(source);
+  while (m !== null) {
+    if (!CLI_NON_TOOL_NAMES.has(m[2])) names.add(m[2]);
+    m = nameRe.exec(source);
+  }
+  for (const ref of source.matchAll(/\bname\s*:\s*TOOL_NAMES\.([a-zA-Z0-9_]+)/g)) {
+    const resolved = registry.get(ref[1]);
+    if (resolved && !CLI_NON_TOOL_NAMES.has(resolved)) names.add(resolved);
+  }
+  return uniqueSorted([...names]).map((name) => ({ name, source: 'coordinator-mcp', file: rel }));
+}
+
+export function scanHostTools(cwd) {
+  const candidates = ['apps/daemon/src/cli.ts', 'apps/daemon/src/runtime/oar/helper-crew.ts'];
+  const found = new Map();
+  for (const rel of candidates) {
+    const raw = readTextIfExists(path.join(cwd, rel));
+    if (!raw) continue;
+    const source = stripComments(raw);
+    const nameRe = /\bname\s*:\s*(['"`])([a-z][a-z0-9_.-]{1,80})\1/gi;
+    let m = nameRe.exec(source);
+    while (m !== null) {
+      if (!CLI_NON_TOOL_NAMES.has(m[2]) && !found.has(m[2])) found.set(m[2], rel);
+      m = nameRe.exec(source);
+    }
+  }
+  return uniqueSorted([...found.keys()]).map((name) => ({
+    name,
+    source: 'host-tools',
+    file: found.get(name),
+  }));
+}
+
+export function scanRuntimes(cwd) {
+  const found = new Map();
+  const streamRel = 'packages/shared/src/records/stream.ts';
+  const streamRaw = readTextIfExists(path.join(cwd, streamRel));
+  if (streamRaw) {
+    const source = stripComments(streamRaw);
+    const idx = source.search(/\bharnessRuntimeSchema\b/);
+    if (idx !== -1) {
+      const slice = source.slice(idx);
+      const enumMatch = /z\.enum\(\s*\[/.exec(slice);
+      if (enumMatch) {
+        const block = extractBalancedBlock(
+          slice,
+          enumMatch.index + enumMatch[0].length - 1,
+          '[',
+          ']',
+        );
+        const visited = new Set();
+        const collectFromBlock = (arrBlock) => {
+          for (const lit of extractStringLiterals(arrBlock)) {
+            if (/^[a-z][a-z0-9_-]{1,32}$/i.test(lit)) found.set(lit, streamRel);
+          }
+          for (const spread of arrBlock.matchAll(/\.\.\.\s*([A-Za-z_][A-Za-z0-9_]*)/g)) {
+            const name = spread[1];
+            if (visited.has(name)) continue;
+            visited.add(name);
+            const defMatch = new RegExp(`\\b(?:export\\s+)?const\\s+${name}\\b[^=]*=\\s*\\[`).exec(
+              source,
+            );
+            if (defMatch) {
+              const refBlock = extractBalancedBlock(
+                source,
+                defMatch.index + defMatch[0].length - 1,
+                '[',
+                ']',
+              );
+              collectFromBlock(refBlock);
+            }
+          }
+        };
+        collectFromBlock(block);
+      }
+    }
+  }
+  const runtimesRel = 'packages/oar-runtime/src/runtimes.ts';
+  const runtimesRaw = readTextIfExists(path.join(cwd, runtimesRel));
+  if (runtimesRaw) {
+    const source = stripComments(runtimesRaw);
+    const idRe = /\b(?:id|runtime)\s*:\s*(['"`])([a-z][a-z0-9_-]{1,32})\1/gi;
+    let m = idRe.exec(source);
+    while (m !== null) {
+      if (!found.has(m[2])) found.set(m[2], runtimesRel);
+      m = idRe.exec(source);
+    }
+  }
+  return uniqueSorted([...found.keys()]).map((id) => ({ id, file: found.get(id) }));
+}
+
+function classifyByPatterns(value, field, fallbackId) {
+  for (const def of FEATURE_RULES) {
+    const patterns = def[field] ?? [];
+    if (patterns.some((re) => re.test(value))) return def.id;
+  }
+  return fallbackId;
+}
+
+function loadCoverageSources(cwd) {
+  const vpRegistry = readJsonIfExists(
+    path.join(cwd, '.claude/skills/verify-cairn/vp-registry.json'),
+  );
+  const evalFiles = walkFiles(path.join(cwd, 'eval'), cwd, (rel) =>
+    /^eval\/behavior\/cases\.json$/.test(rel),
+  ).map((rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }));
+  const unitTestFiles = [
+    ...walkFiles(path.join(cwd, 'apps/server/test'), cwd, (rel) => rel.endsWith('.test.ts')),
+    ...walkFiles(path.join(cwd, 'packages/shared/test'), cwd, (rel) => rel.endsWith('.test.ts')),
+    ...walkFiles(path.join(cwd, 'scripts/ops'), cwd, (rel) => rel.endsWith('.test.mjs')),
+  ].map((rel) => ({ file: rel, content: readTextIfExists(path.join(cwd, rel)) ?? '' }));
+
+  return { vpRegistry, evalFiles, unitTestFiles };
+}
+
+export function extractInventory(cwd) {
+  return {
+    serverRoutes: scanServerRoutes(cwd),
+    coordinatorTools: scanCoordinatorTools(cwd),
+    hostTools: scanHostTools(cwd),
+    runtimes: scanRuntimes(cwd),
+  };
+}
+
+const VERIFIED_FEATURE_CODE_ANCHORS = {
+  'agent-computer': ['apps/server/src/services/coordinator/oar-coordinator-mcp.ts'],
+  composer: ['apps/server/src/services/conversations/composer-drafts.ts'],
+  'coordinator-context': [
+    'apps/server/src/services/coordinator/oar-coordinator-supervisor.ts',
+    'apps/server/src/services/coordinator/prompts.ts',
+  ],
+  'coordinator-dispatch': [
+    'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+    'apps/server/src/services/oar/oar-worker-dispatch.ts',
+  ],
+  'design-surface': [
+    'apps/server/src/routes/artifacts.ts',
+    'apps/server/src/services/tasks/artifact-list.ts',
+    'apps/server/src/services/tasks/artifact-versions.ts',
+    'apps/server/src/services/coordinator/prompts.ts',
+  ],
+  'git-hosting': ['apps/server/src/services/projects/git.ts'],
+  'local-scripts-api': ['apps/server/src/services/system/local-api.ts'],
+  'machine-enrollment': ['apps/server/src/services/machines/machine-enrollment.ts'],
+  'mail-connector': ['apps/server/src/services/integrations/connector-broker.ts'],
+  'merge-gate': [
+    'apps/server/src/services/tasks/task-ship.ts',
+    'scripts/ops/landing/ship-cairn-task.mjs',
+    'scripts/ops/landing/integrate-slice.mjs',
+  ],
+  'needs-you': [
+    'apps/server/src/services/system/owner-state.ts',
+    'apps/server/src/services/tasks/todo-read.ts',
+  ],
+  'push-notifications': [
+    'apps/server/src/services/notifications/push.ts',
+    'apps/server/src/routes/push.ts',
+  ],
+  'quota-wait': [
+    'apps/server/src/services/providers/provider-state-machine.ts',
+    'apps/server/src/services/oar/oar-worker-dispatch.ts',
+  ],
+  'research-loop': [
+    'apps/server/src/services/oar/agent-turn-kernel.ts',
+    'apps/server/src/services/coordinator/report-turn.ts',
+  ],
+  routing: ['apps/server/src/services/providers/routing-rules.ts'],
+  search: [
+    'apps/server/src/services/memory/memory.ts',
+    'packages/oar-runtime/src/mcp-tool-economy.ts',
+  ],
+  'server-status': ['apps/server/src/app.ts'],
+  'steer-queue-stop': [
+    'apps/server/src/services/oar/oar-worker-dispatch.ts',
+    'apps/server/src/routes/oar-streams.ts',
+  ],
+  'step-claim': [
+    'apps/server/src/services/oar/oar-worker-dispatch.ts',
+    'apps/server/src/services/tasks/task-ship.ts',
+  ],
+  'tailnet-login': [
+    'apps/server/src/lib/cloudflare-access.ts',
+    'apps/server/src/lib/clerk-auth.ts',
+  ],
+  'token-usage': ['apps/server/src/services/coordinator/oar-coordinator-supervisor.ts'],
+};
+
+export function generateFeatureMap(cwd) {
+  const inventory = extractInventory(cwd);
+  const coverage = loadCoverageSources(cwd);
+
+  const ruleById = new Map(FEATURE_RULES.map((r) => [r.id, r]));
+  const featureMap = new Map();
+
+  const ensureRow = (id) => {
+    if (!featureMap.has(id)) {
+      const def = ruleById.get(id);
+      featureMap.set(id, {
+        id,
+        name: def?.name ?? id,
+        category: def?.category ?? 'core',
+        status: 'shipped',
+        routes: { api: new Set() },
+        tools: new Set(),
+        runtimes: new Set(),
+        checks: {
+          eval: new Set(),
+          vp: new Set(),
+          unit: new Set(),
+        },
+        fakeDeps: new Set(def?.fakeDeps ?? []),
+      });
+    }
+    return featureMap.get(id);
+  };
+
+  for (const def of FEATURE_RULES) ensureRow(def.id);
+  for (const id of Object.keys(VERIFIED_FEATURE_CODE_ANCHORS)) ensureRow(id);
+
+  for (const route of inventory.serverRoutes) {
+    const fid = classifyByPatterns(route.path, 'apiPatterns', 'account-and-team');
+    ensureRow(fid).routes.api.add(route.signature);
+  }
+  for (const tool of inventory.coordinatorTools) {
+    const fid = classifyByPatterns(tool.name, 'toolPatterns', 'coordinator-chat');
+    ensureRow(fid).tools.add(tool.name);
+  }
+  for (const tool of inventory.hostTools) {
+    const fid = classifyByPatterns(tool.name, 'toolPatterns', 'harness-dispatch');
+    ensureRow(fid).tools.add(tool.name);
+  }
+  for (const rt of inventory.runtimes) {
+    ensureRow('harness-dispatch').runtimes.add(rt.id);
+  }
+
+  // Cross-reference VP registry
+  const vpEntries = Array.isArray(coverage.vpRegistry)
+    ? coverage.vpRegistry
+    : Array.isArray(coverage.vpRegistry?.entries)
+      ? coverage.vpRegistry.entries
+      : coverage.vpRegistry && typeof coverage.vpRegistry === 'object'
+        ? Object.entries(coverage.vpRegistry).map(([k, v]) => ({
+            id: k,
+            ...(typeof v === 'object' && v ? v : {}),
+          }))
+        : [];
+  for (const entry of vpEntries) {
+    const vpId = String(entry.id ?? '');
+    const text = JSON.stringify(entry).toLowerCase();
+    for (const [fid, row] of featureMap.entries()) {
+      if (text.includes(fid.toLowerCase())) row.checks.vp.add(vpId);
+    }
+  }
+
+  // Cross-reference E2E and Eval files
+  for (const [, row] of featureMap.entries()) {
+    const needles = [row.id].filter((n) => n.length >= 4);
+
+    for (const ev of coverage.evalFiles) {
+      if (needles.some((n) => ev.content.includes(n))) row.checks.eval.add(ev.file);
+    }
+    const unitNeedles = [
+      ...needles,
+      ...[...row.routes.api]
+        .map((sig) =>
+          sig
+            .split(' ')
+            .slice(1)
+            .join(' ')
+            .replace(/:[^/]+/g, ''),
+        )
+        .filter((r) => r.length >= 8),
+      ...[...row.tools].filter((t) => t.length >= 5),
+    ];
+    for (const ut of coverage.unitTestFiles) {
+      if (unitNeedles.some((n) => ut.content.includes(n))) row.checks.unit.add(ut.file);
+    }
+  }
+
+  // Verified explicit test anchors for cross-cutting features whose tests do not repeat route strings verbatim (s175)
+  const VERIFIED_FEATURE_TEST_ANCHORS = {
+    'account-and-team': [
+      'apps/server/test/team-ownership-127.test.ts',
+      'apps/server/test/team-attribution-settings.test.ts',
+    ],
+    'design-surface': [
+      'apps/server/test/oar-artifacts.test.ts',
+      'apps/server/test/artifact-list.test.ts',
+    ],
+    'agent-computer': [
+      'packages/shared/test/computer-protocol.test.ts',
+      'packages/shared/test/own-computer.test.ts',
+    ],
+    'coordinator-chat': [
+      'apps/server/test/chief-thread.test.ts',
+      'apps/server/test/chief-threads-list-cost.test.ts',
+    ],
+    'git-hosting': [
+      'apps/server/test/github-connection.test.ts',
+      'apps/server/test/github-oauth.test.ts',
+      'apps/server/test/project-github-no-local-path.test.ts',
+    ],
+    'local-scripts-api': [
+      'apps/server/test/local-api.test.ts',
+      'apps/server/test/routes-local-api.test.ts',
+    ],
+    'machine-enrollment': [
+      'apps/server/test/machine-enrollment-requests.test.ts',
+      'apps/server/test/enroll-browser.test.ts',
+    ],
+    'mail-connector': ['apps/server/test/oar-coordinator-mail-turn-tools.test.ts'],
+    'push-notifications': [
+      'apps/server/test/push.test.ts',
+      'apps/server/test/push-outcomes.test.ts',
+      'apps/server/test/thread-push.test.ts',
+    ],
+    'remote-access': [
+      'apps/server/test/remote-access.test.ts',
+      'apps/server/test/remote-routes.test.ts',
+    ],
+    'research-loop': [
+      'apps/server/test/agent-turn-kernel.test.ts',
+      'apps/server/test/report-turn.test.ts',
+      'apps/server/test/info-report-artifact.test.ts',
+      'apps/server/test/thread-report-line.test.ts',
+    ],
+    'run-log': [
+      'apps/server/test/oar-run-trace.test.ts',
+      'apps/server/test/run-trace-items.test.ts',
+    ],
+    'server-status': ['apps/server/test/app.test.ts', 'apps/server/test/provider-health.test.ts'],
+    'steer-queue-stop': [
+      'apps/server/test/coordinator-cold-open-and-interrupt-steer.test.ts',
+      'apps/server/test/coordinator-turns-queued-stop.test.ts',
+    ],
+    'step-claim': [
+      'packages/shared/test/claim-payload.test.ts',
+      'apps/server/test/oar-routing-noop-reclaim.test.ts',
+    ],
+    'tailnet-login': [
+      'apps/server/test/cloudflare-access.test.ts',
+      'apps/server/test/clerk-auth.test.ts',
+      'apps/server/test/restart-and-proxy-auth.test.ts',
+    ],
+    'token-usage': [
+      'apps/server/test/token-usage-cost.test.ts',
+      'apps/server/test/s258-oar-token-usage-cost.test.ts',
+    ],
+  };
+  for (const [fid, testFiles] of Object.entries(VERIFIED_FEATURE_TEST_ANCHORS)) {
+    const row = featureMap.get(fid);
+    if (!row) continue;
+    for (const relTest of testFiles) {
+      if (fs.existsSync(path.join(cwd, relTest))) {
+        row.checks.unit.add(relTest);
+      }
+    }
+  }
+
+  for (const [fid, anchorFiles] of Object.entries(VERIFIED_FEATURE_CODE_ANCHORS)) {
+    const row = featureMap.get(fid);
+    if (!row) continue;
+    row.files = new Set(anchorFiles.filter((rel) => fs.existsSync(path.join(cwd, rel))));
+  }
+
+  const features = [...featureMap.values()]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((row) => {
+      const evals = uniqueSorted([...row.checks.eval]);
+      const vp = uniqueSorted([...row.checks.vp]);
+      const unit = uniqueSorted([...row.checks.unit]);
+      const covered = evals.length + vp.length + unit.length > 0;
+      const files = row.files ? uniqueSorted([...row.files]) : [];
+      const desktopItems = row.desktopItems ? uniqueSorted([...row.desktopItems]) : [];
+      return {
+        id: row.id,
+        name: row.name,
+        category: row.category,
+        status: row.status,
+        ...(files.length > 0 ? { files } : {}),
+        ...(desktopItems.length > 0 ? { desktopItems } : {}),
+        routes: {
+          api: uniqueSorted([...row.routes.api]),
+        },
+        tools: uniqueSorted([...row.tools]),
+        runtimes: uniqueSorted([...row.runtimes]),
+        checks: { eval: evals, vp, unit },
+        fakeDeps: uniqueSorted([...row.fakeDeps]),
+        covered,
+      };
+    });
+
+  const uncovered = features.filter((f) => !f.covered).map((f) => f.id);
+
+  return {
+    schemaVersion: 2,
+    repo: 'xiechimon/cairn',
+    generator: 'scripts/gates/generate-feature-map.mjs',
+    stats: {
+      features: features.length,
+      covered: features.length - uncovered.length,
+      uncovered: uncovered.length,
+      apiRoutes: inventory.serverRoutes.length,
+      coordinatorTools: inventory.coordinatorTools.length,
+      hostTools: inventory.hostTools.length,
+      runtimes: inventory.runtimes.length,
+    },
+    uncovered,
+    features,
+  };
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const map = generateFeatureMap(process.cwd());
+  console.log(JSON.stringify({ stats: map.stats, uncovered: map.uncovered }));
+}

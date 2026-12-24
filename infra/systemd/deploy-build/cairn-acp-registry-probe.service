@@ -1,0 +1,9 @@
+[Unit]
+Description=Cairn nightly ACP public registry probe and contract matrix updater
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/deploy-build
+Environment=TMPDIR=%h/.cache/ctl
+ExecStart=/usr/bin/node %h/deploy-build/scripts/ops/verify/acp-registry-probe.mjs --sync-issues

@@ -6,8 +6,8 @@ import {
   type MachineDeps,
   markPresence,
   sweepStaleMachines,
-} from '../src/services/machines.js';
-import { createScheduler } from '../src/services/scheduler.js';
+} from '../src/services/machines/machines.js';
+import { createScheduler } from '../src/services/schedules/scheduler.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];
@@ -88,7 +88,9 @@ describe('sweepStaleMachines (#1136 machine row staleness judgment)', () => {
     sweepStaleMachines(w.s.svc, w.base);
 
     expect(machineRowOf(w).online).toBe(false);
-    expect(events).toEqual([{ type: 'machine_presence', machineId: w.machineId, online: false }]);
+    expect(events).toEqual([
+      { type: 'machine_presence', machineId: w.machineId, online: false, facets: ['online'] },
+    ]);
   });
 
   test('exactly at the threshold not flipped (strictly greater, beat-edge machines not cut)', () => {
@@ -128,7 +130,9 @@ describe('sweepStaleMachines (#1136 machine row staleness judgment)', () => {
 
     sweepStaleMachines(w.s.svc, Date.now());
     expect(machineRowOf(w).online).toBe(true);
-    expect(events).toEqual([{ type: 'machine_presence', machineId: w.machineId, online: true }]);
+    expect(events).toEqual([
+      { type: 'machine_presence', machineId: w.machineId, online: true, facets: ['online'] },
+    ]);
   });
 });
 

@@ -1,34 +1,13 @@
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { commitEnv, gitPrim, runGit } from '../src/git.js';
-import type { DaemonLogger } from '../src/log.js';
 import { WorkspaceManager } from '../src/workspace.js';
+import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const IDENTITY = { name: 'it-agent', email: 'it@cairn.local' };
-
-function fakeLogger(): DaemonLogger & { lines: string[] } {
-  const lines: string[] = [];
-  const push = (msg: string) => lines.push(msg);
-  const prefixed = (prefix: string, msg: string) => push(`[${prefix}] ${msg}`);
-  return {
-    lines,
-    raw: push,
-    prefixed,
-    supervisor: (m) => prefixed('supervisor', m),
-    machine: (m) => prefixed('machine', m),
-    step: (m) => prefixed('step', m),
-    workspace: (m) => prefixed('workspace', m),
-    recover: (m) => prefixed('recover', m),
-    wake: (m) => prefixed('wake', m),
-    mcp: (m) => prefixed('mcp', m),
-    skills: (m) => prefixed('skills', m),
-    gate: (m) => prefixed('gate', m),
-    trust: (m) => prefixed('trust', m),
-  };
-}
 
 let root: string;
 let originDir: string;
@@ -93,6 +72,147 @@ describe('a finished task gives its workspace back', () => {
     const again = await ws.prepare(prepareInput(CONV_A));
     expect(again.reused).toBe(false);
     expect(existsSync(join(again.cwd, 'README.md'))).toBe(true);
+  }, 30_000);
+
+  test('a follow-up after release rebuilds the workspace with the pushed work, including files the agent created untracked', async () => {
+    const first = await ws.prepare(prepareInput(CONV_A));
+    mkdirSync(join(first.cwd, '.claude', 'prototypes'), { recursive: true });
+    writeFileSync(join(first.cwd, '.claude', 'prototypes', 'a.html'), '<p>proto</p>\n');
+    writeFileSync(join(first.cwd, 'feature.txt'), 'earlier work\n');
+    const committed = await ws.commitAll(first.cwd, 'task work', IDENTITY);
+    expect(committed.committed).toBe(true);
+    await runGit(['push', 'origin', first.branch], { cwd: first.cwd });
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+    });
+    expect(removed).toEqual([CONV_A]);
+    expect(existsSync(first.cwd)).toBe(false);
+    expect(logger.lines.some((l) => l.includes(`released finished workspace ${CONV_A}`))).toBe(
+      true,
+    );
+
+    const again = await ws.prepare(prepareInput(CONV_A));
+    expect(again.reused).toBe(false);
+    expect(readFileSync(join(again.cwd, 'feature.txt'), 'utf8')).toBe('earlier work\n');
+    expect(existsSync(join(again.cwd, '.claude', 'prototypes', 'a.html'))).toBe(true);
+    const log = await runGit(['log', '--format=%s', '-1'], { cwd: again.cwd });
+    expect(log.stdout.trim()).toBe('task work');
+  }, 30_000);
+
+  test('a follow-up never drops a commit that exists only on the local task branch', async () => {
+    const first = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(first.cwd, 'local-only.txt'), 'unpushed work\n');
+    await ws.commitAll(first.cwd, 'local only', IDENTITY);
+    const localTip = await gitPrim.resolveRef(first.cwd, 'HEAD');
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      unpushedGraceTtlMs: 0,
+    });
+    expect(removed).toEqual([CONV_A]);
+
+    const again = await ws.prepare(prepareInput(CONV_A));
+    expect(await gitPrim.resolveRef(again.cwd, 'HEAD')).toBe(localTip);
+    expect(readFileSync(join(again.cwd, 'local-only.txt'), 'utf8')).toBe('unpushed work\n');
+  }, 30_000);
+
+  test('a local branch ahead of the published one is rebuilt from the local tip', async () => {
+    const first = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(first.cwd, 'one.txt'), '1\n');
+    await ws.commitAll(first.cwd, 'pushed', IDENTITY);
+    await runGit(['push', 'origin', first.branch], { cwd: first.cwd });
+    writeFileSync(join(first.cwd, 'two.txt'), '2\n');
+    await ws.commitAll(first.cwd, 'local ahead', IDENTITY);
+    const localTip = await gitPrim.resolveRef(first.cwd, 'HEAD');
+    await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      unpushedGraceTtlMs: 0,
+    });
+
+    const again = await ws.prepare(prepareInput(CONV_A));
+    expect(await gitPrim.resolveRef(again.cwd, 'HEAD')).toBe(localTip);
+  }, 30_000);
+
+  test('a local branch that diverged from the published one parks the task and keeps both tips', async () => {
+    const first = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(first.cwd, 'base.txt'), 'b\n');
+    await ws.commitAll(first.cwd, 'base', IDENTITY);
+    await runGit(['push', 'origin', first.branch], { cwd: first.cwd });
+    writeFileSync(join(first.cwd, 'local.txt'), 'l\n');
+    await ws.commitAll(first.cwd, 'local side', IDENTITY);
+    const localTip = await gitPrim.resolveRef(first.cwd, 'HEAD');
+    await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      unpushedGraceTtlMs: 0,
+    });
+    const other = join(testTempDir('cairn-ws-other-'), 'other');
+    await runGit(['clone', '-b', first.branch, originDir, other]);
+    writeFileSync(join(other, 'remote.txt'), 'r\n');
+    await runGit(['add', '-A'], { cwd: other });
+    await runGit(['commit', '-m', 'remote side'], { cwd: other, env: commitEnv(IDENTITY) });
+    await runGit(['push', 'origin', first.branch], { cwd: other });
+    const remoteTip = await gitPrim.resolveRef(other, 'HEAD');
+
+    await expect(ws.prepare(prepareInput(CONV_A))).rejects.toThrow(
+      new RegExp(`${localTip}[\\s\\S]*${remoteTip}|${remoteTip}[\\s\\S]*${localTip}`),
+    );
+    expect(await gitPrim.resolveRef(first.baseRepoDir, `refs/heads/${first.branch}`)).toBe(
+      localTip,
+    );
+  }, 30_000);
+
+  test('a task whose work already landed on main is rebuilt from the published branch on a follow-up, not parked', async () => {
+    const first = await ws.prepare(prepareInput(CONV_A));
+    writeFileSync(join(first.cwd, 'landed.txt'), 'shipped work\n');
+    await ws.commitAll(first.cwd, 'task work', IDENTITY);
+    await runGit(['push', 'origin', first.branch], { cwd: first.cwd });
+
+    // ship lands the task's patch on main as a squash, so main holds the work
+    // under a different commit than the local task branch.
+    await runGit(['fetch', 'origin', first.branch], { cwd: seedDir });
+    await runGit(['checkout', 'main'], { cwd: seedDir });
+    await runGit(['merge', '--squash', 'FETCH_HEAD'], { cwd: seedDir });
+    await runGit(['commit', '-m', 'ship: land task work'], {
+      cwd: seedDir,
+      env: commitEnv(IDENTITY),
+    });
+    await runGit(['push', 'origin', 'main'], { cwd: seedDir });
+
+    // a follow-up run publishes a new commit on the task branch, so the local
+    // task branch and origin/<branch> now hold commits the other lacks.
+    const other = join(testTempDir('cairn-ws-landed-'), 'other');
+    await runGit(['clone', originDir, other]);
+    await runGit(['checkout', '-B', first.branch, 'origin/main'], { cwd: other });
+    writeFileSync(join(other, 'followup.txt'), 'follow-up work\n');
+    await runGit(['add', '-A'], { cwd: other });
+    await runGit(['commit', '-m', 'follow-up on the task branch'], {
+      cwd: other,
+      env: commitEnv(IDENTITY),
+    });
+    await runGit(['push', '-f', 'origin', first.branch], { cwd: other });
+    const publishedTip = await gitPrim.resolveRef(other, 'HEAD');
+
+    await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      unpushedGraceTtlMs: 0,
+    });
+
+    const again = await ws.prepare(prepareInput(CONV_A));
+    expect(again.reused).toBe(false);
+    expect(await gitPrim.resolveRef(again.cwd, 'HEAD')).toBe(publishedTip);
+    expect(existsSync(join(again.cwd, 'followup.txt'))).toBe(true);
+    expect(existsSync(join(again.cwd, 'landed.txt'))).toBe(true);
   }, 30_000);
 
   test('an uncommitted change keeps the workspace and says why', async () => {
@@ -233,4 +353,46 @@ describe('a finished task gives its workspace back', () => {
     expect(removed).toEqual([]);
     expect(existsSync(join(root, PROJECT_ID_21, 'repo'))).toBe(true);
   });
+
+  test('a finished dirty worktree stays inside dirtyGraceTtlMs and is archived with a patch then removed once expired', async () => {
+    const dirty = await ws.prepare(prepareInput(CONV_A));
+    mkdirSync(join(dirty.cwd, 'src'), { recursive: true });
+    writeFileSync(join(dirty.cwd, 'README.md'), '# seed\n# dirty edit\n');
+    writeFileSync(join(dirty.cwd, 'src', 'wip.ts'), 'export const wip = true;\n');
+    const now = Date.now() + 2 * 24 * 60 * 60 * 1000;
+
+    const kept = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      now: Date.now() + 60_000,
+      dirtyGraceTtlMs: 24 * 60 * 60 * 1000,
+    });
+    expect(kept).toEqual([]);
+    expect(existsSync(dirty.cwd)).toBe(true);
+
+    const removed = await ws.reclaimFinished({
+      workspacesRoot: root,
+      conversationIds: [CONV_A],
+      activeConversationIds: [],
+      now,
+      dirtyGraceTtlMs: 24 * 60 * 60 * 1000,
+    });
+    expect(removed).toEqual([CONV_A]);
+    expect(existsSync(dirty.cwd)).toBe(false);
+    expect(await gitPrim.hasLocalBranch(dirty.baseRepoDir, dirty.branch)).toBe(true);
+
+    const patchPath = join(root, '.archived', `${CONV_A}.patch`);
+    expect(existsSync(patchPath)).toBe(true);
+    const patch = readFileSync(patchPath, 'utf8');
+    expect(patch).toContain('dirty edit');
+    expect(patch).toContain('src/wip.ts');
+
+    const metaPath = join(root, '.archived', `${CONV_A}.json`);
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as {
+      metadata?: { savedDirtyPatch?: boolean; dirtyFileCount?: number };
+    };
+    expect(meta.metadata?.savedDirtyPatch).toBe(true);
+    expect(meta.metadata?.dirtyFileCount).toBe(2);
+  }, 30_000);
 });

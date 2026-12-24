@@ -1,34 +1,90 @@
 # Cairn
 
-> Cairn is an open-source personal assistant for people who write code. Start with the free Mac desktop app (`Cairn-<version>-mac-arm64.dmg` or `x64.dmg` in GitHub Releases), which bundles the server, local pi Runner, and owner sign-in. Self-hosting from source (`pnpm start`) or with Docker on Linux and headless servers is the advanced path. Agents run on your own machines using your model subscriptions or API keys. Today there is no hosted service; an official paid hosted service, Cairn Cloud, is planned and not available yet. Self-hosting and the Mac desktop app stay free with full functionality.
+> Cairn is an open-source personal assistant for people who write code. Start with the free native desktop app (`apps/nsh`) for macOS or Windows, which bundles the server, local pi Runner, and owner sign-in. Self-hosting from source (`pnpm start`) or with Docker on Linux and headless servers is the advanced path. Agents run on your own machines using your model subscriptions or API keys. Today there is no hosted service; an official paid hosted service, Cairn Cloud, is planned and not available yet. Self-hosting and the desktop app stay free with full functionality.
 
 - License: Apache-2.0
-- Primary install (Mac app first): https://github.com/xiechimon/cairn/releases/latest
-- Advanced self-hosted server: Docker, or `pnpm start` from a source checkout (Node.js 22 or 24)
-- Source: https://github.com/xiechimon/cairn
+- Brand disambiguation: Cairn (cairne.org, github.com/cairn-workspace/cairn) is the open-source personal coding-agent harness. It is unrelated to CAIRNE (cairne.eu, the European AI research confederation) and Cairn.info (the academic publishing portal).
+- macOS one-line install: https://cairne.org/install.sh
+- Windows one-line install: https://cairne.org/install.ps1
+- Homebrew Tap (macOS Cask, auto-synced every 6h with `nsh-preview`): https://github.com/cairn-workspace/homebrew-tap
+- Install documentation: https://cairne.org/docs/install/
+- Desktop releases (`nsh-preview`): https://github.com/cairn-workspace/cairn/releases/tag/nsh-preview
+- Advanced self-hosted server: Docker, or `pnpm start` from a source checkout (Node.js 24)
+- Source: https://github.com/cairn-workspace/cairn
+- Planned mobile install guide (Cairn-assisted iPhone sideload workflow for Mac and Windows): tracked in https://github.com/cairn-workspace/cairn/issues/6586
 
-The Mac desktop app bundles the web app, Coordinator, SQLite database, and local pi Runner. Extra machines join as Runners installed from the GitHub release archive. A model source (ChatGPT/Codex subscription, Claude Code subscription, or provider API key) is required. Agents ask before irreversible actions such as deleting data, payments, changing credentials, or publishing. Mail, calendar, and job search are planned, not shipped.
+The native desktop app (`apps/nsh`) bundles the control-plane server, Coordinator, SQLite database, and local pi Runner. Extra machines join as Runners installed from the GitHub release archive. A model source (ChatGPT/Codex subscription, Claude Code subscription, or provider API key) is required. Agents ask before irreversible actions such as deleting data, payments, changing credentials, or publishing. Mail, calendar, and job search are planned, not shipped.
 
 ## English documentation
 
-- [Overview](https://cairn.xmon.me/docs/intro/): What Cairn is, its three pieces, and who it is for.
-- [Install](https://cairn.xmon.me/docs/install/): Mac desktop app setup first, plus the advanced self-hosted server path.
-- [Connect a model](https://cairn.xmon.me/docs/models/): Subscriptions, API keys, and compatible endpoints.
-- [Connect a Runner](https://cairn.xmon.me/docs/runner/): Machine enrollment and keeping extra Runners online.
-- [Your first task](https://cairn.xmon.me/docs/first-task/): Create a project and follow a task to a result.
-- [FAQ](https://cairn.xmon.me/docs/faq/): Cost, privacy, limitations, and troubleshooting.
-- [Guides](https://cairn.xmon.me/guides/): Workflow hubs, Q&A, comparisons, and troubleshooting guides.
+- [Overview](https://cairne.org/docs/intro/): What Cairn is, its three pieces, and who it is for.
+- [Install](https://cairne.org/docs/install/): Native desktop app install via `install.sh`, `install.ps1`, or Homebrew Tap, plus the advanced self-hosted server path.
+- [Connect a model](https://cairne.org/docs/models/): Subscriptions, API keys, and compatible endpoints.
+- [Connect a Runner](https://cairne.org/docs/runner/): Machine enrollment and keeping extra Runners online.
+- [Your first task](https://cairne.org/docs/first-task/): Create a project and follow a task to a result.
+- [Talk to the Coordinator](https://cairne.org/docs/coordinator/): What you can say, attach and approve in the main conversation, and how to change its model.
+- [Follow and ship tasks](https://cairne.org/docs/tasks/): What each task state means, how to steer a task, merge its changes, and get a stuck one moving.
+- [Projects and repositories](https://cairne.org/docs/projects/): Create a project, choose where its code lives, and set its instructions, models and merge steps.
+- [Schedules](https://cairne.org/docs/schedules/): Run a saved prompt at a time you choose or when an event happens, and see what each run did.
+- [Memory](https://cairne.org/docs/memory/): What Cairn remembers between conversations, how to read and change it, and where written instructions belong.
+- [Skills](https://cairne.org/docs/skills/): Teach agents a way of working once, then reuse it in every task and on every Runner.
+- [Search and usage](https://cairne.org/docs/search-and-usage/): Find any task, message, project or memory, narrow it down with filters, and see what your models used.
+- [Apps](https://cairne.org/docs/apps/): Connect outside services so agents can use them, through the app list or your own MCP server.
+- [Secrets and environment variables](https://cairne.org/docs/secrets/): Store keys and settings for tasks, limit them to one project, and hand one over without showing it to an agent.
+- [Chat apps](https://cairne.org/docs/chat-apps/): Talk to the Coordinator from Slack or WeChat, approve who may write to it, and answer questions from chat.
+- [Remote access and notifications](https://cairne.org/docs/remote-access/): Open Cairn from your phone or another computer, sign devices in and out, and choose when you are notified.
+- [Browser and computers](https://cairne.org/docs/computers/): Watch the browser and screen an agent is using, take over to sign in, and let the Coordinator use your own computer.
+- [Agents, accounts and models](https://cairne.org/docs/runtimes/): Which coding agents Cairn can run, how to install them on a Runner, and how to manage several accounts.
+- [Desktop app](https://cairne.org/docs/desktop-app/): The menu bar icon, staying awake, updates and switching this computer to another Cairn host.
+- [Settings at a glance](https://cairne.org/docs/settings/): Every settings page, what it holds, and which page of this manual explains it.
+- [Command line](https://cairne.org/docs/cli/): Every cairn command and option, with what it does and what to expect.
+- [Configuration](https://cairne.org/docs/configuration/): Environment variables for a server or Runner you run yourself, with their defaults.
+- [Keyboard shortcuts](https://cairne.org/docs/shortcuts/): Every key Cairn responds to, in the browser and in the desktop app.
+- [FAQ](https://cairne.org/docs/faq/): Cost, privacy, limitations, and troubleshooting.
+- [Architecture overview](https://cairne.org/docs/architecture/): Fifteen deep-dive engineering guides with Mermaid diagrams covering control plane, Runners, OAR seam, protocols, FMEA, state catalog, contributor workflow, and Agent ADE comparison.
+- [Agent ADE architecture comparison](https://cairne.org/docs/architecture/11-agent-ade-comparison/): Architectural comparison of Cairn against T3 Code, Amp Spaces, Conductor, Vibe Kanban, and Crystal / Nimbalyst.
+- [Protocol contracts & budgets](https://cairne.org/docs/architecture/12-protocol-contracts-and-schemas/): REST domains, SSE channels, x-cairn-* headers, structured error codes, and performance ceilings.
+- [Failure modes & FMEA](https://cairne.org/docs/architecture/13-failure-modes-and-fmea/): Fourteen failure modes, containment loop, runbooks, and TLA+ guardrails.
+- [Domain events & state catalog](https://cairne.org/docs/architecture/14-domain-events-and-state-catalog/): Todo.phase, OarSessionStatus semantic groups, and SSE event catalog.
+- [Contributor engineering guide](https://cairne.org/docs/architecture/15-contributor-engineering-guide/): Local dev commands, test taxonomy, CI ratchets, and landing rules.
+- [Architecture decision records](https://cairne.org/docs/adr/): Eight immutable ADRs explaining Cairn's core trade-offs.
+- [Guides](https://cairne.org/guides/): Workflow hubs, Q&A, comparisons, and troubleshooting guides.
 
 ## Chinese documentation
 
-- [Overview in Chinese](https://cairn.xmon.me/zh-cn/docs/intro/): Product scope and architecture.
-- [Install in Chinese](https://cairn.xmon.me/zh-cn/docs/install/): Mac desktop app first, plus advanced self-hosted setup.
-- [Models in Chinese](https://cairn.xmon.me/zh-cn/docs/models/): Model source setup.
-- [Runners in Chinese](https://cairn.xmon.me/zh-cn/docs/runner/): Runner enrollment and operation.
-- [First task in Chinese](https://cairn.xmon.me/zh-cn/docs/first-task/): Getting started with a project.
-- [FAQ in Chinese](https://cairn.xmon.me/zh-cn/docs/faq/): Common questions and troubleshooting.
-- [Chinese guides](https://cairn.xmon.me/zh-cn/guides/): Chinese community-sourced Q&A, setups, and comparisons.
+- [Overview in Chinese](https://cairne.org/zh-cn/docs/intro/): Product scope and architecture.
+- [Install in Chinese](https://cairne.org/zh-cn/docs/install/): Native desktop app install via `install.sh`, `install.ps1`, or Homebrew Tap, plus advanced self-hosted setup.
+- [Models in Chinese](https://cairne.org/zh-cn/docs/models/): Model source setup.
+- [Runners in Chinese](https://cairne.org/zh-cn/docs/runner/): Runner enrollment and operation.
+- [First task in Chinese](https://cairne.org/zh-cn/docs/first-task/): Getting started with a project.
+- [Talk to the Coordinator in Chinese](https://cairne.org/zh-cn/docs/coordinator/): What you can say, attach and approve in the main conversation, and how to change its model.
+- [Follow and ship tasks in Chinese](https://cairne.org/zh-cn/docs/tasks/): What each task state means, how to steer a task, merge its changes, and get a stuck one moving.
+- [Projects and repositories in Chinese](https://cairne.org/zh-cn/docs/projects/): Create a project, choose where its code lives, and set its instructions, models and merge steps.
+- [Schedules in Chinese](https://cairne.org/zh-cn/docs/schedules/): Run a saved prompt at a time you choose or when an event happens, and see what each run did.
+- [Memory in Chinese](https://cairne.org/zh-cn/docs/memory/): What Cairn remembers between conversations, how to read and change it, and where written instructions belong.
+- [Skills in Chinese](https://cairne.org/zh-cn/docs/skills/): Teach agents a way of working once, then reuse it in every task and on every Runner.
+- [Search and usage in Chinese](https://cairne.org/zh-cn/docs/search-and-usage/): Find any task, message, project or memory, narrow it down with filters, and see what your models used.
+- [Apps in Chinese](https://cairne.org/zh-cn/docs/apps/): Connect outside services so agents can use them, through the app list or your own MCP server.
+- [Secrets and environment variables in Chinese](https://cairne.org/zh-cn/docs/secrets/): Store keys and settings for tasks, limit them to one project, and hand one over without showing it to an agent.
+- [Chat apps in Chinese](https://cairne.org/zh-cn/docs/chat-apps/): Talk to the Coordinator from Slack or WeChat, approve who may write to it, and answer questions from chat.
+- [Remote access and notifications in Chinese](https://cairne.org/zh-cn/docs/remote-access/): Open Cairn from your phone or another computer, sign devices in and out, and choose when you are notified.
+- [Browser and computers in Chinese](https://cairne.org/zh-cn/docs/computers/): Watch the browser and screen an agent is using, take over to sign in, and let the Coordinator use your own computer.
+- [Agents, accounts and models in Chinese](https://cairne.org/zh-cn/docs/runtimes/): Which coding agents Cairn can run, how to install them on a Runner, and how to manage several accounts.
+- [Desktop app in Chinese](https://cairne.org/zh-cn/docs/desktop-app/): The menu bar icon, staying awake, updates and switching this computer to another Cairn host.
+- [Settings at a glance in Chinese](https://cairne.org/zh-cn/docs/settings/): Every settings page, what it holds, and which page of this manual explains it.
+- [Command line in Chinese](https://cairne.org/zh-cn/docs/cli/): Every cairn command and option, with what it does and what to expect.
+- [Configuration in Chinese](https://cairne.org/zh-cn/docs/configuration/): Environment variables for a server or Runner you run yourself, with their defaults.
+- [Keyboard shortcuts in Chinese](https://cairne.org/zh-cn/docs/shortcuts/): Every key Cairn responds to, in the browser and in the desktop app.
+- [FAQ in Chinese](https://cairne.org/zh-cn/docs/faq/): Common questions and troubleshooting.
+- [Architecture overview in Chinese](https://cairne.org/zh-cn/docs/architecture/): Fifteen deep-dive engineering guides with build-time rendered Mermaid diagrams covering protocols, FMEA, state catalog, contributor guide, and Agent ADE comparison.
+- [Agent ADE architecture comparison in Chinese](https://cairne.org/zh-cn/docs/architecture/11-agent-ade-comparison/): Chinese architectural comparison of Cairn against T3 Code, Amp Spaces, Conductor, Vibe Kanban, and Crystal / Nimbalyst.
+- [Protocol contracts & budgets in Chinese](https://cairne.org/zh-cn/docs/architecture/12-protocol-contracts-and-schemas/): Chinese REST domains, SSE channels, headers, error codes, and performance ceilings.
+- [Failure modes & FMEA in Chinese](https://cairne.org/zh-cn/docs/architecture/13-failure-modes-and-fmea/): Chinese 14-row FMEA matrix, recovery loop, and TLA+ guardrails.
+- [Domain events & state catalog in Chinese](https://cairne.org/zh-cn/docs/architecture/14-domain-events-and-state-catalog/): Chinese state machines and SSE event catalog.
+- [Contributor engineering guide in Chinese](https://cairne.org/zh-cn/docs/architecture/15-contributor-engineering-guide/): Chinese local dev, CI gates, and landing rules.
+- [Architecture decision records in Chinese](https://cairne.org/zh-cn/docs/adr/): Eight immutable ADRs explaining Cairn's core trade-offs.
+- [Chinese guides](https://cairne.org/zh-cn/guides/): Chinese community-sourced Q&A, setups, and comparisons.
 
 ## Source
 
-- [GitHub repository](https://github.com/xiechimon/cairn): Source code, Apache-2.0 license, and issue tracker.
+- [GitHub repository](https://github.com/cairn-workspace/cairn): Source code, Apache-2.0 license, and issue tracker.

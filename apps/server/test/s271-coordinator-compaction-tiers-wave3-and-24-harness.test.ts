@@ -18,13 +18,11 @@ import {
   evaluatePreTtlIdleCompaction,
   PRE_TTL_IDLE_COMPACT_LEAD_MS,
   PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
-} from '../src/services/compaction-window.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import {
-  COORDINATOR_MEMORY_FLUSH_PROMPT,
-  OarCoordinatorSupervisor,
-} from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+} from '../src/services/conversations/compaction-window.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/types.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

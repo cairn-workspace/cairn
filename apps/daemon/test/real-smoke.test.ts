@@ -23,7 +23,7 @@ test.each([
   writeFileSync(file, JSON.stringify({ ok, at, model: 'claude-sonnet-4-6' }));
   const result = spawnSync(
     process.execPath,
-    [join(root, 'scripts/ops/check-real-smoke.mjs'), file, '2026-10-31T12:00:00Z'],
+    [join(root, 'scripts/ops/verify/check-real-smoke.mjs'), file, '2026-10-31T12:00:00Z'],
     { encoding: 'utf8' },
   );
   expect(result.status).toBe(status);
@@ -38,7 +38,7 @@ test('missing and malformed records are incomplete', () => {
     if (body !== undefined) writeFileSync(file, body);
     const result = spawnSync(
       process.execPath,
-      [join(root, 'scripts/ops/check-real-smoke.mjs'), file],
+      [join(root, 'scripts/ops/verify/check-real-smoke.mjs'), file],
       { encoding: 'utf8' },
     );
     expect(result.status).toBe(1);
@@ -47,11 +47,11 @@ test('missing and malformed records are incomplete', () => {
 });
 
 test('nightly timer is persistent and the real runner refuses CI before executing', () => {
-  const timer = readFileSync(join(root, 'scripts/ops/systemd/cairn-real-smoke.timer'), 'utf8');
+  const timer = readFileSync(join(root, 'infra/systemd/cairn-real-smoke.timer'), 'utf8');
   expect(timer).toContain('OnCalendar=*-*-*');
   expect(timer).toContain('Persistent=true');
   expect(() =>
-    execFileSync(process.execPath, [join(root, 'scripts/ops/real-smoke.mjs')], {
+    execFileSync(process.execPath, [join(root, 'scripts/ops/verify/real-smoke.mjs')], {
       env: { ...process.env, CI: '1' },
       stdio: 'pipe',
     }),

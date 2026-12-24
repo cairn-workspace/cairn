@@ -1,6 +1,6 @@
 import net from 'node:net';
 import { expect, test } from 'vitest';
-import { smtpAlertFallback } from '../src/services/push-alerts.js';
+import { smtpAlertFallback } from '../src/services/notifications/push-alerts.js';
 
 function startMockSmtpServer(options: { rejectData?: boolean } = {}) {
   const captured: Array<{ mailFrom: string; rcptTo: string[]; data: string }> = [];

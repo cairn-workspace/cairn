@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { parseQuotaResetsAtMs } from '../task-failure.js';
 
 export const ACCOUNT_VENDORS = [
   'claude',
@@ -6,8 +7,17 @@ export const ACCOUNT_VENDORS = [
   'devin',
   'opencode',
   'antigravity',
+  'codebuddy',
   'xai',
   'copilot',
+  'doubao',
+  'cursor',
+  'qwen',
+  'kimi',
+  'minimax-code',
+  'qoder',
+  'z-ai',
+  'factory',
 ] as const;
 export type AccountVendor = (typeof ACCOUNT_VENDORS)[number];
 export const accountVendorSchema = z.enum(ACCOUNT_VENDORS);
@@ -16,26 +26,150 @@ export function isAccountVendor(value: string | null | undefined): value is Acco
   return typeof value === 'string' && (ACCOUNT_VENDORS as readonly string[]).includes(value);
 }
 
-export const ACCOUNT_VENDOR_SCOPES = ['multi_account', 'single_account'] as const;
-export type AccountVendorScope = (typeof ACCOUNT_VENDOR_SCOPES)[number];
-export const accountVendorScopeSchema = z.enum(ACCOUNT_VENDOR_SCOPES);
+export const ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE: readonly AccountVendor[] = [
+  'devin',
+  'opencode',
+  'doubao',
+  'cursor',
+  'qwen',
+  'kimi',
+  'minimax-code',
+  'qoder',
+  'z-ai',
+  'factory',
+];
 
-export const ACCOUNT_VENDOR_SCOPE_MAP: Record<AccountVendor, AccountVendorScope> = {
-  claude: 'multi_account',
-  codex: 'multi_account',
-  devin: 'multi_account',
-  opencode: 'multi_account',
-  antigravity: 'single_account',
-  xai: 'multi_account',
-  copilot: 'multi_account',
+export function accountVendorReportsQuota(vendor: AccountVendor): boolean {
+  return !ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE.includes(vendor);
+}
+
+export const ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER: readonly AccountVendor[] = [
+  'codebuddy',
+  'doubao',
+];
+
+export function accountVendorSignsInOncePerRunner(vendor: string): boolean {
+  return isAccountVendor(vendor) && ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER.includes(vendor);
+}
+
+export const PROVIDER_SOLD_BY: Readonly<Record<string, string>> = {
+  'opencode-go': 'opencode',
+  'kimi-coding': 'kimi',
+  'qwen-token-plan': 'qwen',
+  'qwen-token-plan-cn': 'qwen',
+  'qwen-token-plan-individual': 'qwen',
+  'z-ai-coding-cn': 'z-ai',
 };
 
-export function accountVendorScope(vendor: AccountVendor): AccountVendorScope {
-  return ACCOUNT_VENDOR_SCOPE_MAP[vendor];
+export const ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT: readonly AccountVendor[] = [
+  'claude',
+  'codex',
+  'antigravity',
+  'codebuddy',
+  'doubao',
+  'cursor',
+  'kimi',
+  'factory',
+];
+
+export function accountVendorSignsOutOnRemoval(vendor: AccountVendor): boolean {
+  return ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT.includes(vendor);
 }
+
+export const ACCOUNT_LOGIN_QR_PNG_BASE64_MAX = 65536;
+
+export const accountLoginQrSchema = z
+  .string()
+  .min(24)
+  .max(ACCOUNT_LOGIN_QR_PNG_BASE64_MAX)
+  .regex(/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/);
 
 /** Default 5-hour cooldown before an automatically switched-off account can be auto-selected again (Orca host-owned-settings.ts). */
 export const DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS = 5 * 60 * 60 * 1000;
+
+/**
+ * How a signed-in account reaches another runner: `copy` sends its login file (the vendor allows copying it and the
+ * token does not rotate), `authorize-once` mints one long-lived token after one browser approval and sends it to every
+ * chosen runner, `sign-in` has the owner sign in on that runner because a copied login would rotate away.
+ */
+export const ACCOUNT_COPY_MODES = ['copy', 'authorize-once', 'sign-in'] as const;
+export type AccountCopyMode = (typeof ACCOUNT_COPY_MODES)[number];
+
+export const ACCOUNT_COPY_MODE: Record<AccountVendor, AccountCopyMode> = {
+  claude: 'authorize-once',
+  codex: 'sign-in',
+  devin: 'copy',
+  opencode: 'copy',
+  antigravity: 'sign-in',
+  codebuddy: 'sign-in',
+  xai: 'sign-in',
+  copilot: 'sign-in',
+  doubao: 'sign-in',
+  cursor: 'sign-in',
+  qwen: 'sign-in',
+  kimi: 'sign-in',
+  'minimax-code': 'sign-in',
+  qoder: 'sign-in',
+  'z-ai': 'sign-in',
+  factory: 'sign-in',
+};
+
+export const ACCOUNT_COPY_TARGET_STATES = ['waiting', 'copying', 'completed', 'failed'] as const;
+export type AccountCopyTargetState = (typeof ACCOUNT_COPY_TARGET_STATES)[number];
+
+export const ACCOUNT_COPY_FAILURES = [
+  'runner-outdated',
+  'offline',
+  'source-signed-out',
+  'check-failed',
+  'needs-authorize',
+] as const;
+export type AccountCopyFailure = (typeof ACCOUNT_COPY_FAILURES)[number];
+
+export const accountSyncTargetSchema = z.object({
+  hostId: z.string().min(1),
+  state: z.enum(ACCOUNT_COPY_TARGET_STATES),
+  failure: z.enum(ACCOUNT_COPY_FAILURES).optional(),
+});
+export type AccountSyncTarget = z.infer<typeof accountSyncTargetSchema>;
+
+export const claudeAuthorizeUrlSchema = z
+  .string()
+  .max(4096)
+  .regex(/^https:\/\/claude\.ai\/oauth\/authorize\?[A-Za-z0-9\-._~%&=+:/?#]+$/);
+
+export const accountSyncSchema = z.object({
+  id: z.string().min(1),
+  vendor: accountVendorSchema,
+  identityKey: z.string().min(1),
+  sourceHostId: z.string().min(1),
+  accountId: z.string().min(1),
+  auto: z.boolean(),
+  authorize: z.object({ url: claudeAuthorizeUrlSchema.optional() }).optional(),
+  targets: z.array(accountSyncTargetSchema),
+});
+export type AccountSync = z.infer<typeof accountSyncSchema>;
+
+const ACCOUNT_ID_IDENTITY = 'ID ';
+
+export const accountIdIdentity = (accountId: string) => `${ACCOUNT_ID_IDENTITY}${accountId}`;
+
+export function idOfAccountIdIdentity(identity: string): string | null {
+  if (!identity.startsWith(ACCOUNT_ID_IDENTITY)) return null;
+  const id = identity.slice(ACCOUNT_ID_IDENTITY.length).trim();
+  return id === '' ? null : id;
+}
+
+export function accountIdentityKey(account: {
+  id: string;
+  identity?: string | null;
+  label: string;
+}) {
+  const identity = account.identity?.trim().toLowerCase() ?? '';
+  if (identity !== '') return `who:${identity}`;
+  const label = account.label.trim().toLowerCase();
+  return label.includes('@') ? `who:${label}` : `id:${account.id}`;
+}
 
 /** Each vendor's product name, the same in every language. */
 export const ACCOUNT_VENDOR_NAMES: Record<AccountVendor, string> = {
@@ -44,8 +178,17 @@ export const ACCOUNT_VENDOR_NAMES: Record<AccountVendor, string> = {
   devin: 'Devin',
   opencode: 'OpenCode',
   antigravity: 'Antigravity',
+  codebuddy: 'CodeBuddy',
   xai: 'xAI',
   copilot: 'GitHub Copilot',
+  doubao: '豆包',
+  cursor: 'Cursor',
+  qwen: 'Qwen',
+  kimi: 'Kimi',
+  'minimax-code': 'MiniMax Code',
+  qoder: 'Qoder',
+  'z-ai': 'Z.AI',
+  factory: 'Factory',
 };
 
 /** The account an OAR session runs on (`OarSession.account`); a resumed session keeps or updates it on switch. */
@@ -86,6 +229,44 @@ export const accountSwitchRecordSchema = z.object({
 });
 export type AccountSwitchRecord = z.infer<typeof accountSwitchRecordSchema>;
 
+export const quotaRecapConsumerSchema = z.object({
+  kind: z.enum(['task', 'coordinator']),
+  id: z.string().min(1),
+  title: z.string().min(1),
+  seqNum: z.number().int().positive().optional(),
+  model: z.string().min(1).optional(),
+  input: z.number().int().nonnegative(),
+  output: z.number().int().nonnegative(),
+  cacheRead: z.number().int().nonnegative(),
+  cacheWrite: z.number().int().nonnegative(),
+  totalTokens: z.number().int().nonnegative(),
+  sharePercent: z.number().int().min(0).max(100),
+});
+export type QuotaRecapConsumer = z.infer<typeof quotaRecapConsumerSchema>;
+
+export const quotaRecapAccountSchema = z.object({
+  accountId: z.string().min(1),
+  label: z.string().min(1),
+  identity: z.string().min(1).optional(),
+  windowName: z.string().min(1).optional(),
+  windowDurationMs: z.number().int().positive().optional(),
+  usedPercent: z.number().min(0).max(100).optional(),
+  resetsAt: z.string().min(1).optional(),
+  weeklyLeftPercent: z.number().min(0).max(100).optional(),
+});
+export type QuotaRecapAccount = z.infer<typeof quotaRecapAccountSchema>;
+
+export const quotaUsageRecapSchema = z.object({
+  windowHours: z.number().int().positive(),
+  totalTokens: z.number().int().nonnegative(),
+  consumerCount: z.number().int().nonnegative(),
+  accounts: z.array(quotaRecapAccountSchema).max(6),
+  topConsumers: z.array(quotaRecapConsumerSchema).max(5),
+  nextAccountLabel: z.string().min(1).optional(),
+  nextAccountLeftPercent: z.number().min(0).max(100).optional(),
+});
+export type QuotaUsageRecap = z.infer<typeof quotaUsageRecapSchema>;
+
 /** A Coordinator conversation row the server writes after a runner's account changes. */
 export const ACCOUNT_SWITCHED_KIND = 'account_switched';
 export const accountSwitchedContentSchema = z.object({
@@ -98,8 +279,22 @@ export const accountSwitchedContentSchema = z.object({
   automatic: z.boolean(),
   /** How many running tasks continue on the new account. */
   moved: z.number().int().nonnegative(),
+  recap: quotaUsageRecapSchema.optional(),
 });
 export type AccountSwitchedContent = z.infer<typeof accountSwitchedContentSchema>;
+
+export const QUOTA_EXHAUSTED_KIND = 'quota_exhausted';
+export const quotaExhaustedContentSchema = z.object({
+  kind: z.literal(QUOTA_EXHAUSTED_KIND),
+  machineId: z.string().min(1).optional(),
+  machineName: z.string().min(1).optional(),
+  vendor: accountVendorSchema,
+  exhaustedAccountLabel: z.string().min(1).optional(),
+  pausedTasks: z.number().int().nonnegative(),
+  earliestResetAt: z.string().min(1).optional(),
+  recap: quotaUsageRecapSchema,
+});
+export type QuotaExhaustedContent = z.infer<typeof quotaExhaustedContentSchema>;
 
 const QUOTA_OR_RATE_LIMIT_TEXT = /quota|\brate.?limit|usage limit|too many requests/i;
 
@@ -166,14 +361,27 @@ export function isQuotaOrRateLimitError(payload: unknown): boolean {
   return haystack !== '' && QUOTA_OR_RATE_LIMIT_TEXT.test(haystack);
 }
 
-/** Extract an epoch-millisecond reset timestamp from a usage-limit or rate-limit record. */
-export function quotaResetsAtOf(payload: unknown): number | null {
+function textResetAt(payload: Record<string, unknown>, now: number): number | null {
+  for (const key of ['reason', 'message', 'error']) {
+    const value = ownField(payload, key);
+    const parsed = typeof value === 'string' ? parseQuotaResetsAtMs(value, now) : null;
+    if (parsed !== null) return parsed;
+  }
+  return null;
+}
+
+/**
+ * Extract an epoch-millisecond reset timestamp from a usage-limit or rate-limit record: an explicit
+ * timestamp field, else the provider's own wording: an absolute time or "resets in 10d 2h" counted from `now`.
+ */
+export function quotaResetsAtOf(payload: unknown, now: number = Date.now()): number | null {
   if (!isPlainRecord(payload)) return null;
   return (
     epochOf(ownField(payload, 'resetsAt')) ??
     epochOf(ownField(payload, 'retryAt')) ??
     epochOf(ownField(payload, 'resumesAt')) ??
     epochOf(ownField(payload, 'resetAt')) ??
-    epochOf(ownField(payload, 'retry_at'))
+    epochOf(ownField(payload, 'retry_at')) ??
+    textResetAt(payload, now)
   );
 }

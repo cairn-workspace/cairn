@@ -5,6 +5,8 @@ import {
   session as sessionTable,
   team as teamTable,
 } from '../src/db/schema.js';
+import { buildWorkerHelperInstructions } from '../src/services/oar/hierarchical-workers.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/services/oar/worker-hand-back.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -72,6 +74,8 @@ describe('Coordinator single-task delegation through the live MCP tools', () => 
         sessionId: body.workerSessionId,
         runtime: 'antigravity',
         prompt: 'Inspect the repository',
+        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+        helperPolicy: 'inherit',
         runEpoch: 1,
         clientMessageId: 'client-1',
         secretNames: [],

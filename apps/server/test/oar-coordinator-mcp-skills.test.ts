@@ -2,9 +2,9 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { runStdioMcpBridge } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
-import { mountCoordinatorMcpServers } from '../src/services/oar-coordinator-mcp.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
+import { mountCoordinatorMcpServers } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 let server: TestServer | undefined;
@@ -152,8 +152,8 @@ describe('Coordinator MCP bridge serves team skills as resources', () => {
     const peer = await connectBridgePeer(mount.bridge.socketPath, 'test-client');
     const listed = await peer.listResources();
     const uris = listed.resources.map((r) => r.uri);
-    // includes genui builtin
-    expect(uris).toContain('skill://genui/SKILL.md');
+    expect(uris).toContain('skill://skill-creator/SKILL.md');
+    expect(uris).not.toContain('skill://genui/SKILL.md');
     // includes team skill SKILL.md
     expect(uris).toContain('skill://my-skill/SKILL.md');
     // includes extra reference file

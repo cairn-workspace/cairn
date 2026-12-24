@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { PAGE_CAPTURE_REQUEST, PAGE_CAPTURE_RESULT } from '@cairn/shared';
 import { expect, test } from 'vitest';
 import { attachment } from '../src/db/schema.js';
-import { sweepAttachments } from '../src/services/attachment-gc.js';
-import { capturePageOver } from '../src/services/page-thumbnails.js';
+import { sweepAttachments } from '../src/services/conversations/attachment-gc.js';
+import { capturePageOver } from '../src/services/conversations/page-thumbnails.js';
 import { bootServer } from './helpers.js';
 
 const PAGE = '<h1>Costly benchmark</h1>';

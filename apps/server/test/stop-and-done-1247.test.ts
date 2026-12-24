@@ -2,7 +2,7 @@ import { todoRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build as buildTable, todo as todoTable } from '../src/db/schema.js';
-import { prepareStopForDone } from '../src/services/builds.js';
+import { prepareStopForDone } from '../src/services/tasks/builds.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 async function seedBuildingWithPendingStep(s: TestServer): Promise<{

@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { actionProposal, chief, chiefThread, schedule } from '../src/db/schema.js';
-import { createLocalApiApp } from '../src/routes-local-api.js';
-import { proposalCardId, proposeAction } from '../src/services/action-proposals.js';
-import { ensureChief } from '../src/services/chief.js';
-import { ACTION_PROPOSAL_CARD_MARKER } from '../src/services/chief-question-store.js';
-import { createOrGetQuestion } from '../src/services/chief-questions.js';
-import { OAR_METERED_DISPATCH_ACTION } from '../src/services/oar-worker-dispatch.js';
-import { createProvider } from '../src/services/providers.js';
+import { createLocalApiApp } from '../src/routes/local-api.js';
+import { proposalCardId } from '../src/services/actions/action-proposals.js';
+import { proposeAction } from '../src/services/actions/proposal-store.js';
+import { ACTION_PROPOSAL_CARD_MARKER } from '../src/services/coordinator/coordinator-question-store.js';
+import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
+import { ensureChief } from '../src/services/coordinator/service.js';
+import { OAR_METERED_DISPATCH_ACTION } from '../src/services/oar/oar-worker-dispatch.js';
+import { createProvider } from '../src/services/providers/providers.js';
 import { bootServer, postProject, seedRoute, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

@@ -1,23 +1,27 @@
-const REPO = 'xiechimon/cairn';
-const RELEASE_TAG = 'desktop-preview';
+import siteConfig from '../../../packages/shared/src/data/site-config.json' with { type: 'json' };
+
+const REPO = siteConfig.githubRepoSlug;
+const RELEASE_TAG = siteConfig.desktopReleaseTag;
 const RELEASE_API_URL = `https://api.github.com/repos/${REPO}/releases/tags/${RELEASE_TAG}`;
+
+const RELEASE_PAGE_URL = `https://github.com/${REPO}/releases/tag/${RELEASE_TAG}`;
 
 export const FALLBACK_PACKAGES = [
   {
     system: 'mac-arm64',
     label: 'macOS · Apple silicon',
-    file: 'Cairn_0.1.7982_aarch64.dmg',
-    version: 'v0.1.7982',
-    sizeMb: 139,
-    url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.7982_aarch64.dmg',
+    file: null,
+    version: 'preview',
+    sizeMb: null,
+    url: RELEASE_PAGE_URL,
   },
   {
     system: 'win-x64',
     label: 'Windows · x64',
-    file: 'Cairn_0.1.7993_x64_en-US.msi',
-    version: 'v0.1.7993',
-    sizeMb: 139,
-    url: 'https://github.com/xiechimon/cairn/releases/download/desktop-preview/Cairn_0.1.7993_x64_en-US.msi',
+    file: null,
+    version: 'preview',
+    sizeMb: null,
+    url: RELEASE_PAGE_URL,
   },
 ];
 
@@ -25,12 +29,12 @@ const PACKAGE_MATCHERS = [
   {
     system: 'mac-arm64',
     label: 'macOS · Apple silicon',
-    pattern: /^Cairn_(\d+)\.(\d+)\.(\d+)_aarch64\.dmg$/,
+    pattern: /^Cairn-(\d+)\.(\d+)\.(\d+)-darwin-arm64\.dmg$/,
   },
   {
     system: 'win-x64',
     label: 'Windows · x64',
-    pattern: /^Cairn_(\d+)\.(\d+)\.(\d+)_x64_en-US\.msi$/,
+    pattern: /^Cairn-(\d+)\.(\d+)\.(\d+)-windows-x86_64\.zip$/,
   },
 ];
 
@@ -75,7 +79,7 @@ export function selectPreviewPackages(assets) {
     const sizeMb =
       Number.isFinite(sizeBytes) && sizeBytes > 0
         ? Math.max(1, Math.round(sizeBytes / (1024 * 1024)))
-        : fallback.sizeMb;
+        : null;
     const url =
       typeof best.asset.browser_download_url === 'string' &&
       best.asset.browser_download_url.startsWith('https://')
@@ -133,12 +137,14 @@ export function renderPackagesHtml(packages) {
   const items = packages
     .map((pkg) => {
       const icon = pkg.system.startsWith('win') ? WINDOWS_ICON : APPLE_ICON;
-      const file = escapeAttr(pkg.file);
+      const fileAttrs = pkg.file === null ? '' : ` data-file="${escapeAttr(pkg.file)}" download="${escapeAttr(pkg.file)}"`;
       const url = escapeAttr(pkg.url);
       const system = escapeAttr(pkg.system);
       const label = escapeAttr(pkg.label);
-      const meta = escapeAttr(`${pkg.version} · ${pkg.sizeMb} MB`);
-      return `<a class="package" data-system="${system}" data-file="${file}" href="${url}" download="${file}" target="_blank" rel="noopener">${icon}<strong>${label}</strong><small>${meta}</small>${DOWNLOAD_ICON}</a>`;
+      const meta = escapeAttr(
+        pkg.sizeMb === null ? pkg.version : `${pkg.version} · ${pkg.sizeMb} MB`,
+      );
+      return `<a class="package" data-system="${system}" ${fileAttrs} href="${url}" target="_blank" rel="noopener">${icon}<span class="pkg-info"><strong>${label}</strong><span class="badge-rec"><span lang="en">Recommended</span><span lang="zh-CN">推荐</span></span></span><small>${meta}</small>${DOWNLOAD_ICON}</a>`;
     })
     .join('\n');
   return `<div id="packages">${items}</div>`;

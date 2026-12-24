@@ -12,9 +12,11 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
-import { listReclaimableMachineWorkspaces } from '../src/services/machine-workspaces.js';
-import { bootServer, type TestServer } from './helpers.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { listReclaimableMachineWorkspaces } from '../src/services/machines/machine-workspaces.js';
+import { relayOarWorkerInput } from '../src/services/oar/oar-worker-dispatch.js';
+import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { bootServer, machineHeaders, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-followup-resume';
 const unsubscribers: Array<() => void> = [];
@@ -24,10 +26,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 function registerMachine(s: TestServer, machineId: string): string {
@@ -124,11 +122,16 @@ async function postFollowup(
   sessionId: string,
   text: string,
   clientMessageId?: string,
+  arrival?: 'interrupt' | 'queue',
 ) {
   const res = await s.app.request(`/api/oar/sessions/${sessionId}/input`, {
     method: 'POST',
     headers: ownerHeaders(),
-    body: JSON.stringify({ text, ...(clientMessageId ? { clientMessageId } : {}) }),
+    body: JSON.stringify({
+      text,
+      ...(clientMessageId ? { clientMessageId } : {}),
+      ...(arrival ? { arrival } : {}),
+    }),
   });
   const body = (await res.json()) as { ok?: boolean; queued?: boolean; error?: string };
   return { status: res.status, body };
@@ -202,7 +205,6 @@ describe('oar follow-up resume lifecycle', () => {
     'disposed',
     'parked_offline',
     'rate_limited',
-    'aborted',
     'interrupted',
   ] as const)(
     'resumes settled state %s on the task own runner & workspace and wakes Coordinator with follow-up result',
@@ -219,7 +221,7 @@ describe('oar follow-up resume lifecycle', () => {
       const { todoId } = seedProjectTodo(s, sessionId, machineId, settledStatus);
       s.db
         .update(sessionTable)
-        .set({ status: settledStatus as never, runEpoch: 1, closedAt: Date.now() })
+        .set({ status: settledStatus, runEpoch: 1, closedAt: Date.now() })
         .where(eq(sessionTable.id, sessionId))
         .run();
 
@@ -275,6 +277,101 @@ describe('oar follow-up resume lifecycle', () => {
       expect(userRecords).toHaveLength(1);
     },
   );
+
+  describe('a message sent while the worker is answering', () => {
+    async function answeringWorker() {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      const machineId = 'm-arrival';
+      const token = registerMachine(s, machineId);
+      const { events } = connectMachine(s, machineId);
+      const sessionId = await createWorkerSession(s, machineId, token);
+      const { todoId } = seedProjectTodo(s, sessionId, machineId, 'arrival');
+      s.db
+        .update(sessionTable)
+        .set({ status: 'active', runEpoch: 1 })
+        .where(eq(sessionTable.id, sessionId))
+        .run();
+      s.db.update(todoTable).set({ phase: 'building' }).where(eq(todoTable.id, todoId)).run();
+      const inputs = () => events.filter((e) => e.type === 'oar.worker.input');
+      const waiting = async () => {
+        const res = await s.app.request(`/api/oar/sessions/${sessionId}`, {
+          headers: ownerHeaders(),
+        });
+        const body = (await res.json()) as {
+          session: { queuedInputs: { clientMessageId: string; text: string }[] };
+        };
+        return body.session.queuedInputs.map((item) => item.text);
+      };
+      const phase = () =>
+        s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase;
+      return { s, token, events, sessionId, inputs, waiting, phase };
+    }
+
+    test('interrupts the answer when asked to', async () => {
+      const w = await answeringWorker();
+      await postFollowup(w.s, w.sessionId, 'use the other branch', 'cm-now', 'interrupt');
+      expect(w.inputs()).toEqual([
+        expect.objectContaining({ clientMessageId: 'cm-now', interrupt: true }),
+      ]);
+    });
+
+    test('waits for the answer to end, one queued message a turn, without calling the task done', async () => {
+      const w = await answeringWorker();
+      const wakes = () => w.s.db.select().from(coordinatorInputTable).all().length;
+      const before = wakes();
+      expect((await postFollowup(w.s, w.sessionId, 'first', 'cm-1', 'queue')).body.queued).toBe(
+        true,
+      );
+      await postFollowup(w.s, w.sessionId, 'second', 'cm-2', 'queue');
+      await setStatus(w.s, w.sessionId, w.token, 'active', 1);
+      expect(w.inputs()).toEqual([]);
+      expect(await w.waiting()).toEqual(['first', 'second']);
+
+      await setStatus(w.s, w.sessionId, w.token, 'completed', 1);
+
+      expect(w.phase()).toBe('building');
+      expect(wakes()).toBe(before);
+      expect(await w.waiting()).toEqual(['second']);
+      expect(w.events.filter((e) => e.type === 'oar.worker').map((e) => e.prompt)).toEqual([
+        'first',
+      ]);
+    });
+
+    test('a message that interrupts goes ahead of the queued ones', async () => {
+      const w = await answeringWorker();
+      await postFollowup(w.s, w.sessionId, 'later', 'cm-later', 'queue');
+      await postFollowup(w.s, w.sessionId, 'now', 'cm-now', 'interrupt');
+      expect(w.inputs()).toEqual([
+        expect.objectContaining({ clientMessageId: 'cm-now', interrupt: true }),
+      ]);
+      expect(await w.waiting()).toEqual(['later']);
+    });
+
+    test('a queued message can be sent now', async () => {
+      const w = await answeringWorker();
+      await postFollowup(w.s, w.sessionId, 'later', 'cm-later', 'queue');
+      await postFollowup(w.s, w.sessionId, 'later', 'cm-later', 'interrupt');
+      expect(w.inputs()).toEqual([
+        expect.objectContaining({ clientMessageId: 'cm-later', interrupt: true }),
+      ]);
+      expect(await w.waiting()).toEqual([]);
+    });
+
+    test('a queued message can be withdrawn, and only until it is sent', async () => {
+      const w = await answeringWorker();
+      await postFollowup(w.s, w.sessionId, 'later', 'cm-later', 'queue');
+      const withdraw = () =>
+        w.s.app.request(`/api/oar/sessions/${w.sessionId}/input/cm-later`, {
+          method: 'DELETE',
+          headers: ownerHeaders(),
+        });
+      expect((await withdraw()).status).toBe(200);
+      expect(await w.waiting()).toEqual([]);
+      expect((await withdraw()).status).toBe(409);
+      await setStatus(w.s, w.sessionId, w.token, 'completed', 1);
+      expect(w.events.filter((e) => e.type === 'oar.worker')).toEqual([]);
+    });
+  });
 
   test.each(['opening', 'active', 'warm_idle', 'waiting_question', 'waiting_approval'] as const)(
     'relays in-place without epoch bump when session is live in %s',
@@ -1026,7 +1123,7 @@ describe('oar follow-up resume lifecycle', () => {
     ).toMatchObject({ state: 'queued_offline', targetEpoch: 1 });
 
     const { setOarInputDeliveryTimeoutMsForTest } = await import(
-      '../src/services/oar-worker-dispatch.js'
+      '../src/services/oar/worker-dispatch-followup-store.js'
     );
     setOarInputDeliveryTimeoutMsForTest(0);
     try {
@@ -1532,9 +1629,18 @@ describe('oar follow-up resume lifecycle', () => {
         );
         expect(bubbles).toHaveLength(1);
       }
-      expect(
-        listReclaimableMachineWorkspaces(srv.db, { machineId, teamId: srv.team.id }),
-      ).not.toContain(sessionId);
+      const settledTodo = srv.db
+        .select()
+        .from(todoTable)
+        .where(eq(todoTable.latestBuildId, sessionId))
+        .get();
+      const reclaimable = listReclaimableMachineWorkspaces(srv.db, {
+        machineId,
+        teamId: srv.team.id,
+      });
+      if (['done', 'stopped', 'closed'].includes(settledTodo?.phase ?? ''))
+        expect(reclaimable).toContain(sessionId);
+      else expect(reclaimable).not.toContain(sessionId);
     }
   });
 
@@ -1589,5 +1695,150 @@ describe('oar follow-up resume lifecycle', () => {
 
     await postPresence(s, token, []);
     expect(events.filter((e) => e.type === 'oar.worker' && Number(e.runEpoch) > 1)).toHaveLength(0);
+  });
+
+  describe('a follow-up whose epoch cannot start', () => {
+    async function openSettledSession(label: string) {
+      const s = bootServer({ authToken: OWNER_TOKEN });
+      const machineId = `m-${label}`;
+      const token = registerMachine(s, machineId);
+      const { events } = connectMachine(s, machineId);
+      const sessionId = await createWorkerSession(s, machineId, token);
+      const { todoId } = seedProjectTodo(s, sessionId, machineId, label);
+      s.db
+        .update(sessionTable)
+        .set({ status: 'completed', runEpoch: 1, closedAt: Date.now() })
+        .where(eq(sessionTable.id, sessionId))
+        .run();
+      return { s, token, events, sessionId, todoId };
+    }
+
+    async function failEveryStart(
+      ctx: Awaited<ReturnType<typeof openSettledSession>>,
+      reason: string,
+    ): Promise<number[]> {
+      const { s, token, events, sessionId } = ctx;
+      const started = () =>
+        events.filter((e) => e.type === 'oar.worker').map((e) => Number(e.runEpoch));
+      for (let round = 0; round < 12; round += 1) {
+        const epochs = started();
+        const epoch = epochs[epochs.length - 1];
+        if (epoch === undefined || epoch !== round + 2) break;
+        await appendRecords(s, sessionId, token, epoch, [
+          { oarSeq: 0, at: Date.now(), kind: 'error', payload: { reason } },
+        ]);
+        await setStatus(s, sessionId, token, 'failed', epoch);
+      }
+      return started();
+    }
+
+    function coordinatorWakes(s: TestServer): number {
+      return s.db
+        .select()
+        .from(coordinatorInputTable)
+        .all()
+        .filter((row) => JSON.stringify(row).includes('wake:failed')).length;
+    }
+
+    test('stops reopening after the same transient cause three times in a row', async () => {
+      const ctx = await openSettledSession('transient-cap');
+      const res = await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-transient-cap');
+      expect(res.status).toBe(200);
+
+      const epochs = await failEveryStart(ctx, 'Connection closed');
+
+      expect(epochs).toEqual([2, 3, 4]);
+      const row = ctx.s.db
+        .select()
+        .from(sessionTable)
+        .where(eq(sessionTable.id, ctx.sessionId))
+        .get();
+      expect(row?.status).toBe('failed');
+      expect(row?.runEpoch).toBe(4);
+      const stoppedTodo = ctx.s.db
+        .select()
+        .from(todoTable)
+        .where(eq(todoTable.id, ctx.todoId))
+        .get();
+      expect(stoppedTodo?.phase).toBe('failed');
+      await postPresence(ctx.s, ctx.token, []);
+      expect(ctx.events.filter((e) => e.type === 'oar.worker')).toHaveLength(3);
+    });
+
+    test('an owner retry after the stop gets a fresh budget of three attempts', async () => {
+      const ctx = await openSettledSession('owner-retry');
+      await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-owner-retry-1');
+      expect(await failEveryStart(ctx, 'Connection closed')).toEqual([2, 3, 4]);
+
+      const retry = await postFollowup(ctx.s, ctx.sessionId, 'retry now', 'cm-owner-retry-2');
+      expect(retry.status).toBe(200);
+      const started = ctx.events.filter((e) => e.type === 'oar.worker');
+      expect(started).toHaveLength(4);
+      expect(started[3]).toMatchObject({ runEpoch: 5 });
+    });
+
+    test('a deterministic configuration failure stops after the first attempt', async () => {
+      const ctx = await openSettledSession('config-stop');
+      await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-config-stop');
+
+      const epochs = await failEveryStart(
+        ctx,
+        'workspace prepare failed: Task parked: cairn/task-x cannot be reconciled with origin/cairn/task-x',
+      );
+
+      expect(epochs).toEqual([2]);
+      await postPresence(ctx.s, ctx.token, []);
+      expect(ctx.events.filter((e) => e.type === 'oar.worker')).toHaveLength(1);
+    });
+
+    test('a failure that will be retried wakes nothing and the stop wakes once', async () => {
+      const ctx = await openSettledSession('quiet-retry');
+      await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-quiet-retry');
+      const wakes: number[] = [];
+      for (const epoch of [2, 3, 4]) {
+        await appendRecords(ctx.s, ctx.sessionId, ctx.token, epoch, [
+          { oarSeq: 0, at: Date.now(), kind: 'error', payload: { reason: 'Connection closed' } },
+        ]);
+        await setStatus(ctx.s, ctx.sessionId, ctx.token, 'failed', epoch);
+        wakes.push(coordinatorWakes(ctx.s));
+      }
+
+      expect(wakes).toEqual([0, 0, 1]);
+    });
+
+    test('a Coordinator steer after the stop does not reset the retry budget', async () => {
+      const ctx = await openSettledSession('steer-budget');
+      await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-steer-budget');
+      expect(await failEveryStart(ctx, 'Connection closed')).toEqual([2, 3, 4]);
+
+      await relayOarWorkerInput(
+        oarWorkerDispatchOf(ctx.s.ctx),
+        ctx.sessionId,
+        { text: 'try again', clientMessageId: 'cm-steer-budget-2' },
+        { origin: 'coordinator' },
+      );
+      expect(ctx.events.filter((e) => e.type === 'oar.worker')).toHaveLength(4);
+      await appendRecords(ctx.s, ctx.sessionId, ctx.token, 5, [
+        { oarSeq: 0, at: Date.now(), kind: 'error', payload: { reason: 'Connection closed' } },
+      ]);
+      await setStatus(ctx.s, ctx.sessionId, ctx.token, 'failed', 5);
+
+      expect(ctx.events.filter((e) => e.type === 'oar.worker')).toHaveLength(4);
+      expect(coordinatorWakes(ctx.s)).toBe(1);
+    });
+
+    test('one failed start wakes the Coordinator exactly once', async () => {
+      const ctx = await openSettledSession('one-wake');
+      await postFollowup(ctx.s, ctx.sessionId, 'carry on', 'cm-one-wake');
+      const before = coordinatorWakes(ctx.s);
+
+      const epochs = await failEveryStart(
+        ctx,
+        'workspace prepare failed: Task parked: cairn/task-x cannot be reconciled with origin/cairn/task-x',
+      );
+
+      expect(epochs).toEqual([2]);
+      expect(coordinatorWakes(ctx.s) - before).toBe(1);
+    });
   });
 });

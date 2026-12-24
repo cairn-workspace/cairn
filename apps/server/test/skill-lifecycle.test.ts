@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { skillState } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import * as skillLifecycle from '../src/services/skill-lifecycle.js';
+import * as skillLifecycle from '../src/services/integrations/skill-lifecycle.js';
 import {
   archiveSkill,
   distillReflexionCandidate,
@@ -16,13 +16,13 @@ import {
   runReflexionCycle,
   setSkillLocked,
   skillLifecycles,
-} from '../src/services/skill-lifecycle.js';
+} from '../src/services/integrations/skill-lifecycle.js';
 import {
   createLocalSkill,
   deleteLocalSkill,
   scanLocalSkills,
   updateLocalSkill,
-} from '../src/services/skills.js';
+} from '../src/services/integrations/skills.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

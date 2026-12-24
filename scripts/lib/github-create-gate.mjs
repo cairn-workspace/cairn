@@ -3,7 +3,7 @@ import { setTimeout } from 'node:timers/promises';
 import {
   acquireGithubCreateSlot,
   parseGithubCreateRateLimit,
-} from '../../packages/shared/src/github-create-gate.ts';
+} from '../../packages/shared/src/node/github-create-gate.ts';
 
 const command = process.argv.slice(2);
 if (command.length === 0)

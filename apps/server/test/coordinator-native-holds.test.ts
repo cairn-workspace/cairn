@@ -1,14 +1,17 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { chiefThread, coordinatorInput } from '../src/db/schema.js';
-import { sendChiefMessage } from '../src/services/chief.js';
-import { chiefPendingMessages, withdrawChiefMessage } from '../src/services/chief-turns.js';
 import {
   consumeCoordinatorInput,
   pullCoordinatorInput,
   queueCoordinatorInput,
   releaseCoordinatorInput,
-} from '../src/services/coordinator-inputs.js';
+} from '../src/services/coordinator/coordinator-inputs.js';
+import {
+  chiefPendingMessages,
+  withdrawChiefMessage,
+} from '../src/services/coordinator/coordinator-turns.js';
+import { sendChiefMessage } from '../src/services/coordinator/service.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

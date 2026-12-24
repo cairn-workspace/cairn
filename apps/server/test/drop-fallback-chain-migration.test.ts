@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { expect, onTestFinished, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, migrateDatabase, openDbWithHandle } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 
@@ -75,10 +75,11 @@ test('the upgrade drops only the backup chain and keeps every routing rule and e
       .run(...Object.values(row));
   };
   insert('team', { id: 'team-a', name: 'A', createdAt: 1 });
+  insert('team', { id: 'team-b', name: 'B', createdAt: 2 });
   insert('routing_rule', {
     id: 'rule-chain',
-    teamId: 'team-a',
-    use: 'session',
+    teamId: 'team-b',
+    use: 'coordinator',
     provider: 'relay',
     modelId: 'one',
     thinkingLevel: 'high',

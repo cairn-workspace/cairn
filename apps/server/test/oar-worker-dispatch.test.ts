@@ -18,37 +18,30 @@ import {
   session as sessionTable,
   team as teamTable,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
-import { handoffOarSession } from '../src/services/oar-session-handoff.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import { buildOarWorkerEvent, dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
-import { createPairedDevice } from '../src/services/paired-devices.js';
-import { bootServer, insertMachine, type TestServer } from './helpers.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { createPairedDevice } from '../src/services/machines/paired-devices.js';
+import { buildWorkerHelperInstructions } from '../src/services/oar/hierarchical-workers.js';
+import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { buildOarWorkerEvent, dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/services/oar/worker-hand-back.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  type TestServer,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-worker-dispatch';
 const disposables: Array<() => void> = [];
 afterEach(() => {
   for (const dispose of disposables.splice(0)) dispose();
 });
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-}
 
 function ownerDispatch(s: TestServer, machineId: string, overrides: Record<string, unknown> = {}) {
   return s.app.request('/api/oar/worker-sessions', {
@@ -149,10 +142,12 @@ describe('OAR worker dispatch', () => {
           sessionId: body.session.id,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
+          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+          helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'client-1',
           secretNames: [],
-          commitIdentity: { name: s.user.displayName, email: 'cairn@localhost' },
+          commitIdentity: { name: 'Cairn', email: 'cairn@localhost' },
         },
       ]);
       const row = s.db
@@ -167,6 +162,32 @@ describe('OAR worker dispatch', () => {
         machineId,
         status: 'opening',
       });
+    } finally {
+      release();
+    }
+  });
+
+  test('prototype and option-comparison dispatches tell the worker to keep waiting via ask_user or NEEDS_OWNER after attach_file', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'runner-prototype-note' });
+    machineToken(s, machineId);
+    const events: Array<Record<string, unknown>> = [];
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      events.push(event as Record<string, unknown>);
+    });
+    try {
+      const response = await ownerDispatch(s, machineId, {
+        prompt: '请做出两套页面布局原型方案对比，等我拍板后再写代码',
+        clientMessageId: 'proto-note-1',
+      });
+      expect(response.status).toBe(200);
+      const appendPrompt = String(events[0]?.appendSystemPrompt ?? '');
+      expect(appendPrompt).toContain('attach_file');
+      expect(appendPrompt).toContain('ask_user');
+      expect(appendPrompt).toContain('NEEDS_OWNER:');
+      expect(appendPrompt).toContain('~1000px');
+      expect(appendPrompt).toContain('awaits owner sign-off');
     } finally {
       release();
     }
@@ -528,10 +549,12 @@ describe('OAR worker dispatch', () => {
           sessionId: body.workerSessionId,
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
+          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}`,
+          helperPolicy: 'inherit',
           runEpoch: 1,
           clientMessageId: 'request-auto-1',
           secretNames: [],
-          commitIdentity: { name: s.user.displayName, email: 'cairn@localhost' },
+          commitIdentity: { name: 'Cairn', email: 'cairn@localhost' },
         },
       ]);
     } finally {
@@ -975,6 +998,7 @@ describe('OAR worker dispatch', () => {
         projectId: localProjectId,
         localPath: '/repos/local-app',
         baseBranch: 'main',
+        branch: `cairn/task-${localRes.workerSessionId}`,
       });
 
       // 2. GitHub project without localPath -> github workspace derived via projectRepoRef, no cwd
@@ -1002,6 +1026,7 @@ describe('OAR worker dispatch', () => {
         projectId: githubProjectId,
         cloneUrl: 'https://github.com/acme/app.git',
         baseBranch: 'release',
+        branch: `cairn/task-${ghRes.workerSessionId}`,
       });
 
       // 3. Plain no-repo project -> neither cwd nor workspace
@@ -1051,6 +1076,7 @@ describe('OAR worker dispatch', () => {
         projectId: localProjectId,
         localPath: '/repos/local-app',
         baseBranch: 'main',
+        branch: `cairn/task-${explicitEvent?.sessionId}`,
       });
     } finally {
       release();
@@ -1089,6 +1115,7 @@ describe('OAR worker dispatch', () => {
       runEpoch: 2,
       clientMessageId: 'scratch-stable-2',
       projectId: localProjectId,
+      runner: { id: machineId, name: 'runner-scratch-stable' },
     });
     const third = buildOarWorkerEvent(oarWorkerDispatchOf(s.ctx), {
       sessionId: dispatched.workerSessionId,
@@ -1097,6 +1124,7 @@ describe('OAR worker dispatch', () => {
       runEpoch: 3,
       clientMessageId: 'scratch-stable-3',
       projectId: localProjectId,
+      runner: { id: machineId, name: 'runner-scratch-stable' },
     });
 
     expect('workspace' in second).toBe(false);

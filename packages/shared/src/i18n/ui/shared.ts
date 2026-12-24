@@ -112,6 +112,10 @@ export const UI_SHARED = {
     zh: 'agent 问了问题，等按 requestId 回答',
     en: 'The agent asked a question; the answer is matched by requestId',
   },
+  'phase.waiting_merge.semantics': {
+    zh: '代码改动已就绪，等待合并',
+    en: 'Code changes ready, waiting to merge',
+  },
   'phase.done.semantics': {
     zh: '已接受，若选了则已合并',
     en: 'Accepted, and merged if merge was chosen',
@@ -119,11 +123,6 @@ export const UI_SHARED = {
   'phase.failed.semantics': { zh: 'run 停在错误上', en: 'The run stopped on an error' },
   'phase.stopped.semantics': { zh: '你在它交付前停下了', en: 'You stopped it before delivery' },
   'phase.closed.semantics': { zh: '未完成即搁置', en: 'Shelved before it was finished' },
-
-  'board.column.todo': { zh: '待开始', en: 'To start' },
-  'board.column.running': { zh: '执行中', en: 'Running' },
-  'board.column.needs_attention': { zh: '待处理', en: 'Needs attention' },
-  'board.column.done': { zh: '已完成', en: 'Done' },
 
   'chief.rebind_confirm': {
     zh: '更换 Coordinator 的 Agent？Coordinator 的记忆保存在其运行所用的 Agent 上。切换至 <agent> 后，记忆将变为 <agent> 的记忆，当前记忆不会迁移。',
@@ -176,28 +175,6 @@ export const UI_SHARED = {
     en: 'Models, datasets and demo apps',
   },
   'mcp.huggingface.token_label': { zh: '访问令牌', en: 'Access token' },
-
-  'design.element.page_annotation': {
-    zh: '页面标注（画在下面的标注图上）',
-    en: 'Page annotation (drawn on the marked image below)',
-  },
-  'design.comment.header': {
-    zh: '【批注 · {todoRef}】只改这些批注点到的位置；别的改动先列成后续建议，不要顺手改。',
-    en: '[Comments · {todoRef}] Change only what these comments point at; list anything else as follow-up suggestions instead of changing it along the way.',
-  },
-  'design.comment.current_text': {
-    zh: '（当前文字：「{text}」）',
-    en: ' (current text: "{text}")',
-  },
-  'design.comment.line': {
-    zh: '{pin}. {fileName} v{version} · {target}{text}：{note}',
-    en: '{pin}. {fileName} v{version} · {target}{text}: {note}',
-  },
-  'design.comment.mark': { zh: '   标注图：', en: '   Marked image:' },
-  'design.comment.file_version': { zh: '{fileName} 第 {version} 版', en: '{fileName} v{version}' },
-  'design.comment.summary': { zh: '批注 {count} 条 · {files}', en: '{count} comments · {files}' },
-  'design.comment.summary_text': { zh: '「{text}」', en: '"{text}"' },
-  'design.list_separator': { zh: '、', en: ', ' },
 
   'ui.fs_pick.choose_folder': {
     zh: 'cairn · 选择项目文件夹',

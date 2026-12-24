@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { httpsUrlSchema } from './external-url.js';
 import { isLoopbackHost } from './loopback.js';
 
 export const MCP_OAUTH_RELAY_CALLBACK_PATH = '/api/oauth/callback';
@@ -25,7 +26,7 @@ export type McpOAuthRelayResult = z.infer<typeof mcpOAuthRelayResultSchema>;
 export const mcpOAuthRelayStartResponseSchema = z.object({
   flowId: z.string().regex(/^[0-9a-f]{32}$/),
   expiresAt: z.number().int().positive(),
-  authorizationUrl: z.string().url(),
+  authorizationUrl: httpsUrlSchema,
   callback: mcpOAuthRelayCallbackInfoSchema,
 });
 export type McpOAuthRelayStartResponse = z.infer<typeof mcpOAuthRelayStartResponseSchema>;
@@ -33,7 +34,7 @@ export type McpOAuthRelayStartResponse = z.infer<typeof mcpOAuthRelayStartRespon
 export const mcpOAuthRelayStatusResponseSchema = z.object({
   flowId: z.string().regex(/^[0-9a-f]{32}$/),
   expiresAt: z.number().int().positive(),
-  authorizationUrl: z.string().url(),
+  authorizationUrl: httpsUrlSchema,
   callback: mcpOAuthRelayCallbackInfoSchema,
   completed: z.boolean(),
   result: mcpOAuthRelayResultSchema.nullable(),

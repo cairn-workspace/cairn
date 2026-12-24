@@ -9,11 +9,11 @@ import {
   acquireSlot,
   leaseEnv,
   LIVE_STACK_POOL,
-} from '../../../../scripts/heavy-slots.mjs';
-import { spawnOwned } from '../../../../scripts/owned-process.mjs';
+} from '../../../../scripts/testing/heavy-slots.mjs';
+import { spawnOwned } from '../../../../scripts/testing/owned-process.mjs';
 import { reapRecordedStackHcTerminals } from './hc-terminal-reaper.mjs';
 import {
-  allocateStackPorts,
+  allocateStackPort,
   callerRoot,
   physicalPath,
   refusePortPin,
@@ -32,11 +32,6 @@ try {
 }
 const ROOT = CALLER.root;
 const WORKTREE = CALLER.worktree;
-const WEB_ROOT = process.env.VERIFY_WEB_ROOT ? physicalPath(process.env.VERIFY_WEB_ROOT) : ROOT;
-if (!existsSync(join(WEB_ROOT, 'apps', 'web', 'package.json'))) {
-  console.error(`VERIFY_WEB_ROOT=${WEB_ROOT} has no apps/web/package.json`);
-  process.exit(1);
-}
 const RUN_DIR = runDirOf(ROOT, process.env);
 const HOME_DIR = join(RUN_DIR, 'home');
 const DAEMON_HOME = join(RUN_DIR, 'daemon-home');
@@ -137,11 +132,10 @@ async function main() {
   const stackId = randomUUID();
   let teamId;
   let SERVER_PORT;
-  let WEB_PORT;
   try {
-    ({ serverPort: SERVER_PORT, webPort: WEB_PORT } = await allocateStackPorts());
+    SERVER_PORT = await allocateStackPort();
   } catch (err) {
-    console.error(`could not allocate free verify-stack ports: ${err?.message ?? err}`);
+    console.error(`could not allocate a free verify-stack port: ${err?.message ?? err}`);
     process.exit(1);
   }
 
@@ -151,13 +145,6 @@ async function main() {
     );
     process.exit(1);
   }
-  if (!(await portFree(WEB_PORT))) {
-    console.error(
-      `the OS offered port ${WEB_PORT} but it was taken before vite bound it; rerun launch`,
-    );
-    process.exit(1);
-  }
-
   rmSync(RUN_DIR, { recursive: true, force: true });
   mkdirSync(HOME_DIR, { recursive: true });
   mkdirSync(SKILLS_DIR, { recursive: true });
@@ -172,7 +159,7 @@ async function main() {
       CAIRN_HOME: HOME_DIR,
       CAIRN_SKILLS_DIR: SKILLS_DIR,
       CAIRN_AUTH: 'off',
-      CAIRN_WEB_ORIGIN: `http://127.0.0.1:${WEB_PORT}`,
+      CAIRN_WEB_ORIGIN: `http://127.0.0.1:${SERVER_PORT}`,
       PI_CODING_AGENT_DIR: join(HOME_DIR, 'homes', 'pi'),
       [STACK_ID_ENV]: stackId,
     },
@@ -180,39 +167,12 @@ async function main() {
   });
   writeFileSync(join(RUN_DIR, 'server.pid'), `${server.child.pid}\n`);
 
-  const webLog = openSync(join(RUN_DIR, 'web.log'), 'a');
-  const web = spawnOwned(
-    process.execPath,
-    [
-      join('node_modules', 'vite', 'bin', 'vite.js'),
-      '--port',
-      String(WEB_PORT),
-      '--strictPort',
-      '--host',
-      '127.0.0.1',
-    ],
-    {
-      name: 'verify-web',
-      cwd: join(WEB_ROOT, 'apps', 'web'),
-      env: {
-        ...process.env,
-        CAIRN_DEV_SERVER_PORT: String(SERVER_PORT),
-        [STACK_ID_ENV]: stackId,
-      },
-      stdio: ['ignore', webLog, webLog],
-    },
-  );
-  writeFileSync(join(RUN_DIR, 'web.pid'), `${web.child.pid}\n`);
-
   let daemon = null;
   let daemonInfo = null;
-  const stopStack = () => Promise.all([daemon?.stop(), server.stop(), web.stop()]);
+  const stopStack = () => Promise.all([daemon?.stop(), server.stop()]);
   let earlyExit = null;
   void server.exited.then(() => {
     if (earlyExit === null) earlyExit = 'server';
-  });
-  void web.exited.then(() => {
-    if (earlyExit === null) earlyExit = 'vite dev';
   });
   let stopping = false;
   const shutdown = async (exitCode = 0) => {
@@ -248,7 +208,6 @@ async function main() {
   const bail = async (msg) => {
     console.error(msg);
     console.error(`--- server.log 尾 ---\n${tailOf('server.log')}`);
-    console.error(`--- web.log 尾 ---\n${tailOf('web.log')}`);
     if (REAL_MAC_RUNNER) {
       console.error(`--- daemon.log 尾 ---\n${tailOf('daemon.log')}`);
       console.error(`--- daemon-home/daemon.log 尾 ---\n${tailOf('daemon-home/daemon.log')}`);
@@ -295,7 +254,6 @@ async function main() {
   const apiBase = `http://127.0.0.1:${SERVER_PORT}`;
   await waitReady(`${apiBase}/api/user/me`, 'server', 90_000);
   teamId = await waitForTeamId(apiBase, 30_000);
-  await waitReady(`http://127.0.0.1:${WEB_PORT}/app`, 'vite dev', 60_000);
 
   if (REAL_MAC_RUNNER) {
     const { enrollVerifyMachine, writeDaemonMachineJson } = await import('./enroll-machine.mjs');
@@ -400,15 +358,12 @@ async function main() {
         teamId,
         worktree: WORKTREE,
         root: ROOT,
-        webRoot: WEB_ROOT,
         runDir: RUN_DIR,
         serverPort: SERVER_PORT,
-        webPort: WEB_PORT,
         homeDir: HOME_DIR,
         skillsDir: SKILLS_DIR,
         supervisorPid: process.pid,
         serverPid: server.child.pid,
-        webPid: web.child.pid,
         ...(daemonInfo ?? {}),
         startedAt: new Date().toISOString(),
       },
@@ -419,15 +374,13 @@ async function main() {
 
   console.log('verify stack ready');
   console.log(`  worktree       ${ROOT}`);
-  console.log(`  web worktree   ${WEB_ROOT}`);
-  console.log(`  web(驱动入口)  http://127.0.0.1:${WEB_PORT}/app`);
   console.log(`  api(server)     http://127.0.0.1:${SERVER_PORT}`);
   console.log(`  stack id       ${stackId}`);
   console.log(`  CAIRN_HOME     ${HOME_DIR}(全新库,seed 用户 Owner)`);
   console.log(`  技能目录        ${SKILLS_DIR}(scratch,空集起步;放技能见 features/skills-page.md)`);
   console.log(`  运行态          ${RUN_DIR}`);
   console.log(`  supervisor     pid ${process.pid}: the stack lives exactly as long as this process and its parent chain`);
-  console.log('next:node scripts/doctor.mjs 体检 → node scripts/drive.mjs <probe>; stop with vp.mjs cleanup');
+  console.log('next: vp.mjs doctor, then vp.mjs drive <feature> [case]; stop with vp.mjs cleanup');
   console.log(
     `  lifetime       idle ${IDLE_TIMEOUT_MS / 60_000} min, max ${MAX_AGE_MS / 60_000} min (VERIFY_IDLE_TIMEOUT_MS, VERIFY_MAX_AGE_MS; 0 disables)`,
   );
@@ -445,11 +398,10 @@ async function main() {
   if (IDLE_TIMEOUT_MS > 0) {
     let lastActive = Date.now();
     const watcher = setInterval(() => {
-      const busy = [SERVER_PORT, WEB_PORT].some((port) => {
-        const probe = spawnSync('lsof', ['-nP', `-iTCP:${port}`], { encoding: 'utf8' });
-        if (probe.error) return true;
-        return (probe.stdout ?? '').split('\n').some((line) => line.includes('->'));
-      });
+      const probe = spawnSync('lsof', ['-nP', `-iTCP:${SERVER_PORT}`], { encoding: 'utf8' });
+      const busy =
+        probe.error !== undefined ||
+        (probe.stdout ?? '').split('\n').some((line) => line.includes('->'));
       if (busy) {
         lastActive = Date.now();
         return;
@@ -463,7 +415,6 @@ async function main() {
 
   const ended = await Promise.race([
     server.exited.then(() => 'server'),
-    web.exited.then(() => 'vite dev'),
     ...(daemon ? [daemon.exited.then(() => 'daemon')] : []),
   ]);
   if (stopping) return;

@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { renderAttachmentTokensToLabels } from '../attachment-token.js';
+import { ATTACHMENT_TOKEN_LINE, renderAttachmentTokensToLabels } from '../attachment-token.js';
 import { parseReplyQuotes, replyQuoteSources } from '../reply-quote.js';
 import { epochMs } from './common.js';
-import { fenceIssueText, neutralizeIssueAttachmentTokens } from './prompts.js';
+import { fenceIssueText, neutralizeIssueAttachmentTokens } from './issue-fence.js';
 
 export const taskDecisionSchema = z.object({
   requestId: z.string(),
@@ -124,7 +124,170 @@ export function renderReplyText(text: string): string {
     .join('\n\n');
 }
 
-export function renderTaskText(request: Pick<TaskRequest, 'segments' | 'briefing'>): string {
+const FORWARDED_OWNER_OPEN = '[Forwarded verbatim from the owner]';
+const FORWARDED_OWNER_CLOSE = '[End of forwarded owner message]';
+const OWNER_ATTACHMENTS_MARKER = '[Owner attachments from this message]';
+const COORDINATOR_CONTEXT_OPEN = '[Context from Coordinator]';
+const COORDINATOR_CONTEXT_CLOSE = '[End of Coordinator context]';
+const COORDINATOR_BRIEFING_OPEN_PREFIX = '[Briefing from the Coordinator:';
+const COORDINATOR_BRIEFING_CLOSE = '[End of Coordinator briefing]';
+const FORWARDED_ATTACHMENT_LINE =
+  /^ {0,3}(?:!?\[[^\]\n]*\]\(attachment:[^)\s]+\)|attachment:[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+\.[a-z0-9]{1,10})?)\s*$/;
+
+function quoteOwnerSegmentText(text: string): string {
+  const quoted = text
+    .split('\n')
+    .map((line) => (ATTACHMENT_TOKEN_LINE.test(line) ? line : `> ${line}`.trimEnd()))
+    .join('\n');
+  return `${FORWARDED_OWNER_OPEN}\n${quoted}\n${FORWARDED_OWNER_CLOSE}`;
+}
+
+function unquoteOwnerLine(line: string): string {
+  if (line === '>') return '';
+  return line.startsWith('> ') ? line.slice(2) : line;
+}
+
+function stripClosedMarkerBlock(
+  text: string,
+  isOpen: (line: string) => boolean,
+  isClose: (line: string) => boolean,
+): string {
+  const lines = text.split('\n');
+  const out: string[] = [];
+  let removed = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? '';
+    if (isOpen(line)) {
+      let closeIdx = -1;
+      for (let j = i + 1; j < lines.length; j++) {
+        if (isClose(lines[j] ?? '')) {
+          closeIdx = j;
+          break;
+        }
+      }
+      if (closeIdx !== -1) {
+        removed = true;
+        i = closeIdx;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return removed ? out.join('\n') : text;
+}
+
+function stripOwnerAttachmentsMarker(text: string): string {
+  const lines = text.split('\n');
+  const out: string[] = [];
+  let removed = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? '';
+    if (line.trim() === OWNER_ATTACHMENTS_MARKER) {
+      let nextIdx = i + 1;
+      while (nextIdx < lines.length && (lines[nextIdx] ?? '').trim() === '') {
+        nextIdx++;
+      }
+      if (nextIdx < lines.length && FORWARDED_ATTACHMENT_LINE.test(lines[nextIdx] ?? '')) {
+        removed = true;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  if (!removed) return text;
+  return out
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export const SHARED_HELPER_CONSTRAINT_OPEN = '[Shared Read-Only Helper Constraint]';
+
+function stripInjectedWorkerMarkers(text: string): string {
+  let current = text;
+  let removed = false;
+  if (current.startsWith(SHARED_HELPER_CONSTRAINT_OPEN)) {
+    const task = current.split('\n').slice(1).join('\n').trim();
+    if (task !== '') {
+      current = task;
+      removed = true;
+    }
+  }
+  const withoutContext = stripClosedMarkerBlock(
+    current,
+    (line) => line.trim() === COORDINATOR_CONTEXT_OPEN,
+    (line) => line.trim() === COORDINATOR_CONTEXT_CLOSE,
+  );
+  if (withoutContext !== current && withoutContext.trim() !== '') {
+    current = withoutContext;
+    removed = true;
+  }
+  const withoutBriefing = stripClosedMarkerBlock(
+    current,
+    (line) => line.trimStart().startsWith(COORDINATOR_BRIEFING_OPEN_PREFIX),
+    (line) => line.trim() === COORDINATOR_BRIEFING_CLOSE,
+  );
+  if (withoutBriefing !== current && withoutBriefing.trim() !== '') {
+    current = withoutBriefing;
+    removed = true;
+  }
+  const withoutAttachmentsHeader = stripOwnerAttachmentsMarker(current);
+  if (withoutAttachmentsHeader !== current) {
+    current = withoutAttachmentsHeader;
+    removed = true;
+  }
+  if (!removed) return text;
+  return current.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function extractCoordinatorBriefing(prompt: string): string | undefined {
+  const lines = prompt.split('\n');
+  const blocks: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? '';
+    if (!line.trimStart().startsWith(COORDINATOR_BRIEFING_OPEN_PREFIX)) continue;
+    let closeIdx = -1;
+    for (let j = i + 1; j < lines.length; j++) {
+      if ((lines[j] ?? '').trim() === COORDINATOR_BRIEFING_CLOSE) {
+        closeIdx = j;
+        break;
+      }
+    }
+    if (closeIdx === -1) continue;
+    const body = lines
+      .slice(i + 1, closeIdx)
+      .join('\n')
+      .trim();
+    if (body !== '') blocks.push(body);
+    i = closeIdx;
+  }
+  return blocks.length > 0 ? blocks.join('\n\n') : undefined;
+}
+
+export function ownerWordsOfWorkerPrompt(prompt: string): string {
+  const blocks: string[] = [];
+  let open: string[] | null = null;
+  for (const line of prompt.split('\n')) {
+    if (open === null) {
+      if (line === FORWARDED_OWNER_OPEN) open = [];
+      continue;
+    }
+    if (line === FORWARDED_OWNER_CLOSE) {
+      blocks.push(open.join('\n'));
+      open = null;
+      continue;
+    }
+    open.push(unquoteOwnerLine(line));
+  }
+  return blocks.length === 0
+    ? stripInjectedWorkerMarkers(prompt)
+    : blocks.map((block) => stripOwnerAttachmentsMarker(block)).join('\n\n');
+}
+
+function renderTaskSegmentsAndBriefing(
+  request: Pick<TaskRequest, 'segments' | 'briefing'>,
+  quoteOwner: boolean,
+): string {
   const parts: string[] = [];
   const shown = new Set<string>();
   let fence: { ref: string | null; texts: string[] } | null = null;
@@ -165,7 +328,11 @@ export function renderTaskText(request: Pick<TaskRequest, 'segments' | 'briefing
     }
     if (wholeChatKey !== null && shown.has(wholeChatKey)) continue;
     const text = renderReplyText(segment.text);
-    parts.push(segment.source.span === 'quote' ? blockquote(text) : text);
+    if (quoteOwner) {
+      parts.push(quoteOwnerSegmentText(text));
+    } else {
+      parts.push(segment.source.span === 'quote' ? blockquote(text) : text);
+    }
     if (wholeChatKey !== null) shown.add(wholeChatKey);
   }
   flush();
@@ -174,6 +341,16 @@ export function renderTaskText(request: Pick<TaskRequest, 'segments' | 'briefing
       `[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${neutralizeIssueAttachmentTokens(request.briefing)}\n[End of Coordinator briefing]`,
     );
   return parts.join('\n\n');
+}
+
+export function renderTaskText(request: Pick<TaskRequest, 'segments' | 'briefing'>): string {
+  return renderTaskSegmentsAndBriefing(request, false);
+}
+
+export function renderForwardedWorkerPrompt(
+  request: Pick<TaskRequest, 'segments' | 'briefing'>,
+): string {
+  return renderTaskSegmentsAndBriefing(request, true);
 }
 
 export function segmentKey(source: TaskSegmentSource): string {

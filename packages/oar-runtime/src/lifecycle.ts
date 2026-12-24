@@ -74,6 +74,12 @@ export interface WorkerResumeResult {
   readonly replayed: readonly OarBufferedRecord[];
 }
 
+export interface OarUnackedSpool {
+  append(records: readonly OarBufferedRecord[]): void;
+  trim(remaining: readonly OarBufferedRecord[]): void;
+  discard(): void;
+}
+
 export interface OarWorkerLifecycleOptions {
   readonly sessionId: string;
   readonly handle: WorkerSessionHandle;
@@ -94,13 +100,13 @@ export interface OarWorkerLifecycleOptions {
   readonly initialLastAckedGlobalSeq?: number;
   /** Persisted epoch-local oarSeq high-water mark; prevents a restarted epoch replaying from 0. */
   readonly initialNextOarSeq?: number;
+  readonly initialCleanupPending?: boolean;
   /** Kills the native session's descendants; invoked exactly once on dispose. */
   readonly cleanupDescendants?: (nativeSessionId: string) => Promise<void> | void;
   /** Reopens the persisted native session on resume when no handle is supplied. */
   readonly reopen?: (nativeSessionId: string) => Promise<WorkerSessionHandle> | WorkerSessionHandle;
   readonly persist?: (state: WorkerPersistedState) => void;
-  /** Persists the unacked record buffer so a restart can replay it without loss. */
-  readonly persistUnacked?: (records: readonly OarBufferedRecord[]) => void;
+  readonly unackedSpool?: OarUnackedSpool;
   readonly onTransition?: (transition: WorkerLifecycleTransition) => void;
 }
 
@@ -121,7 +127,7 @@ export class OarWorkerLifecycle {
     | ((nativeSessionId: string) => Promise<WorkerSessionHandle> | WorkerSessionHandle)
     | undefined;
   private readonly persist: ((state: WorkerPersistedState) => void) | undefined;
-  private readonly persistUnacked: ((records: readonly OarBufferedRecord[]) => void) | undefined;
+  private readonly unackedSpool: OarUnackedSpool | undefined;
   private readonly onTransition: ((transition: WorkerLifecycleTransition) => void) | undefined;
   private readonly sessionId: string;
   private nativeId: string;
@@ -136,6 +142,8 @@ export class OarWorkerLifecycle {
   private warmIdleState: number | undefined;
   private disposalStarted = false;
   private disposal: Promise<void> = Promise.resolve();
+  private drainGeneration = 0;
+  private resumeInFlight: Promise<WorkerResumeResult> | undefined;
   private cleanupPending = false;
 
   constructor(options: OarWorkerLifecycleOptions) {
@@ -147,7 +155,7 @@ export class OarWorkerLifecycle {
     this.cleanupDescendants = options.cleanupDescendants;
     this.reopen = options.reopen;
     this.persist = options.persist;
-    this.persistUnacked = options.persistUnacked;
+    this.unackedSpool = options.unackedSpool;
     this.onTransition = options.onTransition;
 
     this.currentEpoch = options.initialEpoch ?? 1;
@@ -157,9 +165,15 @@ export class OarWorkerLifecycle {
       .sort((a, b) => a.globalSeq - b.globalSeq);
     this.nextGlobalSeq =
       Math.max(this.ackedGlobalSeq, ...this.buffer.map((record) => record.globalSeq)) + 1;
-    // Prefer the persisted high-water mark: after every record in an epoch has been acked
-    // the buffer is empty, so deriving from it alone would restart oarSeq at 0.
-    this.nextOarSeq = options.initialNextOarSeq ?? this.nextOarSeqFor(this.currentEpoch);
+    this.unackedSpool?.trim(this.buffer);
+    // After every record in an epoch has been acked the buffer is empty, so the persisted
+    // high-water mark is what keeps oarSeq from restarting at 0.
+    // The snapshot is only written on ack and phase changes, so records spooled since then hold
+    // higher oarSeqs than it remembers: never hand one out again.
+    this.nextOarSeq = Math.max(
+      options.initialNextOarSeq ?? 0,
+      this.nextOarSeqFor(this.currentEpoch),
+    );
 
     this.lifecyclePhase = options.initialState ?? 'active';
     if (this.lifecyclePhase === 'disposed') {
@@ -167,8 +181,14 @@ export class OarWorkerLifecycle {
       // A crash may have stopped the previous process between `disposed` and descendant
       // cleanup, so re-running the (idempotent) cleanup here prevents orphaned processes.
       this.disposalStarted = true;
-      this.cleanupPending = true;
-      this.disposal = this.finishDescendantCleanup();
+      if (options.initialCleanupPending === false) {
+        this.cleanupPending = false;
+        this.disposal = Promise.resolve();
+      } else {
+        this.cleanupPending = true;
+        this.disposal = this.finishDescendantCleanup();
+        this.disposal.catch(() => {});
+      }
     } else if (this.lifecyclePhase === 'warm_idle') {
       this.warmIdleState = this.clock.now();
       this.keepaliveTimer = this.clock.setTimer(this.keepaliveTtlMs, () =>
@@ -236,8 +256,14 @@ export class OarWorkerLifecycle {
 
   /** Dispose now, whether warm or active, as on MemoryHold pressure or a self-update drain. */
   async drain(): Promise<void> {
+    this.drainGeneration += 1;
     this.startDispose();
     await this.disposal;
+    const inFlightResume = this.resumeInFlight;
+    if (inFlightResume !== undefined) {
+      await inFlightResume.catch(() => {});
+      await this.disposal;
+    }
   }
 
   /**
@@ -245,11 +271,43 @@ export class OarWorkerLifecycle {
    * epoch-local oarSeq, preserve the native id, and hand back the only records still unacked.
    */
   async resume(handle?: WorkerSessionHandle): Promise<WorkerResumeResult> {
+    if (this.resumeInFlight !== undefined) {
+      if (handle !== undefined) {
+        throw new Error('cannot resume a worker while resume is already in progress');
+      }
+      return this.resumeInFlight;
+    }
     if (this.lifecyclePhase !== 'disposed') {
       throw new Error(`cannot resume a worker while ${this.lifecyclePhase}`);
     }
+    const startDrainGen = this.drainGeneration;
+    const promise = this.runResume(handle, startDrainGen).finally(() => {
+      if (this.resumeInFlight === promise) {
+        this.resumeInFlight = undefined;
+      }
+    });
+    this.resumeInFlight = promise;
+    return promise;
+  }
+
+  private async runResume(
+    handle: WorkerSessionHandle | undefined,
+    startDrainGen: number,
+  ): Promise<WorkerResumeResult> {
     await this.disposal;
-    this.session = await this.openForResume(handle);
+    if (this.drainGeneration !== startDrainGen || this.lifecyclePhase !== 'disposed') {
+      throw new Error('worker was drained while resume was pending');
+    }
+    const opened = await this.openForResume(handle);
+    if (this.drainGeneration !== startDrainGen || this.lifecyclePhase !== 'disposed') {
+      this.session = opened;
+      this.cleanupPending = true;
+      this.persist?.(this.snapshot());
+      this.disposal = this.runDispose();
+      await this.disposal;
+      throw new Error('worker was drained while resume was pending');
+    }
+    this.session = opened;
     this.warmIdleState = undefined;
     this.disposalStarted = false;
     this.disposal = Promise.resolve();
@@ -273,36 +331,53 @@ export class OarWorkerLifecycle {
       const record: OarBufferedRecord = {
         ...part,
         runEpoch: this.currentEpoch,
-        oarSeq: this.nextOarSeq,
+        oarSeq: this.takeOarSeq(),
         globalSeq: this.nextGlobalSeq,
       };
-      this.nextOarSeq += 1;
       this.nextGlobalSeq += 1;
       return record;
     });
     this.buffer.push(...assigned);
-    this.persistUnacked?.(this.buffer);
+    this.unackedSpool?.append(assigned);
     return assigned;
   }
 
+  /** The single source of epoch-local oarSeqs: the spool, the pump and the server all key on it. */
+  takeOarSeq(): number {
+    const oarSeq = this.nextOarSeq;
+    this.nextOarSeq += 1;
+    return oarSeq;
+  }
+
+  /**
+   * The server accepted every record up to `oarSeq`. Acks by the runner's own key: the server's
+   * global sequence also counts server-owned records and says nothing about which of ours landed.
+   */
+  ackThroughOarSeq(oarSeq: number): void {
+    let acked = this.ackedGlobalSeq;
+    for (const record of this.buffer) {
+      if (record.oarSeq <= oarSeq && record.globalSeq > acked) acked = record.globalSeq;
+    }
+    this.ack(acked);
+  }
+
   /** Advance the durable watermark and drop every record at or below it from the buffer. */
-  ack(lastAckedGlobalSeq: number, ackedNextOarSeq?: number): void {
+  ack(lastAckedGlobalSeq: number): void {
     if (lastAckedGlobalSeq < this.ackedGlobalSeq) {
       throw new Error(
         `ack watermark regressed from ${this.ackedGlobalSeq} to ${lastAckedGlobalSeq}`,
       );
     }
     this.ackedGlobalSeq = lastAckedGlobalSeq;
-    // Trailing frames flushed after entering disposed still advance server-side oarSeq;
-    // keeping persisted nextOarSeq in sync preserves the epoch-local count invariant.
-    if (ackedNextOarSeq !== undefined && ackedNextOarSeq > this.nextOarSeq) {
-      this.nextOarSeq = ackedNextOarSeq;
-    }
     this.buffer = this.buffer.filter((record) => record.globalSeq > lastAckedGlobalSeq);
-    // Durable immediately: a crash after the server accepted these records must not
-    // replay them from a stale watermark on restart.
-    this.persistUnacked?.(this.buffer);
+    // Snapshot first: a crash before the trim leaves acked lines in the spool that the
+    // snapshot's watermark filters out on reload; the other order would lose the watermark.
     this.persist?.(this.snapshot());
+    this.unackedSpool?.trim(this.buffer);
+  }
+
+  discardUnacked(): void {
+    this.unackedSpool?.discard();
   }
 
   /** The records still pending a server ack, in append order, for replay after resume. */
@@ -346,6 +421,7 @@ export class OarWorkerLifecycle {
     this.cleanupPending = true;
     this.persist?.(this.snapshot());
     this.disposal = this.runDispose();
+    this.disposal.catch(() => {});
     this.emitTransition(from, 'disposed');
   }
 

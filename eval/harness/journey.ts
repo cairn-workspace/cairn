@@ -3,16 +3,16 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { startCoordinator } from '../../apps/server/src/coordinator/index.js';
 import {
   build as buildTable,
   message as messageTable,
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
 import { newUuidv7, nowMs } from '../../apps/server/src/lib/ids.js';
-import { insertMessageRow } from '../../apps/server/src/services/transcript.js';
+import { insertMessageRow } from '../../apps/server/src/services/conversations/transcript.js';
+import { startCoordinator } from '../../apps/server/src/services/coordinator/index.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
-import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import {
   type CliLaunch,
   type CliModel,

@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { secret } from '../src/db/schema.js';
-import { createSecret, openSecretValues, updateSecret } from '../src/services/secrets.js';
+import {
+  createSecret,
+  openSecretValues,
+  updateSecret,
+} from '../src/services/integrations/secrets.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 let s: TestServer;

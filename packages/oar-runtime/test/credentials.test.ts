@@ -1,16 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  claudeRuntime,
-  codexRuntime,
-  devinRuntime,
-  opencodeRuntime,
-  type Runtime,
-} from '@botiverse/oar';
+import { claudeRuntime, devinRuntime, opencodeRuntime, type Runtime } from '@botiverse/oar';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  copyRuntimeNativeCredentials,
   probeAntigravityLocalEmail,
   probeAntigravityLocalPlan,
   resolveCredentialStorePath,
@@ -125,52 +118,6 @@ describe('OAR credentials helpers', () => {
     expect(
       runtimePrimaryStoreFile(opencodeRuntime, { XDG_DATA_HOME: '/xdg/data' }, '/home/test'),
     ).toBe('/xdg/data/opencode/auth.json');
-  });
-
-  it('copies native credential files and directories into nested target dirs', () => {
-    const root = mkdtempSync(join(tmpdir(), 'oar-creds-test-'));
-    try {
-      const srcDir = join(root, 'src-codex');
-      const dstDir = join(root, 'nested', 'dst-codex');
-      mkdirSync(srcDir, { recursive: true });
-      writeFileSync(join(srcDir, 'auth.json'), '{"token":"abc"}\n', 'utf8');
-
-      copyRuntimeNativeCredentials(
-        codexRuntime,
-        { CODEX_HOME: srcDir },
-        { CODEX_HOME: dstDir },
-        root,
-      );
-
-      expect(readFileSync(join(dstDir, 'auth.json'), 'utf8')).toBe('{"token":"abc"}\n');
-
-      const srcStoreDir = join(root, 'src-dir-store');
-      const dstStoreDir = join(root, 'nested-dir', 'dst-dir-store');
-      mkdirSync(join(srcStoreDir, 'sub'), { recursive: true });
-      writeFileSync(join(srcStoreDir, 'sub', 'token.txt'), 'secret', 'utf8');
-
-      const dirRuntime: Pick<Runtime, 'credentials'> = {
-        credentials: {
-          env: [],
-          stores: [
-            {
-              kind: 'dir',
-              directoryEnv: 'TOOL_DIR',
-              defaultDirectory: '.tool',
-            },
-          ],
-        },
-      };
-      copyRuntimeNativeCredentials(
-        dirRuntime,
-        { TOOL_DIR: srcStoreDir },
-        { TOOL_DIR: dstStoreDir },
-        root,
-      );
-      expect(readFileSync(join(dstStoreDir, 'sub', 'token.txt'), 'utf8')).toBe('secret');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
   });
 
   it('probes Antigravity local email from files with validation and fallback', () => {

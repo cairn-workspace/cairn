@@ -12,12 +12,16 @@ import {
   pushSubscription,
   todo,
 } from '../src/db/schema.js';
-import { upsertMessage } from '../src/services/machine-deps.js';
-import { processNotificationAwayDue } from '../src/services/notification-router.js';
-import { listUnreadEntityIds, notifyTodo } from '../src/services/notifications.js';
-import { reconcileOwners } from '../src/services/owner.js';
-import { pushToUserSafely, queuePushDigest, sweepPushDigest } from '../src/services/push.js';
-import { createTodo, setTodoPhase } from '../src/services/todos.js';
+import { upsertMessage } from '../src/services/machines/machine-deps.js';
+import { processNotificationAwayDue } from '../src/services/notifications/notification-router.js';
+import { listUnreadEntityIds, notifyTodo } from '../src/services/notifications/notifications.js';
+import {
+  pushToUserSafely,
+  queuePushDigest,
+  sweepPushDigest,
+} from '../src/services/notifications/push.js';
+import { reconcileOwners } from '../src/services/system/owner.js';
+import { createTodo, setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, postProject, req } from './helpers.js';
 
 async function world(phase: Phase = 'building') {

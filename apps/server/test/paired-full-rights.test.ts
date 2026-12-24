@@ -9,9 +9,9 @@ import {
   team as teamTable,
   user as userTable,
 } from '../src/db/schema.js';
-import { deviceStreamsOf } from '../src/services/paired-devices.js';
-import { isPersonDecider } from '../src/services/person-decider.js';
-import { createSecret } from '../src/services/secrets.js';
+import { isPersonDecider } from '../src/services/coordinator/person-decider.js';
+import { createSecret } from '../src/services/integrations/secrets.js';
+import { deviceStreamsOf } from '../src/services/machines/paired-devices.js';
 import { bootServer, redeemTestPairing, type TestServer } from './helpers.js';
 
 const OWNER = 'paired-full-rights-owner-token-0123456789abcdef';
@@ -163,7 +163,7 @@ describe('paired devices hold full owner rights', () => {
         ['GET', `/api/teams/${s.team.id}/providers/missing/upstream-models`],
         ['POST', `/api/teams/${s.team.id}/providers/runtimes/claude-code/update`],
         ['POST', `/api/teams/${s.team.id}/mcp-connectors`, {}],
-        ['PATCH', `/api/teams/${s.team.id}/routing-rules/session`, { provider: 'openai' }],
+        ['PATCH', `/api/teams/${s.team.id}/routing-rules/coordinator`, { provider: 'openai' }],
         ['PATCH', `/api/teams/${s.team.id}/work-policies/session`, { tools: [] }],
         ['POST', `/api/teams/${s.team.id}/im/slack`, { appToken: 'xapp-1', botToken: 'xoxb-1' }],
         ['GET', `/api/teams/${s.team.id}/im/wechat/login/wx_test`],

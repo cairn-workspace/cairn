@@ -46,7 +46,7 @@ async function killStackPid(pid, label) {
     return;
   }
   const cmd = commandOf(pid);
-  if (cmd !== '' && !/tsx|vite|pnpm/.test(cmd)) {
+  if (cmd !== '' && !/tsx|pnpm/.test(cmd)) {
     console.warn(`${label}:pid ${pid} 命令行不像我们的栈(${cmd}),跳过`);
     return;
   }
@@ -160,7 +160,7 @@ async function sweepDaemons(port) {
 
 async function main() {
   const portsFile = join(RUN_DIR, 'ports.json');
-  const pids = { supervisor: undefined, server: undefined, web: undefined, daemon: undefined };
+  const pids = { supervisor: undefined, server: undefined, daemon: undefined };
   let homeDir = null;
   let serverPort = null;
   let stackRecord = null;
@@ -176,7 +176,6 @@ async function main() {
       stackRecord = stack;
       pids.supervisor = stack.supervisorPid;
       pids.server = stack.serverPid;
-      pids.web = stack.webPid;
       pids.daemon = stack.daemonPid;
       homeDir = stack.homeDir;
       serverPort = typeof stack.serverPort === 'number' ? stack.serverPort : null;
@@ -184,7 +183,7 @@ async function main() {
 
     }
   }
-  for (const name of ['server', 'web', 'daemon']) {
+  for (const name of ['server', 'daemon']) {
     if (pids[name] == null && existsSync(join(RUN_DIR, `${name}.pid`))) {
       pids[name] = Number.parseInt(readFileSync(join(RUN_DIR, `${name}.pid`), 'utf8'), 10);
     }
@@ -192,7 +191,7 @@ async function main() {
 
   const daemonPort = serverPort;
 
-  if (pids.server == null && pids.web == null && !existsSync(RUN_DIR)) {
+  if (pids.server == null && !existsSync(RUN_DIR)) {
     if (daemonPort == null) {
       console.log('无栈可回收(运行目录不存在)');
       process.exit(0);
@@ -220,7 +219,6 @@ async function main() {
     }
   }
   await killStackPid(pids.daemon, 'daemon');
-  await killStackPid(pids.web, 'vite dev');
   await killStackPid(pids.server, 'server');
 
   if (daemonPort != null) {

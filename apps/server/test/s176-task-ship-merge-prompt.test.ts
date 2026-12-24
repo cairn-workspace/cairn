@@ -3,14 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { project } from '../src/db/schema.js';
-import { buildChiefSystemPrompt } from '../src/services/chief/prompts.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import {
   COORDINATOR_PROTOCOL_PROMPT,
   defaultAppendSystemPromptLoader,
-} from '../src/services/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar-stream-store.js';
-import * as taskShip from '../src/services/task-ship.js';
+} from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import * as taskShip from '../src/services/tasks/task-ship.js';
 import { bootServer, req } from './helpers.js';
 
 describe('s176-merge-is-a-prompt', () => {
@@ -37,7 +36,7 @@ describe('s176-merge-is-a-prompt', () => {
         githubRepo: 'xiechimon/cairn',
         baseBranch: 'main',
         shipInstruction:
-          'Run node scripts/ops/ship-cairn-task.mjs and verify green gate before landing.',
+          'Run node scripts/ops/landing/ship-cairn-task.mjs and verify green gate before landing.',
       })
       .run();
     s.ctx.db
@@ -120,13 +119,13 @@ describe('s176-merge-is-a-prompt', () => {
       projectId: null,
     });
     expect(typeof appendPrompt).toBe('string');
-    expect(appendPrompt).toContain('steer_task');
-    expect(appendPrompt).toContain('### Project: cairn');
-    expect(appendPrompt).toContain('ship-cairn-task.mjs');
-    expect(appendPrompt).toContain('### Project: local-app (id: proj-local, base: main)');
+    expect(appendPrompt).toContain('ship_task');
+    expect(appendPrompt).toContain('- cairn (');
+    expect(appendPrompt).not.toContain('ship-cairn-task.mjs');
+    expect(appendPrompt).toContain('- local-app (id: proj-local, base: main');
     expect(appendPrompt).toContain('完成后按本项目的合并说明合并');
     expect(appendPrompt).toContain(
-      'NEVER send or append any merge/ship instruction unless the user explicitly asked',
+      'NEVER call `ship_task` or send/append any merge/ship instruction unless the user explicitly asked',
     );
     expect(appendPrompt).not.toContain('notes-no-repo');
     expect(appendPrompt).not.toContain('archived-repo');
@@ -137,14 +136,39 @@ describe('s176-merge-is-a-prompt', () => {
       'proj-local',
     );
     expect(scoped).toContain('local-app');
-    expect(scoped).not.toContain('### Project: cairn');
+    expect(scoped).not.toContain('- cairn (');
 
     const empty = taskShip.buildCoordinatorShipPromptSection(s.ctx.db, s.ctx.team.id, 'proj-notes');
     expect(empty).toBe('');
-
-    const chiefPrompt = buildChiefSystemPrompt(s.ctx, s.ctx.team.id);
-    expect(chiefPrompt.text).toContain('### Project: cairn');
-    expect(chiefPrompt.text).toContain('ship-cairn-task.mjs');
-    expect(chiefPrompt.text).toContain('完成后按本项目的合并说明合并');
   });
+
+  it('the default GitHub ship goes back to rebase when its push loses a race with the base, and opens a PR only for a protection', () => {
+    const steps = taskShip
+      .buildDefaultShipPrompt({
+        repoKind: 'github',
+        taskBranch: 'cairn/task-1',
+        baseBranch: 'main',
+      })
+      .split('\n');
+    const raced = steps.find((step) => /non-fast-forward/.test(step) && /fetch first/.test(step));
+    expect(raced).toMatch(/go back to step 2/);
+    expect(raced).toMatch(/push again/);
+    const pullRequest = steps.find((step) => /pull request/.test(step));
+    expect(pullRequest).toMatch(/protected branch/);
+    expect(pullRequest).toMatch(/never because `main` moved/);
+    expect(steps.indexOf(raced ?? '')).toBeLessThan(steps.indexOf(pullRequest ?? ''));
+  });
+
+  it.each(['github', 'local'] as const)(
+    'the default %s ship tells the worker to commit with a descriptive subject and the configured identity',
+    (repoKind) => {
+      const commitStep = taskShip
+        .buildDefaultShipPrompt({ repoKind, taskBranch: 'cairn/task-1', baseBranch: 'main' })
+        .split('\n')
+        .find((step) => step.startsWith('1. Commit'));
+      expect(commitStep).toMatch(/subject must say what the change does/);
+      expect(commitStep).toMatch(/\[Forwarded verbatim from the owner\]/);
+      expect(commitStep).toMatch(/identity already configured/);
+    },
+  );
 });

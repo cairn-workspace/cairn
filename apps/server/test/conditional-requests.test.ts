@@ -1,7 +1,7 @@
 import type { RemoteRoutesResponse } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import {
   chief,
@@ -17,11 +17,11 @@ import {
 import { seed } from '../src/db/seed.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
-import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js';
 import { createImService } from '../src/services/im/core.js';
 import type { ImEnv } from '../src/services/im/types.js';
-import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
-import { issuePairingGrant, pairFromGrant } from '../src/services/paired-devices.js';
+import { MachineWakeHub } from '../src/services/machines/machine-wake-hub.js';
+import { issuePairingGrant, pairFromGrant } from '../src/services/machines/paired-devices.js';
+import { ConversationStreamHub, TeamStreamHub } from '../src/services/system/events.js';
 import {
   bootServer,
   insertClaudeSubscription,

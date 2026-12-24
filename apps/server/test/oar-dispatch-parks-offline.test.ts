@@ -8,8 +8,8 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { ensureChief } from '../src/services/chief-store.js';
-import { ensureResearchProject } from '../src/services/projects.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { ensureResearchProject } from '../src/services/projects/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

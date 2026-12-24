@@ -2,8 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { agentMemory } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { composeChiefSystemPrompt } from '../src/services/chief.js';
-import { memoryDocumentVersion } from '../src/services/memory.js';
+import { injectMemories, memoryDocumentVersion } from '../src/services/memory/memory.js';
 import {
   AGENT_ID,
   executeWorkerMemoryTool,
@@ -192,20 +191,17 @@ describe('memory read-surface semantics consistent', () => {
     expect(next.content).toBe('版本二');
   });
 
-  test('chief system prompt only injects valid entries and records the injection time', () => {
+  test('memory injection only injects valid entries and records the injection time', () => {
     const live = insertMemory({ title: '有效', content: '这条在用' });
     const retired = insertMemory({ title: '作废', content: '这条已被推翻', invalidAt: nowMs() });
 
-    const prompt = composeChiefSystemPrompt(
-      {
-        db: H.s.db,
-        hub: H.s.hub,
-        machineHub: H.s.machineHub,
-        user: H.s.user,
-        skillsDir: H.s.skillsDir,
-      },
-      H.teamId,
-    );
+    const prompt = injectMemories(H.s.db, {
+      agentId: AGENT_ID,
+      teamId: H.teamId,
+      projectId: null,
+    })
+      .map((m) => m.content)
+      .join('\n');
 
     expect(prompt).toContain('这条在用');
     expect(prompt).not.toContain('这条已被推翻');

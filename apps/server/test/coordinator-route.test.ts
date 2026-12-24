@@ -2,8 +2,11 @@ import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine as machineTable, routingRule } from '../src/db/schema.js';
-import { coordinatorRoute, coordinatorRouteVerdict } from '../src/services/coordinator-route.js';
-import { createProvider } from '../src/services/providers.js';
+import {
+  coordinatorRoute,
+  coordinatorRouteVerdict,
+} from '../src/services/coordinator/coordinator-route.js';
+import { createProvider } from '../src/services/providers/providers.js';
 import { bootServer, issueApiKey, type TestServer } from './helpers.js';
 
 const BYOK_KEY = 'sk-ant-api-test-byok';

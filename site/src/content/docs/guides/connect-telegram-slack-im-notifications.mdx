@@ -1,6 +1,6 @@
 ---
-title: Receive Cairn Approval Cards via Telegram, Slack, or WeChat
-description: Connect outbound-only Telegram, Slack Socket Mode, or WeChat iLink adapters under Settings -> Chat apps without exposing public webhook ports.
+title: Receive Cairn Approval Cards via Slack or WeChat
+description: Connect outbound-only Slack Socket Mode or WeChat iLink under Settings -> Chat apps without exposing public webhook ports.
 geo:
   questionId: en-howto-im-channels
   template: how-to
@@ -15,16 +15,15 @@ head:
   - tag: script
     attrs:
       type: application/ld+json
-    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Connect Telegram or Slack to Cairn","step":[{"@type":"HowToStep","name":"Open Settings -> Chat apps","text":"Choose Telegram, Slack, or WeChat inside Settings -> Chat apps on your Cairn desktop or server."},{"@type":"HowToStep","name":"Enter outbound credentials","text":"Supply a BotFather token for Telegram, Socket Mode tokens for Slack, or scan the QR code for WeChat iLink."},{"@type":"HowToStep","name":"Pair your chat sender","text":"Send a message to the bot and approve the pairing request in Cairn settings so only your account can steer the Coordinator."}]}'
+    content: '{"@context":"https://schema.org","@type":"HowTo","name":"Connect WeChat or Slack to Cairn","step":[{"@type":"HowToStep","name":"Open Settings -> Chat apps","text":"Choose Slack or WeChat inside Settings -> Chat apps on your Cairn desktop or server."},{"@type":"HowToStep","name":"Enter outbound credentials","text":"Enter the Slack app and bot tokens for Socket Mode, or scan the WeChat iLink QR code."},{"@type":"HowToStep","name":"Pair your chat sender","text":"Send a message to the bot and approve the pairing request in Cairn settings so only your account can steer the Coordinator."}]}'
 ---
 
-Cairn treats chat apps as optional outbound entry points into your Coordinator—never requiring public webhooks, port forwarding, or third-party cloud relays. Under **Settings -> Chat apps**, you can connect **Telegram**, **Slack** (DM-only Socket Mode), or **WeChat (iLink)** to receive notifications and answer decision cards from your phone.
+Cairn treats chat apps as optional outbound entry points into your Coordinator—never requiring public webhooks, port forwarding, or third-party cloud relays. Under **Settings -> Chat apps**, you can connect **Slack** (DM-only Socket Mode) or **WeChat (iLink)** to receive notifications and answer decision cards from your phone.
 
 ## Comparing the supported chat adapters
 
 | Platform | Credentials needed | Transport | Reply format |
 |---|---|---|---|
-| **Telegram** | Bot token from BotFather | Outbound long polling | Inline buttons + numbered text fallback |
 | **Slack** | App token (`xapp-`, `connections:write`) + Bot token (`xoxb-`) | Outbound WebSocket (Socket Mode, DMs only) | Block Kit buttons + text replies |
 | **WeChat (iLink)** | QR scan in WeChat (no developer registration) | Outbound long polling | Text & numbered replies (~1,800-char chunks) |
 

@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build as buildTable, todo as todoTable } from '../src/db/schema.js';
 import { newUuidv7 } from '../src/lib/ids.js';
-import { setTodoPhase } from '../src/services/todos.js';
+import { setTodoPhase } from '../src/services/tasks/todos.js';
 import { bootServer, openStream, postProject, req, type TestServer } from './helpers.js';
 
 async function withConfirmTodo(): Promise<TestServer & { todoId: string }> {

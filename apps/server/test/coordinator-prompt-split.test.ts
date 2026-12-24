@@ -1,10 +1,11 @@
+import { AGENT_ASK_PARKED_REASON } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import {
   assertCoordinatorStablePrefix,
   DEFAULT_COORDINATOR_REANCHOR_NOTE,
   PromptReanchorTracker,
-} from '../src/coordinator/prompt-split.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/services/oar-coordinator-supervisor.js';
+} from '../src/services/coordinator/prompt-split.js';
 
 describe('coordinator prompt-split & 8-turn re-anchor', () => {
   test('assertCoordinatorStablePrefix accepts the Cairn-authored protocol prompt', () => {
@@ -51,14 +52,44 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
 
   test('COORDINATOR_PROTOCOL_PROMPT enforces zero-preamble concise prose under 800 chars', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT.length).toBeLessThan(800);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('skill://genui/SKILL.md');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('genui');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('cairn.sendPrompt');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('ask_user');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('attach_file');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('Machine tools');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('dispatch_task');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('cairn.sendPrompt');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('list_tasks');
+    expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('search_history');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('zero preamble');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('好的，我来帮你');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('steer_task');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('memory_write');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('templates/skills');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('linters');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('(todo:');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('file paths');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('in-flight edits');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('new goals -> `dispatch_task`');
+  });
+
+  test('DEFAULT_COORDINATOR_REANCHOR_NOTE keeps universal verification rule without hardcoded tool names', () => {
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('list_tasks');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('search_history');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(/verify/i);
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('(todo:');
+  });
+
+  test('DEFAULT_COORDINATOR_REANCHOR_NOTE prohibits trailing offer questions and duplicate dispatch over steer_task', () => {
+    expect(() => assertCoordinatorStablePrefix(DEFAULT_COORDINATOR_REANCHOR_NOTE)).not.toThrow();
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('list_tasks');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('search_history');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('plain declarative sentences');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('steer_task');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('dispatch_task` normally');
+  });
+  test('DEFAULT_COORDINATOR_REANCHOR_NOTE and AGENT_ASK_PARKED_REASON forbid trailing offer questions and duplicate parked ask loops', () => {
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('error explanations');
+    expect(AGENT_ASK_PARKED_REASON).toContain('严禁再次调用 ask_user');
+    expect(AGENT_ASK_PARKED_REASON).toContain('陈述句');
   });
 });

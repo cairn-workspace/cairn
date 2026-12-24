@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   buildRunnerBootstrapScript,
   ensureNodeScript,
-} from '../src/services/runner-bootstrap-script.js';
+} from '../src/services/machines/runner-bootstrap-script.js';
 
 const NODE_FILE = 'node-v22.20.0-linux-x64.tar.gz';
 const NODE_DIR = 'node-v22.20.0-linux-x64';

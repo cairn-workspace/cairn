@@ -1,10 +1,13 @@
 import { z } from 'zod';
-import { epochMs, recordId } from './common.js';
+import { serviceTierSchema } from '../fast-mode.js';
+import { epochMs, messageArrivalSchema, nonBlankText, recordId } from './common.js';
 import { oarSessionAccountSchema } from './runner-accounts.js';
 
 export const STREAM_RECORD_FORMAT_VERSION = 1;
 export const DEFAULT_CHECKPOINT_EVERY_RECORDS = 1000;
 export const STREAM_VIEW_CHECKPOINT_STATE_VERSION = 1;
+export const OAR_TOOL_PAYLOAD_TRUNCATED_KEY = '__cairnTruncated';
+export const OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY = '__cairnOriginalChars';
 
 export const streamRecordKindSchema = z.enum([
   'lifecycle',
@@ -48,7 +51,7 @@ export const oarStructuredErrorSchema = z.object({
 });
 export type OarStructuredError = z.infer<typeof oarStructuredErrorSchema>;
 
-export const TASK_SHIP_STATES = ['shipping', 'shipped', 'failed'] as const;
+export const TASK_SHIP_STATES = ['queued', 'shipping', 'shipped', 'failed'] as const;
 export const taskShipStateSchema = z.enum(TASK_SHIP_STATES);
 export type TaskShipState = z.infer<typeof taskShipStateSchema>;
 
@@ -58,12 +61,16 @@ export const TASK_SHIP_CONFLICT_REASONS = [
   'nothing-to-ship',
   'already-shipping',
   'session-running',
+  'head-moved',
 ] as const;
 export const taskShipConflictReasonSchema = z.enum(TASK_SHIP_CONFLICT_REASONS);
 export type TaskShipConflictReason = z.infer<typeof taskShipConflictReasonSchema>;
 
+const taskShipReasonCodeSchema = z.enum(['direct_push_failed', 'custom_instruction_no_update']);
+
 export const taskShipSchema = z.object({
   state: taskShipStateSchema,
+  reasonCode: taskShipReasonCodeSchema.optional(),
   target: z.string().min(1).max(256).optional(),
   headSha: z
     .string()
@@ -71,9 +78,25 @@ export const taskShipSchema = z.object({
     .optional(),
   prUrl: z.string().min(1).max(2048).optional(),
   reason: z.string().min(1).max(2000).optional(),
+  detail: z.string().min(1).max(2000).optional(),
+  ahead: z.number().int().min(0).max(1000).optional(),
   at: epochMs,
 });
 export type TaskShip = z.infer<typeof taskShipSchema>;
+
+export const taskMergeConflictSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('handing_back') }),
+  z.object({
+    state: z.literal('conflict'),
+    files: z.array(z.string().min(1).max(512)).max(200),
+  }),
+  z.object({
+    state: z.literal('stuck'),
+    files: z.array(z.string().min(1).max(512)).max(200),
+    reason: z.string().min(1).max(2000),
+  }),
+]);
+export type TaskMergeConflict = z.infer<typeof taskMergeConflictSchema>;
 
 export const taskShipResponseSchema = z.object({
   shipId: z.string().min(1).max(128),
@@ -92,7 +115,25 @@ export type GitReceiptReason = z.infer<typeof gitReceiptReasonSchema>;
 /** Upper bound on `files` in one receipt; longer lists are cut and counted in `omittedFiles`. */
 export const GIT_RECEIPT_MAX_FILES = 10_000;
 
+export const secondaryGitReceiptSchema = z.object({
+  repo: z.string().min(1).max(200),
+  branch: z.string().min(1).max(256),
+  headSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/)
+    .nullable(),
+  ahead: z.number().int().min(0),
+  files: z.array(z.string().min(1)).max(GIT_RECEIPT_MAX_FILES),
+  omittedFiles: z.number().int().min(1).optional(),
+  pushed: z.boolean(),
+  reason: gitReceiptReasonSchema.nullable(),
+  detail: z.string().max(2000).optional(),
+  ship: taskShipSchema.optional(),
+});
+export type SecondaryGitReceipt = z.infer<typeof secondaryGitReceiptSchema>;
+
 export const gitReceiptSchema = z.object({
+  repo: z.string().min(1).max(200).optional(),
   branch: z.string().min(1).max(256),
   headSha: z
     .string()
@@ -106,6 +147,7 @@ export const gitReceiptSchema = z.object({
   reason: gitReceiptReasonSchema.nullable(),
   detail: z.string().max(2000).optional(),
   ship: taskShipSchema.optional(),
+  additionalReceipts: z.array(secondaryGitReceiptSchema).optional(),
 });
 export type GitReceipt = z.infer<typeof gitReceiptSchema>;
 
@@ -115,8 +157,9 @@ export const GIT_RECEIPT_STREAM_TYPE = 'git_receipt';
 export function formatGitReceiptLine(receipt: GitReceipt): string {
   const files = receipt.files.join(',');
   const omitted = receipt.omittedFiles === undefined ? '' : ` omittedFiles=${receipt.omittedFiles}`;
+  const repoPrefix = receipt.repo !== undefined ? `repo=${receipt.repo} ` : '';
   const parts = [
-    `Git receipt: branch=${receipt.branch} headSha=${receipt.headSha ?? 'none'} ahead=${receipt.ahead} files=${files}${omitted} pushed=${receipt.pushed}`,
+    `Git receipt: ${repoPrefix}branch=${receipt.branch} headSha=${receipt.headSha ?? 'none'} ahead=${receipt.ahead} files=${files}${omitted} pushed=${receipt.pushed}`,
   ];
   if (receipt.reason !== null) parts.push(`reason=${receipt.reason}`);
   if (receipt.ship !== undefined) {
@@ -125,6 +168,13 @@ export function formatGitReceiptLine(receipt: GitReceipt): string {
     if (receipt.ship.headSha !== undefined) parts.push(`shipHeadSha=${receipt.ship.headSha}`);
     if (receipt.ship.prUrl !== undefined) parts.push(`shipPrUrl=${receipt.ship.prUrl}`);
     if (receipt.ship.reason !== undefined) parts.push(`shipReason=${receipt.ship.reason}`);
+  }
+  if (receipt.additionalReceipts !== undefined && receipt.additionalReceipts.length > 0) {
+    const extras = receipt.additionalReceipts.map((extra) => {
+      const shipPart = extra.ship !== undefined ? `,ship=${extra.ship.state}` : '';
+      return `${extra.repo}:${extra.branch}(pushed=${extra.pushed}${extra.reason !== null ? `,reason=${extra.reason}` : ''}${shipPart})`;
+    });
+    parts.push(`additional=[${extras.join(';')}]`);
   }
   return parts.join(' ');
 }
@@ -159,7 +209,12 @@ export function gitReceiptOfStreamPayload(payload: unknown): GitReceipt | null {
  * A pushed receipt that still names a reason (failed auto-commit) left work behind.
  */
 export function gitReceiptDelivered(receipt: GitReceipt): boolean {
-  return receipt.reason === 'no_changes' || (receipt.pushed && receipt.reason === null);
+  const primaryOk = receipt.reason === 'no_changes' || (receipt.pushed && receipt.reason === null);
+  if (!primaryOk) return false;
+  if (receipt.additionalReceipts === undefined) return true;
+  return receipt.additionalReceipts.every(
+    (extra) => extra.reason === 'no_changes' || (extra.pushed && extra.reason === null),
+  );
 }
 
 /** The receipt a given epoch recorded, or null when that epoch has none. */
@@ -192,6 +247,7 @@ export const streamAppendRequestSchema = z.object({
   sessionId: recordId,
   runEpoch: z.number().int().positive(),
   records: z.array(streamRecordInputSchema).min(1).max(500),
+  backfill: z.boolean().optional(),
 });
 export type StreamAppendRequest = z.infer<typeof streamAppendRequestSchema>;
 
@@ -279,6 +335,11 @@ export const streamReadResponseSchema = z.object({
 });
 export type StreamReadResponse = z.infer<typeof streamReadResponseSchema>;
 
+export const streamRecordDetailResponseSchema = z.object({
+  record: streamRecordSchema,
+});
+export type StreamRecordDetailResponse = z.infer<typeof streamRecordDetailResponseSchema>;
+
 export const streamReadQuerySchema = z
   .object({
     viewKind: z.enum(['coordinator', 'worker']),
@@ -340,7 +401,7 @@ export type HelperReportDeliveryState = z.infer<typeof helperReportDeliveryState
 export const agentProfileRoleSchema = z.enum(['worker', 'helper']);
 export type AgentProfileRole = z.infer<typeof agentProfileRoleSchema>;
 
-export const oarSessionStatusSchema = z.enum([
+export const OAR_SESSION_STATUS_VALUES = [
   'opening',
   'active',
   'stopping',
@@ -354,10 +415,116 @@ export const oarSessionStatusSchema = z.enum([
   'completed',
   'failed',
   'interrupted',
-]);
+] as const;
+
+export const oarSessionStatusSchema = z.enum(OAR_SESSION_STATUS_VALUES);
 export type OarSessionStatus = z.infer<typeof oarSessionStatusSchema>;
 
-export const harnessRuntimeSchema = z.enum([
+export const OAR_PREPARING_STEPS = [
+  'fetching',
+  'worktree',
+  'dependencies',
+  'starting-agent',
+] as const;
+export const oarPreparingStepSchema = z.enum(OAR_PREPARING_STEPS);
+export type OarPreparingStep = z.infer<typeof oarPreparingStepSchema>;
+
+export const oarPreparingSchema = z.object({
+  step: oarPreparingStepSchema,
+  since: epochMs,
+});
+export type OarPreparing = z.infer<typeof oarPreparingSchema>;
+
+export const ENDED_OAR_SESSION_STATUSES = [
+  'completed',
+  'failed',
+  'disposed',
+  'interrupted',
+] as const satisfies readonly OarSessionStatus[];
+
+export const NON_ENDED_OAR_SESSION_STATUSES = [
+  'opening',
+  'active',
+  'stopping',
+  'warm_idle',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+  'rate_limited',
+  'parked_offline',
+] as const satisfies readonly OarSessionStatus[];
+
+export const ACTIVE_WORKER_SLOT_STATUSES = [
+  'opening',
+  'active',
+  'stopping',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+] as const satisfies readonly OarSessionStatus[];
+
+export const INPUT_ACCEPTING_OAR_WORKER_STATUSES = [
+  'opening',
+  'active',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+] as const satisfies readonly OarSessionStatus[];
+
+export const TURN_RUNNING_OAR_SESSION_STATUSES = [
+  'opening',
+  'active',
+  'waiting_approval',
+  'waiting_question',
+] as const satisfies readonly OarSessionStatus[];
+
+export const LIVE_OR_WARM_OAR_SESSION_STATUSES = [
+  'opening',
+  'active',
+  'warm_idle',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+] as const satisfies readonly OarSessionStatus[];
+
+export const WAITING_FOR_RUNNER_OAR_STATUSES = [
+  'opening',
+  'active',
+  'stopping',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+  'rate_limited',
+  'parked_offline',
+] as const satisfies readonly OarSessionStatus[];
+
+export const WAITING_HOLD_OAR_STATUSES = [
+  'waiting_approval',
+  'waiting_question',
+  'rate_limited',
+] as const satisfies readonly OarSessionStatus[];
+
+export const STOPPED_PARENT_OAR_STATUSES = [
+  'stopping',
+  'failed',
+  'interrupted',
+  'disposed',
+] as const satisfies readonly OarSessionStatus[];
+
+const ENDED_OAR_SESSION_STATUS_SET: ReadonlySet<string> = new Set(ENDED_OAR_SESSION_STATUSES);
+const NON_ENDED_OAR_SESSION_STATUS_SET: ReadonlySet<string> = new Set(
+  NON_ENDED_OAR_SESSION_STATUSES,
+);
+
+export function isEndedOarSessionStatus(status: string): boolean {
+  return ENDED_OAR_SESSION_STATUS_SET.has(status);
+}
+
+export function isNonEndedOarSessionStatus(status: string): boolean {
+  return NON_ENDED_OAR_SESSION_STATUS_SET.has(status);
+}
+
+export const HARNESS_MANAGED_RUNTIMES = [
   'claude',
   'codex',
   'antigravity',
@@ -382,8 +549,9 @@ export const harnessRuntimeSchema = z.enum([
   'fx',
   'vibe',
   'oi',
-  'acp',
-]);
+] as const;
+
+export const harnessRuntimeSchema = z.enum([...HARNESS_MANAGED_RUNTIMES, 'acp']);
 export type HarnessRuntime = z.infer<typeof harnessRuntimeSchema>;
 
 export const oarSessionSchema = z.object({
@@ -395,6 +563,9 @@ export const oarSessionSchema = z.object({
   machineId: recordId.nullable(),
   projectId: recordId.nullable().optional(),
   account: oarSessionAccountSchema.nullable().optional(),
+  queuedInputs: z
+    .array(z.object({ clientMessageId: nonBlankText, text: nonBlankText, at: epochMs }))
+    .optional(),
   parentChiefThreadId: z.string().min(1).nullable().optional(),
   parentSessionId: recordId.nullable().optional(),
   workspaceMode: helperWorkspaceModeSchema.nullable().optional(),
@@ -410,6 +581,8 @@ export const oarSessionSchema = z.object({
   updatedAt: epochMs,
   closedAt: epochMs.nullable(),
   ship: taskShipSchema.nullable().optional(),
+  serviceTier: serviceTierSchema.optional(),
+  fastMode: z.boolean().optional(),
 });
 export type OarSession = z.infer<typeof oarSessionSchema>;
 
@@ -452,15 +625,16 @@ export type StreamCreateSessionResponse = z.infer<typeof streamCreateSessionResp
 export const oarWorkerDispatchRequestSchema = z.object({
   machineId: recordId.optional(),
   runtime: harnessRuntimeSchema.optional(),
-  accountId: z.string().min(1).max(200).optional(),
-  prompt: z.string().min(1).max(100_000),
-  clientMessageId: z.string().min(1).max(200).optional(),
+  accountId: nonBlankText.max(200).optional(),
+  prompt: nonBlankText.max(100_000),
+  clientMessageId: nonBlankText.max(200).optional(),
   helperPolicy: helperPolicySchema.optional(),
+  serviceTier: serviceTierSchema.optional(),
 });
 export type OarWorkerDispatchRequest = z.infer<typeof oarWorkerDispatchRequestSchema>;
 
 export const oarSessionAccountSwitchRequestSchema = z.object({
-  accountId: z.string().min(1).max(200),
+  accountId: nonBlankText.max(200),
 });
 export type OarSessionAccountSwitchRequest = z.infer<typeof oarSessionAccountSwitchRequestSchema>;
 
@@ -470,6 +644,11 @@ export const oarSessionAccountSwitchResponseSchema = z.object({
   session: oarSessionSchema,
 });
 export type OarSessionAccountSwitchResponse = z.infer<typeof oarSessionAccountSwitchResponseSchema>;
+
+export const oarHandoffTargetsResponseSchema = z.object({
+  targets: z.array(z.object({ machineId: recordId, name: z.string().min(1).max(200) })),
+});
+export type OarHandoffTargetsResponse = z.infer<typeof oarHandoffTargetsResponseSchema>;
 
 export const oarWorkerDispatchResponseSchema = z.object({
   requestId: z.string().min(1).max(200),
@@ -488,9 +667,10 @@ export const oarWorkerDispatchResponseSchema = z.object({
 export type OarWorkerDispatchResponse = z.infer<typeof oarWorkerDispatchResponseSchema>;
 
 export const oarWorkerInputRequestSchema = z.object({
-  text: z.string().min(1).max(100_000),
-  clientMessageId: z.string().min(1).max(200).optional(),
+  text: nonBlankText.max(100_000),
+  clientMessageId: nonBlankText.max(200).optional(),
   attachmentIds: z.array(recordId).max(32).optional(),
+  arrival: messageArrivalSchema.optional(),
 });
 export type OarWorkerInputRequest = z.infer<typeof oarWorkerInputRequestSchema>;
 

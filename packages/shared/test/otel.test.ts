@@ -1,7 +1,7 @@
 import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import {
   createTracingPool,
   OTEL_ENV_FILE,
@@ -17,7 +17,7 @@ import {
   parseOtlpTarget,
   stepOtelContext,
   traceparentFor,
-} from '../src/otel.js';
+} from '../src/node/otel.js';
 
 const tmp = makeTestTempDir('otel-env-');
 afterAll(() => cleanupTestTempDirs());

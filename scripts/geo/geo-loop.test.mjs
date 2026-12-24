@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
+import siteConfig from '../../packages/shared/src/data/site-config.json' with { type: 'json' };
+import { makeTestTempDir, releaseTestTempDir } from '../testing/test-tmpdir.mjs';
 import {
   buildLoginChecklist,
   FREE_ENGINES,
@@ -165,7 +166,7 @@ test('evaluateMaintenance distinguishes new-batch indexing, suppresses EXPAND on
     gscExportDate: '2026-11-27',
     gscRows: [
       {
-        url: 'https://cairn.xmon.me/guides/old-parallel-agents',
+        url: `${siteConfig.siteUrl}/guides/old-parallel-agents`,
         impressions: 100,
         clicks: 30,
         position: 3,
@@ -207,7 +208,7 @@ test('evaluateMaintenance distinguishes new-batch indexing, suppresses EXPAND on
         engine: 'perplexity',
         status: 'checked',
         citedCairn: true,
-        citedUrls: ['https://cairn.xmon.me/guides/a/'],
+        citedUrls: [`${siteConfig.siteUrl}/guides/a/`],
       },
     ],
   });
@@ -293,11 +294,11 @@ test('buildIndexNowPayload validates site host/non-empty URLs and submitIndexNow
   );
 
   const payload = buildIndexNowPayload({
-    host: 'cairn.xmon.me',
-    key: 'cairn-xmon-me-indexnow-2026',
-    urls: ['https://cairn.xmon.me/guides/', 'https://cairn.xmon.me/zh-cn/guides/'],
+    host: siteConfig.siteHost,
+    key: siteConfig.indexNowKey,
+    urls: [`${siteConfig.siteUrl}/guides/`, `${siteConfig.siteUrl}/zh-cn/guides/`],
   });
-  assert.equal(payload.keyLocation, 'https://cairn.xmon.me/cairn-xmon-me-indexnow-2026.txt');
+  assert.equal(payload.keyLocation, `${siteConfig.siteUrl}/${siteConfig.indexNowKey}.txt`);
 
   const rateLimited = await submitIndexNow(payload, async () => ({
     ok: false,
@@ -335,14 +336,14 @@ test('buildIndexNowPayload validates site host/non-empty URLs and submitIndexNow
 
   const failedLive = await verifyLiveDeployment(
     {
-      host: 'cairn.xmon.me',
-      key: 'cairn-xmon-me-indexnow-2026',
-      sampleUrl: 'https://cairn.xmon.me/guides/',
+      host: siteConfig.siteHost,
+      key: siteConfig.indexNowKey,
+      sampleUrl: `${siteConfig.siteUrl}/guides/`,
     },
     async (url) => ({
       ok: url.endsWith('.txt'),
       status: url.endsWith('.txt') ? 200 : 404,
-      text: async () => 'cairn-xmon-me-indexnow-2026',
+      text: async () => siteConfig.indexNowKey,
     }),
   );
   assert.equal(failedLive.ok, false);
@@ -355,7 +356,7 @@ test('buildIndexNowPayload validates site host/non-empty URLs and submitIndexNow
     assert.equal(
       shouldSkipRecentSubmission(
         cachePath,
-        [...payload.urlList, 'https://cairn.xmon.me/new/'],
+        [...payload.urlList, `${siteConfig.siteUrl}/new/`],
         1_100_000,
       ),
       false,
@@ -376,7 +377,7 @@ test('evaluateMaintenance enforces stale panel ignore, undated/incomplete GSC, t
         engine: 'perplexity',
         status: 'checked',
         citedCairn: true,
-        citedUrls: ['https://cairn.xmon.me/guides/a/'],
+        citedUrls: [`${siteConfig.siteUrl}/guides/a/`],
       },
     ],
     pages: [
@@ -699,7 +700,7 @@ test('evaluateMaintenance enforces stale panel ignore, undated/incomplete GSC, t
         engine: 'perplexity',
         status: 'checked',
         citedCairn: true,
-        citedUrls: ['https://cairn.xmon.me/guides/h1/'],
+        citedUrls: [`${siteConfig.siteUrl}/guides/h1/`],
       },
     ],
   });

@@ -1,11 +1,11 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { chiefThread, coordinatorInput, routingRule } from '../../apps/server/src/db/schema.js';
 import { newRecordId } from '../../apps/server/src/lib/ids.js';
-import { oarStreamStoreOf } from '../../apps/server/src/routes-oar-streams.js';
-import { insertChiefMessageOnce } from '../../apps/server/src/services/chief-store.js';
-import { buildCoordinatorMcpTools } from '../../apps/server/src/services/oar-coordinator-mcp.js';
-import { createProvider } from '../../apps/server/src/services/providers.js';
-import { createAutonomousTodo } from '../../apps/server/src/services/todos.js';
+import { oarStreamStoreOf } from '../../apps/server/src/routes/oar-streams.js';
+import { insertChiefMessageOnce } from '../../apps/server/src/services/coordinator/coordinator-store.js';
+import { buildCoordinatorMcpTools } from '../../apps/server/src/services/coordinator/oar-coordinator-mcp.js';
+import { createProvider } from '../../apps/server/src/services/providers/providers.js';
+import { createAutonomousTodo } from '../../apps/server/src/services/tasks/todos.js';
 import { postProject, type TestServer } from '../../apps/server/test/helpers.js';
 import type { ScriptStep } from './types.js';
 

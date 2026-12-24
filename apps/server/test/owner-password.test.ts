@@ -4,10 +4,10 @@ import { join, resolve } from 'node:path';
 import { BROWSER_AUTH_HEADER } from '@cairn/shared';
 import { writeOwnerPassword } from '@cairn/shared/owner-password';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { runServerCommand } from '../src/server-command.js';
 import { ensureInitialOwnerPassword, ownerPasswordStartupRefusal } from '../src/server-owner.js';
-import { createPairedDevice } from '../src/services/paired-devices.js';
+import { createPairedDevice } from '../src/services/machines/paired-devices.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -192,15 +192,12 @@ function tempDir(): string {
 
 function bootProcess(env: Record<string, string | undefined>, existingHome?: string) {
   const home = existingHome ?? tempDir();
-  const webDir = tempDir();
-  writeFileSync(join(webDir, 'index.html'), '<!doctype html><title>cairn</title>');
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: serverDir,
     env: {
       ...process.env,
       NODE_ENV: 'production',
       CAIRN_HOME: home,
-      CAIRN_WEB_DIR: webDir,
       CAIRN_TOKEN: undefined,
       CAIRN_REQUIRE_TOKEN: undefined,
       CAIRN_PASSWORD: undefined,
@@ -311,7 +308,7 @@ describe('CAIRN_PASSWORD first-boot initialization', () => {
   });
 
   test('Dockerfile installs cairn CLI onto container PATH for password/token commands', () => {
-    const dockerfile = readFileSync(join(repoRoot, 'Dockerfile'), 'utf8');
+    const dockerfile = readFileSync(join(repoRoot, 'infra', 'docker', 'Dockerfile'), 'utf8');
     expect(dockerfile).toMatch(/\/usr\/local\/bin\/cairn(?:\s|"|')/);
   });
 });

@@ -28,19 +28,12 @@ try {
   process.exit(1);
 }
 const API = stack.api;
-const WEB = stack.web;
 
 check(
   groupAlive(stack.record.serverPid),
   `server 进程组存活(pid ${stack.record.serverPid})`,
   '挂了 → cleanup.mjs 后重 launch',
 );
-check(
-  groupAlive(stack.record.webPid),
-  `vite dev 进程组存活(pid ${stack.record.webPid})`,
-  '挂了 → cleanup.mjs 后重 launch',
-);
-
 const getJson = async (url) => {
   const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
   const body = await res.json();
@@ -69,13 +62,6 @@ try {
     projects.status === 200 && Array.isArray(projects.body),
     'GET /api/projects 200',
     `status=${projects.status} n=${projects.body?.length}(全新库为 0,正常)`,
-  );
-
-  const web = await fetch(`${WEB}/app`, { signal: AbortSignal.timeout(8000) });
-  check(
-    web.ok && (web.headers.get('content-type') ?? '').includes('text/html'),
-    'GET /app 200 html(vite SPA fallback)',
-    `status=${web.status}`,
   );
 } catch (err) {
   check(false, 'HTTP 探测失败', String(err?.message ?? err));

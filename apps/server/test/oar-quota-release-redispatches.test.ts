@@ -2,17 +2,22 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import type { AppContext } from '../src/context.js';
 import {
-  machine as machineTable,
   project as projectTable,
   session as sessionTable,
   todo as todoTable,
   workPolicy,
 } from '../src/db/schema.js';
-import { sha256Hex } from '../src/lib/crypto.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
-import { createSecret } from '../src/services/secrets.js';
-import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { createSecret } from '../src/services/integrations/secrets.js';
+import { quotaWaitForSession, sweepQuotaWaitSteps } from '../src/services/providers/quota-wait.js';
+import {
+  bootServer,
+  insertMachine,
+  machineHeaders,
+  machineToken,
+  postProject,
+  req,
+} from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s31-quota-release';
 const disposables: Array<() => void> = [];
@@ -22,20 +27,6 @@ afterEach(() => {
 
 function ownerHeaders() {
   return { authorization: `Bearer ${OWNER_TOKEN}`, 'content-type': 'application/json' };
-}
-
-function machineToken(s: TestServer, machineId: string): string {
-  const token = `machine-token-${machineId}`;
-  s.db
-    .update(machineTable)
-    .set({ tokenHash: sha256Hex(token) })
-    .where(eq(machineTable.id, machineId))
-    .run();
-  return token;
-}
-
-function machineHeaders(token: string) {
-  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
 }
 
 describe('s31 quota release redispatches', () => {
@@ -142,7 +133,7 @@ describe('s31 quota release redispatches', () => {
     });
     expect(armRes.status).toBe(200);
 
-    const released = sweepQuotaWaitSteps(
+    const released = await sweepQuotaWaitSteps(
       { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx as AppContext) },
       resetsAt + 1_000,
     );
@@ -157,12 +148,14 @@ describe('s31 quota release redispatches', () => {
       sessionId?: string;
       runEpoch?: number;
       prompt?: string;
+      promptOrigin?: unknown;
       env?: Record<string, string>;
       appendSystemPrompt?: string;
     };
     expect(dispatched.sessionId).toBe(session.id);
     expect(dispatched.runEpoch).toBe(2);
     expect(dispatched.prompt).toContain('wait is over');
+    expect(dispatched.promptOrigin).toEqual({ kind: 'automation', source: 'quota-resumed' });
     expect(dispatched.env?.S31_QUOTA_TOKEN).toBe('s31-secret-value-123');
     expect(dispatched.appendSystemPrompt).toContain(
       'Always run s31 verification checks before reporting.',

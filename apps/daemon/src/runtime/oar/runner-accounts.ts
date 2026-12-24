@@ -1,405 +1,113 @@
-import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { join, sep } from 'node:path';
+import type { AvailableInstallation, LoginResult } from '@botiverse/oar';
 import {
-  chmodSync,
-  copyFileSync,
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
-import {
-  type AvailableInstallation,
-  codexRuntime,
-  type LoginResult,
-  type ProviderLoginInteraction,
-  type Runtime,
-} from '@botiverse/oar';
-import {
-  claudeRuntime,
-  copyRuntimeNativeCredentials,
+  type AccountEnvOptions,
+  accountDirFor,
+  accountEnvFor,
+  accountProbeEnvFor,
+  createAntigravityOwnStore,
+  defaultRuntimeProbeTimeoutMs,
+  ensureDir0700,
   ensureStandardCliPathsInEnv,
   type OpencodeAuthProbeResult,
-  probeAntigravityLocalEmail,
-  probeAntigravityLocalPlan,
   probeOpencodeProviderAuth,
-  resolveOarHarnessRuntime,
-  runtimePrimaryStoreFile,
-  runtimeSecretEnvKeys,
   singleFlightRuntimeProbe,
 } from '@cairn/oar-runtime';
 import {
   ACCOUNT_VENDOR_NAMES,
   type AccountState,
-  accountVendorScope,
+  type AccountSuspension,
+  accountVendorSignsInOncePerRunner,
+  accountVendorSignsOutOnRemoval,
   type MachineAccountEntry,
-  type MachineAccountLoginEventBody,
   type MachineAccountsCapabilities,
-  type MachineAccountUsage,
-  type MachineVendorAccounts,
-  OAR_RUNNER_ACCOUNT_VENDORS,
-  type OarManagedHarnessRuntime,
-  type OarRunnerAccountVendor,
+  type QuotaGroup,
 } from '@cairn/shared';
-import type { SessionlessRuntime } from './sessionless.js';
+import {
+  type AccountSyncBundle,
+  AccountSyncError,
+  type AccountSyncMaterial,
+  CLAUDE_SHARE_TOKEN_FILE,
+  CLAUDE_SYNC_TOKEN_FILE,
+  exportOpencodeAuth,
+  importOpencodeAuth,
+  isClaudeSyncToken,
+  isSyncableVendor,
+  SYNC_MATERIAL_OF,
+  type SyncableVendor,
+  writeSecretInsideAccount,
+} from './account-sync-material.js';
+import {
+  adoptVendorAccountAsSystemLogin,
+  buildAccountsSnapshot,
+  detectVendorHostLogin,
+  type HostLoginContext,
+  importVendorHostLogin,
+  migrateVendorCopiesToSystemLogin,
+  probeVendorHostLogin,
+  resolveVendorHostLogin,
+} from './runner-accounts/host-login.js';
+import {
+  deduplicateVendorAccountEntries,
+  findSignedInTwin,
+  type LoginFlowContext,
+  startRunnerLogin,
+} from './runner-accounts/login.js';
+import {
+  devinCredentialsPathForEnv,
+  holdsDevinCliKey,
+  isAvailableInstallationSnapshot,
+  type ProbeAccountContext,
+  probeRunnerAccount,
+  withTimeout,
+} from './runner-accounts/probe.js';
+import {
+  ACCOUNT_ID_PATTERN,
+  baseVendorProbeEnv,
+  loadPersistedVendors,
+  patchedQuotaHolds,
+  removeAccountDirInsideStore,
+  savePersistedVendors,
+} from './runner-accounts/storage.js';
+import {
+  ACCOUNT_LOGOUT_TIMEOUT_MS,
+  AccountStillSignedInError,
+  type ActiveLoginEntry,
+  CLAUDE_STRIPPED_ENV_KEYS,
+  CODEBUDDY_STRIPPED_ENV_KEYS,
+  DEFAULT_USAGE_PROBE_TIMEOUT_MS,
+  defaultRunnerAccountRuntime,
+  isRunnerAccountVendor,
+  type ProbedUsageRecord,
+  RUNNER_ACCOUNT_VENDORS,
+  type RunnerAccountRuntime,
+  type RunnerAccountsManagerOptions,
+  type RunnerAccountVendor,
+  type StartRunnerLoginOptions,
+  type StoredAccountMeta,
+  type StoredVendorState,
+} from './runner-accounts/types.js';
 
-export type RunnerAccountRuntime = SessionlessRuntime & Partial<Pick<Runtime, 'login'>>;
-
-export const RUNNER_ACCOUNT_VENDORS: readonly OarRunnerAccountVendor[] = OAR_RUNNER_ACCOUNT_VENDORS;
-export type RunnerAccountVendor = OarRunnerAccountVendor;
-
-/** Env vars stripped when launching Claude workers so the active account dir is authoritative. */
-export const CLAUDE_STRIPPED_ENV_KEYS: readonly string[] = runtimeSecretEnvKeys(claudeRuntime);
-
-export interface StoredAccountMeta {
-  readonly id: string;
-  readonly label: string;
-  readonly paused: boolean;
-  readonly limitedUntil?: number;
-  readonly cooldownUntil?: number;
-  readonly lastIdentity?: string;
-  readonly lastPlan?: string;
-}
-
-export interface StoredVendorState {
-  readonly activeAccountId: string | null;
-  readonly order: readonly string[];
-  readonly accounts: Record<string, StoredAccountMeta>;
-  readonly importedSystemLogin?: boolean;
-  readonly systemLoginDismissed?: boolean;
-}
-
-interface PersistedAccountsFile {
-  readonly version: 1;
-  readonly vendors: Partial<Record<RunnerAccountVendor, StoredVendorState>>;
-}
-
-export interface RunnerAccountsManagerOptions {
-  readonly home: string;
-  readonly runtimes?: Partial<Record<RunnerAccountVendor, RunnerAccountRuntime>>;
-  readonly probeOpencodeAuth?: (
-    installation: AvailableInstallation,
-    env: Record<string, string>,
-  ) => Promise<OpencodeAuthProbeResult>;
-  readonly disableHostProbes?: boolean;
-  readonly probeTimeoutMs?: number;
-  readonly now?: () => number;
-  readonly onChange?: () => void;
-}
-
-const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
-
-function ensureDir0700(dir: string): void {
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  try {
-    chmodSync(dir, 0o700);
-  } catch {
-    // Best-effort on filesystems without POSIX modes.
-  }
-}
-
-function writeJsonAtomic0600(filePath: string, value: unknown): void {
-  ensureDir0700(join(filePath, '..'));
-  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  try {
-    chmodSync(tmpPath, 0o600);
-  } catch {
-    // Best-effort.
-  }
-  renameSync(tmpPath, filePath);
-}
-
-const LEGACY_SYSTEM_ACCOUNT_ID = 'system';
-
-function defaultVendorState(): StoredVendorState {
-  return {
-    activeAccountId: null,
-    order: [],
-    accounts: {},
-    importedSystemLogin: false,
-    systemLoginDismissed: false,
-  };
-}
-
-function normalizeVendorState(raw: StoredVendorState | undefined): {
-  state: StoredVendorState;
-  migrated: boolean;
-} {
-  const base = raw ?? defaultVendorState();
-  const accounts: Record<string, StoredAccountMeta> = {};
-  let migrated = false;
-  for (const [id, meta] of Object.entries(base.accounts ?? {})) {
-    if (!id.trim()) continue;
-    if (id === LEGACY_SYSTEM_ACCOUNT_ID) {
-      migrated = true;
-      continue;
-    }
-    accounts[id] = {
-      id,
-      label: typeof meta.label === 'string' && meta.label.trim() !== '' ? meta.label.trim() : id,
-      paused: meta.paused === true,
-      ...(typeof meta.limitedUntil === 'number' ? { limitedUntil: meta.limitedUntil } : {}),
-      ...(typeof meta.cooldownUntil === 'number' ? { cooldownUntil: meta.cooldownUntil } : {}),
-      ...(typeof meta.lastIdentity === 'string' && meta.lastIdentity.trim() !== ''
-        ? { lastIdentity: meta.lastIdentity.trim().slice(0, 200) }
-        : {}),
-      ...(typeof meta.lastPlan === 'string' && meta.lastPlan.trim() !== ''
-        ? { lastPlan: meta.lastPlan.trim().slice(0, 64) }
-        : {}),
-    };
-  }
-  const orderSet = new Set<string>();
-  const order: string[] = [];
-  for (const id of base.order ?? []) {
-    if (id !== LEGACY_SYSTEM_ACCOUNT_ID && accounts[id] !== undefined && !orderSet.has(id)) {
-      orderSet.add(id);
-      order.push(id);
-    }
-  }
-  for (const id of Object.keys(accounts)) {
-    if (!orderSet.has(id)) {
-      orderSet.add(id);
-      order.push(id);
-    }
-  }
-  const rawActive =
-    typeof base.activeAccountId === 'string' && base.activeAccountId !== LEGACY_SYSTEM_ACCOUNT_ID
-      ? base.activeAccountId
-      : null;
-  const activeAccountId =
-    rawActive !== null && accounts[rawActive] !== undefined ? rawActive : (order[0] ?? null);
-  const importedSystemLogin = base.importedSystemLogin === true;
-  const systemLoginDismissed = base.systemLoginDismissed === true;
-  return {
-    state: { activeAccountId, order, accounts, importedSystemLogin, systemLoginDismissed },
-    migrated,
-  };
-}
-
-function copyIfExists(src: string, dst: string): void {
-  if (!existsSync(src)) return;
-  try {
-    ensureDir0700(join(dst, '..'));
-    const stat = lstatSync(src);
-    if (stat.isDirectory()) {
-      cpSync(src, dst, { recursive: true, force: true });
-    } else {
-      copyFileSync(src, dst);
-      try {
-        chmodSync(dst, 0o600);
-      } catch {
-        // Best-effort POSIX mode.
-      }
-    }
-  } catch {
-    // Best-effort native credential copy.
-  }
-}
-
-function copyNativeCliCredentials(
-  home: string,
-  vendor: RunnerAccountVendor,
-  accountId: string,
-  env: Readonly<Record<string, string | undefined>>,
-): void {
-  const dir = accountDirFor(home, vendor, accountId);
-  ensureDir0700(dir);
-  const userHome = homedir();
-  const xdgConfig =
-    typeof env.XDG_CONFIG_HOME === 'string' && env.XDG_CONFIG_HOME.trim() !== ''
-      ? env.XDG_CONFIG_HOME.trim()
-      : join(userHome, '.config');
-  switch (vendor) {
-    case 'claude': {
-      copyRuntimeNativeCredentials(claudeRuntime, env, { CLAUDE_CONFIG_DIR: dir }, userHome);
-      break;
-    }
-    case 'codex': {
-      copyRuntimeNativeCredentials(codexRuntime, env, { CODEX_HOME: dir }, userHome);
-      break;
-    }
-    case 'devin': {
-      const targetEnv = accountEnvFor(home, vendor, accountId);
-      copyRuntimeNativeCredentials(resolveOarHarnessRuntime('devin'), env, targetEnv, userHome);
-      break;
-    }
-    case 'opencode': {
-      const opencodeRt = resolveOarHarnessRuntime('opencode');
-      const targetEnv = accountEnvFor(home, vendor, accountId);
-      copyRuntimeNativeCredentials(opencodeRt, env, targetEnv, userHome);
-      const srcAuth = runtimePrimaryStoreFile(opencodeRt, env, userHome);
-      const dstAuth = runtimePrimaryStoreFile(opencodeRt, targetEnv, userHome);
-      if (srcAuth && dstAuth) {
-        copyIfExists(join(dirname(srcAuth), 'opencode.db'), join(dirname(dstAuth), 'opencode.db'));
-      }
-      break;
-    }
-    case 'antigravity': {
-      const srcDir =
-        typeof env.CAIRN_ANTIGRAVITY_ACCOUNT_DIR === 'string' &&
-        env.CAIRN_ANTIGRAVITY_ACCOUNT_DIR.trim() !== ''
-          ? env.CAIRN_ANTIGRAVITY_ACCOUNT_DIR.trim()
-          : join(xdgConfig, 'antigravity');
-      copyIfExists(srcDir, dir);
-      break;
-    }
-  }
-}
-
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise.catch(() => fallback),
-      new Promise<T>((resolve) => {
-        timer = setTimeout(() => resolve(fallback), timeoutMs);
-        timer.unref?.();
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-}
-
-function linkSharedHistorySubdir(sharedRoot: string, accountDir: string, subdir: string): void {
-  ensureDir0700(sharedRoot);
-  const linkPath = join(accountDir, subdir);
-  try {
-    if (lstatSync(linkPath)) return;
-  } catch {
-    // linkPath does not exist yet; link it to the shared history folder.
-  }
-  try {
-    symlinkSync(sharedRoot, linkPath, 'dir');
-  } catch {
-    // Best-effort on filesystems without directory symlinks.
-  }
-}
-
-function extractDevinStaticToken(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  for (const line of trimmed.split(/\r?\n/)) {
-    const match = /^\s*(?:devin_)?api_token\s*=\s*(?:"([^"]+)"|'([^']+)')\s*$/.exec(line);
-    const val = (match?.[1] ?? match?.[2])?.trim();
-    if (val) return val;
-  }
-  return trimmed.includes('\n') ? null : trimmed;
-}
-
-function devinCredentialsPathForEnv(env: Readonly<Record<string, string | undefined>>): string {
-  const resolved = runtimePrimaryStoreFile(resolveOarHarnessRuntime('devin'), env);
-  if (resolved === null) {
-    throw new Error('devinRuntime credentials store did not resolve a file path');
-  }
-  return resolved;
-}
-
-function probeDevinLocalAuth(probeEnv: Readonly<Record<string, string>>): {
-  kind: 'logged_in' | 'logged_out';
-} {
-  const credPath = devinCredentialsPathForEnv(probeEnv);
-  if (!existsSync(credPath)) return { kind: 'logged_out' };
-  try {
-    const token = extractDevinStaticToken(readFileSync(credPath, 'utf8'));
-    return token ? { kind: 'logged_in' } : { kind: 'logged_out' };
-  } catch {
-    return { kind: 'logged_out' };
-  }
-}
-
-export { probeAntigravityLocalEmail, probeAntigravityLocalPlan };
-
-export function isRunnerAccountVendor(vendor: string): vendor is RunnerAccountVendor {
-  return (RUNNER_ACCOUNT_VENDORS as readonly string[]).includes(vendor);
-}
-
-export function accountDirFor(
-  home: string,
-  vendor: RunnerAccountVendor,
-  accountId: string,
-): string {
-  return join(home, 'accounts', vendor, accountId);
-}
-
-/**
- * Env overrides for launching or probing a specific managed vendor account on this runner.
- */
-export function accountEnvFor(
-  home: string,
-  vendor: RunnerAccountVendor,
-  accountId: string,
-): Record<string, string> {
-  const dir = accountDirFor(home, vendor, accountId);
-  ensureDir0700(dir);
-  switch (vendor) {
-    case 'claude':
-      linkSharedHistorySubdir(
-        join(home, 'accounts', 'claude', '_shared', 'projects'),
-        dir,
-        'projects',
-      );
-      return { CLAUDE_CONFIG_DIR: dir };
-    case 'codex':
-      linkSharedHistorySubdir(
-        join(home, 'accounts', 'codex', '_shared', 'sessions'),
-        dir,
-        'sessions',
-      );
-      return { CODEX_HOME: dir };
-    case 'antigravity':
-      return { CAIRN_ANTIGRAVITY_ACCOUNT_DIR: dir };
-    default: {
-      const dataDir = join(dir, 'data');
-      const stateDir = join(dir, 'state');
-      const configDir = join(dir, 'config');
-      ensureDir0700(dataDir);
-      ensureDir0700(stateDir);
-      ensureDir0700(configDir);
-      return {
-        XDG_DATA_HOME: dataDir,
-        XDG_STATE_HOME: stateDir,
-        XDG_CONFIG_HOME: configDir,
-      };
-    }
-  }
-}
-
-export function stripClaudeAuthEnv(
-  env: Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  const stripped = new Set<string>(CLAUDE_STRIPPED_ENV_KEYS);
-  for (const [key, value] of Object.entries(env)) {
-    if (value === undefined || stripped.has(key)) continue;
-    out[key] = value;
-  }
-  return out;
-}
-
-export interface StartRunnerLoginOptions {
-  readonly loginId: string;
-  readonly vendor: RunnerAccountVendor;
-  readonly label?: string;
-  readonly accountId?: string;
-  readonly onEvent: (event: MachineAccountLoginEventBody) => void | Promise<void>;
-}
-
-interface ActiveLoginEntry {
-  readonly controller: AbortController;
-  submitCode?: (code: string) => void;
-  rejectCode?: (err: Error) => void;
-}
+export {
+  AccountStillSignedInError,
+  CLAUDE_STRIPPED_ENV_KEYS,
+  CODEBUDDY_STRIPPED_ENV_KEYS,
+  defaultRunnerAccountRuntime,
+  isRunnerAccountVendor,
+  RUNNER_ACCOUNT_VENDORS,
+  type RunnerAccountRuntime,
+  type RunnerAccountsManagerOptions,
+  type RunnerAccountVendor,
+  removeAccountDirInsideStore,
+  type StartRunnerLoginOptions,
+  type StoredAccountMeta,
+  type StoredVendorState,
+};
 
 export class RunnerAccountsManager {
   private readonly home: string;
+  private readonly hostHome: string | undefined;
   private readonly statePath: string;
   private readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
   private readonly probeOpencodeAuth: (
@@ -407,21 +115,35 @@ export class RunnerAccountsManager {
     env: Record<string, string>,
   ) => Promise<OpencodeAuthProbeResult>;
   private readonly disableHostProbes: boolean;
+  private readonly platform: NodeJS.Platform;
   private readonly probeTimeoutMs: number;
+  private readonly usageProbeTimeoutMs: number;
   private readonly now: () => number;
-  private readonly onChange?: () => void;
+  private readonly changeListeners = new Set<() => void>();
+  private readonly hostLogins = new Map<RunnerAccountVendor, { identity?: string }>();
+  private readonly hostLoginRetries = new Set<RunnerAccountVendor>();
+  private readonly hostLoginSeenOut = new Set<RunnerAccountVendor>();
   private readonly activeLogins = new Map<string, ActiveLoginEntry>();
+  private readonly pendingSignOuts = new Map<RunnerAccountVendor, Promise<unknown>>();
+  private readonly hostMigrated = new Set<RunnerAccountVendor>();
   private readonly lastProbedStates = new Map<string, AccountState>();
+  private readonly lastLoggedStates = new Map<string, AccountState>();
+  private readonly log: ((line: string) => void) | undefined;
+  private readonly lastProbedUsage = new Map<string, ProbedUsageRecord>();
+  private readonly accountGenerations = new Map<string, number>();
   private readonly antigravityPlanCache = new Map<string, { plan: string; expiresAt: number }>();
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;
 
   constructor(options: RunnerAccountsManagerOptions) {
     this.home = options.home;
+    this.hostHome = options.hostHome;
     this.statePath = join(options.home, 'accounts', 'state.json');
     this.disableHostProbes = options.disableHostProbes === true;
-    this.probeTimeoutMs = options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+    this.platform = options.platform ?? process.platform;
+    this.probeTimeoutMs = options.probeTimeoutMs ?? defaultRuntimeProbeTimeoutMs(this.platform);
+    this.usageProbeTimeoutMs = options.usageProbeTimeoutMs ?? DEFAULT_USAGE_PROBE_TIMEOUT_MS;
     this.now = options.now ?? (() => Date.now());
-    this.onChange = options.onChange;
+    this.log = options.log;
     this.probeOpencodeAuth =
       options.probeOpencodeAuth ??
       ((installation, env) =>
@@ -429,10 +151,7 @@ export class RunnerAccountsManager {
     this.runtimes = Object.fromEntries(
       RUNNER_ACCOUNT_VENDORS.map((vendor) => [
         vendor,
-        options.runtimes?.[vendor] ??
-          (resolveOarHarnessRuntime(
-            vendor as OarManagedHarnessRuntime,
-          ) as unknown as RunnerAccountRuntime),
+        options.runtimes?.[vendor] ?? defaultRunnerAccountRuntime(vendor),
       ]),
     ) as Record<RunnerAccountVendor, RunnerAccountRuntime>;
     const loaded = this.loadState();
@@ -446,33 +165,21 @@ export class RunnerAccountsManager {
     vendors: Record<RunnerAccountVendor, StoredVendorState>;
     migrated: boolean;
   } {
-    let parsed: PersistedAccountsFile | undefined;
-    if (existsSync(this.statePath)) {
-      try {
-        const raw = JSON.parse(readFileSync(this.statePath, 'utf8')) as PersistedAccountsFile;
-        if (raw && typeof raw === 'object' && raw.vendors && typeof raw.vendors === 'object') {
-          parsed = raw;
-        }
-      } catch {
-        // Corrupt state file falls back to clean empty managed accounts.
-      }
-    }
-    let migrated = false;
-    const vendors = {} as Record<RunnerAccountVendor, StoredVendorState>;
-    for (const vendor of RUNNER_ACCOUNT_VENDORS) {
-      const normalized = normalizeVendorState(parsed?.vendors?.[vendor]);
-      vendors[vendor] = normalized.state;
-      if (normalized.migrated) migrated = true;
-    }
-    return { vendors, migrated };
+    return loadPersistedVendors(this.statePath);
+  }
+  private saveState(): void {
+    savePersistedVendors(this.statePath, this.vendors);
   }
 
-  private saveState(): void {
-    const file: PersistedAccountsFile = {
-      version: 1,
-      vendors: this.vendors,
+  watch(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => {
+      this.changeListeners.delete(listener);
     };
-    writeJsonAtomic0600(this.statePath, file);
+  }
+
+  private notifyChange(): void {
+    for (const listener of this.changeListeners) listener();
   }
 
   activeAccountId(vendor: RunnerAccountVendor): string | null {
@@ -495,7 +202,10 @@ export class RunnerAccountsManager {
       }
       return existing;
     }
+    const envOptions = this.accountEnvOptions();
     ensureDir0700(accountDirFor(this.home, vendor, accountId));
+    if (vendor === 'antigravity') createAntigravityOwnStore(this.home, accountId, envOptions);
+    accountEnvFor(this.home, vendor, accountId, envOptions);
     const meta: StoredAccountMeta = {
       id: accountId,
       label: label?.trim() || accountId,
@@ -508,7 +218,7 @@ export class RunnerAccountsManager {
       accounts: { ...cur.accounts, [accountId]: meta },
     };
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
     return meta;
   }
 
@@ -526,7 +236,7 @@ export class RunnerAccountsManager {
     if (updated.activeAccountId === accountId) return true;
     this.vendors[vendor] = { ...updated, activeAccountId: accountId };
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
     return true;
   }
 
@@ -538,6 +248,8 @@ export class RunnerAccountsManager {
       paused?: boolean;
       limitedUntil?: number | null;
       cooldownUntil?: number | null;
+      quotaGroup?: QuotaGroup;
+      suspended?: AccountSuspension;
     },
   ): StoredAccountMeta {
     const cur = this.vendors[vendor];
@@ -545,6 +257,7 @@ export class RunnerAccountsManager {
     if (existing === undefined) {
       throw new Error(`Account ${accountId} not found for vendor ${vendor}`);
     }
+    const holds = patchedQuotaHolds(existing, patch, Date.now());
     const next: StoredAccountMeta = {
       id: existing.id,
       label:
@@ -552,27 +265,23 @@ export class RunnerAccountsManager {
           ? patch.label.trim()
           : existing.label,
       paused: patch.paused !== undefined ? patch.paused : existing.paused,
-      ...(patch.limitedUntil === null
-        ? {}
-        : patch.limitedUntil !== undefined
-          ? { limitedUntil: patch.limitedUntil }
-          : existing.limitedUntil !== undefined
-            ? { limitedUntil: existing.limitedUntil }
-            : {}),
-      ...(patch.cooldownUntil === null
-        ? {}
-        : patch.cooldownUntil !== undefined
-          ? { cooldownUntil: patch.cooldownUntil }
-          : existing.cooldownUntil !== undefined
-            ? { cooldownUntil: existing.cooldownUntil }
-            : {}),
+      ...holds,
+      ...(existing.system === true ? { system: true as const } : {}),
+      ...(existing.lastIdentity !== undefined ? { lastIdentity: existing.lastIdentity } : {}),
+      ...(existing.lastPlan !== undefined ? { lastPlan: existing.lastPlan } : {}),
+      ...((patch.suspended ?? existing.suspended) !== undefined
+        ? { suspended: patch.suspended ?? existing.suspended }
+        : {}),
     };
     this.vendors[vendor] = {
       ...cur,
       accounts: { ...cur.accounts, [accountId]: next },
     };
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
+    if (patch.suspended !== undefined && existing.suspended === undefined) {
+      this.log?.(`[accounts] ${vendor} ${accountId} disabled by its provider`);
+    }
     return next;
   }
 
@@ -594,28 +303,111 @@ export class RunnerAccountsManager {
     }
     this.vendors[vendor] = { ...cur, order: nextOrder };
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
     return nextOrder;
   }
 
-  deleteAccount(vendor: RunnerAccountVendor, accountId: string): boolean {
-    const cur = this.vendors[vendor];
-    if (cur.accounts[accountId] === undefined) return false;
-    const { [accountId]: _removed, ...restAccounts } = cur.accounts;
-    const nextOrder = cur.order.filter((id) => id !== accountId);
-    const nextActive =
-      cur.activeAccountId === accountId ? (nextOrder[0] ?? null) : cur.activeAccountId;
+  private resetAccountProbeCache(vendor: RunnerAccountVendor, accountId: string): void {
+    const accountKey = `${vendor}:${accountId}`;
+    this.accountGenerations.set(accountKey, (this.accountGenerations.get(accountKey) ?? 0) + 1);
+    this.lastProbedUsage.delete(accountKey);
+    this.lastProbedStates.delete(accountKey);
+    if (vendor === 'antigravity') {
+      const prefix = `${accountId}:`;
+      for (const key of [...this.antigravityPlanCache.keys()]) {
+        if (key.startsWith(prefix)) this.antigravityPlanCache.delete(key);
+      }
+    }
+  }
+
+  async deleteAccount(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    scope: { readonly everywhere?: boolean } = {},
+  ): Promise<boolean> {
+    const before = this.vendors[vendor];
+    const meta = before.accounts[accountId];
+    if (meta === undefined) return false;
+    const cliEnv = this.accountCliEnv(vendor, accountId);
+    const sharedLogin = Object.keys(this.syncedTokenEnv(vendor, accountId)).length > 0;
+    const hostLogin = meta.system === true || accountVendorSignsInOncePerRunner(vendor);
+    const signsOut = !sharedLogin && (hostLogin || scope.everywhere === true);
+    const { [accountId]: _removed, ...restAccounts } = before.accounts;
+    const nextOrder = before.order.filter((id) => id !== accountId);
     this.vendors[vendor] = {
-      ...cur,
-      activeAccountId: nextActive,
+      ...before,
+      activeAccountId:
+        before.activeAccountId === accountId ? (nextOrder[0] ?? null) : before.activeAccountId,
       order: nextOrder,
       accounts: restAccounts,
-      systemLoginDismissed: true,
     };
-    rmSync(accountDirFor(this.home, vendor, accountId), { recursive: true, force: true });
     this.saveState();
-    this.onChange?.();
+    this.notifyChange();
+
+    const signingOut = signsOut
+      ? this.signOutAccount(vendor, cliEnv)
+      : Promise.resolve({ kind: 'not-signed-out-here' as const });
+    this.pendingSignOuts.set(vendor, signingOut);
+    const signOut = await signingOut.finally(() => {
+      if (this.pendingSignOuts.get(vendor) === signingOut) this.pendingSignOuts.delete(vendor);
+    });
+    if (signOut.kind === 'failed' && hostLogin) {
+      const latest = this.vendors[vendor];
+      const order = [...latest.order];
+      order.splice(Math.min(before.order.indexOf(accountId), order.length), 0, accountId);
+      this.vendors[vendor] = {
+        ...latest,
+        activeAccountId:
+          before.activeAccountId === accountId || latest.activeAccountId === null
+            ? accountId
+            : latest.activeAccountId,
+        order,
+        accounts: { ...latest.accounts, [accountId]: meta },
+      };
+      this.saveState();
+      this.notifyChange();
+      throw new AccountStillSignedInError(
+        `${ACCOUNT_VENDOR_NAMES[vendor]} is still signed in on this runner, so the account stays: ${signOut.detail}`,
+      );
+    }
+    removeAccountDirInsideStore(this.home, vendor, accountId);
+    this.resetAccountProbeCache(vendor, accountId);
     return true;
+  }
+
+  private async signOutAccount(
+    vendor: RunnerAccountVendor,
+    env: Record<string, string>,
+  ): Promise<{ kind: 'signed-out' | 'not-signed-out-here' } | { kind: 'failed'; detail: string }> {
+    const runtime = this.runtimes[vendor];
+    const logout = runtime.logout;
+    const installation = runtime.installation;
+    if (
+      this.disableHostProbes ||
+      !accountVendorSignsOutOnRemoval(vendor) ||
+      logout === undefined ||
+      installation === undefined
+    ) {
+      return { kind: 'not-signed-out-here' };
+    }
+    ensureStandardCliPathsInEnv(process.env, { platform: this.platform });
+    const inst = await withTimeout(
+      installation.call(runtime, { timeoutMs: this.probeTimeoutMs }),
+      this.probeTimeoutMs,
+      null,
+    );
+    if (!isAvailableInstallationSnapshot(inst)) return { kind: 'not-signed-out-here' };
+    const result = await withTimeout(
+      logout.call(runtime, inst, { env, timeoutMs: ACCOUNT_LOGOUT_TIMEOUT_MS }),
+      ACCOUNT_LOGOUT_TIMEOUT_MS + this.probeTimeoutMs,
+      null,
+    );
+    if (result?.kind === 'logged_out') return { kind: 'signed-out' };
+    if (result?.kind === 'unsupported') return { kind: 'not-signed-out-here' };
+    return {
+      kind: 'failed',
+      detail: result?.detail ?? result?.reason ?? 'its logout did not answer',
+    };
   }
 
   resolveLaunchEnv(
@@ -650,561 +442,338 @@ export class RunnerAccountsManager {
     if (chosenId === null) return null;
     return {
       accountId: chosenId,
-      env: accountEnvFor(this.home, vendor, chosenId),
+      env: this.accountLaunchEnv(vendor, chosenId),
     };
   }
 
   resolveProbeEnv(vendor: RunnerAccountVendor): Record<string, string> | undefined {
     const launch = this.resolveLaunchEnv(vendor);
     if (launch === null) return undefined;
-    return vendor === 'claude'
-      ? { ...stripClaudeAuthEnv(process.env), ...launch.env }
-      : { ...(process.env as Record<string, string>), ...launch.env };
+    return {
+      ...baseVendorProbeEnv(vendor, process.env, this.platform),
+      ...this.accountProbeEnv(vendor, launch.accountId),
+    };
   }
 
+  private accountEnvOptions(): AccountEnvOptions | undefined {
+    return this.hostHome !== undefined ? { hostHome: this.hostHome } : undefined;
+  }
+
+  private accountLaunchEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
+    return this.vendors[vendor].accounts[accountId]?.system === true
+      ? {}
+      : {
+          ...accountEnvFor(this.home, vendor, accountId, this.accountEnvOptions()),
+          ...this.syncedTokenEnv(vendor, accountId),
+        };
+  }
+
+  private accountProbeEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
+    return this.vendors[vendor].accounts[accountId]?.system === true
+      ? {}
+      : {
+          ...accountProbeEnvFor(this.home, vendor, accountId, this.accountEnvOptions()),
+          ...this.syncedTokenEnv(vendor, accountId),
+        };
+  }
+
+  private readClaudeTokenFile(accountId: string, file: string): string | undefined {
+    try {
+      const token = readFileSync(
+        join(accountDirFor(this.home, 'claude', accountId), file),
+        'utf8',
+      ).trim();
+      return isClaudeSyncToken(token) ? token : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private syncedTokenEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
+    if (vendor !== 'claude') return {};
+    const token = this.readClaudeTokenFile(accountId, CLAUDE_SYNC_TOKEN_FILE);
+    return token === undefined ? {} : { CLAUDE_CODE_OAUTH_TOKEN: token };
+  }
+
+  keepClaudeShareToken(accountId: string, token: string): void {
+    if (!isClaudeSyncToken(token) || this.vendors.claude.accounts[accountId] === undefined) {
+      throw new AccountSyncError('source-signed-out');
+    }
+    const dir = this.syncAccountDir('claude', accountId);
+    writeSecretInsideAccount(dir, join(dir, CLAUDE_SHARE_TOKEN_FILE), `${token}\n`);
+  }
+
+  private syncAccountDir(vendor: RunnerAccountVendor, accountId: string): string {
+    if (!ACCOUNT_ID_PATTERN.test(accountId)) throw new AccountSyncError('check-failed');
+    const root = join(this.home, 'accounts', vendor);
+    const dir = accountDirFor(this.home, vendor, accountId);
+    ensureDir0700(root);
+    ensureDir0700(dir);
+    if (!realpathSync(dir).startsWith(`${realpathSync(root)}${sep}`)) {
+      throw new AccountSyncError('check-failed');
+    }
+    return dir;
+  }
+
+  async installedCommand(vendor: RunnerAccountVendor): Promise<string | null> {
+    ensureStandardCliPathsInEnv(process.env, { platform: this.platform });
+    const runtime = this.runtimes[vendor];
+    const installFn = runtime.installation;
+    if (typeof installFn !== 'function') return null;
+    const inst = await withTimeout(
+      singleFlightRuntimeProbe(runtime, 'installation', () =>
+        installFn.call(runtime, { timeoutMs: this.probeTimeoutMs }),
+      ),
+      this.probeTimeoutMs,
+      null,
+    );
+    return isAvailableInstallationSnapshot(inst) && inst.via === 'executable' ? inst.command : null;
+  }
+
+  vendorEnvFor(vendor: RunnerAccountVendor): Record<string, string> {
+    return baseVendorProbeEnv(vendor, process.env, this.platform);
+  }
+
+  async exportForSync(vendor: RunnerAccountVendor, accountId: string): Promise<AccountSyncBundle> {
+    if (!isSyncableVendor(vendor)) throw new AccountSyncError('check-failed');
+    const meta = this.vendors[vendor].accounts[accountId];
+    if (meta === undefined) throw new AccountSyncError('source-signed-out');
+    const env = { ...this.vendorEnvFor(vendor), ...this.accountProbeEnv(vendor, accountId) };
+    const material = await this.readSyncMaterial(vendor, accountId, env);
+    return {
+      v: 1,
+      label: meta.label.slice(0, 120),
+      ...(meta.lastIdentity !== undefined ? { identity: meta.lastIdentity.slice(0, 200) } : {}),
+      material,
+    };
+  }
+
+  private async readSyncMaterial(
+    vendor: SyncableVendor,
+    accountId: string,
+    env: Record<string, string>,
+  ): Promise<AccountSyncMaterial> {
+    if (vendor === 'claude') {
+      const token =
+        this.readClaudeTokenFile(accountId, CLAUDE_SHARE_TOKEN_FILE) ??
+        this.readClaudeTokenFile(accountId, CLAUDE_SYNC_TOKEN_FILE);
+      if (token === undefined) throw new AccountSyncError('source-signed-out');
+      return { kind: 'claude-token', token };
+    }
+    if (vendor === 'devin') {
+      let toml: string;
+      try {
+        toml = readFileSync(devinCredentialsPathForEnv(env), 'utf8');
+      } catch {
+        throw new AccountSyncError('source-signed-out');
+      }
+      if (!holdsDevinCliKey(toml)) throw new AccountSyncError('source-signed-out');
+      return { kind: 'devin-credentials', toml };
+    }
+    const command = await this.installedCommand('opencode');
+    if (command === null) throw new AccountSyncError('source-signed-out');
+    return { kind: 'opencode-auth', export: await exportOpencodeAuth(command, env) };
+  }
+
+  async importFromSync(
+    vendor: RunnerAccountVendor,
+    accountId: string,
+    bundle: AccountSyncBundle,
+  ): Promise<void> {
+    if (!isSyncableVendor(vendor) || bundle.material.kind !== SYNC_MATERIAL_OF[vendor]) {
+      throw new AccountSyncError('check-failed');
+    }
+    if (!ACCOUNT_ID_PATTERN.test(accountId)) throw new AccountSyncError('check-failed');
+    const existing = this.vendors[vendor].accounts[accountId];
+    if (existing?.system === true) throw new AccountSyncError('check-failed');
+    const fresh = existing === undefined;
+    try {
+      const dir = this.syncAccountDir(vendor, accountId);
+      const env = accountProbeEnvFor(this.home, vendor, accountId, this.accountEnvOptions());
+      await this.writeSyncMaterial(vendor, dir, env, bundle.material);
+      if (fresh) {
+        const cur = this.vendors[vendor];
+        const meta: StoredAccountMeta = {
+          id: accountId,
+          label: bundle.label,
+          paused: false,
+          ...(bundle.identity !== undefined ? { lastIdentity: bundle.identity } : {}),
+        };
+        this.vendors[vendor] = {
+          ...cur,
+          activeAccountId: cur.activeAccountId ?? accountId,
+          order: [...cur.order, accountId],
+          accounts: { ...cur.accounts, [accountId]: meta },
+        };
+        this.saveState();
+      } else {
+        this.resetAccountProbeCache(vendor, accountId);
+      }
+      const meta = this.vendors[vendor].accounts[accountId];
+      if (meta === undefined) throw new AccountSyncError('check-failed');
+      const entry = await this.probeAccount(vendor, meta);
+      if (entry.state !== 'signed-in' && entry.state !== 'limited') {
+        throw new AccountSyncError('check-failed');
+      }
+    } catch (error) {
+      if (fresh) this.forgetSyncedAccount(vendor, accountId);
+      throw error instanceof AccountSyncError ? error : new AccountSyncError('check-failed');
+    }
+    this.notifyChange();
+  }
+
+  private async writeSyncMaterial(
+    vendor: SyncableVendor,
+    dir: string,
+    env: Record<string, string>,
+    material: AccountSyncMaterial,
+  ): Promise<void> {
+    if (material.kind === 'claude-token') {
+      writeSecretInsideAccount(dir, join(dir, CLAUDE_SYNC_TOKEN_FILE), `${material.token}\n`);
+      return;
+    }
+    if (material.kind === 'devin-credentials') {
+      writeSecretInsideAccount(dir, devinCredentialsPathForEnv(env), material.toml);
+      return;
+    }
+    const command = await this.installedCommand(vendor);
+    if (command === null) throw new AccountSyncError('check-failed');
+    await importOpencodeAuth(command, { ...this.vendorEnvFor(vendor), ...env }, material.export);
+  }
+
+  private forgetSyncedAccount(vendor: RunnerAccountVendor, accountId: string): void {
+    const cur = this.vendors[vendor];
+    if (cur.accounts[accountId] !== undefined) {
+      const { [accountId]: _dropped, ...accounts } = cur.accounts;
+      const order = cur.order.filter((id) => id !== accountId);
+      this.vendors[vendor] = {
+        ...cur,
+        accounts,
+        order,
+        activeAccountId:
+          cur.activeAccountId === accountId ? (order[0] ?? null) : cur.activeAccountId,
+      };
+      this.saveState();
+    }
+    removeAccountDirInsideStore(this.home, vendor, accountId);
+    this.resetAccountProbeCache(vendor, accountId);
+  }
+
+  private accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string> {
+    return {
+      ...baseVendorProbeEnv(vendor, process.env, this.platform),
+      ...this.accountProbeEnv(vendor, accountId),
+    };
+  }
+
+  private probeContext(): ProbeAccountContext {
+    return {
+      runtimes: this.runtimes,
+      disableHostProbes: this.disableHostProbes,
+      probeTimeoutMs: this.probeTimeoutMs,
+      usageProbeTimeoutMs: this.usageProbeTimeoutMs,
+      now: this.now,
+      log: this.log,
+      probeOpencodeAuth: this.probeOpencodeAuth,
+      vendors: this.vendors,
+      accountGenerations: this.accountGenerations,
+      lastProbedStates: this.lastProbedStates,
+      lastLoggedStates: this.lastLoggedStates,
+      lastProbedUsage: this.lastProbedUsage,
+      antigravityPlanCache: this.antigravityPlanCache,
+      accountCliEnv: (v, id) => this.accountCliEnv(v, id),
+      saveState: () => this.saveState(),
+    };
+  }
+  private loginContext(): LoginFlowContext {
+    return {
+      home: this.home,
+      platform: this.platform,
+      probeTimeoutMs: this.probeTimeoutMs,
+      runtimes: this.runtimes,
+      vendors: this.vendors,
+      activeLogins: this.activeLogins,
+      pendingSignOuts: this.pendingSignOuts,
+      accountEnvOptions: () => this.accountEnvOptions(),
+      accountCliEnv: (v, id) => this.accountCliEnv(v, id),
+      ensureAccount: (v, id, label) => this.ensureAccount(v, id, label),
+      listVendorAccounts: (v) => this.listVendorAccounts(v),
+      deleteAccount: (v, id, opts) => this.deleteAccount(v, id, opts),
+      clearSuspension: (v, id) => this.clearSuspension(v, id),
+      resetAccountProbeCache: (v, id) => this.resetAccountProbeCache(v, id),
+      adoptAccountAsSystemLogin: (v, id) => this.adoptAccountAsSystemLogin(v, id),
+      probeAccount: (v, m, i, a) => this.probeAccount(v, m, i, a),
+      probeHostLogin: (v, i, a) => this.probeHostLogin(v, i, a),
+      importHostLogin: (v) => this.importHostLogin(v),
+      cancelLogin: (id) => this.cancelLogin(id),
+      saveState: () => this.saveState(),
+      notifyChange: () => this.notifyChange(),
+      signedInTwinOf: (v, freshId, result, inst) => this.signedInTwinOf(v, freshId, result, inst),
+    };
+  }
+  private hostLoginContext(): HostLoginContext {
+    return {
+      home: this.home,
+      disableHostProbes: this.disableHostProbes,
+      platform: this.platform,
+      probeTimeoutMs: this.probeTimeoutMs,
+      usageProbeTimeoutMs: this.usageProbeTimeoutMs,
+      log: this.log,
+      runtimes: this.runtimes,
+      probeOpencodeAuth: this.probeOpencodeAuth,
+      vendors: this.vendors,
+      hostLogins: this.hostLogins,
+      hostLoginRetries: this.hostLoginRetries,
+      hostLoginSeenOut: this.hostLoginSeenOut,
+      hostMigrated: this.hostMigrated,
+      listVendorAccounts: (v) => this.listVendorAccounts(v),
+      setActive: (v, id) => this.setActive(v, id),
+      resetAccountProbeCache: (v, id) => this.resetAccountProbeCache(v, id),
+      probeAccount: (v, m, i, a) => this.probeAccount(v, m, i, a),
+      deduplicateVendorAccounts: (v, e) => this.deduplicateVendorAccounts(v, e),
+      adoptAccountAsSystemLogin: (v, id) => this.adoptAccountAsSystemLogin(v, id),
+      migrateCopiesToSystemLogin: (v, i) => this.migrateCopiesToSystemLogin(v, i),
+      probeHostLogin: (v, i, a) => this.probeHostLogin(v, i, a),
+      detectHostLogin: (v, i) => this.detectHostLogin(v, i),
+      hostLoginOf: (v, host) => this.hostLoginOf(v, host),
+      saveState: () => this.saveState(),
+      notifyChange: () => this.notifyChange(),
+    };
+  }
   async probeAccount(
     vendor: RunnerAccountVendor,
     meta: StoredAccountMeta,
     installation?: unknown,
     prefetchedAuth?: unknown,
   ): Promise<MachineAccountEntry> {
-    const runtime = this.runtimes[vendor];
-    const extraEnv = accountEnvFor(this.home, vendor, meta.id);
-    const probeEnv: Record<string, string> =
-      vendor === 'claude'
-        ? { ...stripClaudeAuthEnv(process.env), ...extraEnv }
-        : { ...(process.env as Record<string, string>), ...extraEnv };
-
-    let inst = this.disableHostProbes ? null : installation;
-    if (
-      !this.disableHostProbes &&
-      inst === undefined &&
-      typeof runtime.installation === 'function'
-    ) {
-      inst = await withTimeout(
-        singleFlightRuntimeProbe(runtime, 'installation', () =>
-          (runtime.installation as unknown as () => Promise<unknown>)(),
-        ),
-        this.probeTimeoutMs,
-        null,
-      );
-    }
-
-    const instAvailable =
-      inst !== null &&
-      inst !== undefined &&
-      typeof inst === 'object' &&
-      'kind' in inst &&
-      (inst as { kind?: unknown }).kind === 'available';
-
-    const authPromise =
-      prefetchedAuth !== undefined
-        ? Promise.resolve(prefetchedAuth)
-        : instAvailable && typeof runtime.authStatus === 'function'
-          ? withTimeout(
-              singleFlightRuntimeProbe(
-                runtime,
-                'authStatus',
-                () =>
-                  (
-                    runtime.authStatus as unknown as (
-                      installation: unknown,
-                      opts?: { env?: Record<string, string> },
-                    ) => Promise<unknown>
-                  )(inst, { env: probeEnv }),
-                { scopeKey: `account:${meta.id}` },
-              ),
-              this.probeTimeoutMs,
-              null,
-            ).then((res) => {
-              if (vendor !== 'devin' || res !== null) return res;
-              const local = probeDevinLocalAuth(probeEnv);
-              return local.kind === 'logged_in' ? local : res;
-            })
-          : vendor === 'devin'
-            ? Promise.resolve(probeDevinLocalAuth(probeEnv))
-            : instAvailable && vendor === 'opencode'
-              ? withTimeout(
-                  this.probeOpencodeAuth(inst as AvailableInstallation, probeEnv),
-                  this.probeTimeoutMs,
-                  null,
-                )
-              : Promise.resolve(null);
-
-    const usagePromise =
-      instAvailable && typeof runtime.accountUsage === 'function'
-        ? withTimeout(
-            (
-              runtime.accountUsage as unknown as (
-                installation: unknown,
-                opts?: { env?: Record<string, string> },
-              ) => Promise<unknown>
-            )(inst, { env: probeEnv }),
-            this.probeTimeoutMs,
-            null,
-          )
-        : Promise.resolve(null);
-
-    const [authRaw, usageRaw] = await Promise.all([authPromise, usagePromise]);
-    const nowMs = this.now();
-
-    let state: AccountState = 'unknown';
-    let identity: string | undefined;
-    let plan: string | undefined;
-
-    const auth =
-      authRaw &&
-      typeof authRaw === 'object' &&
-      'kind' in authRaw &&
-      authRaw.kind === 'ok' &&
-      'value' in authRaw
-        ? authRaw.value
-        : authRaw;
-
-    if (auth && typeof auth === 'object' && 'kind' in auth) {
-      const a = auth as {
-        kind: string;
-        detail?: unknown;
-        account?: { email?: string; displayName?: string; plan?: string; expiresAt?: string };
-      };
-      if (a.kind === 'logged_in') {
-        state = 'signed-in';
-        const rawId = a.account?.email ?? a.account?.displayName;
-        if (typeof rawId === 'string' && rawId.trim() !== '') {
-          identity = rawId.trim().slice(0, 200);
-        }
-        if (typeof a.account?.plan === 'string' && a.account.plan.trim() !== '') {
-          plan = a.account.plan.trim().slice(0, 64);
-        }
-        if (typeof a.account?.expiresAt === 'string') {
-          const parsed = Date.parse(a.account.expiresAt);
-          if (Number.isFinite(parsed) && parsed <= nowMs) {
-            state = 'expired';
-          }
-        }
-      } else if (a.kind === 'logged_out') {
-        state = 'signed-out';
-      } else if (
-        a.kind === 'unknown' &&
-        typeof a.detail === 'string' &&
-        /unreadable.*credentials|corrupt.*credentials/i.test(a.detail)
-      ) {
-        state = 'signed-out';
-      }
-    }
-
-    let usage: MachineAccountUsage | undefined;
-    if (usageRaw && typeof usageRaw === 'object') {
-      const u = usageRaw as {
-        kind?: string;
-        plan?: string;
-        email?: string;
-        rateLimited?: boolean;
-        windows?: Array<{
-          id?: string;
-          name?: string;
-          label?: string;
-          durationMs?: number;
-          scope?: { kind?: string; name?: string };
-          usedPercent?: number;
-          usedRatio?: number;
-          resetsAt?: string;
-        }>;
-      };
-      if (identity === undefined && typeof u.email === 'string' && u.email.trim() !== '') {
-        identity = u.email.trim().slice(0, 200);
-      }
-      if (plan === undefined && typeof u.plan === 'string' && u.plan.trim() !== '') {
-        plan = u.plan.trim().slice(0, 64);
-      }
-      if (u.rateLimited === true && state === 'signed-in') {
-        state = 'limited';
-      }
-      if (Array.isArray(u.windows) && u.windows.length > 0) {
-        const windows = u.windows
-          .map((w) => {
-            const pct =
-              typeof w.usedPercent === 'number' && Number.isFinite(w.usedPercent)
-                ? w.usedPercent
-                : typeof w.usedRatio === 'number' && Number.isFinite(w.usedRatio)
-                  ? Math.round(w.usedRatio * 1000) / 10
-                  : null;
-            if (pct === null) return null;
-            const id =
-              typeof w.id === 'string' && w.id.trim() !== '' ? w.id.trim().slice(0, 64) : undefined;
-            const durationMs =
-              typeof w.durationMs === 'number' && Number.isFinite(w.durationMs) && w.durationMs > 0
-                ? Math.round(w.durationMs)
-                : undefined;
-            const rawScope = w.scope;
-            const scope =
-              rawScope?.kind === 'account'
-                ? ({ kind: 'account' } as const)
-                : (rawScope?.kind === 'model' || rawScope?.kind === 'models') &&
-                    typeof rawScope.name === 'string' &&
-                    rawScope.name.trim() !== ''
-                  ? ({ kind: rawScope.kind, name: rawScope.name.trim().slice(0, 64) } as const)
-                  : undefined;
-            return {
-              name: String(id ?? w.name ?? w.label ?? 'window').slice(0, 64),
-              ...(id !== undefined ? { id } : {}),
-              ...(durationMs !== undefined ? { durationMs } : {}),
-              ...(scope !== undefined ? { scope } : {}),
-              usedPercent: Math.max(0, Math.min(100, pct)),
-              ...(typeof w.resetsAt === 'string' && w.resetsAt.trim() !== ''
-                ? { resetsAt: w.resetsAt.trim().slice(0, 64) }
-                : {}),
-            };
-          })
-          .filter((w): w is NonNullable<typeof w> => w !== null)
-          .slice(0, 16);
-        if (windows.length > 0) {
-          usage = { windows, updatedAt: nowMs };
-        }
-      }
-    }
-
-    if (
-      vendor === 'antigravity' &&
-      !this.disableHostProbes &&
-      state === 'signed-in' &&
-      identity === undefined
-    ) {
-      identity = probeAntigravityLocalEmail(probeEnv);
-    }
-
-    if (
-      vendor === 'antigravity' &&
-      !this.disableHostProbes &&
-      state === 'signed-in' &&
-      plan === undefined &&
-      instAvailable
-    ) {
-      const command = (inst as { command?: unknown }).command;
-      if (typeof command === 'string' && command.trim() !== '') {
-        const cacheKey = `${meta.id}:${identity ?? ''}`;
-        const cached = this.antigravityPlanCache.get(cacheKey);
-        if (cached !== undefined && cached.expiresAt > nowMs) {
-          plan = cached.plan;
-        } else {
-          const probedPlan = await probeAntigravityLocalPlan(command, probeEnv, {
-            timeoutMs: Math.min(this.probeTimeoutMs, 4_000),
-          });
-          if (probedPlan !== undefined) {
-            plan = probedPlan;
-            this.antigravityPlanCache.set(cacheKey, {
-              plan: probedPlan,
-              expiresAt: nowMs + 5 * 60_000,
-            });
-          }
-        }
-      }
-    }
-
-    if (meta.limitedUntil !== undefined && meta.limitedUntil > nowMs && state === 'signed-in') {
-      state = 'limited';
-    }
-
-    const listModelsFn = runtime.listModels;
-    if (state === 'signed-in' && instAvailable && typeof listModelsFn === 'function') {
-      const modelsRaw = await withTimeout(
-        singleFlightRuntimeProbe(
-          runtime,
-          'listModels',
-          () => Reflect.apply(listModelsFn, runtime, [inst, { env: probeEnv }]) as Promise<unknown>,
-          { scopeKey: `account:${meta.id}` },
-        ).catch(() => ({ kind: 'error' as const })),
-        this.probeTimeoutMs,
-        null,
-      );
-      if (modelsRaw !== null && modelsRaw !== undefined) {
-        if (Array.isArray(modelsRaw)) {
-          if (modelsRaw.length === 0) state = 'signed-out';
-        } else if (typeof modelsRaw === 'object' && 'kind' in modelsRaw) {
-          const res = modelsRaw as { kind?: unknown; models?: unknown };
-          if (res.kind === 'ok' && Array.isArray(res.models)) {
-            if (res.models.length === 0) state = 'signed-out';
-          } else if (
-            res.kind === 'error' ||
-            res.kind === 'auth_required' ||
-            res.kind === 'unauthorized'
-          ) {
-            state = 'signed-out';
-          }
-        }
-      }
-    }
-
-    const latestMeta = this.vendors[vendor].accounts[meta.id];
-    if (latestMeta !== undefined) {
-      if (state === 'signed-out') {
-        if (latestMeta.lastIdentity !== undefined || latestMeta.lastPlan !== undefined) {
-          const { lastIdentity: _li, lastPlan: _lp, ...cleaned } = latestMeta;
-          this.vendors[vendor] = {
-            ...this.vendors[vendor],
-            accounts: { ...this.vendors[vendor].accounts, [meta.id]: cleaned },
-          };
-          this.saveState();
-        }
-      } else {
-        if (identity === undefined) identity = latestMeta.lastIdentity;
-        if (plan === undefined) plan = latestMeta.lastPlan;
-        const nextIdentity =
-          identity !== undefined && identity.trim().toLowerCase() !== 'default'
-            ? identity
-            : latestMeta.lastIdentity !== undefined &&
-                latestMeta.lastIdentity.trim().toLowerCase() !== 'default'
-              ? latestMeta.lastIdentity
-              : identity;
-        const nextPlan = plan ?? latestMeta.lastPlan;
-        const shouldUpgradeLabel =
-          latestMeta.label.trim().toLowerCase() === 'default' &&
-          nextIdentity !== undefined &&
-          nextIdentity.trim() !== '' &&
-          nextIdentity.trim().toLowerCase() !== 'default';
-        const nextLabel = shouldUpgradeLabel ? nextIdentity : latestMeta.label;
-        if (
-          nextIdentity !== latestMeta.lastIdentity ||
-          nextPlan !== latestMeta.lastPlan ||
-          nextLabel !== latestMeta.label
-        ) {
-          this.vendors[vendor] = {
-            ...this.vendors[vendor],
-            accounts: {
-              ...this.vendors[vendor].accounts,
-              [meta.id]: {
-                ...latestMeta,
-                label: nextLabel,
-                ...(nextIdentity !== undefined ? { lastIdentity: nextIdentity } : {}),
-                ...(nextPlan !== undefined ? { lastPlan: nextPlan } : {}),
-              },
-            },
-          };
-          this.saveState();
-        }
-      }
-    }
-
-    this.lastProbedStates.set(`${vendor}:${meta.id}`, state);
-
-    const resolvedLabel = this.vendors[vendor].accounts[meta.id]?.label ?? meta.label;
-    return {
-      id: meta.id,
-      label: resolvedLabel,
-      ...(identity !== undefined ? { identity } : {}),
-      state,
-      ...(plan !== undefined ? { plan } : {}),
-      ...(usage !== undefined ? { usage } : {}),
-      paused: meta.paused,
-      ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
-      ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
-    };
+    return probeRunnerAccount(this.probeContext(), vendor, meta, installation, prefetchedAuth);
+  }
+  private clearSuspension(vendor: RunnerAccountVendor, accountId: string): void {
+    const cur = this.vendors[vendor];
+    const existing = cur.accounts[accountId];
+    if (existing?.suspended === undefined) return;
+    const { suspended: _suspended, ...rest } = existing;
+    this.vendors[vendor] = { ...cur, accounts: { ...cur.accounts, [accountId]: rest } };
+    this.saveState();
   }
 
   async startLogin(opts: StartRunnerLoginOptions): Promise<void> {
-    const { loginId, vendor, label, onEvent } = opts;
-    const emit = async (ev: MachineAccountLoginEventBody): Promise<void> => {
-      try {
-        await onEvent(ev);
-      } catch {
-        // Ignore event delivery errors; login lifecycle continues or cancels cleanly.
-      }
-    };
-
-    const existingId = opts.accountId?.trim();
-    const isFresh = existingId === undefined || existingId === '';
-    if (
-      isFresh &&
-      accountVendorScope(vendor) === 'single_account' &&
-      this.vendors[vendor].order.length > 0
-    ) {
-      await emit({
-        loginId,
-        vendor,
-        state: 'failed',
-        error: `${ACCOUNT_VENDOR_NAMES[vendor]} enforces single_account scope per machine; re-authenticate or remove the existing account first.`,
-      });
-      return;
-    }
-    if (!isFresh && this.vendors[vendor].accounts[existingId] === undefined) {
-      await emit({
-        loginId,
-        vendor,
-        state: 'failed',
-        error: `Account ${existingId} not found for ${vendor}`,
-      });
-      return;
-    }
-
-    const targetAccountId = isFresh ? `acct_${randomBytes(6).toString('hex')}` : existingId;
-    const cleanupFreshDir = () => {
-      if (isFresh) {
-        rmSync(accountDirFor(this.home, vendor, targetAccountId), { recursive: true, force: true });
-      }
-    };
-
-    await emit({ loginId, vendor, state: 'starting' });
-
-    const runtime = this.runtimes[vendor];
-    if (typeof runtime.login !== 'function') {
-      cleanupFreshDir();
-      await emit({
-        loginId,
-        vendor,
-        state: 'failed',
-        error: `Runtime ${vendor} does not support interactive login`,
-      });
-      return;
-    }
-
-    const inst =
-      typeof runtime.installation === 'function'
-        ? await withTimeout(
-            (runtime.installation as unknown as () => Promise<unknown>)(),
-            this.probeTimeoutMs,
-            null,
-          )
-        : null;
-    if (
-      inst === null ||
-      inst === undefined ||
-      typeof inst !== 'object' ||
-      !('kind' in inst) ||
-      (inst as { kind?: unknown }).kind !== 'available'
-    ) {
-      cleanupFreshDir();
-      await emit({
-        loginId,
-        vendor,
-        state: 'failed',
-        error: `${vendor} CLI is not installed on this runner`,
-      });
-      return;
-    }
-
-    const extraEnv = accountEnvFor(this.home, vendor, targetAccountId);
-    const loginEnv: Record<string, string> =
-      vendor === 'claude'
-        ? { ...stripClaudeAuthEnv(process.env), ...extraEnv }
-        : { ...(process.env as Record<string, string>), ...extraEnv };
-
-    const controller = new AbortController();
-    const entry: ActiveLoginEntry = { controller };
-    this.activeLogins.set(loginId, entry);
-
-    let lastUrl: string | undefined;
-    let lastUserCode: string | undefined;
-
-    const interaction: ProviderLoginInteraction = {
-      signal: controller.signal,
-      onEvent: (ev) => {
-        if (ev.kind === 'auth_url') {
-          lastUrl = ev.url;
-          void emit({
-            loginId,
-            vendor,
-            state: 'open-url',
-            url: ev.url,
-            ...(lastUserCode !== undefined ? { userCode: lastUserCode } : {}),
-          });
-        } else if (ev.kind === 'device_code') {
-          lastUrl = ev.verificationUri;
-          lastUserCode = ev.userCode;
-          void emit({
-            loginId,
-            vendor,
-            state: 'open-url',
-            url: ev.verificationUri,
-            userCode: ev.userCode,
-          });
-        }
-      },
-      prompt: (prompt) =>
-        new Promise<string>((resolve, reject) => {
-          if (controller.signal.aborted || prompt.signal?.aborted) {
-            reject(new Error('Login cancelled'));
-            return;
-          }
-          const onAbort = () => {
-            entry.submitCode = undefined;
-            entry.rejectCode = undefined;
-            reject(new Error('Login cancelled'));
-          };
-          controller.signal.addEventListener('abort', onAbort, { once: true });
-          prompt.signal?.addEventListener('abort', onAbort, { once: true });
-          entry.submitCode = (code: string) => {
-            controller.signal.removeEventListener('abort', onAbort);
-            prompt.signal?.removeEventListener('abort', onAbort);
-            entry.submitCode = undefined;
-            entry.rejectCode = undefined;
-            resolve(code);
-          };
-          entry.rejectCode = (err: Error) => {
-            controller.signal.removeEventListener('abort', onAbort);
-            prompt.signal?.removeEventListener('abort', onAbort);
-            entry.submitCode = undefined;
-            entry.rejectCode = undefined;
-            reject(err);
-          };
-          void emit({
-            loginId,
-            vendor,
-            state: 'enter-code',
-            ...(lastUrl !== undefined ? { url: lastUrl } : {}),
-            ...(lastUserCode !== undefined ? { userCode: lastUserCode } : {}),
-          });
-        }),
-    };
-
-    try {
-      const result: LoginResult = await runtime.login(inst as AvailableInstallation, interaction, {
-        env: loginEnv,
-        openBrowser: false,
-      });
-      if (result.kind === 'logged_in') {
-        const resolvedLabel = label?.trim() || result.account?.email?.trim();
-        if (isFresh) {
-          this.ensureAccount(vendor, targetAccountId, resolvedLabel);
-        } else if (label !== undefined && label.trim() !== '') {
-          this.patchAccount(vendor, targetAccountId, { label: label.trim() });
-        } else {
-          this.onChange?.();
-        }
-        await emit({
-          loginId,
-          vendor,
-          state: 'completed',
-          accountId: targetAccountId,
-        });
-      } else if (result.kind === 'cancelled' || controller.signal.aborted) {
-        cleanupFreshDir();
-        await emit({ loginId, vendor, state: 'cancelled' });
-      } else {
-        cleanupFreshDir();
-        await emit({
-          loginId,
-          vendor,
-          state: 'failed',
-          error: result.detail ?? result.reason ?? 'Login failed',
-        });
-      }
-    } catch (err) {
-      cleanupFreshDir();
-      if (controller.signal.aborted) {
-        await emit({ loginId, vendor, state: 'cancelled' });
-      } else {
-        await emit({
-          loginId,
-          vendor,
-          state: 'failed',
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    } finally {
-      this.activeLogins.delete(loginId);
-    }
+    return startRunnerLogin(this.loginContext(), opts);
   }
-
+  private async signedInTwinOf(
+    vendor: RunnerAccountVendor,
+    freshId: string,
+    result: LoginResult,
+    installation: unknown,
+  ): Promise<string | null> {
+    return findSignedInTwin(this.loginContext(), vendor, freshId, result, installation);
+  }
+  private deduplicateVendorAccounts(
+    vendor: RunnerAccountVendor,
+    entries: readonly MachineAccountEntry[],
+  ): readonly MachineAccountEntry[] {
+    return deduplicateVendorAccountEntries(this.loginContext(), vendor, entries);
+  }
   submitLoginCode(loginId: string, code: string): boolean {
     const entry = this.activeLogins.get(loginId);
     if (entry?.submitCode === undefined) return false;
@@ -1220,188 +789,38 @@ export class RunnerAccountsManager {
     return true;
   }
 
-  /**
-   * One-time import of a pre-existing signed-in native CLI login on this host into a
-   * Cairn-managed account named by real identity (`authStatus` / `accountUsage`).
-   * Runs at most once per vendor; signed-out native CLIs are marked imported and dropped.
-   */
-  async importNativeCliLoginIfNeeded(
+  private adoptAccountAsSystemLogin(vendor: RunnerAccountVendor, accountId: string): void {
+    adoptVendorAccountAsSystemLogin(this.hostLoginContext(), vendor, accountId);
+  }
+  private async migrateCopiesToSystemLogin(
+    vendor: RunnerAccountVendor,
+    installation: unknown,
+  ): Promise<void> {
+    return migrateVendorCopiesToSystemLogin(this.hostLoginContext(), vendor, installation);
+  }
+  private async probeHostLogin(
     vendor: RunnerAccountVendor,
     installation?: unknown,
-  ): Promise<boolean> {
-    const res = await this.importNativeCliLoginDetailed(vendor, installation);
-    return res.imported;
+    account?: { env: Record<string, string>; scopeKey: string },
+  ) {
+    return probeVendorHostLogin(this.hostLoginContext(), vendor, installation, account);
   }
-
-  private async importNativeCliLoginDetailed(
+  private async detectHostLogin(
     vendor: RunnerAccountVendor,
     installation?: unknown,
-  ): Promise<{ imported: boolean; accountId?: string; authRaw?: unknown }> {
-    const cur = this.vendors[vendor];
-    if (this.disableHostProbes || cur.systemLoginDismissed === true || cur.order.length > 0) {
-      return { imported: false };
-    }
-    ensureStandardCliPathsInEnv();
-    const runtime = this.runtimes[vendor];
-    const probeEnv: Record<string, string> =
-      vendor === 'claude'
-        ? stripClaudeAuthEnv(process.env)
-        : { ...(process.env as Record<string, string>) };
-
-    let inst = installation;
-    if (inst === undefined && typeof runtime.installation === 'function') {
-      inst = await withTimeout(
-        singleFlightRuntimeProbe(runtime, 'installation', () =>
-          (runtime.installation as unknown as () => Promise<unknown>)(),
-        ),
-        this.probeTimeoutMs,
-        null,
-      );
-    }
-    const instAvailable =
-      inst !== null &&
-      inst !== undefined &&
-      typeof inst === 'object' &&
-      'kind' in inst &&
-      (inst as { kind?: unknown }).kind === 'available';
-
-    const authRaw =
-      instAvailable && typeof runtime.authStatus === 'function'
-        ? await withTimeout(
-            singleFlightRuntimeProbe(runtime, 'authStatus', () =>
-              (
-                runtime.authStatus as unknown as (
-                  installation: unknown,
-                  opts?: { env?: Record<string, string> },
-                ) => Promise<unknown>
-              )(inst, { env: probeEnv }),
-            ),
-            this.probeTimeoutMs,
-            null,
-          )
-        : vendor === 'devin'
-          ? probeDevinLocalAuth(probeEnv)
-          : instAvailable && vendor === 'opencode'
-            ? await withTimeout(
-                this.probeOpencodeAuth(inst as AvailableInstallation, probeEnv),
-                this.probeTimeoutMs,
-                null,
-              )
-            : null;
-
-    const auth =
-      authRaw &&
-      typeof authRaw === 'object' &&
-      'kind' in authRaw &&
-      authRaw.kind === 'ok' &&
-      'value' in authRaw
-        ? authRaw.value
-        : authRaw;
-
-    const loggedIn =
-      auth !== null &&
-      auth !== undefined &&
-      typeof auth === 'object' &&
-      'kind' in auth &&
-      (auth as { kind?: unknown }).kind === 'logged_in';
-
-    if (!loggedIn) {
-      return { imported: false };
-    }
-
-    const authAccount = (auth as { account?: { email?: string; displayName?: string } }).account;
-    let identity = authAccount?.email?.trim() || authAccount?.displayName?.trim() || undefined;
-    if (identity === undefined && instAvailable && typeof runtime.accountUsage === 'function') {
-      const usageRaw = await withTimeout(
-        (
-          runtime.accountUsage as unknown as (
-            installation: unknown,
-            opts?: { env?: Record<string, string> },
-          ) => Promise<unknown>
-        )(inst, { env: probeEnv }),
-        this.probeTimeoutMs,
-        null,
-      );
-      if (usageRaw && typeof usageRaw === 'object' && 'email' in usageRaw) {
-        const email = (usageRaw as { email?: unknown }).email;
-        if (typeof email === 'string' && email.trim() !== '') {
-          identity = email.trim().slice(0, 200);
-        }
-      }
-    }
-
-    const accountId = `acct_${randomBytes(6).toString('hex')}`;
-    const label = identity ?? ACCOUNT_VENDOR_NAMES[vendor];
-    copyNativeCliCredentials(this.home, vendor, accountId, probeEnv);
-    const latest = this.vendors[vendor];
-    const meta: StoredAccountMeta = { id: accountId, label, paused: false };
-    this.vendors[vendor] = {
-      activeAccountId: latest.activeAccountId ?? accountId,
-      order: [...latest.order, accountId],
-      accounts: { ...latest.accounts, [accountId]: meta },
-      importedSystemLogin: true,
-    };
-    this.saveState();
-    this.onChange?.();
-    return { imported: true, accountId, authRaw };
+  ): Promise<{ identity?: string } | null> {
+    return detectVendorHostLogin(this.hostLoginContext(), vendor, installation);
   }
-
+  private hostLoginOf(
+    vendor: RunnerAccountVendor,
+    host: { loggedIn: boolean; signedOut?: boolean; reason?: string; identity?: string },
+  ): { identity?: string } | null {
+    return resolveVendorHostLogin(this.hostLoginContext(), vendor, host);
+  }
+  async importHostLogin(vendor: RunnerAccountVendor): Promise<string | null> {
+    return importVendorHostLogin(this.hostLoginContext(), vendor);
+  }
   async snapshot(): Promise<MachineAccountsCapabilities> {
-    if (!this.disableHostProbes) ensureStandardCliPathsInEnv();
-    const out: Partial<Record<RunnerAccountVendor, MachineVendorAccounts>> = {};
-    await Promise.all(
-      RUNNER_ACCOUNT_VENDORS.map(async (vendor) => {
-        const runtime = this.runtimes[vendor];
-        const inst =
-          !this.disableHostProbes && typeof runtime.installation === 'function'
-            ? await withTimeout(
-                singleFlightRuntimeProbe(runtime, 'installation', () =>
-                  (runtime.installation as unknown as () => Promise<unknown>)(),
-                ),
-                this.probeTimeoutMs,
-                null,
-              )
-            : null;
-        const imported = await this.importNativeCliLoginDetailed(vendor, inst);
-        const cur = this.vendors[vendor];
-        const entries = await Promise.all(
-          cur.order
-            .map((id) => cur.accounts[id])
-            .filter((m): m is StoredAccountMeta => m !== undefined)
-            .map((meta) =>
-              this.probeAccount(
-                vendor,
-                meta,
-                inst,
-                imported.imported && imported.accountId === meta.id ? imported.authRaw : undefined,
-              ),
-            ),
-        );
-        let activeAccountId = cur.activeAccountId;
-        const activeEntry =
-          activeAccountId !== null
-            ? entries.find((entry) => entry.id === activeAccountId)
-            : undefined;
-        if (
-          activeEntry === undefined ||
-          activeEntry.state === 'signed-out' ||
-          activeEntry.state === 'expired' ||
-          activeEntry.state === 'unknown' ||
-          activeEntry.paused
-        ) {
-          const healthy = entries.find((entry) => entry.state === 'signed-in' && !entry.paused);
-          if (healthy !== undefined && healthy.id !== activeAccountId) {
-            this.setActive(vendor, healthy.id);
-            activeAccountId = healthy.id;
-          }
-        }
-        out[vendor] = {
-          activeAccountId,
-          accounts: entries,
-          scope: accountVendorScope(vendor),
-        };
-      }),
-    );
-    return out;
+    return buildAccountsSnapshot(this.hostLoginContext());
   }
 }

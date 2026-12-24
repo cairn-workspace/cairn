@@ -1,5 +1,16 @@
 import { z } from 'zod';
+import {
+  AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
+  AGENT_TURN_END_REASON,
+  OAR_TASK_ENDED_REASON,
+} from '../agent-text.js';
 import { agentTodoItemSchema } from '../agent-todo.js';
+import {
+  isImageAttachmentExt,
+  parseAttachmentTokenLines,
+  renderAttachmentRefsToLabels,
+  stripAttachmentTokensForQuestion,
+} from '../attachment-token.js';
 import {
   AFFIRMATIVE_OPTION_ZH,
   NEGATED_ACTION_ZH,
@@ -12,9 +23,11 @@ import { fill } from '../i18n/ui/fill.js';
 import { UI_SHARED } from '../i18n/ui/shared.js';
 import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
 import { activeRunSchema } from './chief.js';
-import { epochMs, recordId } from './common.js';
+import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
+import { runtimeBlockSchema } from './runtime-block.js';
 import { stepActivitySchema } from './step.js';
 import { oarSessionStatusSchema } from './stream.js';
+import { messageTokenUsageSchema } from './token-usage.js';
 
 export const messageRoleSchema = z.enum(['system', 'user', 'assistant']);
 export type MessageRole = z.infer<typeof messageRoleSchema>;
@@ -38,6 +51,7 @@ export const transcriptRowSchema = messageRecordSchema.extend({
   clientMessageId: z.string().nullish(),
   workspaceFileLinks: z.literal(true).optional(),
   workspaceFilePaths: z.array(workspaceFilePathSchema).optional(),
+  tokenUsage: messageTokenUsageSchema.optional(),
 });
 export type TranscriptRow = z.infer<typeof transcriptRowSchema>;
 
@@ -96,13 +110,64 @@ export type ResearchTimeoutMessage = z.infer<typeof researchTimeoutMessageSchema
 
 export const COMPACTION_ROW_KIND = 'compaction';
 export const CONTEXT_RESET_ROW_KIND = 'context-reset';
+
+export const compactionSummaryTaskRefSchema = z.object({
+  todoId: z.string().nullable().optional(),
+  title: z.string().min(1).max(300),
+  note: z.string().max(500).optional(),
+});
+export type CompactionSummaryTaskRef = z.infer<typeof compactionSummaryTaskRefSchema>;
+
+export const compactionSummaryNarrativeItemSchema = z.object({
+  label: z.string().max(80).optional(),
+  text: z.string().min(1).max(1000),
+});
+export type CompactionSummaryNarrativeItem = z.infer<typeof compactionSummaryNarrativeItemSchema>;
+
+export const compactionSummarySchema = z.object({
+  lead: z.string().max(1000),
+  decisions: z.array(z.string().min(1).max(1000)).max(30).default([]),
+  tasks: z.array(compactionSummaryTaskRefSchema).max(30).default([]),
+  pending: z.array(z.string().min(1).max(1000)).max(20).default([]),
+  narrative: z.array(compactionSummaryNarrativeItemSchema).max(30).default([]),
+  clues: z.array(z.string().min(1).max(500)).max(30).default([]),
+  memoryCount: z.number().int().nonnegative().optional(),
+  source: z.enum(['model', 'deterministic']).default('model'),
+  generatedAt: z.number().int(),
+  startAt: z.number().int().nullable().optional(),
+  endAt: z.number().int().nullable().optional(),
+  messageCount: z.number().int().nonnegative().optional(),
+});
+export type CompactionSummary = z.infer<typeof compactionSummarySchema>;
+
 export const compactionRowContentSchema = z.object({
   kind: z.literal(COMPACTION_ROW_KIND),
   firstKept: z.string().max(200),
   entries: z.number().int().nonnegative(),
   boundaryAt: z.number().int().nullable(),
+  summary: compactionSummarySchema.optional(),
 });
 export type CompactionRowContent = z.infer<typeof compactionRowContentSchema>;
+
+export const compactionSummaryLiveTaskSchema = z.object({
+  todoId: z.string().nullable(),
+  title: z.string(),
+  phase: phaseSchema.nullable(),
+  note: z.string().nullable(),
+});
+export type CompactionSummaryLiveTask = z.infer<typeof compactionSummaryLiveTaskSchema>;
+
+export const compactionSummaryViewSchema = compactionSummarySchema.extend({
+  tasks: z.array(compactionSummaryLiveTaskSchema),
+});
+export type CompactionSummaryView = z.infer<typeof compactionSummaryViewSchema>;
+
+export const compactionSummaryResponseSchema = z.object({
+  markerId: z.string(),
+  empty: z.boolean(),
+  summary: compactionSummaryViewSchema.nullable(),
+});
+export type CompactionSummaryResponse = z.infer<typeof compactionSummaryResponseSchema>;
 
 export const CHIEF_TURN_ERROR_KIND = 'chief_turn_error';
 export const chiefTurnErrorContentSchema = z.object({
@@ -114,6 +179,7 @@ export const chiefTurnErrorContentSchema = z.object({
   elapsedMs: z.number().nonnegative().optional(),
   failureCode: z.string().optional(),
   waitMs: z.number().int().positive().optional(),
+  block: runtimeBlockSchema.optional(),
 });
 export type ChiefTurnErrorContent = z.infer<typeof chiefTurnErrorContentSchema>;
 
@@ -319,7 +385,7 @@ export const runnerOfflineContentSchema = z.object({
 });
 export type RunnerOfflineContent = z.infer<typeof runnerOfflineContentSchema>;
 
-export const runTodoOnBodySchema = z.object({ machineId: recordId });
+export const runTodoOnBodySchema = z.object({ machineId: nonBlankText });
 export type RunTodoOnBody = z.infer<typeof runTodoOnBodySchema>;
 
 export const ASK_USER_QUESTION_KIND = 'ask_user_question';
@@ -403,20 +469,123 @@ export function stripAllRecommendations(questions: readonly AskUserQuestion[]): 
   }));
 }
 
+export function sanitizeAskUserQuestions(questions: readonly AskUserQuestion[]): AskUserQuestion[] {
+  return questions.map((question) => {
+    const cleanedQuestion = stripAttachmentTokensForQuestion(question.question);
+    const fallbackQuestion =
+      cleanedQuestion !== ''
+        ? cleanedQuestion
+        : renderAttachmentRefsToLabels(question.question).trim() || question.header;
+    return {
+      ...question,
+      question: fallbackQuestion,
+      options: question.options.map((option, index) => {
+        const cleanedLabel =
+          stripAttachmentTokensForQuestion(option.label) ||
+          renderAttachmentRefsToLabels(option.label).trim() ||
+          `${question.header} #${index + 1}`;
+        const cleanedDescription =
+          option.description === undefined
+            ? undefined
+            : stripAttachmentTokensForQuestion(option.description);
+        const { description: _drop, ...rest } = option;
+        return {
+          ...rest,
+          label: cleanedLabel,
+          ...(cleanedDescription !== undefined && cleanedDescription !== ''
+            ? { description: cleanedDescription }
+            : {}),
+        };
+      }),
+    };
+  });
+}
+
+export const ASK_USER_ANSWER_MAX_ATTACHMENTS = 10;
+
+export const askUserAnswerAttachmentTokenSchema = z.string().refine(
+  (value) => {
+    if (value.includes('\n') || value.includes('\r')) return false;
+    const refs = parseAttachmentTokenLines(value);
+    return refs.length === 1 && isImageAttachmentExt(refs[0]?.ext ?? '');
+  },
+  {
+    message: 'attachment must be a single image attachment token',
+  },
+);
+
 export const askUserAnswerSchema = z
   .object({
     header: z.string(),
     choices: z.array(z.string().min(1)).optional(),
     text: z.string().optional(),
+    attachments: z
+      .array(askUserAnswerAttachmentTokenSchema)
+      .max(ASK_USER_ANSWER_MAX_ATTACHMENTS)
+      .optional(),
   })
-  .refine((a) => (a.choices !== undefined) !== (a.text !== undefined), {
-    message: 'answer carries exactly one of choices | text',
-  });
+  .refine(
+    (a) =>
+      !(a.choices !== undefined && a.text !== undefined) &&
+      (a.choices !== undefined || a.text !== undefined || (a.attachments?.length ?? 0) > 0),
+    {
+      message: 'answer carries choices, text, or attachments (not both choices and text)',
+    },
+  );
 export type AskUserAnswer = z.infer<typeof askUserAnswerSchema>;
+
+export function formatAskUserAnswerText(
+  answer:
+    | {
+        readonly header?: string | undefined;
+        readonly text?: string | undefined;
+        readonly choices?: readonly string[] | undefined;
+        readonly attachments?: readonly string[] | undefined;
+      }
+    | undefined,
+  choiceSeparator = ', ',
+): string {
+  if (answer === undefined) return '';
+  const body = (answer.text ?? answer.choices?.join(choiceSeparator) ?? '').trim();
+  const attachments = (answer.attachments ?? [])
+    .map((item) => item.trim())
+    .filter((item) => item !== '');
+  if (attachments.length === 0) return body;
+  return body === '' ? attachments.join('\n') : `${body}\n${attachments.join('\n')}`;
+}
 
 export const ANSWER_DELIVERY_VIAS = ['poll', 'steer', 'session-start'] as const;
 export const answerDeliveryViaSchema = z.enum(ANSWER_DELIVERY_VIAS);
 export type AnswerDeliveryVia = z.infer<typeof answerDeliveryViaSchema>;
+
+export const ASK_USER_CANCEL_KINDS = [
+  'skipped',
+  'superseded_by_message',
+  'task_ended',
+  'turn_ended',
+  'replaced',
+] as const;
+export const askUserCancelKindSchema = z.enum(ASK_USER_CANCEL_KINDS);
+export type AskUserCancelKind = z.infer<typeof askUserCancelKindSchema>;
+
+export function resolveAskUserCancelKind(item: {
+  cancelKind?: AskUserCancelKind | undefined;
+  cancelReason?: string | undefined;
+}): AskUserCancelKind {
+  if (item.cancelKind !== undefined) return item.cancelKind;
+  if (item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON) return 'superseded_by_message';
+  if (item.cancelReason === OAR_TASK_ENDED_REASON) return 'task_ended';
+  if (item.cancelReason === AGENT_TURN_END_REASON) return 'turn_ended';
+  return 'skipped';
+}
+
+export const mergeConfirmationSchema = z.object({
+  sessionId: z.string().min(1),
+  headSha: z.string().min(1),
+  option: z.string().min(1),
+  shipId: z.string().min(1).optional(),
+});
+export type MergeConfirmation = z.infer<typeof mergeConfirmationSchema>;
 
 export const askUserQuestionContentSchema = z.object({
   kind: z.literal(ASK_USER_QUESTION_KIND),
@@ -424,6 +593,7 @@ export const askUserQuestionContentSchema = z.object({
   status: z.enum(['pending', 'answered', 'cancelled']),
   questions: z.array(askUserQuestionSchema).min(1).max(4),
   answers: z.array(askUserAnswerSchema).nullable(),
+  cancelKind: askUserCancelKindSchema.optional(),
   cancelReason: z.string().optional(),
   parkedAt: z.number().int().optional(),
   provenance: provenanceSchema.optional(),
@@ -433,6 +603,7 @@ export const askUserQuestionContentSchema = z.object({
   deliveredVia: answerDeliveryViaSchema.optional(),
   deliveredStepId: z.string().optional(),
   askedFor: z.array(z.string().min(1)).optional(),
+  merge: mergeConfirmationSchema.optional(),
   forwardedFrom: z
     .object({
       todoId: z.string().min(1),
@@ -442,6 +613,21 @@ export const askUserQuestionContentSchema = z.object({
     .optional(),
 });
 export type AskUserQuestionContent = z.infer<typeof askUserQuestionContentSchema>;
+
+export function askUserAnswersText(
+  content: Pick<AskUserQuestionContent, 'questions'>,
+  answers: readonly AskUserAnswer[],
+): string {
+  const lines = answers.map((answer) => formatAskUserAnswerText(answer));
+  if (content.questions.length === 1) return lines[0] ?? '';
+  return content.questions
+    .map((question, i) => {
+      const line = lines[i] ?? '';
+      const separator = line.startsWith('![') ? '\n' : ' ';
+      return `${question.header}:${separator}${line}`;
+    })
+    .join('\n');
+}
 
 export const askUserAnswerBodySchema = z.object({
   answers: z.array(askUserAnswerSchema).min(1),

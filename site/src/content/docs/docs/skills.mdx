@@ -1,0 +1,43 @@
+---
+title: Skills
+description: Teach agents a way of working once, then reuse it in every task and on every Runner.
+---
+
+A skill is a folder with a `SKILL.md` file: a name, a description of when to use it, and the instructions. Agents read the description and open the skill when it fits. Skills you add in Cairn are available on every Runner.
+
+Find them under **Settings → Skills**.
+
+## Add a skill
+
+- **Ask**: "Make a skill from how we just did this release." The Coordinator writes it.
+- **New skill**: fill in **Name**, **Description** and the **SKILL.md body**. Names may use letters, digits, dots, dashes and underscores, up to 64 characters. The description decides when agents use the skill, so say what it does and when to reach for it.
+- **Import**, from one of three places:
+  - **Path or link**: a folder on the server, or a public `https://` GitHub address.
+  - **Pick from GitHub**: a repository you granted to Cairn. The first 50 skills are listed; for the rest, paste the address of the subfolder under **Path or link**.
+  - **Runners**: skills already on a connected computer.
+
+To use a skill in a message, type `@` and pick it.
+
+## Manage skills
+
+The menu on each skill has:
+
+| Action | Effect |
+|---|---|
+| **Disable** / **Enable** | Agents stop or start using it. |
+| **Lock** | Agents can no longer change or archive it. You still can. |
+| **Delete** | Removes it from every computer and agent, including your own local folder. Restore it under **Archived**. |
+
+An imported skill shows **Update available** when its source has a newer version. If you edited your copy, Cairn asks before overwriting.
+
+Skills listed under **From runners** live in a folder on that computer, and Cairn does not change them there. Use **Copy to Cairn skill** to edit one and share it everywhere.
+
+## Automatic care
+
+When a task fails and Cairn learns something from it, it may save the lesson as a skill of its own. Such a skill goes through a 7-day trial, shown as **Soaking**, and is archived after 30 days without use. Lock it to keep it. Skills you create or import are never archived on their own.
+
+## If an import fails
+
+- **SKILL.md has no name** or **no description**: add the missing line at the top of the file and import again.
+- **A skill with this name already exists**: rename or delete the existing one first.
+- **No SKILL.md found in this repository**: check the address, or point to the subfolder that has one.

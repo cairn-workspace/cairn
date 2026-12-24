@@ -3,10 +3,9 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, session as sessionTable, team } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { acceptMachineToolResult } from '../src/services/machine-tool-calls.js';
-import { buildCoordinatorMcpTools } from '../src/services/oar-coordinator-mcp.js';
-import { dispatchOarWorkerSession } from '../src/services/queued-send.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { dispatchOarWorkerSession } from '../src/services/tasks/queued-send.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-runner-window';
@@ -118,7 +117,7 @@ describe('OAR dispatch refuses runners outside the protocol window', () => {
     expect(workerSessions(s)).toEqual([]);
   });
 
-  test('coordinator MCP machine tools invoke the explicitly named in-window machine, not the first runner by id', async () => {
+  test('coordinator MCP mounts no machine_* tools even when connected runners list machineTools', () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const tool = {
@@ -131,9 +130,8 @@ describe('OAR dispatch refuses runners outside the protocol window', () => {
       },
       ready: true,
     };
-    const first = connectedRunner(s, 'a-first', { ...CURRENT_RUNNER, machineTools: [tool] });
-    const named = connectedRunner(s, 'z-named', { ...CURRENT_RUNNER, machineTools: [tool] });
-    expect(first.id < named.id).toBe(true);
+    connectedRunner(s, 'a-first', { ...CURRENT_RUNNER, machineTools: [tool] });
+    connectedRunner(s, 'z-named', { ...CURRENT_RUNNER, machineTools: [tool] });
 
     const tools = buildCoordinatorMcpTools({
       db: s.db,
@@ -145,35 +143,7 @@ describe('OAR dispatch refuses runners outside the protocol window', () => {
       attachmentsDir: s.attachmentsDir,
     });
 
-    const mounted = tools.find((candidate) => candidate.name === 'machine_browser_navigate');
-    expect(mounted).toBeDefined();
-    expect(mounted?.inputSchema).toMatchObject({
-      properties: { machine: { type: 'string' }, url: { type: 'string' } },
-      required: expect.arrayContaining(['machine', 'url']),
-    });
-
-    const pending = mounted?.invoke({ machine: 'z-named', url: 'https://example.com' });
-    expect(pending).toBeDefined();
-    expect(first.events).toEqual([]);
-    expect(named.events).toHaveLength(1);
-    const event = named.events[0];
-    if (
-      typeof event !== 'object' ||
-      event === null ||
-      (event as { type?: unknown }).type !== 'machine.tool'
-    ) {
-      throw new Error('the named machine did not receive a machine.tool event');
-    }
-    const typed = event as { type: 'machine.tool'; requestId: string };
-    const connectionId = s.machineHub.connectionId(named.id);
-    expect(connectionId).toBeTruthy();
-    expect(
-      acceptMachineToolResult(s.machineHub, named.id, typed.requestId, {
-        connectionId: connectionId ?? 'missing',
-        result: { ok: true, text: 'opened on the named machine' },
-      }),
-    ).toBe(true);
-    await expect(pending).resolves.toBe('opened on the named machine');
+    expect(tools.some((candidate) => candidate.name.startsWith('machine_'))).toBe(false);
   });
 
   test('coordinator MCP mounts no machine-bound tool when no team machine lists machine tools', () => {

@@ -12,7 +12,7 @@ import {
   otelEnvironment,
   otelErrorMessage,
   stepAttributes,
-} from '../src/genai-conventions.js';
+} from '../src/node/genai-conventions.js';
 
 test('names the operations and the convention keys the issue relies on', () => {
   expect(GENAI_OPERATION).toEqual({

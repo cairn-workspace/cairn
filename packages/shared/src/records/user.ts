@@ -11,9 +11,11 @@ export const userRecordSchema = z.object({
 });
 export type UserRecord = z.infer<typeof userRecordSchema>;
 
+export const USER_DISPLAY_NAME_MAX = 120;
+
 export const patchUserBodySchema = z
   .object({
-    displayName: z.string().trim().min(1).optional(),
+    displayName: z.string().trim().min(1).max(USER_DISPLAY_NAME_MAX).optional(),
     locale: localeSchema.nullable().optional(),
   })
   .refine((body) => Object.values(body).some((value) => value !== undefined), {

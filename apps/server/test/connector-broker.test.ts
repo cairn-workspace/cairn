@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -9,25 +8,26 @@ import {
   coordinatorInput,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { answerProposal, dispatchActionWakes } from '../src/services/action-proposals.js';
-import * as broker from '../src/services/connector-broker.js';
+import { answerProposal, dispatchActionWakes } from '../src/services/actions/action-proposals.js';
+import * as broker from '../src/services/integrations/connector-broker.js';
 import {
   assertBrokerUrlSafe,
   type ConnectorBrokerDeps,
   type ConnectorCallContext,
   connectorToolDefsForTeam,
+  connectorToolDescriptorsForTeam,
   createTokenBrokerFetch,
   type DnsLookupFn,
   executeConnectorToolCall,
   OFFICIAL_SAAS_MCP_ENDPOINTS,
   sanitizeBrokerText,
-} from '../src/services/connector-broker.js';
-import { createBrokerFetch } from '../src/services/connector-url-safety.js';
+} from '../src/services/integrations/connector-broker.js';
+import { createBrokerFetch } from '../src/services/integrations/connector-url-safety.js';
 import {
   mcpConnectorDepsOf,
   newMcpOAuthState,
   publicOAuthFetch,
-} from '../src/services/mcp-servers.js';
+} from '../src/services/integrations/mcp-servers.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -62,7 +62,6 @@ function world(opts: { untrustedTurn?: boolean; dnsLookupFn?: DnsLookupFn } = {}
     mcp: {
       db: s.db,
       box: s.secretBox,
-      mcpConfigPath: join(s.reposDir, 'absent-mcp.json'),
       fetch: mcp.fetch,
       oauthFetch: mcp.fetch,
       oauthState: newMcpOAuthState(),
@@ -169,6 +168,46 @@ describe('connectorToolDefsForTeam', () => {
         cursor: { type: 'string' },
       },
     });
+    s.dispose();
+  });
+
+  test('filters connectorToolDefsForTeam to readOnlyHint === true when readOnlyOnly is set while preserving worker descriptors', () => {
+    const { s } = world();
+    insertConnector(s, {
+      slug: 'github',
+      toolsJson: [
+        {
+          name: 'get_issue',
+          description: 'read',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: true },
+        },
+        {
+          name: 'push_files',
+          description: 'write',
+          inputSchema: { type: 'object', properties: {} },
+          annotations: { readOnlyHint: false },
+        },
+        {
+          name: 'merge_pr',
+          description: 'write unannotated',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ],
+    });
+    expect(
+      connectorToolDefsForTeam(s.db, s.team.id, { readOnlyOnly: true }).map((d) => d.name),
+    ).toEqual(['connector_github__get_issue']);
+    expect(connectorToolDefsForTeam(s.db, s.team.id).map((d) => d.name)).toEqual([
+      'connector_github__get_issue',
+      'connector_github__push_files',
+      'connector_github__merge_pr',
+    ]);
+    expect(connectorToolDescriptorsForTeam(s.db, s.team.id).map((d) => d.name)).toEqual([
+      'connector_github__get_issue',
+      'connector_github__push_files',
+      'connector_github__merge_pr',
+    ]);
     s.dispose();
   });
 });

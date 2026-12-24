@@ -5,25 +5,28 @@ import type { AskUserQuestion, ImPlatform, Locale, ServerTextKey } from '@cairn/
 import {
   chatBlockSchema,
   isAllowedAttachmentExt,
+  isChiefStepReplyId,
   redactPostText,
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
+  secretCardOf,
   serverText,
+  turnErrorId,
 } from '@cairn/shared';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { attachment, chiefMessage, externalEffect } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isStrictNoop } from '../../lib/noop.js';
-import { attachmentMime } from '../agent-attachments.js';
+import { attachmentMime } from '../conversations/agent-attachments.js';
 import {
   extOf,
   isValidFileName,
   validateAttachmentUpload,
   writeAttachmentFile,
-} from '../attachments.js';
-import { extractText } from '../chief.js';
-import { askQuestionContentOf } from '../chief-question-store.js';
+} from '../conversations/attachments.js';
+import { askQuestionContentOf } from '../coordinator/coordinator-question-store.js';
+import { extractText } from '../coordinator/service.js';
 import type { ImStepRow } from './runtime.js';
 import type { ImInboundFile, ImInboundMessage, ImOutboundMessage } from './types.js';
 
@@ -34,7 +37,7 @@ const TURN_FAILURE_REASONS: readonly [RegExp, ServerTextKey][] = [
   [/team skills distribution failed/i, 'im_failure_skills'],
 ];
 
-const REPLY_ONLY_TOOL_RE = /notify_user|suggest_replies|tool_search/;
+const REPLY_ONLY_TOOL_RE = /suggest_replies|tool_search/;
 
 function safeJson(text: string): unknown {
   try {
@@ -112,9 +115,18 @@ function turnRowsSince(stepRow: ImStepRow) {
   return gte(chiefMessage.createdAt, since);
 }
 
+function isNonTextAssistantRow(id: string, content: unknown): boolean {
+  return (
+    id.startsWith('attach-') ||
+    id.startsWith('worker-attach-') ||
+    askQuestionContentOf(content) !== null ||
+    secretCardOf(content) !== null
+  );
+}
+
 export function lastAssistantText(db: Db, stepRow: ImStepRow): string | null {
   const rows = db
-    .select({ content: chiefMessage.content })
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
     .from(chiefMessage)
     .where(
       and(
@@ -127,7 +139,17 @@ export function lastAssistantText(db: Db, stepRow: ImStepRow): string | null {
     .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
     .limit(20)
     .all();
+  const chronological = [...rows].reverse();
+  const ownSegments: string[] = [];
+  for (const row of chronological) {
+    if (!isChiefStepReplyId(row.id, stepRow.id)) continue;
+    if (isNonTextAssistantRow(row.id, row.content)) continue;
+    const text = extractText(row.content);
+    if (text !== null && text.trim() !== '') ownSegments.push(text.trim());
+  }
+  if (ownSegments.length > 0) return ownSegments.join('\n\n');
   for (const row of rows) {
+    if (isNonTextAssistantRow(row.id, row.content)) continue;
     const text = extractText(row.content);
     if (text !== null && text.trim() !== '') return text.trim();
   }
@@ -138,14 +160,19 @@ export function turnFailureText(db: Db, locale: Locale, stepRow: ImStepRow): str
   const row = db
     .select({ content: chiefMessage.content })
     .from(chiefMessage)
-    .where(eq(chiefMessage.id, `chief-err-${stepRow.id}`))
+    .where(eq(chiefMessage.id, turnErrorId(stepRow.id)))
     .get();
   let message = '';
   if (typeof row?.content === 'string') {
     try {
       const parsed = JSON.parse(row.content) as { message?: unknown } | null;
       if (typeof parsed?.message === 'string') message = parsed.message;
-    } catch {}
+    } catch (err) {
+      console.warn('[im-formatting] failed to parse turn error payload', {
+        stepId: stepRow.id,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
   const known = TURN_FAILURE_REASONS.find(([pattern]) => pattern.test(message));
   const scrubbed = known === undefined ? scrubFailureLine(message) : serverText(locale, known[1]);
@@ -236,13 +263,8 @@ export function unsentFinalAssistantText(
       )
       .all()
       .map((row) => ({ name: toolCallNameOf(row.content), createdAt: row.createdAt }));
-    const noticeCalls = turnCalls.filter((row) => row.name === 'notify_user');
-    const noticeCallAt =
-      noticeCalls.length === 0
-        ? lastNoticeAt
-        : Math.max(...noticeCalls.map((row) => row.createdAt));
     const workedAfterNotice = turnCalls.some(
-      (row) => row.createdAt >= noticeCallAt && !REPLY_ONLY_TOOL_RE.test(row.name),
+      (row) => row.createdAt >= lastNoticeAt && !REPLY_ONLY_TOOL_RE.test(row.name),
     );
     if (!workedAfterNotice) return null;
   }
@@ -262,6 +284,7 @@ export function unsentFinalAssistantText(
     .get();
   const candidates = db
     .select({
+      id: chiefMessage.id,
       content: chiefMessage.content,
       createdAt: chiefMessage.createdAt,
       rowid: sql<number>`rowid`,
@@ -278,21 +301,39 @@ export function unsentFinalAssistantText(
     .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
     .limit(20)
     .all();
-  for (const row of candidates) {
-    const raw = extractText(row.content);
-    if (raw === null || raw.trim() === '') continue;
-    const trimmed = raw.trim();
-    if (row.createdAt < lastNoticeAt) return null;
+  const isAfterLastNotice = (row: { createdAt: number; rowid: number }): boolean => {
+    if (row.createdAt < lastNoticeAt) return false;
     if (
       row.createdAt === lastNoticeAt &&
       latestNoticeRow !== undefined &&
       row.rowid <= latestNoticeRow.rowid
     ) {
-      return null;
+      return false;
     }
+    return true;
+  };
+  const ownSegments: string[] = [];
+  for (const row of [...candidates].reverse()) {
+    if (!isChiefStepReplyId(row.id, stepRow.id)) continue;
+    if (!isAfterLastNotice(row) || isNonTextAssistantRow(row.id, row.content)) continue;
+    const raw = extractText(row.content);
+    if (raw === null || raw.trim() === '') continue;
+    const trimmed = raw.trim();
+    if (sentTexts.has(trimmed)) continue;
+    if (isStrictNoop(trimmed, opts)) continue;
+    if (/\bnotify_user\b|\bprovenance\s*[:=]/i.test(trimmed)) continue;
+    ownSegments.push(trimmed);
+  }
+  if (ownSegments.length > 0) return ownSegments.join('\n\n');
+  for (const row of candidates) {
+    if (isNonTextAssistantRow(row.id, row.content)) continue;
+    const raw = extractText(row.content);
+    if (raw === null || raw.trim() === '') continue;
+    const trimmed = raw.trim();
+    if (!isAfterLastNotice(row)) return null;
     if (sentTexts.has(trimmed)) return null;
     if (isStrictNoop(trimmed, opts)) return null;
-    if (/\bnotify_user\b|\bprovenance\s*[:=]/i.test(trimmed)) return null;
+    if (/\bprovenance\s*[:=]/i.test(trimmed)) return null;
     return trimmed;
   }
   return null;
@@ -336,10 +377,7 @@ export function storeInboundFile(
     ? named
     : `im-file-${index}.${sniffExt(bytes) ?? 'bin'}`;
   const mimeType = attachmentMime(fileName, bytes);
-  validateAttachmentUpload(
-    { db, teamId },
-    { fileName, mimeType, size: bytes.length, scope: 'message' },
-  );
+  validateAttachmentUpload({ db, teamId }, { fileName, mimeType, size: bytes.length });
   const id = newRecordId();
   const key = `${teamId}/${id}.${extOf(fileName)}`;
   writeAttachmentFile(attachmentsDir, key, bytes);
@@ -376,6 +414,11 @@ export function inboundUserText(
   return [...tokens, ...(text === '' ? [] : [text])].join('\n');
 }
 
+const RECAP_COMMAND = /^\/recap$/i;
+
+const RECAP_REQUEST =
+  '对方发来 /recap，想知道离开桌面端以后的情况。只根据这个对话最近几轮的内容，用 3 到 5 条短句列出：做完了什么、什么在等对方确认、出了什么错；没有的就不写。需要核对任务状态时可以查看，不要新建任务，也不要改动任何东西。用对方平时说的语言，只发纯文字要点。';
+
 export function inboundPrompt(
   platform: ImPlatform,
   msg: ImInboundMessage,
@@ -387,7 +430,11 @@ export function inboundPrompt(
   const lines = [
     `主人通过 ${platform} ${where}收到 ${who} 的消息。对方在等你回复，这不是后台事件：照平时一样处理，该建任务就建，该查就查，回复会发回同一个聊天。`,
     '',
-    msg.text === '' ? '（这条消息没有文字，只有下面的附件。）' : msg.text,
+    RECAP_COMMAND.test(msg.text.trim())
+      ? RECAP_REQUEST
+      : msg.text === ''
+        ? '（这条消息没有文字，只有下面的附件。）'
+        : msg.text,
   ];
   if (stored.length > 0) {
     lines.push('', '对方发来的附件（用 attachment 工具打开 attachment= 的 id）：');

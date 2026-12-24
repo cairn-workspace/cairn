@@ -11,7 +11,7 @@ import {
   assertGithubLabelsInProject,
   correctionFromGithubLabels,
   todoGithubLabelIds,
-} from '../src/services/github-labels.js';
+} from '../src/services/integrations/github-labels.js';
 import { bootServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

@@ -21,7 +21,7 @@ import type {
 } from '@cairn/shared';
 import { machineStreamEventSchema } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MachineApiError } from '../src/machine-client.js';
 import { buildCredentialFreeMcpServers, type HostToolDefinition } from '../src/runtime/oar/mcp.js';
 import type { OarRuntimeClient, OarRuntimeSession } from '../src/runtime/oar/worker-adapter.js';
@@ -35,10 +35,8 @@ import type {
   WorkerLifecycleClock,
   WorkerPersistedState,
 } from '../src/runtime/oar/worker-lifecycle.js';
-import {
-  OarWorkerInputQueue,
-  OarWorkerSessionDispatcher,
-} from '../src/runtime/oar/worker-stream.js';
+import { OarWorkerSessionDispatcher } from '../src/runtime/oar/worker-stream.js';
+import { OarWorkerInputQueue } from '../src/runtime/oar/worker-stream-dispatcher.js';
 
 const INSTALLATION: AvailableInstallation = {
   kind: 'available',
@@ -1130,6 +1128,29 @@ describe('OAR worker session lifecycle wiring', () => {
     expect(harness.session.disposed).toBe(true);
   });
 
+  test('a finished run leaves no spool behind even when the server rejected its records', async () => {
+    const harness = createHarness(async () => {
+      throw new MachineApiError(409, 'stream_sequence_conflict');
+    });
+    const discards: string[] = [];
+
+    const result = await runOarWorkerSession(DISPATCH, {
+      ...adapterOptions(harness),
+      lifecycle: {
+        clock: createFakeClock().clock,
+        unackedSpoolFor: (sessionId) => ({
+          append: () => {},
+          trim: () => {},
+          discard: () => discards.push(sessionId),
+        }),
+      },
+    });
+
+    expect(result.status).toBe('failed');
+    expect(result.unackedRecords.length).toBeGreaterThan(0);
+    expect(discards).toEqual([DISPATCH.sessionId]);
+  });
+
   test('re-enters a persisted disposed worker at the dispatched epoch by reopening the native session', async () => {
     // The cold bootstrap session gets a different id; re-entry must reopen the persisted id.
     const harness = createHarness(undefined, 'agy-native-cold', 10);
@@ -1251,7 +1272,6 @@ describe('OAR worker session lifecycle wiring', () => {
     expect(snapshots.at(-1)).toMatchObject({
       phase: 'disposed',
       nextOarSeq: records.length,
-      lastAckedGlobalSeq: records.length,
     });
   });
 
@@ -1621,5 +1641,81 @@ describe('OAR worker session lifecycle wiring', () => {
       ]);
       expect(harness.session.disposed).toBe(true);
     });
+  });
+});
+
+describe('direct resume from disposed epoch cleanup ordering (#5828)', () => {
+  test('runs pending cleanupDescendants strictly before reopenSession when cleanupPending is true (#5828)', async () => {
+    const harness = createHarness();
+    const events: string[] = [];
+    let reopenedAlive = false;
+    const result = await runOarWorkerSession(
+      { ...DISPATCH, runEpoch: 2 },
+      {
+        ...adapterOptions(harness),
+        lifecycle: {
+          persistedState: {
+            sessionId: DISPATCH.sessionId,
+            nativeSessionId: 'nat-1',
+            runEpoch: 1,
+            nextOarSeq: 2,
+            lastAckedGlobalSeq: 2,
+            phase: 'disposed',
+            cleanupPending: true,
+          },
+          cleanupDescendants: async (nativeId) => {
+            events.push(`cleanupDescendants(${nativeId}) [reopenedAlive=${reopenedAlive}]`);
+          },
+          reopenSession: async (nativeId) => {
+            events.push(`reopenSession(${nativeId})`);
+            reopenedAlive = true;
+            const session = new FakeOarSession(nativeId);
+            const origDispose = session.dispose.bind(session);
+            session.dispose = async () => {
+              reopenedAlive = false;
+              events.push(`session.dispose(${nativeId})`);
+              await origDispose();
+            };
+            return session;
+          },
+        },
+      },
+    );
+    expect(result.status).toBe('completed');
+    expect(events[0]).toBe('cleanupDescendants(nat-1) [reopenedAlive=false]');
+    expect(events[1]).toBe('reopenSession(nat-1)');
+    expect(events.some((e) => e.includes('[reopenedAlive=true]'))).toBe(false);
+  });
+
+  test('skips pre-resume cleanupDescendants when persisted cleanupPending is false (#5828)', async () => {
+    const harness = createHarness();
+    const events: string[] = [];
+    const result = await runOarWorkerSession(
+      { ...DISPATCH, runEpoch: 2 },
+      {
+        ...adapterOptions(harness),
+        lifecycle: {
+          persistedState: {
+            sessionId: DISPATCH.sessionId,
+            nativeSessionId: 'nat-2',
+            runEpoch: 1,
+            nextOarSeq: 2,
+            lastAckedGlobalSeq: 2,
+            phase: 'disposed',
+            cleanupPending: false,
+          },
+          cleanupDescendants: async (nativeId) => {
+            events.push(`cleanupDescendants(${nativeId})`);
+          },
+          reopenSession: async (nativeId) => {
+            events.push(`reopenSession(${nativeId})`);
+            return new FakeOarSession(nativeId);
+          },
+        },
+      },
+    );
+    expect(result.status).toBe('completed');
+    expect(events[0]).toBe('reopenSession(nat-2)');
+    expect(events.filter((e) => e === 'cleanupDescendants(nat-2)')).toHaveLength(1);
   });
 });

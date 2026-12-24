@@ -16,22 +16,22 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
-import { CARD_ENDINGS, proposeAction } from '../src/services/action-proposals.js';
-import { executeAction } from '../src/services/action-registry.js';
-import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import {
-  announceQuestion,
-  answerQuestion,
-  createOrGetQuestion,
-} from '../src/services/chief-questions.js';
-import { coordinatorInputs } from '../src/services/coordinator-inputs.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { executeAction } from '../src/services/actions/action-registry.js';
 import {
   effectDedupeKey,
   effectRegistry,
   recordEffect,
   runEffectRow,
-} from '../src/services/external-effects.js';
+} from '../src/services/actions/external-effects.js';
+import { CARD_ENDINGS, proposeAction } from '../src/services/actions/proposal-store.js';
+import { coordinatorInputs } from '../src/services/coordinator/coordinator-inputs.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import {
+  announceQuestion,
+  answerQuestion,
+  createOrGetQuestion,
+} from '../src/services/coordinator/coordinator-questions.js';
 import { createImService, type ImService } from '../src/services/im/core.js';
 import { ImSendError } from '../src/services/im/errors.js';
 import { setImRuntime } from '../src/services/im/runtime.js';
@@ -43,9 +43,9 @@ import type {
   ImInboundMessage,
   ImOutboundMessage,
 } from '../src/services/im/types.js';
-import { upsertChiefRow } from '../src/services/machine-deps.js';
-import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
-import { notifyChiefMessage } from '../src/services/notifications.js';
+import { upsertChiefRow } from '../src/services/machines/machine-deps.js';
+import { executeMemoryToolForStep } from '../src/services/memory/memory-corrections.js';
+import { notifyChiefMessage } from '../src/services/notifications/notifications.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 let s: TestServer;
@@ -392,6 +392,23 @@ describe('inbound turns and origin scoping', () => {
       content: 'what is on my plate?',
     });
     expect(stepRow.ownerMessageIds).toContain(row?.id);
+  });
+
+  test('/recap asks the Coordinator for the recent state of this conversation, and stays /recap on screen', async () => {
+    await connectAndPair('55');
+    sessions[0]?.handlers.onMessage(inbound('55', ' /Recap '));
+    const turn = latestChiefStep();
+    expect(turn.prompt).toContain('什么在等对方确认');
+    expect(turn.prompt).toContain('不要新建任务');
+    expect(imRows().map((row) => String(row.content).trim())).toEqual(['/Recap']);
+  });
+
+  test('a message that only mentions /recap is passed on as written', async () => {
+    await connectAndPair('55');
+    sessions[0]?.handlers.onMessage(inbound('55', '/recap 是什么意思'));
+    const turn = latestChiefStep();
+    expect(turn.prompt).toContain('/recap 是什么意思');
+    expect(turn.prompt).not.toContain('什么在等对方确认');
   });
 
   test('two messages before the turn starts coalesce into one turn with both bubbles', async () => {
@@ -1698,7 +1715,7 @@ describe('Wave 4B UX fixes', () => {
       'A? B?',
       'A is the first letter; B is the second.',
       (threadId) => {
-        toolRow('notify-a', threadId, 'notify_user', nowMs());
+        toolRow('notify-a', threadId, 'suggest_replies', nowMs());
         reply(threadId, 'close-a', 'A is letter one, B is letter two.', 5);
       },
     );
@@ -1710,15 +1727,10 @@ describe('Wave 4B UX fixes', () => {
     });
     expect(worked).toEqual(['Looking it up.', 'The latest version is 2.1.']);
 
-    const sameMessage = await runTurn(
-      'look it up again',
-      'Checking now.',
-      (threadId, startedAt) => {
-        toolRow('notify-c', threadId, 'notify_user', startedAt);
-        toolRow('search-c', threadId, 'web_search', startedAt);
-        reply(threadId, 'answer-c', 'The latest version is 2.2.', 5);
-      },
-    );
+    const sameMessage = await runTurn('look it up again', 'Checking now.', (threadId) => {
+      toolRow('search-c', threadId, 'web_search', nowMs());
+      reply(threadId, 'answer-c', 'The latest version is 2.2.', 5);
+    });
     expect(sameMessage).toEqual(['Checking now.', 'The latest version is 2.2.']);
   });
 
@@ -1917,12 +1929,12 @@ describe('honest IM turn failures', () => {
     sessions[0]?.handlers.onMessage(inbound('55', 'unknown failure'));
     failTurn(
       latestChiefStep().id,
-      'boom https://provider.example/x at /Users/ian/secret/file.ts:12\nsecond line',
+      'boom https://provider.example/x at /Users/alice/secret/file.ts:12\nsecond line',
     );
 
     await vi.waitFor(() => expect(sentTexts()).toContain(failureText('boom at')));
     expect(sentTexts().every((text) => !text.includes('http'))).toBe(true);
-    expect(sentTexts().every((text) => !text.includes('/Users/ian'))).toBe(true);
+    expect(sentTexts().every((text) => !text.includes('/Users/alice'))).toBe(true);
     expect(sentTexts().every((text) => !text.includes('second line'))).toBe(true);
   });
 

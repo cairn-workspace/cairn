@@ -1,4 +1,4 @@
-import { setCoordinatorWake } from '../../apps/server/src/services/coordinator-context.js';
+import { setCoordinatorWake } from '../../apps/server/src/services/coordinator/coordinator-context.js';
 
 export function activateInServer(): void {
   setCoordinatorWake(() => {});

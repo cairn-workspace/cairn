@@ -1,0 +1,659 @@
+import type {
+  CreateScheduleBody,
+  PatchScheduleBody,
+  ScheduleRecord,
+  UpdateScheduleBody,
+  UserRecord,
+} from '@cairn/shared';
+import { AUTOMATION_PRECHECK_DEFAULT_TIMEOUT_MS, isChiefSideThreadId } from '@cairn/shared';
+import { and, eq, inArray } from 'drizzle-orm';
+import type { Db } from '../../db/client.js';
+import { chiefThread, project, schedule, todo } from '../../db/schema.js';
+import { HttpError } from '../../lib/errors.js';
+import { newRecordId, nowMs } from '../../lib/ids.js';
+import { newWebhookToken, webhookSecretOf } from '../../lib/webhook-token.js';
+import { projectOfTodo } from '../projects/git.js';
+import { outsideArchivedProject } from '../projects/project-visibility.js';
+import { assertProjectWritable } from '../projects/project-writable.js';
+import { clearManualTriggerKeySql } from './automation-pipeline.js';
+
+import {
+  assertValidTimezone,
+  computeNextRunAt,
+  cronExpressionFor,
+  isRecurring,
+  isTriggerKind,
+  ownerTimeZone,
+  type ScheduleDeps,
+  type ScheduleRow,
+} from './schedule-cadence.js';
+import { clearScheduleDueEvent, notifyScheduleClock } from './schedule-dispatch.js';
+
+const SQLITE_IN_CHUNK_SIZE = 500;
+
+function chunkIds(ids: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += SQLITE_IN_CHUNK_SIZE) {
+    chunks.push(ids.slice(i, i + SQLITE_IN_CHUNK_SIZE));
+  }
+  return chunks;
+}
+
+type TodoRow = typeof todo.$inferSelect;
+
+type ChiefThreadRow = typeof chiefThread.$inferSelect;
+
+type ProjectRow = typeof project.$inferSelect;
+
+function buildTodoScheduleRecord(
+  row: ScheduleRow,
+  todoRow: TodoRow,
+  projectRow: ProjectRow | undefined,
+): ScheduleRecord {
+  return {
+    id: row.id,
+    teamId: row.teamId,
+    projectId: row.projectId,
+    todoId: row.todoId,
+    chiefThreadId: null,
+    kind: row.kind,
+    cron: row.cron,
+    prompt: row.prompt,
+    enabled: row.enabled,
+    at: row.at,
+    tz: row.tz,
+    nextRunAt: row.nextRunAt,
+    lastRunAt: row.lastRunAt,
+    lastRunStatus: row.lastRunStatus,
+    lastRunError: row.lastRunError,
+    pausedReason: row.pausedReason,
+    precheckCommand: row.precheckCommand,
+    precheckTimeoutMs: row.precheckTimeoutMs,
+    skipIfRunning: row.skipIfRunning,
+    consecutiveFailures: row.consecutiveFailures,
+    retryCount: row.retryCount,
+    lastTriggerKey: row.lastTriggerKey,
+    lastPrecheckAt: row.lastPrecheckAt,
+    lastPrecheckExitCode: row.lastPrecheckExitCode,
+    lastPrecheckError: row.lastPrecheckError,
+    triggerSpec: row.triggerSpec,
+    webhookMasked: row.webhookMasked,
+    webhookLastUsedAt: row.webhookLastUsedAt,
+    missedRunWindowMs: row.missedRunWindowMs,
+    createdAt: row.createdAt,
+    createdBy: row.createdBy,
+    todo: {
+      seqNum: todoRow.seqNum,
+      title: todoRow.title,
+      phase: todoRow.phase,
+      projectName: projectRow?.name ?? '',
+      ownerId: todoRow.ownerId ?? todoRow.createdBy ?? '',
+    },
+    thread: null,
+  };
+}
+
+function buildThreadScheduleRecord(
+  row: ScheduleRow,
+  threadRow: ChiefThreadRow,
+  projectRow: ProjectRow | undefined,
+): ScheduleRecord {
+  return {
+    id: row.id,
+    teamId: row.teamId,
+    projectId: row.projectId,
+    todoId: null,
+    chiefThreadId: row.chiefThreadId,
+    kind: row.kind,
+    cron: row.cron,
+    prompt: row.prompt,
+    enabled: row.enabled,
+    at: row.at,
+    tz: row.tz,
+    nextRunAt: row.nextRunAt,
+    lastRunAt: row.lastRunAt,
+    lastRunStatus: row.lastRunStatus,
+    lastRunError: row.lastRunError,
+    pausedReason: row.pausedReason,
+    precheckCommand: row.precheckCommand,
+    precheckTimeoutMs: row.precheckTimeoutMs,
+    skipIfRunning: row.skipIfRunning,
+    consecutiveFailures: row.consecutiveFailures,
+    retryCount: row.retryCount,
+    lastTriggerKey: row.lastTriggerKey,
+    lastPrecheckAt: row.lastPrecheckAt,
+    lastPrecheckExitCode: row.lastPrecheckExitCode,
+    lastPrecheckError: row.lastPrecheckError,
+    triggerSpec: row.triggerSpec,
+    webhookMasked: row.webhookMasked,
+    webhookLastUsedAt: row.webhookLastUsedAt,
+    missedRunWindowMs: row.missedRunWindowMs,
+    createdAt: row.createdAt,
+    createdBy: row.createdBy,
+    todo: null,
+    thread: {
+      id: threadRow.id,
+      title: threadRow.title || row.prompt.trim().slice(0, 60) || 'Coordinator',
+      projectName: projectRow?.name ?? '',
+    },
+  };
+}
+
+export function toScheduleRecord(deps: ScheduleDeps, row: ScheduleRow): ScheduleRecord | null {
+  if (row.todoId !== null) {
+    const todoRow = deps.db
+      .select()
+      .from(todo)
+      .where(and(eq(todo.id, row.todoId), eq(todo.teamId, row.teamId)))
+      .get();
+    if (!todoRow) return null;
+    const projectRow = projectOfTodo(deps.db, todoRow);
+    return buildTodoScheduleRecord(row, todoRow, projectRow);
+  }
+  if (row.chiefThreadId === null) return null;
+  const threadRow = deps.db
+    .select()
+    .from(chiefThread)
+    .where(and(eq(chiefThread.id, row.chiefThreadId), eq(chiefThread.teamId, row.teamId)))
+    .get();
+  if (!threadRow) return null;
+  const projectRow =
+    threadRow.projectId !== null
+      ? deps.db
+          .select()
+          .from(project)
+          .where(and(eq(project.id, threadRow.projectId), eq(project.teamId, row.teamId)))
+          .get()
+      : undefined;
+  return buildThreadScheduleRecord(row, threadRow, projectRow);
+}
+
+export function listSchedules(deps: ScheduleDeps, teamId: string): ScheduleRecord[] {
+  const rows = deps.db
+    .select()
+    .from(schedule)
+    .where(and(eq(schedule.teamId, teamId), outsideArchivedProject(deps.db, schedule.projectId)))
+    .all();
+  if (rows.length === 0) return [];
+
+  const todoIds = new Set<string>();
+  const threadIds = new Set<string>();
+  for (const row of rows) {
+    if (row.todoId !== null) {
+      todoIds.add(row.todoId);
+    } else if (row.chiefThreadId !== null) {
+      threadIds.add(row.chiefThreadId);
+    }
+  }
+
+  const todosById = new Map<string, TodoRow>();
+  for (const chunk of chunkIds(Array.from(todoIds))) {
+    const matched = deps.db
+      .select()
+      .from(todo)
+      .where(and(eq(todo.teamId, teamId), inArray(todo.id, chunk)))
+      .all();
+    for (const item of matched) todosById.set(item.id, item);
+  }
+
+  const threadsById = new Map<string, ChiefThreadRow>();
+  for (const chunk of chunkIds(Array.from(threadIds))) {
+    const matched = deps.db
+      .select()
+      .from(chiefThread)
+      .where(and(eq(chiefThread.teamId, teamId), inArray(chiefThread.id, chunk)))
+      .all();
+    for (const item of matched) threadsById.set(item.id, item);
+  }
+
+  const projectIds = new Set<string>();
+  for (const item of todosById.values()) {
+    if (item.projectId !== null) projectIds.add(item.projectId);
+  }
+  for (const item of threadsById.values()) {
+    if (item.projectId !== null) projectIds.add(item.projectId);
+  }
+
+  const projectsById = new Map<string, ProjectRow>();
+  for (const chunk of chunkIds(Array.from(projectIds))) {
+    const matched = deps.db
+      .select()
+      .from(project)
+      .where(and(eq(project.teamId, teamId), inArray(project.id, chunk)))
+      .all();
+    for (const item of matched) projectsById.set(item.id, item);
+  }
+
+  const records: ScheduleRecord[] = [];
+  for (const row of rows) {
+    if (row.todoId !== null) {
+      const todoRow = todosById.get(row.todoId);
+      if (!todoRow) continue;
+      const projectRow =
+        todoRow.projectId !== null ? projectsById.get(todoRow.projectId) : undefined;
+      records.push(buildTodoScheduleRecord(row, todoRow, projectRow));
+      continue;
+    }
+    if (row.chiefThreadId === null) continue;
+    const threadRow = threadsById.get(row.chiefThreadId);
+    if (!threadRow) continue;
+    const projectRow =
+      threadRow.projectId !== null ? projectsById.get(threadRow.projectId) : undefined;
+    records.push(buildThreadScheduleRecord(row, threadRow, projectRow));
+  }
+  return records;
+}
+
+function scheduleProjectId(
+  db: Db,
+  row: Pick<ScheduleRow, 'projectId' | 'todoId' | 'chiefThreadId'>,
+): string | null {
+  if (row.projectId !== null) return row.projectId;
+  if (row.todoId !== null) {
+    return (
+      db.select({ projectId: todo.projectId }).from(todo).where(eq(todo.id, row.todoId)).get()
+        ?.projectId ?? null
+    );
+  }
+  if (row.chiefThreadId !== null) {
+    return (
+      db
+        .select({ projectId: chiefThread.projectId })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, row.chiefThreadId))
+        .get()?.projectId ?? null
+    );
+  }
+  return null;
+}
+
+export function assertScheduleProjectWritable(
+  db: Db,
+  teamId: string,
+  row: Pick<ScheduleRow, 'projectId' | 'todoId' | 'chiefThreadId'>,
+): void {
+  const projectId = scheduleProjectId(db, row);
+  if (projectId !== null) assertProjectWritable(db, teamId, projectId);
+}
+
+export function assertScheduleTargetActive(
+  db: Db,
+  teamId: string,
+  target: { todoId: string | null; chiefThreadId: string | null; projectId: string | null },
+): void {
+  if (target.todoId !== null) {
+    const todoRow = db.select().from(todo).where(eq(todo.id, target.todoId)).get();
+    if (todoRow && todoRow.archivedAt !== null) {
+      throw new HttpError(409, 'This schedule belongs to an archived thread');
+    }
+  }
+  if (target.chiefThreadId !== null) {
+    const threadRow = db
+      .select()
+      .from(chiefThread)
+      .where(eq(chiefThread.id, target.chiefThreadId))
+      .get();
+    if (threadRow && threadRow.archivedAt !== null) {
+      throw new HttpError(409, 'This schedule belongs to an archived thread');
+    }
+  }
+  assertScheduleProjectWritable(db, teamId, target);
+}
+
+export function createSchedule(
+  deps: ScheduleDeps,
+  input: CreateScheduleBody & { teamId: string; createdBy: string },
+  options: { webhookToken?: string } = {},
+): ScheduleRecord {
+  const hasTodo = input.todoId !== undefined;
+  const hasThread = input.chiefThreadId !== undefined;
+  if (hasTodo === hasThread) {
+    throw new HttpError(400, 'schedule requires exactly one of todoId or chiefThreadId');
+  }
+  let projectId: string | null = null;
+  let todoId: string | null = null;
+  let chiefThreadId: string | null = null;
+  if (input.todoId !== undefined) {
+    const todoRow = deps.db.select().from(todo).where(eq(todo.id, input.todoId)).get();
+    if (!todoRow || todoRow.teamId !== input.teamId) {
+      throw new HttpError(404, `todo ${input.todoId} not found`);
+    }
+    projectId = input.projectId ?? todoRow.projectId;
+    if (projectId !== todoRow.projectId) {
+      throw new HttpError(400, 'invalid projectId: todo belongs to another project');
+    }
+    todoId = todoRow.id;
+  } else if (input.chiefThreadId !== undefined) {
+    const threadRow = deps.db
+      .select()
+      .from(chiefThread)
+      .where(eq(chiefThread.id, input.chiefThreadId))
+      .get();
+    if (!threadRow || threadRow.teamId !== input.teamId || isChiefSideThreadId(threadRow.id)) {
+      throw new HttpError(404, `chief thread ${input.chiefThreadId} not found`);
+    }
+    if (input.kind === 'event' && input.triggerSpec?.topic === 'todo.build.completed') {
+      throw new HttpError(400, 'Coordinator-thread schedule cannot use event trigger');
+    }
+    if ((input.prompt?.trim() ?? '') === '') {
+      throw new HttpError(400, 'Coordinator-thread schedule requires non-empty prompt');
+    }
+    projectId = input.projectId !== undefined ? input.projectId : threadRow.projectId;
+    if (projectId !== threadRow.projectId) {
+      throw new HttpError(400, 'invalid projectId: thread belongs to another project');
+    }
+    if (projectId !== null) {
+      const projectRow = deps.db.select().from(project).where(eq(project.id, projectId)).get();
+      if (!projectRow || projectRow.teamId !== input.teamId) {
+        throw new HttpError(404, `project ${projectId} not found`);
+      }
+    }
+    chiefThreadId = threadRow.id;
+  }
+  assertScheduleTargetActive(deps.db, input.teamId, { todoId, chiefThreadId, projectId });
+  const tz = input.tz ?? ownerTimeZone(deps.db, input.teamId);
+  assertValidTimezone(tz);
+  const now = nowMs();
+  const id = newRecordId();
+  const at = input.at ?? null;
+  const cron = cronExpressionFor(input.kind, at, tz, input.cron ?? null);
+  const webhook =
+    input.kind === 'webhook'
+      ? webhookSecretOf(options.webhookToken ?? newWebhookToken().token)
+      : null;
+  const triggerSpec = isTriggerKind(input.kind) ? (input.triggerSpec ?? null) : null;
+  const waitTimeoutMs = triggerSpec?.wait?.timeoutMs;
+  const enabled = input.enabled ?? true;
+  const computedNextRunAt = isTriggerKind(input.kind)
+    ? waitTimeoutMs !== undefined
+      ? now + waitTimeoutMs
+      : null
+    : computeNextRunAt(input.kind, at, tz, now, cron);
+  const nextRunAt = enabled ? computedNextRunAt : null;
+  const values = {
+    id,
+    teamId: input.teamId,
+    projectId,
+    todoId,
+    chiefThreadId,
+    kind: input.kind,
+    at,
+    cron,
+    prompt: input.prompt ?? '',
+    enabled,
+    tz,
+    triggerSpec,
+    webhookTokenHash: webhook?.hash ?? null,
+    webhookMasked: webhook?.masked ?? null,
+    webhookDeliveries: input.kind === 'webhook' ? [] : null,
+    webhookLastUsedAt: null,
+    missedRunWindowMs: input.missedRunWindowMs ?? null,
+    createdAt: now,
+    nextRunAt,
+    lastRunAt: null,
+    lastRunStatus: null,
+    lastRunError: null,
+    lastRunStepId: null,
+    retryNotBefore: null,
+    pausedReason: null,
+    precheckCommand: input.precheckCommand ?? null,
+    precheckTimeoutMs: input.precheckTimeoutMs ?? AUTOMATION_PRECHECK_DEFAULT_TIMEOUT_MS,
+    skipIfRunning: input.skipIfRunning ?? false,
+    consecutiveFailures: 0,
+    retryCount: 0,
+    lastTriggerKey: null,
+    lastPrecheckAt: null,
+    lastPrecheckExitCode: null,
+    lastPrecheckError: null,
+    createdBy: input.createdBy,
+  };
+  if (todoId !== null) {
+    const { id: _id, createdAt: _createdAt, ...updateValues } = values;
+    deps.db.transaction(() => {
+      deps.db
+        .insert(schedule)
+        .values(values)
+        .onConflictDoUpdate({ target: schedule.todoId, set: updateValues })
+        .run();
+      const persisted = deps.db
+        .select({ id: schedule.id })
+        .from(schedule)
+        .where(eq(schedule.todoId, todoId))
+        .get();
+      if (persisted !== undefined && persisted.id !== id) {
+        clearScheduleDueEvent(deps.db, persisted.id);
+      }
+    });
+  } else {
+    deps.db.insert(schedule).values(values).run();
+  }
+  const row =
+    todoId !== null
+      ? deps.db.select().from(schedule).where(eq(schedule.todoId, todoId)).get()
+      : deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
+  const record = row ? toScheduleRecord(deps, row) : null;
+  if (!record) throw new Error('schedule missing after insert');
+  notifyScheduleClock(deps.db, deps);
+  return record;
+}
+
+export interface UpdateScheduleResult {
+  record: ScheduleRecord;
+  webhookToken: string | null;
+}
+
+export function updateSchedule(
+  deps: ScheduleDeps,
+  id: string,
+  input: UpdateScheduleBody & { teamId: string },
+  options: { webhookToken?: string } = {},
+): UpdateScheduleResult | null {
+  const existing = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
+  if (!existing || existing.teamId !== input.teamId) return null;
+  if (input.todoId !== undefined && input.todoId !== existing.todoId) {
+    throw new HttpError(400, 'invalid todoId: schedule belongs to another todo');
+  }
+  if (input.chiefThreadId !== undefined && input.chiefThreadId !== existing.chiefThreadId) {
+    throw new HttpError(400, 'invalid chiefThreadId: schedule belongs to another thread');
+  }
+  if (input.projectId !== undefined && input.projectId !== existing.projectId) {
+    throw new HttpError(400, 'invalid projectId: target belongs to another project');
+  }
+  assertScheduleTargetActive(deps.db, input.teamId, existing);
+  const nextPrompt = input.prompt ?? existing.prompt;
+  if (
+    existing.chiefThreadId !== null &&
+    input.kind === 'event' &&
+    input.triggerSpec?.topic === 'todo.build.completed'
+  ) {
+    throw new HttpError(400, 'Coordinator-thread schedule cannot use event trigger');
+  }
+  if (existing.chiefThreadId !== null && nextPrompt.trim() === '') {
+    throw new HttpError(400, 'Coordinator-thread schedule requires non-empty prompt');
+  }
+  const tz = input.tz ?? existing.tz;
+  assertValidTimezone(tz);
+  const now = nowMs();
+  const at = input.at ?? null;
+  const cron = cronExpressionFor(input.kind, at, tz, input.cron ?? null);
+  const enabled = input.enabled ?? existing.enabled;
+  const isWebhook = input.kind === 'webhook';
+  const rotate = isWebhook && input.rotateWebhook === true;
+  const needsFreshWebhook =
+    isWebhook && (existing.kind !== 'webhook' || existing.webhookTokenHash === null || rotate);
+  const issuedToken = needsFreshWebhook ? (options.webhookToken ?? newWebhookToken().token) : null;
+  const webhook = issuedToken !== null ? webhookSecretOf(issuedToken) : null;
+  const triggerSpec = !isTriggerKind(input.kind)
+    ? null
+    : input.triggerSpec !== undefined
+      ? input.triggerSpec
+      : existing.kind === input.kind
+        ? existing.triggerSpec
+        : null;
+  const triggerSpecChanged = JSON.stringify(triggerSpec) !== JSON.stringify(existing.triggerSpec);
+  const timingChanged =
+    input.kind !== existing.kind ||
+    at !== existing.at ||
+    cron !== existing.cron ||
+    tz !== existing.tz ||
+    enabled !== existing.enabled ||
+    triggerSpecChanged ||
+    (isWebhook && input.rotateWebhook === true);
+  const waitTimeoutMs = triggerSpec?.wait?.timeoutMs;
+  const rearmTriggerWait =
+    isTriggerKind(input.kind) &&
+    enabled &&
+    (!existing.enabled || existing.kind !== input.kind || rotate || triggerSpecChanged);
+  const validatedNextRunAt = isTriggerKind(input.kind)
+    ? null
+    : computeNextRunAt(input.kind, at, tz, now, cron);
+  const nextRunAt = !enabled
+    ? null
+    : !timingChanged
+      ? existing.nextRunAt
+      : isTriggerKind(input.kind)
+        ? rearmTriggerWait
+          ? waitTimeoutMs !== undefined
+            ? now + waitTimeoutMs
+            : null
+          : existing.nextRunAt
+        : validatedNextRunAt;
+  const webhookPatch = !isWebhook
+    ? {
+        webhookTokenHash: null,
+        webhookMasked: null,
+        webhookDeliveries: null,
+        webhookLastUsedAt: null,
+      }
+    : webhook !== null
+      ? {
+          webhookTokenHash: webhook.hash,
+          webhookMasked: webhook.masked,
+          webhookDeliveries: [],
+          webhookLastUsedAt: null,
+        }
+      : {};
+  deps.db.transaction(() => {
+    deps.db
+      .update(schedule)
+      .set({
+        kind: input.kind,
+        at,
+        cron,
+        prompt: input.prompt ?? existing.prompt,
+        enabled,
+        tz,
+        triggerSpec,
+        missedRunWindowMs:
+          input.missedRunWindowMs !== undefined
+            ? input.missedRunWindowMs
+            : existing.missedRunWindowMs,
+        nextRunAt,
+        pausedReason: enabled ? null : existing.pausedReason,
+        precheckCommand:
+          input.precheckCommand !== undefined ? input.precheckCommand : existing.precheckCommand,
+        precheckTimeoutMs: input.precheckTimeoutMs ?? existing.precheckTimeoutMs,
+        skipIfRunning:
+          input.skipIfRunning !== undefined ? input.skipIfRunning : existing.skipIfRunning,
+        retryNotBefore: !enabled || timingChanged ? null : existing.retryNotBefore,
+        ...(enabled && !existing.enabled ? { consecutiveFailures: 0, retryCount: 0 } : {}),
+        ...(rearmTriggerWait
+          ? { lastTriggerKey: null }
+          : !enabled || timingChanged
+            ? { lastTriggerKey: clearManualTriggerKeySql() }
+            : {}),
+        ...webhookPatch,
+      })
+      .where(eq(schedule.id, id))
+      .run();
+    if (timingChanged) clearScheduleDueEvent(deps.db, id);
+  });
+  const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
+  const record = row ? toScheduleRecord(deps, row) : null;
+  if (!record) return null;
+  notifyScheduleClock(deps.db, deps);
+  return { record, webhookToken: issuedToken };
+}
+
+export function deleteSchedule(
+  deps: ScheduleDeps & { user: UserRecord },
+  id: string,
+  teamId: string,
+): boolean {
+  const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
+  if (!row || row.teamId !== teamId) return false;
+  assertScheduleProjectWritable(deps.db, teamId, row);
+  deps.db.delete(schedule).where(eq(schedule.id, id)).run();
+  notifyScheduleClock(deps.db, deps);
+  return true;
+}
+
+export function reenableSchedule(
+  deps: ScheduleDeps,
+  id: string,
+  now = nowMs(),
+): ScheduleRow | null {
+  const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
+  if (row === undefined) return null;
+  const nextRunAt = isRecurring(row.kind)
+    ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
+    : isTriggerKind(row.kind)
+      ? row.triggerSpec?.wait?.timeoutMs !== undefined
+        ? now + row.triggerSpec.wait.timeoutMs
+        : null
+      : row.at !== null && row.at > now
+        ? row.at
+        : null;
+  deps.db.transaction(() => {
+    deps.db
+      .update(schedule)
+      .set({
+        enabled: true,
+        pausedReason: null,
+        retryNotBefore: null,
+        nextRunAt,
+        consecutiveFailures: 0,
+        retryCount: 0,
+        lastTriggerKey: isTriggerKind(row.kind) ? null : clearManualTriggerKeySql(),
+      })
+      .where(eq(schedule.id, id))
+      .run();
+    clearScheduleDueEvent(deps.db, id);
+  });
+  notifyScheduleClock(deps.db, deps);
+  return deps.db.select().from(schedule).where(eq(schedule.id, id)).get() ?? null;
+}
+
+export function setScheduleEnabled(
+  deps: ScheduleDeps,
+  id: string,
+  body: PatchScheduleBody,
+  teamId: string,
+): ScheduleRecord | null {
+  const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
+  if (!row || row.teamId !== teamId) return null;
+  if (body.enabled) {
+    assertScheduleTargetActive(deps.db, teamId, row);
+  } else {
+    assertScheduleProjectWritable(deps.db, teamId, row);
+  }
+  if (row.enabled !== body.enabled) {
+    if (body.enabled) {
+      const updated = reenableSchedule(deps, id);
+      return updated ? toScheduleRecord(deps, updated) : null;
+    }
+    deps.db
+      .update(schedule)
+      .set({
+        enabled: false,
+        nextRunAt: null,
+        retryNotBefore: null,
+        lastTriggerKey: clearManualTriggerKeySql(),
+      })
+      .where(eq(schedule.id, id))
+      .run();
+  }
+  const updated = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
+  notifyScheduleClock(deps.db, deps);
+  return updated ? toScheduleRecord(deps, updated) : null;
+}

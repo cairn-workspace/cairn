@@ -1,4 +1,9 @@
-import { ATTACHMENT_EXT_SOURCE, INLINE_IMAGE_MIME_BY_EXT } from './attachment-token.js';
+import {
+  ATTACHMENT_EXT_SOURCE,
+  IMAGE_ATTACHMENT_EXTS,
+  INLINE_IMAGE_MIME_BY_EXT,
+} from './attachment-token.js';
+import { AUDIO_MEDIA_TYPES, VIDEO_MEDIA_TYPES } from './media-types.js';
 
 const EXT_ONLY = new RegExp(`^${ATTACHMENT_EXT_SOURCE}$`);
 
@@ -229,3 +234,55 @@ export function inlineImageMimeOfBytes(bytes: Uint8Array): string | null {
 export const ATTACHMENT_ACCEPT = Object.keys(ATTACHMENT_TYPES)
   .map((ext) => `.${ext}`)
   .join(',');
+
+export const IMAGE_ATTACHMENT_ACCEPT = IMAGE_ATTACHMENT_EXTS.map((ext) => `.${ext}`).join(',');
+
+const STATIC_ASSET_MIME_BY_EXT: Readonly<Record<string, string>> = {
+  webmanifest: 'application/manifest+json',
+  woff: 'font/woff',
+  woff2: 'font/woff2',
+  ttf: 'font/ttf',
+  map: 'application/json',
+  wasm: 'application/wasm',
+};
+
+function normalizeExt(extOrPath: string): string {
+  const trimmed = extOrPath.trim().toLowerCase();
+  if (trimmed === '') return '';
+  const dot = trimmed.lastIndexOf('.');
+  return dot >= 0 ? trimmed.slice(dot + 1) : trimmed;
+}
+
+export function mimeByExtension(extOrPath: string): string | undefined {
+  const ext = normalizeExt(extOrPath);
+  if (ext === '') return undefined;
+  if (Object.hasOwn(ATTACHMENT_TYPES, ext)) return ATTACHMENT_TYPES[ext]?.mime;
+  if (Object.hasOwn(VIDEO_MEDIA_TYPES, ext)) return VIDEO_MEDIA_TYPES[ext];
+  if (Object.hasOwn(AUDIO_MEDIA_TYPES, ext)) return AUDIO_MEDIA_TYPES[ext];
+  if (Object.hasOwn(STATIC_ASSET_MIME_BY_EXT, ext)) return STATIC_ASSET_MIME_BY_EXT[ext];
+  return undefined;
+}
+
+export function contentTypeByExtension(extOrPath: string): string | undefined {
+  const mime = mimeByExtension(extOrPath);
+  if (mime === undefined) return undefined;
+  return mime.startsWith('text/') ? `${mime}; charset=utf-8` : mime;
+}
+
+const IMAGE_EXT_BY_MIME: Readonly<Record<string, string>> = (() => {
+  const out: Record<string, string> = { 'image/jpg': 'jpg' };
+  for (const [ext, entry] of Object.entries(ATTACHMENT_TYPES)) {
+    if (entry.kind !== 'image') continue;
+    const preferred = ext === 'jpeg' ? 'jpg' : ext;
+    if (!(entry.mime in out)) out[entry.mime] = preferred;
+    for (const extra of entry.extraMimes ?? []) {
+      if (!(extra in out)) out[extra] = preferred;
+    }
+  }
+  return out;
+})();
+
+export function imageExtensionByMime(mime: string): string | undefined {
+  const normalized = mime.split(';')[0]?.trim().toLowerCase() ?? '';
+  return Object.hasOwn(IMAGE_EXT_BY_MIME, normalized) ? IMAGE_EXT_BY_MIME[normalized] : undefined;
+}

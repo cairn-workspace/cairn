@@ -1,5 +1,5 @@
 import type { Locale, ServerTextKey } from '@cairn/shared';
-import { decisionOfOption, serverText } from '@cairn/shared';
+import { decisionOfOption, serverText, taskShipConflictReasonSchema } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
@@ -9,15 +9,20 @@ import {
   type imConnection,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { answerProposal, dispatchActionWakes, type ProposalStatus } from '../action-proposals.js';
-import { answerChiefQuestion, type ChiefDeps } from '../chief.js';
+import { newRecordId } from '../../lib/ids.js';
+import {
+  answerProposal,
+  dispatchActionWakes,
+  type ProposalStatus,
+} from '../actions/action-proposals.js';
 import {
   askQuestionContentOf,
   proposalIdOfCard,
   publishQuestion,
-} from '../chief-question-store.js';
-import type { OarWorkerDispatchDeps } from '../oar-worker-dispatch.js';
-import { answerForwardedCard } from '../thread-message.js';
+} from '../coordinator/coordinator-question-store.js';
+import { answerChiefQuestion, type ChiefDeps } from '../coordinator/service.js';
+import type { OarWorkerDispatchDeps } from '../oar/oar-worker-dispatch.js';
+import { answerForwardedCard } from '../tasks/thread-message.js';
 import type { ImSendScope } from './delivery.js';
 import { imCallback } from './formatting.js';
 import type { ImInboundAction, ImLiveSession, ImOutboundMessage } from './types.js';
@@ -35,6 +40,7 @@ const PROPOSAL_ENDING_KEYS = {
 export interface ImCardHandlerDeps {
   deps: ChiefDeps & {
     reposDir: string;
+    dataDir?: string;
     oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
   };
   imLocale(): Locale;
@@ -283,11 +289,25 @@ export function createImCardHandler(ctx: ImCardHandlerDeps) {
       );
     } catch (error) {
       if (error instanceof HttpError) {
-        settleCardUi(connId, action, serverText(ctx.imLocale(), 'im_card_processed'));
+        const mergeRefused = taskShipConflictReasonSchema.safeParse(error.reason).success;
+        if (!mergeRefused) {
+          settleCardUi(connId, action, serverText(ctx.imLocale(), 'im_card_processed'));
+        }
         ctx.enqueueSend(
           connId,
-          { ...chat, text: serverText(ctx.imLocale(), 'im_card_already_handled') },
-          { kind: 'imConnection', id: connId, dedupe: `card-fail:${parsed.requestId}` },
+          {
+            ...chat,
+            text: mergeRefused
+              ? error.message
+              : serverText(ctx.imLocale(), 'im_card_already_handled'),
+          },
+          {
+            kind: 'imConnection',
+            id: connId,
+            dedupe: mergeRefused
+              ? `merge-refused:${parsed.requestId}:${newRecordId()}`
+              : `card-fail:${parsed.requestId}`,
+          },
         );
         return;
       }

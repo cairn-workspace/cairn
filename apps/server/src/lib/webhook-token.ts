@@ -1,4 +1,5 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { timingSafeBytesEqual } from '@cairn/shared/timing-safe';
 import { sha256Hex } from './crypto.js';
 
 export interface WebhookSecret {
@@ -20,7 +21,8 @@ export function newWebhookToken(): WebhookSecret {
 }
 
 export function webhookTokenMatches(expectedHash: string, token: string): boolean {
-  const expected = Buffer.from(expectedHash, 'utf8');
-  const actual = Buffer.from(sha256Hex(token), 'utf8');
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
+  return timingSafeBytesEqual(
+    Buffer.from(expectedHash, 'utf8'),
+    Buffer.from(sha256Hex(token), 'utf8'),
+  );
 }

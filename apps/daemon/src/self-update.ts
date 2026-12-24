@@ -1,20 +1,7 @@
-import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { mkdirSync, renameSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import {
-  accessSync,
-  constants,
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { promisify } from 'node:util';
-import {
+  GITHUB_HTTP_TIMEOUT_MS,
   isServerVersionNewer,
   isValidSemverVersion,
   type RunnerAutoUpdateReason,
@@ -24,509 +11,69 @@ import {
   runnerReleaseManifestSchema,
   runnerUpdateFrom,
 } from '@cairn/shared';
-import { DAEMON_BUILD_RELEASE_VERSION } from './build-info.js';
+import {
+  downloadAndVerifyArchive,
+  extractRunnerArchive,
+  readSlotVerifiedMarker,
+  smokeTestSlot,
+} from './self-update/archive.js';
+import {
+  classifyRunnerInstall,
+  pruneOldVersionSlots,
+  readRunnerReleaseVersion,
+  resolveSlotEntryPath,
+  syncBaseBinaryOverride,
+} from './self-update/install.js';
+import {
+  type CreateRunnerSelfUpdaterOptions,
+  idleRunnerAutoUpdateReport,
+  type RunnerSelfUpdater,
+  type RunnerUpdateNotifyOptions,
+} from './self-update/report.js';
+import {
+  clearHealthyRecord,
+  clearSettledFailures,
+  isVersionSuppressed,
+  RUNNER_PREBOOT_DEADLINE_MS,
+  RUNNER_PROBATION_SUSTAINED_MS,
+  RUNNER_SELF_UPDATE_BACKOFF_MS,
+  readHealthyRecord,
+  readSelfUpdateState,
+  recordVersionFailure,
+  SELF_UPDATE_EXIT_CODE,
+  selfUpdatePaths,
+  updateSelfUpdateState,
+  writeHealthyRecord,
+  writeJson0600,
+} from './self-update/state.js';
 
-const execFileAsync = promisify(execFile);
-
-export const SELF_UPDATE_EXIT_CODE = 75;
-export const RUNNER_SELF_UPDATE_BACKOFF_MS = 30 * 60_000;
 export const RUNNER_SELF_UPDATE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 export const RUNNER_SELF_UPDATE_DRAIN_CAP_MS = 30 * 60_000;
-export const RUNNER_PROBATION_SUSTAINED_MS = 30_000;
-export const RUNNER_PREBOOT_DEADLINE_MS = 60_000;
+export const RUNNER_SELF_UPDATE_FEED_RETRY_MS = 2 * 60_000;
 
-export interface SelfUpdateNotice {
-  failedVersion: string;
-  restoredVersion: string;
-  reason: string;
-  at: number;
-}
+export {
+  type CreateRunnerSelfUpdaterOptions,
+  classifyRunnerInstall,
+  clearHealthyRecord,
+  clearSettledFailures,
+  idleRunnerAutoUpdateReport,
+  pruneOldVersionSlots,
+  RUNNER_PREBOOT_DEADLINE_MS,
+  RUNNER_PROBATION_SUSTAINED_MS,
+  type RunnerSelfUpdater,
+  type RunnerUpdateNotifyOptions,
+  readHealthyRecord,
+  readRunnerReleaseVersion,
+  readSelfUpdateState,
+  recordVersionFailure,
+  resolveSlotEntryPath,
+  SELF_UPDATE_EXIT_CODE,
+  selfUpdatePaths,
+  syncBaseBinaryOverride,
+  updateSelfUpdateState,
+};
 
-export interface SelfUpdateDiskState {
-  activeVersion: string | null;
-  previousVersion: string | null;
-  pending: string | null;
-  blocked: Record<string, { at: number; reason: string }>;
-  notice: SelfUpdateNotice | null;
-}
-
-export interface SelfUpdateHealthyRecord {
-  attemptId: string;
-  version: string;
-  status: 'booted' | 'confirmed';
-  at: number;
-}
-
-export type RunnerInstallClassification =
-  | { supported: true; reason: null }
-  | {
-      supported: false;
-      reason: 'desktop-bundled' | 'homebrew' | 'docker' | 'development' | 'read-only';
-    };
-
-export function selfUpdatePaths(cairnHome: string) {
-  const root = join(cairnHome, 'self-update');
-  return {
-    root,
-    versionsDir: join(root, 'versions'),
-    stateFile: join(root, 'state.json'),
-    healthyFile: join(root, 'healthy.json'),
-  };
-}
-
-export function readRunnerReleaseVersion(
-  env: NodeJS.ProcessEnv = process.env,
-  fallbackVersion: string | null = DAEMON_BUILD_RELEASE_VERSION,
-): string | null {
-  const fromEnv = env.CAIRN_RUNNER_RELEASE_VERSION?.trim();
-  if (fromEnv !== undefined && fromEnv !== '') return fromEnv;
-  if (fallbackVersion !== null && fallbackVersion !== '' && fallbackVersion !== '0.0.0') {
-    return fallbackVersion;
-  }
-  return null;
-}
-
-export function emptySelfUpdateState(): SelfUpdateDiskState {
-  return {
-    activeVersion: null,
-    previousVersion: null,
-    pending: null,
-    blocked: {},
-    notice: null,
-  };
-}
-
-export function readSelfUpdateState(cairnHome: string): SelfUpdateDiskState {
-  const { stateFile } = selfUpdatePaths(cairnHome);
-  if (!existsSync(stateFile)) return emptySelfUpdateState();
-  try {
-    const raw = JSON.parse(readFileSync(stateFile, 'utf8')) as Partial<SelfUpdateDiskState>;
-    const blocked: Record<string, { at: number; reason: string }> = {};
-    if (raw.blocked !== null && typeof raw.blocked === 'object' && !Array.isArray(raw.blocked)) {
-      for (const [k, v] of Object.entries(raw.blocked)) {
-        if (
-          v !== null &&
-          typeof v === 'object' &&
-          typeof v.at === 'number' &&
-          typeof v.reason === 'string'
-        ) {
-          blocked[k] = { at: v.at, reason: v.reason };
-        }
-      }
-    }
-    const notice =
-      raw.notice !== null &&
-      typeof raw.notice === 'object' &&
-      typeof raw.notice.failedVersion === 'string' &&
-      typeof raw.notice.restoredVersion === 'string' &&
-      typeof raw.notice.reason === 'string' &&
-      typeof raw.notice.at === 'number'
-        ? raw.notice
-        : null;
-    return {
-      activeVersion:
-        typeof raw.activeVersion === 'string' && raw.activeVersion !== ''
-          ? raw.activeVersion
-          : null,
-      previousVersion:
-        typeof raw.previousVersion === 'string' && raw.previousVersion !== ''
-          ? raw.previousVersion
-          : null,
-      pending: typeof raw.pending === 'string' && raw.pending !== '' ? raw.pending : null,
-      blocked,
-      notice,
-    };
-  } catch {
-    return emptySelfUpdateState();
-  }
-}
-
-function writeJson0600(filePath: string, data: unknown): void {
-  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
-  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tempPath, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tempPath, filePath);
-}
-
-export function writeSelfUpdateState(cairnHome: string, state: SelfUpdateDiskState): void {
-  writeJson0600(selfUpdatePaths(cairnHome).stateFile, state);
-}
-
-export function readHealthyRecord(cairnHome: string): SelfUpdateHealthyRecord | null {
-  const { healthyFile } = selfUpdatePaths(cairnHome);
-  if (!existsSync(healthyFile)) return null;
-  try {
-    const raw = JSON.parse(readFileSync(healthyFile, 'utf8')) as Partial<SelfUpdateHealthyRecord>;
-    if (
-      typeof raw.attemptId === 'string' &&
-      typeof raw.version === 'string' &&
-      (raw.status === 'booted' || raw.status === 'confirmed') &&
-      typeof raw.at === 'number'
-    ) {
-      return raw as SelfUpdateHealthyRecord;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export function writeHealthyRecord(cairnHome: string, record: SelfUpdateHealthyRecord): void {
-  writeJson0600(selfUpdatePaths(cairnHome).healthyFile, record);
-}
-
-export function clearHealthyRecord(cairnHome: string): void {
-  const { healthyFile } = selfUpdatePaths(cairnHome);
-  rmSync(healthyFile, { force: true });
-}
-
-function defaultWritableCheck(dirPath: string): boolean {
-  let probe = resolve(dirPath);
-  while (!existsSync(probe)) {
-    const parent = dirname(probe);
-    if (parent === probe) return false;
-    probe = parent;
-  }
-  try {
-    accessSync(probe, constants.W_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function classifyRunnerInstall(opts: {
-  cairnHome: string;
-  scriptPath: string;
-  env?: NodeJS.ProcessEnv;
-  isWritable?: (path: string) => boolean;
-}): RunnerInstallClassification {
-  const env = opts.env ?? process.env;
-  const normalizedScript = opts.scriptPath.replaceAll('\\', '/');
-  if (
-    env.CAIRN_DESKTOP_BUNDLED === '1' ||
-    normalizedScript.includes('.app/Contents/') ||
-    normalizedScript.toLowerCase().includes('/resources/runner/')
-  ) {
-    return { supported: false, reason: 'desktop-bundled' };
-  }
-  if (env.CAIRN_DOCKER === '1' || env.container === 'docker' || existsSync('/.dockerenv')) {
-    return { supported: false, reason: 'docker' };
-  }
-  if (
-    normalizedScript.startsWith('/opt/homebrew/') ||
-    normalizedScript.startsWith('/home/linuxbrew/.linuxbrew/') ||
-    normalizedScript.includes('/Cellar/') ||
-    normalizedScript.includes('/homebrew/')
-  ) {
-    return { supported: false, reason: 'homebrew' };
-  }
-  if (
-    env.VITEST !== undefined ||
-    env.NODE_ENV === 'test' ||
-    normalizedScript.includes('/vitest/') ||
-    normalizedScript.endsWith('.ts') ||
-    normalizedScript.includes('/apps/daemon/src/')
-  ) {
-    return { supported: false, reason: 'development' };
-  }
-  const { versionsDir } = selfUpdatePaths(opts.cairnHome);
-  const checkWritable = opts.isWritable ?? defaultWritableCheck;
-  if (env.CAIRN_RUNNER_READ_ONLY === '1') {
-    return { supported: false, reason: 'read-only' };
-  }
-  const insideSlot = resolve(opts.scriptPath).startsWith(`${resolve(versionsDir)}/`);
-  const scriptParent = dirname(opts.scriptPath);
-  const canWrite =
-    checkWritable(versionsDir) &&
-    (insideSlot || env.CAIRN_SELF_UPDATE_WRITABLE === '1' || checkWritable(scriptParent));
-  if (!canWrite) {
-    const npmGlobalInstall = /(^|\/)node_modules\/@xiechimon\/cairn-cli\//.test(normalizedScript);
-    if (npmGlobalInstall && checkWritable(versionsDir)) return { supported: true, reason: null };
-    return { supported: false, reason: 'read-only' };
-  }
-  return { supported: true, reason: null };
-}
-
-export function syncBaseBinaryOverride(
-  cairnHome: string,
-  baseReleaseVersion: string | null,
-): SelfUpdateDiskState {
-  const state = readSelfUpdateState(cairnHome);
-  if (baseReleaseVersion === null || state.activeVersion === null) return state;
-  if (
-    baseReleaseVersion === state.activeVersion ||
-    isServerVersionNewer(baseReleaseVersion, state.activeVersion)
-  ) {
-    const keepPending =
-      state.pending !== null && isServerVersionNewer(state.pending, baseReleaseVersion)
-        ? state.pending
-        : null;
-    const next: SelfUpdateDiskState = {
-      ...state,
-      activeVersion: null,
-      pending: keepPending,
-      notice: null,
-    };
-    writeSelfUpdateState(cairnHome, next);
-    return next;
-  }
-  return state;
-}
-
-export function resolveSlotEntryPath(slotDir: string): string | null {
-  const nested = join(slotDir, 'dist', 'cli.mjs');
-  if (existsSync(nested)) return nested;
-  const flat = join(slotDir, 'cli.mjs');
-  if (existsSync(flat)) return flat;
-  return null;
-}
-
-export function pruneOldVersionSlots(cairnHome: string, keepVersions: ReadonlySet<string>): void {
-  const { versionsDir } = selfUpdatePaths(cairnHome);
-  if (!existsSync(versionsDir)) return;
-  for (const name of readdirSync(versionsDir)) {
-    if (name.startsWith('.staging-') || !keepVersions.has(name)) {
-      rmSync(join(versionsDir, name), { recursive: true, force: true });
-    }
-  }
-}
-
-export function isRunnerWorkIdle(opts: {
-  inFlightSteps: number;
-  pendingUploads: ReadonlyArray<{ state: string; stepId: string }>;
-  strandedAttempts: ReadonlyMap<string, number>;
-  maxStrandedAttempts: number;
-  activeAntigravityVerifies: number;
-  activeComputerCalls: number;
-  activeScreens: number;
-}): boolean {
-  if (opts.inFlightSteps > 0) return false;
-  if (opts.activeAntigravityVerifies > 0) return false;
-  if (opts.activeComputerCalls > 0) return false;
-  if (opts.activeScreens > 0) return false;
-  for (const entry of opts.pendingUploads) {
-    if (entry.state !== 'awaiting-upload') continue;
-    const attempts = opts.strandedAttempts.get(entry.stepId) ?? 0;
-    if (attempts <= opts.maxStrandedAttempts) return false;
-  }
-  return true;
-}
-
-function assertSafeArchiveEntry(entryName: string, extractRoot: string): string {
-  const normalized = entryName.replaceAll('\\', '/');
-  if (
-    normalized.startsWith('/') ||
-    /^[A-Za-z]:/.test(normalized) ||
-    normalized.split('/').includes('..')
-  ) {
-    throw new Error(`unsafe archive entry path: ${entryName}`);
-  }
-  const resolvedEntry = resolve(extractRoot, normalized);
-  const rel = relative(extractRoot, resolvedEntry);
-  if (rel.startsWith('..') || isAbsolute(rel)) {
-    throw new Error(`archive entry escapes destination: ${entryName}`);
-  }
-  return resolvedEntry;
-}
-
-async function verifyTarSafety(archivePath: string, extractRoot: string): Promise<void> {
-  const { stdout } = await execFileAsync('tar', ['-tvzf', archivePath], {
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  for (const rawLine of stdout.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (line === '') continue;
-    const parts = line.split(/\s+/);
-    const mode = parts[0] ?? '';
-    const arrowIndex = line.indexOf(' -> ');
-    const entryName =
-      arrowIndex !== -1
-        ? (line.slice(0, arrowIndex).split(/\s+/).at(-1) ?? '')
-        : (parts.at(-1) ?? '');
-    const resolvedEntry = assertSafeArchiveEntry(entryName, extractRoot);
-    if (mode.startsWith('l') && arrowIndex !== -1) {
-      const linkTarget = line.slice(arrowIndex + 4).trim();
-      if (isAbsolute(linkTarget)) {
-        throw new Error(`absolute symlink target in archive: ${linkTarget}`);
-      }
-      const resolvedLink = resolve(dirname(resolvedEntry), linkTarget);
-      const linkRel = relative(extractRoot, resolvedLink);
-      if (linkRel.startsWith('..') || isAbsolute(linkRel)) {
-        throw new Error(`symlink target escapes destination: ${linkTarget}`);
-      }
-    }
-  }
-}
-
-async function extractRunnerArchive(archivePath: string, extractDir: string): Promise<void> {
-  if (archivePath.endsWith('.tar.gz')) {
-    await verifyTarSafety(archivePath, extractDir);
-    await execFileAsync('tar', ['-xzf', archivePath, '-C', extractDir]);
-    return;
-  }
-  if (process.platform === 'win32') {
-    const psScript = [
-      'Add-Type -AssemblyName System.IO.Compression.FileSystem;',
-      '$z = [System.IO.Compression.ZipFile]::OpenRead($env:ARCHIVE_SRC);',
-      'try { $z.Entries | ForEach-Object { $_.FullName } } finally { $z.Dispose() }',
-    ].join(' ');
-    const { stdout } = await execFileAsync(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', psScript],
-      {
-        env: { ...process.env, ARCHIVE_SRC: archivePath },
-        maxBuffer: 8 * 1024 * 1024,
-      },
-    );
-    for (const rawLine of stdout.split(/\r?\n/)) {
-      const entry = rawLine.trim();
-      if (entry !== '') assertSafeArchiveEntry(entry, extractDir);
-    }
-    await execFileAsync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        'Expand-Archive -LiteralPath $env:ARCHIVE_SRC -DestinationPath $env:ARCHIVE_DST -Force',
-      ],
-      { env: { ...process.env, ARCHIVE_SRC: archivePath, ARCHIVE_DST: extractDir } },
-    );
-    return;
-  }
-  const { stdout } = await execFileAsync('unzip', ['-Z1', archivePath], {
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  for (const rawLine of stdout.split(/\r?\n/)) {
-    const entry = rawLine.trim();
-    if (entry !== '') assertSafeArchiveEntry(entry, extractDir);
-  }
-  if (process.platform === 'darwin') {
-    await execFileAsync('/usr/bin/ditto', ['-x', '-k', archivePath, extractDir]);
-  } else {
-    await execFileAsync('unzip', ['-q', archivePath, '-d', extractDir]);
-  }
-}
-
-function readSlotVerifiedMarker(slotDir: string): { version: string; sha256: string } | null {
-  const markerPath = join(slotDir, '.verified.json');
-  if (!existsSync(markerPath)) return null;
-  try {
-    const parsed = JSON.parse(readFileSync(markerPath, 'utf8')) as {
-      version?: unknown;
-      sha256?: unknown;
-    };
-    if (typeof parsed.version === 'string' && typeof parsed.sha256 === 'string') {
-      return { version: parsed.version, sha256: parsed.sha256 };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-async function downloadAndVerifyArchive(opts: {
-  url: string;
-  size: number;
-  sha256: string;
-  destPath: string;
-  fetchImpl: typeof fetch;
-  signal?: AbortSignal;
-}): Promise<void> {
-  const res = await opts.fetchImpl(opts.url, {
-    headers: { 'User-Agent': 'Cairn-Runner' },
-    signal: opts.signal,
-  });
-  if (!res.ok || res.body === null) {
-    throw new Error(`download failed HTTP ${res.status}`);
-  }
-  const hash = createHash('sha256');
-  const file = createWriteStream(opts.destPath, { mode: 0o600 });
-  let bytes = 0;
-  for await (const chunk of res.body) {
-    hash.update(chunk);
-    bytes += chunk.byteLength;
-    if (!file.write(chunk)) {
-      await new Promise<void>((r) => file.once('drain', r));
-    }
-  }
-  await new Promise<void>((resolveEnd, rejectEnd) =>
-    file.end((err?: Error | null) => (err ? rejectEnd(err) : resolveEnd())),
-  );
-  if (bytes !== opts.size || hash.digest('hex') !== opts.sha256) {
-    const err = new Error('checksum-mismatch');
-    err.name = 'ChecksumMismatchError';
-    throw err;
-  }
-}
-
-async function smokeTestSlot(cliPath: string): Promise<void> {
-  try {
-    await execFileAsync(process.execPath, [cliPath, '--version'], {
-      timeout: 10_000,
-      env: { ...process.env, CAIRN_SELF_UPDATE_CHILD: '1' },
-    });
-  } catch (error) {
-    const err = new Error(
-      `smoke test failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    err.name = 'SmokeTestFailedError';
-    throw err;
-  }
-}
-
-/**
- * What a runner reports while no update is in flight: whether this install can update
- * itself, and the rollback notice the bootstrap left on disk after a failed swap.
- */
-export function idleRunnerAutoUpdateReport(
-  cairnHome: string,
-  install: RunnerInstallClassification,
-): RunnerAutoUpdateReport {
-  if (!install.supported) {
-    return { supported: false, state: 'unsupported', reason: install.reason };
-  }
-  const { notice } = readSelfUpdateState(cairnHome);
-  if (notice !== null) {
-    return {
-      supported: true,
-      state: 'rolled-back',
-      reason: 'blocked',
-      failedVersion: notice.failedVersion,
-      restoredVersion: notice.restoredVersion,
-    };
-  }
-  return { supported: true, state: 'idle' };
-}
-
-export interface RunnerSelfUpdater {
-  report(): RunnerAutoUpdateReport;
-  notifyUpdateAvailable(targetVersion: string): Promise<void>;
-  tickDrain(): Promise<void>;
-  markBooted(): void;
-  recordPresenceResult(ok: boolean): void;
-  stop(): void;
-}
-
-export function createRunnerSelfUpdater(opts: {
-  cairnHome: string;
-  currentVersion: string | null;
-  scriptPath?: string;
-  install?: RunnerInstallClassification;
-  attemptId?: string | null;
-  env?: NodeJS.ProcessEnv;
-  fetchImpl?: typeof fetch;
-  now?: () => number;
-  isIdle: () => boolean;
-  pauseClaims: () => void;
-  resumeClaims: () => void;
-  exitForSwap: (code: number) => void;
-  drainCapMs?: number;
-  probationMs?: number;
-  onStateChange?: () => void;
-  log?: (line: string) => void;
-}): RunnerSelfUpdater {
+export function createRunnerSelfUpdater(opts: CreateRunnerSelfUpdaterOptions): RunnerSelfUpdater {
   const env = opts.env ?? process.env;
   const fetchFn = opts.fetchImpl ?? globalThis.fetch;
   const now = opts.now ?? Date.now;
@@ -544,6 +91,8 @@ export function createRunnerSelfUpdater(opts: {
   let drainTimer: ReturnType<typeof setInterval> | null = null;
   let stagingTask: Promise<void> | null = null;
   let stopped = false;
+  let keepTerminals = false;
+  let lastReportedActiveTasks: number | null = null;
   const backoffUntil = new Map<string, number>();
 
   const attemptId = opts.attemptId ?? env.CAIRN_SELF_UPDATE_ATTEMPT ?? null;
@@ -565,12 +114,12 @@ export function createRunnerSelfUpdater(opts: {
     try {
       let manifestRes = await fetchFn(runnerManifestUrl, {
         headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(GITHUB_HTTP_TIMEOUT_MS),
       });
       if (manifestRes.status === 404) {
         manifestRes = await fetchFn(desktopRunnerManifestUrl, {
           headers: { accept: 'application/json' },
-          signal: AbortSignal.timeout(15_000),
+          signal: AbortSignal.timeout(GITHUB_HTTP_TIMEOUT_MS),
         });
       }
       if (!manifestRes.ok) {
@@ -593,6 +142,15 @@ export function createRunnerSelfUpdater(opts: {
         process.platform,
         releasesBase,
       );
+      if (asset === null && isServerVersionNewer(version, parsedManifest.data.version)) {
+        state = 'idle';
+        targetVersion = null;
+        backoffUntil.set(version, now() + RUNNER_SELF_UPDATE_FEED_RETRY_MS);
+        opts.log?.(
+          `self-update waits for ${version}: the feed still lists ${parsedManifest.data.version}`,
+        );
+        return;
+      }
       if (asset === null) {
         reason = 'no-asset';
         state = 'failed';
@@ -600,6 +158,14 @@ export function createRunnerSelfUpdater(opts: {
         return;
       }
       const resolvedVersion = asset.version;
+      if (isVersionSuppressed(readSelfUpdateState(opts.cairnHome), resolvedVersion, now())) {
+        state = 'idle';
+        targetVersion = null;
+        reason = null;
+        backoffUntil.set(version, now() + RUNNER_SELF_UPDATE_BACKOFF_MS);
+        opts.log?.(`self-update skipped ${resolvedVersion}: failed earlier and is not retried yet`);
+        return;
+      }
       const destDir = join(versionsDir, resolvedVersion);
       const stagingDir = join(versionsDir, `.staging-${resolvedVersion}-${now()}`);
       stagingDirForCleanup = stagingDir;
@@ -671,6 +237,9 @@ export function createRunnerSelfUpdater(opts: {
     targetVersion = stagedVersion;
     reason = null;
     drainStartedAt ??= now();
+    lastReportedActiveTasks = opts.activeTaskCount
+      ? Math.max(0, Math.floor(opts.activeTaskCount()))
+      : null;
     opts.pauseClaims();
     opts.onStateChange?.();
     if (drainTimer === null) {
@@ -681,27 +250,52 @@ export function createRunnerSelfUpdater(opts: {
     }
   }
 
+  function deferStaged(why: string): void {
+    if (drainTimer !== null) {
+      clearInterval(drainTimer);
+      drainTimer = null;
+    }
+    const deferredVersion = stagedVersion;
+    stagedVersion = null;
+    drainStartedAt = null;
+    lastReportedActiveTasks = null;
+    keepTerminals = false;
+    state = 'idle';
+    targetVersion = null;
+    reason = null;
+    if (deferredVersion !== null) {
+      backoffUntil.set(deferredVersion, now() + RUNNER_SELF_UPDATE_BACKOFF_MS);
+    }
+    opts.resumeClaims();
+    opts.onStateChange?.();
+    opts.log?.(`runner self-update deferred ${deferredVersion}: ${why}`);
+  }
+
   async function tickDrain(): Promise<void> {
     if (stopped || stagedVersion === null || state !== 'waiting-idle') return;
     const elapsed = drainStartedAt === null ? 0 : now() - drainStartedAt;
     if (!opts.isIdle()) {
-      if (elapsed < drainCapMs) return;
-      if (drainTimer !== null) {
-        clearInterval(drainTimer);
-        drainTimer = null;
+      if (elapsed < drainCapMs) {
+        if (opts.activeTaskCount !== undefined) {
+          const currentTasks = Math.max(0, Math.floor(opts.activeTaskCount()));
+          if (currentTasks !== lastReportedActiveTasks) {
+            lastReportedActiveTasks = currentTasks;
+            opts.onStateChange?.();
+          }
+        }
+        return;
       }
-      const deferredVersion = stagedVersion;
-      stagedVersion = null;
-      drainStartedAt = null;
-      state = 'idle';
-      targetVersion = null;
-      reason = null;
-      backoffUntil.set(deferredVersion, now() + RUNNER_SELF_UPDATE_BACKOFF_MS);
-      opts.resumeClaims();
-      opts.onStateChange?.();
-      opts.log?.(
-        `runner self-update deferred ${deferredVersion}: work remained active after drain cap`,
-      );
+      deferStaged('work remained active after drain cap');
+      return;
+    }
+    const swapTo = stagedVersion;
+    let suppressed = false;
+    updateSelfUpdateState(opts.cairnHome, (current) => {
+      suppressed = isVersionSuppressed(current, swapTo, now());
+      return suppressed ? current : { ...current, pending: swapTo };
+    });
+    if (suppressed) {
+      deferStaged('failed earlier and is not retried yet');
       return;
     }
     if (drainTimer !== null) {
@@ -709,33 +303,43 @@ export function createRunnerSelfUpdater(opts: {
       drainTimer = null;
     }
     state = 'swapping';
-    const current = readSelfUpdateState(opts.cairnHome);
-    writeSelfUpdateState(opts.cairnHome, {
-      ...current,
-      pending: stagedVersion,
-    });
-    opts.log?.(`runner self-update swapping to ${stagedVersion}`);
+    opts.log?.(`runner self-update swapping to ${swapTo}`);
     opts.exitForSwap(SELF_UPDATE_EXIT_CODE);
   }
 
   return {
     report(): RunnerAutoUpdateReport {
       if (!install.supported || state === 'idle') {
-        return idleRunnerAutoUpdateReport(opts.cairnHome, install);
+        return idleRunnerAutoUpdateReport(opts.cairnHome, install, now());
       }
+      const activeTasks =
+        state === 'waiting-idle' && opts.activeTaskCount !== undefined
+          ? Math.max(0, Math.floor(opts.activeTaskCount()))
+          : undefined;
       return {
         supported: true,
         state,
         ...(targetVersion !== null ? { targetVersion } : {}),
         ...(reason !== null ? { reason } : {}),
+        ...(activeTasks !== undefined ? { activeTaskCount: activeTasks } : {}),
+        ...(keepTerminals ? { keepTerminals: true } : {}),
       };
     },
-    async notifyUpdateAvailable(nextVersion: string): Promise<void> {
+    shouldKeepTerminals(): boolean {
+      return keepTerminals;
+    },
+    async notifyUpdateAvailable(
+      nextVersion: string,
+      notifyOpts?: RunnerUpdateNotifyOptions,
+    ): Promise<void> {
       if (!install.supported || stopped) return;
       if (!isValidSemverVersion(nextVersion)) return;
+      if (notifyOpts?.keepTerminals === true) keepTerminals = true;
       if (state === 'waiting-idle' || state === 'swapping') return;
-      const disk = readSelfUpdateState(opts.cairnHome);
-      if (disk.blocked[nextVersion] !== undefined) return;
+      if (isVersionSuppressed(readSelfUpdateState(opts.cairnHome), nextVersion, now())) return;
+      if (notifyOpts?.forceRetry === true || notifyOpts?.updatePolicy === 'drain') {
+        backoffUntil.delete(nextVersion);
+      }
       const backoff = backoffUntil.get(nextVersion);
       if (backoff !== undefined && now() < backoff) return;
       if (opts.currentVersion !== null && !isServerVersionNewer(nextVersion, opts.currentVersion)) {

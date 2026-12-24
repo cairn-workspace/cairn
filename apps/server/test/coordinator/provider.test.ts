@@ -1,7 +1,7 @@
 import { zstdDecompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createLightweightModels } from '../../src/services/lightweight-model.js';
-import { inServerThinking, piThinking } from '../../src/services/provider-catalog.js';
+import { createLightweightModels } from '../../src/services/providers/lightweight-model.js';
+import { inServerThinking, piThinking } from '../../src/services/providers/provider-catalog.js';
 
 const config = {
   kind: 'http' as const,

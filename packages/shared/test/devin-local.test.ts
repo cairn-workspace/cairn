@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { compareVersions } from '../src/antigravity-local.js';
 import {
@@ -66,12 +63,10 @@ describe('compareVersions', () => {
     expect(compareVersions('alpha', 'beta')).toBeLessThan(0);
   });
 
-  test('reuses semver instead of hand-rolling split/map comparison', () => {
-    const source = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), '../src/antigravity-local.ts'),
-      'utf8',
-    );
-    expect(source).toContain("from 'semver'");
-    expect(source).not.toContain(".split('.').map(Number)");
+  test('follows semver ordering for prereleases, build metadata, and v-prefixes', () => {
+    expect(compareVersions('1.0.0-alpha.2', '1.0.0-alpha.10')).toBeLessThan(0);
+    expect(compareVersions('1.0.0-rc.1', '1.0.0')).toBeLessThan(0);
+    expect(compareVersions('1.0.0+build.1', '1.0.0+build.2')).toBe(0);
+    expect(compareVersions('v2.1.0', '2.0.9')).toBeGreaterThan(0);
   });
 });

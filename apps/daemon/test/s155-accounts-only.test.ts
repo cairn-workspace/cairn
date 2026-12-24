@@ -1,8 +1,20 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { RunnerAccountsManager } from '../src/runtime/oar/runner-accounts.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  RUNNER_ACCOUNT_VENDORS,
+  RunnerAccountsManager,
+  type RunnerAccountVendor,
+} from '../src/runtime/oar/runner-accounts.js';
+
+const onlyRuntime = (vendor: RunnerAccountVendor, runtime: unknown) =>
+  Object.fromEntries(
+    RUNNER_ACCOUNT_VENDORS.map((v) => [
+      v,
+      v === vendor ? runtime : { installation: async () => ({ kind: 'not_found' as const }) },
+    ]),
+  ) as never;
 
 const temps: string[] = [];
 function makeTempDir(prefix: string): string {
@@ -26,7 +38,7 @@ describe('s155 accounts-only without system default', () => {
     expect(mgr.activeAccountId('claude')).toBeNull();
     expect(mgr.resolveLaunchEnv('claude')).toBeNull();
     const caps = await mgr.snapshot();
-    expect(caps.claude).toEqual({ activeAccountId: null, scope: 'multi_account', accounts: [] });
+    expect(caps.claude).toEqual({ activeAccountId: null, accounts: [], canSignIn: true });
   });
 
   it('strips legacy system entries from state.json on load and preserves managed accounts', () => {
@@ -64,33 +76,26 @@ describe('s155 accounts-only without system default', () => {
     expect(mgr.activeAccountId('claude')).toBeNull();
   });
 
-  it('deletes the active account by promoting the next managed account, then null when last is removed', () => {
+  it('deletes the active account by promoting the next managed account, then null when last is removed', async () => {
     const home = makeTempDir('s155-delete-');
-    const mgr = new RunnerAccountsManager({ home });
+    const mgr = new RunnerAccountsManager({ home, disableHostProbes: true });
     mgr.ensureAccount('claude', 'acct_1', 'first@example.com');
     mgr.ensureAccount('claude', 'acct_2', 'second@example.com');
     expect(mgr.activeAccountId('claude')).toBe('acct_1');
 
-    expect(mgr.deleteAccount('claude', 'acct_1')).toBe(true);
+    expect(await mgr.deleteAccount('claude', 'acct_1')).toBe(true);
     expect(mgr.activeAccountId('claude')).toBe('acct_2');
     expect(mgr.listVendorAccounts('claude').map((a) => a.id)).toEqual(['acct_2']);
 
-    expect(mgr.deleteAccount('claude', 'acct_2')).toBe(true);
+    expect(await mgr.deleteAccount('claude', 'acct_2')).toBe(true);
     expect(mgr.activeAccountId('claude')).toBeNull();
     expect(mgr.listVendorAccounts('claude')).toEqual([]);
     expect(mgr.resolveLaunchEnv('claude')).toBeNull();
   });
 
-  it('imports a pre-existing signed-in native CLI login once into a Cairn-managed account', async () => {
+  it('reports a signed-in native CLI login as detected and adds it only when asked', async () => {
     const home = makeTempDir('s155-import-home-');
     const fakeUserHome = makeTempDir('s155-user-home-');
-    const nativeCodexDir = join(fakeUserHome, '.codex');
-    mkdirSync(nativeCodexDir, { recursive: true });
-    writeFileSync(
-      join(nativeCodexDir, 'auth.json'),
-      JSON.stringify({ access_token: 'tok-native' }),
-    );
-
     const origHome = process.env.HOME;
     const origCodexHome = process.env.CODEX_HOME;
     process.env.HOME = fakeUserHome;
@@ -114,35 +119,29 @@ describe('s155 accounts-only without system default', () => {
       };
       const mgr = new RunnerAccountsManager({
         home,
-        runtimes: { codex: fakeCodexRuntime as never },
-      });
-      await mgr.importNativeCliLoginIfNeeded('codex', {
-        kind: 'available',
-        via: 'executable',
-        command: 'codex',
-        version: '1.0.0',
+        runtimes: onlyRuntime('codex', fakeCodexRuntime),
       });
 
-      const accounts = mgr.listVendorAccounts('codex');
-      expect(accounts).toHaveLength(1);
-      expect(accounts[0]?.id).not.toBe('system');
-      expect(accounts[0]?.id.startsWith('acct_')).toBe(true);
-      expect(accounts[0]?.label).toBe('ian@cairn.dev');
-      expect(mgr.activeAccountId('codex')).toBe(accounts[0]?.id);
-      const copiedAuth = join(home, 'accounts', 'codex', accounts[0]!.id, 'auth.json');
-      expect(existsSync(copiedAuth)).toBe(true);
-      expect(readFileSync(copiedAuth, 'utf8')).toContain('tok-native');
-
-      // Deleting the imported account does NOT re-import native CLI login on next check
-      mgr.deleteAccount('codex', accounts[0]!.id);
-      await mgr.importNativeCliLoginIfNeeded('codex', {
-        kind: 'available',
-        via: 'executable',
-        command: 'codex',
-        version: '1.0.0',
+      const before = await mgr.snapshot();
+      expect(before.codex).toEqual({
+        activeAccountId: null,
+        accounts: [],
+        canSignIn: false,
+        detected: { identity: 'ian@cairn.dev' },
       });
       expect(mgr.listVendorAccounts('codex')).toEqual([]);
-      expect(mgr.activeAccountId('codex')).toBeNull();
+
+      const imported = await mgr.importHostLogin('codex');
+      const accounts = mgr.listVendorAccounts('codex');
+      expect(accounts.map((a) => a.id)).toEqual([imported]);
+      expect(accounts[0]?.label).toBe('ian@cairn.dev');
+      expect(accounts[0]?.system).toBe(true);
+      expect(mgr.activeAccountId('codex')).toBe(imported);
+      expect(existsSync(join(home, 'accounts', 'codex', imported!, 'auth.json'))).toBe(false);
+      expect(mgr.resolveLaunchEnv('codex')?.env).toEqual({});
+      expect((await mgr.snapshot()).codex?.detected).toBeUndefined();
+      expect(await mgr.importHostLogin('codex')).toBe(imported);
+      expect(mgr.listVendorAccounts('codex')).toHaveLength(1);
     } finally {
       if (origHome === undefined) delete process.env.HOME;
       else process.env.HOME = origHome;
@@ -151,10 +150,10 @@ describe('s155 accounts-only without system default', () => {
     }
   });
 
-  it('does not poison state when initially logged out and auto-adopts once signed in', async () => {
+  it('detects a login made after start, and never adds one by itself', async () => {
     const home = makeTempDir('s155-later-login-');
     let signedIn = false;
-    const makeFakeAgyRuntime = () => ({
+    const fakeAgyRuntime = {
       installation: async () => ({
         kind: 'available' as const,
         via: 'executable' as const,
@@ -165,70 +164,23 @@ describe('s155 accounts-only without system default', () => {
         signedIn
           ? { kind: 'logged_in' as const, account: { email: 'ultra@example.com' } }
           : { kind: 'logged_out' as const },
-    });
-    const mgr1 = new RunnerAccountsManager({
-      home,
-      runtimes: { antigravity: makeFakeAgyRuntime() as never },
-    });
-
-    expect(await mgr1.importNativeCliLoginIfNeeded('antigravity')).toBe(false);
-    expect(mgr1.listVendorAccounts('antigravity')).toEqual([]);
-
-    signedIn = true;
-    const mgr2 = new RunnerAccountsManager({
-      home,
-      runtimes: { antigravity: makeFakeAgyRuntime() as never },
-    });
-    expect(await mgr2.importNativeCliLoginIfNeeded('antigravity')).toBe(true);
-    const adopted = mgr2.listVendorAccounts('antigravity');
-    expect(adopted).toHaveLength(1);
-    expect(adopted[0]?.label).toBe('ultra@example.com');
-
-    mgr2.deleteAccount('antigravity', adopted[0]!.id);
-    const mgr3 = new RunnerAccountsManager({
-      home,
-      runtimes: { antigravity: makeFakeAgyRuntime() as never },
-    });
-    expect(await mgr3.importNativeCliLoginIfNeeded('antigravity')).toBe(false);
-    expect(mgr3.listVendorAccounts('antigravity')).toEqual([]);
-  });
-
-  it('self-heals legacy state.json with importedSystemLogin=true and empty accounts', async () => {
-    const home = makeTempDir('s155-heal-poisoned-');
-    const accountsDir = join(home, 'accounts');
-    mkdirSync(accountsDir, { recursive: true });
-    writeFileSync(
-      join(accountsDir, 'state.json'),
-      JSON.stringify({
-        version: 1,
-        vendors: {
-          antigravity: {
-            activeAccountId: null,
-            order: [],
-            accounts: {},
-            importedSystemLogin: true,
-          },
-        },
-      }),
-    );
-    const fakeAgyRuntime = {
-      installation: async () => ({
-        kind: 'available' as const,
-        via: 'executable' as const,
-        command: 'agy',
-        version: '1.5.31',
-      }),
-      authStatus: async () => ({
-        kind: 'logged_in' as const,
-        account: { email: 'macmini@example.com' },
-      }),
     };
     const mgr = new RunnerAccountsManager({
       home,
-      runtimes: { antigravity: fakeAgyRuntime as never },
+      runtimes: onlyRuntime('antigravity', fakeAgyRuntime),
     });
 
-    expect(await mgr.importNativeCliLoginIfNeeded('antigravity')).toBe(true);
-    expect(mgr.listVendorAccounts('antigravity')[0]?.label).toBe('macmini@example.com');
+    expect((await mgr.snapshot()).antigravity?.detected).toBeUndefined();
+    expect(await mgr.importHostLogin('antigravity')).toBeNull();
+    expect(mgr.listVendorAccounts('antigravity')).toEqual([]);
+
+    signedIn = true;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 5_000);
+    expect((await mgr.snapshot()).antigravity?.detected).toEqual({
+      identity: 'ultra@example.com',
+    });
+    expect(mgr.listVendorAccounts('antigravity')).toEqual([]);
+    vi.useRealTimers();
   });
 });

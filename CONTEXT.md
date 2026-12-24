@@ -1,6 +1,6 @@
 # Cairn domain model and vocabulary
 
-Canonical Chinese UI, English UI, and internal names (`packages/shared/src/phase.ts`, `apps/web/src/board/tasks-sections.ts`, `packages/shared/src/records/`, `packages/shared/src/protocol/`).
+Canonical Chinese UI, English UI, and internal names (`packages/shared/src/phase.ts`, `packages/shared/src/records/`, `packages/shared/src/protocol/`).
 
 ## Core entities
 
@@ -44,6 +44,8 @@ One word per state across all surfaces.
 | checking | `正在检查` | Checking | |
 | not checked | `未检查` | Not checked | `还没检查`, `Not checked yet` |
 | not started | `尚未开始` | Not started | |
+| task running on a Runner | `运行中` | Running | `执行中` |
+| task dispatched, not yet on a Runner | `排队中` | Queued | |
 | expired | `已过期` | Expired | |
 | unavailable | `不可用` | Unavailable | `用不了` |
 | needs attention | `需要处理` | Needs attention | |

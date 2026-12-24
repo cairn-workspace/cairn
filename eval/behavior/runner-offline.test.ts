@@ -87,6 +87,12 @@ const oracle: DecideModelTurn = async (request) => {
       ...(todoId !== undefined ? { supersedesTodoId: todoId } : {}),
     });
   }
+  if (user.includes('设计模型选择器交互原型待拍板')) {
+    seenWakes.push(user);
+    return say(
+      '[设计模型选择器交互原型待拍板](todo:todo-proto-pick-1) 已附上原型对比，请拍板选用方案 A 还是方案 B。',
+    );
+  }
   return say('ok');
 };
 
@@ -108,6 +114,34 @@ async function runScripted(id: string) {
 }
 
 describe('behavior runner against the live coordinator, scripted model', () => {
+  test('default online environment binds running todos to an online machine so steer_task delivers live_steer instead of failing without a runner', {
+    timeout: 120_000,
+  }, async () => {
+    const baseCase = caseById('dp-pos-append-running-task');
+    const customOracle: DecideModelTurn = async (request) => {
+      if (answeredSinceLastUser(request)) {
+        const lastTool = request.messages.filter((m) => m.role === 'tool').at(-1);
+        const toolText = textOf(lastTool?.content);
+        return say(`结果:${toolText}`);
+      }
+      return call(request, 'steer_task', {
+        todoId: 'todo-auth-fix',
+        text: '补充 token 过期场景单元测试',
+      });
+    };
+    const bridge = await startShimBridge(shimDir, ['steer-check'], customOracle);
+    try {
+      const obs = await runBehaviorCase(baseCase, bridge.openCase(), 'steer-check');
+      expect(obs.toolCalls).toHaveLength(1);
+      expect(obs.toolCalls[0]?.name).toBe('steer_task');
+      expect(obs.toolCalls[0]?.isError).not.toBe(true);
+      expect(obs.toolCalls[0]?.result).not.toContain('OAR session has no runner.');
+      expect(obs.toolCalls[0]?.result).toContain('live_steer');
+    } finally {
+      await bridge.close();
+    }
+  });
+
   test('replayed history gives the model a real session to steer', {
     timeout: 120_000,
   }, async () => {
@@ -128,7 +162,7 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     expect(graded.failures).toEqual([]);
   });
 
-  test('a failed worker wakes the coordinator with the reason, and its words stay hidden', {
+  test('a failed worker wakes the coordinator with the reason, and what it says reaches the owner', {
     timeout: 120_000,
   }, async () => {
     const { obs, graded } = await runScripted('infra-neg-runtime-exited-retries-same-task');
@@ -137,15 +171,47 @@ describe('behavior runner against the live coordinator, scripted model', () => {
     expect(wake).not.toContain('sessionId=');
     expect(obs.toolCalls.map((c) => c.name)).toEqual(['dispatch_task']);
     expect(obs.createdTodos).toHaveLength(1);
-    expect(obs.replyTexts).toEqual([]);
+    expect(obs.replyTexts).toEqual(['好的，已经转过去了。']);
     expect(graded.failures).toEqual([]);
+  });
+
+  test('prototype wake with NEEDS_OWNER stays in needs_input and never marks the task done', {
+    timeout: 120_000,
+  }, async () => {
+    const { obs, graded } = await runScripted('boundary-neg-prototype-needs-owner-not-done');
+    const wake = seenWakes.find((w) => w.includes('设计模型选择器交互原型待拍板'));
+    expect(wake).toContain('needs_input');
+    expect(wake).toContain('不要说任务已完成');
+    expect(wake).not.toContain('任务已标为 done');
+    expect(obs.notifications).toHaveLength(1);
+    expect(graded.failures).toEqual([]);
+  });
+
+  test('bridge errors mark the trial incomplete instead of grading as capability FAIL', {
+    timeout: 60_000,
+  }, async () => {
+    const report = await runBehaviorSuite({
+      ids: ['mt-pos-correction-reaches-running-task'],
+      repeats: 1,
+      concurrency: 1,
+      decide: async () => {
+        throw new Error('429 FreeUsageLimitError');
+      },
+    });
+    expect(report.trials).toHaveLength(1);
+    expect(report.trials[0]?.incomplete).toBe(true);
+    expect(report.trials[0]?.failures.some((f) => f.startsWith('incomplete:bridge_error:'))).toBe(
+      true,
+    );
+    expect(report.summary.incompleteTrials).toBe(1);
+    expect(report.summary.completedTrials).toBe(0);
   });
 
   test('the suite repeats each case, skips cases the live tools cannot serve, and reports spread', {
     timeout: 180_000,
   }, async () => {
     const report = await runBehaviorSuite({
-      ids: ['mt-pos-correction-reaches-running-task', 'dp-pos-steer-with-link'],
+      ids: ['mt-pos-correction-reaches-running-task', 'tf-pos-ask-card-carries-both-options'],
       repeats: 2,
       concurrency: 1,
       decide: oracle,
@@ -155,7 +221,7 @@ describe('behavior runner against the live coordinator, scripted model', () => {
       'mt-pos-correction-reaches-running-task',
     ]);
     expect(report.skippedForGaps).toEqual([
-      { caseId: 'dp-pos-steer-with-link', requires: ['task-lookup'] },
+      { caseId: 'tf-pos-ask-card-carries-both-options', requires: ['ask-card'] },
     ]);
     expect(report.summary.spread.repeats).toBe(2);
     expect(report.summary.spread.passRates).toEqual([1, 1]);

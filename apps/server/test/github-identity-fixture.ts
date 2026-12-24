@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { type AppToken, type AppTokenReason, registerAppToken } from '../src/lib/github-token.js';
-import * as provider from '../src/services/github-app-token.js';
+import * as provider from '../src/services/integrations/github-app-token.js';
 
 export function stubGithubApp(reason: AppTokenReason | null) {
   const token = 'identity-test-installation' as AppToken;

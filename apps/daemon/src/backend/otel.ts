@@ -1,3 +1,4 @@
+import { redactSecrets, thrownErrorText } from '@cairn/shared';
 import {
   chatAttributes,
   executeToolAttributes,
@@ -7,10 +8,8 @@ import {
   otelEnvironment,
   otelResourceAttributes,
   type ProviderModelRef,
-  redactSecrets,
   type TokenCounts,
-  thrownErrorText,
-} from '@cairn/shared';
+} from '@cairn/shared/genai-conventions';
 import {
   type CairnSpan,
   createTracingPool,

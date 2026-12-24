@@ -33,8 +33,6 @@ import {
   machineEnrollStartBodySchema,
   machineHeartbeatBodySchema,
   machineLocaleResponseSchema,
-  machineModelTurnBodySchema,
-  machineModelTurnClaimSchema,
   machineOarStdioMcpServerSchema,
   machineOfflineBodySchema,
   machinePresenceActionSchema,
@@ -430,23 +428,6 @@ describe('machine-wire & claim-payload behavioral schema contracts', () => {
       }).success,
     ).toBe(false);
 
-    expect(
-      machineModelTurnClaimSchema.safeParse({ mode: 'devin', model: 'swe', token: 'tok' }).success,
-    ).toBe(true);
-    expect(
-      machineModelTurnClaimSchema.safeParse({ mode: 'antigravity-host', model: 'agy' }).success,
-    ).toBe(true);
-    expect(
-      machineModelTurnBodySchema.safeParse({ phase: 'claim', connectionId: 'c1' }).success,
-    ).toBe(true);
-    expect(
-      machineModelTurnBodySchema.safeParse({
-        phase: 'result',
-        connectionId: 'c1',
-        result: { status: 'ok' },
-      }).success,
-    ).toBe(true);
-
     expect(antigravityCheckIdSchema.safeParse('chk_Az-09').success).toBe(true);
     expect(antigravityCheckIdSchema.safeParse('').success).toBe(false);
     expect(antigravityCheckIdSchema.safeParse('a'.repeat(65)).success).toBe(false);
@@ -458,7 +439,7 @@ describe('machine-wire & claim-payload behavioral schema contracts', () => {
       oarWorkerWorkspaceSchema.safeParse({
         repoKind: 'local',
         projectId: 'proj_1',
-        localPath: '/home/xmon/repo',
+        localPath: '/home/alice/repo',
       }).success,
     ).toBe(true);
     expect(

@@ -1,13 +1,17 @@
 import { z } from 'zod';
 import { RETRY_FAILURE_CLASSES, RETRY_REASON_CODES } from '../task-failure.js';
 import { CHIEF_THREAD_ID_PREFIX } from './chief.js';
-import { epochMs, phaseSchema, recordId } from './common.js';
+import { epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import { githubIssueSourceRef, parseGithubIssueSourceRef } from './project.js';
-import { deliverablesMessageSchema } from './report.js';
 import { routeOverrideSchema } from './routing-rule.js';
 import { quotaWaitSchema } from './step.js';
-import { oarStructuredErrorSchema, taskShipSchema } from './stream.js';
+import {
+  oarPreparingSchema,
+  oarStructuredErrorSchema,
+  taskMergeConflictSchema,
+  taskShipSchema,
+} from './stream.js';
 import { type TaskDecision, taskDecisionSchema, taskRequestSchema } from './task-request.js';
 import { contextCacheSchema } from './token-usage.js';
 
@@ -68,12 +72,6 @@ export { type TaskDecision, taskDecisionSchema };
 
 export const THREAD_OWNERS = ['owner', 'coordinator'] as const;
 
-export const todoDeliverablesSchema = z.object({
-  items: z.array(deliverablesMessageSchema.shape.items.element.omit({ attachmentToken: true })),
-  skipped: deliverablesMessageSchema.shape.skipped,
-});
-export type TodoDeliverables = z.infer<typeof todoDeliverablesSchema>;
-
 export const todoSectionSchema = z.enum([
   'needs_input',
   'failed',
@@ -103,6 +101,15 @@ export const todoRetryStateSchema = z.discriminatedUnion('state', [
   }),
 ]);
 export type TodoRetryState = z.infer<typeof todoRetryStateSchema>;
+
+export const todoExecutionSchema = z.object({
+  runtime: z.string().min(1).optional(),
+  modelId: z.string().min(1).optional(),
+  provider: z.string().min(1).optional(),
+  machineId: recordId.optional(),
+  preparing: oarPreparingSchema.optional(),
+});
+export type TodoExecution = z.infer<typeof todoExecutionSchema>;
 
 export const todoRecordSchema = z.object({
   id: recordId,
@@ -145,9 +152,8 @@ export const todoRecordSchema = z.object({
   quotaWait: quotaWaitSchema.nullable().optional(),
   retry: todoRetryStateSchema.nullable().optional(),
   missingCommand: z.string().nullable().optional(),
-  failureClass: z.string().nullable().optional(),
-  failureMessage: z.string().nullable().optional(),
   failureReason: z.string().nullable().optional(),
+  failureCode: retryReasonCodeSchema.nullable().optional(),
   failureError: oarStructuredErrorSchema.nullable().optional(),
   lastProgressAt: epochMs.optional(),
   usageCost: usageCostSchema.optional(),
@@ -161,11 +167,12 @@ export const todoRecordSchema = z.object({
     })
     .nullable()
     .optional(),
-  deliverables: todoDeliverablesSchema.optional(),
   verified: z.boolean().optional(),
   decisions: z.array(taskDecisionSchema).optional(),
   routeOverride: routeOverrideSchema.nullable().optional(),
+  execution: todoExecutionSchema.optional(),
   ship: taskShipSchema.nullable().optional(),
+  mergeConflict: taskMergeConflictSchema.nullable().optional(),
   request: z
     .lazy(() => taskRequestSchema)
     .nullable()
@@ -175,11 +182,18 @@ export type TodoRecord = z.infer<typeof todoRecordSchema>;
 export type TodoOwner = TodoRecord['owner'];
 export type TodoWaitingOn = NonNullable<TodoRecord['waitingOn']>;
 
-export const createTodoBodySchema = z.object({
-  title: z.string(),
-  spec: z.string(),
-  output: todoOutputSchema.optional(),
-  machineId: recordId.optional(),
-  start: z.boolean().optional(),
-});
+export const TODO_TITLE_MAX_CHARS = 200;
+
+export const createTodoBodySchema = z
+  .object({
+    title: z.string().trim().max(TODO_TITLE_MAX_CHARS),
+    spec: z.string(),
+    output: todoOutputSchema.optional(),
+    machineId: nonBlankText.optional(),
+    start: z.boolean().optional(),
+  })
+  .refine((body) => body.title.trim() !== '' || body.spec.trim() !== '', {
+    message: 'title or spec is required',
+    path: ['spec'],
+  });
 export type CreateTodoBody = z.infer<typeof createTodoBodySchema>;

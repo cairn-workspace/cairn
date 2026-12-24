@@ -4,15 +4,12 @@ import {
   CHIEF_DIGEST_KIND,
   CHIEF_MODEL_FALLBACK_KIND,
   CHIEF_NOTICE_KIND,
-  CHIEF_REPLY_TOOLS,
-  CHIEF_TOOL_NAMES,
   liveQuickReplies,
   QUICK_REPLIES_KIND,
   type QuickRepliesRow,
   quickRepliesContentSchema,
   quickRepliesRowId,
   REPORT_ACK_KIND,
-  remoteToolDefSchema,
   SKILL_INJECTION_CHECK_KIND,
   SUGGEST_REPLIES_TOOL_NAME,
   sanitizeQuickReplies,
@@ -171,20 +168,6 @@ describe('quickRepliesContentSchema', () => {
   });
 });
 
-describe('suggest_replies tool definition', () => {
-  it('stays outside the pinned 47-tool vocabulary and passes the tool shape', () => {
-    expect(CHIEF_REPLY_TOOLS.map((t) => t.name)).toEqual([
-      SUGGEST_REPLIES_TOOL_NAME,
-      'show_diff',
-      'show_chart',
-    ]);
-    expect(CHIEF_TOOL_NAMES).not.toContain(SUGGEST_REPLIES_TOOL_NAME);
-    expect(CHIEF_REPLY_TOOLS[0]?.description).toMatch(/verbatim[^.]*no placeholder/);
-    for (const def of CHIEF_REPLY_TOOLS)
-      expect(remoteToolDefSchema.safeParse(def).success).toBe(true);
-  });
-});
-
 describe('liveQuickReplies lifecycle', () => {
   it('row 1: shows the replies when the turn reply is the latest message and the turn is idle', () => {
     expect(liveQuickReplies(TURN, idle)).toEqual(['好，等你汇报', '先只看 README']);
@@ -203,6 +186,27 @@ describe('liveQuickReplies lifecycle', () => {
   it('row 1: the newest set wins', () => {
     const rows = [...TURN.slice(0, 3), quick('s1b', ['只要这个']), TURN[3] as QuickRepliesRow];
     expect(liveQuickReplies(rows, idle)).toEqual(['只要这个']);
+  });
+
+  it('row 2b: hidden once a later turn replies without an owner message, such as a task report', () => {
+    const dispatched = [
+      owner('u1', '派个任务让 worker 读出这张图里写的字'),
+      reply('chief-msg-s1', '已派去处理，完成后会自动回报图片里的内容。'),
+      quick('s1', ['这个任务的进度怎么样了？']),
+    ];
+    expect(liveQuickReplies(dispatched, idle)).toEqual(['这个任务的进度怎么样了？']);
+    expect(
+      liveQuickReplies([...dispatched, reply('chief-msg-s2', '已完成，图里写的是 PURPLE')], idle),
+    ).toEqual([]);
+    expect(
+      liveQuickReplies(
+        [...dispatched, reply('chief-msg-s2-seg-0', '已完成，图里写的是 PURPLE')],
+        idle,
+      ),
+    ).toEqual([]);
+    expect(
+      liveQuickReplies([...dispatched, reply('chief-msg-s1-seg-1', '还在等它回报')], idle),
+    ).toEqual(['这个任务的进度怎么样了？']);
   });
 
   it('row 2: hidden once the owner sends anything after it', () => {

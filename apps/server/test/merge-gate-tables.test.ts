@@ -6,7 +6,7 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterAll, describe, expect, test } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { type Db, MIGRATIONS_FOLDER } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
@@ -676,10 +676,10 @@ describe('F15 the machine report surface never touches the gate tables', () => {
   test('routes-machine.ts and services/machine*.ts reference none of the four tables', () => {
     const src = resolve(import.meta.dirname, '../src');
     const files = [
-      join(src, 'routes-machine.ts'),
-      ...readdirSync(join(src, 'services'))
-        .filter((f) => /^machine.*\.ts$/.test(f))
-        .map((f) => join(src, 'services', f)),
+      join(src, 'routes/machine.ts'),
+      ...readdirSync(join(src, 'services/machines'))
+        .filter((f) => f.endsWith('.ts'))
+        .map((f) => join(src, 'services/machines', f)),
     ];
     expect(files.length).toBeGreaterThan(1);
     const ref = /\bgate_(digest|round|verdict|state)\b|\bgate(Digest|Round|Verdict|State)\b/;

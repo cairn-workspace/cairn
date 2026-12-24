@@ -1,9 +1,13 @@
-import { CHIEF_MESSAGE_READ, NOTHING_TO_STOP } from '@cairn/shared';
+import { ASK_USER_QUESTION_KIND, CHIEF_MESSAGE_READ, NOTHING_TO_STOP } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
+import {
+  askQuestionContentOf,
+  CHIEF_TURN_END_REASON,
+} from '../src/services/coordinator/coordinator-question-store.js';
 import {
   chiefPendingMessages,
   hasEarlierLiveChiefStep,
@@ -14,7 +18,7 @@ import {
   sweepOverlongChiefTurns,
   waitingStepOf,
   withdrawChiefMessage,
-} from '../src/services/chief-turns.js';
+} from '../src/services/coordinator/coordinator-turns.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
@@ -197,6 +201,42 @@ describe('stopChiefTurn & sweepOverlongChiefTurns orphaned activeRun recovery', 
     ).toBe('released');
   });
 
+  test('stopChiefTurn cancels parked pending questions on the stopped turn with turn_ended', () => {
+    const claimed = insertCoordinatorInput({ state: 'consumed' });
+    setActiveRun({ phase: 'thinking', stepId: claimed.stepId });
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'ask-parked-stop-1',
+        threadId: H.threadId,
+        role: 'assistant',
+        content: JSON.stringify({
+          kind: ASK_USER_QUESTION_KIND,
+          requestId: 'ask-parked-stop-1',
+          status: 'pending',
+          questions: [{ header: 'Scope', question: 'Which scope?', options: [{ label: 'A' }] }],
+          answers: null,
+          parkedAt: nowMs(),
+        }),
+        createdAt: nowMs(),
+      })
+      .run();
+
+    stopChiefTurn(
+      deps(() => false),
+      H.teamId,
+      H.threadId,
+    );
+
+    const stoppedCard = askQuestionContentOf(
+      H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-parked-stop-1')).get()
+        ?.content,
+    );
+    expect(stoppedCard?.status).toBe('cancelled');
+    expect(stoppedCard?.cancelKind).toBe('turn_ended');
+    expect(stoppedCard?.cancelReason).toBe(CHIEF_TURN_END_REASON);
+  });
+
   test('sweepOverlongChiefTurns settles orphaned activeRun when no pending input exists, keeps when pending exists', () => {
     setActiveRun({ phase: 'thinking', stepId: 'run-sweep-orphan' });
     sweepOverlongChiefTurns(
@@ -255,7 +295,7 @@ describe('hasRunningChiefTurn, hasEarlierLiveChiefStep & chiefPendingMessages', 
     expect(hasEarlierLiveChiefStep(H.s.db, stepCandidate('missing-step-id'))).toBe(false);
   });
 
-  test('chiefPendingMessages reports queued pending/steer messages while skipping claimed, steer_sent, and missing user rows', () => {
+  test('chiefPendingMessages reports queued pending and steering steer messages while skipping claimed, steer_sent, and missing user rows', () => {
     const runningMsg = newUuidv7();
     const headMsg = newUuidv7();
     const secondMsg = newUuidv7();
@@ -295,7 +335,7 @@ describe('hasRunningChiefTurn, hasEarlierLiveChiefStep & chiefPendingMessages', 
 
     expect(chiefPendingMessages(H.s.db, H.threadId)).toEqual([
       { messageId: secondMsg, state: 'queued' },
-      { messageId: pendingSteerMsg, state: 'queued' },
+      { messageId: pendingSteerMsg, state: 'steering' },
     ]);
 
     const running = insertCoordinatorInput({
@@ -307,7 +347,7 @@ describe('hasRunningChiefTurn, hasEarlierLiveChiefStep & chiefPendingMessages', 
     expect(chiefPendingMessages(H.s.db, H.threadId)).toEqual([
       { messageId: headMsg, state: 'queued' },
       { messageId: secondMsg, state: 'queued' },
-      { messageId: pendingSteerMsg, state: 'queued' },
+      { messageId: pendingSteerMsg, state: 'steering' },
     ]);
   });
 });
@@ -417,12 +457,16 @@ describe('waitingStepOf, withdrawChiefMessage & steerChiefMessage', () => {
       ownerMessageIds: [queuedMsg],
     });
 
-    expect(steerChiefMessage(deps(), H.teamId, H.threadId, queuedMsg)).toEqual({ steered: false });
+    expect(steerChiefMessage(deps(), H.teamId, H.threadId, queuedMsg, 'steer')).toEqual({
+      steered: false,
+    });
 
     const running = insertCoordinatorInput({ state: 'consumed', kind: 'initial' });
     setActiveRun({ phase: 'thinking', stepId: running.stepId });
 
-    expect(steerChiefMessage(deps(), H.teamId, H.threadId, queuedMsg)).toEqual({ steered: true });
+    expect(steerChiefMessage(deps(), H.teamId, H.threadId, queuedMsg, 'steer')).toEqual({
+      steered: true,
+    });
     expect(
       H.s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, queued.id)).get()?.kind,
     ).toBe('steer');

@@ -13,6 +13,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./acp": "./src/acp/index.ts",
     "./adapter": "./src/adapter.ts",
     "./lifecycle": "./src/lifecycle.ts",
     "./mcp": "./src/mcp.ts",
@@ -21,6 +22,7 @@
     "./runtimes": "./src/runtimes.ts",
     "./stream-mapper": "./src/stream-mapper.ts",
     "./session-options": "./src/session-options.ts",
+    "./outside-usage": "./src/usage/outside-usage.ts",
     "./stdio-mcp-proxy": "./src/stdio-mcp-proxy.ts"
   },
   "scripts": {

@@ -5,11 +5,11 @@ import type { StreamRecord } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { type Db, openMemoryDb } from '../src/db/client.js';
 import { project, session, team, todo } from '../src/db/schema.js';
-import { readMemoryDocument } from '../src/services/memory-files.js';
+import { readMemoryDocument } from '../src/services/memory/memory-files.js';
 import {
   appendWorkerCloseJournal,
   type WorkerCloseJournalDeps,
-} from '../src/services/memory-journal.js';
+} from '../src/services/memory/memory-journal.js';
 
 const tempDirs: string[] = [];
 

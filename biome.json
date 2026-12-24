@@ -7,12 +7,6 @@
   },
   "files": {
     "includes": [
-      "apps/web/src/**",
-      "apps/web/index.html",
-      "apps/web/vite.config.ts",
-      "apps/web/postcss.config.js",
-      "apps/web/tsconfig.json",
-      "apps/web/package.json",
       "packages/shared/src/**",
       "packages/shared/test/**/*.ts",
       "packages/shared/package.json",
@@ -29,7 +23,6 @@
       "apps/server/tsconfig.json",
       "apps/server/drizzle.config.ts",
       "apps/server/build.mjs",
-      "apps/server/scripts/stage-web.mjs",
       "apps/daemon/src/**",
       "apps/daemon/test/**/*.ts",
       "apps/daemon/build.mjs",
@@ -37,11 +30,6 @@
       "apps/daemon/scripts/**",
       "apps/daemon/package.json",
       "apps/daemon/tsconfig.json",
-      "apps/tauri/package.json",
-      "apps/tauri/scripts/**",
-      "apps/tauri/src-tauri/tauri.conf.json",
-      "apps/tauri/src-tauri/capabilities/*.json",
-      "apps/tauri/src-tauri/src/bridge.js",
       "eval/**/*.ts",
       "eval/**/*.mjs",
       "integration/test/**/*.ts",
@@ -49,10 +37,9 @@
       "integration/package.json",
       "vitest.config.ts",
       "parity/*.mjs",
-      "workers/signal-relay/src/**",
-      "workers/signal-relay/*.ts",
-      "workers/signal-relay/*.mjs",
       "scripts/**",
+      "infra/docker/*.mjs",
+      "infra/app-token-mint/*.mjs",
       "package.json",
       "pnpm-workspace.yaml"
     ]
@@ -96,7 +83,7 @@
                   "@modelcontextprotocol/sdk/*",
                   "@modelcontextprotocol/sdk/*/*"
                 ],
-                "message": "Seam discipline: the MCP SDK is consumed only by services/mcp-servers.ts on the server and src/backend/ on the daemon."
+                "message": "Seam discipline: the MCP SDK is consumed only by services/integrations/mcp-servers.ts on the server and src/backend/ on the daemon."
               },
               {
                 "group": [
@@ -126,7 +113,7 @@
               },
               {
                 "group": ["@dnd-kit/*", "@dnd-kit/*/*"],
-                "message": "Rapid input: a drag sensor on a selectable row swallows any press that drifts past its activation distance, so the click never selects. dnd-kit is consumed only in apps/web/src/components/providers/provider-panel.tsx, whose sortable list selects the row on drag start; reuse it for any new sortable list."
+                "message": "Rapid input: a drag sensor on a selectable row swallows any press that drifts past its activation distance, so the click never selects."
               }
             ],
             "paths": {
@@ -141,19 +128,9 @@
   },
   "overrides": [
     {
-      "includes": ["apps/web/src/components/providers/provider-panel.tsx"],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": "off"
-          }
-        }
-      }
-    },
-    {
       "includes": [
-        "packages/shared/src/otel.ts",
-        "packages/shared/src/genai-conventions.ts",
+        "packages/shared/src/node/otel.ts",
+        "packages/shared/src/node/genai-conventions.ts",
         "packages/shared/src/records/provider-preset-data.ts"
       ],
       "linter": {
@@ -167,7 +144,7 @@
     {
       "includes": [
         "apps/daemon/src/backend/**",
-        "apps/server/src/coordinator/runtime/**",
+        "apps/server/src/services/coordinator/**",
         "apps/server/src/db/client.ts",
         "apps/server/test/**",
         "eval/**/*.ts"
@@ -182,11 +159,11 @@
     },
     {
       "includes": [
-        "apps/server/src/services/schedules.ts",
-        "apps/server/src/services/scheduler.ts",
-        "apps/server/src/services/provider-catalog.ts",
-        "apps/server/src/services/provider-probe.ts",
-        "apps/server/src/services/lightweight-model.ts"
+        "apps/server/src/services/schedules/schedules.ts",
+        "apps/server/src/services/schedules/scheduler.ts",
+        "apps/server/src/services/providers/provider-catalog.ts",
+        "apps/server/src/services/providers/provider-probe.ts",
+        "apps/server/src/services/providers/lightweight-model.ts"
       ],
       "linter": {
         "rules": {
@@ -212,36 +189,15 @@
       }
     },
     {
-      "includes": ["apps/web/src/components/ui/field.tsx", "apps/web/src/overlay/plain-editor.tsx"],
-      "linter": {
-        "rules": {
-          "a11y": {
-            "useSemanticElements": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["apps/web/src/components/ui/input-group.tsx"],
-      "linter": {
-        "rules": {
-          "a11y": {
-            "useSemanticElements": "off",
-            "useKeyWithClickEvents": "off"
-          }
-        }
-      }
-    },
-    {
       "includes": [
         "apps/server/src/**",
-        "!apps/server/src/coordinator/runtime/**",
+        "!apps/server/src/services/coordinator/**",
         "!apps/server/src/db/client.ts",
-        "!apps/server/src/services/mcp-servers.ts",
-        "!apps/server/src/services/schedules.ts",
-        "!apps/server/src/services/provider-catalog.ts",
-        "!apps/server/src/services/provider-probe.ts",
-        "!apps/server/src/services/lightweight-model.ts"
+        "!apps/server/src/services/integrations/mcp-servers.ts",
+        "!apps/server/src/services/schedules/schedules.ts",
+        "!apps/server/src/services/providers/provider-catalog.ts",
+        "!apps/server/src/services/providers/provider-probe.ts",
+        "!apps/server/src/services/providers/lightweight-model.ts"
       ],
       "linter": {
         "rules": {
@@ -260,7 +216,7 @@
                       "@modelcontextprotocol/sdk/*",
                       "@modelcontextprotocol/sdk/*/*"
                     ],
-                    "message": "Seam discipline: the MCP SDK is consumed only by services/mcp-servers.ts on the server and src/backend/ on the daemon."
+                    "message": "Seam discipline: the MCP SDK is consumed only by services/integrations/mcp-servers.ts on the server and src/backend/ on the daemon."
                   },
                   {
                     "group": [
@@ -311,10 +267,10 @@
     },
     {
       "includes": [
-        "apps/server/src/coordinator/runtime/**",
+        "apps/server/src/services/coordinator/**",
         "apps/server/src/db/client.ts",
-        "apps/server/src/services/mcp-servers.ts",
-        "apps/server/src/services/schedules.ts",
+        "apps/server/src/services/integrations/mcp-servers.ts",
+        "apps/server/src/services/schedules/schedules.ts",
         "packages/oar-runtime/src/mcp.ts",
         "packages/oar-runtime/src/mcp-bridge.ts"
       ],
@@ -341,48 +297,6 @@
           }
         }
       }
-    }
-  ],
-  "plugins": [
-    {
-      "path": "scripts/biome-plugins/no-empty-catch-param.grit",
-      "includes": ["**/apps/web/src/**"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-empty-catch.grit",
-      "includes": ["**/apps/web/src/**"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-silent-promise-catch.grit",
-      "includes": ["**/apps/web/src/**"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-random-uuid.grit",
-      "includes": ["**/apps/web/src/**"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-direct-clipboard.grit",
-      "includes": ["**/apps/web/src/**", "!**/apps/web/src/lib/clipboard.ts"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-direct-sonner.grit",
-      "includes": ["**/apps/web/src/**", "!**/apps/web/src/components/ui/toaster.tsx"]
-    },
-    {
-      "path": "scripts/biome-plugins/no-host-switch.grit",
-      "includes": [
-        "**/apps/web/src/**",
-        "!**/apps/web/src/desktop-shell.ts",
-        "!**/apps/web/src/resources/host-change-dialog.tsx"
-      ]
-    },
-    {
-      "path": "scripts/biome-plugins/no-global-keydown.grit",
-      "includes": [
-        "**/apps/web/src/**",
-        "!**/apps/web/src/keymap/keymap.ts",
-        "!**/apps/web/src/keymap/boot-search.ts"
-      ]
     }
   ],
   "javascript": {

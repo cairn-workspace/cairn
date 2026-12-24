@@ -3,11 +3,12 @@ import { basename, dirname, join } from 'node:path';
 import { type LocalErrorReason, PROJECT_LOCAL_ERROR_REASONS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test, vi } from 'vitest';
-import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { project } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
-import { expandHomePath, readFile } from '../src/services/git.js';
-import { upsertGithubConnection } from '../src/services/github-connection.js';
+import { upsertGithubConnection } from '../src/services/integrations/github-connection.js';
+import { expandHomePath } from '../src/services/projects/git.js';
+import { readFile } from '../src/services/projects/git-read-ops.js';
 import { bootServer, req } from './helpers.js';
 
 const s = bootServer({

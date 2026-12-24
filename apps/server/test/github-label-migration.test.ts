@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { migrateUpTo } from './migrate-helpers.js';
 
@@ -96,9 +96,6 @@ test('cutover preserves exact label identities and metadata, moved origins and s
         retryClass: null,
         retryNextAt: null,
         retryParkReason: null,
-        retryStreak: 0,
-        retryStreakCode: null,
-        retryStreakDone: 0,
         quotaResumeArmed: 0,
       })),
     );

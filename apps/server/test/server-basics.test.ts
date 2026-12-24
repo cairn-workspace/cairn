@@ -17,7 +17,7 @@ import {
   registerAppToken,
 } from '../src/lib/github-token.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { searchMemoryEntries } from '../src/services/memory.js';
+import { searchMemoryEntries } from '../src/services/memory/memory.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { bootServer, insertMachine, issueApiKey, req, type TestServer } from './helpers.js';
 import { seedOwnerMessage } from './owner-message.js';

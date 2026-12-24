@@ -1,0 +1,16 @@
+[Unit]
+Description=Cairn daily isolated verify-cairn agent soak & fault injection (s213)
+ConditionEnvironment=!CI
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=-%h/cairn-eval/repo
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=TMPDIR=%h/.cache/ctl
+ExecStartPre=%h/cairn-eval/eval-checkout.sh
+ExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/ops/verify/agent-soak-fuzz.mjs --verify-stack --sync-issues --max-steps 50 --fault-every 10 --results %h/.local/state/cairn/soak/history.json
+TimeoutStartSec=30min
+MemoryMax=4G
+UMask=0077
+Nice=10

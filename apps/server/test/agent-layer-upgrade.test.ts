@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
 import { migrateUpTo } from './migrate-helpers.js';
 
@@ -91,7 +91,7 @@ describe('agent-layer upgrade bridge', () => {
     close();
   });
 
-  test('an assigned reviewer becomes a review rule and its memory is rekeyed', () => {
+  test('an assigned reviewer keeps its memory as independent, and no review rule outlives the upgrade', () => {
     const { path } = ancientDb('agent-upgrade-review-');
     exec(
       path,
@@ -104,18 +104,17 @@ describe('agent-layer upgrade bridge', () => {
         "('m', 'reviewer', 't', 'Note', 'Body', 1, 1);",
     );
     const { db, close } = openDbWithHandle(path);
-    const review = db
-      .all<{ id: string; modelId: string }>(
-        sql`SELECT id, modelId FROM routing_rule WHERE teamId = 't' AND use = 'review'`,
-      )
-      .at(0);
-    expect(review?.modelId).toBe('gpt-6.1-sol');
+    expect(
+      db.all<{ use: string }>(
+        sql`SELECT use FROM routing_rule WHERE teamId = 't' AND use <> 'coordinator'`,
+      ),
+    ).toEqual([]);
     const memory = db
       .all<{ agentId: string; independent: number }>(
         sql`SELECT agentId, independent FROM agent_memory WHERE id = 'm'`,
       )
       .at(0);
-    expect(memory?.agentId).toBe(review?.id);
+    expect(memory?.agentId).not.toBe('reviewer');
     expect(memory?.independent).toBe(1);
     close();
   });

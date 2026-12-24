@@ -124,8 +124,8 @@ describe('the runner on the computer a page is open on', () => {
   });
 
   test('the server’s own interface addresses are the same computer as loopback', () => {
-    const own = new Set(['100.106.216.59', '10.0.0.4']);
-    expect(peerHostOf('100.106.216.59', own)).toBe(peerHostOf('127.0.0.1', own));
+    const own = new Set(['100.64.0.10', '10.0.0.4']);
+    expect(peerHostOf('100.64.0.10', own)).toBe(peerHostOf('127.0.0.1', own));
     expect(peerHostOf('::1', own)).toBe(peerHostOf('127.0.0.1', own));
     expect(peerHostOf('100.64.0.5', own)).toBe('100.64.0.5');
     expect(peerHostOf('unknown', own)).toBeNull();

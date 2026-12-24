@@ -10,7 +10,7 @@ import {
   backfillTokenUsageCost,
   ratesForModel,
   upsertTokenUsageWithCost,
-} from '../src/services/token-usage-cost.js';
+} from '../src/services/providers/token-usage-cost.js';
 import { bootServer, postProject, type TestServer } from './helpers.js';
 
 const RATES = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };

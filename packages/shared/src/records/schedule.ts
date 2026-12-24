@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { automationFilterSchema, automationWaitSpecSchema } from '../automations.js';
-import { epochMs, phaseSchema, recordId } from './common.js';
+import {
+  EXTERNAL_EVENT_TOPICS,
+  eventTriggerFilterRulesSchema,
+  eventTriggerSourceSchema,
+} from '../event-triggers.js';
+import { dateRangeEpochMs, epochMs, nonBlankText, phaseSchema, recordId } from './common.js';
 
 export const scheduleKindSchema = z.enum([
   'once',
@@ -13,19 +18,27 @@ export const scheduleKindSchema = z.enum([
 ]);
 export type ScheduleKind = z.infer<typeof scheduleKindSchema>;
 
-export const scheduleEventTopicSchema = z.enum(['todo.build.completed']);
+export const scheduleEventTopicSchema = z.enum(['todo.build.completed', ...EXTERNAL_EVENT_TOPICS]);
 export type ScheduleEventTopic = z.infer<typeof scheduleEventTopicSchema>;
 
 export const scheduleTriggerSpecSchema = z
   .strictObject({
     topic: scheduleEventTopicSchema.optional(),
+    source: eventTriggerSourceSchema.optional(),
+    rules: eventTriggerFilterRulesSchema.optional(),
     filter: automationFilterSchema.optional(),
     wait: automationWaitSpecSchema.optional(),
+    codeKey: z.string().trim().min(1).max(200).optional(),
   })
   .refine(
-    (spec) => spec.topic !== undefined || spec.filter !== undefined || spec.wait !== undefined,
+    (spec) =>
+      spec.topic !== undefined ||
+      spec.source !== undefined ||
+      spec.rules !== undefined ||
+      spec.filter !== undefined ||
+      spec.wait !== undefined,
     {
-      message: 'triggerSpec requires topic, filter or wait',
+      message: 'triggerSpec requires topic, source, rules, filter or wait',
     },
   );
 export type ScheduleTriggerSpec = z.infer<typeof scheduleTriggerSpecSchema>;
@@ -45,10 +58,10 @@ export const scheduleThreadEmbedSchema = z.object({
 });
 
 const scheduleInputSchema = z.object({
-  todoId: recordId.optional(),
-  chiefThreadId: recordId.optional(),
-  projectId: recordId.nullable().optional(),
-  tz: z.string().optional(),
+  todoId: nonBlankText.optional(),
+  chiefThreadId: nonBlankText.optional(),
+  projectId: nonBlankText.nullable().optional(),
+  tz: nonBlankText.optional(),
   prompt: z.string().optional(),
   enabled: z.boolean().optional(),
   missedRunWindowMs: z.number().int().positive().optional(),
@@ -61,7 +74,7 @@ export const createScheduleBodySchema = z
   .discriminatedUnion('kind', [
     scheduleInputSchema.extend({
       kind: scheduleKindSchema.exclude(['cron', 'event', 'webhook']),
-      at: epochMs,
+      at: dateRangeEpochMs,
       cron: z.never().optional(),
       triggerSpec: z.never().optional(),
     }),
@@ -93,7 +106,7 @@ export const createScheduleBodySchema = z
         message: 'schedule requires exactly one of todoId or chiefThreadId',
       });
     }
-    if (hasThread && val.kind === 'event') {
+    if (hasThread && val.kind === 'event' && val.triggerSpec.topic === 'todo.build.completed') {
       ctx.addIssue({
         code: 'custom',
         message: 'Coordinator-thread schedule cannot use event trigger',
@@ -116,7 +129,7 @@ export const updateScheduleBodySchema = z
   .discriminatedUnion('kind', [
     updateScheduleInputSchema.extend({
       kind: scheduleKindSchema.exclude(['cron', 'event', 'webhook']),
-      at: epochMs,
+      at: dateRangeEpochMs,
       cron: z.never().optional(),
       triggerSpec: z.never().optional(),
       rotateWebhook: z.never().optional(),
@@ -150,7 +163,11 @@ export const updateScheduleBodySchema = z
         message: 'schedule cannot specify both todoId and chiefThreadId',
       });
     }
-    if (val.chiefThreadId !== undefined && val.kind === 'event') {
+    if (
+      val.chiefThreadId !== undefined &&
+      val.kind === 'event' &&
+      val.triggerSpec.topic === 'todo.build.completed'
+    ) {
       ctx.addIssue({
         code: 'custom',
         message: 'Coordinator-thread schedule cannot use event trigger',

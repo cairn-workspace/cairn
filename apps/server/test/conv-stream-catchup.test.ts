@@ -6,7 +6,7 @@ import {
   CONV_TEXT_BUFFER_MAX_CONVS,
   ConversationStreamHub,
   type TeamStreamConnection,
-} from '../src/services/events.js';
+} from '../src/services/system/events.js';
 
 class FakeConn implements TeamStreamConnection {
   readonly frames: object[] = [];
@@ -145,13 +145,6 @@ describe('hub buffer: clear points (#740 failure mode 2)', () => {
     } as TranscriptRow);
     expect(textFrames(subscribeFresh(hub, 'c1'))).toEqual([]);
   });
-
-  test('clearConversationBuffer (rewind channel): explicit clear then zero catch-up', () => {
-    const hub = new ConversationStreamHub();
-    hub.publishTextDelta('c1', '残段');
-    hub.clearConversationBuffer('c1');
-    expect(textFrames(subscribeFresh(hub, 'c1'))).toEqual([]);
-  });
 });
 
 describe('hub thinking buffer (#1308): closing a body segment must not wipe the just-written thinking snapshot', () => {
@@ -245,6 +238,36 @@ describe('hub buffer: boundaries (#740 failure modes 3/4/5)', () => {
     hub.publishTextDelta('cA', 'A 的段');
     expect(textFrames(subscribeFresh(hub, 'cB'))).toEqual([]);
   });
+
+  test('json-stringified question rows and attachment-only rows do not wipe the live text catch-up buffer', () => {
+    const hub = new ConversationStreamHub();
+    hub.publishTextDelta('c1', '新开任务排查');
+    hub.publishMessage('c1', {
+      id: 'ask-q1',
+      role: 'assistant',
+      content: JSON.stringify({
+        kind: 'question',
+        requestId: 'ask-q1',
+        status: 'pending',
+        questions: [{ header: '确认', question: '继续吗？', options: [{ label: '继续' }] }],
+        answers: null,
+      }),
+      createdAt: 1,
+    });
+    hub.publishMessage('c1', {
+      id: 'attach-1',
+      role: 'assistant',
+      content: '[attachment:a.txt|k1]',
+      createdAt: 2,
+    });
+    hub.publishMessage('c1', {
+      id: 'worker-attach-1',
+      role: 'assistant',
+      content: '[attachment:b.txt|k2]',
+      createdAt: 3,
+    });
+    expect(textFrames(subscribeFresh(hub, 'c1'))).toEqual(['新开任务排查']);
+  });
 });
 
 describe('hub activity phase (#905)', () => {
@@ -291,13 +314,6 @@ describe('hub activity phase (#905)', () => {
     hub.publishStep('c1', stepRow('c1', 'claimed'));
     const conn = subscribeFresh(hub, 'c1');
     expect(activityFrames(conn)).toHaveLength(1);
-  });
-
-  test('A2: clearConversationBuffer (rewind channel) also clears activity', () => {
-    const hub = new ConversationStreamHub();
-    hub.publishActivity('c1', act('thinking', 100));
-    hub.clearConversationBuffer('c1');
-    expect(activityFrames(subscribeFresh(hub, 'c1'))).toHaveLength(0);
   });
 
   test('A4: cross-session isolation -- A phase does not enter B catch-up or live stream', () => {
