@@ -125,3 +125,21 @@ test("preserves normal model picker behavior once a usable model provider exists
   await app.press("model-option-gpt-5.4");
   await app.waitFor("text:GPT-5.4");
 });
+
+test("shows 接入模型 instead of 未选择 in Settings default model row on empty catalog and opens AddProviderSheet", async () => {
+  const app = await startApp(EMPTY_BOOTSTRAP);
+  await app.waitFor("model-picker-trigger");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-models");
+  await app.press("settings-nav-models");
+  await app.waitFor("models-split-card");
+  await app.waitFor("route-model");
+
+  expect(app.texts()).toContain("接入模型");
+  expect(app.texts()).not.toContain("未选择");
+  expect(app.accessibility("route-model")?.label).toBe("接入模型");
+
+  await app.press("route-model");
+  await app.waitFor("provider-sheet");
+  expect(app.shows("default-model-picker")).toBe(false);
+});
