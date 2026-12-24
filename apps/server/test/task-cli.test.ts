@@ -5,7 +5,7 @@ import type { Readable } from 'node:stream';
 import { runTaskCliCommand } from '@cairn/shared/task-cli';
 import { serve } from '@hono/node-server';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { build, message, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
@@ -242,7 +242,9 @@ describe('Paseo-aligned task CLI end-to-end against live Cairn server', () => {
       .where(eq(todo.id, created.taskId))
       .run();
     const logsPromise = runCli(['--host', host, 'logs', created.taskId, '-f', '--json'], { env });
-    await new Promise((r) => setTimeout(r, 150));
+    await vi.waitFor(() => {
+      expect(s.convHub.subscriberCount(convId)).toBeGreaterThan(0);
+    });
     s.convHub.publishMessage(convId, {
       id: newRecordId(),
       role: 'assistant',
@@ -261,7 +263,9 @@ describe('Paseo-aligned task CLI end-to-end against live Cairn server', () => {
     expect(lines.some((ev) => ev.type === 'done')).toBe(true);
 
     const attachPromise = runCli(['--host', host, 'attach', created.taskId, '--json'], { env });
-    await new Promise((r) => setTimeout(r, 150));
+    await vi.waitFor(() => {
+      expect(s.convHub.subscriberCount(convId)).toBeGreaterThan(0);
+    });
     s.convHub.publish(convId, { type: 'done' });
     const attachRes = await attachPromise;
     expect(attachRes.code, attachRes.stderr).toBe(0);
